@@ -97,6 +97,27 @@ fn seed(root: &StateRoot, bytes: &[u8]) {
     write_private(&root.path().join("servers.json"), bytes);
 }
 
+fn assert_imported_with_optional_presets(actual: &Servers, expected: &Servers) {
+    assert!(
+        actual.servers.len() >= expected.servers.len(),
+        "imported roster shrank: {} < {}",
+        actual.servers.len(),
+        expected.servers.len()
+    );
+    assert_eq!(
+        &actual.servers[..expected.servers.len()],
+        expected.servers.as_slice()
+    );
+    let presets = Servers::shipped_presets();
+    for extra in &actual.servers[expected.servers.len()..] {
+        assert!(
+            presets.contains(extra),
+            "unexpected extra profile on import: {}",
+            extra.name
+        );
+    }
+}
+
 fn receipt(
     root: &StateRoot,
     version: StoreVersion,
@@ -162,7 +183,7 @@ fn servers_release_budget() {
         let service = LocalStateService::open_process(root.clone());
         match service.wait_server_roster(WAIT) {
             Ok(roster) => {
-                assert_eq!(roster.servers(), &expected);
+                assert_imported_with_optional_presets(roster.servers(), &expected);
                 low = payload;
             }
             Err(ServerRosterError::Content { .. }) => {
@@ -223,7 +244,7 @@ fn servers_release_budget() {
         "cold_import_selection_ready",
         started.elapsed(),
     );
-    assert_eq!(roster.servers(), &expected);
+    assert_imported_with_optional_presets(roster.servers(), &expected);
     let heap = sqlite_heap();
     let conn = inspect(&root);
     let pages: u64 = conn
@@ -253,7 +274,7 @@ fn servers_release_budget() {
     let warm = service.wait_server_roster(WAIT).unwrap();
     occupancy_tests::record(&mut samples, "warm_selection_ready", started.elapsed());
     assert_eq!(warm.version(), version);
-    assert_eq!(warm.servers(), &expected);
+    assert_eq!(warm.servers(), roster.servers());
     for _ in 0..100 {
         let started = Instant::now();
         assert_eq!(
@@ -327,7 +348,7 @@ fn servers_release_budget() {
     let service = LocalStateService::open_process(race.clone());
     let restarted = service.wait_server_roster(WAIT).unwrap();
     assert_eq!(restarted.version().get(), results[0]);
-    assert_eq!(restarted.servers(), &expected);
+    assert_imported_with_optional_presets(restarted.servers(), &expected);
     conversions.push(receipt(
         &race,
         restarted.version(),
@@ -359,7 +380,7 @@ fn servers_release_budget() {
         let service = LocalStateService::open_process(root.clone());
         match service.wait_server_roster(WAIT) {
             Ok(roster) => {
-                assert_eq!(roster.servers(), &candidate);
+                assert_imported_with_optional_presets(roster.servers(), &candidate);
                 row_low = count;
             }
             Err(ServerRosterError::Content { .. }) => row_high = count - 1,
@@ -382,7 +403,7 @@ fn servers_release_budget() {
         "maximum_rows_selection_ready",
         started.elapsed(),
     );
-    assert_eq!(row_roster.servers(), &row_expected);
+    assert_imported_with_optional_presets(row_roster.servers(), &row_expected);
     let row_heap = sqlite_heap();
     let row_pages: u64 = inspect(&rows_root)
         .query_row("PRAGMA page_count", [], |row| {
@@ -398,7 +419,7 @@ fn servers_release_budget() {
     let service = LocalStateService::open_process(rows_root.clone());
     assert_eq!(
         service.wait_server_roster(WAIT).unwrap().servers(),
-        &row_expected
+        row_roster.servers()
     );
     conversions.push(receipt(
         &rows_root,
@@ -453,7 +474,7 @@ fn servers_release_budget() {
         let service = LocalStateService::open_process(root.clone());
         match service.wait_server_roster(WAIT) {
             Ok(roster) => {
-                assert_eq!(roster.servers(), &candidate);
+                assert_imported_with_optional_presets(roster.servers(), &candidate);
                 world_low = count;
             }
             Err(ServerRosterError::Content { .. }) => world_high = count - 1,
@@ -476,7 +497,7 @@ fn servers_release_budget() {
         "maximum_worlds_selection_ready",
         started.elapsed(),
     );
-    assert_eq!(world_roster.servers(), &world_expected);
+    assert_imported_with_optional_presets(world_roster.servers(), &world_expected);
     let world_heap = sqlite_heap();
     let world_pages: u64 = inspect(&world_root)
         .query_row("PRAGMA page_count", [], |row| {
@@ -492,7 +513,7 @@ fn servers_release_budget() {
     let service = LocalStateService::open_process(world_root.clone());
     assert_eq!(
         service.wait_server_roster(WAIT).unwrap().servers(),
-        &world_expected
+        world_roster.servers()
     );
     conversions.push(receipt(
         &world_root,
@@ -514,7 +535,7 @@ fn servers_release_budget() {
         let service = LocalStateService::open_process(root.clone());
         match service.wait_server_roster(WAIT) {
             Ok(roster) => {
-                assert_eq!(roster.servers(), &candidate);
+                assert_imported_with_optional_presets(roster.servers(), &candidate);
                 single_low = payload;
             }
             Err(ServerRosterError::Content { .. }) => single_high = payload - 1,
@@ -530,10 +551,8 @@ fn servers_release_budget() {
     seed(&single_root, &single_bytes);
     reset_sqlite_highwater();
     let service = LocalStateService::open_process(single_root.clone());
-    assert_eq!(
-        service.wait_server_roster(WAIT).unwrap().servers(),
-        &single_expected
-    );
+    let single_roster = service.wait_server_roster(WAIT).unwrap();
+    assert_imported_with_optional_presets(single_roster.servers(), &single_expected);
     let single_heap = sqlite_heap();
     let single_pages: u64 = inspect(&single_root)
         .query_row("PRAGMA page_count", [], |row| {
@@ -792,17 +811,18 @@ fn s9e_roster_edits_evidence() {
     let preset_svc = LocalStateService::open_process(preset_root.clone());
     let p0 = preset_svc.wait_server_roster(WAIT).unwrap();
     let had_beta_on_startup = p0.servers().resolve("fr-r377-beta").is_ok();
+    let preserved_existing = p0.servers().servers[0..2] == existing.servers[0..2];
     let p1 = preset_svc
-        .add_server_preset(p0.version(), "fr-r377-beta", WAIT)
-        .unwrap();
-    let preserved_existing = p1.servers().servers[0..2] == existing.servers[0..2];
-    let p2 = preset_svc
-        .remove_server(p1.version(), "fr-r377-beta", WAIT)
+        .remove_server(p0.version(), "fr-r377-beta", WAIT)
         .unwrap();
     drop(preset_svc);
     let preset_svc2 = LocalStateService::open_process(preset_root.clone());
-    let p3 = preset_svc2.wait_server_roster(WAIT).unwrap();
-    let revived_on_restart = p3.servers().resolve("fr-r377-beta").is_ok();
+    let p2 = preset_svc2.wait_server_roster(WAIT).unwrap();
+    let revived_on_restart = p2.servers().resolve("fr-r377-beta").is_ok();
+    let p3 = preset_svc2
+        .add_server_preset(p2.version(), "fr-r377-beta", WAIT)
+        .unwrap();
+    let readded_on_request = p3.servers().resolve("fr-r377-beta").is_ok();
     drop(preset_svc2);
 
     let cas_root = root_at(&base, "concurrent-cas");
@@ -859,11 +879,12 @@ fn s9e_roster_edits_evidence() {
         "preset_add_on_existing_root": {
             "imported_version": p0.version().get(),
             "had_fr_r377_beta_on_startup": had_beta_on_startup,
-            "added_preset_version": p1.version().get(),
             "preserved_existing_rows": preserved_existing,
-            "removed_version": p2.version().get(),
-            "reopened_version": p3.version().get(),
+            "removed_version": p1.version().get(),
+            "reopened_version": p2.version().get(),
             "revived_on_restart": revived_on_restart,
+            "readded_preset_version": p3.version().get(),
+            "readded_on_request": readded_on_request,
         },
         "concurrent_edits_same_expected_version": {
             "expected_version": expected.get(),
@@ -879,9 +900,10 @@ fn s9e_roster_edits_evidence() {
     assert!(largest_pages <= sql::DB_MAX_PAGES);
     assert!(largest_wal <= sql::WAL_MAX_BYTES);
     assert!(largest_heap.1 <= sql::SOFT_HEAP_LIMIT);
-    assert!(!had_beta_on_startup);
+    assert!(had_beta_on_startup);
     assert!(preserved_existing);
     assert!(!revived_on_restart);
+    assert!(readded_on_request);
     assert_eq!(
         loser,
         &ServerRosterMutationError::Conflict {

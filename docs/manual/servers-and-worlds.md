@@ -131,10 +131,12 @@ selection, it imports a supported legacy `servers.json` once. Without a saved
 roster or legacy server file, it seeds the shipped defaults. A standalone old
 `worlds.json` must first be moved aside through the startup prompt.
 
-Import preserves custom servers, world order and vault filenames. It does not
-add missing shipped presets. A later edit to `servers.json` does not change
-the saved roster. 274bot reports that retired file once and directs you to the
-roster editor. Shared roster editing is a separate change.
+Import preserves custom servers, world order, and vault filenames. On startup,
+274bot adds brand-new shipped defaults once when they do not collide with your
+saved entries. Removing a shipped server marks it seen so restarts never revive
+it; you can re-add it anytime with `state servers add --preset <name>` or the
+Servers editor. A later edit to `servers.json` does not change the saved roster.
+274bot reports that retired file once and directs you to the roster editor.
 
 Use `--engine FOLDER` or `ENGINE_DIR` to select an engine folder for a launch.
 These options do not rewrite the saved roster. See
@@ -145,7 +147,7 @@ selection rules.
 
 | What you see | Why | What to do |
 | --- | --- | --- |
-| `unknown server profile "rs2b2" in the durable server roster` | The name is not in the saved roster. | Check the spelling of the saved name. Shipped presets are not added to an imported roster. |
+| `unknown server profile "rs2b2" in the durable server roster` | The name is not in the saved roster. | Check the spelling. For a shipped server you deleted, follow the error hint to run `state servers add --preset <name>` or re-add it in the Servers window. |
 | `--rs2b2t conflicts with --profile` | You gave both. | Give only one. |
 | `--revision conflicts with the selected --profile` | The revision does not match the server. | Drop `--revision`, or pick the server for that revision. |
 | `local profile "local-289" needs an engine directory; …` | The server has no local engine folder. | Give `--engine`, set `ENGINE_DIR`, or use `--profile rs2b2t`. |

@@ -127,9 +127,10 @@ pub enum ServersError {
 
 impl Servers {
     /// The shipped preset catalog, kept separate from any saved roster.
-    /// Fresh roots seed these validated defaults; existing roots offer presets
-    /// not yet in the saved roster through the roster Add path without
-    /// overwriting or reviving removed rows on startup.
+    /// Fresh roots seed these validated defaults; existing roots automatically
+    /// introduce unseen shipped presets once on startup (skipping collisions
+    /// without overwriting user rows) and never revive presets removed by the
+    /// operator, who can still re-add them through the roster Add path.
     pub fn shipped_presets() -> Vec<LaunchProfile> {
         let rs2b2t = PublicWorlds::default()
             .worlds
@@ -250,6 +251,19 @@ impl Servers {
         Ok(servers)
     }
 
+    /// Error message when `name` is absent from the durable server roster,
+    /// appending an add-preset hint when `name` matches a shipped preset.
+    pub fn unknown_profile_error(name: &str) -> String {
+        match Self::shipped_preset(name) {
+            Some(preset) => format!(
+                "unknown server profile {name:?} in the durable server roster \
+                 (available shipped preset: run 'state servers add --preset {}' or add it in the Servers window)",
+                preset.name
+            ),
+            None => format!("unknown server profile {name:?} in the durable server roster"),
+        }
+    }
+
     pub fn resolve(&self, name: &str) -> Result<LaunchProfile, String> {
         let canonical = if name.eq_ignore_ascii_case("public-289") {
             "rs2b2t"
@@ -260,7 +274,7 @@ impl Servers {
             .iter()
             .find(|profile| profile.name.eq_ignore_ascii_case(canonical))
             .cloned()
-            .ok_or_else(|| format!("unknown server profile {name:?} in the durable server roster"))
+            .ok_or_else(|| Self::unknown_profile_error(name))
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -540,5 +554,35 @@ mod tests {
         let available = without_beta.available_presets();
         assert_eq!(available.len(), 1);
         assert_eq!(available[0].name, "fr-r377-beta");
+    }
+
+    #[test]
+    fn unknown_profile_error_hints_when_shipped_preset_exists() {
+        let mut without_beta = Servers::builtins();
+        without_beta
+            .servers
+            .retain(|p| !p.name.eq_ignore_ascii_case("fr-r377-beta"));
+        let beta_err = without_beta.resolve("fr-r377-beta").unwrap_err();
+        assert_eq!(
+            beta_err,
+            "unknown server profile \"fr-r377-beta\" in the durable server roster \
+             (available shipped preset: run 'state servers add --preset fr-r377-beta' or add it in the Servers window)"
+        );
+
+        let mut without_rs2b2t = Servers::builtins();
+        without_rs2b2t
+            .servers
+            .retain(|p| !p.name.eq_ignore_ascii_case("rs2b2t"));
+        let alias_err = without_rs2b2t.resolve("public-289").unwrap_err();
+        assert!(
+            alias_err.contains("state servers add --preset rs2b2t"),
+            "{alias_err}"
+        );
+
+        let custom_err = without_beta.resolve("offline-fixture").unwrap_err();
+        assert_eq!(
+            custom_err,
+            "unknown server profile \"offline-fixture\" in the durable server roster"
+        );
     }
 }

@@ -12,19 +12,24 @@ It seeds shipped defaults only when no SQL roster, `servers.json`, or
 `worlds.json` exists.
 
 LocalState then owns the roster. A changed or reappeared legacy file produces
-one persistent notice per root, not another import. Import preserves entries
-and world order. Shipped presets stay separate from the saved roster: existing
-roots never overwrite or revive removed rows on startup, and can add new
-shipped presets through the Add command.
+one persistent notice per root, not another import. Import preserves existing
+entries and world order.
+
+Startup appends unseen shipped presets once on existing roots. This runs during
+legacy import and on existing SQLite rosters. Colliding names, vaults, S8
+bindings, or capacity limits skip cleanly without overwriting existing rows.
+Removing a shipped preset marks it seen so restart never revives it. Re-add
+removed presets anytime through the Add command or Servers UI.
 
 Edit the saved roster through the shared S9e editor:
 - CLI / headless: `state servers show [--json]`, `state servers add --preset <name>`,
   `state servers add --name ...`, `state servers edit <target> ...`, and
   `state servers remove <target>` (on `host-play`, `panel-play`, or `tui-play`).
-  `state servers show` makes no roster edits (on an uninitialized root it runs
-  the one-time legacy import or default seed first). Mutating CLI commands take
-  the exclusive maintenance root-use lease and refuse while another process uses
-  the root; stop the running app or use the in-app editor.
+  `state servers show` makes no edits to saved rows. On an uninitialized or
+  upgraded root it first runs the one-time import, default seed, or preset
+  introduction. Mutating CLI commands take the exclusive maintenance root-use
+  lease and refuse while another process uses the root. Stop the running app
+  or use the in-app editor instead.
 - Panel and TUI: the **Servers** window in `panel-play` and the **Servers**
   overlay (`S` or command palette) in `tui-play` submit the same non-blocking
   mutations through the shared editor.
@@ -45,8 +50,9 @@ can have mode `0664`. Import refuses files that other accounts can change.
 Run `chmod 600 ~/.274bot/servers.json`, then restart. This changes permissions
 only. Do not edit the file to update an imported roster.
 
-The table shows the shipped presets (seeded on a fresh root, or added via
-`state servers add --preset <name>` / the Servers UI on an existing root):
+The table shows the shipped presets. Fresh roots seed all of them. Existing
+roots auto-add brand-new presets once, and removed presets can be re-added via
+`state servers add --preset <name>` or the Servers UI:
 
 | Profile | Revision | Transport | Default game | Default assets | Default vault |
 | --- | --- | --- | --- | --- | --- |
@@ -72,8 +78,10 @@ on WSS profiles.
 Public play uses the `rs2b2t` roster, with w1, w2 and w3 bundled by default.
 The shared cache is prepared from the first world, trying the
 next if its asset server is unreachable; `~/.274bot/unpack-289` remains shared.
-Valid schema-1 legacy rosters import unchanged, including two-world and custom
-rosters. Import does not append World 3 or other shipped presets.
+Valid schema-1 legacy rosters preserve existing entries and world order,
+including two-world `rs2b2t` rosters without appending World 3. Unseen shipped
+presets append once when they do not collide with existing profiles or vault
+bindings.
 Each account can select `auto` or a listed world in the panel Profiles editor.
 An auto account moves to the next listed world when login says it is full,
 waiting after all worlds report full; pinned accounts stay put. Panel and TUI
