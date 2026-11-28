@@ -1022,6 +1022,69 @@ fn transitions_report_each_change_once() {
     );
 }
 
+/// The first ingame/scene 2 of a stream logs at Info; the region rebuilds
+/// after it (the producer gate drops to scene 1 and back on the same
+/// stream) log at Debug; a relog's new stream is Info again.
+#[test]
+fn region_rebuilds_log_ingame_and_scene_at_debug_but_a_new_stream_at_info() {
+    let name = "region-rebuild-levels";
+    let mut s = session(name, &[(name, 1, false)]);
+    let mut surface = Recorder::default();
+    s.load(name, &mut surface);
+    push_status(&s, row(name));
+    s.poll();
+    let set = |s: &OperatorSession<u32>, ingame: bool, scene_state: i32, stream_epoch: u32| {
+        let play = s.play().unwrap();
+        let mut rows = play.statuses.lock().unwrap();
+        rows[0].connected = true;
+        rows[0].ingame = ingame;
+        rows[0].scene_state = scene_state;
+        rows[0].stream_epoch = stream_epoch;
+    };
+    let lines = |name: &str| {
+        slot_log(name)
+            .into_iter()
+            .filter(|(_, _, text)| text == "ingame" || text.starts_with("scene "))
+            .map(|(_, level, text)| (level, text))
+            .collect::<Vec<_>>()
+    };
+    set(&s, false, 1, 1);
+    s.poll();
+    set(&s, true, 2, 1);
+    s.poll();
+    // Two region rebuilds on the same stream.
+    for _ in 0..2 {
+        set(&s, false, 1, 1);
+        s.poll();
+        set(&s, true, 2, 1);
+        s.poll();
+    }
+    // A relog restarts the stream.
+    set(&s, false, 0, 2);
+    s.poll();
+    set(&s, true, 2, 2);
+    s.poll();
+    let info = |text: &str| (Level::Info, text.to_string());
+    let debug = |text: &str| (Level::Debug, text.to_string());
+    assert_eq!(
+        lines(name),
+        [
+            info("scene 1"),
+            info("ingame"),
+            info("scene 2"),
+            debug("scene 1"),
+            debug("ingame"),
+            debug("scene 2"),
+            debug("scene 1"),
+            debug("ingame"),
+            debug("scene 2"),
+            info("scene 0"),
+            info("ingame"),
+            info("scene 2"),
+        ]
+    );
+}
+
 /// Rows of `slot`'s ring in the shared store (tests use unique slot names:
 /// the store is process-wide).
 fn slot_log(slot: &str) -> Vec<(Source, Level, String)> {

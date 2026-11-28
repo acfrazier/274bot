@@ -1,8 +1,8 @@
 //! design-bank-snapshot §7 S5: the host BankBudget planner reads the
 //! account's bank memory ([`nav_planner::bank_fetch::BankRows`]), not the open
-//! bank. A closed bank with a `Session` memory still plans; a `Session` or
-//! `Unknown` shortage is `NoPath` in place; a `Hint` shortage costs exactly
-//! one verifying trip that the open bank settles.
+//! bank. A closed bank with a `Session` memory still plans; a `Session`
+//! shortage is `NoPath` in place; a `Hint` or never-observed `Unknown`
+//! shortage costs exactly one verifying trip that the open bank settles.
 use super::*;
 use api::bank_memory::{BankMemory, Origin};
 use nav_planner::bank_fetch::{nearest_bank_access, BankStep};
@@ -153,9 +153,10 @@ fn a_closed_bank_with_a_session_memory_plans_the_walk_to_session() {
         ])
     );
 
-    // The same closed bank with no memory is today's verdict.
+    // The same closed bank with no memory cannot refute the knife: it plans
+    // the one verifying trip.
     let arms: WalkArms = Arc::new(crate::SharedMutex::new(HashMap::new()));
-    assert!(arm_walk_on(
+    arm_walk_on(
         &world,
         origin_tile(),
         far_side(),
@@ -166,17 +167,28 @@ fn a_closed_bank_with_a_session_memory_plans_the_walk_to_session() {
         &arms,
         Some("alice"),
     )
-    .is_err());
-    assert_eq!(session_steps(&arms, "alice"), None);
+    .expect("an Unknown memory plans the verifying trip");
+    assert_eq!(
+        session_steps(&arms, "alice"),
+        Some(vec![
+            access_walk(&world),
+            BankStep::Open,
+            BankStep::Withdraw {
+                id: KNIFE,
+                count: 1
+            },
+            BankStep::Wear { id: KNIFE },
+        ])
+    );
 }
 
 /// Manual WalkTo with fetch on over a 10-coin toll the memory lacks:
-/// `Unknown` and `Session` are `NoPath` in place with no session armed; a
-/// `Hint` arms Walk/Open/Withdraw/Close, the open bank (which holds no
-/// coins) refuses the Withdraw and the session aborts, and the next arm
+/// `Session` is `NoPath` in place with no session armed; an `Unknown` or a
+/// `Hint` memory arms Walk/Open/Withdraw/Close, the open bank (which holds
+/// no coins) refuses the Withdraw and the session aborts, and the next arm
 /// on the now-`Session` rows is `NoPath` — one trip (H1).
 #[test]
-fn a_toll_the_memory_lacks_is_no_path_unless_the_memory_is_a_hint() {
+fn a_toll_the_memory_lacks_is_no_path_only_for_a_session_memory() {
     let world = toll_world(COINS, 10);
     let (_, closed) = fixture(0, 0, false);
     let state = WorldState::from_snapshot(&closed);
@@ -194,28 +206,31 @@ fn a_toll_the_memory_lacks_is_no_path_unless_the_memory_is_a_hint() {
         )
     };
 
-    for bank in [BankRows::default(), BankRows::of(&session_memory())] {
-        let arms: WalkArms = Arc::new(crate::SharedMutex::new(HashMap::new()));
-        assert!(arm(&bank, &arms).is_err(), "{:?} is NoPath", bank.origin);
-        assert_eq!(session_steps(&arms, "alice"), None, "no session armed");
-    }
+    let arms: WalkArms = Arc::new(crate::SharedMutex::new(HashMap::new()));
+    assert!(
+        arm(&BankRows::of(&session_memory()), &arms).is_err(),
+        "Session is NoPath"
+    );
+    assert_eq!(session_steps(&arms, "alice"), None, "no session armed");
+
+    let walk = access_walk(&world);
+    let trip = vec![
+        walk.clone(),
+        BankStep::Open,
+        BankStep::Withdraw {
+            id: COINS,
+            count: 10,
+        },
+        BankStep::Close,
+    ];
+    let arms: WalkArms = Arc::new(crate::SharedMutex::new(HashMap::new()));
+    arm(&BankRows::default(), &arms).expect("an Unknown shortage plans the verifying trip");
+    assert_eq!(session_steps(&arms, "alice"), Some(trip.clone()));
 
     let mut memory = hint_memory();
     let arms: WalkArms = Arc::new(crate::SharedMutex::new(HashMap::new()));
     arm(&BankRows::of(&memory), &arms).expect("a Hint shortage plans the verifying trip");
-    let walk = access_walk(&world);
-    assert_eq!(
-        session_steps(&arms, "alice"),
-        Some(vec![
-            walk.clone(),
-            BankStep::Open,
-            BankStep::Withdraw {
-                id: COINS,
-                count: 10
-            },
-            BankStep::Close,
-        ])
-    );
+    assert_eq!(session_steps(&arms, "alice"), Some(trip));
 
     // The player is at the access tile and the fixture bank is open without
     // coins. The same pump settles Walk/Open, then truthfully refuses Withdraw.
@@ -398,9 +413,10 @@ fn a_script_walk_plans_from_the_slot_memory_with_the_bank_closed() {
 }
 
 /// `route_inspect_bank_planned` (§5): a compat inspect with the bank closed
-/// and a known memory plans the bank session.
+/// plans the bank session from a known memory, and the one verifying trip
+/// from an `Unknown` one.
 #[test]
-fn a_compat_inspect_with_a_closed_bank_and_a_known_memory_is_bank_planned() {
+fn a_compat_inspect_with_a_closed_bank_is_bank_planned() {
     let world = Some(Arc::new(knife_nav_world(KNIFE)));
     let (mut client, closed) = fixture(0, 0, false);
     let state = WorldState::from_snapshot(&closed);
@@ -461,10 +477,10 @@ fn a_compat_inspect_with_a_closed_bank_and_a_known_memory_is_bank_planned() {
         }
     };
     let unknown = inspect(&mut client, &RwLock::new(BankMemory::default()), 501);
+    assert!(unknown.ok, "{}", unknown.reason);
     assert!(
-        !unknown.ok && !unknown.bank_planned,
-        "an Unknown memory has nothing to plan from: {}",
-        unknown.reason
+        unknown.bank_planned,
+        "an Unknown memory plans the one verifying trip"
     );
     let known = inspect(&mut client, &RwLock::new(session_memory()), 502);
     assert!(known.ok, "{}", known.reason);
@@ -698,9 +714,10 @@ fn toll_trip(world: &NavWorld) -> Vec<BankStep> {
 /// and a hint that holds no coins or too few, every goal around the solid
 /// `(4, 4)` is behind the 10-coin toll; the goal-set diagnosis is overlaid
 /// on the hint, so the search reaches a goal and plans the one verifying
-/// trip, and the post-session route goes to that goal. The same rows as a
-/// `Session` or `Unknown` memory stay `NoPath` in place.
-fn assert_one_trip_only_for_a_hint(arrival: nav_planner::arrival::ArrivalKind) {
+/// trip, and the post-session route goes to that goal. A never-observed
+/// `Unknown` memory (no rows) plans the same trip. The same rows as a
+/// `Session` memory stay `NoPath` in place.
+fn assert_one_trip_unless_session(arrival: nav_planner::arrival::ArrivalKind) {
     let world = Arc::new(solid_toll_world());
     let (_, closed) = solid_fixture();
     let state = WorldState::from_snapshot(&closed);
@@ -733,15 +750,14 @@ fn assert_one_trip_only_for_a_hint(arrival: nav_planner::arrival::ArrivalKind) {
         compat_tile_intent: false,
         completion: Default::default(),
     };
-    for rows in [&[][..], &[(KNIFE, 20)][..], &[(COINS, 3)][..]] {
-        let (outcome, targets) = request(Origin::Hint, rows).drive_route_job_for_test();
+    let assert_trip = |outcome: RouteOutcome, targets: &[WorldTile], label: &str| {
         let RouteOutcome::BankSession { pending, route } = outcome else {
-            panic!("{arrival:?} with Hint rows {rows:?}: no verifying trip");
+            panic!("{label}: no verifying trip");
         };
         assert_eq!(
             pending.steps.iter().cloned().collect::<Vec<_>>(),
             toll_trip(&world),
-            "{arrival:?} with Hint rows {rows:?}"
+            "{label}"
         );
         assert!(targets.contains(&pending.dest), "{:?}", pending.dest);
         assert_eq!(pending.final_route.destination(), pending.dest);
@@ -753,34 +769,46 @@ fn assert_one_trip_only_for_a_hint(arrival: nav_planner::arrival::ArrivalKind) {
             WorldTile { x, z, level },
             "production publishes the bank-access route before the final route"
         );
-        for bank_origin in [Origin::Session, Origin::Unknown] {
-            assert!(
-                matches!(
-                    request(bank_origin, rows).drive_route_job_for_test().0,
-                    RouteOutcome::NoPath
-                ),
-                "{arrival:?} with {bank_origin:?} rows {rows:?} is NoPath in place"
-            );
-        }
+    };
+    for rows in [&[][..], &[(KNIFE, 20)][..], &[(COINS, 3)][..]] {
+        let (outcome, targets) = request(Origin::Hint, rows).drive_route_job_for_test();
+        assert_trip(
+            outcome,
+            &targets,
+            &format!("{arrival:?} with Hint rows {rows:?}"),
+        );
+        assert!(
+            matches!(
+                request(Origin::Session, rows).drive_route_job_for_test().0,
+                RouteOutcome::NoPath
+            ),
+            "{arrival:?} with Session rows {rows:?} is NoPath in place"
+        );
     }
+    let (outcome, targets) = request(Origin::Unknown, &[]).drive_route_job_for_test();
+    assert_trip(
+        outcome,
+        &targets,
+        &format!("{arrival:?} with an Unknown bank"),
+    );
 }
 
 #[test]
-fn a_solid_radius_walk_plans_the_trip_a_hint_lacks_the_toll_for() {
-    assert_one_trip_only_for_a_hint(nav_planner::arrival::ArrivalKind::Reach);
+fn a_solid_radius_walk_plans_the_trip_a_hint_or_unknown_bank_lacks_the_toll_for() {
+    assert_one_trip_unless_session(nav_planner::arrival::ArrivalKind::Reach);
 }
 
 #[test]
-fn an_area_walk_plans_the_trip_a_hint_lacks_the_toll_for() {
-    assert_one_trip_only_for_a_hint(nav_planner::arrival::ArrivalKind::Area);
+fn an_area_walk_plans_the_trip_a_hint_or_unknown_bank_lacks_the_toll_for() {
+    assert_one_trip_unless_session(nav_planner::arrival::ArrivalKind::Area);
 }
 
 /// The enabled compat dispatch (`walk-near`, radius 1, fetch on) to a solid
-/// tile with the bank closed: a `Hint` memory without coins latches the one
-/// verifying trip; a `Session` memory without coins and no memory at all
-/// end the walk failed, with no session.
+/// tile with the bank closed: a `Hint` memory without coins and no memory
+/// at all latch the one verifying trip; a `Session` memory without coins
+/// ends the walk failed, with no session.
 #[test]
-fn a_compat_walk_near_a_solid_tile_plans_the_hint_trip_with_the_bank_closed() {
+fn a_compat_walk_near_a_solid_tile_plans_the_verifying_trip_with_the_bank_closed() {
     let world = Some(Arc::new(solid_toll_world()));
     let (mut client, closed) = solid_fixture();
     let state = WorldState::from_snapshot(&closed);
@@ -843,7 +871,11 @@ fn a_compat_walk_near_a_solid_tile_plans_the_hint_trip_with_the_bank_closed() {
         (None, true),
         "Session is NoPath in place"
     );
-    assert_eq!(walk(None), (None, true), "Unknown is NoPath in place");
+    assert_eq!(
+        walk(None),
+        (Some(toll_trip(world.as_ref().unwrap())), false),
+        "an Unknown bank plans the one trip"
+    );
 }
 
 /// S2b's manual WalkTo admission as the routing tests use it (no zones).

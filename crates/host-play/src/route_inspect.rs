@@ -15,7 +15,9 @@ use api::work::{
 use client::config::Cache;
 #[cfg(test)]
 use nav_planner::bank_fetch::{plan_bank_fetch, planning_rows, BankFetchError, BankStep};
-use nav_planner::bank_fetch::{BankFetchCursor, BankFetchPlan, BankRows, PlanningRowsCursor};
+use nav_planner::bank_fetch::{
+    verifies_by_trip, BankFetchCursor, BankFetchPlan, BankRows, PlanningRowsCursor,
+};
 #[cfg(test)]
 use nav_planner::router::{
     find_missing_item_reqs_with_avoid, find_missing_item_reqs_with_avoid_bounded, find_with_avoid,
@@ -386,21 +388,21 @@ impl InspectSubmission {
         add_bytes(&mut input_bytes, std::mem::size_of::<InspectJobPhase>())
             .ok_or(InspectJobError::ChargeOverflow)?;
 
-        let planning_peak_bytes =
-            if capture.opts.allow_bank_fetch && capture.bank_origin == Origin::Hint {
-                PlanningRowsCursor::heap_bound(capture.bank.len(), plan_item_rows)
-                    .ok_or(InspectJobError::ChargeOverflow)?
-            } else {
-                0
-            };
-        let planning_rows_bytes =
-            if capture.opts.allow_bank_fetch && capture.bank_origin == Origin::Hint {
-                PlanningRowsCursor::rows_heap_bound(capture.bank.len(), plan_item_rows)
-                    .ok_or(InspectJobError::ChargeOverflow)?
-            } else {
-                0
-            };
-        let bank_rows = if capture.bank_origin == Origin::Hint {
+        // A `Hint` or `Unknown` bank plans over the verifying overlay.
+        let verifying = verifies_by_trip(capture.bank_origin);
+        let planning_peak_bytes = if capture.opts.allow_bank_fetch && verifying {
+            PlanningRowsCursor::heap_bound(capture.bank.len(), plan_item_rows)
+                .ok_or(InspectJobError::ChargeOverflow)?
+        } else {
+            0
+        };
+        let planning_rows_bytes = if capture.opts.allow_bank_fetch && verifying {
+            PlanningRowsCursor::rows_heap_bound(capture.bank.len(), plan_item_rows)
+                .ok_or(InspectJobError::ChargeOverflow)?
+        } else {
+            0
+        };
+        let bank_rows = if verifying {
             capture
                 .bank
                 .len()
@@ -1300,16 +1302,16 @@ impl InspectJob {
                 }
             }
             (InspectSearchPurpose::Missing, SearchOutcome::MissingItemReqs(Some(missing))) => {
-                let (hint_bank, bank_rows, stand_rows) = {
+                let (verifying, bank_rows, stand_rows) = {
                     let capture = self.capture_ref();
                     (
-                        capture.bank_origin == Origin::Hint,
+                        verifies_by_trip(capture.bank_origin),
                         capture.bank.len(),
                         capture.world.banks().len(),
                     )
                 };
                 let plan_item_rows = self.preflights.max_plan_item_rows;
-                if hint_bank {
+                if verifying {
                     let cursor = PlanningRowsCursor::with_limits(bank_rows, plan_item_rows)
                         .ok_or(InspectJobError::ChargeOverflow)?;
                     self.phase = InspectJobPhase::PlanningRows { missing, cursor };
