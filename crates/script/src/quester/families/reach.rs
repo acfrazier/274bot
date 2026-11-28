@@ -508,7 +508,6 @@ impl Reach {
         Ok(HoldResume::Kept("no Reach request needs resuming"))
     }
 
-
     fn poll_ground(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<bool, ActionError>> {
         let Some(attempt) = self.ground_attempt.as_mut() else {
             return Poll::Ready(Ok(false));
@@ -713,7 +712,7 @@ impl Reach {
                 };
                 let mut selected = None;
                 let mut before = 0;
-                for item in &inventory.value {
+                for item in inventory.value {
                     if item.def.id != *id {
                         continue;
                     }
@@ -1823,7 +1822,7 @@ mod tests {
     use crate::native::{ActionHandle, HostEffect};
     use crate::quester::families::tests::{
         def, host_accepts, host_drops_queued_work, host_takes_queued_work, local_player,
-        post_walk_receipt, with_tick, with_tick_budget, with_tick_snapshots,
+        post_walk_receipt, with_tick, with_tick_budget_reach, with_tick_snapshots,
     };
     use api::snapshot::{
         GameSnapshot, GroundItemView, ItemActionFamily, ItemContainer, ItemView, LocLayer, LocView,
@@ -2015,10 +2014,7 @@ mod tests {
         ledger: &mut Option<Box<ledger::Ledger>>,
         budget: &mut TickBudget,
     ) -> ActionHandle<M> {
-        with_tick_budget(snapshot, ledger, budget, 1, |tick| {
-            if let Some(reach) = reach {
-                tick.cx.snapshot = tick.cx.snapshot.with_reach(Some(reach));
-            }
+        with_tick_budget_reach(snapshot, reach, ledger, budget, 1, |tick| {
             tick.actions.begin::<M>(args, &mut tick.cx).unwrap()
         })
     }
@@ -2031,10 +2027,7 @@ mod tests {
         budget: &mut TickBudget,
         tick: u64,
     ) -> Poll<Result<M::Output, ActionError>> {
-        with_tick_budget(snapshot, ledger, budget, tick, |native| {
-            if let Some(reach) = reach {
-                native.cx.snapshot = native.cx.snapshot.with_reach(Some(reach));
-            }
+        with_tick_budget_reach(snapshot, reach, ledger, budget, tick, |native| {
             native.actions.poll(handle, &mut native.cx)
         })
     }
@@ -2056,7 +2049,11 @@ mod tests {
         budget: &mut TickBudget,
     ) {
         budget.hold_begin();
-        assert_eq!(host_drops_queued_work(ledger), 1, "one interaction was queued");
+        assert_eq!(
+            host_drops_queued_work(ledger),
+            1,
+            "one interaction was queued"
+        );
         budget.hold_end();
     }
 
@@ -2149,24 +2146,11 @@ mod tests {
             &mut budget,
         );
         drop_queued_interaction_for_hold(&mut ledger, &mut budget);
-        assert!(poll_with_tick(
-            &handle,
-            &after,
-            Some(&reach),
-            &mut ledger,
-            &mut budget,
-            2
-        )
-        .is_pending());
+        assert!(
+            poll_with_tick(&handle, &after, Some(&reach), &mut ledger, &mut budget, 2).is_pending()
+        );
         assert_eq!(
-            poll_with_tick(
-                &handle,
-                &after,
-                Some(&reach),
-                &mut ledger,
-                &mut budget,
-                3
-            ),
+            poll_with_tick(&handle, &after, Some(&reach), &mut ledger, &mut budget, 3),
             Poll::Ready(Ok(TakeOutcome::Picked { units: 1 }))
         );
         assert!(ledger.as_ref().unwrap().outbox.is_empty());
@@ -2224,8 +2208,7 @@ mod tests {
         let before = ground_snapshot(here, here, 0);
         let after = ground_snapshot(here, here, 1);
         let (mut ledger, mut budget) = (None, TickBudget::default());
-        let handle =
-            begin_with_tick::<Reach>(seek_args(), &before, None, &mut ledger, &mut budget);
+        let handle = begin_with_tick::<Reach>(seek_args(), &before, None, &mut ledger, &mut budget);
         drop_queued_interaction_for_hold(&mut ledger, &mut budget);
         assert!(poll_with_tick(&handle, &after, None, &mut ledger, &mut budget, 2).is_pending());
         assert_eq!(
@@ -2269,7 +2252,6 @@ mod tests {
         let here = tile(3216, 3216);
         assert_dropped_reach_reissues(seek_args(), &ground_snapshot(here, here, 0));
     }
-
 
     #[test]
     fn wait_door_does_not_walk_from_scene_entry_evidence() {

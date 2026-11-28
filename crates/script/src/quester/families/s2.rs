@@ -877,7 +877,19 @@ impl StepRun for MakeRun {
                     .snapshot()
                     .local_player()
                     .map(|player| player.value.player.network);
-                if !here.is_some_and(|here| reach::within(here, trigger.anchor, 6)) {
+                let pick = reach::choose_loc(
+                    &cx.tick.cx,
+                    Some(trigger.loc_id),
+                    None,
+                    trigger.op.as_deref(),
+                    reach::Area::new(Some(trigger.anchor), reach::PROBE_RADIUS),
+                    None,
+                    &reach::Avoid::default(),
+                );
+                let locally_reachable = pick.reachable().is_some();
+                if !locally_reachable
+                    && !here.is_some_and(|here| reach::within(here, trigger.anchor, 6))
+                {
                     self.small_handle = Some(MakeSmallHandle::Walk(std::task::ready!(
                         begin_approach_walk(
                             &mut self.retry,
@@ -887,39 +899,14 @@ impl StepRun for MakeRun {
                     )?));
                     return Poll::Pending;
                 }
-                let loc = {
-                    let snapshot = cx.tick.cx.snapshot();
-                    snapshot.locs().and_then(|locs| {
-                        locs.value
-                            .iter()
-                            .filter(|loc| {
-                                loc.id == trigger.loc_id
-                                    && reach::within(trigger.anchor, loc.tile, reach::PROBE_RADIUS)
-                            })
-                            .min_by_key(|loc| {
-                                let dx =
-                                    (i64::from(loc.tile.x) - i64::from(trigger.anchor.x)).abs();
-                                let dz =
-                                    (i64::from(loc.tile.z) - i64::from(trigger.anchor.z)).abs();
-                                dx.max(dz)
-                            })
-                            .cloned()
-                    })
-                };
-                let Some(loc) = loc else {
+                let Some(loc) = pick.any() else {
                     return Poll::Pending;
                 };
-                if !reach::loc_arrived(&cx.tick.cx, &loc) {
-                    let here = cx
-                        .tick
-                        .cx
-                        .snapshot()
-                        .local_player()
-                        .map(|player| player.value.player.network);
+                if super::loc_needs_approach(&cx.tick.cx, loc, locally_reachable) {
                     self.small_handle = Some(MakeSmallHandle::Walk(std::task::ready!(
                         begin_approach_walk(
                             &mut self.retry,
-                            reach::loc_walk_request(&loc, here, cx.required_after),
+                            reach::loc_walk_request(loc, here, cx.required_after),
                             cx,
                         )
                     )?));
@@ -946,7 +933,7 @@ impl StepRun for MakeRun {
                     ))?);
                 } else {
                     let request =
-                        make_use_on_request(&trigger, &loc, self.request.menu_id, &cx.tick.cx)?;
+                        make_use_on_request(&trigger, loc, self.request.menu_id, &cx.tick.cx)?;
                     self.small_handle = Some(MakeSmallHandle::UseOn(std::task::ready!(
                         crate::native::defer_budget(
                             cx.tick
@@ -1333,12 +1320,7 @@ impl LoadoutPlan {
                     .iter()
                     .map(|name| resolve(name))
                     .collect::<Result<Vec<_>, _>>()?;
-                // Tier resolution from `Stock` (design-bank-snapshot §4 F4):
-                // a legal tier already carried needs no bank action; else the
-                // strongest tier the memory banks is a plain `Withdraw`; only
-                // an `Unknown`/`Hint` bank with no banked tier falls back to
-                // `WithdrawAny` at the open table (a `Session` bank with none
-                // is refused in place by the run, D4).
+                // Only a session observation fixes a tier before the bank opens.
                 let carried = items
                     .iter()
                     .any(|item| stock.has(item.id, 1) == Truth::True);
@@ -1346,6 +1328,7 @@ impl LoadoutPlan {
                     if let Some(banked) = items
                         .iter()
                         .find(|item| stock.bank_has(item.id, 1) == Truth::True)
+                        .filter(|_| stock.banked_origin() == Origin::Session)
                     {
                         bank_actions.push(BankAction::Withdraw {
                             item: banked.clone(),

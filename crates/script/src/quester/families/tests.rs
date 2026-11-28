@@ -557,6 +557,25 @@ pub(crate) fn with_tick_budget<R>(
     with_tick_budget_output(snapshot, ledger, budget, tick, &mut Output, f)
 }
 
+pub(crate) fn with_tick_budget_reach<R>(
+    snapshot: &GameSnapshot,
+    reach: Option<&api::query::ReachQueryView>,
+    ledger: &mut Option<Box<ledger::Ledger>>,
+    budget: &mut ledger::TickBudget,
+    tick: u64,
+    f: impl FnOnce(&mut NativeTick<'_>) -> R,
+) -> R {
+    with_tick_retained_reach_output(
+        snapshot,
+        ledger,
+        budget,
+        (&mut RetainedMemory::default(), None, reach),
+        tick,
+        &mut Output,
+        f,
+    )
+}
+
 pub(crate) fn with_tick_budget_output<R>(
     snapshot: &GameSnapshot,
     ledger: &mut Option<Box<ledger::Ledger>>,
@@ -585,6 +604,30 @@ pub(crate) fn with_tick_retained_output<R>(
     ledger: &mut Option<Box<ledger::Ledger>>,
     budget: &mut ledger::TickBudget,
     (retained, state): (&mut RetainedMemory, Option<&crate::local_state::SlotState>),
+    tick: u64,
+    output: &mut dyn NativeOutput,
+    f: impl FnOnce(&mut NativeTick<'_>) -> R,
+) -> R {
+    with_tick_retained_reach_output(
+        snapshot,
+        ledger,
+        budget,
+        (retained, state, None),
+        tick,
+        output,
+        f,
+    )
+}
+
+fn with_tick_retained_reach_output<R>(
+    snapshot: &GameSnapshot,
+    ledger: &mut Option<Box<ledger::Ledger>>,
+    budget: &mut ledger::TickBudget,
+    (retained, state, reach): (
+        &mut RetainedMemory,
+        Option<&crate::local_state::SlotState>,
+        Option<&api::query::ReachQueryView>,
+    ),
     tick: u64,
     output: &mut dyn NativeOutput,
     f: impl FnOnce(&mut NativeTick<'_>) -> R,
@@ -622,7 +665,7 @@ pub(crate) fn with_tick_retained_output<R>(
             shop_keepers: None,
             wilderness: None,
             revision: ClientRevision::R289,
-            snapshot: SnapshotView::new(Some(snapshot), evidence),
+            snapshot: SnapshotView::new(Some(snapshot), evidence).with_reach(reach),
             retained,
             action_id: 0,
             active_now: Duration::from_millis(tick * 600),
@@ -3349,6 +3392,7 @@ fn interact_false_is_failure_not_success() {
         scene_activity_observed: false,
         scene_in_range_at_acceptance: false,
         until: None,
+        until_progress: None,
         target_tile: None,
         reachable_only: false,
         round_pick: None,
@@ -8288,6 +8332,7 @@ fn use_on_walk_user_input_blocks_before_interaction() {
         dialogue_completed: false,
         accepted_tick: None,
         scene_activity_observed: false,
+        scene_in_range_at_dispatch: false,
         scene_in_range_at_acceptance: false,
         avoid: reach::Avoid::default(),
         chase: None,

@@ -78,6 +78,56 @@ fn begin_approach_walk(
     }
 }
 
+fn loc_needs_approach(
+    cx: &crate::native::ActionContext<'_>,
+    loc: &api::snapshot::LocView,
+    locally_reachable: bool,
+) -> bool {
+    if reach::loc_arrived(cx, loc) {
+        return false;
+    }
+    // A footprint flood does not prove the client's straight-wall facing rule.
+    if !locally_reachable || (loc.layer == api::snapshot::LocLayer::Wall && loc.shape == 0) {
+        return true;
+    }
+    if loc.force_approach == 0 {
+        return false;
+    }
+    let snapshot = cx.snapshot();
+    let Some(view) = snapshot.reach() else {
+        return true;
+    };
+    let can_stand = |stand| {
+        snapshot.walk_loc_arrived(stand, loc.tile, 1, loc.id)
+            && view.value.can_reach(
+                stand,
+                &api::query::SceneReachOptions {
+                    max_steps: None,
+                    adjacent_ok: false,
+                },
+            )
+    };
+    let width = loc.footprint_width.max(1);
+    let length = loc.footprint_length.max(1);
+    !(0..width).any(|dx| {
+        [loc.tile.z - 1, loc.tile.z + length].into_iter().any(|z| {
+            can_stand(WorldTile {
+                x: loc.tile.x + dx,
+                z,
+                level: loc.tile.level,
+            })
+        })
+    }) && !(0..length).any(|dz| {
+        [loc.tile.x - 1, loc.tile.x + width].into_iter().any(|x| {
+            can_stand(WorldTile {
+                x,
+                z: loc.tile.z + dz,
+                level: loc.tile.level,
+            })
+        })
+    })
+}
+
 pub fn handlers() -> &'static [super::compile::StepHandler] {
     static HANDLERS: &[super::compile::StepHandler] = &[
         super::compile::StepHandler {
@@ -1490,6 +1540,7 @@ fn compile_dialogue_options(
         chat_only: false,
         gap_ticks: args.gap_ticks,
         first_page_allowance_ticks: None,
+        local_approach: false,
     })
 }
 
@@ -1733,7 +1784,10 @@ impl StepRun for TalkRun {
                     .map(|player| player.value.player.network);
                 let near =
                     here.is_some_and(|here| reach::within(here, tile, i32::from(self.leash)));
-                if !near && !self.open_page {
+                let locally_reachable = !near
+                    && matches!(&self.target, dialogue::DialogueTarget::Npc { id, .. }
+                        if dialogue::locally_reachable(&cx.tick.cx, *id));
+                if !near && !locally_reachable && !self.open_page {
                     if self.walk_retry.waiting_for_next_tick(now_tick) {
                         return Poll::Pending;
                     }
@@ -1753,7 +1807,10 @@ impl StepRun for TalkRun {
                 cx.tick.actions.begin::<dialogue::Dialogue>(
                     dialogue::DialogueArgs {
                         target: self.target.clone(),
-                        options: self.options.clone(),
+                        options: dialogue::DialogueOptions {
+                            local_approach: true,
+                            ..self.options.clone()
+                        },
                     },
                     &mut cx.tick.cx,
                 ),
@@ -2128,6 +2185,7 @@ pub(crate) struct InteractRun {
     /// click was chosen or when its receipt was read.
     scene_in_range_at_acceptance: bool,
     until: Option<(i32, i32)>,
+    until_progress: Option<i32>,
     wait_until: Option<Arc<dyn PredicatePlan>>,
     /// Authored exact loc tile; `None` makes the target fungible.
     target_tile: Option<WorldTile>,
@@ -2172,6 +2230,7 @@ impl InteractRun {
             scene_activity_observed: false,
             scene_in_range_at_acceptance: false,
             until,
+            until_progress: None,
             wait_until: plan.wait_until.clone(),
             target_tile: plan.target_tile,
             reachable_only: plan.reachable_only,
@@ -2420,6 +2479,26 @@ impl InteractRun {
         }
     }
 
+    fn note_until_progress(&mut self, cx: &crate::native::ActionContext<'_>) {
+        let Some((id, _)) = self.until else {
+            return;
+        };
+        let Some(count) = inventory_count(cx, id) else {
+            return;
+        };
+        match self.until_progress {
+            None => self.until_progress = Some(count),
+            Some(best) if count > best => {
+                self.until_progress = Some(count);
+                let now = cx.active_now();
+                if self.deadline.is_some_and(|deadline| now < deadline) {
+                    self.deadline = Some(now + self.settle_duration);
+                }
+            }
+            Some(_) => {}
+        }
+    }
+
     /// One poll. `adopt` allows one same-poll reentry after a Dialogue is
     /// begun on a live page (TICK-FIX #14, C-DIALOGUE-ADOPT).
     fn poll_round(
@@ -2428,6 +2507,7 @@ impl InteractRun {
         adopt: bool,
     ) -> Poll<Result<StepOutcome, ActionError>> {
         self.note_dialogue_progress(&cx.tick.cx);
+        self.note_until_progress(&cx.tick.cx);
         let deadline = self.deadline;
         let now = cx.tick.cx.active_now();
         let reached = self.reach.is_none() && until_reached(self.until, &cx.tick.cx);
@@ -2660,15 +2740,15 @@ impl InteractRun {
                     (
                         loc.tile,
                         request,
-                        reach::loc_arrived(&cx.tick.cx, loc),
+                        loc_needs_approach(&cx.tick.cx, loc, pick.reachable().is_some()),
                         fallback_tile,
                     )
                 });
-                if let Some((tile, request, arrived, fallback_tile)) = chosen {
+                if let Some((tile, request, needs_approach, fallback_tile)) = chosen {
                     if self.target_tile.is_none() {
                         self.round_pick = Some(tile);
                     }
-                    if !arrived {
+                    if needs_approach {
                         self.wall_fallback_tile = fallback_tile;
                         self.walk = Some(std::task::ready!(begin_approach_walk(
                             &mut self.walk_retry,
@@ -2781,6 +2861,28 @@ impl InteractRun {
             return Poll::Pending;
         }
         if let Some(handle) = &mut self.reach {
+            if until_reached(self.until, &cx.tick.cx)
+                && handle
+                    .inspect_in(&mut cx.tick.cx, |reach, cx| {
+                        let id = reach.request_id();
+                        id != 0
+                            && matches!(
+                                cx.interaction_dispatch(id),
+                                crate::native::InteractionDispatch::Unsent
+                            )
+                    })
+                    .unwrap_or(false)
+            {
+                if cx.tick.cx.after_hold() == crate::native::AfterHold::Settling {
+                    return Poll::Pending;
+                }
+                self.reach = None;
+                return Poll::Ready(Ok(StepOutcome {
+                    progress: None,
+                    evidence: cx.tick.cx.evidence(),
+                    receipt: None,
+                }));
+            }
             // An adjacent instant op can transform the target or teleport the
             // player before the receipt is read, so range is also proven on
             // the snapshot that chose the click.
@@ -3315,6 +3417,7 @@ impl StepPlan for UseOnPlan {
             dialogue_completed: false,
             accepted_tick: None,
             scene_activity_observed: false,
+            scene_in_range_at_dispatch: false,
             scene_in_range_at_acceptance: false,
             avoid: reach::Avoid::default(),
             chase: None,
@@ -3365,6 +3468,7 @@ struct UseOnRun {
     dialogue_completed: bool,
     accepted_tick: Option<u64>,
     scene_activity_observed: bool,
+    scene_in_range_at_dispatch: bool,
     scene_in_range_at_acceptance: bool,
     /// Targets that answered "I can't reach that!", briefly skipped.
     avoid: reach::Avoid,
@@ -3412,6 +3516,7 @@ impl UseOnRun {
         self.dialogue_completed = false;
         self.accepted_tick = None;
         self.scene_activity_observed = false;
+        self.scene_in_range_at_dispatch = false;
         self.scene_in_range_at_acceptance = false;
         self.walk_retry.reset();
         self.dispatched = None;
@@ -3786,7 +3891,7 @@ impl UseOnRun {
         let mut dispatched = None;
         match self.kind.as_ref() {
             "loc" => {
-                let Some(loc) = reach::choose_loc(
+                let pick = reach::choose_loc(
                     &cx.tick.cx,
                     Some(self.target_id),
                     None,
@@ -3794,13 +3899,13 @@ impl UseOnRun {
                     self.area(),
                     self.target_tile,
                     avoid,
-                )
-                .any() else {
+                );
+                let Some(loc) = pick.any() else {
                     return Err(Poll::Pending);
                 };
                 if self.tile.is_some() || reach::loc_walk_id(loc).is_some() {
                     self.target_tile = Some(loc.tile);
-                    if !reach::loc_arrived(&cx.tick.cx, loc) {
+                    if loc_needs_approach(&cx.tick.cx, loc, pick.reachable().is_some()) {
                         // Defer the anchored loc deadline until its first legal stand.
                         if self.tile.is_some() && !self.anchored_stand_arrived {
                             self.deadline = None;
@@ -4033,6 +4138,23 @@ impl UseOnRun {
         self.dialogue_started = None;
         self.accepted_tick = None;
         self.scene_activity_observed = false;
+        self.scene_in_range_at_dispatch = if self.kind.as_ref() == "npc" {
+            self.npc_ids.as_ref().map_or_else(
+                || npc_within_interaction_range(&cx.tick.cx, self.target_id, None, self.radius),
+                |ids| {
+                    ids.iter()
+                        .any(|id| npc_within_interaction_range(&cx.tick.cx, *id, None, self.radius))
+                },
+            )
+        } else {
+            use_on_target_within_interaction_range(
+                &cx.tick.cx,
+                &self.kind,
+                self.target_id,
+                self.radius,
+                self.target_tile,
+            )
+        };
         self.scene_in_range_at_acceptance = false;
         self.dispatched = target.dispatched;
         UseOnLoopStep::Return(Poll::Pending)
@@ -4075,31 +4197,37 @@ impl UseOnRun {
             Poll::Ready(Ok(UseOnDispatch::Accepted { chat_since })) => {
                 self.accepted = true;
                 self.accepted_tick = Some(cx.tick.cx.evidence().tick);
-                self.scene_in_range_at_acceptance = if self.kind.as_ref() == "npc" {
-                    self.npc_ids.as_ref().map_or_else(
-                        || {
-                            npc_within_interaction_range(
-                                &cx.tick.cx,
-                                self.target_id,
-                                None,
-                                self.radius,
-                            )
-                        },
-                        |ids| {
-                            ids.iter().any(|id| {
-                                npc_within_interaction_range(&cx.tick.cx, *id, None, self.radius)
-                            })
-                        },
-                    )
-                } else {
-                    use_on_target_within_interaction_range(
-                        &cx.tick.cx,
-                        &self.kind,
-                        self.target_id,
-                        self.radius,
-                        self.target_tile,
-                    )
-                };
+                self.scene_in_range_at_acceptance = self.scene_in_range_at_dispatch
+                    || if self.kind.as_ref() == "npc" {
+                        self.npc_ids.as_ref().map_or_else(
+                            || {
+                                npc_within_interaction_range(
+                                    &cx.tick.cx,
+                                    self.target_id,
+                                    None,
+                                    self.radius,
+                                )
+                            },
+                            |ids| {
+                                ids.iter().any(|id| {
+                                    npc_within_interaction_range(
+                                        &cx.tick.cx,
+                                        *id,
+                                        None,
+                                        self.radius,
+                                    )
+                                })
+                            },
+                        )
+                    } else {
+                        use_on_target_within_interaction_range(
+                            &cx.tick.cx,
+                            &self.kind,
+                            self.target_id,
+                            self.radius,
+                            self.target_tile,
+                        )
+                    };
                 self.chat_since = chat_since;
                 if self.until.is_some() && self.round_before.is_some() {
                     self.round_deadline =
@@ -4194,10 +4322,19 @@ impl UseOnRun {
                 "use_on attempt failed",
             )))));
         }
+        let held = |id| inventory_count(&cx.tick.cx, id);
+        let progressed = self.round_before.is_some_and(|before| {
+            self.until
+                .map(|(id, _)| id)
+                .or(self.product)
+                .and_then(held)
+                .is_some_and(|count| count > before)
+        });
         let scene_target = matches!(self.kind.as_ref(), "loc" | "npc");
         self.scene_activity_observed |=
             scene_target && player_activity_after(&cx.tick.cx, self.accepted_tick);
-        if self.default_dialogue
+        if !progressed
+            && self.default_dialogue
             && !self.dialogue_completed
             && (!fresh_idle_after(&cx.tick.cx, self.accepted_tick)
                 || (scene_target
@@ -4206,7 +4343,6 @@ impl UseOnRun {
         {
             return UseOnLoopStep::Return(Poll::Pending);
         }
-        let held = |id| inventory_count(&cx.tick.cx, id);
         if let Some(before) = self.round_before {
             let observed_id = self.until.map(|(id, _)| id).or(self.product);
             if observed_id

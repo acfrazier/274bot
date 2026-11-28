@@ -55,6 +55,7 @@ fn strict_line_rules_select_current_page_before_fixed_and_preferred_choices() {
                     chat_only: false,
                     gap_ticks: None,
                     first_page_allowance_ticks: None,
+                    local_approach: false,
                 }),
                 &mut tick.cx,
             )
@@ -2159,6 +2160,8 @@ fn use_on_omission_completes_adjacent_instant_loc_without_activity() {
         .is_pending());
         assert!(matches!(emitted(&ledger), InteractReq::UseOn { .. }));
         accept_last(&mut ledger, 3, true);
+        snapshot.seed_locs(Vec::new());
+        snapshot.seed_local_player(local_player(tile(20, 20)));
         assert!(with_tick(&snapshot, &mut ledger, 3, |tick| {
             with_step(tick, |cx| run.poll(cx))
         })
@@ -2697,50 +2700,105 @@ fn reached_until_never_skips_the_settle_deadline() {
 }
 
 #[test]
-fn use_on_until_progress_refreshes_settle_deadline_and_still_times_out_when_stalled() {
+fn operation_until_progress_refreshes_only_for_strict_inventory_high_water_marks() {
     if !api::test_support::game_data_available() {
         return;
     }
     compile_context_test(|compile| {
-        let (mut snapshot, plan, goal) = operation_fixture(compile, "use_on", None, true);
+        for (kind, timeout) in [
+            ("interact", "interact settle timeout"),
+            ("use_on", "use_on timeout"),
+        ] {
+            let (mut snapshot, plan, goal) = operation_fixture(compile, kind, None, true);
+            let mut ledger = None;
+            let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+                with_step(tick, |cx| plan.begin(cx).unwrap())
+            });
+            assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+                tick.cx.active_now = Duration::from_millis(1_000);
+                with_step(tick, |cx| run.poll(cx))
+            })
+            .is_pending());
+            accept_last(&mut ledger, 3, true);
+            let mut moving = local_player(tile(5, 5));
+            moving.player.actor.moving = true;
+            snapshot.seed_local_player(moving);
+            for (tick, now_ms, count) in [(3, 45_000, 1), (4, 80_000, 0), (5, 90_000, 1)] {
+                set_operation_count(&mut snapshot, goal, count);
+                assert!(with_tick(&snapshot, &mut ledger, tick, |tick| {
+                    tick.cx.active_now = Duration::from_millis(now_ms);
+                    with_step(tick, |cx| run.poll(cx))
+                })
+                .is_pending());
+            }
+            assert!(
+                matches!(
+                    with_tick(&snapshot, &mut ledger, 6, |tick| {
+                        tick.cx.active_now = Duration::from_millis(105_001);
+                        with_step(tick, |cx| run.poll(cx))
+                    }),
+                    Poll::Ready(Err(ActionError::Failed(reason))) if reason.as_ref() == timeout
+                ),
+                "{kind}: regaining the previous best count must not renew the inactivity window"
+            );
+        }
+    });
+}
+
+#[test]
+fn use_on_partial_instant_progress_releases_the_round_before_scene_activity() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|compile| {
+        let source = resolve_obj(compile, "bucket_empty").unwrap();
+        let product = resolve_obj(compile, "bucket_milk").unwrap();
+        let cow_id = resolve_npc(compile, "cow").unwrap();
+        let plan = compile_use_on(
+            test_args::<UseOnArgs>(serde_json::json!({
+                "item": "bucket_empty",
+                "target": {"npc": "cow"},
+                "until": {"obj": "bucket_milk", "qty": 2},
+                "radius": 12,
+                "settle_ms": 60_000
+            })),
+            compile,
+        )
+        .unwrap();
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(tile(5, 5)));
+        let mut npc = fred_npc(4, tile(9, 5));
+        npc.r#type = Some(cow_id as usize);
+        npc.name = Some("Cow".into());
+        snapshot.seed_npcs(vec![npc]);
+        snapshot.seed_inventory(vec![held(source, "Bucket", 0, 2, None)], 28);
         let mut ledger = None;
         let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
             with_step(tick, |cx| plan.begin(cx).unwrap())
         });
-        // Tick 2 at 1s arms the 60s settle window (deadline = 61s).
         assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
-            tick.cx.active_now = Duration::from_millis(1_000);
             with_step(tick, |cx| run.poll(cx))
         })
         .is_pending());
+        let first = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
         accept_last(&mut ledger, 3, true);
-        // Tick 3 at 45s observes real progress (count 0 -> 1), refreshing the
-        // settle deadline to 45s + 60s = 105s.
-        set_operation_count(&mut snapshot, goal, 1);
-        assert!(with_tick(&snapshot, &mut ledger, 3, |tick| {
-            tick.cx.active_now = Duration::from_millis(45_000);
-            with_step(tick, |cx| run.poll(cx))
-        })
-        .is_pending());
-        // Past the original 61s deadline (at 80s), the refreshed window keeps
-        // the step alive while making progress.
-        assert!(with_tick(&snapshot, &mut ledger, 4, |tick| {
-            tick.cx.active_now = Duration::from_millis(80_000);
-            with_step(tick, |cx| run.poll(cx))
-        })
-        .is_pending());
-        // Stalling past the refreshed deadline (at 105_001ms) still times out.
-        assert!(
-            matches!(
-                with_tick(&snapshot, &mut ledger, 5, |tick| {
-                    tick.cx.active_now = Duration::from_millis(105_001);
-                    with_step(tick, |cx| run.poll(cx))
-                }),
-                Poll::Ready(Err(ActionError::Failed(reason)))
-                    if reason.as_ref() == "use_on timeout"
-            ),
-            "stalled until loop must still time out after settle_ms without progress"
+        snapshot.seed_inventory(
+            vec![
+                held(source, "Bucket", 0, 1, None),
+                held(product, "Bucket of milk", 1, 1, None),
+            ],
+            28,
         );
+        assert!(with_tick(&snapshot, &mut ledger, 3, |tick| {
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        assert_ne!(
+            ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+            first,
+            "inventory progress starts the next round without waiting for movement or settle_ms"
+        );
+        assert!(matches!(emitted(&ledger), InteractReq::UseOn { .. }));
     });
 }
 
