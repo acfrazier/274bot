@@ -249,8 +249,8 @@ pub struct Definition<'a> {
     pub mapfunction: Option<u16>,
 }
 
-/// Allocation-free conservative classifier shared by local and supplement producers.
-/// The observed 289 bank symbol is 5; unfamiliar revision/category pairs stay generic.
+/// The observed 289 and 377 bank symbols are 5; revision 377's `all.loc`
+/// `[bank_store_icon]` entry uses `mapfunction=5`.
 pub fn classify_definition(
     revision: u16,
     definition: &Definition<'_>,
@@ -294,7 +294,7 @@ pub fn classify_definition(
         }
     }
     if let Some(symbol) = definition.mapfunction {
-        let kind = if revision == 289 && symbol == 5 {
+        let kind = if matches!(revision, 289 | 377) && symbol == 5 {
             PoiKind::Bank
         } else {
             PoiKind::MapSymbol { symbol }
