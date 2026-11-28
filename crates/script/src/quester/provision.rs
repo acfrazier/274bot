@@ -9,8 +9,11 @@
 //! when provisioning returns to the Path (`Ready`), parks (`Blocked`) or starts
 //! a recipe. Then the provisioner closes the bank if its own trips opened it
 //! and it is still open, because a Path step cannot act under the bank
-//! interface. It never closes a bank that was already open when its first trip
-//! began (the player's, or an earlier step's): that session is not its own.
+//! interface. The one exception is a predicate scan whose Path returns to an
+//! authored `bank` step: that step reuses the open bank, and the runner holds
+//! the lease until the step ends. It never closes a bank that was already
+//! open when its first trip began (the player's, or an earlier step's): that
+//! session is not its own.
 //!
 //! Ownership is a [`BankLease`]. It is recorded only when a frame shows the
 //! bank open after a trip of this provisioner began with the bank shut. It
@@ -319,6 +322,18 @@ pub struct Provisioner {
     in_session: bool,
     /// A trip began with the bank shut and no frame has shown it open yet.
     opening: bool,
+    /// The current session began with a predicate scan (the runner's scan
+    /// for a skip predicate that reads the bank).
+    predicate_scan: bool,
+    /// The step provisioning returns to is an authored `bank` step.
+    next_step_banks: bool,
+    /// A predicate scan's session ended `Ready` with its bank left open for
+    /// the `bank` step that follows; the runner holds the lease while that
+    /// step runs.
+    bank_lent: bool,
+    /// The active bank trip is a scan begun while the bank memory was
+    /// `Unknown`, so a saved hint that loads first answers it.
+    scan_for_unknown: bool,
     /// The bank this provisioner's trips opened, once a frame showed it open.
     lease: Option<BankLease>,
     closer: BankCloser,
@@ -360,6 +375,10 @@ impl Provisioner {
             bank_starts: 0,
             in_session: false,
             opening: false,
+            predicate_scan: false,
+            next_step_banks: false,
+            bank_lent: false,
+            scan_for_unknown: false,
             lease: None,
             closer: BankCloser::default(),
         }
@@ -398,6 +417,7 @@ impl Provisioner {
         ) {
             self.in_session = false;
             self.opening = false;
+            self.predicate_scan = false;
         }
         result
     }
@@ -445,6 +465,7 @@ impl Provisioner {
                 }
             }
         }
+        self.cancel_scan_answered_by_hint(cx, plan);
         if self.bank_run.is_some() {
             return self.poll_bank(cx, plan, current_stage);
         }
@@ -487,6 +508,8 @@ impl Provisioner {
         self.closer.cancel();
         self.in_session = false;
         self.opening = false;
+        self.predicate_scan = false;
+        self.bank_lent = false;
         self.acquire_finished = false;
         self.set_status(
             ProvisionPhase::Idle,
@@ -516,6 +539,8 @@ impl Provisioner {
         self.closer.cancel();
         self.in_session = false;
         self.opening = false;
+        self.predicate_scan = false;
+        self.bank_lent = false;
         self.acquire_finished = false;
         self.preparation.path = None;
         self.set_coin_drawn(false);
@@ -562,8 +587,21 @@ impl Provisioner {
         if self.in_session {
             None
         } else {
+            self.bank_lent = false;
             self.lease.take()
         }
+    }
+
+    /// Names whether the step provisioning returns to is an authored `bank`
+    /// step, so a predicate scan's open bank can be left open for it.
+    pub(super) fn set_next_step_banks(&mut self, banks: bool) {
+        self.next_step_banks = banks;
+    }
+
+    /// The last session ended `Ready` with its bank left open for the
+    /// `bank` step that follows; the lease is still this provisioner's.
+    pub(super) fn bank_lent(&self) -> bool {
+        self.bank_lent && self.lease.is_some()
     }
 
     /// Test fixture for a session that left its bank open before the test begins.
@@ -781,7 +819,7 @@ impl Provisioner {
                 .zip(current)
                 .is_some_and(|(survival, stage)| survival.stage_has_risk(stage))
         {
-            if let Some(ended) = self.end_session(cx) {
+            if let Some(ended) = self.end_ready_session(cx) {
                 return ended;
             }
             self.set_status(ProvisionPhase::Ready, None, 0, 0, None, bank_known(cx));
@@ -1318,7 +1356,7 @@ impl Provisioner {
         unmet: &[UnmetNeed],
     ) -> Poll<Result<ProvisionEvent, ActionError>> {
         // Equipment was handled before quest items and food, by LoadoutRun.
-        if let Some(ended) = self.end_session(cx) {
+        if let Some(ended) = self.end_ready_session(cx) {
             return ended;
         }
         if survival.is_some()
@@ -1474,6 +1512,45 @@ impl Provisioner {
                 bank: None,
             },
         );
+        self.predicate_scan = true;
+    }
+
+    /// A scan begun because the bank memory was `Unknown` is moot once the
+    /// saved hint loads (that read is asynchronous) before the bank opens:
+    /// while the trip still selects or walks to a bank, it is cancelled, and
+    /// this same poll replans from the `Hint`. A scan begun under a `Hint`
+    /// verifies a predicted shortage and always runs.
+    fn cancel_scan_answered_by_hint(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+        plan: &CompiledProvisioning,
+    ) {
+        if !self.scan_for_unknown {
+            return;
+        }
+        let Some(run) = self.bank_run.as_mut() else {
+            return;
+        };
+        // `progress` names the phase: "Select" picks the bank and "Access"
+        // walks to it; every later phase has begun to open it.
+        if cx.tick.cx.snapshot().stock().banked_origin() == Origin::Unknown
+            || bank_open(&cx.tick.cx)
+            || !matches!(run.progress().2, "Select" | "Access")
+        {
+            return;
+        }
+        run.cancel(cx.tick.actions);
+        self.bank_run = None;
+        self.scan_for_unknown = false;
+        self.survival_bank = false;
+        self.opening = false;
+        self.predicate_scan = false;
+        api::host_log!(
+            api::hostlog::Category::BankOp,
+            api::hostlog::Level::Info,
+            "quester {}: provision bank scan cancelled: the saved bank hint loaded before the bank opened",
+            plan.path.0,
+        );
     }
 
     fn start_bank(
@@ -1484,8 +1561,11 @@ impl Provisioner {
         receipt: BankStatusReceipt,
     ) {
         self.in_session = true;
+        self.bank_lent = false;
         self.survival_bank = false;
         self.opening = !bank_open(&cx.tick.cx);
+        self.scan_for_unknown = matches!(action, BankAction::Scan)
+            && cx.tick.cx.snapshot().stock().banked_origin() == Origin::Unknown;
         let request = AcquireRequest::bank_actions(
             plan.bank,
             plan.bank_required,
@@ -1538,6 +1618,7 @@ impl Provisioner {
         match self.closer.drive(cx.tick, &mut self.lease) {
             Closed::Done => {
                 self.in_session = false;
+                self.predicate_scan = false;
                 None
             }
             Closed::Pending => {
@@ -1548,9 +1629,35 @@ impl Provisioner {
             }
             Closed::Failed(error) => {
                 self.in_session = false;
+                self.predicate_scan = false;
                 Some(Poll::Ready(Err(error)))
             }
         }
+    }
+
+    /// Ends the session on a return to the Path. A predicate scan's bank
+    /// stays open when the step the Path returns to is an authored `bank`
+    /// step that begins on this tick: that step reuses the open bank instead
+    /// of a close and a reopen at the same booth. The lease stays with this
+    /// provisioner; the runner holds it while that step runs and hands it to
+    /// the queue runner's close once the step ends. Any other return closes
+    /// the bank first, as [`Self::end_session`] does.
+    fn end_ready_session(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+    ) -> Option<Poll<Result<ProvisionEvent, ActionError>>> {
+        if self.predicate_scan
+            && self.next_step_banks
+            && !self.closer.active()
+            && cx.tick.cx.may_continue_this_tick()
+            && matches!(lease_view(&cx.tick.cx, &mut self.lease), LeaseView::Owned)
+        {
+            self.bank_lent = true;
+            self.in_session = false;
+            self.predicate_scan = false;
+            return None;
+        }
+        self.end_session(cx)
     }
 
     /// Records the lease when a frame shows an open bank that this account's
@@ -5096,6 +5203,97 @@ mod tests {
         ));
         assert_eq!(memo.count(42), None);
         assert_eq!(provisioner.status().phase, ProvisionPhase::Scanning);
+    }
+
+    /// The saved hint loads (asynchronously) while a scan begun for an
+    /// `Unknown` bank is still selecting its bank: the scan is cancelled and
+    /// the same poll replans from the `Hint`, here a withdrawal of the
+    /// hinted token, without opening the bank for the scan. A scan begun
+    /// under a `Hint` is a verification and keeps running.
+    #[test]
+    fn an_unknown_bank_scan_yields_to_a_hint_that_loads_before_the_bank_opens() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let plan = provisioning(
+            vec![compiled_item(
+                42,
+                "Quest token",
+                1,
+                CompiledItemKind::MustHave,
+                None,
+            )],
+            None,
+        );
+        let quests = quest_catalog();
+        let hinted = BankMemory::seeded(&[(42, 1)], Origin::Hint);
+        for begun_under in [BankMemory::default(), BankMemory::seeded(&[], Origin::Hint)] {
+            let origin = begun_under.origin();
+            let mut snapshot = ready_snapshot(Vec::new());
+            let banks = pickable(&mut snapshot);
+            let mut provisioner = Provisioner::new();
+            let mut ledger = None;
+            for tick in 1..=2 {
+                assert!(poll_once(
+                    &mut provisioner,
+                    &snapshot,
+                    &mut ledger,
+                    tick,
+                    &plan,
+                    None,
+                    &begun_under,
+                    &banks,
+                    &quests,
+                )
+                .is_pending());
+            }
+            assert_eq!(provisioner.status().phase, ProvisionPhase::Scanning);
+            let starts = provisioner.bank_starts();
+            // The next frame carries a hint that holds the token.
+            let memory = if origin == Origin::Unknown {
+                &hinted
+            } else {
+                &begun_under
+            };
+            assert!(poll_once(
+                &mut provisioner,
+                &snapshot,
+                &mut ledger,
+                3,
+                &plan,
+                None,
+                memory,
+                &banks,
+                &quests,
+            )
+            .is_pending());
+            if origin == Origin::Unknown {
+                assert_eq!(
+                    provisioner.status().phase,
+                    ProvisionPhase::Withdrawing,
+                    "the hint replans the trip as a withdrawal"
+                );
+                assert_eq!(provisioner.bank_starts(), starts.wrapping_add(1));
+            } else {
+                assert_eq!(
+                    provisioner.status().phase,
+                    ProvisionPhase::Scanning,
+                    "a Hint scan verifies the shortage"
+                );
+                assert_eq!(provisioner.bank_starts(), starts);
+            }
+            assert!(
+                ledger
+                    .as_ref()
+                    .is_none_or(|ledger| !ledger.outbox.iter().any(|action| {
+                        matches!(
+                            &action.effect,
+                            HostEffect::Interaction(crate::interact::InteractReq::OpenStand { .. })
+                        )
+                    })),
+                "{origin:?}: no bank was opened"
+            );
+        }
     }
 
     #[test]

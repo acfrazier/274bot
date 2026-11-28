@@ -24,9 +24,10 @@ enum Resume {
     Wear,
 }
 
-/// Incremental `Hint` overlay for [`super::planning_rows`].
+/// Incremental verifying overlay for [`super::planning_rows`].
 ///
-/// Use only for `Origin::Hint`; other origins keep their existing rows. Keep
+/// Use only for an origin [`super::verifies_by_trip`] accepts (`Hint` or
+/// `Unknown`); `Session` rows are planned as they are. Keep
 /// the original sorted rows and diagnosis unchanged between calls. Each unit
 /// copies or shifts one row, reads one diagnosis, or tests one original row
 /// against one wearable alternative. Binary search is bounded by the row

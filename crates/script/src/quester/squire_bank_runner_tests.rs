@@ -140,6 +140,7 @@ struct Fixture {
     opens_with: Vec<ItemView>,
     picks: u32,
     opens: u32,
+    closes: u32,
 }
 
 impl Fixture {
@@ -220,6 +221,7 @@ impl Fixture {
             opens_with,
             picks: 0,
             opens: 0,
+            closes: 0,
         }
     }
 
@@ -315,6 +317,7 @@ impl Fixture {
                 );
                 self.snapshot
                     .seed_bank_observation(-1, tick, None, Vec::new());
+                self.closes += 1;
             }
             _ => {}
         }
@@ -518,6 +521,82 @@ fn portrait_step_is_selected_when_banked_and_skipped_when_held() {
         held.bank.count(portrait_id),
         None,
         "the bank was never opened: still unknown"
+    );
+}
+
+/// The scan the portrait's skip predicate needs leaves its bank open when
+/// selection then begins the `bank` step: no close goes out between the
+/// scan's receipt and that step, which reuses the bank with no second
+/// selection or open, and the lease stays held while it runs. When the same
+/// scan instead leads to a non-bank step, the bank closes before it begins.
+#[test]
+fn predicate_scan_leaves_its_bank_open_only_for_a_following_bank_step() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let data = api::game_data::for_revision(api::selected::ClientRevision::R289).unwrap();
+    let mut fixture = Fixture::new(
+        Vec::new(),
+        vec![withdraw_portrait_step(), wait_step("after-portrait")],
+        BankMemory::default(),
+        vec![portrait(&data, ItemContainer::Bank)],
+    );
+    let mut output = Capture::default();
+    let mut began = None;
+    for tick in 1..=64 {
+        fixture.drive(tick, &mut output);
+        if fixture.current_step() == Some("withdraw-portrait") && fixture.script.step.is_some() {
+            began = Some(tick);
+            break;
+        }
+    }
+    let began = began.expect("the portrait step begins at the scanned bank");
+    for tick in began + 1..=began + 4 {
+        fixture.drive(tick, &mut output);
+    }
+    assert_eq!(fixture.current_step(), Some("withdraw-portrait"));
+    assert!(fixture.script.step.is_some(), "the bank step still runs");
+    assert_eq!(fixture.picks, 1, "the bank step selects no second bank");
+    assert_eq!(
+        fixture.opens, 1,
+        "the bank step reuses the scan's open bank"
+    );
+    assert_eq!(
+        fixture.closes, 0,
+        "no close between the scan and the bank step"
+    );
+    let lease = fixture.script.bank_lease();
+    assert!(lease.is_some(), "the scan's lease is still recorded");
+    assert_eq!(
+        fixture.script.take_unowned_bank_lease(),
+        None,
+        "the lease is held while the bank step runs"
+    );
+    fixture.script.step = None;
+    assert_eq!(
+        fixture.script.take_unowned_bank_lease(),
+        lease,
+        "the lease is handed over once the bank step ends"
+    );
+
+    let mut fixture = Fixture::new(
+        Vec::new(),
+        vec![withdraw_portrait_step(), wait_step("after-portrait")],
+        BankMemory::default(),
+        Vec::new(),
+    );
+    let mut output = Capture::default();
+    for tick in 1..=64 {
+        fixture.drive(tick, &mut output);
+        if fixture.current_step() == Some("after-portrait") && fixture.script.step.is_some() {
+            break;
+        }
+    }
+    assert_eq!(fixture.current_step(), Some("after-portrait"));
+    assert_eq!(fixture.opens, 1);
+    assert_eq!(
+        fixture.closes, 1,
+        "the scan's bank closes before the non-bank step begins"
     );
 }
 

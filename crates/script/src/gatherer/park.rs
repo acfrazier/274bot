@@ -53,13 +53,17 @@ impl Gatherer {
                 return true;
             }
         }
-        if tick
+        // An open bank holds the park. It closes only a bank this account's
+        // own bank machine opened; a bank the operator opened (to put the
+        // missing supply in the pack) stays open until the operator closes it.
+        if let Some(view) = tick
             .cx
             .snapshot()
             .bank_session()
-            .is_some_and(|bank| bank.value.open)
+            .map(|bank| bank.value)
+            .filter(|view| view.open)
         {
-            if tick.cx.may_continue_this_tick() {
+            if tick.cx.bank_opened_by_machine(view.generation) && tick.cx.may_continue_this_tick() {
                 let request = self.acquire_request(Arc::from([]), None, CloseBank::Close, &tick.cx);
                 self.active = Active::ParkClose(Box::new(AcquireRun::new(
                     request,

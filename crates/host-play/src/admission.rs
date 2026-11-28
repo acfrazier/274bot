@@ -606,13 +606,32 @@ pub fn fresh(assessment: &RouteAssessment, input: RiskInput) -> bool {
     assessed == input
 }
 
+/// A zero-risk walk (survivable, no damage, no poison test) is routine and
+/// logs at `debug`; any risk, poison test or other verdict stays at `info`.
+fn log_level(assessment: &RouteAssessment) -> api::hostlog::Level {
+    if assessment.verdict == Verdict::Survivable
+        && assessment.crossings.iter().all(|row| row.worst == 0)
+        && assessment.bound <= 0.0
+        && matches!(assessment.poison_test, risk::PoisonTest::NotNeeded)
+    {
+        api::hostlog::Level::Debug
+    } else {
+        api::hostlog::Level::Info
+    }
+}
+
+/// One `nav` line per assessment, at [`log_level`].
 pub fn log(slot: Option<&str>, assessment: &RouteAssessment, compat_v1: bool) {
-    api::host_log!(api::hostlog::Category::NavEvent, api::hostlog::Level::Info,
+    let worst = assessment
+        .crossings
+        .iter()
+        .map(|row| u32::from(row.worst))
+        .sum::<u32>();
+    api::host_log!(api::hostlog::Category::NavEvent, log_level(assessment),
         slot = slot.unwrap_or("?"),
         "risk={:?} bound={:.12} poison_test={:?} worst={} volley={} floor={} hp={}/{} food={:?} prayer={} poison={:?} compat_v1={} reason={}",
         assessment.verdict,
-        assessment.bound, assessment.poison_test,
-        assessment.crossings.iter().map(|row| u32::from(row.worst)).sum::<u32>(),
+        assessment.bound, assessment.poison_test, worst,
         assessment.volley, assessment.crossings.iter().map(|row| row.floor_deep).max().unwrap_or(0),
         assessment.input.hp, assessment.input.hp_max,
         assessment.input.food_counts,
