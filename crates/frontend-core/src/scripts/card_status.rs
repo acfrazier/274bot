@@ -1,8 +1,10 @@
 use std::borrow::Cow;
-#[cfg(any(test, feature = "test-support"))]
-use std::cell::RefCell;
 use std::collections::HashMap;
+#[cfg(any(test, feature = "test-support"))]
+use std::sync::Mutex;
 use std::sync::{Arc, LazyLock};
+#[cfg(any(test, feature = "test-support"))]
+use std::thread::ThreadId;
 
 use script_js::{JsCard, JsLibrary, LoadFailure, UnloadReason};
 
@@ -12,9 +14,8 @@ static VERIFIED: LazyLock<VerifiedCatalog> =
     LazyLock::new(|| VerifiedCatalog::parse(option_env!("BOT_VERIFIED_CATALOG").unwrap_or("")));
 
 #[cfg(any(test, feature = "test-support"))]
-thread_local! {
-    static OVERRIDE: RefCell<Option<VerifiedCatalog>> = const { RefCell::new(None) };
-}
+static OVERRIDE: LazyLock<Mutex<HashMap<ThreadId, VerifiedCatalog>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// The release's verified catalog. A row is `<sha256>\t<picker name>`,
 /// optionally followed by `\t<rs2b0t commit>` (7 to 40 lowercase hex
@@ -77,8 +78,11 @@ fn is_lower_hex(text: &str) -> bool {
 
 fn lookup(name: &str, sha: &str) -> Proof {
     #[cfg(any(test, feature = "test-support"))]
-    if let Some(proof) =
-        OVERRIDE.with_borrow(|catalog| catalog.as_ref().map(|catalog| catalog.proof(name, sha)))
+    if let Some(proof) = OVERRIDE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&std::thread::current().id())
+        .map(|catalog| catalog.proof(name, sha))
     {
         return proof;
     }
@@ -92,15 +96,19 @@ fn lookup(name: &str, sha: &str) -> Proof {
 #[must_use = "the override ends when the guard drops"]
 pub struct VerifiedCatalogOverride {
     previous: Option<VerifiedCatalog>,
-    _not_send: std::marker::PhantomData<*const ()>,
+    _not_send: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
 #[cfg(any(test, feature = "test-support"))]
 impl VerifiedCatalogOverride {
     pub fn enter(rows: &str) -> Self {
         let catalog = VerifiedCatalog::parse(rows);
+        let previous = OVERRIDE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(std::thread::current().id(), catalog);
         Self {
-            previous: OVERRIDE.with_borrow_mut(|current| current.replace(catalog)),
+            previous,
             _not_send: std::marker::PhantomData,
         }
     }
@@ -109,8 +117,18 @@ impl VerifiedCatalogOverride {
 #[cfg(any(test, feature = "test-support"))]
 impl Drop for VerifiedCatalogOverride {
     fn drop(&mut self) {
-        let previous = self.previous.take();
-        OVERRIDE.with_borrow_mut(|current| *current = previous);
+        let mut map = OVERRIDE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let tid = std::thread::current().id();
+        match self.previous.take() {
+            Some(previous) => {
+                map.insert(tid, previous);
+            }
+            None => {
+                map.remove(&tid);
+            }
+        }
     }
 }
 
