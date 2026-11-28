@@ -80,9 +80,12 @@ and entry SHA-256.
 `--upstream-e2e-verdict` takes the `verdict.json` of the upstream rs2b0t e2e
 V8 oracle (below). Its `host_commit` must be the requested host commit and its
 `catalog_commit` (`abi_pin` for an older verdict) must be the `RS2B0T`
-checkout's `HEAD`. Only adopted cases count: a family is verified when it has
-at least one adopted case, every adopted case passed, and no case of the
-family failed. A family that is not a registered catalog script (for example
+checkout's `HEAD`. Every result must name a case of the host commit's
+`tools/live-map/upstream-cases.json` with the same family and eligibility.
+Only adopted cases count: a family is verified when every adopted case the
+manifest lists for it ran and passed and no case of the family failed, so a
+partial `UEP_CASES` run verifies no family it did not cover in full. A
+family that is not a registered catalog script (for example
 `Jive`, `RandomEvents` or `nav`) verifies nothing. The list is the union of
 both sources, and a failure in either source removes that script. With only
 `--upstream-e2e-verdict`, the oracle alone decides; with only one of the

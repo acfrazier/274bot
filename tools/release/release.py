@@ -774,7 +774,8 @@ def derive_verified_catalog(qualification_path, nightly_path, repo, catalog_root
     upstream = None
     if upstream_e2e_path is not None:
         upstream = upstream_e2e_outcome(
-            upstream_e2e_path, catalog_root, candidate_commit, identity["catalog_commit"]
+            upstream_e2e_path, repo, catalog_root, candidate_commit,
+            identity["catalog_commit"],
         )
         if upstream is None:
             return empty
@@ -802,16 +803,36 @@ def derive_verified_catalog(qualification_path, nightly_path, repo, catalog_root
     return data, identity
 
 
-def upstream_e2e_outcome(path, catalog_root, candidate_commit, catalog_commit):
+def upstream_case_manifest(repo):
+    """Return `{case id: (family, eligibility)}` from the host commit's
+    `tools/live-map/upstream-cases.json`, or None when it is unreadable."""
+    manifest = read_json_object(Path(repo) / "tools/live-map/upstream-cases.json")
+    cases = manifest.get("cases") if manifest is not None else None
+    if not isinstance(cases, list):
+        return None
+    known = {}
+    for case in cases:
+        if (not isinstance(case, dict) or not isinstance(case.get("id"), str)
+                or case["id"] in known
+                or not isinstance(case.get("family"), str) or not case["family"]
+                or case.get("eligibility") not in ("adopted", "excluded")):
+            return None
+        known[case["id"]] = (case["family"], case["eligibility"])
+    return known
+
+
+def upstream_e2e_outcome(path, repo, catalog_root, candidate_commit, catalog_commit):
     """Read the upstream rs2b0t e2e V8 oracle's `verdict.json`.
 
-    Return the `{picker name: entry SHA-256}` of every family whose adopted
-    cases all passed, and the families with a failed case; or None when the
-    verdict does not bind to this host candidate and catalog checkout. A
-    family that is not a catalog script entry verifies nothing.
+    Return the `{picker name: entry SHA-256}` of every family for which every
+    adopted case in the host's upstream case manifest ran and passed and no
+    case failed, and the families with a failed case; or None when the
+    verdict does not bind to this host candidate, catalog checkout and case
+    manifest. A family that is not a catalog script entry verifies nothing.
     """
     verdict = read_json_object(path)
-    if verdict is None:
+    known = upstream_case_manifest(repo)
+    if verdict is None or known is None:
         return None
     tested = verdict.get("catalog_commit", verdict.get("abi_pin"))
     results = verdict.get("results")
@@ -819,26 +840,32 @@ def upstream_e2e_outcome(path, catalog_root, candidate_commit, catalog_commit):
             or not isinstance(tested, str) or tested != catalog_commit
             or not isinstance(results, list)):
         return None
+    adopted_by_family = {}
+    for case_id, (family, eligibility) in known.items():
+        if eligibility == "adopted":
+            adopted_by_family.setdefault(family, set()).add(case_id)
     case_ids = set()
-    adopted = set()
+    passed = {}
     failed = set()
     for row in results:
         if (not isinstance(row, dict) or not isinstance(row.get("id"), str)
                 or row["id"] in case_ids
-                or not isinstance(row.get("family"), str) or not row["family"]
-                or row.get("eligibility") not in ("adopted", "excluded")
+                or known.get(row["id"]) != (row.get("family"), row.get("eligibility"))
                 or row.get("verdict") not in ("PASS", "FAIL", "UNSUPPORTED")):
             return None
         case_ids.add(row["id"])
         family = row["family"]
         if row["eligibility"] == "adopted":
-            adopted.add(family)
-            if row["verdict"] != "PASS":
+            if row["verdict"] == "PASS":
+                passed.setdefault(family, set()).add(row["id"])
+            else:
                 failed.add(family)
         elif row["verdict"] == "FAIL":
             failed.add(family)
     passes = {}
-    for family in adopted - failed:
+    for family, case_ids_passed in passed.items():
+        if family in failed or case_ids_passed != adopted_by_family.get(family):
+            continue
         digest = catalog_entry_sha256(catalog_root, family)
         if digest is not None:
             passes[family] = digest

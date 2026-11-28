@@ -86,23 +86,30 @@ fn lookup(name: &str, sha: &str) -> Proof {
 }
 
 /// Test seam: this thread reads `rows` in place of the build's
-/// `BOT_VERIFIED_CATALOG` until the guard drops.
+/// `BOT_VERIFIED_CATALOG` until the guard drops. The guard is `!Send`, so it
+/// restores the override of the thread that entered it.
 #[cfg(any(test, feature = "test-support"))]
 #[must_use = "the override ends when the guard drops"]
-pub struct VerifiedCatalogOverride(Option<VerifiedCatalog>);
+pub struct VerifiedCatalogOverride {
+    previous: Option<VerifiedCatalog>,
+    _not_send: std::marker::PhantomData<*const ()>,
+}
 
 #[cfg(any(test, feature = "test-support"))]
 impl VerifiedCatalogOverride {
     pub fn enter(rows: &str) -> Self {
         let catalog = VerifiedCatalog::parse(rows);
-        Self(OVERRIDE.with_borrow_mut(|current| current.replace(catalog)))
+        Self {
+            previous: OVERRIDE.with_borrow_mut(|current| current.replace(catalog)),
+            _not_send: std::marker::PhantomData,
+        }
     }
 }
 
 #[cfg(any(test, feature = "test-support"))]
 impl Drop for VerifiedCatalogOverride {
     fn drop(&mut self) {
-        let previous = self.0.take();
+        let previous = self.previous.take();
         OVERRIDE.with_borrow_mut(|current| *current = previous);
     }
 }

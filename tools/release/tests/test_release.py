@@ -2546,7 +2546,16 @@ class VerifiedCatalogTests(unittest.TestCase):
             "reason": "",
         }
 
-    def write_upstream_verdict(self, root, fixture, rows, **overrides):
+    def write_upstream_verdict(self, root, fixture, rows, *, manifest=None, **overrides):
+        """Write the verdict and the host's upstream case manifest; the
+        manifest lists exactly `rows` unless `manifest` names its cases."""
+        cases = [
+            {"id": case["id"], "family": case["family"], "eligibility": case["eligibility"]}
+            for case in (rows if manifest is None else manifest)
+        ]
+        manifest_path = fixture["repo"] / "tools/live-map/upstream-cases.json"
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text(json.dumps({"pin": "2" * 40, "cases": cases}))
         verdict = {
             "pin": "2" * 40,
             "abi_pin": fixture["catalog_commit"],
@@ -2666,6 +2675,48 @@ class VerifiedCatalogTests(unittest.TestCase):
             self.assertIn(
                 b"\tWoodcutter\t", self.derive_with_upstream(fixture, upstream, legacy=False)
             )
+
+    def test_upstream_e2e_partial_run_does_not_verify_the_family(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture = self.make_receipts(root, extra_scripts=("HillGiant",))
+            first = self.upstream_case("hill-giant-bones-live", "HillGiant")
+            second = self.upstream_case("hill-giant-bank-live", "HillGiant")
+            upstream = self.write_upstream_verdict(
+                root, fixture, [first], manifest=[first, second]
+            )
+
+            # Only 1 of HillGiant's 2 adopted cases ran (UEP_CASES subset).
+            self.assertEqual(self.derive_with_upstream(fixture, upstream, legacy=False), b"")
+
+            upstream = self.write_upstream_verdict(
+                root, fixture, [first, second], manifest=[first, second]
+            )
+            self.assertEqual(
+                self.derive_with_upstream(fixture, upstream, legacy=False),
+                f"{fixture['extra_shas']['HillGiant']}\tHillGiant\t"
+                f"{fixture['catalog_commit'][:8]}\n".encode(),
+            )
+
+    def test_upstream_e2e_case_outside_the_manifest_does_not_verify(self):
+        woodcutter = self.upstream_case("woodcutter-oak-live", "Woodcutter")
+        manifests = {
+            "unknown case id": [self.upstream_case("woodcutter-willow-live", "Woodcutter")],
+            "mismatched family": [self.upstream_case("woodcutter-oak-live", "Fisher")],
+            "mismatched eligibility": [
+                self.upstream_case("woodcutter-oak-live", "Woodcutter", eligibility="excluded"),
+            ],
+        }
+        for label, manifest in manifests.items():
+            with self.subTest(label):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    fixture = self.make_receipts(root, extra_scripts=("Woodcutter",))
+                    upstream = self.write_upstream_verdict(
+                        root, fixture, [woodcutter], manifest=manifest
+                    )
+
+                    self.assertEqual(self.derive_with_upstream(fixture, upstream), b"")
 
     def test_build_accepts_an_upstream_e2e_verdict(self):
         args = release.parser().parse_args([
