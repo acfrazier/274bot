@@ -65,9 +65,9 @@ use crate::session::{
     script_pause_enabled, script_stop_enabled, PanelWindow, Session,
 };
 use crate::theme::{
-    applet_offset, apply_amber, apply_amber_current, fit_applet, game_window_title, panel_scale,
-    panel_split_ratio, scale_px, scale_size, ui_scale, ACCENT, ACCENT_HOVER, BG, DOCKHOST_PADDING,
-    ERROR, GREEN, PANEL_WIDTH, PANEL_WINDOW, RAIL_WINDOW, TEXT, TEXT_DIM, WARN,
+    applet_offset, apply_amber, apply_amber_current, fit_applet, game_window_title, native_applet,
+    panel_scale, panel_split_ratio, scale_px, scale_size, ui_scale, ACCENT, ACCENT_HOVER, BG,
+    DOCKHOST_PADDING, ERROR, GREEN, PANEL_WIDTH, PANEL_WINDOW, RAIL_WINDOW, TEXT, TEXT_DIM, WARN,
 };
 use frontend_core::command::DrawSwitch;
 use frontend_core::resources::{background_ack_text, format_background, format_bots};
@@ -1744,7 +1744,10 @@ fn dock_host(ui: &Ui, state: &mut PanelState, game_title: &str) {
 /// The Game pane: the single focused applet, or — while MultiBox is in
 /// Grid mode — one cell per wall member.
 fn game_window_flags() -> WindowFlags {
-    WindowFlags::NO_COLLAPSE | WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
+    WindowFlags::NO_COLLAPSE
+        | WindowFlags::NO_SCROLLBAR
+        | WindowFlags::NO_SCROLL_WITH_MOUSE
+        | WindowFlags::NO_RESIZE
 }
 
 fn game_window(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, title: &str) {
@@ -1888,10 +1891,10 @@ fn capture_game_mouse(
     }
 }
 
-/// Single-bot / rail Game pane: the 765:503 stage fitted to the leaf, so
-/// the Game view follows a host-window resize. Grid mode fits each cell.
+/// Single-bot / rail Game pane: native 765×503, centred in the leaf.
+/// Does not scale with the host window; grid mode fits cells to avail.
 fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
-    let size = fit_applet(avail);
+    let size = scale_size(ui, native_applet());
     let cursor = ui.cursor_pos();
     let off = applet_offset(avail, size);
     ui.set_cursor_pos([cursor[0] + off[0], cursor[1] + off[1]]);
