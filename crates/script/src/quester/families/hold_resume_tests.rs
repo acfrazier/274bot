@@ -198,6 +198,75 @@ fn a_talk_the_host_still_holds_after_the_hold_is_not_doubled() {
     assert_eq!(talks(&ledger), 1, "the one queued click, not a second");
 }
 
+#[test]
+fn a_dropped_held_interact_checks_its_until_goal_before_resending() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|cx| {
+        let source = resolve_obj(cx, "shears").unwrap();
+        let product = resolve_obj(cx, "ball_of_wool").unwrap();
+        let plan = compile_interact(
+            test_args::<InteractArgs>(serde_json::json!({
+                "target": {"held": "shears"}, "op": "Read",
+                "until": {"obj": "ball_of_wool", "qty": 1},
+                "dialogue": "none"
+            })),
+            cx,
+        )
+        .unwrap();
+        let mut snapshot = ready();
+        let item = ItemView {
+            def: def(source, "Shears"),
+            container: ItemContainer::Inventory,
+            action_family: ItemActionFamily::Held,
+            slot: 0,
+            count: 1,
+            actions: vec![Some("Read".into())],
+            component_id: 3214,
+        };
+        snapshot.seed_inventory(vec![item.clone()], 28);
+        let (mut ledger, mut budget) = (None, TickBudget::default());
+        let mut run = with_tick_budget(&snapshot, &mut ledger, &mut budget, 1, |tick| {
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        assert!(
+            with_tick_budget(&snapshot, &mut ledger, &mut budget, 2, |tick| {
+                with_step(tick, |cx| run.poll(cx))
+            })
+            .is_pending()
+        );
+        guardian_hold_that_drops_the_queue(&mut ledger, &mut budget);
+        snapshot.seed_inventory(
+            vec![
+                item.clone(),
+                ItemView {
+                    def: def(product, "Ball of wool"),
+                    slot: 1,
+                    ..item
+                },
+            ],
+            28,
+        );
+        assert!(
+            with_tick_budget(&snapshot, &mut ledger, &mut budget, 9, |tick| {
+                with_step(tick, |cx| run.poll(cx))
+            })
+            .is_pending()
+        );
+        assert!(matches!(
+            with_tick_budget(&snapshot, &mut ledger, &mut budget, 10, |tick| {
+                with_step(tick, |cx| run.poll(cx))
+            }),
+            Poll::Ready(Ok(_))
+        ));
+        assert!(
+            ledger.as_ref().unwrap().outbox.is_empty(),
+            "the count is already met"
+        );
+    });
+}
+
 fn use_on_snapshot(cx: &CompileContext<'_>, with_product: bool) -> GameSnapshot {
     use_on_snapshot_holding(cx, i32::from(with_product))
 }

@@ -210,6 +210,9 @@ pub struct DialogueOptions {
     /// and the generic engine-trigger deadline wins; `None` keeps the
     /// generic deadline and its existing expiry boundary.
     pub first_page_allowance_ticks: Option<u16>,
+    /// Let the engine approach a visible NPC when the live flood proves a
+    /// route. Prerequisite recovery keeps its explicit approach walk.
+    pub local_approach: bool,
 }
 
 impl Default for DialogueOptions {
@@ -227,6 +230,7 @@ impl Default for DialogueOptions {
             chat_only: false,
             gap_ticks: None,
             first_page_allowance_ticks: None,
+            local_approach: false,
         }
     }
 }
@@ -643,7 +647,7 @@ impl NativeMachine for Dialogue {
                 let goal = self
                     .npc_id()
                     .and_then(|id| nearest_talk(cx, id))
-                    .map(|target| approach_goal(cx, &target))
+                    .map(|target| approach_goal(cx, &target, self.args.options.local_approach))
                     .unwrap_or_else(|| held_goal(cx, self.last_seen_tile));
                 if goal.close {
                     return Ok(HoldResume::Kept("the NPC is already in reach"));
@@ -830,7 +834,7 @@ impl Dialogue {
                 let seen = self
                     .npc_id()
                     .and_then(|id| nearest_talk(cx, id))
-                    .map(|target| approach_goal(cx, &target));
+                    .map(|target| approach_goal(cx, &target, self.args.options.local_approach));
                 // An NPC missing from a snapshot during an approach is
                 // transient, for example while it wanders (`Npc.ts:705-728`)
                 // or near a scene edge. The route keeps the last seen tile and
@@ -897,7 +901,8 @@ impl Dialogue {
                         self.cancel_talk_request(cx);
                         return Poll::Ready(Err(refusal()));
                     }
-                    let goal = nearest_talk(cx, npc_id).map(|target| approach_goal(cx, &target));
+                    let goal = nearest_talk(cx, npc_id)
+                        .map(|target| approach_goal(cx, &target, self.args.options.local_approach));
                     let Some(goal) = goal else {
                         self.cancel_talk_request(cx);
                         return Poll::Ready(Err(refusal()));
@@ -1126,7 +1131,9 @@ impl Dialogue {
     pub(crate) fn target_ready(&self, cx: &ActionContext<'_>) -> bool {
         self.npc_id()
             .and_then(|id| nearest_talk(cx, id))
-            .is_some_and(|target| approach_goal(cx, &target).close)
+            .is_some_and(|target| {
+                approach_goal(cx, &target, self.args.options.local_approach).close
+            })
     }
 
     /// A visible target is outside the final two-tile server approach.
@@ -1617,15 +1624,14 @@ impl Dialogue {
         let mut talk_approach_budget_ticks = DIALOGUE_APPROACH_SLACK_TICKS;
         let npc_id = self.npc_id();
         if let Some(target) = npc_id.and_then(|id| nearest_talk(cx, id)) {
-            let goal = approach_goal(cx, &target);
+            let goal = approach_goal(cx, &target, self.args.options.local_approach);
             if !goal.close {
                 return self.start_route(cx, goal);
             }
             self.npc_index = target.index;
             self.npc_action = Arc::from(target.action);
-            // The engine walks the last tiles after the click. The flood's
-            // route depth bounds them; with no flood posted, the observed
-            // distance does, which is at most two tiles here.
+            // The engine's local approach uses the live route depth; without
+            // a flood, direct dispatch remains limited to two tiles.
             talk_approach_budget_ticks = goal
                 .route_steps
                 .unwrap_or_else(|| u32::try_from(goal.distance.max(0)).unwrap_or(u32::MAX))
@@ -2299,7 +2305,7 @@ struct ApproachGoal {
     /// Route depth from the live flood, when it reaches the NPC.
     route_steps: Option<u32>,
     distance: i32,
-    /// Within two tiles and reachable: click now, the engine walks the rest.
+    /// Locally reachable when enabled, or within two tiles.
     close: bool,
 }
 
@@ -2316,7 +2322,11 @@ fn held_goal(cx: &ActionContext<'_>, tile: api::WorldTile) -> ApproachGoal {
     }
 }
 
-fn approach_goal(cx: &ActionContext<'_>, target: &TalkTarget<'_>) -> ApproachGoal {
+fn approach_goal(
+    cx: &ActionContext<'_>,
+    target: &TalkTarget<'_>,
+    local_approach: bool,
+) -> ApproachGoal {
     let route_steps = reach::npc_route_steps(cx, target.npc);
     let reachable = cx.snapshot().reach().is_none() || route_steps.is_some();
     ApproachGoal {
@@ -2324,7 +2334,7 @@ fn approach_goal(cx: &ActionContext<'_>, target: &TalkTarget<'_>) -> ApproachGoa
         radius: u16::from(reachable),
         route_steps,
         distance: target.distance,
-        close: target.distance <= 2 && reachable,
+        close: (local_approach && route_steps.is_some()) || (target.distance <= 2 && reachable),
     }
 }
 
@@ -2350,6 +2360,12 @@ fn approach_end_error(end: crate::native::ApproachEnd) -> ActionError {
         ),
     };
     ActionError::Failed(Arc::from(text))
+}
+
+// Talk anchors constrain the player's initial approach only; same-type NPC
+// instances remain fungible, as in the subsequent Dialogue target lookup.
+pub(super) fn locally_reachable(cx: &ActionContext<'_>, wanted: i32) -> bool {
+    nearest_talk(cx, wanted).is_some_and(|target| reach::npc_route_steps(cx, target.npc).is_some())
 }
 
 fn nearest_talk<'a>(cx: &'a ActionContext<'_>, wanted: i32) -> Option<TalkTarget<'a>> {

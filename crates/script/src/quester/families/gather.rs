@@ -6,7 +6,8 @@
 //! key) or `method` (selected method id).
 //! `until.obj` also accepts `{"id":1511}` for exact identity. `anchor` locates
 //! the initial search area; its radius is fixed for the whole step (default 12,
-//! maximum 32). `settle_ms` bounds eligible execution time (default 120000).
+//! maximum 32). `settle_ms` bounds eligible execution time (default 120000);
+//! only the initial authored anchor walk is excluded, not resource approaches.
 //! The Quester Provisioner can supply one compatible tool from the bank when
 //! none is carried or equipped. There is no inventory bank loop or map survey.
 
@@ -244,7 +245,11 @@ impl StepPlan for Plan {
             }),
             radius: self.radius,
             approach: self.anchor,
-            deadline: cx.tick.cx.active_now() + self.duration,
+            deadline: None,
+            pre_harvest_deadline: Some(cx.tick.cx.active_now() + self.duration),
+            approach_paused_at: None,
+            inventory_high_water: 0,
+            duration: self.duration,
             fishing: FishingSurvey::default(),
             gather: None,
             walk: None,
@@ -267,7 +272,11 @@ struct Run {
     area: Option<WorkArea>,
     radius: u16,
     approach: Option<WorldTile>,
-    deadline: Duration,
+    deadline: Option<Duration>,
+    pre_harvest_deadline: Option<Duration>,
+    approach_paused_at: Option<Duration>,
+    inventory_high_water: i32,
+    duration: Duration,
     fishing: FishingSurvey,
     gather: Option<ActionHandle<GatherRun>>,
     walk: Option<PrereqWalk>,
@@ -278,7 +287,17 @@ struct Run {
 impl StepRun for Run {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
         let walk_pending = if let Some(walk) = self.walk.as_mut() {
-            match walk.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
+            let result = walk.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state);
+            if result.is_ready() {
+                self.walk = None;
+                if let Some(paused_at) = self.approach_paused_at.take() {
+                    if let Some(deadline) = self.pre_harvest_deadline.as_mut() {
+                        *deadline = (*deadline)
+                            .saturating_add(cx.tick.cx.active_now().saturating_sub(paused_at));
+                    }
+                }
+            }
+            match result {
                 Poll::Pending => true,
                 Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Ready(Ok(receipt)) => {
@@ -286,13 +305,11 @@ impl StepRun for Run {
                         .walk_retry
                         .observe_approach_failure(&receipt, cx.tick.cx.evidence().tick)
                     {
-                        self.walk = None;
                         return Poll::Pending;
                     }
                     super::walk_step_evidence(receipt)?;
                     self.walk_retry.reset();
                     self.approach = None;
-                    self.walk = None;
                     false
                 }
             }
@@ -305,23 +322,39 @@ impl StepRun for Run {
         {
             return Poll::Pending;
         }
-        if cx.tick.cx.active_now() >= self.deadline {
-            return Poll::Ready(Err(ActionError::Failed("gather deadline exhausted".into())));
-        }
-        if let Some(inventory) = cx.tick.cx.snapshot().inventory() {
-            let count = inventory
+        let inventory_count = cx.tick.cx.snapshot().inventory().map(|inventory| {
+            inventory
                 .value
                 .iter()
                 .filter(|item| item.def.id == self.item_id)
-                .fold(0i32, |count, item| count.saturating_add(item.count.max(0)));
-            if count >= self.qty {
-                self.gather = None;
-                self.walk = None;
-                return Poll::Ready(Ok(StepOutcome {
-                    progress: None,
-                    evidence: cx.tick.cx.evidence(),
-                    receipt: None,
-                }));
+                .fold(0i32, |count, item| count.saturating_add(item.count.max(0)))
+        });
+        if inventory_count.is_some_and(|count| count >= self.qty) {
+            self.gather = None;
+            self.walk = None;
+            return Poll::Ready(Ok(StepOutcome {
+                progress: None,
+                evidence: cx.tick.cx.evidence(),
+                receipt: None,
+            }));
+        }
+        let now = cx.tick.cx.active_now();
+        let expired = if let Some(deadline) = self.deadline {
+            now >= deadline
+        } else {
+            self.approach_paused_at.is_none()
+                && self
+                    .pre_harvest_deadline
+                    .is_some_and(|deadline| now >= deadline)
+        };
+        if expired {
+            return Poll::Ready(Err(ActionError::Failed("gather deadline exhausted".into())));
+        }
+        if self.deadline.is_some() {
+            if let Some(count) = inventory_count.filter(|count| *count > self.inventory_high_water)
+            {
+                self.inventory_high_water = count;
+                self.deadline = Some(now + self.duration);
             }
         }
         if walk_pending {
@@ -376,11 +409,16 @@ impl StepRun for Run {
                 // The approach gate is the authored anchor radius; any
                 // standable tile inside the gather area is enough.
                 request.arrival = nav_planner::contract::ArrivalKind::Area;
-                self.walk = Some(std::task::ready!(super::begin_approach_walk(
+                let walk = std::task::ready!(super::begin_approach_walk(
                     &mut self.walk_retry,
                     request,
                     cx,
-                ))?);
+                ))?;
+                if self.pre_harvest_deadline.is_some() {
+                    self.approach_paused_at
+                        .get_or_insert(cx.tick.cx.active_now());
+                }
+                self.walk = Some(walk);
                 return Poll::Pending;
             }
             self.approach = None;
@@ -452,17 +490,18 @@ impl StepRun for Run {
                 ActionError::Unavailable(format!("safe resource access goals: {error}").into())
             })?
         {
-            self.walk = Some(std::task::ready!(super::begin_approach_walk(
+            let walk = std::task::ready!(super::begin_approach_walk(
                 &mut self.walk_retry,
                 request,
                 cx,
-            ))?);
+            ))?;
+            self.walk = Some(walk);
             return Poll::Pending;
         }
         if self.last_attempt == Some(cx.tick.cx.evidence().tick) {
             return Poll::Pending;
         }
-        self.gather = Some(std::task::ready!(crate::native::defer_budget(
+        let gather = std::task::ready!(crate::native::defer_budget(
             cx.tick.actions.begin::<GatherRun>(
                 GatherRunArgs {
                     target: target.plan,
@@ -473,7 +512,14 @@ impl StepRun for Run {
                 },
                 &mut cx.tick.cx,
             ),
-        ))?);
+        ))?;
+        if self.deadline.is_none() {
+            self.inventory_high_water = inventory_count.unwrap_or(0);
+            self.deadline = Some(cx.tick.cx.active_now() + self.duration);
+            self.pre_harvest_deadline = None;
+            self.approach_paused_at = None;
+        }
+        self.gather = Some(gather);
         self.last_attempt = Some(cx.tick.cx.evidence().tick);
         Poll::Pending
     }
@@ -1374,7 +1420,7 @@ mod tests {
     }
 
     #[test]
-    fn late_inventory_growth_cannot_extend_the_gather_deadline() {
+    fn inventory_goal_wins_at_an_expired_gather_deadline() {
         if !api::test_support::game_data_available() {
             return;
         }
@@ -1392,6 +1438,249 @@ mod tests {
         assert!(matches!(
             with_tick(&snapshot, &mut ledger, 3, |tick| {
                 tick.cx.active_now = Duration::from_secs(40);
+                with_step(tick, |cx| run.poll(cx))
+            }),
+            Poll::Ready(Ok(_))
+        ));
+    }
+
+    #[test]
+    fn long_authored_approach_does_not_consume_the_gather_deadline() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let mut plan = plan("mining.copper", 1);
+        plan.duration = Duration::from_secs(5);
+        let mut snapshot = snapshot(&plan, 1);
+        let resource = snapshot.locs()[0].tile;
+        let here = WorldTile {
+            x: resource.x + 20,
+            ..resource
+        };
+        snapshot.seed_local_player(local_player(here));
+        let anchor = WorldTile {
+            x: resource.x + 1,
+            ..resource
+        };
+        plan.anchor = Some(anchor);
+        plan.radius = 4;
+        let mut ledger = None;
+        let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        assert!(with_tick(&snapshot, &mut ledger, 3, |tick| {
+            tick.cx.active_now = Duration::from_secs(40);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+
+        post_walk_receipt(&mut ledger, 4, crate::native::WalkEnd::Arrived, None);
+        snapshot.seed_local_player(local_player(anchor));
+        assert!(with_tick(&snapshot, &mut ledger, 4, |tick| {
+            tick.cx.active_now = Duration::from_secs(40);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        assert!(ledger.as_ref().is_some_and(|ledger| {
+            ledger.outbox.iter().any(|operation| {
+                matches!(
+                    &operation.effect,
+                    crate::native::HostEffect::Interaction(
+                        crate::interact::InteractReq::Loc { action, .. }
+                    ) if action == "Mine"
+                )
+            })
+        }));
+        assert!(matches!(
+            with_tick(&snapshot, &mut ledger, 5, |tick| {
+                tick.cx.active_now = Duration::from_millis(46_000);
+                with_step(tick, |cx| run.poll(cx))
+            }),
+            Poll::Ready(Err(ActionError::Failed(_)))
+        ));
+    }
+
+    #[test]
+    fn retryable_anchor_walk_failure_resumes_the_empty_area_deadline() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let mut plan = plan("mining.copper", 1);
+        plan.duration = Duration::from_secs(5);
+        let mut snapshot = snapshot(&plan, 1);
+        let anchor = snapshot.local_player().unwrap().player.network;
+        plan.anchor = Some(anchor);
+        plan.radius = 4;
+        snapshot.seed_local_player(local_player(WorldTile {
+            x: anchor.x + 20,
+            ..anchor
+        }));
+        let mut ledger = None;
+        let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            tick.cx.active_now = Duration::ZERO;
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+            tick.cx.active_now = Duration::from_secs(1);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        assert!(matches!(
+            &ledger.as_ref().unwrap().outbox.last().unwrap().effect,
+            crate::native::HostEffect::Walk(_)
+        ));
+        snapshot.seed_local_player(local_player(anchor));
+        snapshot.seed_locs(vec![]);
+        post_walk_receipt(&mut ledger, 3, crate::native::WalkEnd::RouteEnded, None);
+        assert!(with_tick(&snapshot, &mut ledger, 3, |tick| {
+            tick.cx.active_now = Duration::from_secs(40);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        assert!(with_tick(&snapshot, &mut ledger, 4, |tick| {
+            tick.cx.active_now = Duration::from_secs(43);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        assert!(matches!(
+            with_tick(&snapshot, &mut ledger, 5, |tick| {
+                tick.cx.active_now = Duration::from_secs(44);
+                with_step(tick, |cx| run.poll(cx))
+            }),
+            Poll::Ready(Err(ActionError::Failed(reason)))
+                if reason.as_ref() == "gather deadline exhausted"
+        ));
+    }
+
+    #[test]
+    fn resource_reapproaches_consume_the_pre_harvest_deadline() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let mut plan = plan("mining.copper", 1);
+        plan.duration = Duration::from_secs(5);
+        let mut snapshot = snapshot(&plan, 1);
+        let resource = snapshot.locs()[0].tile;
+        snapshot.seed_local_player(local_player(WorldTile {
+            x: resource.x - 4,
+            ..resource
+        }));
+        let mut ledger = None;
+        let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            tick.cx.active_now = Duration::ZERO;
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        for (tick_number, seconds) in [(2, 1), (3, 2), (4, 3), (5, 4)] {
+            if tick_number > 2 {
+                post_walk_receipt(
+                    &mut ledger,
+                    tick_number,
+                    crate::native::WalkEnd::Arrived,
+                    None,
+                );
+            }
+            assert!(with_tick(&snapshot, &mut ledger, tick_number, |tick| {
+                tick.cx.active_now = Duration::from_secs(seconds);
+                with_step(tick, |cx| run.poll(cx))
+            })
+            .is_pending());
+            assert!(matches!(
+                &ledger.as_ref().unwrap().outbox.last().unwrap().effect,
+                crate::native::HostEffect::Walk(_)
+            ));
+        }
+        assert!(matches!(
+            with_tick(&snapshot, &mut ledger, 6, |tick| {
+                tick.cx.active_now = Duration::from_secs(5);
+                with_step(tick, |cx| run.poll(cx))
+            }),
+            Poll::Ready(Err(ActionError::Failed(reason)))
+                if reason.as_ref() == "gather deadline exhausted"
+        ));
+    }
+
+    #[test]
+    fn gather_deadline_refreshes_on_strict_inventory_high_water_progress() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let mut plan = plan("mining.copper", 4);
+        plan.duration = Duration::from_secs(10);
+        let mut snapshot = snapshot(&plan, 1);
+        let mut ledger = None;
+        let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+
+        snapshot.seed_inventory(vec![held(1265, 1, 0), held(436, 1, 1)], 28);
+        assert!(with_tick(&snapshot, &mut ledger, 3, |tick| {
+            tick.cx.active_now = Duration::from_secs(10);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        snapshot.seed_inventory(vec![held(1265, 1, 0), held(436, 2, 1)], 28);
+        assert!(with_tick(&snapshot, &mut ledger, 4, |tick| {
+            tick.cx.active_now = Duration::from_secs(19);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+
+        snapshot.seed_inventory(vec![held(1265, 1, 0), held(436, 1, 1)], 28);
+        assert!(with_tick(&snapshot, &mut ledger, 5, |tick| {
+            tick.cx.active_now = Duration::from_secs(25);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        snapshot.seed_inventory(vec![held(1265, 1, 0), held(436, 2, 1)], 28);
+        assert!(with_tick(&snapshot, &mut ledger, 6, |tick| {
+            tick.cx.active_now = Duration::from_millis(28_500);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        assert!(matches!(
+            with_tick(&snapshot, &mut ledger, 7, |tick| {
+                tick.cx.active_now = Duration::from_millis(29_100);
+                with_step(tick, |cx| run.poll(cx))
+            }),
+            Poll::Ready(Err(ActionError::Failed(_)))
+        ));
+    }
+
+    #[test]
+    fn expired_gather_window_cannot_be_resurrected_by_new_inventory_progress() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let mut plan = plan("mining.copper", 3);
+        plan.duration = Duration::from_secs(10);
+        let mut snapshot = snapshot(&plan, 1);
+        let mut ledger = None;
+        let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+
+        snapshot.seed_inventory(vec![held(1265, 1, 0), held(436, 1, 1)], 28);
+        assert!(with_tick(&snapshot, &mut ledger, 3, |tick| {
+            tick.cx.active_now = Duration::from_secs(10);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        snapshot.seed_inventory(vec![held(1265, 1, 0), held(436, 2, 1)], 28);
+        assert!(matches!(
+            with_tick(&snapshot, &mut ledger, 4, |tick| {
+                tick.cx.active_now = Duration::from_millis(20_100);
                 with_step(tick, |cx| run.poll(cx))
             }),
             Poll::Ready(Err(ActionError::Failed(_)))

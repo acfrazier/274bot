@@ -5,8 +5,8 @@ use crate::gatherer::WorkArea;
 use crate::ground_take::FailureLedger;
 use crate::interact::InteractReq;
 use crate::native::{
-    defer_budget, walk::Walk, ActionContext, ActionError, NativeMachine, WalkEnd, WalkReceipt,
-    WalkRefusal, WalkRequest,
+    defer_budget, walk::Walk, ActionContext, ActionError, HoldResume, InteractionDispatch,
+    NativeMachine, WalkEnd, WalkReceipt, WalkRefusal, WalkRequest,
 };
 use crate::reach_route as route;
 use api::ground_take::{GroundKey, GroundRefusal, TakeOutcome, TakeSettlement};
@@ -95,6 +95,9 @@ pub enum ReachKind {
 enum Phase {
     Seek,
     Click,
+    /// The unsent interaction's inventory goal was met during a hold.
+    HoldGoalMet,
+    HoldAttemptsExhausted,
     /// The Open click on this door tile went out; walk once it is no longer
     /// shut, or at the `DOOR_WAIT_MS` timeout.
     WaitDoor {
@@ -149,6 +152,7 @@ impl NativeMachine for GroundTake {
     type Args = ReachArgs;
     type Output = TakeOutcome;
 
+    const RESUMES_AFTER_HOLD: bool = true;
     fn begin(args: Self::Args, cx: &mut ActionContext<'_>) -> Result<Self, ActionError> {
         if !matches!(args.kind, ReachKind::Ground { .. }) || args.target_tile.is_none() {
             return Err(ActionError::Unavailable(
@@ -170,6 +174,9 @@ impl NativeMachine for GroundTake {
         }
     }
 
+    fn after_hold(&mut self, cx: &mut ActionContext<'_>) -> Result<HoldResume, ActionError> {
+        self.0.resume_after_hold(cx)
+    }
     fn cancel(&mut self) {
         self.0.cancel();
     }
@@ -199,6 +206,7 @@ enum Choice {
 impl NativeMachine for Reach {
     type Args = ReachArgs;
     type Output = bool;
+    const RESUMES_AFTER_HOLD: bool = true;
 
     fn begin(args: Self::Args, cx: &mut ActionContext<'_>) -> Result<Self, ActionError> {
         let mut reach = Self {
@@ -224,10 +232,15 @@ impl NativeMachine for Reach {
     }
 
     fn poll(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<Self::Output, ActionError>> {
-        if self.attempts > DOOR_ATTEMPTS && self.ground_attempt.is_none() {
+        if self.attempts > DOOR_ATTEMPTS
+            && self.ground_attempt.is_none()
+            && !matches!(self.phase, Phase::HoldGoalMet)
+        {
             return Poll::Ready(Ok(false));
         }
         match self.phase {
+            Phase::HoldGoalMet => Poll::Ready(Ok(true)),
+            Phase::HoldAttemptsExhausted => Poll::Ready(Ok(false)),
             Phase::Seek => {
                 // The entry frame can still carry the prior scene's locs.
                 if cx.entered_scene() {
@@ -397,6 +410,9 @@ impl NativeMachine for Reach {
         }
     }
 
+    fn after_hold(&mut self, cx: &mut ActionContext<'_>) -> Result<HoldResume, ActionError> {
+        self.resume_after_hold(cx)
+    }
     fn cancel(&mut self) {
         if let Some(walk) = self.walk.as_mut() {
             walk.cancel();
@@ -421,6 +437,75 @@ impl Reach {
 impl Reach {
     fn exact_ground(&self) -> bool {
         matches!(self.args.kind, ReachKind::Ground { .. }) && self.args.target_tile.is_some()
+    }
+    fn inventory_goal_after_hold(&self, cx: &ActionContext<'_>) -> Option<i32> {
+        match self.args.kind {
+            ReachKind::Ground { id, .. } => {
+                let baseline = self
+                    .ground_attempt
+                    .as_ref()
+                    .map_or(self.before_count, |attempt| attempt.baseline_pack);
+                held_count(cx, id).filter(|count| *count > baseline)
+            }
+            ReachKind::Held { id, .. } => {
+                held_count(cx, id).filter(|count| *count < self.before_count)
+            }
+            _ => None,
+        }
+    }
+
+    fn resume_after_hold(&mut self, cx: &mut ActionContext<'_>) -> Result<HoldResume, ActionError> {
+        if matches!(self.phase, Phase::Click)
+            && self.request_id != 0
+            && matches!(
+                self.args.kind,
+                ReachKind::Ground { .. } | ReachKind::Held { .. }
+            )
+        {
+            if cx.interaction_receipt(self.request_id).is_some() {
+                return Ok(HoldResume::Kept("the interaction already has its receipt"));
+            }
+            if !matches!(
+                cx.interaction_dispatch(self.request_id),
+                InteractionDispatch::Unsent
+            ) {
+                return Ok(HoldResume::Kept("the host still holds the interaction"));
+            }
+            if let Some(count) = self.inventory_goal_after_hold(cx) {
+                if self.exact_ground() {
+                    let attempt = self
+                        .ground_attempt
+                        .as_ref()
+                        .expect("exact ground click has an attempt");
+                    self.ground_outcome = Some(TakeOutcome::Picked {
+                        units: count - attempt.baseline_pack,
+                    });
+                }
+                self.phase = Phase::HoldGoalMet;
+                return Ok(HoldResume::Kept("the inventory goal is already met"));
+            }
+            if self.attempts >= DOOR_ATTEMPTS && self.ground_attempt.is_none() {
+                self.phase = Phase::HoldAttemptsExhausted;
+                return Ok(HoldResume::Kept("the reach attempt limit is reached"));
+            }
+
+            self.phase = Phase::Seek;
+            self.request_id = 0;
+            self.clicked_loc = None;
+            self.clicked = None;
+            self.in_range_at_click = false;
+            self.ground_attempt = None;
+            self.ground_outcome = None;
+            return match self.click(cx) {
+                Ok(true) => Ok(HoldResume::Reissued("reach target request")),
+                Ok(false) => Ok(HoldResume::Kept("no matching target after the hold")),
+                Err(error) => Err(error),
+            };
+        }
+        if let Some(walk) = self.walk.as_mut() {
+            return walk.after_hold(cx);
+        }
+        Ok(HoldResume::Kept("no Reach request needs resuming"))
     }
 
     fn poll_ground(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<bool, ActionError>> {
@@ -625,11 +710,18 @@ impl Reach {
                 let Some(inventory) = cx.snapshot().inventory() else {
                     return Ok(Choice::Missing);
                 };
-                let Some(item) = inventory
-                    .value
-                    .iter()
-                    .find(|item| item.def.id == *id && item.count > 0)
-                else {
+                let mut selected = None;
+                let mut before = 0;
+                for item in inventory.value {
+                    if item.def.id != *id {
+                        continue;
+                    }
+                    before += item.count;
+                    if selected.is_none() && item.count > 0 {
+                        selected = Some(item);
+                    }
+                }
+                let Some(item) = selected else {
                     return Ok(Choice::Missing);
                 };
                 if !item
@@ -650,7 +742,7 @@ impl Reach {
                         target_item_id: Some(item.def.id),
                     },
                     None,
-                    0,
+                    before,
                     false,
                 )
             }
@@ -1726,12 +1818,15 @@ pub fn duration_ms(ms: u64) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native::HostEffect;
+    use crate::native::ledger::{self, TickBudget};
+    use crate::native::{ActionHandle, HostEffect};
     use crate::quester::families::tests::{
-        local_player, post_walk_receipt, with_tick, with_tick_snapshots,
+        def, host_accepts, host_drops_queued_work, host_takes_queued_work, local_player,
+        post_walk_receipt, with_tick, with_tick_budget_reach, with_tick_snapshots,
     };
     use api::snapshot::{
-        GameSnapshot, GroundItemView, LocLayer, LocView, SnapshotView, WorldStateView,
+        GameSnapshot, GroundItemView, ItemActionFamily, ItemContainer, ItemView, LocLayer, LocView,
+        SceneView, SnapshotView, WorldStateView,
     };
 
     fn tile(x: i32, z: i32) -> WorldTile {
@@ -1832,6 +1927,330 @@ mod tests {
             ground_attempt: None,
             ground_outcome: None,
         }
+    }
+    fn inventory_item(count: i32, action: &str) -> ItemView {
+        ItemView {
+            def: def(1944, "Egg"),
+            count,
+            slot: 0,
+            container: ItemContainer::Inventory,
+            action_family: ItemActionFamily::Held,
+            actions: vec![Some(action.into())],
+            component_id: 3214,
+        }
+    }
+
+    fn ground_snapshot(here: WorldTile, target: WorldTile, pack_count: i32) -> GameSnapshot {
+        let mut snapshot = scene((3168, 3168), here, Vec::new());
+        let pack = if pack_count > 0 {
+            vec![inventory_item(pack_count, "Read")]
+        } else {
+            Vec::new()
+        };
+        snapshot.seed_inventory(pack, 28);
+        snapshot.seed_ground_items(vec![GroundItemView {
+            def: def(1944, "Egg"),
+            count: 1,
+            actions: vec![Some("Take".into())],
+            tile: target,
+            distance: chebyshev(here, target),
+        }]);
+        snapshot
+    }
+
+    fn held_snapshot(pack_count: i32) -> GameSnapshot {
+        let here = tile(3216, 3216);
+        let mut snapshot = scene((3168, 3168), here, Vec::new());
+        let pack = if pack_count > 0 {
+            vec![inventory_item(pack_count, "Read")]
+        } else {
+            Vec::new()
+        };
+        snapshot.seed_inventory(pack, 28);
+        snapshot
+    }
+
+    fn ground_flood(here: WorldTile) -> api::query::ReachQueryView {
+        let scene = SceneView {
+            available: true,
+            base_x: 3180,
+            base_z: 3180,
+            level: here.level,
+            width: 72,
+            height: 72,
+            collision_flags: vec![0; 72 * 72],
+        };
+        let flood = api::query::SceneQuery::new(&scene, Some(here)).flood_reach();
+        api::query::pack_reach_query(&scene, flood.as_ref())
+    }
+
+    fn exact_take_args(target: WorldTile) -> ReachArgs {
+        let mut args = seek_args();
+        args.anchor = Some(target);
+        args.target_tile = Some(target);
+        args.reachable_only = true;
+        args
+    }
+
+    fn held_args() -> ReachArgs {
+        ReachArgs {
+            kind: ReachKind::Held {
+                id: 1944,
+                obj: Arc::from("Egg"),
+            },
+            op: Arc::from("Read"),
+            anchor: None,
+            radius: 10,
+            wait_if_missing: false,
+            target_tile: None,
+            reachable_only: false,
+        }
+    }
+
+    fn begin_with_tick<M: NativeMachine>(
+        args: M::Args,
+        snapshot: &GameSnapshot,
+        reach: Option<&api::query::ReachQueryView>,
+        ledger: &mut Option<Box<ledger::Ledger>>,
+        budget: &mut TickBudget,
+    ) -> ActionHandle<M> {
+        with_tick_budget_reach(snapshot, reach, ledger, budget, 1, |tick| {
+            tick.actions.begin::<M>(args, &mut tick.cx).unwrap()
+        })
+    }
+
+    fn poll_with_tick<M: NativeMachine>(
+        handle: &ActionHandle<M>,
+        snapshot: &GameSnapshot,
+        reach: Option<&api::query::ReachQueryView>,
+        ledger: &mut Option<Box<ledger::Ledger>>,
+        budget: &mut TickBudget,
+        tick: u64,
+    ) -> Poll<Result<M::Output, ActionError>> {
+        with_tick_budget_reach(snapshot, reach, ledger, budget, tick, |native| {
+            native.actions.poll(handle, &mut native.cx)
+        })
+    }
+
+    fn queued_request_id(ledger: &Option<Box<ledger::Ledger>>) -> u64 {
+        ledger
+            .as_ref()
+            .expect("interaction ledger")
+            .outbox
+            .last()
+            .expect("queued interaction")
+            .authority()
+            .request_id()
+            .get()
+    }
+
+    fn drop_queued_interaction_for_hold(
+        ledger: &mut Option<Box<ledger::Ledger>>,
+        budget: &mut TickBudget,
+    ) {
+        budget.hold_begin();
+        assert_eq!(
+            host_drops_queued_work(ledger),
+            1,
+            "one interaction was queued"
+        );
+        budget.hold_end();
+    }
+
+    fn assert_dropped_reach_reissues(args: ReachArgs, snapshot: &GameSnapshot) {
+        let (mut ledger, mut budget) = (None, TickBudget::default());
+        let handle = begin_with_tick::<Reach>(args, snapshot, None, &mut ledger, &mut budget);
+        let first = queued_request_id(&ledger);
+        assert!(matches!(
+            &ledger.as_ref().unwrap().outbox[0].effect,
+            HostEffect::Interaction(_)
+        ));
+        drop_queued_interaction_for_hold(&mut ledger, &mut budget);
+
+        assert!(poll_with_tick(&handle, snapshot, None, &mut ledger, &mut budget, 2).is_pending());
+        assert!(ledger.as_ref().unwrap().outbox.is_empty());
+        assert!(poll_with_tick(&handle, snapshot, None, &mut ledger, &mut budget, 3).is_pending());
+        assert_eq!(ledger.as_ref().unwrap().outbox.len(), 1);
+        assert_ne!(queued_request_id(&ledger), first);
+        assert!(poll_with_tick(&handle, snapshot, None, &mut ledger, &mut budget, 4).is_pending());
+        assert_eq!(ledger.as_ref().unwrap().outbox.len(), 1);
+    }
+
+    #[test]
+    fn exact_ground_take_dropped_by_hold_reselects_after_settle() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let here = tile(3216, 3216);
+        let snapshot = ground_snapshot(here, here, 0);
+        let reach = ground_flood(here);
+        let (mut ledger, mut budget) = (None, TickBudget::default());
+        let handle = begin_with_tick::<GroundTake>(
+            exact_take_args(here),
+            &snapshot,
+            Some(&reach),
+            &mut ledger,
+            &mut budget,
+        );
+        let first = queued_request_id(&ledger);
+        drop_queued_interaction_for_hold(&mut ledger, &mut budget);
+
+        assert!(poll_with_tick(
+            &handle,
+            &snapshot,
+            Some(&reach),
+            &mut ledger,
+            &mut budget,
+            2
+        )
+        .is_pending());
+        assert!(ledger.as_ref().unwrap().outbox.is_empty());
+        assert!(poll_with_tick(
+            &handle,
+            &snapshot,
+            Some(&reach),
+            &mut ledger,
+            &mut budget,
+            3
+        )
+        .is_pending());
+        assert_eq!(ledger.as_ref().unwrap().outbox.len(), 1);
+        assert_ne!(queued_request_id(&ledger), first);
+        assert!(poll_with_tick(
+            &handle,
+            &snapshot,
+            Some(&reach),
+            &mut ledger,
+            &mut budget,
+            4
+        )
+        .is_pending());
+        assert_eq!(ledger.as_ref().unwrap().outbox.len(), 1);
+    }
+
+    #[test]
+    fn exact_ground_take_checks_pack_goal_before_resending_after_hold() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let here = tile(3216, 3216);
+        let before = ground_snapshot(here, here, 0);
+        let after = ground_snapshot(here, here, 1);
+        let reach = ground_flood(here);
+        let (mut ledger, mut budget) = (None, TickBudget::default());
+        let handle = begin_with_tick::<GroundTake>(
+            exact_take_args(here),
+            &before,
+            Some(&reach),
+            &mut ledger,
+            &mut budget,
+        );
+        drop_queued_interaction_for_hold(&mut ledger, &mut budget);
+        assert!(
+            poll_with_tick(&handle, &after, Some(&reach), &mut ledger, &mut budget, 2).is_pending()
+        );
+        assert_eq!(
+            poll_with_tick(&handle, &after, Some(&reach), &mut ledger, &mut budget, 3),
+            Poll::Ready(Ok(TakeOutcome::Picked { units: 1 }))
+        );
+        assert!(ledger.as_ref().unwrap().outbox.is_empty());
+    }
+
+    #[test]
+    fn accepted_exact_ground_take_is_not_reissued_after_hold() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let here = tile(3216, 3216);
+        let snapshot = ground_snapshot(here, here, 0);
+        let reach = ground_flood(here);
+        let (mut ledger, mut budget) = (None, TickBudget::default());
+        let handle = begin_with_tick::<GroundTake>(
+            exact_take_args(here),
+            &snapshot,
+            Some(&reach),
+            &mut ledger,
+            &mut budget,
+        );
+        let (authority, effect) = host_takes_queued_work(&mut ledger).pop().unwrap();
+        assert!(matches!(effect, HostEffect::Interaction(_)));
+        host_accepts(&mut ledger, &authority, 2);
+        budget.hold_begin();
+        budget.hold_end();
+
+        assert!(poll_with_tick(
+            &handle,
+            &snapshot,
+            Some(&reach),
+            &mut ledger,
+            &mut budget,
+            2
+        )
+        .is_pending());
+        assert!(poll_with_tick(
+            &handle,
+            &snapshot,
+            Some(&reach),
+            &mut ledger,
+            &mut budget,
+            3
+        )
+        .is_pending());
+        assert!(ledger.as_ref().unwrap().outbox.is_empty());
+    }
+
+    #[test]
+    fn fungible_ground_take_checks_pack_goal_before_resending_after_hold() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let here = tile(3216, 3216);
+        let before = ground_snapshot(here, here, 0);
+        let after = ground_snapshot(here, here, 1);
+        let (mut ledger, mut budget) = (None, TickBudget::default());
+        let handle = begin_with_tick::<Reach>(seek_args(), &before, None, &mut ledger, &mut budget);
+        drop_queued_interaction_for_hold(&mut ledger, &mut budget);
+        assert!(poll_with_tick(&handle, &after, None, &mut ledger, &mut budget, 2).is_pending());
+        assert_eq!(
+            poll_with_tick(&handle, &after, None, &mut ledger, &mut budget, 3),
+            Poll::Ready(Ok(true))
+        );
+        assert!(ledger.as_ref().unwrap().outbox.is_empty());
+    }
+
+    #[test]
+    fn held_operation_dropped_by_hold_reselects_after_settle() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        assert_dropped_reach_reissues(held_args(), &held_snapshot(1));
+    }
+
+    #[test]
+    fn held_operation_checks_pack_goal_before_resending_after_hold() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let before = held_snapshot(1);
+        let after = held_snapshot(0);
+        let (mut ledger, mut budget) = (None, TickBudget::default());
+        let handle = begin_with_tick::<Reach>(held_args(), &before, None, &mut ledger, &mut budget);
+        drop_queued_interaction_for_hold(&mut ledger, &mut budget);
+        assert!(poll_with_tick(&handle, &after, None, &mut ledger, &mut budget, 2).is_pending());
+        assert_eq!(
+            poll_with_tick(&handle, &after, None, &mut ledger, &mut budget, 3),
+            Poll::Ready(Ok(true))
+        );
+        assert!(ledger.as_ref().unwrap().outbox.is_empty());
+    }
+
+    #[test]
+    fn fungible_ground_take_dropped_by_hold_reselects_after_settle() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let here = tile(3216, 3216);
+        assert_dropped_reach_reissues(seek_args(), &ground_snapshot(here, here, 0));
     }
 
     #[test]
