@@ -2689,8 +2689,14 @@ class Revision377BundlingTests(unittest.TestCase):
                 game_data_roots[f"GAME_DATA_{rev}_CONTENT"] = cnt
             rs2b0t = root / "in-rs2b0t"
             (rs2b0t / "src").mkdir(parents=True)
+            snap_377 = root / "in-snap-377"
+            (snap_377 / "18f6effb30302b8a").mkdir(parents=True)
+            (snap_377 / "18f6effb30302b8a/maps.bin").write_bytes(b"maps377")
             inputs_tar = root / "inputs.tar.gz"
-            release.create_inputs_archive(game_data_roots, rs2b0t, None, None, inputs_tar)
+            release.create_inputs_archive(
+                game_data_roots, rs2b0t, None, None, inputs_tar,
+                snapshot_377_root=snap_377, snapshot_377_version="18f6effb30302b8a",
+            )
 
             def run_case(stage_377_in_profile):
                 worker = root / f"worker-{stage_377_in_profile}"
@@ -2707,6 +2713,7 @@ class Revision377BundlingTests(unittest.TestCase):
                     "revision": 289,
                     "jobs": 2,
                     "bundle_377": True,
+                    "snapshot_377_version": "18f6effb30302b8a",
                     "archives": {
                         "source.tar.gz": {
                             "sha256": release.sha256_file(worker / "source.tar.gz"),
@@ -2796,6 +2803,14 @@ class Revision377BundlingTests(unittest.TestCase):
             self.assertEqual(cargo_env["BOT_NAV_EXTRA_REVISIONS"], "377")
             self.assertIn("--extra-revision", pkg_cmd)
             self.assertEqual(pkg_cmd[pkg_cmd.index("--extra-revision") + 1], "377")
+            self.assertIn("--extra-map-cache", pkg_cmd)
+            self.assertTrue(
+                pkg_cmd[pkg_cmd.index("--extra-map-cache") + 1].startswith("377=")
+            )
+            self.assertIn("--extra-map-unpack", pkg_cmd)
+            self.assertTrue(
+                pkg_cmd[pkg_cmd.index("--extra-map-unpack") + 1].endswith("snapshots-377")
+            )
             receipt = json.loads((worker_ok / f"{platform}-build-receipt.json").read_text())
             self.assertIn("nav/377/274bot.navpack", receipt["files"])
             self.assertIn("nav/289/274bot.navpack", receipt["files"])
@@ -2995,6 +3010,19 @@ print(json.dumps({'images': images, 'catalogue': catalogue}))
             empty_274 = Path(temporary) / "pkg-274"
             empty_274.mkdir()
             self.assertEqual(release.staged_map_revisions(empty_274, 274), [])
+            # Mapless primary-377 packages must not require a missing 377 map bundle,
+            # while a manifest declaring map_catalogue or extra_map_bundles fails closed.
+            empty_377 = Path(temporary) / "pkg-377-mapless"
+            empty_377.mkdir()
+            self.assertEqual(release.staged_map_revisions(empty_377, 377, {"revision": 377}), [])
+            self.assertEqual(
+                release.staged_map_revisions(empty_377, 377, {"revision": 377, "map_catalogue": {"key": "k"}}),
+                [377],
+            )
+            self.assertEqual(
+                release.staged_map_revisions(empty_274, 274, {"revision": 274, "extra_map_bundles": {"377": {}}}),
+                [377],
+            )
             receipt = {
                 "revision": 377,
                 "entries": 978,

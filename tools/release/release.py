@@ -2125,13 +2125,18 @@ def verify_package_archive(archive, destination, *, expected_platform=None,
     return base, manifest, help_results
 
 
-def staged_map_revisions(base, primary):
-    """Map bundles a staged package ships: its primary revision if it bakes maps, and extras."""
+def staged_map_revisions(base, primary, manifest=None):
+    """Map bundles a staged package ships: 289 is required; other revisions when present or declared."""
     shipped = {int(path.name) for path in (Path(base) / "map").glob("*") if path.name.isdigit()}
-    if primary in (289, 377):
+    if primary == 289:
+        shipped.add(289)
+    elif manifest and manifest.get("map_catalogue"):
         shipped.add(primary)
+    if manifest:
+        for rev in (manifest.get("extra_map_bundles") or {}):
+            if str(rev).isdigit():
+                shipped.add(int(rev))
     return sorted(shipped)
-
 
 def verify_staged_map_catalogue(base, revision=289):
     base = Path(base)
@@ -2745,7 +2750,7 @@ def verify_controller(args):
                 raise ReleaseError(f"unsupported release revision: {revision!r}")
             # This parser is architecture-independent. Check each staged
             # payload here, before native workers are dispatched remotely.
-            revs = staged_map_revisions(base, revision)
+            revs = staged_map_revisions(base, revision, manifest)
             if revs:
                 if not host_checkout_checked:
                     require_clean_checkout(
