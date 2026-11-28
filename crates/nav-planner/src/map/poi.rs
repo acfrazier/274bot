@@ -249,8 +249,8 @@ pub struct Definition<'a> {
     pub mapfunction: Option<u16>,
 }
 
-/// The observed 289 and 377 bank symbols are 5; revision 377's `all.loc`
-/// `[bank_store_icon]` entry uses `mapfunction=5`.
+/// Allocation-free conservative classifier shared by local and supplement producers.
+/// The observed 289 and 377 bank symbol is 5 (`all.loc` `[bank_store_icon]`); unfamiliar revision/category pairs stay generic.
 pub fn classify_definition(
     revision: u16,
     definition: &Definition<'_>,
