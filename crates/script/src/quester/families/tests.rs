@@ -5247,35 +5247,17 @@ fn use_on_chases_a_distant_npc_without_returning_to_the_initial_anchor() {
             with_step(t, |cx| run.poll(cx))
         })
         .is_pending());
-        match &ledger.as_ref().unwrap().outbox.last().unwrap().effect {
-            HostEffect::Walk(request) => {
-                assert_eq!(request.target, tile(3200, 3276));
-                assert_eq!(request.radius, 1);
-            }
-            HostEffect::Interaction(_)
-            | HostEffect::BankPick(_)
-            | HostEffect::ServicePick(_)
-            | HostEffect::AssessWalk(_)
-            | HostEffect::ServerOrdered(_) => {
-                panic!("used the item before approaching the NPC")
-            }
-        }
-        // Approaching the NPC leaves the initial search radius. The next poll
-        // must use the adjacent NPC, not send the player back to the anchor.
-        far.seed_local_player(local_player(tile(3200, 3275)));
-        far.seed_npcs(vec![npc(1)]);
-        post_user_input_walk_receipt(&mut ledger, 3);
-        ledger.as_mut().unwrap().walk.as_mut().unwrap().end = WalkEnd::Arrived;
-        assert!(with_tick(&far, &mut ledger, 3, |t| {
-            with_step(t, |cx| run.poll(cx))
-        })
-        .is_pending());
         assert!(
             matches!(
                 ledger.as_ref().unwrap().outbox.last().unwrap().effect,
-                HostEffect::Interaction(_)
+                HostEffect::Interaction(InteractReq::UseOn {
+                    index: Some(42),
+                    x: 3200,
+                    z: 3276,
+                    ..
+                })
             ),
-            "walked back to the anchor instead of using the adjacent NPC"
+            "a visible reachable sheep in the anchor area must receive UseOn directly without an extra nav walk"
         );
     });
 }
@@ -8280,6 +8262,7 @@ fn use_on_walk_user_input_blocks_before_interaction() {
         npc_ids: None,
         product: None,
         until: None,
+        until_progress: None,
         no_product: None,
         kind: Arc::from("loc"),
         target_name: Some(Arc::from("test target")),

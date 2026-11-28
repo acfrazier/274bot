@@ -1873,7 +1873,8 @@ fn shop_uses_content_price_floor_before_walking_but_not_the_full_reserve() {
 }
 
 #[test]
-fn shop_unknown_and_hint_coin_banks_request_verification() {
+fn shop_unknown_coin_bank_scans_while_hint_coin_bank_plans_directly_and_verifies_only_before_blocking(
+) {
     if !api::test_support::game_data_available() {
         return;
     }
@@ -1898,18 +1899,77 @@ fn shop_unknown_and_hint_coin_banks_request_verification() {
     let minimum_quote = minimum_shop_quote(Some(&data), &request.vendor, vial_water, false, 1)
         .expect("pinned Aemad vial water minimum quote");
     let held_coins = [(COINS, minimum_quote as i32)];
-    for origin in [Origin::Unknown, Origin::Hint] {
-        let enough_for_floor = fixture(&held_coins, &[(COINS, 100)], origin);
-        let plan = shop_plan(&request, &enough_for_floor, &data, false);
-        assert!(plan.scan, "{origin:?}");
-        assert_eq!(plan.purchase_count, 1, "{origin:?}");
-        assert_eq!(withdrawal_target(&plan, COINS), None, "{origin:?}");
 
-        let below_floor = fixture(&[], &[(COINS, 100)], origin);
-        let plan = shop_plan(&request, &below_floor, &data, false);
-        assert!(plan.scan, "{origin:?}");
-        assert_eq!(plan.purchase_count, 0, "{origin:?}");
-    }
+    // Unknown bank still scans when coins may be needed from the bank.
+    let unknown_enough = fixture(&held_coins, &[(COINS, 100)], Origin::Unknown);
+    let plan = shop_plan(&request, &unknown_enough, &data, false);
+    assert!(plan.scan);
+    assert_eq!(plan.purchase_count, 1);
+    assert_eq!(withdrawal_target(&plan, COINS), None);
+
+    let unknown_below = fixture(&[], &[(COINS, 100)], Origin::Unknown);
+    let plan = shop_plan(&request, &unknown_below, &data, false);
+    assert!(plan.scan);
+    assert_eq!(plan.purchase_count, 0);
+
+    // Hint bank trusts hinted coins directly (withdraw + buy, no separate scan),
+    // and scans only when a required purchase would otherwise block on TooFewCoins.
+    let hint_enough = fixture(&[], &[(COINS, 100)], Origin::Hint);
+    let plan = shop_plan(&request, &hint_enough, &data, false);
+    assert!(!plan.scan);
+    assert_eq!(plan.purchase_count, 1);
+    assert!(withdrawal_target(&plan, COINS).is_some());
+
+    let hint_empty = fixture(&[], &[], Origin::Hint);
+    let plan = shop_plan(&request, &hint_empty, &data, false);
+    assert!(plan.scan);
+    assert_eq!(plan.purchase_count, 0);
+}
+
+#[test]
+fn hint_optional_and_child_shortages_skip_bank_scan_while_required_block_still_verifies() {
+    let optional = need(
+        ITEM,
+        6,
+        6,
+        Presence::Carried,
+        NeedKind::Optional,
+        SourceSet::PACK | SourceSet::WORN | SourceSet::BANK,
+    );
+    let hint_empty = fixture(&[], &[], Origin::Hint);
+    assert!(
+        matches!(
+            plan_for(&request(vec![optional]), &hint_empty),
+            AcquireVerdict::Satisfied
+        ),
+        "an optional hint shortage must trust the saved bank hint and skip the bank scan"
+    );
+
+    let child = need(
+        ITEM,
+        1,
+        1,
+        Presence::Carried,
+        NeedKind::Required,
+        SourceSet::PACK | SourceSet::WORN | SourceSet::BANK | SourceSet::CHILD,
+    );
+    let child_plan = planned(plan_for(&request(vec![child]), &hint_empty));
+    assert!(!child_plan.scan);
+    assert_eq!(child_plan.child, Some(0));
+
+    let required_only = need(
+        ITEM,
+        1,
+        1,
+        Presence::Carried,
+        NeedKind::Required,
+        SourceSet::PACK | SourceSet::WORN | SourceSet::BANK,
+    );
+    let verify_plan = planned(plan_for(&request(vec![required_only]), &hint_empty));
+    assert!(
+        verify_plan.scan,
+        "a required shortage with no non-bank source must still verify once before blocking"
+    );
 }
 
 #[test]

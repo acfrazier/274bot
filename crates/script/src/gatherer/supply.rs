@@ -1848,7 +1848,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hint_partial_bank_plans_what_it_knows_and_still_scans() {
+    fn a_hint_partial_bank_plans_the_withdrawal_directly_without_a_separate_scan() {
         if !api::test_support::game_data_available() {
             return;
         }
@@ -1859,7 +1859,7 @@ mod tests {
         let stats = stats(&prepared);
         let hint = memory(&[(bait.id, 3)], Origin::Hint);
         let hinted = planned(core_plan(&prepared, &stats, with_bank(&held, &[], &hint)));
-        assert!(hinted.scan);
+        assert!(!hinted.scan);
         assert_eq!(targets(&hinted), vec![(bait.id, 3)]);
 
         let session = memory(&[(bait.id, 3)], Origin::Session);

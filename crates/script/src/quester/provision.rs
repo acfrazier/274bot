@@ -1115,9 +1115,10 @@ impl Provisioner {
             return_to,
         } = input;
         if let Some(scan) = needs.scan() {
-            // One trip that observes the whole bank (design-bank-snapshot
-            // §2.4): the `Unknown` bank learns, a `Hint` shortage is verified.
-            // The next poll plans from `Session` rows at the open bank.
+            // One trip that observes the whole bank: an `Unknown` bank learns,
+            // and a blocking `Required` shortage under `Hint` is verified
+            // before parking. The next poll plans from `Session` rows at the
+            // open bank.
             let item = Arc::clone(&scan.item);
             let (need, pack, bank) = (scan.need, scan.pack, scan.bank);
             self.start_bank(
@@ -1799,9 +1800,8 @@ fn add_required_and_tool_needs(
         }
         // The banked candidate is the withdrawal; otherwise the first
         // stat-legal tool carries the need to `require`, whose origin
-        // rule decides: an `Unknown` bank or a `Hint` lacking every tool
-        // row costs the one verifying scan (design-bank-snapshot §2.4);
-        // a `Session` bank without one leaves the optional need alone.
+        // rule decides: an `Unknown` bank scans once; a `Hint` or `Session`
+        // bank without a usable tool leaves the optional need alone.
         if let Some(item) = banked_tool.or(first_tool) {
             needs.require(&bank_need(
                 item.id,
@@ -4964,13 +4964,11 @@ mod tests {
         assert_eq!(status.bank, Some(1));
     }
 
-    /// design-bank-snapshot §2.4: a `Hint` lacking every usable tool row is
-    /// a Hint shortage like any other — the optional tool need costs the
-    /// one verifying scan rather than being dropped before `require`. The
-    /// scan is labelled with the strongest usable candidate, as an
-    /// `Unknown` bank's is.
+    /// An `Origin::Hint` lacking every optional gather tool trusts the saved
+    /// bank hint and returns `Ready` without walking to the bank; an `Unknown`
+    /// bank still scans.
     #[test]
-    fn hint_lacking_every_gather_tool_costs_the_verifying_scan() {
+    fn hint_lacking_every_gather_tool_trusts_hint_without_scanning() {
         if !api::test_support::game_data_available() {
             return;
         }
@@ -4979,32 +4977,21 @@ mod tests {
         let mut provisioner = Provisioner::new();
         let mut ledger = None;
         let banks = pickable(&mut snapshot);
-        assert!(poll_once(
-            &mut provisioner,
-            &snapshot,
-            &mut ledger,
-            1,
-            &path.provisioning,
-            None,
-            &memo,
-            &banks,
-            &quests,
-        )
-        .is_pending());
-        let status = provisioner.status();
-        assert_eq!(status.phase, ProvisionPhase::Scanning);
-        assert!(
-            status.item.is_some_and(|item| {
-                path.provisioning
-                    .tools
-                    .iter()
-                    .any(|tool| tool.name.as_ref() == item)
-            }),
-            "the scan is for a hinted-absent axe: {:?}",
-            status.item
-        );
-        assert_eq!(status.need, 1);
-        assert_eq!(status.bank, Some(0));
+        assert!(matches!(
+            poll_once(
+                &mut provisioner,
+                &snapshot,
+                &mut ledger,
+                1,
+                &path.provisioning,
+                None,
+                &memo,
+                &banks,
+                &quests,
+            ),
+            Poll::Ready(Ok(ProvisionEvent::Ready))
+        ));
+        assert_eq!(provisioner.status().phase, ProvisionPhase::Ready);
     }
 
     #[test]
@@ -6014,8 +6001,8 @@ mod tests {
         let mut provisioner = Provisioner::new();
         let mut ledger = None;
 
-        // A Hint-predicted shortage is advisory: one verifying scan trip,
-        // never a block and never acquisition before the bank is seen.
+        // A blocking `Required` shortage under `Hint` triggers one verifying
+        // scan trip before parking.
         assert!(poll_once(
             &mut provisioner,
             &snapshot,

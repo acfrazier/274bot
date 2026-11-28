@@ -226,7 +226,8 @@
                   "flag": "sheep:balls_to_go"
                 }
               }
-            }
+            },
+            "settle_ms": 60000
           },
           "skip_if": {
             "Fact": {

@@ -229,7 +229,7 @@ fn cant_reach_egg_repicks_the_other_egg_instead_of_hunting_doors() {
 }
 
 #[test]
-fn stale_cow_chase_repicks_the_live_reachable_cow() {
+fn reachable_npc_uses_directly_without_nav_walk() {
     if !api::test_support::game_data_available() {
         return;
     }
@@ -248,13 +248,55 @@ fn stale_cow_chase_repicks_the_live_reachable_cow() {
         })
         .is_pending());
         assert!(
+            matches!(
+                last_effect(&ledger),
+                HostEffect::Interaction(InteractReq::UseOn {
+                    index: Some(1),
+                    x: 3254,
+                    z: 3280,
+                    ..
+                })
+            ),
+            "a reachable cow four tiles away must receive UseOn directly without a nav walk, got {:?}",
+            describe(&ledger)
+        );
+    });
+}
+
+#[test]
+fn stale_cow_chase_repicks_the_live_reachable_cow() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|cx| {
+        let player = tile(3250, 3280);
+        let cow_id = resolve_npc(cx, "cow").unwrap();
+        let (mut snapshot, plan) = milk_fixture(cx, player);
+        let view = flood_view(
+            tile(3238, 3268),
+            24,
+            &fence_west_of(3251, 3268..3292),
+            player,
+        );
+        // Cow 1 is behind the fence (unreachable) and must be approached by nav.
+        snapshot.seed_npcs(vec![cow(cow_id, 1, tile(3254, 3280), player)]);
+        let mut ledger = None;
+        let mut run = with_tick_reach(&snapshot, &view, &mut ledger, 1, |tick| {
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        assert!(with_tick_reach(&snapshot, &view, &mut ledger, 2, |tick| {
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        assert!(
             matches!(last_effect(&ledger), HostEffect::Walk(request) if request.target == tile(3254, 3280)),
-            "a cow three tiles away is chased, got {:?}",
+            "an unreachable cow behind the fence is approached by nav, got {:?}",
             describe(&ledger)
         );
 
-        // The chased cow wanders off; another cow is now beside the player.
-        snapshot.seed_npcs(vec![cow(cow_id, 2, tile(3248, 3280), player)]);
+        // Another cow becomes reachable on our side of the fence; the chase ends
+        // immediately and uses the reachable cow directly.
+        snapshot.seed_npcs(vec![cow(cow_id, 2, tile(3247, 3280), player)]);
         assert!(with_tick_reach(&snapshot, &view, &mut ledger, 3, |tick| {
             with_step(tick, |cx| run.poll(cx))
         })
@@ -264,7 +306,7 @@ fn stale_cow_chase_repicks_the_live_reachable_cow() {
                 last_effect(&ledger),
                 HostEffect::Interaction(InteractReq::UseOn { index: Some(2), .. })
             ),
-            "the stale chase must end and the adjacent live cow be milked, got {:?}",
+            "the stale unreachable chase must end and use the live reachable cow directly, got {:?}",
             describe(&ledger)
         );
     });
@@ -445,12 +487,9 @@ fn alternating_reachability_stops_after_the_bound_not_the_settle() {
             &fence_west_of(3251, 3268..3292),
             player,
         );
-        let west = tile(3246, 3280);
-        let east = tile(3252, 3280);
-        snapshot.seed_npcs(vec![
-            cow(cow_id, 1, west, player),
-            cow(cow_id, 2, east, player),
-        ]);
+        let east_a = tile(3252, 3280);
+        let east_b = tile(3255, 3280);
+        snapshot.seed_npcs(vec![cow(cow_id, 1, east_a, player)]);
         let mut ledger = None;
         let mut run = with_tick_reach(&snapshot, &view, &mut ledger, 1, |tick| {
             with_step(tick, |cx| plan.begin(cx).unwrap())
@@ -461,11 +500,11 @@ fn alternating_reachability_stops_after_the_bound_not_the_settle() {
         .is_pending());
         assert!(
             matches!(last_effect(&ledger), HostEffect::Walk(_)),
-            "a cow four tiles away is chased, got {:?}",
+            "an unreachable cow behind the fence is approached, got {:?}",
             describe(&ledger)
         );
-        // Two cows alternate which side of the fence they stand on. Every
-        // swap would restart the walk; the bound must stop that long before
+        // The unreachable cow alternates between two tiles behind the fence.
+        // Every move would restart the walk; the bound must stop that long before
         // the 20 s settle. `NativeActions::begin` clears the outbox, so collect
         // each tick's walk request ids instead of counting the final outbox.
         let mut walk_requests = std::collections::BTreeSet::new();
@@ -478,17 +517,8 @@ fn alternating_reachability_stops_after_the_bound_not_the_settle() {
         };
         note_walks(&ledger);
         for tick in 3..=14 {
-            if tick % 2 == 0 {
-                snapshot.seed_npcs(vec![
-                    cow(cow_id, 1, west, player),
-                    cow(cow_id, 2, east, player),
-                ]);
-            } else {
-                snapshot.seed_npcs(vec![
-                    cow(cow_id, 1, east, player),
-                    cow(cow_id, 2, west, player),
-                ]);
-            }
+            let pos = if tick % 2 == 0 { east_a } else { east_b };
+            snapshot.seed_npcs(vec![cow(cow_id, 1, pos, player)]);
             assert!(
                 with_tick_reach(&snapshot, &view, &mut ledger, tick, |tick| {
                     with_step(tick, |cx| run.poll(cx))
@@ -500,7 +530,7 @@ fn alternating_reachability_stops_after_the_bound_not_the_settle() {
         let walks = walk_requests.len();
         assert!(
             walks <= 7,
-            "alternating reachability must stop after the 6 re-picks, not run to the settle, got {walks} distinct walks: {:?}",
+            "repeated unreachable repicks must stop after the 6 re-picks, not run to the settle, got {walks} distinct walks: {:?}",
             describe(&ledger)
         );
     });
@@ -579,10 +609,17 @@ fn network_coords_use_on_walks_to_the_npc_network_target() {
         let player = tile(3250, 3280);
         let cow_id = resolve_npc(cx, "cow").unwrap();
         let (mut snapshot, plan) = milk_fixture(cx, player);
+        // Rendered tile is on our side of the fence, but the network tile is
+        // behind it: reachability must follow `npc.network`, not `npc.tile`.
         let mut selected = cow(cow_id, 1, tile(3251, 3280), player);
         selected.network = tile(3254, 3280);
         snapshot.seed_npcs(vec![selected]);
-        let view = flood_view(tile(3238, 3268), 24, &[], player);
+        let view = flood_view(
+            tile(3238, 3268),
+            24,
+            &fence_west_of(3252, 3268..3292),
+            player,
+        );
         let mut ledger = None;
         let mut run = with_tick_reach(&snapshot, &view, &mut ledger, 1, |tick| {
             with_step(tick, |cx| plan.begin(cx).unwrap())
@@ -620,8 +657,16 @@ fn network_coords_use_on_approach_uses_the_player_network_origin() {
         })
         .is_pending());
         assert!(
-            matches!(last_effect(&ledger), HostEffect::Walk(request) if request.target == tile(3254, 3280)),
-            "the network player is already inside the authored anchor: {}",
+            matches!(
+                last_effect(&ledger),
+                HostEffect::Interaction(InteractReq::UseOn {
+                    index: Some(1),
+                    x: 3254,
+                    z: 3280,
+                    ..
+                })
+            ),
+            "the network player is already inside the authored anchor and must use directly: {}",
             describe(&ledger),
         );
     });
@@ -637,7 +682,12 @@ fn network_coords_use_on_chase_repicks_when_only_the_network_npc_moves() {
         let cow_id = resolve_npc(cx, "cow").unwrap();
         let (mut snapshot, plan) = milk_fixture(cx, player);
         snapshot.seed_npcs(vec![cow(cow_id, 1, tile(3254, 3280), player)]);
-        let view = flood_view(tile(3238, 3268), 24, &[], player);
+        let view = flood_view(
+            tile(3238, 3268),
+            24,
+            &fence_west_of(3251, 3268..3292),
+            player,
+        );
         let mut ledger = None;
         let mut run = with_tick_reach(&snapshot, &view, &mut ledger, 1, |tick| {
             with_step(tick, |cx| plan.begin(cx).unwrap())
