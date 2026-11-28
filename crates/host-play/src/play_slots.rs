@@ -2106,18 +2106,20 @@ impl<'a> SlotFrameRunner<'a> {
         self.ctx.debug_replies.observe(name, &self.nav_snapshot);
         self.publish_catalog_and_paired(status, session_boundary);
         let ready = c.ingame && c.scene_state == 2 && self.nav_snapshot.local_player().is_some();
+        let (welcome_interface_id, visible_welcome_layer) =
+            login_readiness::observed_welcome_interfaces(c);
         let welcome_obs = login_readiness::WelcomeObservation {
             session_epoch: self.ctx.session_epoch,
             tick: *self.ctx.script_tick,
             now: Instant::now(),
             ingame: c.ingame,
             scene_state: c.scene_state,
-            welcome_interface_id: c.welcome_interface_id,
-            main_modal_id: c.main_modal_id,
+            welcome_interface_id,
+            main_modal_id: visible_welcome_layer,
             allow_close: c.ingame && c.scene_state == 2 && !session_boundary,
         };
         let welcome_step = self.welcome.step(&welcome_obs, || {
-            login_readiness::try_close_welcome(&self.nav_snapshot, c)
+            login_readiness::try_close_client_welcome(&self.nav_snapshot, c)
         });
         if let Some(line) = welcome_step.notice.as_deref() {
             host_log!(stderr; Category::Echo, Level::Info, "{line}");
