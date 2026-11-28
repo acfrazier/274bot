@@ -2589,7 +2589,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional approach anchor. NPC and ground targets are chosen inside the\nanchor's area (anchor ± max(radius, 10)): a reachable match nearest by\nwalking distance, anchor distance breaking ties. An NPC must be beside its\nfootprint across no wall before the use is sent; a chased NPC is re-read\nevery tick, and \"I can't reach that!\" re-picks at once."
+          "description": "Optional approach anchor. NPC and ground targets are chosen inside the\nanchor's area (anchor ± max(radius, 10)): a reachable match nearest by\nwalking distance, anchor distance breaking ties. Reachable NPCs are\nused directly (client/server pathing tracks the moving target);\nunreachable NPCs are approached with nav until a match is reachable,\nand \"I can't reach that!\" re-picks at once."
         },
         "radius": {
           "type": "integer",

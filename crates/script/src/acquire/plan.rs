@@ -239,13 +239,6 @@ impl<'a> Planner<'a> {
         if reach >= need.target {
             return Ok(());
         }
-        if need.sources.contains(SourceSet::BANK) && self.counts.banked_origin() == Origin::Hint {
-            self.plan.scan = true;
-            if self.scan.is_none() {
-                self.scan = Some(detail);
-            }
-            return Ok(());
-        }
         if need.sources.contains(SourceSet::CHILD) {
             if self.child.is_none() {
                 self.plan.child = Some(index);
@@ -286,38 +279,63 @@ impl<'a> Planner<'a> {
                         banked,
                     } => {
                         if need.kind == NeedKind::Required {
-                            let vendor_line = vendor_line_for_purchase(
-                                world.data,
-                                vendor,
-                                id,
-                                world.members,
-                                held,
-                                banked,
-                            );
-                            self.record_block(
-                                observation(self.counts, world.data, need, index, id),
-                                need,
-                                id,
-                                BlockReason::TooFewCoins {
-                                    needed,
-                                    held: i64::from(held),
-                                    banked: i64::from(banked),
-                                },
-                                Some(Arc::from(vendor_line)),
-                            );
+                            if self.counts.banked_origin() == Origin::Hint
+                                && (need.sources.contains(SourceSet::BANK)
+                                    || matches!(
+                                        coins,
+                                        CoinPolicy::ForPurchase { sources }
+                                            if sources.contains(SourceSet::BANK)
+                                    ))
+                            {
+                                self.plan.scan = true;
+                                if self.scan.is_none() {
+                                    self.scan =
+                                        Some(observation(self.counts, world.data, need, index, id));
+                                }
+                            } else {
+                                let vendor_line = vendor_line_for_purchase(
+                                    world.data,
+                                    vendor,
+                                    id,
+                                    world.members,
+                                    held,
+                                    banked,
+                                );
+                                self.record_block(
+                                    observation(self.counts, world.data, need, index, id),
+                                    need,
+                                    id,
+                                    BlockReason::TooFewCoins {
+                                        needed,
+                                        held: i64::from(held),
+                                        banked: i64::from(banked),
+                                    },
+                                    Some(Arc::from(vendor_line)),
+                                );
+                            }
                         } else {
                             self.note_short_target();
                         }
                     }
                     TierDecision::NoVendor { id, reason } => {
                         if need.kind == NeedKind::Required && reach < need.minimum {
-                            self.record_block(
-                                observation(self.counts, world.data, need, index, id),
-                                need,
-                                id,
-                                BlockReason::NoVendor,
-                                Some(reason),
-                            );
+                            if need.sources.contains(SourceSet::BANK)
+                                && self.counts.banked_origin() == Origin::Hint
+                            {
+                                self.plan.scan = true;
+                                if self.scan.is_none() {
+                                    self.scan =
+                                        Some(observation(self.counts, world.data, need, index, id));
+                                }
+                            } else {
+                                self.record_block(
+                                    observation(self.counts, world.data, need, index, id),
+                                    need,
+                                    id,
+                                    BlockReason::NoVendor,
+                                    Some(reason),
+                                );
+                            }
                         } else {
                             self.note_short_target();
                         }
@@ -334,7 +352,16 @@ impl<'a> Planner<'a> {
             if let Some((reserve, minimum_quote)) = purchase_quote {
                 let (held_coins, banked_coins, unknown_bank) = purchase_coins(self.counts, coins);
                 if i64::from(held_coins).saturating_add(i64::from(banked_coins)) < minimum_quote {
-                    if unknown_bank {
+                    if unknown_bank
+                        || (need.kind == NeedKind::Required
+                            && self.counts.banked_origin() == Origin::Hint
+                            && (need.sources.contains(SourceSet::BANK)
+                                || matches!(
+                                    coins,
+                                    CoinPolicy::ForPurchase { sources }
+                                        if sources.contains(SourceSet::BANK)
+                                )))
+                    {
                         self.plan.scan = true;
                         if self.scan.is_none() {
                             self.scan = Some(detail.clone());
@@ -378,15 +405,24 @@ impl<'a> Planner<'a> {
                 return Ok(());
             }
             if need.kind == NeedKind::Required && reach < need.minimum {
-                let vendor_line =
-                    vendor_line_for_purchase(world.data, vendor, id, world.members, 0, 0);
-                self.record_block(
-                    detail,
-                    need,
-                    id,
-                    BlockReason::NoVendor,
-                    Some(Arc::from(vendor_line)),
-                );
+                if need.sources.contains(SourceSet::BANK)
+                    && self.counts.banked_origin() == Origin::Hint
+                {
+                    self.plan.scan = true;
+                    if self.scan.is_none() {
+                        self.scan = Some(detail);
+                    }
+                } else {
+                    let vendor_line =
+                        vendor_line_for_purchase(world.data, vendor, id, world.members, 0, 0);
+                    self.record_block(
+                        detail,
+                        need,
+                        id,
+                        BlockReason::NoVendor,
+                        Some(Arc::from(vendor_line)),
+                    );
+                }
             } else {
                 self.note_short_target();
             }
@@ -401,6 +437,13 @@ impl<'a> Planner<'a> {
                     have: reach,
                     cause: UnmetCause::NoSupply,
                 });
+            }
+        } else if need.sources.contains(SourceSet::BANK)
+            && self.counts.banked_origin() == Origin::Hint
+        {
+            self.plan.scan = true;
+            if self.scan.is_none() {
+                self.scan = Some(detail);
             }
         } else if self.blocked.is_none() {
             self.record_block(detail, need, id, BlockReason::SupplyMissing, None);
@@ -1003,11 +1046,11 @@ pub(super) fn purchase_coins(counts: &dyn Counts, policy: CoinPolicy) -> (i32, i
         return (held, 0, false);
     }
     match counts.banked_origin() {
-        Origin::Session => match counts.banked(995) {
+        Origin::Session | Origin::Hint => match counts.banked(995) {
             Some(banked) => (held, banked.max(0), false),
             None => (held, 0, true),
         },
-        Origin::Unknown | Origin::Hint => (held, 0, true),
+        Origin::Unknown => (held, 0, true),
     }
 }
 

@@ -2697,6 +2697,54 @@ fn reached_until_never_skips_the_settle_deadline() {
 }
 
 #[test]
+fn use_on_until_progress_refreshes_settle_deadline_and_still_times_out_when_stalled() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|compile| {
+        let (mut snapshot, plan, goal) = operation_fixture(compile, "use_on", None, true);
+        let mut ledger = None;
+        let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        // Tick 2 at 1s arms the 60s settle window (deadline = 61s).
+        assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+            tick.cx.active_now = Duration::from_millis(1_000);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        accept_last(&mut ledger, 3, true);
+        // Tick 3 at 45s observes real progress (count 0 -> 1), refreshing the
+        // settle deadline to 45s + 60s = 105s.
+        set_operation_count(&mut snapshot, goal, 1);
+        assert!(with_tick(&snapshot, &mut ledger, 3, |tick| {
+            tick.cx.active_now = Duration::from_millis(45_000);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        // Past the original 61s deadline (at 80s), the refreshed window keeps
+        // the step alive while making progress.
+        assert!(with_tick(&snapshot, &mut ledger, 4, |tick| {
+            tick.cx.active_now = Duration::from_millis(80_000);
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        // Stalling past the refreshed deadline (at 105_001ms) still times out.
+        assert!(
+            matches!(
+                with_tick(&snapshot, &mut ledger, 5, |tick| {
+                    tick.cx.active_now = Duration::from_millis(105_001);
+                    with_step(tick, |cx| run.poll(cx))
+                }),
+                Poll::Ready(Err(ActionError::Failed(reason)))
+                    if reason.as_ref() == "use_on timeout"
+            ),
+            "stalled until loop must still time out after settle_ms without progress"
+        );
+    });
+}
+
+#[test]
 fn adjacent_instant_interact_completes_on_fresh_idle_without_activity() {
     if !api::test_support::game_data_available() {
         return;

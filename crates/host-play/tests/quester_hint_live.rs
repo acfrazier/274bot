@@ -10,8 +10,8 @@
 //!   wasted withdraw trip, the memory corrected to a `Session` zero, the
 //!   egg acquisition runs (no park), completion.
 //! - `stale_negative`: the hint lacks the egg the bank holds (seeded after
-//!   login, before Start). Exactly one scan, no egg pickup, the withdraw at
-//!   that same bank visit, completion.
+//!   login, before Start). No separate scan; the withdraw trip for milk and
+//!   flour observes the live bank and withdraws the egg on the same visit.
 //!
 //! The stale variants start a new process so the edited hint is what the
 //! memory loads (design-bank-snapshot M-R2-3). Every run proves one
@@ -119,18 +119,19 @@ impl Variant {
 
     fn expected_scan_lines(self) -> usize {
         match self {
-            Self::Cold | Self::StaleNegative => 1,
-            Self::Warm | Self::StalePositive => 0,
+            Self::Cold => 1,
+            Self::Warm | Self::StalePositive | Self::StaleNegative => 0,
         }
     }
 
     /// Withdraw trips begun: the stale positive's first withdraw stops at
     /// the missing egg and the re-plan withdraws the rest at the same open
-    /// bank, so it may begin a second withdraw without a second trip.
+    /// bank; the stale negative withdraws milk/flour, observes the egg in the
+    /// live session bank, and withdraws it at the same open bank.
     fn expected_withdraw_lines(self) -> std::ops::RangeInclusive<usize> {
         match self {
-            Self::StalePositive => 1..=2,
-            Self::Cold | Self::Warm | Self::StaleNegative => 1..=1,
+            Self::StalePositive | Self::StaleNegative => 1..=2,
+            Self::Cold | Self::Warm => 1..=1,
         }
     }
 

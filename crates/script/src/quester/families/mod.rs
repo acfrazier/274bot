@@ -3104,9 +3104,10 @@ pub(super) struct UseOnArgs {
     target: UseOnTarget,
     /// Optional approach anchor. NPC and ground targets are chosen inside the
     /// anchor's area (anchor ± max(radius, 10)): a reachable match nearest by
-    /// walking distance, anchor distance breaking ties. An NPC must be beside its
-    /// footprint across no wall before the use is sent; a chased NPC is re-read
-    /// every tick, and "I can't reach that!" re-picks at once.
+    /// walking distance, anchor distance breaking ties. Reachable NPCs are
+    /// used directly (client/server pathing tracks the moving target);
+    /// unreachable NPCs are approached with nav until a match is reachable,
+    /// and "I can't reach that!" re-picks at once.
     #[serde(default)]
     anchor: Option<AnchorArg>,
     /// Maximum interaction distance; 0 or omitted means 1 tile.
@@ -3288,6 +3289,7 @@ impl StepPlan for UseOnPlan {
             npc_ids: self.npc_ids.clone(),
             product: self.product,
             until,
+            until_progress: None,
             no_product: self.no_product.clone(),
             kind: Arc::clone(&self.kind),
             target_name: self.target_name.clone(),
@@ -3334,6 +3336,7 @@ struct UseOnRun {
     npc_ids: Option<Arc<[i32]>>,
     product: Option<i32>,
     until: Option<(i32, i32)>,
+    until_progress: Option<i32>,
     no_product: Option<Arc<dyn PredicatePlan>>,
     kind: Arc<str>,
     target_name: Option<Arc<str>>,
@@ -3418,15 +3421,19 @@ impl UseOnRun {
         reach::Area::new(self.tile, self.radius)
     }
 
-    /// Re-read a chased NPC each tick. Gone, out of the area, already
-    /// adjacent, unreachable (newly or still), or moved off the walk goal
-    /// ends the walk so the chooser picks again before any use is sent.
-    /// Every re-pick spends the same bound; once exhausted the walk runs to
-    /// completion instead of restarting every tick.
+    /// Re-read a chased unreachable NPC each tick. Once any matching NPC in
+    /// the area becomes reachable, or the chased NPC disappears, leaves the
+    /// area, or moves off the walk goal, end the approach walk so the chooser
+    /// picks again before any use is sent. Re-picks for an unreachable chase
+    /// spend `chase_rewalks`; once exhausted the walk runs to completion.
     fn chase_needs_repick(&mut self, cx: &crate::native::ActionContext<'_>) -> bool {
         let Some((index, goal)) = self.chase else {
             return false;
         };
+        let avoid = self.avoid.at(cx.evidence().tick);
+        if self.choose_npc(cx, &avoid).reachable().is_some() {
+            return true;
+        }
         let Some(npcs) = cx.snapshot().npcs() else {
             return false;
         };
@@ -3444,8 +3451,6 @@ impl UseOnRun {
         let needs = !self
             .area()
             .contains(npc.network, reach::npc_distance(cx, npc))
-            || reach::npc_adjacent(cx, npc)
-            || (reach::reach_known(cx) && reach::npc_route_steps(cx, npc).is_none())
             || !reach::within(npc.network, goal, 1);
         if needs {
             if self.chase_rewalks == 0 {
@@ -3455,6 +3460,30 @@ impl UseOnRun {
             return true;
         }
         false
+    }
+
+    /// Refresh the settle deadline whenever an `until` loop makes strict
+    /// high-water-mark progress toward its target item count.
+    fn note_until_progress(&mut self, cx: &crate::native::ActionContext<'_>) {
+        let Some((id, _)) = self.until else {
+            return;
+        };
+        let Some(count) = inventory_count(cx, id) else {
+            return;
+        };
+        match self.until_progress {
+            None => {
+                self.until_progress = Some(count);
+            }
+            Some(best) if count > best => {
+                self.until_progress = Some(count);
+                let now = cx.active_now();
+                if self.deadline.is_some_and(|deadline| now < deadline) {
+                    self.deadline = Some(now + self.settle_duration);
+                }
+            }
+            Some(_) => {}
+        }
     }
 
     /// A reachable fungible match met during the anchor walk replaces it.
@@ -3814,14 +3843,11 @@ impl UseOnRun {
                     reach::Pick::Unreachable(npc) => (npc, false),
                     reach::Pick::None => return Err(Poll::Pending),
                 };
-                let (npc_tile, npc_index, adjacent) = (
-                    npc.network,
-                    npc.index,
-                    reachable && reach::npc_adjacent(&cx.tick.cx, npc),
-                );
-                if !adjacent {
-                    // Chase the live NPC; the walk is re-checked every
-                    // tick and ends as soon as the NPC is beside us.
+                let (npc_tile, npc_index) = (npc.network, npc.index);
+                if !reachable {
+                    // Approach an unreachable NPC (for example behind a closed
+                    // gate or fence); the walk is re-checked every tick and
+                    // ends as soon as any matching NPC is reachable.
                     return match begin_approach_walk(
                         &mut self.walk_retry,
                         reach::walk_request(npc_tile, 1, None, cx.required_after),
@@ -4227,6 +4253,7 @@ impl StepRun for UseOnRun {
         // (TICK-FIX #14, C-DIALOGUE-ADOPT); the loop top polls it.
         let mut adopt = true;
         loop {
+            self.note_until_progress(&cx.tick.cx);
             if let Some(poll) = self.poll_dialogue_phase(cx) {
                 return poll;
             }
