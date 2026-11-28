@@ -51,7 +51,7 @@ All strings are from `quests/quest_romeojuliet/scripts/romeojuliet_journal.rs2`;
 
 ## Talk-only states and item recovery
 
-- State 20 without the message: Juliet's `juliet_deliver_letter` branch re-gives a message only when neither inventory nor bank holds one (`juliet.rs2:67-75`, check at `:68`), but Romeo's state-20 delivery (`romeo.rs2:54-63`) advances without checking for it. The Path omits the unnecessary Juliet detour; it still withdraws a banked copy when one exists (`scan-message-bank`, `withdraw-message`).
+- State 20 without the message: Juliet's `juliet_deliver_letter` branch re-gives a message only when neither inventory nor bank holds one (`juliet.rs2:67-75`, check at `:68`), but Romeo's state-20 delivery (`romeo.rs2:54-63`) advances without checking for it. The Path talks to Romeo directly and does not scan or withdraw bank contents.
 - State 50 without berries or potion: `take-berries` targets the ground spawn at `m51_52.jm2:6653` (OBJ 753 at `0 13 42`), world `(3277,3370,0)`; sibling spawns at `m51_52.jm2:6649` (`(3266,3361,0)`) and `:6652` (`(3273,3375,0)`) are the same bush patch. `make-potion` converts berries to potion by talk; a banked potion or berries are withdrawn first.
 - States 30, 40, 60 and the finale need no items: the repeat-talk branches (`romeo.rs2:6-11`, `father_lawrence.rs2:5-22`, `juliet.rs2:77-86`, `apothecary.rs2:82-85`) restate directions without advancing, so re-running the talk step is the recovery.
 - `monotonic` is true: every advance is a one-way dialogue write with no way to regress a stage.

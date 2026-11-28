@@ -163,7 +163,7 @@
                 "target": {
                   "npc": "dwarf_normal",
                   "not_targeting_others": true,
-                  "pick": "random"
+                  "pick": "nearest"
                 },
                 "lost_radius": 34,
                 "area": {
@@ -191,7 +191,7 @@
                   "auto_retaliate": true
                 },
                 "loadout": null,
-                "kill_budget_ticks": 50,
+                "kill_budget_ticks": 150,
                 "loot": [
                   {
                     "obj": "iron_ore",
