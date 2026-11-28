@@ -1115,9 +1115,10 @@ impl Provisioner {
             return_to,
         } = input;
         if let Some(scan) = needs.scan() {
-            // One trip that observes the whole bank (design-bank-snapshot
-            // §2.4): the `Unknown` bank learns, a `Hint` shortage is verified.
-            // The next poll plans from `Session` rows at the open bank.
+            // One trip that observes the whole bank: an `Unknown` bank learns,
+            // and a blocking `Required` shortage under `Hint` is verified
+            // before parking. The next poll plans from `Session` rows at the
+            // open bank.
             let item = Arc::clone(&scan.item);
             let (need, pack, bank) = (scan.need, scan.pack, scan.bank);
             self.start_bank(
@@ -6000,8 +6001,8 @@ mod tests {
         let mut provisioner = Provisioner::new();
         let mut ledger = None;
 
-        // A Hint-predicted shortage is advisory: one verifying scan trip,
-        // never a block and never acquisition before the bank is seen.
+        // A blocking `Required` shortage under `Hint` triggers one verifying
+        // scan trip before parking.
         assert!(poll_once(
             &mut provisioner,
             &snapshot,

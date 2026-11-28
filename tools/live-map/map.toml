@@ -3539,3 +3539,11 @@ globs = ["crates/host-play/src/live_gate.rs", "crates/host-play/src/live_gate_te
 cells = [
   "host.live-gate-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --lib live_gate::tests::",
 ]
+
+# Revision 377 quest paths are validated structurally by `path_schema` and
+# compiled/checked by `journal_377_tests` until live 377 quest cells qualify them.
+[[cover]]
+globs = ["crates/script/paths/377/*.json"]
+cells = [
+  "script.paths-377-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script --features api/test-support --test path_schema -- --nocapture",
+]
