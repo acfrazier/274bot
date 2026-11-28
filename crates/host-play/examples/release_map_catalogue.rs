@@ -1,5 +1,6 @@
 use std::env;
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -12,22 +13,35 @@ fn read_file(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|error| format!("read {}: {error}", path.display()))
 }
 
-fn check(base: &Path) -> Result<serde_json::Value, String> {
+fn client_revision(revision: u16) -> Result<ClientRevision, String> {
+    match revision {
+        274 => Ok(ClientRevision::R274),
+        289 => Ok(ClientRevision::R289),
+        377 => Ok(ClientRevision::R377),
+        _ => Err(format!(
+            "unsupported revision {revision}; use 274, 289 or 377"
+        )),
+    }
+}
+
+fn check(base: &Path, revision: u16) -> Result<serde_json::Value, String> {
+    let selected = client_revision(revision)?;
+    let nav_dir = base.join(format!("nav/{revision}"));
     let world = Arc::new(
-        NavWorld::load_pack(&base.join("nav/289/274bot.navpack"))
+        NavWorld::load_pack(&nav_dir.join("274bot.navpack"))
             .map_err(|error| format!("load navigation pack: {error}"))?,
     );
     let services = Arc::new(
-        ServicePois::decode_navpois(&read_file(&base.join("nav/289/274bot.navpois"))?)
+        ServicePois::decode_navpois(&read_file(&nav_dir.join("274bot.navpois"))?)
             .map_err(|error| format!("decode service POIs: {error}"))?,
     );
-    let map_root = base.join("map/289");
+    let map_root = base.join(format!("map/{revision}"));
     let description_path = map_root.join(host_play::map_cache::SHIPPED_CATALOGUE_NAME);
     let description: ShippedCatalogue = serde_json::from_slice(&read_file(&description_path)?)
         .map_err(|error| format!("decode shipped catalogue description: {error}"))?;
-    if description.identity.revision != 289 {
+    if description.identity.revision != revision {
         return Err(format!(
-            "expected revision 289, found {}",
+            "expected revision {revision}, found {}",
             description.identity.revision
         ));
     }
@@ -45,8 +59,8 @@ fn check(base: &Path) -> Result<serde_json::Value, String> {
             .read_payload(&read_file(&catalogue_dir.join("client-pois.json"))?)
             .map_err(|error| format!("read client POIs: {error}"))?,
     );
-    let game_data = api::game_data::for_revision(ClientRevision::R289)
-        .map_err(|error| format!("load revision 289 game data: {error}"))?;
+    let game_data = api::game_data::for_revision(selected)
+        .map_err(|error| format!("load revision {revision} game data: {error}"))?;
     let catalogue = Catalogue::new(world, description.identity, Some(client), Some(services))
         .map_err(|error| format!("build map catalogue: {error}"))?
         .with_game_data(game_data)
@@ -69,23 +83,41 @@ fn check(base: &Path) -> Result<serde_json::Value, String> {
         searches.insert(query.into(), serde_json::json!(hits));
     }
     Ok(serde_json::json!({
-        "revision": 289,
+        "revision": revision,
         "entries": entries,
         "searches": searches,
     }))
 }
 
-fn main() -> ExitCode {
-    let mut args = env::args_os().skip(1);
-    let Some(base) = args.next() else {
-        eprintln!("FAIL: expected one staged package directory");
-        return ExitCode::FAILURE;
+fn parse_args(mut args: impl Iterator<Item = OsString>) -> Result<(PathBuf, u16), String> {
+    let usage = "expected a staged package directory and optional --revision 274|289|377";
+    let base = args.next().ok_or(usage)?;
+    let revision = match args.next() {
+        None => 289,
+        Some(flag) if flag.to_str() == Some("--revision") => {
+            let value = args.next().ok_or(usage)?;
+            value
+                .to_str()
+                .and_then(|text| text.parse::<u16>().ok())
+                .ok_or_else(|| format!("unsupported revision {value:?}; use 274, 289 or 377"))?
+        }
+        Some(_) => return Err(usage.into()),
     };
     if args.next().is_some() {
-        eprintln!("FAIL: expected one staged package directory");
-        return ExitCode::FAILURE;
+        return Err(usage.into());
     }
-    match check(Path::new(&base)) {
+    Ok((PathBuf::from(base), revision))
+}
+
+fn main() -> ExitCode {
+    let (base, revision) = match parse_args(env::args_os().skip(1)) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("FAIL: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match check(&base, revision) {
         Ok(receipt) => {
             println!("{receipt}");
             ExitCode::SUCCESS
