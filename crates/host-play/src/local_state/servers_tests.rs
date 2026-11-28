@@ -64,13 +64,15 @@ fn count(root: &StateRoot, query: &str) -> i64 {
 fn custom_roster_imports_before_unlock_and_preserves_durable_selection() {
     let _state_lease = crate::test_process::state();
     let (_env, root) = fixture();
-    let expected = custom();
-    seed(&root, &expected);
+    let source = custom();
+    seed(&root, &source);
+    let mut expected = source.clone();
+    expected.servers.extend(Servers::shipped_presets());
     let (service, first) = roster(&root);
     assert_eq!(first.servers(), &expected);
     assert_eq!(
         first.servers().resolve("CUSTOM").unwrap(),
-        expected.servers[0]
+        source.servers[0]
     );
     assert!(!root.path().join("custom-vault").exists());
     assert!(!root.path().join("servers.json").exists());
@@ -194,8 +196,10 @@ fn competing_first_starts_share_one_import_version() {
         .into_iter()
         .map(|handle| handle.join().unwrap())
         .collect();
+    let mut expected = custom();
+    expected.servers.extend(Servers::shipped_presets());
     assert_eq!(results[0], results[1]);
-    assert_eq!(results[0].1, custom());
+    assert_eq!(results[0].1, expected);
     assert_eq!(
         count(
             &root,
@@ -390,36 +394,287 @@ fn s8_vault_bindings_are_enforced_at_edit_time() {
 }
 
 #[test]
-fn existing_root_adds_shipped_preset_without_overwriting_or_reviving() {
+fn legacy_import_auto_adds_shipped_presets_without_overwriting_or_reviving() {
     let _state_lease = crate::test_process::state();
     let (_env, root) = fixture();
-    seed(&root, &custom());
+    let mut legacy = custom();
+    let mut customized_rs2b2t = Servers::shipped_preset("rs2b2t").unwrap();
+    customized_rs2b2t.worlds.truncate(1);
+    legacy.servers.push(customized_rs2b2t.clone());
+    seed(&root, &legacy);
+
     let (service, imported) = roster(&root);
-    assert!(imported.servers().resolve("fr-r377-beta").is_err());
-    assert!(imported
+    assert_eq!(imported.servers().servers[0], custom().servers[0]);
+    assert_eq!(imported.servers().servers[1], customized_rs2b2t);
+    assert_eq!(
+        imported.servers().resolve("fr-r377-beta").unwrap(),
+        Servers::shipped_preset("fr-r377-beta").unwrap()
+    );
+    assert!(imported.servers().available_presets().is_empty());
+
+    let removed = service
+        .remove_server(imported.version(), "fr-r377-beta", WAIT)
+        .unwrap();
+    assert!(removed.servers().resolve("fr-r377-beta").is_err());
+    assert!(removed
         .servers()
         .available_presets()
         .iter()
         .any(|p| p.name == "fr-r377-beta"));
-
-    let with_beta = service
-        .add_server_preset(imported.version(), "fr-r377-beta", WAIT)
-        .unwrap();
-    assert_eq!(with_beta.servers().servers.len(), 2);
-    assert_eq!(with_beta.servers().servers[0], custom().servers[0]);
-    assert_eq!(
-        with_beta.servers().resolve("fr-r377-beta").unwrap(),
-        Servers::shipped_preset("fr-r377-beta").unwrap()
-    );
-
-    let removed = service
-        .remove_server(with_beta.version(), "fr-r377-beta", WAIT)
-        .unwrap();
     drop(service);
-    let (_service, reopened) = roster(&root);
+
+    let (service, reopened) = roster(&root);
     assert_eq!(reopened.version(), removed.version());
     assert!(reopened.servers().resolve("fr-r377-beta").is_err());
-    assert_eq!(reopened.servers().servers, custom().servers);
+    assert_eq!(reopened.servers().servers[0], custom().servers[0]);
+    assert_eq!(reopened.servers().servers[1], customized_rs2b2t);
+
+    let readded = service
+        .add_server_preset(reopened.version(), "fr-r377-beta", WAIT)
+        .unwrap();
+    assert_eq!(
+        readded.servers().resolve("fr-r377-beta").unwrap(),
+        Servers::shipped_preset("fr-r377-beta").unwrap()
+    );
+    let removed_again = service
+        .remove_server(readded.version(), "fr-r377-beta", WAIT)
+        .unwrap();
+    drop(service);
+
+    let (_service, reopened_again) = roster(&root);
+    assert_eq!(reopened_again.version(), removed_again.version());
+    assert!(reopened_again.servers().resolve("fr-r377-beta").is_err());
+}
+
+#[test]
+fn existing_v8_sqlite_root_auto_adds_brand_new_preset_without_overwriting_or_reviving() {
+    let _state_lease = crate::test_process::state();
+    let (_env, root) = fixture();
+    let (service, initial) = roster(&root);
+    let mut customized_rs2b2t = initial.servers().resolve("rs2b2t").unwrap();
+    customized_rs2b2t.worlds.truncate(2);
+    let edited = service
+        .update_server(initial.version(), "rs2b2t", customized_rs2b2t.clone(), WAIT)
+        .unwrap();
+    let pre_upgrade = service
+        .remove_server(edited.version(), "fr-r377-beta", WAIT)
+        .unwrap();
+    drop(service);
+
+    // Simulate an existing v8 SQLite root created before shipped-preset tracking existed.
+    rusqlite::Connection::open(root.database_file())
+        .unwrap()
+        .execute(
+            "DELETE FROM import_ledger WHERE domain = 'server-presets'",
+            [],
+        )
+        .unwrap();
+
+    let (service, upgraded) = roster(&root);
+    assert!(upgraded.version() > pre_upgrade.version());
+    assert_eq!(
+        upgraded.servers().servers[..pre_upgrade.servers().servers.len()],
+        pre_upgrade.servers().servers[..]
+    );
+    assert_eq!(
+        upgraded.servers().resolve("rs2b2t").unwrap(),
+        customized_rs2b2t
+    );
+    assert_eq!(
+        upgraded.servers().resolve("fr-r377-beta").unwrap(),
+        Servers::shipped_preset("fr-r377-beta").unwrap()
+    );
+    let upgraded_version = upgraded.version();
+    drop(service);
+
+    // Subsequent restart is read-only and preserves version.
+    let (service, warm) = roster(&root);
+    assert_eq!(warm.version(), upgraded_version);
+    assert_eq!(warm.servers(), upgraded.servers());
+
+    // Removing fr-r377-beta persists across restart (never revived).
+    let removed = service
+        .remove_server(warm.version(), "fr-r377-beta", WAIT)
+        .unwrap();
+    drop(service);
+
+    let (service, reopened) = roster(&root);
+    assert_eq!(reopened.version(), removed.version());
+    assert!(reopened.servers().resolve("fr-r377-beta").is_err());
+
+    // Re-adding via add_server_preset works cleanly.
+    let readded = service
+        .add_server_preset(reopened.version(), "fr-r377-beta", WAIT)
+        .unwrap();
+    assert_eq!(
+        readded.servers().resolve("fr-r377-beta").unwrap(),
+        Servers::shipped_preset("fr-r377-beta").unwrap()
+    );
+}
+
+#[test]
+fn preset_auto_add_skips_name_vault_and_s8_binding_collisions_cleanly() {
+    let _state_lease = crate::test_process::state();
+
+    // 1. Same name collision: custom profile named fr-r377-beta is preserved, never overwritten.
+    {
+        let (_env, root) = fixture();
+        let custom_beta = custom_profile("fr-r377-beta", "vault-my-custom-beta", 45901);
+        seed(
+            &root,
+            &Servers {
+                schema_version: 1,
+                servers: vec![custom_beta.clone()],
+            },
+        );
+        let (service, imported) = roster(&root);
+        assert_eq!(
+            imported.servers().resolve("fr-r377-beta").unwrap(),
+            custom_beta
+        );
+        assert!(imported.servers().resolve("rs2b2t").is_ok());
+        let version = imported.version();
+        drop(service);
+        let (_service, reopened) = roster(&root);
+        assert_eq!(reopened.version(), version);
+        assert_eq!(
+            reopened.servers().resolve("fr-r377-beta").unwrap(),
+            custom_beta
+        );
+    }
+
+    // 2. Same vault collision (case-insensitive): custom profile keeps vault-fr-r377-beta;
+    //    fr-r377-beta auto-add is skipped cleanly without failing startup.
+    {
+        let (_env, root) = fixture();
+        let vault_holder = custom_profile("my-beta", "VAULT-FR-R377-BETA", 45902);
+        seed(
+            &root,
+            &Servers {
+                schema_version: 1,
+                servers: vec![vault_holder.clone()],
+            },
+        );
+        let (service, imported) = roster(&root);
+        assert_eq!(imported.servers().resolve("my-beta").unwrap(), vault_holder);
+        assert!(imported.servers().resolve("fr-r377-beta").is_err());
+        assert!(imported.servers().resolve("rs2b2t").is_ok());
+        let version = imported.version();
+        drop(service);
+        let (_service, reopened) = roster(&root);
+        assert_eq!(reopened.version(), version);
+        assert!(reopened.servers().resolve("fr-r377-beta").is_err());
+        assert_eq!(reopened.servers().resolve("my-beta").unwrap(), vault_holder);
+    }
+
+    // 3. S8 vault_binding collision on an existing v8 DB (even after the bound server was removed):
+    //    auto-add skips fr-r377-beta cleanly without violating S8 bindings or failing startup.
+    {
+        let (_env, root) = fixture();
+        let (service, initial) = roster(&root);
+        let r1 = service
+            .remove_server(initial.version(), "fr-r377-beta", WAIT)
+            .unwrap();
+        let r2 = service
+            .add_server(
+                r1.version(),
+                custom_profile("old-beta", "vault-fr-r377-beta", 45903),
+                WAIT,
+            )
+            .unwrap();
+        service
+            .bind_created("old-beta", "vault-fr-r377-beta")
+            .unwrap()
+            .unwrap();
+        let r3 = service
+            .remove_server(r2.version(), "old-beta", WAIT)
+            .unwrap();
+        drop(service);
+
+        rusqlite::Connection::open(root.database_file())
+            .unwrap()
+            .execute(
+                "DELETE FROM import_ledger WHERE domain = 'server-presets' AND source = 'fr-r377-beta'",
+                [],
+            )
+            .unwrap();
+
+        let (_service, reopened) = roster(&root);
+        assert_eq!(reopened.version(), r3.version());
+        assert!(reopened.servers().resolve("fr-r377-beta").is_err());
+    }
+}
+
+#[test]
+fn removed_shipped_preset_errors_include_add_preset_hint() {
+    let _state_lease = crate::test_process::state();
+    let (_env, root) = fixture();
+    let (service, initial) = roster(&root);
+    let removed = service
+        .remove_server(initial.version(), "fr-r377-beta", WAIT)
+        .unwrap();
+
+    let expected_hint =
+        "(available shipped preset: run 'state servers add --preset fr-r377-beta' or add it in the Servers window)";
+
+    let resolve_err = removed.servers().resolve("fr-r377-beta").unwrap_err();
+    assert!(resolve_err.contains(expected_hint), "{resolve_err}");
+
+    let (options, _) = crate::parse_profile_args(["--profile", "fr-r377-beta"]).unwrap();
+    let env = crate::profile::ProfileEnvironment {
+        home: Some(root.path().parent().unwrap().to_path_buf()),
+        ..Default::default()
+    };
+    let profile_err = options
+        .resolve_with_roster(None, &env, &root, &removed)
+        .unwrap_err()
+        .to_string();
+    assert!(profile_err.contains(expected_hint), "{profile_err}");
+
+    let edit_err = service
+        .update_server(
+            removed.version(),
+            "fr-r377-beta",
+            Servers::shipped_preset("fr-r377-beta").unwrap(),
+            WAIT,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(edit_err.contains(expected_hint), "{edit_err}");
+
+    let remove_err = service
+        .remove_server(removed.version(), "fr-r377-beta", WAIT)
+        .unwrap_err()
+        .to_string();
+    assert!(remove_err.contains(expected_hint), "{remove_err}");
+    drop(service);
+
+    let cli_edit = parse_maintenance(
+        &[
+            "state",
+            "servers",
+            "edit",
+            "fr-r377-beta",
+            "--members",
+            "false",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect::<Vec<_>>(),
+        Frontend::Headless,
+    )
+    .unwrap()
+    .unwrap();
+    let cli_err = run_maintenance(&root, Frontend::Headless, &cli_edit, &|_| false)
+        .unwrap_err()
+        .to_string();
+    assert!(cli_err.contains(expected_hint), "{cli_err}");
+
+    let unknown_err = removed.servers().resolve("nonexistent-server").unwrap_err();
+    assert!(
+        !unknown_err.contains("available shipped preset"),
+        "{unknown_err}"
+    );
 }
 
 #[test]
@@ -466,7 +721,10 @@ fn cli_state_servers_show_is_readonly_and_mutators_enforce_maintenance_lease() {
     let _state_lease = crate::test_process::state();
     let (_env, root) = fixture();
     seed(&root, &custom());
-    let (service, _initial) = roster(&root);
+    let (service, initial) = roster(&root);
+    let _removed = service
+        .remove_server(initial.version(), "fr-r377-beta", WAIT)
+        .unwrap();
     let show = parse_maintenance(
         &["state", "servers", "show", "--json"]
             .into_iter()
@@ -478,13 +736,15 @@ fn cli_state_servers_show_is_readonly_and_mutators_enforce_maintenance_lease() {
     .unwrap();
     let shown = run_maintenance(&root, Frontend::Headless, &show, &|_| false).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&shown).unwrap();
-    assert_eq!(parsed["servers"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        parsed["servers"].as_array().unwrap().len(),
+        Servers::shipped_presets().len()
+    );
     assert!(parsed["available_presets"]
         .as_array()
         .unwrap()
         .iter()
         .any(|v| v == "fr-r377-beta"));
-
     let add_preset = parse_maintenance(
         &["state", "servers", "add", "--preset", "fr-r377-beta"]
             .into_iter()

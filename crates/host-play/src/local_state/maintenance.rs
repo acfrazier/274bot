@@ -721,9 +721,7 @@ fn run_servers_mutation(
                     .iter()
                     .find(|profile| profile.name.eq_ignore_ascii_case(target))
                     .ok_or_else(|| {
-                        MaintenanceError(format!(
-                            "Unknown server profile {target:?} in the durable server roster"
-                        ))
+                        MaintenanceError(crate::servers::Servers::unknown_profile_error(target))
                     })?;
                 super::ServerRosterEdit::Edit {
                     target: target.clone(),
