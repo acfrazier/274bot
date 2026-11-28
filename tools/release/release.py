@@ -1595,14 +1595,17 @@ def build_worker(args):
     ]
     for extra_rev in extra_nav_revisions:
         package_command += ["--extra-revision", extra_rev]
-    snapshots = "snapshots-377" if expect["revision"] == 377 else "snapshots"
-    if expect["revision"] in (289, 377):
+    has_377_snapshot = (
+        bool(expect.get("snapshot_377_version")) or (inputs / "snapshots-377").is_dir()
+    )
+    if expect["revision"] == 289 or (expect["revision"] == 377 and has_377_snapshot):
+        snapshots = "snapshots-377" if expect["revision"] == 377 else "snapshots"
         selected_engine = inputs / f"game-data/{expect['revision']}/engine"
         package_command += [
             "--map-cache", selected_engine / "data/pack/client",
             "--map-unpack", inputs / snapshots,
         ]
-    if bundle_377 and expect["revision"] != 377:
+    if bundle_377 and expect["revision"] != 377 and has_377_snapshot:
         package_command += [
             "--extra-map-cache", f"377={inputs / 'game-data/377/engine/data/pack/client'}",
             "--extra-map-unpack", f"377={inputs / 'snapshots-377'}",
@@ -2123,12 +2126,14 @@ def verify_package_archive(archive, destination, *, expected_platform=None,
 
 
 def staged_map_revisions(base, primary):
-    """Map bundles a staged package ships: its primary revision and any extra ones."""
+    """Map bundles a staged package ships: its primary revision if it bakes maps, and extras."""
     shipped = {int(path.name) for path in (Path(base) / "map").glob("*") if path.name.isdigit()}
-    return sorted(shipped | {primary})
+    if primary in (289, 377):
+        shipped.add(primary)
+    return sorted(shipped)
 
 
-def verify_staged_map_catalogue(base, revision):
+def verify_staged_map_catalogue(base, revision=289):
     base = Path(base)
     repo = Path(__file__).resolve().parents[2]
     tool_home = Path.home()
@@ -2740,15 +2745,15 @@ def verify_controller(args):
                 raise ReleaseError(f"unsupported release revision: {revision!r}")
             # This parser is architecture-independent. Check each staged
             # payload here, before native workers are dispatched remotely.
-            if revision in (289, 377):
+            revs = staged_map_revisions(base, revision)
+            if revs:
                 if not host_checkout_checked:
                     require_clean_checkout(
                         Path(__file__).resolve().parents[2], args.commit, "host"
                     )
                     host_checkout_checked = True
                 map_catalogues[platform] = {
-                    rev: verify_staged_map_catalogue(base, rev)
-                    for rev in staged_map_revisions(base, revision)
+                    str(rev): verify_staged_map_catalogue(base, rev) for rev in revs
                 }
     native_archives = {platform: candidates[platform] for platform in selected}
     for platform, archive in native_archives.items():
