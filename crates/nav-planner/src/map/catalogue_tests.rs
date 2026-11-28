@@ -12,11 +12,22 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+fn local_game_data_377() -> Option<PathBuf> {
+    api::test_support::local_asset_path_377(
+        "",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../api/data/game-data/377.json"
+        ),
+        "revision-377 game data for map catalogue tests",
+    )
+}
 
 fn qualify_game_data_initializer(revision_number: u16) {
     let revision = match revision_number {
         274 => api::selected::ClientRevision::R274,
         289 => api::selected::ClientRevision::R289,
+        377 => api::selected::ClientRevision::R377,
         _ => panic!("unsupported qualification revision"),
     };
     let source = game_data_source_bounds(revision_number).unwrap();
@@ -67,8 +78,8 @@ fn game_data_initializer_r289_release_cold_memory_bound() {
 }
 
 #[test]
-fn catalogue_charge_reserves_cold_initializer_for_both_revisions() {
-    for revision in [274, 289] {
+fn catalogue_charge_reserves_cold_initializer_for_all_supported_revisions() {
+    for revision in [274, 289, 377] {
         let source = game_data_source_bounds(revision).unwrap();
         let owner_bound = game_data_retained_owner_bound(source).unwrap();
         let peak_bound = game_data_initializer_peak_bound(source).unwrap();
@@ -82,6 +93,129 @@ fn catalogue_charge_reserves_cold_initializer_for_both_revisions() {
             "revision {revision} omitted the cold initializer peak"
         );
     }
+}
+
+#[test]
+fn r377_source_bounds_match_local_game_data_when_available() {
+    let Some(path) = local_game_data_377() else {
+        return;
+    };
+    let raw = std::fs::read(&path)
+        .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
+    let document: serde_json::Value =
+        serde_json::from_slice(&raw).expect("revision-377 game data JSON");
+    let mut json_objects = 0;
+    let mut array_items = 0;
+    let mut string_bytes = 0;
+
+    fn count_json(
+        value: &serde_json::Value,
+        objects: &mut usize,
+        items: &mut usize,
+        strings: &mut usize,
+    ) {
+        match value {
+            serde_json::Value::Object(fields) => {
+                *objects += 1;
+                for (name, value) in fields {
+                    *strings += name.len();
+                    count_json(value, objects, items, strings);
+                }
+            }
+            serde_json::Value::Array(values) => {
+                *items += values.len();
+                for value in values {
+                    count_json(value, objects, items, strings);
+                }
+            }
+            serde_json::Value::String(value) => *strings += value.len(),
+            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
+            }
+        }
+    }
+
+    count_json(
+        &document,
+        &mut json_objects,
+        &mut array_items,
+        &mut string_bytes,
+    );
+    let source = game_data_source_bounds(377).expect("revision-377 bounds");
+    assert_eq!(source.json_bytes, raw.len());
+    assert_eq!(source.json_objects, json_objects);
+    assert_eq!(source.array_items, array_items);
+    assert_eq!(source.string_bytes, string_bytes);
+
+    let items = document
+        .get("items")
+        .and_then(serde_json::Value::as_array)
+        .expect("item rows");
+    let max_item_id = items
+        .iter()
+        .filter_map(|item| {
+            item.get("id")
+                .and_then(serde_json::Value::as_i64)
+                .and_then(|id| usize::try_from(id).ok())
+        })
+        .max()
+        .expect("non-negative item id");
+    assert_eq!(source.item_index_len, max_item_id + 1);
+    assert_eq!(
+        source.consumption_rows,
+        document
+            .get("consumption")
+            .and_then(serde_json::Value::as_array)
+            .expect("consumption rows")
+            .len()
+    );
+    assert_eq!(
+        source.quest_start_rows,
+        document
+            .get("quest_starts")
+            .and_then(|facts| facts.get("rows"))
+            .and_then(serde_json::Value::as_array)
+            .expect("quest-start rows")
+            .len()
+    );
+    assert_eq!(
+        source.npc_placement_rows,
+        document
+            .get("npc_placements")
+            .and_then(|facts| facts.get("rows"))
+            .and_then(serde_json::Value::as_array)
+            .expect("NPC placement rows")
+            .len()
+    );
+}
+
+#[test]
+#[ignore = "cold release qualification; run the exact filter in a fresh process"]
+fn game_data_initializer_r377_release_cold_memory_bound() {
+    if local_game_data_377().is_none() {
+        return;
+    }
+    qualify_game_data_initializer(377);
+}
+
+#[test]
+fn revision_377_catalogue_generation_handles_optional_quest_data() {
+    let snapshot = Snapshot::new();
+    let data_available = match api::game_data::for_revision(ClientRevision::R377) {
+        Ok(data) => {
+            assert!(data.quest_starts().is_some());
+            assert!(data.quest_identity().is_some());
+            true
+        }
+        Err(api::game_data::GameDataError::LocalDataUnavailable) => false,
+        Err(error) => panic!("revision-377 game data failed to load: {error}"),
+    };
+    let quest_starts =
+        quest_start_catalog(ClientMapInput::new(377, &snapshot.0, &snapshot.0).unwrap());
+    assert_eq!(quest_starts.is_some(), data_available);
+
+    let (catalogue, _) =
+        derive_catalogue(ClientMapInput::new(377, &snapshot.0, &snapshot.0).unwrap()).unwrap();
+    assert_eq!(catalogue.identity.revision, 377);
 }
 
 /// Anvil marker (Key row 10), minigame marker (Jagex's `???` row 38), a

@@ -63,7 +63,7 @@ const RARE_TREES_SYMBOL: u16 = 34;
 const QUEST_STARTS_SYMBOL: u16 = 6;
 const MAX_QUEST_START_MATCH_DIST2: f64 = 8.0 * 8.0;
 
-// Source facts from api/data/game-data/{274,289}.json: uncompressed file
+// Source facts from api/data/game-data/{274,289,377}.json: uncompressed file
 // bytes, JSON object/array-element counts, decoded UTF-8 string bytes,
 // item-index extent, and the catalogue rows copied by this job.
 #[derive(Clone, Copy)]
@@ -98,6 +98,17 @@ const GAME_DATA_289_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
     consumption_rows: 262,
     quest_start_rows: 43,
     npc_placement_rows: 8_141,
+};
+
+const GAME_DATA_377_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
+    json_bytes: 13_088_438,
+    json_objects: 46_359,
+    array_items: 61_452,
+    string_bytes: 4_867_765,
+    item_index_len: 7_956,
+    consumption_rows: 265,
+    quest_start_rows: 50,
+    npc_placement_rows: 11_662,
 };
 
 const GAME_DATA_READ_BUFFER_BYTES: usize = 64 * 1024;
@@ -187,6 +198,7 @@ fn game_data_source_bounds(revision: u16) -> Result<GameDataSourceBounds, MapErr
     match revision {
         274 => Ok(GAME_DATA_274_BOUNDS),
         289 => Ok(GAME_DATA_289_BOUNDS),
+        377 => Ok(GAME_DATA_377_BOUNDS),
         _ => Err(MapError::Invalid("unsupported game data revision")),
     }
 }
@@ -279,6 +291,7 @@ fn quest_start_catalog(input: ClientMapInput<'_>) -> Option<QuestStartCatalog> {
     let revision = match input.revision {
         274 => ClientRevision::R274,
         289 => ClientRevision::R289,
+        377 => ClientRevision::R377,
         _ => return None,
     };
     // Main approved game_data static owner classification 10-15; this OnceLock remains process-global.
