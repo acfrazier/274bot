@@ -182,21 +182,43 @@ const FLAG_DEFER_LOCKS: u8 = 64;
 // Arc slice handle, and a 344-byte cap preserves at least 64 bytes of headroom.
 const _: () = assert!(std::mem::size_of::<WalkGuard>() <= 344);
 
-static TABLES: LazyLock<Option<Arc<CombatTables>>> = LazyLock::new(|| {
-    api::game_data::for_revision(ClientRevision::R289)
+fn build_tables(revision: ClientRevision) -> Option<Arc<CombatTables>> {
+    api::game_data::for_revision(revision)
         .ok()
         .and_then(|data| CombatTables::build(data).ok())
-});
+}
+
+static TABLES_274: LazyLock<Option<Arc<CombatTables>>> =
+    LazyLock::new(|| build_tables(ClientRevision::R274));
+static TABLES_289: LazyLock<Option<Arc<CombatTables>>> =
+    LazyLock::new(|| build_tables(ClientRevision::R289));
+static TABLES_377: LazyLock<Option<Arc<CombatTables>>> =
+    LazyLock::new(|| build_tables(ClientRevision::R377));
+
+fn cached_tables(revision: ClientRevision) -> Option<&'static Arc<CombatTables>> {
+    match revision {
+        ClientRevision::R274 => TABLES_274.as_ref(),
+        ClientRevision::R289 => TABLES_289.as_ref(),
+        ClientRevision::R377 => TABLES_377.as_ref(),
+    }
+}
 
 /// Shared by the guard and passive admission facts; never builds a second table.
 pub fn shared_tables() -> Result<Arc<CombatTables>, GuardRefusal> {
-    TABLES.clone().ok_or(GuardRefusal::Tables)
+    cached_tables(ClientRevision::R289)
+        .cloned()
+        .ok_or(GuardRefusal::Tables)
 }
 
 /// Borrow the existing table for per-tick consumers without changing its
 /// reference count or constructing another selected-data owner.
 pub(crate) fn shared_tables_ref() -> Option<&'static CombatTables> {
-    TABLES.as_ref().map(Arc::as_ref)
+    shared_tables_ref_for(ClientRevision::R289)
+}
+
+/// Borrow the cached table for the active revision without a per-tick `Arc` clone.
+pub(crate) fn shared_tables_ref_for(revision: ClientRevision) -> Option<&'static CombatTables> {
+    cached_tables(revision).map(Arc::as_ref)
 }
 
 fn prayer_base(snapshot: &SnapshotView<'_>) -> Option<i32> {

@@ -1221,18 +1221,20 @@ mod tests {
     }
 
     #[test]
-    fn partial_prefs_default_revision_to_274_and_289_roundtrip() {
+    fn partial_prefs_default_revision_to_274_and_supported_revisions_roundtrip() {
         let partial: PanelUiState =
             serde_json::from_str(r#"{"last_focus":null,"collapsed":{}}"#).unwrap();
         assert_eq!(partial.server_revision, 274);
 
-        let state = PanelUiState {
-            server_revision: 289,
-            ..Default::default()
-        };
-        let bytes = serde_json::to_vec(&state).unwrap();
-        let back: PanelUiState = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(back.server_revision, 289);
+        for revision in [289, 377] {
+            let state = PanelUiState {
+                server_revision: revision,
+                ..Default::default()
+            };
+            let bytes = serde_json::to_vec(&state).unwrap();
+            let back: PanelUiState = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(back.server_revision, revision);
+        }
     }
 
     #[test]

@@ -176,7 +176,7 @@ impl SurvivalStep {
             self.last = SurvivalReport::default();
             return SurvivalWant::Nothing;
         };
-        let Some(tables) = crate::combat::guard::shared_tables_ref() else {
+        let Some(tables) = crate::combat::guard::shared_tables_ref_for(cx.revision()) else {
             self.last = SurvivalReport::default();
             return SurvivalWant::Nothing;
         };
@@ -485,7 +485,11 @@ impl SurvivalStep {
         let (hp, hp_max) = hitpoints(&frame);
         // A bite that is still unjudged when another click replaces it ends
         // here, so every bite logs once.
-        self.close_bite(hp, hp_max);
+        self.close_bite(
+            hp,
+            hp_max,
+            crate::combat::guard::shared_tables_ref_for(cx.revision()),
+        );
         let bite = kind == ClickKind::Food;
         self.sent = Some(SentClick {
             kind,
@@ -545,7 +549,7 @@ impl SurvivalStep {
     /// End the last bite if it is still being watched: a bite that ran and
     /// showed no heal logs `no-heal-seen`, one whose op never settled logs
     /// `not-run`.
-    fn close_bite(&mut self, hp: Option<i32>, hp_max: i32) {
+    fn close_bite(&mut self, hp: Option<i32>, hp_max: i32, tables: Option<&CombatTables>) {
         let Some(sent) = self.sent.as_mut() else {
             return;
         };
@@ -555,9 +559,7 @@ impl SurvivalStep {
             _ => return,
         };
         sent.stage = Stage::Judged;
-        let Some(food) = crate::combat::guard::shared_tables_ref()
-            .and_then(|tables| tables.food(i32::from(sent.item_id)))
-        else {
+        let Some(food) = tables.and_then(|tables| tables.food(i32::from(sent.item_id))) else {
             return;
         };
         sent.bite(
@@ -602,13 +604,12 @@ impl SurvivalStep {
         };
         let (hp, hp_max) = hitpoints(&frame);
         let observed = low_ticks(cx.evidence().tick);
+        let tables = crate::combat::guard::shared_tables_ref_for(cx.revision());
         if !applied {
             // A bite whose op ended without the count drop did not run.
             if watched {
                 sent.stage = Stage::Judged;
-                if let Some(food) = crate::combat::guard::shared_tables_ref()
-                    .and_then(|tables| tables.food(i32::from(sent.item_id)))
-                {
+                if let Some(food) = tables.and_then(|tables| tables.food(i32::from(sent.item_id))) {
                     sent.bite(food, eat::Outcome::NotRun, hp.unwrap_or(0), hp_max)
                         .log();
                 }
@@ -621,7 +622,7 @@ impl SurvivalStep {
         sent.frame_tick = frame.tick.wrapping_sub(1);
         sent.observed = observed.wrapping_sub(1);
         // The frame that shows the count drop usually shows the heal too.
-        if let Some(tables) = crate::combat::guard::shared_tables_ref() {
+        if let Some(tables) = tables {
             self.heal_pending(hp, hp_max, tables, observed);
         }
     }
@@ -688,7 +689,7 @@ impl SurvivalStep {
 
     fn log_context(&self, cx: &ActionContext<'_>) -> (i32, u16, u8, bool) {
         let condition = cx.condition();
-        let Some(tables) = crate::combat::guard::shared_tables_ref() else {
+        let Some(tables) = crate::combat::guard::shared_tables_ref_for(cx.revision()) else {
             return (
                 condition.map_or(0, |condition| i32::from(condition.hp)),
                 0,
@@ -847,6 +848,7 @@ mod tests {
         BotCondition, CureDoses, FoodSummary, PoisonEvent, PoisonMemory, PoisonState, SessionMark,
     };
     use api::obj_names::ItemDefView;
+    use api::selected::ClientRevision;
     use api::snapshot::{
         GameSnapshot, HitmarkView, HitmarksView, ItemActionFamily, ItemContainer, ItemView,
         StatView, WorldStateView, WorldTile,
@@ -960,6 +962,22 @@ mod tests {
             tick.cx.poison_unknown_pulse = 11;
             tick.cx.cure_poison = policy;
             step.want(&tick.cx, Upkeep::floor(eat_floor))
+        })
+    }
+
+    fn want_with_revision(
+        step: &mut SurvivalStep,
+        snapshot: &GameSnapshot,
+        condition: &BotCondition,
+        tick_number: u64,
+        revision: ClientRevision,
+    ) -> SurvivalWant {
+        let mut ledger = None;
+        with_tick(snapshot, &mut ledger, tick_number, |tick| {
+            tick.cx.revision = revision;
+            tick.cx.condition = Some(*condition);
+            tick.cx.cure_poison = CurePoison::Never;
+            step.want(&tick.cx, Upkeep::floor(GATHERER_FLOOR))
         })
     }
 
@@ -1151,6 +1169,54 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn survival_food_uses_the_active_revision_combat_tables() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let Ok(selected) = api::game_data::for_revision(ClientRevision::R377) else {
+            eprintln!("Skipping survival R377 food test: local game data is unavailable");
+            return;
+        };
+        assert_eq!(selected.item_by_alias("peach").unwrap().id, 6883);
+        let peach = crate::combat::guard::shared_tables_ref_for(ClientRevision::R377)
+            .and_then(|tables| tables.food(6883))
+            .expect("R377 Peach is a combat food");
+        assert_eq!(peach.heal, 8);
+
+        let snapshot = low_hp_snapshot(vec![held(6883, "Peach")]);
+        let condition = condition(5, PoisonState::Clear);
+        let mut r377_step = SurvivalStep::default();
+        assert!(matches!(
+            want_with_revision(
+                &mut r377_step,
+                &snapshot,
+                &condition,
+                20,
+                ClientRevision::R377
+            ),
+            SurvivalWant::Click(OneOpArgs {
+                kind: OneOpKind::Eat { item_id: 6883, .. },
+                ..
+            })
+        ));
+
+        let mut r289_step = SurvivalStep::default();
+        assert!(!matches!(
+            want_with_revision(
+                &mut r289_step,
+                &snapshot,
+                &condition,
+                20,
+                ClientRevision::R289
+            ),
+            SurvivalWant::Click(OneOpArgs {
+                kind: OneOpKind::Eat { item_id: 6883, .. },
+                ..
+            })
+        ));
     }
 
     fn record(step: &mut SurvivalStep, snapshot: &GameSnapshot, kind: OneOpKind, tick: u64) {
