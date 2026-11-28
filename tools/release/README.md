@@ -53,6 +53,7 @@ python3 tools/release/release.py build \
   --qualification-receipt "$QUALIFICATION_STATE" \
   --nightly-summary "$NIGHTLY_SUMMARY" \
   --snapshot-root "$SNAPSHOT_ROOT" --snapshot-version "$SNAPSHOT_VERSION" \
+  --snapshot-377-root "$SNAPSHOT_377_ROOT" --snapshot-377-version "$SNAPSHOT_377_VERSION" \
   --sign-identity "$RELEASE_SIGN_IDENTITY" \
   --rusty-v8-archive "$RUSTY_V8_ARCHIVE"
 ```
@@ -103,7 +104,7 @@ RS2B0T=.../rs2b0t
 python tools/local-data/build.py
 ```
 
-When `GAME_DATA_377_ENGINE` and `GAME_DATA_377_CONTENT` are supplied (or when `--revision 377` is selected), `release.py` transports `game-data/377/{engine,content}` into `inputs.tar.gz`, `tools/local-data/build.py` generates `crates/api/data/game-data/377.json` and bakes `target/local-data/nav/377/` (with `--server-loc-dat`), `crates/host-play/build.rs` stages `nav/377/` via `BOT_NAV_EXTRA_REVISIONS=377` (or `BOT_NAV_REVISION=377`), `release.py` verifies `377.json` is embedded without `no_local_game_data_377`, and `package.py --extra-revision 377` bundles `nav/377/274bot.navpack` alongside `nav/289/`.
+When `GAME_DATA_377_ENGINE` and `GAME_DATA_377_CONTENT` are supplied (or when `--revision 377` is selected), `release.py build` also requires `--snapshot-377-root` and `--snapshot-377-version` (transported into `inputs.tar.gz` under `snapshots-377/<version>`). `release.py` transports `game-data/377/{engine,content}` into `inputs.tar.gz`, `tools/local-data/build.py` generates `crates/api/data/game-data/377.json` and bakes `target/local-data/nav/377/` (with `--server-loc-dat`), `crates/host-play/build.rs` stages `nav/377/` via `BOT_NAV_EXTRA_REVISIONS=377` (or `BOT_NAV_REVISION=377`), `release.py` verifies `377.json` is embedded without `no_local_game_data_377`, and `package.py --extra-revision 377 --extra-map-cache 377=... --extra-map-unpack 377=...` bundles `nav/377/274bot.navpack` and `map/377/` alongside `nav/289/` and `map/289/`.
 
 The wrapper runs generator stage 1, builds and runs the isolated `nav-bake`
 tool for both revisions, exports the real schema-3 crossings projection, and
@@ -339,20 +340,22 @@ artifact's relative path to its SHA-256. It verifies hashes before staging.
 It copies only the selected binaries, navigation artifacts, and public docs;
 it excludes machine-local bake stamps, engine/cache data and credentials.
 
-Revision 289 packages also ship the WalkTo map catalogue and terrain. After
-staging the binaries, `package.py` runs the staged `tui-play --map-bundle`
-against the local revision-289 cache from `GAME_DATA_289_ENGINE` and the
-decoded snapshot: `--map-cache` is its `data/pack/client` directory and
-`--map-unpack` is the snapshot root. Both are required, either explicitly or
-through `GAME_DATA_289_ENGINE` plus `BOT_NAV_SNAPSHOT_ROOT`; there are no
-operator-filesystem defaults.
+Revision 289 and 377 packages ship the WalkTo map catalogue and terrain for
+their own revision. After staging the binaries, `package.py` runs the staged
+`tui-play --map-bundle` against the local cache of that revision (`--map-cache`
+is its `data/pack/client` directory) and the decoded snapshot (`--map-unpack`
+is the snapshot root). Both are required, either explicitly or from the
+environment the release build sets (`GAME_DATA_289_ENGINE` plus
+`BOT_NAV_SNAPSHOT_ROOT` for 289); there are no operator-filesystem defaults.
+A package can also carry an extra revision's bundle, for example a 289 package
+with `--extra-map-cache 377=PATH --extra-map-unpack 377=PATH`.
 The bake runs the production map-cache path (the same producer, writer and
 publication as a local bake; the image demand derives its catalogue first, so
 one bake yields both) in a scratch cache and ships the published directories
-as `map/289/catalogues/<key>/` (catalogue `manifest.json` plus
-`client-pois.json`) and `map/289/images/<key>/` (image `manifest.json` plus
-terrain PNGs), with `map/289/274bot.mapcatalogue.json` and
-`map/289/274bot.mapimages.json` recording each bundle's key, manifest receipt,
+as `map/<rev>/catalogues/<key>/` (catalogue `manifest.json` plus
+`client-pois.json`) and `map/<rev>/images/<key>/` (image `manifest.json` plus
+terrain PNGs), with `map/<rev>/274bot.mapcatalogue.json` and
+`map/<rev>/274bot.mapimages.json` recording each bundle's key, manifest receipt,
 totals, and map identity. `package.py` checks the catalogue and terrain against
 their own output receipts; it no longer compares catalogue identity to a
 navigation manifest. The release manifest records the descriptions and every

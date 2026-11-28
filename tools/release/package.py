@@ -8,7 +8,9 @@ input must be the Cargo profile directory containing nav/<revision> outputs.
 Revision 289 packages also ship the WalkTo map catalogue and terrain: the
 staged tui-play bakes them from the local client cache and decoded snapshot
 (--map-cache and --map-unpack; by default the GAME_DATA_289_ENGINE cache and
-BOT_NAV_SNAPSHOT_ROOT). --check stages into a temporary directory,
+BOT_NAV_SNAPSHOT_ROOT). Revision 377 ships them only with both flags. Further
+revisions' bundles come from --extra-map-cache and --extra-map-unpack (REV=PATH).
+Each bundle is verified under map/<revision>/. --check stages into a temporary directory,
 verifies every staged file against the same-build receipt, prints a summary
 and removes it. This tool never publishes a release or uploads to Apple's
 notary service.
@@ -48,11 +50,22 @@ def nav_build_inputs():
     return cache, Path(snapshots) if snapshots else None
 
 
+def revision_paths(p, flag, values):
+    """Parse repeated REV=PATH options into {revision: Path}."""
+    paths = {}
+    for value in values:
+        revision, sep, path = value.partition('=')
+        if not sep or not revision or not path:
+            p.error(f'{flag} expects REV=PATH, not {value!r}')
+        if revision in paths:
+            p.error(f'{flag} names revision {revision} twice')
+        paths[revision] = Path(path)
+    return paths
+
+
 def ship_map_bundle(p, tool, output, revision, cache, unpack):
-    """Bake and verify the release-shipped map catalogue and terrain."""
-    for label, path in (('--map-cache', cache), ('--map-unpack', unpack)):
-        if not path.is_dir():
-            p.error(f'{label} {path} is not a directory (a local map-bake input)')
+    """Bake and verify one revision's release-shipped map catalogue and terrain.
+    Returns the descriptions and the files they cover, relative to map/."""
     baked = subprocess.run([str(tool), '--map-bundle', str(output), '--revision', revision,
                             '--cache', str(cache), '--unpack', str(unpack)],
                            check=True, stdout=subprocess.PIPE, text=True)
@@ -62,12 +75,13 @@ def ship_map_bundle(p, tool, output, revision, cache, unpack):
     if json.loads(baked.stdout.strip().splitlines()[-1]) != {'images': images,
                                                              'catalogue': catalogue}:
         p.error('tui-play --map-bundle printed other descriptions than it wrote')
-    verify_map_bundle(p, output / 'map', revision, images, catalogue)
-    return images, catalogue
+    files = verify_map_bundle(p, output / 'map', revision, images, catalogue)
+    return images, catalogue, files
 
 
 def verify_map_bundle(p, map_dir, revision, images, catalogue):
-    """Every shipped file against its receipt, and nothing else under map/."""
+    """One revision's shipped files against its receipt, and nothing else under
+    map/<revision>/. Returns those files relative to map_dir."""
     key = images['key']
     image_dir = map_dir / revision / 'images' / key
     data = (image_dir / 'manifest.json').read_bytes()
@@ -113,9 +127,18 @@ def verify_map_bundle(p, map_dir, revision, images, catalogue):
     expected |= {f'{revision}/{SHIPPED_CATALOGUE_NAME}',
                  f'{revision}/catalogues/{cat_key}/manifest.json',
                  f'{revision}/catalogues/{cat_key}/client-pois.json'}
-    actual = {f.relative_to(map_dir).as_posix() for f in map_dir.rglob('*') if f.is_file()}
+    actual = {f.relative_to(map_dir).as_posix()
+              for f in (map_dir / revision).rglob('*') if f.is_file()}
     if actual != expected:
         p.error('unexpected shipped map files: ' + ', '.join(sorted(actual ^ expected)[:5]))
+    return expected
+
+
+def verify_map_tree(p, map_dir, expected):
+    """Nothing under map/ beyond the verified revision bundles."""
+    actual = {f.relative_to(map_dir).as_posix() for f in map_dir.rglob('*') if f.is_file()}
+    if actual != expected:
+        p.error('unexpected files under map/: ' + ', '.join(sorted(actual ^ expected)[:5]))
 
 
 def verify_staged(p, output, manifest):
@@ -147,11 +170,17 @@ def main():
     p.add_argument('--keychain', type=Path, default=os.environ.get('RELEASE_KEYCHAIN'),
                    help='macOS keychain path for identity lookup and signing')
     p.add_argument('--map-cache', type=Path,
-                   help='jag directory of the client cache the nav bundle was built from '
-                        '(default: the nav build\'s engine data/pack/client)')
+                   help='jag directory of the client cache the map bundle is baked from '
+                        '(revision 289 default: the nav build\'s engine data/pack/client; '
+                        'revision 377 needs it with --map-unpack)')
     p.add_argument('--map-unpack', type=Path,
-                   help='snapshot root holding that cache\'s decoded snapshot '
-                        '(default: the nav build\'s BOT_NAV_SNAPSHOT_ROOT)')
+                   help='snapshot root holding that cache\'s decoded snapshot (revision 289 '
+                        'default: the nav build\'s BOT_NAV_SNAPSHOT_ROOT)')
+    p.add_argument('--extra-map-cache', action='append', default=[], metavar='REV=PATH',
+                   help='client cache for an extra revision\'s map bundle, e.g. 377=DIR; '
+                        'pair it with --extra-map-unpack for the same revision')
+    p.add_argument('--extra-map-unpack', action='append', default=[], metavar='REV=PATH',
+                   help='decoded snapshot root for an extra revision\'s map bundle, e.g. 377=DIR')
     p.add_argument('--check', action='store_true',
                    help='stage into a temporary directory, verify, print a summary and remove it')
     a = p.parse_args()
@@ -185,12 +214,6 @@ def main():
                    if a.sign_identity in line and 'Developer ID Application:' in line]
         if not matches:
             p.error('a valid Developer ID Application identity is required')
-    default_cache, default_unpack = nav_build_inputs()
-    map_cache = a.map_cache or default_cache
-    map_unpack = a.map_unpack or default_unpack
-    if a.revision == '289' and (map_cache is None or map_unpack is None):
-        p.error('revision 289 requires --map-cache and --map-unpack (or '
-                'GAME_DATA_289_ENGINE and BOT_NAV_SNAPSHOT_ROOT)')
     # Refuse to overwrite an earlier package or mix old and new artifacts.
     if a.output and a.output.exists():
         p.error('output already exists')
@@ -202,6 +225,40 @@ def main():
     for extra in a.extra_revision:
         if extra not in nav_revisions:
             nav_revisions.append(extra)
+    # Map bundles: the primary revision's, then each extra revision's. 289 keeps
+    # its local-generator defaults; 377 needs its cache and snapshot named.
+    default_cache, default_unpack = nav_build_inputs()
+    bakes = []
+    if a.revision == '289':
+        map_cache = a.map_cache or default_cache
+        map_unpack = a.map_unpack or default_unpack
+        if map_cache is None or map_unpack is None:
+            p.error('revision 289 requires --map-cache and --map-unpack (or '
+                    'GAME_DATA_289_ENGINE and BOT_NAV_SNAPSHOT_ROOT)')
+        bakes.append((a.revision, map_cache, map_unpack))
+    elif a.map_cache or a.map_unpack:
+        if a.revision != '377':
+            p.error('--map-cache and --map-unpack apply to revisions 289 and 377 only')
+        if not (a.map_cache and a.map_unpack):
+            p.error('a revision 377 map bundle needs both --map-cache and --map-unpack')
+        bakes.append((a.revision, a.map_cache, a.map_unpack))
+    extra_caches = revision_paths(p, '--extra-map-cache', a.extra_map_cache)
+    extra_unpacks = revision_paths(p, '--extra-map-unpack', a.extra_map_unpack)
+    if extra_caches.keys() != extra_unpacks.keys():
+        p.error('--extra-map-cache and --extra-map-unpack must name the same revisions')
+    for rev in extra_caches:
+        if rev == a.revision:
+            p.error(f'extra map bundle {rev} repeats --revision')
+        if rev not in nav_revisions:
+            p.error(f'extra map bundle {rev} needs --extra-revision {rev}')
+        bakes.append((rev, extra_caches[rev], extra_unpacks[rev]))
+    for rev, cache, unpack in bakes:
+        if rev not in ('289', '377'):
+            p.error(f'map bundles exist for revisions 289 and 377 only, not {rev}')
+        for label, path in (('--map-cache', cache), ('--map-unpack', unpack)):
+            if not path.is_dir():
+                p.error(f'{label} {path} is not a directory (a local map-bake input)')
+
     nav_names = ['274bot.navpack', '274bot.navflags', '274bot.navreach',
                  '274bot.navcanlight', '274bot.navpois']
     required_nav = [a.input / 'nav' / rev / n for rev in nav_revisions for n in nav_names]
@@ -226,13 +283,21 @@ def main():
             nav_out.mkdir(parents=True)
             for name in nav_names:
                 shutil.copy2(nav / name, nav_out / name)
-        # The operator's 289 decision ships the WalkTo map catalogue and
-        # terrain; a 274 package has neither.
+        # Map bundles: each baked revision lands in map/<revision>/ and is verified
+        # there; a package without map inputs ships none.
         map_images = map_catalogue = None
-        if a.revision == '289':
-            map_images, map_catalogue = ship_map_bundle(
-                p, output / ('tui-play' + suffix), output, a.revision,
-                map_cache, map_unpack)
+        extra_maps = {}
+        map_files = set()
+        for rev, cache, unpack in bakes:
+            images, catalogue, files = ship_map_bundle(
+                p, output / ('tui-play' + suffix), output, rev, cache, unpack)
+            map_files |= files
+            if rev == a.revision:
+                map_images, map_catalogue = images, catalogue
+            else:
+                extra_maps[rev] = {'map_images': images, 'map_catalogue': catalogue}
+        if bakes:
+            verify_map_tree(p, output / 'map', map_files)
         for name in ('LICENSE', 'NOTICE.md', 'FIRST-START.md'):
             shutil.copy2(root / name, output / name)
         signed = []
@@ -244,7 +309,7 @@ def main():
             resources.mkdir()
             shutil.copy2(a.input / 'panel-play', macos / 'panel-play')
             shutil.copytree(output / 'nav', resources / 'nav')
-            if map_images:
+            if bakes:
                 shutil.copytree(output / 'map', resources / 'map')
             info = {
                 'CFBundleName': '274bot', 'CFBundleDisplayName': '274bot ' + release,
@@ -279,18 +344,23 @@ def main():
         if map_images:
             receipt['map_images'] = map_images
             receipt['map_catalogue'] = map_catalogue
+        if extra_maps:
+            receipt['extra_map_bundles'] = {rev: extra_maps[rev] for rev in sorted(extra_maps)}
         receipt['files'] = {f.relative_to(output).as_posix(): {'sha256': digest(f),
                                                               'bytes': f.stat().st_size}
                             for f in sorted(output.rglob('*')) if f.is_file()}
         (output / 'release-manifest.json').write_text(json.dumps(receipt, indent=2) + '\n')
         if a.check:
             verify_staged(p, output, receipt)
-            print(json.dumps({
+            summary = {
                 'check': 'ok', 'platform': a.platform, 'revision': int(a.revision),
                 'files': len(receipt['files']),
                 'bytes': sum(row['bytes'] for row in receipt['files'].values()),
                 'map_images': map_images, 'map_catalogue': map_catalogue,
-            }, indent=2))
+            }
+            if extra_maps:
+                summary['extra_map_bundles'] = receipt['extra_map_bundles']
+            print(json.dumps(summary, indent=2))
         else:
             print(output)
     finally:

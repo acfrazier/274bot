@@ -311,6 +311,11 @@ fn classifier_preserves_slots_and_distinguishes_discovery_from_service_proof() {
         classified.push((kind, evidence))
     });
     assert_eq!(classified[0].0, PoiKind::MapSymbol { symbol: 5 });
+    classified.clear();
+    classify_definition(377, &definition, |kind, evidence| {
+        classified.push((kind, evidence))
+    });
+    assert_eq!(classified[0].0, PoiKind::Bank);
     assert!(OperationSlot::new(0).is_err());
     assert!(OperationSlot::new(6).is_err());
 }

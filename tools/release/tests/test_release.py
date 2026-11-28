@@ -1714,7 +1714,7 @@ class ManifestTests(unittest.TestCase):
                 "searches": {"bank": 177, "lum": 4, "Nulo": 1, "Cook": 63},
             }
             with mock.patch.object(release, "run", return_value=json.dumps(receipt)) as run:
-                self.assertEqual(release.verify_staged_map_catalogue(base), receipt)
+                self.assertEqual(release.verify_staged_map_catalogue(base, 289), receipt)
             command = run.call_args.args[0]
             self.assertIn("--example", command)
             self.assertIn("release_map_catalogue", command)
@@ -1733,14 +1733,14 @@ class ManifestTests(unittest.TestCase):
             empty = dict(receipt, entries=0)
             with mock.patch.object(release, "run", return_value=json.dumps(empty)):
                 with self.assertRaisesRegex(release.ReleaseError, "no entries"):
-                    release.verify_staged_map_catalogue(base)
+                    release.verify_staged_map_catalogue(base, 289)
             missing_search = dict(
                 receipt,
                 searches=dict(receipt["searches"], Cook=0),
             )
             with mock.patch.object(release, "run", return_value=json.dumps(missing_search)):
                 with self.assertRaisesRegex(release.ReleaseError, "Cook"):
-                    release.verify_staged_map_catalogue(base)
+                    release.verify_staged_map_catalogue(base, 289)
 
     def test_worker_leaves_map_check_to_controller(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -2036,7 +2036,7 @@ class ControllerTests(unittest.TestCase):
             def fake_checkout(repo, commit, label):
                 events.append(("checkout", repo, commit, label))
 
-            def fake_map_check(base):
+            def fake_map_check(base, revision):
                 checked_bases.append(base)
                 events.append(("map", base))
                 return receipt
@@ -2073,7 +2073,7 @@ class ControllerTests(unittest.TestCase):
             self.assertEqual(result["verified"], sorted(release.PLATFORMS))
             self.assertEqual(set(result["map_catalogues"]), set(release.PLATFORMS))
             self.assertTrue(
-                all(value == receipt for value in result["map_catalogues"].values())
+                all(value == {"289": receipt} for value in result["map_catalogues"].values())
             )
 
 
@@ -2689,8 +2689,14 @@ class Revision377BundlingTests(unittest.TestCase):
                 game_data_roots[f"GAME_DATA_{rev}_CONTENT"] = cnt
             rs2b0t = root / "in-rs2b0t"
             (rs2b0t / "src").mkdir(parents=True)
+            snap_377 = root / "in-snap-377"
+            (snap_377 / "18f6effb30302b8a").mkdir(parents=True)
+            (snap_377 / "18f6effb30302b8a/maps.bin").write_bytes(b"maps377")
             inputs_tar = root / "inputs.tar.gz"
-            release.create_inputs_archive(game_data_roots, rs2b0t, None, None, inputs_tar)
+            release.create_inputs_archive(
+                game_data_roots, rs2b0t, None, None, inputs_tar,
+                snapshot_377_root=snap_377, snapshot_377_version="18f6effb30302b8a",
+            )
 
             def run_case(stage_377_in_profile):
                 worker = root / f"worker-{stage_377_in_profile}"
@@ -2707,6 +2713,7 @@ class Revision377BundlingTests(unittest.TestCase):
                     "revision": 289,
                     "jobs": 2,
                     "bundle_377": True,
+                    "snapshot_377_version": "18f6effb30302b8a",
                     "archives": {
                         "source.tar.gz": {
                             "sha256": release.sha256_file(worker / "source.tar.gz"),
@@ -2796,6 +2803,14 @@ class Revision377BundlingTests(unittest.TestCase):
             self.assertEqual(cargo_env["BOT_NAV_EXTRA_REVISIONS"], "377")
             self.assertIn("--extra-revision", pkg_cmd)
             self.assertEqual(pkg_cmd[pkg_cmd.index("--extra-revision") + 1], "377")
+            self.assertIn("--extra-map-cache", pkg_cmd)
+            self.assertTrue(
+                pkg_cmd[pkg_cmd.index("--extra-map-cache") + 1].startswith("377=")
+            )
+            self.assertIn("--extra-map-unpack", pkg_cmd)
+            self.assertTrue(
+                pkg_cmd[pkg_cmd.index("--extra-map-unpack") + 1].endswith("snapshots-377")
+            )
             receipt = json.loads((worker_ok / f"{platform}-build-receipt.json").read_text())
             self.assertIn("nav/377/274bot.navpack", receipt["files"])
             self.assertIn("nav/289/274bot.navpack", receipt["files"])
@@ -2804,6 +2819,220 @@ class Revision377BundlingTests(unittest.TestCase):
             # rather than silently copying from target/local-data/nav/377.
             with self.assertRaisesRegex(release.ReleaseError, "build omitted required artifact"):
                 run_case(stage_377_in_profile=False)
+
+    def test_package_bakes_289_and_377_map_bundles_and_rejects_bad_flags_or_stray_files(self):
+        stub_tui = """#!/usr/bin/env python3
+import hashlib, json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+out = Path(args[args.index('--map-bundle') + 1])
+rev = args[args.index('--revision') + 1]
+key = f'{int(rev):064x}'
+cat_key = f'{int(rev) + 1:064x}'
+tile = f'tile-{rev}'.encode()
+tile_rel = 'terrain/p0/l0/0_0.png'
+img_dir = out / 'map' / rev / 'images' / key
+(img_dir / 'terrain/p0/l0').mkdir(parents=True, exist_ok=True)
+(img_dir / tile_rel).write_bytes(tile)
+img_manifest = {
+    'identity': {'revision': int(rev), 'policy': '0' * 64},
+    'key': key,
+    'tiles': [{
+        'key': {'plane': 0, 'lod': 0, 'x': 0, 'z': 0},
+        'payload': {'bytes': len(tile), 'sha256': hashlib.sha256(tile).hexdigest()},
+    }],
+}
+img_manifest_bytes = json.dumps(img_manifest).encode()
+(img_dir / 'manifest.json').write_bytes(img_manifest_bytes)
+images = {
+    'identity': img_manifest['identity'],
+    'key': key,
+    'manifest': {'bytes': len(img_manifest_bytes), 'sha256': hashlib.sha256(img_manifest_bytes).hexdigest()},
+    'tiles': 1,
+    'tile_bytes': len(tile),
+}
+(out / 'map' / rev / '274bot.mapimages.json').write_bytes(json.dumps(images).encode())
+cat_dir = out / 'map' / rev / 'catalogues' / cat_key
+cat_dir.mkdir(parents=True, exist_ok=True)
+pois_bytes = json.dumps({'identity': img_manifest['identity'], 'records': [{'id': rev}]}).encode()
+(cat_dir / 'client-pois.json').write_bytes(pois_bytes)
+cat_manifest = {
+    'identity': img_manifest['identity'],
+    'key': cat_key,
+    'record_count': 1,
+    'payload': {'bytes': len(pois_bytes), 'sha256': hashlib.sha256(pois_bytes).hexdigest()},
+}
+cat_manifest_bytes = json.dumps(cat_manifest).encode()
+(cat_dir / 'manifest.json').write_bytes(cat_manifest_bytes)
+catalogue = {
+    'identity': img_manifest['identity'],
+    'key': cat_key,
+    'manifest': {'bytes': len(cat_manifest_bytes), 'sha256': hashlib.sha256(cat_manifest_bytes).hexdigest()},
+    'records': 1,
+    'payload_bytes': len(pois_bytes),
+}
+(out / 'map' / rev / '274bot.mapcatalogue.json').write_bytes(json.dumps(catalogue).encode())
+if os.environ.get('STUB_DROP_STRAY_MAP_FILE') == '1':
+    (out / 'map' / 'stray.txt').write_text('unexpected')
+print(json.dumps({'images': images, 'catalogue': catalogue}))
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            profile = root / "release"
+            profile.mkdir()
+            files = {}
+            panel = profile / "panel-play"
+            panel.write_bytes(b"panel-play")
+            panel.chmod(0o755)
+            files["panel-play"] = release.sha256_file(panel)
+            tui = profile / "tui-play"
+            tui.write_text(stub_tui)
+            tui.chmod(0o755)
+            files["tui-play"] = release.sha256_file(tui)
+            for rev in ("289", "377"):
+                nav_dir = profile / "nav" / rev
+                nav_dir.mkdir(parents=True)
+                for name in release.NAV_NAMES:
+                    payload = nav_dir / name
+                    payload.write_bytes(f"{rev}-{name}".encode())
+                    files[f"nav/{rev}/{name}"] = release.sha256_file(payload)
+            cache_289 = root / "cache-289"
+            unpack_289 = root / "unpack-289"
+            cache_377 = root / "cache-377"
+            unpack_377 = root / "unpack-377"
+            for d in (cache_289, unpack_289, cache_377, unpack_377):
+                d.mkdir()
+            receipt = root / "receipt.json"
+            release.write_json(receipt, {
+                "host_commit": "a" * 40,
+                "client_commit": "b" * 40,
+                "target": "aarch64-apple-darwin",
+                "rustc": "rustc 1.98.1",
+                "features": "default",
+                "built_at": "2026-11-28T00:00:00+00:00",
+                "files": files,
+            })
+            out = root / "pkg-both"
+            base_cmd = [
+                sys.executable, str(TOOLS / "package.py"),
+                "--platform", "macos",
+                "--input", str(profile),
+                "--build-receipt", str(receipt),
+                "--revision", "289",
+                "--extra-revision", "377",
+                "--map-cache", str(cache_289),
+                "--map-unpack", str(unpack_289),
+                "--extra-map-cache", f"377={cache_377}",
+                "--extra-map-unpack", f"377={unpack_377}",
+            ]
+            subprocess.run(base_cmd + ["--output", str(out)], check=True)
+            manifest = json.loads((out / "release-manifest.json").read_text())
+            self.assertEqual(manifest["map_images"]["identity"]["revision"], 289)
+            self.assertEqual(manifest["map_catalogue"]["identity"]["revision"], 289)
+            self.assertIn("377", manifest["extra_map_bundles"])
+            self.assertEqual(
+                manifest["extra_map_bundles"]["377"]["map_images"]["identity"]["revision"],
+                377,
+            )
+            self.assertTrue((out / "map/289/274bot.mapimages.json").is_file())
+            self.assertTrue((out / "map/377/274bot.mapimages.json").is_file())
+            self.assertTrue((out / "274bot.app/Contents/Resources/map/289/274bot.mapimages.json").is_file())
+            self.assertTrue((out / "274bot.app/Contents/Resources/map/377/274bot.mapimages.json").is_file())
+
+            # Unexpected stray file under map/ must fail verify_map_tree.
+            bad_env = dict(os.environ, STUB_DROP_STRAY_MAP_FILE="1")
+            stray_res = subprocess.run(
+                base_cmd + ["--output", str(root / "pkg-stray")],
+                env=bad_env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(stray_res.returncode, 0)
+            self.assertIn("unexpected files under map/", stray_res.stderr)
+
+            # Unpaired or unknown --extra-map-* flags fail closed.
+            unpaired = subprocess.run([
+                sys.executable, str(TOOLS / "package.py"),
+                "--platform", "linux",
+                "--input", str(profile),
+                "--output", str(root / "pkg-unpaired"),
+                "--build-receipt", str(receipt),
+                "--revision", "289",
+                "--extra-revision", "377",
+                "--map-cache", str(cache_289),
+                "--map-unpack", str(unpack_289),
+                "--extra-map-cache", f"377={cache_377}",
+            ], capture_output=True, text=True)
+            self.assertNotEqual(unpaired.returncode, 0)
+            self.assertIn("must name the same revisions", unpaired.stderr)
+
+    def test_inputs_archive_and_build_worker_wire_377_snapshot_and_reject_unpaired(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            game_data_roots = {}
+            for rev in ("274", "289", "377"):
+                eng = root / f"eng-{rev}"
+                cnt = root / f"cnt-{rev}"
+                (eng / "data/pack/client").mkdir(parents=True)
+                cnt.mkdir(parents=True)
+                game_data_roots[f"GAME_DATA_{rev}_ENGINE"] = eng
+                game_data_roots[f"GAME_DATA_{rev}_CONTENT"] = cnt
+            rs2b0t = root / "rs2b0t"
+            (rs2b0t / "src").mkdir(parents=True)
+            snap_377 = root / "snap-377"
+            (snap_377 / "18f6effb30302b8a").mkdir(parents=True)
+            (snap_377 / "18f6effb30302b8a/maps.bin").write_bytes(b"maps377")
+            archive = root / "inputs.tar.gz"
+            release.create_inputs_archive(
+                game_data_roots, rs2b0t, None, None, archive,
+                snapshot_377_root=snap_377, snapshot_377_version="18f6effb30302b8a",
+            )
+            with tarfile.open(archive, "r:gz") as tar:
+                names = tar.getnames()
+            self.assertIn("snapshots-377/18f6effb30302b8a/maps.bin", names)
+
+            with self.assertRaisesRegex(release.ReleaseError, "--snapshot-377-version"):
+                release.create_inputs_archive(
+                    game_data_roots, rs2b0t, None, None, root / "bad1.tar.gz",
+                    snapshot_377_root=snap_377, snapshot_377_version=None,
+                )
+            with self.assertRaisesRegex(release.ReleaseError, "--snapshot-377-root"):
+                release.create_inputs_archive(
+                    game_data_roots, rs2b0t, None, None, root / "bad2.tar.gz",
+                    snapshot_377_root=None, snapshot_377_version="18f6effb30302b8a",
+                )
+
+    def test_staged_map_revisions_and_verify_377_catalogue(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary) / "pkg"
+            (base / "map/289").mkdir(parents=True)
+            (base / "map/377").mkdir(parents=True)
+            self.assertEqual(release.staged_map_revisions(base, 289), [289, 377])
+            self.assertEqual(release.staged_map_revisions(base, 274), [289, 377])
+            empty_274 = Path(temporary) / "pkg-274"
+            empty_274.mkdir()
+            self.assertEqual(release.staged_map_revisions(empty_274, 274), [])
+            # Mapless primary-377 packages must not require a missing 377 map bundle,
+            # while a manifest declaring map_catalogue or extra_map_bundles fails closed.
+            empty_377 = Path(temporary) / "pkg-377-mapless"
+            empty_377.mkdir()
+            self.assertEqual(release.staged_map_revisions(empty_377, 377, {"revision": 377}), [])
+            self.assertEqual(
+                release.staged_map_revisions(empty_377, 377, {"revision": 377, "map_catalogue": {"key": "k"}}),
+                [377],
+            )
+            self.assertEqual(
+                release.staged_map_revisions(empty_274, 274, {"revision": 274, "extra_map_bundles": {"377": {}}}),
+                [377],
+            )
+            receipt = {
+                "revision": 377,
+                "entries": 978,
+                "searches": {"bank": 125, "lum": 4, "Nulo": 1, "Cook": 60},
+            }
+            with mock.patch.object(release, "run", return_value=json.dumps(receipt)) as run:
+                self.assertEqual(release.verify_staged_map_catalogue(base, 377), receipt)
+            command = run.call_args.args[0]
+            self.assertIn("--revision", command)
+            self.assertEqual(command[command.index("--revision") + 1], "377")
 
 
 if __name__ == "__main__":
