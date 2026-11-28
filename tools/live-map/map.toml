@@ -3164,6 +3164,20 @@ cells = [
   "frontend-core.login-notice-refused|${ISOHOME:?} nice -n 10 cargo test --locked -p frontend-core --test login_notice_refused -- --ignored --nocapture",
 ]
 
+
+# Host login readiness (274/289 modal and 377 fullscreen welcome dismissal).
+[[cover]]
+globs = ["crates/host-play/src/login_readiness.rs"]
+cells = [
+  "host-play.login-readiness-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --lib login_readiness::|--locked -p host-play --lib login_readiness::",
+]
+
+# Client wordfilter word-pack decoder (shared by public and 377 private chat).
+[[cover]]
+globs = ["vendor/fr-client-rust/crates/client/src/wordfilter/word_pack.rs"]
+cells = [
+  "client.word-pack-headless|${ISOHOME:?} nice -n 10 cargo test --locked --manifest-path vendor/fr-client-rust/Cargo.toml -p client --lib runtime_377::tests::|--locked --manifest-path vendor/fr-client-rust/Cargo.toml -p client --lib runtime_377::tests::",
+]
 [[cover]]
 globs = ["crates/frontend-core/tests/logout_retry_refused.rs"]
 cells = [
