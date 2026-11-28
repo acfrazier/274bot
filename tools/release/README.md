@@ -339,20 +339,22 @@ artifact's relative path to its SHA-256. It verifies hashes before staging.
 It copies only the selected binaries, navigation artifacts, and public docs;
 it excludes machine-local bake stamps, engine/cache data and credentials.
 
-Revision 289 packages also ship the WalkTo map catalogue and terrain. After
-staging the binaries, `package.py` runs the staged `tui-play --map-bundle`
-against the local revision-289 cache from `GAME_DATA_289_ENGINE` and the
-decoded snapshot: `--map-cache` is its `data/pack/client` directory and
-`--map-unpack` is the snapshot root. Both are required, either explicitly or
-through `GAME_DATA_289_ENGINE` plus `BOT_NAV_SNAPSHOT_ROOT`; there are no
-operator-filesystem defaults.
+Revision 289 and 377 packages ship the WalkTo map catalogue and terrain for
+their own revision. After staging the binaries, `package.py` runs the staged
+`tui-play --map-bundle` against the local cache of that revision (`--map-cache`
+is its `data/pack/client` directory) and the decoded snapshot (`--map-unpack`
+is the snapshot root). Both are required, either explicitly or from the
+environment the release build sets (`GAME_DATA_289_ENGINE` plus
+`BOT_NAV_SNAPSHOT_ROOT` for 289); there are no operator-filesystem defaults.
+A package can also carry an extra revision's bundle, for example a 289 package
+with `--extra-map-cache 377=PATH --extra-map-unpack 377=PATH`.
 The bake runs the production map-cache path (the same producer, writer and
 publication as a local bake; the image demand derives its catalogue first, so
 one bake yields both) in a scratch cache and ships the published directories
-as `map/289/catalogues/<key>/` (catalogue `manifest.json` plus
-`client-pois.json`) and `map/289/images/<key>/` (image `manifest.json` plus
-terrain PNGs), with `map/289/274bot.mapcatalogue.json` and
-`map/289/274bot.mapimages.json` recording each bundle's key, manifest receipt,
+as `map/<rev>/catalogues/<key>/` (catalogue `manifest.json` plus
+`client-pois.json`) and `map/<rev>/images/<key>/` (image `manifest.json` plus
+terrain PNGs), with `map/<rev>/274bot.mapcatalogue.json` and
+`map/<rev>/274bot.mapimages.json` recording each bundle's key, manifest receipt,
 totals, and map identity. `package.py` checks the catalogue and terrain against
 their own output receipts; it no longer compares catalogue identity to a
 navigation manifest. The release manifest records the descriptions and every

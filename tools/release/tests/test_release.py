@@ -1714,7 +1714,7 @@ class ManifestTests(unittest.TestCase):
                 "searches": {"bank": 177, "lum": 4, "Nulo": 1, "Cook": 63},
             }
             with mock.patch.object(release, "run", return_value=json.dumps(receipt)) as run:
-                self.assertEqual(release.verify_staged_map_catalogue(base), receipt)
+                self.assertEqual(release.verify_staged_map_catalogue(base, 289), receipt)
             command = run.call_args.args[0]
             self.assertIn("--example", command)
             self.assertIn("release_map_catalogue", command)
@@ -1733,14 +1733,14 @@ class ManifestTests(unittest.TestCase):
             empty = dict(receipt, entries=0)
             with mock.patch.object(release, "run", return_value=json.dumps(empty)):
                 with self.assertRaisesRegex(release.ReleaseError, "no entries"):
-                    release.verify_staged_map_catalogue(base)
+                    release.verify_staged_map_catalogue(base, 289)
             missing_search = dict(
                 receipt,
                 searches=dict(receipt["searches"], Cook=0),
             )
             with mock.patch.object(release, "run", return_value=json.dumps(missing_search)):
                 with self.assertRaisesRegex(release.ReleaseError, "Cook"):
-                    release.verify_staged_map_catalogue(base)
+                    release.verify_staged_map_catalogue(base, 289)
 
     def test_worker_leaves_map_check_to_controller(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -2036,7 +2036,7 @@ class ControllerTests(unittest.TestCase):
             def fake_checkout(repo, commit, label):
                 events.append(("checkout", repo, commit, label))
 
-            def fake_map_check(base):
+            def fake_map_check(base, revision):
                 checked_bases.append(base)
                 events.append(("map", base))
                 return receipt
@@ -2073,7 +2073,7 @@ class ControllerTests(unittest.TestCase):
             self.assertEqual(result["verified"], sorted(release.PLATFORMS))
             self.assertEqual(set(result["map_catalogues"]), set(release.PLATFORMS))
             self.assertTrue(
-                all(value == receipt for value in result["map_catalogues"].values())
+                all(value == {"289": receipt} for value in result["map_catalogues"].values())
             )
 
 

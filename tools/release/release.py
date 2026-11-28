@@ -313,7 +313,8 @@ def create_source_archive(repo, client_repo, commit, client_commit, output):
 
 
 def create_inputs_archive(game_data_roots, rs2b0t, snapshot_root, snapshot_version, output,
-                          verified_catalog=b""):
+                          verified_catalog=b"", snapshot_377_root=None,
+                          snapshot_377_version=None):
     """Transport local generator, navigation, and optional map-bake inputs."""
     validate_verified_catalog(verified_catalog)
     with tarfile.open(output, "w:gz") as archive:
@@ -349,6 +350,15 @@ def create_inputs_archive(game_data_roots, rs2b0t, snapshot_root, snapshot_versi
             )
         elif snapshot_version:
             raise ReleaseError("--snapshot-root is required with --snapshot-version")
+        if snapshot_377_root is not None:
+            if not snapshot_377_version:
+                raise ReleaseError("--snapshot-377-version is required with --snapshot-377-root")
+            snapshot = Path(snapshot_377_root) / snapshot_377_version
+            add_tree_to_tar(
+                archive, snapshot, f"snapshots-377/{snapshot_377_version}", exclude_git=True
+            )
+        elif snapshot_377_version:
+            raise ReleaseError("--snapshot-377-root is required with --snapshot-377-version")
 
 
 def validate_verified_catalog(data):
@@ -1108,6 +1118,10 @@ def render_build_plan(args, commit, client_commit, version):
             "snapshot": (
                 "${SNAPSHOT_ROOT}/${SNAPSHOT_VERSION} for the revision-289 map bundle"
             ),
+            "snapshot_377": (
+                "${SNAPSHOT_377_ROOT}/${SNAPSHOT_377_VERSION} for the 377 map bundle "
+                "(optional unless 377 game data is given)"
+            ),
             "verified_catalog": {
                 "qualification_state": (
                     str(args.qualification_receipt)
@@ -1145,11 +1159,21 @@ def prepare_payload(args, repo, commit, client_commit, version):
         required_args.extend(("snapshot_root", "snapshot_version"))
     g377_engine = getattr(args, "game_data_377_engine", None)
     g377_content = getattr(args, "game_data_377_content", None)
+    g377_snapshot_root = getattr(args, "snapshot_377_root", None)
+    g377_snapshot_version = getattr(args, "snapshot_377_version", None)
+    bundle_377 = bool(g377_engine and g377_content)
     if args.revision == "377":
         required_args.extend(("game_data_377_engine", "game_data_377_content"))
     elif bool(g377_engine) != bool(g377_content):
         raise ReleaseError(
             "build requires both --game-data-377-engine and --game-data-377-content together"
+        )
+    if bundle_377:
+        required_args.extend(("snapshot_377_root", "snapshot_377_version"))
+    elif g377_snapshot_root or g377_snapshot_version:
+        raise ReleaseError(
+            "--snapshot-377-root and --snapshot-377-version require "
+            "--game-data-377-engine and --game-data-377-content"
         )
     missing = [name for name in required_args if not getattr(args, name, None)]
     if missing:
@@ -1176,7 +1200,6 @@ def prepare_payload(args, repo, commit, client_commit, version):
         "GAME_DATA_289_ENGINE": args.game_data_289_engine,
         "GAME_DATA_289_CONTENT": args.game_data_289_content,
     }
-    bundle_377 = bool(g377_engine and g377_content)
     if bundle_377:
         game_data_roots["GAME_DATA_377_ENGINE"] = g377_engine
         game_data_roots["GAME_DATA_377_CONTENT"] = g377_content
@@ -1236,6 +1259,8 @@ def prepare_payload(args, repo, commit, client_commit, version):
             args.snapshot_version,
             inputs_archive,
             verified_catalog=verified_catalog,
+            snapshot_377_root=g377_snapshot_root,
+            snapshot_377_version=g377_snapshot_version,
         )
         verify_catalog_source(args.rs2b0t, catalog_identity)
         inputs_record = {
@@ -1259,6 +1284,7 @@ def prepare_payload(args, repo, commit, client_commit, version):
         }
         if bundle_377:
             expect["bundle_377"] = True
+            expect["snapshot_377_version"] = g377_snapshot_version
         write_json(expect_path, expect)
         release_tool = Path(repo) / "tools/release/release.py"
         windows_tool = Path(repo) / "tools/release/windows-ssh.py"
@@ -1410,7 +1436,9 @@ def native_build_environment(expect, root, target, platform, rusty_v8_archive=No
         "GIT_DIRTY": "0",
         "BOT_NAV_REVISION": selected,
         "BOT_NAV_BUILD": "require",
-        "BOT_NAV_SNAPSHOT_ROOT": str(local_inputs / "snapshots"),
+        "BOT_NAV_SNAPSHOT_ROOT": str(
+            local_inputs / ("snapshots-377" if expect["revision"] == 377 else "snapshots")
+        ),
         "RS2B0T": str(local_inputs / "rs2b0t"),
         "BOT_VERIFIED_CATALOG": verified_catalog.decode("utf-8"),
         "CARGO_HOME": str(Path(target).parent / "cargo"),
@@ -1567,11 +1595,17 @@ def build_worker(args):
     ]
     for extra_rev in extra_nav_revisions:
         package_command += ["--extra-revision", extra_rev]
-    if expect["revision"] == 289:
-        selected_engine = inputs / "game-data/289/engine"
+    snapshots = "snapshots-377" if expect["revision"] == 377 else "snapshots"
+    if expect["revision"] in (289, 377):
+        selected_engine = inputs / f"game-data/{expect['revision']}/engine"
         package_command += [
             "--map-cache", selected_engine / "data/pack/client",
-            "--map-unpack", inputs / "snapshots",
+            "--map-unpack", inputs / snapshots,
+        ]
+    if bundle_377 and expect["revision"] != 377:
+        package_command += [
+            "--extra-map-cache", f"377={inputs / 'game-data/377/engine/data/pack/client'}",
+            "--extra-map-unpack", f"377={inputs / 'snapshots-377'}",
         ]
     if args.platform == "macos":
         if not args.sign_identity:
@@ -2087,7 +2121,14 @@ def verify_package_archive(archive, destination, *, expected_platform=None,
                 raise ReleaseError(f"{name} --help failed with {result.returncode}")
     return base, manifest, help_results
 
-def verify_staged_map_catalogue(base):
+
+def staged_map_revisions(base, primary):
+    """Map bundles a staged package ships: its primary revision and any extra ones."""
+    shipped = {int(path.name) for path in (Path(base) / "map").glob("*") if path.name.isdigit()}
+    return sorted(shipped | {primary})
+
+
+def verify_staged_map_catalogue(base, revision):
     base = Path(base)
     repo = Path(__file__).resolve().parents[2]
     tool_home = Path.home()
@@ -2106,13 +2147,13 @@ def verify_staged_map_catalogue(base):
         output = run([
             "cargo", "run", "--locked", "--quiet", "-p", "host-play",
             "--no-default-features", "--example", "release_map_catalogue",
-            "--", base,
+            "--", base, "--revision", str(revision),
         ], cwd=repo, env=environment, capture=True, timeout=900)
     try:
         receipt = json.loads(output)
     except json.JSONDecodeError as error:
         raise ReleaseError(f"map catalogue checker returned invalid JSON: {error}") from error
-    if not isinstance(receipt, dict) or receipt.get("revision") != 289:
+    if not isinstance(receipt, dict) or receipt.get("revision") != revision:
         raise ReleaseError("map catalogue checker returned an invalid revision receipt")
     entries = receipt.get("entries")
     if type(entries) is not int or entries <= 0:
@@ -2650,7 +2691,7 @@ def render_verify_plan(args):
                     "verify exact membership, byte counts, and SHA-256 release manifest",
                     "run panel-play --help and tui-play --help on the native platform",
                     "require a clean host checkout at the requested commit before the map check",
-                    "build the revision-289 map catalogue from the packaged data and run its searches",
+                    "build each shipped revision's map catalogue from the packaged data and run its searches",
                 ] + ([
                     "on macOS, verify all signatures, the staple, and Gatekeeper acceptance",
                 ] if platform == "macos" else []),
@@ -2699,13 +2740,16 @@ def verify_controller(args):
                 raise ReleaseError(f"unsupported release revision: {revision!r}")
             # This parser is architecture-independent. Check each staged
             # payload here, before native workers are dispatched remotely.
-            if revision == 289:
+            if revision in (289, 377):
                 if not host_checkout_checked:
                     require_clean_checkout(
                         Path(__file__).resolve().parents[2], args.commit, "host"
                     )
                     host_checkout_checked = True
-                map_catalogues[platform] = verify_staged_map_catalogue(base)
+                map_catalogues[platform] = {
+                    rev: verify_staged_map_catalogue(base, rev)
+                    for rev in staged_map_revisions(base, revision)
+                }
     native_archives = {platform: candidates[platform] for platform in selected}
     for platform, archive in native_archives.items():
         if platform == "macos":
@@ -2850,6 +2894,8 @@ def parser():
         )
     build.add_argument("--snapshot-root", type=Path)
     build.add_argument("--snapshot-version")
+    build.add_argument("--snapshot-377-root", type=Path)
+    build.add_argument("--snapshot-377-version")
     build.add_argument(
         "--qualification-receipt",
         type=Path,
