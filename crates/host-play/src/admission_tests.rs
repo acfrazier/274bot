@@ -22,6 +22,52 @@ fn tile(x: i32, z: i32) -> WorldTile {
     WorldTile { x, z, level: 0 }
 }
 
+/// A zero-risk walk's assessment line is routine (`debug`); a non-zero
+/// bound, a poison test or any verdict but `Survivable` stays at `info`.
+#[test]
+fn zero_risk_assessments_log_at_debug_and_any_risk_at_info() {
+    use api::hostlog::Level;
+    use script::combat::risk::PoisonTest;
+    let assessment = |verdict, bound, poison_test| RouteAssessment {
+        verdict,
+        bound,
+        poison_test,
+        plan: Default::default(),
+        crossings: Box::new([]),
+        more: 0,
+        supplies: Box::new([]),
+        hp_after: 10,
+        volley: 0,
+        input: RiskInput::default(),
+        generation: 0,
+        reason: Arc::from("fixture"),
+    };
+    assert_eq!(
+        log_level(&assessment(Verdict::Survivable, 0.0, PoisonTest::NotNeeded)),
+        Level::Debug
+    );
+    for (verdict, bound, poison_test) in [
+        (Verdict::Survivable, 1e-9, PoisonTest::NotNeeded),
+        (
+            Verdict::Survivable,
+            0.0,
+            PoisonTest::PassesCharged { charged: 0.0 },
+        ),
+        (Verdict::Unsurvivable, 0.0, PoisonTest::NotNeeded),
+        (
+            Verdict::Unknown(UnknownWhy::MissingFacts),
+            0.0,
+            PoisonTest::NotNeeded,
+        ),
+    ] {
+        assert_eq!(
+            log_level(&assessment(verdict, bound, poison_test)),
+            Level::Info,
+            "{verdict:?} bound={bound} poison_test={poison_test:?}"
+        );
+    }
+}
+
 #[cfg(feature = "test-support")]
 fn transport_edge(kind: TransportKind, from: WorldTile, to: WorldTile) -> TransportEdge {
     TransportEdge {

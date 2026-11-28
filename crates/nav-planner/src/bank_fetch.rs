@@ -162,23 +162,33 @@ impl BankRows {
     }
 }
 
+/// Whether bank rows of `origin` are planned with the one-verifying-trip
+/// overlay (design-bank-snapshot §2.4, §4 F6). A `Hint` is advisory and an
+/// `Unknown` bank was never observed, so neither can refute a shortage: it
+/// costs one trip that the open bank settles. Only `Session` rows, this
+/// session's own observation, refuse a shortage in place.
+pub fn verifies_by_trip(origin: Origin) -> bool {
+    origin != Origin::Session
+}
+
 /// The rows [`plan_bank_fetch`] plans a session for the route diagnosis
 /// `missing` over, from bank rows `rows` of origin `origin`
 /// (design-bank-snapshot §2.4, §4 F6). `Session` rows are this session's
-/// observation and `Unknown` rows are empty: both are returned as they are
-/// (borrowed), so a shortage there is `NoPath`. A `Hint` is advisory, so a
-/// shortage it predicts costs one verifying trip instead: each diagnosed
-/// `Carry { id, count }` is raised to `max(hinted, count)` and each
-/// `WearAny` none of whose ids is hinted gains one unit of its first id.
-/// The open bank then settles the trip (a withdraw it cannot serve aborts
-/// the session). Only the given diagnosis is overlaid; the rows stay sorted
-/// by id. One small owned `Vec` per plan, never per tick.
+/// observation: they are returned as they are (borrowed), so a shortage
+/// there is `NoPath`. A `Hint` is advisory and an `Unknown` bank (no rows)
+/// was never observed, so a shortage either predicts costs one verifying
+/// trip instead ([`verifies_by_trip`]): each diagnosed `Carry { id, count }`
+/// is raised to `max(listed, count)` and each `WearAny` none of whose ids is
+/// listed gains one unit of its first id. The open bank then settles the
+/// trip (a withdraw it cannot serve aborts the session). Only the given
+/// diagnosis is overlaid; the rows stay sorted by id. One small owned `Vec`
+/// per plan, never per tick.
 pub fn planning_rows<'a, M: MissingRequirementsView + ?Sized>(
     origin: Origin,
     rows: &'a [(i32, i32)],
     missing: &M,
 ) -> Cow<'a, [(i32, i32)]> {
-    if origin != Origin::Hint {
+    if !verifies_by_trip(origin) {
         return Cow::Borrowed(rows);
     }
     let mut cursor = PlanningRowsCursor::new();
@@ -421,10 +431,11 @@ fn plan_bank_fetch_with_budgets<M: MissingRequirementsView + ?Sized>(
 /// [`plan_bank_fetch`] budgets the whole route's missing facts. A goal
 /// behind an obj the session cannot get never hides one it can (frozen
 /// `virtualizeWithItems` likewise searches with the bank's objs assumed
-/// held). `bank` is the memory's rows; for a `Hint` memory the host passes
-/// [`planning_rows`] of a goal-set diagnosis
-/// ([`crate::router::find_first_missing_item_reqs_with_avoid`]), so a
-/// hinted shortage does not hide the one trip that would verify it.
+/// held). `bank` is the memory's rows; for a `Hint` or `Unknown` memory
+/// ([`verifies_by_trip`]) the host passes [`planning_rows`] of a goal-set
+/// diagnosis ([`crate::router::find_first_missing_item_reqs_with_avoid`]),
+/// so a shortage those rows cannot refute does not hide the one trip that
+/// would verify it.
 pub fn fetchable_state(
     state: &WorldState,
     bank: &[(i32, i32)],

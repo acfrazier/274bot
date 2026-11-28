@@ -619,6 +619,9 @@ pub struct BankMachine {
     session: u64,
     deposits: u8,
     withdraw_index: u8,
+    /// A `WithdrawTo` row this session could not withdraw (no stock, no
+    /// withdraw action); the batch goes on and its receipt is incomplete.
+    withdraw_short: bool,
     protected_before: ProtectedCounts,
     deposited: u32,
     capacity_freed: u8,
@@ -790,6 +793,7 @@ impl NativeMachine for BankMachine {
             session: 0,
             deposits: 0,
             withdraw_index: 0,
+            withdraw_short: false,
             protected_before,
             deposited: 0,
             capacity_freed: 0,
@@ -1496,7 +1500,7 @@ impl BankMachine {
         next: Option<(i32, Arc<str>, i32)>,
     ) -> PhaseStep {
         let Some((item_id, item_name, target)) = next else {
-            return PhaseStep::Ready(Ok(self.receipt(true)));
+            return PhaseStep::Ready(Ok(self.receipt(!self.withdraw_short)));
         };
         let Some(view) = HeldView::read(cx, item_id) else {
             return PhaseStep::Pending;
@@ -1528,8 +1532,13 @@ impl BankMachine {
             Poll::Ready(Ok(Clicked::Closed)) => {
                 self.try_session_lost(cx, "bank closed during exact withdraw")
             }
+            // A row the bank cannot supply does not stop the batch: the rest
+            // is withdrawn on this same open bank and the receipt reports the
+            // batch incomplete.
             Poll::Ready(Ok(Clicked::NoStock | Clicked::NoOp)) => {
-                PhaseStep::Ready(Ok(self.receipt(false)))
+                self.withdraw_short = true;
+                self.withdraw_index = self.withdraw_index.saturating_add(1);
+                PhaseStep::Continue
             }
         }
     }
@@ -2303,6 +2312,7 @@ impl BankMachine {
         self.opened_from = None;
         self.reopen_pending = true;
         self.withdraw_index = 0;
+        self.withdraw_short = false;
         self.arm_deadline(cx.evidence().tick, ops::TRANSFER_OBSERVED_TICK_LIMIT);
         self.phase = Phase::Open;
         Ok(())
@@ -5265,6 +5275,83 @@ mod tests {
             }
         });
         assert!(receipt.complete);
+    }
+
+    /// A batch row the bank does not hold does not end the visit: the next
+    /// row is still withdrawn on the same open bank, and the receipt reports
+    /// the batch incomplete.
+    #[test]
+    fn withdraw_to_batch_withdraws_the_rest_after_a_missing_row() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (coins, bait) = (995, 314);
+        let mut snapshot = GameSnapshot::new();
+        snapshot.seed_ingame(2);
+        snapshot.seed_inventory(Vec::new(), 28);
+        snapshot.seed_bank_observation(
+            10,
+            1,
+            Some(vec![item(bait, "Bait", 5, ItemContainer::Bank)]),
+            Vec::new(),
+        );
+        let mut ledger = None;
+        let (handle, started) = begin_bank(
+            &snapshot,
+            &mut ledger,
+            bank_request(
+                BankAction::WithdrawTo {
+                    withdrawals: Arc::from([
+                        Withdrawal {
+                            id: coins,
+                            name: Arc::from("Coins"),
+                            target: 5,
+                        },
+                        Withdrawal {
+                            id: bait,
+                            name: Arc::from("Bait"),
+                            target: 2,
+                        },
+                    ]),
+                },
+                false,
+            ),
+        );
+        assert!(started.is_pending());
+        assert!(matches!(
+            acknowledge(&mut ledger, 1),
+            HostEffect::Interaction(InteractReq::SetNoteMode { on: false })
+        ));
+        with_tick(&snapshot, &mut ledger, 2, |tick| {
+            assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending());
+        });
+        assert!(
+            matches!(
+                acknowledge(&mut ledger, 2),
+                HostEffect::Interaction(InteractReq::WithdrawX {
+                    count: 2,
+                    bank_item_id,
+                    ..
+                }) if bank_item_id == bait
+            ),
+            "the missing coins row passes to the bait row on the same visit"
+        );
+
+        snapshot.seed_inventory(vec![item(bait, "Bait", 2, ItemContainer::Inventory)], 28);
+        snapshot.seed_bank_observation(
+            10,
+            2,
+            Some(vec![item(bait, "Bait", 3, ItemContainer::Bank)]),
+            Vec::new(),
+        );
+        let receipt = with_tick(&snapshot, &mut ledger, 3, |tick| {
+            match tick.actions.poll(&handle, &mut tick.cx) {
+                Poll::Ready(Ok(receipt)) => receipt,
+                other => panic!("the batch settles once its last row lands: {other:?}"),
+            }
+        });
+        assert!(!receipt.complete, "the missing row leaves the batch short");
+        assert!(ledger.as_ref().unwrap().outbox.is_empty());
     }
 
     /// TICK-FIX #11 (D3): the open label resets `%bankcert` to Item

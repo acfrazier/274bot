@@ -643,6 +643,10 @@ pub struct OperatorSession<Io> {
     /// buffers and a steady-state poll allocates nothing.
     polled: Vec<SlotStatus>,
     transitions: Vec<SlotTransition>,
+    /// Slot → the stream epoch ([`SlotStatus::stream_epoch`]) it has already
+    /// been in game on, so later region rebuilds log their ingame/scene
+    /// flips at Debug.
+    ingame_streams: HashMap<String, u32>,
     script_lines: Vec<(String, String)>,
     operations: OperationBook,
     /// Durable vault writes, created with the first write.
@@ -822,6 +826,7 @@ impl<Io> OperatorSession<Io> {
             statuses: Vec::new(),
             polled: Vec::new(),
             transitions: Vec::new(),
+            ingame_streams: HashMap::new(),
             script_lines: Vec::new(),
             operations: OperationBook::default(),
             writer: None,
@@ -2839,9 +2844,24 @@ impl<Io> OperatorSession<Io> {
     fn log_poll(&mut self) {
         let log = crate::log::global();
         for change in &self.transitions {
+            // The producer gate drops `ingame` and the scene state on every
+            // region rebuild. Once a slot has been in game on its current
+            // stream, its ingame/scene flips are those rebuilds: Debug. The
+            // first sight of a stream (login, reconnect, relog) stays Info.
+            let routine = self
+                .statuses
+                .iter()
+                .find(|status| status.username == change.slot)
+                .is_some_and(|status| {
+                    self.ingame_streams.get(&change.slot) == Some(&status.stream_epoch)
+                });
+            let scene_level = if routine { Level::Debug } else { Level::Info };
             let (source, level, text): (Source, Level, std::borrow::Cow<'_, str>) =
                 match change.transition.kind() {
-                    TransitionKind::SlotUp => (Source::Host, Level::Info, "slot up".into()),
+                    TransitionKind::SlotUp => {
+                        self.ingame_streams.remove(&change.slot);
+                        (Source::Host, Level::Info, "slot up".into())
+                    }
                     TransitionKind::LoginError => {
                         let e = change.transition.error().unwrap_or_default();
                         let line = if e.starts_with("Login stopped") {
@@ -2851,13 +2871,14 @@ impl<Io> OperatorSession<Io> {
                         };
                         (Source::Login, Level::Error, line)
                     }
-                    // Visible by default: the operator reads a stuck bot's
-                    // story (logged in, which scene) at a glance. The host's
-                    // LoadingScene/Ready phase lines say the same at Debug.
-                    TransitionKind::Ingame => (Source::Login, Level::Info, "ingame".into()),
+                    // Visible by default on a new stream: the operator reads
+                    // a stuck bot's story (logged in, which scene) at a
+                    // glance. The host's LoadingScene/Ready phase lines say
+                    // the same at Debug.
+                    TransitionKind::Ingame => (Source::Login, scene_level, "ingame".into()),
                     TransitionKind::Scene => {
                         let scene = change.transition.state().unwrap_or_default();
-                        (Source::Host, Level::Info, format!("scene {scene}").into())
+                        (Source::Host, scene_level, format!("scene {scene}").into())
                     }
                     TransitionKind::Welcome => {
                         let line = change.transition.text().unwrap_or_default();
@@ -2869,6 +2890,14 @@ impl<Io> OperatorSession<Io> {
                     }
                 };
             log.slot_line(&change.slot, source, level, &text);
+        }
+        for status in &self.statuses {
+            if status.ingame
+                && self.ingame_streams.get(&status.username) != Some(&status.stream_epoch)
+            {
+                self.ingame_streams
+                    .insert(status.username.clone(), status.stream_epoch);
+            }
         }
         self.script_lines.clear();
         let Some(play) = self.play.as_ref() else {

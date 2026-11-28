@@ -3013,7 +3013,7 @@ impl Session {
             .get("server_revision")
             .and_then(serde_json::Value::as_u64)
             .and_then(|revision| u16::try_from(revision).ok())
-            .filter(|revision| matches!(revision, 274 | 289));
+            .filter(|revision| matches!(revision, 274 | 289 | 377));
         if let Some(durable) = durable {
             if self.launch_previews.server_revision().is_none()
                 && self.launcher.bound().is_none()
@@ -3344,8 +3344,10 @@ impl Session {
         if self.launcher.bound().is_some() {
             return Err("server profile is already bound; restart to change revision".into());
         }
-        if !matches!(revision, 274 | 289) {
-            return Err(format!("unsupported revision {revision}; use 274 or 289"));
+        if !matches!(revision, 274 | 289 | 377) {
+            return Err(format!(
+                "unsupported revision {revision}; use 274, 289, or 377"
+            ));
         }
         self.choose_launch(
             &["server_revision"],

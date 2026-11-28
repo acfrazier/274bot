@@ -12541,6 +12541,24 @@ fn settings_feedback_a_held_server_revision_binds_the_durable_revision_and_shows
     );
 }
 
+#[test]
+fn server_revision_377_is_accepted_and_reapplied_from_durable_preferences() {
+    let _stores = IsolatedStores::enter("panel-revision-377");
+    let mut session = Session::new();
+    hydrate_panel_preferences(&mut session);
+
+    session
+        .set_server_revision(377)
+        .expect("revision 377 is selectable");
+    await_preference(&mut session, "server_revision", serde_json::json!(377));
+    assert_eq!(session.revision_choice_label().unwrap(), "377");
+
+    session.ui.server_revision = 274;
+    session.rebase_panel_members();
+    assert_eq!(session.ui.server_revision, 377);
+    assert_eq!(session.revision_choice_label().unwrap(), "377");
+}
+
 // --- T5.3-S3 round 3: a pending launch choice belongs to its profile ---
 
 /// A pending raster or memory choice belongs to the bot that was focused

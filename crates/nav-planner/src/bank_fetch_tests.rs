@@ -1142,11 +1142,12 @@ fn toll_missing() -> Vec<MissingReq> {
     missing
 }
 
-/// design-bank-snapshot §2.4/§4 F6: `Session` and `Unknown` rows are the
-/// planner input as they are (borrowed, no copy), so a toll they lack is
-/// `NoPath` in place.
+/// design-bank-snapshot §2.4/§4 F6: `Session` rows are the planner input as
+/// they are (borrowed, no copy), so a toll they lack is `NoPath` in place.
+/// A never-observed `Unknown` bank cannot refute the toll: like a `Hint`, it
+/// plans the one verifying trip over the overlaid diagnosis.
 #[test]
-fn planning_rows_borrow_session_and_unknown_rows() {
+fn planning_rows_borrow_session_rows_and_verify_an_unknown_bank() {
     let missing = toll_missing();
     let session = rows(Origin::Session, &[(1, 3), (KNIFE, 1)]);
     let planned = planning_rows(session.origin, &session.rows, &missing);
@@ -1170,22 +1171,25 @@ fn planning_rows_borrow_session_and_unknown_rows() {
     let unknown = BankRows::default();
     assert_eq!(unknown.origin, Origin::Unknown);
     let planned = planning_rows(unknown.origin, &unknown.rows, &missing);
-    assert!(
-        matches!(planned, Cow::Borrowed(_)),
-        "Unknown rows are borrowed"
-    );
-    assert!(planned.is_empty());
+    assert_eq!(&*planned, &[(995, 10)][..]);
+    let fetch = plan_bank_fetch(
+        &missing,
+        &WorldState::default(),
+        &planned,
+        &[stand(4, 0)],
+        tile(0, 0, 0),
+    )
+    .expect("an Unknown bank plans the one verifying trip");
     assert_eq!(
-        plan_bank_fetch(
-            &missing,
-            &WorldState::default(),
-            &planned,
-            &[stand(4, 0)],
-            tile(0, 0, 0)
-        ),
-        None,
-        "an Unknown bank is NoPath"
+        fetch.steps,
+        vec![
+            access_walk(&[stand(4, 0)], tile(0, 0, 0)),
+            BankStep::Open,
+            BankStep::Withdraw { id: 995, count: 10 },
+            BankStep::Close,
+        ]
     );
+    assert_no_deposit(&fetch.steps);
 }
 
 /// A `Hint` shortage is advisory (D4): each diagnosed `Carry` is raised to

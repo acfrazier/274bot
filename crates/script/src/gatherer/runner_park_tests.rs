@@ -473,6 +473,68 @@ fn resume_with_hint_admits_one_verifying_trip_and_clears_evidence_idle() {
     assert!(matches!(gatherer.active, Active::Acquire(_)));
 }
 
+/// The operator opens the bank to put the missing supply in the pack: the
+/// park holds without closing it. A bank this account's own bank machine
+/// opened still closes.
+#[test]
+fn park_closes_only_a_bank_its_own_machine_opened() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    for opened_by_machine in [false, true] {
+        let mut fixture = BaitFixture::new();
+        let mut gatherer = parked(
+            &fixture,
+            need(BAIT, 5, Presence::Held),
+            BlockReason::SupplyMissing,
+        );
+        fixture
+            .snapshot
+            .seed_bank_observation(10, 1, Some(Vec::new()), Vec::new());
+        let calls = crate::acquire::plan::calls_for_test();
+        let mut ledger = Some(Box::default());
+        for edge in 2..=21 {
+            with_tick_bank(
+                &fixture.snapshot,
+                Some(&fixture.session),
+                &mut ledger,
+                edge,
+                |tick| {
+                    if opened_by_machine && edge == 2 {
+                        tick.cx.note_bank_opened_by_machine(1);
+                    }
+                    assert!(gatherer.poll_park(tick), "the open bank holds the park");
+                },
+            );
+        }
+        let closes = ledger
+            .as_ref()
+            .unwrap()
+            .outbox
+            .iter()
+            .filter(|action| {
+                matches!(
+                    action.effect,
+                    crate::native::HostEffect::Interaction(crate::interact::InteractReq::Close)
+                )
+            })
+            .count();
+        if opened_by_machine {
+            assert_eq!(closes, 1, "the machine's own bank closes once");
+            assert!(matches!(gatherer.active, Active::ParkClose(_)));
+        } else {
+            assert!(
+                ledger.as_ref().unwrap().outbox.is_empty(),
+                "the operator's bank stays open and untouched"
+            );
+            assert!(gatherer.active_matches_none());
+        }
+        assert_eq!(crate::acquire::plan::calls_for_test(), calls);
+        assert!(gatherer.scratch.parked.is_some());
+        assert!(gatherer.failure.is_none());
+    }
+}
+
 #[test]
 fn no_stock_due_and_no_space_use_the_same_single_replan_gate() {
     if !api::test_support::game_data_available() {

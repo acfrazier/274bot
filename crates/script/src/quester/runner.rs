@@ -1,7 +1,7 @@
 //! §3.2 tick loop with colour-first, boundary-triggered journal evidence.
 use super::compile::{
     AcquisitionTraceOutcome, CompiledPath, CompiledStep, PredicateContext, StepAttemptBudget,
-    StepAttemptReceipt, StepContext, StepOutcome, StepPlan, StepRun, StepTraceEvent,
+    StepAttemptReceipt, StepContext, StepOutcome, StepRun, StepTraceEvent,
 };
 use super::families::combat::CombatReceipt;
 use super::families::dialogue::{
@@ -541,6 +541,9 @@ pub struct Quester {
     survival_action: Option<ActionHandle<OneOp>>,
     survival_deferred: bool,
     survival_interrupting: bool,
+    /// The running step is an authored `bank` step that began on a predicate
+    /// scan's bank, left open for it; the lease stays held while it runs.
+    bank_lent_to_step: bool,
     selected_hazard: SelectedHazard,
     park_page_ticks: u8,
     park_page_seen: bool,
@@ -893,6 +896,7 @@ impl Quester {
             survival_action: None,
             survival_deferred: false,
             survival_interrupting: false,
+            bank_lent_to_step: false,
             selected_hazard: SelectedHazard::default(),
             park_page_ticks: 0,
             park_page_seen: false,
@@ -1114,12 +1118,14 @@ impl Quester {
         false
     }
 
-    fn provisioning_step_plan(&self, tick: &NativeTick<'_>) -> Option<Arc<dyn StepPlan>> {
+    /// The step provisioning prepares for: the running step, or the one
+    /// selection would begin now.
+    fn provisioning_step(&self, tick: &NativeTick<'_>) -> Option<&CompiledStep> {
         if self.provisioner.has_run() {
             return None;
         }
         if self.step.is_some() {
-            return self.current_step().map(|step| Arc::clone(&step.plan));
+            return self.current_step();
         }
         let pred = PredicateContext {
             cx: &tick.cx,
@@ -1136,14 +1142,16 @@ impl Quester {
         };
         match select(&self.path, self.seq_index, self.cursor, &pred) {
             SelectionDecision::Selected(selected) | SelectionDecision::Unknown(selected) => {
-                Some(Arc::clone(&selected.step.plan))
+                Some(selected.step)
             }
             SelectionDecision::Exhausted => None,
         }
     }
 
     fn poll_provision_once(&mut self, tick: &mut NativeTick<'_>) -> Provisioned {
-        let food_plan = self.provisioning_step_plan(tick);
+        let next = self.provisioning_step(tick);
+        let next_step_banks = next.is_some_and(|step| step.kind.as_ref() == "bank");
+        let food_plan = next.map(|step| Arc::clone(&step.plan));
         if food_plan.is_none() && !self.provisioner.has_run() && !self.provisioner.session_open() {
             // Exhaustion leaves no step to supply. Existing trips still settle,
             // but a completed crossing must not become a new route-free demand.
@@ -1161,6 +1169,7 @@ impl Quester {
             // It does not replace that step's immutable food route plan.
             self.provisioner.set_food_plan(food_plan);
         }
+        self.provisioner.set_next_step_banks(next_step_banks);
         let mut cx = StepContext {
             tick,
             quests: &self.quests,
@@ -1315,7 +1324,13 @@ impl Quester {
     }
 
     /// The lease of a provisioning session that has ended with its bank open.
+    /// A predicate scan's bank left open for the `bank` step after it stays
+    /// held while that step runs; once it ends, the lease is handed over.
     pub(super) fn take_unowned_bank_lease(&mut self) -> Option<BankLease> {
+        if self.bank_lent_to_step && self.step.is_some() {
+            return None;
+        }
+        self.bank_lent_to_step = false;
         self.provisioner.take_unowned_lease()
     }
 
@@ -4504,6 +4519,7 @@ impl Quester {
             &self.path.sequences[self.seq_index].steps[index]
         };
         let pair_step = step.kind.as_ref() == "partner";
+        let lent_bank = step.kind.as_ref() == "bank" && self.provisioner.bank_lent();
         self.chat_since = super::families::reach::last_chat_seq(&tick.cx);
         let required_after = tick.cx.evidence();
         if step.kind.as_ref() == "combat" {
@@ -4554,6 +4570,7 @@ impl Quester {
                 step.plan.begin(&mut step_cx)
             }
         };
+        self.bank_lent_to_step = lent_bank && result.is_ok();
         match result {
             Ok(run) => {
                 self.pair_begin_since = None;
@@ -8888,8 +8905,8 @@ mod tests {
         with_tick(&snapshot, &mut ledger, 1, |native| {
             assert_eq!(
                 script
-                    .provisioning_step_plan(native)
-                    .and_then(|plan| plan.provisioning_anchor()),
+                    .provisioning_step(native)
+                    .and_then(|step| step.plan.provisioning_anchor()),
                 Some(api::WorldTile {
                     x: 2840,
                     z: 3605,
@@ -9364,7 +9381,7 @@ mod tests {
             &mut ledger,
             1,
             |tick| {
-                assert!(script.provisioning_step_plan(tick).is_none());
+                assert!(script.provisioning_step(tick).is_none());
                 assert!(matches!(
                     script.poll_provision_once(tick),
                     Provisioned::Ready

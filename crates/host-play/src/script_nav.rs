@@ -21,8 +21,8 @@ use nav_planner::arrival::ArrivalKind;
 #[cfg(test)]
 use nav_planner::bank_fetch::{plan_bank_fetch, planning_rows, BankFetchError};
 use nav_planner::bank_fetch::{
-    BankFetchCursor, BankFetchPlan, BankRows, BankStep, FetchableEdgeCursor, FetchableStateCursor,
-    PlanningRowsCursor,
+    verifies_by_trip, BankFetchCursor, BankFetchPlan, BankRows, BankStep, FetchableEdgeCursor,
+    FetchableStateCursor, PlanningRowsCursor,
 };
 use nav_planner::contract::{NavLease, RoutePlanLease};
 use nav_planner::producer::{lease as nav_lease, OwnerResultLedger, OwnerResultReservation};
@@ -2358,7 +2358,9 @@ impl RouteJob {
             }
             return Ok(());
         }
-        if self.request.bank_origin == Origin::Hint {
+        // A `Hint` or `Unknown` bank cannot refute a shortage: the goal-set
+        // diagnosis plans one verifying trip over the overlaid rows.
+        if verifies_by_trip(self.request.bank_origin) {
             self.prepare_goal_copy(RouteGoalCopy::Missing, RouteSearchPurpose::MissingTargets)?;
         } else {
             self.start_fetchable_overlay()?;
@@ -2409,7 +2411,7 @@ impl RouteJob {
     }
 
     fn begin_bank_planning(&mut self) -> Result<(), RouteJobError> {
-        if self.request.bank_origin == Origin::Hint {
+        if verifies_by_trip(self.request.bank_origin) {
             self.begin_planning_rows()
         } else {
             self.start_bank_cursor()

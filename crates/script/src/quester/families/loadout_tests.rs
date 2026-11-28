@@ -898,13 +898,9 @@ fn worn_legal_tier_takes_no_bank_action() {
     });
 }
 
-/// design-bank-snapshot §4 F4: with a known bank the strongest *banked*
-/// tier is a plain `Withdraw`, not a blind `WithdrawAny`. A hint claiming a
-/// tier the open bank lacks therefore costs exactly one failed trip (D4),
-/// after which the memory is `Session` and the retry withdraws what the
-/// bank really holds.
+/// A stale hint must defer tier selection to the first live bank table.
 #[test]
-fn known_bank_withdraws_the_strongest_banked_tier_not_withdraw_any() {
+fn hinted_bank_selects_the_best_live_tier_on_the_first_trip() {
     if !api::test_support::game_data_available() {
         return;
     }
@@ -947,27 +943,10 @@ fn known_bank_withdraws_the_strongest_banked_tier_not_withdraw_any() {
         // Stale positive: the hint banks an adamant helm the bank lacks.
         let mut memory = BankMemory::seeded(&[(adamant.id, 1)], Origin::Hint);
         let (withdrawn, end) = drive_loadout(plan, &mut snapshot, &mut memory, &fixture, &banks);
-        assert!(
-            withdrawn.is_empty(),
-            "no weaker tier is taken behind the hint's back"
-        );
-        assert!(
-            matches!(&end, Err(ActionError::Failed(reason)) if reason.as_ref() == "bank lacks requested item"),
-            "a plain Withdraw of the hinted tier fails at the open bank: {end:?}"
-        );
-        assert_eq!(memory.origin(), Origin::Session);
-        assert_eq!(memory.count(adamant.id), Some(0));
-        assert_eq!(memory.count(steel.id), Some(1));
-
-        // The retry plans from `Session` rows at the still-open bank: the
-        // strongest banked tier, with no second selection or open.
-        let fixture = FixtureBank {
-            bank,
-            opens_with: None,
-        };
-        let (withdrawn, end) = drive_loadout(plan, &mut snapshot, &mut memory, &fixture, &banks);
         assert_eq!(withdrawn, [steel.id]);
         assert_eq!(end.unwrap().as_deref(), Some("Steel full helm"));
+        assert_eq!(memory.origin(), Origin::Session);
+        assert_eq!(memory.count(adamant.id), Some(0));
     });
 }
 

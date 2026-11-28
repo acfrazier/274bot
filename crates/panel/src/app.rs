@@ -6173,7 +6173,7 @@ fn global_config_section(ui: &Ui, session: &mut Session) {
         ui.text("Revision before session");
         ui.set_next_item_width(-1.0);
         if let Some(_open) = ui.begin_combo("##session_revision", &revision_preview) {
-            for revision in [274_u16, 289] {
+            for revision in [274_u16, 289, 377] {
                 let selected = revision_preview == revision.to_string();
                 if ui
                     .selectable_config(revision.to_string())
