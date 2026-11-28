@@ -163,8 +163,13 @@ fn old_format_refusal_preserves_sources_and_the_first_roster_import() {
         }
         let service = host_play::local_state::LocalStateService::open_process(root);
         let roster = service.wait_server_roster(Duration::from_secs(5)).unwrap();
-        assert_eq!(roster.servers().servers.len(), 1);
         assert_eq!(roster.servers().servers[0].name, "retained-roster");
+        assert!(
+            roster.servers().servers[1..]
+                .iter()
+                .all(|entry| host_play::Servers::shipped_preset(&entry.name).is_some()),
+            "only non-colliding shipped presets may be appended after the imported roster"
+        );
     }
 }
 
