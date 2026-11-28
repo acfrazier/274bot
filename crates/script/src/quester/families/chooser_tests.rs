@@ -357,6 +357,118 @@ fn anchored_loc_operations_dispatch_reachable_targets_and_walk_to_fenced_targets
 }
 
 #[test]
+fn distant_reachable_locs_walk_before_spending_the_settle_window() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|compile| {
+        let player = tile(5, 5);
+        let loc_id = resolve_loc(compile, "spinningwheel").unwrap();
+        for (kind, distance, settle_ms) in [
+            ("interact", 30, 10_000),
+            ("use_on", 30, 10_000),
+            ("make", 30, 120_000),
+            ("interact", 5, 2_000),
+            ("use_on", 5, 2_000),
+        ] {
+            let target_tile = tile(player.x + distance, player.z);
+            let anchor = serde_json::json!({
+                "tile": [target_tile.x, target_tile.z, 0],
+                "source": "bounded local approach fixture"
+            });
+            let plan = match kind {
+                "interact" => compile_interact(
+                    test_args::<InteractArgs>(serde_json::json!({
+                        "target": {"loc": "spinningwheel"}, "op": "Spin",
+                        "anchor": anchor, "settle_ms": settle_ms
+                    })),
+                    compile,
+                ),
+                "use_on" => compile_use_on(
+                    test_args::<UseOnArgs>(serde_json::json!({
+                        "item": "wool", "target": {"loc": "spinningwheel"},
+                        "anchor": anchor, "settle_ms": settle_ms
+                    })),
+                    compile,
+                ),
+                _ => s2::compile_make(
+                    test_args::<s2::MakeArgs>(serde_json::json!({
+                        "loc": {"name": "spinningwheel", "op": "Spin"},
+                        "anchor": anchor, "product": "ball_of_wool",
+                        "menu": {"obj": "wool", "source": "bounded local approach fixture"},
+                        "qty": 1
+                    })),
+                    compile,
+                ),
+            }
+            .unwrap();
+            let mut snapshot = ready();
+            snapshot.seed_local_player(local_player(player));
+            snapshot.seed_inventory(
+                vec![ItemView {
+                    def: def(resolve_obj(compile, "wool").unwrap(), "Wool"),
+                    container: ItemContainer::Inventory,
+                    action_family: ItemActionFamily::Held,
+                    slot: 0,
+                    count: 1,
+                    actions: vec![],
+                    component_id: 3214,
+                }],
+                28,
+            );
+            let mut target = loc(loc_id, "Spinning wheel", "Spin");
+            target.tile = target_tile;
+            target.distance = distance;
+            target.shape = 10;
+            snapshot.seed_locs(vec![target]);
+            let view = flood_view(tile(0, 0), 48, &[], player);
+            let mut ledger = None;
+            let mut run = with_tick_reach(&snapshot, &view, &mut ledger, 1, |tick| {
+                assert!(
+                    reach::loc_route_steps(&tick.cx, &snapshot.locs()[0]).unwrap()
+                        >= u32::try_from(distance - 1).unwrap()
+                );
+                with_step(tick, |cx| plan.begin(cx).unwrap())
+            });
+            assert!(with_tick_reach(&snapshot, &view, &mut ledger, 2, |tick| {
+                with_step(tick, |cx| run.poll(cx))
+            })
+            .is_pending());
+            assert!(
+                matches!(last_effect(&ledger), HostEffect::Walk(_)),
+                "{kind}: a route outside the local settle budget must walk first: {}",
+                describe(&ledger)
+            );
+            assert!(with_tick_reach(&snapshot, &view, &mut ledger, 20, |tick| {
+                with_step(tick, |cx| run.poll(cx))
+            })
+            .is_pending());
+            assert!(ledger
+                .as_ref()
+                .unwrap()
+                .outbox
+                .iter()
+                .all(|entry| !matches!(entry.effect, HostEffect::Interaction(_))));
+            let stand = tile(target_tile.x - 1, target_tile.z);
+            snapshot.seed_local_player(local_player(stand));
+            let arrived = flood_view(tile(0, 0), 48, &[], stand);
+            post_walk_receipt(&mut ledger, 30, WalkEnd::Arrived, None);
+            assert!(
+                with_tick_reach(&snapshot, &arrived, &mut ledger, 30, |tick| {
+                    with_step(tick, |cx| run.poll(cx))
+                })
+                .is_pending()
+            );
+            assert!(
+                matches!(last_effect(&ledger), HostEffect::Interaction(_)),
+                "{kind}: arrival after the original settle window must still dispatch: {}",
+                describe(&ledger)
+            );
+        }
+    });
+}
+
+#[test]
 fn reachable_distant_talk_dispatches_without_a_route_and_waits_for_arrival() {
     if !api::test_support::game_data_available() {
         return;

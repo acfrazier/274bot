@@ -739,6 +739,8 @@ fn make_items_per_process(product: &str) -> i32 {
     }
 }
 
+const MAKE_SETTLE_TIMEOUT: Duration = Duration::from_secs(2 * 60);
+
 struct MakePlan {
     trigger: Option<MakeTrigger>,
     product_id: i32,
@@ -769,7 +771,7 @@ impl StepPlan for MakePlan {
         }))
     }
     fn settle_timeout(&self) -> Duration {
-        Duration::from_secs(2 * 60)
+        MAKE_SETTLE_TIMEOUT
     }
 }
 
@@ -902,7 +904,12 @@ impl StepRun for MakeRun {
                 let Some(loc) = pick.any() else {
                     return Poll::Pending;
                 };
-                if super::loc_needs_approach(&cx.tick.cx, loc, locally_reachable) {
+                if super::loc_needs_approach(
+                    &cx.tick.cx,
+                    loc,
+                    locally_reachable,
+                    MAKE_SETTLE_TIMEOUT,
+                ) {
                     self.small_handle = Some(MakeSmallHandle::Walk(std::task::ready!(
                         begin_approach_walk(
                             &mut self.retry,

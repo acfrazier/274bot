@@ -2362,6 +2362,8 @@ fn approach_end_error(end: crate::native::ApproachEnd) -> ActionError {
     ActionError::Failed(Arc::from(text))
 }
 
+// Talk anchors constrain the player's initial approach only; same-type NPC
+// instances remain fungible, as in the subsequent Dialogue target lookup.
 pub(super) fn locally_reachable(cx: &ActionContext<'_>, wanted: i32) -> bool {
     nearest_talk(cx, wanted).is_some_and(|target| reach::npc_route_steps(cx, target.npc).is_some())
 }

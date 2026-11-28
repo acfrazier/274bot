@@ -82,12 +82,25 @@ fn loc_needs_approach(
     cx: &crate::native::ActionContext<'_>,
     loc: &api::snapshot::LocView,
     locally_reachable: bool,
+    settle: Duration,
 ) -> bool {
     if reach::loc_arrived(cx, loc) {
         return false;
     }
     // A footprint flood does not prove the client's straight-wall facing rule.
     if !locally_reachable || (loc.layer == api::snapshot::LocLayer::Wall && loc.shape == 0) {
+        return true;
+    }
+    // Keep engine-owned approaches local and leave at least half the settle
+    // window after walking: one tile per 600 ms tick, plus the dispatch tick.
+    let Some(max_steps) = u32::try_from((settle / 2).as_millis() / 600)
+        .unwrap_or(u32::MAX)
+        .checked_sub(1)
+        .map(|steps| steps.min(reach::RETARGET_STEPS))
+    else {
+        return true;
+    };
+    if reach::loc_route_steps(cx, loc).is_none_or(|steps| steps > max_steps) {
         return true;
     }
     if loc.force_approach == 0 {
@@ -102,7 +115,7 @@ fn loc_needs_approach(
             && view.value.can_reach(
                 stand,
                 &api::query::SceneReachOptions {
-                    max_steps: None,
+                    max_steps: Some(max_steps),
                     adjacent_ok: false,
                 },
             )
@@ -1585,9 +1598,12 @@ pub(crate) struct TalkArgs {
     #[serde(default)]
     continue_only: bool,
     /// Optional authored approach anchor and source citation.
+    // This guides the player, not NPC selection: same-type instances remain
+    // fungible throughout the visible scene.
     #[serde(default)]
     anchor: Option<AnchorArg>,
     /// Maximum NPC interaction distance; 0 or omitted means 1 tile.
+    // The anchor gate measures this leash from the player to the anchor.
     #[serde(default)]
     leash: u16,
     /// Text fragments to prefer, checked in the given order.
@@ -1784,6 +1800,8 @@ impl StepRun for TalkRun {
                     .map(|player| player.value.player.network);
                 let near =
                     here.is_some_and(|here| reach::within(here, tile, i32::from(self.leash)));
+                // The anchor gates the player's approach, not NPC identity:
+                // a visible same-type NPC may serve this talk from elsewhere.
                 let locally_reachable = !near
                     && matches!(&self.target, dialogue::DialogueTarget::Npc { id, .. }
                         if dialogue::locally_reachable(&cx.tick.cx, *id));
@@ -2740,7 +2758,12 @@ impl InteractRun {
                     (
                         loc.tile,
                         request,
-                        loc_needs_approach(&cx.tick.cx, loc, pick.reachable().is_some()),
+                        loc_needs_approach(
+                            &cx.tick.cx,
+                            loc,
+                            pick.reachable().is_some(),
+                            self.settle_duration,
+                        ),
                         fallback_tile,
                     )
                 });
@@ -3905,7 +3928,12 @@ impl UseOnRun {
                 };
                 if self.tile.is_some() || reach::loc_walk_id(loc).is_some() {
                     self.target_tile = Some(loc.tile);
-                    if loc_needs_approach(&cx.tick.cx, loc, pick.reachable().is_some()) {
+                    if loc_needs_approach(
+                        &cx.tick.cx,
+                        loc,
+                        pick.reachable().is_some(),
+                        self.settle_duration,
+                    ) {
                         // Defer the anchored loc deadline until its first legal stand.
                         if self.tile.is_some() && !self.anchored_stand_arrived {
                             self.deadline = None;
@@ -3930,9 +3958,8 @@ impl UseOnRun {
                         };
                     }
                     self.wall_fallback_tile = None;
-                    if self.tile.is_some() {
-                        self.anchored_stand_arrived = true;
-                    }
+                    self.anchored_stand_arrived |=
+                        self.tile.is_some() && reach::loc_arrived(&cx.tick.cx, loc);
                 }
                 Ok(ResolvedUseOnTarget {
                     tile: loc.tile,
@@ -4389,6 +4416,15 @@ impl StepRun for UseOnRun {
         // (TICK-FIX #14, C-DIALOGUE-ADOPT); the loop top polls it.
         let mut adopt = true;
         loop {
+            if self.tile.is_some() && !self.anchored_stand_arrived && self.kind.as_ref() == "loc" {
+                self.anchored_stand_arrived = cx.tick.cx.snapshot().locs().is_some_and(|locs| {
+                    locs.value.iter().any(|loc| {
+                        loc.id == self.target_id
+                            && Some(loc.tile) == self.target_tile
+                            && reach::loc_arrived(&cx.tick.cx, loc)
+                    })
+                });
+            }
             self.note_until_progress(&cx.tick.cx);
             if let Some(poll) = self.poll_dialogue_phase(cx) {
                 return poll;
