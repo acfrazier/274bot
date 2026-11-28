@@ -52,6 +52,7 @@ python3 tools/release/release.py build \
   --rs2b0t "$RS2B0T" \
   --qualification-receipt "$QUALIFICATION_STATE" \
   --nightly-summary "$NIGHTLY_SUMMARY" \
+  --upstream-e2e-verdict "$UPSTREAM_E2E_VERDICT" \
   --snapshot-root "$SNAPSHOT_ROOT" --snapshot-version "$SNAPSHOT_VERSION" \
   --snapshot-377-root "$SNAPSHOT_377_ROOT" --snapshot-377-version "$SNAPSHOT_377_VERSION" \
   --sign-identity "$RELEASE_SIGN_IDENTITY" \
@@ -68,22 +69,45 @@ transports all four game-data roots, `RS2B0T`, and the optional snapshot in
 `inputs.tar.gz` without game-input digests or pins. `.git` metadata is excluded
 and symlinks are refused.
 
-The two receipt options are optional. The controller verifies that the
+The three receipt options are optional. The controller verifies that the
 qualification state belongs to the requested host commit and revision, that
 its manifest and catalog-source digest match the checked-out inputs, and that
-the nightly summary pins the same clean catalog source. It includes a picker
-name only when the same script scenario passed in both runs and the nightly
-cell's `receipt.json` and summary row agree on the exact name and entry SHA-256.
+the nightly summary pins the same clean catalog source. From these two it
+includes a picker name only when the same script scenario passed in both runs
+and the nightly cell's `receipt.json` and summary row agree on the exact name
+and entry SHA-256.
+
+`--upstream-e2e-verdict` takes the `verdict.json` of the upstream rs2b0t e2e
+V8 oracle (below). Its `host_commit` must be the requested host commit and its
+`catalog_commit` (`abi_pin` for an older verdict) must be the `RS2B0T`
+checkout's `HEAD`. Only adopted cases count: a family is verified when it has
+at least one adopted case, every adopted case passed, and no case of the
+family failed. A family that is not a registered catalog script (for example
+`Jive`, `RandomEvents` or `nav`) verifies nothing. The list is the union of
+both sources, and a failure in either source removes that script. With only
+`--upstream-e2e-verdict`, the oracle alone decides; with only one of the
+qualification and nightly receipts, nothing is verified.
+
 Missing, stale, malformed, or non-overlapping evidence produces an empty list;
 the build still runs, and no catalog entry is marked verified.
 
 The controller writes this deterministic LF-delimited list to
 `verified-catalog.txt` in `inputs.tar.gz`, records its digest and source-tree
 identity in `expect.json`, and gives the same bytes to every native worker as
-`BOT_VERIFIED_CATALOG`. The worker verifies the list and transported source
-tree before building. The value is shared across macOS, Linux, and Windows;
-there is no platform-specific verification state. A changed list or catalog
-source requires `--reset-prepared` before retrying a prepared release.
+`BOT_VERIFIED_CATALOG`. Each row is `<entry SHA-256>\t<picker name>\t<rs2b0t
+commit>`, the commit being the first 8 hex digits of the `RS2B0T` checkout's
+`HEAD`; the worker and the product also accept two-column rows without the
+commit. The worker verifies the list and transported source tree before
+building. The value is shared across macOS, Linux, and Windows; there is no
+platform-specific verification state. A changed list or catalog source
+requires `--reset-prepared` before retrying a prepared release.
+
+In the panel and the TUI, a listed catalog card that loads cleanly shows a
+green `verified on 274bot` status. Hovering it in the panel shows
+`rs2b0t <8-digit commit>`; the TUI shows the same value in the selected card's
+`Verified` detail row. A load error on a listed card still shows as the error,
+in red. An unlisted catalog card, or one whose source no longer has the listed
+SHA-256, shows the yellow `unverified on 274bot`.
 
 Real builds require the host and client checkouts at their requested commits
 with no tracked or untracked changes. `release.py` and `windows-ssh.py` must
@@ -131,6 +155,40 @@ source archive receipt and release identity, then reuses the transported
 `--reset-prepared` to replace the shared source/input payload before staging.
 Use `--force-platform` to discard only the selected native staging and rebuild
 it. An interrupted initial prepare removes its partial directory automatically.
+
+### Compat drift validation and repin
+
+CI pins rs2b0t at one commit: the ABI contract and the upstream e2e corpus run
+against it. Before moving that pin, validate 274bot's compat layer against
+rs2b0t `main`, so the CI pins and the green verified badge share one commit:
+
+1. Pull rs2b0t `main` into a clean checkout and run the upstream e2e V8 oracle
+   against it in HEAD mode. `UEP_ALLOW_HEAD=1` (or `runner.ts --allow-head`)
+   accepts case sources that differ from the pinned SHA-256s, refuses a dirty
+   checkout, records an adopted case missing at `HEAD` as a `FAIL`, and writes that
+   `HEAD` as the verdict's `catalog_commit`. Without it, the run stays pinned
+   and records `catalog_commit` as the ABI pin.
+
+   ```sh
+   LIVE=1 UEP_ALLOW_HEAD=1 UEP_UPSTREAM="$RS2B0T" UEP_OUTPUT="$RUN_DIR" \
+     ENGINE_A_DIR="$ENGINE_A_DIR" NAV_PACK_289="$NAV_PACK_289" \
+     NAV_FLAGS_289="$NAV_FLAGS_289" \
+     cargo test --locked -p host-play --features test-support,js \
+       --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture
+   ```
+
+2. A failed adopted case is the compat drift signal: fix 274bot's compat layer
+   and run step 1 again before repinning. Do not repin over a failure.
+3. Once every adopted case passes, repin CI to that validated rs2b0t commit:
+   `crates/script-js/compat-js/abi-contract.json` and `generate.cjs`,
+   `abi_pin` and the case SHA-256s in `tools/live-map/upstream-cases.json`,
+   `ABI_PIN` in `crates/host-play/tests/upstream_e2e/runner.ts`, and every
+   other place that names the old commit (for example the rs2b0t checkout
+   `ref` in `.github/workflows/ci.yml`).
+4. Build the release with `--rs2b0t` at that commit and
+   `--upstream-e2e-verdict "$RUN_DIR/verdict.json"`. The passing families'
+   catalog cards then show the green `verified on 274bot` status, with
+   `rs2b0t <8-digit commit>` on hover and in the selected-card details.
 
 ### Builders and parameters
 

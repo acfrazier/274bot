@@ -10463,6 +10463,153 @@ fn browse_card_draws_unverified_status_and_a_real_import_failure() {
     assert!(!text.contains("unavailable:"), "{text}");
 }
 
+/// One frame of the Woodcutter and AccountLeveler Browse cards, with the
+/// pointer at `point`: the drawn text and every vertex's position and colour.
+#[cfg(feature = "js")]
+fn browse_card_frame(
+    ctx: &mut dear_imgui_rs::Context,
+    drawn: &DrawnText,
+    session: &crate::session::Session,
+    point: [f32; 2],
+) -> (String, Vec<([f32; 2], u32)>) {
+    ctx.io_mut().add_mouse_pos_event(point);
+    ctx.prepare_frame(
+        dear_imgui_rs::FramePrepareOptions::new([900.0, 700.0], 1.0 / 60.0).renderer_has_textures(),
+    );
+    {
+        let ui = ctx.frame();
+        ui.log_to_clipboard(0u32);
+        ui.window("browse")
+            .position([0.0, 0.0], dear_imgui_rs::Condition::Always)
+            .size([520.0, 600.0], dear_imgui_rs::Condition::Always)
+            .build(|| {
+                for card in session.scripts.browse_cards() {
+                    if matches!(card.name(), "Woodcutter" | "AccountLeveler") {
+                        super::browse_script_card(ui, session, card, false, 480.0);
+                    }
+                }
+            });
+        ui.log_finish();
+    }
+    let vertices = ctx
+        .render()
+        .draw_lists()
+        .flat_map(|list| list.vtx_buffer().iter().map(|v| (v.pos, v.col)))
+        .collect();
+    (drawn.0.take(), vertices)
+}
+
+/// A catalog card the release verified draws `verified on 274bot` in green,
+/// and hovering that line shows the rs2b0t commit it was proven at. A
+/// verified card's import failure still draws as the plain error.
+#[cfg(feature = "js")]
+#[test]
+fn browse_card_draws_verified_status_in_green_with_its_rs2b0t_commit_on_hover() {
+    use crate::session::Session;
+
+    let _guard = crate::test_support::imgui_context_guard();
+    let dir = TestDir::new("browse-verified");
+    let root = dir.join("rs2b0t");
+    let scripts = root.join("src/bot/scripts");
+    std::fs::create_dir_all(scripts.join("Woodcutter")).unwrap();
+    std::fs::create_dir_all(scripts.join("AccountLeveler")).unwrap();
+    std::fs::write(
+        scripts.join("index.ts"),
+        "import Woodcutter from './Woodcutter/Woodcutter.js';\n\
+         import AccountLeveler from './AccountLeveler/AccountLeveler.js';\n\
+         ScriptRegistry.register({ name: 'Woodcutter', create: () => new Woodcutter() });\n\
+         ScriptRegistry.register({ name: 'AccountLeveler', create: () => new AccountLeveler() });\n",
+    )
+    .unwrap();
+    std::fs::write(
+        scripts.join("Woodcutter/Woodcutter.ts"),
+        "import { Game } from '../../api/game/Game.js';\n\
+         export default class T extends LoopingBot { loop() {} }",
+    )
+    .unwrap();
+    std::fs::write(
+        scripts.join("AccountLeveler/AccountLeveler.ts"),
+        "import x from '../../event/webwalk/Something.js';\n\
+         export default class T extends LoopingBot { loop() {} }",
+    )
+    .unwrap();
+
+    let mut session = Session::new();
+    session.scripts.use_library_at(
+        frontend_core::test_support::scripts::catalogue_references_at(&dir.join("state")),
+        dir.join("cache"),
+    );
+    session
+        .scripts
+        .register_catalog(&root)
+        .expect("fixture catalog registers");
+    let rows: String = session
+        .scripts
+        .browse_cards()
+        .filter(|card| matches!(card.name(), "Woodcutter" | "AccountLeveler"))
+        .map(|card| {
+            let sha = card.loaded().expect("a catalog card is loaded").sha256();
+            format!(
+                "{sha}\t{}\tae56ccc95ba5681b12f1f66ec2adea14427fe497\n",
+                card.name()
+            )
+        })
+        .collect();
+    let _verified = frontend_core::scripts::VerifiedCatalogOverride::enter(&rows);
+
+    let mut ctx = crate::test_support::imgui_context();
+    let drawn = DrawnText::default();
+    ctx.set_clipboard_backend(drawn.clone());
+    let away = [890.0, 690.0];
+    let (mut text, mut vertices) = browse_card_frame(&mut ctx, &drawn, &session, away);
+    for _ in 0..2 {
+        (text, vertices) = browse_card_frame(&mut ctx, &drawn, &session, away);
+    }
+    assert_eq!(text.matches("verified on 274bot").count(), 1, "{text}");
+    assert!(!text.contains("unverified"), "{text}");
+    assert!(
+        text.contains("failed import: ../../event/webwalk/Something.js"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("rs2b0t ae56ccc9"),
+        "no hover, no tooltip: {text}"
+    );
+    let packed = |colour: [f32; 4]| {
+        u32::from_le_bytes(colour.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8))
+    };
+    assert!(
+        !vertices
+            .iter()
+            .any(|(_, colour)| *colour == packed(super::WARN)),
+        "no card draws the unverified warning colour"
+    );
+    let green: Vec<[f32; 2]> = vertices
+        .iter()
+        .filter(|(_, colour)| *colour == packed(super::GREEN))
+        .map(|(pos, _)| *pos)
+        .collect();
+    assert!(!green.is_empty(), "the verified status draws in green");
+    let (min, max) = green
+        .iter()
+        .fold(([f32::MAX; 2], [f32::MIN; 2]), |(min, max), pos| {
+            (
+                [min[0].min(pos[0]), min[1].min(pos[1])],
+                [max[0].max(pos[0]), max[1].max(pos[1])],
+            )
+        });
+    let hover = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
+    let tooltip = (0..90).any(|_| {
+        browse_card_frame(&mut ctx, &drawn, &session, hover)
+            .0
+            .contains("rs2b0t ae56ccc9")
+    });
+    assert!(
+        tooltip,
+        "hovering the verified line shows its rs2b0t commit"
+    );
+}
+
 /// A walk refusal that names 99 danger zones, as a script's park reason.
 fn zone_reason() -> String {
     let zones: Vec<String> = (0..99)

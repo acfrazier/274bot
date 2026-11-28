@@ -449,6 +449,8 @@ pub fn card_detail_lines(card: &BrowseCard, selected: bool) -> Vec<Line<'static>
     if let Some(status) = &card.status {
         let color = if status.is_error() {
             Color::Red
+        } else if status.is_verified() {
+            Color::Green
         } else {
             Color::Yellow
         };
@@ -1231,15 +1233,15 @@ mod tests {
         assert!(text.contains("tags: mining"), "tags: {text:?}");
     }
 
+    /// The catalog rows of a fixture catalog: `Ghost` imports a missing
+    /// module, `Woodcutter` loads cleanly. With `rs2b0t_commit`, the release's
+    /// verified catalog lists both exact sources at that commit.
     #[cfg(feature = "js")]
-    #[test]
-    fn catalog_status_preserves_import_error_at_both_terminal_sizes() {
-        use frontend_core::scripts::Scripts;
-        use ratatui::style::{Color, Modifier};
+    fn ghost_and_woodcutter_cards(tag: &str, rs2b0t_commit: Option<&str>) -> Vec<BrowseCard> {
+        use frontend_core::scripts::{Scripts, VerifiedCatalogOverride};
         use std::fs;
 
-        let root =
-            std::env::temp_dir().join(format!("274bot-tui-catalog-card-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("274bot-tui-{tag}-{}", std::process::id()));
         let scripts = root.join("src/bot/scripts");
         fs::create_dir_all(scripts.join("Ghost")).unwrap();
         fs::write(
@@ -1277,6 +1279,17 @@ mod tests {
             root.join("cache"),
         );
         model.fill_catalog_blocking(&root).unwrap();
+        let _verified = rs2b0t_commit.map(|commit| {
+            let rows: String = model
+                .browse_cards()
+                .filter(|card| card.source() == CardSource::Catalog)
+                .map(|card| {
+                    let sha = card.loaded().expect("a catalog card is loaded").sha256();
+                    format!("{sha}\t{}\t{commit}\n", card.name())
+                })
+                .collect();
+            VerifiedCatalogOverride::enter(&rows)
+        });
         let cards: Vec<_> = model
             .browse_cards()
             .filter(|card| card.source() == CardSource::Catalog)
@@ -1285,7 +1298,15 @@ mod tests {
         drop(model);
         drop(core);
         fs::remove_dir_all(root).unwrap();
+        cards
+    }
 
+    #[cfg(feature = "js")]
+    #[test]
+    fn catalog_status_preserves_import_error_at_both_terminal_sizes() {
+        use ratatui::style::{Color, Modifier};
+
+        let cards = ghost_and_woodcutter_cards("catalog-card", None);
         let ghost = cards.iter().find(|card| card.name == "Ghost").unwrap();
         let woodcutter = cards.iter().find(|card| card.name == "Woodcutter").unwrap();
         let ghost_lines = card_detail_lines(ghost, false);
@@ -1302,10 +1323,9 @@ mod tests {
             .style
             .add_modifier
             .contains(Modifier::DIM));
-        assert_eq!(
-            woodcutter_lines.last().unwrap().spans[0].content.trim(),
-            "unverified on 274bot"
-        );
+        let woodcutter_status = &woodcutter_lines.last().unwrap().spans[0];
+        assert_eq!(woodcutter_status.content.trim(), "unverified on 274bot");
+        assert_eq!(woodcutter_status.style.fg, Some(Color::Yellow));
 
         let sel = ScriptChoice::loaded(CardSource::Catalog, "Ghost");
         for (w, h) in [(120, 40), (80, 24)] {
@@ -1320,6 +1340,69 @@ mod tests {
                 text.contains(
                     "unverified on 274bot — failed import: ../../event/webwalk/Missing.js"
                 ),
+                "{w}x{h}: {text:?}"
+            );
+        }
+    }
+
+    #[cfg(feature = "js")]
+    #[test]
+    fn verified_catalog_card_is_green_and_its_details_name_the_rs2b0t_commit() {
+        use ratatui::style::Color;
+
+        let cards = ghost_and_woodcutter_cards(
+            "verified-card",
+            Some("ae56ccc95ba5681b12f1f66ec2adea14427fe497"),
+        );
+        let ghost = cards.iter().find(|card| card.name == "Ghost").unwrap();
+        let woodcutter = cards.iter().find(|card| card.name == "Woodcutter").unwrap();
+
+        let collapsed = card_detail_lines(woodcutter, false);
+        let status = &collapsed.last().unwrap().spans[0];
+        assert_eq!(status.content.trim(), "verified on 274bot");
+        assert_eq!(status.style.fg, Some(Color::Green));
+        assert!(
+            !collapsed
+                .iter()
+                .any(|line| line.spans[0].content.contains("rs2b0t")),
+            "the commit shows only in the selected card's details: {collapsed:?}"
+        );
+        let selected: Vec<String> = card_detail_lines(woodcutter, true)
+            .iter()
+            .map(|line| line.spans[0].content.trim().to_owned())
+            .collect();
+        assert!(
+            selected
+                .iter()
+                .any(|line| line == "Verified: rs2b0t ae56ccc9"),
+            "{selected:?}"
+        );
+
+        // A verified card's load error still wins, without the unverified prefix.
+        let ghost_lines = card_detail_lines(ghost, false);
+        let ghost_status = &ghost_lines.last().unwrap().spans[0];
+        assert_eq!(ghost_status.style.fg, Some(Color::Red));
+        assert_eq!(
+            ghost_status.content.trim(),
+            "failed import: ../../event/webwalk/Missing.js"
+        );
+
+        let sel = ScriptChoice::loaded(CardSource::Catalog, "Woodcutter");
+        for (w, h) in [(120, 40), (80, 24)] {
+            let pane = ScriptPane::new(ScriptRunState::Idle, Some(&sel), &cards, &[], true, false);
+            let text = render(pane, w, h);
+            assert_eq!(
+                text.matches("verified on 274bot").count(),
+                1,
+                "{w}x{h}: {text:?}"
+            );
+            assert!(!text.contains("unverified"), "{w}x{h}: {text:?}");
+            assert!(
+                text.contains("Verified: rs2b0t ae56ccc9"),
+                "{w}x{h}: {text:?}"
+            );
+            assert!(
+                text.contains("failed import: ../../event/webwalk/Missing.js"),
                 "{w}x{h}: {text:?}"
             );
         }

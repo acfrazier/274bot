@@ -3588,9 +3588,18 @@ fn browse_script_card(
                     }
                 }
                 if let Some(status) = &status {
-                    let color = if status.is_error() { ERROR } else { WARN };
+                    let color = if status.is_error() {
+                        ERROR
+                    } else if status.is_verified() {
+                        GREEN
+                    } else {
+                        WARN
+                    };
                     let _color = ui.push_style_color(StyleColor::Text, color);
                     ui.text_wrapped(status.line());
+                    if let Some(tip) = status.tooltip() {
+                        ui.set_item_tooltip(tip);
+                    }
                     if let Some(detail) = status.detail() {
                         ui.text_wrapped(detail);
                     }

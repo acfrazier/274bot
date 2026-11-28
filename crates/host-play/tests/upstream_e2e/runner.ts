@@ -27,11 +27,13 @@ type Case = {
 };
 type Manifest = { pin: string; abi_pin: string; cases: Case[] };
 type Outcome = { verdict: Verdict; reason: string; classification?: string };
-type Result = Omit<Case, 'reason'> & {
+type Result = Omit<Case, 'reason' | 'sha256'> & {
     eligibility_reason: string;
     verdict: Verdict;
     reason: string;
     seconds: number;
+    /** The tested source's SHA-256; null when rs2b0t HEAD no longer has the case. */
+    sha256: string | null;
     classification?: string;
 };
 
@@ -108,6 +110,11 @@ const outputValue = process.env.UEP_OUTPUT;
 if (!upstreamValue || !outputValue) throw new Error('missing UEP_UPSTREAM or UEP_OUTPUT');
 const upstream = resolve(upstreamValue);
 const output = resolve(outputValue);
+// Off by default: pinned runs refuse any case source that differs from the
+// manifest. `--allow-head` (or UEP_ALLOW_HEAD=1 through the cargo harness)
+// runs the corpus against the checked-out rs2b0t HEAD, which must be clean,
+// and records that commit as the verdict's catalog_commit.
+const allowHead = process.argv.includes('--allow-head') || process.env.UEP_ALLOW_HEAD === '1';
 const requested = (process.env.UEP_CASES ?? '').split(',').map(id => id.trim()).filter(Boolean);
 if (new Set(requested).size !== requested.length) throw new Error('UEP_CASES must contain unique IDs');
 const byId = new Map(manifest.cases.map(testCase => [testCase.id, testCase]));
@@ -133,6 +140,23 @@ function digest(bytes: Uint8Array): string {
 
 function messageOf(error: unknown): string {
     return (error instanceof Error ? error.message : String(error)).slice(0, 500);
+}
+
+/** The clean rs2b0t checkout's HEAD commit, for an --allow-head run. */
+function upstreamHead(): string {
+    const git = (...args: string[]) => {
+        const run = Bun.spawnSync(['git', ...args], { cwd: upstream, stdout: 'pipe', stderr: 'pipe' });
+        return { ok: run.exitCode === 0, stdout: Buffer.from(run.stdout).toString('utf8').trim() };
+    };
+    const head = git('rev-parse', 'HEAD');
+    if (!head.ok || !/^[0-9a-f]{40}$/.test(head.stdout)) {
+        throw new Error('could not resolve the rs2b0t HEAD commit');
+    }
+    const status = git('status', '--porcelain');
+    if (!status.ok || status.stdout !== '') {
+        throw new Error('--allow-head requires a clean rs2b0t checkout');
+    }
+    return head.stdout;
 }
 
 function objectString(value: unknown, key: string): string | undefined {
@@ -229,6 +253,7 @@ async function runCorpus() {
     if (revision.exitCode !== 0 || !/^[0-9a-f]{40}$/i.test(hostCommit)) {
         throw new Error('could not resolve the full host commit');
     }
+    const catalogCommit = allowHead ? upstreamHead() : manifest.abi_pin;
     const results: Result[] = [];
     let infrastructureFailure = false;
     let previousAccount: string | undefined;
@@ -236,13 +261,21 @@ async function runCorpus() {
     for (const testCase of cases) {
         const started = Date.now();
         const file = sourcePath(testCase);
-        const source = readFileSync(file);
-        const sha256 = digest(source);
-        if (sha256 !== testCase.sha256) throw new Error(`pinned upstream source hash mismatch: ${testCase.id}`);
+        let source: Buffer | undefined;
+        try {
+            source = readFileSync(file);
+        } catch (error) {
+            // Only an --allow-head run may find a case that rs2b0t HEAD removed.
+            if (!allowHead || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+        const sha256 = source ? digest(source) : null;
+        if (!allowHead && sha256 !== testCase.sha256) throw new Error(`pinned upstream source hash mismatch: ${testCase.id}`);
         let outcome: Outcome;
 
         if (testCase.eligibility === 'excluded') {
             outcome = { verdict: 'UNSUPPORTED', reason: testCase.reason };
+        } else if (sha256 === null) {
+            outcome = { verdict: 'FAIL', reason: 'case source is missing at rs2b0t HEAD', classification: 'compat drift' };
         } else {
             const directory = join(output, testCase.id);
             const resultPath = join(directory, '.runner-result.json');
@@ -302,7 +335,7 @@ async function runCorpus() {
             }
         }
 
-        const { reason: eligibilityReason, ...metadata } = testCase;
+        const { reason: eligibilityReason, sha256: _pinned, ...metadata } = testCase;
         const result: Result = {
             ...metadata,
             eligibility_reason: eligibilityReason,
@@ -319,6 +352,8 @@ async function runCorpus() {
     const verdict = {
         pin: manifest.pin,
         abi_pin: manifest.abi_pin,
+        // The rs2b0t commit the corpus ran against: the ABI pin unless --allow-head.
+        catalog_commit: catalogCommit,
         host_commit: hostCommit,
         results,
     };
