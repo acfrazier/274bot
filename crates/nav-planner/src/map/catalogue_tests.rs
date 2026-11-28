@@ -199,7 +199,7 @@ fn game_data_initializer_r377_release_cold_memory_bound() {
 
 #[test]
 fn revision_377_catalogue_generation_handles_optional_quest_data() {
-    let snapshot = Snapshot::new();
+    let snapshot = Snapshot377::new();
     let data_available = match api::game_data::for_revision(ClientRevision::R377) {
         Ok(data) => {
             assert!(data.quest_starts().is_some());
@@ -283,6 +283,74 @@ impl Snapshot {
     }
 }
 impl Drop for Snapshot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Snapshot377(PathBuf);
+impl Snapshot377 {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "catalogue-377-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let locations: [&[u8]; 2] = [
+            &[60, 0, 5, 77, 255, 255, 255, 255, 0, 255, 255, 0],
+            &[60, 0, 6, 0],
+        ];
+        let npcs: [&[u8]; 1] = [&[
+            2, b'G', b'u', b'i', b'd', b'e', 10, 30, b'T', b'a', b'l', b'k', 10, 0,
+        ]];
+        fn indexed(records: &[&[u8]]) -> (Vec<u8>, Vec<u8>) {
+            let count = u16::try_from(records.len()).unwrap();
+            let mut data = count.to_be_bytes().to_vec();
+            let mut index = data.clone();
+            for record in records {
+                data.extend_from_slice(record);
+                index.extend_from_slice(&u16::try_from(record.len()).unwrap().to_be_bytes());
+            }
+            (data, index)
+        }
+        let (loc_dat, loc_idx) = indexed(&locations);
+        let (npc_dat, npc_idx) = indexed(&npcs);
+        std::fs::write(
+            dir.join("config"),
+            synthetic_jag(&[
+                ("loc.dat", &loc_dat),
+                ("loc.idx", &loc_idx),
+                ("npc.dat", &npc_dat),
+                ("npc.idx", &npc_idx),
+            ]),
+        )
+        .unwrap();
+
+        let mut index = (50u16 << 8 | 50).to_be_bytes().to_vec();
+        index.extend(0u16.to_be_bytes());
+        index.extend(1u16.to_be_bytes());
+        index.push(0);
+        std::fs::write(
+            dir.join("versionlist"),
+            synthetic_jag(&[("map_index", &index)]),
+        )
+        .unwrap();
+
+        let loc_data = [1, 1, 22 << 2, 0, 1, 2, 22 << 2, 0, 0];
+        let land_data = vec![0; 4 * 64 * 64];
+        let mut maps = Vec::new();
+        for (file, payload) in [(0u32, land_data.as_slice()), (1, &loc_data)] {
+            maps.extend(file.to_le_bytes());
+            maps.extend((payload.len() as u32).to_le_bytes());
+            maps.extend(payload);
+        }
+        std::fs::write(dir.join("maps.bin"), maps).unwrap();
+        Self(dir)
+    }
+}
+impl Drop for Snapshot377 {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
@@ -951,4 +1019,45 @@ fn catalogue_candidate_storage_is_fixed_and_fully_charged() {
         cursor.retained_candidates.is_none(),
         "overflow never restarts retention"
     );
+}
+#[test]
+fn revision_377_catalogue_cursor_decodes_markers_and_the_bank_symbol() {
+    let snapshot = Snapshot377::new();
+    let input = ClientMapInput::new(377, &snapshot.0, &snapshot.0).unwrap();
+    let mut cursor = CatalogueCursor::new(input).unwrap();
+    let clock = SystemClock;
+    let cancellation = SharedCancellation::new();
+    let result = (0..10_000)
+        .find_map(|_| {
+            let mut context = test_context(&clock, &cancellation);
+            match cursor.step(&mut context).unwrap() {
+                ProducerStep::Completed(result) => Some(result),
+                ProducerStep::Yielded => None,
+                ProducerStep::Cancelled => panic!("unexpected catalogue cancellation"),
+            }
+        })
+        .expect("revision-377 catalogue cursor did not complete");
+
+    result.pois.validate().unwrap();
+    assert_eq!(result.pois.identity.revision, 377);
+    assert_eq!(result.stats.npc_definitions, 1);
+    let bank = result
+        .pois
+        .records
+        .as_slice()
+        .iter()
+        .find(|record| record.key.entity == EntityKind::MapFunction && record.kind == PoiKind::Bank)
+        .unwrap();
+    assert_eq!(bank.name.as_str(), "Bank");
+    let quest_start = result
+        .pois
+        .records
+        .as_slice()
+        .iter()
+        .find(|record| {
+            record.key.entity == EntityKind::MapFunction
+                && matches!(record.kind, PoiKind::MapSymbol { symbol: 6 })
+        })
+        .unwrap();
+    assert_eq!(quest_start.name.as_str(), "Quest Start");
 }

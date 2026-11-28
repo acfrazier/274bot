@@ -1,6 +1,7 @@
 //! Client-only POI derivation, isolated from terrain policy so catalogue-only
 //! classifier changes do not invalidate already-baked imagery.
 
+use super::cache_revision::{self, CatalogueLocDefinition as LocDefinition};
 use super::client_cache::{
     load_config, CacheReader, CacheReaderCursor, GroundCell, LandSquare,
     MAX_JAG_ARCHIVE_RETAINED_BYTES, MAX_JAG_MEMBER_PEAK_BYTES, MAX_JAG_READ_PEAK_BYTES,
@@ -11,8 +12,8 @@ use super::formats::{
 };
 use super::identity::{CatalogueIdentity, CATALOGUE_SCHEMA};
 use super::poi::{
-    classify_definition, CapabilityEvidence, Definition, DisplayAnchor, EntityKind, Footprint,
-    PoiKey, PoiKind, PoiRecord, SourceSpace,
+    classify_definition, CapabilityEvidence, Definition, DisplayAnchor, EntityKind, PoiKey,
+    PoiKind, PoiRecord, SourceSpace,
 };
 use super::producer::{
     charge_product, charge_sum, make_work_charge, ClientMapInput, OwnedClientMapInput, ProducerStep,
@@ -22,7 +23,6 @@ use super::records::{
 };
 use super::{MapError, Rows, Text};
 use api::work::{Checkpoint, StepContext, WorkCharge, WorkPhase};
-use client::config::{LocType, NpcType};
 #[expect(
     clippy::disallowed_types,
     reason = "read-only revision value for cache loading does not perform an action"
@@ -31,27 +31,6 @@ use client::io::ClientRevision;
 use client::map_cache::MAP_SQUARE_SIZE;
 use client::map_cache::{LocPlacement, MapIndexEntry, MAP_PLANES};
 use std::collections::{BTreeSet, HashSet};
-use std::panic::{catch_unwind, AssertUnwindSafe};
-
-#[derive(Debug, Clone)]
-struct LocDefinition {
-    name: String,
-    operations: [Option<String>; 5],
-    width: u8,
-    length: u8,
-    active: bool,
-    mapfunction: Option<u16>,
-}
-
-impl LocDefinition {
-    fn footprint(&self, rotation: u8) -> Result<Footprint, MapError> {
-        Footprint {
-            width: self.width,
-            length: self.length,
-        }
-        .rotated(rotation)
-    }
-}
 
 /// World-map Key row for rare-tree groves (`WORLDMAP_KEY_NAMES[34]`). Marker
 /// locs carry only this mapfunction; the per-placement tree name comes from a
@@ -523,29 +502,6 @@ fn quest_loc_candidate_matches(
 /// Beyond this the marker stays an honest generic label.
 const MAX_TREE_MATCH_DIST2: f64 = 8.0 * 8.0;
 
-fn load_loc_definitions(jag: &client::io::JagFile) -> Result<Vec<LocDefinition>, MapError> {
-    let decoded_locs = catch_unwind(AssertUnwindSafe(|| LocType::unpack(jag)))
-        .map_err(|_| MapError::Invalid("location definitions"))?;
-    if decoded_locs.is_empty() {
-        return Err(MapError::Invalid("missing location definitions"));
-    }
-    let mut locs = Vec::with_capacity(decoded_locs.len());
-    for loc in decoded_locs {
-        let width = u8::try_from(loc.width).map_err(|_| MapError::Invalid("location width"))?;
-        let length = u8::try_from(loc.length).map_err(|_| MapError::Invalid("location length"))?;
-        Footprint { width, length }.validate()?;
-        locs.push(LocDefinition {
-            name: loc.name,
-            operations: std::array::from_fn(|index| loc.op.get(index).cloned().flatten()),
-            width,
-            length,
-            active: loc.active,
-            mapfunction: optional_u16(loc.mapfunction, "mapfunction id")?,
-        });
-    }
-    Ok(locs)
-}
-
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CatalogueStats {
     pub map_squares: u32,
@@ -803,7 +759,7 @@ impl CatalogueCursor {
 
         let definition_rows = charge_product(
             max_definitions,
-            std::mem::size_of::<LocType>().max(std::mem::size_of::<NpcType>()),
+            cache_revision::CATALOGUE_DECODED_DEFINITION_ROW_BYTES,
         )?;
         let jag_open_scratch = (MAX_JAG_READ_PEAK_BYTES - MAX_JAG_ARCHIVE_RETAINED_BYTES) as usize;
         let jag_member_scratch = charge_sum([
@@ -958,7 +914,7 @@ impl CatalogueCursor {
                     .config
                     .as_ref()
                     .ok_or(MapError::Invalid("missing catalogue config"))?;
-                self.locs = load_loc_definitions(config)?;
+                self.locs = cache_revision::load_catalogue_locs(self.input.revision(), config)?;
                 self.phase = CataloguePhase::NpcDefinitions;
                 Ok(CatalogueAction::Unit)
             }
@@ -967,8 +923,8 @@ impl CatalogueCursor {
                     .config
                     .as_ref()
                     .ok_or(MapError::Invalid("missing catalogue config"))?;
-                let decoded_npcs = catch_unwind(AssertUnwindSafe(|| NpcType::unpack(config)))
-                    .map_err(|_| MapError::Invalid("NPC definitions"))?;
+                let decoded_npcs =
+                    cache_revision::load_catalogue_npcs(self.input.revision(), config)?;
                 self.stats.npc_definitions = decoded_npcs.len() as u32;
                 self.stats.npc_service_definitions = decoded_npcs
                     .iter()
@@ -977,7 +933,7 @@ impl CatalogueCursor {
                             entity: EntityKind::Npc,
                             name: &npc.name,
                             operations: std::array::from_fn(|index| {
-                                npc.op.get(index).and_then(|operation| operation.as_deref())
+                                npc.operations[index].as_deref()
                             }),
                             active: true,
                             mapfunction: None,
@@ -1773,16 +1729,6 @@ fn poi_priority(kind: PoiKind) -> u8 {
         PoiKind::Label { .. } => 4,
         PoiKind::Transport => 5,
         PoiKind::Teleport => 6,
-    }
-}
-
-fn optional_u16(value: i32, what: &'static str) -> Result<Option<u16>, MapError> {
-    if value == -1 {
-        Ok(None)
-    } else {
-        u16::try_from(value)
-            .map(Some)
-            .map_err(|_| MapError::Invalid(what))
     }
 }
 

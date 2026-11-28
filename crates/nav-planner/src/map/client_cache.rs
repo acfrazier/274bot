@@ -376,7 +376,7 @@ pub(crate) fn average_texture(texture: &Pix8) -> u32 {
     texture_average(texture)
 }
 
-fn optional_u16(value: i32, what: &'static str) -> Result<Option<u16>, MapError> {
+pub(super) fn optional_u16(value: i32, what: &'static str) -> Result<Option<u16>, MapError> {
     if value == -1 {
         Ok(None)
     } else {
