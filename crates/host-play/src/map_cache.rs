@@ -882,7 +882,7 @@ impl CacheCensusCursor {
             match self.observe_global(&metadata)? {
                 CensusEntryKind::Directory => {
                     if let Some(revision) = parse_revision_name(&name) {
-                        if !matches!(revision, 274 | 289)
+                        if !matches!(revision, 274 | 289 | 377)
                             || self.revisions.len() == MAX_CACHE_ARTIFACT_ROOTS
                         {
                             self.foreign_tree = true;
@@ -5553,6 +5553,22 @@ mod tests {
             }
         }
         assert!(MapProfileDescriptor::new(378, Digest([1; 32]), Digest([2; 32])).is_err());
+    }
+
+    #[test]
+    fn cache_census_accepts_revision_377_alongside_existing_revisions() {
+        let root = temp_root("supported-revision-census");
+        for revision in [274, 289, 377] {
+            fs::create_dir_all(root.revision_dir(revision)).unwrap();
+        }
+
+        let census = complete_census(&root);
+        assert!(
+            !census.foreign_tree,
+            "supported revision directories must not be foreign"
+        );
+        assert!(census.overrun.is_none());
+        assert!(census.roots.is_empty());
     }
 
     #[test]

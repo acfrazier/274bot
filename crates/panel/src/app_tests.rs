@@ -19,7 +19,9 @@ use super::{
 use super::{smoke_settled, SMOKE_SETTLE};
 use crate::log_pane::log_follow_bottom;
 use crate::test_support::{patiently, TestDir};
-use crate::theme::{applet_offset, fit_applet, game_window_title, panel_split_ratio, PANEL_WIDTH};
+use crate::theme::{
+    applet_offset, fit_applet, game_window_title, native_applet, panel_split_ratio, PANEL_WIDTH,
+};
 use crate::window::RedrawMode;
 use client::io::{Packet, ServerProt};
 use dear_imgui_rs::{BackendFlags, ConfigFlags, Id, WindowFlags};
@@ -161,8 +163,13 @@ fn old_format_refusal_preserves_sources_and_the_first_roster_import() {
         }
         let service = host_play::local_state::LocalStateService::open_process(root);
         let roster = service.wait_server_roster(Duration::from_secs(5)).unwrap();
-        assert_eq!(roster.servers().servers.len(), 1);
         assert_eq!(roster.servers().servers[0].name, "retained-roster");
+        assert!(
+            roster.servers().servers[1..]
+                .iter()
+                .all(|entry| host_play::Servers::shipped_preset(&entry.name).is_some()),
+            "only non-colliding shipped presets may be appended after the imported roster"
+        );
     }
 }
 
@@ -2248,6 +2255,7 @@ fn amber_palette_preserves_scaled_scrollbars_across_monitor_changes() {
 
 #[test]
 fn fit_applet_keeps_aspect_and_does_not_dpi_double() {
+    assert_eq!(native_applet(), [765.0, 503.0]);
     assert_eq!(fit_applet([765.0, 503.0]), [765.0, 503.0]);
     let off = applet_offset([1200.0, 700.0], [765.0, 503.0]);
     assert!(
@@ -2255,8 +2263,7 @@ fn fit_applet_keeps_aspect_and_does_not_dpi_double() {
         "centred in the pane"
     );
     assert!((off[1] - (700.0 - 503.0) * 0.5).abs() < 0.01);
-    // A pane smaller than the stage downscales; a pane wider than it keeps
-    // the stage's aspect and follows the resize.
+    // Grid cells downscale or enlarge to fit; single-bot Game stays native.
     assert_eq!(fit_applet([382.5, 251.5]), [382.5, 251.5]);
     let wide = fit_applet([2000.0, 503.0]);
     assert!((wide[1] - 503.0).abs() < 0.01);
@@ -2267,11 +2274,11 @@ fn fit_applet_keeps_aspect_and_does_not_dpi_double() {
 }
 
 #[test]
-fn game_window_flags_have_no_scrollbar_and_allow_resize() {
+fn game_window_flags_have_no_scrollbar() {
     let f = game_window_flags();
     assert!(f.contains(WindowFlags::NO_SCROLLBAR));
     assert!(f.contains(WindowFlags::NO_SCROLL_WITH_MOUSE));
-    assert!(!f.contains(WindowFlags::NO_RESIZE));
+    assert!(f.contains(WindowFlags::NO_RESIZE));
     assert!(!f.contains(WindowFlags::HORIZONTAL_SCROLLBAR));
 }
 
