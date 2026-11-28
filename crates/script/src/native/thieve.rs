@@ -1,5 +1,6 @@
 use super::thieving_core::{
-    level_ready, ChatEvidence, Decision, Failure, Observation, ThieveCore, PICKPOCKET, STEAL_FROM,
+    level_ready, ChatEvidence, Decision, Failure, Observation, ThieveCore, HERO_STUN_TICKS,
+    PICKPOCKET, STANDARD_STUN_TICKS, STEAL_FROM,
 };
 use super::walk::Walk;
 use super::{ActionContext, ActionError, HoldResume, InteractionDispatch, NativeMachine};
@@ -20,6 +21,15 @@ pub(crate) struct Target {
     /// The selected NPC config's `respawnrate`, in game ticks, from
     /// `api::game_data::SelectedGameData::thieving_npc_respawn_ticks`.
     pub respawn_ticks: u32,
+}
+impl Target {
+    fn stun_ticks(&self) -> u64 {
+        if self.id == HERO_NPC_ID && self.action.eq_ignore_ascii_case(PICKPOCKET) {
+            HERO_STUN_TICKS
+        } else {
+            STANDARD_STUN_TICKS
+        }
+    }
 }
 
 pub(crate) struct ThieveActionArgs {
@@ -60,6 +70,8 @@ pub(crate) struct Thieve {
 
 /// Named terminal failure for the empty-anchor wait.
 const NO_TARGET_FAILURE: &str = "no thieving target appeared at the anchor";
+// Selected game data maps the content's `hero` NPC to id 21 in supported revisions.
+const HERO_NPC_ID: i32 = 21;
 
 impl NativeMachine for Thieve {
     type Args = ThieveActionArgs;
@@ -124,7 +136,7 @@ impl NativeMachine for Thieve {
         let snapshot = cx.snapshot();
         let mut core_polled_for_modal = false;
         if self.modal.is_some() {
-            if let Err(error) = self.poll_core_during_modal(now) {
+            if let Err(error) = self.poll_core_during_modal(now, cx.evidence().tick) {
                 self.cancel_walk(cx);
                 self.discard_reach();
                 self.modal = None;
@@ -150,7 +162,7 @@ impl NativeMachine for Thieve {
         if let Some(args) = OneOpArgs::stray_modal(snapshot) {
             self.cancel_walk(cx);
             if !core_polled_for_modal {
-                if let Err(error) = self.poll_core_during_modal(now) {
+                if let Err(error) = self.poll_core_during_modal(now, cx.evidence().tick) {
                     self.discard_reach();
                     return Poll::Ready(Err(error));
                 }
@@ -236,6 +248,8 @@ impl NativeMachine for Thieve {
             observe_chat(snapshot, self.core.chat_since(), pending_action)
         };
         let observation = Observation {
+            tick: cx.evidence().tick,
+            stun_ticks: self.observed_stun_ticks(picked),
             effective_thieving: skill.map(|(effective, _)| effective),
             required_level,
             experience: skill.map(|(_, xp)| xp),
@@ -292,7 +306,7 @@ impl NativeMachine for Thieve {
 
         match decision {
             Decision::Wait => {
-                if !chat_dialog_open && !self.core.stun_active(now) {
+                if !chat_dialog_open && !self.core.stun_active(observation.tick) {
                     if let Err(error) = self.poll_reach(cx, now, Some(&observation)) {
                         return Poll::Ready(Err(error));
                     }
@@ -315,7 +329,7 @@ impl NativeMachine for Thieve {
                 }
                 self.pending_action = None;
                 self.pending_target_id = None;
-                if !chat_dialog_open && !self.core.stun_active(now) {
+                if !chat_dialog_open && !self.core.stun_active(observation.tick) {
                     if let Err(error) = self.poll_reach(cx, now, Some(&observation)) {
                         return Poll::Ready(Err(error));
                     }
@@ -457,11 +471,28 @@ impl NativeMachine for Thieve {
 }
 
 impl Thieve {
-    fn poll_core_during_modal(&mut self, now: Duration) -> Result<(), ActionError> {
+    fn observed_stun_ticks(&self, picked: Option<&Target>) -> u64 {
+        let pending = self.pending_target_id.and_then(|target_id| {
+            self.args.targets.iter().find(|target| {
+                target.id == target_id
+                    && self
+                        .pending_action
+                        .is_some_and(|action| target.action.eq_ignore_ascii_case(action))
+            })
+        });
+        pending
+            .or(picked)
+            .map(Target::stun_ticks)
+            .unwrap_or(STANDARD_STUN_TICKS)
+    }
+
+    fn poll_core_during_modal(&mut self, now: Duration, tick: u64) -> Result<(), ActionError> {
         // Keep action and receipt deadlines live without advancing the attempt
         // observation while OneOp owns the modal. The one attempt the
         // empty-anchor wait produced keeps its deadline suspension.
         let observation = Observation {
+            tick,
+            stun_ticks: STANDARD_STUN_TICKS,
             effective_thieving: None,
             required_level: None,
             experience: None,
@@ -767,6 +798,23 @@ mod tests {
             required_level,
             respawn_ticks: 100,
         }
+    }
+    #[test]
+    fn hero_pickpocket_uses_its_ten_tick_content_stun() {
+        let mut hero = Target {
+            id: HERO_NPC_ID,
+            display: Arc::from("Hero"),
+            action: Arc::from(PICKPOCKET),
+            required_level: 80,
+            respawn_ticks: 100,
+        };
+        assert_eq!(hero.stun_ticks(), HERO_STUN_TICKS);
+
+        let ordinary = target(1, 1);
+        assert_eq!(ordinary.stun_ticks(), STANDARD_STUN_TICKS);
+
+        hero.action = Arc::from(STEAL_FROM);
+        assert_eq!(hero.stun_ticks(), STANDARD_STUN_TICKS);
     }
 
     fn npc(index: usize, id: usize, distance: i32) -> NpcView {
@@ -2188,6 +2236,8 @@ mod tests {
         )
         .unwrap();
         let observation = Observation {
+            tick: 1,
+            stun_ticks: STANDARD_STUN_TICKS,
             effective_thieving: Some(effective),
             required_level: Some(30),
             experience: Some(xp),

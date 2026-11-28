@@ -11,7 +11,16 @@ pub fn level_ready(effective: Option<i32>, required: i32) -> Option<bool> {
 pub(crate) const DEFAULT_ACTION_DEADLINE: Duration = Duration::from_secs(60);
 const ATTEMPT_WINDOW: Duration = Duration::from_millis(2_500);
 const RETRY_GAP: Duration = Duration::from_millis(600);
-const STUN_LOCK: Duration = Duration::from_secs(9);
+// `289/content/scripts/skill_thieving/scripts/thieving.rs2:48-50` sets
+// `%stunned` from `map_clock`; `289/content/scripts/skill_thieving/scripts/pickpocketing/pickpocket.rs2:130-131`
+// blocks while it is greater than `map_clock`. Standard 289 targets use 8
+// ticks (`289/content/scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:10-172`);
+// Hero uses 10 (`:145-146`). The 377 rows use 8 for ordinary targets
+// (`377/content/scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:22-173`)
+// and 10 for Hero (`:190-191`); beta/master farmer use 8 (`beta.dbrow:18`,
+// `master_farmer.dbrow:11`).
+pub(crate) const STANDARD_STUN_TICKS: u64 = 8;
+pub(crate) const HERO_STUN_TICKS: u64 = 10;
 const RECEIPT_DEADLINE: Duration = Duration::from_millis(2_500);
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -67,6 +76,10 @@ fn contains_ascii(text: &str, needle: &str) -> bool {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Observation {
+    /// Observed game tick from PLAYER_INFO; independent of host wall-clock time.
+    pub tick: u64,
+    /// Content tick duration for the target responsible for a stun.
+    pub stun_ticks: u64,
     pub effective_thieving: Option<i32>,
     pub required_level: Option<i32>,
     pub experience: Option<i32>,
@@ -120,7 +133,7 @@ pub(crate) struct ThieveCore {
     require_receipt: bool,
     deadline: Duration,
     next_attempt: Duration,
-    stunned_until: Option<Duration>,
+    stunned_until_tick: Option<u64>,
     pending: Option<Attempt>,
     chat_since: i32,
 }
@@ -146,7 +159,7 @@ impl ThieveCore {
             require_receipt,
             deadline: now.saturating_add(deadline_after),
             next_attempt: now,
-            stunned_until: None,
+            stunned_until_tick: None,
             pending: None,
             chat_since,
         })
@@ -181,8 +194,8 @@ impl ThieveCore {
         }
     }
 
-    pub(crate) fn stun_active(&self, now: Duration) -> bool {
-        self.stunned_until.is_some_and(|until| now < until)
+    pub(crate) fn stun_active(&self, tick: u64) -> bool {
+        self.stunned_until_tick.is_some_and(|until| tick < until)
     }
 
     pub(crate) fn receipt(&mut self, request_id: u64, accepted: bool, chat_since: i32) {
@@ -282,9 +295,8 @@ impl ThieveCore {
             return Decision::Failed(Failure::Level);
         }
         if observation.chat.stunned {
-            let until = now.saturating_add(STUN_LOCK);
-            self.stunned_until = Some(until);
-            self.next_attempt = until;
+            self.stunned_until_tick = Some(observation.tick.saturating_add(observation.stun_ticks));
+            self.next_attempt = now;
             self.pending = None;
             return Decision::Stunned;
         }
@@ -354,7 +366,7 @@ impl ThieveCore {
             return Decision::Wait;
         }
 
-        if self.stunned_until.is_some_and(|until| now < until) || observation.chat_dialog_open {
+        if self.stun_active(observation.tick) || observation.chat_dialog_open {
             return Decision::Wait;
         }
         let Some(effective) = observation.effective_thieving else {
@@ -382,6 +394,8 @@ mod tests {
 
     fn observation(level: Option<i32>, required: Option<i32>) -> Observation {
         Observation {
+            tick: 0,
+            stun_ticks: STANDARD_STUN_TICKS,
             effective_thieving: level,
             required_level: required,
             experience: Some(100),
@@ -495,6 +509,7 @@ mod tests {
         stun.observe("Pickpocket", "You've been stunned!", 3);
         assert!(stun.stunned && !stun.response);
         observation.chat = stun;
+        observation.tick = 3;
         assert_eq!(
             core.poll(Duration::from_millis(2_400), observation),
             Decision::Stunned,
@@ -504,12 +519,14 @@ mod tests {
             through_sequence: 3,
             ..ChatEvidence::default()
         };
+        observation.tick = 10;
         assert_eq!(
-            core.poll(Duration::from_millis(11_399), observation),
+            core.poll(Duration::from_millis(6_000), observation),
             Decision::Wait
         );
+        observation.tick = 11;
         assert_eq!(
-            core.poll(Duration::from_millis(11_400), observation),
+            core.poll(Duration::from_millis(6_600), observation),
             Decision::Dispatch
         );
     }
@@ -630,6 +647,7 @@ mod tests {
         let mut stun = ChatEvidence::default();
         stun.observe("Pickpocket", "You've been stunned!", 3);
         observation.chat = stun;
+        observation.tick = 3;
         assert_eq!(
             core.poll(Duration::from_millis(2_400), observation),
             Decision::Stunned
@@ -638,12 +656,14 @@ mod tests {
             through_sequence: 3,
             ..ChatEvidence::default()
         };
+        observation.tick = 10;
         assert_eq!(
-            core.poll(Duration::from_millis(11_399), observation),
+            core.poll(Duration::from_millis(6_000), observation),
             Decision::Wait
         );
+        observation.tick = 11;
         assert_eq!(
-            core.poll(Duration::from_millis(11_400), observation),
+            core.poll(Duration::from_millis(6_600), observation),
             Decision::Dispatch
         );
     }
@@ -665,26 +685,66 @@ mod tests {
     }
 
     #[test]
-    fn stun_locks_out_retries_until_the_bounded_window_expires() {
+    fn stun_locks_out_retries_until_eight_observed_ticks_pass() {
         let mut core = core(Some(1), 2, false);
         let mut obs = observation(Some(30), Some(30));
         assert_eq!(core.poll(Duration::ZERO, obs), Decision::Dispatch);
         start(&mut core, Duration::ZERO, None, obs);
+        obs.tick = 3;
         obs.chat.stunned = true;
         obs.chat.through_sequence = 1;
         assert_eq!(
-            core.poll(Duration::from_millis(600), obs),
+            core.poll(Duration::from_millis(1_800), obs),
             Decision::Stunned
         );
         obs.chat = ChatEvidence {
             through_sequence: 1,
             ..ChatEvidence::default()
         };
-        assert_eq!(core.poll(Duration::from_millis(9_599), obs), Decision::Wait);
+        obs.tick = 10;
+        assert_eq!(core.poll(Duration::from_millis(6_000), obs), Decision::Wait);
+        obs.tick = 11;
         assert_eq!(
-            core.poll(Duration::from_millis(9_600), obs),
+            core.poll(Duration::from_millis(6_600), obs),
             Decision::Dispatch
         );
+    }
+    #[test]
+    fn stun_duration_counts_fast_observed_ticks_and_keeps_hero_at_ten() {
+        for stun_ticks in [STANDARD_STUN_TICKS, HERO_STUN_TICKS] {
+            let mut core = core(None, 2, false);
+            let mut obs = observation(Some(30), Some(30));
+            start(&mut core, Duration::ZERO, None, obs);
+
+            obs.tick = 3;
+            obs.stun_ticks = stun_ticks;
+            obs.chat.stunned = true;
+            obs.chat.through_sequence = 1;
+            assert_eq!(
+                core.poll(Duration::from_millis(900), obs),
+                Decision::Stunned
+            );
+            obs.chat = ChatEvidence {
+                through_sequence: 1,
+                ..ChatEvidence::default()
+            };
+
+            let first_eligible_tick = 3 + stun_ticks;
+            for tick in 4..first_eligible_tick {
+                obs.tick = tick;
+                assert_eq!(
+                    core.poll(Duration::from_millis(tick * 300), obs),
+                    Decision::Wait,
+                    "stun_ticks={stun_ticks}, tick={tick}"
+                );
+            }
+            obs.tick = first_eligible_tick;
+            assert_eq!(
+                core.poll(Duration::from_millis(first_eligible_tick * 300), obs),
+                Decision::Dispatch,
+                "the first eligible content tick must dispatch at 300 ms per tick"
+            );
+        }
     }
 
     #[test]
@@ -760,17 +820,22 @@ mod tests {
         let mut core = core(None, 1, false);
         let mut obs = observation(Some(30), Some(30));
         start(&mut core, Duration::ZERO, None, obs);
-        let stunned_at = Duration::from_millis(600);
+        obs.tick = 3;
         obs.chat.stunned = true;
         obs.chat.through_sequence = 1;
-        assert_eq!(core.poll(stunned_at, obs), Decision::Stunned);
+        assert_eq!(
+            core.poll(Duration::from_millis(1_800), obs),
+            Decision::Stunned
+        );
         obs.chat = ChatEvidence {
             through_sequence: 1,
             ..ChatEvidence::default()
         };
-        assert_eq!(core.poll(stunned_at + RETRY_GAP, obs), Decision::Wait);
+        obs.tick = 10;
+        assert_eq!(core.poll(Duration::from_millis(6_000), obs), Decision::Wait);
+        obs.tick = 11;
         assert_eq!(
-            core.poll(stunned_at + STUN_LOCK, obs),
+            core.poll(Duration::from_millis(6_600), obs),
             Decision::Failed(Failure::Attempts)
         );
     }
