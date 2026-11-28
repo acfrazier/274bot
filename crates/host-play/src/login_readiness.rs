@@ -1,17 +1,52 @@
 //! Shared host login-readiness: settle the native welcome modal before
 //! ordinary script work.
 //!
-//! Identity is the client's public `welcome_interface_id` (LAST_LOGIN_INFO
-//! client codes 650/655) matching the current main modal. The layer id is
-//! never guessed (5993 is one observed layer, not a catalog constant).
-//! Dismissal uses the existing `Interactions::close_modal` path; unrelated
-//! bank/trade/quest dialogs are left alone. Scripts stay held until the
+//! Identity is the client's public `welcome_interface_id` matching its current
+//! main modal (274/289) or fullscreen layer (377). The layer id is never guessed.
+//! Dismissal uses the native CLOSE_BUTTON path; unrelated bank/trade/quest
+//! dialogs are left alone. Scripts stay held until the
 //! closed state is observed. Operator Pause/Stop/Logout are not resumed
 //! here.
 
 use api::interact::{Driver, Interactions, SendReason, SendResult};
 use api::snapshot::GameSnapshot;
+use client::client::{Client, MiniMenuAction};
 use std::time::{Duration, Instant};
+
+/// Normalize the revision-specific presentation without changing welcome identity.
+pub fn observed_welcome_interfaces(client: &Client) -> (i32, i32) {
+    let visible = if client.revision().is_377() {
+        client.fullscreen_interface_id()
+    } else {
+        client.main_modal_id
+    };
+    (client.welcome_interface_id, visible)
+}
+
+/// The 377 welcome play graphic is a Close button, not an IF_BUTTON.
+pub fn try_close_client_welcome(snapshot: &GameSnapshot, client: &mut Client) -> CloseAttempt {
+    if !client.revision().is_377() {
+        return try_close_welcome(snapshot, client);
+    }
+    if !client.ingame {
+        return CloseAttempt::Refused(SendReason::NotIngame);
+    }
+    if client.scene_state != 2 {
+        return CloseAttempt::Refused(SendReason::SceneUnavailable);
+    }
+    let (welcome, visible) = observed_welcome_interfaces(client);
+    if !welcome_is_open(welcome, visible) {
+        return CloseAttempt::Refused(SendReason::NoModalOpen);
+    }
+    // Snapshot modal fields cannot represent fullscreen. Use its native Close row.
+    client.set_menu(0, MiniMenuAction::CLOSE_BUTTON, 0, 0, 0);
+    if Driver::do_action(client, 0) {
+        client.note_input_activity();
+        CloseAttempt::Sent
+    } else {
+        CloseAttempt::Refused(SendReason::DriverRejected)
+    }
+}
 
 /// Native welcome is showing when the LAST_LOGIN_INFO-selected interface
 /// is the current main modal.
@@ -341,6 +376,51 @@ mod tests {
 
     fn closed_at(tick: u64, welcome: i32) -> WelcomeObservation {
         obs(1, tick, welcome, -1)
+    }
+
+    #[test]
+    fn fullscreen_377_welcome_uses_native_close_and_observed_ack() {
+        use client::client::{Client, ClientConfig};
+        use client::config::Cache;
+        use client::io::ClientRevision;
+        use std::sync::Arc;
+        let mut client = Client::from_shared_with_revision(
+            ClientConfig {
+                host: "127.0.0.1".into(),
+                port: 1,
+                cache_dir: String::new(),
+                members: true,
+                lowmem: true,
+            },
+            Arc::new(Cache::default()),
+            Arc::new(vec![]),
+            Arc::new(vec![]),
+            ClientRevision::R377,
+        );
+        client.ingame = true;
+        client.scene_state = 2;
+        client.welcome_interface_id = 42;
+        client.fullscreen_interface_id_0 = 42;
+        client.fullscreen_interface_id_1 = 43;
+        assert_eq!(observed_welcome_interfaces(&client), (42, 42));
+        let mut readiness = LoginReadiness::default();
+        let (welcome, main) = observed_welcome_interfaces(&client);
+        let snapshot = GameSnapshot::new();
+        let step = readiness.step(&obs(0, 1, welcome, main), || {
+            try_close_client_welcome(&snapshot, &mut client)
+        });
+        assert!(step.hold);
+        assert_eq!(step.action, WelcomeAction::Close);
+        assert_eq!(client.out.data()[0], 110);
+        assert_eq!(client.fullscreen_interface_id(), -1);
+        assert_eq!(client.fullscreen_interface_id_1, -1);
+        let (welcome, main) = observed_welcome_interfaces(&client);
+        let step = readiness.step(&obs(0, 2, welcome, main), || panic!("already closed"));
+        assert!(!step.hold);
+        client.fullscreen_interface_id_0 = 99;
+        let (welcome, main) = observed_welcome_interfaces(&client);
+        let step = readiness.step(&obs(0, 3, welcome, main), || panic!("not welcome"));
+        assert!(!step.hold);
     }
 
     #[test]
