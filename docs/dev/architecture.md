@@ -1082,9 +1082,13 @@ revision, and `NAV_PACK` is a runtime override only.
 `--profile NAME` selects an entry from LocalState's durable server roster. On
 a fresh root, host-play imports a legacy `servers.json` once when present.
 Without that file, startup seeds shipped defaults (`rs2b2t`, `fr-r377-beta`,
-and `local-{274,289,377}`). Imported rosters do not gain shipped presets
-automatically, and later edits to `servers.json` only emit a one-time notice.
-`--rs2b2t` selects the public `rs2b2t` profile, and `public-289` remains its
+and `local-{274,289,377}`). On existing roots (both legacy imports and
+already-imported SQLite rosters), startup auto-adds unseen shipped presets once
+if they do not collide with existing profiles, S8 vault bindings, or storage
+limits, recording each in `import_ledger` (`domain='server-presets'`) so
+removed presets are never revived. Later edits to `servers.json` only emit a
+one-time notice. `--rs2b2t` selects the public `rs2b2t` profile, and
+`public-289` remains its
 alias. Local profiles need an engine directory (`--engine`, `ENGINE_DIR`, or
 `login_key.engine_dir`); public WSS profiles need nothing. `Servers::shipped_presets`
 keeps the shipped catalog separate from the saved roster. All roster mutations

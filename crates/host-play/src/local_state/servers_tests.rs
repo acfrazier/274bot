@@ -678,6 +678,117 @@ fn removed_shipped_preset_errors_include_add_preset_hint() {
 }
 
 #[test]
+fn full_database_with_unseen_preset_returns_existing_roster_without_refusal() {
+    let _state_lease = crate::test_process::state();
+    let (_env, root) = fixture();
+    let (service, initial) = roster(&root);
+    let without_beta = service
+        .remove_server(initial.version(), "fr-r377-beta", WAIT)
+        .unwrap();
+    // Add a large inline-key profile so server_profile's B-tree leaf page is packed and
+    // inserting fr-r377-beta must allocate a new page (triggering real SQLITE_FULL at cap).
+    let mut bulky = custom_profile("bulky-filler", "vault-bulky-filler", 45910);
+    bulky.login_key = LoginKey::Inline {
+        modulus: "a".repeat(3800),
+        exponent: "65537".into(),
+    };
+    let pre_full = service
+        .add_server(without_beta.version(), bulky, WAIT)
+        .unwrap();
+    drop(service);
+
+    // Make fr-r377-beta unseen again and pack the database up to DB_TOTAL_PAGES with 0 free pages.
+    let conn = rusqlite::Connection::open(root.database_file()).unwrap();
+    conn.execute_batch(&format!(
+        "PRAGMA page_size = {}; PRAGMA max_page_count = {};",
+        sql::PAGE_SIZE,
+        sql::DB_TOTAL_PAGES
+    ))
+    .unwrap();
+    conn.execute(
+        "DELETE FROM import_ledger WHERE domain = 'server-presets' AND source = 'fr-r377-beta'",
+        [],
+    )
+    .unwrap();
+    conn.execute_batch("CREATE TABLE test_full_pad (id INTEGER PRIMARY KEY, pad BLOB NOT NULL);")
+        .unwrap();
+    let chunk = vec![0x5Au8; 64 * 1024];
+    let mut id = 1_i64;
+    loop {
+        match conn.execute(
+            "INSERT INTO test_full_pad (id, pad) VALUES (?1, ?2)",
+            rusqlite::params![id, &chunk],
+        ) {
+            Ok(_) => id += 1,
+            Err(err) if err.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) => break,
+            Err(err) => panic!("unexpected error while filling DB: {err}"),
+        }
+    }
+    // Fill any remaining pages down to single-page granularity so page_count == DB_TOTAL_PAGES.
+    let small_chunk = vec![0x5Au8; 3800];
+    loop {
+        match conn.execute(
+            "INSERT INTO test_full_pad (id, pad) VALUES (?1, ?2)",
+            rusqlite::params![id, &small_chunk],
+        ) {
+            Ok(_) => id += 1,
+            Err(err) if err.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) => break,
+            Err(err) => panic!("unexpected error while topping off DB: {err}"),
+        }
+    }
+    let (pages, free): (u64, u64) = (
+        conn.query_row("PRAGMA page_count", [], |row| {
+            row.get::<_, u32>(0).map(u64::from)
+        })
+        .unwrap(),
+        conn.query_row("PRAGMA freelist_count", [], |row| {
+            row.get::<_, u32>(0).map(u64::from)
+        })
+        .unwrap(),
+    );
+    assert_eq!(pages, sql::DB_TOTAL_PAGES);
+    assert_eq!(free, 0);
+    // Confirm a direct INSERT of fr-r377-beta into server_profile actually hits SQLITE_FULL.
+    conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let probe = conn.execute(
+        "INSERT INTO server_profile
+         (name_key, display_name, position, revision, transport, login_key, vault, members, plaintext)
+         VALUES ('fr-r377-beta', 'fr-r377-beta', 99, 377, 'wss', x'2273657276656422', 'vault-fr-r377-beta', 1, 0)",
+        [],
+    );
+    assert_eq!(
+        probe.unwrap_err().sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DiskFull),
+        "fixture must genuinely trigger SQLITE_FULL on preset insert"
+    );
+    assert!(
+        conn.is_autocommit(),
+        "SQLite must have auto-rolled back outer transaction on SQLITE_FULL"
+    );
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        .unwrap();
+    drop(conn);
+
+    // Opening LocalStateService must NOT refuse startup; it returns the existing durable roster.
+    let (service, reopened) = roster(&root);
+    assert_eq!(reopened.version(), pre_full.version());
+    assert_eq!(reopened.servers(), pre_full.servers());
+    assert!(reopened.servers().resolve("fr-r377-beta").is_err());
+    assert!(reopened.servers().resolve("bulky-filler").is_ok());
+    drop(service);
+
+    // Once space is freed, a subsequent restart cleanly introduces fr-r377-beta.
+    let conn = rusqlite::Connection::open(root.database_file()).unwrap();
+    conn.execute_batch("DROP TABLE test_full_pad; PRAGMA wal_checkpoint(TRUNCATE);")
+        .unwrap();
+    drop(conn);
+
+    let (_service, recovered) = roster(&root);
+    assert!(recovered.version() > pre_full.version());
+    assert!(recovered.servers().resolve("fr-r377-beta").is_ok());
+}
+
+#[test]
 fn concurrent_roster_edits_with_same_expected_version_commit_one_and_conflict_one() {
     let _state_lease = crate::test_process::state();
     let (_env, root) = fixture();

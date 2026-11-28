@@ -622,69 +622,13 @@ impl Db {
                 return Ok(Ok(snapshot));
             }
             let guard = self.guard()?;
-            let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
-            let tx = sql::begin_write(
-                conn,
-                &self.root,
-                &guard,
-                "introducing shipped server presets",
-            )?;
-            let Some(current_version) = read_version(&tx)? else {
-                return Err(SqlFailure::Wait(WaitCause::Busy));
-            };
-            let current = read_roster(&tx, current_version)?;
-            let ledger = sql::read_ledger_of(&tx, DOMAIN, SOURCE)?;
-            let unseen = unseen_shipped_presets(&tx)?;
-            if unseen.is_empty() {
-                tx.commit()
-                    .map_err(|error| db_error(error, "ending the shipped-preset check"))?;
-                drop(guard);
-                if let Some(ledger) = ledger {
-                    self.settle_plain_import(&evidence, ledger, notices);
-                }
-                return Ok(Ok(current));
-            }
-            let mut candidate = current.servers().clone();
-            let mut budget = ImportBudget::new(&tx)?;
-            let summary =
-                introduce_unseen_presets(&tx, &mut candidate, &unseen, &mut budget, false)?;
-            let final_version = if !summary.added.is_empty() {
-                candidate
-                    .validate()
-                    .map_err(|error| SqlFailure::refused(FailureReason::Schema, error))?;
-                let next_version = sql::next_version(&tx, clock)?;
-                tx.execute(
-                    "UPDATE domain_head SET version = ?2 WHERE domain = ?1",
-                    params![DOMAIN, sql::be(next_version.get())],
-                )
-                .map_err(|error| db_error(error, "updating the server roster head"))?;
-                tx.execute(
-                    "UPDATE store_meta SET sequence = ?1 WHERE id = 1",
-                    [sql::be(next_version.get())],
-                )
-                .map_err(|error| db_error(error, "advancing the server roster version"))?;
-                next_version
-            } else {
-                current_version
-            };
-            drop(budget);
-            tx.commit()
-                .map_err(|error| db_error(error, "committing shipped server presets"))?;
+            let (result, ledger) =
+                self.introduce_unseen_presets_under_guard(&guard, clock, ledger, notices)?;
             drop(guard);
-            push_preset_intro_notice(
-                notices,
-                &summary,
-                candidate.servers.len(),
-                current_version.get(),
-                final_version.get(),
-            );
             if let Some(ledger) = ledger {
                 self.settle_plain_import(&evidence, ledger, notices);
             }
-            return Ok(Ok(ServerRoster {
-                version: final_version,
-                servers: Arc::new(candidate),
-            }));
+            return Ok(Ok(result));
         }
         drop(tx);
         let guard = self.guard()?;
@@ -698,7 +642,7 @@ impl Db {
             return Err(SqlFailure::refused(FailureReason::Schema,
                 "The server roster has a closed import but no head. Restore the paired state backup."));
         }
-        let mut servers = match vault::read_private_file(&evidence.source, MAX_SOURCE_BYTES) {
+        let servers = match vault::read_private_file(&evidence.source, MAX_SOURCE_BYTES) {
             Ok(raw) => {
                 evidence.digest = Some(files::digest(raw.as_bytes()));
                 match Servers::decode_legacy(&evidence.source, raw.as_bytes()) {
@@ -745,21 +689,15 @@ impl Db {
         )
         .map_err(|error| db_error(error, "advancing the server roster version"))?;
         sql::insert_import(&tx, &evidence)?;
+        if seeded_defaults {
+            for preset in Servers::shipped_presets() {
+                record_seen_preset(&tx, &preset.name.to_ascii_lowercase(), "seeded")
+                    .map_err(|error| db_error(error, "recording a seeded shipped preset"))?;
+            }
+        }
         if !budget.admits()? {
             return Ok(Err(source_error(&evidence.source,
                 "The complete roster and its import receipt exceed the existing transaction page reservation")));
-        }
-        let unseen = unseen_shipped_presets(&tx)?;
-        let summary =
-            introduce_unseen_presets(&tx, &mut servers, &unseen, &mut budget, seeded_defaults)?;
-        if seeded_defaults && !budget.admits()? {
-            return Ok(Err(source_error(&evidence.source,
-                "The default server roster and its preset ledger exceed the existing transaction page reservation")));
-        }
-        if !summary.added.is_empty() {
-            servers
-                .validate()
-                .map_err(|error| SqlFailure::refused(FailureReason::Schema, error))?;
         }
         drop(budget);
         #[cfg(test)]
@@ -768,7 +706,6 @@ impl Db {
         }
         tx.commit()
             .map_err(|error| db_error(error, "committing the server roster import"))?;
-        drop(guard);
         self.point("after-servers-import-commit");
         notices.push((
             Level::Info,
@@ -784,7 +721,18 @@ impl Db {
                 evidence.source.display()
             ),
         ));
-        push_preset_intro_notice(notices, &summary, servers.servers.len(), 0, version.get());
+        let imported = ServerRoster {
+            version,
+            servers: Arc::new(servers),
+        };
+        let roster = if seeded_defaults {
+            imported
+        } else {
+            let (updated, _) =
+                self.introduce_unseen_presets_under_guard(&guard, clock, None, notices)?;
+            updated
+        };
+        drop(guard);
         if evidence.digest.is_some() {
             self.settle_plain_import(
                 &evidence,
@@ -795,10 +743,133 @@ impl Db {
                 notices,
             );
         }
-        Ok(Ok(ServerRoster {
-            version,
-            servers: Arc::new(servers),
-        }))
+        Ok(Ok(roster))
+    }
+
+    /// Best-effort introduction of unseen shipped presets in its own write
+    /// transaction while the caller holds `guard`. If SQLite reports
+    /// `SQLITE_FULL` (which automatically rolls back the outer transaction and
+    /// closes all savepoints), returns the existing durable `current` snapshot
+    /// cleanly instead of refusing startup.
+    fn introduce_unseen_presets_under_guard(
+        &mut self,
+        guard: &files::WriteLock,
+        clock: Option<StoreVersion>,
+        fallback_ledger: Option<Ledger>,
+        notices: &mut Vec<(Level, String)>,
+    ) -> Result<(ServerRoster, Option<Ledger>), SqlFailure> {
+        let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
+        let tx = sql::begin_write(
+            conn,
+            &self.root,
+            guard,
+            "introducing shipped server presets",
+        )?;
+        let Some(current_version) = read_version(&tx)? else {
+            return Err(SqlFailure::Wait(WaitCause::Busy));
+        };
+        let current = read_roster(&tx, current_version)?;
+        let ledger = sql::read_ledger_of(&tx, DOMAIN, SOURCE)?.or(fallback_ledger);
+        let unseen = unseen_shipped_presets(&tx)?;
+        if unseen.is_empty() {
+            tx.commit()
+                .map_err(|error| db_error(error, "ending the shipped-preset check"))?;
+            return Ok((current, ledger));
+        }
+        let mut candidate = current.servers().clone();
+        let mut budget = ImportBudget::new(&tx)?;
+        let summary = match introduce_unseen_presets(&tx, &mut candidate, &unseen, &mut budget)? {
+            PresetIntroOutcome::Completed(summary) => summary,
+            PresetIntroOutcome::DatabaseFull => {
+                drop(budget);
+                drop(tx);
+                notices.push((
+                    Level::Info,
+                    format!(
+                        "local state: servers preset-intro skipped: database is full; \
+                         keeping existing roster version={}",
+                        current.version().get()
+                    ),
+                ));
+                return Ok((current, ledger));
+            }
+        };
+        let final_version = if !summary.added.is_empty() {
+            candidate
+                .validate()
+                .map_err(|error| SqlFailure::refused(FailureReason::Schema, error))?;
+            let next_version = sql::next_version(&tx, clock)?;
+            if let Err(error) = tx.execute(
+                "UPDATE domain_head SET version = ?2 WHERE domain = ?1",
+                params![DOMAIN, sql::be(next_version.get())],
+            ) {
+                if is_sqlite_full(&error) {
+                    drop(budget);
+                    drop(tx);
+                    notices.push((
+                        Level::Info,
+                        format!(
+                            "local state: servers preset-intro skipped: database is full; \
+                             keeping existing roster version={}",
+                            current.version().get()
+                        ),
+                    ));
+                    return Ok((current, ledger));
+                }
+                return Err(db_error(error, "updating the server roster head"));
+            }
+            if let Err(error) = tx.execute(
+                "UPDATE store_meta SET sequence = ?1 WHERE id = 1",
+                [sql::be(next_version.get())],
+            ) {
+                if is_sqlite_full(&error) {
+                    drop(budget);
+                    drop(tx);
+                    notices.push((
+                        Level::Info,
+                        format!(
+                            "local state: servers preset-intro skipped: database is full; \
+                             keeping existing roster version={}",
+                            current.version().get()
+                        ),
+                    ));
+                    return Ok((current, ledger));
+                }
+                return Err(db_error(error, "advancing the server roster version"));
+            }
+            next_version
+        } else {
+            current_version
+        };
+        drop(budget);
+        if let Err(error) = tx.commit() {
+            if is_sqlite_full(&error) {
+                notices.push((
+                    Level::Info,
+                    format!(
+                        "local state: servers preset-intro skipped: database is full; \
+                         keeping existing roster version={}",
+                        current.version().get()
+                    ),
+                ));
+                return Ok((current, ledger));
+            }
+            return Err(db_error(error, "committing shipped server presets"));
+        }
+        push_preset_intro_notice(
+            notices,
+            &summary,
+            candidate.servers.len(),
+            current_version.get(),
+            final_version.get(),
+        );
+        Ok((
+            ServerRoster {
+                version: final_version,
+                servers: Arc::new(candidate),
+            },
+            ledger,
+        ))
     }
 
     fn mutate_servers(
@@ -1328,34 +1399,63 @@ fn preset_disposition(
     Ok(PresetDisposition::Eligible)
 }
 
+enum PresetWriteOutcome {
+    Applied,
+    BudgetExceeded,
+    DatabaseFull,
+}
+
+enum PresetIntroOutcome {
+    Completed(PresetIntroSummary),
+    DatabaseFull,
+}
+
+fn rollback_savepoint(conn: &Connection, name: &str, what: &str) -> Result<(), SqlFailure> {
+    if conn.is_autocommit() {
+        return Ok(());
+    }
+    conn.execute_batch(&format!(
+        "ROLLBACK TO SAVEPOINT {name}; RELEASE SAVEPOINT {name}"
+    ))
+    .map_err(|error| db_error(error, what))
+}
+
 fn try_record_seen_preset(
     conn: &Connection,
     preset_key: &str,
     kind: &str,
     budget: &mut ImportBudget<'_>,
-) -> Result<bool, SqlFailure> {
+) -> Result<PresetWriteOutcome, SqlFailure> {
+    if conn.is_autocommit() {
+        return Ok(PresetWriteOutcome::DatabaseFull);
+    }
     conn.execute_batch("SAVEPOINT server_preset_seen")
         .map_err(|error| db_error(error, "starting shipped-preset ledger savepoint"))?;
-    let recorded = match record_seen_preset(conn, preset_key, kind) {
-        Ok(()) => budget.admits()?,
-        Err(error) if is_sqlite_full(&error) => false,
+    match record_seen_preset(conn, preset_key, kind) {
+        Ok(()) => {}
+        Err(error) if is_sqlite_full(&error) => return Ok(PresetWriteOutcome::DatabaseFull),
         Err(error) => {
-            let _ = conn.execute_batch(
-                "ROLLBACK TO SAVEPOINT server_preset_seen; RELEASE SAVEPOINT server_preset_seen",
+            let _ = rollback_savepoint(
+                conn,
+                "server_preset_seen",
+                "rolling back shipped-preset ledger savepoint",
             );
             return Err(db_error(error, "recording a shipped-preset ledger row"));
         }
-    };
-    if recorded {
-        conn.execute_batch("RELEASE SAVEPOINT server_preset_seen")
-            .map_err(|error| db_error(error, "releasing shipped-preset ledger savepoint"))?;
-    } else {
-        conn.execute_batch(
-            "ROLLBACK TO SAVEPOINT server_preset_seen; RELEASE SAVEPOINT server_preset_seen",
-        )
-        .map_err(|error| db_error(error, "rolling back shipped-preset ledger savepoint"))?;
     }
-    Ok(recorded)
+    if !budget.admits()? {
+        rollback_savepoint(
+            conn,
+            "server_preset_seen",
+            "rolling back shipped-preset ledger savepoint",
+        )?;
+        return Ok(PresetWriteOutcome::BudgetExceeded);
+    }
+    match conn.execute_batch("RELEASE SAVEPOINT server_preset_seen") {
+        Ok(()) => Ok(PresetWriteOutcome::Applied),
+        Err(error) if is_sqlite_full(&error) => Ok(PresetWriteOutcome::DatabaseFull),
+        Err(error) => Err(db_error(error, "releasing shipped-preset ledger savepoint")),
+    }
 }
 
 fn try_insert_single_profile(
@@ -1363,7 +1463,7 @@ fn try_insert_single_profile(
     position: usize,
     item: &LaunchProfile,
     budget: &mut ImportBudget<'_>,
-) -> Result<bool, SqlFailure> {
+) -> Result<PresetWriteOutcome, SqlFailure> {
     let key = item.name.to_ascii_lowercase();
     let login = serde_json::to_vec(&item.login_key)
         .map_err(|error| SqlFailure::refused(FailureReason::Schema, error.to_string()))?;
@@ -1374,7 +1474,7 @@ fn try_insert_single_profile(
         .saturating_add(item.vault.len())
         > sql::DOCUMENT_MAX as usize
     {
-        return Ok(false);
+        return Ok(PresetWriteOutcome::BudgetExceeded);
     }
     match conn.execute(
         "INSERT INTO server_profile
@@ -1396,11 +1496,11 @@ fn try_insert_single_profile(
         ],
     ) {
         Ok(_) => {}
-        Err(error) if is_sqlite_full(&error) => return Ok(false),
+        Err(error) if is_sqlite_full(&error) => return Ok(PresetWriteOutcome::DatabaseFull),
         Err(error) => return Err(db_error(error, "introducing a shipped server profile")),
     }
     if !budget.admits()? {
-        return Ok(false);
+        return Ok(PresetWriteOutcome::BudgetExceeded);
     }
     for (world_pos, world) in item.worlds.iter().enumerate() {
         if key
@@ -1409,7 +1509,7 @@ fn try_insert_single_profile(
             .saturating_add(world.asset_host.len())
             > sql::DOCUMENT_MAX as usize
         {
-            return Ok(false);
+            return Ok(PresetWriteOutcome::BudgetExceeded);
         }
         match conn.execute(
             "INSERT INTO server_world
@@ -1427,14 +1527,14 @@ fn try_insert_single_profile(
             ],
         ) {
             Ok(_) => {}
-            Err(error) if is_sqlite_full(&error) => return Ok(false),
+            Err(error) if is_sqlite_full(&error) => return Ok(PresetWriteOutcome::DatabaseFull),
             Err(error) => return Err(db_error(error, "introducing a shipped server world")),
         }
         if !budget.admits()? {
-            return Ok(false);
+            return Ok(PresetWriteOutcome::BudgetExceeded);
         }
     }
-    Ok(true)
+    Ok(PresetWriteOutcome::Applied)
 }
 
 fn introduce_unseen_presets(
@@ -1442,8 +1542,7 @@ fn introduce_unseen_presets(
     servers: &mut Servers,
     unseen: &[LaunchProfile],
     budget: &mut ImportBudget<'_>,
-    seeded_defaults: bool,
-) -> Result<PresetIntroSummary, SqlFailure> {
+) -> Result<PresetIntroOutcome, SqlFailure> {
     let mut summary = PresetIntroSummary {
         added: Vec::new(),
         skipped_collision: Vec::new(),
@@ -1451,56 +1550,93 @@ fn introduce_unseen_presets(
     };
     for preset in unseen {
         let key = preset.name.to_ascii_lowercase();
-        if seeded_defaults {
-            record_seen_preset(conn, &key, "seeded")
-                .map_err(|error| db_error(error, "recording a seeded shipped preset"))?;
-            continue;
-        }
         match preset_disposition(conn, servers, preset)? {
             PresetDisposition::Present => {
-                let _ = try_record_seen_preset(conn, &key, "present", budget)?;
+                if matches!(
+                    try_record_seen_preset(conn, &key, "present", budget)?,
+                    PresetWriteOutcome::DatabaseFull
+                ) {
+                    return Ok(PresetIntroOutcome::DatabaseFull);
+                }
             }
             PresetDisposition::Collision => {
-                let _ = try_record_seen_preset(conn, &key, "skipped-collision", budget)?;
+                if matches!(
+                    try_record_seen_preset(conn, &key, "skipped-collision", budget)?,
+                    PresetWriteOutcome::DatabaseFull
+                ) {
+                    return Ok(PresetIntroOutcome::DatabaseFull);
+                }
                 summary.skipped_collision.push(preset.name.clone());
             }
             PresetDisposition::Eligible => {
+                if conn.is_autocommit() {
+                    return Ok(PresetIntroOutcome::DatabaseFull);
+                }
                 let position = servers.servers.len();
                 conn.execute_batch("SAVEPOINT server_preset_add")
                     .map_err(|error| db_error(error, "starting shipped-preset savepoint"))?;
-                let inserted = if try_insert_single_profile(conn, position, preset, budget)? {
-                    match record_seen_preset(conn, &key, "introduced") {
-                        Ok(()) => budget.admits()?,
-                        Err(error) if is_sqlite_full(&error) => false,
-                        Err(error) => {
-                            let _ = conn.execute_batch(
-                                "ROLLBACK TO SAVEPOINT server_preset_add; \
-                                     RELEASE SAVEPOINT server_preset_add",
-                            );
-                            return Err(db_error(error, "recording an introduced shipped preset"));
+                let outcome = match try_insert_single_profile(conn, position, preset, budget)? {
+                    PresetWriteOutcome::Applied => {
+                        match record_seen_preset(conn, &key, "introduced") {
+                            Ok(()) if budget.admits()? => PresetWriteOutcome::Applied,
+                            Ok(()) => PresetWriteOutcome::BudgetExceeded,
+                            Err(error) if is_sqlite_full(&error) => {
+                                PresetWriteOutcome::DatabaseFull
+                            }
+                            Err(error) => {
+                                let _ = rollback_savepoint(
+                                    conn,
+                                    "server_preset_add",
+                                    "rolling back shipped-preset savepoint",
+                                );
+                                return Err(db_error(
+                                    error,
+                                    "recording an introduced shipped preset",
+                                ));
+                            }
                         }
                     }
-                } else {
-                    false
+                    other => other,
                 };
-                if inserted {
-                    conn.execute_batch("RELEASE SAVEPOINT server_preset_add")
-                        .map_err(|error| db_error(error, "releasing shipped-preset savepoint"))?;
-                    servers.servers.push(preset.clone());
-                    summary.added.push(preset.name.clone());
-                } else {
-                    conn.execute_batch(
-                        "ROLLBACK TO SAVEPOINT server_preset_add; \
-                         RELEASE SAVEPOINT server_preset_add",
-                    )
-                    .map_err(|error| db_error(error, "rolling back shipped-preset savepoint"))?;
-                    let _ = try_record_seen_preset(conn, &key, "skipped-capacity", budget)?;
-                    summary.skipped_capacity.push(preset.name.clone());
+                match outcome {
+                    PresetWriteOutcome::Applied => {
+                        match conn.execute_batch("RELEASE SAVEPOINT server_preset_add") {
+                            Ok(()) => {
+                                servers.servers.push(preset.clone());
+                                summary.added.push(preset.name.clone());
+                            }
+                            Err(error) if is_sqlite_full(&error) => {
+                                return Ok(PresetIntroOutcome::DatabaseFull);
+                            }
+                            Err(error) => {
+                                return Err(db_error(error, "releasing shipped-preset savepoint"));
+                            }
+                        }
+                    }
+                    PresetWriteOutcome::BudgetExceeded => {
+                        rollback_savepoint(
+                            conn,
+                            "server_preset_add",
+                            "rolling back shipped-preset savepoint",
+                        )?;
+                        if matches!(
+                            try_record_seen_preset(conn, &key, "skipped-capacity", budget)?,
+                            PresetWriteOutcome::DatabaseFull
+                        ) {
+                            return Ok(PresetIntroOutcome::DatabaseFull);
+                        }
+                        summary.skipped_capacity.push(preset.name.clone());
+                    }
+                    PresetWriteOutcome::DatabaseFull => {
+                        // SQLite already rolled back the outer transaction and closed all
+                        // savepoints on SQLITE_FULL; never execute ROLLBACK TO SAVEPOINT here.
+                        return Ok(PresetIntroOutcome::DatabaseFull);
+                    }
                 }
             }
         }
     }
-    Ok(summary)
+    Ok(PresetIntroOutcome::Completed(summary))
 }
 
 struct ImportBudget<'conn> {
