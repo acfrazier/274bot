@@ -322,8 +322,8 @@ fn t44_panel_focus_wake_live() {
     .unwrap();
     let profiles = frontend_core::live::LiveProfiles::mint(2);
     let names = profiles.names().to_vec();
-    let vault = profiles.panel_vault(274_000_001, true);
-    let mut session = Session::with_instance(frontend_core::launch::InstancePermit::skip());
+    let mut session = Session::with_instance(frontend_core::launch::InstancePermit::skip())
+        .expect("initialize isolated panel session");
     session
         .configure_profile(frontend_core::launch::ProfileArgs::from_host(
             host_play::ProfileOptions {
@@ -339,6 +339,9 @@ fn t44_panel_focus_wake_live() {
             },
         ))
         .unwrap();
+    let vault = profiles
+        .panel_vault(&session.core, "local-289", 274_000_001, true)
+        .expect("create paired panel live vault");
     assert!(
         session.unlock_at(&vault, profiles.passphrase()),
         "{:?}",

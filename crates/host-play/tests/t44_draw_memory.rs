@@ -94,7 +94,7 @@ use host_play::{
     SharedClientTemplate, SlotArm, WalkArm, WalkArms,
 };
 use nav_planner::bank_fetch::BankRows;
-use nav_planner::map::identity::Digest;
+use nav_planner::contract::PackId;
 use nav_planner::router::{FindOptions, Leg, Route};
 use nav_planner::tile::Tile;
 use nav_planner::transport::DoorDir;
@@ -1354,7 +1354,7 @@ fn capture_sample(
         &observations,
     );
     let (allocation_calls, allocated_bytes, live_bytes) = rust_allocator_counts();
-    let v8_rows = script_js::memory_profile::snapshots();
+    let v8_rows = script_js::runtime::memory_profile::snapshots();
     let sample = json!({
         "phase": phase,
         "phase_sample": sample_index,
@@ -1911,7 +1911,7 @@ fn t44_cpu_draw_memory_ab() {
         ..ProfileOptions::default()
     };
     let bound = options
-        .resolve(None)
+        .resolve_preset(None)
         .expect("resolve local Engine A profile")
         .bind_runtime()
         .expect("bind local Engine A profile");
@@ -2220,7 +2220,7 @@ fn t44_gpu_retained_live() {
         nav_pack: Some(required("NAV_PACK").into()),
         ..ProfileOptions::default()
     }
-    .resolve(None)
+    .resolve_preset(None)
     .unwrap()
     .bind_runtime()
     .unwrap();
@@ -2786,7 +2786,7 @@ fn drive_region_client(
     trace: &Arc<Mutex<RegionTrace>>,
     route_requested: &AtomicBool,
     world: &nav_planner::world::NavWorld,
-    nav_digest: Digest,
+    nav_pack_id: PackId,
 ) {
     client.set_draw(true);
     let mut run = region.lock().unwrap();
@@ -2836,7 +2836,7 @@ fn drive_region_client(
     {
         let context = MapContext {
             focus: Some(FocusToken::capture(&SlotArm::new(1, false))),
-            nav: nav_digest,
+            nav: nav_pack_id,
             overlay: None,
             generation: 1,
         };
@@ -2857,16 +2857,18 @@ fn drive_region_client(
             }
         };
         let state = WorldState::from_snapshot(&run.snapshot);
+        let danger_decision =
+            host_play::WalkGlobals::default().manual_decision(command.options().zones.is_all());
         let admission = host_play::admission::Admission::manual(
-            command.options(),
+            danger_decision,
             host_play::admission::capture(
                 &run.snapshot,
                 state.map_members,
-                Default::default(),
+                None,
                 false,
+                Some(world),
             ),
             0,
-            host_play::WalkGlobals::default(),
         );
         let route = match command.walk_on(
             world,
@@ -3232,19 +3234,13 @@ fn real_region_crossing_draws_loading_splash_and_current_overlays() {
         ..ProfileOptions::default()
     };
     let profile = options
-        .resolve(None)
+        .resolve_preset(None)
         .expect("resolve local Engine L profile")
         .bind_runtime()
         .expect("bind local Engine L profile");
     let template = SharedClientTemplate::load(Arc::clone(&profile)).expect("load real profile");
     let world = template.world().expect("load the profile's real nav pack");
-    let nav_digest = Digest::from_hex(
-        &profile
-            .nav_identity()
-            .expect("profile nav identity")
-            .nav_sha256,
-    )
-    .expect("parse profile nav digest");
+    let nav_pack_id = profile.nav_pack_id().expect("profile nav pack identity");
 
     let name = mint_live_names(1).pop().expect("one account name");
     let input = SlotInput::new();
@@ -3284,7 +3280,7 @@ fn real_region_crossing_draws_loading_splash_and_current_overlays() {
                     &frame_trace,
                     &frame_route_requested,
                     &frame_world,
-                    nav_digest,
+                    nav_pack_id,
                 );
             }
         },

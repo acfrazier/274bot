@@ -64,7 +64,7 @@ pub(crate) fn recording_exit_with_retired_play(record: crate::headed_record::Hea
         dear_imgui_rs::FramePrepareOptions::new([800.0, 600.0], 1.0 / 60.0).renderer_has_textures(),
     );
     let _ui = ctx.frame();
-    let failure = std::sync::Mutex::new(None);
+    let failure = frontend_core::lock_order::Mutex::new(None);
     assert!(
         super::frame_pumps(&mut state, &failure),
         "a completed recorder must end the UI run after Play retirement"
@@ -3905,7 +3905,7 @@ fn typed_capture_refusals_fail_terminal_pair_and_soak_drains_without_waiting() {
     assert!(!live.passed);
 
     let session = crate::session::Session::new();
-    let shots = std::sync::Mutex::new(shots);
+    let shots = frontend_core::lock_order::Mutex::new(shots);
     for final_capture in [false, true] {
         live.soak_capture = if final_capture {
             SoakCapture::Final {

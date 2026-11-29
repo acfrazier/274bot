@@ -494,6 +494,63 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 
 ### Panel and terminal app
 
+- The panel can show persistent render fault notices and clear a selected
+  notice after its scene pass releases the renderer. A notice cannot hide a
+  scene pass that still owns the renderer. Experimental fair-render builds
+  also keep simulation and overlays running while another view builds 3D.
+  Normal builds retain the existing rendering policy pending qualification.
+- Experimental fair-render builds redraw loading overlays over the retained
+  scene on CPU as well as GPU. CPU views reuse one clean scene image instead
+  of allocating a new copy each paint. Configured scene and capture limits
+  refuse work before oversized allocations. Actor-tagged screenshots keep the
+  selected image and its snapshot together across later paints. PNG and JSON
+  saving runs on the evidence writer instead of the UI thread. Capture queues
+  and recording sidecars have bounded memory, and recording shutdown does not
+  join the encoder on the UI thread. A sleeping experimental panel wakes for
+  recording frames and encoder shutdown. These paths remain opt-in pending qualification.
+- Diagnostic and test-hook builds request an initial redraw on the first frame.
+  This lets deferred startup advance without user input. Diagnostic builds
+  also use the redraw to advance benchmark samples. The headed GPU context
+  shares its process budget with its views, so configured GPU views do not
+  fall back to CPU because the context started before the first view. Completed
+  diagnostic benchmarks keep polling recorder shutdown after their Play
+  workers retire. A finished video can then close the panel normally.
+- GPU scene vertices use one third less memory without changing their image.
+  The renderer keeps the existing CPU clipping and drawing order. GPU views
+  share one scene vertex buffer, capped at 128 MiB per process. The last GPU
+  view releases that buffer and its budget charge. A larger frame reports a
+  resource fault and keeps the last completed image. Navigation debug paint
+  follows the focused GPU view and releases its storage on focus loss.
+- Diagnostic render builds can measure grant delivery, skipped due
+  opportunities and retained GPU copies without deterministic test controls.
+  The panel benchmark uses the same explicit inputs before workers start.
+  Its receipts include actual mailbox, applied-focus and wake-channel samples.
+  Readback and recorder completion observations remain separate from CPU
+  command submission timings.
+  Explicit byte-budget owners use the same real, thread-bound scope in all
+  builds; only their process configuration is still opt-in.
+  The content census records source hashes, compiled alignments and byte ceilings.
+  It separates the shared vertex cap from its replacement charge.
+  The diagnostic mailbox accounts for its added latency, skip and focus scalars.
+  These calibration paths do not activate fairness in normal builds.
+- Diagnostic render builds now identify the one native pump, separate main
+  view and docked-rail paints, exact recorder queue and drain transitions,
+  retained-frame lifetimes, and real byte-budget refusals. Byte-budget logging
+  preserves refusal-before-allocation behavior. Head samples also count actual
+  CPU scene rebuilds. These observations do not add a window, change normal
+  rendering, or activate the experimental policy.
+- Memory-only render diagnostics report native allocator statistics separately
+  from requested Rust bytes, V8 heaps and logical GPU storage. Native allocator
+  values can overlap those domains and are not an RSS total.
+  Linux samples accept complete `malloc_info` output with or without the
+  removed fastbin totals; an absent fastbin total is JSON null.
+  Partial or mixed schemas still return no sample. A common
+  drawing-memory case selector records the same owner fields on both comparison
+  sources without replacing either renderer or changing the timing binaries.
+  Its full and focus1 memory phases use the shared cadence input.
+  Architecture ownership now includes the memory case and process budget
+  regression sources. The memory sample fixture includes the optional fastbin field.
+
 - The terminal app can skip the tutorial: on a Local profile, the Overview
   shows **[Skip tutorial k]** for a focused bot that is still in the
   tutorial, as the panel shows **TutSkip**. Both send `setvar tutorial 1000`
@@ -799,6 +856,11 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   as before.
 
 ### Fixed during development
+
+- GPU frames with an out-of-range vertex now report a resource fault in release
+  builds instead of wrapping the coordinate. The renderer keeps the last good
+  image. Resource faults log once per view until a successful scene clears the
+  fault. A later fault logs again, with or without the experimental fair-render gate.
 
 #### Survival
 
@@ -2412,65 +2474,6 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 - Compat loading now provides every named selected object row to the adapter.
 - Paint wrapping now indents only continuation lines.
 
-### Panel and terminal app
-
-- The panel can show persistent render fault notices and clear a selected
-  notice after its scene pass releases the renderer. A notice cannot hide a
-  scene pass that still owns the renderer. Experimental fair-render builds
-  also keep simulation and overlays running while another view builds 3D.
-  Normal builds retain the existing rendering policy pending qualification.
-- Experimental fair-render builds redraw loading overlays over the retained
-  scene on CPU as well as GPU. CPU views reuse one clean scene image instead
-  of allocating a new copy each paint. Configured scene and capture limits
-  refuse work before oversized allocations. Actor-tagged screenshots keep the
-  selected image and its snapshot together across later paints. PNG and JSON
-  saving runs on the evidence writer instead of the UI thread. Capture queues
-  and recording sidecars have bounded memory, and recording shutdown does not
-  join the encoder on the UI thread. A sleeping experimental panel wakes for
-  recording frames and encoder shutdown. These paths remain opt-in pending qualification.
-- Diagnostic and test-hook builds request an initial redraw on the first frame.
-  This lets deferred startup advance without user input. Diagnostic builds
-  also use the redraw to advance benchmark samples. The headed GPU context
-  shares its process budget with its views, so configured GPU views do not
-  fall back to CPU because the context started before the first view. Completed
-  diagnostic benchmarks keep polling recorder shutdown after their Play
-  workers retire. A finished video can then close the panel normally.
-- GPU scene vertices use one third less memory without changing their image.
-  The renderer keeps the existing CPU clipping and drawing order. GPU views
-  share one scene vertex buffer, capped at 128 MiB per process. The last GPU
-  view releases that buffer and its budget charge. A larger frame reports a
-  resource fault and keeps the last completed image. Navigation debug paint
-  follows the focused GPU view and releases its storage on focus loss.
-- Diagnostic render builds can measure grant delivery, skipped due
-  opportunities and retained GPU copies without deterministic test controls.
-  The panel benchmark uses the same explicit inputs before workers start.
-  Its receipts include actual mailbox, applied-focus and wake-channel samples.
-  Readback and recorder completion observations remain separate from CPU
-  command submission timings.
-  Explicit byte-budget owners use the same real, thread-bound scope in all
-  builds; only their process configuration is still opt-in.
-  The content census records source hashes, compiled alignments and byte ceilings.
-  It separates the shared vertex cap from its replacement charge.
-  The diagnostic mailbox accounts for its added latency, skip and focus scalars.
-  These calibration paths do not activate fairness in normal builds.
-- Diagnostic render builds now identify the one native pump, separate main
-  view and docked-rail paints, exact recorder queue and drain transitions,
-  retained-frame lifetimes, and real byte-budget refusals. Byte-budget logging
-  preserves refusal-before-allocation behavior. Head samples also count actual
-  CPU scene rebuilds. These observations do not add a window, change normal
-  rendering, or activate the experimental policy.
-- Memory-only render diagnostics report native allocator statistics separately
-  from requested Rust bytes, V8 heaps and logical GPU storage. Native allocator
-  values can overlap those domains and are not an RSS total.
-  Linux samples accept complete `malloc_info` output with or without the
-  removed fastbin totals; an absent fastbin total is JSON null.
-  Partial or mixed schemas still return no sample. A common
-  drawing-memory case selector records the same owner fields on both comparison
-  sources without replacing either renderer or changing the timing binaries.
-  Its full and focus1 memory phases use the shared cadence input.
-  Architecture ownership now includes the memory case and process budget
-  regression sources. The memory sample fixture includes the optional fastbin field.
-
 ## [0.2.8] — 2026-10-29 — Beta 2
 
 ### Panel and terminal app
@@ -2855,10 +2858,6 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 
 ### Fixed during development
 
-- GPU frames with an out-of-range vertex now report a resource fault in release
-  builds instead of wrapping the coordinate. The renderer keeps the last good
-  image. Resource faults log once per view until a successful scene clears the
-  fault. A later fault logs again, with or without the experimental fair-render gate.
 - Startup waits for saved preferences before it chooses and loads a profile.
   Saving a new profile during that wait keeps the terminal app's original boot
   load and login. Renaming the boot profile keeps its pending load attached to

@@ -264,7 +264,7 @@ fn sample(
         "rust_allocator": { "allocation_calls": before.0, "allocated_bytes": before.1, "live_bytes": before.2 },
         "native_allocator": native,
         "logical_gpu": { "buffers": gpu.buffers, "textures": gpu.textures },
-        "v8_domains": script_js::memory_profile::snapshots(),
+        "v8_domains": script_js::runtime::memory_profile::snapshots(),
         "heads": rows,
     });
     let owned = rust_allocator_counts();
@@ -321,6 +321,8 @@ fn diagnostic_allocations_without_drawing() {
     let before = rust_allocator_counts();
     let control = Control::new();
     draw_memory_case::install(&control);
+    // Include a lazy first-lock platform mutex allocation in the cold owned sample.
+    assert!(control.latest().is_none());
     let allocated = rust_allocator_counts();
     for _ in 0..100 {
         draw_memory_case::install(&control);
@@ -410,7 +412,7 @@ fn t44_cpu_draw_memory_ab() {
         ..ProfileOptions::default()
     };
     let bound = options
-        .resolve(None)
+        .resolve_preset(None)
         .expect("resolve Engine L profile")
         .bind_runtime()
         .expect("bind Engine L profile");

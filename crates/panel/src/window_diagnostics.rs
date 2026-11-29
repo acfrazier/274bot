@@ -489,6 +489,7 @@ impl WindowDiagnostics {
 pub(super) fn error_kind(error: &PanelError) -> &'static str {
     match error {
         PanelError::ServerProfile(_) => "server_profile",
+        PanelError::StateRootLock(_) => "state_root_lock",
         PanelError::WindowCreation(_) => "native_window_creation",
         PanelError::SurfaceCreation(_) => "surface_creation",
         PanelError::AdapterUnavailable(_) => "adapter_unavailable",

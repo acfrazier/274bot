@@ -5046,7 +5046,18 @@ export default class Thiever extends LoopingBot {
         std::env::set_var("BOT_MEMORY_RASTER_PLAN", "gpu,cpu,cpu");
         let mut run = Run::prepare_unseeded(unit_config(3, Workload::Idle), "panel").unwrap();
         let dir = run.vault.parent().unwrap().to_owned();
-        let vault = vault::Vault::unlock(&run.vault, &run.pass).unwrap();
+        let state = crate::local_state::LocalStateService::open_process(
+            crate::local_state::StateRoot::new(dir.join("state")),
+        );
+        let target = crate::profile_vault::VaultTarget::new("memory-profile", &run.vault).unwrap();
+        let vault = crate::profile_vault::unlock(
+            &state,
+            &target,
+            &run.pass,
+            &crate::profile_vault::UnlockDecisions::default(),
+            false,
+        )
+        .unwrap();
         for (name, expected) in run.names.iter().zip([
             vault::RasterMode::Gpu,
             vault::RasterMode::Cpu,
@@ -5072,6 +5083,7 @@ export default class Thiever extends LoopingBot {
         );
         drop(run);
         drop(vault);
+        drop(state);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

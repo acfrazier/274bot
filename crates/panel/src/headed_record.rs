@@ -4590,7 +4590,7 @@ mod tests {
                     assert!(finished["lifetime_ns"].is_null());
                     assert!(finished["queue_occupancy"].is_null());
                 }
-                let failure = Mutex::new(None);
+                let failure = frontend_core::lock_order::Mutex::new(None);
                 assert!(crate::app::finish_recording_for_exit(&mut record, &failure));
                 assert!(failure
                     .lock()
@@ -4730,7 +4730,7 @@ mod tests {
                         record.is_finalizing(),
                         "timed-out writer remains quarantined while the FIFO is blocked"
                     );
-                    let failure = Mutex::new(None);
+                    let failure = frontend_core::lock_order::Mutex::new(None);
                     assert!(crate::app::finish_recording_for_exit(&mut record, &failure));
                     assert!(failure
                         .lock()
