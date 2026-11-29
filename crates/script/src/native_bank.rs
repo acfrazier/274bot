@@ -308,12 +308,16 @@ pub struct BankPickReceipt {
 ///
 /// Bank placements come from the selected bank roster. Shop rows come from
 /// pinned `keepers.npc` config/`owned_shop` joins and selected NPC placements.
+/// Ground rows are the selected `OBJ` rows of the revision's map files.
 #[derive(Debug, Clone)]
 pub enum ServiceFacts {
     /// The existing selected-content named-bank roster.
     Bank(Arc<NamedBankFacts>),
     /// Pinned keeper placements with access rings resolved once at world bind.
     ShopKeeper(Arc<api::service_pick::ShopKeeperFacts>),
+    /// Ground rows are `data.obj_spawns()`. The host owns their stand tiles,
+    /// which it resolves once for each loaded world on the first ground pick.
+    GroundSpawn(Arc<api::game_data::SelectedGameData>),
 }
 
 impl ServiceFacts {
@@ -322,6 +326,7 @@ impl ServiceFacts {
         match self {
             Self::Bank(_) => api::service_pick::ServiceKind::Bank,
             Self::ShopKeeper(_) => api::service_pick::ServiceKind::ShopKeeper,
+            Self::GroundSpawn(_) => api::service_pick::ServiceKind::GroundSpawn,
         }
     }
 }

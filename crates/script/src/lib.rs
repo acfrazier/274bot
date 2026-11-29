@@ -67,6 +67,7 @@ pub mod ranged;
 /// Walking-depth helpers over the posted reach view.
 pub mod reach_route;
 pub mod registry;
+pub(crate) mod source_pick;
 
 pub mod settings_store;
 pub mod shop_open;

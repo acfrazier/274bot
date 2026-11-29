@@ -40,6 +40,7 @@ fn need(item: i32, minimum: i32, presence: Presence) -> Need {
         kind: NeedKind::Required,
         sources: SourceSet::PACK | SourceSet::WORN | SourceSet::BANK,
         alternatives: Arc::from([]),
+        fetch: Default::default(),
     }
 }
 

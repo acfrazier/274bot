@@ -793,6 +793,7 @@ impl AcquireShopScript {
                     kind: NeedKind::Required,
                     sources: SourceSet::PACK | SourceSet::SHOP,
                     alternatives: Arc::<[i32]>::from([]),
+                    fetch: Default::default(),
                 };
                 (
                     vec![need(KNIFE_TARGET)],
@@ -817,6 +818,7 @@ impl AcquireShopScript {
                         kind: NeedKind::Required,
                         sources: SourceSet::PACK | SourceSet::SHOP,
                         alternatives: Arc::<[i32]>::from([]),
+                        fetch: Default::default(),
                     },
                     Need {
                         item: self.fixture.bait.id,
@@ -827,6 +829,7 @@ impl AcquireShopScript {
                         kind: NeedKind::Required,
                         sources: SourceSet::PACK | SourceSet::SHOP,
                         alternatives: Arc::<[i32]>::from([]),
+                        fetch: Default::default(),
                     },
                 ],
                 vec![

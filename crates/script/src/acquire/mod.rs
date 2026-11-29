@@ -79,6 +79,14 @@ impl std::ops::BitOr for SourceSet {
     }
 }
 
+/// Fetch-order policy for one need. Bit `i` marks `alternatives[i]` as a
+/// fallback tier; owned-item checks continue to use the original preference
+/// order.
+#[derive(Debug, Clone, Default)]
+pub struct FetchOptions {
+    pub tried_last: u16,
+}
+
 #[derive(Debug, Clone)]
 pub struct Need {
     pub item: i32,
@@ -92,6 +100,9 @@ pub struct Need {
     pub sources: SourceSet,
     /// Acceptable ids in preference order. Empty means the exact item only.
     pub alternatives: Arc<[i32]>,
+    /// Fetch policy. This does not change which acceptable item already meets
+    /// the need.
+    pub fetch: FetchOptions,
 }
 
 pub enum DepositSpec {

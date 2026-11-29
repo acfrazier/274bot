@@ -1605,7 +1605,7 @@ mod bank_pick_capture {
     use nav_planner::router::{SearchCursor, SearchPreflight, SearchRequest, SearchRequestShape};
     use std::fmt::Debug;
     use std::num::NonZeroU64;
-    use std::sync::mpsc;
+    use std::sync::{mpsc, Mutex};
     use std::time::{Duration, Instant};
 
     use super::super::harness::request;
@@ -3795,7 +3795,7 @@ mod bank_pick_capture {
         exclusions: Option<Arc<super::super::super::script_nav::ScriptRouteExclusions>>,
         options: FindOptions,
     ) -> (Arc<BankPickRequest>, super::super::CooperativeBankPickJob) {
-        let candidates =
+        let (candidates, service_rows) =
             super::super::service_candidates(world, &input.request).expect("eligible service rows");
         let state = super::super::super::script_nav::patch_route_coin_reserve(
             Arc::new(state),
@@ -3811,6 +3811,7 @@ mod bank_pick_capture {
             state,
             candidates.order,
             candidates.target_count,
+            service_rows,
             super::super::service_pick_context(input),
             exclusions,
         );
@@ -3927,7 +3928,7 @@ mod bank_pick_capture {
             );
         });
         assert_eq!(order_allocation.count_total, 1, "one ordered candidate Vec");
-        let candidates = candidates.unwrap();
+        let (candidates, service_rows) = candidates.unwrap();
         assert_eq!(candidates.order.len(), 71);
         assert_eq!(
             candidates
@@ -3953,6 +3954,7 @@ mod bank_pick_capture {
             Arc::new(WorldState::empty()),
             candidates.order,
             candidates.target_count,
+            service_rows,
             super::super::service_pick_context(input),
             None,
         );
@@ -4171,6 +4173,413 @@ mod bank_pick_capture {
         };
         assert_eq!(unresolved.as_ref(), std::slice::from_ref(&gate));
         assert!(matches!(gate, QuestGate::Window(_)));
+        slot.stop();
+    }
+
+    fn ground_data() -> Arc<api::game_data::SelectedGameData> {
+        api::game_data::for_revision(api::selected::ClientRevision::R289)
+            .expect("selected 289 content")
+    }
+
+    fn ground_request(
+        eligible: &[u16],
+        from: WorldTile,
+    ) -> script::native_bank::ServicePickRequest {
+        script::native_bank::ServicePickRequest {
+            kind: api::service_pick::ServiceKind::GroundSpawn,
+            from,
+            options: script::native::WalkOptions::default(),
+            facts: script::native_bank::ServiceFacts::GroundSpawn(ground_data()),
+            eligible: Arc::from(eligible),
+            prefer_order: true,
+        }
+    }
+
+    /// Stand rows of the shape `resolve_ground_stands` gives: `(stands, unknown)` per row.
+    fn injected_stands(
+        cap: usize,
+        rows: &[(&[WorldTile], bool)],
+    ) -> nav_planner::service_pick::RowStands {
+        let mut builder = nav_planner::service_pick::RowStandsBuilder::new(rows.len(), cap);
+        for &(stands, unknown) in rows {
+            builder.push_row(stands.iter().copied(), unknown);
+        }
+        builder.finish()
+    }
+
+    /// One ground pick over injected stand rows, run to its outcome. The
+    /// stand rows replace what the host resolves from the world's collision.
+    fn ground_outcome(
+        world: &Arc<NavWorld>,
+        stands: nav_planner::service_pick::RowStands,
+        eligible: &[u16],
+        from: WorldTile,
+    ) -> script::native_bank::ServicePickOutcome {
+        let (mut slot, input) = native_service_input(ground_request(eligible, from));
+        let mut order = Vec::new();
+        let (target_count, unjudged) =
+            super::super::ground_candidates(&stands, eligible, &mut order)
+                .expect("eligible rows inside the stand pool");
+        let outcome = if order.is_empty() || target_count == 0 {
+            super::super::no_target_outcome(unjudged)
+        } else {
+            let request = super::super::make_service_pick_request(
+                input.authority.request_id().get(),
+                nav_planner::producer::lease(world).unwrap(),
+                None,
+                from,
+                FindOptions::default(),
+                Arc::new(WorldState::empty()),
+                order,
+                target_count,
+                super::super::ServiceRows {
+                    unjudged,
+                    ground_stands: Some(Arc::new(stands)),
+                },
+                super::super::service_pick_context(input),
+                None,
+            );
+            let (work_input, preflights) = request
+                .work_input(1, false, "test")
+                .expect("service route and bounded diagnosis preflight");
+            let job = BankPickJob {
+                generation: 1,
+                request,
+                deadline: None,
+            };
+            let worker = super::super::CooperativeBankPickJob::new(job, work_input, preflights);
+            finish_service_worker(worker)
+                .service_outcome
+                .expect("a service pick settles with a typed outcome")
+        };
+        slot.stop();
+        outcome
+    }
+
+    #[test]
+    fn service_pick_counts_unjudged_rows() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        use script::native_bank::ServicePickOutcome;
+        // The 16 by 16 world holds none of the real map tiles, so every
+        // ground row reads as outside the bake: its coverage is unknown.
+        let selected_world = Some(world(false));
+        let data = ground_data();
+        let knife = data.item_by_alias("knife").unwrap().id;
+        let rows: Vec<u16> = api::service_pick::ground_rows_for(&data, knife, true)
+            .map(|(index, _)| index)
+            .collect();
+        for (eligible, expected) in [
+            (
+                &rows[..1],
+                ServicePickOutcome::NoPath {
+                    unresolved: None,
+                    unjudged: 1,
+                },
+            ),
+            (
+                &rows[..3],
+                ServicePickOutcome::NoPath {
+                    unresolved: None,
+                    unjudged: 3,
+                },
+            ),
+        ] {
+            let navs = Arc::new(Mutex::new(HashMap::<String, crate::NavBot>::new()));
+            let (mut slot, input) = native_service_input(ground_request(eligible, tile(1, 1)));
+            super::super::queue_native_service_pick_scoped(
+                &navs,
+                "test",
+                scope(),
+                &selected_world,
+                Some(&Arc::new(WorldState::empty())),
+                &GameSnapshot::new(),
+                input,
+            );
+            let outcome = navs
+                .lock()
+                .unwrap()
+                .get_mut("test")
+                .unwrap()
+                .bank_pick
+                .take_service_receipt()
+                .expect("unjudged rows settle inline")
+                .1
+                .outcome;
+            assert_eq!(outcome, expected, "{} eligible rows", eligible.len());
+            slot.stop();
+        }
+        let outside = u16::try_from(data.obj_spawns().len()).unwrap();
+        let navs = Arc::new(Mutex::new(HashMap::<String, crate::NavBot>::new()));
+        let (mut slot, input) = native_service_input(ground_request(&[outside], tile(1, 1)));
+        super::super::queue_native_service_pick_scoped(
+            &navs,
+            "test",
+            scope(),
+            &selected_world,
+            Some(&Arc::new(WorldState::empty())),
+            &GameSnapshot::new(),
+            input,
+        );
+        let receipt = navs
+            .lock()
+            .unwrap()
+            .get_mut("test")
+            .unwrap()
+            .bank_pick
+            .take_service_receipt()
+            .expect("a row that the table lacks settles inline")
+            .1;
+        assert_eq!(receipt.outcome, ServicePickOutcome::NotSettled);
+        slot.stop();
+    }
+
+    #[test]
+    fn a_later_ground_row_routes_while_the_first_does_not() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        use script::native_bank::ServicePickOutcome;
+        // The wall at x = 6 cuts the 16 by 16 world in two: row 0 lies behind it.
+        let world = world(true);
+        let behind = [tile(10, 2)];
+        let near = [tile(3, 1)];
+        let far = [tile(3, 12)];
+        let rows: [(&[WorldTile], bool); 3] = [(&behind, false), (&near, false), (&far, false)];
+        let from = tile(1, 1);
+        assert_eq!(
+            ground_outcome(&world, injected_stands(4, &rows), &[0, 2], from),
+            ServicePickOutcome::Routed {
+                index: 2,
+                access_tile: tile(3, 12),
+                cost: api::service_pick::RouteCost::from_half_ticks(11),
+                coins_spent: 0,
+                unjudged: 0,
+            },
+            "the later row routes and the first does not"
+        );
+        assert_eq!(
+            ground_outcome(&world, injected_stands(4, &rows), &[0, 1, 2], from),
+            ServicePickOutcome::Routed {
+                index: 1,
+                access_tile: tile(3, 1),
+                cost: api::service_pick::RouteCost::from_half_ticks(2),
+                coins_spent: 0,
+                unjudged: 0,
+            },
+            "the cheapest of the routed rows wins, in any index order"
+        );
+        assert_eq!(
+            ground_outcome(&world, injected_stands(4, &rows), &[0], from),
+            ServicePickOutcome::NoPath {
+                unresolved: None,
+                unjudged: 0,
+            },
+            "every row judged and none routes: the absence is proven"
+        );
+    }
+
+    /// Amendment A5: stands that a row cap drops are unjudged coverage.
+    #[test]
+    fn only_the_ninth_stand_routes_so_the_pick_is_unjudged_not_unreachable() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        use nav_planner::service_pick::{StandCoverage, SITE_ROW_STANDS};
+        use script::native_bank::ServicePickOutcome;
+        let world = world(true);
+        let from = tile(1, 1);
+        let behind: Vec<WorldTile> = (0..9).map(|z| tile(10, z)).collect();
+        let mut stands = behind.clone();
+        stands[8] = tile(3, 5);
+        let kept = injected_stands(SITE_ROW_STANDS, &[(&stands, false)]);
+        assert_eq!(
+            kept.access(0),
+            &stands[..8],
+            "only the first eight are kept"
+        );
+        assert_eq!(kept.coverage(0), StandCoverage::Unknown);
+        assert_eq!(
+            ground_outcome(&world, kept, &[0], from),
+            ServicePickOutcome::NoPath {
+                unresolved: None,
+                unjudged: 1,
+            },
+            "the eight kept stands do not route, and the ninth, which does, was dropped"
+        );
+        // The same row with all nine kept proves the route.
+        let exact = injected_stands(9, &[(&stands, false)]);
+        assert_eq!(exact.coverage(0), StandCoverage::Complete);
+        assert_eq!(
+            ground_outcome(&world, exact, &[0], from),
+            ServicePickOutcome::Routed {
+                index: 0,
+                access_tile: tile(3, 5),
+                cost: api::service_pick::RouteCost::from_half_ticks(4),
+                coins_spent: 0,
+                unjudged: 0,
+            }
+        );
+        // Eight stands that all fail are a proof only while none was dropped.
+        let eight = injected_stands(SITE_ROW_STANDS, &[(&behind[..8], false)]);
+        assert_eq!(eight.coverage(0), StandCoverage::Complete);
+        assert_eq!(
+            ground_outcome(&world, eight, &[0], from),
+            ServicePickOutcome::NoPath {
+                unresolved: None,
+                unjudged: 0,
+            }
+        );
+        // A kept stand that routes still carries the unjudged count, so the
+        // result is at most the best known one.
+        let mut routed = stands.clone();
+        routed[0] = tile(3, 1);
+        let kept = injected_stands(SITE_ROW_STANDS, &[(&routed, false)]);
+        assert_eq!(
+            ground_outcome(&world, kept, &[0], from),
+            ServicePickOutcome::Routed {
+                index: 0,
+                access_tile: tile(3, 1),
+                cost: api::service_pick::RouteCost::from_half_ticks(2),
+                coins_spent: 0,
+                unjudged: 1,
+            }
+        );
+    }
+
+    /// All 20 usable pickaxe rows on the real 289 pack; the broken adamant is not a tool.
+    #[test]
+    fn ground_pick_on_the_real_pack_shares_one_pool_and_allocates_only_order_and_targets() {
+        let Some(pack) = api::test_support::local_asset_path(
+            "NAV_PACK",
+            "",
+            "reviewed real 289 navpack for ground picks",
+        ) else {
+            return;
+        };
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let world = Arc::new(NavWorld::load_pack(&pack).unwrap());
+        let data = ground_data();
+        let pickaxes = |members_world: bool| -> Vec<u16> {
+            [
+                "bronze_pickaxe",
+                "iron_pickaxe",
+                "steel_pickaxe",
+                "adamant_pickaxe",
+            ]
+            .iter()
+            .flat_map(|alias| {
+                let item = data.item_by_alias(alias).unwrap().id;
+                api::service_pick::ground_rows_for(&data, item, members_world)
+                    .map(|(index, _)| index)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+        };
+        let members = pickaxes(true);
+        let free = pickaxes(false);
+        assert_eq!((members.len(), free.len()), (20, 5));
+        let lumbridge = WorldTile {
+            x: 3222,
+            z: 3218,
+            level: 0,
+        };
+        let (mut slot, input) = native_service_input(ground_request(&members, lumbridge));
+
+        let started = std::time::Instant::now();
+        let (first, first_rows) =
+            super::super::service_candidates(&world, &input.request).expect("ground rows");
+        let built = started.elapsed();
+        let pool = first_rows.ground_stands.clone().expect("the shared pool");
+        eprintln!(
+            "ground stands: first pick built {} rows, {} stand tiles, {} B heap in {built:?}; {} of 20 usable pickaxe rows give targets ({} targets), unjudged {}",
+            pool.rows(),
+            pool.stands(),
+            pool.heap_bytes(),
+            first.order.len(),
+            first.target_count,
+            first_rows.unjudged,
+        );
+        assert_eq!(
+            first.order.len(),
+            20,
+            "every usable pickaxe row has a stand"
+        );
+        assert_eq!(first_rows.unjudged, 0, "the real bake covers every row");
+
+        let mut second = None;
+        let order_allocation = allocation_counter::measure(|| {
+            second = Some(
+                super::super::service_candidates(&world, &input.request).expect("ground rows"),
+            );
+        });
+        assert_eq!(order_allocation.count_total, 1, "one ordered candidate Vec");
+        let (second, second_rows) = second.unwrap();
+        assert!(
+            Arc::ptr_eq(&pool, second_rows.ground_stands.as_ref().unwrap()),
+            "two picks borrow one pool"
+        );
+        assert_eq!(second.target_count, first.target_count);
+
+        let (request, mut worker) = service_worker(
+            &world,
+            input,
+            WorldState::default().with_map_members(true),
+            1,
+            None,
+        );
+        let target_allocation = allocation_counter::measure(|| {
+            worker
+                .begin_search_materialization(super::super::BankPickSearchKind::First)
+                .unwrap();
+        });
+        assert_eq!(target_allocation.count_total, 1, "one exact target buffer");
+        let materialize = allocation_counter::measure(|| {
+            while worker.build_order < worker.job.request.order.len() {
+                worker
+                    .materialize_target_or_row(super::super::BankPickSearchKind::First)
+                    .unwrap();
+            }
+            worker
+                .finish_target_materialization(super::super::BankPickSearchKind::First)
+                .unwrap();
+        });
+        assert_eq!(
+            materialize.count_total, 0,
+            "the shared stand tiles are borrowed while the one target buffer fills"
+        );
+        let expected: Vec<WorldTile> = members
+            .iter()
+            .flat_map(|&row| pool.access(row).iter().copied())
+            .collect();
+        match worker.search_request.as_ref().unwrap() {
+            SearchRequest::First { targets, .. } => {
+                assert_eq!(targets.as_ref(), expected.as_slice());
+            }
+            _ => panic!("ground candidates use one complete First target set"),
+        }
+        worker.stage = super::super::BankPickStage::StartSearch;
+        let outcome = finish_service_worker(worker).service_outcome.unwrap();
+        eprintln!("ground pick over the 20 usable pickaxe rows from Lumbridge: {outcome:?}");
+        let script::native_bank::ServicePickOutcome::Routed {
+            index,
+            access_tile,
+            unjudged,
+            ..
+        } = outcome
+        else {
+            panic!("the 20 usable pickaxe rows give a routed pick from Lumbridge: {outcome:?}");
+        };
+        assert!(members.contains(&index));
+        assert!(api::service_pick::ground_stand_is_valid(
+            &data.obj_spawns()[usize::from(index)],
+            access_tile
+        ));
+        assert_eq!(unjudged, 0);
+        assert!(request.service_rows.ground_stands.is_some());
         slot.stop();
     }
 
@@ -4773,6 +5182,7 @@ mod bank_pick_capture {
                             kind: NeedKind::Required,
                             sources: SourceSet::PACK | SourceSet::SHOP,
                             alternatives: Arc::from([self.item]),
+                            fetch: Default::default(),
                         }]),
                         deposit: None,
                         bank: BankChoice {

@@ -93,17 +93,22 @@ impl Gatherer {
             return true;
         }
         let request = if self.scratch.rebuild_park_request {
-            let Some(stats) = tick.cx.snapshot().stats() else {
+            let snapshot = tick.cx.snapshot();
+            let Some(stats) = snapshot.stats() else {
                 return true;
             };
-            let needs =
-                match SupplyPlan::build(&self.prepared, stats.value, tick.cx.snapshot().stock()) {
-                    Ok(needs) => needs,
-                    Err(error) => {
-                        self.action_failure(error);
-                        return true;
-                    }
-                };
+            let needs = match SupplyPlan::build_with_members(
+                &self.prepared,
+                stats.value,
+                snapshot.stock(),
+                snapshot.world().map(|world| world.value.members),
+            ) {
+                Ok(needs) => needs,
+                Err(error) => {
+                    self.action_failure(error);
+                    return true;
+                }
+            };
             Some(self.acquire_request(needs, None, CloseBank::Close, &tick.cx))
         } else {
             None

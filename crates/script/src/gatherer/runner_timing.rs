@@ -1,7 +1,6 @@
 use super::super::gather::GatherTiming;
 use super::*;
 use crate::native::tickcycle::{OffReason, TickCycle, Verdict as CycleVerdict};
-use api::gather_methods::TickArmKind;
 use api::selected::EntityId;
 
 impl Gatherer {
@@ -34,20 +33,14 @@ impl Gatherer {
         let stock = cx.snapshot().stock();
         let kit_missing =
             stock.bank.is_some() && SupplyPlan::tick_kit_missing(&self.prepared, stock);
-        let off = if method.id.0.as_ref() == "woodcutting.normal" {
-            Some(OffReason::NotInRelease)
-        } else if arm.kind == TickArmKind::None {
-            Some(OffReason::NoDelayVariable)
-        } else if tool.map(|row| row.no_gain).or(arm.no_gain).unwrap_or(true) {
-            Some(OffReason::NoGain)
-        } else {
+        let off = super::super::technique::method_off(method, self.tool.id).or_else(|| {
             let kit = self.prepared.supply.tick_kit.as_ref()?;
             let held = cx.snapshot().inventory()?.value;
             (kit_missing
                 || super::super::gather::timing_item_count(held, kit.knife.id) < 1
                 || super::super::gather::timing_item_count(held, kit.logs.id) < 1)
                 .then_some(OffReason::NoArmSupply)
-        };
+        });
         self.tick_applicability = off;
         if off.is_some() {
             self.parked_cycle = None;

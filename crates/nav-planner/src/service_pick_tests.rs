@@ -1,11 +1,16 @@
 use api::service_pick::{ServiceCandidate, ServiceKind};
 use api::snapshot::WorldTile;
 
-use crate::collision::{pack_walk, WorldCollision, WALK_SCENERY, WALL_WEST};
+use crate::collision::{
+    pack_walk, WorldCollision, WALK_SCENERY, WALL_EAST, WALL_NORTH, WALL_SOUTH, WALL_WEST,
+};
 use crate::named_banks::{AccessReach, Footprint};
 use crate::router::{FindOptions, SearchRequest};
 use crate::service_pick::{
     nearest_service_air, nearest_service_routed, routed_request, service_access_tiles, Sides,
+};
+use crate::service_pick::{
+    resolve_ground_stands, RowStandsBuilder, StandCoverage, GROUND_ROW_STANDS, SITE_ROW_STANDS,
 };
 use crate::transport::{TransportEdge, TransportGraph, TransportKind};
 use crate::world_state::WorldState;
@@ -530,4 +535,161 @@ fn reference_pack_routes_harpoon_to_harry_from_catherby_and_gerrant_from_port_sa
             targets.len(),
         );
     }
+}
+
+fn spawn(x: i32, z: i32, plane: i32) -> api::game_data::ObjSpawn {
+    api::game_data::ObjSpawn {
+        obj_id: 946,
+        x,
+        z,
+        plane,
+        count: 1,
+        free: true,
+    }
+}
+
+#[test]
+fn rows_outside_the_bake_are_unknown_not_empty() {
+    let wc = collision(
+        8,
+        8,
+        &[
+            // A walled-in spawn: scenery on the tile, a wall on every shared edge.
+            (4, 4, WALK_SCENERY),
+            (3, 4, WALL_EAST),
+            (5, 4, WALL_WEST),
+            (4, 3, WALL_NORTH),
+            (4, 5, WALL_SOUTH),
+            // A spawn on a scenery tile at the corner of the bake.
+            (0, 0, WALK_SCENERY),
+        ],
+    );
+    assert!(wc.covered(tile(0, 0)) && wc.covered(tile(7, 7)));
+    assert!(!wc.covered(tile(-1, 0)) && !wc.covered(tile(0, 8)));
+    assert!(!wc.covered(WorldTile {
+        x: 1,
+        z: 1,
+        level: 4
+    }));
+    let spawns = [
+        spawn(2, 2, 0),     // 0: open ground
+        spawn(4, 4, 0),     // 1: enclosed by walls
+        spawn(0, 0, 0),     // 2: on scenery, two neighbours outside the bake
+        spawn(100, 100, 0), // 3: outside the bake
+        spawn(1, 1, 1),     // 4: open ground on level 1
+        spawn(1, 1, 4),     // 5: not a level
+    ];
+    let stands = resolve_ground_stands(&spawns, &wc);
+    assert_eq!(stands.rows(), spawns.len());
+    assert_eq!(stands.access(0), [tile(2, 2)]);
+    assert_eq!(stands.coverage(0), StandCoverage::Complete);
+    assert!(stands.access(1).is_empty());
+    assert_eq!(
+        stands.coverage(1),
+        StandCoverage::Complete,
+        "walls that enclose a row prove it has no stand"
+    );
+    assert_eq!(stands.access(2), [tile(0, 1), tile(1, 0)]);
+    assert_eq!(
+        stands.coverage(2),
+        StandCoverage::Unknown,
+        "a neighbour outside the bake may be a stand"
+    );
+    assert!(stands.access(3).is_empty());
+    assert_eq!(stands.coverage(3), StandCoverage::Unknown);
+    assert_eq!(
+        stands.access(4),
+        [WorldTile {
+            x: 1,
+            z: 1,
+            level: 1
+        }]
+    );
+    assert_eq!(stands.coverage(4), StandCoverage::Complete);
+    assert!(stands.access(5).is_empty());
+    assert_eq!(stands.coverage(5), StandCoverage::Unknown);
+    assert_eq!(
+        stands.coverage(u16::try_from(spawns.len()).unwrap()),
+        StandCoverage::Unknown,
+        "a row that the owner lacks is never proof of absence"
+    );
+}
+
+#[test]
+fn a_row_cap_records_the_dropped_stands_as_unknown_coverage() {
+    let nine: Vec<_> = (0..9).map(|x| tile(x, 0)).collect();
+    let mut builder = RowStandsBuilder::new(4, SITE_ROW_STANDS);
+    builder.push_row(nine.iter().copied(), false);
+    builder.push_row(nine[..8].iter().copied(), false);
+    builder.push_row([], false);
+    builder.push_row(nine[..2].iter().copied(), true);
+    let stands = builder.finish();
+    assert_eq!(stands.access(0), &nine[..8], "the ninth stand is dropped");
+    assert_eq!(stands.coverage(0), StandCoverage::Unknown);
+    assert_eq!(stands.access(1), &nine[..8]);
+    assert_eq!(
+        stands.coverage(1),
+        StandCoverage::Complete,
+        "eight stands fit the cap"
+    );
+    assert!(stands.access(2).is_empty());
+    assert_eq!(stands.coverage(2), StandCoverage::Complete);
+    assert_eq!(stands.access(3), &nine[..2]);
+    assert_eq!(stands.coverage(3), StandCoverage::Unknown);
+    assert_eq!(stands.stands(), 8 + 8 + 2);
+    assert_eq!(GROUND_ROW_STANDS, 4);
+}
+
+#[test]
+fn ground_stands_are_built_once_and_sized() {
+    if !api::test_support::embedded_game_data_available() {
+        return;
+    }
+    let Some(world) = crate::world::NavWorld::load_default_pack_or_skip() else {
+        return;
+    };
+    let data = api::game_data::for_revision(api::selected::ClientRevision::R289)
+        .expect("selected 289 content");
+    let started = std::time::Instant::now();
+    let first = world.ground_stands(&data);
+    let built = started.elapsed();
+    let allocated = allocation_counter::measure(|| {
+        let again = world.ground_stands(&data);
+        assert!(
+            std::sync::Arc::ptr_eq(first, again),
+            "two picks borrow one pool"
+        );
+    });
+    assert_eq!(allocated.count_total, 0, "a later pick builds nothing");
+
+    let rows = data.obj_spawns().len();
+    assert_eq!(first.rows(), rows);
+    let unknown: Vec<_> = (0..rows)
+        .filter(|&row| first.coverage(u16::try_from(row).unwrap()) == StandCoverage::Unknown)
+        .collect();
+    let empty = (0..rows)
+        .filter(|&row| first.access(u16::try_from(row).unwrap()).is_empty())
+        .count();
+    eprintln!(
+        "ground stands: {rows} rows, {} stand tiles, {} B heap ({} B spans, {} B pool), {} unknown rows, {empty} rows with no stand, built in {built:?}",
+        first.stands(),
+        first.heap_bytes(),
+        first.heap_bytes() - first.stands() * std::mem::size_of::<WorldTile>(),
+        first.stands() * std::mem::size_of::<WorldTile>(),
+        unknown.len(),
+    );
+    assert_eq!(std::mem::size_of::<WorldTile>(), 12);
+    assert_eq!(
+        first.heap_bytes(),
+        rows * 8 + first.stands() * std::mem::size_of::<WorldTile>(),
+        "an 8 byte span for each row and 12 bytes for each stand tile"
+    );
+    assert!(
+        first.heap_bytes() <= rows * (8 + GROUND_ROW_STANDS * 12),
+        "the design's bound of 4 stands for each row"
+    );
+    assert!(
+        unknown.is_empty(),
+        "the real bake covers every ground row: {unknown:?}"
+    );
 }
