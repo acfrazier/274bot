@@ -35,8 +35,17 @@ fn document_step(document: &PathDocument, id: &str) -> StepDocument {
     document
         .roles
         .iter()
-        .flat_map(|role| &role.sequences)
-        .flat_map(|sequence| &sequence.steps)
+        .flat_map(|role| {
+            role.prelude
+                .iter()
+                .chain(role.sequences.iter().flat_map(|sequence| &sequence.steps))
+        })
+        .chain(
+            document
+                .quest
+                .iter()
+                .flat_map(|header| header.acquire.values().flatten()),
+        )
         .find(|step| step.id.0.as_ref() == id)
         .unwrap()
         .clone()
@@ -197,7 +206,9 @@ fn dialogue_reward_reserves_room_before_talking_and_settles_after_receipt() {
             script.step.is_none(),
             "talk must not start before capacity is prepared"
         );
-        super::cook_bank_tests::replay_capacity_dialogue(script, snapshot, ledger);
+        let (deposits, _) =
+            super::cook_bank_tests::replay_capacity_dialogue(script, snapshot, ledger);
+        assert_eq!(deposits, 1);
     }
 }
 
@@ -325,9 +336,7 @@ fn alternative_stage_settle_and_skipped_steps_do_not_force_banking() {
     assert!(prepare(&mut script, &snapshot, &mut ledger, 2));
 }
 
-#[test]
-fn nested_recipe_reward_checks_the_selected_child_before_talking() {
-    let revision = ClientRevision::R377;
+fn nested_reward_fixture(revision: ClientRevision) -> (Quester, GameSnapshot) {
     let reward = shipped_step(revision, "demon", "rovin-key");
     let mut inner = reward.clone();
     inner.id = FactKey::new("inner-acquire");
@@ -341,7 +350,38 @@ fn nested_recipe_reward_checks_the_selected_child_before_talking() {
         ("inner".into(), vec![reward]),
         ("outer".into(), vec![inner]),
     ]);
-    let (mut script, mut snapshot) = fixture_with_recipes(revision, root, recipes);
+    fixture_with_recipes(revision, root, recipes)
+}
+
+#[test]
+fn root_acquire_frees_room_through_tick_then_completes_its_nested_reward() {
+    for revision in [ClientRevision::R289, ClientRevision::R377] {
+        let (script, mut snapshot) = nested_reward_fixture(revision);
+        snapshot.seed_inventory(pack(&script, &["logs"; 28]), 28);
+        let (deposits, logs) =
+            super::cook_bank_tests::replay_capacity_dialogue(script, snapshot, None);
+        assert!(deposits > 0);
+        assert_eq!(
+            logs.iter()
+                .filter(|line| line.contains("recipe inner child rovin-key begin"))
+                .count(),
+            1
+        );
+    }
+}
+
+#[derive(Default)]
+struct CapacityCapture(Vec<String>);
+impl NativeOutput for CapacityCapture {
+    fn status(&mut self, _: ScriptStatus) {}
+    fn paint(&mut self, _: Arc<crate::paint::ScriptPaint>) {}
+    fn log(&mut self, _: api::hostlog::Level, line: &str) {
+        self.0.push(line.to_owned());
+    }
+    fn settings_applied(&mut self, _: u64) {}
+}
+
+fn assert_protected_capacity_parks_through_tick(mut script: Quester, mut snapshot: GameSnapshot) {
     let logs = script.selected.item_by_alias("logs").unwrap().id;
     Arc::get_mut(&mut script.path)
         .unwrap()
@@ -349,15 +389,78 @@ fn nested_recipe_reward_checks_the_selected_child_before_talking() {
         .managed_items = Arc::from([logs]);
     snapshot.seed_inventory(pack(&script, &["logs"; 28]), 28);
     let mut ledger = None;
-    with_tick(&snapshot, &mut ledger, 1, |tick| {
-        script.begin_selected_step(tick, false, 0);
-        assert!(script.poll_active_step(tick).is_pending());
-    });
-    assert!(!prepare(&mut script, &snapshot, &mut ledger, 2));
+    let mut output = CapacityCapture::default();
+    for tick in 1..=64 {
+        super::super::families::tests::with_tick_output(
+            &snapshot,
+            &mut ledger,
+            tick,
+            &mut output,
+            |native| {
+                script.tick(native).unwrap();
+            },
+        );
+        if script.parked {
+            break;
+        }
+    }
+    assert!(script.parked, "{:?}", output.0);
+    assert_eq!(script.provisioner.status().phase, ProvisionPhase::Blocked);
     assert!(script
         .last_error
         .as_deref()
         .is_some_and(|reason| reason.contains("inventory capacity needs 1 additional safe slots")));
+    assert!(
+        !output
+            .0
+            .iter()
+            .any(|line| line.contains("rovin-key") && line.contains("begin")),
+        "the reward action must not begin: {:?}",
+        output.0
+    );
+}
+
+#[test]
+fn root_acquire_with_a_protected_full_pack_parks_through_tick_before_its_child() {
+    for revision in [ClientRevision::R289, ClientRevision::R377] {
+        let (script, snapshot) = nested_reward_fixture(revision);
+        assert_protected_capacity_parks_through_tick(script, snapshot);
+    }
+}
+
+#[test]
+fn root_talk_with_a_protected_full_pack_parks_through_tick_before_talking() {
+    for revision in [ClientRevision::R289, ClientRevision::R377] {
+        let (script, snapshot) = fixture(revision, shipped_step(revision, "demon", "rovin-key"));
+        assert_protected_capacity_parks_through_tick(script, snapshot);
+    }
+}
+
+#[test]
+fn leela_stage_only_advice_reserves_her_possible_key_without_coin_credit() {
+    let revision = ClientRevision::R289;
+    let document: PathDocument =
+        serde_json::from_slice(include_bytes!("../../paths/289/prince.json")).unwrap();
+    let step = document_step(&document, "key-leela-advice-or-replacement");
+    let (mut script, mut snapshot) =
+        fixture_document(revision, document, step, std::collections::BTreeMap::new());
+    let mut aliases = vec!["logs"; 28];
+    aliases[0] = "coins";
+    let ids: Vec<_> = aliases
+        .iter()
+        .map(|alias| script.selected.item_by_alias(alias).unwrap().id)
+        .collect();
+    Arc::get_mut(&mut script.path)
+        .unwrap()
+        .provisioning
+        .managed_items = Arc::from(ids);
+    let mut inventory = pack(&script, &aliases);
+    inventory[0].count = 15;
+    snapshot.seed_inventory(inventory, 28);
+    let mut ledger = None;
+    assert!(!prepare(&mut script, &snapshot, &mut ledger, 1));
+    assert_eq!(script.provisioner.status().phase, ProvisionPhase::Blocked);
+    assert_eq!(script.provisioner.status().need, 1);
 }
 
 #[test]

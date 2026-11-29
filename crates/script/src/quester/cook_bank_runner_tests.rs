@@ -352,10 +352,7 @@ impl CookFixture {
                         // #4); these tests stop at that begin.
                         InteractReq::Npc { ref action, .. } if action == "Talk-to" => {
                             if self.capacity_reward.is_some() {
-                                assert_eq!(
-                                    self.deposits, 1,
-                                    "deposit receipt must precede dialogue"
-                                );
+                                assert!(self.deposits > 0, "deposit receipt must precede dialogue");
                                 assert!(self.snapshot.inventory().len() < 28);
                                 self.snapshot.seed_chat_modal(
                                     4893,
@@ -512,7 +509,7 @@ pub(super) fn replay_capacity_dialogue(
     script: Quester,
     snapshot: GameSnapshot,
     ledger: Option<Box<crate::native::ledger::Ledger>>,
-) {
+) -> (usize, Vec<String>) {
     let mut replay = CookFixture::new(false, false);
     let mut booths = replay.snapshot.locs().to_vec();
     replay.bank_fixture = NamedBank::new("Varrock West", tile(3185, 3438));
@@ -522,6 +519,7 @@ pub(super) fn replay_capacity_dialogue(
     replay.snapshot.seed_locs(booths);
     replay.ledger = ledger;
     replay.capacity_reward = Some("silverlight_key_2");
+    let initial_slots = replay.snapshot.inventory().len();
     let key = replay
         .script
         .selected
@@ -530,6 +528,22 @@ pub(super) fn replay_capacity_dialogue(
         .id;
     for tick in 2..=100 {
         replay.drive(tick);
+        if replay
+            .output
+            .logs
+            .iter()
+            .any(|line| line.contains("recipe inner child rovin-key begin"))
+        {
+            assert!(
+                replay
+                    .script
+                    .step
+                    .as_ref()
+                    .and_then(|step| step.incoming_capacity())
+                    .is_none(),
+                "a running child must not reserve its receipt again"
+            );
+        }
         if replay.script.step.is_none()
             && replay
                 .snapshot
@@ -538,16 +552,19 @@ pub(super) fn replay_capacity_dialogue(
                 .any(|item| item.def.id == key)
         {
             assert_eq!(replay.visits, 1);
-            assert_eq!(replay.deposits, 1);
             assert_eq!(replay.withdrawals, 0);
-            assert_eq!(replay.snapshot.inventory().len(), 28);
+            assert!(replay.deposits > 0);
+            assert_eq!(
+                replay.snapshot.inventory().len(),
+                initial_slots + 1 - replay.deposits
+            );
             assert_eq!(replay.snapshot.bank_component_id(), -1);
             assert!(
                 replay.script.last_error.is_none(),
                 "{:?}",
                 replay.script.last_error
             );
-            return;
+            return (replay.deposits, replay.output.logs);
         }
     }
     panic!(

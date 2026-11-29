@@ -1151,12 +1151,11 @@ impl Quester {
     fn poll_provision_once(&mut self, tick: &mut NativeTick<'_>) -> Provisioned {
         let next = self.provisioning_step(tick);
         let next_step_banks = next.is_some_and(|step| step.kind.as_ref() == "bank");
-        let incoming = self
-            .step
-            .as_ref()
-            .and_then(|run| run.incoming_capacity())
-            .or_else(|| next.and_then(|step| step.incoming.as_ref()))
-            .map(Arc::clone);
+        let incoming = match self.step.as_ref() {
+            Some(run) => run.incoming_capacity(),
+            None => next.and_then(|step| step.incoming.as_ref()),
+        }
+        .map(Arc::clone);
         let food_plan = next.map(|step| Arc::clone(&step.plan));
         if food_plan.is_none() && !self.provisioner.has_run() && !self.provisioner.session_open() {
             // Exhaustion leaves no step to supply. Existing trips still settle,
@@ -4039,7 +4038,7 @@ impl Quester {
                 return Ok(flow);
             }
         }
-        if !self.ensure_step_bank_scan(tick) {
+        if !self.ensure_step_provisioned(tick) {
             self.publish(tick.output);
             return Ok(ScriptFlow::Continue);
         }
@@ -4621,16 +4620,24 @@ impl Quester {
         }
     }
 
-    fn ensure_step_bank_scan(&mut self, tick: &mut NativeTick<'_>) -> bool {
+    fn ensure_step_provisioned(&mut self, tick: &mut NativeTick<'_>) -> bool {
         let needs_bank_scan = self
             .step
             .as_ref()
             .is_some_and(|step| step.needs_bank_scan());
+        let capacity_pending = self
+            .step
+            .as_ref()
+            .is_some_and(|step| step.incoming_capacity().is_some());
         let bank_scan_active = self.provisioner.bank_phase().is_some();
         let bank_scan_status =
             self.step.is_some() && self.provisioner.status().phase == ProvisionPhase::Scanning;
         let bank_known = bank_known(tick);
-        if (needs_bank_scan && !bank_known) || bank_scan_active || bank_scan_status {
+        if capacity_pending
+            || (needs_bank_scan && !bank_known)
+            || bank_scan_active
+            || bank_scan_status
+        {
             if needs_bank_scan && !bank_known && !bank_scan_active {
                 self.start_predicate_bank_scan(tick);
             }

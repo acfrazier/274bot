@@ -63,6 +63,11 @@ pub(super) fn for_step(step: &StepDocument) -> Effects {
                 inputs: &[("coins", 15)],
                 ..Effects::default()
             },
+            // leela.rs2:11-28 adds the key before any replacement payment.
+            "leela" if step.id.0.as_ref() == "key-leela-advice-or-replacement" => Effects {
+                outputs: &[("princeskey", 1)],
+                ..Effects::default()
+            },
             "lady_keli" if wants("keyprint") => Effects {
                 inputs: &[("softclay", 1)],
                 ..Effects::default()

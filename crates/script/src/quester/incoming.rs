@@ -17,6 +17,9 @@ use api::stock::Stock;
 use std::sync::Arc;
 #[path = "incoming/effects.rs"]
 mod effects;
+#[cfg(test)]
+#[path = "incoming/tests.rs"]
+mod tests;
 
 #[derive(Clone)]
 struct Target {
@@ -43,6 +46,20 @@ pub struct StepIncoming {
     free_after: i32,
     partial_inputs: bool,
     ordered: bool,
+}
+
+fn resolve_repeated_output(
+    output: Option<(&str, i32)>,
+    selected: &api::game_data::SelectedGameData,
+) -> Result<Option<(i32, i32)>, CompileError> {
+    output
+        .map(|(alias, batch)| {
+            selected
+                .item_by_alias(alias)
+                .map(|item| (item.id, batch))
+                .ok_or_else(|| CompileError::code("unresolved-obj").with_detail(alias))
+        })
+        .transpose()
 }
 
 impl StepIncoming {
@@ -147,11 +164,7 @@ impl StepIncoming {
                 })
             })
             .collect::<Result<Vec<_>, CompileError>>()?;
-        let repeated_output = effects.repeated_output.and_then(|(alias, batch)| {
-            cx.selected
-                .item_by_alias(alias)
-                .map(|item| (item.id, batch))
-        });
+        let repeated_output = resolve_repeated_output(effects.repeated_output, cx.selected)?;
         if alternatives.iter().all(Vec::is_empty)
             && effects.minimum_free == 0
             && effects.free_after == 0

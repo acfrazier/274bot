@@ -4990,9 +4990,9 @@ impl StepRun for AcquireRun {
         {
             return Some(incoming);
         }
-        // Journal quantities can become known after begin. Keep checking the
-        // running leaf just as the root runner checks its selected step.
-        if self.capacity_pending || self.current.is_some() {
+        // Capacity belongs to the boundary before begin, not to receipts
+        // already delivered by a running child.
+        if self.capacity_pending {
             self.steps.get(self.index)?.incoming.as_ref()
         } else {
             None
