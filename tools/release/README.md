@@ -6,7 +6,7 @@
 platforms:
 
 ```sh
-TAG=0.2.9   # after `[workspace.package] version` is `0.2.9`; a numeric patch tag may begin with that version
+TAG=0.3.0-pre   # safe filename token (e.g. 0.3.0, 0.3.0-pre, or 0.3.0.1)
 COMMIT="$(git rev-parse HEAD)"
 python3 tools/release/release.py build --commit "$COMMIT" --platform all --dry-run
 python3 tools/release/release.py finalize --commit "$COMMIT" --platform all \
@@ -274,14 +274,13 @@ Finalize appends the credits footer (`tools/release/notes-footer.md`) to the
 release notes once and writes the result to `$WORK/$COMMIT/RELEASE-NOTES.md`.
 That file is what ships in every package; use it as the GitHub release body too.
 
-Finalization first refuses a tag that is neither the Cargo version nor a
-numeric patch tag beginning with that version (for example, version `0.2.0`
-may finalize as `0.2.0.1`). It also requires the staged manifest's version and
-public release name to match the pinned source. The final package and archive
-are named from the tag (`274bot-0.2.0.1-linux-x64.tar.gz`), so a patch release
-never reuses the base release's archive names; the build stages under the Cargo
-version and finalize renames the staged directory. It then copies the release
-notes, records platform runtime requirements, rehashes every package file,
+Finalization requires the tag to be a safe single filename token (letters,
+digits, `.`, `_`, `-`, with no `..`) and requires the staged manifest's version
+and public release name to match the pinned source. The final package and
+archive are named from the tag (`274bot-0.3.0-pre-linux-x64.tar.gz`), so
+prerelease and patch builds never reuse another release's archive names; the
+build stages under the Cargo version and finalize renames the staged directory.
+It then copies the release notes, records platform runtime requirements, rehashes every package file,
 creates the native archive, downloads remote archives, and regenerates
 `SHA256SUMS` from only the candidate's expected archive names.
 
