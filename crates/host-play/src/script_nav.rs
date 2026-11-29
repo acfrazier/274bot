@@ -5363,6 +5363,34 @@ pub(super) fn patch_route_quest_evidence(
     Ok(Arc::new(private))
 }
 
+/// Keep shop purchase and return coins out of both selection and execution.
+/// Never subtract from the host's cached snapshot or a sibling request.
+pub(super) fn patch_route_coin_reserve(
+    mut state: Arc<WorldState>,
+    reserve: i32,
+) -> Result<Arc<WorldState>, RouteJobError> {
+    const COINS: i32 = 995;
+    if reserve <= 0 {
+        return Ok(state);
+    }
+    let Some(&held) = state.inv.get(&COINS).filter(|&&count| count > 0) else {
+        return Ok(state);
+    };
+    let private = match Arc::get_mut(&mut state) {
+        Some(private) => private,
+        None => {
+            let copy =
+                super::try_clone_world_state(&state).map_err(|_| RouteJobError::Allocation)?;
+            state = Arc::new(copy);
+            Arc::get_mut(&mut state).expect("private navigation state")
+        }
+    };
+    private
+        .inv
+        .insert(COINS, held.saturating_sub(reserve).max(0));
+    Ok(state)
+}
+
 /// Bank diagnosis may request a journal observation, not a world interaction.
 /// Keep the cached snapshot immutable and use the normal fallible private copy.
 pub(super) fn patch_bank_quest_evidence(
@@ -6560,6 +6588,18 @@ impl ScriptWalkArm {
                 }
             }
         };
+        if let Some(authority) = authority.as_ref() {
+            state = match state
+                .map(|captured| patch_route_coin_reserve(captured, authority.route_coin_reserve()))
+                .transpose()
+            {
+                Ok(state) => state,
+                Err(_) => {
+                    self.refuse_native(authority.clone());
+                    return false;
+                }
+            };
+        }
         let key = (
             to,
             radius,

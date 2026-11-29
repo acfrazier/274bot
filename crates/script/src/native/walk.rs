@@ -184,6 +184,7 @@ struct WalkReplay {
     arrival: ArrivalKind,
     candidate_goals: Option<super::WalkGoals>,
     options: super::WalkOptions,
+    coin_reserve: i32,
     evidence: Option<Arc<dyn api::quest_progress::EvidenceProvider>>,
     cross: Box<[Arc<str>]>,
     avoid: Box<[Arc<str>]>,
@@ -195,13 +196,14 @@ struct WalkReplay {
 
 impl WalkReplay {
     /// Keep everything of `request` but its target and radius.
-    fn of(request: &WalkRequest) -> Box<Self> {
+    fn of(request: &WalkRequest, coin_reserve: i32) -> Box<Self> {
         Box::new(Self {
             required_after: request.required_after,
             loc_id: request.loc_id,
             arrival: request.arrival,
             candidate_goals: request.candidate_goals.clone(),
             options: request.options,
+            coin_reserve,
             evidence: request.evidence.clone(),
             cross: request.cross.clone(),
             avoid: request.avoid.clone(),
@@ -385,7 +387,10 @@ impl Walk {
             .wait
             .request()
             .expect("walk correlation remains active");
-        let request_id = cx.walk(self.replay.request(key, required_after))?;
+        let request_id = cx.walk_reserving_coins(
+            self.replay.request(key, required_after),
+            self.replay.coin_reserve,
+        )?;
         self.replay.required_after = required_after;
         self.quest_list_wait_since = None;
         self.quest_list_retry_used = true;
@@ -397,16 +402,15 @@ impl Walk {
         );
         Ok(())
     }
-}
 
-impl NativeMachine for Walk {
-    type Args = WalkRequest;
-    type Output = WalkReceipt;
-
-    fn begin(request: Self::Args, cx: &mut ActionContext<'_>) -> Result<Self, ActionError> {
+    pub(crate) fn begin_reserving_coins(
+        request: WalkRequest,
+        coin_reserve: i32,
+        cx: &mut ActionContext<'_>,
+    ) -> Result<Self, ActionError> {
         let key = walk_key(&request);
-        let replay = WalkReplay::of(&request);
-        let request_id = cx.walk(request)?;
+        let replay = WalkReplay::of(&request, coin_reserve);
+        let request_id = cx.walk_reserving_coins(request, coin_reserve)?;
         let mut wait = WalkSlot::new();
         wait.begin(
             NonZeroU64::new(request_id).expect("host request is nonzero"),
@@ -423,6 +427,15 @@ impl NativeMachine for Walk {
             progress_seq: NO_POST,
             wait,
         })
+    }
+}
+
+impl NativeMachine for Walk {
+    type Args = WalkRequest;
+    type Output = WalkReceipt;
+
+    fn begin(request: Self::Args, cx: &mut ActionContext<'_>) -> Result<Self, ActionError> {
+        Self::begin_reserving_coins(request, 0, cx)
     }
 
     const RESUMES_AFTER_HOLD: bool = true;
@@ -456,7 +469,10 @@ impl NativeMachine for Walk {
         if !frame.candidate_goals && frame.arrived(key) {
             return Ok(HoldResume::Kept("the player already stands at the goal"));
         }
-        let request_id = cx.walk(self.replay.request(key, self.replay.required_after))?;
+        let request_id = cx.walk_reserving_coins(
+            self.replay.request(key, self.replay.required_after),
+            self.replay.coin_reserve,
+        )?;
         self.await_plan(cx);
         self.wait.begin(
             NonZeroU64::new(request_id).expect("host request is nonzero"),

@@ -966,6 +966,10 @@ export const SHOP_INVENTORY_SOURCES = [
     { inv: 'wydinstore', file: 'scripts/areas/area_port_sarim/configs/port_sarim.inv' },
     { inv: 'clotheshop', file: 'scripts/areas/area_varrock/configs/varrock.inv' },
     { inv: 'boozeshop', file: 'scripts/areas/area_karamja/configs/karamja.inv' },
+    { inv: 'gnomeshop_hudo', file: 'scripts/areas/area_gnome/configs/gnome.inv' },
+    { inv: 'bedabincampshop', file: 'scripts/areas/area_desert/configs/bedabincamp.inv' },
+    { inv: 'generalshopogre', file: 'scripts/areas/area_yanille/configs/gutanoth.inv' },
+    { inv: 'junglestore', file: 'scripts/areas/area_karamja/configs/karamja.inv' },
 ] as const;
 
 export const SHOP_KEEPER_SOURCES = [
@@ -987,6 +991,10 @@ export const SHOP_KEEPER_SOURCES = [
     { file: 'scripts/areas/area_gnome/configs/gnome.npc', configs: ['gnome_heckelfunch'] },
     { file: 'scripts/areas/area_port_sarim/configs/port_sarim.npc', configs: ['wydin'] },
     { file: 'scripts/areas/area_karamja/configs/karamja.npc', configs: ['zambo'] },
+    { file: 'scripts/areas/area_gnome/configs/gnome.npc', configs: ['gnome_hudo'] },
+    { file: 'scripts/areas/area_desert/configs/bedabincamp.npc', configs: ['bedabin'] },
+    { file: 'scripts/areas/area_yanille/configs/ogre.npc', configs: ['ogre_trader1'] },
+    { file: 'scripts/areas/area_karamja/configs/karamja.npc', configs: ['jiminua'] },
 ] as const;
 
 type ShopItemSource = {

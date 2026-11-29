@@ -23,6 +23,8 @@ pub enum VendorDecision {
         access_tile: WorldTile,
         /// The complete-domain route's accumulated cost in half ticks.
         cost: RouteCost,
+        /// Coins consumed by this outbound route.
+        coins_spent: i32,
     },
     /// Repeat the same eligible domain once; reachability is still undecided.
     Retry,
@@ -103,6 +105,7 @@ pub fn choose_vendor(
             index,
             access_tile,
             cost,
+            coins_spent,
             ..
         } => {
             let row = facts
@@ -121,6 +124,7 @@ pub fn choose_vendor(
                 index: *index,
                 access_tile: *access_tile,
                 cost: *cost,
+                coins_spent: *coins_spent,
             }
         }
         ServicePickOutcome::NoCandidate => VendorDecision::Blocked(BlockReason::NoVendor),
@@ -280,6 +284,7 @@ mod tests {
                 index: 1,
                 access_tile: tile(19, 20),
                 cost: RouteCost::from_half_ticks(13),
+                coins_spent: 30,
                 unjudged: 0,
             },
             &mut retry,
@@ -291,7 +296,8 @@ mod tests {
             VendorDecision::Go {
                 index: 1,
                 access_tile: tile(19, 20),
-                cost: RouteCost::from_half_ticks(13)
+                cost: RouteCost::from_half_ticks(13),
+                coins_spent: 30,
             }
         );
         assert_eq!(
@@ -327,6 +333,7 @@ mod tests {
                         index,
                         access_tile,
                         cost: RouteCost::from_ticks(1),
+                        coins_spent: 0,
                         unjudged: 0,
                     },
                     &mut false,

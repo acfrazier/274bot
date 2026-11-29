@@ -543,7 +543,7 @@ mod tests {
         assert_eq!(outbox.len(), len);
         let first = outbox[0].request_id.get();
         for (offset, action) in outbox.iter().enumerate() {
-            assert_eq!(action.batch, first);
+            assert_eq!(action.batch(), first);
             assert_eq!(action.request_id.get(), first + offset as u64);
         }
     }

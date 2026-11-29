@@ -1,5 +1,6 @@
 use super::ledger::{
-    BankDepositTrace, HostAction, HostCustody, HostEffect, PendingPick, PickChannel, PickReceipt,
+    BankDepositTrace, HostAction, HostActionDetail, HostCustody, HostEffect, PendingPick,
+    PickChannel, PickReceipt,
 };
 use super::owner::Owner;
 use super::*;
@@ -274,10 +275,9 @@ impl ActionContext<'_> {
         ledger.outbox.push(HostAction {
             custody: HostCustody::interaction(owner, request_id),
             request_id,
-            batch: 0,
+            detail: bank_deposit.map_or(HostActionDetail::None, HostActionDetail::BankDeposit),
             effect: HostEffect::Interaction(request),
             observed_walk_outcome_seq: self.observed_walk_outcome_seq,
-            bank_deposit,
             protected_items: None,
         });
         Ok(request_id.get())
@@ -316,10 +316,9 @@ impl ActionContext<'_> {
             ledger.outbox.push(HostAction {
                 custody: HostCustody::owner(Arc::clone(&owner)),
                 request_id,
-                batch: first_id.get(),
+                detail: HostActionDetail::Batch(first_id),
                 effect: HostEffect::Interaction(request),
                 observed_walk_outcome_seq: self.observed_walk_outcome_seq,
-                bank_deposit: None,
                 protected_items: None,
             });
         }
@@ -361,10 +360,9 @@ impl ActionContext<'_> {
         ledger.outbox.push(HostAction {
             custody: HostCustody::owner(owner),
             request_id,
-            batch: 0,
+            detail: HostActionDetail::None,
             effect: HostEffect::Interaction(request),
             observed_walk_outcome_seq: self.observed_walk_outcome_seq,
-            bank_deposit: None,
             protected_items: None,
         });
         Ok(request_id.get())
@@ -372,15 +370,32 @@ impl ActionContext<'_> {
 
     /// Queue one selector-owned bank pick without a game-interaction event.
     pub fn bank_pick(&mut self, request: BankPickRequest) -> Result<u64, ActionError> {
-        self.emit_pick(HostEffect::BankPick(request), PickChannel::Bank)
+        self.emit_pick(HostEffect::BankPick(request), PickChannel::Bank, 0)
     }
 
     /// Queue a complete-domain service route pick without a game-interaction event.
     pub fn service_pick(&mut self, request: ServicePickRequest) -> Result<u64, ActionError> {
-        self.emit_pick(HostEffect::ServicePick(request), PickChannel::Service)
+        self.service_pick_reserving_coins(request, 0)
     }
 
-    fn emit_pick(&mut self, effect: HostEffect, channel: PickChannel) -> Result<u64, ActionError> {
+    pub(crate) fn service_pick_reserving_coins(
+        &mut self,
+        request: ServicePickRequest,
+        coin_reserve: i32,
+    ) -> Result<u64, ActionError> {
+        self.emit_pick(
+            HostEffect::ServicePick(request),
+            PickChannel::Service,
+            coin_reserve,
+        )
+    }
+
+    fn emit_pick(
+        &mut self,
+        effect: HostEffect,
+        channel: PickChannel,
+        coin_reserve: i32,
+    ) -> Result<u64, ActionError> {
         let owner = self.owner()?;
         let ledger = self.ledger.as_mut().expect("owner checked");
         let request_id = ledger.next_id()?;
@@ -395,10 +410,9 @@ impl ActionContext<'_> {
         ledger.outbox.push(HostAction {
             custody: HostCustody::owner(owner),
             request_id,
-            batch: 0,
+            detail: HostActionDetail::RouteCoinReserve(coin_reserve),
             effect,
             observed_walk_outcome_seq: self.observed_walk_outcome_seq,
-            bank_deposit: None,
             protected_items: None,
         });
         Ok(request_id.get())
@@ -478,10 +492,9 @@ impl ActionContext<'_> {
         ledger.outbox.push(HostAction {
             custody: HostCustody::owner(owner),
             request_id,
-            batch: 0,
+            detail: HostActionDetail::None,
             effect: HostEffect::AssessWalk(request),
             observed_walk_outcome_seq: self.observed_walk_outcome_seq,
-            bank_deposit: None,
             protected_items: self.protected_items.as_ref().map(Arc::clone),
         });
         Ok(request_id.get())
@@ -510,7 +523,15 @@ impl ActionContext<'_> {
         Some(receipt)
     }
 
-    pub fn walk(&mut self, mut request: WalkRequest) -> Result<u64, ActionError> {
+    pub fn walk(&mut self, request: WalkRequest) -> Result<u64, ActionError> {
+        self.walk_reserving_coins(request, 0)
+    }
+
+    pub(crate) fn walk_reserving_coins(
+        &mut self,
+        mut request: WalkRequest,
+        coin_reserve: i32,
+    ) -> Result<u64, ActionError> {
         let owner = self.owner()?;
         if request.required_after.run != self.run() {
             return Err(ActionError::Stale);
@@ -537,10 +558,9 @@ impl ActionContext<'_> {
         ledger.outbox.push(HostAction {
             custody: HostCustody::walk(owner, request_id),
             request_id,
-            batch: 0,
+            detail: HostActionDetail::RouteCoinReserve(coin_reserve),
             effect: HostEffect::Walk(request),
             observed_walk_outcome_seq: self.observed_walk_outcome_seq,
-            bank_deposit: None,
             protected_items: self.protected_items.as_ref().map(Arc::clone),
         });
         Ok(request_id.get())
@@ -994,6 +1014,14 @@ impl NativeActions {
         args: M::Args,
         cx: &mut ActionContext<'_>,
     ) -> Result<ActionHandle<M>, ActionError> {
+        self.begin_with(cx, |cx| M::begin(args, cx))
+    }
+
+    pub(crate) fn begin_with<M: NativeMachine>(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        begin: impl FnOnce(&mut ActionContext<'_>) -> Result<M, ActionError>,
+    ) -> Result<ActionHandle<M>, ActionError> {
         if !cx.eligible {
             return Err(ActionError::Held);
         }
@@ -1011,7 +1039,7 @@ impl NativeActions {
         cx.action_id = owner.id.get();
         // A machine that begins now was not interrupted by an earlier hold.
         cx.budget.clear_hold();
-        let result = catch_unwind(AssertUnwindSafe(|| M::begin(args, cx)));
+        let result = catch_unwind(AssertUnwindSafe(|| begin(cx)));
         match result {
             Ok(Ok(machine)) => Ok(ActionHandle {
                 owner,
@@ -2061,7 +2089,7 @@ mod tests {
                 let first = cx.emit_batch(one_row(request)).unwrap();
                 let action = &cx.ledger.as_ref().unwrap().outbox[0];
                 assert_eq!(first, 2);
-                assert_eq!(action.batch, first);
+                assert_eq!(action.batch(), first);
                 assert_eq!(action.request_id.get(), first);
                 assert!(action.live());
                 assert!(action.authority().live());
@@ -2251,9 +2279,9 @@ mod tests {
                 .unwrap();
             let actions = &cx.ledger.as_ref().unwrap().outbox;
             assert_eq!(actions.len(), 3);
-            assert_eq!(actions[0].batch, first);
-            assert_eq!(actions[1].batch, first);
-            assert_eq!(actions[2].batch, first);
+            assert_eq!(actions[0].batch(), first);
+            assert_eq!(actions[1].batch(), first);
+            assert_eq!(actions[2].batch(), first);
         });
     }
 
@@ -2402,7 +2430,7 @@ mod tests {
                 Err(ActionError::BudgetExhausted)
             );
             assert_no_batch_change(cx, &owner, ordinary + 1, 5, 1);
-            assert_eq!(cx.ledger.as_ref().unwrap().outbox[0].batch, 0);
+            assert_eq!(cx.ledger.as_ref().unwrap().outbox[0].batch(), 0);
         });
     }
 
@@ -2424,7 +2452,7 @@ mod tests {
             assert_eq!(batch_actions.len(), 5);
             assert!(batch_actions
                 .iter()
-                .all(|action| action.batch == first && action.live()));
+                .all(|action| action.batch() == first && action.live()));
             assert_eq!(owner.batch_free(), 0);
 
             cx.budget.observe(2);
@@ -2486,9 +2514,9 @@ mod tests {
             let first = cx.emit_batch(rows).unwrap();
             let actions = cx.ledger.as_mut().unwrap().outbox.split_off(0);
             assert_eq!(actions.len(), 5);
-            assert!(actions
-                .iter()
-                .all(|action| action.batch == first && action.live() && action.authority().live()));
+            assert!(actions.iter().all(|action| action.batch() == first
+                && action.live()
+                && action.authority().live()));
             assert!(actions
                 .windows(2)
                 .all(|pair| pair[1].request_id.get() == pair[0].request_id.get() + 1));
@@ -2554,7 +2582,7 @@ mod tests {
                 std::array::from_fn::<_, 3, _>(|index| second_actions[index].authority());
             assert!(second_actions
                 .iter()
-                .all(|action| action.batch == second && action.live()));
+                .all(|action| action.batch() == second && action.live()));
             owner.revoke();
             assert!(second_actions.iter().all(|action| !action.live()));
             assert!(authorities.iter().all(|authority| !authority.live()));
@@ -2613,7 +2641,7 @@ mod tests {
                 }
                 _ => panic!("expected moved target row"),
             }
-            assert!(outbox.iter().all(|action| action.batch == first));
+            assert!(outbox.iter().all(|action| action.batch() == first));
         });
     }
 
@@ -2645,7 +2673,7 @@ mod tests {
                 .unwrap()
                 .outbox
                 .iter()
-                .all(|action| action.batch == 0));
+                .all(|action| action.batch() == 0));
             eprintln!(
                 "G1 disposal outbox retained bytes={}",
                 cx.ledger.as_ref().unwrap().outbox.capacity() * std::mem::size_of::<HostAction>(),
@@ -2763,7 +2791,7 @@ mod tests {
             let actions = cx.ledger.as_mut().unwrap().outbox.split_off(0);
             assert!(actions.iter().all(HostAction::live));
             assert_eq!(actions.len(), 5);
-            assert!(actions.iter().all(|action| action.batch == 0));
+            assert!(actions.iter().all(|action| action.batch() == 0));
             for action in &actions {
                 let receipt = InteractionReceipt {
                     request_id: action.request_id.get(),
@@ -2891,7 +2919,7 @@ mod tests {
             };
             let handle = actions.begin::<super::walk::Walk>(request, cx).unwrap();
             let authority = cx.ledger.as_ref().unwrap().outbox[0].authority();
-            assert_eq!(cx.ledger.as_ref().unwrap().outbox[0].batch, 0);
+            assert_eq!(cx.ledger.as_ref().unwrap().outbox[0].batch(), 0);
             assert!(actions.poll(&handle, cx).is_pending());
             (handle, authority)
         });

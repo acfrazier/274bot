@@ -3777,15 +3777,38 @@ mod bank_pick_capture {
         generation: u64,
         exclusions: Option<Arc<super::super::super::script_nav::ScriptRouteExclusions>>,
     ) -> (Arc<BankPickRequest>, super::super::CooperativeBankPickJob) {
+        service_worker_with_options(
+            world,
+            input,
+            state,
+            generation,
+            exclusions,
+            FindOptions::default(),
+        )
+    }
+
+    fn service_worker_with_options(
+        world: &Arc<NavWorld>,
+        input: super::super::NativeServicePickInput,
+        state: WorldState,
+        generation: u64,
+        exclusions: Option<Arc<super::super::super::script_nav::ScriptRouteExclusions>>,
+        options: FindOptions,
+    ) -> (Arc<BankPickRequest>, super::super::CooperativeBankPickJob) {
         let candidates =
             super::super::service_candidates(world, &input.request).expect("eligible service rows");
+        let state = super::super::super::script_nav::patch_route_coin_reserve(
+            Arc::new(state),
+            input.authority.route_coin_reserve(),
+        )
+        .expect("reserve the same route coins as host admission");
         let request = super::super::make_service_pick_request(
             input.authority.request_id().get(),
             nav_planner::producer::lease(world).unwrap(),
             None,
             input.request.from,
-            FindOptions::default(),
-            Arc::new(state.clone()),
+            options,
+            state,
             candidates.order,
             candidates.target_count,
             super::super::service_pick_context(input),
@@ -3814,7 +3837,7 @@ mod bank_pick_capture {
         let cancellation = SharedCancellation::new();
         for _ in 0..100_000 {
             let budget = SliceBudget::new(
-                NonZeroU32::new(64).unwrap(),
+                NonZeroU32::new(1024).unwrap(),
                 Deadline::after(clock.now(), Duration::from_millis(10)),
             );
             let mut context = StepContext::new(&clock, budget, &cancellation);
@@ -3994,6 +4017,7 @@ mod bank_pick_capture {
                 // Three run steps are 1.5 ticks. The old whole-tick cost rounded
                 // this to 2; the route is the same.
                 cost: api::service_pick::RouteCost::from_half_ticks(3),
+                coins_spent: 0,
                 unjudged: 0,
             }),
             "the cheapest route wins even when it is after the former 64-row page"
@@ -4030,6 +4054,7 @@ mod bank_pick_capture {
                 index: 2,
                 access_tile: near_access,
                 cost: api::service_pick::RouteCost::from_ticks(2),
+                coins_spent: 0,
                 unjudged: 0,
             }),
             "the closed one-tick quest gate cannot beat the nearer reachable keeper"
@@ -4058,6 +4083,7 @@ mod bank_pick_capture {
                     index: 0,
                     access_tile: access,
                     cost: RouteCost::from_half_ticks(half_ticks),
+                    coins_spent: 0,
                     unjudged: 0,
                 }),
                 "{steps} run steps cost {half_ticks} half ticks"
@@ -4351,6 +4377,633 @@ mod bank_pick_capture {
         );
         slot.stop();
     }
+
+    /// S1: Hudo routes from a fresh members account with default options.
+    /// Bedabin needs a carried Shantay pass and the danger-zone allowance;
+    /// one-fact-only states must not route. Jiminua needs that allowance too.
+    #[test]
+    #[ignore = "requires WORLD_NAV_PACK (or NAV_PACK) pointing to the real 289 nav pack"]
+    fn new_knife_keepers_route_or_name_their_gate() {
+        use nav_planner::router::MissingReq;
+        use std::path::PathBuf;
+
+        script::require_local_game_data_for_test!(api::selected::ClientRevision::R289);
+        let pack = std::env::var_os("WORLD_NAV_PACK")
+            .or_else(|| std::env::var_os("NAV_PACK"))
+            .map(PathBuf::from)
+            .expect("new knife keeper route test requires WORLD_NAV_PACK or NAV_PACK");
+        let data = api::game_data::for_revision(api::selected::ClientRevision::R289)
+            .expect("R289 selected facts");
+        let world = Arc::new(NavWorld::load_pack(&pack).expect("load the real 289 nav pack"));
+        world
+            .bind_named_bank_facts(&data)
+            .expect("bind selected bank facts");
+        world
+            .bind_shop_keeper_facts(&data)
+            .expect("bind selected shop keeper facts");
+        let keepers = Arc::clone(world.shop_keeper_facts().expect("bound shop keeper facts"));
+        let banks = Arc::clone(world.named_bank_facts().expect("bound bank facts"));
+        let coins = data.item_by_alias("coins").expect("selected coins item").id;
+
+        // A fresh members account: no quests, every skill at 1, empty
+        // equipment, an observed inventory and 100 coins for one fare.
+        let fresh_state = |coins_held: i32| {
+            let mut state = WorldState::empty().with_map_members(true);
+            state.inventory_ready = true;
+            state.inv.insert(coins, coins_held);
+            state.equipment_ready = true;
+            state.stats = (0..21).map(|skill| (skill, 1)).collect();
+            state
+        };
+
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum KnifeRoute {
+            FreshDefaultOptions,
+            JiminuaDangerAllowance,
+            BedabinPassAndDangerAllowance,
+            UnmodelledEntrance,
+        }
+
+        let mut checked = 0usize;
+        for (config, name, route_kind) in [
+            ("gnome_hudo", "Hudo", KnifeRoute::FreshDefaultOptions),
+            (
+                "bedabin",
+                "Bedabin Nomad",
+                KnifeRoute::BedabinPassAndDangerAllowance,
+            ),
+            (
+                "ogre_trader1",
+                "Ogre trader",
+                KnifeRoute::UnmodelledEntrance,
+            ),
+            ("jiminua", "Jiminua", KnifeRoute::JiminuaDangerAllowance),
+        ] {
+            let rows: Vec<_> = keepers
+                .rows()
+                .iter()
+                .filter(|row| row.keeper.keeper_config == config)
+                .collect();
+            assert!(
+                !rows.is_empty(),
+                "{config} ({name}) has no resolved pinned placement row"
+            );
+            for row in rows {
+                checked += 1;
+                assert!(
+                    !row.access().is_empty(),
+                    "{config} placement at {:?} has no standable access tile",
+                    row.tile
+                );
+                // Use a fresh-account Ardougne bank for Jiminua so the probe
+                // starts west of Karamja; other placements use the nearest bank.
+                let bank = banks
+                    .banks()
+                    .iter()
+                    .filter(|bank| {
+                        bank.routable
+                            && bank.eligible(|_| Some(1), |_| false, BankPreferences::default())
+                            && (route_kind != KnifeRoute::JiminuaDangerAllowance
+                                || bank.name.to_ascii_lowercase().contains("ardougne"))
+                    })
+                    .min_by_key(|bank| {
+                        let air = bank.air_tile();
+                        let dx = i64::from(air.x) - i64::from(row.tile.x);
+                        let dz = i64::from(air.z) - i64::from(row.tile.z);
+                        let level = i64::from(air.level != row.tile.level);
+                        (level, dx * dx + dz * dz)
+                    })
+                    .unwrap_or_else(|| panic!("{config} has no eligible bank for its route probe"));
+                let pick = |state: WorldState, options: FindOptions| {
+                    let (mut slot, input) = native_service_input(shop_request(
+                        Arc::clone(&keepers),
+                        vec![row.index],
+                        bank.tile,
+                    ));
+                    let (_, worker) =
+                        service_worker_with_options(&world, input, state, 1, None, options);
+                    let result = finish_service_worker(worker);
+                    slot.stop();
+                    result.service_outcome
+                };
+                // This account setting is granted only in explicit allowance
+                // branches, never in a fresh default-options check.
+                let permissive = FindOptions {
+                    zones: nav_planner::zones::ZoneExempt::all(),
+                    ..FindOptions::default()
+                };
+                // The pack models a closed barrier either as a stage gate on
+                // a transport edge (the pick's `unresolved`) or as a supply
+                // the edge spends (a toll or a pass, which the pick's NoPath
+                // does not carry). Name both kinds here: the relaxed router
+                // search reports the missing carry/wear facts of the route it
+                // found, and under the permissive account it also reveals a
+                // route whose only barrier was the danger-zone permission.
+                let missing_carry = |state: &WorldState, options: FindOptions| {
+                    for access in row.access() {
+                        if let Some(missing) = nav_planner::router::find_missing_item_reqs(
+                            &world.collision,
+                            &world.graph,
+                            bank.tile,
+                            *access,
+                            options,
+                            state,
+                        ) {
+                            return Some(missing);
+                        }
+                    }
+                    None
+                };
+                if route_kind == KnifeRoute::UnmodelledEntrance {
+                    // Gu'Tanoth opens through the ogre guards' dialogue
+                    // (`@enter_gutanoth` in
+                    // `scripts/quests/quest_itwatchtower/scripts/ogre_guard.rs2`),
+                    // which the nav model has no edge for. The required
+                    // assertion is that no account the model can express
+                    // reaches it: a fresh default account, and a capable
+                    // account with the danger-zone allowance, every quest
+                    // journal row proven, every skill at 99, and every
+                    // carry/worn gate relaxed.
+                    let fresh = pick(fresh_state(100), FindOptions::default());
+                    assert!(
+                        matches!(
+                            fresh,
+                            Some(script::native_bank::ServicePickOutcome::NoPath { .. })
+                        ),
+                        "{config} placement at {:?} from bank {:?}: the pick routed for a fresh \
+                         account and must not: {fresh:?}",
+                        row.tile,
+                        bank.tile
+                    );
+                    let mut capable = fresh_state(100);
+                    if let Some(identity) = data.quest_identity() {
+                        for quest in &identity.rows {
+                            capable.quests.insert(quest.id.clone());
+                            capable.quests.insert(quest.display.clone());
+                            if let Some(title) = &quest.journal_title {
+                                capable.quests.insert(title.clone());
+                            }
+                        }
+                    }
+                    capable.stats = (0..21).map(|skill| (skill, 99)).collect();
+                    for access in row.access() {
+                        assert!(
+                            nav_planner::router::find_with(
+                                &world.collision,
+                                &world.graph,
+                                bank.tile,
+                                *access,
+                                permissive,
+                                &capable,
+                            )
+                            .is_err(),
+                            "{config} placement at {:?} access {access:?}: a capable account \
+                             routes, so the entrance is modelled after all",
+                            row.tile
+                        );
+                    }
+                    assert!(
+                        missing_carry(&capable, permissive).is_none(),
+                        "{config} placement at {:?}: the relaxed carry/wear diagnosis routes; \
+                         the entrance is modelled after all",
+                        row.tile
+                    );
+                    continue;
+                }
+                match route_kind {
+                    KnifeRoute::FreshDefaultOptions => {
+                        let outcome = pick(fresh_state(100), FindOptions::default());
+                        assert!(
+                            matches!(
+                                outcome,
+                                Some(script::native_bank::ServicePickOutcome::Routed { .. })
+                            ),
+                            "{config} must route from a fresh account with default walk options: \
+                             {outcome:?}"
+                        );
+                    }
+                    KnifeRoute::JiminuaDangerAllowance => {
+                        let fresh = pick(fresh_state(100), FindOptions::default());
+                        assert!(
+                            matches!(
+                                fresh,
+                                Some(script::native_bank::ServicePickOutcome::NoPath {
+                                    unresolved: None,
+                                    unjudged: 0,
+                                })
+                            ),
+                            "Jiminua must not route from the fresh default-options account: \
+                             {fresh:?}"
+                        );
+                        let allowed = pick(fresh_state(100), permissive);
+                        assert!(
+                            matches!(
+                                allowed,
+                                Some(script::native_bank::ServicePickOutcome::Routed {
+                                    index,
+                                    ..
+                                }) if index == row.index
+                            ),
+                            "Jiminua must route when the fresh account allows danger zones: \
+                             {allowed:?}"
+                        );
+                        if let Some(missing) = missing_carry(&fresh_state(100), permissive) {
+                            assert!(
+                                missing.is_empty(),
+                                "Jiminua's danger-permitted route has no carry gate: \
+                                 {missing:?}"
+                            );
+                        }
+                    }
+                    KnifeRoute::BedabinPassAndDangerAllowance => {
+                        let pass = data.item_by_alias("shantay_pass").expect("Shantay pass").id;
+                        assert_eq!(pass, 1854, "selected Shantay pass id");
+                        let fresh = pick(fresh_state(100), FindOptions::default());
+                        assert!(
+                            matches!(
+                                fresh,
+                                Some(script::native_bank::ServicePickOutcome::NoPath {
+                                    unresolved: None,
+                                    unjudged: 0,
+                                })
+                            ),
+                            "a fresh account must not route to Bedabin: {fresh:?}"
+                        );
+                        let missing = missing_carry(&fresh_state(100), permissive)
+                            .expect("the danger-permitted Bedabin route needs a carry");
+                        assert_eq!(
+                            missing,
+                            [MissingReq::Carry { id: pass, count: 1 }],
+                            "Bedabin requires exactly one carried Shantay pass"
+                        );
+
+                        let mut pass_only = fresh_state(100);
+                        pass_only.inv.insert(pass, 1);
+                        let pass_only_outcome = pick(pass_only, FindOptions::default());
+                        assert!(
+                            pass_only_outcome.as_ref().is_some_and(|outcome| {
+                                !matches!(
+                                    outcome,
+                                    script::native_bank::ServicePickOutcome::Routed { .. }
+                                )
+                            }),
+                            "a pass without the danger-zone allowance must be refused: \
+                             {pass_only_outcome:?}"
+                        );
+
+                        let allowance_only = pick(fresh_state(100), permissive);
+                        assert!(
+                            allowance_only.as_ref().is_some_and(|outcome| {
+                                !matches!(
+                                    outcome,
+                                    script::native_bank::ServicePickOutcome::Routed { .. }
+                                )
+                            }),
+                            "the danger-zone allowance without a pass must be refused: \
+                             {allowance_only:?}"
+                        );
+
+                        let mut both = fresh_state(100);
+                        both.inv.insert(pass, 1);
+                        let both_outcome = pick(both, permissive);
+                        assert!(
+                            matches!(
+                                both_outcome,
+                                Some(script::native_bank::ServicePickOutcome::Routed { .. })
+                            ),
+                            "a carried pass and danger-zone allowance must route: \
+                             {both_outcome:?}"
+                        );
+                    }
+                    KnifeRoute::UnmodelledEntrance => unreachable!(),
+                }
+            }
+        }
+        assert_eq!(checked, 11, "the four keepers' R289 placement rows");
+    }
+    #[test]
+    #[ignore = "requires WORLD_NAV_PACK (or NAV_PACK) pointing to the real 289 nav pack"]
+    fn western_member_axe_and_pickaxe_picks_preserve_route_coins() {
+        use api::bank_memory::{BankMemory, Origin};
+        use api::snapshot::{
+            ActorView, ItemActionFamily, ItemContainer, ItemView, LocalPlayerView, PlayerView,
+            WorldStateView,
+        };
+        use script::acquire::run::AcquireRun;
+        use script::acquire::{
+            plan, AcquireRequest, AcquireVerdict, BankChoice, BankStage, CloseBank, CoinPolicy,
+            Need, NeedKind, OpenGate, Presence, SourceSet, VendorChoice, WorldFacts,
+        };
+        use script::native::{HostEffect, NativeTick, Script, ScriptFailure, ScriptFlow, WalkBit};
+        use script::native_bank::ServicePickReceipt;
+        use std::path::PathBuf;
+
+        script::require_local_game_data_for_test!(api::selected::ClientRevision::R289);
+        let pack = std::env::var_os("WORLD_NAV_PACK")
+            .or_else(|| std::env::var_os("NAV_PACK"))
+            .map(PathBuf::from)
+            .expect("western tool pick test requires WORLD_NAV_PACK or NAV_PACK");
+        let data =
+            api::game_data::for_revision(api::selected::ClientRevision::R289).expect("R289 data");
+        let world = Arc::new(NavWorld::load_pack(&pack).expect("load the real 289 nav pack"));
+        world
+            .bind_shop_keeper_facts(&data)
+            .expect("bind selected shop keeper facts");
+        world
+            .bind_named_bank_facts(&data)
+            .expect("bind selected bank facts");
+        let keepers = Arc::clone(world.shop_keeper_facts().expect("bound shop keeper facts"));
+        let banks = Arc::clone(world.named_bank_facts().expect("bound bank facts"));
+        let coins = data.item_by_alias("coins").expect("coins").id;
+        let jiminua = keepers
+            .rows()
+            .iter()
+            .find(|row| row.keeper.keeper_config == "jiminua")
+            .expect("Jiminua's placement");
+        let from = banks
+            .banks()
+            .iter()
+            .filter(|bank| {
+                bank.routable
+                    && bank.eligible(
+                        |_| Some(1),
+                        |_| false,
+                        api::named_banks::BankPreferences::default(),
+                    )
+                    && bank.name.to_ascii_lowercase().contains("ardougne")
+            })
+            .min_by_key(|bank| {
+                let air = bank.air_tile();
+                let dx = i64::from(air.x) - i64::from(jiminua.tile.x);
+                let dz = i64::from(air.z) - i64::from(jiminua.tile.z);
+                let level = i64::from(air.level != jiminua.tile.level);
+                (level, dx * dx + dz * dz)
+            })
+            .expect("Jiminua has a fresh-account Ardougne bank")
+            .tile;
+        let route_options = FindOptions {
+            zones: nav_planner::zones::ZoneExempt::all(),
+            ..FindOptions::default()
+        };
+        let state_for = |held_coins| {
+            let mut state = WorldState::empty().with_map_members(true);
+            state.inventory_ready = true;
+            state.inv.insert(coins, held_coins);
+            state.equipment_ready = true;
+            state.stats = (0..21).map(|skill| (skill, 1)).collect();
+            state
+        };
+        struct BuyingTool {
+            banks: Arc<NamedBankFacts>,
+            data: Arc<api::game_data::SelectedGameData>,
+            item: i32,
+            run: Option<AcquireRun>,
+        }
+
+        impl Script for BuyingTool {
+            fn tick(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
+                let run = self.run.get_or_insert_with(|| {
+                    let request = AcquireRequest {
+                        needs: Arc::from([Need {
+                            item: self.item,
+                            name: Arc::from("Bronze tool"),
+                            target: 1,
+                            minimum: 1,
+                            presence: Presence::Held,
+                            kind: NeedKind::Required,
+                            sources: SourceSet::PACK | SourceSet::SHOP,
+                            alternatives: Arc::from([self.item]),
+                        }]),
+                        deposit: None,
+                        bank: BankChoice {
+                            bank: None,
+                            explicit: None,
+                            required: false,
+                        },
+                        stage: BankStage::Planned,
+                        partial_ok: false,
+                        close: CloseBank::Close,
+                        vendor: VendorChoice::Nearest,
+                        coins: CoinPolicy::ForPurchase {
+                            sources: SourceSet::PACK | SourceSet::BANK,
+                        },
+                        walk: script::native::WalkOptions {
+                            allow_danger_zones: WalkBit::Allow,
+                            ..Default::default()
+                        },
+                        required_after: tick.cx.evidence(),
+                    };
+                    let AcquireVerdict::Plan(plan) = plan::plan(
+                        &request,
+                        &tick.cx.snapshot().stock(),
+                        WorldFacts {
+                            data: Some(&self.data),
+                            members: true,
+                        },
+                    )
+                    .unwrap() else {
+                        panic!("the tool needs a shop trip");
+                    };
+                    AcquireRun::new(request, plan, &self.banks, &tick.cx)
+                });
+                if run.poll(tick, OpenGate::Open).is_ready() {
+                    panic!("acquisition ended before choosing a keeper");
+                }
+                Ok(ScriptFlow::Continue)
+            }
+        }
+
+        for (alias, held, banked, expected, expected_picks) in [
+            ("bronze_axe", 53, None, "bob", 2),
+            ("bronze_axe", 40, None, "bob", 2),
+            ("bronze_axe", 40, Some(Origin::Session), "bob", 2),
+            ("bronze_axe", 40, Some(Origin::Hint), "bob", 2),
+            ("bronze_axe", 54, None, "bob", 2),
+            ("bronze_axe", 83, None, "bob", 2),
+            ("bronze_axe", 84, None, "jiminua", 1),
+            ("bronze_pickaxe", 100, None, "aemad", 1),
+        ] {
+            let item = data.item_by_alias(alias).expect("selected tool").id;
+            let bank = banked.map(|origin| BankMemory::seeded(&[(coins, 100)], origin));
+            let mut snapshot = GameSnapshot::new();
+            snapshot.seed_ingame(2);
+            snapshot.seed_tile(from);
+            snapshot.seed_local_player(LocalPlayerView {
+                player: PlayerView {
+                    index: 0,
+                    network: from,
+                    actor: ActorView {
+                        name: Some("alice".into()),
+                        actions: Vec::new(),
+                        tile: from,
+                        distance: 0,
+                        animation: -1,
+                        animation_frame: 0,
+                        pose_animation: -1,
+                        orientation: 0,
+                        target_orientation: 0,
+                        overhead_text: None,
+                        spot_animation: -1,
+                        spot_animation_stamp: 0,
+                        health: 10,
+                        total_health: 10,
+                        face_entity: -1,
+                        target: None,
+                        moving: false,
+                        running: false,
+                        in_combat: false,
+                    },
+                    combat_level: 3,
+                    skill_level: 1,
+                    headicons: 0,
+                    weapon: None,
+                },
+                energy: 100,
+                weight: 0,
+                animation_update: None,
+            });
+            snapshot.seed_world(WorldStateView {
+                map_base_x: from.x - 52,
+                map_base_z: from.z - 52,
+                level: from.level,
+                members: true,
+                ..Default::default()
+            });
+            snapshot.seed_inventory(
+                vec![ItemView {
+                    def: api::ItemDefView {
+                        id: coins,
+                        name: Some("Coins".into()),
+                        stackable: true,
+                        members: false,
+                        base_value: 1,
+                        noted: false,
+                        certificate_link: -1,
+                        certificate_template: -1,
+                    },
+                    container: ItemContainer::Inventory,
+                    action_family: ItemActionFamily::Held,
+                    slot: 0,
+                    count: held,
+                    actions: Vec::new(),
+                    component_id: 3214,
+                }],
+                28,
+            );
+            snapshot.seed_equipment(Vec::new());
+            let mut slot = script::SlotScript::new();
+            slot.start_test_script(
+                Box::new(BuyingTool {
+                    banks: Arc::clone(&banks),
+                    data: Arc::clone(&data),
+                    item,
+                    run: None,
+                }),
+                None,
+            )
+            .unwrap();
+            let mut picks = 0;
+            let mut destination = None;
+            for tick in 1..=12u64 {
+                snapshot.seed_tick(tick as u32);
+                slot.on_game_tick(&mut script::ScriptCtx {
+                    driver: &mut HeldDriver,
+                    tick,
+                    here: Some((from.x, from.z, from.level)),
+                    walk: None,
+                    walk_with: None,
+                    inv: None,
+                    snapshot: Some(&snapshot),
+                    obj_names: None,
+                    compiled: script::CompiledTick {
+                        selected: Some(&data),
+                        bank_memory: bank.as_ref(),
+                        shop_keepers: Some(&keepers),
+                        world_members: api::selected::Truth::True,
+                        ..Default::default()
+                    },
+                });
+                let Some(action) = slot.take_native_action() else {
+                    continue;
+                };
+                let authority = action.authority();
+                match action.effect {
+                    HostEffect::ServicePick(request) => {
+                        picks += 1;
+                        let evidence = EvidenceStamp {
+                            run: authority.run(),
+                            tick,
+                            sequence: tick,
+                        };
+                        let (_, worker) = service_worker_with_options(
+                            &world,
+                            super::super::NativeServicePickInput {
+                                request,
+                                authority: authority.clone(),
+                                evidence,
+                                session_permissions: None,
+                            },
+                            state_for(held),
+                            picks,
+                            None,
+                            route_options,
+                        );
+                        let outcome = finish_service_worker(worker).service_outcome.unwrap();
+                        eprintln!("{alias} held={held} bank={banked:?}: pick {picks} {outcome:?}");
+                        slot.complete_native_service_pick(
+                            &authority,
+                            ServicePickReceipt {
+                                request_id: authority.request_id().get(),
+                                evidence,
+                                outcome,
+                            },
+                        );
+                    }
+                    HostEffect::Walk(walk) => {
+                        let fare = if expected == "jiminua" { 30 } else { 0 };
+                        assert_eq!(authority.route_coin_reserve(), held - fare);
+                        destination = Some(walk.target);
+                        break;
+                    }
+                    HostEffect::Interaction(request) => {
+                        panic!("unexpected interaction: {request:?}")
+                    }
+                    HostEffect::BankPick(_) => {
+                        panic!("{alias} with {held} held, {banked:?} must not route to a bank")
+                    }
+                    HostEffect::AssessWalk(_) => panic!("the trip must dispatch its walk"),
+                    HostEffect::ServerOrdered(_) => panic!("the trip must not send a bank packet"),
+                }
+            }
+            slot.stop();
+            let destination =
+                destination.expect("the acquisition selected a vendor and began walking");
+            assert_eq!(
+                picks, expected_picks,
+                "{alias} with {held} held, {banked:?}"
+            );
+            assert!(keepers.rows().iter().any(|row| {
+                row.keeper.keeper_config == expected && row.access().contains(&destination)
+            }), "{alias} with {held} held, {banked:?} should walk to {expected}, got {destination:?}");
+            if expected == "jiminua" {
+                let return_route = nav_planner::router::find_with(
+                    &world.collision,
+                    &world.graph,
+                    destination,
+                    from,
+                    route_options,
+                    &state_for(held - 30 - 24),
+                )
+                .expect("30 coins left after buying the axe still pay for the way back");
+                assert!(return_route.legs.iter().any(|leg| matches!(
+                    leg,
+                    nav_planner::router::Leg::Transport { edge }
+                        if edge.consumed_req.contains(&(coins, 30))
+                )));
+            }
+        }
+    }
+
     #[expect(
         dead_code,
         reason = "The regression test measures the former state layout without constructing or reading its obsolete fields."

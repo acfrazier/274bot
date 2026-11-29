@@ -3,7 +3,7 @@
 use api::interact::server_ordered::{ServerOrderedDispatch, ServerOrderedRequest};
 use api::quest_progress::EvidenceStamp;
 
-use super::ledger::{HostAction, HostCustody, HostEffect};
+use super::ledger::{HostAction, HostActionDetail, HostCustody, HostEffect};
 use super::{ActionContext, ActionError};
 use crate::surface::ServerOrderedEnvelope;
 
@@ -69,10 +69,9 @@ impl ActionContext<'_> {
         ledger.outbox.push(HostAction {
             custody: HostCustody::owner(owner),
             request_id,
-            batch: 0,
+            detail: HostActionDetail::None,
             effect: HostEffect::ServerOrdered(envelope),
             observed_walk_outcome_seq: self.observed_walk_outcome_seq,
-            bank_deposit: None,
             protected_items: None,
         });
         Ok(request_id.get())
@@ -407,12 +406,11 @@ mod tests {
                         ledger.outbox.push(HostAction {
                             custody: HostCustody::owner(Arc::clone(&frame.owner)),
                             request_id: NonZeroU64::new(100 + offset as u64).unwrap(),
-                            batch: 0,
+                            detail: HostActionDetail::None,
                             effect: HostEffect::Interaction(
                                 crate::interact::InteractReq::CloseModal,
                             ),
                             observed_walk_outcome_seq: 0,
-                            bank_deposit: None,
                             protected_items: None,
                         });
                     }
@@ -468,12 +466,13 @@ mod tests {
         // The approach watch and its typed end share one boxed state: 8 B.
         // These counters cannot use the separate risk-assessment allocation.
         // The follower's latest progress for the walk (`WalkProgress`: request,
-        // baseline, sequence and clock) adds 24 B. The ledger is 1,064 B on
-        // 64-bit targets.
+        // baseline, sequence and clock) adds 24 B. The service route's fare
+        // adds 8 B after receipt alignment: the ledger is 1,072 B on 64-bit targets.
         assert_eq!(
             std::mem::size_of::<Ledger>(),
             944 + 2 * std::mem::size_of::<Option<(NonZeroU64, crate::native::WaitDeadline)>>()
                 + std::mem::size_of::<std::time::Instant>()
+                + 8
                 + 8
                 + 8
                 + 8

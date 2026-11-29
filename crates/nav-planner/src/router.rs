@@ -464,6 +464,37 @@ impl CompactRoute {
         self.leg_count as usize
     }
 
+    /// Total units an installed route consumes, replaying carried-count costs
+    /// against its own packed transports. Returns `None` when transport
+    /// facts cannot be read because the route has no lease.
+    pub fn item_consumed(&self, item: i32, mut carried: i32) -> Option<i32> {
+        if self.leg_count() <= 1 {
+            return Some(0);
+        }
+        let mut spent = 0i32;
+        for leg in self.cursor(self.graph()?) {
+            let CompactRouteLeg::Transport(step) = leg else {
+                continue;
+            };
+            let Some(edge) = step.source() else {
+                continue;
+            };
+            for &(id, count) in &edge.consumed_req {
+                if id == item {
+                    let used = edge.consumption_count(id, count, carried);
+                    carried = carried.saturating_sub(used);
+                    spent = spent.saturating_add(used);
+                }
+            }
+            for &(id, count) in &edge.item_returns {
+                if id == item {
+                    carried = carried.saturating_add(count);
+                }
+            }
+        }
+        Some(spent)
+    }
+
     /// Checked retained bytes for the owned route buffers.
     pub fn try_retained_bytes(&self) -> Option<usize> {
         self.walk_tiles

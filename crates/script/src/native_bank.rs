@@ -354,6 +354,8 @@ pub enum ServicePickOutcome {
         access_tile: WorldTile,
         /// The router's accumulated cost in half ticks.
         cost: api::service_pick::RouteCost,
+        /// Coins consumed by the selected outbound route.
+        coins_spent: i32,
         /// Eligible rows that the search could not judge because their stand
         /// coverage is unknown. Banks and shops have none.
         unjudged: u16,
@@ -2945,13 +2947,11 @@ pub struct SelectService {
     request: Option<ServicePickRequest>,
     request_id: Option<u64>,
     immediate: Option<ServicePickOutcome>,
+    coin_reserve: i32,
 }
 
-impl NativeMachine for SelectService {
-    type Args = ServicePickRequest;
-    type Output = ServicePickOutcome;
-
-    fn begin(request: Self::Args, _: &mut ActionContext<'_>) -> Result<Self, ActionError> {
+impl SelectService {
+    pub(crate) fn begin_reserving_coins(request: ServicePickRequest, coin_reserve: i32) -> Self {
         let immediate = if request.kind != request.facts.kind() {
             Some(ServicePickOutcome::NotSettled)
         } else if request.eligible.is_empty() {
@@ -2959,11 +2959,21 @@ impl NativeMachine for SelectService {
         } else {
             None
         };
-        Ok(Self {
+        Self {
             request: immediate.is_none().then_some(request),
             request_id: None,
             immediate,
-        })
+            coin_reserve,
+        }
+    }
+}
+
+impl NativeMachine for SelectService {
+    type Args = ServicePickRequest;
+    type Output = ServicePickOutcome;
+
+    fn begin(request: Self::Args, _: &mut ActionContext<'_>) -> Result<Self, ActionError> {
+        Ok(Self::begin_reserving_coins(request, 0))
     }
 
     fn poll(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<Self::Output, ActionError>> {
@@ -2977,7 +2987,7 @@ impl NativeMachine for SelectService {
             let Some(request) = self.request.take() else {
                 return Poll::Ready(Err(ActionError::Stale));
             };
-            return match cx.service_pick(request) {
+            return match cx.service_pick_reserving_coins(request, self.coin_reserve) {
                 Ok(request_id) => {
                     self.request_id = Some(request_id);
                     Poll::Pending
@@ -3798,6 +3808,7 @@ mod tests {
                     level: 0,
                 },
                 cost: api::service_pick::RouteCost::ZERO,
+                coins_spent: 30,
                 unjudged: 0,
             },
             ServicePickOutcome::NoCandidate,
@@ -5771,7 +5782,7 @@ mod tests {
         });
         assert!(poll.is_pending());
         let action = ledger.as_ref().unwrap().outbox.first().unwrap();
-        let trace = action.bank_deposit.as_ref().expect("deposit trace");
+        let trace = action.bank_deposit().expect("deposit trace");
         assert_eq!(trace.id, tuna);
         assert_eq!(trace.main_before, 14);
         assert_eq!(trace.transfer, 2);
@@ -5868,7 +5879,7 @@ mod tests {
         });
         assert!(poll.is_pending());
         let action = ledger.as_ref().unwrap().outbox.first().unwrap();
-        let trace = action.bank_deposit.as_ref().expect("deposit trace");
+        let trace = action.bank_deposit().expect("deposit trace");
         assert_eq!(trace.id, net);
         assert_eq!(trace.main_before, 1);
         assert_eq!(trace.transfer, 3);
