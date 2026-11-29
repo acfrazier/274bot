@@ -168,7 +168,7 @@ bake them. `BOT_NAV_BUILD=skip` stages nothing. `BOT_NAV_REVISION` selects the
 revision, and `BOT_NAV_RESOURCE_DIR` selects another staging root.
 `NAV_PACK` is a runtime override. It does not select build inputs.
 
-The current pack format is `274V19`. The runtime decoder keeps format, geometry,
+`nav_planner::pack::FORMAT_ID` names the current pack format. The runtime decoder keeps format, geometry,
 length, and structural checks. Older incompatible packs fail with `BadVersion`.
 The local payloads are the pack, flags, reachability, canlight, and POI data.
 They have no generated manifest or source-identity sidecar.

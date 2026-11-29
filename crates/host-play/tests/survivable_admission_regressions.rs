@@ -657,6 +657,76 @@ fn fringe_origin_walk_into_the_acquisition_set_is_a_judged_crossing() {
     assert!(admission::permits(&route, &world, &request, &assessment));
 }
 
+#[test]
+fn entering_before_attack_reach_is_judged_but_an_acquired_origin_still_fails_closed() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut world = corridor(45, &[24]);
+    let kinds = world.graph.zones.as_ref().unwrap().kinds().to_vec();
+    world.graph.zones = Some(
+        ZoneTable::from_parts(
+            vec![Zone::npc(tile(24, 1), 4, ZoneClass::Always, u16::MAX, 0)],
+            kinds,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            world.collision.origin,
+            world.collision.width as u32,
+            world.collision.height as u32,
+            &world.graph.wilderness,
+        )
+        .unwrap()
+        .with_threat_envelopes(vec![nav_planner::zones::ThreatEnvelope {
+            zone: 0,
+            min_x: 32,
+            min_z: 1,
+            max_x: 32,
+            max_z: 1,
+            words: vec![1].into_boxed_slice(),
+        }])
+        .unwrap(),
+    );
+    let enforcing = |from, hp| {
+        let mut value = input(hp, PoisonState::Clear);
+        value.pos = from;
+        let held = never_admission(value);
+        Admission {
+            decision: DangerDecision {
+                enforce: true,
+                ..held.decision
+            },
+            grants: ZoneExempt::NONE,
+            ..held
+        }
+    };
+    let from = tile(19, 1);
+    let route = find_through(&world, from, tile(32, 1));
+    let high = enforcing(from, 99);
+    let assessment = admission::assess(&route, &world, &high);
+    assert!(assessment.plan.complete);
+    assert_eq!(assessment.plan.intervals.len(), 1);
+    let row = &assessment.plan.intervals[0];
+    assert_eq!((row.a, row.b, row.e, row.f), (1, 13, 13, 13));
+    assert_eq!(assessment.crossings[0].worst, u16::from(row.max_hit));
+    assert_eq!(assessment.verdict, Verdict::Survivable);
+    assert_eq!(assessment.bound, 0.0);
+    assert!(admission::permits(&route, &world, &high, &assessment));
+    let low = enforcing(from, 1);
+    let assessment = admission::assess(&route, &world, &low);
+    assert_eq!(assessment.verdict, Verdict::Unsurvivable);
+    assert!(assessment.bound > script::combat::risk::consts::DEATH_BOUND);
+    assert!(!admission::permits(&route, &world, &low, &assessment));
+
+    let origin = tile(20, 1);
+    let route = find_through(&world, origin, tile(32, 1));
+    let request = enforcing(origin, 99);
+    let assessment = admission::assess(&route, &world, &request);
+    assert_eq!(assessment.verdict, Verdict::Unknown(UnknownWhy::Overflow));
+    assert!(!assessment.plan.complete);
+    assert!(!admission::permits(&route, &world, &request, &assessment));
+}
+
 /// Old: display overflow made this Unknown with an incomplete plan.
 /// New: the timeline has a numeric death bound; display totals saturate.
 #[test]

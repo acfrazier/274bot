@@ -1,6 +1,6 @@
 //! An operator home upgraded from 0.1.9.x: the old `274V10` pack still sits
 //! at the default `~/.274bot/289/274bot.navpack` while the installed app ships
-//! a format-19 bundle under its revision-keyed resource directory. Shared by
+//! a current-format bundle under its revision-keyed resource directory. Shared by
 //! host-play profile tests and the panel and TUI adapters.
 
 use std::path::{Path, PathBuf};
@@ -57,7 +57,7 @@ impl UpgradeHome {
         std::fs::create_dir_all(old_pack.parent().unwrap()).unwrap();
         std::fs::write(&old_pack, V10_PACK).unwrap();
 
-        // What the new install ships: a format-19 world and its data sidecars
+        // What the new install ships: a current-format world and its data sidecars
         // at the normal revision-keyed resource paths.
         let resources = root.join("Resources");
         let layout = host_play::nav_assets::artifact_layout(289);

@@ -27,7 +27,7 @@ use nav_planner::transport::{
     DoorDir, TransportEdge, TransportGraph, TransportKind, WildernessRules,
 };
 use nav_planner::world::NavWorld;
-use nav_planner::zones::{Zone, ZoneClass, ZoneGroup, ZoneKind, ZoneTable};
+use nav_planner::zones::{ThreatEnvelope, Zone, ZoneClass, ZoneGroup, ZoneKind, ZoneTable};
 
 fn gate_window(quest: &str, signal: &str, min: Option<i32>, max: Option<i32>) -> QuestGate {
     QuestGate::Window(StageWindow {
@@ -1087,20 +1087,63 @@ fn zone_table_pack_fixture() -> (Vec<u8>, ZoneTable) {
     (encode(&collision, &graph, &[]).unwrap(), table)
 }
 
+fn threat_zone_pack_fixture() -> (Vec<u8>, ZoneTable) {
+    let (_, base_table) = zone_table_pack_fixture();
+    let table = base_table
+        .with_threat_envelopes(vec![
+            ThreatEnvelope {
+                zone: 0,
+                min_x: 0,
+                min_z: 0,
+                max_x: 2,
+                max_z: 2,
+                words: vec![(1 << 4) | (1 << 5)].into_boxed_slice(),
+            },
+            ThreatEnvelope {
+                zone: 1,
+                min_x: 1,
+                min_z: 1,
+                max_x: 3,
+                max_z: 3,
+                words: vec![(1 << 0) | (1 << 8)].into_boxed_slice(),
+            },
+        ])
+        .unwrap();
+    let origin = WorldTile {
+        x: 0,
+        z: 0,
+        level: 0,
+    };
+    let (walk, blocked) = pack_walk(&[0u32; 4 * 4 * 4]);
+    let collision = WorldCollision {
+        origin,
+        width: 4,
+        height: 4,
+        walk,
+        blocked,
+        flags: None,
+    };
+    let graph = TransportGraph {
+        zones: Some(table.clone()),
+        ..Default::default()
+    };
+    (encode(&collision, &graph, &[]).unwrap(), table)
+}
+
 #[test]
-fn v13_pack_keeps_an_empty_zone_table_present() {
+fn v20_pack_keeps_an_empty_zone_table_present() {
     let bytes = encode(&tiny_collision(), &TransportGraph::default(), &[]).unwrap();
     let (_, graph, _) = decode(&bytes).unwrap();
-    let table = graph.zones.as_ref().expect("v13 declares a zone table");
+    let table = graph.zones.as_ref().expect("v20 declares a zone table");
     assert!(table.zones().is_empty());
     assert!(table.kinds().is_empty());
 }
 
 #[test]
-fn v13_zone_table_roundtrips_rows_and_rebuilds_its_index() {
+fn v20_zone_table_roundtrips_rows_and_rebuilds_its_index() {
     let (bytes, table) = zone_table_pack_fixture();
     assert_eq!(bytes[4], VERSION);
-    assert_eq!(super::zones::wire_size(Some(&table)).unwrap(), 211);
+    assert_eq!(super::zones::wire_size(Some(&table)).unwrap(), 215);
     let (_, decoded, _) = decode(&bytes).unwrap();
     let decoded_table = decoded.zones.as_ref().unwrap();
     assert_eq!(decoded_table, &table);
@@ -1127,7 +1170,55 @@ fn v13_zone_table_roundtrips_rows_and_rebuilds_its_index() {
 }
 
 #[test]
-fn v13_shape_rows_preserve_square_and_rectangular_bounds() {
+fn v20_zone_threat_envelopes_roundtrip() {
+    let (bytes, table) = threat_zone_pack_fixture();
+    assert_eq!(super::zones::wire_size(Some(&table)).unwrap(), 275);
+    let (_, decoded, _) = decode(&bytes).unwrap();
+    let decoded_table = decoded.zones.as_ref().unwrap();
+    assert_eq!(decoded_table, &table);
+    assert_eq!(decoded_table.threat_envelopes(), table.threat_envelopes());
+    for (tile, expected) in [
+        ((1, 1, 0), Some(true)),
+        ((2, 1, 0), Some(true)),
+        ((0, 0, 0), Some(false)),
+        ((1, 1, 1), Some(false)),
+    ] {
+        assert_eq!(
+            decoded_table.threat_contains(
+                0,
+                WorldTile {
+                    x: tile.0,
+                    z: tile.1,
+                    level: tile.2,
+                }
+            ),
+            expected,
+        );
+    }
+    for ((x, z), expected) in [((3, 3), true), ((2, 2), false)] {
+        assert_eq!(
+            decoded_table.threat_contains(1, WorldTile { x, z, level: 0 }),
+            Some(expected),
+        );
+    }
+    let (unmasked_bytes, _) = zone_table_pack_fixture();
+    let (_, unmasked, _) = decode(&unmasked_bytes).unwrap();
+    assert_eq!(
+        unmasked.zones.as_ref().unwrap().threat_contains(
+            1,
+            WorldTile {
+                x: 3,
+                z: 3,
+                level: 0
+            }
+        ),
+        None,
+        "absence never substitutes acquisition geometry",
+    );
+}
+
+#[test]
+fn v20_shape_rows_preserve_square_and_rectangular_bounds() {
     let origin = WorldTile {
         x: 0,
         z: 0,
@@ -1209,7 +1300,7 @@ fn v13_shape_rows_preserve_square_and_rectangular_bounds() {
         ..Default::default()
     };
 
-    assert_eq!(super::zones::wire_size(Some(&table)).unwrap(), 97);
+    assert_eq!(super::zones::wire_size(Some(&table)).unwrap(), 101);
     let bytes = encode(&collision, &graph, &[]).unwrap();
     let (_, decoded, _) = decode(&bytes).unwrap();
     let decoded_table = decoded.zones.as_ref().unwrap();
@@ -1253,7 +1344,7 @@ fn v13_shape_rows_preserve_square_and_rectangular_bounds() {
 }
 
 #[test]
-fn v13_decode_rejects_malformed_zone_rows_and_shapes() {
+fn v20_decode_rejects_malformed_zone_rows_and_shapes() {
     let (bytes, table) = zone_table_pack_fixture();
     let zone_end = bytes.len() - v18_unlabeled_tail(4, 4);
     let zone_start = zone_end - super::zones::wire_size(Some(&table)).unwrap();
@@ -1276,7 +1367,7 @@ fn v13_decode_rejects_malformed_zone_rows_and_shapes() {
     ));
 
     let mut bad_shape_index = bytes.clone();
-    let shape_row = zone_end - 11;
+    let shape_row = zone_end - 15;
     bad_shape_index[shape_row..shape_row + 2].copy_from_slice(&3u16.to_le_bytes());
     assert!(matches!(
         decode(&bad_shape_index),
@@ -1306,11 +1397,11 @@ fn v13_decode_rejects_malformed_zone_rows_and_shapes() {
     ));
     assert!(matches!(
         decode(&bytes[..zone_end - 1]),
-        Err(PackError::BadLength(_))
+        Err(PackError::BadLength(_) | PackError::Truncated)
     ));
 
     let mut duplicate_shape = bytes;
-    let shape_count_at = zone_end - 15;
+    let shape_count_at = zone_end - 19;
     duplicate_shape[shape_count_at..shape_count_at + 4].copy_from_slice(&2u32.to_le_bytes());
     let extra = {
         let mut extra = Vec::new();
@@ -1319,11 +1410,63 @@ fn v13_decode_rejects_malformed_zone_rows_and_shapes() {
         extra.extend_from_slice(&0b0011_1000u64.to_le_bytes());
         extra
     };
-    duplicate_shape.splice(zone_end..zone_end, extra);
+    duplicate_shape.splice(zone_end - 4..zone_end - 4, extra);
     assert!(matches!(
         decode(&duplicate_shape),
         Err(PackError::BadLength(_))
     ));
+}
+
+#[test]
+fn v20_decode_rejects_malformed_threat_envelopes() {
+    let (bytes, table) = threat_zone_pack_fixture();
+    let zone_end = bytes.len() - v18_unlabeled_tail(4, 4);
+    let threat_size = 4 + table
+        .threat_envelopes()
+        .iter()
+        .map(|envelope| 22 + envelope.words.len() * 8)
+        .sum::<usize>();
+    let count_at = zone_end - threat_size;
+    let first_record = count_at + 4;
+    let second_record = first_record + 30;
+    let first_word = first_record + 22;
+
+    let mut malformed_key = bytes.clone();
+    malformed_key[first_record..first_record + 2].copy_from_slice(&99u16.to_le_bytes());
+    assert!(matches!(
+        decode(&malformed_key),
+        Err(PackError::BadLength(_))
+    ));
+
+    let mut duplicate_key = bytes.clone();
+    duplicate_key[second_record..second_record + 2].copy_from_slice(&0u16.to_le_bytes());
+    assert!(matches!(
+        decode(&duplicate_key),
+        Err(PackError::BadLength(_))
+    ));
+
+    let mut bad_bounds = bytes.clone();
+    bad_bounds[first_record + 2..first_record + 6].copy_from_slice(&4i32.to_le_bytes());
+    assert!(matches!(decode(&bad_bounds), Err(PackError::BadLength(_))));
+
+    let mut wrong_word_count = bytes.clone();
+    wrong_word_count[first_record + 18..first_record + 22].copy_from_slice(&2u32.to_le_bytes());
+    assert!(matches!(
+        decode(&wrong_word_count),
+        Err(PackError::BadLength(_))
+    ));
+
+    let mut nonzero_tail = bytes.clone();
+    let word = u64::from_le_bytes(nonzero_tail[first_word..first_word + 8].try_into().unwrap());
+    nonzero_tail[first_word..first_word + 8].copy_from_slice(&(word | (1u64 << 9)).to_le_bytes());
+    assert!(matches!(
+        decode(&nonzero_tail),
+        Err(PackError::BadLength(_))
+    ));
+
+    let mut hazard_key = bytes;
+    hazard_key[first_record..first_record + 2].copy_from_slice(&2u16.to_le_bytes());
+    assert!(matches!(decode(&hazard_key), Err(PackError::BadLength(_))));
 }
 
 #[test]
@@ -1484,7 +1627,7 @@ fn v9_roundtrips_members_req_true_and_false() {
 }
 
 #[test]
-fn v19_decode_rejects_older_version_bytes() {
+fn v20_decode_rejects_older_version_bytes() {
     let flags = vec![0u32; 4 * 2 * 2];
     let (walk, blocked) = pack_walk(&flags);
     let collision = WorldCollision {
@@ -1500,6 +1643,9 @@ fn v19_decode_rejects_older_version_bytes() {
         flags: None,
     };
     let mut bytes = encode(&collision, &TransportGraph::default(), &[]).unwrap();
+    // v19 has no packed threat envelopes and is never guessed.
+    bytes[4] = 19;
+    assert!(matches!(decode(&bytes), Err(PackError::BadVersion(19))));
     // v15 predates the conjunctive worn-all item list.
     bytes[4] = 15;
     assert!(matches!(decode(&bytes), Err(PackError::BadVersion(15))));
@@ -1578,9 +1724,16 @@ fn v9_decode_rejects_invalid_members_req_flag() {
     let mut bytes = encode(&collision, &graph, &[]).unwrap();
     // members_req sits just before wildy_cap (i32), the edge's quest-gate
     // count (u32), the takeoff field (13 B), bank-stand count (u32),
-    // wilderness rules (12 B), the five zero-count zone tables (20 B),
-    // and the v18 multiway/atlas tail.
-    let flag_at = bytes.len() - v18_unlabeled_tail(2, 2) - 20 - 12 - 4 - 4 - 4 - 13 - 1;
+    // wilderness rules (12 B), the empty zone tables, and the v18 tail.
+    let flag_at = bytes.len()
+        - v18_unlabeled_tail(2, 2)
+        - super::zones::wire_size(None).unwrap()
+        - 12
+        - 4
+        - 4
+        - 4
+        - 13
+        - 1;
     bytes[flag_at] = 2;
     assert!(matches!(decode(&bytes), Err(PackError::BadLength(_))));
 }
@@ -2644,7 +2797,7 @@ fn nav_world_from_reader_streams_pack_and_legacy_grid() {
 
 #[test]
 fn decode_rejects_malformed_quest_gate_payloads() {
-    const TRAILER: usize = 4 + 12 + 20;
+    let trailer = 4 + 12 + super::zones::wire_size(None).unwrap();
     let exact = gate_window("tbwt", "tbwt_main", Some(3), Some(3));
     let mut graph = TransportGraph::default();
     graph
@@ -2654,7 +2807,7 @@ fn decode_rejects_malformed_quest_gate_payloads() {
     assert!(decode(&bytes).is_ok());
 
     let gate_record_len = 4 + 1 + 4 + "tbwt".len() + 4 + "tbwt_main".len() + 10;
-    let gate_start = bytes.len() - v18_unlabeled_tail(2, 2) - TRAILER - 1 - 13 - gate_record_len;
+    let gate_start = bytes.len() - v18_unlabeled_tail(2, 2) - trailer - 1 - 13 - gate_record_len;
     let max_at = gate_start + gate_record_len - 4;
     let min_at = max_at - 1 - 4;
 

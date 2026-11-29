@@ -13,16 +13,14 @@
 use crate::world::NavWorld;
 use std::path::Path;
 
-/// Measured decoded world on the 0.2.9.1 content pack (91,235,314 B on Linux),
-/// plus the smaller of 1 % and 64 KiB, rounded up to the 8-byte alignment:
-/// 91,300,856 B. The Haunted Mine content added 46,348 B (the same code on the
-/// old content, engine cc359656 / content 92649430f, measures the earlier
-/// 91,188,966 B).
-const PROFILE_BOUND_SHARED_NAV_STATE_LIMIT: usize = 91_300_856;
+/// Measured decoded world on the V20 R289 content pack: 91,772,721 B.
+/// Pursuit envelopes retain both acquisition carves and attack masks. Add the
+/// smaller of 1 % and 64 KiB, rounded up to the 8-byte alignment: 91,838,264 B.
+const PROFILE_BOUND_SHARED_NAV_STATE_LIMIT: usize = 91_838_264;
 
-/// R377 decoded world measured on Linux: 84,582,653 B, plus 8 bytes and
-/// rounded up to the same 8-byte alignment as the R289 bound.
-const PROFILE_BOUND_R377_SHARED_NAV_STATE_LIMIT: usize = 84_582_664;
+/// Measured V20 R377 decoded world: 86,086,513 B. Apply the same capped
+/// headroom and 8-byte alignment as the R289 bound: 86,152,056 B.
+const PROFILE_BOUND_R377_SHARED_NAV_STATE_LIMIT: usize = 86_152_056;
 
 /// Retained bytes of one decoded nav world: the process-shared state that a
 /// bound profile owns once and every bot lease borrows. The `pack` is a

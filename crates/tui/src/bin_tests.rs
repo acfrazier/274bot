@@ -2191,10 +2191,10 @@ fn deleting_pending_startup_profile_cancels_load_and_focus() {
 }
 
 /// A 0.1.9.x home keeps its v10 pack at the default path. The TUI and its
-/// WalkTo/scenario routes use the packaged format-19 world. An explicit
+/// WalkTo/scenario routes use the packaged current-format world. An explicit
 /// old-pack override fails decoding.
 #[test]
-fn tui_upgraded_from_v10_home_plays_on_the_packaged_v19_world() {
+fn tui_upgraded_from_v10_home_plays_on_the_packaged_current_world() {
     let home = upgrade_home::UpgradeHome::new();
     let start = |profile: Arc<host_play::ServerProfile>, vault: &str| {
         let template = SharedClientTemplate::load(profile).unwrap();

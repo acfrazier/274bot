@@ -10,7 +10,7 @@
 //! The parser lives in `nav-bake::pack`. Blocking loc footprints come from
 //! `[loc_N]` `blockwalk` (default yes).
 //!
-//! Pack format (274V): magic `b"274V"`, version `u8` 19, collision origin
+//! Pack format (274V): magic `b"274V"`, version `u8` 20, collision origin
 //! `(x, z, level)` i32le, width/height u32le, the four-plane walk surface,
 //! blocked bit-plane, transport edges and requirement payloads, bank stands,
 //! wilderness rules, zones, multiway keys, and reachability sections.
@@ -76,15 +76,16 @@ pub const MAGIC_GRID: &[u8; 4] = b"274N";
 /// landings, v15 consumed resources and returns, v16 `worn_all_req` plus
 /// optional exact takeoff, v17 observed held/equipment exclusions, and v18
 /// survivable multiway keys plus the reachability atlas. v19 removes quest
-/// family identity metadata while retaining gate payloads.
-pub const VERSION: u8 = 19;
+/// family identity metadata while retaining gate payloads. v20 appends packed
+/// threat envelopes after the zone acquisition shapes.
+pub const VERSION: u8 = 20;
 
 /// Current pack file magic.
 pub const MAGIC: &[u8; 4] = b"274V";
 
 /// Pack format identity as it appears in bundled navigation identities.
 /// A format improvement changes this identity and invalidates staged builds.
-pub const FORMAT_ID: &str = "274V19";
+pub const FORMAT_ID: &str = "274V20";
 
 /// Bytes per door entry.
 pub const DOOR_BYTES: usize = 40;
@@ -370,16 +371,16 @@ pub fn load_grid(path: &Path) -> Result<StepGrid, PackError> {
 
 /// Deserialize the whole-world pack, validating magic, version, and lengths.
 /// The `at` and zone bucket indices are rebuilt from their packed tables.
-/// Version 19 is the current accepted wire format; older streams are rejected
+/// Version 20 is the current accepted wire format; older streams are rejected
 /// with the ordinary [`PackError::BadVersion`] error. Quest gates remain
 /// actual fact payloads and have no file-identity binding; malformed resource
-/// requirements, gates, or approach geometry are rejected.
+/// requirements, gates, approach geometry, or threat envelopes are rejected.
 pub fn decode(bytes: &[u8]) -> Result<(WorldCollision, TransportGraph, Vec<BankStand>), PackError> {
     let (collision, graph, banks, _) = decode_full(bytes)?;
     Ok((collision, graph, banks))
 }
 
-/// Decode a v19 pack including its reachability atlas.
+/// Decode a v20 pack including its reachability atlas.
 pub fn decode_full(
     bytes: &[u8],
 ) -> Result<
