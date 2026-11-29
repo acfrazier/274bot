@@ -366,6 +366,8 @@ pub enum AppAction {
     Luau(frontend_core::luau_prefs::LuauAction),
     /// Persist the background-bots notice ("Got it, don't show again").
     AckBackground,
+    /// Skip the focused bot's tutorial (`OperatorSession::skip_tutorial`).
+    SkipTutorial,
     /// Commit a changed TUI settings draft to the shared form-save model.
     SettingsDraftEdited(SettingsEdit),
     /// One step of the rs2b0t profile import; the binary owns the flow.
@@ -730,6 +732,9 @@ pub struct TuiApp {
     pub resources: ResourceView,
     /// One-line background-bots notice until the operator acks it.
     pub background_notice: Option<String>,
+    /// The core's tutorial-skip enablement for the focused bot
+    /// (`OperatorSession::tutorial_skip`), copied each pump.
+    pub tutorial_skip: Result<(), frontend_core::TutorialSkipRefusal>,
     /// Shared host-capacity warning from frontend-core, drawn as a wrapped
     /// banner above the header on every screen.
     pub capacity: Option<String>,
@@ -867,6 +872,7 @@ impl TuiApp {
             error: None,
             resources: ResourceView::default(),
             background_notice: None,
+            tutorial_skip: Err(frontend_core::TutorialSkipRefusal::NotLocal),
             capacity: None,
             log: crate::log_pane::LogPaneState::default(),
             screen: Screen::Overview,

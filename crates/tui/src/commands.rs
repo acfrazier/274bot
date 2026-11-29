@@ -69,6 +69,10 @@ pub enum Command {
     Servers,
     ManualWalk,
     DismissNotice,
+    /// Skip the focused bot's tutorial (local debug): the core's one
+    /// `SkipTutorial` command, offered as the panel's TutSkip is
+    /// (`OperatorSession::tutorial_skip`).
+    SkipTutorial,
     ScriptBrowse,
     ScriptStart,
     ScriptPause,
@@ -145,6 +149,7 @@ pub const OVERVIEW_KEYS: &[(char, Command)] = &[
     ('S', Command::Servers),
     ('w', Command::ManualWalk),
     ('n', Command::DismissNotice),
+    ('k', Command::SkipTutorial),
 ];
 
 pub const CHAT_KEYS: &[(char, Command)] = &[('p', Command::ToggleGameChat)];
@@ -256,6 +261,7 @@ impl Command {
         Command::Servers,
         Command::ManualWalk,
         Command::DismissNotice,
+        Command::SkipTutorial,
         Command::ScriptBrowse,
         Command::ScriptStart,
         Command::ScriptPause,
@@ -331,7 +337,8 @@ impl Command {
             | Command::Loadouts
             | Command::Servers
             | Command::ManualWalk
-            | Command::DismissNotice => Group::Bot,
+            | Command::DismissNotice
+            | Command::SkipTutorial => Group::Bot,
             Command::ScriptBrowse
             | Command::ScriptStart
             | Command::ScriptPause
@@ -409,6 +416,7 @@ impl Command {
             Command::Servers => "Servers",
             Command::ManualWalk => "Manual walk (WASD)",
             Command::DismissNotice => "Got it (hide notice)",
+            Command::SkipTutorial => frontend_core::TUTORIAL_SKIP_LABEL,
             Command::ScriptBrowse => "Browse scripts",
             Command::ScriptStart => "Start script",
             Command::ScriptPause if app.script_state == ScriptRunState::Paused => "Resume script",
@@ -542,6 +550,10 @@ impl Command {
     /// precondition, in the order the command checks them.
     pub fn availability(self, app: &TuiApp) -> Result<(), Unavailable> {
         use Unavailable::*;
+        if self == Command::SkipTutorial {
+            // The core's enablement, mirrored each pump.
+            return app.tutorial_skip.map_err(TutorialSkip);
+        }
         let preconditions: &[Unavailable] = match self {
             Command::ShowMessage => &[NoMessage],
             Command::ShowReason => &[NoReason],
@@ -605,6 +617,7 @@ impl Command {
             Command::Logout => OperatorCommand::Logout,
             Command::Remove => OperatorCommand::Remove,
             Command::DismissNotice => OperatorCommand::AcknowledgeNotice,
+            Command::SkipTutorial => OperatorCommand::SkipTutorial,
             Command::ScriptStart => OperatorCommand::StartScript,
             Command::ScriptPause if app.script_state == ScriptRunState::Paused => {
                 OperatorCommand::ResumeScript
@@ -669,6 +682,7 @@ impl Command {
             | Command::Logout
             | Command::Remove
             | Command::DismissNotice
+            | Command::SkipTutorial
             | Command::ScriptStart
             | Command::ScriptPause
             | Command::ScriptStop
@@ -741,6 +755,9 @@ pub enum Unavailable {
     NoTile,
     /// The map's group walk has no checked bot (`TuiApp::map_enter`).
     NoCheckedBots,
+    /// The core refuses the tutorial skip for this reason
+    /// ([`frontend_core::OperatorSession::tutorial_skip`]).
+    TutorialSkip(frontend_core::TutorialSkipRefusal),
 }
 
 impl Unavailable {
@@ -779,6 +796,7 @@ impl Unavailable {
             Unavailable::MapClosed => "open the Map first (F4)",
             Unavailable::NoTile => "select a tile first (Enter or click)",
             Unavailable::NoCheckedBots => "no bots selected",
+            Unavailable::TutorialSkip(refusal) => refusal.text(),
         }
     }
 
@@ -826,6 +844,7 @@ impl Unavailable {
             Unavailable::MapClosed => !app.map_active,
             Unavailable::NoTile => app.map_model.pending().is_none(),
             Unavailable::NoCheckedBots => app.walk_send.checked_count(app.fleet_model.marks()) == 0,
+            Unavailable::TutorialSkip(refusal) => app.tutorial_skip == Err(refusal),
         }
     }
 

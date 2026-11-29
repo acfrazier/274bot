@@ -3038,7 +3038,11 @@ fn debug_section(ui: &Ui, session: &mut Session) {
     if !section_open(ui, session, "debug") {
         return;
     }
-    let show_tutskip = session.focused_tutorial_skipped() == Some(false);
+    // TutSkip's enablement is the core's (`OperatorSession::tutorial_skip`):
+    // drawn for a focused bot known to be in the tutorial, disabled with the
+    // core's refusal line until a play session exists.
+    let tutskip_block = session.tutorial_skip().err();
+    let show_tutskip = tutskip_block.is_none_or(frontend_core::TutorialSkipRefusal::shows_control);
     let main = debug_main_buttons_for(session.profile_class(), show_tutskip);
     let cheat_block = session.debug_send_target().err();
     let maxme_block = crate::debug_panel::send_block(session);
@@ -3061,12 +3065,12 @@ fn debug_section(ui: &Ui, session: &mut Session) {
                 ui.set_item_tooltip("DebugPanel v2 — full cheat catalog");
             }
             "TutSkip" => {
-                let _off = cheat_block.is_some().then(|| ui.begin_disabled());
+                let block = tutskip_block.map(frontend_core::TutorialSkipRefusal::line);
+                let _off = block.is_some().then(|| ui.begin_disabled());
                 if ui.button_with_size(caption, [w, 0.0]) {
-                    session.cheat_focused("setvar tutorial 1000");
-                    session.mark_tutorial_skipped();
+                    session.skip_tutorial();
                 }
-                ui.set_item_tooltip(cheat_block.unwrap_or("setvar tutorial 1000"));
+                ui.set_item_tooltip(block.unwrap_or(frontend_core::TUTORIAL_SKIP_CHEAT));
             }
             "Lumbridge" => {
                 let _off = cheat_block.is_some().then(|| ui.begin_disabled());
