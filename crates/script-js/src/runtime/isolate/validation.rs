@@ -298,6 +298,8 @@ fn validate_one(
         script::surface::no_wilderness(),
         None,
         None,
+        #[cfg(feature = "memory-profile")]
+        None,
     )
     .map_err(|error| error.to_string())?;
     let result = match isolate.resolve_setup(Some(Instant::now() + VALIDATION_TIMEOUT)) {
