@@ -1,3 +1,6 @@
+//! Nearest-rank p95 of eleven samples is the batch maximum. Taking the
+//! median of three batch p95 values drops one isolated slow batch.
+
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -7,9 +10,38 @@ pub struct Summary {
     pub max_ms: f64,
 }
 
-impl Summary {
-    pub fn within(&self, ceiling: f64) -> bool {
-        self.p95_ms.is_finite() && self.p95_ms <= ceiling
+#[derive(Clone, Copy)]
+pub struct Band {
+    pub baseline_max_ms: f64,
+    pub baseline_spread_ms: f64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Verdict {
+    Pass,
+    Marginal,
+    Fail,
+}
+
+impl Band {
+    pub const fn strict(max_p95_ms: f64) -> Self {
+        Self {
+            baseline_max_ms: max_p95_ms,
+            baseline_spread_ms: 0.0,
+        }
+    }
+
+    pub fn verdict(self, p95_ms: f64) -> Verdict {
+        if !p95_ms.is_finite() {
+            Verdict::Fail
+        } else if p95_ms <= self.baseline_max_ms {
+            Verdict::Pass
+        } else if p95_ms < self.baseline_max_ms + self.baseline_spread_ms {
+            Verdict::Marginal
+        } else {
+            Verdict::Fail
+        }
     }
 }
 

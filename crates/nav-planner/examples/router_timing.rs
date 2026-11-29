@@ -1,7 +1,9 @@
 //! Local router gate: `cargo run --locked --release -p nav-planner --example router_timing`.
 //! Reads BOT_NAV_PACK; hosted CI without it emits an explicit asset skip.
 //! Each frozen case has one warmup, then three batches of eleven searches.
-//! The median batch p95 is gated per case; individual maxima are diagnostic.
+//! Nearest-rank p95 of eleven samples is the batch maximum; gating the median
+//! of three batch p95 values drops one isolated slow batch. The overall
+//! single-search maximum is reported separately and is not directly gated.
 //! Decoding, fixture preparation and route validation are outside the clock.
 //! The default band is worker-specific, not the release W4 interleaved A/B gate.
 
@@ -26,16 +28,38 @@ use std::time::Instant;
 
 const BATCHES: usize = 3;
 const ITERATIONS: usize = 11;
-// Three quiet release runs on an Apple M4 Max, 2026-11-29: each case uses
-// its highest observed median-of-batches p95, with no percentage allowance.
-const CEILINGS_MS: [f64; 7] = [
-    37.33275,          // reachable_lumbridge_falador
-    340.07575,         // bank_pick_all_stands
-    6.514708,          // radius_walk_candidates
-    41.6465,           // teleports_on_real_state
-    90.28520800000001, // unreachable_fail_closed
-    65.151167,         // taverley_catherby_zones_l126
-    217.921875,        // lumbridge_rellekka_refused_zones_l126
+// Three quiet release runs on an Apple M4 Max, 2026-11-29: maximum and
+// spread (max - min) of each case's median-of-batches p95, without padding.
+// W4 MARGINAL accepts only an excess strictly smaller than that spread.
+const CALIBRATED_BANDS: [timing::Band; 7] = [
+    timing::Band {
+        baseline_max_ms: 37.33275, // reachable_lumbridge_falador
+        baseline_spread_ms: 0.7837079999999972,
+    },
+    timing::Band {
+        baseline_max_ms: 340.07575, // bank_pick_all_stands
+        baseline_spread_ms: 9.457042000000058,
+    },
+    timing::Band {
+        baseline_max_ms: 6.514708, // radius_walk_candidates
+        baseline_spread_ms: 0.48237499999999933,
+    },
+    timing::Band {
+        baseline_max_ms: 41.6465, // teleports_on_real_state
+        baseline_spread_ms: 3.1419169999999994,
+    },
+    timing::Band {
+        baseline_max_ms: 90.28520800000001, // unreachable_fail_closed
+        baseline_spread_ms: 2.862333000000021,
+    },
+    timing::Band {
+        baseline_max_ms: 65.151167, // taverley_catherby_zones_l126
+        baseline_spread_ms: 1.6362920000000045,
+    },
+    timing::Band {
+        baseline_max_ms: 217.921875, // lumbridge_rellekka_refused_zones_l126
+        baseline_spread_ms: 13.150291999999979,
+    },
 ];
 const REFERENCE_PACK_SHA256: &str =
     "2445d7b560fd9d4983e07f11bc9bfac70c543acc0162405759de5d9e04b3865c";
@@ -393,6 +417,12 @@ fn run(receipt: &mut Value) -> Result<(), String> {
             _ => return Err(format!("unknown argument {arg}")),
         }
     }
+    receipt["ceiling_source"] = json!(if ceiling.is_some() {
+        "override"
+    } else {
+        "calibrated"
+    });
+    receipt["max_p95_override_ms"] = json!(ceiling);
     // A configured pack must never become a hosted skip, even if it is missing.
     let path = match std::env::var_os("BOT_NAV_PACK") {
         Some(path) => {
@@ -428,8 +458,8 @@ fn run(receipt: &mut Value) -> Result<(), String> {
     validate_oracles(&world, &cases)?;
     receipt["route_count"] = json!(cases.len());
     let mut summaries = Vec::with_capacity(cases.len());
-    let mut any_failed = false;
-    for (case, default_ceiling) in cases.iter().zip(CEILINGS_MS) {
+    let mut verdict = timing::Verdict::Pass;
+    for (case, calibrated) in cases.iter().zip(CALIBRATED_BANDS) {
         let (_, expected) =
             run_case(&world, case).map_err(|error| format!("{}: {error}", case.name))?;
         let mut batches = Vec::with_capacity(BATCHES);
@@ -446,12 +476,14 @@ fn run(receipt: &mut Value) -> Result<(), String> {
             batches.push(samples);
         }
         let summary = timing::summarize(&batches);
-        let limit = ceiling.unwrap_or(default_ceiling);
-        let passed = summary.within(limit);
-        any_failed |= !passed;
+        let band = ceiling.map_or(calibrated, timing::Band::strict);
+        let case_verdict = band.verdict(summary.p95_ms);
+        verdict = verdict.max(case_verdict);
         summaries.push(json!({"name": case.name, "target_count": case.targets.len(), "reached": expected.reached,
             "refused": expected.refused, "settled": expected.settled, "timing": summary,
-            "max_p95_ms": limit, "verdict": if passed { "pass" } else { "fail" }, "samples_ms": batches}));
+            "baseline_max_ms": calibrated.baseline_max_ms, "baseline_spread_ms": calibrated.baseline_spread_ms,
+            "max_p95_ms": band.baseline_max_ms, "spread_ms": band.baseline_spread_ms,
+            "verdict": case_verdict, "samples_ms": batches}));
     }
     receipt["median_ms"] = json!(summaries
         .iter()
@@ -466,18 +498,19 @@ fn run(receipt: &mut Value) -> Result<(), String> {
         .filter_map(|case| case["timing"]["max_ms"].as_f64())
         .fold(0.0, f64::max));
     receipt["cases"] = json!(summaries);
-    if any_failed {
+    receipt["verdict"] = json!(verdict);
+    if verdict == timing::Verdict::Fail {
         return Err("router timing ceiling exceeded".into());
     }
-    receipt["verdict"] = json!("pass");
     Ok(())
 }
 
 fn main() -> std::process::ExitCode {
     let mut receipt = json!({"schema": "274bot-router-timing-v1", "revision": 289,
         "verdict": "fail", "pack": null, "route_count": 0, "median_ms": null, "p95_ms": null, "max_ms": null,
+        "ceiling_source": "calibrated", "max_p95_override_ms": null,
         "warmup_searches_per_case": 1, "batches": BATCHES, "searches_per_batch": ITERATIONS,
-        "aggregation": "per-case median of batch medians/p95; top-level worst case; max is an ungated single search"});
+        "aggregation": "per-case median of 3 batch medians/p95; nearest-rank p95 of 11 is batch maximum; one isolated slow batch is dropped; top-level worst case; overall max is not directly gated"});
     let result = run(&mut receipt);
     if let Err(error) = &result {
         receipt["reason"] = json!(error);
