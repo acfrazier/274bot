@@ -136,12 +136,12 @@
     },
     "kernelLimits": {
       "type": "object",
-      "required": ["online_cpus", "proc_cpuinfo_count", "nproc", "affinity_cpus", "physical_memory_bytes", "mem_total_bytes", "kernel_reserved_bytes", "swap_total_bytes", "runtime_parallelism"],
+      "required": ["online_cpus", "proc_cpuinfo_count", "nproc", "physical_memory_bytes", "mem_total_bytes", "kernel_reserved_bytes", "swap_total_bytes", "runtime_parallelism"],
       "properties": {
         "online_cpus": { "$ref": "#/$defs/integerArray" },
         "proc_cpuinfo_count": { "$ref": "#/$defs/nonNegativeInteger" },
         "nproc": { "$ref": "#/$defs/nonNegativeInteger" },
-        "affinity_cpus": { "$ref": "#/$defs/integerArray" },
+        "affinity_cpus": { "anyOf": [{ "$ref": "#/$defs/integerArray" }, { "type": "null" }] },
         "physical_memory_bytes": { "$ref": "#/$defs/positiveInteger" },
         "mem_total_bytes": { "$ref": "#/$defs/positiveInteger" },
         "kernel_reserved_bytes": { "$ref": "#/$defs/nonNegativeInteger" },
@@ -149,6 +149,15 @@
         "runtime_parallelism": { "$ref": "#/$defs/runtimeParallelism" }
       },
       "additionalProperties": true
+    },
+    "linuxKernelLimits": {
+      "allOf": [
+        { "$ref": "#/$defs/kernelLimits" },
+        {
+          "required": ["affinity_cpus"],
+          "properties": { "affinity_cpus": { "$ref": "#/$defs/integerArray" } }
+        }
+      ]
     },
     "cgroupAncestor": {
       "type": "object",
@@ -213,7 +222,7 @@
       "required": ["observed_monotonic_ns", "kernel", "product_cgroup"],
       "properties": {
         "observed_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger" },
-        "kernel": { "$ref": "#/$defs/kernelLimits" },
+        "kernel": { "$ref": "#/$defs/linuxKernelLimits" },
         "product_cgroup": { "$ref": "#/$defs/productCgroup" }
       }
     },
@@ -223,7 +232,7 @@
       "properties": {
         "observed_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger", "description": "Before observation starts." },
         "during": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/limitSnapshot" } },
-        "kernel": { "$ref": "#/$defs/kernelLimits" },
+        "kernel": { "$ref": "#/$defs/linuxKernelLimits" },
         "product_cgroup": { "$ref": "#/$defs/productCgroup" }
       },
       "additionalProperties": true
@@ -645,7 +654,6 @@
         "budget_id": { "enum": ["B-MEM-IDLE", "B-MEM-WORK", "B-START-WARM", "B-START-COLD", "B-CPU-WORK", "B-FRAME", "B-CPU-HEADED"] },
         "n": { "$ref": "#/$defs/positiveInteger" },
         "identity": { "$ref": "#/$defs/identity" },
-        "effective_limits": { "anyOf": [{ "$ref": "#/$defs/effectiveLimits" }, { "$ref": "#/$defs/macEffectiveLimits" }] },
         "storage": { "$ref": "#/$defs/storage" },
         "cost": {
           "anyOf": [
@@ -704,8 +712,7 @@
           },
           "else": {
             "properties": {
-              "identity": { "properties": { "reference_id": { "const": "REF-LX-2C4G" } } },
-              "effective_limits": { "$ref": "#/$defs/effectiveLimits" }
+              "identity": { "properties": { "reference_id": { "const": "REF-LX-2C4G" } } }
             }
           }
         },
@@ -715,10 +722,9 @@
             "properties": {
               "frame_lanes": {
                 "minItems": 2, "maxItems": 2,
-                "items": { "required": ["callbacks", "refresh"] },
                 "prefixItems": [
-                  { "properties": { "lane": { "const": "F-selected" } } },
-                  { "properties": { "lane": { "const": "F-rotating" } } }
+                  { "required": ["callbacks", "refresh"], "properties": { "lane": { "const": "F-selected" } } },
+                  { "required": ["callbacks", "refresh"], "properties": { "lane": { "const": "F-rotating" } } }
                 ]
               }
             }
@@ -739,9 +745,26 @@
               "cost": { "required": ["process_cpu_seconds_per_wall_second_per_bot", "idle_cpu_ms_per_bot_per_wall_second"] },
               "frame_lanes": {
                 "minItems": 1, "maxItems": 1,
-                "items": { "properties": { "lane": { "const": "F-selected" } } }
+                "items": { "required": ["refresh"], "properties": { "lane": { "const": "F-selected" } } }
               }
             }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "identity": {
+                "properties": { "reference_id": { "enum": ["REF-MAC", "REF-MAC-VM-2C8G"] } },
+                "required": ["reference_id"]
+              }
+            },
+            "required": ["identity"]
+          },
+          "then": {
+            "properties": { "effective_limits": { "$ref": "#/$defs/macEffectiveLimits" } }
+          },
+          "else": {
+            "properties": { "effective_limits": { "$ref": "#/$defs/effectiveLimits" } }
           }
         },
         {

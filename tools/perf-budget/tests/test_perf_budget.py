@@ -1092,15 +1092,20 @@ def headed_series(budget="B-FRAME", reference="REF-GPU-4C8G"):
             "driver": "test-driver", "backend": "gpu", "display_id": "display-a",
             "hypervisor": "test-hypervisor",
         }
-        cpus = 4 if reference == "REF-GPU-4C8G" else 2
+        cpus, physical_bytes = {
+            "REF-GPU-4C8G": (4, 8 * 1024**3),
+            "REF-MAC-VM-2C8G": (2, 8 * 1024**3),
+            "REF-MAC": (10, 16 * 1024**3),
+        }[reference]
         for snapshot in [repeat["effective_limits"], *repeat["effective_limits"]["during"]]:
             kernel = snapshot["kernel"]
             kernel.update(online_cpus=list(range(cpus)), affinity_cpus=list(range(cpus)),
                           proc_cpuinfo_count=cpus, nproc=cpus,
-                          physical_memory_bytes=8 * 1024**3,
-                          mem_total_bytes=8 * 1024**3 - kernel["kernel_reserved_bytes"])
+                          physical_memory_bytes=physical_bytes,
+                          mem_total_bytes=physical_bytes - kernel["kernel_reserved_bytes"])
             if reference != "REF-GPU-4C8G":
                 snapshot["platform"] = "macos"
+                del kernel["affinity_cpus"]
                 del snapshot["product_cgroup"]
             else:
                 cgroup = snapshot["product_cgroup"]
@@ -1262,29 +1267,88 @@ class HeadedBudgetTests(unittest.TestCase):
         self.assertEqual(callbacks["nonpresenting_callbacks_per_observation_second"], 800)
 
     def test_refresh_requires_both_numbers_and_actual_presentation_median(self):
-        for field in ("median_presentation_interval_ns", "mode_query_interval_ns"):
-            for value in (None, 16_599_999, 16_800_001, 20_000_000):
-                series = headed_series()
-                refresh = series["repeats"][0]["frame_lanes"][0]["refresh"]
-                if value is None:
-                    del refresh[field]
-                else:
-                    refresh[field] = value
-                result = perf_budget.check_series(series)
-                self.assertEqual(result["status"], "INVALID_REFRESH", (field, value, result))
-                self.assertEqual(result["exit_code"], 2)
-        for interval in (16_600_000, 16_666_667, 16_683_350, 16_800_000):
-            series = headed_series()
-            for repeat in series["repeats"]:
-                for lane in repeat["frame_lanes"]:
-                    start, end = lane["window_start_ns"], lane["window_end_ns"]
-                    lane["refresh"].update(
-                        median_presentation_interval_ns=interval, mode_query_interval_ns=interval,
-                        presentation_timestamps_ns=list(range(start, end + interval, interval)))
-            self.assertEqual(perf_budget.check_series(series)["status"], "WITHIN_BUDGET")
-        series = headed_series()
-        series["repeats"][0]["frame_lanes"][0]["refresh"]["median_presentation_interval_ns"] = 16_700_000
-        self.assertEqual(perf_budget.check_series(series)["status"], "INVALID_REFRESH")
+        for budget in ("B-FRAME", "B-CPU-HEADED"):
+            for field in ("median_presentation_interval_ns", "mode_query_interval_ns"):
+                for value in (None, 8_333_333, 16_599_999, 16_800_001, 20_000_000):
+                    with self.subTest(budget=budget, field=field, value=value):
+                        series = headed_series(budget)
+                        refresh = series["repeats"][0]["frame_lanes"][0]["refresh"]
+                        if value is None:
+                            del refresh[field]
+                        else:
+                            refresh[field] = value
+                        result = perf_budget.check_series(series)
+                        self.assertEqual(result["status"], "INVALID_REFRESH", result)
+                        self.assertEqual(result["exit_code"], 2)
+            for interval in (16_600_000, 16_666_667, 16_683_350, 16_800_000):
+                series = headed_series(budget)
+                for repeat in series["repeats"]:
+                    for lane in repeat["frame_lanes"]:
+                        start, end = lane["window_start_ns"], lane["window_end_ns"]
+                        lane["refresh"].update(
+                            median_presentation_interval_ns=interval, mode_query_interval_ns=interval,
+                            presentation_timestamps_ns=list(range(start, end + interval, interval)))
+                self.assertEqual(perf_budget.check_series(series)["status"], "WITHIN_BUDGET")
+            series = headed_series(budget)
+            series["repeats"][0]["frame_lanes"][0]["refresh"]["median_presentation_interval_ns"] = 16_700_000
+            self.assertEqual(perf_budget.check_series(series)["status"], "INVALID_REFRESH")
+
+    def test_invalid_frame_lane_cannot_mask_invalid_refresh(self):
+        for budget in ("B-FRAME", "B-CPU-HEADED"):
+            for kind in ("missing", "out_of_band"):
+                with self.subTest(budget=budget, kind=kind):
+                    series = headed_series(budget)
+                    lane = series["repeats"][0]["frame_lanes"][0]
+                    lane["pre_window_deliveries"] = []
+                    self.assertEqual(perf_budget.score_frame_oracle(lane)["status"], "INVALID")
+                    if kind == "missing":
+                        del lane["refresh"]
+                    else:
+                        lane["refresh"]["mode_query_interval_ns"] = 20_000_000
+                    result = perf_budget.check_series(series)
+                    self.assertEqual(result["status"], "INVALID_REFRESH", result)
+                    self.assertEqual(result["repeat_rows"][0]["status"], "INVALID_REFRESH")
+                    self.assertEqual(result["exit_code"], 2)
+
+    def test_headed_cpu_requires_refresh_evidence(self):
+        series = headed_series("B-CPU-HEADED")
+        del series["repeats"][0]["frame_lanes"][0]["refresh"]
+        result = perf_budget.check_series(series)
+        self.assertEqual(result["status"], "INVALID_REFRESH", result)
+        self.assertEqual(result["exit_code"], 2)
+
+    def test_mac_snapshots_allow_missing_or_null_affinity(self):
+        for budget, reference in (("B-FRAME", "REF-MAC"),
+                                  ("B-FRAME", "REF-MAC-VM-2C8G"),
+                                  ("B-CPU-HEADED", "REF-MAC-VM-2C8G")):
+            for kind in ("missing", "null"):
+                with self.subTest(budget=budget, reference=reference, kind=kind):
+                    series = headed_series(budget, reference)
+                    for repeat in series["repeats"]:
+                        limits = repeat["effective_limits"]
+                        for snapshot in [limits, *limits["during"]]:
+                            self.assertNotIn("affinity_cpus", snapshot["kernel"])
+                            if kind == "null":
+                                snapshot["kernel"]["affinity_cpus"] = None
+                    result = perf_budget.check_series(series)
+                    self.assertEqual(result["status"], "WITHIN_BUDGET", result)
+                    self.assertEqual(result["exit_code"], 0)
+
+    def test_linux_snapshots_still_require_affinity(self):
+        for budget in ("B-FRAME", "B-CPU-HEADED"):
+            for phase in ("before", "during"):
+                for kind in ("missing", "null"):
+                    with self.subTest(budget=budget, phase=phase, kind=kind):
+                        series = headed_series(budget)
+                        limits = series["repeats"][0]["effective_limits"]
+                        snapshot = limits if phase == "before" else limits["during"][0]
+                        if kind == "missing":
+                            del snapshot["kernel"]["affinity_cpus"]
+                        else:
+                            snapshot["kernel"]["affinity_cpus"] = None
+                        result = perf_budget.check_series(series)
+                        self.assertEqual(result["status"], "INVALID", result)
+                        self.assertEqual(result["exit_code"], 2)
 
     def test_missing_presenting_samples_and_inconsistent_counts_are_invalid(self):
         for kind in ("missing", "count", "empty"):
@@ -1356,18 +1420,73 @@ class HeadedBudgetTests(unittest.TestCase):
             self.assertEqual(result["status"], "INVALID", (kind, result))
 
     def test_headed_receipts_and_results_validate_against_schema(self):
-        import jsonschema
-
         schema = json.loads(SCRIPT.with_name("schema-v1.json").read_text())
+        try:
+            import jsonschema
+        except ImportError:
+            definitions = schema["$defs"]
+            headed, frame, cpu = definitions["repeat"]["allOf"][:3]
+            self.assertEqual(headed["then"]["required"], ["frame_lanes"])
+            lanes = frame["then"]["properties"]["frame_lanes"]
+            self.assertEqual(lanes["prefixItems"], [
+                {"required": ["callbacks", "refresh"],
+                 "properties": {"lane": {"const": "F-selected"}}},
+                {"required": ["callbacks", "refresh"],
+                 "properties": {"lane": {"const": "F-rotating"}}},
+            ])
+            self.assertEqual(cpu["then"]["properties"]["frame_lanes"]["items"],
+                             {"required": ["refresh"],
+                              "properties": {"lane": {"const": "F-selected"}}})
+            self.assertNotIn("affinity_cpus", definitions["kernelLimits"]["required"])
+            self.assertEqual(definitions["kernelLimits"]["properties"]["affinity_cpus"],
+                             {"anyOf": [{"$ref": "#/$defs/integerArray"}, {"type": "null"}]})
+            self.assertEqual(definitions["linuxKernelLimits"]["allOf"], [
+                {"$ref": "#/$defs/kernelLimits"},
+                {"required": ["affinity_cpus"],
+                 "properties": {"affinity_cpus": {"$ref": "#/$defs/integerArray"}}},
+            ])
+            return
+
+        jsonschema.Draft202012Validator.check_schema(schema)
         validator = jsonschema.Draft202012Validator(schema)
         for budget in ("B-FRAME", "B-CPU-HEADED"):
             series = headed_series(budget)
             validator.validate(series)
             validator.validate(perf_budget.check_series(series))
             repeat = series["repeats"][0]
-            del repeat["frame_lanes"]
+            validator.validate(repeat)
+            lanes = repeat.pop("frame_lanes")
             with self.assertRaises(jsonschema.ValidationError):
                 validator.validate(repeat)
+            repeat["frame_lanes"] = lanes
+            for lane in lanes:
+                fields = ("callbacks", "refresh") if budget == "B-FRAME" else ("refresh",)
+                for field in fields:
+                    with self.subTest(budget=budget, lane=lane["lane"], missing=field):
+                        value = lane.pop(field)
+                        with self.assertRaises(jsonschema.ValidationError):
+                            validator.validate(repeat)
+                        lane[field] = value
+            limits = repeat["effective_limits"]
+            for snapshot in [limits, *limits["during"]]:
+                affinity = snapshot["kernel"].pop("affinity_cpus")
+                with self.assertRaises(jsonschema.ValidationError):
+                    validator.validate(repeat)
+                snapshot["kernel"]["affinity_cpus"] = None
+                with self.assertRaises(jsonschema.ValidationError):
+                    validator.validate(repeat)
+                snapshot["kernel"]["affinity_cpus"] = affinity
+
+        for budget, reference in (("B-FRAME", "REF-MAC"),
+                                  ("B-FRAME", "REF-MAC-VM-2C8G"),
+                                  ("B-CPU-HEADED", "REF-MAC-VM-2C8G")):
+            series = headed_series(budget, reference)
+            validator.validate(series)
+            for repeat in series["repeats"]:
+                limits = repeat["effective_limits"]
+                for snapshot in [limits, *limits["during"]]:
+                    snapshot["kernel"]["affinity_cpus"] = None
+            validator.validate(series)
 
 
 if __name__ == "__main__":

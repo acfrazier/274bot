@@ -67,22 +67,26 @@ Every fixed half-open one-second bin requires 20 fresh selected images, or two
 fresh images for each rotating bot plus 20 panel presentations. Inclusive age and
 camera-response limits are 100,000,000 ns selected and 1,000,000,000 ns rotating.
 Request a camera change at each positive five-second multiple before window end
-(through 25 seconds, or 55 seconds for headed CPU). Record request/acceptance
-timestamps and sequence, old/new yaw, pitch and player position. Alternate
-`+512`, `-512` yaw modulo 2048, with pitch and position unchanged by the stimulus.
+(through 25 seconds, or 55 seconds for headed CPU). `requested_ns` is the exact
+scheduled timestamp, `window_start_ns + k * 5,000,000,000`, not the time a collector
+actually issues or observes the request. `accepted_ns` is the actual monotonic
+timestamp of client acceptance. Record both timestamps and the sequence, old/new
+yaw, pitch and player position. Alternate `+512`, `-512` yaw modulo 2048, with pitch
+and position unchanged by the stimulus.
 A matching accepted camera sequence must reach a delivered image within the
 lane's response limit, with rendered pixels different from the prior delivered
 image. Advancing callbacks, scene requests, old textures, or one-unit nudges cannot
 satisfy this witness. Complete observed violations give F `FAIL`.
 
-`B-FRAME` additionally requires `refresh`: the median interval computed from
+Both `B-FRAME` and `B-CPU-HEADED` require `refresh` on every required frame lane:
+the median interval computed from
 compositor/display presentation timestamps spanning the observation, a separate
 mode-query interval, their sources, and the matching host clock. Both intervals
 must be in `[16,600,000, 16,800,000]` ns inclusive; missing, inconsistent or
-out-of-band evidence gives `INVALID_REFRESH` (exit 2). Callback intervals establish
-neither number.
+out-of-band evidence gives `INVALID_REFRESH` (exit 2), even if F is already
+`INVALID`. Callback intervals establish neither number.
 
-`callbacks` carries 251 ceiling buckets each for `all_callback_ms` and
+For `B-FRAME`, `callbacks` carries 251 ceiling buckets each for `all_callback_ms` and
 `presenting_callback_ms`, `nonpresenting_callback_count`, and `callback_gap_max_ns`
 (the maximum callback-end-to-next-start gap, from the existing native render-gap
 tracker, covering the observation and its boundaries). Difference cumulative
@@ -104,8 +108,10 @@ The checker requires actual kernel-visible CPU/memory counts: four CPUs/8 GiB fo
 Linux retains ancestor/effective cgroup limits and enforcement probes. Mac
 snapshots use `platform=macos` and normalized kernel count/memory/pool fields
 (`proc_cpuinfo_count` and `nproc` hold equivalent kernel/available CPU observations);
-they do not fabricate Linux cgroups. Engine placement, census, build identity and
-storage attribution checks still apply. Native Mac headed CPU remains diagnostic.
+they do not fabricate Linux cgroups or process CPU affinity. Mac `affinity_cpus`
+may be omitted or `null`; Linux snapshots require the observed CPU-affinity list
+to match the online CPUs. Engine placement, census, build identity and storage
+attribution checks still apply. Native Mac headed CPU remains diagnostic.
 Headed CPU multiplies the per-bot process CPU rate by fixed N=10, not overlapping
 component wall times. Missing/failing W or F makes the budget `INVALID`, preserving
 the separate oracle result. Release 0.3.0 remains report-only; FLOOR is independent.
@@ -127,7 +133,9 @@ The feature-only native sequence profile is not a complete `274bot-w-observation
 
 ## Tests
 
-Schema-validation tests require the Python `jsonschema` package (Draft 2020-12).
+With the Python `jsonschema` package installed, schema tests run full Draft 2020-12
+validation, including negative receipt cases. Without it, they assert the exact
+required schema structure; the checker tests still run in full.
 
 Run the isolated Python suite with:
 

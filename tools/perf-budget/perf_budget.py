@@ -367,7 +367,8 @@ def _validate_effective_limits(repeat: dict[str, Any], n: int) -> None:
 
 def _validate_limit_snapshot(limits: dict[str, Any], repeat: dict[str, Any]) -> None:
     reference = repeat["identity"]["reference_id"]
-    required = {"kernel"} if reference in {"REF-MAC", "REF-MAC-VM-2C8G"} else {"kernel", "product_cgroup"}
+    is_macos = reference in {"REF-MAC", "REF-MAC-VM-2C8G"}
+    required = {"kernel"} if is_macos else {"kernel", "product_cgroup"}
     _fields(limits, required, "effective_limits")
     cpus, physical_bytes = HEADED_REFERENCES.get(
         reference, (REFERENCE_CPUS, REFERENCE_PHYSICAL_BYTES))
@@ -379,7 +380,6 @@ def _validate_limit_snapshot(limits: dict[str, Any], repeat: dict[str, Any]) -> 
             "online_cpus",
             "proc_cpuinfo_count",
             "nproc",
-            "affinity_cpus",
             "physical_memory_bytes",
             "mem_total_bytes",
             "kernel_reserved_bytes",
@@ -389,9 +389,12 @@ def _validate_limit_snapshot(limits: dict[str, Any], repeat: dict[str, Any]) -> 
         "effective_limits.kernel",
     )
     online = _int_list(kernel["online_cpus"], "effective_limits.kernel.online_cpus")
-    affinity = _int_list(kernel["affinity_cpus"], "effective_limits.kernel.affinity_cpus")
-    if len(online) != cpus or sorted(online) != sorted(affinity):
-        raise InvalidEvidence(f"kernel-visible CPUs or process affinity do not match {reference}")
+    if len(online) != cpus:
+        raise InvalidEvidence(f"kernel-visible CPUs do not match {reference}")
+    affinity = kernel.get("affinity_cpus")
+    if not is_macos or affinity is not None:
+        if sorted(online) != sorted(_int_list(affinity, "effective_limits.kernel.affinity_cpus")):
+            raise InvalidEvidence(f"process affinity does not match {reference}")
     if _integer(kernel["proc_cpuinfo_count"], "effective_limits.kernel.proc_cpuinfo_count") != cpus:
         raise InvalidEvidence(f"kernel CPU count does not match {reference}")
     if _integer(kernel["nproc"], "effective_limits.kernel.nproc") != cpus:
@@ -409,7 +412,7 @@ def _validate_limit_snapshot(limits: dict[str, Any], repeat: dict[str, Any]) -> 
     for field, value in runtime.items():
         if _integer(value, f"runtime_parallelism.{field}", minimum=1) > cpus:
             raise InvalidEvidence(f"{field} exceeds the reference CPU count")
-    if reference in {"REF-MAC", "REF-MAC-VM-2C8G"}:
+    if is_macos:
         if limits.get("platform") != "macos":
             raise InvalidEvidence("Mac references require native guest kernel observations")
         return
@@ -1455,8 +1458,10 @@ def _validate_refresh(lane: dict[str, Any]) -> None:
         times = _array(refresh["presentation_timestamps_ns"], "refresh.presentation_timestamps_ns")
         for time in times:
             _integer(time, "display presentation timestamp")
+        start = _integer(lane.get("window_start_ns"), "F.window_start_ns")
+        end = _integer(lane.get("window_end_ns"), "F.window_end_ns", minimum=1)
         if (len(times) < 2 or any(b <= a for a, b in zip(times, times[1:]))
-                or times[0] > lane["window_start_ns"] or times[-1] < lane["window_end_ns"]):
+                or times[0] > start or times[-1] < end):
             raise InvalidEvidence("display presentation timestamps do not cover the observation")
         median = statistics.median(b - a for a, b in zip(times, times[1:]))
         if median != refresh["median_presentation_interval_ns"]:
@@ -1505,6 +1510,8 @@ def _headed_frames(repeat: dict[str, Any], budget_id: str) -> tuple[list[dict[st
     expected = ["F-selected", "F-rotating"] if budget_id == "B-FRAME" else ["F-selected"]
     if any(not isinstance(lane, dict) for lane in lanes) or [lane.get("lane") for lane in lanes] != expected:
         raise InvalidEvidence(f"{budget_id} requires exactly {expected}")
+    for lane in lanes:
+        _validate_refresh(lane)
     results, costs, guards = [], [], []
     for lane in lanes:
         result = score_frame_oracle(lane)
@@ -1512,7 +1519,6 @@ def _headed_frames(repeat: dict[str, Any], budget_id: str) -> tuple[list[dict[st
         if result["status"] == "INVALID":
             continue
         if budget_id == "B-FRAME":
-            _validate_refresh(lane)
             cost, violations = _callback_cost(lane)
             costs.append(cost)
             guards.extend(violations)
