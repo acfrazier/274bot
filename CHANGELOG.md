@@ -205,6 +205,11 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 - When a mining gas hazard appears, the Gatherer now walks to a non-adjacent
   safe tile first instead of immediately selecting another nearby rock or
   starting disposal.
+- The Gatherer and the Quester know four more shops: Grand Tree Groceries,
+  Bedabin Village Bartering, Dal's General Ogre Supplies and Jiminua's Jungle
+  Store. Scripts see them in the shop list.
+- When buying tools, the Gatherer can choose a cheaper shop if the nearer one
+  would leave too few coins for the tool and the return fare.
 
 ### Quester
 

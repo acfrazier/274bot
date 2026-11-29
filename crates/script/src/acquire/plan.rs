@@ -4,6 +4,8 @@ use super::*;
 use api::shop_facts::{self, VendorFact};
 use api::stock::Stock;
 
+pub(super) const COINS_ITEM_ID: i32 = 995;
+
 #[cfg(test)]
 std::thread_local! {
     static PLAN_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -494,7 +496,20 @@ impl<'a> Planner<'a> {
                 first_unaffordable.get_or_insert((id, price));
                 continue;
             }
-            if let Some((_, reserve)) = shop_quote(world.data, vendor, id, world.members, units) {
+            // A one-unit tool trip cannot buy a second chunk. Hold enough for
+            // the most expensive in-stock unit, without scanning an unknown
+            // bank or withdrawing extra coins for a purchase we cannot make.
+            let reserve = if units == 1 && matches!(vendor, VendorChoice::Nearest) {
+                world.data.and_then(|data| {
+                    vendors_for(data, id)
+                        .filter(|fact| vendor_eligible(fact, world.members))
+                        .map(|fact| shop_facts::quote(fact.record, fact.item, 1, 1))
+                        .max()
+                })
+            } else {
+                shop_quote(world.data, vendor, id, world.members, units).map(|(_, reserve)| reserve)
+            };
+            if let Some(reserve) = reserve {
                 return TierDecision::Selected { id, reserve };
             }
         }
@@ -644,7 +659,12 @@ impl<'a> Planner<'a> {
             .min(i64::from(held_coins).saturating_add(i64::from(banked_coins)))
             .min(i64::from(i32::MAX));
         if target > i64::from(held_coins) {
-            self.add_withdrawal(995, 995, &Arc::from("coins"), target as i32)?;
+            self.add_withdrawal(
+                COINS_ITEM_ID,
+                COINS_ITEM_ID,
+                &Arc::from("coins"),
+                target as i32,
+            )?;
         }
         Ok(())
     }
@@ -1038,7 +1058,7 @@ fn shop_quote<'a>(
 }
 
 pub(super) fn purchase_coins(counts: &dyn Counts, policy: CoinPolicy) -> (i32, i32, bool) {
-    let held = counts.held(995).unwrap_or(0).max(0);
+    let held = counts.held(COINS_ITEM_ID).unwrap_or(0).max(0);
     let CoinPolicy::ForPurchase { sources } = policy else {
         return (held, 0, false);
     };
@@ -1046,7 +1066,7 @@ pub(super) fn purchase_coins(counts: &dyn Counts, policy: CoinPolicy) -> (i32, i
         return (held, 0, false);
     }
     match counts.banked_origin() {
-        Origin::Session | Origin::Hint => match counts.banked(995) {
+        Origin::Session | Origin::Hint => match counts.banked(COINS_ITEM_ID) {
             Some(banked) => (held, banked.max(0), false),
             None => (held, 0, true),
         },

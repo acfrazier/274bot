@@ -203,11 +203,18 @@ pub struct BankDepositTrace {
 pub struct HostAction {
     pub(crate) custody: HostCustody,
     pub request_id: NonZeroU64,
-    pub batch: u64,
+    pub(crate) detail: HostActionDetail,
     pub effect: HostEffect,
     pub observed_walk_outcome_seq: u64,
-    pub bank_deposit: Option<Arc<BankDepositTrace>>,
     pub(crate) protected_items: Option<Arc<[crate::combat::FoodReserve]>>,
+}
+
+/// Mutually exclusive dispatch data, kept within the existing outbox row.
+pub(crate) enum HostActionDetail {
+    None,
+    Batch(NonZeroU64),
+    BankDeposit(Arc<BankDepositTrace>),
+    RouteCoinReserve(i32),
 }
 
 /// The owner of one queued host action, and the host's custody of a single
@@ -283,6 +290,7 @@ pub struct HostAuthority {
     owner: Arc<Owner>,
     request: NonZeroU64,
     walk: bool,
+    route_coin_reserve: i32,
     protected_items: Option<Arc<[crate::combat::FoodReserve]>>,
 }
 
@@ -306,6 +314,10 @@ impl HostAuthority {
     }
     pub fn action_id(&self) -> NonZeroU64 {
         self.owner.id
+    }
+    /// Coins unavailable to the planner for this request, including replans.
+    pub fn route_coin_reserve(&self) -> i32 {
+        self.route_coin_reserve
     }
     /// Path counts reserved from food selection for this authorized walk.
     pub fn protected_items(&self) -> Option<&[crate::combat::FoodReserve]> {
@@ -334,6 +346,33 @@ pub struct QuietReadOwner {
 }
 
 impl HostAction {
+    pub fn batch(&self) -> u64 {
+        match self.detail {
+            HostActionDetail::Batch(id) => id.get(),
+            _ => 0,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bank_deposit(&self) -> Option<&BankDepositTrace> {
+        match &self.detail {
+            HostActionDetail::BankDeposit(trace) => Some(trace),
+            _ => None,
+        }
+    }
+
+    pub fn take_bank_deposit(&mut self) -> Option<Arc<BankDepositTrace>> {
+        if !matches!(self.detail, HostActionDetail::BankDeposit(_)) {
+            return None;
+        }
+        let HostActionDetail::BankDeposit(trace) =
+            std::mem::replace(&mut self.detail, HostActionDetail::None)
+        else {
+            unreachable!("checked deposit metadata")
+        };
+        Some(trace)
+    }
+
     pub fn live(&self) -> bool {
         let owner = &self.custody.owner;
         match &self.effect {
@@ -356,6 +395,10 @@ impl HostAction {
             owner: Arc::clone(&self.custody.owner),
             request: self.request_id,
             walk: matches!(self.effect, HostEffect::Walk(_)),
+            route_coin_reserve: match self.detail {
+                HostActionDetail::RouteCoinReserve(count) => count,
+                _ => 0,
+            },
             protected_items: self.protected_items.as_ref().map(Arc::clone),
         }
     }
@@ -1345,6 +1388,7 @@ mod tests {
             owner: Arc::clone(&owner),
             request,
             walk: true,
+            route_coin_reserve: 0,
             protected_items: None,
         };
         let allowed = super::super::PrereqAllow {
@@ -1393,6 +1437,7 @@ mod tests {
                 owner: foreign_owner,
                 request: next_request,
                 walk: true,
+                route_coin_reserve: 0,
                 protected_items: None,
             };
             assert!(foreign.live());
@@ -1425,12 +1470,14 @@ mod tests {
             owner: Arc::clone(&owner),
             request: ledger.next_id().unwrap(),
             walk: false,
+            route_coin_reserve: 0,
             protected_items: None,
         };
         let current = HostAuthority {
             owner: Arc::clone(&owner),
             request: ledger.next_id().unwrap(),
             walk: false,
+            route_coin_reserve: 0,
             protected_items: None,
         };
         ledger.interaction_request = Some(current.request);
@@ -1514,12 +1561,14 @@ mod tests {
             owner: Arc::clone(&owner),
             request: ledger.next_id().unwrap(),
             walk: false,
+            route_coin_reserve: 0,
             protected_items: None,
         };
         let current = HostAuthority {
             owner: Arc::clone(&owner),
             request: ledger.next_id().unwrap(),
             walk: false,
+            route_coin_reserve: 0,
             protected_items: None,
         };
         ledger.pick_request = Some(PendingPick {
@@ -1611,12 +1660,14 @@ mod tests {
             owner: Arc::clone(&owner),
             request: ledger.next_id().unwrap(),
             walk: false,
+            route_coin_reserve: 0,
             protected_items: None,
         };
         let current = HostAuthority {
             owner: Arc::clone(&owner),
             request: ledger.next_id().unwrap(),
             walk: false,
+            route_coin_reserve: 0,
             protected_items: None,
         };
         ledger.pick_request = Some(PendingPick {
@@ -1639,6 +1690,7 @@ mod tests {
                     level: 0,
                 },
                 cost: api::service_pick::RouteCost::from_ticks(11),
+                coins_spent: 0,
                 unjudged: 0,
             },
         };
@@ -2200,6 +2252,7 @@ mod approach_tests {
             owner,
             request,
             walk: false,
+            route_coin_reserve: 0,
             protected_items: None,
         };
         (ledger, authority)

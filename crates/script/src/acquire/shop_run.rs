@@ -72,6 +72,8 @@ pub(super) struct ShopRun {
     walk_retry: WalkRetryState,
     total_walk_retries: u8,
     excluded_shops: Vec<u16>,
+    return_fare: i32,
+    route_coin_reserve: i32,
     last_walk_failure: Option<Arc<str>>,
     looked: Looked,
     bought: u32,
@@ -113,6 +115,8 @@ impl ShopRun {
             walk_retry: WalkRetryState::with_max_attempts(GATHER_WALK_MAX_ATTEMPTS),
             total_walk_retries: 0,
             excluded_shops: Vec::new(),
+            return_fare: 0,
+            route_coin_reserve: 0,
             last_walk_failure: None,
             looked,
             bought: 0,
@@ -231,13 +235,42 @@ impl ShopRun {
                             &mut self.looked,
                         )? {
                             VendorDecision::Go {
-                                index, access_tile, ..
+                                index,
+                                access_tile,
+                                coins_spent,
+                                ..
                             } => {
-                                self.keeper = Some(facts.rows()[usize::from(index)].keeper);
-                                self.keeper_index = Some(index);
-                                self.target = Some(access_tile);
-                                self.walk_retry.reset();
-                                self.phase = Phase::Walk;
+                                if self.tiered {
+                                    let held = tick
+                                        .cx
+                                        .snapshot()
+                                        .stock()
+                                        .held(plan::COINS_ITEM_ID)
+                                        .unwrap_or(0);
+                                    let return_fare = self.return_fare.max(coins_spent);
+                                    if return_fare > 0
+                                        && !self.can_pay_trip(
+                                            tick,
+                                            facts.rows()[usize::from(index)].keeper,
+                                            coins_spent,
+                                            return_fare,
+                                        )?
+                                    {
+                                        // Search the whole vendor set without fares. The
+                                        // same keeper may have a longer, fare-free route.
+                                        if coins_spent > 0 && held > self.route_coin_reserve {
+                                            self.route_coin_reserve = held;
+                                            self.retry_used = false;
+                                            self.phase = Phase::Select;
+                                        } else {
+                                            self.exclude_route_candidate(index);
+                                        }
+                                        continue;
+                                    }
+                                    self.return_fare = return_fare;
+                                    self.route_coin_reserve = held.saturating_sub(coins_spent);
+                                }
+                                self.select_keeper(index, access_tile);
                             }
                             VendorDecision::Retry => self.phase = Phase::Select,
                             VendorDecision::Blocked(reason) => {
@@ -354,19 +387,20 @@ impl ShopRun {
                     let Some(from) = tick.cx.snapshot().here().map(|here| here.value) else {
                         return Poll::Pending;
                     };
+                    let pick = ServicePickRequest {
+                        kind: ServiceKind::ShopKeeper,
+                        from,
+                        options: request.walk,
+                        facts: ServiceFacts::ShopKeeper(Arc::clone(facts)),
+                        eligible: Arc::clone(eligible),
+                        prefer_order: true,
+                    };
+                    let reserve = self.route_coin_reserve;
                     let handle = tick
                         .actions
-                        .begin::<SelectService>(
-                            ServicePickRequest {
-                                kind: ServiceKind::ShopKeeper,
-                                from,
-                                options: request.walk,
-                                facts: ServiceFacts::ShopKeeper(Arc::clone(facts)),
-                                eligible: Arc::clone(eligible),
-                                prefer_order: true,
-                            },
-                            &mut tick.cx,
-                        )
+                        .begin_with(&mut tick.cx, |_| {
+                            Ok(SelectService::begin_reserving_coins(pick, reserve))
+                        })
                         .map_err(|error| self.attach_last_walk(error))?;
                     self.active = Active::Select(handle);
                 }
@@ -376,27 +410,36 @@ impl ShopRun {
                         continue;
                     };
                     let retrying = self.walk_retry.pending();
+                    let reserve = self.route_coin_reserve;
+                    let walk = WalkRequest {
+                        target,
+                        candidate_goals: None,
+                        loc_id: None,
+                        radius: if self.nearest { 0 } else { 6 },
+                        arrival: nav_planner::contract::ArrivalKind::Reach,
+                        options: if self.tiered && self.nearest {
+                            // Match the service selector's route permissions.
+                            WalkOptions {
+                                allow_teleports: crate::native::WalkBit::Forbid,
+                                ..request.walk
+                            }
+                        } else {
+                            request.walk
+                        },
+                        required_after: tick.cx.evidence(),
+                        evidence: None,
+                        cross: Box::default(),
+                        protect: false,
+                        food_guard: false,
+                        allow: Default::default(),
+                        avoid: Box::new([]),
+                        cure_guard: false,
+                    };
                     let handle = tick
                         .actions
-                        .begin::<Walk>(
-                            WalkRequest {
-                                target,
-                                candidate_goals: None,
-                                loc_id: None,
-                                radius: if self.nearest { 0 } else { 6 },
-                                arrival: nav_planner::contract::ArrivalKind::Reach,
-                                options: request.walk,
-                                required_after: tick.cx.evidence(),
-                                evidence: None,
-                                cross: Box::default(),
-                                protect: false,
-                                food_guard: false,
-                                allow: Default::default(),
-                                avoid: Box::new([]),
-                                cure_guard: false,
-                            },
-                            &mut tick.cx,
-                        )
+                        .begin_with(&mut tick.cx, |cx| {
+                            Walk::begin_reserving_coins(walk, reserve, cx)
+                        })
                         .map_err(|error| self.attach_last_walk(error))?;
                     if retrying {
                         self.walk_retry.action_submitted();
@@ -411,6 +454,13 @@ impl ShopRun {
                     let Some(keeper) = self.keeper else {
                         return Poll::Ready(Ok(self.block(request, BlockReason::NoVendor, tick)));
                     };
+                    if self.return_fare > 0
+                        && !self.can_pay_trip(tick, keeper, 0, self.return_fare)?
+                    {
+                        return Poll::Ready(Err(ActionError::Blocked(Arc::from(
+                            "not enough coins to buy the tool and still pay the return fare",
+                        ))));
+                    }
                     self.active = Active::Buy(Box::new(tick.actions.begin::<BuyMachine>(
                         BuyRequest {
                             npc_id: keeper.keeper_id,
@@ -438,6 +488,55 @@ impl ShopRun {
                 .as_deref()
                 .is_some_and(|data| plan::wieldable_for_need(data, need, id)))
         .then_some(id)
+    }
+    fn can_pay_trip(
+        &self,
+        tick: &NativeTick<'_>,
+        keeper: KeeperFact<'_>,
+        outbound_fare: i32,
+        return_fare: i32,
+    ) -> Result<bool, ActionError> {
+        let data = self.data.as_deref().expect("tiered shop facts retained");
+        let fact =
+            shop_facts::vendor_by_keeper_config(data, keeper.keeper_config, self.purchase.item)
+                .ok()
+                .flatten()
+                .ok_or(ActionError::Stale)?;
+        let stock = tick.cx.snapshot().stock();
+        let held_coins = stock.held(plan::COINS_ITEM_ID).ok_or(ActionError::Stale)?;
+        let units = self
+            .purchase
+            .target
+            .saturating_sub(stock.held(self.purchase.item).unwrap_or(0));
+        // The last in-stock unit is the most expensive (shop.rs2:131-147).
+        let price =
+            shop_facts::quote(fact.record, fact.item, 1, 1).saturating_mul(i64::from(units.max(0)));
+        // Karamja crossings charge the same fare both ways (static_routes.rs:
+        // 124-247). Bank withdrawals have already run; only the pack pays.
+        let required = price
+            .saturating_add(i64::from(outbound_fare))
+            .saturating_add(i64::from(return_fare));
+        Ok(i64::from(held_coins) >= required)
+    }
+
+    fn select_keeper(&mut self, index: u16, access_tile: WorldTile) {
+        let facts = self.facts.as_ref().expect("nearest facts retained");
+        self.keeper = Some(facts.rows()[usize::from(index)].keeper);
+        self.keeper_index = Some(index);
+        self.target = Some(access_tile);
+        self.walk_retry.reset();
+        self.phase = Phase::Walk;
+    }
+
+    fn exclude_route_candidate(&mut self, index: u16) {
+        let eligible = self.eligible.as_deref().expect("nearest indices retained");
+        self.eligible = Some(vendor::exclude_placements(eligible, &[index]));
+        self.keeper = None;
+        self.keeper_index = None;
+        self.target = None;
+        self.retry_used = false;
+        self.walk_retry.reset();
+        self.phase = Phase::Select;
     }
 
     fn advance_tier(&mut self, request: &AcquireRequest, tick: &NativeTick<'_>) -> TierAdvance {
@@ -912,6 +1011,7 @@ mod tests {
         let authority = ledger
             .outbox
             .iter()
+            .rev()
             .find(|action| matches!(&action.effect, HostEffect::ServicePick(_)))
             .expect("service pick request exists")
             .authority();
@@ -947,6 +1047,7 @@ mod tests {
             index,
             access_tile,
             cost: api::service_pick::RouteCost::ZERO,
+            coins_spent: 0,
             unjudged: 0,
         }
     }
@@ -1036,6 +1137,7 @@ mod tests {
                 .expect("service pick queued")
                 .outbox
                 .iter()
+                .rev()
                 .find_map(|action| match &action.effect {
                     HostEffect::ServicePick(pick) => Some(&pick.eligible),
                     _ => None,
@@ -1492,6 +1594,7 @@ mod tests {
                 index: 1,
                 access_tile: tile(3209),
                 cost: api::service_pick::RouteCost::from_ticks(9),
+                coins_spent: 0,
                 unjudged: 0,
             },
         );

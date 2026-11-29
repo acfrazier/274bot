@@ -2446,10 +2446,10 @@ fn dispatch_native_actions(
     pass: &mut ObservePassState,
 ) {
     let mut refused_batch = None;
-    while let Some(action) = slot.take_dispatch_action(!card_open) {
-        let batch = action.batch;
+    while let Some(mut action) = slot.take_dispatch_action(!card_open) {
+        let batch = action.batch();
         let authority = action.authority();
-        let bank_deposit = action.bank_deposit;
+        let bank_deposit = action.take_bank_deposit();
         if !authority.live() {
             continue;
         }

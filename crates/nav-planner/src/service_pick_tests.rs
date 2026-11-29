@@ -413,15 +413,16 @@ fn keeper_placement_cache_is_bound_once_per_world_and_shared_without_per_bot_row
             .sum();
         assert!(expected > 0);
         assert_eq!(first.rows().len(), expected);
-        // One shared process/profile Arc owns 24 placements, measured 2,720 B (api/src/shop_facts.rs:1065-1082), not per bot.
+        // At most 35 placements (pinned by api::shop_facts' R289 catalog test)
+        // at 112 B each, plus the shared facts and Arc headers: under 4 KiB.
         assert!(
             std::mem::size_of_val(first.rows())
                 + std::mem::size_of::<api::service_pick::ShopKeeperFacts>()
                 + 2 * std::mem::size_of::<usize>()
-                <= 3 * 1024,
-            "shared process/profile keeper rows exceeded 3 KiB"
+                <= 4 * 1024,
+            "shared process/profile keeper rows exceeded 4 KiB"
         );
-        // Shared process/profile rows measured 112 B each for 24 placements (api/src/shop_facts.rs:1065-1082), not per bot.
+        // This remains a per-placement bound, not a per-bot allocation.
         assert!(
             std::mem::size_of::<api::service_pick::ResolvedShopKeeper>() <= 112,
             "a shared keeper placement row exceeded 112 B"

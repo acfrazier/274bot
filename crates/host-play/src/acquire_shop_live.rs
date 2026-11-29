@@ -54,13 +54,56 @@ const CATHERBY_HARRY: WorldTile = WorldTile {
 enum CellKind {
     Explicit,
     Nearest,
+    KnifeHudo,
+    KnifeBedabin,
+    KnifeOgre,
+    KnifeJiminua,
 }
+
+/// One S1 knife-kit shop: the pinned keeper, its inventory and the baseline
+/// knife price of design-r3 section 8 for the R289 content.
+#[derive(Clone, Copy)]
+struct KnifeShopSpec {
+    inventory: &'static str,
+    keeper_config: &'static str,
+    keeper_name: &'static str,
+    price: i64,
+}
+
+const KNIFE_HUDO: KnifeShopSpec = KnifeShopSpec {
+    inventory: "gnomeshop_hudo",
+    keeper_config: "gnome_hudo",
+    keeper_name: "Hudo",
+    price: 6,
+};
+const KNIFE_BEDABIN: KnifeShopSpec = KnifeShopSpec {
+    inventory: "bedabincampshop",
+    keeper_config: "bedabin",
+    keeper_name: "Bedabin Nomad",
+    price: 7,
+};
+const KNIFE_OGRE: KnifeShopSpec = KnifeShopSpec {
+    inventory: "generalshopogre",
+    keeper_config: "ogre_trader1",
+    keeper_name: "Ogre trader",
+    price: 7,
+};
+const KNIFE_JIMINUA: KnifeShopSpec = KnifeShopSpec {
+    inventory: "junglestore",
+    keeper_config: "jiminua",
+    keeper_name: "Jiminua",
+    price: 9,
+};
 
 impl CellKind {
     const fn name(self) -> &'static str {
         match self {
             Self::Explicit => "acquire_shop_explicit_live",
             Self::Nearest => "acquire_shop_nearest_live",
+            Self::KnifeHudo => "acquire_shop_knife_hudo",
+            Self::KnifeBedabin => "acquire_shop_knife_bedabin",
+            Self::KnifeOgre => "acquire_shop_knife_ogre",
+            Self::KnifeJiminua => "acquire_shop_knife_jiminua",
         }
     }
 
@@ -68,6 +111,20 @@ impl CellKind {
         match self {
             Self::Explicit => "Explicit Gerrant",
             Self::Nearest => "Nearest",
+            Self::KnifeHudo => "Explicit Hudo",
+            Self::KnifeBedabin => "Explicit Bedabin Nomad",
+            Self::KnifeOgre => "Explicit Ogre trader",
+            Self::KnifeJiminua => "Explicit Jiminua",
+        }
+    }
+
+    const fn knife_shop(self) -> Option<KnifeShopSpec> {
+        match self {
+            Self::Explicit | Self::Nearest => None,
+            Self::KnifeHudo => Some(KNIFE_HUDO),
+            Self::KnifeBedabin => Some(KNIFE_BEDABIN),
+            Self::KnifeOgre => Some(KNIFE_OGRE),
+            Self::KnifeJiminua => Some(KNIFE_JIMINUA),
         }
     }
 }
@@ -89,6 +146,14 @@ struct KeeperFact {
 }
 
 #[derive(Clone)]
+struct KnifeFixture {
+    item: ItemFact,
+    keeper: KeeperFact,
+    inventory: &'static str,
+    price: i64,
+}
+
+#[derive(Clone)]
 struct Fixture {
     kind: CellKind,
     harpoon: ItemFact,
@@ -96,17 +161,47 @@ struct Fixture {
     coins: ItemFact,
     gerrant: KeeperFact,
     harry: KeeperFact,
+    knife: Option<KnifeFixture>,
     stand: WorldTile,
 }
 
+/// Ten coins seed one knife purchase beside the keeper.
+const KNIFE_SEED_COINS: i32 = 10;
+const KNIFE_TARGET: i32 = 1;
+
 impl Fixture {
     fn vendor_choice(&self) -> VendorChoice {
+        if let Some(knife) = &self.knife {
+            return VendorChoice::Explicit {
+                keeper_config: Arc::clone(&knife.keeper.config),
+                anchor: Some(knife.keeper.tile),
+            };
+        }
         match self.kind {
             CellKind::Explicit => VendorChoice::Explicit {
                 keeper_config: Arc::clone(&self.gerrant.config),
                 anchor: Some(self.gerrant.tile),
             },
             CellKind::Nearest => VendorChoice::Nearest,
+            _ => unreachable!("knife cells keep their explicit keeper"),
+        }
+    }
+
+    fn seed_items(&self) -> &'static [(&'static str, i32)] {
+        if self.knife.is_some() {
+            &[("coins", KNIFE_SEED_COINS)]
+        } else {
+            seed_items()
+        }
+    }
+
+    fn hold_targets(&self) -> Vec<(i32, i32, &'static str)> {
+        match &self.knife {
+            Some(knife) => vec![(knife.item.id, KNIFE_TARGET, "knife")],
+            None => vec![
+                (self.harpoon.id, HARPOON_TARGET, "harpoon"),
+                (self.bait.id, BAIT_TARGET, "bait"),
+            ],
         }
     }
 
@@ -120,6 +215,25 @@ impl Fixture {
             json!({
                 "harpoon": eligible_keeper_rows(keepers, data, self.harpoon.id, members),
                 "bait": eligible_keeper_rows(keepers, data, self.bait.id, members),
+            })
+        });
+        let knife = self.knife.as_ref().map(|knife| {
+            json!({
+                "item": {"id": knife.item.id, "name": knife.item.name.as_ref()},
+                "keeper": keeper_value(&knife.keeper),
+                "inventory": knife.inventory,
+                "expected_price": knife.price,
+                "seeded_coins": KNIFE_SEED_COINS,
+                "stock_row": api::shop_facts::vendor_by_keeper_config(data, &knife.keeper.config, knife.item.id)
+                    .ok()
+                    .flatten()
+                    .map(|vendor| json!({
+                        "inventory": vendor.record.inv,
+                        "title": vendor.record.title,
+                        "sell_multiplier": vendor.record.sell,
+                        "cost": vendor.item.cost,
+                        "baseline": vendor.item.baseline,
+                    })),
             })
         });
         json!({
@@ -139,6 +253,7 @@ impl Fixture {
                 "harpoon": api::shop_facts::vendor_by_keeper_config(data, "gerrant", self.harpoon.id).ok().flatten().is_some(),
                 "bait": api::shop_facts::vendor_by_keeper_config(data, "gerrant", self.bait.id).ok().flatten().is_some(),
             },
+            "knife": knife,
             "account_membership": members,
             "eligible_nearest_rows": eligible,
         })
@@ -246,15 +361,65 @@ fn fixture(
             "R289 pinned shop records do not contain the required Gerrant/Harry items".into(),
         );
     }
-    let stand = match kind {
-        CellKind::Explicit => *gerrant
+    let knife = match kind.knife_shop() {
+        Some(spec) => {
+            let item = item("knife")?;
+            let keeper = content_keeper(keepers, spec.keeper_config, None)?;
+            if keeper.name.as_ref() != spec.keeper_name {
+                return Err(format!(
+                    "{} keeper name {:?} differs from the design's {:?}",
+                    spec.inventory,
+                    keeper.name.as_ref(),
+                    spec.keeper_name
+                ));
+            }
+            let vendor =
+                api::shop_facts::vendor_by_keeper_config(data, spec.keeper_config, item.id)
+                    .ok()
+                    .flatten()
+                    .ok_or_else(|| {
+                        format!(
+                            "R289 pinned shop records have no {} row for {}",
+                            spec.inventory, spec.keeper_config
+                        )
+                    })?;
+            if vendor.record.inv != spec.inventory {
+                return Err(format!(
+                    "{} keeper owns {:?}",
+                    spec.inventory, vendor.record.inv
+                ));
+            }
+            let content_price = i64::from(vendor.record.sell) * i64::from(vendor.item.cost) / 1000;
+            if content_price != spec.price {
+                return Err(format!(
+                    "{} knife price {} differs from the design's {}",
+                    spec.inventory, content_price, spec.price
+                ));
+            }
+            Some(KnifeFixture {
+                item,
+                keeper,
+                inventory: spec.inventory,
+                price: spec.price,
+            })
+        }
+        None => None,
+    };
+    let stand = match (&knife, kind) {
+        (Some(knife), _) => *knife
+            .keeper
+            .access
+            .first()
+            .ok_or_else(|| format!("{} has no selected nav access tile", knife.inventory))?,
+        (None, CellKind::Explicit) => *gerrant
             .access
             .first()
             .ok_or_else(|| "Gerrant has no selected nav access tile".to_owned())?,
-        CellKind::Nearest => *harry
+        (None, CellKind::Nearest) => *harry
             .access
             .first()
             .ok_or_else(|| "Harry has no selected nav access tile".to_owned())?,
+        (None, _) => unreachable!("knife kinds resolve the knife fixture"),
     };
     Ok(Fixture {
         kind,
@@ -263,6 +428,7 @@ fn fixture(
         coins,
         gerrant,
         harry,
+        knife,
         stand,
     })
 }
@@ -317,15 +483,14 @@ fn seed_items() -> &'static [(&'static str, i32)] {
     &[("coins", SEED_COINS), ("fishing_bait", SEED_BAIT)]
 }
 
-fn scenario(kind: CellKind, stand: WorldTile, trace: Arc<Mutex<ShopTrace>>) -> Scenario {
-    let mut scenario = scenario::quester_stage(
-        kind.name(),
-        "Cook's Assistant",
-        "cook",
-        0,
-        seed_items(),
-        stand,
-    );
+fn scenario(
+    kind: CellKind,
+    stand: WorldTile,
+    seeds: &'static [(&'static str, i32)],
+    trace: Arc<Mutex<ShopTrace>>,
+) -> Scenario {
+    let mut scenario =
+        scenario::quester_stage(kind.name(), "Cook's Assistant", "cook", 0, seeds, stand);
     let reset = scenario
         .steps
         .iter()
@@ -422,17 +587,23 @@ impl LiveState {
                 self.fixture.stand
             ));
         }
-        if self.snapshot.inv_count(self.fixture.coins.id) < SEED_COINS {
+        let (seed_coins, forbidden) = match &self.fixture.knife {
+            Some(knife) => (KNIFE_SEED_COINS, knife.item.id),
+            None => (SEED_COINS, self.fixture.harpoon.id),
+        };
+        if self.snapshot.inv_count(self.fixture.coins.id) < seed_coins {
             return Some(format!(
                 "PACK coins below seed budget: {}",
                 self.snapshot.inv_count(self.fixture.coins.id)
             ));
         }
-        if self.snapshot.inv_count(self.fixture.bait.id) != SEED_BAIT {
+        if self.fixture.knife.is_none()
+            && self.snapshot.inv_count(self.fixture.bait.id) != SEED_BAIT
+        {
             return Some(format!("seeded fishing bait was not exactly {SEED_BAIT}"));
         }
-        if self.snapshot.inv_count(self.fixture.harpoon.id) != 0 {
-            return Some("fresh pack unexpectedly already held a harpoon".into());
+        if self.snapshot.inv_count(forbidden) != 0 {
+            return Some("fresh pack unexpectedly already held the target item".into());
         }
         if self.snapshot.shop().open {
             return Some("shop modal was already open at StartScript".into());
@@ -452,6 +623,7 @@ impl LiveState {
             "held": {
                 "harpoon": snapshot.inv_count(self.fixture.harpoon.id),
                 "bait": snapshot.inv_count(self.fixture.bait.id),
+                "knife": self.fixture.knife.as_ref().map(|knife| snapshot.inv_count(knife.item.id)),
                 "coins": snapshot.inv_count(self.fixture.coins.id),
             },
             "shop": {
@@ -607,29 +779,65 @@ impl AcquireShopScript {
             .world()
             .map(|world| world.value.members)
             .ok_or_else(|| "native acquisition snapshot has no observed world gate".to_owned())?;
+        let (needs, needs_json, seeded_coins): (Vec<Need>, Vec<Value>, i32) = match &self
+            .fixture
+            .knife
+        {
+            Some(knife) => {
+                let need = |target: i32| Need {
+                    item: knife.item.id,
+                    name: Arc::clone(&knife.item.name),
+                    target,
+                    minimum: target,
+                    presence: Presence::Held,
+                    kind: NeedKind::Required,
+                    sources: SourceSet::PACK | SourceSet::SHOP,
+                    alternatives: Arc::<[i32]>::from([]),
+                };
+                (
+                    vec![need(KNIFE_TARGET)],
+                    vec![json!({
+                        "item_id": knife.item.id,
+                        "name": knife.item.name.as_ref(),
+                        "target": KNIFE_TARGET,
+                        "minimum": KNIFE_TARGET,
+                        "sources": ["PACK", "SHOP"],
+                    })],
+                    KNIFE_SEED_COINS,
+                )
+            }
+            None => (
+                vec![
+                    Need {
+                        item: self.fixture.harpoon.id,
+                        name: Arc::clone(&self.fixture.harpoon.name),
+                        target: HARPOON_TARGET,
+                        minimum: HARPOON_TARGET,
+                        presence: Presence::Held,
+                        kind: NeedKind::Required,
+                        sources: SourceSet::PACK | SourceSet::SHOP,
+                        alternatives: Arc::<[i32]>::from([]),
+                    },
+                    Need {
+                        item: self.fixture.bait.id,
+                        name: Arc::clone(&self.fixture.bait.name),
+                        target: BAIT_TARGET,
+                        minimum: BAIT_TARGET,
+                        presence: Presence::Held,
+                        kind: NeedKind::Required,
+                        sources: SourceSet::PACK | SourceSet::SHOP,
+                        alternatives: Arc::<[i32]>::from([]),
+                    },
+                ],
+                vec![
+                    json!({"item_id": self.fixture.harpoon.id, "name": self.fixture.harpoon.name.as_ref(), "target": HARPOON_TARGET, "minimum": HARPOON_TARGET, "sources": ["PACK", "SHOP"]}),
+                    json!({"item_id": self.fixture.bait.id, "name": self.fixture.bait.name.as_ref(), "target": BAIT_TARGET, "minimum": BAIT_TARGET, "sources": ["PACK", "SHOP"]}),
+                ],
+                SEED_COINS,
+            ),
+        };
         let request = AcquireRequest {
-            needs: Arc::from([
-                Need {
-                    item: self.fixture.harpoon.id,
-                    name: Arc::clone(&self.fixture.harpoon.name),
-                    target: HARPOON_TARGET,
-                    minimum: HARPOON_TARGET,
-                    presence: Presence::Held,
-                    kind: NeedKind::Required,
-                    sources: SourceSet::PACK | SourceSet::SHOP,
-                    alternatives: Arc::<[i32]>::from([]),
-                },
-                Need {
-                    item: self.fixture.bait.id,
-                    name: Arc::clone(&self.fixture.bait.name),
-                    target: BAIT_TARGET,
-                    minimum: BAIT_TARGET,
-                    presence: Presence::Held,
-                    kind: NeedKind::Required,
-                    sources: SourceSet::PACK | SourceSet::SHOP,
-                    alternatives: Arc::<[i32]>::from([]),
-                },
-            ]),
+            needs: Arc::from(needs),
             deposit: None,
             bank: BankChoice {
                 bank: None,
@@ -649,11 +857,8 @@ impl AcquireShopScript {
         let request_facts = json!({
             "cell": self.kind.name(),
             "vendor_input": self.kind.vendor_name(),
-            "needs": [
-                {"item_id": self.fixture.harpoon.id, "name": self.fixture.harpoon.name.as_ref(), "target": HARPOON_TARGET, "minimum": HARPOON_TARGET, "sources": ["PACK", "SHOP"]},
-                {"item_id": self.fixture.bait.id, "name": self.fixture.bait.name.as_ref(), "target": BAIT_TARGET, "minimum": BAIT_TARGET, "sources": ["PACK", "SHOP"]},
-            ],
-            "coin_policy": {"sources": ["PACK"], "seeded_coins": SEED_COINS},
+            "needs": needs_json,
+            "coin_policy": {"sources": ["PACK"], "seeded_coins": seeded_coins},
             "membership_gate": members,
         });
         let stock = tick.cx.snapshot().stock();
@@ -957,11 +1162,11 @@ fn trade_records(
                 .find(|row| i64::from(row.keeper.keeper_id) == id)
         });
         let config = keeper.map(|row| row.keeper.keeper_config);
-        let requested_item = match following_item {
-            Some(id) if id == i64::from(fixture.harpoon.id) => Some(fixture.harpoon.id),
-            Some(id) if id == i64::from(fixture.bait.id) => Some(fixture.bait.id),
-            _ => None,
-        };
+        let requested_item = fixture
+            .hold_targets()
+            .into_iter()
+            .find(|(item, _, _)| following_item == Some(i64::from(*item)))
+            .map(|(item, _, _)| item);
         let allowed_type = match (requested_item, members, type_id) {
             (Some(item_id), Some(members), Some(type_id)) => keepers
                 .candidates_for(data, item_id, members)
@@ -979,10 +1184,18 @@ fn trade_records(
                 action["sequence"].as_u64().unwrap_or(0)
             ));
         }
-        if fixture.kind == CellKind::Explicit && type_id != Some(i64::from(fixture.gerrant.id)) {
-            failures.push(format!(
-                "explicit Gerrant request traded with observed NPC type {type_id:?}"
-            ));
+        let explicit_keeper = fixture
+            .knife
+            .as_ref()
+            .map(|knife| knife.keeper.id)
+            .or((fixture.kind == CellKind::Explicit).then_some(fixture.gerrant.id));
+        if let Some(keeper_id) = explicit_keeper {
+            if type_id != Some(i64::from(keeper_id)) {
+                failures.push(format!(
+                    "explicit {} request traded with observed NPC type {type_id:?}",
+                    fixture.kind.vendor_name()
+                ));
+            }
         }
         if fixture.kind == CellKind::Nearest
             && following_item == Some(i64::from(fixture.harpoon.id))
@@ -1120,15 +1333,13 @@ fn packet_action_ticks(actions: &[Value]) -> (Value, usize) {
 }
 
 fn over_target_failures(actions: &[Value], frames: &[Value], fixture: &Fixture) -> Vec<String> {
+    let targets = fixture.hold_targets();
     let mut failures = Vec::new();
     for frame in frames {
         let tick = frame["tick"].as_u64().unwrap_or(0);
-        for (item, target, label) in [
-            (fixture.harpoon.id, HARPOON_TARGET, "harpoon"),
-            (fixture.bait.id, BAIT_TARGET, "bait"),
-        ] {
+        for (item, target, label) in &targets {
             let held = frame["held"][label].as_i64().unwrap_or(-1);
-            if held < 0 || held > i64::from(target) {
+            if held < 0 || held > i64::from(*target) {
                 failures.push(format!(
                     "{label} held count {held} exceeded target {target} at tick {tick} (item {item})"
                 ));
@@ -1143,16 +1354,13 @@ fn over_target_failures(actions: &[Value], frames: &[Value], fixture: &Fixture) 
             ));
             continue;
         };
-        for (item, target, label) in [
-            (fixture.harpoon.id, HARPOON_TARGET, "harpoon"),
-            (fixture.bait.id, BAIT_TARGET, "bait"),
-        ] {
+        for (item, target, label) in &targets {
             let held = inventory
                 .iter()
-                .filter(|row| row["id"].as_i64() == Some(i64::from(item)))
+                .filter(|row| row["id"].as_i64() == Some(i64::from(*item)))
                 .map(|row| row["count"].as_i64().unwrap_or(0))
                 .sum::<i64>();
-            if held < 0 || held > i64::from(target) {
+            if held < 0 || held > i64::from(*target) {
                 failures.push(format!(
                     "{label} held count {held} exceeded target {target} in action snapshot at tick {tick} (item {item})"
                 ));
@@ -1253,7 +1461,12 @@ fn run_cell(kind: CellKind) {
     let trace = Arc::new(Mutex::new(ShopTrace::default()));
     let capture = Arc::new(StdMutex::new(CombatCapture::default()));
     let _registration = CaptureRegistration::install(&account, Arc::clone(&capture));
-    let scenario = scenario(kind, fixture.stand, Arc::clone(&trace));
+    let scenario = scenario(
+        kind,
+        fixture.stand,
+        fixture.seed_items(),
+        Arc::clone(&trace),
+    );
     let mut runner = ScenarioRunner::with_world(scenario, template.world());
     runner.set_live_names(&names);
     runner.set_shot_sink(Box::new(|_, _| {}));
@@ -1493,44 +1706,79 @@ fn run_cell(kind: CellKind) {
     let final_frame = shop_frames.last();
     let final_harpoon = final_frame.and_then(|frame| frame["held"]["harpoon"].as_i64());
     let final_bait = final_frame.and_then(|frame| frame["held"]["bait"].as_i64());
+    let final_knife = final_frame.and_then(|frame| frame["held"]["knife"].as_i64());
+    let final_coins = final_frame.and_then(|frame| frame["held"]["coins"].as_i64());
     let native_outcome = trace_json["outcome"].clone();
-    if native_outcome["variant"] != "Done"
-        || native_outcome["complete"] != true
-        || native_outcome["bought"] != 11
-    {
-        failures.push("AcquireRun did not return Done(complete=true, bought=11)".into());
-    }
-    if final_harpoon != Some(i64::from(HARPOON_TARGET))
-        || final_bait != Some(i64::from(BAIT_TARGET))
-    {
-        failures.push(format!(
-            "final held targets were harpoon={final_harpoon:?}, bait={final_bait:?}"
-        ));
-    }
     let sent_buttons = actions
         .iter()
         .enumerate()
         .filter_map(|(index, action)| shop_button(action, index))
         .map(|button| (button.item_id, button.chunk))
         .collect::<Vec<_>>();
-    let expected_buttons = [
-        (i64::from(fixture.harpoon.id), i64::from(HARPOON_TARGET)),
-        (
-            i64::from(fixture.bait.id),
-            i64::from(BAIT_TARGET - SEED_BAIT),
-        ),
-    ];
-    if sent_buttons.as_slice() != expected_buttons.as_slice() {
-        failures.push(format!(
-            "sent button sequence {sent_buttons:?} did not match {expected_buttons:?}"
-        ));
-    }
     let observed_button_transfer = buttons
         .iter()
         .map(|row| row["observed_transfer"].as_i64().unwrap_or(0))
         .sum::<i64>();
-    if observed_button_transfer != 11 || reconciled != buttons.len() || buttons.len() != 2 {
-        failures.push(format!("observed button reconciliation was {observed_button_transfer} units across {reconciled}/{} buttons", buttons.len()));
+    let expected_buttons: Vec<(i64, i64)> = if let Some(knife) = &fixture.knife {
+        if native_outcome["variant"] != "Done"
+            || native_outcome["complete"] != true
+            || native_outcome["bought"] != 1
+        {
+            failures.push("AcquireRun did not return Done(complete=true, bought=1)".into());
+        }
+        if final_knife != Some(i64::from(KNIFE_TARGET)) {
+            failures.push(format!("final held knife was {final_knife:?}"));
+        }
+        let expected_coins = i64::from(KNIFE_SEED_COINS) - knife.price;
+        if final_coins != Some(expected_coins) {
+            failures.push(format!(
+                "coin change was {:?} from {} seeded coins; expected -{} gp",
+                final_coins.map(|coins| i64::from(KNIFE_SEED_COINS) - coins),
+                KNIFE_SEED_COINS,
+                knife.price
+            ));
+        }
+        let expected = vec![(i64::from(knife.item.id), i64::from(KNIFE_TARGET))];
+        if observed_button_transfer != i64::from(KNIFE_TARGET)
+            || reconciled != buttons.len()
+            || buttons.len() != 1
+        {
+            failures.push(format!(
+                "observed button reconciliation was {observed_button_transfer} units \
+                 across {reconciled}/{} buttons",
+                buttons.len()
+            ));
+        }
+        expected
+    } else {
+        if native_outcome["variant"] != "Done"
+            || native_outcome["complete"] != true
+            || native_outcome["bought"] != 11
+        {
+            failures.push("AcquireRun did not return Done(complete=true, bought=11)".into());
+        }
+        if final_harpoon != Some(i64::from(HARPOON_TARGET))
+            || final_bait != Some(i64::from(BAIT_TARGET))
+        {
+            failures.push(format!(
+                "final held targets were harpoon={final_harpoon:?}, bait={final_bait:?}"
+            ));
+        }
+        if observed_button_transfer != 11 || reconciled != buttons.len() || buttons.len() != 2 {
+            failures.push(format!("observed button reconciliation was {observed_button_transfer} units across {reconciled}/{} buttons", buttons.len()));
+        }
+        vec![
+            (i64::from(fixture.harpoon.id), i64::from(HARPOON_TARGET)),
+            (
+                i64::from(fixture.bait.id),
+                i64::from(BAIT_TARGET - SEED_BAIT),
+            ),
+        ]
+    };
+    if sent_buttons.as_slice() != expected_buttons.as_slice() {
+        failures.push(format!(
+            "sent button sequence {sent_buttons:?} did not match {expected_buttons:?}"
+        ));
     }
     let fixture_facts = fixture.facts(&keepers, &selected, trace_json["start_members"].as_bool());
     if kind == CellKind::Nearest {
@@ -1576,7 +1824,11 @@ fn run_cell(kind: CellKind) {
         "button_reconciliations": reconciled,
         "observed_button_transfer_total": observed_button_transfer,
         "close_reconciliation": close,
-        "final_held": {"harpoon": final_harpoon, "bait": final_bait},
+        "final_held": if fixture.knife.is_some() {
+            json!({"knife": final_knife, "coins": final_coins})
+        } else {
+            json!({"harpoon": final_harpoon, "bait": final_bait})
+        },
         "driver_packets_by_tick": driver_packets,
         "max_driver_packets_in_observed_tick": max_driver_packets,
         "driver_packet_trace_complete": driver_packets_complete,
@@ -1663,4 +1915,29 @@ fn acquire_shop_explicit_live() {
 #[ignore = "requires LIVE=1, Engine L, the R289 reference pack, a per-run cache clone, and LIVE_EVIDENCE_DIR"]
 fn acquire_shop_nearest_live() {
     run_cell(CellKind::Nearest);
+}
+
+/// S1 knife cells: ten seeded coins buy one knife from each new pinned keeper.
+#[test]
+#[ignore = "requires LIVE=1, a local R289 engine, the R289 reference pack, a per-run cache clone, and LIVE_EVIDENCE_DIR"]
+fn acquire_shop_knife_hudo() {
+    run_cell(CellKind::KnifeHudo);
+}
+
+#[test]
+#[ignore = "requires LIVE=1, a local R289 engine, the R289 reference pack, a per-run cache clone, and LIVE_EVIDENCE_DIR"]
+fn acquire_shop_knife_bedabin() {
+    run_cell(CellKind::KnifeBedabin);
+}
+
+#[test]
+#[ignore = "requires LIVE=1, a local R289 engine, the R289 reference pack, a per-run cache clone, and LIVE_EVIDENCE_DIR"]
+fn acquire_shop_knife_ogre() {
+    run_cell(CellKind::KnifeOgre);
+}
+
+#[test]
+#[ignore = "requires LIVE=1, a local R289 engine, the R289 reference pack, a per-run cache clone, and LIVE_EVIDENCE_DIR"]
+fn acquire_shop_knife_jiminua() {
+    run_cell(CellKind::KnifeJiminua);
 }

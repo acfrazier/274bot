@@ -80,7 +80,7 @@ export default class ContentShapeProbe extends LoopingBot {
 }
 "#;
 
-const POSTED_SHOP_KEYS: [&str; 22] = [
+const POSTED_SHOP_KEYS: [&str; 26] = [
     "adventurershop",
     "magearena_runeshop",
     "magicshop",
@@ -103,6 +103,10 @@ const POSTED_SHOP_KEYS: [&str; 22] = [
     "wydinstore",
     "clotheshop",
     "boozeshop",
+    "gnomeshop_hudo",
+    "bedabincampshop",
+    "generalshopogre",
+    "junglestore",
 ];
 
 const NEW_SHOP_KEYS: [&str; 10] = [

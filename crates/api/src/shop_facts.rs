@@ -501,6 +501,10 @@ mod tests {
         "Bob",
         "Nurmof",
         "Magic Store owner",
+        "Hudo",
+        "Bedabin Nomad",
+        "Ogre trader",
+        "Jiminua",
     ];
 
     const POSTED_INVS: &[&str] = &[
@@ -526,10 +530,14 @@ mod tests {
         "wydinstore",
         "clotheshop",
         "boozeshop",
+        "gnomeshop_hudo",
+        "bedabincampshop",
+        "generalshopogre",
+        "junglestore",
     ];
 
     #[test]
-    fn all_twenty_two_posted_shops_resolve_on_both_revisions() {
+    fn all_twenty_six_posted_shops_resolve_on_both_revisions() {
         for rev in [ClientRevision::R274, ClientRevision::R289] {
             let Some(catalog) = data(rev) else {
                 return;
@@ -914,7 +922,7 @@ mod tests {
             ("thessalia", "clotheshop", "white_apron"),
             ("zambo", "boozeshop", "beer"),
         ];
-        assert_eq!(shops_for(&catalog).len(), 22);
+        assert_eq!(shops_for(&catalog).len(), 26);
         for (config, inv, obj) in cases {
             let item_id = catalog.item_by_alias(obj).expect(obj).id;
             let vendor = vendor_by_keeper_config(&catalog, config, item_id).expect(config);
@@ -959,6 +967,7 @@ mod tests {
             [
                 ("aemad", "adventurershop"),
                 ("bob", "axeshop"),
+                ("jiminua", "junglestore"),
                 ("khazard_shopkeeper", "khazardshop"),
                 ("kortan", "adventurershop"),
                 ("nurmof", "pickaxeshop"),
@@ -968,7 +977,7 @@ mod tests {
             .iter()
             .map(|vendor| vendor.record.inv.as_str())
             .collect();
-        assert_eq!(inventories.len(), 4, "shop inventories are not keeper rows");
+        assert_eq!(inventories.len(), 5, "shop inventories are not keeper rows");
     }
 
     #[test]
@@ -1047,8 +1056,8 @@ mod tests {
                     .count()
             })
             .sum();
-        assert_eq!(all.len(), 23);
-        assert_eq!(placed_candidates, 24);
+        assert_eq!(all.len(), 27);
+        assert_eq!(placed_candidates, 35);
     }
 
     #[test]
@@ -1056,11 +1065,32 @@ mod tests {
         let Some(catalog) = data(ClientRevision::R289) else {
             return;
         };
+        let knife_id = catalog.item_by_alias("knife").expect("knife").id;
+        let mut knife_shops: Vec<_> = vendors_for(&catalog, knife_id)
+            .map(|vendor| vendor.keeper_config)
+            .collect();
+        knife_shops.sort_unstable();
+        assert_eq!(
+            knife_shops,
+            [
+                "bedabin",
+                "gnome_heckelfunch",
+                "gnome_hudo",
+                "jiminua",
+                "ogre_trader1",
+                "shantay",
+            ],
+            "the six pinned R289 shops that sell a knife"
+        );
+
         let bronze_axe_id = catalog.item_by_alias("bronze_axe").expect("bronze axe").id;
         let bronze_axe_vendors: Vec<_> = vendors_for(&catalog, bronze_axe_id).collect();
-        assert_eq!(bronze_axe_vendors.len(), 1);
+        assert_eq!(bronze_axe_vendors.len(), 2);
         assert_eq!(bronze_axe_vendors[0].keeper_config, "bob");
         assert_eq!(bronze_axe_vendors[0].keeper_name, "Bob");
+        assert_eq!(bronze_axe_vendors[1].keeper_config, "jiminua");
+        assert_eq!(bronze_axe_vendors[1].keeper_name, "Jiminua");
+        assert_eq!(bronze_axe_vendors[1].record.inv, "junglestore");
 
         let mithril_axe_id = catalog
             .item_by_alias("mithril_axe")

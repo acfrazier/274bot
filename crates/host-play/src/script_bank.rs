@@ -570,7 +570,7 @@ struct CooperativeBankPickJob {
     first_access_tile: Option<WorldTile>,
     first_order: usize,
     first_access: usize,
-    first_service_cost: Option<api::service_pick::RouteCost>,
+    first_service_cost: Option<(api::service_pick::RouteCost, i32)>,
     pending_route: Option<nav_planner::router::CompactRoute>,
     pending_many_results: Option<Box<[BankPickTargetResult]>>,
     result: Option<PickResult>,
@@ -1310,7 +1310,11 @@ impl CooperativeJob for CooperativeBankPickJob {
                                     match route {
                                         Ok(route) if is_service => {
                                             let access_tile = route.destination();
-                                            let cost = service_route_cost(&route);
+                                            const COINS: i32 = 995;
+                                            let inv = &self.job.request.state.inv;
+                                            let held = inv.get(&COINS).copied().unwrap_or(0);
+                                            let fare = route.item_consumed(COINS, held);
+                                            let cost = service_route_cost(&route).zip(fare);
                                             drop(route);
                                             if let Some(cost) = cost {
                                                 self.first_access_tile = Some(access_tile);
@@ -1464,11 +1468,12 @@ impl CooperativeJob for CooperativeBankPickJob {
                                         u16::try_from(candidate.index).ok(),
                                         self.first_service_cost,
                                     ) {
-                                        (Some(index), Some(cost)) => {
+                                        (Some(index), Some((cost, coins_spent))) => {
                                             PickResult::service(ServicePickOutcome::Routed {
                                                 index,
                                                 access_tile,
                                                 cost,
+                                                coins_spent,
                                                 unjudged: 0,
                                             })
                                         }
@@ -2725,6 +2730,7 @@ fn service_candidates(
         target_count,
     })
 }
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Each argument is one `BankPickRequest` field. The constructor adds the timeout flag and the state `Arc` for production, harness and tests."
@@ -3088,7 +3094,12 @@ fn queue_bank(
                 bot.quest_context.as_ref(),
             )
         } else {
-            super::script_nav::patch_route_quest_evidence(state, evidence)
+            super::script_nav::patch_route_quest_evidence(state, evidence).and_then(|state| {
+                let reserve = service
+                    .as_ref()
+                    .map_or(0, |input| input.authority.route_coin_reserve());
+                super::script_nav::patch_route_coin_reserve(state, reserve)
+            })
         };
         patched.ok().map(|state| (world, state))
     });

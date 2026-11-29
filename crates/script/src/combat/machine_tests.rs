@@ -300,7 +300,7 @@ impl Harness {
                 );
             }
             drained.request_ids[index] = action.request_id.get();
-            drained.batch_ids[index] = action.batch;
+            drained.batch_ids[index] = action.batch();
             drained.accepted[index] = accepted;
             drained.dispatched[index] = dispatched;
             drained.effects[index] = Some(action.effect);

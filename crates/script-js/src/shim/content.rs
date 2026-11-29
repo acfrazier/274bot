@@ -210,7 +210,7 @@ mod shop_heap_tests {
         "magicguildshop",
     ];
 
-    const POSTED_SHOP_KEYS: [&str; 22] = [
+    const POSTED_SHOP_KEYS: [&str; 26] = [
         "adventurershop",
         "magearena_runeshop",
         "magicshop",
@@ -233,7 +233,25 @@ mod shop_heap_tests {
         "wydinstore",
         "clotheshop",
         "boozeshop",
+        "gnomeshop_hudo",
+        "bedabincampshop",
+        "generalshopogre",
+        "junglestore",
     ];
+
+    /// The four inventories that S1 pins for the Knife kit.
+    const NEW_KNIFE_SHOPS: [&str; 4] = [
+        "gnomeshop_hudo",
+        "bedabincampshop",
+        "generalshopogre",
+        "junglestore",
+    ];
+
+    /// Collected V8 used-heap bound for the four Knife-kit shop rows.
+    /// The R289 measurement is 7,560 bytes: 4 records, 59 item objects and
+    /// 4 keeper strings. The 16,384-byte limit adds 8,824 bytes headroom
+    /// (16,384 - 7,560), or 117% of the measured growth.
+    const KNIFE_SHOPS_V8_HEAP_LIMIT: i128 = 16_384;
 
     #[derive(Clone, Copy, Debug)]
     struct HeapStats {
@@ -314,9 +332,14 @@ mod shop_heap_tests {
         }
     }
 
-    /// Form the measurement-only comparator by removing only the ten new
-    /// inventories from the production serializer's full selected content.
-    fn original_twelve_content(full_json: &str) -> (String, ShopCoverage, ShopCoverage) {
+    /// Form a measurement-only comparator by removing all but `keep` from the
+    /// production serializer's full selected content. Only the shop dictionary
+    /// may differ from the production content.
+    fn subset_shop_content(
+        full_json: &str,
+        keep: &[&str],
+        label: &str,
+    ) -> (String, ShopCoverage, ShopCoverage) {
         let full: Value = serde_json::from_str(full_json).expect("production content JSON");
         let full_shops = full.get("shops").expect("production shops");
         assert_exact_shop_keys(full_shops, &POSTED_SHOP_KEYS);
@@ -327,11 +350,8 @@ mod shop_heap_tests {
             .get_mut("shops")
             .and_then(Value::as_object_mut)
             .expect("mutable production shops");
-        subset_shops.retain(|inventory, _| ORIGINAL_TWELVE_SHOPS.contains(&inventory.as_str()));
-        assert_exact_shop_keys(
-            subset.get("shops").expect("twelve-shop subset"),
-            &ORIGINAL_TWELVE_SHOPS,
-        );
+        subset_shops.retain(|inventory, _| keep.contains(&inventory.as_str()));
+        assert_exact_shop_keys(subset.get("shops").expect("subset shops"), keep);
         for (field, full_value) in full.as_object().expect("content object") {
             if field != "shops" {
                 assert_eq!(
@@ -343,10 +363,27 @@ mod shop_heap_tests {
         }
         let subset_coverage = shop_coverage(&subset);
         (
-            serde_json::to_string(&subset).expect("serialize twelve-shop comparator"),
+            serde_json::to_string(&subset)
+                .unwrap_or_else(|error| panic!("serialize {label} comparator: {error}")),
             subset_coverage,
             full_coverage,
         )
+    }
+
+    /// The first twelve posted inventories, for the original replacement bound.
+    fn original_twelve_content(full_json: &str) -> (String, ShopCoverage, ShopCoverage) {
+        subset_shop_content(full_json, &ORIGINAL_TWELVE_SHOPS, "twelve-shop")
+    }
+
+    /// The twenty-two posted inventories of before the four Knife-kit shops.
+    fn pre_knife_content(full_json: &str) -> (String, ShopCoverage, ShopCoverage) {
+        let keep: Vec<&str> = POSTED_SHOP_KEYS
+            .iter()
+            .copied()
+            .filter(|key| !NEW_KNIFE_SHOPS.contains(key))
+            .collect();
+        assert_eq!(keep.len(), POSTED_SHOP_KEYS.len() - NEW_KNIFE_SHOPS.len());
+        subset_shop_content(full_json, &keep, "pre-knife-shop")
     }
 
     fn runtime_with_empty_host() -> Runtime {
@@ -417,7 +454,69 @@ mod shop_heap_tests {
              original twelve {twelve_delta:?}"
         );
 
-        // The 22-vs-12 retained delta covers the ten extra record objects,
+        // Second comparator: the 22 posted shops of before the Knife kit
+        // against all 26. The four extra inventories must retain a bounded
+        // V8 graph, and the bound is the measured delta plus stated headroom.
+        let (pre_knife_json, pre_knife_coverage, all_shop_coverage) = pre_knife_content(&full_json);
+        assert_eq!(pre_knife_coverage.records, 22);
+        assert_eq!(all_shop_coverage.records, POSTED_SHOP_KEYS.len());
+        assert!(all_shop_coverage.items > pre_knife_coverage.items);
+        assert!(all_shop_coverage.keepers > pre_knife_coverage.keepers);
+
+        let mut pre_knife_runtime = runtime_with_empty_host();
+        let pre_knife_before = collected_heap(&mut pre_knife_runtime);
+        post_content(&mut pre_knife_runtime, &pre_knife_json);
+        let pre_knife_after = collected_heap(&mut pre_knife_runtime);
+        let pre_knife_delta = pre_knife_after.delta_from(pre_knife_before);
+        drop(pre_knife_runtime);
+
+        let mut all_shop_runtime = runtime_with_empty_host();
+        let all_shop_before = collected_heap(&mut all_shop_runtime);
+        post_content(&mut all_shop_runtime, &full_json);
+        let all_shop_after = collected_heap(&mut all_shop_runtime);
+        let all_shop_delta = all_shop_after.delta_from(all_shop_before);
+        drop(all_shop_runtime);
+        let added_four_shop_graph_growth = all_shop_delta.used - pre_knife_delta.used;
+        assert!(
+            added_four_shop_graph_growth > 0,
+            "the four Knife-kit inventories must be retained: all shops {all_shop_delta:?}, \
+             pre-knife twenty-two {pre_knife_delta:?}"
+        );
+        assert!(
+            added_four_shop_graph_growth <= KNIFE_SHOPS_V8_HEAP_LIMIT,
+            "the four Knife-kit inventories retained {added_four_shop_graph_growth} \
+             collected V8 used-heap bytes; limit {KNIFE_SHOPS_V8_HEAP_LIMIT}"
+        );
+        println!(
+            "R289 Knife-kit shop V8 heap: 22-shop objects records={} items={} keepers={}, \
+             before used={} total={} after used={} total={} deltas used={} total={}; \
+             26-shop objects records={} items={} keepers={}, \
+             before used={} total={} after used={} total={} deltas used={} total={}; \
+             added-four-shop used delta={} total delta={} limit={}",
+            pre_knife_coverage.records,
+            pre_knife_coverage.items,
+            pre_knife_coverage.keepers,
+            pre_knife_before.used,
+            pre_knife_before.total,
+            pre_knife_after.used,
+            pre_knife_after.total,
+            pre_knife_delta.used,
+            pre_knife_delta.total,
+            all_shop_coverage.records,
+            all_shop_coverage.items,
+            all_shop_coverage.keepers,
+            all_shop_before.used,
+            all_shop_before.total,
+            all_shop_after.used,
+            all_shop_after.total,
+            all_shop_delta.used,
+            all_shop_delta.total,
+            added_four_shop_graph_growth,
+            all_shop_delta.total - pre_knife_delta.total,
+            KNIFE_SHOPS_V8_HEAP_LIMIT,
+        );
+
+        // The 26-vs-12 retained delta covers the fourteen extra record objects,
         // their nested item objects, and keeper strings. Replacements retain
         // at most one such measured graph beyond the current content root.
         let mut replacements = Vec::with_capacity(3);
@@ -435,9 +534,9 @@ mod shop_heap_tests {
             "R289 production shop content post-GC V8 heap: \
              12-shop objects records={} items={} keepers={}, \
              before used={} total={} after used={} total={} deltas used={} total={}; \
-             22-shop objects records={} items={} keepers={}, \
+             26-shop objects records={} items={} keepers={}, \
              before used={} total={} after used={} total={} deltas used={} total={}; \
-             added-ten-shop used delta={} total delta={}; \
+             added-fourteen-shop used delta={} total delta={}; \
              3 replacements last used={} total={} deltas from full used={} total={} \
              retained-used={} bound-one-added-shop-graph={}",
             twelve_coverage.records,
