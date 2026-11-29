@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate versioned headless performance receipts without running a product."""
+"""Validate versioned performance receipts without running a product."""
 
 from __future__ import annotations
 
@@ -18,6 +18,12 @@ SERIES_SCHEMA = "274bot-perf-series-v1"
 RESULT_SCHEMA = "274bot-perf-result-v1"
 READINESS_SCHEMA = "274bot-perf-readiness-v1"
 W_OBSERVATION_SCHEMA = "274bot-w-observation-v1"
+F_OBSERVATION_SCHEMA = "274bot-f-observation-v1"
+NS = 1_000_000_000
+HEADED_REFERENCES = {"REF-GPU-4C8G": (4, 8 * 1024**3),
+                     "REF-MAC-VM-2C8G": (2, 8 * 1024**3),
+                     "REF-MAC": (10, 16 * 1024**3)}
+HEADED_BUDGETS = {"B-FRAME", "B-CPU-HEADED"}
 MIB = 1024 * 1024
 GIB = 1024 * MIB
 
@@ -27,8 +33,10 @@ BUDGETS: dict[str, dict[str, Any]] = {
     "B-START-WARM": {"population": 1, "kind": "startup", "limit_seconds": 5.0},
     "B-START-COLD": {"population": 1, "kind": "startup", "limit_seconds": 10.0},
     "B-CPU-WORK": {"population": 10, "kind": "cpu", "limit_ms_per_bot": 100.0},
+    "B-FRAME": {"population": 10, "kind": "frame", "limit_ms": 8},
+    "B-CPU-HEADED": {"population": 10, "kind": "headed_cpu"},
 }
-WORKING_BUDGETS = {"B-MEM-WORK", "B-CPU-WORK"}
+WORKING_BUDGETS = {"B-MEM-WORK", "B-CPU-WORK", "B-CPU-HEADED"}
 IDLE_BUDGETS = {"B-MEM-IDLE"}
 STARTUP_BUDGETS = {"B-START-WARM", "B-START-COLD"}
 REFERENCE_ID = "REF-LX-2C4G"
@@ -46,6 +54,9 @@ RANGE_PREDICATE = "Player.inOperableDistance"
 
 class InvalidEvidence(ValueError):
     """The supplied receipt cannot establish a comparable measurement."""
+
+class InvalidRefresh(InvalidEvidence):
+    """Presentation and mode-query evidence cannot establish the refresh band."""
 
 
 def _mapping(value: Any, label: str) -> dict[str, Any]:
@@ -167,6 +178,13 @@ def _identity_projection(repeat: dict[str, Any]) -> tuple[Any, ...]:
         engine.get("revision"),
         engine.get("network_path"),
         json.dumps(build, sort_keys=True),
+        json.dumps(identity.get("headed"), sort_keys=True),
+        json.dumps([
+            {**{key: lane.get(key) for key in ("lane", "manifest", "selected_account", "clock_id")},
+             "accounts": [bot.get("account") for bot in _array(lane.get("bots", []), "F.bots")
+                          if isinstance(bot, dict)]}
+            for lane in _array(repeat.get("frame_lanes", []), "frame_lanes") if isinstance(lane, dict)
+        ], sort_keys=True),
     )
 
 
@@ -209,8 +227,17 @@ def _validate_identity(repeat: dict[str, Any], n: int) -> None:
     )
     reference = _string(identity["reference_id"], "identity.reference_id")
     storage_identity = _string(identity["storage_identity"], "identity.storage_identity")
-    if reference != REFERENCE_ID:
-        raise InvalidEvidence(f"expected reference {REFERENCE_ID}, got {reference}")
+    allowed = HEADED_REFERENCES if repeat["budget_id"] in HEADED_BUDGETS else {REFERENCE_ID: None}
+    if reference not in allowed:
+        raise InvalidEvidence(f"unsupported reference {reference} for {repeat['budget_id']}")
+    if repeat["budget_id"] == "B-CPU-HEADED" and reference == "REF-MAC":
+        raise InvalidEvidence("native Mac headed CPU is diagnostic, not B-CPU-HEADED")
+    if repeat["budget_id"] in HEADED_BUDGETS:
+        headed = _mapping(identity.get("headed"), "identity.headed")
+        _fields(headed, {"os_build", "gpu", "driver", "backend", "display_id", "hypervisor"},
+                "identity.headed")
+        for field in ("os_build", "gpu", "driver", "backend", "display_id", "hypervisor"):
+            _string(headed[field], f"identity.headed.{field}")
     if identity["reference_kind"] != "REFERENCE":
         raise InvalidEvidence("experiment identities cannot qualify as reference measurements")
     if storage_identity == "LX-CG38-v1":
@@ -339,7 +366,12 @@ def _validate_effective_limits(repeat: dict[str, Any], n: int) -> None:
 
 
 def _validate_limit_snapshot(limits: dict[str, Any], repeat: dict[str, Any]) -> None:
-    _fields(limits, {"kernel", "product_cgroup"}, "effective_limits")
+    reference = repeat["identity"]["reference_id"]
+    required = {"kernel"} if reference in {"REF-MAC", "REF-MAC-VM-2C8G"} else {"kernel", "product_cgroup"}
+    _fields(limits, required, "effective_limits")
+    cpus, physical_bytes = HEADED_REFERENCES.get(
+        reference, (REFERENCE_CPUS, REFERENCE_PHYSICAL_BYTES))
+    product_bytes = PRODUCT_MEMORY_BYTES if reference == REFERENCE_ID else physical_bytes
     kernel = _mapping(limits["kernel"], "effective_limits.kernel")
     _fields(
         kernel,
@@ -358,24 +390,29 @@ def _validate_limit_snapshot(limits: dict[str, Any], repeat: dict[str, Any]) -> 
     )
     online = _int_list(kernel["online_cpus"], "effective_limits.kernel.online_cpus")
     affinity = _int_list(kernel["affinity_cpus"], "effective_limits.kernel.affinity_cpus")
-    if len(online) != REFERENCE_CPUS or sorted(online) != sorted(affinity):
-        raise InvalidEvidence("kernel-visible CPUs or process affinity do not match REF-LX-2C4G")
-    if _integer(kernel["proc_cpuinfo_count"], "effective_limits.kernel.proc_cpuinfo_count") != REFERENCE_CPUS:
-        raise InvalidEvidence("/proc/cpuinfo CPU count does not match REF-LX-2C4G")
-    if _integer(kernel["nproc"], "effective_limits.kernel.nproc") != REFERENCE_CPUS:
-        raise InvalidEvidence("nproc does not match REF-LX-2C4G")
+    if len(online) != cpus or sorted(online) != sorted(affinity):
+        raise InvalidEvidence(f"kernel-visible CPUs or process affinity do not match {reference}")
+    if _integer(kernel["proc_cpuinfo_count"], "effective_limits.kernel.proc_cpuinfo_count") != cpus:
+        raise InvalidEvidence(f"kernel CPU count does not match {reference}")
+    if _integer(kernel["nproc"], "effective_limits.kernel.nproc") != cpus:
+        raise InvalidEvidence(f"available CPU count does not match {reference}")
     physical = _integer(kernel["physical_memory_bytes"], "effective_limits.kernel.physical_memory_bytes")
     total = _integer(kernel["mem_total_bytes"], "effective_limits.kernel.mem_total_bytes")
     reserved = _integer(kernel["kernel_reserved_bytes"], "effective_limits.kernel.kernel_reserved_bytes")
-    if physical != REFERENCE_PHYSICAL_BYTES or total + reserved != physical:
-        raise InvalidEvidence("kernel memory visibility does not reconcile with the declared 4-GiB guest")
-    if _integer(kernel["swap_total_bytes"], "effective_limits.kernel.swap_total_bytes") != 0:
+    if physical != physical_bytes or total + reserved != physical:
+        raise InvalidEvidence("kernel memory visibility does not reconcile with the reference")
+    swap = _integer(kernel["swap_total_bytes"], "effective_limits.kernel.swap_total_bytes")
+    if reference == REFERENCE_ID and swap != 0:
         raise InvalidEvidence("REF-LX-2C4G must have no kernel-visible swap")
     runtime = _mapping(kernel["runtime_parallelism"], "effective_limits.kernel.runtime_parallelism")
     _fields(runtime, {"product_available_parallelism", "v8_thread_pool_size", "worker_pool_size"}, "runtime_parallelism")
     for field, value in runtime.items():
-        if _integer(value, f"runtime_parallelism.{field}", minimum=1) > REFERENCE_CPUS:
-            raise InvalidEvidence(f"{field} exceeds the two-CPU reference")
+        if _integer(value, f"runtime_parallelism.{field}", minimum=1) > cpus:
+            raise InvalidEvidence(f"{field} exceeds the reference CPU count")
+    if reference in {"REF-MAC", "REF-MAC-VM-2C8G"}:
+        if limits.get("platform") != "macos":
+            raise InvalidEvidence("Mac references require native guest kernel observations")
+        return
 
     cgroup = _mapping(limits["product_cgroup"], "effective_limits.product_cgroup")
     _fields(cgroup, {"path", "ancestors", "effective", "cpu_probe", "memory_probe"}, "product_cgroup")
@@ -405,14 +442,15 @@ def _validate_limit_snapshot(limits: dict[str, Any], repeat: dict[str, Any]) -> 
     _fields(effective, {"cpuset_cpus", "cpu_max", "memory_max_bytes", "memory_swap_max_bytes"}, "product_cgroup.effective")
     if set(_int_list(effective["cpuset_cpus"], "product_cgroup.effective.cpuset_cpus")) != expected_cpuset:
         raise InvalidEvidence("effective cpuset does not match the kernel and all cgroup ancestors")
-    if len(expected_cpuset) != REFERENCE_CPUS:
-        raise InvalidEvidence("effective cpuset does not expose exactly two CPUs")
+    if len(expected_cpuset) != cpus:
+        raise InvalidEvidence("effective cpuset does not expose the reference CPU count")
     expected_memory = min(memory_limits)
     expected_swap = min(swap_limits)
     if _integer(effective["memory_max_bytes"], "product_cgroup.effective.memory_max_bytes") != expected_memory:
         raise InvalidEvidence("effective memory.max does not match cgroup ancestors")
-    if expected_memory != PRODUCT_MEMORY_BYTES:
-        raise InvalidEvidence("effective product memory.max is not 3 GiB")
+    if ((reference == REFERENCE_ID and expected_memory != product_bytes)
+            or expected_memory > physical_bytes):
+        raise InvalidEvidence("effective product memory.max does not match the reference")
     if _integer(effective["memory_swap_max_bytes"], "product_cgroup.effective.memory_swap_max_bytes") != expected_swap:
         raise InvalidEvidence("effective memory.swap.max does not match cgroup ancestors")
     if expected_swap != 0:
@@ -430,10 +468,10 @@ def _validate_limit_snapshot(limits: dict[str, Any], repeat: dict[str, Any]) -> 
     _fields(cpu_probe, {"saturated", "observed_parallelism", "effective_cpus"}, "cpu_probe")
     if not _boolean(cpu_probe["saturated"], "cpu_probe.saturated"):
         raise InvalidEvidence("CPU controller was not exercised by a saturation probe")
-    if _integer(cpu_probe["observed_parallelism"], "cpu_probe.observed_parallelism", minimum=1) != REFERENCE_CPUS:
-        raise InvalidEvidence("CPU saturation did not observe the two-CPU effective limit")
-    if _integer(cpu_probe["effective_cpus"], "cpu_probe.effective_cpus", minimum=1) != REFERENCE_CPUS:
-        raise InvalidEvidence("CPU probe's effective capacity is not two CPUs")
+    if _integer(cpu_probe["observed_parallelism"], "cpu_probe.observed_parallelism", minimum=1) != cpus:
+        raise InvalidEvidence("CPU saturation did not observe the reference effective limit")
+    if _integer(cpu_probe["effective_cpus"], "cpu_probe.effective_cpus", minimum=1) != cpus:
+        raise InvalidEvidence("CPU probe's effective capacity does not match the reference")
     memory_probe = _mapping(cgroup["memory_probe"], "product_cgroup.memory_probe")
     _fields(memory_probe, {"result", "oom_kill_delta", "peak_bytes", "limit_bytes"}, "memory_probe")
     if memory_probe["result"] != "oom-kill" or _integer(memory_probe["oom_kill_delta"], "memory_probe.oom_kill_delta") < 1:
@@ -1170,6 +1208,347 @@ def _score_idle_work(work: Any, expected_population: int) -> dict[str, Any]:
         return {"status": "INVALID", "failures": [], "invalid_reasons": [str(exc)], "halves": []}
 
 
+def _array(value: Any, label: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise InvalidEvidence(f"{label} must be an array")
+    return value
+
+
+def _image(raw: Any, presented: int, label: str) -> dict[str, Any]:
+    image = _mapping(raw, label)
+    _fields(image, {"account", "sequence", "produced_ns", "camera_sequence", "yaw",
+                    "pitch", "player_position", "content_witness"}, label)
+    _string(image["account"], f"{label}.account")
+    _integer(image["sequence"], f"{label}.sequence", minimum=1)
+    if _integer(image["produced_ns"], f"{label}.produced_ns") > presented:
+        raise InvalidEvidence("delivered image was produced after presentation")
+    _integer(image["camera_sequence"], f"{label}.camera_sequence")
+    if _integer(image["yaw"], f"{label}.yaw") > 2047:
+        raise InvalidEvidence("image yaw is outside 0..2047")
+    _integer(image["pitch"], f"{label}.pitch")
+    position = _array(image["player_position"], f"{label}.player_position")
+    if len(position) != 3:
+        raise InvalidEvidence("player_position must contain x, z, level")
+    for coordinate in position:
+        _integer(coordinate, "player position coordinate")
+    if re.fullmatch(r"[0-9a-f]{64}", _string(image["content_witness"], "content witness")) is None:
+        raise InvalidEvidence("rendered-content witness must be a SHA-256 digest")
+    return image
+
+
+def _frame_manifest(root: dict[str, Any]) -> None:
+    manifest = _mapping(root["manifest"], "F.manifest")
+    _fields(manifest, {"geometry", "scale", "backend", "display_id", "layout_id",
+                       "render_policy", "visible", "occluded", "production_source",
+                       "presentation_source", "camera_source", "witness_method",
+                       "witness_region"}, "F.manifest")
+    for field in ("backend", "display_id", "layout_id", "render_policy", "production_source",
+                  "presentation_source", "camera_source"):
+        _string(manifest[field], f"F.manifest.{field}")
+    if (not _boolean(manifest["visible"], "visible")
+            or _boolean(manifest["occluded"], "occluded")):
+        raise InvalidEvidence("F requires a visible unoccluded window")
+    if _number(manifest["scale"], "scale") <= 0:
+        raise InvalidEvidence("window scale must be positive")
+    geometry = _array(manifest["geometry"], "geometry")
+    if len(geometry) != 2:
+        raise InvalidEvidence("geometry must contain width and height")
+    for dimension in geometry:
+        _integer(dimension, "window dimension", minimum=1)
+    region = _array(manifest["witness_region"], "witness_region")
+    if manifest["witness_method"] != "rendered-pixel-sha256" or len(region) != 4:
+        raise InvalidEvidence("F needs a bounded rendered-pixel SHA-256 witness")
+    for coordinate in region:
+        _integer(coordinate, "witness region coordinate")
+    if (region[2] == 0 or region[3] == 0
+            or region[0] + region[2] > geometry[0] or region[1] + region[3] > geometry[1]):
+        raise InvalidEvidence("rendered witness region is empty or outside the fixed geometry")
+
+
+def score_frame_oracle(observation: Any) -> dict[str, Any]:
+    """Score delivered source images, never callback or requested-frame counters."""
+    failures: list[str] = []
+    try:
+        root = _mapping(observation, "F")
+        _fields(root, {"schema", "lane", "n", "clock_id", "production_clock_id",
+                       "camera_clock_id", "presentation_clock_id", "window_start_ns",
+                       "window_end_ns", "warmup_started_ns", "bots", "selected_account",
+                       "manifest", "pre_window_deliveries", "presentations", "camera_changes"}, "F")
+        if root["schema"] != F_OBSERVATION_SCHEMA or root["lane"] not in {"F-selected", "F-rotating"}:
+            raise InvalidEvidence("unsupported F schema or lane")
+        if _integer(root["n"], "F.n") != 10:
+            raise InvalidEvidence("F requires N=10, independent of rendered capacity")
+        clock = _string(root["clock_id"], "F.clock_id")
+        if any(root[field] != clock for field in
+               ("production_clock_id", "camera_clock_id", "presentation_clock_id")):
+            raise InvalidEvidence("F production, acceptance and presentation clocks differ")
+        start = _integer(root["window_start_ns"], "F.window_start_ns")
+        end = _integer(root["window_end_ns"], "F.window_end_ns")
+        if end - start not in {30 * NS, 60 * NS}:
+            raise InvalidEvidence("F observation must contain 30 or 60 fixed one-second bins")
+        if start - _integer(root["warmup_started_ns"], "warmup_started_ns") < 10 * NS:
+            raise InvalidEvidence("F lacks ten seconds of warmup")
+        _frame_manifest(root)
+        accounts: set[str] = set()
+        for raw_bot in _array(root["bots"], "F.bots"):
+            bot = _mapping(raw_bot, "F bot")
+            _fields(bot, {"account", "ready"}, "F bot")
+            account = _string(bot["account"], "F bot account")
+            if account in accounts:
+                raise InvalidEvidence("duplicate F account")
+            accounts.add(account)
+            if not _boolean(bot["ready"], "F bot ready"):
+                failures.append(f"{account} is not ready")
+        if len(accounts) != 10 or root["selected_account"] not in accounts:
+            raise InvalidEvidence("F must identify all ten bots and the fixed selected account")
+        selected = root["lane"] == "F-selected"
+        targets = {root["selected_account"]} if selected else accounts
+        age_limit = 100_000_000 if selected else NS
+        bin_count = (end - start) // NS
+        fresh_bins = {account: [0] * bin_count for account in sorted(targets)}
+        presentation_bins = [0] * bin_count
+        latest: dict[str, dict[str, Any]] = {}
+        for raw in _array(root["pre_window_deliveries"], "F.pre_window_deliveries"):
+            row = _mapping(raw, "pre-window delivery")
+            _fields(row, {"presented_ns", "image"}, "pre-window delivery")
+            time = _integer(row["presented_ns"], "pre-window presented_ns")
+            image = _image(row["image"], time, "pre-window image")
+            if time >= start or image["account"] not in targets or image["account"] in latest:
+                raise InvalidEvidence("F requires exactly the last pre-window delivery per target bot")
+            latest[image["account"]] = image
+        if latest.keys() != targets:
+            raise InvalidEvidence("F is missing retained pre-window delivery history")
+        initial = latest.copy()
+        changes: dict[str, list[dict[str, Any]]] = {account: [] for account in targets}
+        for raw in _array(root["camera_changes"], "F.camera_changes"):
+            change = _mapping(raw, "camera change")
+            _fields(change, {"account", "requested_ns", "accepted_ns", "sequence", "old_yaw",
+                             "new_yaw", "old_pitch", "new_pitch", "old_player_position",
+                             "new_player_position"}, "camera change")
+            account = _string(change["account"], "camera account")
+            if account not in targets:
+                raise InvalidEvidence("camera stimulus names a bot outside its lane")
+            requested = _integer(change["requested_ns"], "camera.requested_ns")
+            accepted = _integer(change["accepted_ns"], "camera.accepted_ns")
+            if not start <= requested <= accepted < end:
+                raise InvalidEvidence("camera acceptance is outside the observation or before request")
+            _integer(change["sequence"], "camera.sequence", minimum=1)
+            for field in ("old_yaw", "new_yaw", "old_pitch", "new_pitch"):
+                _integer(change[field], f"camera.{field}")
+            if max(change["old_yaw"], change["new_yaw"]) > 2047:
+                raise InvalidEvidence("camera yaw is outside 0..2047")
+            for field in ("old_player_position", "new_player_position"):
+                position = _array(change[field], f"camera.{field}")
+                if len(position) != 3:
+                    raise InvalidEvidence("camera position must contain x, z, level")
+                for coordinate in position:
+                    _integer(coordinate, "camera position coordinate")
+            changes[account].append(change)
+        for account, events in changes.items():
+            expected_times = list(range(start + 5 * NS, end, 5 * NS))
+            if [event["requested_ns"] for event in events] != expected_times:
+                failures.append(f"{account} camera stimulus schedule is incomplete or out of order")
+            previous = initial[account]
+            previous_accepted = start - 1
+            for index, event in enumerate(events):
+                delta = 512 if index % 2 == 0 else -512
+                if (event["sequence"] != previous["camera_sequence"] + 1
+                        or event["accepted_ns"] <= previous_accepted
+                        or event["old_yaw"] != previous["yaw"]
+                        or (event["new_yaw"] - event["old_yaw"]) % 2048 != delta % 2048
+                        or event["new_pitch"] != event["old_pitch"]
+                        or event["new_player_position"] != event["old_player_position"]):
+                    failures.append(f"{account} camera stimulus is not the scheduled 512-unit yaw-only turn")
+                previous = {"camera_sequence": event["sequence"], "yaw": event["new_yaw"]}
+                previous_accepted = event["accepted_ns"]
+        pending = {account: 0 for account in targets}
+        witnesses: dict[tuple[str, int], str] = {}
+        witnessed: set[tuple[str, int]] = set()
+        max_age = 0
+
+        def check_age(time: int) -> None:
+            nonlocal max_age
+            max_age = max(max_age, *(time - image["produced_ns"] for image in latest.values()))
+
+        check_age(start)
+        previous_time = start - 1
+        for raw in _array(root["presentations"], "F.presentations"):
+            presentation = _mapping(raw, "presentation")
+            _fields(presentation, {"presented_ns", "images"}, "presentation")
+            time = _integer(presentation["presented_ns"], "presentation.presented_ns")
+            if not previous_time < time < end or time < start:
+                raise InvalidEvidence("presentations are unordered or outside the half-open window")
+            previous_time = time
+            check_age(time)  # The old delivered image ages linearly until replacement.
+            for account, events in changes.items():
+                while pending[account] < len(events) and events[pending[account]]["accepted_ns"] <= time:
+                    event = events[pending[account]]
+                    witnesses[(account, event["sequence"])] = latest[account]["content_witness"]
+                    pending[account] += 1
+            bin_index = (time - start) // NS
+            presentation_bins[bin_index] += 1
+            seen: set[str] = set()
+            for raw_image in _array(presentation["images"], "presentation.images"):
+                image = _image(raw_image, time, "delivered image")
+                account = image["account"]
+                if account not in targets or account in seen:
+                    raise InvalidEvidence("presentation has duplicate or out-of-lane source provenance")
+                seen.add(account)
+                old = latest[account]
+                if image["sequence"] < old["sequence"] or image["produced_ns"] < old["produced_ns"]:
+                    failures.append(f"{account} repeated an old texture sequence")
+                elif image["sequence"] == old["sequence"]:
+                    if image != old:
+                        raise InvalidEvidence("one source image sequence has inconsistent provenance")
+                else:
+                    if image["produced_ns"] <= old["produced_ns"]:
+                        failures.append(f"{account} fresh sequence has no new client production")
+                    else:
+                        fresh_bins[account][bin_index] += 1
+                camera = image["camera_sequence"]
+                if camera != initial[account]["camera_sequence"]:
+                    event = next((event for event in changes[account]
+                                  if event["sequence"] == camera), None)
+                    if event is None or event["accepted_ns"] > image["produced_ns"]:
+                        raise InvalidEvidence("image camera sequence lacks prior client acceptance")
+                    if image["yaw"] != event["new_yaw"] or image["pitch"] != event["new_pitch"]:
+                        failures.append(f"{account} delivered camera state does not match acceptance")
+                    elif (time - event["accepted_ns"] <= age_limit
+                          and image["content_witness"] != witnesses.get((account, camera))):
+                        witnessed.add((account, camera))
+                latest[account] = image
+            check_age(time)
+        check_age(end)
+        if max_age > age_limit:
+            failures.append(f"delivered image age {max_age} ns exceeds {age_limit} ns")
+        for account, bins in fresh_bins.items():
+            minimum = 20 if selected else 2
+            if any(count < minimum for count in bins):
+                failures.append(f"{account} fresh image cadence falls below {minimum} in a fixed bin")
+            for event in changes[account]:
+                if (account, event["sequence"]) not in witnessed:
+                    failures.append(f"{account} camera sequence {event['sequence']} lacks a timely rendered-content witness")
+        if not selected and any(count < 20 for count in presentation_bins):
+            failures.append("panel presentation cadence falls below 20 in a fixed bin")
+        return {"lane": root["lane"], "status": "FAIL" if failures else "PASS",
+                "failures": failures, "max_image_age_ns": max_age,
+                "fresh_image_bins": fresh_bins, "presentation_bins": presentation_bins}
+    except InvalidEvidence as exc:
+        return {"lane": observation.get("lane") if isinstance(observation, dict) else None,
+                "status": "INVALID", "failures": [], "invalid_reasons": [str(exc)]}
+
+
+def _validate_refresh(lane: dict[str, Any]) -> None:
+    try:
+        refresh = _mapping(lane.get("refresh"), "refresh")
+        _fields(refresh, {"clock_id", "median_presentation_interval_ns", "mode_query_interval_ns",
+                          "mode_query_source", "presentation_source", "presentation_timestamps_ns"}, "refresh")
+        if refresh["clock_id"] != lane.get("clock_id"):
+            raise InvalidEvidence("display presentation clock does not match F")
+        for field in ("mode_query_source", "presentation_source"):
+            _string(refresh[field], f"refresh.{field}")
+        for field in ("median_presentation_interval_ns", "mode_query_interval_ns"):
+            value = (_number(refresh[field], f"refresh.{field}") if field == "median_presentation_interval_ns"
+                     else _integer(refresh[field], f"refresh.{field}"))
+            if not 16_600_000 <= value <= 16_800_000:
+                raise InvalidEvidence(f"refresh.{field} is outside [16600000, 16800000] ns")
+        times = _array(refresh["presentation_timestamps_ns"], "refresh.presentation_timestamps_ns")
+        for time in times:
+            _integer(time, "display presentation timestamp")
+        if (len(times) < 2 or any(b <= a for a, b in zip(times, times[1:]))
+                or times[0] > lane["window_start_ns"] or times[-1] < lane["window_end_ns"]):
+            raise InvalidEvidence("display presentation timestamps do not cover the observation")
+        median = statistics.median(b - a for a, b in zip(times, times[1:]))
+        if median != refresh["median_presentation_interval_ns"]:
+            raise InvalidEvidence("declared refresh median differs from display presentation intervals")
+    except InvalidEvidence as exc:
+        raise InvalidRefresh(str(exc)) from exc
+
+
+def _callback_cost(lane: dict[str, Any]) -> tuple[int, list[str]]:
+    callbacks = _mapping(lane.get("callbacks"), "callbacks")
+    _fields(callbacks, {"all_callback_ms", "presenting_callback_ms",
+                        "nonpresenting_callback_count", "callback_gap_max_ns"}, "callbacks")
+    histograms = []
+    for field in ("all_callback_ms", "presenting_callback_ms"):
+        histogram = _array(callbacks[field], f"callbacks.{field}")
+        if len(histogram) != 251:
+            raise InvalidEvidence("callback histograms require all 251 ceiling buckets")
+        for count in histogram:
+            _integer(count, "callback bucket count")
+        histograms.append(histogram)
+    all_ms, presenting = histograms
+    count = sum(presenting)
+    nonpresenting = _integer(callbacks["nonpresenting_callback_count"], "nonpresenting_callback_count")
+    max_gap = _integer(callbacks["callback_gap_max_ns"], "callback_gap_max_ns")
+    if (not count or count != len(lane["presentations"])
+            or sum(all_ms) != count + nonpresenting):
+        raise InvalidEvidence("missing presenting samples or inconsistent callback/presentation counts")
+    cumulative = 0
+    target = (95 * count + 99) // 100
+    p95 = 250
+    for bucket, frequency in enumerate(presenting):
+        cumulative += frequency
+        if cumulative >= target:
+            p95 = bucket
+            break
+    violations = []
+    if all_ms[250]:
+        violations.append(f"{lane['lane']} has bucket-250 observations across all callbacks")
+    if max_gap >= 5 * NS:
+        violations.append(f"{lane['lane']} callback gap reached five seconds")
+    return p95, violations
+
+
+def _headed_frames(repeat: dict[str, Any], budget_id: str) -> tuple[list[dict[str, Any]], int | None, list[str]]:
+    lanes = _array(repeat.get("frame_lanes"), "frame_lanes")
+    expected = ["F-selected", "F-rotating"] if budget_id == "B-FRAME" else ["F-selected"]
+    if any(not isinstance(lane, dict) for lane in lanes) or [lane.get("lane") for lane in lanes] != expected:
+        raise InvalidEvidence(f"{budget_id} requires exactly {expected}")
+    results, costs, guards = [], [], []
+    for lane in lanes:
+        result = score_frame_oracle(lane)
+        results.append(result)
+        if result["status"] == "INVALID":
+            continue
+        if budget_id == "B-FRAME":
+            _validate_refresh(lane)
+            cost, violations = _callback_cost(lane)
+            costs.append(cost)
+            guards.extend(violations)
+            count = sum(lane["callbacks"]["presenting_callback_ms"])
+            skipped = lane["callbacks"]["nonpresenting_callback_count"]
+            result["callbacks"] = {
+                "presenting_callback_ms_p95": cost,
+                "presenting_callback_count": count,
+                "nonpresenting_callback_count": skipped,
+                "nonpresenting_callbacks_per_observation_second": skipped * NS / (
+                    lane["window_end_ns"] - lane["window_start_ns"]),
+            }
+        seconds = 30 if budget_id == "B-FRAME" else 60
+        if (lane["window_end_ns"] - lane["window_start_ns"] != seconds * NS
+                or lane["window_start_ns"] < repeat["started_monotonic_ns"]
+                or lane["window_end_ns"] > repeat["finished_monotonic_ns"]):
+            raise InvalidEvidence("F window does not match the required timed phase")
+        headed = repeat["identity"]["headed"]
+        if any(lane["manifest"][key] != headed[key] for key in ("display_id", "backend")):
+            raise InvalidEvidence("F display/backend differs from the reference")
+        census = repeat["identity"]["engine"]["account_census"]["samples"][0]["accounts"]
+        if {bot["account"] for bot in lane["bots"]} != set(census):
+            raise InvalidEvidence("F bots differ from the measured engine accounts")
+        if budget_id == "B-CPU-HEADED":
+            work = _mapping(repeat.get("work"), "work")
+            _fields(work, {"window_start_ns", "window_end_ns", "clock_id"}, "headed W")
+            if (work["window_start_ns"] != repeat["started_monotonic_ns"]
+                    or work["window_end_ns"] != repeat["finished_monotonic_ns"]
+                    or lane["window_start_ns"] != work["window_start_ns"]
+                    or lane["window_end_ns"] != work["window_end_ns"]
+                    or work["clock_id"] != lane["clock_id"]):
+                raise InvalidEvidence("W and F-selected must cover the same resource interval and clock")
+    cost = max(costs) if len(costs) == len(lanes) else None
+    return results, cost, guards
+
+
 def _validate_startup(repeat: dict[str, Any], budget_id: str) -> None:
     startup = _mapping(repeat.get("startup"), "startup")
     _fields(startup, {"ingame_scene2", "stable_readiness_qualified", "milestone_attributed", "cache_state", "warm_marker_verified"}, "startup")
@@ -1194,18 +1573,20 @@ def _repeat_cost(repeat: dict[str, Any], budget_id: str, n: int) -> float:
             raise InvalidEvidence("product memory limit killed a process during the measurement")
         _number(cost["idle_cpu_ms_per_bot_per_wall_second"], "cost.idle_cpu_ms_per_bot_per_wall_second")
         return median / n
-    if budget_id == "B-CPU-WORK":
+    if budget_id in {"B-CPU-WORK", "B-CPU-HEADED"}:
         _fields(cost, {"process_cpu_seconds_per_wall_second_per_bot", "idle_cpu_ms_per_bot_per_wall_second"}, "cost")
         seconds = _number(cost["process_cpu_seconds_per_wall_second_per_bot"], "cost.process_cpu_seconds_per_wall_second_per_bot")
         _number(cost["idle_cpu_ms_per_bot_per_wall_second"], "cost.idle_cpu_ms_per_bot_per_wall_second")
-        return seconds * 1000.0
+        return seconds * (n if budget_id == "B-CPU-HEADED" else 1000.0)
     if budget_id in STARTUP_BUDGETS:
         _fields(cost, {"qualification_elapsed_seconds"}, "cost")
         return _number(cost["qualification_elapsed_seconds"], "cost.qualification_elapsed_seconds")
     raise InvalidEvidence(f"unsupported budget id {budget_id}")
 
 
-def _validate_repeat(repeat: dict[str, Any], budget_id: str, n: int) -> tuple[float, dict[str, Any] | None]:
+def _validate_repeat(
+    repeat: dict[str, Any], budget_id: str, n: int
+) -> tuple[float | None, dict[str, Any] | None, list[dict[str, Any]], list[str]]:
     if repeat["budget_id"] != budget_id:
         raise InvalidEvidence("repeat budget id does not match the series")
     if repeat["n"] != BUDGETS[budget_id]["population"] or repeat["n"] != n:
@@ -1224,8 +1605,9 @@ def _validate_repeat(repeat: dict[str, Any], budget_id: str, n: int) -> tuple[fl
         work_result = _score_idle_work(repeat["work"], expected_population=n)
     elif budget_id in STARTUP_BUDGETS:
         _validate_startup(repeat, budget_id)
-    scalar = _repeat_cost(repeat, budget_id, n)
-    return scalar, work_result
+    frames, frame_cost, guards = _headed_frames(repeat, budget_id) if budget_id in HEADED_BUDGETS else ([], None, [])
+    scalar = frame_cost if budget_id == "B-FRAME" else _repeat_cost(repeat, budget_id, n)
+    return scalar, work_result, frames, guards
 
 
 def check_series(series: Any, *, mode: str = "report-only") -> dict[str, Any]:
@@ -1255,10 +1637,17 @@ def check_series(series: Any, *, mode: str = "report-only") -> dict[str, Any]:
         repeat_rows: list[dict[str, Any]] = []
         invalid_reasons: list[str] = []
         work_results: list[dict[str, Any]] = []
+        frame_results: list[dict[str, Any]] = []
+        frame_guards: list[str] = []
+        invalid_refresh = False
         for repeat in aggregated["repeats"]:
             try:
-                scalar, work_result = _validate_repeat(repeat, budget_id, n)
-                scalars.append(scalar)
+                scalar, work_result, frames, guards = _validate_repeat(repeat, budget_id, n)
+                frame_guards.extend(guards)
+                if frames:
+                    frame_results.append({"repeat_index": repeat["repeat_index"], "lanes": frames})
+                if scalar is not None:
+                    scalars.append(scalar)
                 repeat_status = "VALID"
                 if work_result is not None:
                     work_results.append({"repeat_index": repeat["repeat_index"], **work_result})
@@ -1267,12 +1656,21 @@ def check_series(series: Any, *, mode: str = "report-only") -> dict[str, Any]:
                         invalid_reasons.append(
                             f"repeat {repeat['repeat_index']} work oracle is {work_result['status']}"
                         )
-                repeat_rows.append({"repeat_index": repeat["repeat_index"], "status": repeat_status, "cost": scalar})
+                if any(frame["status"] != "PASS" for frame in frames):
+                    repeat_status = "INVALID"
+                    invalid_reasons.append(f"repeat {repeat['repeat_index']} delivered-frame oracle did not pass")
+                if guards and repeat_status == "VALID":
+                    repeat_status = "BUDGET_EXCEEDED"
+                repeat_rows.append({"repeat_index": repeat["repeat_index"], "status": repeat_status,
+                                    **({"cost": scalar} if scalar is not None else {})})
             except InvalidEvidence as exc:
+                invalid_refresh |= isinstance(exc, InvalidRefresh)
                 invalid_reasons.append(f"repeat {repeat['repeat_index']}: {exc}")
-                repeat_rows.append({"repeat_index": repeat["repeat_index"], "status": "INVALID", "reason": str(exc)})
+                repeat_rows.append({"repeat_index": repeat["repeat_index"],
+                                    "status": "INVALID_REFRESH" if isinstance(exc, InvalidRefresh) else "INVALID",
+                                    "reason": str(exc)})
         if invalid_reasons or len(scalars) != 3:
-            status = "INVALID"
+            status = "INVALID_REFRESH" if invalid_refresh else "INVALID"
             median = None
         else:
             median = statistics.median(scalars)
@@ -1284,6 +1682,14 @@ def check_series(series: Any, *, mode: str = "report-only") -> dict[str, Any]:
                 within = median <= limit["limit_ms_per_bot"]
                 cost_unit = "cpu_ms_per_bot_per_wall_second"
                 threshold = limit["limit_ms_per_bot"]
+            elif limit["kind"] == "headed_cpu":
+                threshold = 2 if aggregated["repeats"][0]["identity"]["reference_id"] == "REF-GPU-4C8G" else 1
+                within = median <= threshold
+                cost_unit = "process_cores"
+            elif limit["kind"] == "frame":
+                threshold = limit["limit_ms"]
+                within = median <= threshold and not frame_guards
+                cost_unit = "presenting_callback_ms_p95"
             else:
                 within = median <= limit["limit_seconds"]
                 cost_unit = "seconds_to_stable_readiness"
@@ -1293,7 +1699,7 @@ def check_series(series: Any, *, mode: str = "report-only") -> dict[str, Any]:
             "schema": RESULT_SCHEMA,
             "release": release,
             "mode": mode,
-            "configuration_id": REFERENCE_ID,
+            "configuration_id": aggregated["repeats"][0]["identity"]["reference_id"],
             "budget_id": budget_id,
             "population": n,
             "repeat_count": len(aggregated["repeats"]),
@@ -1304,9 +1710,11 @@ def check_series(series: Any, *, mode: str = "report-only") -> dict[str, Any]:
             "cost_unit": cost_unit if median is not None else None,
             "repeat_rows": repeat_rows,
             "work_oracle": work_results,
+            "frame_oracle": frame_results,
+            "frame_guards": frame_guards,
             "reasons": invalid_reasons,
         }
-        result["exit_code"] = 2 if status == "INVALID" else 1 if status == "BUDGET_EXCEEDED" and mode == "gate" else 0
+        result["exit_code"] = 2 if status in {"INVALID", "INVALID_REFRESH"} else 1 if status == "BUDGET_EXCEEDED" and mode == "gate" else 0
         return result
     except InvalidEvidence as exc:
         return {

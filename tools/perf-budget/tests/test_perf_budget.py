@@ -274,6 +274,8 @@ def good_repeat(index, start, end, budget_id="B-MEM-WORK"):
 
 
 def good_series(budget_id="B-MEM-WORK"):
+    if budget_id in {"B-FRAME", "B-CPU-HEADED"}:
+        return headed_series(budget_id)
     repeats = [
         good_repeat(1, 100, 200, budget_id),
         good_repeat(2, 300, 400, budget_id),
@@ -998,6 +1000,374 @@ class RoundTwoReadinessTests(unittest.TestCase):
         self.assertEqual(result["PT8b"]["prerequisite_state"], "BLOCKED_MEASUREMENT")
         self.assertNotIn("R1_SETTLED", result["PT8b"]["missing_artifacts"])
         self.assertIn("R1_SETTLED", result["PT8a"]["missing_artifacts"])
+
+
+NS = 1_000_000_000
+
+
+def good_frames(lane="F-selected", start=20 * NS, seconds=30):
+    accounts = ["alice"] + [f"bot-{i}" for i in range(2, 11)]
+    targets = accounts[:1] if lane == "F-selected" else accounts
+    root = {
+        "schema": "274bot-f-observation-v1", "lane": lane, "n": 10,
+        "clock_id": "product-monotonic",
+        "production_clock_id": "product-monotonic",
+        "camera_clock_id": "product-monotonic",
+        "presentation_clock_id": "product-monotonic",
+        "window_start_ns": start, "window_end_ns": start + seconds * NS,
+        "warmup_started_ns": start - 10 * NS,
+        "bots": [{"account": account, "ready": True} for account in accounts],
+        "selected_account": "alice",
+        "manifest": {
+            "geometry": [1280, 800], "scale": 1, "backend": "gpu",
+            "display_id": "display-a", "layout_id": "ten-ready",
+            "render_policy": lane, "visible": True, "occluded": False,
+            "production_source": "client scene completion",
+            "presentation_source": "successful swapchain present",
+            "camera_source": "client camera acceptance",
+            "witness_method": "rendered-pixel-sha256", "witness_region": [0, 0, 32, 32],
+        },
+        "pre_window_deliveries": [], "presentations": [], "camera_changes": [],
+    }
+
+    def image(account, sequence, produced, camera):
+        return {
+            "account": account, "sequence": sequence, "produced_ns": produced,
+            "camera_sequence": camera, "yaw": 512 if camera % 2 else 0,
+            "pitch": 128, "player_position": [3200, 3200, 0],
+            "content_witness": f"{camera + 1:064x}",
+        }
+
+    for account in targets:
+        root["pre_window_deliveries"].append(
+            {"presented_ns": start - 1, "image": image(account, 1, start - 1, 0)})
+        for step, second in enumerate(range(5, seconds, 5), 1):
+            old_yaw = 512 if (step - 1) % 2 else 0
+            root["camera_changes"].append({
+                "account": account, "requested_ns": start + second * NS,
+                "accepted_ns": start + second * NS, "sequence": step,
+                "old_yaw": old_yaw, "new_yaw": 512 if step % 2 else 0,
+                "old_pitch": 128, "new_pitch": 128,
+                "old_player_position": [3200, 3200, 0],
+                "new_player_position": [3200, 3200, 0],
+            })
+    for index in range(seconds * 20):
+        time = start + index * (NS // 20)
+        camera = (index // 100)
+        root["presentations"].append({
+            "presented_ns": time,
+            "images": [image(account, index + 2, time, camera) for account in targets],
+        })
+    count = len(root["presentations"])
+    histogram = [0] * 251
+    histogram[8] = count
+    root["callbacks"] = {
+        "all_callback_ms": histogram[:], "presenting_callback_ms": histogram[:],
+        "nonpresenting_callback_count": 0, "callback_gap_max_ns": 50_000_000,
+    }
+    interval = 16_666_667
+    root["refresh"] = {
+        "clock_id": "product-monotonic",
+        "median_presentation_interval_ns": interval,
+        "mode_query_interval_ns": interval,
+        "mode_query_source": "display mode query",
+        "presentation_source": "compositor display timestamps",
+        "presentation_timestamps_ns": [
+            start + i * interval for i in range((seconds * NS) // interval + 2)],
+    }
+    return root
+
+
+def headed_series(budget="B-FRAME", reference="REF-GPU-4C8G"):
+    seconds = 60 if budget == "B-CPU-HEADED" else 30
+    repeats = []
+    for index in range(1, 4):
+        start = index * 100 * NS
+        end = start + seconds * NS
+        repeat = good_repeat(index, start, end)
+        repeat["budget_id"] = budget
+        repeat["identity"]["reference_id"] = reference
+        repeat["identity"]["headed"] = {
+            "os_build": "test-os", "gpu": "P2000" if reference == "REF-GPU-4C8G" else "Metal",
+            "driver": "test-driver", "backend": "gpu", "display_id": "display-a",
+            "hypervisor": "test-hypervisor",
+        }
+        cpus = 4 if reference == "REF-GPU-4C8G" else 2
+        for snapshot in [repeat["effective_limits"], *repeat["effective_limits"]["during"]]:
+            kernel = snapshot["kernel"]
+            kernel.update(online_cpus=list(range(cpus)), affinity_cpus=list(range(cpus)),
+                          proc_cpuinfo_count=cpus, nproc=cpus,
+                          physical_memory_bytes=8 * 1024**3,
+                          mem_total_bytes=8 * 1024**3 - kernel["kernel_reserved_bytes"])
+            if reference != "REF-GPU-4C8G":
+                snapshot["platform"] = "macos"
+                del snapshot["product_cgroup"]
+            else:
+                cgroup = snapshot["product_cgroup"]
+                for row in [*cgroup["ancestors"], cgroup["effective"]]:
+                    row.update(cpuset_cpus=list(range(cpus)), memory_max_bytes=8 * 1024**3)
+                cgroup["cpu_probe"].update(observed_parallelism=cpus, effective_cpus=cpus)
+                cgroup["memory_probe"].update(limit_bytes=8 * 1024**3, peak_bytes=8 * 1024**3)
+        repeat["frame_lanes"] = [good_frames(start=start, seconds=seconds)]
+        if budget == "B-FRAME":
+            repeat["frame_lanes"].append(good_frames("F-rotating", start + 40 * NS))
+            # Both independently observed lanes belong to this repeat's timed phase.
+            repeat["finished_monotonic_ns"] = start + 70 * NS
+            repeat["identity"]["engine"]["account_census"]["samples"][-1]["observed_monotonic_ns"] = start + 70 * NS
+        else:
+            repeat["work"]["window_start_ns"] = start
+            repeat["work"]["window_end_ns"] = end
+            repeat["work"]["clock_id"] = "product-monotonic"
+        repeats.append(repeat)
+    return perf_budget.aggregate_repeats(repeats)
+
+
+class DeliveredFrameTests(unittest.TestCase):
+    def test_both_lanes_and_sixty_second_stimulus(self):
+        for lane in ("F-selected", "F-rotating"):
+            for seconds in (30, 60):
+                with self.subTest(lane=lane, seconds=seconds):
+                    result = perf_budget.score_frame_oracle(good_frames(lane, seconds=seconds))
+                    self.assertEqual(result["status"], "PASS", result)
+                    self.assertEqual(len(result["presentation_bins"]), seconds)
+
+    def test_frozen_content_and_missing_rendered_camera_are_failures(self):
+        for kind in ("frozen", "unrendered"):
+            trace = good_frames()
+            for row in trace["presentations"]:
+                for image in row["images"]:
+                    if kind == "frozen":
+                        image["content_witness"] = f"{1:064x}"
+                    else:
+                        image.update(camera_sequence=0, yaw=0)
+            self.assertEqual(perf_budget.score_frame_oracle(trace)["status"], "FAIL", kind)
+
+    def test_repeated_old_texture_never_counts_as_fresh(self):
+        trace = good_frames()
+        for row in trace["presentations"][1:]:
+            row["images"] = copy.deepcopy(trace["presentations"][0]["images"])
+        result = perf_budget.score_frame_oracle(trace)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertTrue(any("fresh" in reason for reason in result["failures"]))
+
+    def test_unchanged_or_one_unit_camera_nudges_fail(self):
+        for delta in (0, 1):
+            trace = good_frames()
+            trace["camera_changes"][0]["new_yaw"] = delta
+            self.assertEqual(perf_budget.score_frame_oracle(trace)["status"], "FAIL")
+
+    def test_age_is_checked_before_replacement_not_only_after(self):
+        trace = good_frames()
+        trace["presentations"][0]["images"][0]["produced_ns"] -= 60_000_000
+        result = perf_budget.score_frame_oracle(trace)
+        self.assertEqual(result["status"], "FAIL", result)
+        self.assertEqual(result["max_image_age_ns"], 110_000_000)
+
+    def test_missing_history_and_mixed_clocks_are_invalid(self):
+        for kind in ("history", "clock", "provenance"):
+            trace = good_frames()
+            if kind == "history":
+                trace["pre_window_deliveries"] = []
+            elif kind == "clock":
+                trace["production_clock_id"] = "other-clock"
+            else:
+                del trace["manifest"]["production_source"]
+            self.assertEqual(perf_budget.score_frame_oracle(trace)["status"], "INVALID", kind)
+
+    def test_every_fixed_bin_and_every_rotating_bot_must_deliver(self):
+        for lane in ("F-selected", "F-rotating"):
+            trace = good_frames(lane)
+            if lane == "F-selected":
+                trace["presentations"] = [row for index, row in enumerate(trace["presentations"])
+                                          if index % 20 != 19]
+            else:
+                for index, row in enumerate(trace["presentations"]):
+                    if index % 20:
+                        row["images"] = row["images"][1:]
+            result = perf_budget.score_frame_oracle(trace)
+            self.assertEqual(result["status"], "FAIL")
+            self.assertTrue(any("fresh image cadence" in reason for reason in result["failures"]))
+            self.assertFalse(any("image age" in reason for reason in result["failures"]))
+
+    def test_camera_change_schedule_is_complete_through_fifty_five_seconds(self):
+        trace = good_frames(seconds=60)
+        trace["camera_changes"].pop()
+        for row in trace["presentations"][1100:]:
+            row["images"][0].update(camera_sequence=10, yaw=0, content_witness=f"{11:064x}")
+        self.assertEqual(perf_budget.score_frame_oracle(trace)["status"], "FAIL")
+
+    def test_rotating_panel_cadence_is_independent_of_per_bot_progress(self):
+        trace = good_frames("F-rotating")
+        trace["presentations"] = [row for index, row in enumerate(trace["presentations"])
+                                  if index % 20 != 19]
+        result = perf_budget.score_frame_oracle(trace)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertTrue(any("panel presentation cadence" in reason for reason in result["failures"]))
+        self.assertFalse(any("fresh image cadence" in reason for reason in result["failures"]))
+
+    def test_late_rendered_camera_witness_fails_even_with_fresh_images(self):
+        trace = good_frames()
+        for row in trace["presentations"][100:103]:
+            row["images"][0].update(camera_sequence=0, yaw=0, content_witness=f"{1:064x}")
+        result = perf_budget.score_frame_oracle(trace)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertTrue(any("timely rendered-content witness" in reason for reason in result["failures"]))
+
+
+class HeadedBudgetTests(unittest.TestCase):
+    def test_nonpresenting_overflow_still_exceeds_all_callback_guard(self):
+        series = headed_series()
+        lane = series["repeats"][0]["frame_lanes"][0]
+        callbacks = lane["callbacks"]
+        callbacks["all_callback_ms"][250] += 1
+        callbacks["nonpresenting_callback_count"] += 1
+        result = perf_budget.check_series(series)
+        self.assertEqual(result["status"], "BUDGET_EXCEEDED", result)
+        self.assertEqual(result["median_cost"], 8)
+
+    def test_presenting_p95_uses_the_smallest_ceiling_bucket_at_the_rank(self):
+        series = headed_series()
+        for repeat in series["repeats"]:
+            for lane in repeat["frame_lanes"]:
+                callbacks = lane["callbacks"]
+                for field in ("all_callback_ms", "presenting_callback_ms"):
+                    callbacks[field][8] = 570
+                    callbacks[field][30] = 30
+        self.assertEqual(perf_budget.check_series(series)["median_cost"], 8)
+        for repeat in series["repeats"]:
+            for lane in repeat["frame_lanes"]:
+                for field in ("all_callback_ms", "presenting_callback_ms"):
+                    lane["callbacks"][field][8] -= 1
+                    lane["callbacks"][field][30] += 1
+        self.assertEqual(perf_budget.check_series(series)["median_cost"], 30)
+
+    def test_skipped_callbacks_cannot_dilute_presenting_p95(self):
+        series = headed_series()
+        for repeat in series["repeats"]:
+            for lane in repeat["frame_lanes"]:
+                callbacks = lane["callbacks"]
+                count = len(lane["presentations"])
+                callbacks["presenting_callback_ms"] = [0] * 251
+                callbacks["presenting_callback_ms"][30] = count
+                callbacks["all_callback_ms"] = callbacks["presenting_callback_ms"][:]
+                callbacks["all_callback_ms"][0] = count * 40
+                callbacks["nonpresenting_callback_count"] = count * 40
+        result = perf_budget.check_series(series)
+        self.assertEqual(result["status"], "BUDGET_EXCEEDED", result)
+        self.assertEqual(result["median_cost"], 30)
+        self.assertEqual(result["exit_code"], 0)
+        callbacks = result["frame_oracle"][0]["lanes"][0]["callbacks"]
+        self.assertEqual(callbacks["presenting_callback_count"], 600)
+        self.assertEqual(callbacks["nonpresenting_callback_count"], 24000)
+        self.assertEqual(callbacks["nonpresenting_callbacks_per_observation_second"], 800)
+
+    def test_refresh_requires_both_numbers_and_actual_presentation_median(self):
+        for field in ("median_presentation_interval_ns", "mode_query_interval_ns"):
+            for value in (None, 16_599_999, 16_800_001, 20_000_000):
+                series = headed_series()
+                refresh = series["repeats"][0]["frame_lanes"][0]["refresh"]
+                if value is None:
+                    del refresh[field]
+                else:
+                    refresh[field] = value
+                result = perf_budget.check_series(series)
+                self.assertEqual(result["status"], "INVALID_REFRESH", (field, value, result))
+                self.assertEqual(result["exit_code"], 2)
+        for interval in (16_600_000, 16_666_667, 16_683_350, 16_800_000):
+            series = headed_series()
+            for repeat in series["repeats"]:
+                for lane in repeat["frame_lanes"]:
+                    start, end = lane["window_start_ns"], lane["window_end_ns"]
+                    lane["refresh"].update(
+                        median_presentation_interval_ns=interval, mode_query_interval_ns=interval,
+                        presentation_timestamps_ns=list(range(start, end + interval, interval)))
+            self.assertEqual(perf_budget.check_series(series)["status"], "WITHIN_BUDGET")
+        series = headed_series()
+        series["repeats"][0]["frame_lanes"][0]["refresh"]["median_presentation_interval_ns"] = 16_700_000
+        self.assertEqual(perf_budget.check_series(series)["status"], "INVALID_REFRESH")
+
+    def test_missing_presenting_samples_and_inconsistent_counts_are_invalid(self):
+        for kind in ("missing", "count", "empty"):
+            series = headed_series()
+            callbacks = series["repeats"][0]["frame_lanes"][0]["callbacks"]
+            if kind == "missing":
+                del callbacks["presenting_callback_ms"]
+            elif kind == "empty":
+                callbacks["presenting_callback_ms"] = [0] * 251
+            else:
+                callbacks["presenting_callback_ms"][8] -= 1
+            self.assertEqual(perf_budget.check_series(series)["status"], "INVALID")
+        series = headed_series()
+        for lane in series["repeats"][0]["frame_lanes"]:
+            lane["pre_window_deliveries"] = []
+        result = perf_budget.check_series(series)
+        self.assertEqual(result["status"], "INVALID")
+        self.assertNotIn("cost", result["repeat_rows"][0])
+
+    def test_overflow_or_five_second_callback_gap_cannot_hide_in_median(self):
+        for kind in ("overflow", "gap"):
+            series = headed_series()
+            lane = series["repeats"][1]["frame_lanes"][0]
+            callbacks = lane["callbacks"]
+            if kind == "overflow":
+                callbacks["all_callback_ms"][8] -= 1
+                callbacks["all_callback_ms"][250] += 1
+                callbacks["presenting_callback_ms"][8] -= 1
+                callbacks["presenting_callback_ms"][250] += 1
+            else:
+                callbacks["callback_gap_max_ns"] = 5 * NS
+            result = perf_budget.check_series(series)
+            self.assertEqual(result["status"], "BUDGET_EXCEEDED", result)
+
+    def test_frame_oracle_fail_is_preserved_but_budget_is_invalid(self):
+        series = headed_series()
+        series["repeats"][0]["frame_lanes"][1]["camera_changes"][0]["new_yaw"] = 1
+        result = perf_budget.check_series(series)
+        self.assertEqual(result["status"], "INVALID")
+        self.assertEqual(result["frame_oracle"][0]["lanes"][1]["status"], "FAIL")
+
+    def test_headed_cpu_limits_use_process_cores(self):
+        for reference, limit in (("REF-GPU-4C8G", 2), ("REF-MAC-VM-2C8G", 1)):
+            series = headed_series("B-CPU-HEADED", reference)
+            for repeat in series["repeats"]:
+                repeat["cost"]["process_cpu_seconds_per_wall_second_per_bot"] = limit / 10
+            self.assertEqual(perf_budget.check_series(series)["status"], "WITHIN_BUDGET")
+            for repeat in series["repeats"]:
+                repeat["cost"]["process_cpu_seconds_per_wall_second_per_bot"] += 0.01
+            self.assertEqual(perf_budget.check_series(series)["status"], "BUDGET_EXCEEDED")
+
+    def test_headed_cpu_requires_simultaneous_work_and_selected_delivery(self):
+        for kind in ("missing_w", "failed_w", "missing_f", "failed_f", "interval", "clock"):
+            series = headed_series("B-CPU-HEADED")
+            repeat = series["repeats"][0]
+            if kind == "missing_w":
+                del repeat["work"]
+            elif kind == "failed_w":
+                repeat["work"]["bots"][0]["attempt_witnesses"] = []
+            elif kind == "missing_f":
+                repeat["frame_lanes"] = []
+            elif kind == "failed_f":
+                repeat["frame_lanes"][0]["camera_changes"][0]["new_yaw"] = 1
+            elif kind == "interval":
+                repeat["work"]["window_end_ns"] -= 1
+            else:
+                repeat["work"]["clock_id"] = "other-clock"
+            result = perf_budget.check_series(series)
+            self.assertEqual(result["status"], "INVALID", (kind, result))
+
+    def test_headed_receipts_and_results_validate_against_schema(self):
+        import jsonschema
+
+        schema = json.loads(SCRIPT.with_name("schema-v1.json").read_text())
+        validator = jsonschema.Draft202012Validator(schema)
+        for budget in ("B-FRAME", "B-CPU-HEADED"):
+            series = headed_series(budget)
+            validator.validate(series)
+            validator.validate(perf_budget.check_series(series))
+            repeat = series["repeats"][0]
+            del repeat["frame_lanes"]
+            with self.assertRaises(jsonschema.ValidationError):
+                validator.validate(repeat)
 
 
 if __name__ == "__main__":

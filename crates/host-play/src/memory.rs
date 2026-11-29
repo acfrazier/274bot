@@ -16,6 +16,7 @@
 
 use crate::Play;
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
@@ -37,8 +38,7 @@ static ALLOC_BYTES: AtomicU64 = AtomicU64::new(0);
 static LIVE_BYTES: AtomicU64 = AtomicU64::new(0);
 
 const PANEL_FRAME_BUCKETS: usize = 251;
-static PANEL_FRAME_MS: [AtomicU64; PANEL_FRAME_BUCKETS] =
-    [const { AtomicU64::new(0) }; PANEL_FRAME_BUCKETS];
+static PANEL_CALLBACKS: PanelCallbackCounters = PanelCallbackCounters::new();
 static PANEL_FRAME_INTERVAL_MAX_NS: AtomicU64 = AtomicU64::new(0);
 const Q4_FRAME_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const Q4_REMOVAL_DELAY: Duration = Duration::from_secs(20);
@@ -49,6 +49,50 @@ const Q4_STOP_AFTER: Duration = Duration::from_secs(20);
 /// How long ten Load isolates may take to reap after Stop.
 const Q4_STOP_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
 const Q4_WORKLOAD_NAME: &str = "AccountLeveler-listener probe";
+
+struct PanelCallbackCounters {
+    all_ms: [AtomicU64; PANEL_FRAME_BUCKETS],
+    presenting_ms: [AtomicU64; PANEL_FRAME_BUCKETS],
+    nonpresenting: AtomicU64,
+}
+
+impl PanelCallbackCounters {
+    const fn new() -> Self {
+        Self {
+            all_ms: [const { AtomicU64::new(0) }; PANEL_FRAME_BUCKETS],
+            presenting_ms: [const { AtomicU64::new(0) }; PANEL_FRAME_BUCKETS],
+            nonpresenting: AtomicU64::new(0),
+        }
+    }
+
+    fn record(&self, elapsed: Duration, presented: bool) {
+        let elapsed_us = elapsed.as_micros() as usize;
+        let bucket = elapsed_us.div_ceil(1000).min(PANEL_FRAME_BUCKETS - 1);
+        self.all_ms[bucket].fetch_add(1, Relaxed);
+        if presented {
+            let presenting_bucket = elapsed
+                .as_nanos()
+                .div_ceil(1_000_000)
+                .min((PANEL_FRAME_BUCKETS - 1) as u128)
+                as usize;
+            self.presenting_ms[presenting_bucket].fetch_add(1, Relaxed);
+        } else {
+            self.nonpresenting.fetch_add(1, Relaxed);
+        }
+    }
+
+    fn write_snapshot(&self, value: &mut serde_json::Value) {
+        let histogram = |buckets: &[AtomicU64]| {
+            buckets
+                .iter()
+                .map(|bucket| bucket.load(Relaxed))
+                .collect::<Vec<_>>()
+        };
+        value["panel_frame_histogram_ms"] = serde_json::json!(histogram(&self.all_ms));
+        value["presenting_callback_ms"] = serde_json::json!(histogram(&self.presenting_ms));
+        value["nonpresenting_callback_count"] = self.nonpresenting.load(Relaxed).into();
+    }
+}
 
 fn q4_run_record_metadata(value: &mut serde_json::Value) {
     value["q4_workload"] = Q4_WORKLOAD_NAME.into();
@@ -731,13 +775,17 @@ const READY_SETTLE: Duration = Duration::from_secs(2);
 /// OS unresponsive interval lives) and the first presented frame.
 pub struct PanelFrameTimer {
     start: Instant,
+    presented: Cell<bool>,
 }
 
 impl PanelFrameTimer {
     pub fn start() -> Self {
         let start = Instant::now();
         crate::memory_startup::render_started(start);
-        Self { start }
+        Self {
+            start,
+            presented: Cell::new(false),
+        }
     }
 
     /// The frame's swapchain image was just presented: call this right after
@@ -746,6 +794,7 @@ impl PanelFrameTimer {
     /// early on a lost, outdated, timed-out or occluded surface never call
     /// this.
     pub fn presented(&self) {
+        self.presented.set(true);
         crate::memory_startup::mark_startup(StartupMark::FirstFramePresented);
     }
 }
@@ -754,20 +803,11 @@ impl Drop for PanelFrameTimer {
     fn drop(&mut self) {
         let end = Instant::now();
         let elapsed = end.saturating_duration_since(self.start);
-        let elapsed_us = elapsed.as_micros() as usize;
-        let elapsed_ms = elapsed_us.div_ceil(1000).min(PANEL_FRAME_BUCKETS - 1);
-        PANEL_FRAME_MS[elapsed_ms].fetch_add(1, Relaxed);
+        PANEL_CALLBACKS.record(elapsed, self.presented.get());
         let elapsed_ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
         PANEL_FRAME_INTERVAL_MAX_NS.fetch_max(elapsed_ns, Relaxed);
         crate::memory_startup::render_ended(end);
     }
-}
-
-fn panel_frame_histogram() -> Vec<u64> {
-    PANEL_FRAME_MS
-        .iter()
-        .map(|bucket| bucket.load(Relaxed))
-        .collect()
 }
 
 fn take_panel_frame_interval_max_ns() -> u64 {
@@ -3561,7 +3601,7 @@ impl Run {
                     .clone()
                     .unwrap_or_else(|| account_eat_threshold_capture_rows(&self.names));
             }
-            value["panel_frame_histogram_ms"] = serde_json::json!(panel_frame_histogram());
+            PANEL_CALLBACKS.write_snapshot(&mut value);
             // Requested mode metadata only — not observed GPU/cadence proof.
             value["single_renderer"] = self.single_renderer.into();
             value["render_policy"] = self.render_policy.as_str().into();
@@ -3861,6 +3901,61 @@ mod tests {
 
     /// Env mutation is process-global; serialize these tests.
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn presenting_callbacks_are_not_diluted_by_skipped_callbacks() {
+        let counters = PanelCallbackCounters::new();
+        for _ in 0..1000 {
+            counters.record(Duration::ZERO, false);
+        }
+        for _ in 0..20 {
+            counters.record(Duration::from_millis(30), true);
+        }
+        let mut receipt = serde_json::json!({});
+        counters.write_snapshot(&mut receipt);
+        let all: Vec<u64> =
+            serde_json::from_value(receipt["panel_frame_histogram_ms"].clone()).unwrap();
+        let presenting: Vec<u64> =
+            serde_json::from_value(receipt["presenting_callback_ms"].clone()).unwrap();
+        let p95 = |histogram: &[u64]| {
+            let target = (histogram.iter().sum::<u64>() * 95).div_ceil(100);
+            let mut cumulative = 0;
+            histogram
+                .iter()
+                .position(|count| {
+                    cumulative += count;
+                    cumulative >= target
+                })
+                .unwrap()
+        };
+        assert_eq!(all[0], 1000);
+        assert_eq!(all[30], 20);
+        assert_eq!(all.iter().sum::<u64>(), 1020);
+        assert_eq!(p95(&all), 0);
+        assert_eq!(p95(&presenting), 30);
+        assert_eq!(presenting.iter().sum::<u64>(), 20);
+        assert_eq!(receipt["nonpresenting_callback_count"], 1000);
+    }
+
+    #[test]
+    fn presenting_callback_receipt_serializes_bounded_populations() {
+        let counters = PanelCallbackCounters::new();
+        counters.record(Duration::from_nanos(8_000_001), true);
+        counters.record(Duration::from_millis(300), false);
+        let mut receipt = serde_json::json!({});
+        counters.write_snapshot(&mut receipt);
+        let encoded = serde_json::to_string(&receipt).unwrap();
+        let decoded: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded["presenting_callback_ms"][9], 1);
+        assert_eq!(decoded["presenting_callback_ms"][250], 0);
+        assert_eq!(decoded["panel_frame_histogram_ms"][250], 1);
+        assert_eq!(decoded["panel_frame_histogram_ms"][8], 1);
+        assert_eq!(decoded["nonpresenting_callback_count"], 1);
+        assert_eq!(
+            decoded["presenting_callback_ms"].as_array().unwrap().len(),
+            PANEL_FRAME_BUCKETS
+        );
+    }
     #[cfg(feature = "memory-profile")]
     #[test]
     fn threshold_capture_receipt_keeps_each_account_identity() {

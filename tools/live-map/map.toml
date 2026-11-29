@@ -416,11 +416,9 @@ globs = [
   # The declarations stay live so future product changes remain visible.
   "vendor/fr-client-rust/crates/client/src/client/test_support.rs",
   "vendor/fr-client-rust/crates/client/src/test_support.rs",
-  # Approved merge ancestry: workspace version/lint declarations and a test-only
-  # terminal benchmark seam (the remaining memory.rs change is comment-only).
+  # Approved merge ancestry: workspace version/lint declarations.
   "Cargo.toml",
   "Cargo.lock",
-  "crates/host-play/src/memory.rs",
   "crates/host-play/src/bank_core_live.rs",
   "crates/host-play/src/clean_logout_guard.inc.rs",
   "crates/host-play/src/bank_fetch_closed_live.rs",
