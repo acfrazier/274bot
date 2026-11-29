@@ -10,6 +10,7 @@ pub mod scripts;
 pub mod session;
 pub mod startup;
 pub mod tui;
+pub mod walk_map;
 
 use std::path::Path;
 #[cfg(feature = "js")]

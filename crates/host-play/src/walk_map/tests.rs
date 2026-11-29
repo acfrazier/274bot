@@ -404,6 +404,128 @@ fn slash_place_labels_display_as_spaces_and_remain_searchable() {
     );
 }
 
+// Failure modes: the town list is a fixed roster rather than the catalogue's
+// place labels, so it names a town with no label or misses one; it lists a
+// bank, a map symbol, a transport or a teleport landing; it drops a label
+// whose anchor is blocked (a label is a view hint, not a stand), a region
+// label or a slash name; its order follows build order instead of the shown
+// name; a catalogue without navpois invents towns.
+#[test]
+fn town_list_is_every_place_label_of_the_catalogue_in_name_order() {
+    let mut world = world(t(0, 0, 0), 12, &[(5, 5, 0)]);
+    world.graph.edges = vec![edge(TransportKind::Ladder, wt(3, 4, 0), wt(3, 4, 1))];
+    world.graph.teleports = vec![edge(TransportKind::Teleport, wt(0, 0, 0), wt(8, 9, 0))];
+    let world = Arc::new(world);
+    let label = |x, z, priority, name| {
+        record(
+            EntityKind::Label,
+            x,
+            z,
+            SourceSpace::ServerGame { plane: 0 },
+            PoiKind::Label { priority },
+            name,
+        )
+    };
+    let booth = record(
+        EntityKind::Loc,
+        1,
+        1,
+        SourceSpace::ClientVisual {
+            plane: 0,
+            link_below: false,
+        },
+        PoiKind::Bank,
+        "Bank booth",
+    );
+    let symbol = record(
+        EntityKind::MapFunction,
+        7,
+        1,
+        SourceSpace::ClientVisual {
+            plane: 0,
+            link_below: false,
+        },
+        PoiKind::MapSymbol { symbol: 5 },
+        "General store",
+    );
+    let banker = record(
+        EntityKind::Npc,
+        3,
+        3,
+        SourceSpace::ServerGame { plane: 0 },
+        PoiKind::Bank,
+        "Banker",
+    );
+    let client = Arc::new(ClientPois {
+        schema: 1,
+        identity: identity(),
+        coverage: coverage(),
+        records: Rows::new(vec![booth, symbol]).unwrap(),
+    });
+    let catalogue = Catalogue::new(
+        Arc::clone(&world),
+        identity(),
+        Some(client),
+        Some(services(vec![
+            label(9, 9, 1, "Varrock"),
+            banker,
+            label(2, 8, 1, "Port/Sarim"),
+            label(10, 2, 1, "Al Kharid"),
+            label(6, 6, 2, "Kingdom of/Misthalin"),
+            label(5, 5, 0, "Jail"),
+        ])),
+    )
+    .unwrap();
+
+    let towns: Vec<(String, Tile)> = catalogue
+        .towns()
+        .map(|town| (town.display_name().to_string(), town.anchor()))
+        .collect();
+    assert_eq!(
+        towns,
+        [
+            ("Al Kharid".to_string(), t(10, 2, 0)),
+            ("Jail".to_string(), t(5, 5, 0)),
+            ("Kingdom of Misthalin".to_string(), t(6, 6, 0)),
+            ("Port Sarim".to_string(), t(2, 8, 0)),
+            ("Varrock".to_string(), t(9, 9, 0)),
+        ],
+        "the town list is the catalogue's place labels, by shown name"
+    );
+    let labels: Vec<usize> = catalogue
+        .entries()
+        .filter(|entry| matches!(entry.kind(), PoiKind::Label { .. }))
+        .map(|entry| entry.index())
+        .collect();
+    let mut town_indices: Vec<usize> = catalogue.towns().map(|town| town.index()).collect();
+    town_indices.sort_unstable();
+    assert_eq!(town_indices, labels, "exactly the label entries, once each");
+    assert!(catalogue
+        .towns()
+        .all(|town| town.meaning() == Meaning::PlaceLabel));
+    let jail = catalogue
+        .towns()
+        .find(|town| town.name() == "Jail")
+        .unwrap();
+    assert_eq!(
+        jail.walk_target(),
+        None,
+        "a blocked label stays a view hint in the town list"
+    );
+
+    let without_labels = Catalogue::new(world, identity(), None, None).unwrap();
+    assert_ne!(
+        without_labels.entries().len(),
+        0,
+        "transports still index without navpois"
+    );
+    assert_eq!(
+        without_labels.towns().len(),
+        0,
+        "no navpois, no invented towns"
+    );
+}
+
 #[test]
 fn missing_sources_do_not_invent_banks() {
     let world = Arc::new(world(t(0, 0, 0), 5, &[]));

@@ -568,6 +568,27 @@ impl WalkCatalogue {
     pub fn entry(&self, index: usize) -> Option<WalkMapEntry<'_>> {
         self.0.entry(index).map(WalkMapEntry)
     }
+    /// The WalkTo town list shared by the panel and the TUI: every place
+    /// label of this catalogue, by shown name. See [`walk_towns_unavailable`]
+    /// for the reason shown when it is empty.
+    pub fn towns(&self) -> impl ExactSizeIterator<Item = WalkMapEntry<'_>> {
+        self.0.towns().map(WalkMapEntry)
+    }
+}
+
+/// Caption of the WalkTo town list in both frontends.
+pub const WALK_TOWNS_TITLE: &str = "Towns";
+
+/// Why the town list has no rows, or `None` when it has some. The towns are
+/// the map catalogue's place labels, so they appear when it is loaded.
+pub fn walk_towns_unavailable(catalogue: Option<&WalkCatalogue>) -> Option<&'static str> {
+    match catalogue {
+        None => Some("Towns appear when the map catalogue has loaded."),
+        Some(catalogue) if catalogue.towns().len() == 0 => {
+            Some("This map has no place labels, so there are no towns to list.")
+        }
+        Some(_) => None,
+    }
 }
 
 /// One borrowed map catalogue row.
@@ -1365,5 +1386,110 @@ mod tests {
         assert_eq!(error.kind(), WalkActionErrorKind::SearchIncomplete);
         assert_eq!(error.short(), "route search incomplete");
         assert_eq!(error.detail(), Some(detail));
+    }
+
+    // Failure modes: the shared town list differs from the catalogue's
+    // place labels (a fixed roster, a missing label, a bank or map symbol
+    // listed); the empty list gives no reason, or the same reason before
+    // the catalogue loads as after it loaded without labels.
+    #[test]
+    fn towns_are_the_catalogue_place_labels_with_a_reason_when_empty() {
+        use crate::test_support::walk_map::{town_catalogue, TOWN_LABELS};
+        use crate::walk_map::{walk_towns_unavailable, WalkCatalogue, WalkMeaning};
+        use nav_planner::map::poi::PoiKind;
+
+        let catalogue = town_catalogue();
+        let towns: Vec<(String, i32, i32)> = catalogue
+            .towns()
+            .map(|town| {
+                let anchor = town.anchor();
+                (town.display_name().to_string(), anchor.x, anchor.z)
+            })
+            .collect();
+        let mut labels: Vec<(String, i32, i32)> = TOWN_LABELS
+            .iter()
+            .map(|&(name, x, z, _)| (name.replace('/', " "), x, z))
+            .collect();
+        labels.sort_by_key(|(name, ..)| name.to_lowercase());
+        assert_eq!(towns, labels);
+        assert!(catalogue
+            .towns()
+            .all(|town| matches!(town.kind(), PoiKind::Label { .. })
+                && town.meaning() == WalkMeaning::PlaceLabel));
+        assert!(
+            catalogue.entries().len() > catalogue.towns().len(),
+            "the booth, banker and symbol stay out of the town list"
+        );
+        assert_eq!(walk_towns_unavailable(Some(&catalogue)), None);
+
+        let unloaded = walk_towns_unavailable(None).expect("a reason before load");
+        let unlabelled = WalkCatalogue::new(
+            std::sync::Arc::clone(catalogue.world()),
+            catalogue.identity(),
+            None,
+            None,
+        )
+        .expect("catalogue without navpois");
+        let empty = walk_towns_unavailable(Some(&unlabelled)).expect("a reason without labels");
+        assert_ne!(unloaded, empty);
+    }
+
+    /// Prints the selected revision's town list from the bound pack and its
+    /// navpois (`BOT_NAV_PACK`, then the `navpois` extension), one
+    /// `name\tx\tz\tlevel\twalk` row each, and checks it is exactly that
+    /// file's place labels.
+    #[test]
+    #[ignore = "requires BOT_NAV_PACK beside a baked navpois sidecar"]
+    fn selected_navpois_town_list_is_its_place_labels() {
+        use crate::walk_map::{WalkCatalogue, WalkServices};
+        use nav_planner::map::formats::ServicePois;
+        use nav_planner::map::identity::{CatalogueIdentity, Digest};
+        use nav_planner::map::poi::{EntityKind, PoiKind};
+
+        let pack = std::path::PathBuf::from(std::env::var_os("BOT_NAV_PACK").expect("pack"));
+        let world = nav_planner::world::NavWorld::load_pack(&pack).expect("selected nav pack");
+        let bytes = std::fs::read(pack.with_extension("navpois")).expect("navpois sidecar");
+        let decoded = ServicePois::decode_navpois(&bytes).expect("navpois decode");
+        let mut labels: Vec<(String, i32, i32)> = decoded
+            .records
+            .as_slice()
+            .iter()
+            .filter(|record| record.key.entity == EntityKind::Label)
+            .map(|record| {
+                assert!(matches!(record.kind, PoiKind::Label { .. }));
+                (record.name.as_str().to_owned(), record.key.x, record.key.z)
+            })
+            .collect();
+        labels.sort();
+        assert!(!labels.is_empty(), "the selected navpois has place labels");
+        let catalogue = WalkCatalogue::new(
+            std::sync::Arc::new(world),
+            CatalogueIdentity {
+                revision: 289,
+                policy: Digest([0; 32]),
+            },
+            None,
+            Some(WalkServices::decode(&bytes).expect("navpois")),
+        )
+        .expect("catalogue over the selected pack and navpois");
+        let mut towns = Vec::with_capacity(catalogue.towns().len());
+        for town in catalogue.towns() {
+            let anchor = town.anchor();
+            println!(
+                "{}\t{}\t{}\t{}\t{}",
+                town.display_name(),
+                anchor.x,
+                anchor.z,
+                anchor.level,
+                if town.walk_target().is_some() {
+                    "walk"
+                } else {
+                    "view"
+                }
+            );
+            towns.push((town.name().to_owned(), anchor.x, anchor.z));
+        }
+        towns.sort();
+        assert_eq!(towns, labels, "the town list is exactly the place labels");
     }
 }

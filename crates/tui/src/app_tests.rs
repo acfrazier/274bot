@@ -2479,6 +2479,95 @@ fn map_search_list_uses_display_name_not_slash_breaks() {
     );
 }
 
+// Failure modes: `/` with an empty query shows nothing, or a fixed town
+// roster, instead of the shared catalogue's place labels; the open search
+// line hides which row Enter picks; Enter on a town does not select it
+// through the shared map model (wrong tile, a blocked label armed for Walk,
+// a walkable one not armed); typing keeps the town list instead of search
+// hits, and clearing the query does not bring it back; without a catalogue
+// the line gives no reason.
+#[test]
+fn map_search_opens_on_the_catalogue_town_list() {
+    use frontend_core::test_support::walk_map::{town_catalogue, TOWN_BLOCKED};
+    use frontend_core::walk_map::{walk_towns_unavailable, WALK_TOWNS_TITLE};
+
+    let mut unloaded = open_map_world();
+    assert_eq!(unloaded.on_key(key(KeyCode::F(4))), AppAction::MapOpen);
+    assert_eq!(unloaded.on_key(ch('/')), AppAction::None);
+    let drawn = text(&draw(&mut unloaded, 160, 40));
+    let reason = walk_towns_unavailable(None).unwrap();
+    assert!(drawn.contains(reason), "{drawn}");
+
+    let catalogue = town_catalogue();
+    let towns: Vec<usize> = catalogue.towns().map(|town| town.index()).collect();
+    let mut app = TuiApp::new("274bot headless");
+    bind_catalogue_map(&mut app, Arc::clone(&catalogue));
+    assert!(
+        app.map_search_results.is_empty(),
+        "a closed search lists no towns"
+    );
+    assert_eq!(app.on_key(ch('/')), AppAction::None);
+    assert_eq!(app.map_search_results, towns, "the shared town list");
+    let drawn = text(&draw(&mut app, 160, 40));
+    assert!(
+        drawn.contains(WALK_TOWNS_TITLE)
+            && drawn.contains("Draynor Village")
+            && drawn.contains("1/4"),
+        "the open line names the list and the row Enter picks: {drawn}"
+    );
+
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::Down));
+    }
+    let drawn = text(&draw(&mut app, 160, 40));
+    assert!(
+        drawn.contains("Lumbridge") && drawn.contains("4/4"),
+        "{drawn}"
+    );
+    assert_eq!(app.on_key(key(KeyCode::Enter)), AppAction::None);
+    let lumbridge = catalogue.entry(towns[3]).unwrap();
+    assert_eq!(lumbridge.name(), "Lumbridge");
+    let pending = app.map_model.pending().expect("town selected");
+    assert_eq!(pending.requested(), lumbridge.anchor());
+    assert_eq!(pending.poi_index(), Some(towns[3]));
+    assert_eq!(
+        pending.walk_target(),
+        Some(lumbridge.anchor()),
+        "a walkable label arms Walk on its own tile"
+    );
+    assert!(
+        app.map_search_results.is_empty(),
+        "Enter on a town leaves no stale result line"
+    );
+
+    assert_eq!(app.on_key(ch('/')), AppAction::None);
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Enter));
+    let pending = app.map_model.pending().expect("blocked town selected");
+    assert_eq!(pending.requested(), TOWN_BLOCKED);
+    assert_eq!(
+        pending.walk_target(),
+        None,
+        "a blocked label stays a view jump"
+    );
+
+    assert_eq!(app.on_key(ch('/')), AppAction::None);
+    for c in "ban".chars() {
+        app.on_key(ch(c));
+    }
+    assert!(!app.map_search_results.is_empty());
+    assert!(
+        app.map_search_results
+            .iter()
+            .all(|&index| !towns.contains(&index)),
+        "typing searches the catalogue instead of listing towns"
+    );
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::Backspace));
+    }
+    assert_eq!(app.map_search_results, towns, "an empty query lists towns");
+}
+
 /// The host-capacity warning is a wrapped banner above the header: whole
 /// at 80x24 and 120x40, on the fleet and on every detail tab.
 #[test]

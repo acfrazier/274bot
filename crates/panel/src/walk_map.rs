@@ -84,6 +84,46 @@ pub struct LiveCounters {
     pub pending_upload: usize,
     pub vtx: i32,
     pub idx: i32,
+    #[cfg(test)]
+    pub work: MapWork,
+}
+
+/// Map chunk work since the renderer was created (test builds only); each
+/// field counts one rebuild. A frame whose view, layers, colours, catalogue
+/// and terrain are unchanged adds nothing: hover, the player marker and the
+/// route path are vector marks drawn over the cached chunks.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MapWork {
+    /// Terrain tile files read (each one is decoded next).
+    pub tile_reads: u64,
+    /// Terrain tiles given a slot (a GPU texture when a GPU is bound).
+    pub tile_uploads: u64,
+    /// Overlay rasterizations (each one uploads when a GPU is bound).
+    pub overlay_rasters: u64,
+    /// Map label layouts (text measuring and overlap placement).
+    pub label_layouts: u64,
+}
+
+#[cfg(test)]
+impl MapWork {
+    pub fn since(self, before: Self) -> Self {
+        Self {
+            tile_reads: self.tile_reads - before.tile_reads,
+            tile_uploads: self.tile_uploads - before.tile_uploads,
+            overlay_rasters: self.overlay_rasters - before.overlay_rasters,
+            label_layouts: self.label_layouts - before.label_layouts,
+        }
+    }
+
+    pub fn plus(self, other: Self) -> Self {
+        Self {
+            tile_reads: self.tile_reads + other.tile_reads,
+            tile_uploads: self.tile_uploads + other.tile_uploads,
+            overlay_rasters: self.overlay_rasters + other.overlay_rasters,
+            label_layouts: self.label_layouts + other.label_layouts,
+        }
+    }
 }
 
 struct GpuTex {
@@ -140,9 +180,9 @@ pub struct WalkMapRenderer {
     #[cfg(test)]
     test_sync_decode: bool,
     #[cfg(test)]
-    tile_read_count: usize,
-    #[cfg(test)]
     tile_warn_count: usize,
+    #[cfg(test)]
+    work: MapWork,
     pub show_basemap: bool,
     pub show_grid: bool,
     pub show_reach: bool,
@@ -165,14 +205,28 @@ pub struct WalkMapRenderer {
     pub(crate) search_caption: String,
     label_candidates: Vec<MapLabelCandidate>,
     placed_label_ids: Vec<usize>,
+    /// What the placed labels were laid out for; `None` lays them out again.
+    label_key: Option<LabelKey>,
+}
+
+/// Everything the label layout reads besides the bound POI sources, whose
+/// changes clear the key instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LabelKey {
+    /// `west`, `south`, `east`, `north`, `pixels_per_tile` bits.
+    view: [u64; 5],
+    plane: u8,
+    /// Canvas origin and size bits.
+    canvas: [u32; 4],
+    font: usize,
+    font_size: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct OverlayKey {
-    west: i32,
-    south: i32,
-    east: i32,
-    north: i32,
+    /// Exact `west`, `south`, `east`, `north` bits: the raster maps tiles
+    /// through the fractional bounds, so a sub-tile pan moves its pixels.
+    bounds: [u64; 4],
     plane: u8,
     w: u32,
     h: u32,
@@ -185,6 +239,9 @@ struct OverlayKey {
     flood_n: usize,
     flood_a: usize,
     flood_b: usize,
+    colors: OverlayColors,
+    /// Bound reach bitset identity (address, words).
+    reach: Option<(usize, usize)>,
 }
 
 impl Default for WalkMapRenderer {
@@ -217,9 +274,9 @@ impl WalkMapRenderer {
             #[cfg(test)]
             test_sync_decode: true,
             #[cfg(test)]
-            tile_read_count: 0,
-            #[cfg(test)]
             tile_warn_count: 0,
+            #[cfg(test)]
+            work: MapWork::default(),
             show_basemap: true,
             show_grid: false,
             show_reach: false,
@@ -239,6 +296,7 @@ impl WalkMapRenderer {
             search_caption: String::new(),
             label_candidates: Vec::new(),
             placed_label_ids: Vec::new(),
+            label_key: None,
         }
     }
 
@@ -284,6 +342,14 @@ impl WalkMapRenderer {
     }
 
     pub fn bind_catalogue(&mut self, catalogue: Option<Arc<WalkCatalogue>>) {
+        let same = match (&self.catalogue, &catalogue) {
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.label_key = None;
+        }
         self.catalogue = catalogue;
     }
 
@@ -298,6 +364,7 @@ impl WalkMapRenderer {
     #[cfg(test)]
     pub fn bind_fixtures(&mut self, store: fixtures::Store) {
         self.fixtures = store;
+        self.label_key = None;
     }
 
     /// Profile rebind / nav-world replacement. Frame owner calls this outside
@@ -363,6 +430,7 @@ impl WalkMapRenderer {
         self.label_candidates.shrink_to_fit();
         self.placed_label_ids.clear();
         self.placed_label_ids.shrink_to_fit();
+        self.label_key = None;
     }
 
     pub fn counters(&self) -> LiveCounters {
@@ -386,6 +454,8 @@ impl WalkMapRenderer {
             pending_upload: usize::from(self.pending_upload.is_some()),
             vtx: self.last_vtx,
             idx: self.last_idx,
+            #[cfg(test)]
+            work: self.work,
         }
     }
 
@@ -598,7 +668,35 @@ impl WalkMapRenderer {
         }
     }
 
+    /// Lay out the map labels once per view, canvas and font; later frames
+    /// draw the placed labels as they are.
     fn layout_poi_labels(&mut self, ui: &Ui, origin: [f32; 2], size: [f32; 2], view: View) {
+        let key = LabelKey {
+            view: [
+                view.west.to_bits(),
+                view.south.to_bits(),
+                view.east.to_bits(),
+                view.north.to_bits(),
+                view.pixels_per_tile.to_bits(),
+            ],
+            plane: view.plane,
+            canvas: [
+                origin[0].to_bits(),
+                origin[1].to_bits(),
+                size[0].to_bits(),
+                size[1].to_bits(),
+            ],
+            font: std::ptr::from_ref(ui.current_font()) as usize,
+            font_size: ui.current_font_size().to_bits(),
+        };
+        if self.label_key == Some(key) {
+            return;
+        }
+        self.label_key = Some(key);
+        #[cfg(test)]
+        {
+            self.work.label_layouts += 1;
+        }
         self.label_names.clear();
         self.label_candidates.clear();
         self.placed_label_ids.clear();
@@ -1001,7 +1099,7 @@ impl WalkMapRenderer {
     ) -> Result<Option<Arc<[u8]>>, frontend_core::walk_map::WalkMapCacheError> {
         #[cfg(test)]
         {
-            self.tile_read_count += 1;
+            self.work.tile_reads += 1;
         }
         if let Some(ready) = self.ready.as_deref() {
             ready.read_tile_arc(key)
@@ -1153,6 +1251,10 @@ impl WalkMapRenderer {
                             gpu: Some(gpu_tex),
                         });
                         uploaded += 1;
+                        #[cfg(test)]
+                        {
+                            self.work.tile_uploads += 1;
+                        }
                     }
                 }
                 None => {
@@ -1164,6 +1266,10 @@ impl WalkMapRenderer {
                         gpu: None,
                     });
                     uploaded += 1;
+                    #[cfg(test)]
+                    {
+                        self.work.tile_uploads += 1;
+                    }
                 }
             }
         }
@@ -1184,10 +1290,12 @@ impl WalkMapRenderer {
         gpu: &mut Option<&mut dyn FrameGpu>,
     ) {
         let key = OverlayKey {
-            west: view.west.floor() as i32,
-            south: view.south.floor() as i32,
-            east: view.east.ceil() as i32,
-            north: view.north.ceil() as i32,
+            bounds: [
+                view.west.to_bits(),
+                view.south.to_bits(),
+                view.east.to_bits(),
+                view.north.to_bits(),
+            ],
             plane: view.plane,
             w,
             h,
@@ -1200,6 +1308,8 @@ impl WalkMapRenderer {
             flood_n: floods.len(),
             flood_a: flood_ident(floods.first().map(|s| s.as_ref())),
             flood_b: flood_ident(floods.get(1).map(|s| s.as_ref())),
+            colors,
+            reach: reach.map(|bits| (bits.as_ptr() as usize, bits.len())),
         };
         if self.overlay_key == Some(key)
             && (self.overlay_gpu.is_some() || self.overlay_cpu.is_some())
@@ -1219,6 +1329,10 @@ impl WalkMapRenderer {
             .min(overlay::OVERLAY_BYTE_CAP);
         let mut cpu = self.overlay_cpu.take().unwrap_or_default();
         cpu.resize(bytes, 0);
+        #[cfg(test)]
+        {
+            self.work.overlay_rasters += 1;
+        }
         overlay::rasterize(
             &mut cpu,
             w,
