@@ -83,6 +83,33 @@ fn eat_at_hp_threshold<'s>(
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
+    #[cfg(feature = "memory-profile")]
+    let capture_max_hp = {
+        let value = args.get(0);
+        value
+            .is_number()
+            .then(|| value.number_value(scope))
+            .flatten()
+    };
+    #[cfg(feature = "memory-profile")]
+    let capture_heal = {
+        let value = args.get(1);
+        value
+            .is_number()
+            .then(|| value.number_value(scope))
+            .flatten()
+    };
+    #[cfg(feature = "memory-profile")]
+    let capture_min_hp = {
+        let value = args.get(2);
+        if value.is_undefined() {
+            Some(f64::from(food_policy::MIN_EAT_HP))
+        } else if value.is_number() {
+            value.number_value(scope)
+        } else {
+            None
+        }
+    };
     let result = (|| {
         let max_hp = args.get(0);
         let heal = args.get(1);
@@ -107,6 +134,21 @@ fn eat_at_hp_threshold<'s>(
         let floor = callback_v8::number(scope, min_hp)?;
         Ok(callback_v8::num(scope, js_max(floor, capped)))
     })();
+    #[cfg(feature = "memory-profile")]
+    {
+        let returned_hp = result.as_ref().ok().and_then(|value| {
+            value
+                .is_number()
+                .then(|| value.number_value(scope))
+                .flatten()
+        });
+        crate::runtime::memory_profile::capture_eat_threshold(
+            capture_max_hp,
+            capture_heal,
+            capture_min_hp,
+            returned_hp,
+        );
+    }
     callback_v8::finish(scope, rv, result);
 }
 

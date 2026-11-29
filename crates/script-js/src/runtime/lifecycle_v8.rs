@@ -1319,10 +1319,10 @@ mod settings_resolve_v8_tests {
 
     const FAST_CHILD: &str = "SCRIPT_SETTINGS_RESOLVE_FAST_TEST_CHILD";
     const FAST_TEST: &str =
-        "lifecycle_v8::settings_resolve_v8_tests::settings_resolve_objects_have_fast_properties";
+        "runtime::lifecycle_v8::settings_resolve_v8_tests::settings_resolve_objects_have_fast_properties";
     const HEAP_CHILD: &str = "SCRIPT_SETTINGS_RESOLVE_HEAP_TEST_CHILD";
     const HEAP_TEST: &str =
-        "lifecycle_v8::settings_resolve_v8_tests::settings_resolve_objects_have_bounded_heap";
+        "runtime::lifecycle_v8::settings_resolve_v8_tests::settings_resolve_objects_have_bounded_heap";
     const SETUP: &str = r#"
 globalThis.__rs2b0t_host = { settingsBag: { food: 'Shark', enabled: false } };
 globalThis.__resolveSchema = {

@@ -53,6 +53,28 @@ const Q4_WORKLOAD_NAME: &str = "AccountLeveler-listener probe";
 fn q4_run_record_metadata(value: &mut serde_json::Value) {
     value["q4_workload"] = Q4_WORKLOAD_NAME.into();
 }
+#[cfg(feature = "memory-profile")]
+fn account_eat_threshold_capture_rows(accounts: &[String]) -> serde_json::Value {
+    let rows = accounts
+        .iter()
+        .map(|account| {
+            (
+                account.clone(),
+                script_js::runtime::memory_profile::eat_threshold_capture(account)
+                    .unwrap_or(serde_json::Value::Null),
+            )
+        })
+        .collect();
+    serde_json::Value::Object(rows)
+}
+
+#[cfg(feature = "memory-profile")]
+fn close_work_observation(accounts: &[String]) -> serde_json::Value {
+    for account in accounts {
+        crate::work_oracle_profile::end_window(account);
+    }
+    account_eat_threshold_capture_rows(accounts)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Q4FrameArm {
@@ -2242,6 +2264,8 @@ pub struct Run {
     ready_latch: crate::memory_slots::ReadyLatch,
     /// The profile's game-data trust decision, serialized once on first poll.
     game_data: Option<serde_json::Value>,
+    #[cfg(feature = "memory-profile")]
+    work_eat_threshold_capture: Option<serde_json::Value>,
     gameplay_phases: Arc<Mutex<GameplayPhases>>,
 }
 
@@ -2568,6 +2592,8 @@ impl Run {
             render_policy,
             ready_latch,
             game_data: None,
+            #[cfg(feature = "memory-profile")]
+            work_eat_threshold_capture: None,
             gameplay_phases,
         })
     }
@@ -2720,8 +2746,9 @@ impl Run {
             let mut slot = slot.lock().unwrap();
             let loadouts: Arc<[api::loadout::Loadout]> =
                 vec![api::loadout::Loadout::new("Memory food").with_carry("Lobster", 1)].into();
-            let start = crate::script_runtime::js_surface_start_with_wilderness_rules(
+            let start = crate::script_runtime::js_surface_start_for_account(
                 Arc::clone(card),
+                name,
                 Some(Arc::new(bag)),
                 play.game_data(),
                 play.named_banks(),
@@ -2737,8 +2764,9 @@ impl Run {
         // Fixtures must not read the operator's saved loadouts.
         let slot = crate::script_slot_or_insert(&play.scripts, name);
         let mut slot = slot.lock().unwrap();
-        let start = crate::script_runtime::js_surface_start_with_wilderness_rules(
+        let start = crate::script_runtime::js_surface_start_for_account(
             Arc::clone(card),
+            name,
             Some(Arc::clone(card_bag)),
             play.game_data(),
             play.named_banks(),
@@ -3302,6 +3330,10 @@ impl Run {
                 self.q4_bank_rows = q4_bank_rows;
             }
             self.write_qualification(play, "observe-start")?;
+            #[cfg(feature = "memory-profile")]
+            for name in &self.names {
+                crate::work_oracle_profile::begin_window(name);
+            }
             self.observing = Some(now);
         }
         if let Some(observing) = self.observing {
@@ -3375,6 +3407,10 @@ impl Run {
                     self.validate_q4_cell_end(play)?;
                 }
                 self.write_qualification(play, "observe-end")?;
+                #[cfg(feature = "memory-profile")]
+                {
+                    self.work_eat_threshold_capture = Some(close_work_observation(&self.names));
+                }
                 for name in &self.names {
                     play.script_stop(name);
                 }
@@ -3517,6 +3553,14 @@ impl Run {
                 .map(|timing| timing.raster_ns)
                 .sum::<u64>()
                 .into();
+            #[cfg(feature = "memory-profile")]
+            {
+                value["work_oracle_profile"] = crate::work_oracle_profile::snapshots();
+                value["eat_threshold_capture"] = self
+                    .work_eat_threshold_capture
+                    .clone()
+                    .unwrap_or_else(|| account_eat_threshold_capture_rows(&self.names));
+            }
             value["panel_frame_histogram_ms"] = serde_json::json!(panel_frame_histogram());
             // Requested mode metadata only — not observed GPU/cadence proof.
             value["single_renderer"] = self.single_renderer.into();
@@ -3786,6 +3830,10 @@ impl Run {
 
 impl Drop for Run {
     fn drop(&mut self) {
+        #[cfg(feature = "memory-profile")]
+        for name in &self.names {
+            crate::work_oracle_profile::end_window(name);
+        }
         if self.q4_frame_arm.is_some() {
             clear_frame_delivery();
         }
@@ -3813,6 +3861,125 @@ mod tests {
 
     /// Env mutation is process-global; serialize these tests.
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+    #[cfg(feature = "memory-profile")]
+    #[test]
+    fn threshold_capture_receipt_keeps_each_account_identity() {
+        use script_js::runtime::memory_profile::{
+            capture_eat_threshold, eat_threshold_capture, registered, CurrentCountersScope,
+        };
+        let accounts = vec!["receipt-alice".to_owned(), "receipt-bob".to_owned()];
+        let counters = accounts
+            .iter()
+            .map(|account| registered(Some(Arc::from(account.as_str()))))
+            .collect::<Vec<_>>();
+        for (counter, returned_hp) in counters.iter().zip([80.0, 70.0]) {
+            let _current = CurrentCountersScope::enter(Arc::clone(counter));
+            capture_eat_threshold(Some(100.0), Some(10.0), Some(20.0), Some(returned_hp));
+        }
+        let captures = close_work_observation(&accounts);
+        drop(counters);
+        assert!(eat_threshold_capture(&accounts[0]).is_none());
+        assert!(eat_threshold_capture(&accounts[1]).is_none());
+        assert_eq!(captures[&accounts[0]]["returned_hp"], 80.0);
+        assert_eq!(captures[&accounts[1]]["returned_hp"], 70.0);
+        assert_eq!(captures[&accounts[0]]["captured"], true);
+        assert_eq!(captures[&accounts[1]]["captured"], true);
+    }
+
+    #[cfg(feature = "memory-profile")]
+    #[test]
+    fn threshold_capture_receipt_attributes_shared_card_isolates_by_account() {
+        use script::native::recovery_hints::RecoveryHintsCell;
+        use script::surface::{SurfaceFactory, SurfaceReady};
+        use script_js::runtime::memory_profile::eat_threshold_capture;
+        use script_js::surface::JsSurfaceFactory;
+
+        let source = r#"
+import { eatAtHpThreshold } from '../../api/combat/food.js';
+export default class Thiever extends LoopingBot {
+    loop() {
+        globalThis.__probe = eatAtHpThreshold(globalThis.__maxHp, 12, 5);
+    }
+}
+"#;
+        let prepared = script_js::prepare_raw_origin_for_test("Thiever.js", source, &[])
+            .expect("prepare compat card");
+        let shared_card = crate::script_runtime::js_start_card(
+            "Thiever",
+            prepared.js,
+            prepared.checked,
+            Vec::new(),
+        );
+        let factory = JsSurfaceFactory;
+        let accounts = vec!["thiever-alice".to_owned(), "thiever-bob".to_owned()];
+        let mut runs = Vec::new();
+        for (idx, (account, max_hp)) in accounts.iter().zip([99_i64, 50_i64]).enumerate() {
+            let mut bag = script::native::SettingsBag::new();
+            bag.insert("maxHp".to_owned(), serde_json::json!(max_hp));
+            let start = crate::script_runtime::js_surface_start_for_account(
+                Arc::clone(&shared_card),
+                account,
+                Some(Arc::new(bag)),
+                None,
+                Arc::default(),
+                Arc::from([]),
+                script::surface::no_wilderness(),
+            );
+            let run = factory
+                .spawn(
+                    &start,
+                    api::identity::ExecutionId::first(api::selected::RunKey {
+                        slot: (idx as u64) + 1,
+                        run: 1,
+                        session: 1,
+                    }),
+                    Arc::new(RecoveryHintsCell::new()),
+                )
+                .expect("spawn shared-card isolate");
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                match run.poll_ready() {
+                    SurfaceReady::Ready => break,
+                    SurfaceReady::Failed(err) => panic!("isolate setup failed: {err}"),
+                    SurfaceReady::Pending => {
+                        assert!(Instant::now() < deadline, "isolate setup timed out");
+                        std::thread::yield_now();
+                    }
+                }
+            }
+            run.probe(&format!("globalThis.__maxHp = {max_hp}; true"))
+                .expect("seed per-isolate maxHp");
+            run.on_game_tick_at(1, 1);
+            let probed = run
+                .probe("globalThis.__probe")
+                .expect("probe shared-card eatAtHpThreshold result");
+            assert_eq!(
+                probed,
+                serde_json::json!(max_hp - 12),
+                "unexpected eatAtHpThreshold return for {account}"
+            );
+            runs.push(run);
+        }
+        assert!(
+            eat_threshold_capture("Thiever").is_none(),
+            "shared card name must not overwrite per-account profiling identity"
+        );
+        let captures = close_work_observation(&accounts);
+        for run in runs {
+            let (tx, rx) = std::sync::mpsc::channel();
+            run.stop(tx);
+            rx.recv_timeout(Duration::from_secs(10))
+                .expect("isolate retirement");
+        }
+        assert!(eat_threshold_capture(&accounts[0]).is_none());
+        assert!(eat_threshold_capture(&accounts[1]).is_none());
+        assert_eq!(captures[&accounts[0]]["captured"], true);
+        assert_eq!(captures[&accounts[0]]["max_hp"], 99.0);
+        assert_eq!(captures[&accounts[0]]["returned_hp"], 87.0);
+        assert_eq!(captures[&accounts[1]]["captured"], true);
+        assert_eq!(captures[&accounts[1]]["max_hp"], 50.0);
+        assert_eq!(captures[&accounts[1]]["returned_hp"], 38.0);
+    }
 
     struct EnvGuard {
         keys: Vec<&'static str>,

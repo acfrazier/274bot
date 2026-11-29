@@ -584,10 +584,10 @@ mod v8_tests {
 
     const FAST_CHILD: &str = "SCRIPT_EVENT_FAST_TEST_CHILD";
     const FAST_TEST: &str =
-        "bindings::event_callbacks::v8_tests::event_payload_has_fast_properties";
+        "runtime::bindings::event_callbacks::v8_tests::event_payload_has_fast_properties";
     const HEAP_CHILD: &str = "SCRIPT_EVENT_HEAP_TEST_CHILD";
     const HEAP_TEST: &str =
-        "bindings::event_callbacks::v8_tests::event_payload_heap_is_bounded_after_gc";
+        "runtime::bindings::event_callbacks::v8_tests::event_payload_heap_is_bounded_after_gc";
 
     fn setup() -> Runtime {
         crate::runtime::platform::bootstrap_test_v8_platform();

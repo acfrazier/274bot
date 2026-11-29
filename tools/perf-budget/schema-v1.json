@@ -1,0 +1,748 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:274bot:perf-budget:schema-v1",
+  "title": "274bot performance-track evidence v1",
+  "description": "Versioned repeat receipts, aggregated series, checker results, readiness evidence, and per-consumer readiness output. Validate readiness inputs against $defs.readinessEvidence.",
+  "$defs": {
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1
+    },
+    "nonNegativeInteger": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "positiveInteger": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "nonNegativeNumber": {
+      "type": "number",
+      "minimum": 0
+    },
+    "release": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)*$"
+    },
+    "integerArray": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/nonNegativeInteger" },
+      "uniqueItems": true
+    },
+    "cpuMax": {
+      "type": "string",
+      "pattern": "^(max|0*[1-9][0-9]*)\\s+0*[1-9][0-9]*$"
+    },
+    "buildIdentity": {
+      "type": "object",
+      "required": ["product_revision", "client_revision", "content_revision", "pack_revision", "generated_facts_decision", "executable_hashes", "profile", "rustflags"],
+      "properties": {
+        "product_revision": { "$ref": "#/$defs/nonEmptyString" },
+        "client_revision": { "$ref": "#/$defs/nonEmptyString" },
+        "content_revision": { "$ref": "#/$defs/nonEmptyString" },
+        "pack_revision": { "$ref": "#/$defs/nonEmptyString" },
+        "generated_facts_decision": { "$ref": "#/$defs/nonEmptyString" },
+        "executable_hashes": {
+          "type": "object", "required": ["product", "engine"],
+          "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        },
+        "profile": { "const": "release" },
+        "rustflags": { "const": "" }
+      }
+    },
+    "accountCensus": {
+      "type": "object", "required": ["complete", "samples"],
+      "properties": {
+        "complete": { "const": true },
+        "samples": {
+          "description": "Start, end, and every intervening account change; timestamps use the product observation clock.",
+          "type": "array", "minItems": 2,
+          "items": {
+            "type": "object", "required": ["observed_monotonic_ns", "accounts"],
+            "properties": {
+              "observed_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+              "accounts": { "type": "array", "minItems": 1, "uniqueItems": true,
+                            "items": { "$ref": "#/$defs/nonEmptyString" } }
+            }
+          }
+        }
+      }
+    },
+    "identity": {
+      "type": "object",
+      "required": ["reference_id", "reference_kind", "storage_identity", "product", "engine", "build"],
+      "properties": {
+        "build": { "$ref": "#/$defs/buildIdentity" },
+        "reference_id": { "const": "REF-LX-2C4G" },
+        "reference_kind": { "const": "REFERENCE" },
+        "storage_identity": { "allOf": [{ "$ref": "#/$defs/nonEmptyString" }, { "not": { "const": "LX-CG38-v1" } }] },
+        "product": {
+          "type": "object",
+          "required": ["host_id", "physical_host_id", "pid", "cgroup"],
+          "properties": {
+            "host_id": { "$ref": "#/$defs/nonEmptyString" },
+            "physical_host_id": { "$ref": "#/$defs/nonEmptyString" },
+            "pid": { "$ref": "#/$defs/positiveInteger" },
+            "cgroup": { "$ref": "#/$defs/nonEmptyString" }
+          },
+          "additionalProperties": true
+        },
+        "engine": {
+          "type": "object",
+          "required": ["host_id", "physical_host_id", "pid", "cgroup", "cpuset_cpus", "cpu_max", "memory_max_bytes", "memory_swap_max_bytes", "network_path", "revision", "active_accounts", "account_census", "observed_cpu_seconds", "peak_memory_bytes"],
+          "properties": {
+            "host_id": { "$ref": "#/$defs/nonEmptyString" },
+            "physical_host_id": { "$ref": "#/$defs/nonEmptyString" },
+            "pid": { "$ref": "#/$defs/positiveInteger" },
+            "cgroup": { "$ref": "#/$defs/nonEmptyString" },
+            "cpuset_cpus": { "allOf": [{ "$ref": "#/$defs/integerArray" }, { "minItems": 2, "maxItems": 2 }] },
+            "cpu_max": { "$ref": "#/$defs/cpuMax", "description": "Quota/period must equal two CPUs." },
+            "memory_max_bytes": { "const": 4294967296 },
+            "memory_swap_max_bytes": { "const": 0 },
+            "network_path": { "const": "direct_lan" },
+            "revision": { "$ref": "#/$defs/nonEmptyString" },
+            "account_census": { "$ref": "#/$defs/accountCensus" },
+            "observed_cpu_seconds": { "$ref": "#/$defs/nonNegativeNumber" },
+            "peak_memory_bytes": { "$ref": "#/$defs/nonNegativeInteger" },
+            "active_accounts": { "$ref": "#/$defs/positiveInteger" }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "runtimeParallelism": {
+      "type": "object",
+      "required": ["product_available_parallelism", "v8_thread_pool_size", "worker_pool_size"],
+      "properties": {
+        "product_available_parallelism": { "$ref": "#/$defs/positiveInteger" },
+        "v8_thread_pool_size": { "$ref": "#/$defs/positiveInteger" },
+        "worker_pool_size": { "$ref": "#/$defs/positiveInteger" }
+      },
+      "additionalProperties": true
+    },
+    "kernelLimits": {
+      "type": "object",
+      "required": ["online_cpus", "proc_cpuinfo_count", "nproc", "affinity_cpus", "physical_memory_bytes", "mem_total_bytes", "kernel_reserved_bytes", "swap_total_bytes", "runtime_parallelism"],
+      "properties": {
+        "online_cpus": { "$ref": "#/$defs/integerArray" },
+        "proc_cpuinfo_count": { "$ref": "#/$defs/nonNegativeInteger" },
+        "nproc": { "$ref": "#/$defs/nonNegativeInteger" },
+        "affinity_cpus": { "$ref": "#/$defs/integerArray" },
+        "physical_memory_bytes": { "$ref": "#/$defs/positiveInteger" },
+        "mem_total_bytes": { "$ref": "#/$defs/positiveInteger" },
+        "kernel_reserved_bytes": { "$ref": "#/$defs/nonNegativeInteger" },
+        "swap_total_bytes": { "$ref": "#/$defs/nonNegativeInteger" },
+        "runtime_parallelism": { "$ref": "#/$defs/runtimeParallelism" }
+      },
+      "additionalProperties": true
+    },
+    "cgroupAncestor": {
+      "type": "object",
+      "required": ["path", "cpuset_cpus", "cpu_max", "memory_max_bytes", "memory_swap_max_bytes"],
+      "properties": {
+        "path": { "$ref": "#/$defs/nonEmptyString" },
+        "cpuset_cpus": { "$ref": "#/$defs/integerArray" },
+        "cpu_max": { "$ref": "#/$defs/cpuMax" },
+        "memory_max_bytes": { "$ref": "#/$defs/positiveInteger" },
+        "memory_swap_max_bytes": { "$ref": "#/$defs/nonNegativeInteger" }
+      },
+      "additionalProperties": true
+    },
+    "effectiveCgroup": {
+      "type": "object",
+      "required": ["cpuset_cpus", "cpu_max", "memory_max_bytes", "memory_swap_max_bytes"],
+      "properties": {
+        "cpuset_cpus": { "$ref": "#/$defs/integerArray" },
+        "cpu_max": { "$ref": "#/$defs/cpuMax" },
+        "memory_max_bytes": { "$ref": "#/$defs/positiveInteger" },
+        "memory_swap_max_bytes": { "$ref": "#/$defs/nonNegativeInteger" }
+      },
+      "additionalProperties": true
+    },
+    "productCgroup": {
+      "type": "object",
+      "required": ["path", "ancestors", "effective", "cpu_probe", "memory_probe"],
+      "properties": {
+        "path": { "$ref": "#/$defs/nonEmptyString" },
+        "ancestors": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/cgroupAncestor" }
+        },
+        "effective": { "$ref": "#/$defs/effectiveCgroup" },
+        "cpu_probe": {
+          "type": "object",
+          "required": ["saturated", "observed_parallelism", "effective_cpus"],
+          "properties": {
+            "saturated": { "type": "boolean" },
+            "observed_parallelism": { "$ref": "#/$defs/positiveInteger" },
+            "effective_cpus": { "$ref": "#/$defs/positiveInteger" }
+          },
+          "additionalProperties": true
+        },
+        "memory_probe": {
+          "type": "object",
+          "required": ["result", "oom_kill_delta", "peak_bytes", "limit_bytes"],
+          "properties": {
+            "result": { "const": "oom-kill" },
+            "oom_kill_delta": { "$ref": "#/$defs/positiveInteger" },
+            "peak_bytes": { "$ref": "#/$defs/positiveInteger" },
+            "limit_bytes": { "$ref": "#/$defs/positiveInteger" }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "limitSnapshot": {
+      "type": "object",
+      "required": ["observed_monotonic_ns", "kernel", "product_cgroup"],
+      "properties": {
+        "observed_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+        "kernel": { "$ref": "#/$defs/kernelLimits" },
+        "product_cgroup": { "$ref": "#/$defs/productCgroup" }
+      }
+    },
+    "effectiveLimits": {
+      "type": "object",
+      "required": ["observed_monotonic_ns", "kernel", "product_cgroup", "during"],
+      "properties": {
+        "observed_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger", "description": "Before observation starts." },
+        "during": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/limitSnapshot" } },
+        "kernel": { "$ref": "#/$defs/kernelLimits" },
+        "product_cgroup": { "$ref": "#/$defs/productCgroup" }
+      },
+      "additionalProperties": true
+    },
+    "fileRoot": {
+      "type": "object",
+      "required": ["root", "device_id", "conditioned"],
+      "properties": {
+        "root": { "$ref": "#/$defs/nonEmptyString" },
+        "device_id": { "$ref": "#/$defs/nonEmptyString" },
+        "conditioned": { "const": true }
+      },
+      "additionalProperties": true
+    },
+    "storageAttribution": {
+      "type": "object",
+      "required": ["product_pid", "product_cgroup", "device_id", "read_ops", "read_bytes", "unconditioned_ops", "unconditioned_bytes", "files_matched", "device_bypassed"],
+      "properties": {
+        "product_pid": { "$ref": "#/$defs/positiveInteger" },
+        "product_cgroup": { "$ref": "#/$defs/nonEmptyString" },
+        "device_id": { "$ref": "#/$defs/nonEmptyString" },
+        "read_ops": { "$ref": "#/$defs/positiveInteger" },
+        "read_bytes": { "$ref": "#/$defs/positiveInteger" },
+        "unconditioned_ops": { "const": 0 },
+        "unconditioned_bytes": { "const": 0 },
+        "files_matched": { "$ref": "#/$defs/positiveInteger" },
+        "device_bypassed": { "const": false }
+      },
+      "additionalProperties": true
+    },
+    "storage": {
+      "type": "object",
+      "required": ["identity", "label", "class", "device_id", "file_roots", "attribution"],
+      "properties": {
+        "identity": { "allOf": [{ "$ref": "#/$defs/nonEmptyString" }, { "not": { "const": "LX-CG38-v1" } }] },
+        "label": { "allOf": [{ "$ref": "#/$defs/nonEmptyString" }, { "not": { "pattern": "LX-CG38-v1" } }] },
+        "class": { "$ref": "#/$defs/nonEmptyString" },
+        "device_id": { "$ref": "#/$defs/nonEmptyString" },
+        "file_roots": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/fileRoot" }
+        },
+        "attribution": { "$ref": "#/$defs/storageAttribution" },
+        "cold_cache": {
+          "type": "object",
+          "required": ["eviction_proven", "staged_inputs_cached", "post_burst_read_ops", "post_burst_read_bytes"],
+          "properties": {
+            "eviction_proven": { "const": true },
+            "staged_inputs_cached": { "const": false },
+            "post_burst_read_ops": { "$ref": "#/$defs/positiveInteger" },
+            "post_burst_read_bytes": { "$ref": "#/$defs/positiveInteger" }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "half": {
+      "type": "object",
+      "required": ["emitted_ticks", "consumed_ticks", "tick_order_errors", "duplicate_ticks", "missing_consumed_ticks", "max_ingest_lag_ticks"],
+      "properties": {
+        "emitted_ticks": { "$ref": "#/$defs/nonNegativeInteger" },
+        "consumed_ticks": { "$ref": "#/$defs/nonNegativeInteger" },
+        "tick_order_errors": { "$ref": "#/$defs/nonNegativeInteger" },
+        "duplicate_ticks": { "$ref": "#/$defs/nonNegativeInteger" },
+        "missing_consumed_ticks": { "$ref": "#/$defs/nonNegativeInteger" },
+        "max_ingest_lag_ticks": { "$ref": "#/$defs/nonNegativeInteger" }
+      },
+      "additionalProperties": true
+    },
+    "tickSequence": {
+      "type": "object",
+      "required": ["engine_tick", "emit_seq", "recv_seq", "consume_seq", "connected", "ready", "run_state"],
+      "properties": {
+        "engine_tick": { "$ref": "#/$defs/nonNegativeInteger" },
+        "emit_seq": { "$ref": "#/$defs/positiveInteger" },
+        "recv_seq": { "$ref": "#/$defs/positiveInteger" },
+        "consume_seq": { "$ref": "#/$defs/positiveInteger" },
+        "connected": { "type": "boolean" },
+        "ready": { "type": "boolean" },
+        "run_state": { "$ref": "#/$defs/nonEmptyString", "description": "Idle/stopped script states are valid for W1 idle; only working W requires Running." }
+      },
+      "additionalProperties": true
+    },
+    "closingEmission": {
+      "type": "object",
+      "required": ["engine_tick", "emit_seq", "recv_seq", "consume_seq", "last_window_consumed"],
+      "properties": {
+        "engine_tick": { "$ref": "#/$defs/nonNegativeInteger", "description": "Last in-window engine tick plus one; attempt witnesses here discharge only the final deadline." },
+        "emit_seq": { "$ref": "#/$defs/positiveInteger" },
+        "recv_seq": { "$ref": "#/$defs/positiveInteger" },
+        "consume_seq": { "$ref": "#/$defs/positiveInteger" },
+        "last_window_consumed": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "eatThreshold": {
+      "type": "object",
+      "required": ["captured", "max_hp", "heal", "min_hp", "returned_hp", "loadout_unchanged"],
+      "properties": {
+        "captured": { "const": true },
+        "max_hp": { "$ref": "#/$defs/nonNegativeNumber" },
+        "heal": { "$ref": "#/$defs/nonNegativeNumber" },
+        "min_hp": { "$ref": "#/$defs/nonNegativeNumber" },
+        "returned_hp": { "$ref": "#/$defs/nonNegativeNumber" },
+        "loadout_unchanged": { "const": true }
+      },
+      "additionalProperties": true
+    },
+    "transportWait": {
+      "type": ["object", "null"],
+      "properties": {
+        "content_step": { "$ref": "#/$defs/nonEmptyString" },
+        "pinned": { "type": "boolean", "description": "Must be true when transport waiting, rather than actual tile progress, justifies the move." },
+        "remaining_before": { "$ref": "#/$defs/nonNegativeInteger" },
+        "remaining_after": { "$ref": "#/$defs/nonNegativeInteger" }
+      },
+      "additionalProperties": true
+    },
+    "workTick": {
+      "type": "object",
+      "required": ["engine_tick", "emit_seq", "recv_seq", "consume_seq", "connected", "ready", "run_state", "scene_complete", "inventory_complete", "guard_id", "guard_visible", "range_predicate", "guard_in_operable_range", "world_members", "thieving_level", "lastcombat_tick", "handler_block", "delayed", "stunned_until", "action_delay_until", "hp", "food_count", "eat_threshold", "eat_delay_until_tick", "engine_inventory_refusal", "inventory_refusal_reason", "bank_excursion_start", "bank_interface_state", "action", "food_count_before", "consumption_accepted", "consumption_message", "consumption_message_source", "consumption_message_sequence", "tile", "frozen_target_id", "transport_wait"],
+      "properties": {
+        "engine_tick": { "$ref": "#/$defs/nonNegativeInteger" },
+        "emit_seq": { "$ref": "#/$defs/positiveInteger" },
+        "recv_seq": { "$ref": "#/$defs/positiveInteger" },
+        "consume_seq": { "$ref": "#/$defs/positiveInteger" },
+        "connected": { "type": "boolean" },
+        "ready": { "type": "boolean" },
+        "run_state": { "$ref": "#/$defs/nonEmptyString" },
+        "scene_complete": { "type": "boolean" },
+        "inventory_complete": { "type": "boolean" },
+        "guard_id": { "enum": ["guard1", "guard2", "ardougne_guard"] },
+        "guard_visible": { "type": "boolean" },
+        "range_predicate": { "const": "Player.inOperableDistance" },
+        "guard_in_operable_range": { "type": "boolean" },
+        "world_members": { "type": "boolean" },
+        "thieving_level": { "$ref": "#/$defs/nonNegativeInteger" },
+        "lastcombat_tick": { "type": "integer" },
+        "handler_block": { "oneOf": [{ "const": "afk_event" }, { "type": "null" }] },
+        "delayed": { "type": "boolean" },
+        "stunned_until": { "$ref": "#/$defs/nonNegativeInteger" },
+        "action_delay_until": { "$ref": "#/$defs/nonNegativeInteger" },
+        "hp": { "$ref": "#/$defs/nonNegativeNumber" },
+        "food_count": { "$ref": "#/$defs/nonNegativeInteger" },
+        "eat_threshold": { "$ref": "#/$defs/eatThreshold" },
+        "eat_delay_until_tick": { "oneOf": [{ "type": "integer" }, { "type": "null" }] },
+        "engine_inventory_refusal": { "type": "boolean" },
+        "inventory_refusal_reason": { "oneOf": [{ "$ref": "#/$defs/nonEmptyString" }, { "type": "null" }] },
+        "bank_excursion_start": { "type": "boolean" },
+        "bank_interface_state": { "type": "string" },
+        "action": { "type": "string" },
+        "food_count_before": { "$ref": "#/$defs/nonNegativeInteger" },
+        "consumption_accepted": { "type": "boolean" },
+        "consumption_message": { "type": ["string", "null"] },
+        "consumption_message_source": { "type": ["string", "null"] },
+        "consumption_message_sequence": { "type": ["integer", "null"], "minimum": 1,
+          "description": "Each accepted eat needs a strictly newer content-message sequence." },
+        "tile": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "integer" } },
+        "frozen_target_id": { "type": "string", "description": "Guard ID or concrete justified bank target. A target change on the first moving tick requires route_replan rooted at the previous observed tile." },
+        "route_replan": {
+          "type": "object", "required": ["reason", "previous_target_id", "origin_tile"],
+          "properties": {
+            "reason": { "enum": ["target_changed", "collision_changed"] },
+            "previous_target_id": { "$ref": "#/$defs/nonEmptyString" },
+            "origin_tile": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "integer" } }
+          }
+        },
+        "transport_wait": { "$ref": "#/$defs/transportWait" }
+      },
+      "additionalProperties": true
+    },
+    "attemptWitness": {
+      "type": "object",
+      "required": ["message_sequence", "engine_tick", "account", "target_id", "message", "message_source"],
+      "properties": {
+        "message_sequence": { "$ref": "#/$defs/positiveInteger" },
+        "engine_tick": { "$ref": "#/$defs/nonNegativeInteger" },
+        "account": { "$ref": "#/$defs/nonEmptyString" },
+        "target_id": { "$ref": "#/$defs/nonEmptyString" },
+        "message": { "type": "string" },
+        "message_source": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "preWindow": {
+      "type": "object", "required": ["tick"],
+      "description": "Prior tick boundary, excluded from counts; carry the actual opening evidence for an active bank/eat exception.",
+      "properties": {
+        "tick": { "$ref": "#/$defs/workTick" },
+        "bank_start": { "$ref": "#/$defs/workTick" },
+        "accepted_eat": { "$ref": "#/$defs/workTick" }
+      }
+    },
+    "workingBot": {
+      "type": "object",
+      "required": ["account", "guard_id", "range_predicate", "ticks", "attempt_witnesses", "closing_emission"],
+      "properties": {
+        "account": { "$ref": "#/$defs/nonEmptyString" },
+        "guard_id": { "enum": ["guard1", "guard2", "ardougne_guard"] },
+        "range_predicate": { "const": "Player.inOperableDistance" },
+        "ticks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/workTick" } },
+        "attempt_witnesses": { "type": "array", "items": { "$ref": "#/$defs/attemptWitness" } },
+        "pre_window": { "$ref": "#/$defs/preWindow" },
+        "closing_emission": { "$ref": "#/$defs/closingEmission" }
+      },
+      "additionalProperties": true
+    },
+    "idleBot": {
+      "type": "object",
+      "required": ["account", "ticks", "closing_emission"],
+      "properties": {
+        "account": { "$ref": "#/$defs/nonEmptyString" },
+        "ticks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tickSequence" } },
+        "closing_emission": { "$ref": "#/$defs/closingEmission" }
+      },
+      "additionalProperties": true
+    },
+    "workingObservation": {
+      "type": "object",
+      "required": ["schema", "tick_order_errors", "duplicate_ticks", "missing_consumed_ticks", "max_ingest_lag_ticks", "halves", "bots"],
+      "properties": {
+        "schema": { "const": "274bot-w-observation-v1" },
+        "tick_order_errors": { "$ref": "#/$defs/nonNegativeInteger" },
+        "duplicate_ticks": { "$ref": "#/$defs/nonNegativeInteger" },
+        "missing_consumed_ticks": { "$ref": "#/$defs/nonNegativeInteger" },
+        "max_ingest_lag_ticks": { "$ref": "#/$defs/nonNegativeInteger" },
+        "halves": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/half" } },
+        "bots": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/workingBot" } }
+      },
+      "additionalProperties": true
+    },
+    "idleObservation": {
+      "type": "object",
+      "required": ["schema", "tick_order_errors", "duplicate_ticks", "missing_consumed_ticks", "max_ingest_lag_ticks", "halves", "bots"],
+      "properties": {
+        "schema": { "const": "274bot-w-observation-v1" },
+        "tick_order_errors": { "$ref": "#/$defs/nonNegativeInteger" },
+        "duplicate_ticks": { "$ref": "#/$defs/nonNegativeInteger" },
+        "missing_consumed_ticks": { "$ref": "#/$defs/nonNegativeInteger" },
+        "max_ingest_lag_ticks": { "$ref": "#/$defs/nonNegativeInteger" },
+        "halves": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/half" } },
+        "bots": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/idleBot" } }
+      },
+      "additionalProperties": true
+    },
+    "startup": {
+      "type": "object",
+      "required": ["ingame_scene2", "stable_readiness_qualified", "milestone_attributed", "cache_state", "warm_marker_verified"],
+      "properties": {
+        "ingame_scene2": { "type": "boolean" },
+        "stable_readiness_qualified": { "type": "boolean" },
+        "milestone_attributed": { "type": "boolean" },
+        "cache_state": { "enum": ["warm", "cold"] },
+        "warm_marker_verified": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "repeat": {
+      "type": "object",
+      "required": ["schema", "release", "repeat_index", "started_monotonic_ns", "finished_monotonic_ns", "budget_id", "n", "identity", "effective_limits", "storage", "cost"],
+      "properties": {
+        "schema": { "const": "274bot-perf-repeat-v1" },
+        "release": { "$ref": "#/$defs/release" },
+        "repeat_index": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "started_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+        "finished_monotonic_ns": { "$ref": "#/$defs/positiveInteger" },
+        "budget_id": { "enum": ["B-MEM-IDLE", "B-MEM-WORK", "B-START-WARM", "B-START-COLD", "B-CPU-WORK"] },
+        "n": { "$ref": "#/$defs/positiveInteger" },
+        "identity": { "$ref": "#/$defs/identity" },
+        "effective_limits": { "$ref": "#/$defs/effectiveLimits" },
+        "storage": { "$ref": "#/$defs/storage" },
+        "cost": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["process_rss_median_bytes", "process_rss_peak_bytes", "memory_limit_kill_count", "idle_cpu_ms_per_bot_per_wall_second"],
+              "properties": {
+                "process_rss_median_bytes": { "$ref": "#/$defs/nonNegativeInteger" },
+                "process_rss_peak_bytes": { "$ref": "#/$defs/nonNegativeInteger" },
+                "memory_limit_kill_count": { "$ref": "#/$defs/nonNegativeInteger" },
+                "idle_cpu_ms_per_bot_per_wall_second": { "$ref": "#/$defs/nonNegativeNumber" }
+              },
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "required": ["process_cpu_seconds_per_wall_second_per_bot", "idle_cpu_ms_per_bot_per_wall_second"],
+              "properties": {
+                "process_cpu_seconds_per_wall_second_per_bot": { "$ref": "#/$defs/nonNegativeNumber" },
+                "idle_cpu_ms_per_bot_per_wall_second": { "$ref": "#/$defs/nonNegativeNumber" }
+              },
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "required": ["qualification_elapsed_seconds"],
+              "properties": {
+                "qualification_elapsed_seconds": { "$ref": "#/$defs/nonNegativeNumber" }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "work": {
+          "anyOf": [
+            { "$ref": "#/$defs/workingObservation" },
+            { "$ref": "#/$defs/idleObservation" }
+          ]
+        },
+        "startup": { "$ref": "#/$defs/startup" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "budget_id": { "enum": ["B-MEM-IDLE", "B-MEM-WORK", "B-CPU-WORK"] }
+            },
+            "required": ["budget_id"]
+          },
+          "then": {
+            "properties": { "n": { "const": 10 } }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "budget_id": { "enum": ["B-START-WARM", "B-START-COLD"] }
+            },
+            "required": ["budget_id"]
+          },
+          "then": {
+            "properties": { "n": { "const": 1 } }
+          }
+        },
+        {
+          "if": {
+            "properties": { "budget_id": { "const": "B-MEM-IDLE" } },
+            "required": ["budget_id"]
+          },
+          "then": {
+            "required": ["work"],
+            "properties": { "work": { "$ref": "#/$defs/idleObservation" } }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "budget_id": { "enum": ["B-MEM-WORK", "B-CPU-WORK"] }
+            },
+            "required": ["budget_id"]
+          },
+          "then": {
+            "required": ["work"],
+            "properties": { "work": { "$ref": "#/$defs/workingObservation" } }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "budget_id": { "enum": ["B-START-WARM", "B-START-COLD"] }
+            },
+            "required": ["budget_id"]
+          },
+          "then": { "required": ["startup"] }
+        },
+        {
+          "if": {
+            "properties": { "budget_id": { "const": "B-START-COLD" } },
+            "required": ["budget_id"]
+          },
+          "then": {
+            "properties": { "storage": { "required": ["cold_cache"], "properties": { "class": { "const": "physical_slow_hdd" } } } }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "budget_id": { "enum": ["B-MEM-IDLE", "B-MEM-WORK"] }
+            },
+            "required": ["budget_id"]
+          },
+          "then": {
+            "properties": {
+              "cost": {
+                "required": [
+                  "process_rss_median_bytes",
+                  "process_rss_peak_bytes",
+                  "memory_limit_kill_count",
+                  "idle_cpu_ms_per_bot_per_wall_second"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "budget_id": { "const": "B-CPU-WORK" } },
+            "required": ["budget_id"]
+          },
+          "then": {
+            "properties": {
+              "cost": {
+                "required": [
+                  "process_cpu_seconds_per_wall_second_per_bot",
+                  "idle_cpu_ms_per_bot_per_wall_second"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "budget_id": { "enum": ["B-START-WARM", "B-START-COLD"] }
+            },
+            "required": ["budget_id"]
+          },
+          "then": {
+            "properties": {
+              "cost": { "required": ["qualification_elapsed_seconds"] }
+            }
+          }
+        }
+      ],
+      "additionalProperties": true
+    },
+    "series": {
+      "type": "object",
+      "required": ["schema", "release", "budget_id", "n", "repeats"],
+      "properties": {
+        "schema": { "const": "274bot-perf-series-v1" },
+        "release": { "$ref": "#/$defs/release" },
+        "budget_id": { "enum": ["B-MEM-IDLE", "B-MEM-WORK", "B-START-WARM", "B-START-COLD", "B-CPU-WORK"] },
+        "n": { "$ref": "#/$defs/positiveInteger" },
+        "repeats": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "$ref": "#/$defs/repeat" } }
+      },
+      "additionalProperties": true
+    },
+    "repeatResult": {
+      "type": "object",
+      "required": ["repeat_index", "status"],
+      "properties": {
+        "repeat_index": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "status": { "enum": ["VALID", "INVALID"] },
+        "cost": { "$ref": "#/$defs/nonNegativeNumber" },
+        "reason": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "result": {
+      "type": "object",
+      "required": ["schema", "mode", "status", "overall", "repeat_count", "median_cost", "reasons", "exit_code"],
+      "properties": {
+        "schema": { "const": "274bot-perf-result-v1" },
+        "release": { "$ref": "#/$defs/release" },
+        "mode": { "enum": ["report-only", "gate"] },
+        "configuration_id": { "$ref": "#/$defs/nonEmptyString" },
+        "budget_id": { "enum": ["B-MEM-IDLE", "B-MEM-WORK", "B-START-WARM", "B-START-COLD", "B-CPU-WORK"] },
+        "population": { "$ref": "#/$defs/positiveInteger" },
+        "repeat_count": { "$ref": "#/$defs/nonNegativeInteger" },
+        "status": { "enum": ["INVALID", "WITHIN_BUDGET", "BUDGET_EXCEEDED"] },
+        "overall": { "enum": ["INVALID", "WITHIN_BUDGET", "BUDGET_EXCEEDED"] },
+        "limit": { "oneOf": [{ "$ref": "#/$defs/nonNegativeNumber" }, { "type": "null" }] },
+        "median_cost": { "oneOf": [{ "$ref": "#/$defs/nonNegativeNumber" }, { "type": "null" }] },
+        "cost_unit": { "oneOf": [{ "$ref": "#/$defs/nonEmptyString" }, { "type": "null" }] },
+        "repeat_rows": { "type": "array", "items": { "$ref": "#/$defs/repeatResult" } },
+        "work_oracle": { "type": "array", "items": { "type": "object" } },
+        "reasons": { "type": "array", "items": { "type": "string" } },
+        "exit_code": { "enum": [0, 1, 2] }
+      },
+      "additionalProperties": true
+    },
+    "readinessArtifact": {
+      "type": "object",
+      "properties": {
+        "present": { "type": "boolean" },
+        "valid": { "type": "boolean" },
+        "value": { "type": "object" }
+      },
+      "additionalProperties": true
+    },
+    "readinessEvidence": {
+      "type": "object",
+      "properties": {
+        "artifacts": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/readinessArtifact" }
+        },
+        "reference_rows": { "type": "object", "additionalProperties": { "type": "object" } }
+      },
+      "additionalProperties": true
+    },
+    "consumerReadiness": {
+      "type": "object",
+      "required": ["prerequisite_state", "missing_artifacts"],
+      "properties": {
+        "prerequisite_state": { "enum": ["BLOCKED_MEASUREMENT", "READY", "DORMANT"] },
+        "missing_artifacts": { "type": "array", "items": { "type": "string" } },
+        "decision": { "$ref": "#/$defs/nonEmptyString" }
+      },
+      "additionalProperties": true
+    },
+    "readinessResult": {
+      "type": "object",
+      "required": ["schema", "consumers"],
+      "properties": {
+        "schema": { "const": "274bot-perf-readiness-v1" },
+        "consumers": {
+          "type": "object",
+          "required": ["PT1b", "PT2", "PT3", "PT6", "PT8a", "PT8b", "PT9"],
+          "properties": {
+            "PT1b": { "$ref": "#/$defs/consumerReadiness" },
+            "PT2": { "$ref": "#/$defs/consumerReadiness" },
+            "PT3": { "$ref": "#/$defs/consumerReadiness" },
+            "PT6": { "$ref": "#/$defs/consumerReadiness" },
+            "PT8a": { "$ref": "#/$defs/consumerReadiness" },
+            "PT8b": { "$ref": "#/$defs/consumerReadiness" },
+            "PT9": { "$ref": "#/$defs/consumerReadiness" }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/repeat" },
+    { "$ref": "#/$defs/series" },
+    { "$ref": "#/$defs/result" },
+    { "$ref": "#/$defs/readinessResult" }
+  ]
+}

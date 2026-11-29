@@ -700,6 +700,8 @@ impl GameplayFactory {
             wilderness_rules,
             execution,
             None,
+            #[cfg(feature = "memory-profile")]
+            None,
         )
     }
 
@@ -717,6 +719,7 @@ impl GameplayFactory {
         wilderness_rules: std::sync::Arc<dyn script::surface::WildernessLevels>,
         execution: Option<api::identity::ExecutionId>,
         local_state: Option<std::sync::Arc<script::local_state::SlotState>>,
+        #[cfg(feature = "memory-profile")] profile_account: Option<std::sync::Arc<str>>,
     ) -> Result<LoadIsolate, LoadIsolateError> {
         LoadIsolate::spawn_inner(
             js,
@@ -728,6 +731,8 @@ impl GameplayFactory {
             wilderness_rules,
             execution,
             local_state,
+            #[cfg(feature = "memory-profile")]
+            profile_account,
         )
     }
 }
@@ -757,6 +762,8 @@ impl LoadIsolate {
             script::surface::no_wilderness(),
             None,
             None,
+            #[cfg(feature = "memory-profile")]
+            None,
         )
     }
     /// Spawn with selected wilderness rules for read-only contract tests.
@@ -777,6 +784,8 @@ impl LoadIsolate {
             std::sync::Arc::new(api::named_banks::NamedBankFacts::empty()),
             wilderness_rules,
             None,
+            None,
+            #[cfg(feature = "memory-profile")]
             None,
         )
     }
@@ -800,6 +809,8 @@ impl LoadIsolate {
             script::surface::no_wilderness(),
             Some(execution),
             None,
+            #[cfg(feature = "memory-profile")]
+            None,
         )
     }
     /// Spawn with immutable selected-revision facts. The Arc is shared
@@ -821,6 +832,8 @@ impl LoadIsolate {
             std::sync::Arc::new(api::named_banks::NamedBankFacts::empty()),
             script::surface::no_wilderness(),
             None,
+            None,
+            #[cfg(feature = "memory-profile")]
             None,
         )
     }
@@ -845,6 +858,8 @@ impl LoadIsolate {
             script::surface::no_wilderness(),
             None,
             None,
+            #[cfg(feature = "memory-profile")]
+            None,
         )
     }
 
@@ -868,6 +883,8 @@ impl LoadIsolate {
             script::surface::no_wilderness(),
             None,
             Some(local_state),
+            #[cfg(feature = "memory-profile")]
+            None,
         )
     }
 
@@ -896,6 +913,7 @@ impl LoadIsolate {
         wilderness_rules: std::sync::Arc<dyn script::surface::WildernessLevels>,
         execution: Option<api::identity::ExecutionId>,
         local_state: Option<std::sync::Arc<script::local_state::SlotState>>,
+        #[cfg(feature = "memory-profile")] profile_account: Option<std::sync::Arc<str>>,
     ) -> Result<Self, LoadIsolateError> {
         super::platform::require_v8_platform()?;
         let supervisor = supervisor::get()?;
@@ -905,7 +923,7 @@ impl LoadIsolate {
         let (setup_tx, setup_rx) = mpsc::channel::<SetupMessage>();
         let (msg_tx, msg_rx) = mpsc::channel::<ThreadMsg>();
         #[cfg(feature = "memory-profile")]
-        let counters = crate::runtime::memory_profile::registered();
+        let counters = crate::runtime::memory_profile::registered(profile_account);
         #[cfg(feature = "memory-profile")]
         let thread_counters = counters.clone();
         let work_generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));

@@ -219,6 +219,9 @@ pub(super) fn isolate_main(
     let _loc_projection_reset = LocProjectionInterestReset(loc_projection_interest.clone());
     #[cfg(feature = "memory-profile")]
     let _heap_lifetime = crate::runtime::memory_profile::HeapLifetime(counters.clone());
+    #[cfg(feature = "memory-profile")]
+    let _current_counters =
+        crate::runtime::memory_profile::CurrentCountersScope::enter(counters.clone());
     // Declared before `runtime` so the counter decrements only after the
     // Runtime destructor has completed.
     let _runtime_lifetime: RuntimeLifetime;
