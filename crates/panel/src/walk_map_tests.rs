@@ -2823,9 +2823,10 @@ fn settle_frame(
 // terrain texture again, rasterizes or uploads the overlay again, or lays
 // out the map labels again; a hover-only frame (the pending outline, the
 // player marker or the route path moves) does any of that; a pan inside the
-// loaded tiles reads or uploads terrain again; a real pan to other tiles, a
-// zoom, a plane change, a layer toggle, an overlay colour change or a
-// window move does not redo the work it changes.
+// loaded tiles reads or uploads terrain again; a fractional pan that rounds
+// to the same whole tiles keeps the overlay raster at its old pixels; a real
+// pan to other tiles, a zoom, a plane change, a layer toggle, an overlay
+// colour change or a window move does not redo the work it changes.
 #[test]
 fn unchanged_and_hover_frames_rebuild_no_map_chunks() {
     use nav_planner::tile::Tile;
@@ -2878,13 +2879,22 @@ fn unchanged_and_hover_frames_rebuild_no_map_chunks() {
     eprintln!("walk-map work: 30 hover/marker/path frames {hover:?}");
     assert_eq!(hover, super::MapWork::default(), "hover-only frames");
 
+    // A quarter tile and then a half tile east: both views round to the same
+    // whole-tile bounds, but the overlay raster maps tiles through the exact
+    // fractional bounds, so its pixels move and it must be rebuilt.
+    let quarter = MapFrame::at((3220, 3220), (0.25, 0.0), 8.0, 0);
+    settle_frame(&mut ctx, &mut map, &world, &quarter);
     let nudged = MapFrame::at((3220, 3220), (0.5, 0.0), 8.0, 0);
     let nudge = settle_frame(&mut ctx, &mut map, &world, &nudged);
-    eprintln!("walk-map work: half-tile pan {nudge:?}");
+    eprintln!("walk-map work: quarter-to-half-tile pan {nudge:?}");
     assert_eq!(
         (nudge.tile_reads, nudge.tile_uploads),
         (0, 0),
         "a pan inside loaded tiles keeps terrain"
+    );
+    assert_eq!(
+        nudge.overlay_rasters, 1,
+        "a fractional pan rebuilds the overlay once"
     );
     assert_eq!(nudge.label_layouts, 1, "labels move with the view once");
 

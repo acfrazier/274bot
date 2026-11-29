@@ -84,13 +84,15 @@ pub struct LiveCounters {
     pub pending_upload: usize,
     pub vtx: i32,
     pub idx: i32,
+    #[cfg(test)]
     pub work: MapWork,
 }
 
-/// Map chunk work since the renderer was created; each field counts one
-/// rebuild. A frame whose view, layers, colours, catalogue and terrain are
-/// unchanged adds nothing: hover, the player marker and the route path are
-/// vector marks drawn over the cached chunks.
+/// Map chunk work since the renderer was created (test builds only); each
+/// field counts one rebuild. A frame whose view, layers, colours, catalogue
+/// and terrain are unchanged adds nothing: hover, the player marker and the
+/// route path are vector marks drawn over the cached chunks.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MapWork {
     /// Terrain tile files read (each one is decoded next).
@@ -179,6 +181,7 @@ pub struct WalkMapRenderer {
     test_sync_decode: bool,
     #[cfg(test)]
     tile_warn_count: usize,
+    #[cfg(test)]
     work: MapWork,
     pub show_basemap: bool,
     pub show_grid: bool,
@@ -221,10 +224,9 @@ struct LabelKey {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct OverlayKey {
-    west: i32,
-    south: i32,
-    east: i32,
-    north: i32,
+    /// Exact `west`, `south`, `east`, `north` bits: the raster maps tiles
+    /// through the fractional bounds, so a sub-tile pan moves its pixels.
+    bounds: [u64; 4],
     plane: u8,
     w: u32,
     h: u32,
@@ -273,6 +275,7 @@ impl WalkMapRenderer {
             test_sync_decode: true,
             #[cfg(test)]
             tile_warn_count: 0,
+            #[cfg(test)]
             work: MapWork::default(),
             show_basemap: true,
             show_grid: false,
@@ -451,6 +454,7 @@ impl WalkMapRenderer {
             pending_upload: usize::from(self.pending_upload.is_some()),
             vtx: self.last_vtx,
             idx: self.last_idx,
+            #[cfg(test)]
             work: self.work,
         }
     }
@@ -689,7 +693,10 @@ impl WalkMapRenderer {
             return;
         }
         self.label_key = Some(key);
-        self.work.label_layouts += 1;
+        #[cfg(test)]
+        {
+            self.work.label_layouts += 1;
+        }
         self.label_names.clear();
         self.label_candidates.clear();
         self.placed_label_ids.clear();
@@ -1090,7 +1097,10 @@ impl WalkMapRenderer {
         &mut self,
         key: TileKey,
     ) -> Result<Option<Arc<[u8]>>, frontend_core::walk_map::WalkMapCacheError> {
-        self.work.tile_reads += 1;
+        #[cfg(test)]
+        {
+            self.work.tile_reads += 1;
+        }
         if let Some(ready) = self.ready.as_deref() {
             ready.read_tile_arc(key)
         } else {
@@ -1241,7 +1251,10 @@ impl WalkMapRenderer {
                             gpu: Some(gpu_tex),
                         });
                         uploaded += 1;
-                        self.work.tile_uploads += 1;
+                        #[cfg(test)]
+                        {
+                            self.work.tile_uploads += 1;
+                        }
                     }
                 }
                 None => {
@@ -1253,7 +1266,10 @@ impl WalkMapRenderer {
                         gpu: None,
                     });
                     uploaded += 1;
-                    self.work.tile_uploads += 1;
+                    #[cfg(test)]
+                    {
+                        self.work.tile_uploads += 1;
+                    }
                 }
             }
         }
@@ -1274,10 +1290,12 @@ impl WalkMapRenderer {
         gpu: &mut Option<&mut dyn FrameGpu>,
     ) {
         let key = OverlayKey {
-            west: view.west.floor() as i32,
-            south: view.south.floor() as i32,
-            east: view.east.ceil() as i32,
-            north: view.north.ceil() as i32,
+            bounds: [
+                view.west.to_bits(),
+                view.south.to_bits(),
+                view.east.to_bits(),
+                view.north.to_bits(),
+            ],
             plane: view.plane,
             w,
             h,
@@ -1311,7 +1329,10 @@ impl WalkMapRenderer {
             .min(overlay::OVERLAY_BYTE_CAP);
         let mut cpu = self.overlay_cpu.take().unwrap_or_default();
         cpu.resize(bytes, 0);
-        self.work.overlay_rasters += 1;
+        #[cfg(test)]
+        {
+            self.work.overlay_rasters += 1;
+        }
         overlay::rasterize(
             &mut cpu,
             w,

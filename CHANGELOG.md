@@ -308,13 +308,13 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   does not spend it, and polling less often does not stretch it. Hold kinds
   that have no tick bound, and a follower that keeps starting clocks, can
   still suspend the deadline for as long as they last.
-- WalkTo has a town list built from the map's own place labels (the game's
-  `maps/labels.txt`), not a fixed table of towns. The panel's **Towns**
-  button and the TUI's `/` with an empty query show the same list in the
-  same order. Picking a town moves the map there and selects it; Walk is
-  available only when the label's own tile is walkable. Until the map
-  catalogue loads, the list says why it is empty. Scripts that use the
-  rs2b0t walk destinations keep their twelve named places.
+- WalkTo has a town list built from the place names on the game's world
+  map, not a fixed table of towns. The panel's **Towns** button and the
+  TUI's `/` with an empty query show the same list in the same order.
+  Picking a town moves the map there and selects it; Walk is available only
+  when the place name's own tile is walkable. Until the map has loaded, the
+  list says why it is empty. Scripts that use the rs2b0t walk destinations
+  keep their twelve named places.
 
 ### Scenario observations
 
