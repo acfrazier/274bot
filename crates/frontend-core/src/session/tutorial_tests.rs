@@ -542,3 +542,75 @@ fn a_refused_probe_is_asked_again_and_a_new_session_or_play_probes_again() {
     assert_eq!(queued(&s), [TUTORIAL_PROBE]);
     assert_eq!(s.tutorial_state("alice"), None);
 }
+
+#[test]
+fn an_identical_busy_refusal_after_an_earlier_busy_head_still_verifies_and_reverts() {
+    let iso = IsolatedStores::enter("tutorial-identical-busy-refusal");
+    let mut s = focused_alice(&iso, "v14", Some(false));
+    s.set_play(Some(play_with_alice_slot()));
+    let mut desk = MapDesk::default();
+    let set_row = |s: &mut OperatorSession<()>, chat_head: &str, chat_seq: u64| {
+        {
+            let mut rows = s.play_for_test().unwrap().statuses.lock().unwrap();
+            if !rows.iter().any(|row| row.username == "alice") {
+                rows.push(host_play::SlotStatus {
+                    username: "alice".into(),
+                    ..host_play::SlotStatus::default()
+                });
+            }
+            let row = rows.iter_mut().find(|row| row.username == "alice").unwrap();
+            row.connected = true;
+            row.ingame = true;
+            row.scene_state = 2;
+            row.chat_head = chat_head.into();
+            row.chat_seq = chat_seq;
+            row.tutorial_pending = false;
+        }
+        s.poll_host();
+    };
+
+    // An earlier action (e.g. Map Teleport) left the busy refusal at the head.
+    set_row(&mut s, "Please finish what you are doing first.", 10);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+
+    s.submit_detached(OperatorCommand::SkipTutorial, Targets::Profile("alice"))
+        .unwrap();
+    assert_eq!(s.tutorial_state("alice"), Some(true));
+    assert_eq!(queued(&s), [TUTORIAL_SKIP_CHEAT]);
+
+    // Unchanged seq: still waiting for the skip's own reply.
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(queued(&s), [TUTORIAL_SKIP_CHEAT]);
+
+    // Engine refuses the skip with a new occurrence of the exact same line.
+    set_row(&mut s, "Please finish what you are doing first.", 11);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(queued(&s), [TUTORIAL_SKIP_CHEAT, TUTORIAL_PROBE]);
+
+    // Read-back shows tutorial is still 0 -> queues one bounded retry.
+    set_row(&mut s, "get tutorial: 0", 12);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(
+        queued(&s),
+        [TUTORIAL_SKIP_CHEAT, TUTORIAL_PROBE, TUTORIAL_SKIP_CHEAT]
+    );
+
+    // Engine refuses the retry with another identical busy line -> final read-back.
+    set_row(&mut s, "Please finish what you are doing first.", 13);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(
+        queued(&s),
+        [
+            TUTORIAL_SKIP_CHEAT,
+            TUTORIAL_PROBE,
+            TUTORIAL_SKIP_CHEAT,
+            TUTORIAL_PROBE,
+        ]
+    );
+
+    // Still 0 after the one retry -> reverts saved state and re-offers Skip.
+    set_row(&mut s, "get tutorial: 0", 14);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(s.tutorial_state("alice"), Some(false));
+    assert_eq!(s.tutorial_skip(LOCAL), Ok("alice"));
+}

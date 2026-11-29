@@ -98,6 +98,11 @@ pub struct SlotStatus {
     /// Newest `MESSAGE_GAME` / chat-ring head (`chat_text[0]`). Used to
     /// parse `getvar` replies (`get tutorial: 1000`).
     pub chat_head: String,
+    /// Monotonic chat-ring counter (`Client.chat_seq`, bumped on every
+    /// `add_chat`, reset to 0 on disconnect/boundary). Lets consumers
+    /// distinguish a newly received message whose text equals the prior head
+    /// (for example, repeated `"Please finish what you are doing first."`).
+    pub chat_seq: u64,
     /// Whether this slot's 289 tutorial pending-text box is present
     /// (`tut_com_message.is_some()`), mirrored from the snapshot's modals
     /// rebuild. A left click is consumed to ack it, so the panel's getvar
@@ -159,6 +164,7 @@ impl Clone for SlotStatus {
             bytes_out: self.bytes_out,
             stream_epoch: self.stream_epoch,
             chat_head: self.chat_head.clone(),
+            chat_seq: self.chat_seq,
             tutorial_pending: self.tutorial_pending,
             random: self.random.clone(),
             condition: self.condition,
@@ -208,6 +214,7 @@ impl Clone for SlotStatus {
         self.bytes_out.clone_from(&source.bytes_out);
         self.stream_epoch = source.stream_epoch;
         self.chat_head.clone_from(&source.chat_head);
+        self.chat_seq = source.chat_seq;
         self.tutorial_pending = source.tutorial_pending;
         self.script_paint.clone_from(&source.script_paint);
         self.condition = source.condition;
@@ -426,6 +433,7 @@ impl Default for SlotStatus {
             bytes_out: 0,
             stream_epoch: 0,
             chat_head: String::new(),
+            chat_seq: 0,
             tutorial_pending: false,
             random: RandomStatus::default(),
             condition: api::condition::BotCondition::default(),
@@ -681,6 +689,7 @@ pub(super) fn reset_slot_observation(s: &mut SlotStatus) {
     s.tile_level = -1;
     s.player.clear();
     s.chat_head.clear();
+    s.chat_seq = 0;
     // A fresh login clears the client's pending box, so the row must not
     // keep reporting one (else the drain would click a menu).
     s.tutorial_pending = false;

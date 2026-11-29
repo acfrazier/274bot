@@ -160,6 +160,10 @@ struct SlotTutorial {
     /// The chat head last read. A reply is read once, when the head turns
     /// to it.
     head: String,
+    /// The `chat_seq` last read alongside `head`. Distinguishes a newly
+    /// received line whose text matches the previous head (for example, a
+    /// second `"Please finish what you are doing first."`).
+    chat_seq: u64,
     /// The probe was queued this session.
     probed: bool,
     /// What the core's own cheats on this slot wait for.
@@ -206,6 +210,7 @@ impl SlotTutorial {
         Self {
             epoch,
             head: String::new(),
+            chat_seq: 0,
             probed: false,
             step: Step::Idle,
             ours: false,
@@ -220,6 +225,7 @@ impl SlotTutorial {
     fn rearm(&mut self, epoch: u32) {
         self.epoch = epoch;
         self.head.clear();
+        self.chat_seq = 0;
         self.probed = false;
         self.ours = false;
         self.drained = false;
@@ -319,6 +325,7 @@ impl<Io> OperatorSession<Io> {
         if let Some(status) = self.statuses.iter().find(|status| status.username == name) {
             if let Some(slot) = self.tutorial.slot(status) {
                 slot.head.clone_from(&status.chat_head);
+                slot.chat_seq = status.chat_seq;
                 slot.step = Step::Set {
                     reseed: false,
                     sent: true,
@@ -371,8 +378,9 @@ impl<Io> OperatorSession<Io> {
         let Some(slot) = self.tutorial.slot(status) else {
             return Ok(());
         };
-        let fresh = slot.head != status.chat_head;
+        let fresh = slot.chat_seq != status.chat_seq || slot.head != status.chat_head;
         if fresh {
+            slot.chat_seq = status.chat_seq;
             slot.head.clone_from(&status.chat_head);
         }
         let step = slot.step;
