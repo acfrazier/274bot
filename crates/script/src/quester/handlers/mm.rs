@@ -94,8 +94,11 @@ const RUN_TICKS: u64 = STAGE_TICKS + LATE_FRAME_TICKS;
 
 /// The map square the cutscene timer needs the player to stand in
 /// (`inzone(0_37_154_0_0, 0_37_154_63_63, coord)`, `mm_puzzle.rs2:153`):
-/// level 0, x 2368..=2431, z 9856..=9919. The first teleport leaves it, so a
-/// player still inside has not started the cutscene.
+/// level 0, x 2368..=2431, z 9856..=9919. The first teleport out of it
+/// (`mm_puzzle.rs2:176`) is the first observed step of the cutscene, but the
+/// flag is set and the fade runs before it (`mm_puzzle.rs2:172-176`), so a
+/// player still inside may already have the cutscene running: staying inside
+/// proves only that no teleport-out has been observed.
 fn in_hangar(tile: WorldTile) -> bool {
     tile.level == 0 && (2368..=2431).contains(&tile.x) && (9856..=9919).contains(&tile.z)
 }
@@ -409,10 +412,12 @@ impl Slide {
                 fail("reinitialisation cutscene did not reach its arrival tile")
             }
             None if tick >= at + START_TICKS => fail(
-                "reinitialisation cutscene did not start within the wait allowance while \
-                 the player stayed in the hangar (the content queues it while another \
-                 player's cutscene holds the area, mm_puzzle.rs2:158-171; the client cannot \
-                 see who holds it)",
+                "reinitialisation: the player did not leave the hangar within the wait \
+                 allowance while waiting for the cutscene (the content may queue the \
+                 cutscene while another player's cutscene holds the hangar area, \
+                 mm_puzzle.rs2:158-171, though the flag is set and the fade runs \
+                 before the player teleports out, mm_puzzle.rs2:172-176; the client \
+                 cannot see who holds it)",
             ),
             _ => Poll::Pending,
         }
@@ -856,7 +861,7 @@ mod tests {
             panic!("{result:?}");
         };
         assert!(
-            reason.contains("did not start within the wait allowance"),
+            reason.contains("did not leave the hangar within the wait allowance"),
             "{reason}"
         );
         // The machine sees the closed board one tick after the click.
@@ -874,7 +879,7 @@ mod tests {
             panic!("{result:?}");
         };
         assert!(
-            reason.contains("did not start within the wait allowance"),
+            reason.contains("did not leave the hangar within the wait allowance"),
             "{reason}"
         );
     }
