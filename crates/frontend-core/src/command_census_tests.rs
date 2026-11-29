@@ -796,8 +796,8 @@ const CORE: &[(&str, Decision)] = &[
     ("session/vault_rows.rs::OperatorSession::stage_vault_create", Staged(C::CreateVault)),
     ("session/vault_rows.rs::OperatorSession::stage_vault_reset", Staged(C::ResetVault)),
     (
-        "session.rs::OperatorSession::adopt_tutorial_reading",
-        Excluded("adopts the engine's getvar reading of TutSkip: an owner result; the operator's TutSkip is MarkTutorialSkipped"),
+        "session/tutorial.rs::OperatorSession::pump_tutorial",
+        Excluded("pump: adopts the engine's getvar reading of the tutorial (an owner result), sends the front end's own probe and clicks its reply box away; the operator's skip is SkipTutorial"),
     ),
     ("log_file.rs::restore_session_log", Excluded(STARTUP)),
     ("log_file.rs::session_log_path", Excluded(ACCESSOR)),
@@ -958,7 +958,6 @@ const SURFACE: &[(&str, Decision)] = &[
         "panel/session.rs::Session::script_toggle_pause",
         Rows(&[C::PauseScript, C::ResumeScript], RUN_STATE),
     ),
-    ("panel/session.rs::Session::cache_tutorial", Row(C::MarkTutorialSkipped)),
     ("panel/session.rs::Session::set_capture", Row(C::SetDraw(DrawSwitch::CaptureInput, true))),
     ("panel/session.rs::Session::set_sidecar_50", Row(C::SetDraw(DrawSwitch::SidecarFullRate, true))),
     (
@@ -983,10 +982,6 @@ const SURFACE: &[(&str, Decision)] = &[
     ),
     (
         "panel/input_capture.rs::PaintMouseGate::route_button",
-        Excluded(GAME_INPUT_STAGING),
-    ),
-    (
-        "panel/session.rs::Session::maybe_drain_getvar_dialogue",
         Excluded(GAME_INPUT_STAGING),
     ),
     (

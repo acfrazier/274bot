@@ -1,10 +1,9 @@
 use super::{
     combo_index, debug_dest_cheats, debug_main_buttons_for, debug_maxme_cheats, live_client_trail,
-    live_or_walk_paint, null_raster_live_entries, parse_getvar_line, publish_nav_debug,
-    retire_client_trail, script_active, script_pause_enabled, script_stop_enabled,
-    seed_on_first_world, stress_live_entries, temp_live_vault_from, FeedbackOwner,
-    PanelPreferenceMember, PreparationCompletion, SceneRoutePaint, Session, SlotIo,
-    PANEL_SETTING_EVENTS_CAP,
+    live_or_walk_paint, null_raster_live_entries, publish_nav_debug, retire_client_trail,
+    script_active, script_pause_enabled, script_stop_enabled, seed_on_first_world,
+    stress_live_entries, temp_live_vault_from, FeedbackOwner, PanelPreferenceMember,
+    PreparationCompletion, SceneRoutePaint, Session, SlotIo, PANEL_SETTING_EVENTS_CAP,
 };
 use crate::focus::draw_for_slot;
 use crate::picker::{
@@ -1587,33 +1586,75 @@ fn debug_dest_greenland_tooltip_is_the_script_comment() {
     );
 }
 
+/// TutSkip is the core's one Skip tutorial command: it saves the skip, the
+/// button leaves, and the `setvar` reply's tutorial box is clicked away
+/// through the panel's capture channel although no probe went out (the
+/// state was already known).
 #[test]
-fn mark_tutorial_skipped_persists_on_focused_profile() {
-    let path = tmp_vault("tutskip-pref.vault");
+fn tutskip_is_one_command_that_saves_the_skip_and_clicks_its_reply_away() {
+    let iso = IsolatedStores::enter("tutskip-one-command");
+    let path = tmp_vault("tutskip-one-command.vault");
+    // A loopback play whose port has no listener: alice's slot has a cheat
+    // queue and never reaches a game server.
+    let mut play = frontend_core::test_support::empty_play(&host_play::PlayOptions {
+        host: "127.0.0.1".into(),
+        transport: client::Transport::Tcp,
+        port: 9,
+        cache_dir: "/tmp".into(),
+        lowmem: true,
+        mainland: false,
+    });
+    profile("alice", "pw", 42).spawn_on(&mut play, Some(SlotArm::new(42, false)));
     let mut s = Session::new();
+    s.core.set_spawn_workers(false);
     install_vault(
         &mut s.core,
         VaultFixture::create(&path, "test-passphrase-01"),
     );
-    vault_upsert(&mut s.core, profile("alice", "pw", 42));
+    vault_upsert(
+        &mut s.core,
+        with_tutorial_skipped(profile("alice", "pw", 42), Some(false)),
+    );
+    s.core.set_play(Some(play));
+    s.core.insert_slot_io(
+        "alice",
+        SlotIo {
+            input: SlotInput::new(),
+            pixels: FrameBuf::new(),
+        },
+    );
     s.set_focus_for_test("alice");
-    assert_eq!(s.focused_tutorial_skipped(), None);
-    s.mark_tutorial_skipped();
+    let (tx, rx) = InputSender::probe();
+    s.map_desk.set_input_sender(Some(tx));
+    push_alice_row(&mut s, "", false);
+    s.pump_status();
+    assert_eq!(s.tutorial_skip(), Ok("alice"));
+
+    let before = s.core.refusals();
+    s.skip_tutorial();
+    assert!(
+        !s.error
+            .as_deref()
+            .is_some_and(|error| error.starts_with("Skip tutorial")),
+        "the skip went out: {:?}",
+        s.error
+    );
+    assert_eq!(s.core.refusals(), before);
     assert_eq!(s.focused_tutorial_skipped(), Some(true));
     assert_eq!(
-        s.core.profile("alice").unwrap().tutorial_skipped(),
-        Some(true)
+        s.tutorial_skip(),
+        Err(frontend_core::TutorialSkipRefusal::NotInTutorial)
     );
-}
 
-#[test]
-fn parse_getvar_line_reads_engine_reply() {
-    assert_eq!(
-        parse_getvar_line("get tutorial: 1000"),
-        Some(("tutorial", 1000))
-    );
-    assert_eq!(parse_getvar_line("get tutorial: 0"), Some(("tutorial", 0)));
-    assert_eq!(parse_getvar_line("hello"), None);
+    push_alice_row(&mut s, "set tutorial: to 1000", true);
+    s.pump_status();
+    submit_staged_capture(&mut s);
+    assert_drain_click(&drain_capture(&rx));
+    push_alice_row(&mut s, "set tutorial: to 1000", true);
+    s.pump_status();
+    submit_staged_capture(&mut s);
+    assert!(drain_capture(&rx).is_empty(), "the box drains exactly once");
+    let _iso = iso;
 }
 
 /// Pump fixture for the getvar-reply drain: focused `alice`, a local live

@@ -461,6 +461,7 @@ impl TuiApp {
             }
             Command::ManualWalk => self.open_modal(Modal::Manual),
             Command::DismissNotice => return AppAction::AckBackground,
+            Command::SkipTutorial => return AppAction::SkipTutorial,
             Command::ScriptBrowse => {
                 // The picker opens inside the Script tab.
                 let show = if self.screen == Screen::Script {

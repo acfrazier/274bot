@@ -484,6 +484,11 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 
 ### Panel and terminal app
 
+- The terminal app can skip the tutorial: on a Local profile, the Overview
+  shows **[Skip tutorial k]** for a focused bot that is still in the
+  tutorial, as the panel shows **TutSkip**. Both send `setvar tutorial 1000`
+  and save the profile as skipped in one step. If the cheat cannot be sent,
+  nothing is saved and both apps show the same reason.
 - In debug builds, the panel and TUI report frame stalls only after the first
   frame heartbeat. A slow vault unlock no longer triggers a false stall.
 - Region changes during a session no longer appear under the login source.
