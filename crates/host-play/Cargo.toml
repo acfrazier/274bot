@@ -64,6 +64,14 @@ seat-model = { path = "../../tools/seat-model" }
 # real SQL statement (T5.3 §9.5); product builds keep the function API off.
 rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled", "limits", "functions"] }
 
+[[test]]
+name = "t44_draw_memory"
+required-features = ["draw-memory-profile"]
+
+[[test]]
+name = "t44_memory_case"
+required-features = ["draw-memory-case"]
+
 # These harnesses use the optional scenario runner even for their offline tests.
 [[test]]
 name = "catalog_boundary_live"
@@ -257,10 +265,18 @@ default = ["js", "luau"]
 js = ["dep:script-js"]
 luau = ["dep:script-luau"]
 scenario-luau = ["luau", "script-luau/scenario-luau", "api/scenario-observe", "client/scenario-observe", "dep:toml_edit"]
+render-diagnostics = ["client/render-diagnostics", "host/render-diagnostics"]
+# Opt-in render controls for deterministic integration tests, never timing.
+render-test-hooks = ["host/render-test-hooks"]
+
 debug-catalog = ["api/debug-catalog"]
 # Opt-in memory benchmark harness. No effect unless BOT_MEMORY_N is set.
 # Frontend binaries install CountingAllocator (T3).
 memory-profile = ["js", "script-js/memory-profile", "host/performance-profile", "dep:scenario"]
+# Drawing-owner instrumentation is isolated from the M3 timing executable.
+draw-memory-profile = ["memory-profile", "render-test-hooks", "host/draw-memory-profile"]
+# Same source and memory-only paint selector in comparator and candidate.
+draw-memory-case = ["memory-profile", "host/draw-memory-case", "client/draw-memory-case"]
 # Live A/B diagnostics; only measures when BOT_OBSERVE_COST_OUT is set.
 observe-cost-profile = ["memory-profile", "host/observe-cost-profile"]
 

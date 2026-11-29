@@ -29,6 +29,8 @@ use std::time::{Duration, Instant};
 use api::interact::{cheat, tele_args};
 use api::snapshot::WorldTile;
 
+type RenderHeadSample<'a> = dyn FnMut(&str) -> Option<serde_json::Value> + 'a;
+
 pub use crate::memory_startup::{
     mark_process_start, mark_startup, record_adapter, AdapterRecord, StartupMark,
 };
@@ -765,6 +767,7 @@ fn q4_accountleveler_probe_source(arm: Q4FrameArm, cell: Q4FrameCell) -> Result<
 }
 
 const READY_SETTLE: Duration = Duration::from_secs(2);
+const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Whole-panel frame timer installed only by a memory-profile panel build.
 ///
@@ -814,7 +817,7 @@ fn take_panel_frame_interval_max_ns() -> u64 {
     PANEL_FRAME_INTERVAL_MAX_NS.swap(0, Relaxed)
 }
 
-/// Installed only by benchmark-enabled frontend binaries; no logging or
+/// Installed only by benchmark-enabled frontends and `t44_draw_memory`; no logging or
 /// allocation inside allocator callbacks. Requested Rust bytes exclude
 /// V8 / native / GPU allocators.
 pub struct CountingAllocator;
@@ -881,6 +884,334 @@ pub fn rust_allocator_counts() -> (u64, u64, u64) {
         ALLOCS.load(Relaxed),
         ALLOC_BYTES.load(Relaxed),
         LIVE_BYTES.load(Relaxed),
+    )
+}
+
+/// Process allocator attribution from the native allocator's own counters.
+///
+/// This is sampled only by memory-profile receipts, never by render callbacks.
+/// Its domains overlap Rust `System` allocations and parts of V8; it is not
+/// additive with RSS and does not cover direct VM, GPU, or driver allocations.
+pub fn native_allocator_sample() -> Option<serde_json::Value> {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        glibc_native_allocator_sample()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_native_allocator_sample()
+    }
+    #[cfg(not(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos")))]
+    {
+        None
+    }
+}
+
+#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct GlibcAllocatorStats {
+    arena_count: u64,
+    arena_in_use_bytes: u64,
+    arena_free_bytes: u64,
+    fastbin_free_bytes: Option<u64>,
+    arena_system_bytes: u64,
+    arena_aspace_total_bytes: u64,
+    arena_aspace_mprotect_bytes: u64,
+    mmap_bytes: u64,
+    mmap_regions: u64,
+}
+
+#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+const GLIBC_ALLOCATOR_SOURCE: &str = "glibc malloc_info(3)";
+
+#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+const GLIBC_ALLOCATOR_COVERAGE: &str = "All glibc arenas plus direct glibc mmap allocations. Arena in-use is system-current minus the reported free totals (rest and fast, when present) and can include thread-cache-held chunks and allocator bookkeeping; it is not application-requested live bytes. Rust System and some V8 allocations overlap. Direct VM mappings outside glibc malloc and GPU/driver allocations are excluded. Do not add these values to RSS or other allocator counters.";
+
+#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+impl GlibcAllocatorStats {
+    fn to_json(self) -> serde_json::Value {
+        serde_json::json!({
+            "source": GLIBC_ALLOCATOR_SOURCE,
+            "coverage": GLIBC_ALLOCATOR_COVERAGE,
+            "glibc_arena_count": self.arena_count,
+            "glibc_arena_in_use_bytes": self.arena_in_use_bytes,
+            "glibc_arena_free_bytes": self.arena_free_bytes,
+            "glibc_fastbin_free_bytes": self.fastbin_free_bytes,
+            "glibc_arena_system_bytes": self.arena_system_bytes,
+            "glibc_arena_aspace_total_bytes": self.arena_aspace_total_bytes,
+            "glibc_arena_aspace_mprotect_bytes": self.arena_aspace_mprotect_bytes,
+            "glibc_mmap_bytes": self.mmap_bytes,
+            "glibc_mmap_regions": self.mmap_regions,
+        })
+    }
+}
+
+#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+#[derive(Default)]
+struct GlibcHeapFields {
+    fast: bool,
+    rest: bool,
+    system_current: bool,
+    aspace_total: bool,
+    aspace_mprotect: bool,
+}
+
+#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+impl GlibcHeapFields {
+    fn complete(&self) -> bool {
+        self.rest && self.system_current && self.aspace_total && self.aspace_mprotect
+    }
+}
+
+#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+fn xml_attribute<'a>(element: &'a str, name: &str) -> Option<&'a str> {
+    for attribute in element.strip_prefix('<')?.split_ascii_whitespace().skip(1) {
+        let attribute = attribute.trim_end_matches('>').trim_end_matches('/');
+        let (key, value) = attribute.split_once('=')?;
+        if key == name {
+            return value.strip_prefix('"')?.strip_suffix('"');
+        }
+    }
+    None
+}
+
+#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+fn set_once(slot: &mut Option<u64>, value: u64) -> Option<()> {
+    if slot.replace(value).is_some() {
+        None
+    } else {
+        Some(())
+    }
+}
+
+/// Parse the version-1 XML emitted by glibc `malloc_info`. Root totals cover
+/// every emitted heap; accepting only complete, consistent summaries keeps a
+/// changed/unsupported XML schema from becoming a plausible-looking zero.
+/// Glibc without fastbins omits `fast` totals in every heap and at the root.
+/// Reject mixed forms instead of treating a missing legacy total as zero.
+#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+fn parse_glibc_malloc_info(xml: &str) -> Option<GlibcAllocatorStats> {
+    let mut root_started = false;
+    let mut root_closed = false;
+    let mut in_heap = false;
+    let mut heap_fields = GlibcHeapFields::default();
+    let mut arena_count = 0_u64;
+    let mut fast_arena_count = 0_u64;
+    let mut fast_free = None;
+    let mut rest_free = None;
+    let mut arena_system_bytes = None;
+    let mut arena_aspace_total_bytes = None;
+    let mut arena_aspace_mprotect_bytes = None;
+    let mut mmap_bytes = None;
+    let mut mmap_regions = None;
+
+    for raw_line in xml.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if !root_started {
+            if !line.starts_with("<malloc ") || xml_attribute(line, "version") != Some("1") {
+                return None;
+            }
+            root_started = true;
+            continue;
+        }
+        if root_closed {
+            return None;
+        }
+        if line == "</malloc>" {
+            if in_heap {
+                return None;
+            }
+            root_closed = true;
+            continue;
+        }
+        if line.starts_with("<heap ") {
+            if in_heap || xml_attribute(line, "nr")?.parse::<u64>().is_err() {
+                return None;
+            }
+            in_heap = true;
+            heap_fields = GlibcHeapFields::default();
+            continue;
+        }
+        if line == "</heap>" {
+            if !in_heap || !heap_fields.complete() {
+                return None;
+            }
+            in_heap = false;
+            arena_count = arena_count.checked_add(1)?;
+            fast_arena_count = fast_arena_count.checked_add(u64::from(heap_fields.fast))?;
+            continue;
+        }
+
+        if in_heap {
+            if line.starts_with("<total ") {
+                let kind = xml_attribute(line, "type")?;
+                let _count = xml_attribute(line, "count")?.parse::<u64>().ok()?;
+                let _size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
+                let seen = match kind {
+                    "fast" => &mut heap_fields.fast,
+                    "rest" => &mut heap_fields.rest,
+                    _ => continue,
+                };
+                if std::mem::replace(seen, true) {
+                    return None;
+                }
+            } else if line.starts_with("<system ") {
+                if xml_attribute(line, "type")? == "current" {
+                    let _size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
+                    if std::mem::replace(&mut heap_fields.system_current, true) {
+                        return None;
+                    }
+                }
+            } else if line.starts_with("<aspace ") {
+                let kind = xml_attribute(line, "type")?;
+                let _size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
+                let seen = match kind {
+                    "total" => &mut heap_fields.aspace_total,
+                    "mprotect" => &mut heap_fields.aspace_mprotect,
+                    _ => continue,
+                };
+                if std::mem::replace(seen, true) {
+                    return None;
+                }
+            }
+            continue;
+        }
+
+        if line.starts_with("<total ") {
+            let kind = xml_attribute(line, "type")?;
+            let count = xml_attribute(line, "count")?.parse::<u64>().ok()?;
+            let size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
+            match kind {
+                "fast" => set_once(&mut fast_free, size)?,
+                "rest" => set_once(&mut rest_free, size)?,
+                "mmap" => {
+                    set_once(&mut mmap_regions, count)?;
+                    set_once(&mut mmap_bytes, size)?;
+                }
+                _ => return None,
+            }
+        } else if line.starts_with("<system ") {
+            if xml_attribute(line, "type")? == "current" {
+                let size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
+                set_once(&mut arena_system_bytes, size)?;
+            }
+        } else if line.starts_with("<aspace ") {
+            let kind = xml_attribute(line, "type")?;
+            let size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
+            match kind {
+                "total" => set_once(&mut arena_aspace_total_bytes, size)?,
+                "mprotect" => set_once(&mut arena_aspace_mprotect_bytes, size)?,
+                "subheaps" => {}
+                _ => return None,
+            }
+        }
+    }
+
+    if !root_started || !root_closed || in_heap || arena_count == 0 {
+        return None;
+    }
+    let fastbin_free_bytes = match (fast_free, fast_arena_count) {
+        (Some(free), count) if count == arena_count => Some(free),
+        (None, 0) => None,
+        _ => return None,
+    };
+    let rest_free = rest_free?;
+    let arena_free_bytes = match fastbin_free_bytes {
+        Some(free) => free.checked_add(rest_free)?,
+        None => rest_free,
+    };
+    let arena_system_bytes = arena_system_bytes?;
+    let arena_in_use_bytes = arena_system_bytes.checked_sub(arena_free_bytes)?;
+
+    Some(GlibcAllocatorStats {
+        arena_count,
+        arena_in_use_bytes,
+        arena_free_bytes,
+        fastbin_free_bytes,
+        arena_system_bytes,
+        arena_aspace_total_bytes: arena_aspace_total_bytes?,
+        arena_aspace_mprotect_bytes: arena_aspace_mprotect_bytes?,
+        mmap_bytes: mmap_bytes?,
+        mmap_regions: mmap_regions?,
+    })
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn glibc_native_allocator_sample() -> Option<serde_json::Value> {
+    // malloc_info is available since glibc 2.10; the project's Linux release
+    // runtime floor is glibc 2.39. Unlike mallinfo2, it reports every arena.
+    let mut buffer = std::ptr::null_mut();
+    let mut length = 0;
+    // SAFETY: open_memstream initializes the output pointer/length and returns
+    // an owned FILE stream whose buffer is finalized by fclose.
+    let stream = unsafe { libc::open_memstream(&mut buffer, &mut length) };
+    if stream.is_null() {
+        return None;
+    }
+    // SAFETY: stream is an open writable stream owned by this function.
+    let info_result = unsafe { libc::malloc_info(0, stream) };
+    // SAFETY: closes the stream returned above and finalizes its buffer.
+    let close_result = unsafe { libc::fclose(stream) };
+    if info_result != 0 || close_result != 0 || buffer.is_null() || length > isize::MAX as usize {
+        if !buffer.is_null() {
+            // SAFETY: open_memstream returned this buffer for libc to free.
+            unsafe { libc::free(buffer.cast()) };
+        }
+        return None;
+    }
+    // SAFETY: fclose finalized a readable buffer of `length` bytes.
+    let xml = unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), length) };
+    let parsed = std::str::from_utf8(xml)
+        .ok()
+        .and_then(parse_glibc_malloc_info)
+        .map(GlibcAllocatorStats::to_json);
+    // SAFETY: open_memstream allocated the returned buffer with libc malloc.
+    unsafe { libc::free(buffer.cast()) };
+    parsed
+}
+
+#[cfg(any(test, target_os = "macos"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct MacosAllocatorStats {
+    in_use_bytes: u64,
+    allocated_bytes: u64,
+}
+
+#[cfg(any(test, target_os = "macos"))]
+const MACOS_ALLOCATOR_SOURCE: &str = "macOS malloc_zone_statistics";
+
+#[cfg(any(test, target_os = "macos"))]
+const MACOS_ALLOCATOR_COVERAGE: &str = "malloc_zone_statistics with a null zone reports all registered malloc zones. Rust System and some V8 allocations can overlap. Allocations outside malloc zones, including direct VM and GPU/driver allocations, are excluded. Do not add these values to RSS or other allocator counters.";
+
+#[cfg(any(test, target_os = "macos"))]
+impl MacosAllocatorStats {
+    fn to_json(self) -> serde_json::Value {
+        serde_json::json!({
+            "source": MACOS_ALLOCATOR_SOURCE,
+            "coverage": MACOS_ALLOCATOR_COVERAGE,
+            "malloc_zone_in_use_bytes": self.in_use_bytes,
+            "malloc_zone_allocated_bytes": self.allocated_bytes,
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_native_allocator_sample() -> Option<serde_json::Value> {
+    // SAFETY: `malloc_statistics_t` is a plain C output struct, and zeroing it
+    // initializes every field before the system function writes its values.
+    let mut stats: libc::malloc_statistics_t = unsafe { std::mem::zeroed() };
+    // SAFETY: a null zone requests the supported aggregate across all registered
+    // malloc zones, and `stats` is a valid writable output structure.
+    unsafe { libc::malloc_zone_statistics(std::ptr::null_mut(), &mut stats) };
+    Some(
+        MacosAllocatorStats {
+            in_use_bytes: stats.size_in_use as u64,
+            allocated_bytes: stats.size_allocated as u64,
+        }
+        .to_json(),
     )
 }
 
@@ -958,12 +1289,39 @@ pub fn parse_n(n: &str) -> Result<usize, String> {
     match n {
         "1" => Ok(1),
         "10" => Ok(10),
+        "11" => Ok(11),
+        "12" => Ok(12),
+        "13" => Ok(13),
+        "14" => Ok(14),
+        "15" => Ok(15),
         "16" => Ok(16),
         "32" => Ok(32),
         "50" => Ok(50),
         "128" => Ok(128),
-        _ => Err("BOT_MEMORY_N must be 1, 10, 16, 32, 50, or 128".into()),
+        _ => Err("BOT_MEMORY_N must be 1, 10 through 16, 32, 50, or 128".into()),
     }
+}
+
+fn parse_raster_plan(value: &str, n: usize) -> Result<Vec<vault::RasterMode>, String> {
+    let mut plan = Vec::with_capacity(n);
+    for entry in value.split(',') {
+        if plan.len() == n {
+            return Err(format!(
+                "BOT_MEMORY_RASTER_PLAN must contain exactly {n} entries"
+            ));
+        }
+        plan.push(match entry {
+            "cpu" => vault::RasterMode::Cpu,
+            "gpu" => vault::RasterMode::Gpu,
+            _ => return Err("BOT_MEMORY_RASTER_PLAN entries must be cpu or gpu".into()),
+        });
+    }
+    if plan.len() != n {
+        return Err(format!(
+            "BOT_MEMORY_RASTER_PLAN must contain exactly {n} entries"
+        ));
+    }
+    Ok(plan)
 }
 
 /// Requested panel render cell. Logged as requested metadata, not observed GPU proof.
@@ -1051,6 +1409,8 @@ pub struct Sample {
     pub v8_used_bytes: Option<u64>,
     pub v8_total_bytes: Option<u64>,
     pub gpu_tracked_bytes: Option<u64>,
+    /// Native allocator counters; null when the platform has no supported sampler.
+    pub native_allocator: Option<serde_json::Value>,
 }
 
 impl Sample {
@@ -1074,6 +1434,7 @@ impl Sample {
             "v8_used_bytes": self.v8_used_bytes,
             "v8_total_bytes": self.v8_total_bytes,
             "gpu_tracked_bytes": self.gpu_tracked_bytes,
+            "native_allocator": self.native_allocator,
         })
     }
 }
@@ -2298,6 +2659,8 @@ pub struct Run {
     pub single_renderer: bool,
     /// Requested panel draw/focus cell; TUI leaves this at [`RenderPolicy::RotatingAll`].
     pub render_policy: RenderPolicy,
+    /// Explicit measurement-only slot plans, fixed before any worker starts.
+    raster_plan: Option<Vec<vault::RasterMode>>,
     diagnostic_output: Option<std::fs::File>,
     qualification_output: std::fs::File,
     /// Which slots have ever been ready; a fleet failure names the rest.
@@ -2407,6 +2770,13 @@ impl Run {
         clear_frame_delivery();
         // Fail closed on panel-only / conflicting flags before minting vaults.
         let render_policy = parse_render_policy(frontend)?;
+        let raster_plan = match std::env::var("BOT_MEMORY_RASTER_PLAN") {
+            Ok(value) => Some(parse_raster_plan(&value, config.n)?),
+            Err(std::env::VarError::NotPresent) => None,
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err("BOT_MEMORY_RASTER_PLAN must be valid UTF-8".into());
+            }
+        };
         let single_renderer = std::env::var("BOT_MEMORY_SINGLE_RENDERER").as_deref() == Ok("1");
         let sustain = std::env::var("BOT_MEMORY_SUSTAIN").as_deref() == Ok("1");
         let requested_scenario =
@@ -2490,6 +2860,9 @@ impl Run {
                     settings.raster = vault::RasterMode::Gpu;
                 }
                 _ => {}
+            }
+            if let Some(plan) = &raster_plan {
+                settings.raster = plan[i];
             }
             changes.push(VaultChange::Upsert(Profile {
                 username: name.clone(),
@@ -2662,6 +3035,7 @@ impl Run {
             qualification_output,
             single_renderer,
             render_policy,
+            raster_plan,
             ready_latch,
             game_data: None,
             #[cfg(feature = "memory-profile")]
@@ -2869,6 +3243,12 @@ impl Run {
             self.config.n,
             now,
         );
+    }
+
+    /// Next benchmark poll for a frontend without a continuous redraw loop.
+    /// Reuse the sampling cadence, and never return an already-past deadline.
+    pub fn next_poll_deadline(&self, now: Instant) -> Instant {
+        (self.last_sample.unwrap_or(now) + SAMPLE_INTERVAL).max(now)
     }
 
     fn q4_scripts_are(&self, play: &Play, expected: script::RunState) -> bool {
@@ -3153,7 +3533,21 @@ impl Run {
     /// failure is recorded per slot before it is returned, because both
     /// frontends exit on it.
     pub fn poll(&mut self, play: &Play) -> Result<bool, String> {
-        let result = self.poll_inner(play);
+        let result = self.poll_inner(play, None);
+        if let Err(error) = &result {
+            self.record_failure(play, error);
+        }
+        result
+    }
+
+    /// Sample the headed owner's real mailboxes only when a benchmark row is due.
+    #[cfg(feature = "render-diagnostics")]
+    pub fn poll_with_render_samples(
+        &mut self,
+        play: &Play,
+        mut sample: impl FnMut(&str) -> Option<serde_json::Value>,
+    ) -> Result<bool, String> {
+        let result = self.poll_inner(play, Some(&mut sample));
         if let Err(error) = &result {
             self.record_failure(play, error);
         }
@@ -3167,7 +3561,11 @@ impl Run {
         self.config.teardown = Duration::ZERO;
     }
 
-    fn poll_inner(&mut self, play: &Play) -> Result<bool, String> {
+    fn poll_inner(
+        &mut self,
+        play: &Play,
+        mut render_sample: Option<&mut RenderHeadSample<'_>>,
+    ) -> Result<bool, String> {
         let now = Instant::now();
         let sample_due = self
             .last_sample
@@ -3545,6 +3943,7 @@ impl Run {
                 v8_used_bytes: (live == sampled).then(|| sum("v8_used_bytes")),
                 v8_total_bytes: (live == sampled).then(|| sum("v8_total_bytes")),
                 gpu_tracked_bytes: Some(gpu.buffers + gpu.textures),
+                native_allocator: native_allocator_sample(),
             };
             let mut value = sample.to_json();
             if let Some(arm) = self.q4_frame_arm {
@@ -3594,6 +3993,9 @@ impl Run {
                 value["feature_not_used"] = (luau_runs == 0).into();
                 value["luau_used_bytes"] = luau_used.into();
             }
+            if let Some(plan) = &self.raster_plan {
+                value["requested_raster_plan"] = serde_json::json!(plan);
+            }
             value["contention_qualification"] = (self.config.n > 1
                 && matches!(
                     self.scenario_name.as_deref(),
@@ -3641,6 +4043,37 @@ impl Run {
             value["gpu_buffer_bytes"] = gpu.buffers.into();
             value["gpu_texture_bytes"] = gpu.textures.into();
             value["gpu_peak_tracked_bytes"] = gpu.peak.into();
+            #[cfg(feature = "render-diagnostics")]
+            {
+                let render = host::render_head::workspace_stats();
+                value["render_service"] = serde_json::json!({
+                    "pump_calls": render.pump_calls(),
+                    "max_actual_pump_interval_ns": render.max_pump_interval().as_nanos(),
+                    "pump_interval_scope": "process lifetime",
+                    "scene_leases": render.leased(),
+                    "busy": render.busy(),
+                    "fault_totals": render.faults().totals(),
+                    "client_test_controls_compiled": client::render::backend::render_test_hooks_compiled(),
+                    "drawing_instrumentation_compiled": client::render::backend::draw_memory_profile_compiled(),
+                    "calibration_inputs": crate::render_calibration::configured_inputs(),
+                    "calibration_static_bytes": crate::render_calibration::static_storage_bytes(),
+                });
+                let readback = client::render::backend::readback::readback_stats();
+                value["render_readback"] = serde_json::json!({
+                    "submitted": readback.submitted(),
+                    "completed": readback.completed(),
+                    "max_submit_to_completion_ns": readback.max_submit_to_completion().as_nanos(),
+                    "maxima_scope": "process lifetime; successful readbacks only",
+                    "diagnostic_static_bytes": client::render::backend::readback::diagnostic_storage_bytes(),
+                });
+            }
+            if let Some(sample) = render_sample.as_mut() {
+                value["render_heads"] = self
+                    .names
+                    .iter()
+                    .map(|name| serde_json::json!({"name": name, "head": sample(name)}))
+                    .collect();
+            }
             value["v8_live_isolates"] = live.into();
             value["v8_sampled_isolates"] = sampled.into();
             let now_ms = std::time::SystemTime::now()
@@ -4503,6 +4936,21 @@ export default class Thiever extends LoopingBot {
     }
 
     #[test]
+    fn benchmark_poll_deadline_advances_without_continuous_ui_frames() {
+        let _lock = ENV_LOCK.lock().unwrap();
+        let mut run = Run::prepare_unseeded(unit_config(1, Workload::Idle), "unit").unwrap();
+        let now = Instant::now();
+        assert_eq!(run.next_poll_deadline(now), now + SAMPLE_INTERVAL);
+        run.last_sample = Some(now - Duration::from_millis(100));
+        assert_eq!(
+            run.next_poll_deadline(now),
+            now + Duration::from_millis(900)
+        );
+        run.last_sample = Some(now - Duration::from_secs(2));
+        assert_eq!(run.next_poll_deadline(now), now);
+    }
+
+    #[test]
     #[cfg(any(unix, windows))]
     fn process_cpu_time_is_available_and_monotonic() {
         let before = process_cpu_seconds().expect("process cpu sample");
@@ -4557,7 +5005,7 @@ export default class Thiever extends LoopingBot {
 
     #[test]
     fn parse_n_accepts_campaign_and_legacy_sizes() {
-        for n in [1usize, 10, 16, 32, 50, 128] {
+        for n in [1usize, 10, 11, 12, 13, 14, 15, 16, 32, 50, 128] {
             assert_eq!(parse_n(&n.to_string()).unwrap(), n);
         }
     }
@@ -4567,6 +5015,64 @@ export default class Thiever extends LoopingBot {
         for s in ["0", "2", "49", "51", "", "-1"] {
             assert!(parse_n(s).is_err(), "expected err for {s:?}");
         }
+    }
+
+    #[test]
+    fn raster_plan_accepts_only_exact_cpu_gpu_compositions() {
+        use vault::RasterMode::{Cpu, Gpu};
+        assert_eq!(
+            parse_raster_plan("gpu,cpu,cpu", 3).unwrap(),
+            [Gpu, Cpu, Cpu]
+        );
+        assert_eq!(parse_raster_plan("cpu", 1).unwrap(), [Cpu]);
+        for (value, n) in [
+            ("", 1),
+            ("cpu", 2),
+            ("cpu,gpu", 1),
+            ("cpu,", 2),
+            ("Cpu,gpu", 2),
+            ("cpu, gpu", 2),
+            ("off", 1),
+        ] {
+            assert!(parse_raster_plan(value, n).is_err(), "{value:?}, n={n}");
+        }
+    }
+
+    #[test]
+    fn raster_composition_is_persisted_and_reported_before_warmup() {
+        let _lock = ENV_LOCK.lock().unwrap();
+        let _env = clear_phase_env();
+        let _plan_env = EnvGuard::clear(&["BOT_MEMORY_RASTER_PLAN"]);
+        std::env::set_var("BOT_MEMORY_RASTER_PLAN", "gpu,cpu,cpu");
+        let mut run = Run::prepare_unseeded(unit_config(3, Workload::Idle), "panel").unwrap();
+        let dir = run.vault.parent().unwrap().to_owned();
+        let vault = vault::Vault::unlock(&run.vault, &run.pass).unwrap();
+        for (name, expected) in run.names.iter().zip([
+            vault::RasterMode::Gpu,
+            vault::RasterMode::Cpu,
+            vault::RasterMode::Cpu,
+        ]) {
+            assert_eq!(vault.get(name).unwrap().settings.raster, expected);
+        }
+        assert!(run.all_ingame.is_none());
+        assert!(run.qualification_complete.is_none());
+        assert!(run.observing.is_none());
+
+        run.poll(&empty_play()).unwrap();
+        let samples = std::fs::read_to_string(dir.join("samples.jsonl")).unwrap();
+        let row: serde_json::Value = serde_json::from_str(samples.lines().next().unwrap()).unwrap();
+        assert_eq!(row["phase"], "seed");
+        assert_eq!(
+            row["requested_raster_plan"],
+            serde_json::json!(["gpu", "cpu", "cpu"])
+        );
+        assert!(
+            row.get("render_heads").is_none(),
+            "requested composition must not invent observed heads"
+        );
+        drop(run);
+        drop(vault);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn clear_render_env() -> EnvGuard {
@@ -4820,6 +5326,180 @@ export default class Thiever extends LoopingBot {
         assert_eq!(cfg.teardown.as_secs(), 60);
     }
 
+    const GLIBC_MALLOC_INFO_TWO_ARENAS: &str = r#"
+<malloc version="1">
+<heap nr="0">
+<sizes>
+</sizes>
+<total type="fast" count="2" size="32"/>
+<total type="rest" count="1" size="68"/>
+<system type="current" size="256"/>
+<system type="max" size="256"/>
+<aspace type="total" size="4096"/>
+<aspace type="mprotect" size="256"/>
+</heap>
+<heap nr="1">
+<sizes>
+</sizes>
+<total type="fast" count="3" size="48"/>
+<total type="rest" count="1" size="80"/>
+<system type="current" size="512"/>
+<system type="max" size="512"/>
+<aspace type="total" size="8192"/>
+<aspace type="mprotect" size="512"/>
+</heap>
+<total type="fast" count="5" size="80"/>
+<total type="rest" count="2" size="148"/>
+<total type="mmap" count="7" size="700"/>
+<system type="current" size="768"/>
+<system type="max" size="768"/>
+<aspace type="total" size="12288"/>
+<aspace type="mprotect" size="768"/>
+</malloc>
+"#;
+
+    #[test]
+    fn glibc_malloc_info_sums_every_arena_and_keeps_mmap_separate() {
+        let stats =
+            parse_glibc_malloc_info(GLIBC_MALLOC_INFO_TWO_ARENAS).expect("valid malloc_info");
+        assert_eq!(
+            stats,
+            GlibcAllocatorStats {
+                arena_count: 2,
+                arena_in_use_bytes: 540,
+                arena_free_bytes: 228,
+                fastbin_free_bytes: Some(80),
+                arena_system_bytes: 768,
+                arena_aspace_total_bytes: 12_288,
+                arena_aspace_mprotect_bytes: 768,
+                mmap_bytes: 700,
+                mmap_regions: 7,
+            }
+        );
+
+        let receipt = stats.to_json();
+        assert_eq!(receipt["source"], GLIBC_ALLOCATOR_SOURCE);
+        assert!(receipt["coverage"]
+            .as_str()
+            .expect("coverage text")
+            .contains("All glibc arenas"));
+        assert_eq!(receipt["glibc_arena_in_use_bytes"], 540);
+        assert_eq!(receipt["glibc_arena_free_bytes"], 228);
+        assert_eq!(receipt["glibc_fastbin_free_bytes"], 80);
+        assert_eq!(receipt["glibc_arena_system_bytes"], 768);
+        assert_eq!(receipt["glibc_arena_aspace_total_bytes"], 12_288);
+        assert_eq!(receipt["glibc_mmap_bytes"], 700);
+        assert_eq!(receipt["glibc_mmap_regions"], 7);
+        assert!(receipt.get("rss_bytes").is_none());
+        assert!(receipt.get("rust_allocated_bytes").is_none());
+        assert!(receipt.get("total_bytes").is_none());
+    }
+
+    #[test]
+    fn glibc_malloc_info_accepts_the_complete_no_fastbins_schema() {
+        let mut xml = String::with_capacity(GLIBC_MALLOC_INFO_TWO_ARENAS.len());
+        for line in GLIBC_MALLOC_INFO_TWO_ARENAS
+            .lines()
+            .filter(|line| !line.contains("<total type=\"fast\""))
+        {
+            xml.push_str(line);
+            xml.push('\n');
+        }
+        let stats = parse_glibc_malloc_info(&xml).expect("complete no-fastbins malloc_info");
+        assert_eq!(stats.arena_count, 2);
+        assert_eq!(stats.arena_free_bytes, 148);
+        assert_eq!(stats.fastbin_free_bytes, None);
+        assert_eq!(stats.arena_in_use_bytes, 620);
+        assert_eq!(stats.mmap_bytes, 700);
+        assert_eq!(stats.mmap_regions, 7);
+        assert!(stats.to_json()["glibc_fastbin_free_bytes"].is_null());
+    }
+
+    #[test]
+    fn glibc_malloc_info_rejects_missing_or_inconsistent_totals() {
+        let missing_mmap = GLIBC_MALLOC_INFO_TWO_ARENAS
+            .replace("<total type=\"mmap\" count=\"7\" size=\"700\"/>", "");
+        assert!(parse_glibc_malloc_info(&missing_mmap).is_none());
+
+        let missing_root_fast = GLIBC_MALLOC_INFO_TWO_ARENAS
+            .replace("<total type=\"fast\" count=\"5\" size=\"80\"/>", "");
+        assert!(parse_glibc_malloc_info(&missing_root_fast).is_none());
+
+        let missing_heap_fast = GLIBC_MALLOC_INFO_TWO_ARENAS.replacen(
+            "<total type=\"fast\"",
+            "<total type=\"unexpected-fast\"",
+            1,
+        );
+        assert!(parse_glibc_malloc_info(&missing_heap_fast).is_none());
+
+        let free_exceeds_system = GLIBC_MALLOC_INFO_TWO_ARENAS.replace(
+            "<system type=\"current\" size=\"768\"/>",
+            "<system type=\"current\" size=\"100\"/>",
+        );
+        assert!(parse_glibc_malloc_info(&free_exceeds_system).is_none());
+    }
+
+    #[test]
+    fn macos_allocator_serialization_labels_zone_scope() {
+        let receipt = MacosAllocatorStats {
+            in_use_bytes: 123,
+            allocated_bytes: 456,
+        }
+        .to_json();
+        assert_eq!(receipt["source"], MACOS_ALLOCATOR_SOURCE);
+        assert!(receipt["coverage"]
+            .as_str()
+            .expect("coverage text")
+            .contains("all registered malloc zones"));
+        assert_eq!(receipt["malloc_zone_in_use_bytes"], 123);
+        assert_eq!(receipt["malloc_zone_allocated_bytes"], 456);
+        assert!(receipt.get("glibc_mmap_bytes").is_none());
+    }
+
+    #[test]
+    fn macos_allocator_sampler_calls_native_sampler() {
+        #[cfg(target_os = "macos")]
+        {
+            let sample = macos_native_allocator_sample().expect("macOS allocator sample");
+            assert_eq!(sample["source"], MACOS_ALLOCATOR_SOURCE);
+            assert!(sample["malloc_zone_in_use_bytes"].as_u64().is_some());
+            assert!(sample["malloc_zone_allocated_bytes"].as_u64().is_some());
+        }
+        #[cfg(not(target_os = "macos"))]
+        eprintln!("SKIP: the macOS allocator sampler requires macOS");
+    }
+
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    fn glibc_sampler_observes_a_retained_native_allocation() {
+        const REQUEST_BYTES: usize = 1024 * 1024;
+        // SAFETY: malloc returns storage suitable for arbitrary byte writes;
+        // it is freed exactly once after the sample.
+        let allocation = unsafe { libc::malloc(REQUEST_BYTES) };
+        assert!(!allocation.is_null(), "native allocation failed");
+        // SAFETY: the retained block is REQUEST_BYTES long.
+        unsafe { std::ptr::write_bytes(allocation.cast::<u8>(), 0xa5, REQUEST_BYTES) };
+
+        let receipt = native_allocator_sample().expect("glibc allocator sample");
+        assert_eq!(receipt["source"], GLIBC_ALLOCATOR_SOURCE);
+        let arena_in_use = receipt["glibc_arena_in_use_bytes"]
+            .as_u64()
+            .expect("arena-in-use value");
+        let mmap_bytes = receipt["glibc_mmap_bytes"].as_u64().expect("mmap value");
+        assert!(
+            arena_in_use + mmap_bytes >= REQUEST_BYTES as u64,
+            "retained allocation should be represented in arena or mmap bytes"
+        );
+        assert!(receipt["glibc_arena_count"].as_u64().unwrap() > 0);
+        assert!(
+            receipt["glibc_arena_system_bytes"].as_u64().unwrap()
+                >= receipt["glibc_arena_free_bytes"].as_u64().unwrap()
+        );
+
+        // SAFETY: allocation is the live pointer returned by malloc above.
+        unsafe { libc::free(allocation) };
+    }
+
     #[test]
     fn sample_json_has_sibling_metric_fields_not_one_sum() {
         let sample = Sample {
@@ -4840,6 +5520,20 @@ export default class Thiever extends LoopingBot {
             v8_used_bytes: Some(50),
             v8_total_bytes: Some(60),
             gpu_tracked_bytes: Some(70),
+            native_allocator: Some(
+                GlibcAllocatorStats {
+                    arena_count: 2,
+                    arena_in_use_bytes: 540,
+                    arena_free_bytes: 228,
+                    fastbin_free_bytes: Some(80),
+                    arena_system_bytes: 768,
+                    arena_aspace_total_bytes: 12_288,
+                    arena_aspace_mprotect_bytes: 768,
+                    mmap_bytes: 700,
+                    mmap_regions: 7,
+                }
+                .to_json(),
+            ),
         };
         let v = sample.to_json();
         let obj = v.as_object().expect("object");
@@ -4861,9 +5555,11 @@ export default class Thiever extends LoopingBot {
             "v8_used_bytes",
             "v8_total_bytes",
             "gpu_tracked_bytes",
+            "native_allocator",
         ] {
             assert!(obj.contains_key(key), "missing sibling field {key}");
         }
+        assert_eq!(obj["native_allocator"]["glibc_arena_in_use_bytes"], 540);
         // Not one summed byte count: the distinct metric keys stay separate.
         assert!(obj.get("total_bytes").is_none());
         assert!(obj.get("bytes").is_none());
@@ -4897,6 +5593,7 @@ export default class Thiever extends LoopingBot {
             v8_used_bytes: None,
             v8_total_bytes: None,
             gpu_tracked_bytes: None,
+            native_allocator: None,
         };
         let v = sample.to_json();
         let obj = v.as_object().expect("object");
@@ -4911,6 +5608,7 @@ export default class Thiever extends LoopingBot {
             "v8_used_bytes",
             "v8_total_bytes",
             "gpu_tracked_bytes",
+            "native_allocator",
         ] {
             assert!(obj.get(key).unwrap().is_null(), "{key} should be null");
         }

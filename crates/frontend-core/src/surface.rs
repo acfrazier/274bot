@@ -8,7 +8,7 @@ use vault::Profile;
 
 /// The per-slot frame mailbox and input channel the panel exchanges with
 /// each slot every frame (named re-exports by ruling D1).
-pub use host::{FrameBuf, SlotInput};
+pub use host::{FrameBuf, FrameStamp, PresentedFrame, SlotInput};
 
 /// One operator input event for a slot's client, in applet coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -252,6 +252,19 @@ pub fn map_image_to_applet(
     host::map_image_to_applet(local_x, local_y, image_w, image_h)
 }
 
+/// Initialize shared client resources under the process render budget.
+/// Ordinary, unconfigured rendering runs the same action without a scope.
+pub fn with_process_render_budget<T>(action: impl FnOnce() -> T) -> T {
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+    {
+        host::render_head::with_process_render_budget(action)
+    }
+    #[cfg(not(any(feature = "render-diagnostics", feature = "render-test-hooks")))]
+    {
+        action()
+    }
+}
+
 /// Run the process render pump at `now` and return when it next needs to
 /// run. The headed front end calls it on every loop turn and wakes by the
 /// returned instant, so a render grant whose head stopped consuming expires
@@ -259,6 +272,25 @@ pub fn map_image_to_applet(
 /// thread.
 pub fn pump_render(now: std::time::Instant) -> Option<std::time::Instant> {
     host::render_head::pump(now).map(|deadline| deadline.instant())
+}
+
+/// Snapshot the host render workspace and its persistent fault state.
+///
+/// Front ends use this bridge for operator-visible render health without
+/// depending on host internals.
+pub fn render_workspace_stats() -> host::render_head::WorkspaceStats {
+    host::render_head::workspace_stats()
+}
+
+/// Acknowledge one displayed render-fault incident by its sequence.
+pub fn acknowledge_render_fault(sequence: u64) -> Result<(), host::render::RenderError> {
+    host::render_head::acknowledge_fault(sequence)
+}
+
+/// Whether fair rendering was explicitly enabled by calibration or test hooks.
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+pub fn render_fair_enabled() -> bool {
+    host::render_head::fair_enabled()
 }
 
 impl InputEv {

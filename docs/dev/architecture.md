@@ -329,6 +329,8 @@ unchanged manifest; compression does not change selected-content identities.
 | `lib.rs` | slot pump and crate facade | one OS thread per slot |
 | `render.rs` | neutral render reservation protocol (D12, §23 §2) | metadata only; no render thread; one process instance, owned by `render_head.rs` |
 | `render_head.rs` | per-slot render heads over the process `RenderService` (T4.2 wrap) | `HeadLease` per drawing slot; GPU scene submissions under a `FrameLease` through the client's scene-workspace hook, CPU heads take none; the client's `GPU_SCENE_LOCK` wait is retained until T4.4 |
+| `render_head/fair.rs` | opt-in fair-render admission and head samples | explicit calibration under `render-diagnostics`, or deterministic `render-test-hooks` fixtures; one consume per scene paint, retained Busy overlays, target slot wakes, and release before overlays |
+| `draw_memory_case.rs` | memory-only comparator paint input and observations | fixed-storage diagnostics shared by the two source revisions; never enabled in timing builds |
 | `slot.rs` | per-slot drain pump | gens diff, tick synthesis, dirty families |
 | `slot_io.rs` | frame and input channels | mailbox (accepts only its attached head's frames), input, park and wake |
 | `login_queue.rs` | login FIFO and backoff | production rate limits |
@@ -345,7 +347,241 @@ dynamic draw-sprite list only on first use and releases it during draw-off
 cleanup. Attach reconstructs a head over the same Client and connection.
 Ground stamps and simulation observation generations remain on the world.
 An attached head still preserves its last 3D scene while `scene_state == 1`.
-The synchronous GPU workspace wait remains a T4.4 limitation.
+Normal builds retain the synchronous GPU workspace wait and the 100 ms wrap
+grant lifetime until final qualification. An explicit diagnostic calibration
+can activate nonwaiting admission without changing those production defaults.
+Deterministic clock, paint and GPU failure controls remain test-hook-only.
+The independent pump reports consumed overruns without reclaiming an active
+workspace. Frontend-core forwards bounded fault snapshots and selected-incident
+acknowledgements to the panel.
+M3 calibration requires `M3_FAIR_PROBE=1`, explicit grant-lifetime and
+scene-quantum inputs, thirteen byte ceilings, and a retained-present resource
+cap. It labels every receipt PROVISIONAL. A timing build rejects render test
+controls and drawing allocator instrumentation, including client features
+enabled through dependency unification.
+Head samples separate grant publication, notification, actual slot-tick wake,
+and consume times. An unobserved wake is not fabricated. Each stage retains
+its independent maximum between polls. Samples also record cumulative skipped
+due opportunities separately from the current skip streak.
+M3 reports actual simulation cycles, consumer turns, head paints and GPU scene
+consumes separately. Pump maxima retain nanosecond precision without a
+histogram ceiling. Churn samples record the selected head and full-rate set.
+`M3_BACKEND=mixed` takes an explicit `M3_CPU_HEADS` count. `M3_FOCUS_INDEX`
+selects either backend's focused head without changing simulation cadence.
+M3 and hook-free panel timing share the same pre-worker calibration decoder.
+The explicit inputs are `M3_GRANT_TTL_MS`, `M3_SCENE_QUANTUM_MS`,
+`T44_RENDER_BUDGET_LIMITS_JSON`, and `T44_RETAINED_PRESENT_CAP`.
+The panel binary requires `memory-profile,render-diagnostics` and
+`T44_HEADED_REDRAW=normal` or `wait`. Its calibration rejects compiled test
+controls before any worker starts. The existing capture and recorder paths
+keep their explicit metadata and completion-deadline inputs.
+The panel initializes its injected client GPU context under that process
+budget before any head attaches. Otherwise the head correctly refuses the
+uncharged context and falls back to CPU, even if the window adapter is a GPU.
+Diagnostic and test-hook builds request the deferred startup frame on the
+first shell frame, so startup advances without user input. A production
+build requests no first-frame redraw and advances only through real
+activity. In Wait mode, an active memory benchmark adds its existing
+one-second poll deadline to the recorder deadline. These share the
+existing scalar UI work deadline; neither changes the independent
+render-pump cadence nor adds a capture job.
+Headed benchmark rows sample real mailboxes, applied focus and Play wake
+channels once per second. They retain Busy, Granted and scene-consume counts
+as separate values. Per-head counters cover the head lifetime, not just the
+observation window. Rows also identify the process calibration inputs and
+their static storage. Normal builds retain the unqualified wrap defaults.
+Readback diagnostics count real submissions and successful completions, with
+a process-lifetime submit-to-RGBA-handoff maximum. This includes asynchronous
+mapping, polling and row copy, not just CPU queue submission. Three atomic
+counters use 24 static bytes; an instrumented pending readback keeps one
+`Instant`. No diagnostic heap allocation is added.
+On successful recorder shutdown, diagnostic builds emit
+`record_disconnect_to_completion_ns` through the existing host log. The
+supervisor timestamps disconnect and reports only after the writer has
+finished and any encoder child has exited. This includes its poll granularity
+and does not block the UI. Capture qualification retains the session log
+through finalization; its final timing sample occurs after memory observation.
+
+The slice-4 fixture keeps one 684,032-byte clean CPU scene per drawing CPU
+head after its first successful live scene. Loading restores that storage and
+redraws current overlays through the retained camera. Title invalidates scene
+proof without reallocating the clean image. The GPU's embedded CPU helper
+never owns a clean CPU scene. State zero keeps the existing backend difference:
+GPU clears its scene; CPU can retain old framebuffer pixels. Both report no
+valid scene.
+On a bounded CPU scene or nav-input failure, the backend restores the clean
+scene (or PendingScene), draws current overlays and chrome, and publishes
+the complete pixels. The renderer forwards the typed fault by value through
+the head's `FramePaintStatus` into the mailbox's `render_fault` field.
+Only an incomplete output is `Refused`; a recovered image is usable.
+Without explicit process configuration, the head never sets this recovery metadata.
+The headed fixture can apply loading and crosshair appear/move/remove inputs
+for one paint. Its scope restores scene and crosshair state before simulation
+resumes, including on unwind.
+
+Budget scopes require explicit calibration or fixture inputs until qualification.
+`RenderBudget::new` and its thread-bound scope are available in every build;
+there is no feature-disabled budget implementation or constructor alias.
+Growing scene, model, nav, sprite and GPU storage reserves its byte charge before allocation,
+including old-plus-new replacement peaks and nested payloads. GPU heads share
+one process-owned scene vertex buffer, brightness uniform and scene bind group.
+Only scene submission accesses them, inside the consumed lease and GPU scene
+lock. The last GPU head releases the buffer, uniform and budget charge.
+The focused GPU head owns separate nav vertices and a target. Nav composites
+at `finish`, not into the clean retained scene. Host GPU heads also share the
+process-owned CPU capture mesh. Its guard returns before the scene lease ends.
+Transient world sprites are removed on success, resource refusal and unwind.
+Render-backed ground and dynamic sprite storage is released on draw-off;
+simulation ground stamps and persistent placements remain.
+
+The content census hashes its own harness and the concrete-crowd fixture.
+Each resource row records its compiled element alignment and numeric byte ceiling.
+The scene vertex row separates the 128 MiB retained cap from the 192 MiB
+replacement charge. These derivations do not substitute for live allocation peaks.
+
+`Renderer::render_bytes` traverses actual capacities only on request. It does
+not substitute budget counters for retained allocations. The identity- and
+sequence-checked mailbox adds its output pixels, nav inputs and render-backed
+world storage. Shared decoded stores, scene vertices and context storage are
+process rows, not per-head multipliers. `RenderBytes::head_total` excludes these
+rows. `process_total` reports them separately, for one count per process.
+Registered GPU consumer images are a separate
+logical-device domain: one 1,539,180-byte image per active or draining
+registration, zero without a registration. A held image survives later
+display paints and retirement but cannot prove a reattached head's identity.
+Diagnostic counters report actual retained allocations, copies and logical
+bytes. Their CPU encoding and queue submission durations are not GPU execution
+times. The resource permit retains its byte charge through registration
+failure and draining. Live totals require quiescent producers for an exact
+phase-boundary comparison.
+
+With `render-diagnostics`, `render_present_binding=` binds an actual consumer
+registration to its slot incarnation, head generation and registration-time
+mailbox sequence. That sequence is not a GPU present token.
+`render_present_lifetime=` records the actual registration, held token,
+later producer token, retirement, unregistration and release transitions.
+Unknown held or registered state is JSON null. A final `resource_released`
+event follows the real retained-resource permit drop; a release request alone
+does not prove that the resource drained.
+
+The same diagnostic feature emits `render_budget_sample=` for all thirteen
+real byte-budget owners after head attachment, periodically, and at head
+drop. Budget identities distinguish head-local owners and deduplicate the
+six process-shared pools. Samples contain independent atomic live, peak,
+ceiling and refusal observations, not a renderer allocation census.
+`render_budget_limit=` records actual refused requests and snapshots before
+and after the refusal counter update. Other threads can change a shared
+pool between those snapshots. A final head sample does not assert zero live
+bytes while other owners remain. Diagnostic state and output are absent
+without this feature; release scalar receipts include their real storage
+when the feature is enabled.
+
+
+The mailbox moves `PresentedFrame` output, ROI and `FrameStamp` together.
+The stamp contains the exact head, checked mailbox sequence, scene validity
+and GPU present token. Actor capture accepts that stamp and freezes its
+matching sidecar once. The selected Image item confirms the same stamp before
+the window copy can submit. A held frame N does not become N+1 when a later
+ordinary display paint completes. Fresh sidecars serialize directly from
+borrowed snapshot fields after a byte-count pass. They never build a full
+intermediate JSON Value before metadata admission.
+
+Gated plain snapshot requests also build JSON inside the metadata admission
+lock. Actor requests keep only bounded names until a stamped frame can supply
+the real snapshot. The retained run directory and both worker output paths
+count their actual capacities against that same metadata allowance. Path
+construction reserves the complete admitted capacity before copying; it does
+not grow a copied directory through `join`. The existing four-KiB UTF-8 product
+path envelope still applies even when a fixture supplies a larger aggregate
+metadata allowance. Replacing a run directory charges the old and new owners
+while they overlap; completion releases the two worker paths, not the retained
+run directory.
+
+Window shots, actor proof and journal proof share one process readback
+permit. Fixture callers provide absolute deadlines and metadata ceilings;
+unconfigured gated capture refuses rather than guessing a production timeout.
+Mapping is polled without blocking the slot or UI. Unresolved timed-out
+storage keeps the permit quarantined until completion. Bounded recorder
+frames carry pixels and one sidecar line together; the writer owns the file.
+An independent supervisor owns encoder termination and finalization. A
+quarantined writer prevents re-arming another recorder.
+Gated live exits keep submitting UI frames while polling that supervisor.
+The finalizing recorder itself keeps this exit path active after a benchmark
+retires Play; it does not depend on another benchmark or live-runner tick.
+An encoder failure or finalization timeout makes the live result fail. These
+paths never join a blocked writer on the UI thread. Gate-off exits keep their
+original synchronous finalization.
+
+Recording keeps all three outputs: `record.mp4`, `record.txt` and
+`settings.txt`. Its bounded text and path payload is at most 69,632 bytes:
+thirteen 4,096-byte line/header owners, eight 512-byte settings tracker entries,
+and three 4,096-byte output path buffers. Up to six Arc handles share those
+three path buffers; they do not own six copies. Release layout receipts report
+the fixed descriptors separately. Pixels, capture JSON and labels, the capture
+run directory, and the two still-shot writer paths are separate owners, not
+part of that recorder-only payload total.
+
+
+Completed still shots move their existing RGBA allocation, frozen JSON and
+readback permit into the process-owned evidence writer. The worker creates
+directories, streams PNG bytes, writes JSON and fsyncs both files. It publishes
+the durable result before releasing the permit. The UI polls a completion
+cell without waiting for its mutex. Recording retains that permit until its
+raw frame enters the bounded encoder queue or is destroyed on refusal.
+
+The dedicated `t44_draw_memory` target enables its process fixture before Play
+creates a head. It requires `M3_GRANT_TTL_MS`, `M3_SCENE_QUANTUM_MS` and
+`T44_RENDER_BUDGET_LIMITS_JSON`, with all thirteen fields from
+`DrawingBudgetInputs`. The content census supplies those fixture ceilings.
+The target reports release scalar layouts separately from allocator-live
+observations. It counts shared service storage once and keeps active and
+draining consumer gates in separate rows.
+The main-thread `t44_headed_live` fixture uses the normal panel runner with
+explicit process configuration. Its shared live-map cells cover Wait-mode
+painting while a real background GPU lease is held, and paint-only CPU loading
+while the normal navigation scenario runs. Peer progress counts only real
+ingame clients with a complete scene. The loading clock starts after a
+complete scene exists; it is not evidence of a natural region crossing.
+The fixture reports its own control allocation separately from renderer owners.
+
+The separate `t44_memory_case` target uses `draw-memory-case`, not
+`draw-memory-profile`. Its common fixture, host input selector and client owner
+census must be identical in the comparator and candidate. The only
+source-specific attachments call those diagnostics around the existing paint
+path. Loading changes only that paint's input; the simulation state is restored
+before the slot resumes, including during unwinding. The census reads actual
+common CPU capacities and inline layouts without retaining pixels or textures.
+It does not enumerate private backend payloads or shared GPU resources. The
+candidate-specific `t44_draw_memory` assertions remain separate.
+
+The common target emits raw JSONL samples for headless, full, focus1, loading,
+detach and reattach phases. Its allocation-only test measures the diagnostic
+control with rendering disabled. Those receipts establish diagnostic overhead;
+they do not establish the comparator A/A spread or an A/B verdict.
+
+The `focus1` phase changes the shared full-rate cadence input in both arms.
+It does not set the later pane-focus priority input.
+Native focus and fairness remain separate live proofs.
+
+Memory samples also report native allocator observations separately from RSS,
+requested Rust live bytes, V8 and logical GPU storage. Linux GNU samples use
+`malloc_info` across all arenas and direct allocator mmap allocations. Arena
+in-use includes allocator bookkeeping and can include thread-cache chunks.
+Both complete `malloc_info` forms are supported: with fastbin totals, or with
+those totals absent from every arena and the root. The optional fastbin byte
+field is JSON null when absent. Mixed or incomplete forms remain unavailable;
+missing required totals are not silently replaced with zeros.
+macOS samples use the aggregate malloc-zone statistics. Unsupported samplers
+return null. These allocator domains overlap Rust `System` and some V8
+allocations; they exclude GPU/driver allocations outside that allocator and
+must not be added to RSS or the other domains.
+
+
+A refused or nonfresh output does not replace the mailbox's completed image
+or advance its generation. A separate identity-checked frame fault reports
+failures after lease release without manufacturing an active scene lease.
+A fresh output with no resource fault clears that frame fault. A complete
+recovered CPU output advances the generation but keeps its typed fault visible.
 
 ### nav-planner
 

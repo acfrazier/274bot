@@ -1055,7 +1055,10 @@ fn frame_words(frame: FrameOutput) -> Result<(u32, u32, Vec<i32>), String> {
             let height = u32::try_from(pixmap.height).map_err(|error| error.to_string())?;
             Ok((width, height, pixmap.pixels))
         }
-        FrameOutput::Texture(texture) => Ok((texture.width, texture.height, texture.read_back())),
+        FrameOutput::Texture(texture) => {
+            Ok((texture.width(), texture.height(), texture.read_back()))
+        }
+        FrameOutput::Refused(fault) => Err(format!("arrival capture refused: {fault:?}")),
     }
 }
 
@@ -1278,13 +1281,13 @@ pub(super) fn write_capture(
                 sidecar: None,
             });
             match writer.wait(&job, evidence_writer::DEFAULT_FLUSH_WAIT) {
-                Some(outcome) if outcome.error.is_none() => (
+                Some(outcome) if outcome.error().is_none() => (
                     true,
                     json!({
                         "frame_source": "host::FrameBuf actual rendered FrameOutput",
                         "png_file": png_path.file_name().and_then(|name| name.to_str()),
-                        "width": outcome.width,
-                        "height": outcome.height,
+                        "width": outcome.width(),
+                        "height": outcome.height(),
                         "png_written": true,
                     }),
                 ),
@@ -1294,7 +1297,7 @@ pub(super) fn write_capture(
                         "frame_source": "host::FrameBuf actual rendered FrameOutput",
                         "png_file": png_path.file_name().and_then(|name| name.to_str()),
                         "png_written": false,
-                        "png_error": outcome.error.unwrap_or_else(|| "unknown".into()),
+                        "png_error": outcome.into_error().unwrap_or_else(|| "unknown".into()),
                     }),
                 ),
                 None => (

@@ -2,6 +2,8 @@
 
 mod auto_run;
 pub mod capacity;
+#[cfg(feature = "draw-memory-case")]
+pub mod draw_memory_case;
 mod input_observation;
 pub mod lock_order;
 pub use input_observation::InputLineageGuard;
@@ -47,9 +49,11 @@ pub use random::{
 };
 pub use render_head::SlotRender;
 pub use slot::{dirty_families, should_emit_tick, DirtyFamilies, DrainResult, Pump};
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+pub use slot_io::SlotWakeSnapshot;
 pub use slot_io::{
-    map_image_to_applet, wake_channel, FrameBuf, InputEv, KeyOwner, ManualMoveIntent, MouseOwner,
-    SlotInput, SlotPark, SlotWake,
+    map_image_to_applet, wake_channel, FrameBuf, FrameStamp, InputEv, KeyOwner, ManualMoveIntent,
+    MouseOwner, PresentedFrame, SlotInput, SlotPark, SlotWake,
 };
 #[cfg(feature = "journal-paint-proof")]
 pub use slot_io::{JournalPaintStamp, JournalProofFrame};
@@ -719,6 +723,12 @@ impl Host {
     where
         F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
     {
+        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+        let _render_budget_scope = if client.draw || slot.head.is_some() {
+            render_head::slot_budget_scope(slot.head.as_ref())
+        } else {
+            None
+        };
         client.set_external_reconnect_owner(true);
         client.set_hosted_title_label(Some(username));
         if let Some(inp) = input {
@@ -734,6 +744,10 @@ impl Host {
         let random_events = slot.random_events.load(Ordering::Relaxed);
         slot.settings.random_events = random_events;
         let t_loop = std::time::Instant::now();
+        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+        if let Some(head) = slot.head.as_mut() {
+            head.slot_woke(t_loop);
+        }
         slot.recover_entity_cycles(client, slot.pacing_now(t_loop));
         client.mainloop();
         if !client.ingame {
@@ -742,6 +756,10 @@ impl Host {
             }
         }
         client.advance_hosted_animations(false);
+        #[cfg(feature = "render-test-hooks")]
+        if let Some(head) = slot.head.as_ref() {
+            head.observe_client_cycle(client);
+        }
         // The hosted title's `mainloop` changes nothing it draws, so the only
         // title paint owed ahead of its cadence is the in-game → title edge:
         // it replaces the last game frame now and starts a fresh title
@@ -801,37 +819,51 @@ impl Host {
                     .as_ref()
                     .is_some_and(|head| head.backend_kind() == BackendKind::Gpu),
         );
+        let had_nav_debug_paint = client.nav_debug_paint().is_some();
         let t_obs = Instant::now();
-        #[cfg(feature = "observe-cost-profile")]
-        let busy = if performance_profile::observe_cost_profile_enabled() {
-            let mut busy = false;
-            let mut cpu_ns = None;
-            let allocations = allocation_counter::measure(|| {
-                let cpu_start = capacity::thread_cpu_time();
-                busy = observe(client, username, *run_sends, &status, &mut slot.run_policy);
-                cpu_ns = cpu_start.and_then(|start| {
-                    capacity::thread_cpu_time().map(|end| {
-                        u64::try_from(end.saturating_sub(start).as_nanos()).unwrap_or(u64::MAX)
-                    })
+        let busy = {
+            #[cfg(feature = "render-test-hooks")]
+            let _budget_scope = slot.head.as_ref().and_then(Head::budget_scope);
+            #[cfg(feature = "observe-cost-profile")]
+            let busy = if performance_profile::observe_cost_profile_enabled() {
+                let mut busy = false;
+                let mut cpu_ns = None;
+                let allocations = allocation_counter::measure(|| {
+                    let cpu_start = capacity::thread_cpu_time();
+                    busy = observe(client, username, *run_sends, &status, &mut slot.run_policy);
+                    cpu_ns = cpu_start.and_then(|start| {
+                        capacity::thread_cpu_time().map(|end| {
+                            u64::try_from(end.saturating_sub(start).as_nanos()).unwrap_or(u64::MAX)
+                        })
+                    });
                 });
-            });
-            slot.observe_cost_frames = slot.observe_cost_frames.wrapping_add(1);
-            slot.observe_cost_allocations = slot
-                .observe_cost_allocations
-                .wrapping_add(allocations.count_total);
-            slot.observe_cost_allocated_bytes = slot
-                .observe_cost_allocated_bytes
-                .wrapping_add(allocations.bytes_total);
-            if let Some(cpu_ns) = cpu_ns {
-                slot.observe_cost_cpu_ns = slot.observe_cost_cpu_ns.wrapping_add(cpu_ns);
-                slot.observe_cost_cpu_samples = slot.observe_cost_cpu_samples.wrapping_add(1);
-            }
+                slot.observe_cost_frames = slot.observe_cost_frames.wrapping_add(1);
+                slot.observe_cost_allocations = slot
+                    .observe_cost_allocations
+                    .wrapping_add(allocations.count_total);
+                slot.observe_cost_allocated_bytes = slot
+                    .observe_cost_allocated_bytes
+                    .wrapping_add(allocations.bytes_total);
+                if let Some(cpu_ns) = cpu_ns {
+                    slot.observe_cost_cpu_ns = slot.observe_cost_cpu_ns.wrapping_add(cpu_ns);
+                    slot.observe_cost_cpu_samples = slot.observe_cost_cpu_samples.wrapping_add(1);
+                }
+                busy
+            } else {
+                observe(client, username, *run_sends, &status, &mut slot.run_policy)
+            };
+            #[cfg(not(feature = "observe-cost-profile"))]
+            let busy = observe(client, username, *run_sends, &status, &mut slot.run_policy);
             busy
-        } else {
-            observe(client, username, *run_sends, &status, &mut slot.run_policy)
         };
-        #[cfg(not(feature = "observe-cost-profile"))]
-        let busy = observe(client, username, *run_sends, &status, &mut slot.run_policy);
+        let nav_paint_removed = had_nav_debug_paint && client.nav_debug_paint().is_none();
+        if nav_paint_removed {
+            if let Some(head) = slot.head.as_mut() {
+                if head.backend_kind() == BackendKind::Gpu {
+                    head.release_nav_debug_overlay();
+                }
+            }
+        }
         let observe_ns = t_obs.elapsed().as_nanos() as u64;
         slot.observe_ns = slot.observe_ns.wrapping_add(observe_ns);
         if observe_ns > slot.observe_max_ns {
@@ -882,6 +914,12 @@ impl Host {
             && slot.head.as_ref().is_some_and(|head| {
                 head.prefer_cpu() != want_cpu || head.lowmem() != client.config.lowmem
             });
+        let nav_overlay_refresh = nav_overlay_refresh_due(
+            nav_paint_removed,
+            client.draw,
+            backend_flip,
+            slot.head.as_ref().map(Head::backend_kind),
+        );
         if !client.draw || backend_flip {
             // Retire the head, then drop any GPU `FrameOutput::Texture`
             // *before* the backend: the handle's view aliases
@@ -911,7 +949,21 @@ impl Host {
         }
         slot.draw_was_on = client.draw;
         let paced_at = slot.pacing_now(t_loop);
-        let paint = if client.ingame {
+        #[cfg(feature = "render-test-hooks")]
+        let paced_at = render.map_or(paced_at, |render| render.render_now(paced_at));
+        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+        let can_scene = client.draw && client.ingame && client.scene_state == 2;
+        #[cfg(feature = "render-test-hooks")]
+        let can_scene = can_scene && !render.is_some_and(SlotRender::loading_paint);
+        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+        if let Some(head) = slot.head.as_mut() {
+            head.reconcile_scene_eligibility(
+                can_scene,
+                input.is_some_and(SlotInput::render_focused),
+                paced_at,
+            );
+        }
+        let cadence_paint = if client.ingame {
             raster_this_tick(
                 client.draw,
                 zap || full_rate,
@@ -938,6 +990,16 @@ impl Host {
                 &mut slot.raster_was_on,
             )
         };
+        let paint = nav_overlay_refresh || cadence_paint;
+        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+        let ordinary_paint = paint;
+        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+        let paint = paint
+            || (can_scene
+                && slot
+                    .head
+                    .as_ref()
+                    .is_some_and(|head| head.has_grant(paced_at)));
         let mut frame: Option<FrameOutput> = None;
         if paint {
             let t_r = std::time::Instant::now();
@@ -975,6 +1037,23 @@ impl Host {
                 }
             }
             if let Some(head) = slot.head.as_mut() {
+                #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+                {
+                    head.reconcile_scene_eligibility(
+                        can_scene,
+                        input.is_some_and(SlotInput::render_focused),
+                        paced_at,
+                    );
+                    if ordinary_paint && can_scene {
+                        if let Err(error) = head.note_due(paced_at) {
+                            host_log!(
+                                Category::Lifecycle,
+                                Level::Warn,
+                                "render due opportunity: {error}"
+                            );
+                        }
+                    }
+                }
                 // `mainredraw` is the fidelity seam: it runs the
                 // `check_minimap` render half (loading splash + minimap
                 // image) and `follow_camera` before dispatching game/title
@@ -1429,6 +1508,18 @@ fn raster_this_tick(
         *last_paint = Some(now);
     }
     due
+}
+
+/// A GPU nav overlay is retained outside the ordinary scene. Clearing its
+/// input needs one normal head paint so the clean scene replaces the old
+/// composite; CPU rendering keeps its existing cadence.
+fn nav_overlay_refresh_due(
+    nav_paint_removed: bool,
+    draw: bool,
+    backend_flip: bool,
+    backend_kind: Option<BackendKind>,
+) -> bool {
+    nav_paint_removed && draw && !backend_flip && backend_kind == Some(BackendKind::Gpu)
 }
 
 /// Per-login post-drain state: snapshot, auto-run echo, the full-rate switch,

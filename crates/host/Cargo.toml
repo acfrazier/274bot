@@ -16,6 +16,9 @@ allocation-counter = { version = "=0.8.1", optional = true }
 [features]
 render-diagnostics = ["client/render-diagnostics"]
 render-test-hooks = ["client/render-test-hooks"]
+draw-memory-profile = ["render-test-hooks", "client/draw-memory-profile"]
+# Memory-only comparator selection and common owner census; never timing.
+draw-memory-case = ["client/draw-memory-case"]
 performance-profile = []
 # Opt-in per-observe CPU/allocation diagnostics, enabled only with a fresh
 # BOT_OBSERVE_COST_OUT TSV destination.
@@ -46,6 +49,9 @@ windows-sys = { version = "0.59", features = [
 allocation-counter = "0.8.1"
 api = { path = "../api", features = ["test-support"] }
 client = { workspace = true, features = ["test-support"] }
+serde_json = "=1.0.143"
+sha2 = "=0.10.9"
+syn = { version = "=2.0.119", features = ["full", "visit", "extra-traits"] }
 tungstenite = "0.24"
 # The checked model of Guardian event ownership; the conformance tests drive
 # the real Guardian with its traces (`src/random_owner_tests.rs`).

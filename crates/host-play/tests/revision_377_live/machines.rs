@@ -869,7 +869,7 @@ fn run(case: Case) -> Result<(), String> {
         let result = writer
             .wait(&job, Duration::from_secs(30))
             .ok_or("machine capture deadline")?;
-        if let Some(error) = result.error {
+        if let Some(error) = result.into_error() {
             return Err(error);
         }
     }

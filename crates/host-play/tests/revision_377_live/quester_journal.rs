@@ -885,7 +885,7 @@ fn run_quest(q: Quest) -> Result<(), String> {
         let outcome = writer
             .wait(&job, Duration::from_secs(30))
             .ok_or("screenshot write timed out")?;
-        if let Some(e) = outcome.error {
+        if let Some(e) = outcome.into_error() {
             return Err(e);
         }
     }

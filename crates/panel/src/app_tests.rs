@@ -10,10 +10,11 @@ use super::{
     clamp_hop_label_px, debug_caption, drive_startup, edit_parameters_enabled, finish_panel_run,
     game_window_flags, hold_script_terminal_shot, live_exit_code, live_null_tick, live_script_tick,
     live_stress_tick, loading_text, login_logout_row, logout_enabled, manual_shot_label,
-    parse_args, parse_live_args, request_clean_stop_capture, request_native_failure_capture,
-    runner_config, script_failure_scenario, startup_progress, status_value_visible, Boot, LiveBoot,
-    LiveHarness, LiveNull, LiveScript, LiveStress, PanelState, ProgressPhase, RunMode, ShotStatus,
-    SoakCapture, StartupPreparation, BASE_WINDOW_H, BASE_WINDOW_W, LIVE_USAGE, TERMINAL_SHOT_DRAIN,
+    parse_args, parse_live_args, render_fault_banner_with, render_fixture_config,
+    request_clean_stop_capture, request_native_failure_capture, runner_config,
+    script_failure_scenario, startup_progress, status_value_visible, Boot, LiveBoot, LiveHarness,
+    LiveNull, LiveScript, LiveStress, PanelState, ProgressPhase, RunMode, ShotStatus, SoakCapture,
+    StartupPreparation, BASE_WINDOW_H, BASE_WINDOW_W, LIVE_USAGE, RAIL_W, TERMINAL_SHOT_DRAIN,
 };
 #[cfg(feature = "scenario-luau")]
 use super::{smoke_settled, SMOKE_SETTLE};
@@ -50,6 +51,27 @@ fn hydrate_panel_preferences(session: &mut crate::session::Session) {
     session.preferences.reload().unwrap();
     session.poll_panel_preferences();
     assert!(session.panel_preferences_ready());
+}
+
+#[cfg(all(feature = "render-test-hooks", unix))]
+pub(crate) fn recording_exit_with_retired_play(record: crate::headed_record::HeadedRecord) {
+    let mut state = PanelState::default();
+    assert!(!state.session.core.has_play());
+    assert!(record.is_finalizing());
+    state.record = record;
+    let mut ctx = crate::test_support::imgui_context();
+    ctx.prepare_frame(
+        dear_imgui_rs::FramePrepareOptions::new([800.0, 600.0], 1.0 / 60.0).renderer_has_textures(),
+    );
+    let _ui = ctx.frame();
+    let failure = std::sync::Mutex::new(None);
+    assert!(
+        super::frame_pumps(&mut state, &failure),
+        "a completed recorder must end the UI run after Play retirement"
+    );
+    assert!(failure.lock().unwrap().is_none());
+    assert!(!state.record.is_finalizing(), "the supervisor was joined");
+    ctx.render();
 }
 
 #[test]
@@ -1272,6 +1294,81 @@ fn boot_is_deferred_and_maps_live_modes_and_vault_pass() {
 }
 
 #[test]
+fn deferred_startup_redraw_is_limited_to_instrumented_builds() {
+    let startup = StartupPreparation::new(Some(Boot::Unlock {
+        pass: "passphrase".into(),
+    }));
+    assert!(
+        !startup.in_flight(),
+        "the first frame intentionally starts no work"
+    );
+    assert_eq!(
+        startup.needs_redraw(true),
+        cfg!(any(
+            feature = "render-diagnostics",
+            feature = "render-test-hooks"
+        )),
+        "only diagnostic or test-hook builds request a second startup frame"
+    );
+    assert!(!StartupPreparation::new(None).needs_redraw(false));
+}
+
+#[cfg(feature = "render-test-hooks")]
+#[test]
+#[ignore = "requires a real GPU"]
+fn injected_client_gpu_uses_the_process_render_budget() {
+    const CHILD: &str = "PANEL_GPU_BUDGET_FIXTURE_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "app::tests::injected_client_gpu_uses_the_process_render_budget",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .expect("run isolated shared-device budget proof");
+        assert!(
+            output.status.success(),
+            "shared-device budget fixture failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout)
+                .contains("injected client GPU charged to process budget"),
+            "the exact filter must execute the real GPU proof",
+        );
+        return;
+    }
+    host::render_head::test_hooks::configure_process(
+        host::render_head::test_hooks::ProcessFixture {
+            grant_ttl: Duration::from_millis(100),
+            quantum: Duration::from_secs(1),
+        },
+    )
+    .expect("configure the process before GPU injection");
+    let limit = 1024 * 1024 * 1024;
+    host::render_head::test_hooks::configure_render_budgets(
+        client::render::budget::RenderBudgetLimits::new(
+            limit, limit, limit, limit, limit, limit, limit, limit, limit, limit, limit, limit,
+            limit,
+        ),
+    )
+    .expect("configure explicit finite byte ceilings before context creation");
+    let (device, queue) =
+        crate::test_support::headless_gpu().expect("this proof requires a real GPU");
+    super::inject_client_gpu(&device, &queue);
+    frontend_core::surface::with_process_render_budget(|| {
+        assert!(client::render::budget::RenderBudget::current().is_some());
+        client::render::backend::gpu::GpuBackend::try_new()
+            .expect("the injected context must share its head's process budget");
+    });
+    println!("injected client GPU charged to process budget");
+}
+
+#[test]
 fn the_passphrase_is_only_ever_read_from_stdin_never_an_argument() {
     assert!(
         !parse_args(["--live", "script_rock_crab"], None)
@@ -1463,6 +1560,10 @@ fn profile_selection_retries_after_work_admission_is_full() {
     );
     assert!(state.session.profile_preparing());
     assert!(state.session.error.is_none());
+    assert!(
+        startup.needs_redraw(false),
+        "pending admission must keep startup live"
+    );
     assert!(startup_progress(&startup, generation).is_some());
 
     drop(full);
@@ -1768,6 +1869,22 @@ fn runner_config_docks_without_viewports() {
     assert!(!flags.contains(ConfigFlags::VIEWPORTS_ENABLE));
     assert!(matches!(c.redraw, RedrawMode::WaitUntil { fps } if (fps - 50.0).abs() < 0.01));
     assert_eq!(c.window_size, (BASE_WINDOW_W as f64, BASE_WINDOW_H as f64));
+}
+
+#[test]
+fn headed_recording_fixture_starts_at_rail_open_geometry() {
+    let config = render_fixture_config(RedrawMode::WaitUntil { fps: 5.0 });
+    assert_eq!(
+        config.window_size,
+        (f64::from(BASE_WINDOW_W + RAIL_W), f64::from(BASE_WINDOW_H))
+    );
+    assert!(matches!(config.redraw, RedrawMode::WaitUntil { fps } if fps == 5.0));
+    assert!(!config.restore_previous_geometry);
+    assert_eq!(
+        runner_config().window_size,
+        (f64::from(BASE_WINDOW_W), f64::from(BASE_WINDOW_H)),
+        "ordinary panel startup must not inherit fixture geometry"
+    );
 }
 
 /// The panel's OS window for the M-003 rail-fit tests: a
@@ -3716,6 +3833,102 @@ fn terminal_shot_drain_accepts_a_write_from_an_earlier_core_pending_frame() {
     assert!(live.drain_started.is_none());
 }
 
+#[cfg(feature = "render-test-hooks")]
+#[test]
+fn typed_capture_refusals_fail_terminal_pair_and_soak_drains_without_waiting() {
+    const CHILD: &str = "PANEL_CAPTURE_FIXTURE_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(
+            std::env::current_exe().expect("current panel test executable"),
+        )
+        .args([
+            "--exact",
+            "app::tests::typed_capture_refusals_fail_terminal_pair_and_soak_drains_without_waiting",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .output()
+        .expect("run isolated typed capture refusal test");
+        assert!(
+            output.status.success(),
+            "typed capture fixture child failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout)
+                .contains("typed capture fixture child completed"),
+            "the exact filter must execute the typed refusal proof",
+        );
+        return;
+    }
+    host::render_head::test_hooks::configure_process(
+        host::render_head::test_hooks::ProcessFixture {
+            grant_ttl: std::time::Duration::from_millis(20),
+            quantum: std::time::Duration::from_millis(40),
+        },
+    )
+    .expect("configure this isolated process before host initialization");
+    host::render_head::test_hooks::with_process_render_budget(|| ());
+    let label = "typed-refusal";
+    let refusal = crate::window::CaptureError::Expired;
+    let mut shots = crate::window::ShotState::default();
+    shots
+        .configure_capture_policy(
+            std::num::NonZeroUsize::new(4096).unwrap(),
+            std::time::Duration::from_secs(30),
+        )
+        .expect("the explicit fixture enables bounded capture status");
+    shots
+        .mark_failed_capture(label, refusal)
+        .expect("typed refusal has a bounded terminal status");
+    let status = super::pair_terminal_shot_status(&shots, &[label.to_owned()]);
+    assert_eq!(status, ShotStatus::FailedCapture(refusal));
+    let mut live = LiveScript {
+        name: "script_typed_refusal".into(),
+        passed: false,
+        failed: None,
+        last_step: None,
+        drain_started: None,
+        soak: false,
+        soak_until: None,
+        announced_pass: false,
+        native_failure_capture_requested: false,
+        clean_stop_capture_requested: false,
+        core_deadline: None,
+        soak_capture: SoakCapture::NotNeeded,
+    };
+    let error = super::hold_terminal_shot(&mut live, Some(label), &status)
+        .expect_err("typed capture refusal must fail before the drain timeout");
+    assert!(error.contains(&refusal.to_string()), "{error}");
+    assert!(live.drain_started.is_none());
+    assert!(!live.passed);
+
+    let session = crate::session::Session::new();
+    let shots = std::sync::Mutex::new(shots);
+    for final_capture in [false, true] {
+        live.soak_capture = if final_capture {
+            SoakCapture::Final {
+                label: label.to_owned(),
+                started: None,
+            }
+        } else {
+            SoakCapture::PostPass {
+                label: label.to_owned(),
+                started: None,
+            }
+        };
+        let error = super::soak_capture_tick(&mut live, &session, &shots, None)
+            .expect_err("typed soak capture refusal must fail immediately");
+        assert!(error.contains(&refusal.to_string()), "{error}");
+        assert!(matches!(
+            live.soak_capture,
+            SoakCapture::PostPass { started: None, .. } | SoakCapture::Final { started: None, .. }
+        ));
+    }
+    println!("typed capture fixture child completed");
+}
+
 #[test]
 fn native_failure_rearms_written_shot_and_waits_for_current_capture() {
     let mut session = crate::session::Session::new();
@@ -3962,6 +4175,30 @@ fn insert_named_scene2(session: &mut crate::session::Session, name: &str, player
         .publish_test_snapshot(name, snap, nav_planner::WorldState::default());
 }
 
+#[test]
+fn accepted_actor_snapshot_json_refuses_before_copy_and_preserves_fields() {
+    let snapshot = api::snapshot::GameSnapshot::new();
+    let json = super::bounded_actor_snapshot_json("alice", &snapshot, usize::MAX)
+        .expect("borrowed snapshot serializes");
+    let legacy = super::actor_snapshot_json("alice", &snapshot).unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&json).unwrap(),
+        serde_json::from_str::<serde_json::Value>(&legacy).unwrap(),
+    );
+    let exact = super::bounded_actor_snapshot_json("alice", &snapshot, json.len())
+        .expect("exact JSON byte envelope is admitted");
+    assert_eq!(exact, json);
+    assert!(exact.capacity() <= exact.len());
+    assert_eq!(
+        super::bounded_actor_snapshot_json("alice", &snapshot, json.len() - 1),
+        Err(crate::window::CaptureError::TooLarge),
+    );
+    assert_eq!(
+        super::bounded_actor_snapshot_json(&"a".repeat(257), &snapshot, usize::MAX),
+        Err(crate::window::CaptureError::TooLarge),
+    );
+}
+
 fn sidecar_actor_and_scene(json: &str) -> (String, i64) {
     let value: serde_json::Value = serde_json::from_str(json).expect("sidecar json");
     (
@@ -3987,12 +4224,16 @@ fn pump_shots_does_not_promote_two_pair_actors_from_an_unready_buffer() {
     insert_named_scene2(&mut state.session, "bob", None);
     {
         let mut shots = state.shot_state.lock().unwrap();
-        shots.enqueue_for_actor(
-            "air-alice".into(),
-            "{\"actor\":\"alice\"}".into(),
-            "alice".into(),
-        );
-        shots.enqueue_for_actor("air-bob".into(), "{\"actor\":\"bob\"}".into(), "bob".into());
+        shots
+            .enqueue_for_actor(
+                "air-alice".into(),
+                "{\"actor\":\"alice\"}".into(),
+                "alice".into(),
+            )
+            .expect("first actor request is accepted");
+        shots
+            .enqueue_for_actor("air-bob".into(), "{\"actor\":\"bob\"}".into(), "bob".into())
+            .expect("second actor request is accepted");
     }
 
     assert_eq!(super::pump_shots(&mut state), 0);
@@ -4053,11 +4294,16 @@ fn pump_shots_does_not_promote_two_pair_actors_from_an_unready_buffer() {
 #[test]
 fn pump_shots_fails_a_missing_pair_actor_without_deadlocking() {
     let mut state = PanelState::default();
-    state.shot_state.lock().unwrap().enqueue_for_actor(
-        "air-ghost".into(),
-        "{\"actor\":\"ghost\"}".into(),
-        "ghost".into(),
-    );
+    state
+        .shot_state
+        .lock()
+        .unwrap()
+        .enqueue_for_actor(
+            "air-ghost".into(),
+            "{\"actor\":\"ghost\"}".into(),
+            "ghost".into(),
+        )
+        .expect("missing actor is diagnosed after admission");
     assert_eq!(super::pump_shots(&mut state), 0);
     let shots = state.shot_state.lock().unwrap();
     match shots.status("air-ghost") {
@@ -4084,11 +4330,16 @@ fn pump_shots_does_not_promote_a_presented_actor_that_left_scene2() {
         api::snapshot::GameSnapshot::new(),
         nav_planner::WorldState::default(),
     );
-    state.shot_state.lock().unwrap().enqueue_for_actor(
-        "air-alice".into(),
-        "{\"actor\":\"alice\",\"ingame\":true,\"scene_state\":2}".into(),
-        "alice".into(),
-    );
+    state
+        .shot_state
+        .lock()
+        .unwrap()
+        .enqueue_for_actor(
+            "air-alice".into(),
+            "{\"actor\":\"alice\",\"ingame\":true,\"scene_state\":2}".into(),
+            "alice".into(),
+        )
+        .expect("actor request is accepted before the scene readiness check");
     assert_eq!(super::pump_shots(&mut state), 0);
     let shots = state.shot_state.lock().unwrap();
     assert!(
@@ -4128,7 +4379,8 @@ fn pump_shots_does_not_serialize_sidecar_without_a_pending_actor_capture() {
         .shot_state
         .lock()
         .unwrap()
-        .enqueue("manual".into(), "{\"untagged\":true}".into());
+        .enqueue("manual".into(), "{\"untagged\":true}".into())
+        .expect("untagged request is accepted");
     let before = actor_snapshot_serialization_count();
     assert_eq!(super::pump_shots(&mut state), 0);
     assert_eq!(
@@ -4160,16 +4412,20 @@ fn pair_deadline_fails_remaining_queued_actors() {
     s.install_paired_core_watch(Some(watch));
 
     let shots = Mutex::new(crate::window::ShotState::default());
-    shots.lock().unwrap().enqueue_for_actor(
-        "nature_crafter_air-alice".into(),
-        "{}".into(),
-        "alice".into(),
-    );
-    shots.lock().unwrap().enqueue_for_actor(
-        "nature_crafter_air-bob".into(),
-        "{}".into(),
-        "bob".into(),
-    );
+    shots
+        .lock()
+        .unwrap()
+        .enqueue_for_actor(
+            "nature_crafter_air-alice".into(),
+            "{}".into(),
+            "alice".into(),
+        )
+        .expect("first pair capture is accepted");
+    shots
+        .lock()
+        .unwrap()
+        .enqueue_for_actor("nature_crafter_air-bob".into(), "{}".into(), "bob".into())
+        .expect("second pair capture is accepted");
     let mut live = LiveScript {
         name: "script_nature_crafter_air".into(),
         passed: false,
@@ -4411,6 +4667,9 @@ fn pump_shots_marks_completion_only_after_the_png_and_snapshot_pair_write() {
         .push(crate::window::ShotCapture {
             label: "gnome_chop".into(),
             snapshot_json: "{\"scene\":2}".into(),
+            paint_sequence: 0,
+            actor_stamp: None,
+            readback_permit: None,
             width: 1,
             height: 1,
             rgba: vec![0, 0, 0, 255],
@@ -5681,6 +5940,80 @@ fn capacity_warning_is_on_the_panel_banner() {
         text.contains("Run fewer bots or turn off render-all"),
         "{text:?}"
     );
+}
+
+#[test]
+fn render_fault_banner_stays_visible_until_acknowledged_and_released() {
+    let _guard = crate::test_support::imgui_context_guard();
+    let mut context = crate::test_support::imgui_context();
+    let drawn = DrawnText::default();
+    context.set_clipboard_backend(drawn.clone());
+    let acknowledged = std::cell::Cell::new(None::<u64>);
+
+    let frame = |context: &mut dear_imgui_rs::Context,
+                 active: bool,
+                 acknowledged_sequence: u64,
+                 mouse: [f32; 2],
+                 pressed: bool| {
+        context.io_mut().add_mouse_pos_event(mouse);
+        context
+            .io_mut()
+            .add_mouse_button_event(dear_imgui_rs::MouseButton::Left, pressed);
+        context.prepare_frame(
+            dear_imgui_rs::FramePrepareOptions::new([500.0, 400.0], 1.0 / 60.0)
+                .renderer_has_textures(),
+        );
+        let mut clear_bounds = [[0.0; 2]; 2];
+        {
+            let ui = context.frame();
+            ui.log_to_clipboard(0u32);
+            ui.window("render-fault")
+                .position([0.0, 0.0], dear_imgui_rs::Condition::Always)
+                .size([500.0, 400.0], dear_imgui_rs::Condition::Always)
+                .build(|| {
+                    render_fault_banner_with(
+                        ui,
+                        12,
+                        "ConsumedOverdue",
+                        active,
+                        acknowledged_sequence,
+                        |sequence| {
+                            acknowledged.set(Some(sequence));
+                            Ok(())
+                        },
+                    );
+                    clear_bounds = [ui.item_rect_min(), ui.item_rect_max()];
+                });
+            ui.log_finish();
+        }
+        context.render();
+        (drawn.0.take(), clear_bounds)
+    };
+
+    let (initial, clear_bounds) = frame(&mut context, true, 0, [-10.0, -10.0], false);
+    assert!(initial.contains("Render fault #12: ConsumedOverdue"));
+    assert!(initial.contains("consumed render workspace is still owned"));
+    assert!(initial.contains("[ Clear render fault ]"));
+
+    let clear_at = [
+        (clear_bounds[0][0] + clear_bounds[1][0]) * 0.5,
+        (clear_bounds[0][1] + clear_bounds[1][1]) * 0.5,
+    ];
+    frame(&mut context, true, 0, clear_at, false);
+    frame(&mut context, true, 0, clear_at, true);
+    frame(&mut context, true, 0, clear_at, false);
+    assert_eq!(acknowledged.get(), Some(12));
+
+    let (still_owned, _) = frame(&mut context, true, 12, [-10.0, -10.0], false);
+    assert!(still_owned.contains("Render fault #12: ConsumedOverdue"));
+    assert!(still_owned.contains("consumed render workspace is still owned"));
+    assert!(
+        !still_owned.contains("[ Clear render fault ]"),
+        "the acknowledged incident cannot be cleared while it is still active"
+    );
+
+    let (cleared, _) = frame(&mut context, false, 12, [-10.0, -10.0], false);
+    assert!(!cleared.contains("Render fault #12"));
 }
 
 /// What one frame of the Profiles window showed.

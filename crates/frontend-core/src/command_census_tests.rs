@@ -81,6 +81,10 @@ const RELEASE_BUNDLE: &str =
 
 /// Every reachable core entry point outside the by-class exclusions.
 const CORE: &[(&str, Decision)] = &[
+    (
+        "bench.rs::sample_render_head",
+        Excluded("reads render and wake counters for diagnostics; no operator decision"),
+    ),
     // fleet.rs: the session's fleet model, moved by the rows named.
     ("fleet.rs::Fleet::seed_running", Row(C::SetMultiBox(true))),
     ("fleet.rs::Fleet::add", Row(C::Load)),
@@ -246,6 +250,10 @@ const CORE: &[(&str, Decision)] = &[
     ("session/commands.rs::OperatorSession::stage_new_profile", Staged(C::CreateProfile)),
     ("session/commands.rs::OperatorSession::stage_guardian", Staged(C::SetGuardian)),
     ("session/commands.rs::OperatorSession::stage_survival", Staged(C::SetSurvival)),
+    (
+        "surface.rs::with_process_render_budget",
+        Excluded("scopes shared GPU initialization in the process render budget; no operator decision"),
+    ),
     (
         "surface.rs::SpawnProfile::set_lowmem",
         Excluded("a surface adjusts its disposable spawn copy (session-only memory override); never written back"),
@@ -490,6 +498,8 @@ const CORE: &[(&str, Decision)] = &[
     ("process.rs::shutdown_background_work", Excluded(PROCESS)),
     // bench.rs: the opt-in memory benchmark's run and records.
     ("bench.rs::BenchRun::poll", Excluded(BENCH)),
+    ("bench.rs::BenchRun::poll_with_render_samples", Excluded(BENCH)),
+    ("bench.rs::configure_render_calibration", Excluded(BENCH)),
     ("bench.rs::mark_startup", Excluded(BENCH)),
     ("bench.rs::record_adapter", Excluded(BENCH)),
     ("bench.rs::require_live_benchmark", Excluded(BENCH)),
@@ -510,6 +520,9 @@ const CORE: &[(&str, Decision)] = &[
     ("live/mod.rs::budget_s_from_env", Excluded(HARNESS)),
     ("live/mod.rs::shot_stamp_utc", Excluded(HARNESS)),
     ("live/mod.rs::create_shot_run_dir", Excluded(HARNESS)),
+    ("live/mod.rs::shot_run_dir_path", Excluded(PATH_READ)),
+    ("live/mod.rs::shot_output_paths", Excluded(PATH_READ)),
+    ("live/mod.rs::record_output_path", Excluded(PATH_READ)),
     ("live/mod.rs::write_shot", Excluded(HARNESS)),
     ("live/mod.rs::external_loader_scenario_name", Excluded(HARNESS)),
     ("live/mod.rs::CombatLogout::allows_retry", Excluded(HARNESS)),
@@ -532,6 +545,11 @@ const CORE: &[(&str, Decision)] = &[
     ("slot_view.rs::StatusBuf::refresh", Excluded(PROJECTION)),
     ("surface.rs::map_image_to_applet", Excluded(FORMAT)),
     ("surface.rs::pump_render", Excluded(PUMP)),
+    ("surface.rs::render_workspace_stats", Excluded(PROJECTION)),
+    (
+        "surface.rs::acknowledge_render_fault",
+        Excluded("presentation acknowledgement of one render-fault banner; changes no scene ownership, counters, work admission or durable state"),
+    ),
     // scripts/loadouts.rs: the loadout form's staged inputs; the loadout rows commit them.
     ("scripts/loadouts.rs::LoadoutForm::stage_selection", Staged(C::SelectLoadout)),
     (
@@ -887,6 +905,7 @@ const SURFACE: &[(&str, Decision)] = &[
     ),
     ("panel/headed_record.rs::HeadedRecord::finish", Excluded(HARNESS)),
     ("panel/qualify.rs::write_receipt_atomic", Excluded(HARNESS)),
+    ("panel/headed_record.rs::HeadedRecord::finish_legacy", Excluded(HARNESS)),
     ("panel/session.rs::Session::live_prepare_stress", Excluded(HARNESS)),
     ("panel/session.rs::Session::with_instance", Excluded(STARTUP)),
     (
