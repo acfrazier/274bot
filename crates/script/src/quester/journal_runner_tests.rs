@@ -1540,6 +1540,7 @@ fn recipe_advances_preserves_recipe_until_fresh_stage_settles() {
     step.plan = Arc::new(super::super::families::AcquirePlan {
         recipe: Arc::from("synthetic-journal"),
         steps: Arc::from(vec![super::super::families::CompiledAcquireStep {
+            incoming: None,
             id: step.id.clone(),
             advances: true,
             skip_if: Arc::clone(&step.skip_if),

@@ -451,6 +451,7 @@ impl Harness {
             skip_if: Arc::clone(&template.skip_if),
             skip_if_summary: Arc::clone(&template.skip_if_summary),
             settle: Arc::clone(&template.settle),
+            incoming: None,
             plan: Arc::new(ScriptedReader {
                 reads,
                 next: AtomicUsize::new(0),

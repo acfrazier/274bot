@@ -1,6 +1,6 @@
 //! Bank, shop, production, equipment and loadout compiled families.
 use super::{begin_approach_walk, reach, walk_step_evidence, NoArgs};
-use crate::acquire::buy::{BuyMachine, BuyRequest};
+use crate::acquire::buy::{BuyMachine, BuyRequest, PurchaseRefusal};
 use crate::acquire::run::AcquireRun;
 use crate::acquire::{AcquireOutcome, AcquirePlan, AcquireRequest, DepositSpec, OpenGate};
 use crate::combat::RaisedPrayers;
@@ -54,7 +54,7 @@ fn item(cx: &CompileContext<'_>, alias: &str) -> Result<BankItem, CompileError> 
 #[derive(Debug)]
 #[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "path-schema", serde(untagged))]
-pub(super) enum QuantityDocument {
+pub(crate) enum QuantityDocument {
     /// Fixed item quantity; values below 1 are rejected by the compiler.
     Fixed(#[cfg_attr(feature = "path-schema", schemars(range(min = 1)))] i32),
     /// Count of a declared journal flag, optionally reduced by held items.
@@ -102,7 +102,7 @@ impl<'de> serde::Deserialize<'de> for QuantityDocument {
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-pub(super) struct ProgressQuantityDocument {
+pub(crate) struct ProgressQuantityDocument {
     /// Journal flag which supplies the current item count.
     progress: ProgressCountDocument,
     /// Optional held item subtracted from the journal count.
@@ -120,8 +120,8 @@ struct ProgressCountDocument {
     flag: String,
 }
 
-#[derive(Debug)]
-pub(super) enum QuantityPlan {
+#[derive(Debug, Clone)]
+pub(crate) enum QuantityPlan {
     Fixed(i32),
     Progress {
         quest: FactKey,
@@ -142,7 +142,7 @@ impl QuantityPlan {
         self.evaluate_parts(cx.cx, cx.progress, cx.required_after)
     }
 
-    pub(super) fn evaluate_step(&self, cx: &StepContext<'_, '_>) -> Option<i32> {
+    pub(crate) fn evaluate_step(&self, cx: &StepContext<'_, '_>) -> Option<i32> {
         self.evaluate_parts(&cx.tick.cx, cx.progress, cx.required_after)
     }
 
@@ -187,7 +187,7 @@ impl QuantityPlan {
     }
 }
 
-pub(super) fn compile_quantity(
+pub(crate) fn compile_quantity(
     document: QuantityDocument,
     cx: &CompileContext<'_>,
 ) -> Result<QuantityPlan, CompileError> {
@@ -601,6 +601,11 @@ impl StepRun for BuyRun {
         {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+            Poll::Ready(Ok(receipt)) if receipt.refusal == Some(PurchaseRefusal::Space) => {
+                Poll::Ready(Err(ActionError::Blocked(Arc::from(
+                    "shop purchase refused: not enough inventory space",
+                ))))
+            }
             Poll::Ready(Ok(_)) => Poll::Ready(Ok(done(cx))),
         }
     }

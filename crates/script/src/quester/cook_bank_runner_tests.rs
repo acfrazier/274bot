@@ -34,6 +34,7 @@ struct CookFixture {
     withdrawals: usize,
     deposits: usize,
     egg_taken: bool,
+    capacity_reward: Option<&'static str>,
 }
 
 fn tile(x: i32, z: i32) -> WorldTile {
@@ -97,6 +98,7 @@ impl CookFixture {
             withdrawals: 0,
             deposits: 0,
             egg_taken: false,
+            capacity_reward: None,
         };
         let ingredients = ["egg", "bucket_milk", "pot_flour"];
         fixture.snapshot.seed_inventory(
@@ -206,6 +208,43 @@ impl CookFixture {
 
     fn drive(&mut self, tick: u64) {
         let here = self.snapshot.local_player().unwrap().player.actor.tile;
+        if self.capacity_reward.is_some() {
+            let row = self.script.selected.npc_by_config("captain_rovin").unwrap();
+            let at = WorldTile {
+                x: 3204,
+                z: 3496,
+                level: 2,
+            };
+            self.snapshot.seed_npcs(vec![api::snapshot::NpcView {
+                index: 42,
+                r#type: Some(row.id as usize),
+                name: row.display.clone(),
+                actions: vec![Some("Talk-to".into())],
+                tile: at,
+                distance: (here.x - at.x).abs().max((here.z - at.z).abs()),
+                animation: -1,
+                animation_frame: 0,
+                pose_animation: -1,
+                orientation: 0,
+                target_orientation: 0,
+                overhead_text: None,
+                spot_animation: -1,
+                spot_animation_stamp: -1,
+                health: 1,
+                total_health: 1,
+                face_entity: -1,
+                target: None,
+                moving: false,
+                running: false,
+                in_combat: false,
+                level: 1,
+                size: 1,
+                network: at,
+                x: 0,
+                z: 0,
+                yaw: 0,
+            }]);
+        }
         let egg_visible = here.level == 0 && (here.x - 3227).abs().max((here.z - 3300).abs()) <= 6;
         self.snapshot
             .seed_ground_items(if egg_visible && !self.egg_taken {
@@ -229,7 +268,11 @@ impl CookFixture {
             tick,
             &mut self.output,
             |native| {
-                assert_eq!(self.script.tick(native).unwrap(), ScriptFlow::Continue);
+                let flow = self.script.tick(native).unwrap();
+                assert!(
+                    flow == ScriptFlow::Continue
+                        || (self.capacity_reward.is_some() && flow == ScriptFlow::Complete)
+                );
             },
         );
         while self
@@ -307,7 +350,34 @@ impl CookFixture {
                         }
                         // The root step is polled on its begin tick (TICK-FIX
                         // #4); these tests stop at that begin.
-                        InteractReq::Npc { ref action, .. } if action == "Talk-to" => {}
+                        InteractReq::Npc { ref action, .. } if action == "Talk-to" => {
+                            if self.capacity_reward.is_some() {
+                                assert_eq!(
+                                    self.deposits, 1,
+                                    "deposit receipt must precede dialogue"
+                                );
+                                assert!(self.snapshot.inventory().len() < 28);
+                                self.snapshot.seed_chat_modal(
+                                    4893,
+                                    vec!["Captain Rovin".into(), "Here is my key.".into()],
+                                );
+                                self.snapshot.seed_chat_options(vec![], 4899);
+                            }
+                        }
+                        InteractReq::ContinueDialog { .. } if self.capacity_reward.is_some() => {
+                            let mut inventory = self.snapshot.inventory().to_vec();
+                            let slot = (0..28)
+                                .find(|slot| !inventory.iter().any(|row| row.slot == *slot))
+                                .expect("dialogue needs a real free slot");
+                            inventory.push(self.item(
+                                self.capacity_reward.unwrap(),
+                                slot,
+                                ItemContainer::Inventory,
+                            ));
+                            self.snapshot.seed_inventory(inventory, 28);
+                            self.snapshot.seed_chat_modal(-1, vec![]);
+                            self.snapshot.seed_chat_options(vec![], -1);
+                        }
                         InteractReq::WithdrawX {
                             bank_item_id,
                             count,
@@ -436,6 +506,54 @@ impl CookFixture {
             self.output.logs
         );
     }
+}
+
+pub(super) fn replay_capacity_dialogue(
+    script: Quester,
+    snapshot: GameSnapshot,
+    ledger: Option<Box<crate::native::ledger::Ledger>>,
+) {
+    let mut replay = CookFixture::new(false, false);
+    let mut booths = replay.snapshot.locs().to_vec();
+    replay.bank_fixture = NamedBank::new("Varrock West", tile(3185, 3438));
+    booths[0].tile = replay.bank_fixture.tile;
+    replay.script = script;
+    replay.snapshot = snapshot;
+    replay.snapshot.seed_locs(booths);
+    replay.ledger = ledger;
+    replay.capacity_reward = Some("silverlight_key_2");
+    let key = replay
+        .script
+        .selected
+        .item_by_alias("silverlight_key_2")
+        .unwrap()
+        .id;
+    for tick in 2..=100 {
+        replay.drive(tick);
+        if replay.script.step.is_none()
+            && replay
+                .snapshot
+                .inventory()
+                .iter()
+                .any(|item| item.def.id == key)
+        {
+            assert_eq!(replay.visits, 1);
+            assert_eq!(replay.deposits, 1);
+            assert_eq!(replay.withdrawals, 0);
+            assert_eq!(replay.snapshot.inventory().len(), 28);
+            assert_eq!(replay.snapshot.bank_component_id(), -1);
+            assert!(
+                replay.script.last_error.is_none(),
+                "{:?}",
+                replay.script.last_error
+            );
+            return;
+        }
+    }
+    panic!(
+        "capacity replay never received Rovin's key: {:?}",
+        replay.output.logs
+    );
 }
 
 #[test]
@@ -895,7 +1013,7 @@ fn r2_seed_bank(fixture: &mut CookFixture, rows: &[(&str, i32)]) {
         .collect();
 }
 
-fn r2_until_provision_decision(fixture: &mut CookFixture) {
+fn r2_until_provision_decision(fixture: &mut CookFixture) -> u64 {
     for tick in 1..=100 {
         fixture.drive(tick);
         let phase = fixture.script.provisioner.status().phase;
@@ -904,7 +1022,7 @@ fn r2_until_provision_decision(fixture: &mut CookFixture) {
             || phase == super::super::provision::ProvisionPhase::Acquiring
             || phase == super::super::provision::ProvisionPhase::Blocked
         {
-            return;
+            return tick;
         }
     }
     panic!(
@@ -976,7 +1094,7 @@ fn r2_cook_hint_admission_preserves_the_active_egg_slot() {
 }
 
 #[test]
-fn r2_cook_does_not_start_an_acquisition_without_its_final_slot() {
+fn r2_cook_blocks_the_first_inventory_child_without_a_safe_slot() {
     if !api::test_support::game_data_available() {
         return;
     }
@@ -987,17 +1105,33 @@ fn r2_cook_does_not_start_an_acquisition_without_its_final_slot() {
     // Gated items are only due from cook:1; at cook:0 this parks nothing and talks instead.
     fixture.seed_in_progress();
 
-    r2_until_provision_decision(&mut fixture);
+    let decided = r2_until_provision_decision(&mut fixture);
+    for tick in decided + 1..=decided + 8 {
+        if fixture.script.parked {
+            break;
+        }
+        fixture.drive(tick);
+    }
 
     let status = fixture.script.provisioner.status();
     assert_ne!(
         status.phase,
         super::super::provision::ProvisionPhase::Acquiring,
-        "an acquisition whose output cannot fit must not start: {:?}",
+        "an inventory child whose output cannot fit must not start: {:?}",
         fixture.output.logs
     );
     assert!(fixture.script.parked);
     assert!(fixture.script.step.is_none());
+    assert!(fixture
+        .script
+        .last_error
+        .as_deref()
+        .is_some_and(|reason| reason.contains("inventory capacity needs")));
+    assert!(!fixture
+        .output
+        .logs
+        .iter()
+        .any(|line| line.contains("child take-pot begin")));
 }
 
 #[test]

@@ -1151,6 +1151,12 @@ impl Quester {
     fn poll_provision_once(&mut self, tick: &mut NativeTick<'_>) -> Provisioned {
         let next = self.provisioning_step(tick);
         let next_step_banks = next.is_some_and(|step| step.kind.as_ref() == "bank");
+        let incoming = self
+            .step
+            .as_ref()
+            .and_then(|run| run.incoming_capacity())
+            .or_else(|| next.and_then(|step| step.incoming.as_ref()))
+            .map(Arc::clone);
         let food_plan = next.map(|step| Arc::clone(&step.plan));
         if food_plan.is_none() && !self.provisioner.has_run() && !self.provisioner.session_open() {
             // Exhaustion leaves no step to supply. Existing trips still settle,
@@ -1188,6 +1194,7 @@ impl Quester {
             self.active_loadout.as_deref(),
             self.stage.as_ref(),
             return_to,
+            incoming.as_deref(),
         );
         while let Some(event) = self.provisioner.take_trace_event() {
             self.trace_step_event(tick.output, event);
@@ -10934,13 +10941,20 @@ mod tests {
     }
 
     fn park_status(document: super::super::path::PathDocument, max_tick: u64) -> ScriptStatus {
-        use super::super::families::tests::with_tick_output;
-
         let (mut script, snapshot) = status_fixture(document);
+        park_fixture_status(&mut script, &snapshot, max_tick)
+    }
+
+    fn park_fixture_status(
+        script: &mut Quester,
+        snapshot: &api::snapshot::GameSnapshot,
+        max_tick: u64,
+    ) -> ScriptStatus {
+        use super::super::families::tests::with_tick_output;
         let mut ledger = None;
         let mut output = StatusCapture::default();
         for tick in 1..=max_tick {
-            with_tick_output(&snapshot, &mut ledger, tick, &mut output, |native| {
+            with_tick_output(snapshot, &mut ledger, tick, &mut output, |native| {
                 script.tick(native).unwrap();
             });
             if script.parked {
@@ -11090,7 +11104,9 @@ mod tests {
             PredicateDocument::All(vec![]),
         )];
 
-        let status = park_status(document, 40);
+        let (mut script, mut snapshot) = status_fixture(document);
+        snapshot.seed_inventory(Vec::new(), 28);
+        let status = park_fixture_status(&mut script, &snapshot, 40);
         assert_acquisition_child_failure(
             &status,
             "test:trace-child",
@@ -13121,3 +13137,7 @@ mod open_page_retry_tests;
 #[cfg(test)]
 #[path = "poison_stop_runner_tests.rs"]
 mod poison_stop_tests;
+
+#[cfg(test)]
+#[path = "step_space_runner_tests.rs"]
+mod step_space_tests;

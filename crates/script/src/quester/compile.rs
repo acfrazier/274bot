@@ -6,6 +6,8 @@ use super::path::{
     PathDocument, PredicateDocument, QuestItemDocument, QuestRequirementDocument,
     QuestRequirementKindDocument, StepDocument,
 };
+#[path = "incoming.rs"]
+pub(crate) mod incoming;
 #[path = "inventory.rs"]
 pub(super) mod inventory;
 pub use super::progress::CompiledProgress;
@@ -316,6 +318,7 @@ pub struct CompiledStep {
     pub skip_if: Arc<dyn PredicatePlan>,
     pub skip_if_summary: Arc<str>,
     pub settle: Arc<dyn PredicatePlan>,
+    pub(crate) incoming: Option<Arc<incoming::StepIncoming>>,
     pub plan: Arc<dyn StepPlan>,
     pub hazard: Option<StepHazard>,
     pub hazard_source: Option<Arc<str>>,
@@ -515,6 +518,11 @@ pub trait StepRun: Send {
         false
     }
     fn bank_scan_completed(&mut self) {}
+    /// A recipe paused before an inventory-producing child. The runner's
+    /// existing provisioner owns any capacity trip and its bank lease.
+    fn incoming_capacity(&self) -> Option<&Arc<incoming::StepIncoming>> {
+        None
+    }
     /// Borrowed wait detail; machines do not allocate on pending polls.
     fn waiting_for(&self) -> Option<(&'static str, &Arc<str>)> {
         None
@@ -1916,6 +1924,7 @@ fn compile_steps(
             skip_if,
             skip_if_summary: Arc::from(predicate_summary(&step.skip_if)),
             settle,
+            incoming: incoming::StepIncoming::compile(step, cx)?,
             plan,
             hazard,
             hazard_source,
@@ -2268,6 +2277,7 @@ fn compile_recipe<'a>(
                 skip_if: step.skip_if,
                 skip_if_summary: step.skip_if_summary,
                 settle: step.settle,
+                incoming: step.incoming,
                 plan: step.plan,
             })
             .collect::<Vec<_>>(),
@@ -3390,10 +3400,9 @@ mod tests {
         assert_eq!(std::mem::size_of::<Option<StepHazard>>(), 6);
         assert_eq!(std::mem::size_of::<Option<Arc<str>>>(), 16);
         assert_eq!(std::mem::size_of::<Option<StepAttemptBudget>>(), 24);
-        // 192 B before `failure_signal` (one `Option<Arc<dyn PredicatePlan>>`, 16 B).
-        // A compiled step belongs to the shared compiled path, not to a bot; the
-        // bundled Paths hold about 1,800 steps, so the cost is about 29 KB per process.
-        assert_eq!(std::mem::size_of::<CompiledStep>(), 208);
+        // Incoming capacity adds one optional Arc (8 B) per shared compiled step;
+        // no per-bot step copy or per-poll allocation is needed.
+        assert_eq!(std::mem::size_of::<CompiledStep>(), 216);
     }
 
     fn acquire_recipe_step(id: &str, recipe: &str) -> StepDocument {
