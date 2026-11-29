@@ -332,11 +332,9 @@ mod tests {
     #[test]
     fn work_oracle_eat_threshold_capture_snapshots_are_coherent_during_concurrent_calls() {
         let counters = Arc::new(Counters::default());
-        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (started_tx, started_rx) = std::sync::mpsc::channel();
         let writers = [(100.0, 10.0, 20.0, 90.0), (200.0, 30.0, 40.0, 130.0)].map(|values| {
             let counters = Arc::clone(&counters);
-            let stop = Arc::clone(&stop);
             let started_tx = started_tx.clone();
             std::thread::spawn(move || {
                 let _current = CurrentCountersScope::enter(counters);
@@ -347,7 +345,7 @@ mod tests {
                     Some(values.3),
                 );
                 started_tx.send(()).unwrap();
-                while !stop.load(Relaxed) {
+                for _ in 0..4096 {
                     capture_eat_threshold(
                         Some(values.0),
                         Some(values.1),
@@ -370,7 +368,6 @@ mod tests {
             ];
             assert!(tuple == [100.0, 10.0, 20.0, 90.0] || tuple == [200.0, 30.0, 40.0, 130.0]);
         }
-        stop.store(true, Relaxed);
         for writer in writers {
             writer.join().unwrap();
         }

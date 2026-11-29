@@ -54,20 +54,26 @@ fn q4_run_record_metadata(value: &mut serde_json::Value) {
     value["q4_workload"] = Q4_WORKLOAD_NAME.into();
 }
 #[cfg(feature = "memory-profile")]
-fn account_eat_threshold_capture_rows(
-    accounts: &[String],
-    mut capture: impl FnMut(&str) -> Option<serde_json::Value>,
-) -> serde_json::Value {
+fn account_eat_threshold_capture_rows(accounts: &[String]) -> serde_json::Value {
     let rows = accounts
         .iter()
         .map(|account| {
             (
                 account.clone(),
-                capture(account).unwrap_or(serde_json::Value::Null),
+                script_js::runtime::memory_profile::eat_threshold_capture(account)
+                    .unwrap_or(serde_json::Value::Null),
             )
         })
         .collect();
     serde_json::Value::Object(rows)
+}
+
+#[cfg(feature = "memory-profile")]
+fn close_work_observation(accounts: &[String]) -> serde_json::Value {
+    for account in accounts {
+        crate::work_oracle_profile::end_window(account);
+    }
+    account_eat_threshold_capture_rows(accounts)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2258,6 +2264,8 @@ pub struct Run {
     ready_latch: crate::memory_slots::ReadyLatch,
     /// The profile's game-data trust decision, serialized once on first poll.
     game_data: Option<serde_json::Value>,
+    #[cfg(feature = "memory-profile")]
+    work_eat_threshold_capture: Option<serde_json::Value>,
     gameplay_phases: Arc<Mutex<GameplayPhases>>,
 }
 
@@ -2584,6 +2592,8 @@ impl Run {
             render_policy,
             ready_latch,
             game_data: None,
+            #[cfg(feature = "memory-profile")]
+            work_eat_threshold_capture: None,
             gameplay_phases,
         })
     }
@@ -3396,8 +3406,8 @@ impl Run {
                 }
                 self.write_qualification(play, "observe-end")?;
                 #[cfg(feature = "memory-profile")]
-                for name in &self.names {
-                    crate::work_oracle_profile::end_window(name);
+                {
+                    self.work_eat_threshold_capture = Some(close_work_observation(&self.names));
                 }
                 for name in &self.names {
                     play.script_stop(name);
@@ -3544,10 +3554,10 @@ impl Run {
             #[cfg(feature = "memory-profile")]
             {
                 value["work_oracle_profile"] = crate::work_oracle_profile::snapshots();
-                value["eat_threshold_capture"] = account_eat_threshold_capture_rows(
-                    &self.names,
-                    script_js::runtime::memory_profile::eat_threshold_capture,
-                );
+                value["eat_threshold_capture"] = self
+                    .work_eat_threshold_capture
+                    .clone()
+                    .unwrap_or_else(|| account_eat_threshold_capture_rows(&self.names));
             }
             value["panel_frame_histogram_ms"] = serde_json::json!(panel_frame_histogram());
             // Requested mode metadata only — not observed GPU/cadence proof.
@@ -3852,20 +3862,26 @@ mod tests {
     #[cfg(feature = "memory-profile")]
     #[test]
     fn threshold_capture_receipt_keeps_each_account_identity() {
-        let accounts = vec!["alice".to_owned(), "bob".to_owned()];
-        let captures = account_eat_threshold_capture_rows(&accounts, |account| match account {
-            "alice" => Some(serde_json::json!({"returned_hp": 8})),
-            "bob" => Some(serde_json::json!({"returned_hp": 12})),
-            _ => None,
-        });
-
-        assert_eq!(
-            captures,
-            serde_json::json!({
-                "alice": {"returned_hp": 8},
-                "bob": {"returned_hp": 12},
-            })
-        );
+        use script_js::runtime::memory_profile::{
+            capture_eat_threshold, eat_threshold_capture, registered, CurrentCountersScope,
+        };
+        let accounts = vec!["receipt-alice".to_owned(), "receipt-bob".to_owned()];
+        let counters = accounts
+            .iter()
+            .map(|account| registered(Some(Arc::from(account.as_str()))))
+            .collect::<Vec<_>>();
+        for (counter, returned_hp) in counters.iter().zip([80.0, 70.0]) {
+            let _current = CurrentCountersScope::enter(Arc::clone(counter));
+            capture_eat_threshold(Some(100.0), Some(10.0), Some(20.0), Some(returned_hp));
+        }
+        let captures = close_work_observation(&accounts);
+        drop(counters);
+        assert!(eat_threshold_capture(&accounts[0]).is_none());
+        assert!(eat_threshold_capture(&accounts[1]).is_none());
+        assert_eq!(captures[&accounts[0]]["returned_hp"], 80.0);
+        assert_eq!(captures[&accounts[1]]["returned_hp"], 70.0);
+        assert_eq!(captures[&accounts[0]]["captured"], true);
+        assert_eq!(captures[&accounts[1]]["captured"], true);
     }
 
 
