@@ -561,6 +561,9 @@ globs = [
   "crates/nav-bake/Cargo.toml",
   "crates/nav-bake/src/pack/sidecars.rs",
   "crates/nav-bake/src/services.rs",
+  "crates/nav-bake/src/hunter_doors.rs",
+  "crates/nav-bake/src/hunter_loc_collision.rs",
+  "crates/nav-bake/src/pack/zones.rs",
   # Luau's L2b run now dispatches against real game snapshots; its source
   # belongs to [live] and the lifecycle cell below reaches it.
 ]
@@ -1114,7 +1117,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/nav-planner/src/zones.rs", "crates/nav-planner/src/zones/**", "crates/nav-planner/src/quest_gates.rs", "crates/nav-planner/src/quest_gates/**", "crates/nav-planner/src/contract/transport.rs", "crates/nav-bake/src/transport.rs", "crates/nav-bake/src/transport/**", "crates/api/src/game_data.rs", "crates/api/src/quest_facts.rs", "crates/api/src/quest_facts/**", "crates/api/src/quest_progress.rs", "crates/api/src/selected.rs"]
+globs = ["crates/nav-planner/src/zones.rs", "crates/nav-planner/src/zones/**", "crates/nav-planner/src/pack/zones.rs", "crates/nav-planner/src/quest_gates.rs", "crates/nav-planner/src/quest_gates/**", "crates/nav-planner/src/contract/transport.rs", "crates/nav-bake/src/transport.rs", "crates/nav-bake/src/transport/**", "crates/api/src/game_data.rs", "crates/api/src/quest_facts.rs", "crates/api/src/quest_facts/**", "crates/api/src/quest_progress.rs", "crates/api/src/selected.rs"]
 cells = [
   "host.nav-quest-doors|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_NAV_SNAPSHOT_ROOT=${NAV_SNAPSHOT_ROOT_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_QUEST_DOORS_EVIDENCE=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test nav_quest_doors_live -- --ignored --exact live_fortress_disguise_and_secret_wall_use_content_navigation --nocapture --test-threads=1",
   "host.nav-gated-entrances|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_NAV_SNAPSHOT_ROOT=${NAV_SNAPSHOT_ROOT_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_GATED_ENTRANCES_EVIDENCE=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test nav_gated_entrances_live -- --ignored --exact live_grand_tree_mine_requires_quest_completion_and_reaches_resources --nocapture --test-threads=1",
