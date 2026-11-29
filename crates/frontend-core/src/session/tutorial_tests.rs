@@ -8,7 +8,12 @@
 //! control offered; the probe reads a state already known, or reads it on a
 //! remote profile or in a File scenario; a reply is not adopted; the reply box
 //! of our own skip is never clicked away, or is clicked with no capture
-//! channel (the TUI).
+//! channel (the TUI); the probe reply the skip followed, still the chat head,
+//! or an older reading that arrives before the skip's own reply, undoes the
+//! skip; a new account's character design sets the tutorial back to 1 after
+//! the skip and the core believes the skip held, or sets it again more than
+//! once; a probe the host refused counts as sent; a new game session or a new
+//! play never probes again, or drops a skip's read-back.
 
 use host_play::{InstancePermit, Play, PlayOptions, SlotArm};
 
@@ -16,6 +21,7 @@ use super::*;
 use crate::surface::InputSender;
 use crate::test_support::session::{install_vault, with_tutorial_skipped};
 use crate::test_support::{empty_play, FixtureProfile, IsolatedStores, VaultFixture};
+use crate::GameInputEvent;
 use crate::{OperatorCommand, Targets};
 
 const LOCAL: ProfileClass = ProfileClass::Local;
@@ -259,7 +265,7 @@ fn a_skip_queues_its_cheat_saves_the_profile_and_clicks_its_reply_away() {
 fn the_probe_reads_an_unknown_state_and_the_reply_enables_the_skip() {
     let iso = IsolatedStores::enter("tutorial-probe-reply");
     let mut s = focused_alice(&iso, "v7", None);
-    s.set_play(Some(local_play()));
+    s.set_play(Some(play_with_alice_slot()));
     let (mut desk, _rx) = capture_desk();
     alice_row(&mut s, "", false);
     s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
@@ -285,7 +291,7 @@ fn without_a_capture_channel_the_reply_box_is_never_clicked() {
     // ever staged for the box.
     let iso = IsolatedStores::enter("tutorial-probe-headless");
     let mut s = focused_alice(&iso, "v8", None);
-    s.set_play(Some(local_play()));
+    s.set_play(Some(play_with_alice_slot()));
     let mut desk = MapDesk::default();
     alice_row(&mut s, "", false);
     s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
@@ -318,4 +324,221 @@ fn remote_profiles_and_file_scenarios_send_no_probe_and_click_nothing() {
         s.pump_tutorial(class, owned, &mut desk).unwrap();
         assert_eq!(s.tutorial_state("alice"), Some(false));
     }
+}
+
+/// The cheats queued on `alice`'s slot so far. Its slot never reaches a
+/// game server, so nothing drains them.
+fn queued(s: &OperatorSession<()>) -> Vec<String> {
+    s.play_for_test().unwrap().queued_cheats_for_test("alice")
+}
+
+/// `alice`'s session ends and a new one starts (the host bumps the row's
+/// `stream_epoch` at every boundary, `play_status.rs:674`), in a loaded
+/// scene with an empty chat.
+fn new_alice_session(s: &mut OperatorSession<()>) {
+    {
+        let mut rows = s.play_for_test().unwrap().statuses.lock().unwrap();
+        let row = rows.iter_mut().find(|row| row.username == "alice").unwrap();
+        row.stream_epoch = row.stream_epoch.wrapping_add(1);
+    }
+    alice_row(s, "", false);
+}
+
+/// A fresh account (`%tutorial = 0`): the probe went out and read 0, and
+/// the operator skipped. Its queue holds the probe and the skip's setvar.
+fn fresh_account_skipped(iso: &IsolatedStores, label: &str) -> (OperatorSession<()>, MapDesk) {
+    let mut s = focused_alice(iso, label, None);
+    s.set_play(Some(play_with_alice_slot()));
+    let mut desk = MapDesk::default();
+    alice_row(&mut s, "", false);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    alice_row(&mut s, "get tutorial: 0", true);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(s.tutorial_state("alice"), Some(false));
+    assert_eq!(skip(&mut s), Ok(()));
+    assert_eq!(queued(&s), [TUTORIAL_PROBE, TUTORIAL_SKIP_CHEAT]);
+    (s, desk)
+}
+
+#[test]
+fn the_probe_reply_the_skip_followed_never_undoes_it() {
+    let iso = IsolatedStores::enter("tutorial-skip-stale-head");
+    let (mut s, mut desk) = fresh_account_skipped(&iso, "v9");
+    // The pre-skip reply is still the chat head on every pump until the
+    // engine answers the setvar.
+    for _ in 0..3 {
+        alice_row(&mut s, "get tutorial: 0", true);
+        s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    }
+    // An older reading turns up before the setvar's own reply: it was asked
+    // before the skip (the engine answers one client's cheats in order).
+    alice_row(&mut s, "Welcome to RuneScape.", true);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    alice_row(&mut s, "get tutorial: 0", true);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(s.tutorial_state("alice"), Some(true));
+    assert_eq!(
+        s.tutorial_skip(LOCAL),
+        Err(TutorialSkipRefusal::NotInTutorial),
+        "the control stays gone"
+    );
+    s.flush_writes();
+    assert_eq!(
+        s.durable_profile("alice")
+            .and_then(|row| row.settings.tutorial_skipped),
+        Some(true),
+        "the durable row keeps the skip"
+    );
+    assert_eq!(
+        queued(&s),
+        [TUTORIAL_PROBE, TUTORIAL_SKIP_CHEAT],
+        "no read-back before the setvar's reply"
+    );
+}
+
+#[test]
+fn a_fresh_accounts_skip_is_set_once_more_after_its_character_design_closes() {
+    let iso = IsolatedStores::enter("tutorial-skip-kit-close");
+    let (mut s, mut desk) = fresh_account_skipped(&iso, "v10");
+    // The setvar's reply: the queued design-close script already ran in
+    // that tick, so the read-back goes out now, once.
+    alice_row(&mut s, TUTORIAL_SET_REPLY, true);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    alice_row(&mut s, TUTORIAL_SET_REPLY, true);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(
+        queued(&s),
+        [TUTORIAL_PROBE, TUTORIAL_SKIP_CHEAT, TUTORIAL_PROBE]
+    );
+    // The engine reads 1 (`tutorial_designed_character`): one more setvar,
+    // and the skip stays saved meanwhile.
+    alice_row(&mut s, "get tutorial: 1", true);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(s.tutorial_state("alice"), Some(true));
+    assert_eq!(
+        queued(&s),
+        [
+            TUTORIAL_PROBE,
+            TUTORIAL_SKIP_CHEAT,
+            TUTORIAL_PROBE,
+            TUTORIAL_SKIP_CHEAT
+        ]
+    );
+    // Its reply, its own read-back, and 1000 stays: nothing more goes out.
+    alice_row(&mut s, TUTORIAL_SET_REPLY, true);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    alice_row(&mut s, "get tutorial: 1000", true);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    for head in ["Welcome to RuneScape.", "get tutorial: 1000"] {
+        alice_row(&mut s, head, true);
+        s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    }
+    assert_eq!(
+        queued(&s),
+        [
+            TUTORIAL_PROBE,
+            TUTORIAL_SKIP_CHEAT,
+            TUTORIAL_PROBE,
+            TUTORIAL_SKIP_CHEAT,
+            TUTORIAL_PROBE
+        ]
+    );
+    assert_eq!(s.tutorial_state("alice"), Some(true));
+    s.flush_writes();
+    assert_eq!(
+        s.durable_profile("alice")
+            .and_then(|row| row.settings.tutorial_skipped),
+        Some(true)
+    );
+}
+
+#[test]
+fn a_skip_still_below_1000_after_its_one_follow_up_is_offered_again() {
+    let iso = IsolatedStores::enter("tutorial-skip-no-hold");
+    let (mut s, mut desk) = fresh_account_skipped(&iso, "v11");
+    for head in [
+        TUTORIAL_SET_REPLY,
+        "get tutorial: 1",
+        TUTORIAL_SET_REPLY,
+        "get tutorial: 1",
+    ] {
+        alice_row(&mut s, head, true);
+        s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    }
+    let sent = queued(&s);
+    assert_eq!(
+        sent.iter()
+            .filter(|cheat| *cheat == TUTORIAL_SKIP_CHEAT)
+            .count(),
+        2,
+        "the skip and exactly one follow-up: {sent:?}"
+    );
+    assert_eq!(s.tutorial_state("alice"), Some(false));
+    assert_eq!(s.tutorial_skip(LOCAL), Ok("alice"), "offered again");
+    // Later readings are adopted; no further cheat goes out on its own.
+    for head in ["Welcome to RuneScape.", "get tutorial: 1"] {
+        alice_row(&mut s, head, true);
+        s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    }
+    assert_eq!(queued(&s), sent);
+}
+
+#[test]
+fn the_skips_read_back_resumes_in_the_next_game_session() {
+    let iso = IsolatedStores::enter("tutorial-skip-new-session");
+    let (mut s, mut desk) = fresh_account_skipped(&iso, "v12");
+    // The session ends before the setvar's reply arrives: the host drops
+    // queued cheats at the boundary, so the new session reads the engine.
+    new_alice_session(&mut s);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(
+        queued(&s),
+        [TUTORIAL_PROBE, TUTORIAL_SKIP_CHEAT, TUTORIAL_PROBE]
+    );
+    alice_row(&mut s, "get tutorial: 1", false);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(
+        queued(&s).last().map(String::as_str),
+        Some(TUTORIAL_SKIP_CHEAT)
+    );
+}
+
+#[test]
+fn a_refused_probe_is_asked_again_and_a_new_session_or_play_probes_again() {
+    let iso = IsolatedStores::enter("tutorial-probe-rearm");
+    let mut s = focused_alice(&iso, "v13", None);
+    s.set_play(Some(play_with_alice_slot()));
+    let mut desk = MapDesk::default();
+    alice_row(&mut s, "", false);
+    // The slot leaves the game between the poll and the probe: the host
+    // refuses it, so it was not sent.
+    s.play_for_test()
+        .unwrap()
+        .statuses
+        .lock()
+        .unwrap()
+        .iter_mut()
+        .for_each(|row| row.ingame = false);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert!(queued(&s).is_empty());
+    alice_row(&mut s, "", false);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(queued(&s), [TUTORIAL_PROBE]);
+    // Accepted: once per session, however many pumps the reply takes.
+    for _ in 0..3 {
+        s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    }
+    assert_eq!(queued(&s), [TUTORIAL_PROBE]);
+
+    // The reply was lost with the session: the next session probes again.
+    new_alice_session(&mut s);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(queued(&s), [TUTORIAL_PROBE, TUTORIAL_PROBE]);
+
+    // A replacement play probes on its own slot.
+    s.set_play(Some(play_with_alice_slot()));
+    alice_row(&mut s, "", false);
+    s.pump_tutorial(LOCAL, false, &mut desk).unwrap();
+    assert_eq!(queued(&s), [TUTORIAL_PROBE]);
+    assert_eq!(s.tutorial_state("alice"), None);
 }

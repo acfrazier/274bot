@@ -1594,17 +1594,7 @@ fn debug_dest_greenland_tooltip_is_the_script_comment() {
 fn tutskip_is_one_command_that_saves_the_skip_and_clicks_its_reply_away() {
     let iso = IsolatedStores::enter("tutskip-one-command");
     let path = tmp_vault("tutskip-one-command.vault");
-    // A loopback play whose port has no listener: alice's slot has a cheat
-    // queue and never reaches a game server.
-    let mut play = frontend_core::test_support::empty_play(&host_play::PlayOptions {
-        host: "127.0.0.1".into(),
-        transport: client::Transport::Tcp,
-        port: 9,
-        cache_dir: "/tmp".into(),
-        lowmem: true,
-        mainland: false,
-    });
-    profile("alice", "pw", 42).spawn_on(&mut play, Some(SlotArm::new(42, false)));
+    let play = loopback_play_with_alice();
     let mut s = Session::new();
     s.core.set_spawn_workers(false);
     install_vault(
@@ -1657,13 +1647,28 @@ fn tutskip_is_one_command_that_saves_the_skip_and_clicks_its_reply_away() {
     let _iso = iso;
 }
 
-/// Pump fixture for the getvar-reply drain: focused `alice`, a local live
-/// `Play`, our own capture channel standing in for the view's, and no
-/// vault (TutSkip unknown, so the probe fires).
+/// A loopback play whose port has no listener: alice's slot has a cheat
+/// queue and never reaches a game server.
+fn loopback_play_with_alice() -> host_play::Play {
+    let mut play = frontend_core::test_support::empty_play(&host_play::PlayOptions {
+        host: "127.0.0.1".into(),
+        transport: client::Transport::Tcp,
+        port: 9,
+        cache_dir: "/tmp".into(),
+        lowmem: true,
+        mainland: false,
+    });
+    profile("alice", "pw", 42).spawn_on(&mut play, Some(SlotArm::new(42, false)));
+    play
+}
+
+/// Pump fixture for the getvar-reply drain: focused `alice` with a cheat
+/// queue on a loopback `Play`, our own capture channel standing in for the
+/// view's, and no vault (TutSkip unknown, so the probe fires).
 fn getvar_drain_session() -> (Session, frontend_core::surface::InputProbe) {
     let mut s = Session::new();
     s.core.set_spawn_workers(false);
-    s.core.set_play(Some(empty_play()));
+    s.core.set_play(Some(loopback_play_with_alice()));
     s.core.insert_slot_io(
         "alice",
         SlotIo {
@@ -1926,6 +1931,41 @@ fn getvar_drain_waits_for_its_slot_to_focus() {
     s.pump_status();
     submit_staged_capture(&mut s);
     assert_drain_click(&drain_capture(&rx2));
+    let _iso = iso;
+}
+
+/// The frame stages the ack during `pump_status`, then draws the fleet, then
+/// submits GameInput (`app.rs`): a fleet focus change in between swaps the
+/// capture channel for the newly focused bot's. The staged click stays bound
+/// to the channel of the slot whose box was checked, so bob's client, which
+/// has no box to consume it, never receives it.
+#[test]
+fn getvar_drain_click_keeps_its_slot_when_focus_moves_before_submit() {
+    let iso = IsolatedStores::enter("getvar-drain-focus-race");
+    let (mut s, alice_rx) = getvar_drain_session();
+    s.core.insert_slot_io(
+        "bob",
+        SlotIo {
+            input: SlotInput::new(),
+            pixels: FrameBuf::new(),
+        },
+    );
+    push_alice_row(&mut s, "", false);
+    s.pump_status();
+    submit_staged_capture(&mut s);
+    assert!(drain_capture(&alice_rx).is_empty());
+    push_alice_row(&mut s, "get tutorial: 1", true);
+    s.pump_status();
+    assert!(s.map_desk.has_staged_game_input(), "the ack is staged");
+    s.set_focus_for_test("bob");
+    let (bob_tx, bob_rx) = InputSender::probe();
+    s.map_desk.set_input_sender(Some(bob_tx));
+    submit_staged_capture(&mut s);
+    assert!(
+        drain_capture(&bob_rx).is_empty(),
+        "no ack reaches the newly focused bot"
+    );
+    assert_drain_click(&drain_capture(&alice_rx));
     let _iso = iso;
 }
 

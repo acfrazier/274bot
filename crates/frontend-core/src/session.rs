@@ -713,7 +713,8 @@ pub struct OperatorSession<Io> {
     /// Shared preference applied whenever a Play is installed and whenever
     /// either front end updates its projection.
     pause_script_on_manual_walk_abort: bool,
-    /// The tutorial probe's per-session bookkeeping (`session/tutorial.rs`).
+    /// The tutorial probe and skip bookkeeping of the current play
+    /// (`session/tutorial.rs`); every play replacement starts it empty.
     tutorial: tutorial::TutorialProbe,
     walk_globals: crate::walk_permissions::WalkGlobals,
     walk_globals_store: Option<host_play::local_state::Preferences>,
@@ -949,6 +950,7 @@ impl<Io> OperatorSession<Io> {
             .and_then(|profile| profile.public_worlds())
             .cloned();
         self.play = Some(play);
+        self.tutorial = tutorial::TutorialProbe::default();
         self.vault = Some(vault);
         self.vault_state = self.local_state.clone();
         self.profiles_generation = self.profiles_generation.wrapping_add(1);
@@ -1389,6 +1391,7 @@ impl<Io> OperatorSession<Io> {
         self.mem_relog.clear();
         self.public_worlds = None;
         self.play = None;
+        self.tutorial = tutorial::TutorialProbe::default();
     }
 
     /// Offer `numbers` as this server's public worlds (a direct test play
@@ -4237,6 +4240,7 @@ impl<Io> OperatorSession<Io> {
             self.frames.bind_world(play.world(), play.map_members());
         }
         self.play = play;
+        self.tutorial = tutorial::TutorialProbe::default();
     }
 
     pub fn insert_slot_io(&mut self, name: &str, io: Io) {

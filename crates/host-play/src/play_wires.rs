@@ -101,6 +101,26 @@ impl Play {
         self.queue_cheat(user, cmd, false)
     }
 
+    /// The cheats queued for `user`'s slot and not yet sent, in order,
+    /// host-owned ones without their marker (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn queued_cheats_for_test(&self, user: &str) -> Vec<String> {
+        self.cheats
+            .lock()
+            .unwrap()
+            .get(user)
+            .map(|queue| {
+                queue
+                    .iter()
+                    .map(|cmd| {
+                        cmd.trim_start_matches(Self::INTERNAL_CHEAT_PREFIX)
+                            .to_owned()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     fn queue_cheat(
         &self,
         user: &str,

@@ -797,7 +797,7 @@ const CORE: &[(&str, Decision)] = &[
     ("session/vault_rows.rs::OperatorSession::stage_vault_reset", Staged(C::ResetVault)),
     (
         "session/tutorial.rs::OperatorSession::pump_tutorial",
-        Excluded("pump: adopts the engine's getvar reading of the tutorial (an owner result), sends the front end's own probe and clicks its reply box away; the operator's skip is SkipTutorial"),
+        Excluded("pump: adopts the engine's getvar readings of the tutorial (owner results), sends the front end's own probe, finishes an admitted SkipTutorial (its read-back and at most one follow-up setvar) and clicks their reply box away; the operator's skip is SkipTutorial"),
     ),
     ("log_file.rs::restore_session_log", Excluded(STARTUP)),
     ("log_file.rs::session_log_path", Excluded(ACCESSOR)),

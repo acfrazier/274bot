@@ -866,15 +866,20 @@ cells = [
   "panel.logout-retry-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p panel --lib logout_retry",
 ]
 
-# Skip tutorial: one frontend-core command (`SkipTutorial`), its enablement
-# and the tutorial probe with its reply-box ack, all in
-# `session/tutorial.rs`. The panel's TutSkip and the TUI's `k` submit it; the
-# headless cells drive both front ends and capture the TUI at 120x40 and
-# 80x24. The live cell logs a fresh account in through the TUI on Engine A,
-# skips with the real key, waits for the engine's `set tutorial: to 1000`
-# reply and the durable write, and reads the saved row after a restart.
+# Skip tutorial: one frontend-core command (`SkipTutorial`), its enablement,
+# its engine read-back (one follow-up setvar when a new account's closed
+# character design set the tutorial back to 1) and the tutorial probe with
+# its reply-box ack, all in `session/tutorial.rs`. The panel's TutSkip and the
+# TUI's `k` submit it; the headless cells drive both front ends and capture
+# the TUI at 120x40 and 80x24. The live cell logs a fresh account in through
+# the TUI on Engine A, skips with the real key, requires a 1000 read-back
+# after the setvar's reply, reads `getvar tutorial` itself, logs out, and
+# after a restart and a new login reads the durable row, the engine's
+# tutorial value again and the absent skip. Every cheat of the skip, its
+# probe and the cell's own reads goes through `Play::cheat`/`cheat_internal`
+# in `play_wires.rs`, whose test accessor the headless cells read.
 [[cover]]
-globs = ["crates/frontend-core/src/session/tutorial.rs", "crates/frontend-core/src/session/tutorial_tests.rs", "crates/tui/src/tutorial_skip_live_tests.rs"]
+globs = ["crates/frontend-core/src/session/tutorial.rs", "crates/frontend-core/src/session/tutorial_tests.rs", "crates/host-play/src/play_wires.rs", "crates/tui/src/tutorial_skip_live_tests.rs"]
 cells = [
   "frontend-core.tutorial-skip-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p frontend-core --lib session::tutorial::tests::",
   "panel.tutorial-skip-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p panel --lib -- tutskip getvar_drain the_rail_cheats",
