@@ -913,6 +913,7 @@ pub(crate) fn policy_s2_recipe_run(child: Box<dyn StepRun>) -> Box<dyn StepRun> 
             skip_if: Arc::new(AnyPlan { items: vec![] }),
             skip_if_summary: Arc::from("never"),
             settle: Arc::new(AllPlan { items: vec![] }),
+            incoming: None,
             plan: Arc::new(WaitPlan {
                 until: Arc::new(AllPlan { items: vec![] }),
                 max_ticks: 2,
@@ -932,6 +933,7 @@ pub(crate) fn policy_s2_recipe_run(child: Box<dyn StepRun>) -> Box<dyn StepRun> 
         settle_deadline: Duration::ZERO,
         waiting_for_read: false,
         selection_since: None,
+        capacity_pending: false,
         prayer_cleanup_owned: crate::combat::RaisedPrayers::empty(),
         clear_prayers: None,
         trace_events: std::collections::VecDeque::new(),
@@ -4464,6 +4466,7 @@ fn acquire_waits_for_its_inner_settle_using_the_recipe_step_chat_mark() {
             advances: false,
             skip_if: Arc::new(AnyPlan { items: vec![] }),
             skip_if_summary: Arc::from("never"),
+            incoming: None,
             settle: Arc::new(Message {
                 needles: vec!["grain in the hopper".into()],
             }),
@@ -9718,6 +9721,153 @@ fn approach_retry_buy_snapshot(start: WorldTile) -> GameSnapshot {
         yaw: 0,
     }]);
     snapshot
+}
+
+#[test]
+fn buy_full_pack_refusal_closes_the_shop_and_blocks_without_another_purchase() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    use api::snapshot::{ChatLineView, Family};
+    use client::client::{Client, ClientConfig};
+    use client::config::if_type::{ComponentType, IfType, IfTypeMut};
+    use client::io::ServerProt;
+
+    compile_context_test(|cx| {
+        let plan = approach_retry_buy_plan(cx);
+        let rope = cx.selected.item_by_alias("rope").unwrap().id;
+        let coins = cx.selected.item_by_alias("coins").unwrap().id;
+        let logs = cx.selected.item_by_alias("logs").unwrap().id;
+        let mut snapshot = approach_retry_buy_snapshot(tile(3200, 3200));
+        let inventory = (0..28)
+            .map(|slot| {
+                let mut item = def(if slot == 0 { coins } else { logs }, "Held supply");
+                item.stackable = slot == 0;
+                ItemView {
+                    def: item,
+                    container: ItemContainer::Inventory,
+                    action_family: ItemActionFamily::Held,
+                    slot,
+                    count: if slot == 0 { 1000 } else { 1 },
+                    actions: vec![],
+                    component_id: 3823,
+                }
+            })
+            .collect();
+        snapshot.seed_inventory(inventory, 28);
+        let mut client = Client::new(ClientConfig {
+            host: "127.0.0.1".into(),
+            port: 0,
+            cache_dir: String::new(),
+            members: true,
+            lowmem: false,
+        });
+        let cache = Arc::get_mut(&mut client.cache).unwrap();
+        cache
+            .objs
+            .resize(rope as usize + 1, client::config::ObjType::default());
+        cache.objs[rope as usize] = client::config::ObjType {
+            id: rope,
+            name: "Rope".into(),
+            ..Default::default()
+        };
+        for (id, root, kind) in [
+            (3824, 3824, ComponentType::TYPE_LAYER),
+            (3900, 3824, ComponentType::TYPE_INV),
+            (3822, 3822, ComponentType::TYPE_LAYER),
+            (3823, 3822, ComponentType::TYPE_INV),
+        ] {
+            client.set_iface(
+                id,
+                IfType {
+                    id: i32::try_from(id).unwrap(),
+                    layer_id: root,
+                    r#type: kind,
+                    iop: [
+                        Some("Value".into()),
+                        Some("Buy 1".into()),
+                        Some("Buy 5".into()),
+                        Some("Buy 10".into()),
+                        None,
+                    ],
+                    ..Default::default()
+                },
+            );
+        }
+        client.set_iface_mut(
+            3900,
+            IfTypeMut {
+                link_obj_type: Some(vec![rope + 1]),
+                link_obj_number: Some(vec![10]),
+                ..Default::default()
+            },
+        );
+        client.ingame = true;
+        client.scene_state = 2;
+        client.main_modal_id = -1;
+        client.side_modal_id = -1;
+        let mut ledger = None;
+        let mut run = with_tick(&snapshot, &mut ledger, 1, |native| {
+            with_step(native, |cx| plan.begin(cx))
+        })
+        .unwrap();
+        for tick in 1..=6 {
+            if tick == 2 {
+                client.main_modal_id = 3824;
+                client.side_modal_id = 3822;
+                client.bump_gens(ServerProt::IF_OPENMAIN);
+            } else if tick == 6 {
+                client.apply_if_close();
+                client.bump_gens(ServerProt::IF_CLOSE);
+            }
+            snapshot.rebuild_family(&client, Family::Shop);
+            snapshot.rebuild_family(&client, Family::Modals);
+            if tick >= 3 {
+                snapshot.seed_chat_lines(vec![ChatLineView {
+                    sequence: 1,
+                    type_: 0,
+                    username: None,
+                    text: "You don't have enough inventory space.".into(),
+                }]);
+            }
+            let result = with_tick(&snapshot, &mut ledger, tick, |native| {
+                with_step(native, |cx| run.poll(cx))
+            });
+            let work = host_takes_queued_work(&mut ledger);
+            if tick == 6 {
+                assert!(matches!(
+                    &result,
+                    Poll::Ready(Err(ActionError::Blocked(reason)))
+                        if reason.as_ref() == "shop purchase refused: not enough inventory space"
+                ));
+            } else {
+                assert!(
+                    result.is_pending(),
+                    "purchase ended before the counted close"
+                );
+            }
+            match tick {
+                1 => assert!(matches!(work.as_slice(),
+                    [(_, HostEffect::Interaction(InteractReq::Npc { action, .. }))]
+                        if action == "Trade")),
+                2 => assert!(matches!(
+                    work.as_slice(),
+                    [(
+                        _,
+                        HostEffect::Interaction(InteractReq::ShopButton { chunk: 1, .. })
+                    )]
+                )),
+                5 => assert!(matches!(
+                    work.as_slice(),
+                    [(_, HostEffect::Interaction(InteractReq::CloseModal))]
+                )),
+                _ => assert!(work.is_empty(), "a refused purchase must not retry"),
+            }
+            for (authority, _) in work {
+                host_accepts(&mut ledger, &authority, tick);
+            }
+        }
+    });
 }
 
 fn latest_retry_walk_target(ledger: &Option<Box<ledger::Ledger>>) -> WorldTile {

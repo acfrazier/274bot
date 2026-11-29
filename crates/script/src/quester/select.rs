@@ -775,6 +775,7 @@ mod tests {
             skip_if: Arc::new(Skip(Truth::False)),
             skip_if_summary: Arc::from("never"),
             settle: Arc::new(Skip(Truth::True)),
+            incoming: None,
             plan: Arc::new(Anchor(api::WorldTile { x, z, level: 0 })),
             hazard: None,
             hazard_source: None,

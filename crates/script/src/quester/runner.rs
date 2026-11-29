@@ -1151,6 +1151,11 @@ impl Quester {
     fn poll_provision_once(&mut self, tick: &mut NativeTick<'_>) -> Provisioned {
         let next = self.provisioning_step(tick);
         let next_step_banks = next.is_some_and(|step| step.kind.as_ref() == "bank");
+        let incoming = match self.step.as_ref() {
+            Some(run) => run.incoming_capacity(),
+            None => next.and_then(|step| step.incoming.as_ref()),
+        }
+        .map(Arc::clone);
         let food_plan = next.map(|step| Arc::clone(&step.plan));
         if food_plan.is_none() && !self.provisioner.has_run() && !self.provisioner.session_open() {
             // Exhaustion leaves no step to supply. Existing trips still settle,
@@ -1182,12 +1187,13 @@ impl Quester {
             banks: &self.banks,
             choices: &self.choices,
         };
-        let result = self.provisioner.poll(
+        let result = self.provisioner.poll_with_incoming(
             &mut cx,
             &self.path.provisioning,
             self.active_loadout.as_deref(),
             self.stage.as_ref(),
             return_to,
+            incoming.as_deref(),
         );
         while let Some(event) = self.provisioner.take_trace_event() {
             self.trace_step_event(tick.output, event);
@@ -4032,7 +4038,7 @@ impl Quester {
                 return Ok(flow);
             }
         }
-        if !self.ensure_step_bank_scan(tick) {
+        if !self.ensure_step_provisioned(tick) {
             self.publish(tick.output);
             return Ok(ScriptFlow::Continue);
         }
@@ -4614,16 +4620,24 @@ impl Quester {
         }
     }
 
-    fn ensure_step_bank_scan(&mut self, tick: &mut NativeTick<'_>) -> bool {
+    fn ensure_step_provisioned(&mut self, tick: &mut NativeTick<'_>) -> bool {
         let needs_bank_scan = self
             .step
             .as_ref()
             .is_some_and(|step| step.needs_bank_scan());
+        let capacity_pending = self
+            .step
+            .as_ref()
+            .is_some_and(|step| step.incoming_capacity().is_some());
         let bank_scan_active = self.provisioner.bank_phase().is_some();
         let bank_scan_status =
             self.step.is_some() && self.provisioner.status().phase == ProvisionPhase::Scanning;
         let bank_known = bank_known(tick);
-        if (needs_bank_scan && !bank_known) || bank_scan_active || bank_scan_status {
+        if capacity_pending
+            || (needs_bank_scan && !bank_known)
+            || bank_scan_active
+            || bank_scan_status
+        {
             if needs_bank_scan && !bank_known && !bank_scan_active {
                 self.start_predicate_bank_scan(tick);
             }
@@ -10934,13 +10948,20 @@ mod tests {
     }
 
     fn park_status(document: super::super::path::PathDocument, max_tick: u64) -> ScriptStatus {
-        use super::super::families::tests::with_tick_output;
-
         let (mut script, snapshot) = status_fixture(document);
+        park_fixture_status(&mut script, &snapshot, max_tick)
+    }
+
+    fn park_fixture_status(
+        script: &mut Quester,
+        snapshot: &api::snapshot::GameSnapshot,
+        max_tick: u64,
+    ) -> ScriptStatus {
+        use super::super::families::tests::with_tick_output;
         let mut ledger = None;
         let mut output = StatusCapture::default();
         for tick in 1..=max_tick {
-            with_tick_output(&snapshot, &mut ledger, tick, &mut output, |native| {
+            with_tick_output(snapshot, &mut ledger, tick, &mut output, |native| {
                 script.tick(native).unwrap();
             });
             if script.parked {
@@ -11090,7 +11111,9 @@ mod tests {
             PredicateDocument::All(vec![]),
         )];
 
-        let status = park_status(document, 40);
+        let (mut script, mut snapshot) = status_fixture(document);
+        snapshot.seed_inventory(Vec::new(), 28);
+        let status = park_fixture_status(&mut script, &snapshot, 40);
         assert_acquisition_child_failure(
             &status,
             "test:trace-child",
@@ -13121,3 +13144,7 @@ mod open_page_retry_tests;
 #[cfg(test)]
 #[path = "poison_stop_runner_tests.rs"]
 mod poison_stop_tests;
+
+#[cfg(test)]
+#[path = "step_space_runner_tests.rs"]
+mod step_space_tests;

@@ -184,6 +184,7 @@ fn compiled_step(
         skip_if: Arc::new(NeverPredicate),
         skip_if_summary: Arc::from("runner test step"),
         settle,
+        incoming: None,
         plan,
         hazard,
         hazard_source: hazard.map(|_| Arc::from(RAILING_SOURCE)),

@@ -4596,6 +4596,7 @@ pub struct CompiledAcquireStep {
     pub skip_if_summary: Arc<str>,
     pub settle: Arc<dyn PredicatePlan>,
     pub plan: Arc<dyn StepPlan>,
+    pub(crate) incoming: Option<Arc<super::compile::incoming::StepIncoming>>,
 }
 
 impl Default for AcquirePlan {
@@ -4627,6 +4628,7 @@ impl StepPlan for AcquirePlan {
             settle_deadline: Duration::ZERO,
             waiting_for_read: false,
             selection_since: None,
+            capacity_pending: false,
             prayer_cleanup_owned: RaisedPrayers::empty(),
             clear_prayers: None,
             trace_events: VecDeque::new(),
@@ -4668,6 +4670,7 @@ struct AcquireRun {
     settle_deadline: Duration,
     waiting_for_read: bool,
     selection_since: Option<Duration>,
+    capacity_pending: bool,
     prayer_cleanup_owned: RaisedPrayers,
     clear_prayers: Option<ActionHandle<ClearPrayers>>,
     trace_events: VecDeque<StepTraceEvent>,
@@ -4874,6 +4877,25 @@ impl AcquireRun {
                         self.index += 1;
                         continue;
                     }
+                    if let Some(incoming) = self.steps[self.index].incoming.as_ref() {
+                        let snapshot = cx.tick.cx.snapshot();
+                        let fits = snapshot
+                            .inventory()
+                            .zip(snapshot.inventory_capacity())
+                            .is_some_and(|(inventory, capacity)| {
+                                incoming.required_slots(
+                                    cx,
+                                    inventory.value,
+                                    crate::bank::ops::occupied(inventory.value),
+                                    |id| crate::bank::ops::count_id(inventory.value, id),
+                                ) <= i32::from(capacity.value)
+                            });
+                        if !fits {
+                            self.capacity_pending = true;
+                            return Poll::Pending;
+                        }
+                    }
+                    self.capacity_pending = false;
                     self.chat_since = reach::last_chat_seq(&cx.tick.cx);
                     let child_index = self.index;
                     let result = self.steps[child_index].plan.begin(cx);
@@ -4958,6 +4980,22 @@ impl StepRun for AcquireRun {
         self.selection_since = None;
         if let Some(run) = self.current.as_mut() {
             run.bank_scan_completed();
+        }
+    }
+    fn incoming_capacity(&self) -> Option<&Arc<super::compile::incoming::StepIncoming>> {
+        if let Some(incoming) = self
+            .current
+            .as_ref()
+            .and_then(|run| run.incoming_capacity())
+        {
+            return Some(incoming);
+        }
+        // Capacity belongs to the boundary before begin, not to receipts
+        // already delivered by a running child.
+        if self.capacity_pending {
+            self.steps.get(self.index)?.incoming.as_ref()
+        } else {
+            None
         }
     }
     fn cancel(&mut self, actions: &mut NativeActions) {

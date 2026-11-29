@@ -405,7 +405,19 @@ impl Provisioner {
         current_stage: Option<&FactKey>,
         return_to: Option<WorldTile>,
     ) -> Poll<Result<ProvisionEvent, ActionError>> {
-        let result = self.poll_inner(cx, plan, active_loadout, current_stage, return_to);
+        self.poll_with_incoming(cx, plan, active_loadout, current_stage, return_to, None)
+    }
+
+    pub(crate) fn poll_with_incoming(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+        plan: &CompiledProvisioning,
+        active_loadout: Option<&str>,
+        current_stage: Option<&FactKey>,
+        return_to: Option<WorldTile>,
+        incoming: Option<&super::compile::incoming::StepIncoming>,
+    ) -> Poll<Result<ProvisionEvent, ActionError>> {
+        let result = self.poll_inner(cx, plan, active_loadout, current_stage, return_to, incoming);
         // Read after the poll, so a bank that this poll's own kernel opened is
         // recorded on the tick it appears, even when the poll ends the session.
         self.observe_bank(cx.tick);
@@ -429,6 +441,7 @@ impl Provisioner {
         active_loadout: Option<&str>,
         current_stage: Option<&FactKey>,
         return_to: Option<WorldTile>,
+        incoming: Option<&super::compile::incoming::StepIncoming>,
     ) -> Poll<Result<ProvisionEvent, ActionError>> {
         if self.acquire_finished {
             self.acquire_run = None;
@@ -470,10 +483,11 @@ impl Provisioner {
             return self.poll_bank(cx, plan, current_stage);
         }
         if self.acquire_run.is_some() {
-            return self.poll_acquire(cx);
+            return self.poll_acquire(cx, plan);
         }
 
-        let prepared = self.poll_prepare(cx, plan, active_loadout, current_stage, return_to);
+        let prepared =
+            self.poll_prepare(cx, plan, active_loadout, current_stage, return_to, incoming);
         // A bank trip or recipe started by this plan acts on this tick when
         // starting it spent nothing (TICK-FIX #4/#7, E-Q7/E-Q8a).
         if prepared.is_pending() && cx.tick.cx.may_continue_this_tick() {
@@ -490,7 +504,7 @@ impl Provisioner {
                 };
             }
             if self.acquire_run.is_some() {
-                return self.poll_acquire(cx);
+                return self.poll_acquire(cx, plan);
             }
         }
         prepared
@@ -810,9 +824,11 @@ impl Provisioner {
         active_loadout: Option<&str>,
         current_stage: Option<&FactKey>,
         return_to: Option<WorldTile>,
+        incoming: Option<&super::compile::incoming::StepIncoming>,
     ) -> Poll<Result<ProvisionEvent, ActionError>> {
         let current = stage_index(plan, current_stage);
         if plan.owns_inventory
+            && incoming.is_none()
             && !plan
                 .survival
                 .as_ref()
@@ -889,6 +905,7 @@ impl Provisioner {
             current,
             active_need,
             active_recipe,
+            incoming,
         };
         if let Err(error) =
             self.add_optional_carry_needs(plan, active_loadout, &stock, &fit, &mut needs)
@@ -1207,32 +1224,35 @@ impl Provisioner {
                         .all(|withdrawal| withdrawal.id == item.id)
             });
 
+        // An acquisition is checked at its selected child, not at its eventual
+        // output: earlier bank steps or consume-before-add exchanges may free
+        // the space. Only committed withdrawals belong to this boundary.
         let mut required_slots = if plan.owns_inventory && needs.withdrawal_count() > 0 {
-            planned_survival_slots(
-                plan,
-                needs,
-                fit.inventory,
-                fit.current,
-                fit.active_need,
-                fit.active_recipe,
-            )
+            planned_survival_slots(plan, needs, fit.inventory, fit.current, None, None)
         } else {
-            planned_required_slots(
-                plan,
-                needs,
-                fit.inventory,
-                fit.active_need,
-                fit.active_recipe,
-            )
+            planned_required_slots(plan, needs, fit.inventory, None, None)
         };
         if required_slots.saturating_sub(fit.capacity) > fit.safe_slots {
-            // Keep an impossible speculative peak out of the fallback, but
-            // preserve immediate withdrawals and the active need's final slot.
-            let immediate = planned_slots(plan, needs, fit.inventory, None, None, false, false);
-            let active_need_slots = fit.active_need.map_or(immediate, |need| {
-                planned_slots(plan, needs, fit.inventory, Some(need), None, false, true)
-            });
-            required_slots = immediate.max(active_need_slots);
+            // Keep a speculative survival reserve out of an impossible fit;
+            // immediate withdrawals and the selected operation remain enforced.
+            required_slots = planned_slots(plan, needs, fit.inventory, None, None, false, false);
+        }
+        if fit.active_need.is_none() {
+            if let Some(incoming) = fit.incoming {
+                let immediate = planned_slots(plan, needs, fit.inventory, None, None, false, false);
+                required_slots = required_slots.max(incoming.required_slots(
+                    cx,
+                    fit.inventory,
+                    immediate,
+                    |id| {
+                        let held = ops::count_id(fit.inventory, id);
+                        needs
+                            .withdrawals()
+                            .find(|row| row.id == id)
+                            .map_or(held, |row| held.max(row.target))
+                    },
+                ));
+            }
         }
         let deficit = required_slots.saturating_sub(fit.capacity);
         if deficit > 0 {
@@ -1476,7 +1496,19 @@ impl Provisioner {
     fn poll_acquire(
         &mut self,
         cx: &mut StepContext<'_, '_>,
+        plan: &CompiledProvisioning,
     ) -> Poll<Result<ProvisionEvent, ActionError>> {
+        let incoming = self
+            .acquire_run
+            .as_ref()
+            .and_then(|run| run.incoming_capacity())
+            .map(Arc::clone);
+        if let Some(incoming) = incoming {
+            match self.poll_recipe_capacity(cx, plan, &incoming) {
+                Poll::Ready(Ok(ProvisionEvent::Ready)) => {}
+                other => return other,
+            }
+        }
         let result = self
             .acquire_run
             .as_mut()
@@ -1489,6 +1521,62 @@ impl Provisioner {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
             Poll::Ready(Ok(_)) => Poll::Ready(Ok(ProvisionEvent::Acquired)),
+        }
+    }
+
+    /// Prepare only the selected child, without recursively selecting the
+    /// provisioning need whose recipe is already running.
+    fn poll_recipe_capacity(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+        plan: &CompiledProvisioning,
+        incoming: &super::compile::incoming::StepIncoming,
+    ) -> Poll<Result<ProvisionEvent, ActionError>> {
+        let snapshot = cx.tick.cx.snapshot();
+        let Some((inventory, capacity)) = snapshot.inventory().zip(snapshot.inventory_capacity())
+        else {
+            return Poll::Pending;
+        };
+        let stock = snapshot.stock();
+        let base_keep = if plan.owns_inventory {
+            &plan.managed_items
+        } else {
+            &plan.base_spillover_keep
+        };
+        let keep = if let Some(survival) = plan.survival.as_ref() {
+            super::compile::inventory::capacity_keep_with_held_foods(stock, base_keep, |id| {
+                survival.tables().food(id).is_some()
+            })
+        } else {
+            Arc::clone(base_keep)
+        };
+        let fit = PrepareFitContext {
+            inventory: inventory.value,
+            capacity: i32::from(capacity.value),
+            safe_slots: count_safe_slots(inventory.value, &keep, plan, None),
+            current: None,
+            active_need: None,
+            active_recipe: None,
+            incoming: Some(incoming),
+        };
+        let mut needs = Planner::new(&stock, WorldFacts::default());
+        match self.dispatch_prepare_action(
+            cx,
+            plan,
+            &mut needs,
+            PrepareDispatchInput {
+                survival: None,
+                fit: &fit,
+                recipe_need: None,
+                spillover_keep: &keep,
+                return_to: None,
+            },
+        ) {
+            Ok(Some(poll)) => poll,
+            Err(error) => Poll::Ready(Err(error)),
+            Ok(None) => self
+                .end_session(cx)
+                .unwrap_or(Poll::Ready(Ok(ProvisionEvent::Ready))),
         }
     }
 
@@ -1809,6 +1897,7 @@ struct PrepareFitContext<'a> {
     current: Option<usize>,
     active_need: Option<&'a RecipeNeed>,
     active_recipe: Option<&'a CompiledAcquireRecipe>,
+    incoming: Option<&'a super::compile::incoming::StepIncoming>,
 }
 
 /// Item quantity and stackability descriptor for optional carry planning.
