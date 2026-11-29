@@ -397,7 +397,18 @@ impl Provisioner {
         }
     }
 
-    pub(crate) fn poll(
+    pub fn poll(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+        plan: &CompiledProvisioning,
+        active_loadout: Option<&str>,
+        current_stage: Option<&FactKey>,
+        return_to: Option<WorldTile>,
+    ) -> Poll<Result<ProvisionEvent, ActionError>> {
+        self.poll_with_incoming(cx, plan, active_loadout, current_stage, return_to, None)
+    }
+
+    pub(crate) fn poll_with_incoming(
         &mut self,
         cx: &mut StepContext<'_, '_>,
         plan: &CompiledProvisioning,
@@ -2773,7 +2784,7 @@ mod tests {
                 banks,
                 choices: &crate::quester::choices::QuestChoices::default(),
             };
-            provisioner.poll(&mut cx, plan, active_loadout, None, None, None)
+            provisioner.poll(&mut cx, plan, active_loadout, None, None)
         })
     }
 
@@ -2800,7 +2811,7 @@ mod tests {
                 banks,
                 choices: &crate::quester::choices::QuestChoices::default(),
             };
-            provisioner.poll(&mut cx, plan, active_loadout, stage, None, None)
+            provisioner.poll(&mut cx, plan, active_loadout, stage, None)
         })
     }
 
@@ -4297,7 +4308,6 @@ mod tests {
                         None,
                         Some(&path.provisioning.stages[0]),
                         Some(target),
-                        None,
                     )
                 })
                 .is_pending()
@@ -7697,7 +7707,7 @@ mod tests {
                     banks: &banks,
                     choices: &crate::quester::choices::QuestChoices::default(),
                 };
-                provisioner.poll(&mut cx, &plan, None, None, None, None)
+                provisioner.poll(&mut cx, &plan, None, None, None)
             });
             match ledger
                 .as_ref()

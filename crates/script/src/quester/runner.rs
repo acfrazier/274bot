@@ -1187,7 +1187,7 @@ impl Quester {
             banks: &self.banks,
             choices: &self.choices,
         };
-        let result = self.provisioner.poll(
+        let result = self.provisioner.poll_with_incoming(
             &mut cx,
             &self.path.provisioning,
             self.active_loadout.as_deref(),

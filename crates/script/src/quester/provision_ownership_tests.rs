@@ -119,7 +119,6 @@ fn prepare(
                     .map(AsRef::as_ref),
                 Some(&path.provisioning.stages[0]),
                 None,
-                None,
             )
         });
         let effect = ledger
