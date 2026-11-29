@@ -988,6 +988,17 @@ class RoundTwoReadinessTests(unittest.TestCase):
         self.assertEqual(result["PT8b"]["prerequisite_state"], "READY")
         self.assertEqual(result["PT8a"]["prerequisite_state"], "BLOCKED_MEASUREMENT")
 
+    def test_pt8b_invalid_owner_rows_never_name_r1_settled(self):
+        owners = {"populations": [{"n": 1, "valid_idle_ticks": False, "owners": []}],
+                  "ownership_observations": {"headless_complete": True, "render_attach_complete": True}}
+        evidence = {"artifacts": {
+            "idle_owners.json": {"present": True, "valid": True, "value": owners},
+            "r2d_readiness": {"present": True, "valid": True, "value": {"status": "READY"}}}}
+        result = perf_budget.emit_readiness(evidence)["consumers"]
+        self.assertEqual(result["PT8b"]["prerequisite_state"], "BLOCKED_MEASUREMENT")
+        self.assertNotIn("R1_SETTLED", result["PT8b"]["missing_artifacts"])
+        self.assertIn("R1_SETTLED", result["PT8a"]["missing_artifacts"])
+
 
 if __name__ == "__main__":
     unittest.main()

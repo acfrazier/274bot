@@ -1495,10 +1495,10 @@ def emit_readiness(raw_evidence: Any) -> dict[str, Any]:
 
     idle_artifact = _artifact_value(evidence, "idle_owners.json")
     owner_rows_valid, owner_missing = _owner_rows_ready(idle_artifact) if idle_artifact is not None else (False, ["idle_owners.json"])
+    pt8a_missing = list(owner_missing)
     if not _ready_gate_artifact(evidence, "r1_settled"):
-        owner_missing.append("R1_SETTLED")
-    consumers["PT8a"] = _consumer("BLOCKED_MEASUREMENT", owner_missing) if not owner_rows_valid or owner_missing else _consumer("READY", decision="N1_N10_OWNER_SLOPES_READY")
-
+        pt8a_missing.append("R1_SETTLED")
+    consumers["PT8a"] = _consumer("BLOCKED_MEASUREMENT", pt8a_missing) if not owner_rows_valid or pt8a_missing else _consumer("READY", decision="N1_N10_OWNER_SLOPES_READY")
     attach_missing = []
     if idle_artifact is None:
         attach_missing.append("idle_owners.json")

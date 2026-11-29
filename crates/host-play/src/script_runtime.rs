@@ -274,7 +274,7 @@ pub(super) fn js_surface_start(
     )
 }
 
-#[cfg(feature = "js")]
+#[cfg(all(test, feature = "js"))]
 pub(super) fn js_surface_start_with_wilderness_rules(
     card: Arc<script_js::surface::JsStartCard>,
     settings_bag: Option<Arc<script::native::SettingsBag>>,
@@ -284,6 +284,37 @@ pub(super) fn js_surface_start_with_wilderness_rules(
     wilderness_rules: Arc<dyn script::surface::WildernessLevels>,
 ) -> script::surface::SurfaceStart {
     let card: Arc<dyn script::surface::SurfaceCard> = card;
+    script::surface::SurfaceStart {
+        card,
+        settings_bag,
+        game_data,
+        named_banks,
+        loadouts,
+        wilderness_rules,
+    }
+}
+
+#[cfg(feature = "js")]
+pub(super) fn js_surface_start_for_account(
+    card: Arc<script_js::surface::JsStartCard>,
+    account: &str,
+    settings_bag: Option<Arc<script::native::SettingsBag>>,
+    game_data: Option<Arc<api::game_data::SelectedGameData>>,
+    named_banks: Arc<api::named_banks::NamedBankFacts>,
+    loadouts: Arc<[api::loadout::Loadout]>,
+    wilderness_rules: Arc<dyn script::surface::WildernessLevels>,
+) -> script::surface::SurfaceStart {
+    #[cfg(feature = "memory-profile")]
+    let card: Arc<dyn script::surface::SurfaceCard> =
+        Arc::new(script_js::surface::ProfiledJsStartCard {
+            card,
+            profile_account: Arc::from(account),
+        });
+    #[cfg(not(feature = "memory-profile"))]
+    let card: Arc<dyn script::surface::SurfaceCard> = {
+        let _ = account;
+        card
+    };
     script::surface::SurfaceStart {
         card,
         settings_bag,

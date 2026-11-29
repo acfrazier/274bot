@@ -48,6 +48,31 @@ impl SurfaceCard for JsStartCard {
     }
 }
 
+/// Profile-attributed wrapper around a shared [`JsStartCard`] so multiple
+/// accounts running the same card register their own profiling identity
+/// without duplicating script source or sibling bytes.
+#[cfg(feature = "memory-profile")]
+#[derive(Debug)]
+pub struct ProfiledJsStartCard {
+    pub card: Arc<JsStartCard>,
+    pub profile_account: Arc<str>,
+}
+
+#[cfg(feature = "memory-profile")]
+impl SurfaceCard for ProfiledJsStartCard {
+    fn kind(&self) -> SurfaceKind {
+        self.card.kind()
+    }
+
+    fn family(&self) -> Option<SurfaceFamily> {
+        self.card.family()
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
 /// Creates gameplay isolates for JavaScript cards.
 #[derive(Default)]
 pub struct JsSurfaceFactory;
@@ -60,6 +85,25 @@ impl JsSurfaceFactory {
         recovery_hints: Arc<RecoveryHintsCell>,
         local_state: Option<Arc<script::local_state::SlotState>>,
     ) -> Result<Box<dyn SurfaceRun>, SurfaceError> {
+        #[cfg(feature = "memory-profile")]
+        let (card, profile_account) =
+            if let Some(profiled) = start.card.as_any().downcast_ref::<ProfiledJsStartCard>() {
+                (
+                    profiled.card.as_ref(),
+                    Some(Arc::clone(&profiled.profile_account)),
+                )
+            } else {
+                let card = start
+                    .card
+                    .as_any()
+                    .downcast_ref::<JsStartCard>()
+                    .ok_or(SurfaceError::ForeignCard(SurfaceKind::Js))?;
+                let profile_account = local_state
+                    .as_ref()
+                    .map(|state| Arc::from(state.account().account()));
+                (card, profile_account)
+            };
+        #[cfg(not(feature = "memory-profile"))]
         let card = start
             .card
             .as_any()
@@ -75,6 +119,8 @@ impl JsSurfaceFactory {
             Arc::clone(&start.wilderness_rules),
             Some(execution),
             local_state,
+            #[cfg(feature = "memory-profile")]
+            profile_account,
         )
         .map_err(|error| SurfaceError::Spawn(error.to_string()))?;
         isolate.post_loadouts(&start.loadouts);

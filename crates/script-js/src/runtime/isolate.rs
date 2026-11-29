@@ -700,6 +700,8 @@ impl GameplayFactory {
             wilderness_rules,
             execution,
             None,
+            #[cfg(feature = "memory-profile")]
+            None,
         )
     }
 
@@ -717,10 +719,8 @@ impl GameplayFactory {
         wilderness_rules: std::sync::Arc<dyn script::surface::WildernessLevels>,
         execution: Option<api::identity::ExecutionId>,
         local_state: Option<std::sync::Arc<script::local_state::SlotState>>,
+        #[cfg(feature = "memory-profile")] profile_account: Option<std::sync::Arc<str>>,
     ) -> Result<LoadIsolate, LoadIsolateError> {
-        #[cfg(feature = "memory-profile")]
-        let profile_account = Some(std::sync::Arc::clone(&card_name));
-
         LoadIsolate::spawn_inner(
             js,
             card_name,

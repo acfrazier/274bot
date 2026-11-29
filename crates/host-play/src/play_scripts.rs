@@ -521,8 +521,9 @@ impl ScriptStartHandle {
                     .map(|state| state.start_loadouts(name, posted.clone(), true))
                     .transpose()
                     .map_err(Refused)?;
-                let start = script_runtime::js_surface_start_with_wilderness_rules(
+                let start = script_runtime::js_surface_start_for_account(
                     script_runtime::js_start_card(name, source, checked, siblings),
+                    name,
                     bag.map(Arc::new),
                     self.game_data.clone(),
                     Arc::clone(&self.named_banks),

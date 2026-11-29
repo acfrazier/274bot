@@ -1095,7 +1095,24 @@ fn observe_script_slot(
             bank_selection,
             nav: nav.as_ref(),
         };
-        let _observer_consumed = tick_running_slot(
+        #[cfg(feature = "memory-profile")]
+        {
+            let observer_consumed = tick_running_slot(
+                frame,
+                driver,
+                snapshot.read(),
+                slot,
+                &tick_input,
+                &mut pass.wrote,
+            );
+            work_tick_consumed = frame.tick_edge
+                && running
+                && !tick_input.isolate_hold
+                && !frame.ours
+                && observer_consumed;
+        }
+        #[cfg(not(feature = "memory-profile"))]
+        tick_running_slot(
             frame,
             driver,
             snapshot.read(),
@@ -1103,14 +1120,6 @@ fn observe_script_slot(
             &tick_input,
             &mut pass.wrote,
         );
-        #[cfg(feature = "memory-profile")]
-        {
-            work_tick_consumed = frame.tick_edge
-                && running
-                && !tick_input.isolate_hold
-                && !frame.ours
-                && _observer_consumed;
-        }
     }
     pass.child_rows = step_guardian_fight_child(
         frame,
