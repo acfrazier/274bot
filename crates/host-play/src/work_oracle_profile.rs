@@ -87,8 +87,7 @@ fn record_consumed(slot: &mut SlotProfile, sequence: u64, game_tick: u64) {
         slot.consumed.pop_front();
         slot.dropped_consumed = slot.dropped_consumed.saturating_add(1);
     }
-    slot.consumed
-        .push_back((slot.session, sequence, game_tick));
+    slot.consumed.push_back((slot.session, sequence, game_tick));
 }
 
 /// Record every decoded PLAYER_INFO generation during the open work window.

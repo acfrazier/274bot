@@ -1866,17 +1866,11 @@ fn tick_running_slot(
                     }
                 }
             }
-            #[cfg(all(
-                feature = "memory-profile",
-                not(any(feature = "js", feature = "luau"))
-            ))]
+            #[cfg(all(feature = "memory-profile", not(any(feature = "js", feature = "luau"))))]
             let native_dispatch = slot.native_run().is_some();
             #[cfg(not(any(feature = "js", feature = "luau")))]
             slot.on_game_tick(&mut ctx);
-            #[cfg(all(
-                feature = "memory-profile",
-                not(any(feature = "js", feature = "luau"))
-            ))]
+            #[cfg(all(feature = "memory-profile", not(any(feature = "js", feature = "luau"))))]
             {
                 tick_consumed = native_dispatch;
             }
@@ -1997,10 +1991,7 @@ mod work_oracle_consumption_tests {
     struct CountingTick(Arc<AtomicUsize>);
 
     impl Script for CountingTick {
-        fn tick(
-            &mut self,
-            _ctx: &mut NativeTick<'_>,
-        ) -> Result<ScriptFlow, ScriptFailure> {
+        fn tick(&mut self, _ctx: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
             self.0.fetch_add(1, Ordering::Relaxed);
             Ok(ScriptFlow::Continue)
         }

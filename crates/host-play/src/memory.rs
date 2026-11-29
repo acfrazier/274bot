@@ -3884,7 +3884,6 @@ mod tests {
         assert_eq!(captures[&accounts[1]]["captured"], true);
     }
 
-
     struct EnvGuard {
         keys: Vec<&'static str>,
     }
