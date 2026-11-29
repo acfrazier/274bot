@@ -1466,11 +1466,19 @@ impl<Io> OperatorSession<Io> {
                 }
                 self.release_names(names);
             }
-            CommandRoute::MarkTutorialSkipped => {
+            CommandRoute::SkipTutorial => {
                 let names = self.admitted_names(request);
                 for name in &names {
-                    let result = self.record_tutorial_state(name, true);
-                    self.optional_write(request, command, name, result, submitted);
+                    match self.skip_tutorial_member(name) {
+                        Ok(write) => self.optional_write(request, command, name, write, submitted),
+                        Err(reason) => self.settle_member(
+                            request,
+                            command,
+                            name,
+                            Applied::Rejected(Rejection::NotApplicable, Some(reason)),
+                            submitted,
+                        ),
+                    }
                 }
                 self.release_names(names);
             }
@@ -2902,7 +2910,7 @@ enum CommandRoute {
     SetGuardian,
     SetSurvival,
     SetRaster(crate::command::RasterMode),
-    MarkTutorialSkipped,
+    SkipTutorial,
     SetWorld(api::lifecycle::WorldChoice),
     Quit,
     SwitchWorld(u16),
@@ -3045,7 +3053,7 @@ fn classify_command(command: OperatorCommand) -> CommandRoute {
         OperatorCommand::SetGuardian => CommandRoute::SetGuardian,
         OperatorCommand::SetSurvival => CommandRoute::SetSurvival,
         OperatorCommand::SetRaster(raster) => CommandRoute::SetRaster(raster),
-        OperatorCommand::MarkTutorialSkipped => CommandRoute::MarkTutorialSkipped,
+        OperatorCommand::SkipTutorial => CommandRoute::SkipTutorial,
         OperatorCommand::SetWorld(world) => CommandRoute::SetWorld(world),
         OperatorCommand::Quit => CommandRoute::Quit,
         OperatorCommand::SwitchWorld(world) => CommandRoute::SwitchWorld(world),

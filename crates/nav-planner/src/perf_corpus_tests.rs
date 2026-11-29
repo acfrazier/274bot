@@ -348,3 +348,76 @@ fn pack_proven_unreachable_target_is_refused_with_no_path() {
         Some(RouteError::NoPath)
     );
 }
+
+#[path = "../examples/router_timing/timing.rs"]
+mod timing;
+
+#[test]
+fn timing_gate_ignores_one_batch_outlier_but_rejects_sustained_slowdown() {
+    let isolated = timing::summarize(&[vec![1.0; 11], vec![2.0; 11], vec![100.0; 11]]);
+    assert_eq!(isolated.median_ms, 2.0);
+    assert_eq!(isolated.p95_ms, 2.0);
+    assert_eq!(isolated.max_ms, 100.0);
+    assert_eq!(
+        timing::Band::strict(2.0).verdict(isolated.p95_ms),
+        timing::Verdict::Pass
+    );
+    let sustained = timing::summarize(&[vec![1.0; 11], vec![3.0; 11], vec![4.0; 11]]);
+    assert_eq!(
+        timing::Band::strict(2.0).verdict(sustained.p95_ms),
+        timing::Verdict::Fail
+    );
+}
+
+#[test]
+fn timing_gate_keeps_tail_latency_and_rejects_invalid_ceilings() {
+    let batch: Vec<_> = (1..=20).map(f64::from).collect();
+    let summary = timing::summarize(&[batch.clone(), batch.clone(), batch]);
+    assert_eq!(summary.median_ms, 10.0);
+    assert_eq!(summary.p95_ms, 19.0);
+    assert_eq!(summary.max_ms, 20.0);
+    assert_eq!(
+        timing::Band::strict(18.0).verdict(summary.p95_ms),
+        timing::Verdict::Fail
+    );
+    for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(timing::parse_ceiling(&invalid.to_string()).is_err());
+    }
+    assert_eq!(timing::parse_ceiling("0.001"), Ok(0.001));
+}
+
+#[test]
+fn timing_gate_classifies_calibrated_spread_and_strict_override() {
+    use timing::Verdict::{Fail, Marginal, Pass};
+
+    let calibrated = timing::Band {
+        baseline_max_ms: 10.0,
+        baseline_spread_ms: 2.0,
+    };
+    for (p95_ms, expected) in [
+        (9.0, Pass),
+        (10.0, Pass),
+        (10.5, Marginal),
+        (11.999, Marginal),
+        (12.0, Fail),
+        (13.0, Fail),
+        (f64::NAN, Fail),
+        (f64::INFINITY, Fail),
+    ] {
+        assert_eq!(calibrated.verdict(p95_ms), expected, "p95={p95_ms}");
+    }
+
+    let strict = timing::Band::strict(10.0);
+    assert_eq!(strict.verdict(9.0), Pass);
+    assert_eq!(strict.verdict(10.0), Pass);
+    assert_eq!(strict.verdict(10.001), Fail);
+}
+
+#[test]
+fn timing_gate_nearest_rank_p95_of_eleven_is_the_batch_maximum() {
+    let batch: Vec<_> = (1..=11).map(f64::from).collect();
+    let summary = timing::summarize(&[batch.clone(), batch.clone(), batch]);
+    assert_eq!(summary.median_ms, 6.0);
+    assert_eq!(summary.p95_ms, 11.0);
+    assert_eq!(summary.max_ms, 11.0);
+}

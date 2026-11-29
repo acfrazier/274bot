@@ -610,6 +610,7 @@ pub(crate) mod map;
 mod native_settings;
 pub(crate) mod prefs;
 mod scripts;
+mod tutorial;
 mod vault_rows;
 mod world_switch;
 pub(crate) use commands::StagedProfileWrite;
@@ -618,6 +619,7 @@ pub use map::{GameInputEvent, MapDesk};
 pub(crate) use native_settings::NativeCopyCancellation;
 use native_settings::{PendingDelivery, PendingPreparation};
 pub use prefs::{DrawPolicy, Notice, SettingEvent, SettingEventState, RENDER_ALL_WARNING_ACK_KEY};
+pub use tutorial::{TutorialSkipRefusal, TUTORIAL_SKIP_CHEAT, TUTORIAL_SKIP_LABEL};
 
 pub struct OperatorSession<Io> {
     vault: Option<Vault>,
@@ -711,6 +713,9 @@ pub struct OperatorSession<Io> {
     /// Shared preference applied whenever a Play is installed and whenever
     /// either front end updates its projection.
     pause_script_on_manual_walk_abort: bool,
+    /// The tutorial probe and skip bookkeeping of the current play
+    /// (`session/tutorial.rs`); every play replacement starts it empty.
+    tutorial: tutorial::TutorialProbe,
     walk_globals: crate::walk_permissions::WalkGlobals,
     walk_globals_store: Option<host_play::local_state::Preferences>,
     /// The process local-state service the front end's composition root
@@ -863,6 +868,7 @@ impl<Io> OperatorSession<Io> {
             #[cfg(feature = "scenario-luau")]
             file_scenario: None,
             pause_script_on_manual_walk_abort: true,
+            tutorial: tutorial::TutorialProbe::default(),
             walk_globals: crate::walk_permissions::WalkGlobals::default(),
             walk_globals_store: None,
             local_state: None,
@@ -944,6 +950,7 @@ impl<Io> OperatorSession<Io> {
             .and_then(|profile| profile.public_worlds())
             .cloned();
         self.play = Some(play);
+        self.tutorial = tutorial::TutorialProbe::default();
         self.vault = Some(vault);
         self.vault_state = self.local_state.clone();
         self.profiles_generation = self.profiles_generation.wrapping_add(1);
@@ -1384,6 +1391,7 @@ impl<Io> OperatorSession<Io> {
         self.mem_relog.clear();
         self.public_worlds = None;
         self.play = None;
+        self.tutorial = tutorial::TutorialProbe::default();
     }
 
     /// Offer `numbers` as this server's public worlds (a direct test play
@@ -2374,11 +2382,10 @@ impl<Io> OperatorSession<Io> {
         play.cheat(name, cmd).map_err(|refusal| refusal.to_string())
     }
 
-    /// Run the front end's tutorial probe (`getvar tutorial`, a read the
-    /// panel sends itself once a slot is in game) on `name`'s slot. Not an
-    /// operator decision: the panel's rail cheat buttons go through
-    /// [`crate::OperatorCommand::DebugCommand`].
-    pub fn debug_command_internal(&self, name: &str, cmd: &str) -> Result<(), String> {
+    /// Queue a front-end-owned cheat (the tutorial probe and skip, the
+    /// panel's rail cheat buttons) on `name`'s slot without making it a
+    /// Debug-tab reply probe.
+    pub(crate) fn debug_command_internal(&self, name: &str, cmd: &str) -> Result<(), String> {
         let play = self.play.as_ref().ok_or("no active play session")?;
         play.cheat_internal(name, cmd)
             .map_err(|refusal| refusal.to_string())
@@ -3642,23 +3649,9 @@ impl<Io> OperatorSession<Io> {
         })
     }
 
-    /// Persist the cached TutSkip state of `name` (an engine `getvar` read,
-    /// or the operator's TutSkip through
-    /// [`crate::OperatorCommand::MarkTutorialSkipped`]). Unchanged state
-    /// writes nothing.
-    /// Adopt the engine's `getvar tutorial` reading of `name` as its
-    /// cached TutSkip state: an owner result, not an operator decision
-    /// (the operator's TutSkip is [`crate::OperatorCommand::MarkTutorialSkipped`]).
-    pub fn adopt_tutorial_reading(
-        &mut self,
-        name: &str,
-        skipped: bool,
-    ) -> Result<(), crate::profile_saves::ProfileWriteRefused> {
-        self.record_tutorial_state(name, skipped)
-            .map(|_| ())
-            .map_err(crate::profile_saves::ProfileWriteRefused)
-    }
-
+    /// Persist the cached tutorial state of `name` (an engine `getvar`
+    /// reading, or the operator's [`crate::OperatorCommand::SkipTutorial`]).
+    /// Unchanged state writes nothing.
     pub(crate) fn record_tutorial_state(
         &mut self,
         name: &str,
@@ -4247,6 +4240,7 @@ impl<Io> OperatorSession<Io> {
             self.frames.bind_world(play.world(), play.map_members());
         }
         self.play = play;
+        self.tutorial = tutorial::TutorialProbe::default();
     }
 
     pub fn insert_slot_io(&mut self, name: &str, io: Io) {

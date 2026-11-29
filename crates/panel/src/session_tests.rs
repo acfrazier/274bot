@@ -1,10 +1,9 @@
 use super::{
     combo_index, debug_dest_cheats, debug_main_buttons_for, debug_maxme_cheats, live_client_trail,
-    live_or_walk_paint, null_raster_live_entries, parse_getvar_line, publish_nav_debug,
-    retire_client_trail, script_active, script_pause_enabled, script_stop_enabled,
-    seed_on_first_world, stress_live_entries, temp_live_vault_from, FeedbackOwner,
-    PanelPreferenceMember, PreparationCompletion, SceneRoutePaint, Session, SlotIo,
-    PANEL_SETTING_EVENTS_CAP,
+    live_or_walk_paint, null_raster_live_entries, publish_nav_debug, retire_client_trail,
+    script_active, script_pause_enabled, script_stop_enabled, seed_on_first_world,
+    stress_live_entries, temp_live_vault_from, FeedbackOwner, PanelPreferenceMember,
+    PreparationCompletion, SceneRoutePaint, Session, SlotIo, PANEL_SETTING_EVENTS_CAP,
 };
 use crate::focus::draw_for_slot;
 use crate::picker::{
@@ -1587,42 +1586,89 @@ fn debug_dest_greenland_tooltip_is_the_script_comment() {
     );
 }
 
+/// TutSkip is the core's one Skip tutorial command: it saves the skip, the
+/// button leaves, and the `setvar` reply's tutorial box is clicked away
+/// through the panel's capture channel although no probe went out (the
+/// state was already known).
 #[test]
-fn mark_tutorial_skipped_persists_on_focused_profile() {
-    let path = tmp_vault("tutskip-pref.vault");
+fn tutskip_is_one_command_that_saves_the_skip_and_clicks_its_reply_away() {
+    let iso = IsolatedStores::enter("tutskip-one-command");
+    let path = tmp_vault("tutskip-one-command.vault");
+    let play = loopback_play_with_alice();
     let mut s = Session::new();
+    s.core.set_spawn_workers(false);
     install_vault(
         &mut s.core,
         VaultFixture::create(&path, "test-passphrase-01"),
     );
-    vault_upsert(&mut s.core, profile("alice", "pw", 42));
+    vault_upsert(
+        &mut s.core,
+        with_tutorial_skipped(profile("alice", "pw", 42), Some(false)),
+    );
+    s.core.set_play(Some(play));
+    s.core.insert_slot_io(
+        "alice",
+        SlotIo {
+            input: SlotInput::new(),
+            pixels: FrameBuf::new(),
+        },
+    );
     s.set_focus_for_test("alice");
-    assert_eq!(s.focused_tutorial_skipped(), None);
-    s.mark_tutorial_skipped();
+    let (tx, rx) = InputSender::probe();
+    s.map_desk.set_input_sender(Some(tx));
+    push_alice_row(&mut s, "", false);
+    s.pump_status();
+    assert_eq!(s.tutorial_skip(), Ok("alice"));
+
+    let before = s.core.refusals();
+    s.skip_tutorial();
+    assert!(
+        !s.error
+            .as_deref()
+            .is_some_and(|error| error.starts_with("Skip tutorial")),
+        "the skip went out: {:?}",
+        s.error
+    );
+    assert_eq!(s.core.refusals(), before);
     assert_eq!(s.focused_tutorial_skipped(), Some(true));
     assert_eq!(
-        s.core.profile("alice").unwrap().tutorial_skipped(),
-        Some(true)
+        s.tutorial_skip(),
+        Err(frontend_core::TutorialSkipRefusal::NotInTutorial)
     );
+
+    push_alice_row(&mut s, "set tutorial: to 1000", true);
+    s.pump_status();
+    submit_staged_capture(&mut s);
+    assert_drain_click(&drain_capture(&rx));
+    push_alice_row(&mut s, "set tutorial: to 1000", true);
+    s.pump_status();
+    submit_staged_capture(&mut s);
+    assert!(drain_capture(&rx).is_empty(), "the box drains exactly once");
+    let _iso = iso;
 }
 
-#[test]
-fn parse_getvar_line_reads_engine_reply() {
-    assert_eq!(
-        parse_getvar_line("get tutorial: 1000"),
-        Some(("tutorial", 1000))
-    );
-    assert_eq!(parse_getvar_line("get tutorial: 0"), Some(("tutorial", 0)));
-    assert_eq!(parse_getvar_line("hello"), None);
+/// A loopback play whose port has no listener: alice's slot has a cheat
+/// queue and never reaches a game server.
+fn loopback_play_with_alice() -> host_play::Play {
+    let mut play = frontend_core::test_support::empty_play(&host_play::PlayOptions {
+        host: "127.0.0.1".into(),
+        transport: client::Transport::Tcp,
+        port: 9,
+        cache_dir: "/tmp".into(),
+        lowmem: true,
+        mainland: false,
+    });
+    profile("alice", "pw", 42).spawn_on(&mut play, Some(SlotArm::new(42, false)));
+    play
 }
 
-/// Pump fixture for the getvar-reply drain: focused `alice`, a local live
-/// `Play`, our own capture channel standing in for the view's, and no
-/// vault (TutSkip unknown, so the probe fires).
+/// Pump fixture for the getvar-reply drain: focused `alice` with a cheat
+/// queue on a loopback `Play`, our own capture channel standing in for the
+/// view's, and no vault (TutSkip unknown, so the probe fires).
 fn getvar_drain_session() -> (Session, frontend_core::surface::InputProbe) {
     let mut s = Session::new();
     s.core.set_spawn_workers(false);
-    s.core.set_play(Some(empty_play()));
+    s.core.set_play(Some(loopback_play_with_alice()));
     s.core.insert_slot_io(
         "alice",
         SlotIo {
@@ -1885,6 +1931,41 @@ fn getvar_drain_waits_for_its_slot_to_focus() {
     s.pump_status();
     submit_staged_capture(&mut s);
     assert_drain_click(&drain_capture(&rx2));
+    let _iso = iso;
+}
+
+/// The frame stages the ack during `pump_status`, then draws the fleet, then
+/// submits GameInput (`app.rs`): a fleet focus change in between swaps the
+/// capture channel for the newly focused bot's. The staged click stays bound
+/// to the channel of the slot whose box was checked, so bob's client, which
+/// has no box to consume it, never receives it.
+#[test]
+fn getvar_drain_click_keeps_its_slot_when_focus_moves_before_submit() {
+    let iso = IsolatedStores::enter("getvar-drain-focus-race");
+    let (mut s, alice_rx) = getvar_drain_session();
+    s.core.insert_slot_io(
+        "bob",
+        SlotIo {
+            input: SlotInput::new(),
+            pixels: FrameBuf::new(),
+        },
+    );
+    push_alice_row(&mut s, "", false);
+    s.pump_status();
+    submit_staged_capture(&mut s);
+    assert!(drain_capture(&alice_rx).is_empty());
+    push_alice_row(&mut s, "get tutorial: 1", true);
+    s.pump_status();
+    assert!(s.map_desk.has_staged_game_input(), "the ack is staged");
+    s.set_focus_for_test("bob");
+    let (bob_tx, bob_rx) = InputSender::probe();
+    s.map_desk.set_input_sender(Some(bob_tx));
+    submit_staged_capture(&mut s);
+    assert!(
+        drain_capture(&bob_rx).is_empty(),
+        "no ack reaches the newly focused bot"
+    );
+    assert_drain_click(&drain_capture(&alice_rx));
     let _iso = iso;
 }
 

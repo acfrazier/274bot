@@ -4231,6 +4231,7 @@ impl TuiSession {
         // core resolves every slot (and advances removals), then the TUI
         // commits the Starts that settled.
         self.core.poll();
+        self.pump_tutorial(app);
         self.refresh_session_log_status(app);
         app.settings_state.preferences_pending = self.core.preferences_pending();
         self.poll_scripts(app);
@@ -5160,6 +5161,66 @@ impl TuiSession {
     /// by this scenario. Retryable login errors intentionally remain pending.
     fn terminal_startup_failure(&self) -> Option<String> {
         self.core.live_terminal_startup_failure()
+    }
+
+    /// The class of the profile this session plays: the bound profile's, else
+    /// the legacy play connection's while playing (the panel's rule).
+    fn play_class(&self) -> frontend_core::launch::ProfileClass {
+        self.launcher.class(self.core.has_play())
+    }
+
+    /// Whether a File scenario owns the role accounts' game effects: the
+    /// core then sends no tutorial probe for them.
+    fn file_owned(&self) -> bool {
+        #[cfg(feature = "scenario-luau")]
+        {
+            self.file_run.is_some()
+        }
+        #[cfg(not(feature = "scenario-luau"))]
+        {
+            false
+        }
+    }
+
+    /// The core's per-pump tutorial work, then its skip enablement for the
+    /// focused bot. The TUI has no capture channel, so the core never clicks
+    /// a probe's reply box here (`frontend_core::session::tutorial`).
+    fn pump_tutorial(&mut self, app: &mut TuiApp) {
+        let class = self.play_class();
+        let owned = self.file_owned();
+        if let Err(error) = self.core.pump_tutorial(class, owned, &mut self.map_desk) {
+            app.error = Some(error);
+        }
+        app.tutorial_skip = self.core.tutorial_skip(class).map(|_| ());
+    }
+
+    /// Skip tutorial: one `SkipTutorial` for the bot the core's enablement
+    /// names, as the panel's TutSkip submits it. A key that finds it refused
+    /// is refused before this runs (`Command::availability`); this asks
+    /// again, so a change between the two still refuses in the core's words
+    /// with one line at the command boundary. A refused submission or cheat
+    /// shows on the message line.
+    fn skip_tutorial(&mut self, app: &mut TuiApp) {
+        let class = self.play_class();
+        let name = match self.core.tutorial_skip(class) {
+            Ok(name) => name.to_owned(),
+            Err(refusal) => {
+                let bot = app.focused_name();
+                self.refuse_command(
+                    app,
+                    OperatorCommand::SkipTutorial,
+                    bot.as_deref().as_slice(),
+                    crate::commands::Unavailable::TutorialSkip(refusal).need(),
+                    refusal.line(),
+                );
+                return;
+            }
+        };
+        let submitted = self.submit_raw(OperatorCommand::SkipTutorial, Targets::Profile(&name));
+        if let Err(error) = self.core.tutorial_skip_outcome(&submitted) {
+            self.show_refusal(app, None, &error);
+        }
+        app.tutorial_skip = self.core.tutorial_skip(class).map(|_| ());
     }
 
     /// "Got it": the acknowledgement is durable-only. It hides the notice
@@ -7584,6 +7645,7 @@ fn dispatch(session: &mut TuiSession, app: &mut TuiApp, action: AppAction) {
             }
         }
         AppAction::AckBackground => session.ack_background_bots(app),
+        AppAction::SkipTutorial => session.skip_tutorial(app),
         AppAction::SettingsDraftEdited(edit) => {
             match edit {
                 crate::settings::SettingsEdit::RandomEvents(value) => {
@@ -7734,6 +7796,10 @@ mod tests;
 #[cfg(test)]
 #[path = "manual_click_live_tests.rs"]
 mod manual_click_live_tests;
+
+#[cfg(test)]
+#[path = "tutorial_skip_live_tests.rs"]
+mod tutorial_skip_live_tests;
 
 #[cfg(test)]
 #[path = "bin_loop_tests.rs"]

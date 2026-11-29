@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use api::hostlog::{Category, Level, Source};
+use api::hostlog::{Level, Source};
 use api::snapshot::WorldTile;
 use client::client::Client;
 use client::render::nav_debug::{
@@ -38,7 +38,7 @@ use frontend_core::prefs::{PreferenceError, PreferencePatch, UiPreferences, Upda
 #[cfg(feature = "js")]
 use frontend_core::scripts::{CardSource, SchemaRef};
 use frontend_core::scripts::{LoadoutForm, PaintFrame, ScriptChoice, ScriptRunState};
-use frontend_core::surface::{FrameBuf, InputEv, InputSender, SlotInput};
+use frontend_core::surface::{FrameBuf, InputSender, SlotInput};
 use frontend_core::walk_map::{
     select_walk_route_source, RouteProjectionView, WalkMapDemand, WalkMapJobState, WalkMapStage,
     WalkRoutePath, WalkRouteSource, WalkSlotStatus, WalkSourceStatus,
@@ -86,13 +86,6 @@ pub struct DebugDest {
     pub label: &'static str,
     pub cheat: &'static str,
     pub tooltip: &'static str,
-}
-
-/// Engine `::getvar tutorial` replies `get tutorial: 1000`.
-pub fn parse_getvar_line(text: &str) -> Option<(&str, i32)> {
-    let rest = text.strip_prefix("get ")?;
-    let (name, value) = rest.rsplit_once(':')?;
-    Some((name.trim(), value.trim().parse().ok()?))
 }
 
 /// Debug heading buttons. TutSkip is omitted once the profile is known
@@ -1286,16 +1279,8 @@ pub struct Session {
     pub debug_panel: crate::debug_panel::DebugPanelState,
     pub debug_panel_open: bool,
     pub debug_open_teleports: bool,
-    /// Usernames we already sent `getvar tutorial` for this session.
-    tutorial_getvar_sent: HashSet<String>,
-    /// Subset of `tutorial_getvar_sent` whose pending-text box we already
-    /// clicked away (see `maybe_drain_getvar_dialogue`). Cleared when the
-    /// slot's box goes away so the next box still drains exactly once.
-    /// A slot that is unfocused or has no capture channel is never added,
-    /// so its box waits for a later pump instead of being lost.
-    tutorial_getvar_drained: HashSet<String>,
     /// A File scenario owns every game effect of the role accounts, so the
-    /// panel sends no tutorial probe and clicks no reply box for them.
+    /// core sends no tutorial probe and clicks no reply box for them.
     file_owned: bool,
     /// Forgotten-password confirm: delete the vault file (locked only).
     pub vault_reset_open: bool,
@@ -2106,8 +2091,6 @@ impl Session {
             debug_panel: crate::debug_panel::DebugPanelState::default(),
             debug_panel_open: false,
             debug_open_teleports: false,
-            tutorial_getvar_sent: HashSet::new(),
-            tutorial_getvar_drained: HashSet::new(),
             file_owned: false,
             vault_reset_open: false,
             vault_reset_understood: false,
@@ -4298,19 +4281,19 @@ impl Session {
         self.surface_write_failures();
         self.settle_profile_save();
         self.poll_scripts();
-        let mut current = std::mem::take(&mut self.statuses);
-        current.refresh(&self.core);
-        self.ingest_tutorial_chat(&current);
-        if !self.file_owned {
-            self.maybe_getvar_tutorial(&current);
-            self.maybe_drain_getvar_dialogue(&current);
+        self.statuses.refresh(&self.core);
+        let class = self.profile_class();
+        if let Err(error) = self
+            .core
+            .pump_tutorial(class, self.file_owned, &mut self.map_desk)
+        {
+            self.error = Some(error);
         }
         // Script lifecycle lines also feed the JS external proof.
         #[cfg(feature = "js")]
         self.core
             .live_runner()
             .note_external_loader_logs(self.core.script_lines());
-        self.statuses = current;
         self.settle_walk_dest();
     }
 
@@ -4498,8 +4481,9 @@ impl Session {
 
     /// The focused bot a Debug command goes to, or why it has none: a Local
     /// profile, a focused bot and a play session. The Debug controls draw
-    /// disabled with that reason (the rail's TutSkip, Lumbridge and Teles
-    /// destinations, the Debug panel's Send and the maxme button), and their
+    /// disabled with that reason (the rail's Lumbridge and Teles
+    /// destinations, the Debug panel's Send and the maxme button; TutSkip
+    /// draws from [`Self::tutorial_skip`]), and their
     /// handlers ([`Self::cheat_focused`], [`Self::send_debug_command`]) take
     /// the bot from this same answer, so a click never reaches their early
     /// exits.
@@ -4532,156 +4516,48 @@ impl Session {
         self.launcher.set_play_host(host);
     }
 
-    /// Cached TutSkip for the focused profile: `None` unknown, `Some(true)`
-    /// skipped, `Some(false)` still in tutorial.
+    /// Cached tutorial state of the focused profile: `None` unknown,
+    /// `Some(true)` skipped, `Some(false)` still in the tutorial.
     pub fn focused_tutorial_skipped(&self) -> Option<bool> {
-        let name = self.focused_name()?;
-        self.core.profile(&name).and_then(|p| p.tutorial_skipped())
+        self.core
+            .selected()
+            .and_then(|name| self.core.tutorial_state(name))
     }
 
-    /// Persist TutSkip on the focused vault profile (debugprefs). The button
-    /// is drawn only for a focused profile ([`Self::focused_tutorial_skipped`]
-    /// reads `Some(false)` only with one), so a click always has one and the
-    /// early return is not reachable by a click.
-    pub fn mark_tutorial_skipped(&mut self) {
-        let Some(name) = self.focused_name() else {
-            return;
+    /// The focused bot that can skip the tutorial, or why none can: the
+    /// core's answer for this session's profile class. The TutSkip button
+    /// is drawn from it and [`Self::skip_tutorial`] submits through it.
+    pub(crate) fn tutorial_skip(&self) -> Result<&str, frontend_core::TutorialSkipRefusal> {
+        self.core.tutorial_skip(self.profile_class())
+    }
+
+    /// TutSkip: one `SkipTutorial` for the bot [`Self::tutorial_skip`]
+    /// names. The button draws disabled while it has a reason, so the refusal
+    /// branch is a guard; it still logs at the command boundary and shows the
+    /// core's line. A refused submission or cheat shows on the banner.
+    pub fn skip_tutorial(&mut self) {
+        let name = match self.tutorial_skip() {
+            Ok(name) => name.to_owned(),
+            Err(refusal) => {
+                let bot = self.focused_name();
+                self.core.refuse_unsubmitted(
+                    OperatorCommand::SkipTutorial,
+                    bot.as_deref().as_slice(),
+                    refusal.line(),
+                );
+                self.error = Some(refusal.line().to_owned());
+                return;
+            }
         };
-        if let Err(error) = self.submit_profile_write(OperatorCommand::MarkTutorialSkipped, &name) {
+        let (core, mut surface) = self.core_and_surface();
+        let submitted = core.submit(
+            OperatorCommand::SkipTutorial,
+            Targets::Profile(&name),
+            &mut surface,
+        );
+        if let Err(error) = self.core.tutorial_skip_outcome(&submitted) {
             self.error = Some(error);
         }
-    }
-
-    /// Cache the engine's `getvar tutorial` read on the profile.
-    /// Cache the engine's `getvar tutorial` answer as the profile's TutSkip
-    /// state (an owner result the core adopts; the operator's TutSkip is
-    /// `MarkTutorialSkipped`).
-    fn cache_tutorial(&mut self, name: &str, skipped: bool) {
-        if let Err(e) = self.core.adopt_tutorial_reading(name, skipped) {
-            self.error = Some(e.to_string());
-        }
-    }
-
-    fn ingest_tutorial_chat(&mut self, statuses: &frontend_core::StatusBuf) {
-        for s in statuses.iter() {
-            if let Some((var, value)) = parse_getvar_line(s.chat_head()) {
-                if var == "tutorial" {
-                    self.cache_tutorial(s.username(), value >= 1000);
-                }
-            }
-        }
-    }
-
-    fn maybe_getvar_tutorial(&mut self, statuses: &frontend_core::StatusBuf) {
-        if !self.debug_ui() {
-            return;
-        }
-        let Some(name) = self.focused_name() else {
-            return;
-        };
-        if self.focused_tutorial_skipped().is_some() {
-            return;
-        }
-        let ready = statuses
-            .get(&name)
-            .is_some_and(|s| s.ingame() && s.scene_state() == 2);
-        if !ready || !self.tutorial_getvar_sent.insert(name.clone()) {
-            return;
-        }
-        if self.core.has_play() {
-            let _ = self.core.debug_command_internal(&name, "getvar tutorial");
-        }
-    }
-
-    /// Applet point for the getvar-reply drain click, inside the chat
-    /// surface. Position carries no safety: the click fires only while the
-    /// clicked slot's own pending box is present, and
-    /// `handle_chat_if_clicks` consumes any left click to ack it (zeroing
-    /// the button before the minimenu pass), so the ack can never select a
-    /// chat option, a trade/duel line, walk, bank, or flip a mode.
-    const GETVAR_DRAIN_CLICK: (i32, i32) = (250, 400);
-
-    /// Click away our own `getvar tutorial` reply out of the 289 tutorial
-    /// pending-text box, once per box. The engine answers `getvar` with
-    /// `messageGame("get tutorial: N")`, and the 289 client captures every
-    /// type-0 line into `tut_com_message` while the tutorial overlay is up;
-    /// `draw_chat` then paints the reply with "Click to continue" until a
-    /// left click clears it (or a fresh login resets it). It is not a chat
-    /// modal — there is no `BUTTON_CONTINUE`, so `Continue` refuses and
-    /// cannot drain it. The click reuses the panel's own capture channel
-    /// (the exact `Move`/`Down`/`Up` events a user click produces), gated
-    /// on the focused slot's own pending-box fact from the snapshot — never
-    /// on the chat-ring head, so chat turnover cannot hide the box and an
-    /// absent box can never be clicked into the chat minimenu. Slots are
-    /// re-armed when their box goes away; a missing capture channel or an
-    /// unfocused slot only defers (never marks), so the drain retries on a
-    /// later pump, still at most once per box.
-    fn maybe_drain_getvar_dialogue(&mut self, statuses: &frontend_core::StatusBuf) {
-        if !self.debug_ui() {
-            return;
-        }
-        // Bookkeeping needs no focus or capture: a slot whose box is gone
-        // is ready to drain its next box exactly once.
-        for s in statuses.iter() {
-            if !s.tutorial_pending() {
-                self.tutorial_getvar_drained.remove(s.username());
-            }
-        }
-        let Some(name) = self.focused_name() else {
-            return;
-        };
-        if !self.tutorial_getvar_sent.contains(&name) {
-            return;
-        }
-        // The capture channel feeds the focused slot's client only, so the
-        // click is gated on that same slot's box: the client consumes it
-        // and it can never reach the chat menu. Another slot's box waits
-        // until that slot is focused with capture on.
-        let pending = statuses.get(&name).is_some_and(|s| s.tutorial_pending());
-        if !pending {
-            return;
-        }
-        if !self.map_desk.input_connected() {
-            return;
-        }
-        if self.tutorial_getvar_drained.contains(&name) {
-            return;
-        }
-        let (x, y) = Self::GETVAR_DRAIN_CLICK;
-        let staged = self
-            .map_desk
-            .stage_game_input(frontend_core::GameInputEvent::Captured(InputEv::Move {
-                x,
-                y,
-            }))
-            && self
-                .map_desk
-                .stage_game_input(frontend_core::GameInputEvent::Captured(InputEv::Down {
-                    button: 1,
-                    x,
-                    y,
-                }))
-            && self
-                .map_desk
-                .stage_game_input(frontend_core::GameInputEvent::Captured(InputEv::Up));
-        if !staged {
-            return;
-        }
-        self.tutorial_getvar_drained.insert(name.clone());
-        // Rare (once per box) and operator-visible both in the app log and
-        // on stderr, so live runs can pin the drain instant against shots.
-        slot_log(
-            &name,
-            Level::Info,
-            "getvar drain: acked the tutorial reply's pending-text box",
-        );
-        api::host_log!(
-            stderr;
-            Category::Echo,
-            Level::Info,
-            slot = name.as_str(),
-            "getvar drain: acked the tutorial reply's pending-text box",
-        );
     }
 
     /// Frames for the Game pane (the focused slot's mailbox). Every
