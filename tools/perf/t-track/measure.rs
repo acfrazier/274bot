@@ -12,12 +12,6 @@ pub fn measure(class: &str, zero_allocations: bool, mut operation: impl FnMut())
         operation();
     }
     let allocations = allocation_counter::measure(&mut operation);
-    if zero_allocations {
-        assert_eq!(
-            allocations.count_total, 0,
-            "{class} allocated after activation"
-        );
-    }
     let mut samples = Vec::with_capacity(SAMPLES);
     for _ in 0..SAMPLES {
         let started = Instant::now();
@@ -25,6 +19,12 @@ pub fn measure(class: &str, zero_allocations: bool, mut operation: impl FnMut())
         samples.push(black_box(started.elapsed().as_nanos() as u64));
     }
     assert_eq!(samples.len() + WARMUP + 1, CALLS);
+    if zero_allocations {
+        assert_eq!(
+            allocations.count_total, 0,
+            "{class} allocated after activation"
+        );
+    }
     json!({
         "class": class,
         "samples_ns": samples,

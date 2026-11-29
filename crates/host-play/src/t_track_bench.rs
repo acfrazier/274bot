@@ -123,6 +123,7 @@ fn t_track_work_service_microbenchmark() {
     ));
 
     let barrier = Arc::new(Barrier::new(5));
+    let mut capacity_intact = true;
     std::thread::scope(|scope| {
         for _ in 0..4 {
             let shared = Arc::clone(&shared);
@@ -143,12 +144,13 @@ fn t_track_work_service_microbenchmark() {
             || {
                 barrier.wait();
                 for _ in 0..32 {
-                    assert_eq!(black_box(shared.lock().capacity()).jobs(), 64);
+                    capacity_intact &= black_box(shared.lock().capacity()).jobs() == 64;
                 }
                 barrier.wait();
             },
         ));
     });
+    assert!(capacity_intact, "contention changed capacity");
     for ticket in tickets {
         assert!(matches!(
             shared.lock().consume(&ticket).unwrap(),
