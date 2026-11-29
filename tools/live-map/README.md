@@ -29,6 +29,38 @@ python3 -B tools/live-map/live_map.py --self-test
 ```
 
 
+## Engine directory binding
+
+The runner binds `WORLD_ENGINE_DIR` to the directory configured for the
+resolved game and HTTP ports. The standard endpoint pairs are:
+
+| Environment variable | Game port | HTTP port |
+|---|---|---|
+| `ENGINE_A_DIR` | `44594` | `1080` |
+| `ENGINE_Q_DIR` | `44694` | `1180` |
+| `ENGINE_B_DIR` | `45594` | `2080` |
+| `ENGINE_L_DIR` | `47594` | `3080` |
+
+Use `--engine-game-port` and `--engine-http-port` to select a different
+endpoint for ordinary cells. Quest cells retain their existing Engine Q
+selection and explicit port rules. For a relocated or additional endpoint,
+configure `ENGINE_<name>_GAME_PORT`, `ENGINE_<name>_HTTP_PORT`, and
+`ENGINE_<name>_DIR` together in the caller's environment.
+
+A non-empty caller `WORLD_ENGINE_DIR` takes precedence. A cell that reads
+this variable fails with its name and endpoint if the selected directory
+is missing, invalid, or ambiguous. The runner never substitutes another
+engine's directory or the generic content-reading `ENGINE_DIR`.
+
+Print one JSON record per selected cell without starting cells or creating
+evidence directories:
+
+```sh
+env -u WORLD_ENGINE_DIR python3 -B tools/live-map/run_cells.py \
+  --repo /path/to/clone --cells host.prereq-manual-denial \
+  --prefix base --evidence /path/to/evidence --dry-run
+```
+
 ## Parallel cell runs
 
 Live-cell runs are serial by default. Pass `--jobs N` to the `run` command to
