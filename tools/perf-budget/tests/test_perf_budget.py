@@ -1,5 +1,6 @@
 import copy
 import importlib.util
+import json
 import pathlib
 import unittest
 
@@ -57,6 +58,7 @@ def good_tick(tick, last_attempt):
         "action": "none",
         "food_count_before": 4,
         "consumption_accepted": False,
+        "consumption_message_sequence": None,
         "consumption_message": None,
         "consumption_message_source": None,
         "tile": [3200, 3200, 0],
@@ -102,6 +104,7 @@ def good_work(bot_count=1):
         "ticks": ticks,
         "attempt_witnesses": attempts,
         "closing_emission": {
+            "engine_tick": 100,
             "emit_seq": 101,
             "recv_seq": 101,
             "consume_seq": 100,
@@ -128,7 +131,7 @@ def good_work(bot_count=1):
 
 
 def good_repeat(index, start, end, budget_id="B-MEM-WORK"):
-    return {
+    repeat = {
         "schema": "274bot-perf-repeat-v1",
         "release": "0.3.0",
         "repeat_index": index,
@@ -242,6 +245,32 @@ def good_repeat(index, start, end, budget_id="B-MEM-WORK"):
         },
         "work": good_work(bot_count=10 if budget_id.endswith(("IDLE", "WORK")) else 1),
     }
+    repeat["identity"]["build"] = {
+        "product_revision": "product-revision",
+        "client_revision": "client-revision",
+        "content_revision": "content-revision",
+        "pack_revision": "pack-revision",
+        "generated_facts_decision": "included",
+        "executable_hashes": {"product": "a" * 64, "engine": "b" * 64},
+        "profile": "release",
+        "rustflags": "",
+    }
+    accounts = [bot["account"] for bot in repeat["work"]["bots"]]
+    repeat["identity"]["engine"]["account_census"] = {
+        "complete": True,
+        "samples": [
+            {"observed_monotonic_ns": time, "accounts": accounts}
+            for time in (start, end)
+        ],
+    }
+    repeat["identity"]["engine"]["observed_cpu_seconds"] = 1.0
+    repeat["identity"]["engine"]["peak_memory_bytes"] = 1024**3
+    limits = repeat["effective_limits"]
+    during = copy.deepcopy(limits)
+    during["observed_monotonic_ns"] = (start + end) // 2
+    limits["observed_monotonic_ns"] = start - 1
+    limits["during"] = [during]
+    return repeat
 
 
 def good_series(budget_id="B-MEM-WORK"):
@@ -264,6 +293,7 @@ def good_series(budget_id="B-MEM-WORK"):
             }
     return {
         "schema": "274bot-perf-series-v1",
+        "n": repeats[0]["n"],
         "release": "0.3.0",
         "budget_id": budget_id,
         "repeats": repeats,
@@ -362,6 +392,7 @@ class WorkOracleTests(unittest.TestCase):
         work["halves"][1]["emitted_ticks"] = 48
         work["bots"][0]["ticks"] = work["bots"][0]["ticks"][:98]
         work["bots"][0]["closing_emission"] = {
+            "engine_tick": 98,
             "emit_seq": 99,
             "recv_seq": 99,
             "consume_seq": 98,
@@ -607,6 +638,343 @@ class ReadinessTests(unittest.TestCase):
         }
         pt6 = perf_budget.emit_readiness(evidence)["consumers"]["PT6"]
         self.assertEqual(pt6["prerequisite_state"], "BLOCKED_MEASUREMENT")
+
+
+def bank_trip(work, *, start=21, guard_in_range=False):
+    ticks = work["bots"][0]["ticks"]
+    for index in range(start, start + 4):
+        ticks[index]["guard_in_operable_range"] = guard_in_range
+        ticks[index]["food_count"] = 3 if index < start + 3 else 22
+    ticks[start].update(action="bank", bank_excursion_start=True, bank_interface_state="opening")
+    ticks[start + 1].update(action="move", frozen_target_id="bank:main", tile=[3201, 3200, 0],
+                            route_replan={"reason": "target_changed", "previous_target_id": "guard1",
+                                          "origin_tile": ticks[start]["tile"]})
+    ticks[start + 2].update(action="bank", bank_interface_state="open")
+    ticks[start + 3].update(action="bank", bank_interface_state="closed")
+
+
+def eat_at(ticks, index, sequence=1):
+    ticks[index].update(
+        action="eat", hp=80, food_count_before=4, food_count=3,
+        consumption_accepted=True, consumption_message="You eat the food.",
+        consumption_message_source=perf_budget.CONSUMPTION_SOURCE,
+        consumption_message_sequence=sequence, eat_delay_until_tick=index + 2,
+        action_delay_until=index + 3,
+    )
+    for tick in ticks[index + 1:index + 3]:
+        tick["eat_delay_until_tick"] = index + 2
+        tick["action_delay_until"] = index + 3
+
+
+class RoundTwoOracleTests(unittest.TestCase):
+    def test_window_opens_during_an_accepted_eat_delay(self):
+        work = good_work()
+        bot = work["bots"][0]
+        eat_at(bot["ticks"], 0)
+        prior = bot["ticks"].pop(0)
+        work["halves"][0].update(emitted_ticks=49, consumed_ticks=49)
+        bot["pre_window"] = {"tick": prior, "accepted_eat": copy.deepcopy(prior)}
+        result = perf_budget.score_work_oracle(work)
+        self.assertEqual(result["status"], "PASS", result)
+        self.assertEqual(result["halves"][0]["support_ticks"], 2)
+
+    def test_unjustified_non_guard_route_fails(self):
+        work = good_work()
+        ticks = work["bots"][0]["ticks"]
+        ticks[8]["frozen_target_id"] = "bank:main"
+        ticks[9].update(action="move", frozen_target_id="bank:main",
+                        guard_in_operable_range=False, tile=[3201, 3200, 0])
+        self.assertEqual(perf_budget.score_work_oracle(work)["status"], "FAIL")
+
+    def test_bank_excursion_guard_out_of_range(self):
+        work = good_work()
+        bank_trip(work)
+        result = perf_budget.score_work_oracle(work)
+        self.assertEqual(result["status"], "PASS", result)
+        self.assertEqual(result["halves"][0]["support_ticks"], 4)
+
+    def test_bank_walk_starts_in_guard_range(self):
+        work = good_work()
+        bank_trip(work, guard_in_range=True)
+        self.assertEqual(perf_budget.score_work_oracle(work)["status"], "PASS")
+
+    def test_due_at_last_tick_discharged_on_settlement(self):
+        work = good_work()
+        bot = work["bots"][0]
+        bot["ticks"][-1].update(stunned_until=99, action_delay_until=99)
+        event = copy.deepcopy(bot["attempt_witnesses"][-1])
+        event.update(message_sequence=9, engine_tick=100)
+        bot["attempt_witnesses"].append(event)
+        result = perf_budget.score_work_oracle(work)
+        self.assertEqual(result["status"], "PASS", result)
+        self.assertEqual(result["attempts"], 8)
+        self.assertEqual(result["halves"][1]["pick_attempts"], 4)
+
+    def test_k_plus_two_does_not_discharge_due_tick(self):
+        work = good_work()
+        bot = work["bots"][0]
+        bot["attempt_witnesses"][0]["engine_tick"] = 10
+        self.assertEqual(perf_budget.score_work_oracle(work)["status"], "FAIL")
+
+    def test_per_bot_halves_and_all_bot_summary(self):
+        work = good_work(2)
+        work["bots"][0]["ticks"][9].update(
+            action="move", guard_in_operable_range=False, tile=[3201, 3200, 0])
+        result = perf_budget.score_work_oracle(work)
+        self.assertEqual(result["status"], "PASS", result)
+        self.assertEqual([bot["halves"][0]["support_ticks"] for bot in result["bots"]], [1, 0])
+        self.assertEqual(result["halves"][0]["support_ticks"], 1)
+        self.assertEqual(result["halves"][0]["minimum_pick_attempts"], 8)
+        self.assertEqual(result["halves"][0]["pick_attempts"], 8)
+        self.assertEqual(result["halves"][0]["emitted_ticks"], 100)
+
+    def test_unpinned_wait_on_valid_move(self):
+        work = good_work()
+        work["bots"][0]["ticks"][9].update(
+            action="move", guard_in_operable_range=False, tile=[3201, 3200, 0],
+            transport_wait={"pinned": False})
+        self.assertEqual(perf_budget.score_work_oracle(work)["status"], "PASS")
+
+    def test_window_opens_mid_route(self):
+        work = good_work()
+        bot = work["bots"][0]
+        work["halves"][0].update(emitted_ticks=49, consumed_ticks=49)
+        bot["ticks"].pop(0)
+        prior = good_tick(0, None)
+        prior.update(tile=[3199, 3200, 0])
+        bot["pre_window"] = {"tick": prior}
+        bot["ticks"][0].update(action="move", guard_in_operable_range=False)
+        self.assertEqual(perf_budget.score_work_oracle(work)["status"], "PASS")
+
+    def test_window_opens_mid_bank(self):
+        work = good_work()
+        bot = work["bots"][0]
+        work["halves"][0].update(emitted_ticks=49, consumed_ticks=49)
+        bot["ticks"].pop(0)
+        prior = good_tick(0, None)
+        prior.update(food_count=3, action="bank",
+                     bank_excursion_start=True, bank_interface_state="opening")
+        bot["pre_window"] = {"tick": prior, "bank_start": copy.deepcopy(prior)}
+        bot["ticks"][0].update(action="bank", food_count=22, bank_interface_state="open",
+                                guard_in_operable_range=False)
+        bot["ticks"][1].update(action="bank", food_count=22, bank_interface_state="closed",
+                                guard_in_operable_range=False)
+        self.assertEqual(perf_budget.score_work_oracle(work)["status"], "PASS")
+
+    def test_replan_requires_observed_target_or_collision_change(self):
+        work = good_work()
+        tick = work["bots"][0]["ticks"][9]
+        tick.update(action="move", guard_in_operable_range=False, frozen_target_id="guard2",
+                    tile=[3201, 3200, 0],
+                    route_replan={"reason": "target_changed", "previous_target_id": "guard1",
+                                  "origin_tile": [3200, 3200, 0]})
+        self.assertEqual(perf_budget.score_work_oracle(work)["status"], "PASS")
+        tick["route_replan"]["previous_target_id"] = "unobserved"
+        self.assertEqual(perf_budget.score_work_oracle(work)["status"], "FAIL")
+
+    def test_valid_eat_includes_action_delay_extension(self):
+        work = good_work()
+        eat_at(work["bots"][0]["ticks"], 21)
+        result = perf_budget.score_work_oracle(work)
+        self.assertEqual(result["status"], "PASS", result)
+        self.assertEqual(result["halves"][0]["support_ticks"], 3)
+
+    def test_eat_requires_inventory_message_and_new_sequence(self):
+        for field, value in (("food_count", 4), ("consumption_message", None),
+                             ("consumption_message_source", "wrong"),
+                             ("consumption_message_sequence", None), ("hp", 100)):
+            with self.subTest(field=field):
+                work = good_work()
+                eat_at(work["bots"][0]["ticks"], 21)
+                work["bots"][0]["ticks"][21][field] = value
+                self.assertEqual(perf_budget.score_work_oracle(work)["status"], "FAIL")
+        work = good_work()
+        eat_at(work["bots"][0]["ticks"], 21)
+        eat_at(work["bots"][0]["ticks"], 33)
+        self.assertEqual(perf_budget.score_work_oracle(work)["status"], "FAIL")
+
+    def test_eat_wait_carries_across_half_boundary(self):
+        work = good_work()
+        eat_at(work["bots"][0]["ticks"], 49)
+        result = perf_budget.score_work_oracle(work)
+        self.assertEqual(result["status"], "PASS", result)
+        self.assertEqual(result["support_ticks_per_half"], [1, 2])
+
+    def test_one_of_ten_bots_starves(self):
+        work = good_work(10)
+        work["bots"][7]["attempt_witnesses"] = []
+        result = perf_budget.score_work_oracle(work)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertTrue(any("bot-8" in failure for failure in result["failures"]))
+
+    def test_50_39_0_is_invalid_workload(self):
+        work = good_work()
+        bot = work["bots"][0]
+        bot["attempt_witnesses"] = []
+        for half_start in (1, 51):
+            for index in range(half_start, half_start + 39):
+                bot["ticks"][index].update(
+                    action="move", guard_in_operable_range=False,
+                    transport_wait={"content_step": "pinned-step", "pinned": True,
+                                    "remaining_before": 100 - index, "remaining_after": 99 - index})
+        for tick in bot["ticks"]:
+            tick["action_delay_until"] = 100
+        bot["ticks"][40]["action_delay_until"] = 40
+        bot["attempt_witnesses"] = [{
+            "message_sequence": 1, "engine_tick": 40, "account": "alice",
+            "target_id": "guard1", "message": MESSAGE, "message_source": MESSAGE_SOURCE}]
+        result = perf_budget.score_work_oracle(work)
+        self.assertEqual(result["status"], "INVALID_WORKLOAD", result)
+        self.assertEqual(result["bots"][0]["halves"][1]["pick_attempts"], 0)
+
+    def test_continuous_in_range_movement_fails(self):
+        work = good_work()
+        for index, tick in enumerate(work["bots"][0]["ticks"][1:], 1):
+            tick.update(action="move", tile=[3200 + index, 3200, 0])
+        self.assertEqual(perf_budget.score_work_oracle(work)["status"], "FAIL")
+
+    def test_afk_event_is_accepted(self):
+        work = good_work()
+        work["bots"][0]["ticks"][9]["handler_block"] = "afk_event"
+        self.assertEqual(perf_budget.score_work_oracle(work)["status"], "PASS")
+
+
+class RoundTwoReferenceTests(unittest.TestCase):
+    def test_missing_account_identity_is_invalid(self):
+        series = good_series()
+        del series["repeats"][0]["work"]["bots"][0]["account"]
+        self.assertEqual(perf_budget.check_series(series)["status"], "INVALID")
+
+    def test_idle_without_script_run_state_idle(self):
+        series = good_series("B-MEM-IDLE")
+        for repeat in series["repeats"]:
+            for bot in repeat["work"]["bots"]:
+                for tick in bot["ticks"]:
+                    tick["run_state"] = "Idle"
+        self.assertEqual(perf_budget.check_series(series)["work_oracle"][0]["status"], "PASS")
+
+    def test_ssd_overlay_allowed_only_for_non_cold_budgets(self):
+        for budget in perf_budget.BUDGETS:
+            with self.subTest(budget=budget):
+                series = good_series(budget)
+                for repeat in series["repeats"]:
+                    repeat["storage"]["class"] = "ssd_overlay"
+                    del repeat["storage"]["cold_cache"]
+                result = perf_budget.check_series(series)
+                self.assertEqual(result["status"], "INVALID" if budget == "B-START-COLD"
+                                 else "BUDGET_EXCEEDED" if budget == "B-MEM-IDLE" else "WITHIN_BUDGET", result)
+
+    def test_staged_inputs_still_cached_is_invalid(self):
+        series = good_series("B-START-COLD")
+        series["repeats"][1]["storage"]["cold_cache"]["staged_inputs_cached"] = True
+        self.assertEqual(perf_budget.check_series(series)["status"], "INVALID")
+
+    def test_memory_kill_or_stall_in_one_repeat_cannot_hide_in_median(self):
+        for kind in ("kill", "stall"):
+            with self.subTest(kind=kind):
+                series = good_series()
+                if kind == "kill":
+                    series["repeats"][1]["cost"]["memory_limit_kill_count"] = 1
+                else:
+                    series["repeats"][1]["work"]["bots"][3]["attempt_witnesses"] = []
+                self.assertEqual(perf_budget.check_series(series)["status"], "INVALID")
+
+    def test_mixed_builds_cannot_aggregate(self):
+        for field, value in (("product_revision", "other"), ("profile", "debug"),
+                             ("rustflags", "-C target-cpu=native"),
+                             ("executable_hashes", {"product": "c" * 64, "engine": "b" * 64})):
+            with self.subTest(field=field):
+                series = good_series()
+                series["repeats"][1]["identity"]["build"][field] = value
+                self.assertEqual(perf_budget.check_series(series)["status"], "INVALID")
+
+    def test_uniform_nonrelease_build_or_missing_hash_is_invalid(self):
+        for field, value in (("profile", "debug"), ("rustflags", "-O"),
+                             ("executable_hashes", {})):
+            series = good_series()
+            for repeat in series["repeats"]:
+                repeat["identity"]["build"][field] = value
+            self.assertEqual(perf_budget.check_series(series)["status"], "INVALID")
+
+    def test_engine_reservation_bounds_and_timed_account_census(self):
+        for field, value in (("cpuset_cpus", [2, 3, 4]), ("cpu_max", "max 100000"),
+                             ("memory_max_bytes", 8 * 1024**3), ("memory_swap_max_bytes", 1),
+                             ("account_census", {"complete": False, "samples": []})):
+            series = good_series()
+            series["repeats"][0]["identity"]["engine"][field] = value
+            self.assertEqual(perf_budget.check_series(series)["status"], "INVALID", field)
+        series = good_series()
+        series["repeats"][0]["identity"]["engine"]["account_census"]["samples"][-1]["accounts"] = ["intruder"]
+        self.assertEqual(perf_budget.check_series(series)["status"], "INVALID")
+
+    def test_effective_limits_before_and_during_are_checked(self):
+        for kind in ("missing", "changed", "outside"):
+            series = good_series()
+            limits = series["repeats"][0]["effective_limits"]
+            if kind == "missing":
+                del limits["during"]
+            elif kind == "changed":
+                limits["during"][0]["kernel"]["online_cpus"] = list(range(8))
+            else:
+                limits["during"][0]["observed_monotonic_ns"] = 201
+            self.assertEqual(perf_budget.check_series(series)["status"], "INVALID", kind)
+
+    def test_series_population_is_required_and_must_match(self):
+        series = good_series()
+        del series["n"]
+        self.assertEqual(perf_budget.check_series(series)["status"], "INVALID")
+        series["n"] = 1
+        self.assertEqual(perf_budget.check_series(series)["status"], "INVALID")
+
+    def test_good_series_validates_against_published_schema(self):
+        schema = json.loads(SCRIPT.with_name("schema-v1.json").read_text())
+        try:
+            import jsonschema
+        except ImportError:
+            required = schema["$defs"]["series"]["required"]
+            self.assertTrue(set(required) <= good_series().keys())
+            self.assertEqual(schema["$defs"]["series"]["properties"]["n"],
+                             {"$ref": "#/$defs/positiveInteger"})
+        else:
+            for budget in perf_budget.BUDGETS:
+                jsonschema.Draft202012Validator(schema).validate(good_series(budget))
+
+
+class RoundTwoReadinessTests(unittest.TestCase):
+    def test_pt6_missing_opportunity_is_blocked_not_dormant(self):
+        artifact = {
+            "catalog_scripts": ["thiever"],
+            "observations": [{"script": "thiever", "bot": "alice", "getter_family": "npc",
+                              "count": 0, "posted_generation": 1, "consumed_game_tick": 1,
+                              "coverage_complete": True}],
+        }
+        evidence = {"artifacts": {"entity_getters.json": {"present": True, "valid": True,
+                                                         "value": artifact}}}
+        self.assertEqual(perf_budget.emit_readiness(evidence)["consumers"]["PT6"]["prerequisite_state"],
+                         "BLOCKED_MEASUREMENT")
+        artifact["positive_residual_opportunity"] = False
+        self.assertEqual(perf_budget.emit_readiness(evidence)["consumers"]["PT6"]["prerequisite_state"],
+                         "DORMANT")
+
+    def test_pt2_pt3_schema_and_accounting_hooks_only(self):
+        evidence = {"artifacts": {name: {"present": True, "valid": True}
+                                 for name in ("harness_schema.json", "accounting_hooks", "v21-2")}}
+        result = perf_budget.emit_readiness(evidence)["consumers"]
+        self.assertEqual(result["PT2"]["prerequisite_state"], "READY")
+        self.assertEqual(result["PT3"]["prerequisite_state"], "READY")
+
+    def test_pt8b_does_not_require_r1_settled(self):
+        owners = {"populations": [
+            {"n": n, "valid_idle_ticks": True, "product_revision": "r", "pack_revision": "p",
+             "owners": [{"owner": "snapshot", "retained_rust_bytes": n, "snapshot_owner": True}]}
+            for n in (1, 10)], "ownership_observations": {
+                "headless_complete": True, "render_attach_complete": True}}
+        evidence = {"artifacts": {
+            "idle_owners.json": {"present": True, "valid": True, "value": owners},
+            "r2d_readiness": {"present": True, "valid": True, "value": {"status": "READY"}}}}
+        result = perf_budget.emit_readiness(evidence)["consumers"]
+        self.assertEqual(result["PT8b"]["prerequisite_state"], "READY")
+        self.assertEqual(result["PT8a"]["prerequisite_state"], "BLOCKED_MEASUREMENT")
 
 
 if __name__ == "__main__":

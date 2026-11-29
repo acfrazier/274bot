@@ -34,10 +34,46 @@
       "type": "string",
       "pattern": "^(max|0*[1-9][0-9]*)\\s+0*[1-9][0-9]*$"
     },
+    "buildIdentity": {
+      "type": "object",
+      "required": ["product_revision", "client_revision", "content_revision", "pack_revision", "generated_facts_decision", "executable_hashes", "profile", "rustflags"],
+      "properties": {
+        "product_revision": { "$ref": "#/$defs/nonEmptyString" },
+        "client_revision": { "$ref": "#/$defs/nonEmptyString" },
+        "content_revision": { "$ref": "#/$defs/nonEmptyString" },
+        "pack_revision": { "$ref": "#/$defs/nonEmptyString" },
+        "generated_facts_decision": { "$ref": "#/$defs/nonEmptyString" },
+        "executable_hashes": {
+          "type": "object", "required": ["product", "engine"],
+          "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        },
+        "profile": { "const": "release" },
+        "rustflags": { "const": "" }
+      }
+    },
+    "accountCensus": {
+      "type": "object", "required": ["complete", "samples"],
+      "properties": {
+        "complete": { "const": true },
+        "samples": {
+          "description": "Start, end, and every intervening account change; timestamps use the product observation clock.",
+          "type": "array", "minItems": 2,
+          "items": {
+            "type": "object", "required": ["observed_monotonic_ns", "accounts"],
+            "properties": {
+              "observed_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+              "accounts": { "type": "array", "minItems": 1, "uniqueItems": true,
+                            "items": { "$ref": "#/$defs/nonEmptyString" } }
+            }
+          }
+        }
+      }
+    },
     "identity": {
       "type": "object",
-      "required": ["reference_id", "reference_kind", "storage_identity", "product", "engine"],
+      "required": ["reference_id", "reference_kind", "storage_identity", "product", "engine", "build"],
       "properties": {
+        "build": { "$ref": "#/$defs/buildIdentity" },
         "reference_id": { "const": "REF-LX-2C4G" },
         "reference_kind": { "const": "REFERENCE" },
         "storage_identity": { "allOf": [{ "$ref": "#/$defs/nonEmptyString" }, { "not": { "const": "LX-CG38-v1" } }] },
@@ -54,18 +90,21 @@
         },
         "engine": {
           "type": "object",
-          "required": ["host_id", "physical_host_id", "pid", "cgroup", "cpuset_cpus", "cpu_max", "memory_max_bytes", "memory_swap_max_bytes", "network_path", "revision", "active_accounts"],
+          "required": ["host_id", "physical_host_id", "pid", "cgroup", "cpuset_cpus", "cpu_max", "memory_max_bytes", "memory_swap_max_bytes", "network_path", "revision", "active_accounts", "account_census", "observed_cpu_seconds", "peak_memory_bytes"],
           "properties": {
             "host_id": { "$ref": "#/$defs/nonEmptyString" },
             "physical_host_id": { "$ref": "#/$defs/nonEmptyString" },
             "pid": { "$ref": "#/$defs/positiveInteger" },
             "cgroup": { "$ref": "#/$defs/nonEmptyString" },
-            "cpuset_cpus": { "$ref": "#/$defs/integerArray" },
-            "cpu_max": { "$ref": "#/$defs/cpuMax" },
-            "memory_max_bytes": { "$ref": "#/$defs/positiveInteger" },
-            "memory_swap_max_bytes": { "$ref": "#/$defs/nonNegativeInteger" },
+            "cpuset_cpus": { "allOf": [{ "$ref": "#/$defs/integerArray" }, { "minItems": 2, "maxItems": 2 }] },
+            "cpu_max": { "$ref": "#/$defs/cpuMax", "description": "Quota/period must equal two CPUs." },
+            "memory_max_bytes": { "const": 4294967296 },
+            "memory_swap_max_bytes": { "const": 0 },
             "network_path": { "const": "direct_lan" },
             "revision": { "$ref": "#/$defs/nonEmptyString" },
+            "account_census": { "$ref": "#/$defs/accountCensus" },
+            "observed_cpu_seconds": { "$ref": "#/$defs/nonNegativeNumber" },
+            "peak_memory_bytes": { "$ref": "#/$defs/nonNegativeInteger" },
             "active_accounts": { "$ref": "#/$defs/positiveInteger" }
           },
           "additionalProperties": true
@@ -157,10 +196,21 @@
       },
       "additionalProperties": true
     },
+    "limitSnapshot": {
+      "type": "object",
+      "required": ["observed_monotonic_ns", "kernel", "product_cgroup"],
+      "properties": {
+        "observed_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+        "kernel": { "$ref": "#/$defs/kernelLimits" },
+        "product_cgroup": { "$ref": "#/$defs/productCgroup" }
+      }
+    },
     "effectiveLimits": {
       "type": "object",
-      "required": ["kernel", "product_cgroup"],
+      "required": ["observed_monotonic_ns", "kernel", "product_cgroup", "during"],
       "properties": {
+        "observed_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger", "description": "Before observation starts." },
+        "during": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/limitSnapshot" } },
         "kernel": { "$ref": "#/$defs/kernelLimits" },
         "product_cgroup": { "$ref": "#/$defs/productCgroup" }
       },
@@ -198,7 +248,7 @@
       "properties": {
         "identity": { "allOf": [{ "$ref": "#/$defs/nonEmptyString" }, { "not": { "const": "LX-CG38-v1" } }] },
         "label": { "allOf": [{ "$ref": "#/$defs/nonEmptyString" }, { "not": { "pattern": "LX-CG38-v1" } }] },
-        "class": { "const": "physical_slow_hdd" },
+        "class": { "$ref": "#/$defs/nonEmptyString" },
         "device_id": { "$ref": "#/$defs/nonEmptyString" },
         "file_roots": {
           "type": "array",
@@ -243,14 +293,15 @@
         "consume_seq": { "$ref": "#/$defs/positiveInteger" },
         "connected": { "type": "boolean" },
         "ready": { "type": "boolean" },
-        "run_state": { "$ref": "#/$defs/nonEmptyString" }
+        "run_state": { "$ref": "#/$defs/nonEmptyString", "description": "Idle/stopped script states are valid for W1 idle; only working W requires Running." }
       },
       "additionalProperties": true
     },
     "closingEmission": {
       "type": "object",
-      "required": ["emit_seq", "recv_seq", "consume_seq", "last_window_consumed"],
+      "required": ["engine_tick", "emit_seq", "recv_seq", "consume_seq", "last_window_consumed"],
       "properties": {
+        "engine_tick": { "$ref": "#/$defs/nonNegativeInteger", "description": "Last in-window engine tick plus one; attempt witnesses here discharge only the final deadline." },
         "emit_seq": { "$ref": "#/$defs/positiveInteger" },
         "recv_seq": { "$ref": "#/$defs/positiveInteger" },
         "consume_seq": { "$ref": "#/$defs/positiveInteger" },
@@ -273,10 +324,9 @@
     },
     "transportWait": {
       "type": ["object", "null"],
-      "required": ["content_step", "pinned", "remaining_before", "remaining_after"],
       "properties": {
         "content_step": { "$ref": "#/$defs/nonEmptyString" },
-        "pinned": { "const": true },
+        "pinned": { "type": "boolean", "description": "Must be true when transport waiting, rather than actual tile progress, justifies the move." },
         "remaining_before": { "$ref": "#/$defs/nonNegativeInteger" },
         "remaining_after": { "$ref": "#/$defs/nonNegativeInteger" }
       },
@@ -284,7 +334,7 @@
     },
     "workTick": {
       "type": "object",
-      "required": ["engine_tick", "emit_seq", "recv_seq", "consume_seq", "connected", "ready", "run_state", "scene_complete", "inventory_complete", "guard_id", "guard_visible", "range_predicate", "guard_in_operable_range", "world_members", "thieving_level", "lastcombat_tick", "handler_block", "delayed", "stunned_until", "action_delay_until", "hp", "food_count", "eat_threshold", "eat_delay_until_tick", "engine_inventory_refusal", "inventory_refusal_reason", "bank_excursion_start", "bank_interface_state", "action", "food_count_before", "consumption_accepted", "consumption_message", "consumption_message_source", "tile", "frozen_target_id", "transport_wait"],
+      "required": ["engine_tick", "emit_seq", "recv_seq", "consume_seq", "connected", "ready", "run_state", "scene_complete", "inventory_complete", "guard_id", "guard_visible", "range_predicate", "guard_in_operable_range", "world_members", "thieving_level", "lastcombat_tick", "handler_block", "delayed", "stunned_until", "action_delay_until", "hp", "food_count", "eat_threshold", "eat_delay_until_tick", "engine_inventory_refusal", "inventory_refusal_reason", "bank_excursion_start", "bank_interface_state", "action", "food_count_before", "consumption_accepted", "consumption_message", "consumption_message_source", "consumption_message_sequence", "tile", "frozen_target_id", "transport_wait"],
       "properties": {
         "engine_tick": { "$ref": "#/$defs/nonNegativeInteger" },
         "emit_seq": { "$ref": "#/$defs/positiveInteger" },
@@ -319,8 +369,18 @@
         "consumption_accepted": { "type": "boolean" },
         "consumption_message": { "type": ["string", "null"] },
         "consumption_message_source": { "type": ["string", "null"] },
+        "consumption_message_sequence": { "type": ["integer", "null"], "minimum": 1,
+          "description": "Each accepted eat needs a strictly newer content-message sequence." },
         "tile": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "integer" } },
-        "frozen_target_id": { "type": "string" },
+        "frozen_target_id": { "type": "string", "description": "Guard ID or concrete justified bank target. A target change on the first moving tick requires route_replan rooted at the previous observed tile." },
+        "route_replan": {
+          "type": "object", "required": ["reason", "previous_target_id", "origin_tile"],
+          "properties": {
+            "reason": { "enum": ["target_changed", "collision_changed"] },
+            "previous_target_id": { "$ref": "#/$defs/nonEmptyString" },
+            "origin_tile": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "integer" } }
+          }
+        },
         "transport_wait": { "$ref": "#/$defs/transportWait" }
       },
       "additionalProperties": true
@@ -338,6 +398,15 @@
       },
       "additionalProperties": true
     },
+    "preWindow": {
+      "type": "object", "required": ["tick"],
+      "description": "Prior tick boundary, excluded from counts; carry the actual opening evidence for an active bank/eat exception.",
+      "properties": {
+        "tick": { "$ref": "#/$defs/workTick" },
+        "bank_start": { "$ref": "#/$defs/workTick" },
+        "accepted_eat": { "$ref": "#/$defs/workTick" }
+      }
+    },
     "workingBot": {
       "type": "object",
       "required": ["account", "guard_id", "range_predicate", "ticks", "attempt_witnesses", "closing_emission"],
@@ -347,6 +416,7 @@
         "range_predicate": { "const": "Player.inOperableDistance" },
         "ticks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/workTick" } },
         "attempt_witnesses": { "type": "array", "items": { "$ref": "#/$defs/attemptWitness" } },
+        "pre_window": { "$ref": "#/$defs/preWindow" },
         "closing_emission": { "$ref": "#/$defs/closingEmission" }
       },
       "additionalProperties": true
@@ -515,7 +585,7 @@
             "required": ["budget_id"]
           },
           "then": {
-            "properties": { "storage": { "required": ["cold_cache"] } }
+            "properties": { "storage": { "required": ["cold_cache"], "properties": { "class": { "const": "physical_slow_hdd" } } } }
           }
         },
         {

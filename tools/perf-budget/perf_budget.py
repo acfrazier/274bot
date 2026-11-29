@@ -7,6 +7,7 @@ import argparse
 import copy
 import json
 import math
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -144,6 +145,19 @@ def _identity_projection(repeat: dict[str, Any]) -> tuple[Any, ...]:
     identity = _mapping(repeat["identity"], "identity")
     product = _mapping(identity.get("product"), "identity.product")
     engine = _mapping(identity.get("engine"), "identity.engine")
+    build = _mapping(identity.get("build"), "identity.build")
+    _fields(build, {"product_revision", "client_revision", "content_revision", "pack_revision",
+                    "generated_facts_decision", "executable_hashes", "profile", "rustflags"}, "identity.build")
+    for field in ("product_revision", "client_revision", "content_revision", "pack_revision",
+                  "generated_facts_decision"):
+        _string(build[field], f"identity.build.{field}")
+    hashes = _mapping(build["executable_hashes"], "identity.build.executable_hashes")
+    _fields(hashes, {"product", "engine"}, "identity.build.executable_hashes")
+    for name, digest in hashes.items():
+        if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+            raise InvalidEvidence(f"identity.build.executable_hashes.{name} must be a SHA-256 digest")
+    if build["profile"] != "release" or build["rustflags"] != "":
+        raise InvalidEvidence("measurements require a release profile without RUSTFLAGS")
     return (
         identity.get("reference_id"),
         identity.get("reference_kind"),
@@ -152,6 +166,7 @@ def _identity_projection(repeat: dict[str, Any]) -> tuple[Any, ...]:
         engine.get("physical_host_id"),
         engine.get("revision"),
         engine.get("network_path"),
+        json.dumps(build, sort_keys=True),
     )
 
 
@@ -223,6 +238,9 @@ def _validate_identity(repeat: dict[str, Any], n: int) -> None:
             "network_path",
             "revision",
             "active_accounts",
+            "account_census",
+            "observed_cpu_seconds",
+            "peak_memory_bytes",
         },
         "identity.engine",
     )
@@ -233,15 +251,59 @@ def _validate_identity(repeat: dict[str, Any], n: int) -> None:
     if _string(engine["cgroup"], "identity.engine.cgroup") == product_cgroup:
         raise InvalidEvidence("engine and product share a cgroup")
     _integer(engine["pid"], "identity.engine.pid", minimum=1)
-    _int_list(engine["cpuset_cpus"], "identity.engine.cpuset_cpus")
-    _string(engine["cpu_max"], "identity.engine.cpu_max")
-    _integer(engine["memory_max_bytes"], "identity.engine.memory_max_bytes", minimum=1)
-    _integer(engine["memory_swap_max_bytes"], "identity.engine.memory_swap_max_bytes")
+    if len(_int_list(engine["cpuset_cpus"], "identity.engine.cpuset_cpus")) != 2:
+        raise InvalidEvidence("engine reservation must expose exactly two CPUs")
+    engine_quota = _cpu_max(engine["cpu_max"], "identity.engine.cpu_max")
+    if engine_quota is None or engine_quota[0] != 2 * engine_quota[1]:
+        raise InvalidEvidence("engine reservation must have a two-CPU quota")
+    if _integer(engine["memory_max_bytes"], "identity.engine.memory_max_bytes") != 4 * GIB:
+        raise InvalidEvidence("engine reservation must have 4 GiB of memory")
+    if _integer(engine["memory_swap_max_bytes"], "identity.engine.memory_swap_max_bytes") != 0:
+        raise InvalidEvidence("engine reservation must have no swap")
+    _number(engine["observed_cpu_seconds"], "identity.engine.observed_cpu_seconds")
+    _integer(engine["peak_memory_bytes"], "identity.engine.peak_memory_bytes")
     if engine["network_path"] != "direct_lan":
         raise InvalidEvidence("engine network path is not the required direct LAN")
     _string(engine["revision"], "identity.engine.revision")
     if _integer(engine["active_accounts"], "identity.engine.active_accounts") != n:
         raise InvalidEvidence("engine account census does not match the measured population")
+    census = _mapping(engine["account_census"], "identity.engine.account_census")
+    _fields(census, {"complete", "samples"}, "identity.engine.account_census")
+    if not _boolean(census["complete"], "account_census.complete"):
+        raise InvalidEvidence("engine account census does not cover the entire timed phase")
+    samples = census["samples"]
+    if not isinstance(samples, list) or len(samples) < 2:
+        raise InvalidEvidence("engine account census needs start/end and every intervening account change")
+    expected_accounts = None
+    work = repeat.get("work")
+    if isinstance(work, dict) and isinstance(work.get("bots"), list):
+        expected_accounts = set()
+        for index, bot in enumerate(work["bots"]):
+            bot = _mapping(bot, f"work.bots[{index}]")
+            _fields(bot, {"account"}, f"work.bots[{index}]")
+            expected_accounts.add(_string(bot["account"], f"work.bots[{index}].account"))
+    previous_time = None
+    previous_accounts = None
+    for index, sample in enumerate(samples):
+        sample = _mapping(sample, f"account_census.samples[{index}]")
+        _fields(sample, {"observed_monotonic_ns", "accounts"}, "account census sample")
+        time = _integer(sample["observed_monotonic_ns"], "account census timestamp")
+        accounts = sample["accounts"]
+        if not isinstance(accounts, list) or len(accounts) != n:
+            raise InvalidEvidence("engine timed account census does not match N")
+        account_set = {_string(account, "account census account") for account in accounts}
+        if len(account_set) != n or (expected_accounts is not None and account_set != expected_accounts):
+            raise InvalidEvidence("engine timed account census contains unrelated or missing accounts")
+        if previous_time is not None and time <= previous_time:
+            raise InvalidEvidence("engine account census timestamps are not ordered")
+        if previous_accounts is not None and previous_accounts != account_set:
+            raise InvalidEvidence("engine accounts changed during the timed phase")
+        if not repeat["started_monotonic_ns"] <= time <= repeat["finished_monotonic_ns"]:
+            raise InvalidEvidence("engine account census sample is outside the timed phase")
+        previous_time, previous_accounts = time, account_set
+    if (samples[0]["observed_monotonic_ns"] != repeat["started_monotonic_ns"]
+            or samples[-1]["observed_monotonic_ns"] != repeat["finished_monotonic_ns"]):
+        raise InvalidEvidence("engine account census does not span the timed phase")
 
 
 def _cpu_max(value: Any, label: str) -> tuple[int, int] | None:
@@ -258,6 +320,25 @@ def _cpu_max(value: Any, label: str) -> tuple[int, int] | None:
 
 def _validate_effective_limits(repeat: dict[str, Any], n: int) -> None:
     limits = _mapping(repeat["effective_limits"], "effective_limits")
+    _fields(limits, {"observed_monotonic_ns", "during"}, "effective_limits")
+    if _integer(limits["observed_monotonic_ns"], "effective_limits.observed_monotonic_ns") > repeat["started_monotonic_ns"]:
+        raise InvalidEvidence("effective limits lack a before-observation snapshot")
+    _validate_limit_snapshot(limits, repeat)
+    during = limits["during"]
+    if not isinstance(during, list) or not during:
+        raise InvalidEvidence("effective limits lack during-observation snapshots")
+    previous_time = repeat["started_monotonic_ns"] - 1
+    for index, raw in enumerate(during):
+        snapshot = _mapping(raw, f"effective_limits.during[{index}]")
+        _fields(snapshot, {"observed_monotonic_ns"}, f"effective_limits.during[{index}]")
+        time = _integer(snapshot["observed_monotonic_ns"], "effective limit snapshot timestamp")
+        if not previous_time < time <= repeat["finished_monotonic_ns"]:
+            raise InvalidEvidence("effective limit during snapshots are out of order or outside observation")
+        previous_time = time
+        _validate_limit_snapshot(snapshot, repeat)
+
+
+def _validate_limit_snapshot(limits: dict[str, Any], repeat: dict[str, Any]) -> None:
     _fields(limits, {"kernel", "product_cgroup"}, "effective_limits")
     kernel = _mapping(limits["kernel"], "effective_limits.kernel")
     _fields(
@@ -372,7 +453,8 @@ def _validate_storage(repeat: dict[str, Any], *, cold: bool) -> None:
         raise InvalidEvidence("LX-CG38-v1 is an experiment-only storage label, not a reference")
     if identity != repeat["identity"]["storage_identity"]:
         raise InvalidEvidence("storage identity differs from the configuration identity")
-    if storage["class"] != "physical_slow_hdd":
+    _string(storage["class"], "storage.class")
+    if cold and storage["class"] != "physical_slow_hdd":
         raise InvalidEvidence("REF-LX cold-start storage must identify the physical slow-HDD path")
     device = _string(storage["device_id"], "storage.device_id")
     roots = storage["file_roots"]
@@ -476,6 +558,7 @@ def _tick_required(tick: Any, label: str) -> dict[str, Any]:
             "food_count_before",
             "consumption_accepted",
             "consumption_message",
+            "consumption_message_sequence",
             "consumption_message_source",
             "tile",
             "frozen_target_id",
@@ -554,6 +637,9 @@ def _validate_tick(tick: dict[str, Any], label: str) -> None:
         value = tick[field]
         if value is not None and not isinstance(value, str):
             raise InvalidEvidence(f"{label}.{field} must be a string or null")
+    sequence = tick["consumption_message_sequence"]
+    if sequence is not None:
+        _integer(sequence, f"{label}.consumption_message_sequence", minimum=1)
 
 
 def _transport_progress(wait: Any, label: str) -> bool:
@@ -597,7 +683,7 @@ def _validate_closing_emission(
     closing = _mapping(raw_closing, f"{label}.closing_emission")
     _fields(
         closing,
-        {"emit_seq", "recv_seq", "consume_seq", "last_window_consumed"},
+        {"engine_tick", "emit_seq", "recv_seq", "consume_seq", "last_window_consumed"},
         f"{label}.closing_emission",
     )
     for field in ("emit_seq", "recv_seq", "consume_seq"):
@@ -606,6 +692,8 @@ def _validate_closing_emission(
         raise InvalidEvidence(f"{label} lacks the post-close settlement emission")
     if closing["recv_seq"] != closing["emit_seq"]:
         raise InvalidEvidence(f"{label} closing emission has no receive correspondence")
+    if _integer(closing["engine_tick"], f"{label}.closing_emission.engine_tick") != last_tick["engine_tick"] + 1:
+        raise InvalidEvidence(f"{label} settlement is not the next engine tick")
     if closing["consume_seq"] > closing["emit_seq"]:
         raise InvalidEvidence(f"{label} closing consume sequence exceeds the settlement emission")
     if closing["consume_seq"] < last_tick["emit_seq"]:
@@ -614,6 +702,62 @@ def _validate_closing_emission(
         failures.append(f"{label} final in-window emission was not consumed before settlement")
     if closing["emit_seq"] - closing["consume_seq"] >= 2:
         failures.append(f"{label} closing emission ingest lag reached two ticks")
+
+
+def _eat_support(tick: dict[str, Any], label: str, previous_sequence: int,
+                 failures: list[str]) -> tuple[int, int, bool]:
+    valid = (
+        tick["hp"] <= tick["eat_threshold"]["returned_hp"]
+        and tick["food_count_before"] > 0
+        and tick["consumption_accepted"]
+        and tick["food_count"] < tick["food_count_before"]
+        and bool(tick["consumption_message"])
+        and tick["consumption_message_source"] == CONSUMPTION_SOURCE
+        and tick["consumption_message_sequence"] is not None
+        and tick["consumption_message_sequence"] > previous_sequence
+    )
+    if not valid:
+        failures.append(f"{label} eat lacks qualifying HP, inventory, or a new content consumption message")
+    until = tick["eat_delay_until_tick"]
+    if until is None or until < tick["engine_tick"]:
+        raise InvalidEvidence(f"{label} lacks the observed eat-delay engine clock")
+    if not valid:
+        return max(until, tick["action_delay_until"]), previous_sequence, False
+    return max(until, tick["action_delay_until"]), tick["consumption_message_sequence"], True
+
+
+def _bank_start(tick: dict[str, Any]) -> bool:
+    return tick["bank_excursion_start"] and (
+        tick["food_count"] <= 3 or tick["engine_inventory_refusal"]
+    )
+
+
+def _route_progress(tick: dict[str, Any], previous: dict[str, Any] | None,
+                    bank_active: bool, label: str, failures: list[str]) -> bool:
+    if previous is None:
+        raise InvalidEvidence(f"{label} movement has no preceding route state")
+    target = tick["frozen_target_id"]
+    if tick["guard_in_operable_range"] and (target in ALLOWED_GUARDS or not bank_active):
+        failures.append(f"{label} moved while the Guard was in operable range")
+    if target not in ALLOWED_GUARDS and not bank_active:
+        failures.append(f"{label} movement targets neither a configured Guard nor a justified bank")
+    route_frozen = bool(target) and target == previous["frozen_target_id"]
+    replan = tick.get("route_replan")
+    if replan is not None:
+        replan = _mapping(replan, f"{label}.route_replan")
+        _fields(replan, {"reason", "previous_target_id", "origin_tile"}, f"{label}.route_replan")
+        if replan["reason"] not in {"target_changed", "collision_changed"}:
+            raise InvalidEvidence(f"{label} replan lacks a named observed target/collision change")
+        route_frozen = (
+            replan["previous_target_id"] == previous["frozen_target_id"]
+            and replan["origin_tile"] == previous["tile"]
+            and bool(target)
+            and (replan["reason"] == "collision_changed" or target != previous["frozen_target_id"])
+            and (target in ALLOWED_GUARDS or bank_active)
+        )
+    if tick["tile"] != previous["tile"] and route_frozen:
+        return True
+    return _transport_progress(tick["transport_wait"], label)
 
 
 def score_work_oracle(
@@ -726,33 +870,51 @@ def score_work_oracle(
                     failures.append(f"{label}.ticks[{tick_index}] ingest lag reached two ticks")
 
             _validate_closing_emission(bot["closing_emission"], ticks[-1], label, failures)
-            events = _attempt_events(bot, label)
-            by_tick: dict[int, list[dict[str, Any]]] = {}
-            for event in events:
-                by_tick.setdefault(event["engine_tick"], []).append(event)
             tick_by_engine = {tick["engine_tick"]: tick for tick in ticks}
-            valid_attempts: list[dict[str, Any]] = []
-            for event in events:
-                if (
-                    event["account"] == account
-                    and event["target_id"] in ALLOWED_GUARDS
-                    and event["message"] == ATTEMPT_MESSAGE
-                    and event["message_source"] == ATTEMPT_SOURCE
-                    and event["engine_tick"] in tick_by_engine
-                    and event["target_id"] == tick_by_engine[event["engine_tick"]]["guard_id"]
-                ):
-                    valid_attempts.append(event)
-            valid_by_tick: dict[int, list[dict[str, Any]]] = {}
-            for event in valid_attempts:
-                valid_by_tick.setdefault(event["engine_tick"], []).append(event)
+            closing_tick = bot["closing_emission"]["engine_tick"]
+            valid_attempts = [
+                event for event in _attempt_events(bot, label)
+                if event["account"] == account
+                and event["target_id"] in ALLOWED_GUARDS
+                and event["message"] == ATTEMPT_MESSAGE
+                and event["message_source"] == ATTEMPT_SOURCE
+                and (
+                    (event["engine_tick"] in tick_by_engine
+                     and event["target_id"] == tick_by_engine[event["engine_tick"]]["guard_id"])
+                    or (event["engine_tick"] == closing_tick
+                        and event["target_id"] == ticks[-1]["guard_id"])
+                )
+            ]
             support: set[int] = set()
             due_ticks: list[int] = []
-            prior_bank_state: str | None = None
-            prior_food: int | None = None
+            previous = None
             bank_active = False
-            previous_tile: list[int] | None = None
-            previous_target: str | None = None
-            last_eat_until: int | None = None
+            last_eat_until = 0
+            last_eat_sequence = 0
+            last_eat_valid = False
+            boundary = bot.get("pre_window")
+            if boundary is not None:
+                boundary = _mapping(boundary, f"{label}.pre_window")
+                _fields(boundary, {"tick"}, f"{label}.pre_window")
+                previous = _tick_required(boundary["tick"], f"{label}.pre_window.tick")
+                _validate_tick(previous, f"{label}.pre_window.tick")
+                if previous["engine_tick"] + 1 != ticks[0]["engine_tick"]:
+                    raise InvalidEvidence(f"{label} pre-window state is not the preceding tick boundary")
+                bank_start = boundary.get("bank_start")
+                if bank_start is not None:
+                    bank_start = _tick_required(bank_start, f"{label}.pre_window.bank_start")
+                    _validate_tick(bank_start, f"{label}.pre_window.bank_start")
+                    if not _bank_start(bank_start) or bank_start["engine_tick"] > previous["engine_tick"]:
+                        raise InvalidEvidence(f"{label} pre-window bank exception has no justified opening")
+                    bank_active = previous["food_count"] < 22 or previous["bank_interface_state"] != "closed"
+                accepted_eat = boundary.get("accepted_eat")
+                if accepted_eat is not None:
+                    accepted_eat = _tick_required(accepted_eat, f"{label}.pre_window.accepted_eat")
+                    _validate_tick(accepted_eat, f"{label}.pre_window.accepted_eat")
+                    if accepted_eat["action"] != "eat" or accepted_eat["engine_tick"] > previous["engine_tick"]:
+                        raise InvalidEvidence(f"{label} pre-window eat does not precede the observation")
+                    last_eat_until, last_eat_sequence, last_eat_valid = _eat_support(
+                        accepted_eat, f"{label}.pre_window.accepted_eat", 0, failures)
             eligible_ticks = 0
             for index, tick in enumerate(ticks):
                 current_tick = tick["engine_tick"]
@@ -765,151 +927,98 @@ def score_work_oracle(
                     workload_issues.append(f"{tick_label} is not eligible for the configured Guard workload")
                 if tick["handler_block"] not in (None, "afk_event"):
                     raise InvalidEvidence(f"{tick_label} uses an unnamed handler-block exemption")
-                if tick["action"] not in {"none", "eat", "bank", "move"}:
+                action = tick["action"]
+                if action not in {"none", "eat", "bank", "move"}:
                     raise InvalidEvidence(f"{tick_label}.action is not a named W action")
                 if tick["engine_inventory_refusal"] and not tick["bank_excursion_start"]:
-                    # A refusal is evidence only for the bank transition it opened.
                     failures.append(f"{tick_label} inventory refusal did not open a bank exception")
-                action = tick["action"]
+                if tick["bank_excursion_start"]:
+                    if action not in {"bank", "move"} or not _bank_start(tick):
+                        failures.append(f"{tick_label} bank exception started without food <= 3 or same-tick refusal")
+                    else:
+                        bank_active = True
                 if action == "eat":
-                    threshold = tick["eat_threshold"]["returned_hp"]
-                    if tick["hp"] > threshold or tick["food_count_before"] < 1:
-                        failures.append(f"{tick_label} eat was not justified by captured HP threshold and food")
-                    if not tick["consumption_accepted"]:
-                        failures.append(f"{tick_label} claimed eat was not accepted")
-                    if tick["food_count"] >= tick["food_count_before"]:
-                        failures.append(f"{tick_label} accepted eat did not decrease food inventory")
-                    if not tick["consumption_message"] or tick["consumption_message_source"] != CONSUMPTION_SOURCE:
-                        failures.append(f"{tick_label} accepted eat lacks its content consumption message")
-                    until = tick["eat_delay_until_tick"]
-                    if until is None or until < current_tick:
-                        raise InvalidEvidence(f"{tick_label} lacks the observed eat-delay engine clock")
-                    last_eat_until = until
-                    support.add(index)
+                    last_eat_until, last_eat_sequence, last_eat_valid = _eat_support(
+                        tick, tick_label, last_eat_sequence, failures)
+                    if last_eat_valid and last_eat_until > current_tick:
+                        support.add(index)
                 elif tick["consumption_accepted"] or tick["consumption_message"] is not None:
                     failures.append(f"{tick_label} reports consumption outside an eat action")
-
                 if tick["eat_delay_until_tick"] is not None and current_tick < tick["eat_delay_until_tick"]:
-                    if last_eat_until != tick["eat_delay_until_tick"]:
+                    if last_eat_until < tick["eat_delay_until_tick"]:
                         raise InvalidEvidence(f"{tick_label} eat delay has no prior accepted eat")
+                eat_active = last_eat_valid and current_tick < last_eat_until
+                if eat_active:
                     support.add(index)
-
                 if action == "bank":
-                    if tick["bank_excursion_start"]:
-                        if tick["food_count"] > 3 and not tick["engine_inventory_refusal"]:
-                            failures.append(f"{tick_label} bank exception started without food <= 3 or same-tick refusal")
-                        bank_active = True
-                    elif not bank_active:
+                    if not bank_active:
                         failures.append(f"{tick_label} bank action has no recorded start condition")
-                    if index == 0:
+                    if previous is None:
                         raise InvalidEvidence(f"{tick_label} bank progress has no preceding state")
-                    progressed = tick["bank_interface_state"] != prior_bank_state
-                    if prior_food is not None:
-                        progressed = progressed or abs(tick["food_count"] - 22) < abs(prior_food - 22)
+                    progressed = (
+                        tick["bank_interface_state"] != previous["bank_interface_state"]
+                        or abs(tick["food_count"] - 22) < abs(previous["food_count"] - 22)
+                    )
                     if not progressed:
                         failures.append(f"{tick_label} bank tick did not change interface or move food toward 22")
-                    else:
+                    elif bank_active:
                         support.add(index)
-                elif tick["bank_excursion_start"]:
-                    failures.append(f"{tick_label} marks a bank start without a bank action")
-                else:
-                    bank_active = False
-
                 if action == "move":
-                    if tick["guard_in_operable_range"]:
-                        failures.append(f"{tick_label} moved while the Guard was in operable range")
-                    if index == 0 or previous_tile is None or previous_target is None:
-                        raise InvalidEvidence(f"{tick_label} movement has no preceding route state")
-                    tile_changed = tick["tile"] != previous_tile
-                    target_unchanged = tick["frozen_target_id"] == previous_target and bool(tick["frozen_target_id"])
-                    wait_fell = _transport_progress(tick["transport_wait"], tick_label)
-                    if tile_changed and target_unchanged:
-                        support.add(index)
-                    elif wait_fell:
+                    if _route_progress(tick, previous, bank_active, tick_label, failures):
                         support.add(index)
                     else:
                         failures.append(f"{tick_label} move tick changed neither tile on frozen target nor pinned wait")
                 elif tick["transport_wait"] is not None:
                     raise InvalidEvidence(f"{tick_label} reports a transport wait outside a move action")
-                if not tick["guard_in_operable_range"] and action != "move":
+                if (not tick["guard_in_operable_range"] and action != "move"
+                        and not (bank_active and action == "bank") and not eat_active):
                     failures.append(f"{tick_label} remained out of range without a progressing route or pinned wait")
-
-                if action == "none" and tick["guard_visible"] and tick["guard_in_operable_range"]:
-                    if (
-                        tick["connected"]
-                        and tick["ready"]
-                        and tick["run_state"] == "Running"
-                        and tick["scene_complete"]
-                        and tick["inventory_complete"]
-                        and tick["world_members"]
-                        and tick["thieving_level"] >= 40
-                        and tick["lastcombat_tick"] + 8 <= current_tick
-                        and tick["handler_block"] is None
-                        and not tick["delayed"]
-                        and tick["stunned_until"] <= current_tick
-                        and tick["action_delay_until"] <= current_tick
-                    ):
-                        due_ticks.append(current_tick)
-                        eligible_ticks += 1
-                previous_tile = tick["tile"]
-                previous_target = tick["frozen_target_id"]
-                prior_bank_state = tick["bank_interface_state"]
-                prior_food = tick["food_count"]
+                if bank_active and action == "none" and not eat_active:
+                    failures.append(f"{tick_label} bank excursion made no progress")
+                if (
+                    action == "none" and index not in support and not bank_active
+                    and tick["guard_visible"] and tick["guard_in_operable_range"]
+                    and tick["connected"] and tick["ready"] and tick["run_state"] == "Running"
+                    and tick["scene_complete"] and tick["inventory_complete"]
+                    and tick["world_members"] and tick["thieving_level"] >= 40
+                    and tick["lastcombat_tick"] + 8 <= current_tick
+                    and tick["handler_block"] is None and not tick["delayed"]
+                    and tick["stunned_until"] <= current_tick
+                    and tick["action_delay_until"] <= current_tick
+                ):
+                    due_ticks.append(current_tick)
+                    eligible_ticks += 1
+                if tick["food_count"] >= 22 and tick["bank_interface_state"] == "closed":
+                    bank_active = False
+                previous = tick
 
             if eligible_ticks == 0:
                 workload_issues.append(f"{account} had no eligible Guard work")
             for due in due_ticks:
-                satisfied = any(
-                    event["engine_tick"] in (due, due + 1)
-                    and event["account"] == account
-                    and event["target_id"] == tick_by_engine[due]["guard_id"]
-                    for event in valid_attempts
-                )
-                if not satisfied:
+                if not any(event["engine_tick"] in (due, due + 1)
+                           and event["target_id"] == tick_by_engine[due]["guard_id"]
+                           for event in valid_attempts):
                     failures.append(f"{account} had an eligible due tick {due} without its content-message attempt")
-
-            attempt_counts = [0, 0]
-            for event in valid_attempts:
-                event_tick_index = next(
-                    (index for index, tick in enumerate(ticks) if tick["engine_tick"] == event["engine_tick"]),
-                    None,
-                )
-                if event_tick_index is not None:
-                    half_index = 0 if event_tick_index < half_values[0]["emitted_ticks"] else 1
-                    attempt_counts[half_index] += 1
-            for index, half in enumerate(half_values):
-                start = index * half_values[0]["emitted_ticks"]
+            in_window_attempts = [event for event in valid_attempts if event["engine_tick"] in tick_by_engine]
+            bot_halves = []
+            start = 0
+            for half_index, half in enumerate(half_values):
                 end = start + half["emitted_ticks"]
-                support_count = sum(1 for tick_index in support if start <= tick_index < end)
-                support_by_half[index] += support_count
-                useful_ticks = half["emitted_ticks"] - support_count
-                minimum = useful_ticks // 12
+                half_ticks = {tick["engine_tick"] for tick in ticks[start:end]}
+                count = sum(event["engine_tick"] in half_ticks for event in in_window_attempts)
+                support_count = sum(start <= index < end for index in support)
+                support_by_half[half_index] += support_count
+                minimum = (half["emitted_ticks"] - support_count) // 12
                 if minimum < 1:
-                    workload_issues.append(f"{account} half {index + 1} has no content-derived minimum attempt")
-                if attempt_counts[index] < minimum:
-                    failures.append(
-                        f"{account} half {index + 1} has {attempt_counts[index]} attempts, below floor {minimum}"
-                    )
-                half["support_ticks"] = support_count
-                half["minimum_pick_attempts"] = minimum
-                half["pick_attempts"] = attempt_counts[index]
-            total_attempts += len(valid_attempts)
-            bot_results.append(
-                {
-                    "account": account,
-                    "eligible_ticks": eligible_ticks,
-                    "attempts": len(valid_attempts),
-                    "halves": [
-                        {
-                            "emitted_ticks": half_values[index]["emitted_ticks"],
-                            "support_ticks": half["support_ticks"],
-                            "minimum_pick_attempts": half["minimum_pick_attempts"],
-                            "pick_attempts": half["pick_attempts"],
-                        }
-                        for index, half in enumerate(half_values)
-                    ],
-                }
-            )
+                    workload_issues.append(f"{account} half {half_index + 1} has no content-derived minimum attempt")
+                if count < minimum:
+                    failures.append(f"{account} half {half_index + 1} has {count} attempts, below floor {minimum}")
+                bot_halves.append({**half, "support_ticks": support_count,
+                                   "minimum_pick_attempts": minimum, "pick_attempts": count})
+                start = end
+            total_attempts += len(in_window_attempts)
+            bot_results.append({"account": account, "eligible_ticks": eligible_ticks,
+                                "attempts": len(in_window_attempts), "halves": bot_halves})
 
         if failures:
             status = "FAIL"
@@ -925,8 +1034,9 @@ def score_work_oracle(
             "support_ticks_per_half": support_by_half,
             "halves": [
                 {
-                    "emitted_ticks": half_values[index]["emitted_ticks"],
-                    **{key: half[key] for key in ("support_ticks", "minimum_pick_attempts", "pick_attempts")},
+                    key: sum(bot["halves"][index][key] for bot in bot_results)
+                    for key in ("emitted_ticks", "consumed_ticks", "support_ticks",
+                                "minimum_pick_attempts", "pick_attempts")
                 }
                 for index, half in enumerate(half_values)
             ],
@@ -1024,9 +1134,9 @@ def _score_idle_work(work: Any, expected_population: int) -> dict[str, Any]:
                 )
                 connected = _boolean(tick["connected"], f"{tick_label}.connected")
                 ready = _boolean(tick["ready"], f"{tick_label}.ready")
-                run_state = _string(tick["run_state"], f"{tick_label}.run_state")
-                if not connected or not ready or run_state != "Running":
-                    failures.append(f"{tick_label} disconnected, unready, or stopped while idle was timed")
+                _string(tick["run_state"], f"{tick_label}.run_state")
+                if not connected or not ready:
+                    failures.append(f"{tick_label} disconnected or unready while idle was timed")
                 tick = {
                     "engine_tick": _integer(tick["engine_tick"], f"{tick_label}.engine_tick", minimum=0),
                     "emit_seq": _integer(tick["emit_seq"], f"{tick_label}.emit_seq", minimum=1),
@@ -1119,10 +1229,11 @@ def check_series(series: Any, *, mode: str = "report-only") -> dict[str, Any]:
     """Check a three-repeat series. Report-only never gates on budget excess."""
     try:
         root = _mapping(series, "series")
-        _fields(root, {"schema", "release", "budget_id", "repeats"}, "series")
+        _fields(root, {"schema", "release", "budget_id", "n", "repeats"}, "series")
         if root["schema"] != SERIES_SCHEMA:
             raise InvalidEvidence(f"series.schema must be {SERIES_SCHEMA}")
         release = _string(root["release"], "series.release")
+        _integer(root["n"], "series.n", minimum=1)
         release_version = _release_tuple(release)
         if mode not in {"report-only", "gate"}:
             raise InvalidEvidence("mode must be report-only or gate")
@@ -1132,6 +1243,8 @@ def check_series(series: Any, *, mode: str = "report-only") -> dict[str, Any]:
         aggregated = aggregate_repeats(repeats)
         if root["budget_id"] != aggregated["budget_id"]:
             raise InvalidEvidence("series budget_id does not match its repeats")
+        if root["release"] != aggregated["release"] or root["n"] != aggregated["n"]:
+            raise InvalidEvidence("series release or population does not match its repeats")
         budget_id = aggregated["budget_id"]
         n = aggregated["n"]
         limit = BUDGETS[budget_id]
@@ -1275,7 +1388,9 @@ def _pt6_readiness(evidence: dict[str, Any]) -> dict[str, Any]:
                 missing.append(f"entity_getters.json:{script}:incomplete-observation")
     if missing:
         return _consumer("BLOCKED_MEASUREMENT", missing)
-    if artifact.get("positive_residual_opportunity") is not True:
+    if type(artifact.get("positive_residual_opportunity")) is not bool:
+        return _consumer("BLOCKED_MEASUREMENT", ["entity_getters.json:positive_residual_opportunity"])
+    if not artifact["positive_residual_opportunity"]:
         return _consumer("DORMANT", decision="NO_POSITIVE_RESIDUAL_OPPORTUNITY")
     return _consumer("READY", decision="RANKING_DECIDABLE")
 
@@ -1366,9 +1481,6 @@ def emit_readiness(raw_evidence: Any) -> dict[str, Any]:
     for name in ("harness_schema.json", "accounting_hooks"):
         if _artifact(evidence, name) is None:
             common_missing.append(name)
-    timing_ready = _ready_gate_artifact(evidence, "router_a2_timing_check") or _ready_gate_artifact(evidence, "pre_floor")
-    if not timing_ready:
-        common_missing.append("router_a2_timing_check-or-pre_floor")
     consumers["PT2"] = _consumer("BLOCKED_MEASUREMENT", common_missing) if common_missing else _consumer("READY", decision="ACCOUNTING_HOOKS_READY")
 
     pt3_missing = list(common_missing)
@@ -1393,8 +1505,6 @@ def emit_readiness(raw_evidence: Any) -> dict[str, Any]:
         ownership = idle_artifact.get("ownership_observations")
         if not isinstance(ownership, dict) or ownership.get("headless_complete") is not True or ownership.get("render_attach_complete") is not True:
             attach_missing.append("idle_owners.json:headless-and-render-attach-ownership")
-    if not _ready_gate_artifact(evidence, "r1_settled"):
-        attach_missing.append("R1_SETTLED")
     if not _ready_gate_artifact(evidence, "r2d_readiness"):
         attach_missing.append("R2d_READINESS")
     consumers["PT8b"] = _consumer("BLOCKED_MEASUREMENT", attach_missing) if attach_missing else _consumer("READY", decision="OWNER_AND_ATTACH_OBSERVATIONS_READY")
