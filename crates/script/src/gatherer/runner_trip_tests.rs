@@ -62,6 +62,7 @@ fn withdraw_needs() -> Arc<[Need]> {
         kind: NeedKind::Required,
         sources: SourceSet::PACK | SourceSet::BANK,
         alternatives: Arc::from([]),
+        fetch: Default::default(),
     };
     Arc::from([need(301, "Bait", 2), need(302, "Feather", 1)])
 }

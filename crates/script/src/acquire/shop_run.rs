@@ -1,13 +1,14 @@
 //! One active shop need, with routing outside the content-timed buyer.
 
 use super::buy::{BuyMachine, BuyReceipt, BuyRequest, PurchaseRefusal};
-use super::vendor::{self, VendorDecision};
+use super::vendor;
 use super::*;
 use crate::native::walk::Walk;
 use crate::native::{
     ActionHandle, NativeActions, NativeTick, WalkRequest, WalkRetryState, GATHER_WALK_MAX_ATTEMPTS,
 };
-use crate::native_bank::{SelectService, ServiceFacts, ServicePickRequest};
+use crate::native_bank::ServiceFacts;
+use crate::source_pick::{Candidates, Closest, ClosestSource, PickOrigin, Routed};
 use api::service_pick::{ServiceKind, ShopKeeperFacts};
 use api::shop_facts::{self, KeeperFact};
 use api::stock::Stock;
@@ -33,11 +34,15 @@ enum TierAdvance {
     Undecided,
 }
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Keep ClosestSource inline to avoid allocating for every shop selection."
+)]
 #[derive(Default)]
 enum Active {
     #[default]
     None,
-    Select(ActionHandle<SelectService>),
+    Select(ClosestSource),
     Walk(ActionHandle<Walk>),
     /// Boxed: the buy machine is the one large handle, and a shop run holds it
     /// only for the length of one purchase.
@@ -68,7 +73,6 @@ pub(super) struct ShopRun {
     keeper_index: Option<u16>,
     target: Option<WorldTile>,
     nearest: bool,
-    retry_used: bool,
     walk_retry: WalkRetryState,
     total_walk_retries: u8,
     excluded_shops: Vec<u16>,
@@ -90,7 +94,7 @@ impl ShopRun {
         let snapshot = cx.snapshot();
         let need = &request.needs[usize::from(purchase.need)];
         let tiered = plan::tiered_shop_need(need);
-        let candidate_index = plan::acceptable_ids(need)
+        let candidate_index = plan::fetch_ids(need)
             .position(|id| id == purchase.item)
             .unwrap_or(0);
         let item_name = plan::item_name(Some(&data), need, purchase.item);
@@ -111,7 +115,6 @@ impl ShopRun {
             keeper_index: None,
             target: None,
             nearest: false,
-            retry_used: false,
             walk_retry: WalkRetryState::with_max_attempts(GATHER_WALK_MAX_ATTEMPTS),
             total_walk_retries: 0,
             excluded_shops: Vec::new(),
@@ -187,7 +190,7 @@ impl ShopRun {
     pub(super) fn cancel(&mut self, actions: &mut NativeActions) {
         match std::mem::take(&mut self.active) {
             Active::None => {}
-            Active::Select(handle) => actions.cancel(handle),
+            Active::Select(mut source) => source.cancel(actions),
             Active::Walk(handle) => actions.cancel(handle),
             Active::Buy(handle) => actions.cancel(*handle),
         }
@@ -216,88 +219,74 @@ impl ShopRun {
             }
             match std::mem::take(&mut self.active) {
                 Active::None => {}
-                Active::Select(handle) => match tick.actions.poll(&handle, &mut tick.cx) {
+                Active::Select(mut source) => match source.poll(tick) {
                     Poll::Pending => {
-                        self.active = Active::Select(handle);
+                        self.active = Active::Select(source);
                         return Poll::Pending;
                     }
                     Poll::Ready(Err(error)) => {
                         return Poll::Ready(Err(self.attach_last_walk(error)));
                     }
-                    Poll::Ready(Ok(outcome)) => {
-                        let facts = self.facts.as_ref().expect("nearest facts retained");
-                        let eligible = self.eligible.as_deref().expect("nearest indices retained");
-                        match vendor::choose_vendor(
-                            facts,
-                            eligible,
-                            &outcome,
-                            &mut self.retry_used,
-                            &mut self.looked,
-                        )? {
-                            VendorDecision::Go {
-                                index,
-                                access_tile,
-                                coins_spent,
-                                ..
-                            } => {
-                                if self.tiered {
-                                    let held = tick
-                                        .cx
-                                        .snapshot()
-                                        .stock()
-                                        .held(plan::COINS_ITEM_ID)
-                                        .unwrap_or(0);
-                                    let return_fare = self.return_fare.max(coins_spent);
-                                    if return_fare > 0
-                                        && !self.can_pay_trip(
-                                            tick,
-                                            facts.rows()[usize::from(index)].keeper,
-                                            coins_spent,
-                                            return_fare,
-                                        )?
-                                    {
-                                        // Search the whole vendor set without fares. The
-                                        // same keeper may have a longer, fare-free route.
-                                        if coins_spent > 0 && held > self.route_coin_reserve {
-                                            self.route_coin_reserve = held;
-                                            self.retry_used = false;
-                                            self.phase = Phase::Select;
-                                        } else {
-                                            self.exclude_route_candidate(index);
-                                        }
-                                        continue;
-                                    }
-                                    self.return_fare = return_fare;
-                                    self.route_coin_reserve = held.saturating_sub(coins_spent);
-                                }
-                                self.select_keeper(index, access_tile);
+                    Poll::Ready(Ok(closest)) => {
+                        let reason = match closest {
+                            Closest::Proven(routed) => {
+                                self.record_routed_shop(routed, tick)?;
+                                None
                             }
-                            VendorDecision::Retry => self.phase = Phase::Select,
-                            VendorDecision::Blocked(reason) => {
-                                if self.tiered
-                                    && matches!(
-                                        &reason,
-                                        BlockReason::NoVendor | BlockReason::VendorUnreachable
-                                    )
-                                {
-                                    match self.advance_tier(request, tick) {
-                                        TierAdvance::Advanced => {}
-                                        TierAdvance::Exhausted => {
-                                            return Poll::Ready(Ok(
-                                                self.block(request, reason, tick)
-                                            ));
-                                        }
-                                        TierAdvance::Undecided => {
-                                            return Poll::Ready(Ok(self.block(
-                                                request,
-                                                BlockReason::VendorPickUndecided,
-                                                tick,
-                                            )));
-                                        }
-                                    }
-                                } else {
-                                    return Poll::Ready(Ok(self.block(request, reason, tick)));
+                            Closest::BestKnown { best, unjudged } => {
+                                if unjudged.kinds.contains(ServiceKind::ShopKeeper) {
+                                    vendor::record_domain(
+                                        self.facts.as_ref().expect("nearest facts retained"),
+                                        self.eligible.as_deref().expect("nearest indices retained"),
+                                        &mut self.looked,
+                                        VendorOutcome::Undecided,
+                                    );
                                 }
+                                self.record_routed_shop(best, tick)?;
+                                None
+                            }
+                            Closest::NoCandidate => Some(BlockReason::NoVendor),
+                            Closest::Unreachable { .. } => {
+                                vendor::record_domain(
+                                    self.facts.as_ref().expect("nearest facts retained"),
+                                    self.eligible.as_deref().expect("nearest indices retained"),
+                                    &mut self.looked,
+                                    VendorOutcome::NoPath,
+                                );
+                                Some(BlockReason::VendorUnreachable)
+                            }
+                            Closest::Undecided { .. } => {
+                                vendor::record_domain(
+                                    self.facts.as_ref().expect("nearest facts retained"),
+                                    self.eligible.as_deref().expect("nearest indices retained"),
+                                    &mut self.looked,
+                                    VendorOutcome::Undecided,
+                                );
+                                Some(BlockReason::VendorPickUndecided)
+                            }
+                        };
+                        if let Some(reason) = reason {
+                            if self.tiered
+                                && matches!(
+                                    &reason,
+                                    BlockReason::NoVendor | BlockReason::VendorUnreachable
+                                )
+                            {
+                                match self.advance_tier(request, tick) {
+                                    TierAdvance::Advanced => {}
+                                    TierAdvance::Exhausted => {
+                                        return Poll::Ready(Ok(self.block(request, reason, tick)));
+                                    }
+                                    TierAdvance::Undecided => {
+                                        return Poll::Ready(Ok(self.block(
+                                            request,
+                                            BlockReason::VendorPickUndecided,
+                                            tick,
+                                        )));
+                                    }
+                                }
+                            } else {
+                                return Poll::Ready(Ok(self.block(request, reason, tick)));
                             }
                         }
                     }
@@ -384,25 +373,17 @@ impl ShopRun {
                     }
                     let facts = self.facts.as_ref().expect("nearest facts retained");
                     let eligible = self.eligible.as_ref().expect("nearest indices retained");
-                    let Some(from) = tick.cx.snapshot().here().map(|here| here.value) else {
-                        return Poll::Pending;
-                    };
-                    let pick = ServicePickRequest {
+                    let candidates = Candidates {
                         kind: ServiceKind::ShopKeeper,
-                        from,
-                        options: request.walk,
                         facts: ServiceFacts::ShopKeeper(Arc::clone(facts)),
                         eligible: Arc::clone(eligible),
-                        prefer_order: true,
                     };
-                    let reserve = self.route_coin_reserve;
-                    let handle = tick
-                        .actions
-                        .begin_with(&mut tick.cx, |_| {
-                            Ok(SelectService::begin_reserving_coins(pick, reserve))
-                        })
-                        .map_err(|error| self.attach_last_walk(error))?;
-                    self.active = Active::Select(handle);
+                    self.active = Active::Select(ClosestSource::new(
+                        [None, None, Some(candidates)],
+                        PickOrigin::Player,
+                        request.walk,
+                        self.route_coin_reserve,
+                    ));
                 }
                 Phase::Walk => {
                     let Some(target) = self.target else {
@@ -534,7 +515,6 @@ impl ShopRun {
         self.keeper = None;
         self.keeper_index = None;
         self.target = None;
-        self.retry_used = false;
         self.walk_retry.reset();
         self.phase = Phase::Select;
     }
@@ -558,7 +538,7 @@ impl ShopRun {
         let (held_coins, banked_coins, unknown_bank) = plan::purchase_coins(&stock, request.coins);
         let budget = i64::from(held_coins).saturating_add(i64::from(banked_coins));
         let need = &request.needs[usize::from(self.purchase.need)];
-        for (index, id) in plan::acceptable_ids(need)
+        for (index, id) in plan::fetch_ids(need)
             .enumerate()
             .skip(self.candidate_index.saturating_add(1))
         {
@@ -609,7 +589,6 @@ impl ShopRun {
             self.keeper = None;
             self.keeper_index = None;
             self.target = None;
-            self.retry_used = false;
             self.walk_retry.reset();
             self.phase = Phase::Select;
             return TierAdvance::Advanced;
@@ -649,10 +628,58 @@ impl ShopRun {
         }
         self.keeper = None;
         self.target = None;
-        self.retry_used = false;
         self.walk_retry.reset();
         self.walk_retry.hold_next_tick(now);
         self.phase = Phase::Select;
+        Ok(())
+    }
+
+    fn record_routed_shop(
+        &mut self,
+        routed: Routed,
+        tick: &NativeTick<'_>,
+    ) -> Result<(), ActionError> {
+        if routed.kind != ServiceKind::ShopKeeper {
+            return Err(ActionError::Stale);
+        }
+        let row = self
+            .facts
+            .as_ref()
+            .and_then(|facts| facts.rows().get(usize::from(routed.index)))
+            .filter(|row| row.index == routed.index && row.access().contains(&routed.access_tile))
+            .ok_or(ActionError::Stale)?;
+        vendor::record_vendor(
+            &mut self.looked,
+            row.keeper.keeper_id,
+            VendorOutcome::Routed {
+                cost: routed.cost.ticks_ceil(),
+            },
+        );
+        let keeper = row.keeper;
+        if self.tiered {
+            let held = tick
+                .cx
+                .snapshot()
+                .stock()
+                .held(plan::COINS_ITEM_ID)
+                .unwrap_or(0);
+            let return_fare = self.return_fare.max(routed.coins_spent);
+            if return_fare > 0
+                && !self.can_pay_trip(tick, keeper, routed.coins_spent, return_fare)?
+            {
+                // Retry the complete domain without spending the purchase reserve on fares.
+                if routed.coins_spent > 0 && held > self.route_coin_reserve {
+                    self.route_coin_reserve = held;
+                    self.phase = Phase::Select;
+                } else {
+                    self.exclude_route_candidate(routed.index);
+                }
+                return Ok(());
+            }
+            self.return_fare = return_fare;
+            self.route_coin_reserve = held.saturating_sub(routed.coins_spent);
+        }
+        self.select_keeper(routed.index, routed.access_tile);
         Ok(())
     }
 
@@ -751,7 +778,6 @@ impl ShopRun {
                         );
                         self.keeper = None;
                         self.target = None;
-                        self.retry_used = false;
                         self.phase = Phase::Select;
                         return Ok(None);
                     }
@@ -887,7 +913,7 @@ mod tests {
     use crate::quester::families::tests::{with_tick_bank, with_tick_shop};
     use api::bank_memory::BankMemory;
     use api::service_pick::ResolvedShopKeeper;
-    use api::snapshot::{GameSnapshot, ItemActionFamily, ItemContainer, ItemView};
+    use api::snapshot::{GameSnapshot, ItemActionFamily, ItemContainer, ItemView, WorldStateView};
 
     fn tile(x: i32) -> WorldTile {
         WorldTile {
@@ -926,6 +952,7 @@ mod tests {
                 kind: NeedKind::Required,
                 sources: SourceSet::PACK | SourceSet::SHOP,
                 alternatives: Arc::from([]),
+                fetch: Default::default(),
             }]),
             deposit: None,
             bank: BankChoice {
@@ -1144,6 +1171,83 @@ mod tests {
                 })
                 .expect("service pick request exists"),
         )
+    }
+
+    fn tiered_pickaxe_fixture() -> (
+        AcquireRequest,
+        Purchase,
+        GameSnapshot,
+        Arc<ShopKeeperFacts>,
+        i32,
+        i32,
+    ) {
+        let data = api::game_data::for_revision(api::selected::ClientRevision::R289).unwrap();
+        let rune = data.item_by_alias("rune_pickaxe").unwrap().id;
+        let bronze = data.item_by_alias("bronze_pickaxe").unwrap().id;
+        let nurmof = shop_facts::keepers(&data)
+            .unwrap()
+            .find(|row| row.keeper_config == "nurmof")
+            .unwrap();
+        let bob = shop_facts::keepers(&data)
+            .unwrap()
+            .find(|row| row.keeper_config == "bob")
+            .unwrap();
+        let facts = Arc::new(ShopKeeperFacts::from_rows(
+            vec![
+                ResolvedShopKeeper::new(0, nurmof, tile(3204), [tile(3203)]),
+                ResolvedShopKeeper::new(1, bob, tile(3210), [tile(3209)]),
+            ]
+            .into_boxed_slice(),
+        ));
+        let request = AcquireRequest {
+            needs: Arc::from([Need {
+                item: rune,
+                name: Arc::from("Rune pickaxe"),
+                target: 1,
+                minimum: 1,
+                presence: Presence::Wielded,
+                kind: NeedKind::Required,
+                sources: SourceSet::PACK | SourceSet::WORN | SourceSet::SHOP,
+                alternatives: Arc::from([rune, bronze]),
+                fetch: Default::default(),
+            }]),
+            deposit: None,
+            bank: BankChoice {
+                bank: None,
+                explicit: None,
+                required: false,
+            },
+            stage: BankStage::Planned,
+            partial_ok: false,
+            close: CloseBank::Close,
+            vendor: VendorChoice::Nearest,
+            coins: CoinPolicy::ForPurchase {
+                sources: SourceSet::PACK,
+            },
+            walk: WalkOptions::default(),
+            required_after: api::quest_progress::EvidenceStamp {
+                run: api::selected::RunKey {
+                    slot: 1,
+                    run: 1,
+                    session: 1,
+                },
+                tick: 0,
+                sequence: 0,
+            },
+        };
+        let purchase = Purchase {
+            need: 0,
+            item: rune,
+            target: 1,
+            minimum: 1,
+        };
+        let mut snapshot = GameSnapshot::new();
+        snapshot.seed_ingame(2);
+        snapshot.seed_local_player(crate::quester::families::tests::local_player(tile(3200)));
+        let rune_quote = plan::keeper_minimum_shop_quote(&data, "nurmof", rune, false, 1).unwrap();
+        snapshot.seed_inventory(vec![row(995, i32::try_from(rune_quote).unwrap())], 27);
+        snapshot.seed_equipment(Vec::new());
+        (request, purchase, snapshot, facts, rune, bronze)
     }
 
     #[test]
@@ -1473,38 +1577,39 @@ mod tests {
     }
 
     #[test]
-    fn no_path_on_best_tool_routes_the_complete_lower_tier_domain_and_wears_its_item() {
+    fn advance_tier_visits_unmarked_then_marked() {
         if !api::test_support::game_data_available() {
             return;
         }
         let data = api::game_data::for_revision(api::selected::ClientRevision::R289).unwrap();
-        let rune = data.item_by_alias("rune_pickaxe").unwrap().id;
         let bronze = data.item_by_alias("bronze_pickaxe").unwrap().id;
-        let nurmof = shop_facts::keepers(&data)
+        let iron = data.item_by_alias("iron_pickaxe").unwrap().id;
+        let rune = data.item_by_alias("rune_pickaxe").unwrap().id;
+        let keeper = shop_facts::keepers(&data)
             .unwrap()
-            .find(|row| row.keeper_config == "nurmof")
-            .unwrap();
-        let bob = shop_facts::keepers(&data)
-            .unwrap()
-            .find(|row| row.keeper_config == "bob")
-            .unwrap();
+            .find(|keeper| {
+                [bronze, rune, iron].into_iter().all(|item| {
+                    plan::keeper_minimum_shop_quote(&data, keeper.keeper_config, item, true, 1)
+                        .is_some()
+                })
+            })
+            .expect("a 289 shop stocks all three pickaxe tiers");
+        let rune_quote =
+            plan::keeper_minimum_shop_quote(&data, keeper.keeper_config, rune, true, 1).unwrap();
         let facts = Arc::new(ShopKeeperFacts::from_rows(
-            vec![
-                ResolvedShopKeeper::new(0, nurmof, tile(3204), [tile(3203)]),
-                ResolvedShopKeeper::new(1, bob, tile(3210), [tile(3209)]),
-            ]
-            .into_boxed_slice(),
+            vec![ResolvedShopKeeper::new(0, keeper, tile(3204), [tile(3203)])].into_boxed_slice(),
         ));
         let request = AcquireRequest {
             needs: Arc::from([Need {
-                item: rune,
-                name: Arc::from("Rune pickaxe"),
+                item: bronze,
+                name: Arc::from("Bronze pickaxe"),
                 target: 1,
                 minimum: 1,
-                presence: Presence::Wielded,
+                presence: Presence::Carried,
                 kind: NeedKind::Required,
-                sources: SourceSet::PACK | SourceSet::WORN | SourceSet::SHOP,
-                alternatives: Arc::from([rune, bronze]),
+                sources: SourceSet::PACK | SourceSet::SHOP,
+                alternatives: Arc::from([bronze, rune, iron]),
+                fetch: FetchOptions { tried_last: 1 << 1 },
             }]),
             deposit: None,
             bank: BankChoice {
@@ -1532,16 +1637,214 @@ mod tests {
         };
         let purchase = Purchase {
             need: 0,
-            item: rune,
+            item: bronze,
             target: 1,
             minimum: 1,
         };
         let mut snapshot = GameSnapshot::new();
         snapshot.seed_ingame(2);
+        snapshot.seed_world(WorldStateView {
+            members: true,
+            ..WorldStateView::default()
+        });
         snapshot.seed_local_player(crate::quester::families::tests::local_player(tile(3200)));
-        let rune_quote = plan::keeper_minimum_shop_quote(&data, "nurmof", rune, false, 1).unwrap();
         snapshot.seed_inventory(vec![row(995, i32::try_from(rune_quote).unwrap())], 27);
         snapshot.seed_equipment(Vec::new());
+        let mut ledger = None;
+        let mut run = start(&request, purchase, &snapshot, &facts, &mut ledger);
+
+        assert!(poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 2).is_pending());
+        let first_request_id = ledger
+            .as_ref()
+            .unwrap()
+            .outbox
+            .iter()
+            .find(|action| matches!(&action.effect, HostEffect::ServicePick(_)))
+            .expect("first service pick request exists")
+            .request_id
+            .get();
+        let first = ledger
+            .as_ref()
+            .unwrap()
+            .outbox
+            .iter()
+            .find_map(|action| match &action.effect {
+                HostEffect::ServicePick(pick) => Some(pick),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(&*first.eligible, &[0]);
+        complete_service_pick(
+            &mut ledger,
+            2,
+            crate::native_bank::ServicePickOutcome::NoPath {
+                unresolved: None,
+                unjudged: 0,
+            },
+        );
+        assert!(poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 3).is_pending());
+        assert!(poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 4).is_pending());
+
+        assert_eq!(run.purchase.item, iron);
+        let second = ledger
+            .as_ref()
+            .unwrap()
+            .outbox
+            .iter()
+            .find_map(|action| match &action.effect {
+                HostEffect::ServicePick(pick) if action.request_id.get() != first_request_id => {
+                    Some(pick)
+                }
+                _ => None,
+            })
+            .expect("the unmarked iron tier gets a new service pick");
+        assert_eq!(&*second.eligible, &[0]);
+
+        with_tick_bank(&snapshot, None, &mut ledger, 5, |tick| {
+            run.cancel(tick.actions)
+        });
+    }
+
+    #[test]
+    fn undecided_shop_pick_records_the_domain_without_claiming_unreachable() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (mut request, purchase, snapshot, facts) = fixture();
+        request.vendor = VendorChoice::Nearest;
+        let mut ledger = None;
+        let mut run = start(&request, purchase, &snapshot, &facts, &mut ledger);
+        assert!(poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 2).is_pending());
+        complete_service_pick(
+            &mut ledger,
+            2,
+            crate::native_bank::ServicePickOutcome::NotSettled,
+        );
+        assert!(poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 3).is_pending());
+        complete_service_pick(
+            &mut ledger,
+            3,
+            crate::native_bank::ServicePickOutcome::NotSettled,
+        );
+        let Poll::Ready(Ok(Outcome::Blocked(block))) =
+            poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 4)
+        else {
+            panic!("an undecided shop pick must block after one retry");
+        };
+        assert_eq!(block.reason, BlockReason::VendorPickUndecided);
+        assert_eq!(block.looked.vendors.iter().flatten().count(), 2);
+        assert!(block
+            .looked
+            .vendors
+            .iter()
+            .flatten()
+            .all(|vendor| vendor.outcome == VendorOutcome::Undecided));
+    }
+
+    #[test]
+    fn routed_shop_pick_records_the_rounded_route_cost() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (mut request, purchase, snapshot, facts) = fixture();
+        request.vendor = VendorChoice::Nearest;
+        let mut ledger = None;
+        let mut run = start(&request, purchase, &snapshot, &facts, &mut ledger);
+        assert!(poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 2).is_pending());
+        complete_service_pick(
+            &mut ledger,
+            2,
+            crate::native_bank::ServicePickOutcome::Routed {
+                index: 1,
+                access_tile: tile(3209),
+                cost: api::service_pick::RouteCost::from_half_ticks(13),
+                coins_spent: 0,
+                unjudged: 0,
+            },
+        );
+        assert!(poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 3).is_pending());
+        assert_eq!(
+            run.looked.vendors[0],
+            Some(crate::acquire::VendorTried {
+                keeper_id: facts.rows()[1].keeper.keeper_id,
+                outcome: VendorOutcome::Routed { cost: 7 },
+            })
+        );
+    }
+
+    #[test]
+    fn stale_shop_route_does_not_change_vendor_records() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (mut request, purchase, snapshot, facts) = fixture();
+        request.vendor = VendorChoice::Nearest;
+        let mut ledger = None;
+        let mut run = start(&request, purchase, &snapshot, &facts, &mut ledger);
+        run.eligible = Some(Arc::from(&[0_u16][..]));
+        let records_before = run.looked.clone();
+        assert!(poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 2).is_pending());
+        complete_service_pick(
+            &mut ledger,
+            2,
+            crate::native_bank::ServicePickOutcome::Routed {
+                index: 1,
+                access_tile: tile(3209),
+                cost: api::service_pick::RouteCost::from_ticks(1),
+                coins_spent: 0,
+                unjudged: 0,
+            },
+        );
+        let mut result = poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 3);
+        assert_eq!(run.looked, records_before);
+        if result.is_pending() {
+            result = poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 4);
+        }
+        assert_eq!(run.looked, records_before);
+        assert!(matches!(result, Poll::Ready(Err(ActionError::Stale))));
+    }
+
+    #[test]
+    fn undecided_tiered_shop_pick_does_not_select_a_lower_tier() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (request, purchase, snapshot, facts, rune, _) = tiered_pickaxe_fixture();
+        let mut ledger = None;
+        let mut run = start(&request, purchase, &snapshot, &facts, &mut ledger);
+        assert!(poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 2).is_pending());
+        complete_service_pick(
+            &mut ledger,
+            2,
+            crate::native_bank::ServicePickOutcome::NotSettled,
+        );
+        assert!(poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 3).is_pending());
+        complete_service_pick(
+            &mut ledger,
+            3,
+            crate::native_bank::ServicePickOutcome::NotSettled,
+        );
+        let outcome = poll_shop(&mut run, &request, &snapshot, &facts, &mut ledger, 4);
+        let Poll::Ready(Ok(Outcome::Blocked(block))) = outcome else {
+            panic!("an undecided tiered pick must block");
+        };
+        assert_eq!(block.reason, BlockReason::VendorPickUndecided);
+        assert_eq!(run.purchase.item, rune);
+        assert_eq!(run.candidate_index, 0);
+        assert!(block
+            .looked
+            .vendors
+            .iter()
+            .flatten()
+            .all(|vendor| vendor.outcome == VendorOutcome::Undecided));
+    }
+
+    #[test]
+    fn no_path_on_best_tool_routes_the_complete_lower_tier_domain_and_wears_its_item() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (request, purchase, snapshot, facts, _rune, bronze) = tiered_pickaxe_fixture();
         let mut ledger = None;
         let mut run = start(&request, purchase, &snapshot, &facts, &mut ledger);
 
@@ -1728,7 +2031,6 @@ mod tests {
         let mut ledger = None;
         let mut run = start(&request, purchase, &snapshot, &facts, &mut ledger);
         run.keeper = Some(facts.rows()[0].keeper);
-        run.retry_used = true;
         let result = with_tick_bank(&snapshot, None, &mut ledger, 8, |tick| {
             run.bought(&request, receipt(1, 1, PurchaseRefusal::Stock), tick)
                 .unwrap()
@@ -1736,8 +2038,6 @@ mod tests {
         assert!(result.is_none());
         assert_eq!(run.eligible.as_deref(), Some(&[1_u16][..]));
         assert!(run.keeper.is_none());
-        assert!(run.target.is_none());
-        assert!(!run.retry_used);
         assert_eq!(
             run.looked.vendors[0].unwrap().outcome,
             VendorOutcome::OutOfStock

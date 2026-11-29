@@ -13219,3 +13219,174 @@ fn tui_disables_luau_settings_when_the_runtime_is_not_compiled() {
     assert_eq!(app.on_key(settings_key(KeyCode::Enter)), AppAction::None);
     assert!(app.modal.is_none());
 }
+
+/// The `[Skip tutorial k]` button at 120x40 and 80x24: `None` when it is not
+/// drawn, else whether it is lit. With `dir`, each frame is also written by
+/// the capture harness (text and JSON cells) under `label`.
+fn skip_tutorial_button(
+    app: &mut TuiApp,
+    dir: Option<&std::path::Path>,
+    label: &str,
+) -> [Option<bool>; 2] {
+    let mut seen = [None; 2];
+    for (at, (cols, rows)) in [(120, 40), (80, 24)].into_iter().enumerate() {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(cols, rows)).unwrap();
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        let buffer = terminal.backend().buffer();
+        for y in 0..rows {
+            let line: String = (0..cols).map(|x| buffer[(x, y)].symbol()).collect();
+            if let Some(found) = line.find("[Skip tutorial k]") {
+                let x = line[..found].chars().count() as u16;
+                seen[at] = Some(
+                    !buffer[(x, y)]
+                        .modifier
+                        .contains(ratatui::style::Modifier::DIM),
+                );
+            }
+        }
+        if let Some(dir) = dir {
+            let proof = serde_json::json!({
+                "label": label,
+                "skip_tutorial_button": seen[at],
+                "enablement": format!("{:?}", app.tutorial_skip),
+                "message": app.error,
+            });
+            super::manual_click_live_tests::capture(
+                app,
+                cols,
+                rows,
+                dir,
+                &format!("{cols}x{rows}"),
+                label,
+                &proof,
+            )
+            .unwrap();
+        }
+    }
+    seen
+}
+
+/// U11: Skip tutorial is the core's one `SkipTutorial` command, offered as
+/// the panel's TutSkip is. A fresh account's state is unknown, so no button;
+/// the core's probe reply ("get tutorial: 0", caught in the tutorial box)
+/// offers it, and the TUI never clicks that box (no capture channel). With no
+/// play session the button is dim and its key refuses in the core's words
+/// with one refusal line; a play session whose slot cannot take the cheat is
+/// refused by the owner and saves nothing; a slot that takes it saves the
+/// skip, and the button leaves. With `TUI_CAPTURE_DIR` set the frames go to
+/// `<dir>/skip-tutorial`.
+#[test]
+fn skip_tutorial_is_the_cores_one_command_with_the_panels_enablement_at_both_sizes() {
+    use crate::test_support::ch;
+    use frontend_core::TutorialSkipRefusal as Refusal;
+    let iso = IsolatedStores::enter("tui-skip-tutorial");
+    let dir = std::env::var_os("TUI_CAPTURE_DIR")
+        .map(|dir| std::path::PathBuf::from(dir).join("skip-tutorial"));
+    if let Some(dir) = dir.as_deref() {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let dir = dir.as_deref();
+    // A bound Local profile (its class holds with no play session), and a
+    // loopback play whose port has no listener: alice's slot has a cheat
+    // queue and never reaches a game server.
+    let world = Arc::new(bank_fetch_fixtures::knife_nav_world(2));
+    let fixture = map_fixture::MapFixture::new(&world, "local-289");
+    let play_options = PlayOptions {
+        port: 9,
+        ..dummy_options()
+    };
+    let mut session = TuiSession::new_bound(Arc::clone(&fixture.template));
+    session.core.set_spawn_workers(false);
+    let mut vault = VaultFixture::create(&iso.dir().join("vault"), "test-passphrase-01");
+    vault.put(FixtureProfile::new("alice", "pw").uid(1));
+    install_vault(&mut session.core, vault);
+    let mut app = TuiApp::new("tutorial");
+    dispatch(&mut session, &mut app, AppAction::Focus("alice".into()));
+    app.key_focus = crate::layout::Pane::Detail;
+    session.pump(&mut app);
+
+    // No play session, no reading: nothing to offer.
+    assert_eq!(app.tutorial_skip, Err(Refusal::StateUnknown));
+    assert_eq!(skip_tutorial_button(&mut app, dir, "01-unknown"), [None; 2]);
+
+    // A play session with alice in a loaded scene: the core probes, and its
+    // reply lands in the tutorial box. This play has no slot for alice.
+    session.inject_play(frontend_core::test_support::empty_play(&play_options));
+    session
+        .submit(OperatorCommand::Load, Targets::Profile("alice"))
+        .expect("load");
+    let in_scene = |r: &mut host_play::SlotStatus| {
+        r.connected = true;
+        r.ingame = true;
+        r.scene_state = 2;
+    };
+    publish_status(&session, "alice", in_scene);
+    session.pump(&mut app);
+    publish_status(&session, "alice", |r| {
+        in_scene(r);
+        r.chat_head = "get tutorial: 0".into();
+        r.tutorial_pending = true;
+    });
+    session.pump(&mut app);
+    assert_eq!(session.core.tutorial_state("alice"), Some(false));
+    assert_eq!(app.tutorial_skip, Ok(()));
+    assert!(
+        session.map_desk.staged_game_input_for_test().is_empty(),
+        "the TUI never clicks the reply box"
+    );
+    assert_eq!(
+        skip_tutorial_button(&mut app, dir, "02-offered"),
+        [Some(true); 2]
+    );
+
+    // Offered, but the slot has no cheat queue: the owner refuses the cheat
+    // in one line and nothing is saved.
+    let before = session.core.refusals();
+    press_key(&mut session, &mut app, ch('k'));
+    assert_eq!(session.core.refusals(), before + 1);
+    assert_eq!(
+        app.error.as_deref(),
+        Some("Skip tutorial: bot command queue is unavailable")
+    );
+    assert_eq!(session.core.tutorial_state("alice"), Some(false));
+    skip_tutorial_button(&mut app, dir, "03-cheat-refused");
+
+    // The play session goes: the button stays, dim, and its key refuses in
+    // the core's words (the panel's disabled tooltip) with one log line.
+    session.core.set_play(None);
+    session.pump(&mut app);
+    assert_eq!(
+        crate::commands::Command::SkipTutorial.availability(&app),
+        Err(crate::commands::Unavailable::TutorialSkip(
+            Refusal::NoPlaySession
+        ))
+    );
+    assert_eq!(
+        skip_tutorial_button(&mut app, dir, "04-no-play-dim"),
+        [Some(false); 2]
+    );
+    let before = session.core.refusals();
+    press_key(&mut session, &mut app, ch('k'));
+    assert_eq!(session.core.refusals(), before + 1);
+    assert_eq!(app.error.as_deref(), Some(Refusal::NoPlaySession.line()));
+    skip_tutorial_button(&mut app, dir, "05-no-play-refused");
+
+    // alice's slot takes the cheat: the skip is saved and the button leaves.
+    let mut play = frontend_core::test_support::empty_play(&play_options);
+    FixtureProfile::new("alice", "pw")
+        .uid(1)
+        .spawn_on(&mut play, Some(SlotArm::new(1, false)));
+    session.inject_play(play);
+    publish_status(&session, "alice", in_scene);
+    session.core.poll();
+    session.pump(&mut app);
+    let before = session.core.refusals();
+    press_key(&mut session, &mut app, ch('k'));
+    assert_eq!(session.core.refusals(), before);
+    assert_eq!(session.core.tutorial_state("alice"), Some(true));
+    assert_eq!(app.tutorial_skip, Err(Refusal::NotInTutorial));
+    session.pump(&mut app);
+    assert_eq!(skip_tutorial_button(&mut app, dir, "06-skipped"), [None; 2]);
+    let _iso = iso;
+}

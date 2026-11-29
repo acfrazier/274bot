@@ -1405,6 +1405,34 @@ pub struct NpcPlacementRow {
 pub struct NpcPlacementFacts {
     pub rows: Vec<NpcPlacementRow>,
 }
+
+/// One `OBJ` row of a map file: a ground item that the engine places at load.
+/// The generator writes these in map order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObjSpawn {
+    /// The object config id placed on the tile.
+    pub obj_id: i32,
+    /// World x of the tile.
+    pub x: i32,
+    /// World z of the tile.
+    pub z: i32,
+    /// The level (plane) of the tile, 0..=3.
+    pub plane: i32,
+    /// The stack size the engine places (one byte in the map file).
+    pub count: u8,
+    /// The engine loads this row on a free world (`GameMap.ts` `isFreeToPlay`
+    /// ignores the level, so the zone is looked up at level 0).
+    pub free: bool,
+}
+
+/// The ground-spawn rows of one revision.
+#[derive(Debug, Deserialize, Clone)]
+pub struct ObjSpawnFacts {
+    /// One row per `OBJ` entry, in map-file order.
+    pub rows: Vec<ObjSpawn>,
+}
+
 /// Selected-content facts used by the Karamja banana-plantation recovery.
 #[derive(Debug, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -1943,6 +1971,8 @@ pub struct SelectedGameData {
     #[serde(default)]
     npc_placements: Option<NpcPlacementFacts>,
     #[serde(default)]
+    obj_spawns: Option<ObjSpawnFacts>,
+    #[serde(default)]
     karamja: Option<KaramjaFacts>,
     #[serde(default)]
     trails: Option<TrailFacts>,
@@ -2176,6 +2206,21 @@ impl SelectedGameData {
         if let Some(facts) = &data.npc_placements {
             if facts.rows.is_empty() {
                 return Err("npc_placements present with no rows".to_string());
+            }
+        }
+        if let Some(facts) = &data.obj_spawns {
+            if facts.rows.is_empty() {
+                return Err("obj_spawns present with no rows".to_string());
+            }
+            if facts.rows.len() > usize::from(u16::MAX) {
+                return Err("obj_spawns has more rows than the u16 pick index holds".to_string());
+            }
+            if facts
+                .rows
+                .iter()
+                .any(|row| !(0..=3).contains(&row.plane) || row.count == 0)
+            {
+                return Err("obj_spawns row has a plane outside 0..=3 or a zero count".to_string());
             }
         }
         if let Some(facts) = &data.trails {
@@ -2688,6 +2733,14 @@ impl SelectedGameData {
 
     pub fn npc_placements(&self) -> Option<&NpcPlacementFacts> {
         self.npc_placements.as_ref()
+    }
+
+    /// Every ground spawn of the revision, in map-file order. A row's pick
+    /// index is its position here. Empty when the data has no `OBJ` rows.
+    pub fn obj_spawns(&self) -> &[ObjSpawn] {
+        self.obj_spawns
+            .as_ref()
+            .map_or(&[][..], |facts| facts.rows.as_slice())
     }
 
     pub fn npc_by_config(&self, config: &str) -> Option<&NpcNameRow> {

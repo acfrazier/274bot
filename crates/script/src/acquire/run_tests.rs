@@ -181,6 +181,7 @@ fn need(
         kind,
         sources,
         alternatives: Arc::from([]),
+        fetch: Default::default(),
     }
 }
 

@@ -58,10 +58,10 @@ struct GameDataSourceBounds {
 }
 
 const GAME_DATA_274_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 5_335_952,
-    json_objects: 24_350,
-    array_items: 27_561,
-    string_bytes: 708_849,
+    json_bytes: 5_871_926,
+    json_objects: 24_441,
+    array_items: 29_991,
+    string_bytes: 2_089_032,
     item_index_len: 3_894,
     consumption_rows: 262,
     quest_start_rows: 43,
@@ -69,21 +69,21 @@ const GAME_DATA_274_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
 };
 
 const GAME_DATA_289_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 5_799_600,
-    json_objects: 26_233,
-    array_items: 29_943,
-    string_bytes: 762_571,
+    json_bytes: 6_874_750,
+    json_objects: 27_778,
+    array_items: 34_109,
+    string_bytes: 2_469_018,
     item_index_len: 4_089,
     consumption_rows: 262,
-    quest_start_rows: 43,
+    quest_start_rows: 44,
     npc_placement_rows: 8_141,
 };
 
 const GAME_DATA_377_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 13_088_438,
-    json_objects: 46_359,
-    array_items: 61_452,
-    string_bytes: 4_867_765,
+    json_bytes: 13_278_429,
+    json_objects: 47_716,
+    array_items: 62_808,
+    string_bytes: 4_897_611,
     item_index_len: 7_956,
     consumption_rows: 265,
     quest_start_rows: 50,
@@ -144,6 +144,7 @@ const GAME_DATA_TYPED_OBJECT_ROW_BYTES: usize = {
         size_of::<data::NpcNameRow>(),
         size_of::<data::LocNameRow>(),
         size_of::<data::NpcPlacementRow>(),
+        size_of::<data::ObjSpawn>(),
         size_of::<data::KaramjaSpawn>(),
         size_of::<data::TrailParam>(),
         size_of::<data::TrailMembershipRow>(),

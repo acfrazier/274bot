@@ -5,7 +5,10 @@
 
 use super::card::Prepared;
 use super::settings::{GathererSettings, Skill};
-use crate::acquire::{unbankable_index, Need, NeedKind, Presence, SourceSet, UNBANKABLE_ALIASES};
+use super::technique;
+use crate::acquire::{
+    unbankable_index, FetchOptions, Need, NeedKind, Presence, SourceSet, UNBANKABLE_ALIASES,
+};
 use crate::native::{ActionError, ConfigError};
 use api::game_data::{SelectedGameData, TeleportSpell};
 use api::gather_methods::{known_rows, GatherCatalog, GatherMethod};
@@ -661,16 +664,24 @@ impl SupplyPlan {
             .is_some_and(|kit| !tick_kit_reachable(kit, stock))
     }
 
-    /// List immutable acquisition needs for the current selected supply facts.
-    ///
-    /// This method does not plan withdrawals, scan bank verdicts, or perform
-    /// bank actions. The caller passes the full request to the acquisition core.
+    #[cfg(test)]
+    /// List needs without a world-membership observation.
     pub fn build(
         prepared: &Prepared,
         stats: &[StatView],
         stock: Stock<'_>,
     ) -> Result<Arc<[crate::acquire::Need]>, crate::native::ActionError> {
-        Self::build_with_optional_bank_trip_fruit(prepared, stats, stock, false)
+        Self::build_with_members(prepared, stats, stock, None)
+    }
+
+    /// Only an observed members world activates method-specific tool ordering.
+    pub(crate) fn build_with_members(
+        prepared: &Prepared,
+        stats: &[StatView],
+        stock: Stock<'_>,
+        members: Option<bool>,
+    ) -> Result<Arc<[crate::acquire::Need]>, crate::native::ActionError> {
+        Self::build_with_optional_bank_trip_fruit(prepared, stats, stock, members, false)
     }
 
     /// Include the optional cure item in the supply phase of an open bank trip.
@@ -678,17 +689,19 @@ impl SupplyPlan {
         prepared: &Prepared,
         stats: &[StatView],
         stock: Stock<'_>,
+        members: Option<bool>,
     ) -> Result<Arc<[crate::acquire::Need]>, crate::native::ActionError> {
-        Self::build_with_optional_bank_trip_fruit(prepared, stats, stock, true)
+        Self::build_with_optional_bank_trip_fruit(prepared, stats, stock, members, true)
     }
 
     fn build_with_optional_bank_trip_fruit(
         prepared: &Prepared,
         stats: &[StatView],
         stock: Stock<'_>,
+        members: Option<bool>,
         include_optional_bank_trip_fruit: bool,
     ) -> Result<Arc<[crate::acquire::Need]>, crate::native::ActionError> {
-        let tool = tool_need(prepared, stats, stock)?;
+        let tool = tool_need(prepared, stats, stock, members)?;
         let mut needs = Vec::with_capacity(7 + MAX_RESERVE_RUNES);
         if let Some(tool) = tool {
             needs.push(tool);
@@ -703,6 +716,7 @@ impl SupplyPlan {
                 kind: NeedKind::Required,
                 sources: purchase_sources(prepared, SourceSet::PACK | SourceSet::BANK),
                 alternatives: Arc::<[i32]>::from([]),
+                fetch: FetchOptions::default(),
             });
         }
         if prepared.settings.food_target > 0 {
@@ -716,6 +730,7 @@ impl SupplyPlan {
                     kind: NeedKind::Required,
                     sources: SourceSet::PACK | SourceSet::BANK,
                     alternatives: Arc::<[i32]>::from([]),
+                    fetch: FetchOptions::default(),
                 });
             }
         }
@@ -730,6 +745,7 @@ impl SupplyPlan {
                     kind: NeedKind::Optional,
                     sources: SourceSet::PACK | SourceSet::BANK,
                     alternatives: Arc::<[i32]>::from([]),
+                    fetch: FetchOptions::default(),
                 });
             }
         }
@@ -756,6 +772,7 @@ impl SupplyPlan {
                         kind: NeedKind::Optional,
                         sources: SourceSet::PACK | SourceSet::BANK,
                         alternatives: Arc::<[i32]>::from([]),
+                        fetch: FetchOptions::default(),
                     });
                 }
             }
@@ -783,6 +800,7 @@ impl SupplyPlan {
                             kind: NeedKind::Required,
                             sources: SourceSet::PACK | SourceSet::BANK,
                             alternatives: Arc::<[i32]>::from([]),
+                            fetch: FetchOptions::default(),
                         });
                     }
                 }
@@ -803,6 +821,7 @@ impl SupplyPlan {
                         kind: NeedKind::Optional,
                         sources: SourceSet::PACK | SourceSet::BANK,
                         alternatives: Arc::<[i32]>::from([]),
+                        fetch: FetchOptions::default(),
                     });
                 }
             }
@@ -815,11 +834,23 @@ fn tool_need(
     prepared: &Prepared,
     stats: &[StatView],
     stock: Stock<'_>,
+    members: Option<bool>,
 ) -> Result<Option<Need>, ActionError> {
     let alternatives = usable_tool_ids(prepared, stats);
     let Some(&first) = alternatives.first() else {
         return Ok(None);
     };
+    let scope = technique::technique_scope(prepared, members);
+    let tried_last = alternatives
+        .iter()
+        .enumerate()
+        .fold(0_u16, |mask, (index, &id)| {
+            if index < u16::BITS as usize && technique::tier_void(prepared, &scope, id) {
+                mask | (1_u16 << index)
+            } else {
+                mask
+            }
+        });
     let fallback = alternatives
         .iter()
         .copied()
@@ -865,6 +896,7 @@ fn tool_need(
             SourceSet::PACK | SourceSet::WORN | SourceSet::BANK,
         ),
         alternatives: Arc::from(alternatives),
+        fetch: FetchOptions { tried_last },
     }))
 }
 
@@ -1387,6 +1419,123 @@ mod tests {
     }
 
     #[test]
+    fn knife_void_tiers_follow_real_r289_methods() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let mining_knife = {
+            let mut settings = crate::native::SettingsBag::new();
+            settings.insert("skill".into(), json!("Mining"));
+            settings.insert("miningResources".into(), json!(["copper"]));
+            settings.insert("tickMethod".into(), json!("Knife"));
+            settings.insert("buyTools".into(), json!(true));
+            prepare(settings)
+        };
+        let mut mining_stats = stats(&mining_knife);
+        mining_stats
+            .iter_mut()
+            .find(|stat| stat.index == 0)
+            .unwrap()
+            .base = 99;
+        let rune = mining_knife
+            .selected
+            .item_by_alias("rune_pickaxe")
+            .unwrap()
+            .id;
+        let adamant = mining_knife
+            .selected
+            .item_by_alias("adamant_pickaxe")
+            .unwrap()
+            .id;
+        let active = super::technique::technique_scope(&mining_knife, Some(true));
+        assert!(active.active);
+        assert_eq!(active.covered, 1);
+        let copper = &mining_knife.catalog.methods()[mining_knife.methods[0]];
+        assert_eq!(
+            super::technique::method_off(copper, rune),
+            Some(crate::native::tickcycle::OffReason::NoGain)
+        );
+        assert_eq!(super::technique::method_off(copper, adamant), None);
+        assert!(super::technique::tier_void(&mining_knife, &active, rune));
+        assert!(!super::technique::tier_void(
+            &mining_knife,
+            &active,
+            adamant
+        ));
+
+        let needs = SupplyPlan::build_with_members(
+            &mining_knife,
+            &mining_stats,
+            pages(&[], &[]),
+            Some(true),
+        )
+        .unwrap();
+        let tool = tool_need(&needs);
+        assert_eq!(tool.fetch.tried_last, 1);
+        assert_eq!(acquire::plan::fetch_ids(tool).next(), Some(adamant));
+
+        let rune_held = [item(rune, "Rune pickaxe", 1, ItemContainer::Inventory)];
+        let owned_needs = SupplyPlan::build_with_members(
+            &mining_knife,
+            &mining_stats,
+            pages(&rune_held, &[]),
+            Some(true),
+        )
+        .unwrap();
+        assert_eq!(tool_need(&owned_needs).item, rune);
+
+        let mut mining_off_settings = crate::native::SettingsBag::new();
+        mining_off_settings.insert("skill".into(), json!("Mining"));
+        mining_off_settings.insert("miningResources".into(), json!(["copper"]));
+        let mining_off = prepare(mining_off_settings);
+        let off = super::technique::technique_scope(&mining_off, Some(true));
+        assert!(!off.active);
+        assert!(!super::technique::tier_void(&mining_off, &off, rune));
+        for members in [Some(false), None] {
+            let scope = super::technique::technique_scope(&mining_knife, members);
+            assert!(!scope.active);
+            assert!(!super::technique::tier_void(&mining_knife, &scope, rune));
+        }
+
+        let mut woodcutting_settings = crate::native::SettingsBag::new();
+        woodcutting_settings.insert("skill".into(), json!("Woodcutting"));
+        woodcutting_settings.insert("woodcuttingResources".into(), json!(["normal"]));
+        woodcutting_settings.insert("tickMethod".into(), json!("Knife"));
+        let woodcutting = prepare(woodcutting_settings);
+        let wood_scope = super::technique::technique_scope(&woodcutting, Some(true));
+        let normal = woodcutting
+            .catalog
+            .method("woodcutting.normal")
+            .expect("the 289 catalog contains normal woodcutting");
+        let rune_axe = woodcutting.selected.item_by_alias("rune_axe").unwrap().id;
+        assert_eq!(
+            super::technique::method_off(normal, rune_axe),
+            Some(crate::native::tickcycle::OffReason::NotInRelease)
+        );
+        assert!(!super::technique::tier_void(
+            &woodcutting,
+            &wood_scope,
+            rune_axe
+        ));
+
+        let mut fishing_settings = crate::native::SettingsBag::new();
+        fishing_settings.insert("skill".into(), json!("Fishing"));
+        fishing_settings.insert("fishingMethod".into(), json!("fishing.freshfish.op1"));
+        fishing_settings.insert("tickMethod".into(), json!("Knife"));
+        let fishing = prepare(fishing_settings);
+        let fishing_stats = stats(&fishing);
+        let fishing_needs =
+            SupplyPlan::build_with_members(&fishing, &fishing_stats, pages(&[], &[]), Some(true))
+                .unwrap();
+        let fishing_tool = tool_need(&fishing_needs);
+        assert_eq!(fishing_tool.fetch.tried_last, 0);
+        let fishing_scope = super::technique::technique_scope(&fishing, Some(true));
+        for id in fishing_tool.alternatives.iter().copied() {
+            assert!(!super::technique::tier_void(&fishing, &fishing_scope, id));
+        }
+    }
+
+    #[test]
     fn the_best_held_usable_tier_stays_selected_when_it_cannot_be_worn() {
         if !api::test_support::game_data_available() {
             return;
@@ -1701,7 +1850,7 @@ mod tests {
         let stock = pages(&held, &[]);
         assert!(SupplyPlan::due(&prepared, &stats, stock));
 
-        let needs = SupplyPlan::build_for_bank_trip(&prepared, &stats, stock).unwrap();
+        let needs = SupplyPlan::build_for_bank_trip(&prepared, &stats, stock, None).unwrap();
         assert_eq!(needs.len(), 5);
         let tool = tool_need(&needs);
         assert_eq!((tool.target, tool.minimum), (1, 1));
@@ -1788,7 +1937,7 @@ mod tests {
         let needs = SupplyPlan::build(&prepared, &stats, stock).unwrap();
         assert!(needs.iter().all(|need| need.item != fruit_id));
 
-        let trip_needs = SupplyPlan::build_for_bank_trip(&prepared, &stats, stock).unwrap();
+        let trip_needs = SupplyPlan::build_for_bank_trip(&prepared, &stats, stock, None).unwrap();
         let fruit_need = trip_needs
             .iter()
             .find(|need| need.item == fruit_id)

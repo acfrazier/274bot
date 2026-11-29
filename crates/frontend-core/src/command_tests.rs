@@ -297,10 +297,10 @@ fn the_core_owned_application_decisions_have_their_frozen_columns() {
             None,
         ),
         (
-            C::MarkTutorialSkipped,
+            C::SkipTutorial,
             Profile,
             Owner,
-            None,
+            Some(P::NetworkEffect),
             Some(ActionKind::SaveProfile),
         ),
         (
@@ -402,8 +402,10 @@ fn the_core_owned_application_decisions_have_their_frozen_columns() {
     for durable in [C::SaveLoadout, C::DeleteLoadout] {
         assert_eq!(durable.settles(), Owner, "{durable:?}");
     }
-    // TutSkip's network half needs the transport; its durable half does not.
-    assert_eq!(C::DebugCommand.capabilities(), [P::NetworkEffect]);
+    // Every row that queues a cheat needs the transport.
+    for cheat in [C::DebugCommand, C::SkipTutorial] {
+        assert_eq!(cheat.capabilities(), [P::NetworkEffect], "{cheat:?}");
+    }
 }
 
 #[test]
@@ -476,37 +478,20 @@ fn every_row_names_one_subject_kind_and_the_book_enforces_it() {
 }
 
 #[test]
-fn tutskip_is_two_commands_whose_terminals_are_independent() {
-    // `app.rs:2100-2104`: the cheat and the durable mark. Under a transport
-    // outage the cheat is refused while the mark is still written; a failed
-    // write of the mark does not touch the cheat's terminal.
+fn a_transport_outage_refuses_the_whole_tutorial_skip() {
+    // The skip is one command: under a transport outage its cheat cannot go
+    // out, so its member is refused at admission and no save follows.
     let mut f = Fixture::new();
     let slot = f.slot();
     let reactor = f.latch(ProcessServiceCode::ReactorUnavailable);
-    let cheat = f.open(OperatorCommand::DebugCommand, &[(ALICE, Scope::Slot(slot))]);
-    let mark = f.open(
-        OperatorCommand::MarkTutorialSkipped,
-        &[(ALICE, Scope::Slot(slot))],
-    );
+    let skip = f.open(OperatorCommand::SkipTutorial, &[(ALICE, Scope::Slot(slot))]);
     assert_eq!(
-        f.terminal(cheat, ALICE),
+        f.terminal(skip, ALICE),
         Some(&Settlement::Failed(CommandFailure::Refused {
             condition: reactor,
             capability: ProcessCapability::NetworkEffect
         }))
     );
-    assert_eq!(f.member(mark, ALICE).pending(), Some(Pending::Accepted));
-    assert_eq!(f.book.fail_unavailable(&f.conditions), 0);
-    let write_failed = Settlement::Failed(CommandFailure::Failed(FailureKind::WriteFailed));
-    f.book
-        .settle(mark, ALICE, write_failed.clone(), Some("disk full"))
-        .unwrap();
-    assert_eq!(f.terminal(mark, ALICE), Some(&write_failed));
-    assert_eq!(f.member(mark, ALICE).detail(), Some("disk full"));
-    assert!(matches!(
-        f.terminal(cheat, ALICE),
-        Some(Settlement::Failed(CommandFailure::Refused { .. }))
-    ));
 }
 
 #[test]
@@ -656,6 +641,7 @@ fn refused_by(code: ProcessServiceCode) -> Vec<OperatorCommand> {
             C::GroupWalk,
             C::Teleport,
             C::DebugCommand,
+            C::SkipTutorial,
             C::GameInput,
         ],
         ProcessServiceCode::ResolverUnavailable => vec![C::Login, C::RelogNow, C::SwitchWorld(1)],

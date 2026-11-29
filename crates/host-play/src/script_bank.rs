@@ -305,6 +305,17 @@ struct BankCandidates {
     target_count: usize,
 }
 
+/// What a service pick keeps beside its candidate rows. Banks and shops keep
+/// nothing: their access rings are borrowed from facts the request holds.
+#[derive(Default)]
+struct ServiceRows {
+    /// Eligible rows whose stand coverage is unknown. They are not judged, so
+    /// no result over this pick proves an absence or the cheapest row.
+    unjudged: u16,
+    /// The shared stand tiles of a ground pick; one `Arc` for every bot.
+    ground_stands: Option<Arc<nav_planner::service_pick::RowStands>>,
+}
+
 struct BankPickRequest {
     request_id: u64,
     lease: nav_planner::contract::NavLease,
@@ -320,6 +331,7 @@ struct BankPickRequest {
     native: Option<NativePickContext>,
     service: Option<NativeServicePickContext>,
     exclusions: Option<Arc<super::script_nav::ScriptRouteExclusions>>,
+    service_rows: ServiceRows,
 }
 pub(super) struct CompactPlan {
     pub(super) lease: nav_planner::contract::RoutePlanLease,
@@ -1403,7 +1415,7 @@ impl CooperativeJob for CooperativeBankPickJob {
                                     self.result =
                                         Some(PickResult::service(ServicePickOutcome::NoPath {
                                             unresolved: gates.map(Arc::from),
-                                            unjudged: 0,
+                                            unjudged: self.job.request.service_rows.unjudged,
                                         }));
                                     self.stage = BankPickStage::Finish;
                                 }
@@ -1474,7 +1486,7 @@ impl CooperativeJob for CooperativeBankPickJob {
                                                 access_tile,
                                                 cost,
                                                 coins_spent,
-                                                unjudged: 0,
+                                                unjudged: self.job.request.service_rows.unjudged,
                                             })
                                         }
                                         _ => PickResult::service(ServicePickOutcome::NotSettled),
@@ -2282,6 +2294,10 @@ impl BankPickRequest {
             Some(ServiceFacts::ShopKeeper(facts)) => {
                 facts.rows().get(candidate.index).map(|row| row.access())
             }
+            Some(ServiceFacts::GroundSpawn(_)) => {
+                let stands = self.service_rows.ground_stands.as_ref()?;
+                Some(stands.access(u16::try_from(candidate.index).ok()?))
+            }
             Some(ServiceFacts::Bank(_)) | None => {
                 candidate.access.as_ref().map(|(tiles, _)| tiles.as_slice())
             }
@@ -2668,10 +2684,58 @@ fn bank_candidates(
         target_count,
     }
 }
+/// Candidate rows over a ground stand pool, in `eligible` order. A row with no
+/// stand tile gets no target. A row with `Unknown` coverage is counted: its
+/// kept stands still route, but no result over the pick is proof, because a
+/// stand may be missing (outside the bake, or dropped by the row cap).
+/// Returns the count of target tiles and the count of unjudged rows.
+fn ground_candidates(
+    stands: &nav_planner::service_pick::RowStands,
+    eligible: &[u16],
+    order: &mut Vec<BankCandidate>,
+) -> Result<(usize, u16), ServicePickOutcome> {
+    let mut target_count = 0usize;
+    let mut unjudged = 0u16;
+    for &index in eligible {
+        if usize::from(index) >= stands.rows() {
+            return Err(ServicePickOutcome::NotSettled);
+        }
+        if stands.coverage(index) == nav_planner::service_pick::StandCoverage::Unknown {
+            unjudged = unjudged.saturating_add(1);
+        }
+        let access = stands.access(index);
+        if access.is_empty() {
+            continue;
+        }
+        target_count = target_count
+            .checked_add(access.len())
+            .ok_or(ServicePickOutcome::NotSettled)?;
+        order.push(BankCandidate {
+            index: usize::from(index),
+            access: None,
+        });
+    }
+    Ok((target_count, unjudged))
+}
+
+/// The result of a service pick whose eligible rows gave no target tile. With
+/// every row judged, no row is usable. A row of unknown stand coverage may be
+/// usable, so the absence is not proven.
+fn no_target_outcome(unjudged: u16) -> ServicePickOutcome {
+    if unjudged == 0 {
+        ServicePickOutcome::NoCandidate
+    } else {
+        ServicePickOutcome::NoPath {
+            unresolved: None,
+            unjudged,
+        }
+    }
+}
+
 fn service_candidates(
     world: &NavWorld,
     request: &ServicePickRequest,
-) -> Result<BankCandidates, ServicePickOutcome> {
+) -> Result<(BankCandidates, ServiceRows), ServicePickOutcome> {
     if request.kind != request.facts.kind() {
         return Err(ServicePickOutcome::NotSettled);
     }
@@ -2680,6 +2744,7 @@ fn service_candidates(
         .try_reserve_exact(request.eligible.len())
         .map_err(|_| ServicePickOutcome::NotSettled)?;
     let mut target_count = 0usize;
+    let mut rows = ServiceRows::default();
     match &request.facts {
         ServiceFacts::Bank(facts) => {
             for &index in request.eligible.iter() {
@@ -2724,11 +2789,23 @@ fn service_candidates(
                 });
             }
         }
+        ServiceFacts::GroundSpawn(data) => {
+            let stands = world.ground_stands(data);
+            if stands.rows() != data.obj_spawns().len() {
+                return Err(ServicePickOutcome::NotSettled);
+            }
+            (target_count, rows.unjudged) =
+                ground_candidates(stands, &request.eligible, &mut order)?;
+            rows.ground_stands = Some(Arc::clone(stands));
+        }
     }
-    Ok(BankCandidates {
-        order,
-        target_count,
-    })
+    Ok((
+        BankCandidates {
+            order,
+            target_count,
+        },
+        rows,
+    ))
 }
 
 #[expect(
@@ -2777,6 +2854,7 @@ fn make_bank_pick_request(
         native,
         service: None,
         exclusions: None,
+        service_rows: ServiceRows::default(),
     })
 }
 #[expect(
@@ -2792,6 +2870,7 @@ fn make_service_pick_request(
     state: Arc<WorldState>,
     order: Vec<BankCandidate>,
     target_count: usize,
+    service_rows: ServiceRows,
     service: NativeServicePickContext,
     exclusions: Option<Arc<super::script_nav::ScriptRouteExclusions>>,
 ) -> Arc<BankPickRequest> {
@@ -2810,6 +2889,7 @@ fn make_service_pick_request(
         native: None,
         service: Some(service),
         exclusions,
+        service_rows,
     })
 }
 
@@ -3043,7 +3123,7 @@ fn queue_bank(
     } else if let Some(service) = &service {
         match &service.request.facts {
             ServiceFacts::Bank(facts) => Some(Arc::clone(facts)),
-            ServiceFacts::ShopKeeper(_) => None,
+            ServiceFacts::ShopKeeper(_) | ServiceFacts::GroundSpawn(_) => None,
         }
     } else {
         world
@@ -3167,11 +3247,14 @@ fn queue_bank(
     let candidates = service
         .as_ref()
         .map(|service| service_candidates(world, &service.request));
-    let BankCandidates {
-        order,
-        target_count,
-    } = match candidates {
-        Some(Ok(candidates)) => candidates,
+    let (
+        BankCandidates {
+            order,
+            target_count,
+        },
+        service_rows,
+    ) = match candidates {
+        Some(Ok((candidates, rows))) => (candidates, rows),
         Some(Err(outcome)) => {
             let service = service_pick_context(service.take().expect("service input is present"));
             pick.pending_inline = Some(Box::new(pending_service_pick(
@@ -3181,16 +3264,19 @@ fn queue_bank(
             poll_bank_pick(navs, name, queued_at);
             return false;
         }
-        None => bank_candidates(
-            world,
-            facts
-                .as_deref()
-                .expect("bank requests retain named-bank facts"),
-            from,
-            &state,
-            preferences,
-            fishing_base,
-            native.as_ref().map(|native| &native.request),
+        None => (
+            bank_candidates(
+                world,
+                facts
+                    .as_deref()
+                    .expect("bank requests retain named-bank facts"),
+                from,
+                &state,
+                preferences,
+                fishing_base,
+                native.as_ref().map(|native| &native.request),
+            ),
+            ServiceRows::default(),
         ),
     };
     opts.essence = bot.traveller.essence();
@@ -3232,6 +3318,7 @@ fn queue_bank(
             state,
             order,
             target_count,
+            service_rows,
             service_pick_context(input),
             service_exclusions,
         )
@@ -3270,8 +3357,9 @@ fn queue_bank(
         deadline,
     };
     if job.request.service.is_some() && (first.is_none() || target_count == 0) {
+        let outcome = no_target_outcome(job.request.service_rows.unjudged);
         bot.bank_pick.pending_inline = Some(Box::new(
-            job.pending_inline(scope, PickResult::service(ServicePickOutcome::NoCandidate)),
+            job.pending_inline(scope, PickResult::service(outcome)),
         ));
         drop(all);
         poll_bank_pick(navs, name, queued_at);

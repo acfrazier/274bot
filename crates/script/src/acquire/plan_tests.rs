@@ -88,6 +88,7 @@ fn need(
         kind,
         sources,
         alternatives: Arc::from([]),
+        fetch: Default::default(),
     }
 }
 
@@ -1417,6 +1418,151 @@ fn shop_tier_falls_back_from_unstocked_best_item_to_stocked_lower_tier() {
 
     let plan = shop_plan(&request, &counts, &data, false);
     assert_eq!(purchase_at(&plan, 0).item, iron_axe);
+}
+
+#[test]
+fn marked_tier_is_fetched_after_unmarked_tiers() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let data = pinned_shop_data();
+    let bronze = shop_item_id(&data, "bronze_pickaxe");
+    let rune = shop_item_id(&data, "rune_pickaxe");
+    let vendor = VendorChoice::Nearest;
+    let bronze_price = minimum_shop_quote(Some(&data), &vendor, bronze, true, 1)
+        .expect("bronze pickaxe has a pinned shop quote");
+    let rune_price = minimum_shop_quote(Some(&data), &vendor, rune, true, 1)
+        .expect("rune pickaxe has a pinned shop quote");
+    assert!(rune_price > bronze_price);
+
+    let request = || {
+        let mut tool = tier_need(
+            bronze,
+            &[bronze, rune],
+            1,
+            Presence::Carried,
+            SourceSet::PACK | SourceSet::SHOP,
+        );
+        tool.fetch.tried_last = 1;
+        shop_request(vec![tool], VendorChoice::Nearest, SourceSet::PACK)
+    };
+    let all_tier_coins = [(COINS, i32::try_from(rune_price).unwrap())];
+    let all_tiers = fixture(&all_tier_coins, &[], Origin::Unknown);
+    let plan = shop_plan(&request(), &all_tiers, &data, true);
+    assert_eq!(purchase_at(&plan, 0).item, rune);
+
+    let bronze_only_coins = [(COINS, i32::try_from(bronze_price).unwrap())];
+    let marked_only = fixture(&bronze_only_coins, &[], Origin::Unknown);
+    let plan = shop_plan(&request(), &marked_only, &data, true);
+    assert_eq!(purchase_at(&plan, 0).item, bronze);
+}
+
+#[test]
+fn a_deferred_marked_tier_logs_one_info_line_per_fetch() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    crate::slot::compiled::tests::install_status_line_sink();
+    api::hostlog::bind_slot("status-plan-deferred-tier");
+    let data = pinned_shop_data();
+    let rune = shop_item_id(&data, "rune_pickaxe");
+    let adamant = shop_item_id(&data, "adamant_pickaxe");
+    let rune_name = data
+        .item_by_id(rune)
+        .and_then(|item| item.name.as_deref())
+        .expect("rune pickaxe name");
+    let vendor = VendorChoice::Nearest;
+    let adamant_price = minimum_shop_quote(Some(&data), &vendor, adamant, true, 1)
+        .expect("adamant pickaxe has a pinned shop quote");
+    let rune_price = minimum_shop_quote(Some(&data), &vendor, rune, true, 1)
+        .expect("rune pickaxe has a pinned shop quote");
+    assert!(rune_price > adamant_price);
+    let coins = [(COINS, i32::try_from(adamant_price).unwrap())];
+    let counts = fixture(&coins, &[], Origin::Unknown);
+    let request = |tried_last: u16| {
+        let mut tool = tier_need(
+            rune,
+            &[rune, adamant],
+            1,
+            Presence::Carried,
+            SourceSet::PACK | SourceSet::SHOP,
+        );
+        tool.name = Arc::from(rune_name);
+        tool.fetch.tried_last = tried_last;
+        shop_request(vec![tool], VendorChoice::Nearest, SourceSet::PACK)
+    };
+    let deferred_lines = || {
+        crate::slot::compiled::tests::status_lines_for("status-plan-deferred-tier")
+            .into_iter()
+            .filter(|line| line.message.contains("is tried last"))
+            .collect::<Vec<_>>()
+    };
+
+    // Knife on: the marked rune tier is fetched last, so adamant is chosen.
+    let plan = shop_plan(&request(1), &counts, &data, true);
+    assert_eq!(purchase_at(&plan, 0).item, adamant);
+    let lines = deferred_lines();
+    assert_eq!(lines.len(), 1, "one line per fetch, not per poll");
+    assert_eq!(lines[0].level, api::hostlog::Level::Info);
+    assert_eq!(
+        lines[0].message,
+        "best tier Adamant pickaxe; Rune pickaxe gives no gain with the current method and is tried last"
+    );
+
+    // Knife off: no tier is marked, so the fetch logs no deferral line.
+    let plan = shop_plan(&request(0), &counts, &data, true);
+    assert_eq!(purchase_at(&plan, 0).item, adamant);
+    assert_eq!(deferred_lines().len(), 1, "no new line without a mark");
+}
+
+#[test]
+fn fetch_order_without_marks_preserves_acceptable_order() {
+    let need = tier_need(ITEM, &[OTHER, LOWER], 1, Presence::Held, SourceSet::PACK);
+
+    assert_eq!(fetch_ids(&need).collect::<Vec<_>>(), [OTHER, LOWER, ITEM]);
+}
+
+/// Ceiling is the measured size plus the 64 B per-bot headroom AGENTS.md grants new state.
+#[test]
+fn need_fetch_options_stay_within_the_planned_memory_budget() {
+    assert!(
+        std::mem::size_of::<FetchOptions>() <= 2 + 64,
+        "FetchOptions grew past its 2 B measured size plus 64 B"
+    );
+    assert!(
+        std::mem::size_of::<Need>() <= 56 + 64,
+        "Need grew past its 56 B measured size plus 64 B"
+    );
+}
+
+#[test]
+fn knife_pickaxe_purchase_uses_adamant_and_keeps_owned_rune_usable() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let data = pinned_shop_data();
+    let rune = shop_item_id(&data, "rune_pickaxe");
+    let adamant = shop_item_id(&data, "adamant_pickaxe");
+    let mut tool = tier_need(
+        rune,
+        &[rune, adamant],
+        1,
+        Presence::Wielded,
+        SourceSet::PACK | SourceSet::WORN | SourceSet::BANK | SourceSet::SHOP,
+    );
+    tool.fetch.tried_last = 1;
+    let request = shop_request(vec![tool], VendorChoice::Nearest, SourceSet::PACK);
+    let without_tools = fixture(&[(COINS, 1_000_000)], &[], Origin::Session);
+
+    let plan = shop_plan(&request, &without_tools, &data, true);
+    assert_eq!(purchase_at(&plan, 0).item, adamant);
+
+    let owned_rune = [(rune, 1), (COINS, 1_000_000)];
+    let with_rune = fixture(&owned_rune, &[], Origin::Session);
+    let plan = shop_plan(&request, &with_rune, &data, true);
+    assert_eq!(plan.purchase_count, 0);
+    assert_eq!(plan.wear_count, 1);
+    assert_eq!(plan.wears[0], Some(rune));
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! G1 Gatherer tool-buy and G2 park lifecycle cells against Engine L and the pinned R289 world.
+//! Gatherer tool-buy and park cells use R289; the Knife pickaxe cell uses Engine A.
 //!
 //! G1 prepares only the account's bank, stats and starting position. A native
 //! bank open establishes `Session` memory; the account then teleports to a
@@ -13,6 +13,7 @@
 //! designed placement fallback moves there. The axe cell uses the existing
 //! Draynor bank-trip origin, Bob's stocked axe shop and nearby real normal
 //! trees. `buyTools` is omitted to exercise its default-on value.
+//! The Knife pickaxe cell uses a real Copper rock in the Dwarven Mine and Nurmof's shop.
 //! The two G2 cells first park a no-coins Gatherer, then exercise account-only
 //! supply arrival plus Resume, or an explicit relog with no wake and no trip.
 //!
@@ -55,11 +56,22 @@ use super::{run_with_template, tele_args, SharedClientTemplate};
 const PROFILE: &str = "local-289";
 const ENGINE_L_GAME_PORT: u16 = 47_594;
 const ENGINE_L_HTTP_PORT: u16 = 3_080;
+const ENGINE_A_GAME_PORT: u16 = 44_594;
+const ENGINE_A_HTTP_PORT: u16 = 1_080;
 const CELL_BOUND: Duration = Duration::from_secs(600);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const COIN_ID: i32 = 995;
 const HARPOON_ID: i32 = 311;
 const IRON_AXE_ID: i32 = 1349;
+const PICKAXE_KNIFE_SEED: &[&str] = &[
+    "setstat mining 41",
+    "setstat attack 40",
+    "setstat defence 99",
+    "setstat hitpoints 99",
+    "give knife 1",
+    "give logs 3",
+    "givebank coins 50000",
+];
 const HARPOON_SEED: &[&str] = &[
     "setstat fishing 35",
     "setstat defence 99",
@@ -94,12 +106,18 @@ const CATHERBY_HARPOON_START: WorldTile = WorldTile {
     z: 3_436,
     level: 0,
 };
+const NURMOF_DWARVEN_MINE: WorldTile = WorldTile {
+    x: 2_998,
+    z: 9_844,
+    level: 0,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 enum Case {
     Harpoon,
     NoCoins,
     AxeWear,
+    PickaxeKnife,
 }
 
 impl Case {
@@ -108,6 +126,7 @@ impl Case {
             Self::Harpoon => "gatherer_tool_buy_harpoon",
             Self::NoCoins => "gatherer_tool_buy_no_coins",
             Self::AxeWear => "gatherer_tool_buy_axe_wear",
+            Self::PickaxeKnife => "gatherer_tool_buy_pickaxe_knife",
         }
     }
 
@@ -115,10 +134,43 @@ impl Case {
         matches!(self, Self::AxeWear)
     }
 
-    const fn start(self) -> WorldTile {
+    const fn is_mining(self) -> bool {
+        matches!(self, Self::PickaxeKnife)
+    }
+
+    const fn uses_loc(self) -> bool {
+        self.is_axe() || self.is_mining()
+    }
+
+    const fn needs_wield(self) -> bool {
+        self.uses_loc()
+    }
+
+    const fn skill(self) -> &'static str {
+        match self {
+            Self::Harpoon | Self::NoCoins => "Fishing",
+            Self::AxeWear => "Woodcutting",
+            Self::PickaxeKnife => "Mining",
+        }
+    }
+
+    fn start(self, data: &SelectedGameData) -> WorldTile {
         match self {
             Self::Harpoon | Self::NoCoins => CATHERBY_HARPOON_START,
             Self::AxeWear => TREE_START,
+            Self::PickaxeKnife => {
+                let region = data
+                    .gather_site("Mining", "mining.dwarven_mine.underground")
+                    .expect("R289 selected data has the Dwarven Mine site")
+                    .region;
+                WorldTile {
+                    x: i32::try_from((i64::from(region.min_x) + i64::from(region.max_x)) / 2)
+                        .expect("Dwarven Mine site x is a world coordinate"),
+                    z: i32::try_from((i64::from(region.min_z) + i64::from(region.max_z)) / 2)
+                        .expect("Dwarven Mine site z is a world coordinate"),
+                    level: region.level,
+                }
+            }
         }
     }
 
@@ -127,6 +179,7 @@ impl Case {
             Self::Harpoon => 50,
             Self::NoCoins => 0,
             Self::AxeWear => 500,
+            Self::PickaxeKnife => 50_000,
         }
     }
 
@@ -135,6 +188,7 @@ impl Case {
             Self::Harpoon => HARPOON_SEED,
             Self::NoCoins => NO_COINS_SEED,
             Self::AxeWear => AXE_SEED,
+            Self::PickaxeKnife => PICKAXE_KNIFE_SEED,
         }
     }
 
@@ -144,46 +198,97 @@ impl Case {
             Self::Harpoon | Self::NoCoins => 5,
             // woodcut.rs2:55-61 sets the first tree chop delay to +3.
             Self::AxeWear => 3,
+            // Adamant mining_rate is 3 (`pickaxes.obj:104-129`); copper succeeds
+            // at 128/400 (`mine.dbrow:23-34`), so 20 rolls leave under 0.1% miss.
+            Self::PickaxeKnife => 60,
         }
     }
 
     const fn method(self) -> &'static str {
-        if self.is_axe() {
-            "woodcutting.normal"
-        } else {
-            "fishing.rarefish.op3"
+        match self {
+            Self::AxeWear => "woodcutting.normal",
+            Self::PickaxeKnife => "Knife",
+            Self::Harpoon | Self::NoCoins => "fishing.rarefish.op3",
         }
     }
 
     const fn item_alias(self) -> &'static str {
-        if self.is_axe() {
-            "iron_axe"
-        } else {
-            "harpoon"
+        match self {
+            Self::AxeWear => "iron_axe",
+            Self::PickaxeKnife => "adamant_pickaxe",
+            Self::Harpoon | Self::NoCoins => "harpoon",
         }
     }
 
     const fn keeper(self) -> &'static str {
-        if self.is_axe() {
-            "bob"
-        } else {
-            "harry"
+        match self {
+            Self::AxeWear => "bob",
+            Self::PickaxeKnife => "nurmof",
+            Self::Harpoon | Self::NoCoins => "harry",
+        }
+    }
+
+    const fn keeper_tile(self) -> Option<WorldTile> {
+        match self {
+            Self::Harpoon | Self::NoCoins => Some(HARRY_CATHERBY),
+            Self::PickaxeKnife => Some(NURMOF_DWARVEN_MINE),
+            Self::AxeWear => None,
         }
     }
 
     const fn gather_action(self) -> &'static str {
-        if self.is_axe() {
-            "Chop down"
-        } else {
-            "Harpoon"
+        match self {
+            Self::AxeWear => "Chop down",
+            Self::PickaxeKnife => "Mine",
+            Self::Harpoon | Self::NoCoins => "Harpoon",
         }
     }
 
     const fn gather_object(self) -> &'static str {
-        if self.is_axe() {
-            "Tree"
+        match self {
+            Self::AxeWear => "Tree",
+            Self::PickaxeKnife => "Rocks",
+            Self::Harpoon | Self::NoCoins => "Fishing spot",
+        }
+    }
+
+    const fn engine_name(self) -> &'static str {
+        if self.is_mining() {
+            "A"
         } else {
-            "Fishing spot"
+            "L"
+        }
+    }
+
+    const fn game_port(self) -> u16 {
+        if self.is_mining() {
+            ENGINE_A_GAME_PORT
+        } else {
+            ENGINE_L_GAME_PORT
+        }
+    }
+
+    const fn http_port(self) -> u16 {
+        if self.is_mining() {
+            ENGINE_A_HTTP_PORT
+        } else {
+            ENGINE_L_HTTP_PORT
+        }
+    }
+
+    const fn game_port_text(self) -> &'static str {
+        if self.is_mining() {
+            "44594"
+        } else {
+            "47594"
+        }
+    }
+
+    const fn http_port_text(self) -> &'static str {
+        if self.is_mining() {
+            "1080"
+        } else {
+            "3080"
         }
     }
 }
@@ -281,11 +386,7 @@ fn fixture(
 ) -> Result<Fixture, String> {
     let coins = item_fact(data, "coins")?;
     let tool = item_fact(data, case.item_alias())?;
-    let keeper = keeper_fact(
-        keepers,
-        case.keeper(),
-        (case == Case::Harpoon || case == Case::NoCoins).then_some(HARRY_CATHERBY),
-    )?;
+    let keeper = keeper_fact(keepers, case.keeper(), case.keeper_tile())?;
     let vendor = api::shop_facts::vendor_by_keeper_config(data, case.keeper(), tool.id)
         .map_err(|error| format!("shop facts: {error:?}"))?
         .ok_or_else(|| format!("pinned {} shop has no {} row", case.keeper(), tool.alias))?;
@@ -357,7 +458,7 @@ fn fixture(
 
 fn settings(case: Case) -> serde_json::Map<String, Value> {
     let Value::Object(mut bag) = json!({
-        "skill": if case.is_axe() { "Woodcutting" } else { "Fishing" },
+        "skill": case.skill(),
         "woodcuttingResources": if case.is_axe() { vec!["normal"] } else { Vec::<&str>::new() },
         "fishingMethod": case.method(),
         "targetPreference": "Nearest",
@@ -372,10 +473,14 @@ fn settings(case: Case) -> serde_json::Map<String, Value> {
     }) else {
         unreachable!("a JSON object literal")
     };
-    if case.is_axe() {
+    if case.is_axe() || case.is_mining() {
         bag.remove("fishingMethod");
     }
-    // Omit this field: the default-on value is the subject of these G1 cells.
+    if case.is_mining() {
+        bag.insert("miningResources".into(), json!(["copper"]));
+        bag.insert("tickMethod".into(), json!("Knife"));
+    }
+    // Omit this field: the default-on value is the subject of these cells.
     bag.remove("buyTools");
     bag
 }
@@ -1634,7 +1739,12 @@ fn harpoon_oracle_rejects_wrong_vendor_unpaid_buy_and_unbounded_retries() {
     );
 }
 
-fn wear_action(actions: &[Value], frames: &[Value], item_id: i32) -> (Option<Value>, Vec<String>) {
+fn wear_action(
+    actions: &[Value],
+    frames: &[Value],
+    item_id: i32,
+    item_name: &str,
+) -> (Option<Value>, Vec<String>) {
     let mut failures = Vec::new();
     let rows = actions
         .iter()
@@ -1643,12 +1753,12 @@ fn wear_action(actions: &[Value], frames: &[Value], item_id: i32) -> (Option<Val
                 && action["request"]["action"].as_str() == Some("Wield")
                 && action["request"]["name"]
                     .as_str()
-                    .is_some_and(|name| name.eq_ignore_ascii_case("Iron axe"))
+                    .is_some_and(|name| name.eq_ignore_ascii_case(item_name))
         })
         .collect::<Vec<_>>();
     if rows.len() != 1 {
         failures.push(format!(
-            "expected one Iron axe Held/Wield action, observed {}",
+            "expected one {item_name} Held/Wield action, observed {}",
             rows.len()
         ));
     }
@@ -1692,14 +1802,14 @@ fn wear_action(actions: &[Value], frames: &[Value], item_id: i32) -> (Option<Val
             || later_frame.is_none()
         {
             failures.push(format!(
-                "Held/Wield must be accepted, match the observed Iron axe inventory slot, and show a later equipment transition: request_slot={request_slot:?}, observed_slot={observed_slot:?}, inventory={inventory}, dispatch_equipment={dispatch_equipment}, later_inventory={later_inventory}, later_equipment={equipment}, action={action}"
+                "Held/Wield must be accepted, match the observed {item_name} inventory slot, and show a later equipment transition: request_slot={request_slot:?}, observed_slot={observed_slot:?}, inventory={inventory}, dispatch_equipment={dispatch_equipment}, later_inventory={later_inventory}, later_equipment={equipment}, action={action}"
             ));
         }
         json!({
             "sequence": action["sequence"],
             "game_tick": action["snapshot_tick"],
-            "inventory_axe": inventory,
-            "equipment_axe": equipment,
+            "inventory_item": inventory,
+            "equipment_item": equipment,
             "inventory_slot": request_slot,
             "observed_inventory_slot": observed_slot,
             "later_frame_tick": later_frame.and_then(|frame| frame["snapshot_tick"].as_u64()),
@@ -1722,14 +1832,14 @@ fn gather_action(
         .iter()
         .find(|action| {
             let request = &action["request"];
-            let expected_op = if case.is_axe() { "loc" } else { "npc" };
+            let expected_op = if case.uses_loc() { "loc" } else { "npc" };
             if request["op"] != expected_op
                 || request["action"].as_str() != Some(case.gather_action())
             {
                 return false;
             }
-            if case.is_axe() {
-                if request["name"].as_str() != Some(case.gather_object()) {
+            if case.uses_loc() {
+                if case.is_axe() && request["name"].as_str() != Some(case.gather_object()) {
                     return false;
                 }
                 let (Some(id), Some(x), Some(z), Some(level)) = (
@@ -1740,8 +1850,16 @@ fn gather_action(
                 ) else {
                     return false;
                 };
+                if case.is_mining()
+                    && !api::gather_methods::ROCK_TYPE_IDS
+                        .iter()
+                        .find(|(name, _)| name.eq_ignore_ascii_case("copper"))
+                        .is_some_and(|(_, ids)| ids.iter().any(|rock_id| i64::from(*rock_id) == id))
+                {
+                    return false;
+                }
                 let tick = action["snapshot_tick"].as_u64().unwrap_or(0);
-                let observed_tree = frames.iter().any(|frame| {
+                let observed_loc = frames.iter().any(|frame| {
                     frame["snapshot_tick"]
                         .as_u64()
                         .is_some_and(|frame_tick| frame_tick.abs_diff(tick) <= 2)
@@ -1751,18 +1869,19 @@ fn gather_action(
                             .flatten()
                             .any(|loc| {
                                 loc["id"].as_i64() == Some(id)
-                                    && loc["name"].as_str() == Some(case.gather_object())
+                                    && (!case.is_axe()
+                                        || loc["name"].as_str() == Some(case.gather_object()))
                                     && loc["tile"]["x"].as_i64() == Some(x)
                                     && loc["tile"]["z"].as_i64() == Some(z)
                                     && loc["tile"]["level"].as_i64() == Some(level)
                                     && loc["actions"].as_array().is_some_and(|actions| {
-                                        actions
-                                            .iter()
-                                            .any(|action| action.as_str() == Some("Chop down"))
+                                        actions.iter().any(|action| {
+                                            action.as_str() == Some(case.gather_action())
+                                        })
                                     })
                             })
                 });
-                if !observed_tree {
+                if !observed_loc {
                     return false;
                 }
             } else {
@@ -1823,18 +1942,23 @@ fn axe_wear_requires_observed_inventory_slot_and_later_equipment_transition() {
         }),
     ];
 
-    let (wear, failures) = wear_action(std::slice::from_ref(&action), &frames, IRON_AXE_ID);
+    let (wear, failures) = wear_action(
+        std::slice::from_ref(&action),
+        &frames,
+        IRON_AXE_ID,
+        "Iron axe",
+    );
     assert!(failures.is_empty(), "{failures:?}");
     let wear = wear.expect("the accepted Held/Wield action is classified");
-    assert_eq!(wear["inventory_axe"], 1);
-    assert_eq!(wear["equipment_axe"], 1);
+    assert_eq!(wear["inventory_item"], 1);
+    assert_eq!(wear["equipment_item"], 1);
     assert_eq!(wear["inventory_slot"], 1);
     assert_eq!(wear["observed_inventory_slot"], 1);
     assert_eq!(wear["later_frame_tick"], 230);
 
     let mut wrong_slot = action.clone();
     wrong_slot["snapshot"]["inventory"][0]["slot"] = json!(0);
-    let (_, failures) = wear_action(&[wrong_slot], &frames, IRON_AXE_ID);
+    let (_, failures) = wear_action(&[wrong_slot], &frames, IRON_AXE_ID, "Iron axe");
     assert!(
         failures
             .iter()
@@ -1842,7 +1966,7 @@ fn axe_wear_requires_observed_inventory_slot_and_later_equipment_transition() {
         "{failures:?}"
     );
 
-    let (_, failures) = wear_action(&[action], &frames[..1], IRON_AXE_ID);
+    let (_, failures) = wear_action(&[action], &frames[..1], IRON_AXE_ID, "Iron axe");
     assert!(
         failures
             .iter()
@@ -1897,6 +2021,61 @@ fn axe_gather_uses_normalized_loc_request_and_observed_world_tile() {
     assert!(
         gather_action(&[debug_only], &[frame], Case::AxeWear, TREE_START, 12).is_none(),
         "unparsed debug text is not accepted as structured target evidence"
+    );
+}
+
+#[test]
+fn pickaxe_knife_cell_selects_copper_and_the_knife_method() {
+    let config = settings(Case::PickaxeKnife);
+    assert_eq!(config["skill"], "Mining");
+    assert_eq!(config["miningResources"], json!(["copper"]));
+    assert_eq!(config["tickMethod"], "Knife");
+    assert!(config.get("fishingMethod").is_none());
+
+    let start = WorldTile {
+        x: 2_997,
+        z: 9_844,
+        level: 0,
+    };
+    let action = json!({
+        "snapshot_tick": 529,
+        "request": {
+            "op": "loc",
+            "x": 2997,
+            "z": 9845,
+            "level": 0,
+            "action": "Mine",
+            "id": 2090,
+        },
+        "accepted": true,
+        "snapshot": {"tile": [2997, 9844, 0]},
+    });
+    let frame = json!({
+        "snapshot_tick": 529,
+        "nearby_locs": [{
+            "id": 2090,
+            "name": "Rocks",
+            "tile": {"x": 2997, "z": 9845, "level": 0},
+            "actions": ["Mine"],
+        }],
+    });
+    assert!(
+        gather_action(
+            std::slice::from_ref(&action),
+            std::slice::from_ref(&frame),
+            Case::PickaxeKnife,
+            start,
+            12,
+        )
+        .is_some(),
+        "a captured copper Mine action is valid"
+    );
+
+    let mut tin_request = action;
+    tin_request["request"]["id"] = json!(2094);
+    assert!(
+        gather_action(&[tin_request], &[frame], Case::PickaxeKnife, start, 12,).is_none(),
+        "a Tin loc cannot stand in for the configured Copper resource"
     );
 }
 
@@ -2673,7 +2852,8 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
     assert_eq!(
         std::env::var("BOT_CPU").as_deref(),
         Ok("1"),
-        "Engine L cells require BOT_CPU=1"
+        "Engine {} cells require BOT_CPU=1",
+        case.engine_name()
     );
     assert_eq!(
         std::env::var("BOT_LIVE_NAME_PREFIX").as_deref(),
@@ -2682,15 +2862,19 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
     );
     assert_eq!(
         std::env::var("GATHERER_GAME_PORT").as_deref(),
-        Ok("47594"),
-        "use Engine L only"
+        Ok(case.game_port_text()),
+        "use Engine {} on its configured game port",
+        case.engine_name()
     );
     assert_eq!(
         std::env::var("GATHERER_HTTP_PORT").as_deref(),
-        Ok("3080"),
-        "use Engine L only"
+        Ok(case.http_port_text()),
+        "use Engine {} on its configured HTTP port",
+        case.engine_name()
     );
     let scenario_name = transition.scenario_name(case);
+    let game_port = case.game_port();
+    let http_port = case.http_port();
 
     let evidence_root = PathBuf::from(
         std::env::var_os("LIVE_EVIDENCE_DIR").expect("LIVE_EVIDENCE_DIR is required"),
@@ -2728,14 +2912,42 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
     let profile = options
         .resolve_preset(None)
         .and_then(|resolved| resolved.bind())
-        .expect("bind Engine L R289 profile");
+        .expect("bind selected R289 profile");
     assert_eq!(
         profile.client().game_host(),
         "127.0.0.1",
-        "loopback Engine L only"
+        "loopback Engine {} only",
+        case.engine_name()
     );
     assert_eq!(profile.name(), PROFILE, "bank hint profile identity");
     let selected = profile.game_data().expect("selected R289 game data");
+    let start = case.start(&selected);
+    let pickaxe_ids = if case.is_mining() {
+        api::gather_tools::PICKAXES
+            .iter()
+            .map(|pickaxe| {
+                item_fact(&selected, pickaxe.alias)
+                    .unwrap_or_else(|error| panic!("R289 pickaxe fixture: {error}"))
+                    .id
+            })
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let knife_id = if case.is_mining() {
+        item_fact(&selected, "knife")
+            .unwrap_or_else(|error| panic!("R289 knife fixture: {error}"))
+            .id
+    } else {
+        0
+    };
+    let logs_id = if case.is_mining() {
+        item_fact(&selected, "logs")
+            .unwrap_or_else(|error| panic!("R289 logs fixture: {error}"))
+            .id
+    } else {
+        0
+    };
     let template = SharedClientTemplate::load(Arc::clone(&profile)).expect("client template");
     let world = template.world().expect("selected R289 navigation world");
     if world.named_bank_facts().is_none() {
@@ -2759,6 +2971,28 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
     match case {
         Case::Harpoon | Case::NoCoins => assert_eq!(fixture.tool.id, HARPOON_ID),
         Case::AxeWear => assert_eq!(fixture.tool.id, IRON_AXE_ID),
+        Case::PickaxeKnife => assert_eq!(fixture.tool.alias, "adamant_pickaxe"),
+    }
+    let rune_quote = if case.is_mining() {
+        let rune = item_fact(&selected, "rune_pickaxe")
+            .unwrap_or_else(|error| panic!("R289 rune pickaxe fixture: {error}"));
+        let vendor = api::shop_facts::vendor_by_keeper_config(&selected, case.keeper(), rune.id)
+            .unwrap_or_else(|error| panic!("Nurmof rune quote: {error:?}"))
+            .expect("Nurmof's stocked Rune pickaxe row");
+        Some(api::shop_facts::quote(
+            vendor.record,
+            vendor.item,
+            1,
+            vendor.item.baseline,
+        ))
+    } else {
+        None
+    };
+    if let Some(rune_quote) = rune_quote {
+        assert!(
+            i64::from(case.coin_seed()) > rune_quote,
+            "seeded coins must exceed Nurmof's Rune pickaxe quote {rune_quote}"
+        );
     }
     if case == Case::AxeWear {
         assert_eq!(fixture.primary.baseline, 5, "Bob's pinned Iron axe stock");
@@ -2811,11 +3045,11 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
             "case": case,
             "seed_commands": seed_commands,
             "bank_coins": case.coin_seed(),
-            "start": case.start(),
+            "start": start,
             "shop": case.keeper(),
             "tool": fixture.tool,
             "cell_bound_ms": CELL_BOUND.as_millis(),
-            "engine": {"game_port": ENGINE_L_GAME_PORT, "http_port": ENGINE_L_HTTP_PORT, "tick_ms": 600},
+            "engine": {"game_port": game_port, "http_port": http_port, "tick_ms": 600},
         }),
         |_| true,
         evidence.join("bank-fixture"),
@@ -2877,7 +3111,7 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
             }
         },
     )
-    .expect("start local Engine L Play");
+    .unwrap_or_else(|error| panic!("start local Engine {} Play: {error:?}", case.engine_name()));
     let relog_arm = if transition == ParkTransition::Relog {
         Some(play.arm(&account).expect("the gsh account slot arm"))
     } else {
@@ -2941,7 +3175,10 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
                     .median_ms
                     .is_some_and(|median| (570..=630).contains(&median));
                 if clock.median_ms.is_some() && !accepted {
-                    cell_failure = Some(format!("Engine L tick clock is not 600 ms: {clock:?}"));
+                    cell_failure = Some(format!(
+                        "Engine {} tick clock is not 600 ms: {clock:?}",
+                        case.engine_name()
+                    ));
                     break;
                 }
                 let begin = {
@@ -3002,7 +3239,7 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
                         ));
                         break;
                     }
-                    match play.cheat(&account, &tele_args(case.start())) {
+                    match play.cheat(&account, &tele_args(start)) {
                         Ok(()) => stage = RunStage::Travel,
                         Err(error) => {
                             cell_failure =
@@ -3025,7 +3262,7 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
                         i32::try_from(tile.get(2)?.as_i64()?).ok()?,
                     ))
                 });
-                let expected_tile = (case.start().x, case.start().z, case.start().level);
+                let expected_tile = (start.x, start.z, start.level);
                 let bank_rows = play.bank_rows(&account);
                 if tile == Some(expected_tile)
                     && current["bank_open"] == false
@@ -3052,6 +3289,23 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
                             "Start must hold neither tool nor bank-seeded coins: tool={start_tool_count} coins={start_coin_count}"
                         ));
                         break;
+                    }
+                    if case.is_mining() {
+                        let start_pickaxe_count = pickaxe_ids
+                            .iter()
+                            .map(|id| held_total(&current, i64::from(*id)))
+                            .sum::<i64>();
+                        let start_knife_count =
+                            count_rows(&current["inventory"], i64::from(knife_id));
+                        let start_logs_count =
+                            count_rows(&current["inventory"], i64::from(logs_id));
+                        if start_pickaxe_count != 0 || start_knife_count < 1 || start_logs_count < 3
+                        {
+                            cell_failure = Some(format!(
+                                "Knife seed must start with knife and three logs and no held pickaxe: pickaxes={start_pickaxe_count} knife={start_knife_count} logs={start_logs_count}"
+                            ));
+                            break;
+                        }
                     }
                     let action_count = capture
                         .lock()
@@ -3167,8 +3421,7 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
                         .cloned()
                         .collect::<Vec<_>>();
                     let observed_frames = trace.lock().frames.clone();
-                    if let Some(action) =
-                        gather_action(&actions, &observed_frames, case, case.start(), 12)
+                    if let Some(action) = gather_action(&actions, &observed_frames, case, start, 12)
                     {
                         let tick = action["snapshot_tick"].as_u64().unwrap_or(0) as u32;
                         let mut guard = trace.lock();
@@ -3489,7 +3742,8 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
     {
         cell_failure.get_or_insert_with(|| {
             format!(
-                "Engine L PLAYER_INFO clock failed: {:?}",
+                "Engine {} PLAYER_INFO clock failed: {:?}",
+                case.engine_name(),
                 trace.lock().clock
             )
         });
@@ -3528,15 +3782,23 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
         fixture.tool.id,
         expected_shop_actions,
     );
-    let (wear, mut wear_failures) = if case.is_axe() {
-        wear_action(&gather_actions, &game_frames, fixture.tool.id)
+    let (wear, mut wear_failures) = if case.needs_wield() {
+        wear_action(
+            &gather_actions,
+            &game_frames,
+            fixture.tool.id,
+            &fixture.tool.name,
+        )
     } else {
         (None, Vec::new())
     };
-    if case.is_axe() && wear.is_none() {
-        wear_failures.push("axe purchase did not produce a Wear action".into());
+    if case.needs_wield() && wear.is_none() {
+        wear_failures.push(format!(
+            "{} purchase did not produce a Wear action",
+            fixture.tool.name
+        ));
     }
-    if !case.is_axe()
+    if !case.needs_wield()
         && gather_actions
             .iter()
             .any(|action| action["request"]["op"] == "wear")
@@ -3815,13 +4077,33 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
                 .map_or(&[][..], Vec::as_slice),
             wear.as_ref(),
             trace.lock().gather_action.as_ref(),
-            case.is_axe(),
+            case.needs_wield(),
+        ));
+    }
+    let wanted_skill = case.skill();
+    let xp_for = |frame: &Value| {
+        let stats = frame["stats"].as_array()?;
+        let stat = stats.iter().find(|stat| {
+            stat["name"]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(wanted_skill))
+        })?;
+        stat["xp"].as_i64()
+    };
+    let start_xp = game_frames.first().and_then(xp_for);
+    let final_xp = game_frames.last().and_then(xp_for);
+    let mining_xp_increased = start_xp
+        .zip(final_xp)
+        .is_some_and(|(start, end)| end > start);
+    if case.is_mining() && !mining_xp_increased {
+        failures.push(format!(
+            "real Copper mining did not increase Mining XP: start={start_xp:?} final={final_xp:?}"
         ));
     }
     let mut content_rows = Vec::new();
     for frame in &game_frames {
         let xp = frame["stats"].as_array().into_iter().flatten().filter(|stat| {
-            let wanted = if case.is_axe() { "Woodcutting" } else { "Fishing" };
+            let wanted = wanted_skill;
             stat["name"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(wanted))
         }).map(|stat| json!({"tick": frame["snapshot_tick"], "name": stat["name"], "base": stat["base"], "xp": stat["xp"]})).collect::<Vec<_>>();
         if !xp.is_empty() {
@@ -3844,14 +4126,14 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
         "scenario": scenario_name,
         "case": case.name(),
         "account": account,
-        "engine": {"host": "127.0.0.1", "game_port": ENGINE_L_GAME_PORT, "http_port": ENGINE_L_HTTP_PORT, "tick_ms": 600},
+        "engine": {"name": case.engine_name(), "host": "127.0.0.1", "game_port": game_port, "http_port": http_port, "tick_ms": 600},
         "selected_revision": "R289",
         "reference_nav_pack": std::env::var("GATHERER_NAV_PACK").ok(),
         "reference_catalog_root": std::env::var("GATHERER_CATALOG_ROOT").ok(),
         "settings": settings(case),
         "buyTools": {"provided": false, "default_under_test": true},
         "fixture": {
-            "start_tile": case.start(),
+            "start_tile": start,
             "radius": 12,
             "real_resource": case.gather_object(),
             "tool": fixture.tool,
@@ -3865,6 +4147,7 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
                 "sell_multiplier": fixture.primary.sell,
                 "delta": fixture.primary.delta,
                 "quote_at_baseline": fixture.primary.quote,
+                "rune_quote_at_baseline": rune_quote,
                 "two_chunk_reserve": fixture.primary.reserve,
             },
         },
@@ -3904,6 +4187,7 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
         "gather_action": trace.lock().gather_action,
         "gather_content_window_end_tick": trace.lock().content_window_end_tick,
         "naturally_observed_skill_xp": content_rows,
+        "mining_xp": {"start": start_xp, "final": final_xp, "increased": mining_xp_increased},
         "player_info_clock": trace.lock().clock,
         "driver_packets_by_game_tick": driver_packets,
         "maximum_driver_packets_per_game_tick": max_driver_packets,
@@ -3974,6 +4258,12 @@ fn gatherer_tool_buy_no_coins() {
 #[ignore = "requires LIVE=1, BOT_CPU=1, Engine L on ports 47594/3080, gsh account prefix, R289 pack/catalog and copied cache"]
 fn gatherer_tool_buy_axe_wear() {
     run_cell(Case::AxeWear);
+}
+
+#[test]
+#[ignore = "requires LIVE=1, BOT_CPU=1, Engine A on ports 44594/1080, gsh account prefix, R289 pack/catalog and copied cache"]
+fn gatherer_tool_buy_pickaxe_knife() {
+    run_cell(Case::PickaxeKnife);
 }
 
 #[test]

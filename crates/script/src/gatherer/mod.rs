@@ -15,6 +15,7 @@ pub(crate) mod select;
 pub mod settings;
 pub mod status;
 pub(crate) mod supply;
+mod technique;
 mod widen;
 
 pub use area::{AreaMode, WorkArea};

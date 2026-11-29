@@ -2571,6 +2571,7 @@ impl<'a> SlotFrameRunner<'a> {
                 } else {
                     String::new()
                 };
+                s.chat_seq = if input.ready { c.chat_seq } else { 0 };
                 // The snapshot fact, not the chat head: the box survives
                 // chat-ring turnover and clears on a click that bumps no
                 // family. Bool copy.

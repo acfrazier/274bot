@@ -12,6 +12,7 @@ import { consumptionRule, parseConsumeMessageDelays, parseConsumptionEffects } f
 import { extractNpcNamesFacts } from './extractors/npc-names.ts';
 import { extractLocNamesFacts } from './extractors/loc-names.ts';
 import { extractNpcPlacementsFacts } from './extractors/npc-placements.ts';
+import { extractObjSpawnsFacts } from './extractors/obj-spawns.ts';
 import { extractKaramjaFacts } from './extractors/karamja.ts';
 import { extractDebugCatalog, engineHandlerRelative } from './extractors/debug.ts';
 import { extractDialogueUiFacts } from './extractors/dialogue-ui.ts';
@@ -2702,6 +2703,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
 
     const locNames = extractLocNamesFacts(spec.content);
     const npcPlacements = extractNpcPlacementsFacts(spec.content);
+    const objSpawns = extractObjSpawnsFacts(spec.content);
     const karamja = extractKaramjaFacts(spec.content, npcNames, locNames, npcPlacements, spec.revision);
     Object.assign(facts, { karamja: karamja.facts });
     const quests: FamilyDraft = { schema: QUESTS_SCHEMA, payload: questIdentity };
@@ -2774,6 +2776,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
         npc_names: { combat_facts_version: npcNames.combat_facts_version, rows: npcNames.rows },
         loc_names: { rows: locNames.rows },
         npc_placements: { rows: npcPlacements.rows },
+        obj_spawns: { rows: objSpawns.rows },
         trails,
         talk_key: talkKey,
         trio_givers: trioGivers,

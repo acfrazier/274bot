@@ -20,7 +20,7 @@ use crate::layout::{shell_rects, Pane, Screen, SizeClass, Tab};
 use crate::log_pane::{render_rows, LogPane};
 use crate::settings::SettingsPane;
 
-const OVERVIEW_BUTTONS: [Command; 7] = [
+const OVERVIEW_BUTTONS: [Command; 8] = [
     Command::Login,
     Command::Logout,
     Command::Remove,
@@ -28,6 +28,7 @@ const OVERVIEW_BUTTONS: [Command; 7] = [
     Command::Loadouts,
     Command::ManualWalk,
     Command::DismissNotice,
+    Command::SkipTutorial,
 ];
 const FLEET_BUTTONS: [Command; 2] = [
     Command::Fleet(frontend_core::FleetAction::Login),
@@ -493,9 +494,16 @@ impl TuiApp {
     /// Overview: the selected bot's buttons, status rows and inventory.
     /// Returns the rect that shows keyboard focus.
     fn draw_overview(&mut self, frame: &mut Frame<'_>, area: Rect) -> Rect {
+        // Skip tutorial is drawn as the panel's TutSkip is: for a focused
+        // bot the core knows is in the tutorial (dim until a play session).
+        let skip_shown = self
+            .tutorial_skip
+            .err()
+            .is_none_or(frontend_core::TutorialSkipRefusal::shows_control);
         let buttons: Vec<Command> = OVERVIEW_BUTTONS
             .into_iter()
             .filter(|c| *c != Command::DismissNotice || self.background_notice.is_some())
+            .filter(|c| *c != Command::SkipTutorial || skip_shown)
             .collect();
         let rows = self.button_rows(area.width, &buttons).min(area.height);
         let button_area = Rect::new(area.x, area.y, area.width, rows);

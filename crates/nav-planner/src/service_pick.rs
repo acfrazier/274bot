@@ -115,6 +115,165 @@ pub(crate) fn resolve_shop_keepers(
     })
 }
 
+/// Whether the collision bake holds every tile that a row's stand test read,
+/// and no stand was dropped. A row that is `Unknown` may have a stand that the
+/// retained list lacks, so no search over it proves an absence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StandCoverage {
+    /// Every tile read is in the bake and every stand is kept: an empty list
+    /// is proof that the content gives the row no stand.
+    Complete,
+    /// A tile read lies outside the bake, or the row has more stands than the
+    /// cap keeps: a stand may be missing from the list.
+    Unknown,
+}
+
+/// The largest count of stand tiles that one site row keeps.
+pub const SITE_ROW_STANDS: usize = 8;
+
+/// A ground row has the spawn tile, or at most its four in-line neighbours.
+pub const GROUND_ROW_STANDS: usize = 4;
+
+#[derive(Debug, Clone, Copy)]
+struct StandSpan {
+    start: u32,
+    len: u8,
+    unknown: bool,
+}
+
+/// Stand tiles of every row of one kind: one pool, one span for each row.
+///
+/// A row's pick index is its position. The owner is built once for each
+/// loaded world and shared by every bot; a pick borrows the slices.
+#[derive(Debug)]
+pub struct RowStands {
+    spans: Box<[StandSpan]>,
+    pool: Box<[WorldTile]>,
+}
+
+impl RowStands {
+    /// The stand tiles kept for `row`; empty for a row that the owner lacks.
+    pub fn access(&self, row: u16) -> &[WorldTile] {
+        self.spans.get(usize::from(row)).map_or(&[][..], |span| {
+            let start = span.start as usize;
+            &self.pool[start..start + usize::from(span.len)]
+        })
+    }
+
+    /// Whether `access(row)` holds every stand of the row. A row that the owner
+    /// lacks is `Unknown`, never proof of absence.
+    pub fn coverage(&self, row: u16) -> StandCoverage {
+        match self.spans.get(usize::from(row)) {
+            Some(span) if !span.unknown => StandCoverage::Complete,
+            _ => StandCoverage::Unknown,
+        }
+    }
+
+    /// The count of rows.
+    pub fn rows(&self) -> usize {
+        self.spans.len()
+    }
+
+    /// The count of stand tiles in the pool.
+    pub fn stands(&self) -> usize {
+        self.pool.len()
+    }
+
+    /// Heap bytes that this owner holds.
+    pub fn heap_bytes(&self) -> usize {
+        std::mem::size_of_val(&*self.spans) + std::mem::size_of_val(&*self.pool)
+    }
+}
+
+/// Builds a [`RowStands`] one row at a time.
+pub struct RowStandsBuilder {
+    cap: usize,
+    spans: Vec<StandSpan>,
+    pool: Vec<WorldTile>,
+}
+
+impl RowStandsBuilder {
+    /// A builder for `rows` rows that keeps at most `cap` stands for each row.
+    pub fn new(rows: usize, cap: usize) -> Self {
+        let mut spans = Vec::new();
+        let mut pool = Vec::new();
+        spans.reserve_exact(rows);
+        pool.reserve(rows);
+        Self {
+            cap: cap.min(usize::from(u8::MAX)),
+            spans,
+            pool,
+        }
+    }
+
+    /// Add the next row. The row keeps its first `cap` stands. Another stand
+    /// beyond the cap, or `unknown`, makes the row `Unknown`: the dropped stands
+    /// are unjudged coverage, never a proven absence.
+    pub fn push_row(&mut self, stands: impl IntoIterator<Item = WorldTile>, unknown: bool) {
+        let start = self.pool.len();
+        let mut stands = stands.into_iter();
+        self.pool.extend(stands.by_ref().take(self.cap));
+        let capped = stands.next().is_some();
+        self.spans.push(StandSpan {
+            start: u32::try_from(start).expect("stand pool fits the u32 span start"),
+            len: u8::try_from(self.pool.len() - start).expect("a row keeps at most the u8 cap"),
+            unknown: unknown || capped,
+        });
+    }
+
+    /// The owner. Shrinks the pool to its exact size.
+    pub fn finish(self) -> RowStands {
+        RowStands {
+            spans: self.spans.into_boxed_slice(),
+            pool: self.pool.into_boxed_slice(),
+        }
+    }
+}
+
+/// Stand tiles of every ground spawn. A row's stand is the spawn tile when it
+/// is standable. Otherwise the stands are the in-line neighbours with no wall
+/// on the shared edge ([`service_access_tiles`] with a one-tile footprint).
+/// The row is `Unknown` when the spawn tile, or a neighbour that the second
+/// test read, lies outside the bake.
+pub(crate) fn resolve_ground_stands(
+    spawns: &[api::game_data::ObjSpawn],
+    collision: &WorldCollision,
+) -> RowStands {
+    let mut builder = RowStandsBuilder::new(spawns.len(), GROUND_ROW_STANDS);
+    for spawn in spawns {
+        let tile = WorldTile {
+            x: spawn.x,
+            z: spawn.z,
+            level: spawn.plane,
+        };
+        if !collision.covered(tile) {
+            builder.push_row([], true);
+        } else if collision.standable(tile) {
+            builder.push_row([tile], false);
+        } else {
+            let unknown = [(0, 1), (1, 0), (0, -1), (-1, 0)]
+                .into_iter()
+                .any(|(dx, dz)| {
+                    !collision.covered(WorldTile {
+                        x: tile.x + dx,
+                        z: tile.z + dz,
+                        level: tile.level,
+                    })
+                });
+            builder.push_row(
+                service_access_tiles(
+                    collision,
+                    Footprint::tile(tile),
+                    AccessReach::InLine,
+                    Sides::ALL,
+                ),
+                unknown,
+            );
+        }
+    }
+    builder.finish()
+}
+
 pub(crate) fn air_rank(
     from: WorldTile,
     tile: WorldTile,
