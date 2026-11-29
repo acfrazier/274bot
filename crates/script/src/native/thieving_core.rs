@@ -127,13 +127,19 @@ struct Attempt {
     failure_observed: bool,
 }
 
+#[derive(Clone, Copy)]
+struct StunLock {
+    started_at_tick: u64,
+    eligible_at_tick: u64,
+}
+
 pub(crate) struct ThieveCore {
     goal_qty: Option<i32>,
     attempts_left: Option<u8>,
     require_receipt: bool,
     deadline: Duration,
     next_attempt: Duration,
-    stunned_until_tick: Option<u64>,
+    stun_lock: Option<StunLock>,
     pending: Option<Attempt>,
     chat_since: i32,
 }
@@ -159,7 +165,7 @@ impl ThieveCore {
             require_receipt,
             deadline: now.saturating_add(deadline_after),
             next_attempt: now,
-            stunned_until_tick: None,
+            stun_lock: None,
             pending: None,
             chat_since,
         })
@@ -194,8 +200,15 @@ impl ThieveCore {
         }
     }
 
-    pub(crate) fn stun_active(&self, tick: u64) -> bool {
-        self.stunned_until_tick.is_some_and(|until| tick < until)
+    pub(crate) fn stun_active(&mut self, tick: u64) -> bool {
+        let Some(stun) = self.stun_lock else {
+            return false;
+        };
+        if tick < stun.started_at_tick {
+            self.stun_lock = None;
+            return false;
+        }
+        tick < stun.eligible_at_tick
     }
 
     pub(crate) fn receipt(&mut self, request_id: u64, accepted: bool, chat_since: i32) {
@@ -295,7 +308,10 @@ impl ThieveCore {
             return Decision::Failed(Failure::Level);
         }
         if observation.chat.stunned {
-            self.stunned_until_tick = Some(observation.tick.saturating_add(observation.stun_ticks));
+            self.stun_lock = Some(StunLock {
+                started_at_tick: observation.tick,
+                eligible_at_tick: observation.tick.saturating_add(observation.stun_ticks),
+            });
             self.next_attempt = now;
             self.pending = None;
             return Decision::Stunned;
@@ -708,6 +724,27 @@ mod tests {
             core.poll(Duration::from_millis(6_600), obs),
             Decision::Dispatch
         );
+    }
+
+    #[test]
+    fn tick_reset_clears_the_stun_lock() {
+        let mut core = core(None, 2, false);
+        let mut obs = observation(Some(30), Some(30));
+        obs.tick = 100;
+        obs.stun_ticks = 10;
+        obs.chat = ChatEvidence {
+            stunned: true,
+            through_sequence: 1,
+            ..ChatEvidence::default()
+        };
+        assert_eq!(core.poll(Duration::from_secs(1), obs), Decision::Stunned);
+
+        obs.tick = 0;
+        obs.chat = ChatEvidence {
+            through_sequence: 1,
+            ..ChatEvidence::default()
+        };
+        assert_eq!(core.poll(Duration::from_secs(2), obs), Decision::Dispatch);
     }
     #[test]
     fn stun_duration_counts_fast_observed_ticks_and_keeps_hero_at_ten() {
