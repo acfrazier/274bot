@@ -436,7 +436,7 @@ impl Command {
             #[cfg(feature = "js")]
             Command::ScriptFailures => "Script: load failures",
             Command::ToggleGameChat => "Toggle game chat / script paint",
-            Command::MapSearch => "Map: search",
+            Command::MapSearch => "Map: search, or pick a town",
             Command::MapRecenter => "Map: recenter",
             Command::MapGroup => "Map: toggle group send",
             Command::MapWalk => "Map: walk to selection",

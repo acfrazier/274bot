@@ -3580,6 +3580,18 @@ impl Session {
         Ok(())
     }
 
+    /// Prepare the benchmark run in this session's bound local state, joined
+    /// to the live vault server's profile.
+    #[cfg(feature = "memory-profile")]
+    pub fn prepare_memory_run(
+        &mut self,
+        config: frontend_core::bench::BenchConfig,
+    ) -> Result<frontend_core::bench::BenchRun, String> {
+        let server = self.live_vault_server()?;
+        frontend_core::bench::BenchRun::prepare_in(&self.core, config, "panel", &server)
+            .map_err(|error| error.to_string())
+    }
+
     #[cfg(feature = "memory-profile")]
     pub fn prepare_memory(&mut self, run: &frontend_core::bench::BenchRun) -> Result<(), String> {
         use frontend_core::bench::RenderPolicy;

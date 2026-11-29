@@ -6428,11 +6428,12 @@ struct MemoryRunFixture {
 
 #[cfg(feature = "memory-profile")]
 impl MemoryRunFixture {
-    fn prepare() -> Self {
+    fn prepare(session: &mut Session) -> Self {
         let config = frontend_core::bench::BenchConfig::from_env()
             .expect("memory benchmark config")
             .expect("memory benchmark enabled");
-        let run = frontend_core::bench::BenchRun::prepare(config, "panel")
+        let run = session
+            .prepare_memory_run(config)
             .expect("prepare memory benchmark fixture");
         let temp_dir = run
             .vault()
@@ -6529,8 +6530,8 @@ fn memory_stress_policies_keep_seed_placement_by_workload() {
         ("W3 idle", "idle", "stress50-full", true),
     ] {
         env.set_run(workload, policy);
-        let run = MemoryRunFixture::prepare();
         let mut session = preparation_only_session();
+        let run = MemoryRunFixture::prepare(&mut session);
         session.mainland.store(false, Ordering::Relaxed);
         session.scatter.store(!scatter, Ordering::Relaxed);
         session

@@ -859,6 +859,7 @@ const CORE: &[(&str, Decision)] = &[
     ("walk_map.rs::select_walk_route_source", Excluded(PROJECTION)),
     ("walk_map.rs::validate_walk_search", Excluded(FORMAT)),
     ("walk_map.rs::walk_teleport_authorized", Excluded(FORMAT)),
+    ("walk_map.rs::walk_towns_unavailable", Excluded(FORMAT)),
     // walk_permissions.rs
     ("walk_permissions.rs::danger_routing_tooltip", Excluded(FORMAT)),
     ("walk_permissions.rs::manual_walk_may_follow", Excluded(FORMAT)),

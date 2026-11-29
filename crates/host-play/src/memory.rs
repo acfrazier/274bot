@@ -2382,6 +2382,25 @@ impl Run {
     /// Frontends start `Play` next, then [`bind_seed_nav`] with
     /// [`SeedNav::FromPlay`](`play.world()`) before spawning slots.
     pub fn prepare_unseeded(config: Config, frontend: &'static str) -> Result<Self, String> {
+        Self::prepare_unseeded_inner(config, frontend, None)
+    }
+
+    /// Prepare against the frontend's process-local state root and resolved
+    /// server binding, so the opened benchmark vault joins these profile rows.
+    pub fn prepare_unseeded_with_state(
+        config: Config,
+        frontend: &'static str,
+        local_state: Arc<crate::local_state::LocalStateService>,
+        server: &str,
+    ) -> Result<Self, String> {
+        Self::prepare_unseeded_inner(config, frontend, Some((local_state, server.to_string())))
+    }
+
+    fn prepare_unseeded_inner(
+        config: Config,
+        frontend: &'static str,
+        state: Option<(Arc<crate::local_state::LocalStateService>, String)>,
+    ) -> Result<Self, String> {
         // A frontend `main` marks the epoch first; this only guarantees the
         // epoch predates this run's own timer for any other caller.
         mark_process_start();
@@ -2425,7 +2444,7 @@ impl Run {
             ));
         }
         client::profiling::enable();
-        use vault::{Profile, ProfileSettings, Vault};
+        use vault::{Profile, ProfileSettings, VaultChange};
 
         let names = crate::mint_live_names(config.n);
         let diagnostics = std::env::var("BOT_MEMORY_DIAGNOSTICS").as_deref() == Ok("1");
@@ -2436,8 +2455,22 @@ impl Run {
         let dir = std::env::temp_dir().join(format!("274bot-memory-{}", names[0]));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let path = dir.join("vault");
-        let mut vault = Vault::create(&path, &pass).map_err(|e| e.to_string())?;
+        let (local_state, server) = state.unwrap_or_else(|| {
+            (
+                crate::local_state::LocalStateService::open_process(
+                    crate::local_state::StateRoot::new(dir.join("state")),
+                ),
+                "memory-profile".to_string(),
+            )
+        });
+        let target = crate::profile_vault::VaultTarget::new(&server, &path)
+            .map_err(|error| error.to_string())?;
+        let vault = crate::profile_vault::create(&local_state, &target, &pass)
+            .map_err(|error| error.to_string())?;
+        let mut profile_store =
+            crate::profile_vault::ProfileStore::joined(vault.store(), local_state);
 
+        let mut changes = Vec::with_capacity(names.len());
         for (i, name) in names.iter().enumerate() {
             let mut settings = ProfileSettings {
                 auto_login: true,
@@ -2458,15 +2491,14 @@ impl Run {
                 }
                 _ => {}
             }
-            vault
-                .upsert(Profile {
-                    username: name.clone(),
-                    password: name.clone().into(),
-                    uid: 274_900_000 + i as i32,
-                    settings,
-                })
-                .map_err(|e| e.to_string())?;
+            changes.push(VaultChange::Upsert(Profile {
+                username: name.clone(),
+                password: name.clone().into(),
+                uid: 274_900_000 + i as i32,
+                settings,
+            }));
         }
+        profile_store.commit(&changes)?;
         // Seeds install after Play exists (or via prepare's LoadDefault path).
         *SEEDS.lock().unwrap() = Some(HashMap::new());
 
@@ -5443,9 +5475,30 @@ export default class Thiever extends LoopingBot {
     #[test]
     fn prepare_idle_mints_n_names_vault_under_temp_no_card() {
         let _lock = ENV_LOCK.lock().unwrap();
-        let _g = EnvGuard::clear(&["RS2B0T", "BOT_MEMORY_OUTPUT"]);
-        let run = Run::prepare(unit_config(1, Workload::Idle), "unit").expect("idle prepare");
-        assert_eq!(run.names.len(), 1);
+        let _g = EnvGuard::clear(&[
+            "RS2B0T",
+            "BOT_MEMORY_OUTPUT",
+            "BOT_MEMORY_SINGLE_RENDERER",
+            "BOT_MEMORY_RENDER_POLICY",
+        ]);
+        std::env::set_var("BOT_MEMORY_RENDER_POLICY", "stress50");
+        let state_root = std::env::temp_dir().join(format!(
+            "274bot-memory-profile-state-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&state_root);
+        let service = crate::local_state::LocalStateService::open_process(
+            crate::local_state::StateRoot::new(state_root.clone()),
+        );
+        let server = "memory-profile-test";
+        let run = Run::prepare_unseeded_with_state(
+            unit_config(2, Workload::Idle),
+            "panel",
+            Arc::clone(&service),
+            server,
+        )
+        .expect("idle prepare");
+        assert_eq!(run.names.len(), 2);
         assert!(
             run.vault.starts_with(std::env::temp_dir()),
             "vault {:?} not under temp",
@@ -5458,6 +5511,49 @@ export default class Thiever extends LoopingBot {
             "focus_index {idx} out of 0..{}",
             run.names.len()
         );
+
+        let (bytes, _) = vault::read_file(&run.vault).expect("read prepared vault");
+        let (key, opened) = vault::authenticate(&bytes, &run.pass).expect("authenticate vault");
+        let credentials = match opened {
+            vault::Opened::Sealed {
+                binding,
+                credentials,
+            } => {
+                assert_eq!(binding.server(), server);
+                assert_eq!(binding.component(), "vault");
+                credentials
+            }
+            vault::Opened::Legacy(_) => panic!("benchmark vault must be credential-only"),
+        };
+        assert_eq!(credentials.len(), run.names.len());
+        drop((key, credentials));
+
+        let target = crate::profile_vault::VaultTarget::new(server, &run.vault)
+            .expect("benchmark vault target");
+        let unlocked = crate::profile_vault::unlock(
+            &service,
+            &target,
+            &run.pass,
+            &crate::profile_vault::UnlockDecisions::default(),
+            false,
+        )
+        .expect("unlock benchmark vault with its separate StateRoot");
+        for (index, name) in run.names.iter().enumerate() {
+            let profile = unlocked.get(name).expect("joined benchmark profile");
+            assert!(profile.settings.auto_login);
+            assert!(profile.settings.lowmem);
+            assert_eq!(
+                profile.settings.raster,
+                if index == 0 {
+                    vault::RasterMode::Gpu
+                } else {
+                    vault::RasterMode::Off
+                }
+            );
+        }
+        drop(unlocked);
+        drop(service);
+        let _ = std::fs::remove_dir_all(state_root);
     }
 
     #[test]

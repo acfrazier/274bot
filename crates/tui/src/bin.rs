@@ -7152,7 +7152,8 @@ fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
             .map_err(|error| error.to_string())?;
         session.persist_ui = false;
         // Vault/card first; unlock constructs Play once (single load_pack).
-        let run = frontend_core::bench::BenchRun::prepare(config, "tui")
+        let server = session.launcher.launch_vault_server();
+        let run = frontend_core::bench::BenchRun::prepare_in(&session.core, config, "tui", &server)
             .map_err(|error| error.to_string())?;
         session.mainland = true;
         session.unlock_at(run.vault(), run.passphrase())?;

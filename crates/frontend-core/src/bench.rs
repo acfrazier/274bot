@@ -113,11 +113,27 @@ pub fn require_live_benchmark(class: ProfileClass) -> Result<(), BenchError> {
 pub struct BenchRun(Box<host_play::memory::Run>);
 
 impl BenchRun {
-    /// Prepare the run's vault and names for `frontend` (`"panel"`, `"tui"`).
-    pub fn prepare(config: BenchConfig, frontend: &'static str) -> Result<Self, BenchError> {
-        host_play::memory::Run::prepare_unseeded(*config.0, frontend)
-            .map(|run| Self(Box::new(run)))
-            .map_err(|error| BenchError(BenchStep::Prepare(error)))
+    /// Prepare the run's vault and profile rows in `core`'s bound state root,
+    /// joined to the live `server` profile. `frontend` is `"panel"` or `"tui"`.
+    pub fn prepare_in<Io>(
+        core: &OperatorSession<Io>,
+        config: BenchConfig,
+        frontend: &'static str,
+        server: &str,
+    ) -> Result<Self, BenchError> {
+        let local_state = core.local_state().cloned().ok_or_else(|| {
+            BenchError(BenchStep::Prepare(
+                "benchmark: local state is not open".into(),
+            ))
+        })?;
+        host_play::memory::Run::prepare_unseeded_with_state(
+            *config.0,
+            frontend,
+            local_state,
+            server,
+        )
+        .map(|run| Self(Box::new(run)))
+        .map_err(|error| BenchError(BenchStep::Prepare(error)))
     }
 
     /// The run's minted profile names.
@@ -188,6 +204,7 @@ mod tests {
     use super::{BenchConfig, BenchRun};
     use crate::session::OperatorSession;
     use host_play::{
+        local_state::{LocalStateService, StateRoot},
         memory::{Config, Workload},
         run_with_io, InstancePermit, PlayOptions, Transport,
     };
@@ -258,18 +275,17 @@ mod tests {
             observe: Duration::from_secs(1),
             teardown: Duration::from_secs(1),
         }));
-        let mut bench = BenchRun::prepare(config, "panel").unwrap();
-        let name = bench.names()[0].clone();
-        let base = std::env::temp_dir().join(format!(
-            "frontend-core-bench-lines-{}-{}",
-            std::process::id(),
-            name
-        ));
+        let base =
+            std::env::temp_dir().join(format!("frontend-core-bench-lines-{}", std::process::id()));
         fs::create_dir_all(&base).unwrap();
-        let vault_path = base.join("vault");
-        let vault = Vault::create(&vault_path, "bench-wiring-test").unwrap();
         let mut core = OperatorSession::<()>::new(InstancePermit::SkipLock);
         core.set_spawn_workers(false);
+        let state_root = StateRoot::new(base.join("state"));
+        core.bind_local_state(LocalStateService::open_process(state_root));
+        let mut bench = BenchRun::prepare_in(&core, config, "panel", "bench-server").unwrap();
+        let name = bench.names()[0].clone();
+        let vault_path = base.join("vault");
+        let vault = Vault::create(&vault_path, "bench-wiring-test").unwrap();
         core.start(vault, empty_play());
         core.set_script_lines_for_test(vec![(name.clone(), "MEMAB_BANK_ROWS:1:65".into())]);
 
