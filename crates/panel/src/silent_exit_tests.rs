@@ -217,8 +217,11 @@ fn the_rail_cheats_are_disabled_with_no_focused_bot() {
 
 /// P-S3, P-S8: a focused bot is not enough: with no play session the TutSkip,
 /// Lumbridge and maxme buttons are disabled too, and all three work once a
-/// play session exists. TutSkip is drawn only for a focused bot, so this is
-/// the state in which it is drawn at all.
+/// play session exists. TutSkip is drawn only for a focused bot known to be in
+/// the tutorial, so this is the state in which it is drawn at all. Its click
+/// is the core's Skip tutorial: alice has no running slot, so the owner
+/// refuses the cheat, says so on the banner, saves nothing and keeps the
+/// button.
 #[test]
 fn the_rail_cheats_are_disabled_without_a_play_session_and_work_with_one() {
     let dir = TestDir::new("silent-exits-no-play");
@@ -238,9 +241,15 @@ fn the_rail_cheats_are_disabled_without_a_play_session_and_work_with_one() {
 
     rig.session.core.set_play(Some(empty_play()));
     assert!(rig.accepts("Panel"), "DebugPanel is always enabled");
-    // TutSkip persists its flag and so leaves the row: it goes before maxme.
     for label in ["Lumb", "TutSkip", "maxme"] {
         assert!(rig.accepts(label), "{label} works with a play session");
+        if label == "TutSkip" {
+            assert_eq!(
+                rig.session.error.as_deref(),
+                Some("Skip tutorial: bot is not running")
+            );
+            assert_eq!(rig.session.focused_tutorial_skipped(), Some(false));
+        }
     }
 }
 

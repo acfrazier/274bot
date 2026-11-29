@@ -282,14 +282,12 @@ pub enum OperatorCommand {
     /// form's save is still being written nothing closes: the Discard / Keep
     /// editing decision is staged (`Completed(Skipped(DecisionStaged))`).
     CloseProfileForm(FormClose),
-    /// Record that the member's profile skipped the tutorial: TutSkip's
-    /// durable half (`Session::mark_tutorial_skipped`,
-    /// `panel/src/session.rs:3513-3535`, a `save_profile` of
-    /// `tutorial_skipped` with no arm mirror). The TutSkip button
-    /// (`app.rs:2100-2104`) is two commands with separate reports:
-    /// [`Self::DebugCommand`] (`setvar tutorial 1000`) and this row; either
-    /// can fail without undoing the other.
-    MarkTutorialSkipped,
+    /// Skip the member's tutorial (panel `TutSkip`, TUI `Skip tutorial`;
+    /// `OperatorSession::skip_tutorial`): queue `setvar tutorial 1000` on
+    /// its slot, then save `tutorial_skipped` on its profile with no arm
+    /// mirror. One report: a cheat that cannot be queued refuses the member
+    /// and nothing is saved.
+    SkipTutorial,
     // --- rs2b0t profile import ---
     /// Edit the shared export path held by the importer
     /// (`ProfileImport::path_mut`; the panel path field and TUI overlay).
@@ -400,8 +398,7 @@ pub enum OperatorCommand {
     /// Local debug teleport (panel `Teleport`, TUI `t`; `Play::map_teleport`).
     Teleport,
     /// Send a confirmed debug command (panel `Send##debug-send`, the
-    /// Lumbridge and maxme buttons and TutSkip's network half;
-    /// `Play::cheat`).
+    /// Lumbridge and maxme buttons; `Play::cheat`).
     DebugCommand,
     /// Game input for the focused member: captured keys (panel `capture
     /// input`, `input_capture.rs`), a manual WASD step (TUI `w` modal;
@@ -783,7 +780,7 @@ impl OperatorCommand {
         Self::DiscardProfileEdits,
         Self::KeepEditing,
         Self::CloseProfileForm(FormClose::Form),
-        Self::MarkTutorialSkipped,
+        Self::SkipTutorial,
         Self::EditProfileImportPath,
         Self::PreviewProfileImport,
         Self::SetProfileImportPolicy(ConflictPolicy::Skip),
@@ -953,7 +950,11 @@ impl OperatorCommand {
     pub const fn capabilities(self) -> &'static [ProcessCapability] {
         match self {
             Self::Login | Self::RelogNow | Self::SwitchWorld(_) => SESSION_LOGIN,
-            Self::Logout | Self::Remove | Self::Teleport | Self::DebugCommand => NETWORK_EFFECT,
+            Self::Logout
+            | Self::Remove
+            | Self::Teleport
+            | Self::DebugCommand
+            | Self::SkipTutorial => NETWORK_EFFECT,
             Self::ScriptPaintInput | Self::GameInput => NETWORK_EFFECT,
             Self::SaveScriptSettings(CardKind::Native)
             | Self::ApplySettingsToMarked(CardKind::Native) => BACKGROUND_WORK,
@@ -1124,7 +1125,7 @@ impl OperatorCommand {
             | Self::AssignScript
             | Self::SaveScriptSettings(_)
             | Self::SetRaster(_)
-            | Self::MarkTutorialSkipped => Some(ActionKind::SaveProfile),
+            | Self::SkipTutorial => Some(ActionKind::SaveProfile),
             Self::DeleteProfile => Some(ActionKind::DeleteProfile),
             Self::ApplySettingsToMarked(_) => Some(ActionKind::SyncSettings),
             _ => None,
