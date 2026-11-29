@@ -709,6 +709,8 @@ def host_defaults(repo: Path) -> dict[str, str]:
     for key, value in os.environ.items():
         if re.fullmatch(r"ENGINE_[A-Z0-9]+_(DIR|GAME_PORT|HTTP_PORT)", key):
             defaults[key] = value
+    if not defaults.get("ENGINE_B_DIR") and defaults.get("ENGINE_A_DIR"):
+        defaults["ENGINE_B_DIR"] = defaults["ENGINE_A_DIR"]
     return defaults
 
 def require_isohome(cells: list[live_map.Cell]) -> None:
@@ -739,6 +741,8 @@ def require_configured_paths(cells: list[live_map.Cell]) -> None:
         ):
             continue
         value = os.environ.get(name)
+        if not value and name == "ENGINE_B_DIR":
+            value = os.environ.get("ENGINE_A_DIR")
         if not value:
             raise live_map.MapError(
                 f"{name} is required by the selected live cells; set it in your local lab.env"
@@ -771,9 +775,8 @@ def resolve_cells(config: dict, names: list[str]) -> list[live_map.Cell]:
 def bind_world_engine_dir(
     env: dict[str, str], cell_name: str, command: str, game_port: int, http_port: int
 ) -> None:
-    if env.get("WORLD_ENGINE_DIR"):
+    if env.get("WORLD_ENGINE_DIR") or not re.search(r"\$\{?WORLD_ENGINE_DIR\b", command):
         return
-    required = "${WORLD_ENGINE_DIR" in command or re.search(r"\$WORLD_ENGINE_DIR\b", command)
     endpoints = dict(_ENGINE_ENDPOINTS)
     for key in env:
         if re.fullmatch(r"ENGINE_[A-Z0-9]+_DIR", key):
@@ -783,28 +786,27 @@ def bind_world_engine_dir(
         if env.get(f"{name}_GAME_PORT", str(game)) == str(game_port)
         and env.get(f"{name}_HTTP_PORT", str(http)) == str(http_port)
     ]
+    configured = [name for name in matches if env.get(name)]
+    if configured:
+        matches = configured
     if len(matches) != 1:
-        if required:
-            detail = (
-                f"ambiguous engine directory mapping ({', '.join(matches)})"
-                if matches else "no engine directory mapping"
-            )
-            raise live_map.MapError(
-                f"{cell_name}: {detail} for endpoint {game_port}/{http_port}; "
-                "configure ENGINE_<name>_GAME_PORT and ENGINE_<name>_HTTP_PORT "
-                "with ENGINE_<name>_DIR, or set WORLD_ENGINE_DIR explicitly"
-            )
-        return
+        detail = (
+            f"ambiguous engine directory mapping ({', '.join(matches)})"
+            if matches else "no engine directory mapping"
+        )
+        raise live_map.MapError(
+            f"{cell_name}: {detail} for endpoint {game_port}/{http_port}; "
+            "configure ENGINE_<name>_GAME_PORT and ENGINE_<name>_HTTP_PORT "
+            "with ENGINE_<name>_DIR, or set WORLD_ENGINE_DIR explicitly"
+        )
     name = matches[0]
     value = env.get(name)
     if not value:
-        if required:
-            raise live_map.MapError(
-                f"{cell_name}: {name} is required for endpoint {game_port}/{http_port}; "
-                "configure it in your local environment or set WORLD_ENGINE_DIR explicitly"
-            )
-        return
-    if required and not Path(value).is_dir():
+        raise live_map.MapError(
+            f"{cell_name}: {name} is required for endpoint {game_port}/{http_port}; "
+            "configure it in your local environment or set WORLD_ENGINE_DIR explicitly"
+        )
+    if not Path(value).is_dir():
         raise live_map.MapError(
             f"{cell_name}: {name} must name an existing directory: {value}"
         )
@@ -843,10 +845,14 @@ def build_cell_env(
     env.pop("QUESTER_TICK_MS", None)
     env.pop("QUESTER_SPEED_RESTORE", None)
     resolved = dict(defaults) if defaults else {}
+    # Engine B's client-cache fallback must not count as endpoint configuration.
+    engine_b_default = resolved.pop("ENGINE_B_DIR", None)
     for key, value in resolved.items():
         if key not in env or not env[key]:
             env[key] = value
     bind_world_engine_dir(env, cell_name, command, game_port, http_port)
+    if not env.get("ENGINE_B_DIR") and engine_b_default:
+        env["ENGINE_B_DIR"] = engine_b_default
     if catalog_root is not None:
         env["CATALOG_ROOT"] = catalog_root
     env["BOT_LIVE_NAME_PREFIX"] = prefix
@@ -1981,6 +1987,95 @@ class RunCellsTests(unittest.TestCase):
                                 [expected, str(game_port), str(http_port)],
                             )
 
+    def test_non_world_engine_cells_leave_world_engine_dir_untouched(self) -> None:
+        cells = resolve_cells(live_map.load_map(), [
+            "host.receipt-377-cook-raster-live",
+            "nav.essence-follow",
+            "host.nav-arrival-live",
+            "host.quest-watch-seed-engine-q",
+            "host.npc-hop-engine-b",
+        ])
+        with tempfile.TemporaryDirectory() as temp:
+            for cell in cells:
+                for caller_value in (None, "", "/caller/engine"):
+                    for ports in ((44594, 1080), (50000, 50001)):
+                        with self.subTest(cell=cell.name, caller=caller_value, ports=ports):
+                            configured = {"ENGINE_A_DIR": temp, "ENGINE_Q_DIR": temp}
+                            if caller_value is not None:
+                                configured["WORLD_ENGINE_DIR"] = caller_value
+                            with unittest.mock.patch.dict(os.environ, configured, clear=True):
+                                env, _ = self.prerequisite_env(cell, *ports)
+                            if caller_value is None:
+                                self.assertNotIn("WORLD_ENGINE_DIR", env)
+                            else:
+                                self.assertEqual(env["WORLD_ENGINE_DIR"], caller_value)
+
+    def test_world_engine_shell_expansions_bind_the_selected_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            for expansion in (
+                "$WORLD_ENGINE_DIR", "${WORLD_ENGINE_DIR}", "${WORLD_ENGINE_DIR:?}",
+            ):
+                with self.subTest(expansion=expansion):
+                    cell = live_map.Cell("engine", f'printf "%s" "{expansion}"', "")
+                    with unittest.mock.patch.dict(
+                        os.environ, {"ENGINE_A_DIR": temp}, clear=True
+                    ):
+                        env, command = self.prerequisite_env(cell, 44594, 1080)
+                    expanded = subprocess.run(
+                        ["bash", "-c", command], env=env,
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(expanded.returncode, 0, expanded.stderr)
+                    self.assertEqual(expanded.stdout, temp)
+
+    def test_engine_b_client_fallback_does_not_configure_its_endpoint(self) -> None:
+        cell = resolve_cells(live_map.load_map(), ["host.npc-hop-engine-b"])[0]
+        prerequisite = self.prerequisite_cells()[0]
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            isohome = repo / "isohome"
+            isohome.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
+            isohome.chmod(0o700)
+            for engine_b in (None, ""):
+                with self.subTest(engine_b=engine_b):
+                    configured = {"ENGINE_A_DIR": temp, "ISOHOME": str(isohome)}
+                    if engine_b is not None:
+                        configured["ENGINE_B_DIR"] = engine_b
+                    with (
+                        unittest.mock.patch.dict(os.environ, configured, clear=True),
+                        unittest.mock.patch("sys.stdout", new_callable=io.StringIO) as stream,
+                    ):
+                        require_configured_paths([cell])
+                        defaults = host_defaults(repo)
+                        env, _ = self.prerequisite_env(cell, 44594, 1080, defaults)
+                        self.assertEqual(env["ENGINE_B_DIR"], temp)
+                        self.assertNotIn("WORLD_ENGINE_DIR", env)
+                        with self.assertRaisesRegex(
+                            live_map.MapError, "ENGINE_B_DIR is required.*45594/2080"
+                        ):
+                            self.prerequisite_env(prerequisite, 45594, 2080, defaults)
+                        evidence = repo / "not-created"
+                        result = main([
+                            "--repo", str(RUNNER_DIR.parents[1]),
+                            "--cells", cell.name, "--prefix", "abc",
+                            "--evidence", str(evidence), "--dry-run",
+                        ])
+                    self.assertEqual(result, 0)
+                    record = json.loads(stream.getvalue())
+                    self.assertEqual(record["cell"], cell.name)
+                    self.assertNotIn("WORLD_ENGINE_DIR", record["env"])
+                    self.assertFalse(evidence.exists())
+            engine_b_dir = repo / "engine-b"
+            engine_b_dir.mkdir()
+            with unittest.mock.patch.dict(
+                os.environ, {"ENGINE_A_DIR": temp, "ENGINE_B_DIR": str(engine_b_dir)},
+                clear=True,
+            ):
+                env, _ = self.prerequisite_env(
+                    prerequisite, 45594, 2080, host_defaults(repo)
+                )
+            self.assertEqual(env["WORLD_ENGINE_DIR"], str(engine_b_dir))
+
     def test_prerequisite_engine_directory_override_wins(self) -> None:
         for cell in self.prerequisite_cells():
             for game_port, http_port in ((44594, 1080), (44694, 1180), (47594, 3080), (50000, 50001)):
@@ -2042,6 +2137,38 @@ class RunCellsTests(unittest.TestCase):
             with unittest.mock.patch.dict(os.environ, configured, clear=True):
                 with self.assertRaisesRegex(live_map.MapError, "ambiguous.*50000/50001"):
                     self.prerequisite_env(cell, 50000, 50001)
+
+    def test_relocated_engine_can_claim_an_unconfigured_standard_endpoint(self) -> None:
+        cell = self.prerequisite_cells()[0]
+        with tempfile.TemporaryDirectory() as temp:
+            engine_a = Path(temp) / "engine-a"
+            engine_a.mkdir()
+            configured = {
+                "ENGINE_L_DIR": temp,
+                "ENGINE_L_GAME_PORT": "44594",
+                "ENGINE_L_HTTP_PORT": "1080",
+            }
+            for engine_a_settings in (
+                {},
+                {"ENGINE_A_DIR": ""},
+                {
+                    "ENGINE_A_DIR": str(engine_a),
+                    "ENGINE_A_GAME_PORT": "50000",
+                    "ENGINE_A_HTTP_PORT": "50001",
+                },
+            ):
+                with self.subTest(engine_a=engine_a_settings):
+                    with unittest.mock.patch.dict(
+                        os.environ, {**configured, **engine_a_settings}, clear=True
+                    ):
+                        env, _ = self.prerequisite_env(cell, 44594, 1080)
+                    self.assertEqual(env["WORLD_ENGINE_DIR"], temp)
+            configured["ENGINE_A_DIR"] = str(engine_a)
+            with unittest.mock.patch.dict(os.environ, configured, clear=True):
+                with self.assertRaisesRegex(
+                    live_map.MapError, "ambiguous.*ENGINE_A_DIR.*ENGINE_L_DIR.*44594/1080"
+                ):
+                    self.prerequisite_env(cell, 44594, 1080)
 
     def test_prerequisites_refuse_a_missing_configured_directory(self) -> None:
         cell = self.prerequisite_cells()[0]
@@ -2500,7 +2627,7 @@ class RunCellsTests(unittest.TestCase):
             self.assertEqual(defaults["ISOHOME"], str(isohome))
             self.assertEqual(defaults["ENGINE_A_DIR"], str(engine_a))
             self.assertEqual(defaults["ENGINE_Q_DIR"], str(engine_q))
-            self.assertNotIn("ENGINE_B_DIR", defaults)
+            self.assertEqual(defaults["ENGINE_B_DIR"], str(engine_a))
             self.assertEqual(defaults["NAV_SNAPSHOT_ROOT_289"], str(snapshot))
 
     def test_selected_live_cells_require_isohome_before_running(self) -> None:

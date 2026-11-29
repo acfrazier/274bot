@@ -31,26 +31,38 @@ python3 -B tools/live-map/live_map.py --self-test
 
 ## Engine directory binding
 
-The runner binds `WORLD_ENGINE_DIR` to the directory configured for the
-resolved game and HTTP ports. The standard endpoint pairs are:
+For cells whose commands read `WORLD_ENGINE_DIR` through a shell variable
+expansion, the runner binds it to the directory configured for the resolved
+game and HTTP ports. It leaves this variable untouched for other cells,
+including commands that assign `WORLD_ENGINE_DIR=${ENGINE_A_DIR:?}` or
+select their own revision-specific directory. The standard endpoint pairs are:
 
 | Environment variable | Game port | HTTP port |
 |---|---|---|
 | `ENGINE_A_DIR` | `44594` | `1080` |
 | `ENGINE_Q_DIR` | `44694` | `1180` |
-| `ENGINE_B_DIR` | `45594` | `2080` |
+| `ENGINE_B_DIR` (explicit) | `45594` | `2080` |
 | `ENGINE_L_DIR` | `47594` | `3080` |
 
 Use `--engine-game-port` and `--engine-http-port` to select a different
 endpoint for ordinary cells. Quest cells retain their existing Engine Q
 selection and explicit port rules. For a relocated or additional endpoint,
 configure `ENGINE_<name>_GAME_PORT`, `ENGINE_<name>_HTTP_PORT`, and
-`ENGINE_<name>_DIR` together in the caller's environment.
+`ENGINE_<name>_DIR` together in the caller's environment. A configured
+relocated engine can use a standard port pair if the standard engine has
+no configured directory or is relocated elsewhere. Two configured engines
+on the same active pair are ambiguous.
 
 A non-empty caller `WORLD_ENGINE_DIR` takes precedence. A cell that reads
 this variable fails with its name and endpoint if the selected directory
 is missing, invalid, or ambiguous. The runner never substitutes another
 engine's directory or the generic content-reading `ENGINE_DIR`.
+
+Cells that reference `${ENGINE_B_DIR:?}`, such as `host.npc-hop-engine-b`,
+can reuse a configured `ENGINE_A_DIR` when `ENGINE_B_DIR` is unset or empty.
+This client-cache fallback does not configure the `45594/2080` endpoint:
+binding `WORLD_ENGINE_DIR` for that endpoint requires an explicit caller
+`ENGINE_B_DIR` (or a caller `WORLD_ENGINE_DIR` override).
 
 Print one JSON record per selected cell without starting cells or creating
 evidence directories:
@@ -765,7 +777,7 @@ The caller must not replace the gather tile, Path, seeds file, or Engine L ports
 | `LIVE_EVIDENCE_DIR` | Use a fresh per-cell directory outside the throwaway HOME under the current task's evidence root. The no-route test creates its own timestamped subdirectory. |
 | `ENGINE_A_DIR` | Set from local `lab.env` to the read-only R289 Engine A client tree when selected cells need it. No host-specific default. |
 | `BOT_ENGINE_DIR` | Set to the caller-provided read-only Engine L R289 client tree when required; the Engine L runner accepts it as an override (`COMBAT-PREP-ESCAPE/r3/live.sh:5`). |
-| `ENGINE_B_DIR` | Optional caller-provided R289 client tree, not the Engine B service. When omitted, the runner reuses a configured `ENGINE_A_DIR` if available. |
+| `ENGINE_B_DIR` | R289 client tree. For cells referencing `${ENGINE_B_DIR:?}`, such as `host.npc-hop-engine-b`, the runner reuses a configured `ENGINE_A_DIR` when unset or empty. This fallback does not configure an endpoint: cells that read `WORLD_ENGINE_DIR` at `45594/2080` require an explicit caller `ENGINE_B_DIR` or `WORLD_ENGINE_DIR` override. Other cells receive no `WORLD_ENGINE_DIR` binding. |
 | `ENGINE_Q_DIR` | Set from local `lab.env` to the caller's Engine Q tree when selected cells need it. No host-specific default. |
 | `ENGINE_274_DIR` | The orchestrator supplies the 274 engine directory when it starts the 274 service. This value is not set in this map round. |
 | `NAV_PACK_289` | The v19 pack that `tools/local-data/build.py` writes, `target/local-data/nav/289/274bot.navpack` in the repository under test. `run_cells.py` uses it when the variable is unset. The stored v17 and v18 reference packs are refused by the current reader. Final-producer combined-pack cells use the qualified batch pack with its full hash in each receipt. See `STANDING-RULINGS.md:16`. |
