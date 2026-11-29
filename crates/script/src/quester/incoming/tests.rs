@@ -69,6 +69,7 @@ fn every_literal_receipt_step_id_exists_in_a_shipped_path() {
 
 #[test]
 fn unresolved_repeated_output_is_a_compile_error() {
+    crate::require_local_game_data_for_test!(ClientRevision::R377);
     let selected = api::game_data::for_revision(ClientRevision::R377).unwrap();
     let error = resolve_repeated_output(Some(("missing_receipt_output", 1)), &selected)
         .expect_err("an unresolved output must not silently become one repetition");

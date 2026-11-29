@@ -183,6 +183,9 @@ fn prepare(
 #[test]
 fn dialogue_reward_reserves_room_before_talking_and_settles_after_receipt() {
     for revision in [ClientRevision::R289, ClientRevision::R377] {
+        if !crate::native::has_local_game_data_for_test(revision) {
+            continue;
+        }
         let (mut script, mut snapshot) =
             fixture(revision, shipped_step(revision, "demon", "rovin-key"));
         let bones = script.selected.item_by_alias("bones").unwrap().id;
@@ -215,6 +218,7 @@ fn dialogue_reward_reserves_room_before_talking_and_settles_after_receipt() {
 #[test]
 fn protected_full_pack_parks_instead_of_repeating_reward_dialogue() {
     let revision = ClientRevision::R377;
+    crate::require_local_game_data_for_test!(revision);
     let (mut script, mut snapshot) =
         fixture(revision, shipped_step(revision, "demon", "rovin-key"));
     let logs = script.selected.item_by_alias("logs").unwrap().id;
@@ -236,6 +240,7 @@ fn protected_full_pack_parks_instead_of_repeating_reward_dialogue() {
 #[test]
 fn ground_take_prepares_one_slot_even_without_an_item_settle() {
     let revision = ClientRevision::R377;
+    crate::require_local_game_data_for_test!(revision);
     let mut step = shipped_step(revision, "demon", "take-palace-bucket");
     step.settle = PredicateDocument::All(vec![]);
     let (mut script, mut snapshot) = fixture(revision, step);
@@ -254,6 +259,7 @@ fn ground_take_prepares_one_slot_even_without_an_item_settle() {
 #[test]
 fn existing_stack_and_consumed_inputs_do_not_need_a_deposit() {
     let revision = ClientRevision::R377;
+    crate::require_local_game_data_for_test!(revision);
     for (kind, args, settle, inputs) in [
         (
             "talk",
@@ -322,6 +328,7 @@ fn existing_stack_and_consumed_inputs_do_not_need_a_deposit() {
 #[test]
 fn alternative_stage_settle_and_skipped_steps_do_not_force_banking() {
     let revision = ClientRevision::R377;
+    crate::require_local_game_data_for_test!(revision);
     let mut step = shipped_step(revision, "demon", "rovin-key");
     step.settle = PredicateDocument::Any(vec![
         fact("silverlight_key_2"),
@@ -356,6 +363,9 @@ fn nested_reward_fixture(revision: ClientRevision) -> (Quester, GameSnapshot) {
 #[test]
 fn root_acquire_frees_room_through_tick_then_completes_its_nested_reward() {
     for revision in [ClientRevision::R289, ClientRevision::R377] {
+        if !crate::native::has_local_game_data_for_test(revision) {
+            continue;
+        }
         let (script, mut snapshot) = nested_reward_fixture(revision);
         snapshot.seed_inventory(pack(&script, &["logs"; 28]), 28);
         let (deposits, logs) =
@@ -423,6 +433,9 @@ fn assert_protected_capacity_parks_through_tick(mut script: Quester, mut snapsho
 #[test]
 fn root_acquire_with_a_protected_full_pack_parks_through_tick_before_its_child() {
     for revision in [ClientRevision::R289, ClientRevision::R377] {
+        if !crate::native::has_local_game_data_for_test(revision) {
+            continue;
+        }
         let (script, snapshot) = nested_reward_fixture(revision);
         assert_protected_capacity_parks_through_tick(script, snapshot);
     }
@@ -431,6 +444,9 @@ fn root_acquire_with_a_protected_full_pack_parks_through_tick_before_its_child()
 #[test]
 fn root_talk_with_a_protected_full_pack_parks_through_tick_before_talking() {
     for revision in [ClientRevision::R289, ClientRevision::R377] {
+        if !crate::native::has_local_game_data_for_test(revision) {
+            continue;
+        }
         let (script, snapshot) = fixture(revision, shipped_step(revision, "demon", "rovin-key"));
         assert_protected_capacity_parks_through_tick(script, snapshot);
     }
@@ -439,6 +455,7 @@ fn root_talk_with_a_protected_full_pack_parks_through_tick_before_talking() {
 #[test]
 fn leela_stage_only_advice_reserves_her_possible_key_without_coin_credit() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     let document: PathDocument =
         serde_json::from_slice(include_bytes!("../../paths/289/prince.json")).unwrap();
     let step = document_step(&document, "key-leela-advice-or-replacement");
@@ -501,6 +518,9 @@ fn full_protected_pack_allows_complete_dialogue_exchanges() {
             vec!["dwellberries"],
         ),
     ] {
+        if !crate::native::has_local_game_data_for_test(revision) {
+            continue;
+        }
         let mut step = shipped_step(revision, "demon", "rovin-key");
         step.args = json!({"npc":npc});
         step.settle = fact(output);
@@ -528,6 +548,7 @@ fn full_protected_pack_allows_complete_dialogue_exchanges() {
 #[test]
 fn stage_only_completion_rewards_distinguish_the_hand_in_from_the_later_queue() {
     let revision = ClientRevision::R377;
+    crate::require_local_game_data_for_test!(revision);
     for (quest, id, input) in [
         ("sheep", "hand-in-enough", Some("ball_of_wool")),
         ("gobdip", "hand-brown", Some("goblin_armour")),
@@ -572,6 +593,7 @@ fn stage_only_completion_rewards_distinguish_the_hand_in_from_the_later_queue() 
 #[test]
 fn bulk_container_replacements_do_not_reserve_each_output_as_a_new_slot() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     let mut step = shipped_step(revision, "demon", "rovin-key");
     step.kind = "use_on".into();
     step.args = json!({"item":"bucket_empty","target":{"loc":"well"},"until":{"obj":"bucket_water","qty":4}});
@@ -603,6 +625,7 @@ fn bulk_container_replacements_do_not_reserve_each_output_as_a_new_slot() {
 #[test]
 fn dough_accounts_for_returned_containers_and_pre_delete_space_guard() {
     let revision = ClientRevision::R377;
+    crate::require_local_game_data_for_test!(revision);
     let mut step = shipped_step(revision, "demon", "rovin-key");
     step.kind = "use_on".into();
     step.args = json!({"item":"pot_flour","target":{"item":"bucket_water"},"product":"pastry_dough",
@@ -624,6 +647,7 @@ fn dough_accounts_for_returned_containers_and_pre_delete_space_guard() {
 fn automatic_recipe_reaches_its_in_place_child_with_a_full_protected_pack() {
     use super::super::compile::{CompiledItemKind, CompiledQuestItem};
     let revision = ClientRevision::R377;
+    crate::require_local_game_data_for_test!(revision);
     let root = shipped_step(revision, "demon", "rovin-key");
     let mut fill = shipped_step(revision, "demon", "fill-bucket");
     fill.skip_if = PredicateDocument::Any(vec![]);
@@ -669,6 +693,7 @@ fn automatic_recipe_reaches_its_in_place_child_with_a_full_protected_pack() {
 #[test]
 fn shipped_tool_recipes_replace_materials_not_the_retained_tool() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     for (kind, args, output, qty, inputs) in [
         (
             "use_on",
@@ -798,6 +823,7 @@ fn shipped_tool_recipes_replace_materials_not_the_retained_tool() {
 #[test]
 fn sinister_chest_reserves_the_whole_nine_herb_receipt_after_consuming_its_key() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     let mut step = shipped_step(revision, "demon", "rovin-key");
     step.kind = "use_on".into();
     step.args = json!({"item":"sinister_key","target":{"loc":"shuttwistedchest"}});
@@ -819,6 +845,7 @@ fn sinister_chest_reserves_the_whole_nine_herb_receipt_after_consuming_its_key()
 #[test]
 fn headless_arrow_guard_distinguishes_exact_inputs_from_excess_materials() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     for (feathers, fits) in [(4, true), (5, false)] {
         let mut step = shipped_step(revision, "demon", "rovin-key");
         step.kind = "use_on".into();
@@ -855,6 +882,7 @@ fn headless_arrow_guard_distinguishes_exact_inputs_from_excess_materials() {
 #[test]
 fn initial_biohazard_samples_preserve_the_engine_final_spare_slot() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     let samples = [
         "liquid_honey",
         "ethenea",
@@ -904,6 +932,7 @@ fn initial_biohazard_samples_preserve_the_engine_final_spare_slot() {
 #[test]
 fn wrapped_arrow_precheck_uses_the_arrow_stack_not_spare_cloths() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     for (arrows, cloths, expected) in [(1, 1, true), (1, 2, true), (2, 1, false), (2, 2, false)] {
         let mut step = shipped_step(revision, "demon", "rovin-key");
         step.kind = "use_on".into();
@@ -942,6 +971,7 @@ fn wrapped_arrow_precheck_uses_the_arrow_stack_not_spare_cloths() {
 #[test]
 fn stage_only_multi_item_dialogues_and_interactions_reserve_the_whole_receipt() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     for (quest, id, input, count, deficit) in [
         ("mcannon", "start-commander", None, 0, 6),
         ("sheepherder", "buy-protection", Some("coins"), 100, 1),
@@ -1007,6 +1037,7 @@ fn stage_only_multi_item_dialogues_and_interactions_reserve_the_whole_receipt() 
 #[test]
 fn shabim_reserves_the_early_dart_receipt_before_the_later_key_and_prototype_hand_in() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     for (plans, key, darts, fits) in [
         (false, true, false, false),
         (true, true, false, true),
@@ -1056,6 +1087,7 @@ fn shabim_reserves_the_early_dart_receipt_before_the_later_key_and_prototype_han
 #[test]
 fn monkey_skinning_reserves_the_bones_even_when_settle_only_names_the_skin() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     for (occupied, fits) in [(28, false), (27, true)] {
         let document: PathDocument =
             serde_json::from_slice(include_bytes!("../../paths/289/tbwt.json")).unwrap();
@@ -1085,6 +1117,7 @@ fn monkey_skinning_reserves_the_bones_even_when_settle_only_names_the_skin() {
 #[test]
 fn tenzing_map_reissue_cannot_borrow_slots_from_the_earlier_supply_hand_in() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     let document: PathDocument =
         serde_json::from_slice(include_bytes!("../../paths/289/death.json")).unwrap();
     let step = document_step(&document, "reclaim-map-tenzing");
@@ -1112,6 +1145,7 @@ fn tenzing_map_reissue_cannot_borrow_slots_from_the_earlier_supply_hand_in() {
 #[test]
 fn held_item_replacements_retain_the_tool_and_panning_reserves_its_possible_find() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     for (op, input, output, retained, fits) in [
         ("Identify", "unidentified_tarromin", "tarromin", None, true),
         ("Identify", "unidentified_ranarr", "ranarr_weed", None, true),
@@ -1168,6 +1202,7 @@ fn held_item_replacements_retain_the_tool_and_panning_reserves_its_possible_find
 #[test]
 fn dialogue_exchanges_credit_only_slots_freed_before_the_receipt() {
     let revision = ClientRevision::R289;
+    crate::require_local_game_data_for_test!(revision);
     for (npc, id, output, inputs, coins, fits) in [
         (
             "ned",
