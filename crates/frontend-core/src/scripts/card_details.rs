@@ -12,6 +12,7 @@ pub const DETAIL_VERSION: &str = "Version";
 pub const DETAIL_AUTHOR: &str = "Author";
 pub const DETAIL_API: &str = "API";
 pub const DETAIL_DECLARES: &str = "Declares";
+pub const DETAIL_VERIFIED: &str = "Verified";
 
 /// Labelled facts of one card. Declared capabilities are shown as
 /// information; no row carries a permission control.
@@ -58,6 +59,9 @@ impl CardDetails {
                     declared.join(", ")
                 },
             ));
+            if let Some(commit) = card.verified_commit() {
+                rows.push((DETAIL_VERIFIED, commit.to_string()));
+            }
         }
         #[cfg(feature = "luau")]
         if let Some(manifest) = card.luau_manifest() {

@@ -15,10 +15,13 @@
 mod card_status;
 #[cfg(feature = "js")]
 pub use card_status::CardStatus;
+/// Test seam: a thread-local verified catalog in place of the build's.
+#[cfg(all(feature = "js", any(test, feature = "test-support")))]
+pub use card_status::VerifiedCatalogOverride;
 mod card_details;
 pub use card_details::{
     CardDetails, DETAIL_API, DETAIL_AUTHOR, DETAIL_DECLARES, DETAIL_PATH, DETAIL_SOURCE,
-    DETAIL_VERSION,
+    DETAIL_VERIFIED, DETAIL_VERSION,
 };
 mod loadouts;
 #[cfg(feature = "luau")]
@@ -780,9 +783,21 @@ impl<'a> BrowseCard<'a> {
     }
 
     /// The shared selected-card details (source, path, version, author, API
-    /// family, declared capabilities).
+    /// family, declared capabilities, verified rs2b0t commit).
     pub fn details(self) -> CardDetails {
         CardDetails::of(self)
+    }
+
+    #[cfg(feature = "js")]
+    /// `rs2b0t <sha>`: the rs2b0t commit a verified catalog card was proven
+    /// at, when the release's verified catalog named one.
+    fn verified_commit(self) -> Option<std::sync::Arc<str>> {
+        match self.0 {
+            BrowseCardKind::Compiled(_) => None,
+            BrowseCardKind::Loaded(card, _) => card_status::verified_commit(card),
+            #[cfg(feature = "luau")]
+            BrowseCardKind::Luau(_) => None,
+        }
     }
 
     /// Whether the card matches the Browse filter `query`: every

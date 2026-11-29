@@ -52,6 +52,7 @@ GAME_DATA_ENV = (
 )
 FULL_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
+SHORT_COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
 NOTES_FOOTER = Path(__file__).resolve().parent / "notes-footer.md"
 SAFE_REMOTE = re.compile(r"^[A-Za-z0-9._/-]+$")
 SAFE_WINDOWS_REMOTE = re.compile(r"^[A-Za-z]:/[A-Za-z0-9._/-]+$")
@@ -362,6 +363,11 @@ def create_inputs_archive(game_data_roots, rs2b0t, snapshot_root, snapshot_versi
 
 
 def validate_verified_catalog(data):
+    """Return the `(sha256, picker name, rs2b0t commit or None)` rows.
+
+    A row is `<sha256>\\t<picker name>`, optionally followed by
+    `\\t<rs2b0t commit>` (7 to 40 lowercase hex digits).
+    """
     if not isinstance(data, bytes):
         raise ReleaseError("verified catalog must be bytes")
     if not data:
@@ -376,16 +382,21 @@ def validate_verified_catalog(data):
     previous_name = None
     for line in text[:-1].split("\n"):
         fields = line.split("\t")
-        if len(fields) != 2:
-            raise ReleaseError("verified catalog rows must be SHA-256<TAB>picker-name")
-        digest, name = fields
+        if len(fields) not in (2, 3):
+            raise ReleaseError(
+                "verified catalog rows must be SHA-256<TAB>picker-name[<TAB>rs2b0t-commit]"
+            )
+        digest, name = fields[:2]
+        commit = fields[2] if len(fields) == 3 else None
         if not SHA256.fullmatch(digest):
             raise ReleaseError(f"invalid verified catalog entry SHA-256: {digest!r}")
         if not name or any(character in name for character in "\r\n\t\x00"):
             raise ReleaseError("verified catalog contains an invalid picker name")
+        if commit is not None and not SHORT_COMMIT.fullmatch(commit):
+            raise ReleaseError(f"invalid verified catalog rs2b0t commit: {commit!r}")
         if previous_name is not None and name <= previous_name:
             raise ReleaseError("verified catalog picker names must be unique and sorted")
-        rows.append((digest, name))
+        rows.append((digest, name, commit))
         previous_name = name
     return rows
 
@@ -741,8 +752,13 @@ def exact_catalog_card(value):
 
 
 def derive_verified_catalog(qualification_path, nightly_path, repo, catalog_root,
-                            candidate_commit, revision):
-    """Return the immutable list and the source identity carried into the worker."""
+                            candidate_commit, revision, upstream_e2e_path=None):
+    """Return the immutable list and the source identity carried into the worker.
+
+    A script is verified when the qualification/nightly overlap or the
+    upstream rs2b0t e2e V8 oracle passed it, and neither source failed it.
+    Each row names the first 8 digits of the catalog checkout's commit.
+    """
     identity = catalog_source_identity(catalog_root)
     empty = (b"", identity)
     if (not identity["catalog_commit"] or not identity["catalog_sha256"]
@@ -755,10 +771,116 @@ def derive_verified_catalog(qualification_path, nightly_path, repo, catalog_root
         require_clean_checkout(catalog_root, identity["catalog_commit"], "catalog")
     except (OSError, ReleaseError):
         return empty
+    upstream = None
+    if upstream_e2e_path is not None:
+        upstream = upstream_e2e_outcome(
+            upstream_e2e_path, repo, catalog_root, candidate_commit,
+            identity["catalog_commit"],
+        )
+        if upstream is None:
+            return empty
+    if upstream is not None and qualification_path is None and nightly_path is None:
+        verified, failures = {}, set()
+    else:
+        legacy = qualification_nightly_outcome(
+            qualification_path, nightly_path, repo, catalog_root,
+            candidate_commit, revision, identity,
+        )
+        if legacy is None:
+            return empty
+        verified, failures = legacy
+    if upstream is not None:
+        upstream_passes, upstream_failures = upstream
+        failures = failures | upstream_failures
+        for name, digest in upstream_passes.items():
+            verified.setdefault(name, digest)
+    short_commit = identity["catalog_commit"][:8]
+    data = "".join(
+        f"{verified[name]}\t{name}\t{short_commit}\n"
+        for name in sorted(verified) if name not in failures
+    ).encode("utf-8")
+    validate_verified_catalog(data)
+    return data, identity
+
+
+def upstream_case_manifest(repo):
+    """Return `{case id: (family, eligibility)}` from the host commit's
+    `tools/live-map/upstream-cases.json`, or None when it is unreadable."""
+    manifest = read_json_object(Path(repo) / "tools/live-map/upstream-cases.json")
+    cases = manifest.get("cases") if manifest is not None else None
+    if not isinstance(cases, list):
+        return None
+    known = {}
+    for case in cases:
+        if (not isinstance(case, dict) or not isinstance(case.get("id"), str)
+                or case["id"] in known
+                or not isinstance(case.get("family"), str) or not case["family"]
+                or case.get("eligibility") not in ("adopted", "excluded")):
+            return None
+        known[case["id"]] = (case["family"], case["eligibility"])
+    return known
+
+
+def upstream_e2e_outcome(path, repo, catalog_root, candidate_commit, catalog_commit):
+    """Read the upstream rs2b0t e2e V8 oracle's `verdict.json`.
+
+    Return the `{picker name: entry SHA-256}` of every family for which every
+    adopted case in the host's upstream case manifest ran and passed and no
+    case failed, and the families with a failed case; or None when the
+    verdict does not bind to this host candidate, catalog checkout and case
+    manifest. A family that is not a catalog script entry verifies nothing.
+    """
+    verdict = read_json_object(path)
+    known = upstream_case_manifest(repo)
+    if verdict is None or known is None:
+        return None
+    tested = verdict.get("catalog_commit", verdict.get("abi_pin"))
+    results = verdict.get("results")
+    if (verdict.get("host_commit") != candidate_commit
+            or not isinstance(tested, str) or tested != catalog_commit
+            or not isinstance(results, list)):
+        return None
+    adopted_by_family = {}
+    for case_id, (family, eligibility) in known.items():
+        if eligibility == "adopted":
+            adopted_by_family.setdefault(family, set()).add(case_id)
+    case_ids = set()
+    passed = {}
+    failed = set()
+    for row in results:
+        if (not isinstance(row, dict) or not isinstance(row.get("id"), str)
+                or row["id"] in case_ids
+                or known.get(row["id"]) != (row.get("family"), row.get("eligibility"))
+                or row.get("verdict") not in ("PASS", "FAIL", "UNSUPPORTED")):
+            return None
+        case_ids.add(row["id"])
+        family = row["family"]
+        if row["eligibility"] == "adopted":
+            if row["verdict"] == "PASS":
+                passed.setdefault(family, set()).add(row["id"])
+            else:
+                failed.add(family)
+        elif row["verdict"] == "FAIL":
+            failed.add(family)
+    passes = {}
+    for family, case_ids_passed in passed.items():
+        if family in failed or case_ids_passed != adopted_by_family.get(family):
+            continue
+        digest = catalog_entry_sha256(catalog_root, family)
+        if digest is not None:
+            passes[family] = digest
+    return passes, failed
+
+
+def qualification_nightly_outcome(qualification_path, nightly_path, repo, catalog_root,
+                                  candidate_commit, revision, identity):
+    """Return the qualification/nightly overlap `{picker name: entry SHA-256}`
+    and every script either run failed; or None when the receipts do not bind
+    to this candidate and catalog source."""
     state = read_json_object(qualification_path)
     nightly = read_json_object(nightly_path)
     if state is None or nightly is None:
-        return empty
+        return None
 
     state_identity = state.get("identity")
     host = state_identity.get("host") if isinstance(state_identity, dict) else None
@@ -772,24 +894,24 @@ def derive_verified_catalog(qualification_path, nightly_path, repo, catalog_root
             or catalog.get("sha256") != identity["catalog_sha256"]
             or catalog.get("bytes") != identity["catalog_bytes"]
             or catalog.get("files") != identity["catalog_files"]):
-        return empty
+        return None
     manifest_path = Path(repo) / "crates/e2e/fixtures/native-suite/suite-manifest.json"
     try:
         manifest_bytes = manifest_path.read_bytes()
     except OSError:
-        return empty
+        return None
     if hashlib.sha256(manifest_bytes).hexdigest() != state_identity.get("manifest_sha256"):
-        return empty
+        return None
     try:
         manifest = json.loads(manifest_bytes)
     except (UnicodeDecodeError, json.JSONDecodeError):
-        return empty
+        return None
     if (not isinstance(manifest, dict) or manifest.get("schema_version") != 1
             or manifest.get("suite_id") != state.get("suite_id")):
-        return empty
+        return None
     manifest_cases = script_cases_from_manifest(manifest)
     if manifest_cases is None:
-        return empty
+        return None
     cases, scenarios = manifest_cases
 
     nightly_commit = nightly.get("commit_full")
@@ -802,7 +924,7 @@ def derive_verified_catalog(qualification_path, nightly_path, repo, catalog_root
             or nightly_catalog.get("clean") is not True
             or nightly_catalog.get("commit") != identity["catalog_commit"]
             or nightly_catalog.get("sha256") != identity["catalog_sha256"]):
-        return empty
+        return None
     short_catalog_commit = nightly.get("catalog_commit")
     short_candidate = nightly.get("commit")
     if (not isinstance(short_catalog_commit, str)
@@ -813,7 +935,7 @@ def derive_verified_catalog(qualification_path, nightly_path, repo, catalog_root
             or not 7 <= len(short_candidate) <= 40
             or not re.fullmatch(r"[0-9a-f]+", short_candidate)
             or not candidate_commit.startswith(short_candidate)):
-        return empty
+        return None
     script_case_ids = {
         case["id"] for rows in scenarios.values() for case in rows
     }
@@ -822,7 +944,7 @@ def derive_verified_catalog(qualification_path, nightly_path, repo, catalog_root
     attempts = state.get("attempts")
     if (not isinstance(selection, list) or any(not isinstance(item, str) for item in selection)
             or len(selection) != len(set(selection)) or not isinstance(attempts, dict)):
-        return empty
+        return None
     qualification_passes = {}
     qualification_failures = set()
     for case_id in selection:
@@ -843,10 +965,10 @@ def derive_verified_catalog(qualification_path, nightly_path, repo, catalog_root
                 and (not isinstance(steps, dict) or "panel" not in steps)):
             continue
         if not isinstance(rows, list):
-            return empty
+            return None
         for row in rows:
             if not isinstance(row, dict) or not isinstance(row.get("cell"), str):
-                return empty
+                return None
             nightly_rows.append((row, frontend))
 
     entry_sha_by_name = {}
@@ -901,11 +1023,7 @@ def derive_verified_catalog(qualification_path, nightly_path, repo, catalog_root
         if nightly_record is None or passed_scenarios.isdisjoint(nightly_record[1]):
             continue
         verified[name] = nightly_record[0]
-    data = "".join(
-        f"{verified[name]}\t{name}\n" for name in sorted(verified)
-    ).encode("utf-8")
-    validate_verified_catalog(data)
-    return data, identity
+    return verified, qualification_failures | nightly_failures
 
 
 def verified_catalog_record(data, identity):
@@ -1070,7 +1188,8 @@ def render_build_plan(args, commit, client_commit, version):
                 "verify the exact source archive SHA-256 receipt",
                 "extract into a fresh per-commit workspace",
                 "set both revisions' GAME_DATA roots and RS2B0T to the transported local inputs",
-                "derive the qualification/nightly overlap against the exact catalog source",
+                "derive the qualification/nightly overlap and upstream e2e oracle passes "
+                "against the exact catalog source",
                 "embed one verified-catalog.txt list into inputs.tar.gz for every worker",
                 "run python tools/local-data/build.py before the product build",
                 "set GIT_DIRTY=0 and BOT_NAV_BUILD=require",
@@ -1130,6 +1249,10 @@ def render_build_plan(args, commit, client_commit, version):
                 "nightly_summary": (
                     str(args.nightly_summary)
                     if getattr(args, "nightly_summary", None) else None
+                ),
+                "upstream_e2e_verdict": (
+                    str(args.upstream_e2e_verdict)
+                    if getattr(args, "upstream_e2e_verdict", None) else None
                 ),
                 "worker_environment": "BOT_VERIFIED_CATALOG",
                 "missing_or_invalid_evidence": "empty list; all catalog entries remain unverified",
@@ -1210,6 +1333,7 @@ def prepare_payload(args, repo, commit, client_commit, version):
         args.rs2b0t,
         commit,
         int(args.revision),
+        getattr(args, "upstream_e2e_verdict", None),
     )
     verified_record = verified_catalog_record(verified_catalog, catalog_identity)
     if prepared.exists():
@@ -2915,6 +3039,11 @@ def parser():
         "--nightly-summary",
         type=Path,
         help="nightly summary.json with source-bound catalog cell receipts",
+    )
+    build.add_argument(
+        "--upstream-e2e-verdict",
+        type=Path,
+        help="upstream rs2b0t e2e V8 oracle verdict.json run against the --rs2b0t checkout",
     )
     build.add_argument("--revision", choices=("274", "289", "377"), default="289")
     build.add_argument("--jobs", type=int, default=4)

@@ -2164,7 +2164,7 @@ class VerifiedCatalogTests(unittest.TestCase):
 
     def make_receipts(self, root, *, candidate_commit=None, revision=289,
                       qualification_status="passed", nightly_result="PASS",
-                      source_bound=True):
+                      source_bound=True, extra_scripts=()):
         candidate_commit = candidate_commit or self.HOST_COMMIT
         repo = root / "source"
         manifest_path = repo / "crates/e2e/fixtures/native-suite/suite-manifest.json"
@@ -2202,6 +2202,16 @@ class VerifiedCatalogTests(unittest.TestCase):
             f"  create: () => new {self.SCRIPT_KEY}(),\n"
             "});\n"
         )
+        extra_shas = {}
+        for name in extra_scripts:
+            extra_bytes = f"export const {name.lower()} = true;\n".encode()
+            (scripts / name).mkdir()
+            (scripts / name / f"{name}.ts").write_bytes(extra_bytes)
+            extra_shas[name] = hashlib.sha256(extra_bytes).hexdigest()
+            index += (
+                f"import {name} from './{name}/{name}.js';\n"
+                f"ScriptRegistry.register({{ name: '{name}', create: () => new {name}() }});\n"
+            )
         (scripts / "index.ts").write_text(index)
         subprocess.run(["git", "init", "-q", str(catalog)], check=True)
         subprocess.run(["git", "-C", str(catalog), "add", "."], check=True)
@@ -2343,6 +2353,7 @@ class VerifiedCatalogTests(unittest.TestCase):
             "catalog_sha": catalog_sha,
             "catalog_commit": catalog_commit,
             "entry_sha": entry_sha,
+            "extra_shas": extra_shas,
             "manifest": manifest_path,
             "nightly": nightly_path,
             "qualification": qualification_path,
@@ -2364,7 +2375,9 @@ class VerifiedCatalogTests(unittest.TestCase):
                 fixture["revision"],
             )[0]
 
-            expected = f"{fixture['entry_sha']}\t{self.CARD_NAME}\n".encode("utf-8")
+            expected = (
+                f"{fixture['entry_sha']}\t{self.CARD_NAME}\t{fixture['catalog_commit'][:8]}\n"
+            ).encode("utf-8")
             self.assertEqual(verified, expected)
             game_data = {}
             for revision in ("274", "289"):
@@ -2433,7 +2446,11 @@ class VerifiedCatalogTests(unittest.TestCase):
                 fixture["catalog"], fixture["candidate_commit"], fixture["revision"],
             )
 
-            self.assertEqual(verified, f"{fixture['entry_sha']}\t{self.CARD_NAME}\n".encode())
+            self.assertEqual(
+                verified,
+                f"{fixture['entry_sha']}\t{self.CARD_NAME}\t{fixture['catalog_commit'][:8]}\n"
+                .encode(),
+            )
 
     def test_nightly_card_sha256_must_match_source_entry(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -2516,6 +2533,222 @@ class VerifiedCatalogTests(unittest.TestCase):
                     )
 
                     self.assertEqual(verified, b"")
+
+    @staticmethod
+    def upstream_case(case_id, family, verdict="PASS", eligibility="adopted"):
+        return {
+            "id": case_id,
+            "path": f"e2e/{case_id}.ts",
+            "family": family,
+            "eligibility": eligibility,
+            "gate_class": "non-gating",
+            "verdict": verdict,
+            "reason": "",
+        }
+
+    def write_upstream_verdict(self, root, fixture, rows, *, manifest=None, **overrides):
+        """Write the verdict and the host's upstream case manifest; the
+        manifest lists exactly `rows` unless `manifest` names its cases."""
+        cases = [
+            {"id": case["id"], "family": case["family"], "eligibility": case["eligibility"]}
+            for case in (rows if manifest is None else manifest)
+        ]
+        manifest_path = fixture["repo"] / "tools/live-map/upstream-cases.json"
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text(json.dumps({"pin": "2" * 40, "cases": cases}))
+        verdict = {
+            "pin": "2" * 40,
+            "abi_pin": fixture["catalog_commit"],
+            "catalog_commit": fixture["catalog_commit"],
+            "host_commit": fixture["candidate_commit"],
+            "results": rows,
+            **overrides,
+        }
+        verdict = {key: value for key, value in verdict.items() if value is not None}
+        path = root / "upstream" / "verdict.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(verdict))
+        return path
+
+    def derive_with_upstream(self, fixture, upstream, *, legacy=True):
+        return release.derive_verified_catalog(
+            fixture["qualification"] if legacy else None,
+            fixture["nightly"] if legacy else None,
+            fixture["repo"],
+            fixture["catalog"],
+            fixture["candidate_commit"],
+            fixture["revision"],
+            upstream_e2e_path=upstream,
+        )[0]
+
+    def test_upstream_e2e_pass_verifies_catalog_script_families_only(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture = self.make_receipts(root, extra_scripts=("Woodcutter",))
+            upstream = self.write_upstream_verdict(root, fixture, [
+                self.upstream_case("woodcutter-oak-live", "Woodcutter"),
+                self.upstream_case("woodcutter-willow-live", "Woodcutter"),
+                self.upstream_case("jive-kq-live", "Jive"),
+                self.upstream_case("random-events-live", "RandomEvents"),
+                self.upstream_case("nav-gate-live", "nav", "UNSUPPORTED", "excluded"),
+            ])
+
+            verified = self.derive_with_upstream(fixture, upstream, legacy=False)
+
+            self.assertEqual(
+                verified,
+                f"{fixture['extra_shas']['Woodcutter']}\tWoodcutter\t"
+                f"{fixture['catalog_commit'][:8]}\n".encode(),
+            )
+
+    def test_upstream_e2e_passes_join_the_qualification_overlap(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture = self.make_receipts(root, extra_scripts=("Woodcutter",))
+            upstream = self.write_upstream_verdict(root, fixture, [
+                self.upstream_case("woodcutter-oak-live", "Woodcutter"),
+                self.upstream_case("aio-teleport-gate-live", self.CARD_NAME,
+                                   "UNSUPPORTED", "excluded"),
+            ])
+
+            verified = self.derive_with_upstream(fixture, upstream)
+
+            short = fixture["catalog_commit"][:8]
+            self.assertEqual(
+                verified,
+                (f"{fixture['entry_sha']}\t{self.CARD_NAME}\t{short}\n"
+                 f"{fixture['extra_shas']['Woodcutter']}\tWoodcutter\t{short}\n").encode(),
+            )
+            self.assertEqual(len(release.validate_verified_catalog(verified)), 2)
+
+    def test_any_upstream_e2e_failure_excludes_the_family_from_both_sources(self):
+        failing = {
+            "adopted case failed": [self.upstream_case("aio-live", self.CARD_NAME, "FAIL")],
+            "adopted case unsupported": [
+                self.upstream_case("aio-live", self.CARD_NAME, "UNSUPPORTED"),
+            ],
+            "one of two adopted cases failed": [
+                self.upstream_case("aio-live", self.CARD_NAME),
+                self.upstream_case("aio-bank-live", self.CARD_NAME, "FAIL"),
+            ],
+            "excluded case failed": [
+                self.upstream_case("aio-live", self.CARD_NAME),
+                self.upstream_case("aio-gate-live", self.CARD_NAME, "FAIL", "excluded"),
+            ],
+        }
+        for label, results in failing.items():
+            with self.subTest(label):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    fixture = self.make_receipts(root)
+                    upstream = self.write_upstream_verdict(root, fixture, results)
+
+                    self.assertEqual(self.derive_with_upstream(fixture, upstream), b"")
+
+    def test_upstream_e2e_verdict_must_bind_to_candidate_and_catalog_checkout(self):
+        cases = {
+            "host commit": {"host_commit": "d" * 40},
+            "catalog commit": {"catalog_commit": "e" * 40},
+            "pinned abi commit": {"catalog_commit": None, "abi_pin": "e" * 40},
+            "malformed results": {"results": [{"id": "woodcutter-oak-live"}]},
+        }
+        for label, overrides in cases.items():
+            with self.subTest(label):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    fixture = self.make_receipts(root, extra_scripts=("Woodcutter",))
+                    upstream = self.write_upstream_verdict(root, fixture, [
+                        self.upstream_case("woodcutter-oak-live", "Woodcutter"),
+                    ], **overrides)
+
+                    # Unbound upstream evidence leaves every entry unverified.
+                    self.assertEqual(self.derive_with_upstream(fixture, upstream), b"")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture = self.make_receipts(root, extra_scripts=("Woodcutter",))
+            upstream = self.write_upstream_verdict(root, fixture, [
+                self.upstream_case("woodcutter-oak-live", "Woodcutter"),
+            ], catalog_commit=None)
+
+            # A pinned verdict without catalog_commit binds through abi_pin.
+            self.assertIn(
+                b"\tWoodcutter\t", self.derive_with_upstream(fixture, upstream, legacy=False)
+            )
+
+    def test_upstream_e2e_partial_run_does_not_verify_the_family(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture = self.make_receipts(root, extra_scripts=("HillGiant",))
+            first = self.upstream_case("hill-giant-bones-live", "HillGiant")
+            second = self.upstream_case("hill-giant-bank-live", "HillGiant")
+            upstream = self.write_upstream_verdict(
+                root, fixture, [first], manifest=[first, second]
+            )
+
+            # Only 1 of HillGiant's 2 adopted cases ran (UEP_CASES subset).
+            self.assertEqual(self.derive_with_upstream(fixture, upstream, legacy=False), b"")
+
+            upstream = self.write_upstream_verdict(
+                root, fixture, [first, second], manifest=[first, second]
+            )
+            self.assertEqual(
+                self.derive_with_upstream(fixture, upstream, legacy=False),
+                f"{fixture['extra_shas']['HillGiant']}\tHillGiant\t"
+                f"{fixture['catalog_commit'][:8]}\n".encode(),
+            )
+
+    def test_upstream_e2e_case_outside_the_manifest_does_not_verify(self):
+        woodcutter = self.upstream_case("woodcutter-oak-live", "Woodcutter")
+        manifests = {
+            "unknown case id": [self.upstream_case("woodcutter-willow-live", "Woodcutter")],
+            "mismatched family": [self.upstream_case("woodcutter-oak-live", "Fisher")],
+            "mismatched eligibility": [
+                self.upstream_case("woodcutter-oak-live", "Woodcutter", eligibility="excluded"),
+            ],
+        }
+        for label, manifest in manifests.items():
+            with self.subTest(label):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    fixture = self.make_receipts(root, extra_scripts=("Woodcutter",))
+                    upstream = self.write_upstream_verdict(
+                        root, fixture, [woodcutter], manifest=manifest
+                    )
+
+                    self.assertEqual(self.derive_with_upstream(fixture, upstream), b"")
+
+    def test_build_accepts_an_upstream_e2e_verdict(self):
+        args = release.parser().parse_args([
+            "build", "--commit", self.HOST_COMMIT, "--platform", "macos",
+            "--upstream-e2e-verdict", "evidence/verdict.json",
+        ])
+        self.assertEqual(args.upstream_e2e_verdict, Path("evidence/verdict.json"))
+
+    def test_verified_catalog_accepts_two_and_three_column_rows(self):
+        sha = "a" * 64
+        rows = release.validate_verified_catalog(
+            f"{sha}\tAlpha\n{sha}\tBravo\tae56ccc\n{sha}\tCharlie\t{'b' * 40}\n".encode()
+        )
+        self.assertEqual(rows, [
+            (sha, "Alpha", None),
+            (sha, "Bravo", "ae56ccc"),
+            (sha, "Charlie", "b" * 40),
+        ])
+        for row in (
+            f"{sha}\tAlpha\t\n",
+            f"{sha}\tAlpha\tae56cc\n",
+            f"{sha}\tAlpha\t{'b' * 41}\n",
+            f"{sha}\tAlpha\tAE56CCC9\n",
+            f"{sha}\tAlpha\tae56cczz\n",
+            f"{sha}\tAlpha\tae56ccc9\textra\n",
+            f"{sha}\t\tae56ccc9\n",
+        ):
+            with self.subTest(row=row):
+                with self.assertRaises(release.ReleaseError):
+                    release.validate_verified_catalog(row.encode())
+
+
 class Revision377BundlingTests(unittest.TestCase):
     def test_inputs_archive_bundles_377_alongside_274_and_289(self):
         with tempfile.TemporaryDirectory() as temporary:
