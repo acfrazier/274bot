@@ -348,3 +348,31 @@ fn pack_proven_unreachable_target_is_refused_with_no_path() {
         Some(RouteError::NoPath)
     );
 }
+
+#[path = "../examples/router_timing/timing.rs"]
+mod timing;
+
+#[test]
+fn timing_gate_ignores_one_batch_outlier_but_rejects_sustained_slowdown() {
+    let isolated = timing::summarize(&[vec![1.0; 11], vec![2.0; 11], vec![100.0; 11]]);
+    assert_eq!(isolated.median_ms, 2.0);
+    assert_eq!(isolated.p95_ms, 2.0);
+    assert_eq!(isolated.max_ms, 100.0);
+    assert!(isolated.within(2.0));
+    let sustained = timing::summarize(&[vec![1.0; 11], vec![3.0; 11], vec![4.0; 11]]);
+    assert!(!sustained.within(2.0));
+}
+
+#[test]
+fn timing_gate_keeps_tail_latency_and_rejects_invalid_ceilings() {
+    let batch: Vec<_> = (1..=20).map(f64::from).collect();
+    let summary = timing::summarize(&[batch.clone(), batch.clone(), batch]);
+    assert_eq!(summary.median_ms, 10.0);
+    assert_eq!(summary.p95_ms, 19.0);
+    assert_eq!(summary.max_ms, 20.0);
+    assert!(!summary.within(18.0));
+    for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(timing::parse_ceiling(&invalid.to_string()).is_err());
+    }
+    assert_eq!(timing::parse_ceiling("0.001"), Ok(0.001));
+}
