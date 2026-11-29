@@ -74,9 +74,21 @@
       "required": ["reference_id", "reference_kind", "storage_identity", "product", "engine", "build"],
       "properties": {
         "build": { "$ref": "#/$defs/buildIdentity" },
-        "reference_id": { "const": "REF-LX-2C4G" },
+        "reference_id": { "enum": ["REF-LX-2C4G", "REF-GPU-4C8G", "REF-MAC", "REF-MAC-VM-2C8G"] },
         "reference_kind": { "const": "REFERENCE" },
         "storage_identity": { "allOf": [{ "$ref": "#/$defs/nonEmptyString" }, { "not": { "const": "LX-CG38-v1" } }] },
+        "headed": {
+          "type": "object",
+          "required": ["os_build", "gpu", "driver", "backend", "display_id", "hypervisor"],
+          "properties": {
+            "os_build": { "$ref": "#/$defs/nonEmptyString" },
+            "gpu": { "$ref": "#/$defs/nonEmptyString" },
+            "driver": { "$ref": "#/$defs/nonEmptyString" },
+            "backend": { "$ref": "#/$defs/nonEmptyString" },
+            "display_id": { "$ref": "#/$defs/nonEmptyString" },
+            "hypervisor": { "$ref": "#/$defs/nonEmptyString" }
+          }
+        },
         "product": {
           "type": "object",
           "required": ["host_id", "physical_host_id", "pid", "cgroup"],
@@ -124,12 +136,12 @@
     },
     "kernelLimits": {
       "type": "object",
-      "required": ["online_cpus", "proc_cpuinfo_count", "nproc", "affinity_cpus", "physical_memory_bytes", "mem_total_bytes", "kernel_reserved_bytes", "swap_total_bytes", "runtime_parallelism"],
+      "required": ["online_cpus", "proc_cpuinfo_count", "nproc", "physical_memory_bytes", "mem_total_bytes", "kernel_reserved_bytes", "swap_total_bytes", "runtime_parallelism"],
       "properties": {
         "online_cpus": { "$ref": "#/$defs/integerArray" },
         "proc_cpuinfo_count": { "$ref": "#/$defs/nonNegativeInteger" },
         "nproc": { "$ref": "#/$defs/nonNegativeInteger" },
-        "affinity_cpus": { "$ref": "#/$defs/integerArray" },
+        "affinity_cpus": { "anyOf": [{ "$ref": "#/$defs/integerArray" }, { "type": "null" }] },
         "physical_memory_bytes": { "$ref": "#/$defs/positiveInteger" },
         "mem_total_bytes": { "$ref": "#/$defs/positiveInteger" },
         "kernel_reserved_bytes": { "$ref": "#/$defs/nonNegativeInteger" },
@@ -137,6 +149,15 @@
         "runtime_parallelism": { "$ref": "#/$defs/runtimeParallelism" }
       },
       "additionalProperties": true
+    },
+    "linuxKernelLimits": {
+      "allOf": [
+        { "$ref": "#/$defs/kernelLimits" },
+        {
+          "required": ["affinity_cpus"],
+          "properties": { "affinity_cpus": { "$ref": "#/$defs/integerArray" } }
+        }
+      ]
     },
     "cgroupAncestor": {
       "type": "object",
@@ -201,7 +222,7 @@
       "required": ["observed_monotonic_ns", "kernel", "product_cgroup"],
       "properties": {
         "observed_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger" },
-        "kernel": { "$ref": "#/$defs/kernelLimits" },
+        "kernel": { "$ref": "#/$defs/linuxKernelLimits" },
         "product_cgroup": { "$ref": "#/$defs/productCgroup" }
       }
     },
@@ -211,10 +232,30 @@
       "properties": {
         "observed_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger", "description": "Before observation starts." },
         "during": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/limitSnapshot" } },
-        "kernel": { "$ref": "#/$defs/kernelLimits" },
+        "kernel": { "$ref": "#/$defs/linuxKernelLimits" },
         "product_cgroup": { "$ref": "#/$defs/productCgroup" }
       },
       "additionalProperties": true
+    },
+    "macLimitSnapshot": {
+      "type": "object",
+      "required": ["observed_monotonic_ns", "kernel", "platform"],
+      "properties": {
+        "observed_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+        "kernel": { "$ref": "#/$defs/kernelLimits" },
+        "platform": { "const": "macos" }
+      }
+    },
+    "macEffectiveLimits": {
+      "allOf": [
+        { "$ref": "#/$defs/macLimitSnapshot" },
+        {
+          "required": ["during"],
+          "properties": {
+            "during": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/macLimitSnapshot" } }
+          }
+        }
+      ]
     },
     "fileRoot": {
       "type": "object",
@@ -436,6 +477,9 @@
       "required": ["schema", "tick_order_errors", "duplicate_ticks", "missing_consumed_ticks", "max_ingest_lag_ticks", "halves", "bots"],
       "properties": {
         "schema": { "const": "274bot-w-observation-v1" },
+        "window_start_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+        "window_end_ns": { "$ref": "#/$defs/positiveInteger" },
+        "clock_id": { "$ref": "#/$defs/nonEmptyString" },
         "tick_order_errors": { "$ref": "#/$defs/nonNegativeInteger" },
         "duplicate_ticks": { "$ref": "#/$defs/nonNegativeInteger" },
         "missing_consumed_ticks": { "$ref": "#/$defs/nonNegativeInteger" },
@@ -471,6 +515,133 @@
       },
       "additionalProperties": true
     },
+    "position": {
+      "type": "array", "minItems": 3, "maxItems": 3,
+      "items": { "$ref": "#/$defs/nonNegativeInteger" }
+    },
+    "frameImage": {
+      "type": "object",
+      "required": ["account", "sequence", "produced_ns", "camera_sequence", "yaw", "pitch", "player_position", "content_witness"],
+      "properties": {
+        "account": { "$ref": "#/$defs/nonEmptyString" },
+        "sequence": { "$ref": "#/$defs/positiveInteger" },
+        "produced_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+        "camera_sequence": { "$ref": "#/$defs/nonNegativeInteger" },
+        "yaw": { "type": "integer", "minimum": 0, "maximum": 2047 },
+        "pitch": { "$ref": "#/$defs/nonNegativeInteger" },
+        "player_position": { "$ref": "#/$defs/position" },
+        "content_witness": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "cameraChange": {
+      "type": "object",
+      "required": ["account", "requested_ns", "accepted_ns", "sequence", "old_yaw", "new_yaw", "old_pitch", "new_pitch", "old_player_position", "new_player_position"],
+      "properties": {
+        "account": { "$ref": "#/$defs/nonEmptyString" },
+        "requested_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+        "accepted_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+        "sequence": { "$ref": "#/$defs/positiveInteger" },
+        "old_yaw": { "type": "integer", "minimum": 0, "maximum": 2047 },
+        "new_yaw": { "type": "integer", "minimum": 0, "maximum": 2047 },
+        "old_pitch": { "$ref": "#/$defs/nonNegativeInteger" },
+        "new_pitch": { "$ref": "#/$defs/nonNegativeInteger" },
+        "old_player_position": { "$ref": "#/$defs/position" },
+        "new_player_position": { "$ref": "#/$defs/position" }
+      }
+    },
+    "callbackHistogram": {
+      "type": "array", "minItems": 251, "maxItems": 251,
+      "items": { "$ref": "#/$defs/nonNegativeInteger" }
+    },
+    "frameCallbacks": {
+      "type": "object",
+      "required": ["all_callback_ms", "presenting_callback_ms", "nonpresenting_callback_count", "callback_gap_max_ns"],
+      "properties": {
+        "all_callback_ms": { "$ref": "#/$defs/callbackHistogram" },
+        "presenting_callback_ms": { "$ref": "#/$defs/callbackHistogram" },
+        "nonpresenting_callback_count": { "$ref": "#/$defs/nonNegativeInteger" },
+        "callback_gap_max_ns": { "$ref": "#/$defs/nonNegativeInteger" }
+      }
+    },
+    "frameRefresh": {
+      "type": "object",
+      "required": ["clock_id", "median_presentation_interval_ns", "mode_query_interval_ns", "mode_query_source", "presentation_source", "presentation_timestamps_ns"],
+      "properties": {
+        "clock_id": { "$ref": "#/$defs/nonEmptyString" },
+        "median_presentation_interval_ns": { "$ref": "#/$defs/nonNegativeNumber" },
+        "mode_query_interval_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+        "mode_query_source": { "$ref": "#/$defs/nonEmptyString" },
+        "presentation_source": { "$ref": "#/$defs/nonEmptyString" },
+        "presentation_timestamps_ns": {
+          "type": "array", "minItems": 2,
+          "items": { "$ref": "#/$defs/nonNegativeInteger" }
+        }
+      }
+    },
+    "frameManifest": {
+      "type": "object",
+      "required": ["geometry", "scale", "backend", "display_id", "layout_id", "render_policy", "visible", "occluded", "production_source", "presentation_source", "camera_source", "witness_method", "witness_region"],
+      "properties": {
+        "geometry": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/positiveInteger" } },
+        "scale": { "type": "number", "exclusiveMinimum": 0 },
+        "backend": { "$ref": "#/$defs/nonEmptyString" },
+        "display_id": { "$ref": "#/$defs/nonEmptyString" },
+        "layout_id": { "$ref": "#/$defs/nonEmptyString" },
+        "render_policy": { "$ref": "#/$defs/nonEmptyString" },
+        "visible": { "type": "boolean" },
+        "occluded": { "type": "boolean" },
+        "production_source": { "$ref": "#/$defs/nonEmptyString" },
+        "presentation_source": { "$ref": "#/$defs/nonEmptyString" },
+        "camera_source": { "$ref": "#/$defs/nonEmptyString" },
+        "witness_method": { "const": "rendered-pixel-sha256" },
+        "witness_region": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "$ref": "#/$defs/nonNegativeInteger" } }
+      }
+    },
+    "frameObservation": {
+      "type": "object",
+      "required": ["schema", "lane", "n", "clock_id", "production_clock_id", "camera_clock_id", "presentation_clock_id", "window_start_ns", "window_end_ns", "warmup_started_ns", "bots", "selected_account", "manifest", "pre_window_deliveries", "presentations", "camera_changes"],
+      "properties": {
+        "schema": { "const": "274bot-f-observation-v1" },
+        "lane": { "enum": ["F-selected", "F-rotating"] },
+        "n": { "const": 10 },
+        "clock_id": { "$ref": "#/$defs/nonEmptyString" },
+        "production_clock_id": { "$ref": "#/$defs/nonEmptyString" },
+        "camera_clock_id": { "$ref": "#/$defs/nonEmptyString" },
+        "presentation_clock_id": { "$ref": "#/$defs/nonEmptyString" },
+        "window_start_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+        "window_end_ns": { "$ref": "#/$defs/positiveInteger" },
+        "warmup_started_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+        "selected_account": { "$ref": "#/$defs/nonEmptyString" },
+        "manifest": { "$ref": "#/$defs/frameManifest" },
+        "bots": {
+          "type": "array", "minItems": 10, "maxItems": 10,
+          "items": {
+            "type": "object", "required": ["account", "ready"],
+            "properties": { "account": { "$ref": "#/$defs/nonEmptyString" }, "ready": { "type": "boolean" } }
+          }
+        },
+        "pre_window_deliveries": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "required": ["presented_ns", "image"],
+            "properties": { "presented_ns": { "$ref": "#/$defs/nonNegativeInteger" }, "image": { "$ref": "#/$defs/frameImage" } }
+          }
+        },
+        "presentations": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["presented_ns", "images"],
+            "properties": {
+              "presented_ns": { "$ref": "#/$defs/nonNegativeInteger" },
+              "images": { "type": "array", "items": { "$ref": "#/$defs/frameImage" } }
+            }
+          }
+        },
+        "camera_changes": { "type": "array", "items": { "$ref": "#/$defs/cameraChange" } },
+        "callbacks": { "$ref": "#/$defs/frameCallbacks" },
+        "refresh": { "$ref": "#/$defs/frameRefresh" }
+      }
+    },
     "repeat": {
       "type": "object",
       "required": ["schema", "release", "repeat_index", "started_monotonic_ns", "finished_monotonic_ns", "budget_id", "n", "identity", "effective_limits", "storage", "cost"],
@@ -480,13 +651,13 @@
         "repeat_index": { "type": "integer", "minimum": 1, "maximum": 3 },
         "started_monotonic_ns": { "$ref": "#/$defs/nonNegativeInteger" },
         "finished_monotonic_ns": { "$ref": "#/$defs/positiveInteger" },
-        "budget_id": { "enum": ["B-MEM-IDLE", "B-MEM-WORK", "B-START-WARM", "B-START-COLD", "B-CPU-WORK"] },
+        "budget_id": { "enum": ["B-MEM-IDLE", "B-MEM-WORK", "B-START-WARM", "B-START-COLD", "B-CPU-WORK", "B-FRAME", "B-CPU-HEADED"] },
         "n": { "$ref": "#/$defs/positiveInteger" },
         "identity": { "$ref": "#/$defs/identity" },
-        "effective_limits": { "$ref": "#/$defs/effectiveLimits" },
         "storage": { "$ref": "#/$defs/storage" },
         "cost": {
           "anyOf": [
+            { "type": "object", "maxProperties": 0 },
             {
               "type": "object",
               "required": ["process_rss_median_bytes", "process_rss_peak_bytes", "memory_limit_kill_count", "idle_cpu_ms_per_bot_per_wall_second"],
@@ -523,9 +694,79 @@
             { "$ref": "#/$defs/idleObservation" }
           ]
         },
-        "startup": { "$ref": "#/$defs/startup" }
+        "startup": { "$ref": "#/$defs/startup" },
+        "frame_lanes": { "type": "array", "items": { "$ref": "#/$defs/frameObservation" } }
       },
       "allOf": [
+        {
+          "if": { "properties": { "budget_id": { "enum": ["B-FRAME", "B-CPU-HEADED"] } }, "required": ["budget_id"] },
+          "then": {
+            "required": ["frame_lanes"],
+            "properties": {
+              "n": { "const": 10 },
+              "identity": {
+                "required": ["headed"],
+                "properties": { "reference_id": { "enum": ["REF-GPU-4C8G", "REF-MAC", "REF-MAC-VM-2C8G"] } }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "identity": { "properties": { "reference_id": { "const": "REF-LX-2C4G" } } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "budget_id": { "const": "B-FRAME" } }, "required": ["budget_id"] },
+          "then": {
+            "properties": {
+              "frame_lanes": {
+                "minItems": 2, "maxItems": 2,
+                "prefixItems": [
+                  { "required": ["callbacks", "refresh"], "properties": { "lane": { "const": "F-selected" } } },
+                  { "required": ["callbacks", "refresh"], "properties": { "lane": { "const": "F-rotating" } } }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "budget_id": { "const": "B-CPU-HEADED" } }, "required": ["budget_id"] },
+          "then": {
+            "required": ["work"],
+            "properties": {
+              "identity": { "properties": { "reference_id": { "enum": ["REF-GPU-4C8G", "REF-MAC-VM-2C8G"] } } },
+              "work": {
+                "allOf": [
+                  { "$ref": "#/$defs/workingObservation" },
+                  { "required": ["window_start_ns", "window_end_ns", "clock_id"] }
+                ]
+              },
+              "cost": { "required": ["process_cpu_seconds_per_wall_second_per_bot", "idle_cpu_ms_per_bot_per_wall_second"] },
+              "frame_lanes": {
+                "minItems": 1, "maxItems": 1,
+                "items": { "required": ["refresh"], "properties": { "lane": { "const": "F-selected" } } }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "identity": {
+                "properties": { "reference_id": { "enum": ["REF-MAC", "REF-MAC-VM-2C8G"] } },
+                "required": ["reference_id"]
+              }
+            },
+            "required": ["identity"]
+          },
+          "then": {
+            "properties": { "effective_limits": { "$ref": "#/$defs/macEffectiveLimits" } }
+          },
+          "else": {
+            "properties": { "effective_limits": { "$ref": "#/$defs/effectiveLimits" } }
+          }
+        },
         {
           "if": {
             "properties": {
@@ -646,7 +887,7 @@
       "properties": {
         "schema": { "const": "274bot-perf-series-v1" },
         "release": { "$ref": "#/$defs/release" },
-        "budget_id": { "enum": ["B-MEM-IDLE", "B-MEM-WORK", "B-START-WARM", "B-START-COLD", "B-CPU-WORK"] },
+        "budget_id": { "enum": ["B-MEM-IDLE", "B-MEM-WORK", "B-START-WARM", "B-START-COLD", "B-CPU-WORK", "B-FRAME", "B-CPU-HEADED"] },
         "n": { "$ref": "#/$defs/positiveInteger" },
         "repeats": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "$ref": "#/$defs/repeat" } }
       },
@@ -657,7 +898,7 @@
       "required": ["repeat_index", "status"],
       "properties": {
         "repeat_index": { "type": "integer", "minimum": 1, "maximum": 3 },
-        "status": { "enum": ["VALID", "INVALID"] },
+        "status": { "enum": ["VALID", "INVALID", "INVALID_REFRESH", "BUDGET_EXCEEDED"] },
         "cost": { "$ref": "#/$defs/nonNegativeNumber" },
         "reason": { "type": "string" }
       },
@@ -671,16 +912,18 @@
         "release": { "$ref": "#/$defs/release" },
         "mode": { "enum": ["report-only", "gate"] },
         "configuration_id": { "$ref": "#/$defs/nonEmptyString" },
-        "budget_id": { "enum": ["B-MEM-IDLE", "B-MEM-WORK", "B-START-WARM", "B-START-COLD", "B-CPU-WORK"] },
+        "budget_id": { "enum": ["B-MEM-IDLE", "B-MEM-WORK", "B-START-WARM", "B-START-COLD", "B-CPU-WORK", "B-FRAME", "B-CPU-HEADED"] },
         "population": { "$ref": "#/$defs/positiveInteger" },
         "repeat_count": { "$ref": "#/$defs/nonNegativeInteger" },
-        "status": { "enum": ["INVALID", "WITHIN_BUDGET", "BUDGET_EXCEEDED"] },
-        "overall": { "enum": ["INVALID", "WITHIN_BUDGET", "BUDGET_EXCEEDED"] },
+        "status": { "enum": ["INVALID", "INVALID_REFRESH", "WITHIN_BUDGET", "BUDGET_EXCEEDED"] },
+        "overall": { "enum": ["INVALID", "INVALID_REFRESH", "WITHIN_BUDGET", "BUDGET_EXCEEDED"] },
         "limit": { "oneOf": [{ "$ref": "#/$defs/nonNegativeNumber" }, { "type": "null" }] },
         "median_cost": { "oneOf": [{ "$ref": "#/$defs/nonNegativeNumber" }, { "type": "null" }] },
         "cost_unit": { "oneOf": [{ "$ref": "#/$defs/nonEmptyString" }, { "type": "null" }] },
         "repeat_rows": { "type": "array", "items": { "$ref": "#/$defs/repeatResult" } },
         "work_oracle": { "type": "array", "items": { "type": "object" } },
+        "frame_oracle": { "type": "array", "items": { "type": "object" } },
+        "frame_guards": { "type": "array", "items": { "type": "string" } },
         "reasons": { "type": "array", "items": { "type": "string" } },
         "exit_code": { "enum": [0, 1, 2] }
       },
