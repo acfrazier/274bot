@@ -219,7 +219,10 @@ fn wanted_protect_with<'a>(
         .flatten()
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the threat, style, counts and per-style accumulators stay explicit rather than bundled into a context struct"
+)]
 fn score_style(
     threat: &Threat,
     style: StyleObs,

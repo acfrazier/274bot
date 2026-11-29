@@ -233,13 +233,13 @@ fn coerce_number(value: &Value) -> Value {
 
 fn coerce_tile(value: &Value) -> Value {
     if let Value::Object(obj) = value {
-        if obj.get("x").and_then(|v| v.as_i64()).is_some()
-            && obj.get("z").and_then(|v| v.as_i64()).is_some()
-        {
+        let x = obj.get("x").and_then(|v| v.as_i64());
+        let z = obj.get("z").and_then(|v| v.as_i64());
+        if let (Some(x), Some(z)) = (x, z) {
             let level = obj.get("level").and_then(|v| v.as_i64()).unwrap_or(0);
             return serde_json::json!({
-                "x": obj.get("x").and_then(|v| v.as_i64()).unwrap(),
-                "z": obj.get("z").and_then(|v| v.as_i64()).unwrap(),
+                "x": x,
+                "z": z,
                 "level": level,
             });
         }
