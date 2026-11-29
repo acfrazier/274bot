@@ -90,6 +90,8 @@ pub struct Catalogue {
     game_data: Option<Arc<api::game_data::SelectedGameData>>,
     entries: Vec<Indexed>,
     edges: Vec<u32>,
+    /// Entry indices of the place labels, in shown-name order ([`Self::towns`]).
+    towns: Vec<u32>,
 }
 impl Catalogue {
     pub fn new(
@@ -155,12 +157,15 @@ impl Catalogue {
             game_data: None,
             entries: Vec::new(),
             edges: Vec::with_capacity(count),
+            towns: Vec::new(),
         };
         result.index_records()?;
         result.index_edges(false)?;
         result.index_edges(true)?;
+        result.index_towns();
         result.entries.shrink_to_fit();
         result.edges.shrink_to_fit();
+        result.towns.shrink_to_fit();
         if result.index_bytes() > INDEX_BUDGET {
             return Err(MapError::Limit("map search/index bytes"));
         }
@@ -267,10 +272,22 @@ impl Catalogue {
             index,
         })
     }
+    /// The WalkTo town list: every place label of this catalogue
+    /// ([`PoiKind::Label`], the selected content's `maps/labels.txt` baked
+    /// into navpois), ordered by shown name. There is no fixed roster:
+    /// without navpois the list is empty. A label is a view hint; selecting
+    /// one arms Walk only when its own anchor is walkable.
+    pub fn towns(&self) -> impl ExactSizeIterator<Item = Entry<'_>> {
+        self.towns.iter().map(|&index| Entry {
+            catalogue: self,
+            index: index as usize,
+        })
+    }
     /// Exact owned index/search payload, excluding shared input documents/world.
     pub fn index_bytes(&self) -> usize {
         self.entries.capacity() * size_of::<Indexed>()
             + self.edges.capacity() * size_of::<u32>()
+            + self.towns.capacity() * size_of::<u32>()
             + self.entries.iter().map(|e| e.search.len()).sum::<usize>()
     }
     fn records(&self, origin: Origin) -> [Option<&PoiRecord>; 2] {
@@ -281,6 +298,24 @@ impl Catalogue {
             ],
             _ => [None, None],
         }
+    }
+    /// Collect the place labels once per build. The normalized search text
+    /// is the shown name in lower case, so the sort compares it directly.
+    fn index_towns(&mut self) {
+        let mut towns: Vec<u32> = (0..self.entries.len())
+            .filter(|&index| {
+                self.entry(index)
+                    .is_some_and(|entry| matches!(entry.kind(), PoiKind::Label { .. }))
+            })
+            .map(|index| index as u32)
+            .collect();
+        towns.sort_unstable_by(|&a, &b| {
+            self.entries[a as usize]
+                .search
+                .cmp(&self.entries[b as usize].search)
+                .then(a.cmp(&b))
+        });
+        self.towns = towns;
     }
     fn index_records(&mut self) -> Result<(), MapError> {
         // At most 8192 small references, never all world LOC placements.

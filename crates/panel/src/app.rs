@@ -420,8 +420,7 @@ fn boot_execute(state: &mut PanelState, boot: Boot) -> Result<(), String> {
     match boot {
         #[cfg(feature = "memory-profile")]
         Boot::Memory(config) => {
-            let run = frontend_core::bench::BenchRun::prepare(config, "panel")
-                .map_err(|error| error.to_string())?;
+            let run = state.session.prepare_memory_run(config)?;
             state.session.prepare_memory(&run)?;
             state.memory = Some(run);
             Ok(())
