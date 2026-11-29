@@ -5921,3 +5921,7 @@ mod seat_family_tests;
 #[cfg(test)]
 #[path = "slot/guardian_tests.rs"]
 mod guardian_tests;
+
+#[cfg(test)]
+#[path = "slot/t_track_bench.rs"]
+mod t_track_bench;
