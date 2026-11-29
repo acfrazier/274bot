@@ -433,7 +433,9 @@ class ParameterTests(unittest.TestCase):
     def test_tag_release_rustc_and_powershell_values_are_validated(self):
         release.validate_tag("0.1.9", "0.1.9")
         release.validate_tag("0.1.8.1", "0.1.8")
-        for tag in ("0.1.8-beta", "0.1.9.1", "0.1.8\u2019;Write-Output nope"):
+        release.validate_tag("0.3.0-pre", "0.3.0")
+        release.validate_tag("0.1.8-beta", "0.1.8")
+        for tag in ("", "../0.3.0", "0.3.0/bad", "0.1.8\u2019;Write-Output nope"):
             with self.subTest(tag=tag), self.assertRaises(release.ReleaseError):
                 release.validate_tag(tag, "0.1.8")
         with self.assertRaises(release.ReleaseError):

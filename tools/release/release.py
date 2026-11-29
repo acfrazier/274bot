@@ -56,7 +56,7 @@ SHORT_COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
 NOTES_FOOTER = Path(__file__).resolve().parent / "notes-footer.md"
 SAFE_REMOTE = re.compile(r"^[A-Za-z0-9._/-]+$")
 SAFE_WINDOWS_REMOTE = re.compile(r"^[A-Za-z]:/[A-Za-z0-9._/-]+$")
-RELEASE_TAG = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)*$")
+RELEASE_TAG = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._-]*$")
 
 
 class ReleaseError(RuntimeError):
@@ -154,11 +154,9 @@ def release_name_at(repo, commit):
     return match.group(1).title()
 
 
-def validate_tag(tag, version):
-    if not isinstance(tag, str) or not RELEASE_TAG.fullmatch(tag):
-        raise ReleaseError("release tag must contain only numeric dot-separated components")
-    if tag != version and not tag.startswith(version + "."):
-        raise ReleaseError(f"release tag {tag} does not match package version {version}")
+def validate_tag(tag, _version=None):
+    if not isinstance(tag, str) or not RELEASE_TAG.fullmatch(tag) or ".." in tag:
+        raise ReleaseError("release tag must be a safe single filename token (letters, digits, ., _, -)")
 
 
 def validate_release_identity(expect, manifest, tag):

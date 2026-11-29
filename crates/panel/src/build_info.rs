@@ -5,7 +5,7 @@
 //! Bump [`RELEASE`] by hand when the public name changes.
 
 /// Public name on the dim line. Not derived from git or Cargo.toml.
-pub const RELEASE: &str = "beta 2";
+pub const RELEASE: &str = "beta 3 prerelease";
 /// Crate version (`Cargo.toml`), shown on hover.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Full 40-char SHA when known, else `"unknown"`.
