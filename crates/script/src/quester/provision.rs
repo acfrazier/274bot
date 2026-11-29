@@ -2294,6 +2294,7 @@ fn bank_need(
         presence,
         sources: SourceSet::PACK | SourceSet::WORN | SourceSet::BANK,
         alternatives: Arc::clone(&NO_ALTERNATIVES),
+        fetch: crate::acquire::FetchOptions::default(),
     }
 }
 

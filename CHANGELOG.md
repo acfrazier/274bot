@@ -210,6 +210,9 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   Store. Scripts see them in the shop list.
 - When buying tools, the Gatherer can choose a cheaper shop if the nearer one
   would leave too few coins for the tool and the return fare.
+- With Knife selected for mining on a members world, the Gatherer buys a
+  lower-tier pickaxe before trying rune, which gives Knife no speed gain.
+  Owned rune pickaxes remain usable.
 
 ### Quester
 

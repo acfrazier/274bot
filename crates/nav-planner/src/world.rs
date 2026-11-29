@@ -39,6 +39,7 @@ pub struct NavWorld {
     banks: Vec<BankStand>,
     named_banks: OnceLock<Arc<api::named_banks::NamedBankFacts>>,
     shop_keepers: OnceLock<Arc<api::service_pick::ShopKeeperFacts>>,
+    ground_stands: OnceLock<Arc<crate::service_pick::RowStands>>,
     transport_item_names: OnceLock<TransportItemNames>,
     risk_facts: OnceLock<Box<dyn Any + Send + Sync>>,
     /// Shared compatibility lookup rules, cloned once and retained per world.
@@ -111,6 +112,22 @@ impl NavWorld {
     /// this world's collision. Every bot shares these rows and access rings.
     pub fn shop_keeper_facts(&self) -> Option<&Arc<api::service_pick::ShopKeeperFacts>> {
         self.shop_keepers.get()
+    }
+
+    /// Stand tiles of every ground spawn of `data`, resolved against this
+    /// world's collision on first use and shared by every bot after that. A
+    /// world that never gets a ground pick never builds them. `data` must be
+    /// the revision this world was baked for: the first caller fixes the rows.
+    pub fn ground_stands(
+        &self,
+        data: &api::game_data::SelectedGameData,
+    ) -> &Arc<crate::service_pick::RowStands> {
+        self.ground_stands.get_or_init(|| {
+            Arc::new(crate::service_pick::resolve_ground_stands(
+                data.obj_spawns(),
+                &self.collision,
+            ))
+        })
     }
 
     /// Selected-cache display names for transport resources, bound once with
@@ -258,6 +275,7 @@ impl NavWorld {
             banks,
             named_banks: OnceLock::new(),
             shop_keepers: OnceLock::new(),
+            ground_stands: OnceLock::new(),
             transport_item_names: OnceLock::new(),
             risk_facts: OnceLock::new(),
             wilderness_rules: OnceLock::new(),

@@ -2173,6 +2173,7 @@ fn one_acquisition_buys_two_needs_and_waits_for_each_counted_final_close() {
                 kind: NeedKind::Required,
                 sources: SourceSet::PACK | SourceSet::SHOP,
                 alternatives: Arc::from([]),
+                fetch: Default::default(),
             })
             .collect(),
         deposit: None,

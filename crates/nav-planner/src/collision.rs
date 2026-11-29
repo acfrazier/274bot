@@ -240,6 +240,20 @@ impl WorldCollision {
         }
     }
 
+    /// The bake holds a collision cell for this tile: a level in 0..=3 and a
+    /// position inside the grid. A tile outside the bake is unknown, not
+    /// "blocked": [`Self::standable`] reads `false` for it too. A gap tile
+    /// inside the grid is stamped blocked ground by the bake, so it is covered.
+    pub fn covered(&self, t: WorldTile) -> bool {
+        let lx = t.x - self.origin.x;
+        let lz = t.z - self.origin.z;
+        self.plane(t.level).is_some()
+            && lx >= 0
+            && lz >= 0
+            && (lx as usize) < self.width
+            && (lz as usize) < self.height
+    }
+
     /// The nearest [`Self::walkable`] tile at least one step from `t` along
     /// `(dx, dz)` — the door-edge snap: a door's blind ±1 `from`/`to` can
     /// land on a wall loc right outside the door (wall 980 south of the

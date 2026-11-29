@@ -1,19 +1,52 @@
 //! Borrowed candidates for a nearest-service search over account-eligible rows.
 
-use crate::game_data::SelectedGameData;
+use crate::game_data::{ObjSpawn, SelectedGameData};
 use crate::shop_facts::{self, KeeperFact};
 use crate::snapshot::WorldTile;
 
 /// The source of a candidate row. Search treats every kind the same way.
 ///
 /// Bank rows come from the selected bank placements; shop keeper rows come
-/// from the pinned `data/shops/keepers.npc` and selected NPC placements.
+/// from the pinned `data/shops/keepers.npc` and selected NPC placements;
+/// ground-spawn rows are the selected `OBJ` rows of the map files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceKind {
     /// A selected bank stand from the bound named-bank facts.
     Bank,
     /// A pinned shop keeper's selected NPC placement.
     ShopKeeper,
+    /// A map `OBJ` row: a ground item the engine places at load. Its row index
+    /// is its position in [`SelectedGameData::obj_spawns`].
+    GroundSpawn,
+}
+
+/// Ground rows of one item that this world loads, with their pick indices.
+///
+/// The engine loads a row on a members world, and on a free world only when
+/// the row's zone is free and the item is not a members item (`GameMap.ts`
+/// `loadObjs`). An item that the data does not know has no rows. Stand tiles
+/// are not here: nav resolves them once for each loaded world.
+pub fn ground_rows_for(
+    data: &SelectedGameData,
+    item_id: i32,
+    members_world: bool,
+) -> impl Iterator<Item = (u16, &ObjSpawn)> + '_ {
+    let members_item = data.item_by_id(item_id).map(|item| item.members);
+    data.obj_spawns()
+        .iter()
+        .enumerate()
+        .filter(move |(_, row)| {
+            row.obj_id == item_id
+                && members_item.is_some_and(|item| members_world || (row.free && !item))
+        })
+        .filter_map(|(index, row)| Some((u16::try_from(index).ok()?, row)))
+}
+
+/// Whether `tile` can be a stand for `row`: the spawn tile itself or one of the
+/// four tiles in line with it. The script checks a routed ground result with
+/// this, without the stand list; nav only ever offers such tiles.
+pub fn ground_stand_is_valid(row: &ObjSpawn, tile: WorldTile) -> bool {
+    tile.level == row.plane && (tile.x - row.x).abs() + (tile.z - row.z).abs() <= 1
 }
 
 /// A route cost in half ticks.
@@ -346,5 +379,188 @@ mod route_cost_tests {
         assert_eq!(top.saturating_add(RouteCost::from_half_ticks(1)), top);
         assert_eq!(top.saturating_mul(2), top);
         assert_eq!(top.ticks_ceil(), u32::MAX / 2 + 1);
+    }
+}
+
+#[cfg(test)]
+mod ground_row_tests {
+    use super::{ground_rows_for, ground_stand_is_valid};
+    use crate::game_data::{for_revision, ObjSpawn, SelectedGameData};
+    use crate::selected::ClientRevision;
+    use crate::snapshot::WorldTile;
+    use std::sync::Arc;
+
+    fn data_289() -> Option<Arc<SelectedGameData>> {
+        crate::test_support::embedded_game_data_available()
+            .then(|| for_revision(ClientRevision::R289).expect("selected 289 content"))
+    }
+
+    /// A spawn row as `(x, z, plane, free)`.
+    type Row = (i32, i32, i32, bool);
+
+    fn rows_of(data: &SelectedGameData, alias: &str, members_world: bool) -> Vec<Row> {
+        let item = data.item_by_alias(alias).expect("known item alias").id;
+        let mut rows: Vec<_> = ground_rows_for(data, item, members_world)
+            .map(|(_, row)| (row.x, row.z, row.plane, row.free))
+            .collect();
+        rows.sort_unstable();
+        rows
+    }
+
+    /// The 21 placed pickaxe variants include a broken adamant, not a usable one
+    /// (`maps/m43_43.jm2:10094`, `pack/obj.pack:477`).
+    #[test]
+    fn pickaxe_rows_on_289_keep_the_broken_adamant_distinct() {
+        let Some(data) = data_289() else { return };
+        let expected: [(&str, &[Row]); 7] = [
+            ("macro_broken_adamant_pickaxe", &[(2800, 2797, 0, false)]),
+            ("adamant_pickaxe", &[]),
+            ("steel_pickaxe", &[(2812, 4571, 0, false)]),
+            (
+                "iron_pickaxe",
+                &[
+                    (2672, 3728, 0, false),
+                    (2770, 4515, 0, false),
+                    (3348, 9754, 0, false),
+                    (3348, 9818, 0, false),
+                    (3349, 9753, 0, false),
+                    (3349, 9817, 0, false),
+                    (3350, 9816, 0, false),
+                    (3351, 9752, 0, false),
+                ],
+            ),
+            (
+                "bronze_pickaxe",
+                &[
+                    (2795, 4579, 0, false),
+                    (2801, 4493, 0, false),
+                    (2801, 4513, 0, false),
+                    (2811, 4572, 0, false),
+                    (2963, 3216, 0, true),
+                    (3009, 3342, 0, true),
+                    (3081, 3429, 0, true),
+                    (3229, 3215, 2, true),
+                    (3229, 3223, 2, true),
+                    (3288, 9431, 0, false),
+                    (3288, 9442, 0, false),
+                ],
+            ),
+            ("mithril_pickaxe", &[]),
+            ("rune_pickaxe", &[]),
+        ];
+        let mut total = 0;
+        for (alias, rows) in expected {
+            let mut rows = rows.to_vec();
+            rows.sort_unstable();
+            assert_eq!(rows_of(&data, alias, true), rows, "{alias}");
+            total += rows.len();
+        }
+        assert_eq!(total, 21);
+        assert_eq!(
+            rows_of(&data, "bronze_pickaxe", false).len(),
+            5,
+            "a free world loads the 5 free bronze rows"
+        );
+        assert!(rows_of(&data, "iron_pickaxe", false).is_empty());
+    }
+
+    /// Design r1 section 2.1: 13 knives. Design r1 section 2.4: 25 logs.
+    #[test]
+    fn knife_and_log_spawns_on_289_are_the_design_counts() {
+        let Some(data) = data_289() else { return };
+        let knives = rows_of(&data, "knife", true);
+        assert_eq!(
+            knives
+                .iter()
+                .map(|&(x, z, p, _)| (x, z, p))
+                .collect::<Vec<_>>(),
+            [
+                (2529, 3030, 0),
+                (2543, 3288, 0),
+                (2564, 9669, 0),
+                (2567, 9526, 0),
+                (2653, 9767, 0),
+                (2681, 3717, 0),
+                (2700, 3407, 0),
+                (2704, 3475, 0),
+                (2820, 3450, 0),
+                (2903, 3148, 0),
+                (3215, 9625, 0),
+                (3218, 3418, 1),
+                (3224, 3202, 0),
+            ]
+        );
+        let free_knives = rows_of(&data, "knife", false);
+        assert_eq!(free_knives.len(), 4);
+        assert!(free_knives.iter().all(|row| row.3));
+        assert!(free_knives.contains(&(3224, 3202, 0, true)));
+        let logs = rows_of(&data, "logs", true);
+        assert_eq!(logs.len(), 25);
+        assert_eq!(rows_of(&data, "logs", false).len(), 22);
+        assert_eq!(
+            logs.iter().filter(|row| row.2 == 2).count(),
+            4,
+            "four logs lie on level 2 of Lumbridge castle"
+        );
+    }
+
+    /// The engine loads a members item only on a members world, even in a free zone.
+    #[test]
+    fn a_free_world_loads_only_free_rows_of_free_items() {
+        let Some(data) = data_289() else { return };
+        let members_item_in_a_free_zone = data
+            .obj_spawns()
+            .iter()
+            .find(|row| row.free && data.item_by_id(row.obj_id).is_some_and(|item| item.members))
+            .expect("289 has a members item in a free zone");
+        let item = members_item_in_a_free_zone.obj_id;
+        assert!(ground_rows_for(&data, item, false).next().is_none());
+        assert!(ground_rows_for(&data, item, true).any(|(_, row)| row.free));
+        for (index, row) in ground_rows_for(&data, data.item_by_alias("logs").unwrap().id, false) {
+            assert!(row.free);
+            assert_eq!(&data.obj_spawns()[usize::from(index)], row);
+        }
+        assert!(ground_rows_for(&data, i32::MAX, true).next().is_none());
+    }
+
+    /// The table is the shared revision data: no bot copies it.
+    #[test]
+    fn the_ground_table_is_shared_and_its_row_is_20_bytes() {
+        let Some(first) = data_289() else { return };
+        let second = for_revision(ClientRevision::R289).expect("selected 289 content");
+        assert!(std::ptr::eq(
+            first.obj_spawns().as_ptr(),
+            second.obj_spawns().as_ptr()
+        ));
+        assert_eq!(std::mem::size_of::<ObjSpawn>(), 20);
+        assert_eq!(first.obj_spawns().len(), 1204);
+        let allocated = allocation_counter::measure(|| {
+            assert_eq!(
+                first.obj_spawns().iter().filter(|row| row.free).count(),
+                452
+            );
+            assert!(ground_rows_for(&first, 946, true).next().is_some());
+        });
+        assert_eq!(allocated.count_total, 0, "a row scan allocates nothing");
+    }
+
+    #[test]
+    fn a_stand_is_the_spawn_tile_or_one_in_line_neighbour() {
+        let row = ObjSpawn {
+            obj_id: 946,
+            x: 10,
+            z: 10,
+            plane: 1,
+            count: 1,
+            free: true,
+        };
+        let at = |x, z, level| WorldTile { x, z, level };
+        for (x, z) in [(10, 10), (11, 10), (9, 10), (10, 11), (10, 9)] {
+            assert!(ground_stand_is_valid(&row, at(x, z, 1)), "{x},{z}");
+        }
+        for (x, z) in [(11, 11), (12, 10), (10, 8)] {
+            assert!(!ground_stand_is_valid(&row, at(x, z, 1)), "{x},{z}");
+        }
+        assert!(!ground_stand_is_valid(&row, at(10, 10, 0)));
     }
 }

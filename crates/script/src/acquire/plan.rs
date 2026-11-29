@@ -464,7 +464,7 @@ impl<'a> Planner<'a> {
     ) -> TierDecision {
         let (held_coins, banked_coins, unknown_bank) = purchase_coins(self.counts, coins);
         let budget = i64::from(held_coins).saturating_add(i64::from(banked_coins));
-        let best = acceptable_ids(need)
+        let best = fetch_ids(need)
             .find(|&id| {
                 world
                     .data
@@ -474,7 +474,7 @@ impl<'a> Planner<'a> {
         let mut wearable_tier = false;
         let mut stocked_tier = false;
         let mut first_unaffordable = None;
-        for id in acceptable_ids(need) {
+        for id in fetch_ids(need) {
             if !world
                 .data
                 .is_none_or(|data| wieldable_for_need(data, need, id))
@@ -510,6 +510,7 @@ impl<'a> Planner<'a> {
                 shop_quote(world.data, vendor, id, world.members, units).map(|(_, reserve)| reserve)
             };
             if let Some(reserve) = reserve {
+                note_deferred_marked_tier(need, world.data, id);
                 return TierDecision::Selected { id, reserve };
             }
         }
@@ -812,6 +813,55 @@ pub(crate) fn acceptable_ids(need: &Need) -> impl Iterator<Item = i32> + '_ {
         .iter()
         .copied()
         .chain((!need.alternatives.contains(&need.item)).then_some(need.item))
+}
+
+/// Alternatives that the selected method marks as giving no gain, in the
+/// order they are fetched last.
+fn marked_ids(need: &Need) -> impl Iterator<Item = i32> + '_ {
+    let tried_last = need.fetch.tried_last;
+    need.alternatives
+        .iter()
+        .copied()
+        .enumerate()
+        .filter_map(move |(index, id)| {
+            (index < u16::BITS as usize && tried_last & (1u16 << index) != 0).then_some(id)
+        })
+}
+
+/// Design §5.3: one host line says which marked tier the fetch leaves for
+/// last. Runs once per planned fetch, never in the run's poll loop.
+fn note_deferred_marked_tier(
+    need: &Need,
+    data: Option<&api::game_data::SelectedGameData>,
+    chosen: i32,
+) {
+    if marked_ids(need).any(|id| id == chosen) {
+        return;
+    }
+    let Some(deferred) = marked_ids(need).next() else {
+        return;
+    };
+    api::host_log!(
+        api::hostlog::Category::ScriptLifecycle,
+        api::hostlog::Level::Info,
+        "best tier {}; {} gives no gain with the current method and is tried last",
+        item_name(data, need, chosen),
+        item_name(data, need, deferred),
+    );
+}
+
+pub(crate) fn fetch_ids(need: &Need) -> impl Iterator<Item = i32> + '_ {
+    let tried_last = need.fetch.tried_last;
+    let is_marked =
+        move |index: usize| index < u16::BITS as usize && tried_last & (1u16 << index) != 0;
+    let unmarked = need
+        .alternatives
+        .iter()
+        .copied()
+        .enumerate()
+        .filter_map(move |(index, id)| (!is_marked(index)).then_some(id))
+        .chain((!need.alternatives.contains(&need.item)).then_some(need.item));
+    unmarked.chain(marked_ids(need))
 }
 
 fn held(counts: &dyn Counts, need: &Need, id: i32) -> i32 {

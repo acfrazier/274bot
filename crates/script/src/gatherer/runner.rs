@@ -646,7 +646,12 @@ impl Gatherer {
         if !SupplyPlan::due(&self.prepared, stats.value, snapshot.stock()) {
             return false;
         }
-        let needs = match SupplyPlan::build(&self.prepared, stats.value, snapshot.stock()) {
+        let needs = match SupplyPlan::build_with_members(
+            &self.prepared,
+            stats.value,
+            snapshot.stock(),
+            snapshot.world().map(|world| world.value.members),
+        ) {
             Ok(needs) => needs,
             Err(error) => {
                 self.action_failure(error);
@@ -660,6 +665,7 @@ impl Gatherer {
                     &self.prepared,
                     stats.value,
                     snapshot.stock(),
+                    snapshot.world().map(|world| world.value.members),
                 ) {
                     Ok(needs) => needs,
                     Err(error) => {
@@ -913,6 +919,7 @@ impl Gatherer {
                         &self.prepared,
                         stats.value,
                         snapshot.stock(),
+                        snapshot.world().map(|world| world.value.members),
                     ) {
                         Ok(needs) => self.scratch.needs = Some(needs),
                         Err(error) => {

@@ -126,6 +126,69 @@ export function parseJm2NpcPlacements(text: string) {
     return placements;
 }
 
+/**
+ * Ground-item spawns only — the `==== OBJ ====` section of one jm2. Rows are
+ * `plane lx lz: obj_id count` with exactly two data tokens. The engine reads
+ * the count as one byte (`GameMap.ts` `loadObjs`: `packet.g1()`), so a count
+ * outside 1..=255 is not a spawn row.
+ */
+export function parseJm2ObjPlacements(text: string) {
+    const placements: { plane: number; lx: number; lz: number; obj_id: number; count: number }[] = [];
+    let inObj = false;
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line) continue;
+        const section = jm2SectionName(line);
+        if (section !== null) {
+            inObj = section === 'OBJ';
+            continue;
+        }
+        if (!inObj) continue;
+        const colon = line.indexOf(':');
+        if (colon <= 0) throw new Error(`jm2 OBJ: malformed row ${line}`);
+        const coordTokens = line.slice(0, colon).trim().split(/\s+/);
+        if (coordTokens.length !== 3) throw new Error(`jm2 OBJ: bad coords ${line}`);
+        const plane = integer(coordTokens[0], line);
+        const lx = integer(coordTokens[1], line);
+        const lz = integer(coordTokens[2], line);
+        if (plane < 0 || plane > 3) throw new Error(`jm2 OBJ: plane out of range ${line}`);
+        if (lx < 0 || lx > 63 || lz < 0 || lz > 63) throw new Error(`jm2 OBJ: local coords out of range ${line}`);
+        const dataTokens = line.slice(colon + 1).trim().split(/\s+/).filter((token) => token.length > 0);
+        if (dataTokens.length < 2) throw new Error(`jm2 OBJ: missing obj id or count ${line}`);
+        if (dataTokens.length > 2) throw new Error(`jm2 OBJ: extra tokens ${line}`);
+        const obj_id = integer(dataTokens[0], line);
+        const count = integer(dataTokens[1], line);
+        if (obj_id < 0) throw new Error(`jm2 OBJ: obj id out of range ${line}`);
+        if (count < 1 || count > 255) throw new Error(`jm2 OBJ: count out of range ${line}`);
+        placements.push({ plane, lx, lz, obj_id, count });
+    }
+    return placements;
+}
+
+/** The engine's zone index (`ZoneMap.zoneIndex`): 8x8-tile zones, 11 bits each of x and z. */
+export function zoneIndex(x: number, z: number, level: number) {
+    return ((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((level & 0x3) << 22);
+}
+
+/**
+ * The free-to-play zone set of `maps/free2play.csv`, read as the engine reads
+ * it (`GameMap.loadCsvMap`): `//` lines and blank lines are skipped, and each
+ * row is `level_mx_mz_lx_lz` of one zone. Fail-closed on a malformed or
+ * zone-misaligned row, where the engine only warns.
+ */
+export function parseFreeToPlayZones(text: string) {
+    const zones = new Set<number>();
+    for (const raw of text.split(/\r?\n/)) {
+        if (raw.startsWith('//') || raw.length === 0) continue;
+        const tokens = raw.split('_');
+        if (tokens.length !== 5) throw new Error(`free2play: malformed row ${raw}`);
+        const [y, mx, mz, lx, lz] = tokens.map((token) => integer(token, raw));
+        if (lx % 8 !== 0 || lz % 8 !== 0) throw new Error(`free2play: row is not zone-aligned ${raw}`);
+        zones.add(zoneIndex(mx * 64 + lx, mz * 64 + lz, y));
+    }
+    return zones;
+}
+
 export function walkContentFiles(root: string, ext: string): string[] {
     const out: string[] = [];
     const visit = (dir: string) => {

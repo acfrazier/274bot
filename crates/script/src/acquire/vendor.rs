@@ -1,36 +1,14 @@
-//! Borrowed vendor candidates and the acquisition owner's routed-pick policy.
+//! Borrowed vendor candidates and bounded acquisition diagnostics.
 //!
 //! Pinned `keepers.npc` config/`owned_shop` joins supply identity; selected NPC
 //! placements supply footprints. Display names never select a keeper. The host
 //! searches the complete eligible domain; air order is only an equal-cost tie.
 
-use super::{BlockReason, Looked, VendorOutcome, VendorTried};
-use crate::native::ActionError;
-use crate::native_bank::ServicePickOutcome;
+use super::{Looked, VendorOutcome, VendorTried};
 use api::game_data::SelectedGameData;
-use api::service_pick::{ResolvedShopKeeper, RouteCost, ShopKeeperFacts};
+use api::service_pick::{ResolvedShopKeeper, ShopKeeperFacts};
 use api::snapshot::WorldTile;
 use std::sync::Arc;
-
-/// The acquisition owner's next step after one complete-domain service pick.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum VendorDecision {
-    /// Walk to this proven access, then trade with this row's exact NPC type.
-    Go {
-        /// The selected placement row, not a display-name or live-NPC index.
-        index: u16,
-        /// Nav's selected standable neighbour of the keeper footprint.
-        access_tile: WorldTile,
-        /// The complete-domain route's accumulated cost in half ticks.
-        cost: RouteCost,
-        /// Coins consumed by this outbound route.
-        coins_spent: i32,
-    },
-    /// Repeat the same eligible domain once; reachability is still undecided.
-    Retry,
-    /// An established absence or the exhausted one-undecided-retry policy.
-    Blocked(BlockReason),
-}
 
 /// Build the one retained index list for a vendor request.
 ///
@@ -87,64 +65,7 @@ pub(crate) fn exclude_placements(eligible: &[u16], excluded: &[u16]) -> Arc<[u16
         .collect()
 }
 
-/// Map one typed service outcome without inventing an air or reachability result.
-///
-/// One `BudgetExhausted` or `NotSettled` retries the same domain. A second one
-/// blocks as undecided, never unreachable. `NoPath` is the whole domain's proof.
-/// A routed result must still name an eligible row and one of its retained
-/// access tiles; an unrelated/stale result cannot grant a keeper identity.
-pub fn choose_vendor(
-    facts: &ShopKeeperFacts,
-    eligible: &[u16],
-    outcome: &ServicePickOutcome,
-    undecided_retry_used: &mut bool,
-    looked: &mut Looked,
-) -> Result<VendorDecision, ActionError> {
-    Ok(match outcome {
-        ServicePickOutcome::Routed {
-            index,
-            access_tile,
-            cost,
-            coins_spent,
-            ..
-        } => {
-            let row = facts
-                .rows()
-                .get(usize::from(*index))
-                .filter(|row| eligible.contains(index) && row.access().contains(access_tile))
-                .ok_or(ActionError::Stale)?;
-            record_vendor(
-                looked,
-                row.keeper.keeper_id,
-                VendorOutcome::Routed {
-                    cost: cost.ticks_ceil(),
-                },
-            );
-            VendorDecision::Go {
-                index: *index,
-                access_tile: *access_tile,
-                cost: *cost,
-                coins_spent: *coins_spent,
-            }
-        }
-        ServicePickOutcome::NoCandidate => VendorDecision::Blocked(BlockReason::NoVendor),
-        ServicePickOutcome::NoPath { .. } => {
-            record_domain(facts, eligible, looked, VendorOutcome::NoPath);
-            VendorDecision::Blocked(BlockReason::VendorUnreachable)
-        }
-        ServicePickOutcome::BudgetExhausted | ServicePickOutcome::NotSettled => {
-            if *undecided_retry_used {
-                record_domain(facts, eligible, looked, VendorOutcome::Undecided);
-                VendorDecision::Blocked(BlockReason::VendorPickUndecided)
-            } else {
-                *undecided_retry_used = true;
-                VendorDecision::Retry
-            }
-        }
-    })
-}
-
-fn record_domain(
+pub(super) fn record_domain(
     facts: &ShopKeeperFacts,
     eligible: &[u16],
     looked: &mut Looked,
@@ -270,163 +191,6 @@ mod tests {
     }
 
     #[test]
-    fn routed_identity_is_the_exact_eligible_row_even_with_repeated_display_names() {
-        if !api::test_support::game_data_available() {
-            return;
-        }
-        let (_, facts, _) = fixture();
-        let mut looked = Looked::default();
-        let mut retry = false;
-        let choice = choose_vendor(
-            &facts,
-            &[0, 1, 2],
-            &ServicePickOutcome::Routed {
-                index: 1,
-                access_tile: tile(19, 20),
-                cost: RouteCost::from_half_ticks(13),
-                coins_spent: 30,
-                unjudged: 0,
-            },
-            &mut retry,
-            &mut looked,
-        )
-        .unwrap();
-        assert_eq!(
-            choice,
-            VendorDecision::Go {
-                index: 1,
-                access_tile: tile(19, 20),
-                cost: RouteCost::from_half_ticks(13),
-                coins_spent: 30,
-            }
-        );
-        assert_eq!(
-            looked.vendors[0].unwrap().keeper_id,
-            facts.rows()[1].keeper.keeper_id
-        );
-        assert_eq!(looked.vendors.iter().flatten().count(), 1);
-        assert_eq!(
-            looked.vendors[0].unwrap().outcome,
-            VendorOutcome::Routed { cost: 7 },
-            "a 6.5 tick route reads as 7 ticks in block text; a winning First search proves nothing about unchosen vendors",
-        );
-        assert!(!retry);
-    }
-
-    #[test]
-    fn unrelated_or_non_access_routed_results_fail_closed() {
-        if !api::test_support::game_data_available() {
-            return;
-        }
-        let (_, facts, _) = fixture();
-        for (index, access_tile) in [
-            (1, tile(19, 20)),
-            (0, tile(10, 10)),
-            (u16::MAX, tile(9, 10)),
-        ] {
-            let mut looked = Looked::default();
-            assert!(matches!(
-                choose_vendor(
-                    &facts,
-                    &[0, 2],
-                    &ServicePickOutcome::Routed {
-                        index,
-                        access_tile,
-                        cost: RouteCost::from_ticks(1),
-                        coins_spent: 0,
-                        unjudged: 0,
-                    },
-                    &mut false,
-                    &mut looked,
-                ),
-                Err(ActionError::Stale)
-            ));
-            assert_eq!(looked, Looked::default());
-        }
-    }
-
-    #[test]
-    fn established_absence_never_spends_an_undecided_retry_and_deduplicates_placements() {
-        if !api::test_support::game_data_available() {
-            return;
-        }
-        let (_, facts, _) = fixture();
-        let mut retry = false;
-        let mut looked = Looked::default();
-        assert_eq!(
-            choose_vendor(
-                &facts,
-                &[0, 1, 2],
-                &ServicePickOutcome::NoCandidate,
-                &mut retry,
-                &mut looked
-            )
-            .unwrap(),
-            VendorDecision::Blocked(BlockReason::NoVendor)
-        );
-        let measured = allocation_counter::measure(|| {
-            assert_eq!(
-                choose_vendor(
-                    &facts,
-                    &[0, 1, 2],
-                    &ServicePickOutcome::NoPath {
-                        unresolved: None,
-                        unjudged: 0
-                    },
-                    &mut retry,
-                    &mut looked
-                )
-                .unwrap(),
-                VendorDecision::Blocked(BlockReason::VendorUnreachable)
-            );
-        });
-        assert_eq!(measured.count_total, 0);
-        assert!(!retry);
-        assert_eq!(looked.vendors.iter().flatten().count(), 2);
-        assert_eq!(looked.more_vendors, 0);
-        assert!(looked
-            .vendors
-            .iter()
-            .flatten()
-            .all(|row| row.outcome == VendorOutcome::NoPath));
-    }
-
-    #[test]
-    fn every_undecided_pair_retries_once_then_blocks_without_claiming_unreachable() {
-        if !api::test_support::game_data_available() {
-            return;
-        }
-        let (_, facts, _) = fixture();
-        for first in [
-            ServicePickOutcome::BudgetExhausted,
-            ServicePickOutcome::NotSettled,
-        ] {
-            for second in [
-                ServicePickOutcome::BudgetExhausted,
-                ServicePickOutcome::NotSettled,
-            ] {
-                let mut retry = false;
-                let mut looked = Looked::default();
-                assert_eq!(
-                    choose_vendor(&facts, &[0, 1, 2], &first, &mut retry, &mut looked).unwrap(),
-                    VendorDecision::Retry
-                );
-                assert!(retry);
-                assert_eq!(looked, Looked::default());
-                assert_eq!(
-                    choose_vendor(&facts, &[0, 1, 2], &second, &mut retry, &mut looked).unwrap(),
-                    VendorDecision::Blocked(BlockReason::VendorPickUndecided)
-                );
-                assert!(looked
-                    .vendors
-                    .iter()
-                    .flatten()
-                    .all(|row| row.outcome == VendorOutcome::Undecided));
-            }
-        }
-    }
-
-    #[test]
     fn diagnostic_records_keep_three_keepers_and_count_the_rest_without_allocating() {
         if !api::test_support::game_data_available() {
             return;
@@ -450,17 +214,7 @@ mod tests {
         let facts = ShopKeeperFacts::from_rows(rows);
         let mut looked = Looked::default();
         let measured = allocation_counter::measure(|| {
-            choose_vendor(
-                &facts,
-                &[0, 1, 2, 3, 4],
-                &ServicePickOutcome::NoPath {
-                    unresolved: None,
-                    unjudged: 0,
-                },
-                &mut false,
-                &mut looked,
-            )
-            .unwrap();
+            record_domain(&facts, &[0, 1, 2, 3, 4], &mut looked, VendorOutcome::NoPath);
         });
         assert_eq!(measured.count_total, 0);
         assert_eq!(looked.vendors.iter().flatten().count(), 3);
