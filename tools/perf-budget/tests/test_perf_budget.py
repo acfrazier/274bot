@@ -642,15 +642,27 @@ class ReadinessTests(unittest.TestCase):
 
 def bank_trip(work, *, start=21, guard_in_range=False):
     ticks = work["bots"][0]["ticks"]
-    for index in range(start, start + 4):
-        ticks[index]["guard_in_operable_range"] = guard_in_range
-        ticks[index]["food_count"] = 3 if index < start + 3 else 22
-    ticks[start].update(action="bank", bank_excursion_start=True, bank_interface_state="opening")
-    ticks[start + 1].update(action="move", frozen_target_id="bank:main", tile=[3201, 3200, 0],
-                            route_replan={"reason": "target_changed", "previous_target_id": "guard1",
-                                          "origin_tile": ticks[start]["tile"]})
-    ticks[start + 2].update(action="bank", bank_interface_state="open")
-    ticks[start + 3].update(action="bank", bank_interface_state="closed")
+    tile = [3200, 3200, 0]
+    phases = [
+        ("move", 3, "closed", guard_in_range),
+        ("move", 3, "closed", False),
+        ("bank", 3, "open", False),
+        ("bank", 22, "open", False),
+        ("bank", 22, "closed", False),
+        ("move", 22, "closed", False),
+    ]
+    ticks[start - 1].update(food_count=3, food_count_before=3, frozen_target_id="bank:main")
+    for offset, (action, food, interface, in_range) in enumerate(phases):
+        row = ticks[start + offset]
+        if action == "move":
+            tile = [tile[0] + 1, tile[1], 0]
+        row.update(action=action, food_count=food, food_count_before=food,
+                   bank_interface_state=interface, guard_in_operable_range=in_range,
+                   bank_excursion_start=offset == 2, tile=list(tile),
+                   frozen_target_id="bank:main" if offset < 5 else "guard1")
+        if offset == 5:
+            row["route_replan"] = {"reason": "target_changed", "previous_target_id": "bank:main",
+                                   "origin_tile": ticks[start + offset - 1]["tile"]}
 
 
 def eat_at(ticks, index, sequence=1):
@@ -691,7 +703,7 @@ class RoundTwoOracleTests(unittest.TestCase):
         bank_trip(work)
         result = perf_budget.score_work_oracle(work)
         self.assertEqual(result["status"], "PASS", result)
-        self.assertEqual(result["halves"][0]["support_ticks"], 4)
+        self.assertEqual(result["halves"][0]["support_ticks"], 6)
 
     def test_bank_walk_starts_in_guard_range(self):
         work = good_work()

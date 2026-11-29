@@ -930,7 +930,10 @@ def score_work_oracle(
                 action = tick["action"]
                 if action not in {"none", "eat", "bank", "move"}:
                     raise InvalidEvidence(f"{tick_label}.action is not a named W action")
-                if tick["engine_inventory_refusal"] and not tick["bank_excursion_start"]:
+                bank_walk = action == "move" and tick["frozen_target_id"] not in ALLOWED_GUARDS
+                if bank_walk and (tick["food_count"] <= 3 or tick["engine_inventory_refusal"]):
+                    bank_active = True
+                if tick["engine_inventory_refusal"] and not tick["bank_excursion_start"] and not bank_walk:
                     failures.append(f"{tick_label} inventory refusal did not open a bank exception")
                 if tick["bank_excursion_start"]:
                     if action not in {"bank", "move"} or not _bank_start(tick):
