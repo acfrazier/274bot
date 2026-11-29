@@ -2008,6 +2008,9 @@ mod work_oracle_consumption_tests {
 
     #[test]
     fn only_dispatched_native_ticks_are_profiled() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
         const ACCOUNT: &str = "work-oracle-observer-test";
         let _guard = crate::work_oracle_profile::TEST_LOCK.lock().unwrap();
         crate::work_oracle_profile::clear_for_test();
