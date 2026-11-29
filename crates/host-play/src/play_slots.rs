@@ -2049,6 +2049,17 @@ impl<'a> SlotFrameRunner<'a> {
             self.step_logged_out_title_frame(c);
         }
         let drain = self.pump.drain_client(c);
+        #[cfg(feature = "memory-profile")]
+        {
+            if drain.session_changed {
+                crate::work_oracle_profile::reset_session(name);
+            }
+            let latest_sequence = drain
+                .gens
+                .player_info
+                .wrapping_sub(c.session_start_gens().player_info);
+            crate::work_oracle_profile::receive_range(name, latest_sequence, drain.packet_delta);
+        }
         let session_boundary = publish_session_boundary_status(
             &self.ctx.args.slot_statuses,
             name,

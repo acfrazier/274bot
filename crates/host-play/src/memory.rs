@@ -3302,6 +3302,10 @@ impl Run {
                 self.q4_bank_rows = q4_bank_rows;
             }
             self.write_qualification(play, "observe-start")?;
+            #[cfg(feature = "memory-profile")]
+            for name in &self.names {
+                crate::work_oracle_profile::begin_window(name);
+            }
             self.observing = Some(now);
         }
         if let Some(observing) = self.observing {
@@ -3517,6 +3521,10 @@ impl Run {
                 .map(|timing| timing.raster_ns)
                 .sum::<u64>()
                 .into();
+            #[cfg(feature = "memory-profile")]
+            {
+                value["work_oracle_profile"] = crate::work_oracle_profile::snapshots();
+            }
             value["panel_frame_histogram_ms"] = serde_json::json!(panel_frame_histogram());
             // Requested mode metadata only — not observed GPU/cadence proof.
             value["single_renderer"] = self.single_renderer.into();

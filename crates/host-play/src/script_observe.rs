@@ -859,6 +859,10 @@ where
     if let Some(slot) = observed_slot.as_ref() {
         if let Ok(mut slot) = slot.lock() {
             observe_script_slot(&frame, driver, &snapshot, &mut slot, &mut pass);
+            #[cfg(feature = "memory-profile")]
+            if tick_edge {
+                crate::work_oracle_profile::consume_latest(name, tick);
+            }
         }
     }
     if let Some(run_policy) = run_policy {

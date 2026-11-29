@@ -17,22 +17,139 @@ pub struct Counters {
     pub tick_count: AtomicU64,
     pub tick_ns: AtomicU64,
     pub tick_max_ns: AtomicU64,
+    #[cfg(feature = "memory-profile")]
+    pub eat_threshold_calls: AtomicU64,
+    #[cfg(feature = "memory-profile")]
+    pub eat_threshold_invalid_calls: AtomicU64,
+    #[cfg(feature = "memory-profile")]
+    pub eat_threshold_max_hp: AtomicU64,
+    #[cfg(feature = "memory-profile")]
+    pub eat_threshold_heal: AtomicU64,
+    #[cfg(feature = "memory-profile")]
+    pub eat_threshold_min_hp: AtomicU64,
+    #[cfg(feature = "memory-profile")]
+    pub eat_threshold_returned_hp: AtomicU64,
 }
 impl Counters {
     pub fn snapshot(&self) -> serde_json::Value {
-        serde_json::json!({"snapshot_inflight_bytes":self.bytes.load(Relaxed),
-            "snapshot_inflight_capacity":self.capacity.load(Relaxed),
-            "snapshot_peak_capacity":self.peak_capacity.load(Relaxed),
-            "v8_live":self.heap_live.load(Relaxed),"v8_used_bytes":self.heap_used.load(Relaxed),"v8_total_bytes":self.heap_total.load(Relaxed),
-            "v8_heap_samples":self.heap_samples.load(Relaxed),"v8_updated_ms":self.heap_updated_ms.load(Relaxed),
-            "script_tick_count":self.tick_count.load(Relaxed),"script_tick_total_ns":self.tick_ns.load(Relaxed),
-            "script_tick_max_ns":self.tick_max_ns.load(Relaxed)})
+        let mut snapshot = serde_json::json!({
+            "snapshot_inflight_bytes": self.bytes.load(Relaxed),
+            "snapshot_inflight_capacity": self.capacity.load(Relaxed),
+            "snapshot_peak_capacity": self.peak_capacity.load(Relaxed),
+            "v8_live": self.heap_live.load(Relaxed),
+            "v8_used_bytes": self.heap_used.load(Relaxed),
+            "v8_total_bytes": self.heap_total.load(Relaxed),
+            "v8_heap_samples": self.heap_samples.load(Relaxed),
+            "v8_updated_ms": self.heap_updated_ms.load(Relaxed),
+            "script_tick_count": self.tick_count.load(Relaxed),
+            "script_tick_total_ns": self.tick_ns.load(Relaxed),
+            "script_tick_max_ns": self.tick_max_ns.load(Relaxed),
+        });
+        #[cfg(feature = "memory-profile")]
+        {
+            let calls = self.eat_threshold_calls.load(Relaxed);
+            let invalid_calls = self.eat_threshold_invalid_calls.load(Relaxed);
+            let captured = calls > 0 && invalid_calls == 0;
+            let value = |bits: &AtomicU64| {
+                if captured {
+                    serde_json::Value::from(f64::from_bits(bits.load(Relaxed)))
+                } else {
+                    serde_json::Value::Null
+                }
+            };
+            snapshot["eat_threshold_capture"] = serde_json::json!({
+                "calls": calls,
+                "invalid_calls": invalid_calls,
+                "captured": captured,
+                "max_hp": value(&self.eat_threshold_max_hp),
+                "heal": value(&self.eat_threshold_heal),
+                "min_hp": value(&self.eat_threshold_min_hp),
+                "returned_hp": value(&self.eat_threshold_returned_hp),
+            });
+        }
+        snapshot
     }
     pub fn tick(&self, elapsed: std::time::Duration) {
         let ns = elapsed.as_nanos().min(u64::MAX as u128) as u64;
         self.tick_ns.fetch_add(ns, Relaxed);
         self.tick_max_ns.fetch_max(ns, Relaxed);
         self.tick_count.fetch_add(1, Relaxed);
+    }
+}
+
+#[cfg(feature = "memory-profile")]
+thread_local! {
+    static CURRENT_COUNTERS: std::cell::RefCell<Option<Arc<Counters>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(feature = "memory-profile")]
+pub struct CurrentCountersScope {
+    previous: Option<Arc<Counters>>,
+}
+
+#[cfg(feature = "memory-profile")]
+impl CurrentCountersScope {
+    pub fn enter(counters: Arc<Counters>) -> Self {
+        let previous = CURRENT_COUNTERS.with(|current| current.replace(Some(counters)));
+        Self { previous }
+    }
+}
+
+#[cfg(feature = "memory-profile")]
+impl Drop for CurrentCountersScope {
+    fn drop(&mut self) {
+        CURRENT_COUNTERS.with(|current| {
+            current.replace(self.previous.take());
+        });
+    }
+}
+
+#[cfg(feature = "memory-profile")]
+pub fn capture_eat_threshold(
+    max_hp: Option<f64>,
+    heal: Option<f64>,
+    min_hp: Option<f64>,
+    returned_hp: Option<f64>,
+) {
+    CURRENT_COUNTERS.with(|current| {
+        if let Some(counters) = current.borrow().as_ref() {
+            counters.capture_eat_threshold(max_hp, heal, min_hp, returned_hp);
+        }
+    });
+}
+
+#[cfg(feature = "memory-profile")]
+impl Counters {
+    fn capture_eat_threshold(
+        &self,
+        max_hp: Option<f64>,
+        heal: Option<f64>,
+        min_hp: Option<f64>,
+        returned_hp: Option<f64>,
+    ) {
+        self.eat_threshold_calls.fetch_add(1, Relaxed);
+        let Some((max_hp, heal, min_hp, returned_hp)) = max_hp
+            .zip(heal)
+            .zip(min_hp)
+            .zip(returned_hp)
+            .map(|(((a, b), c), d)| (a, b, c, d))
+        else {
+            self.eat_threshold_invalid_calls.fetch_add(1, Relaxed);
+            return;
+        };
+        if ![max_hp, heal, min_hp, returned_hp]
+            .into_iter()
+            .all(f64::is_finite)
+        {
+            self.eat_threshold_invalid_calls.fetch_add(1, Relaxed);
+            return;
+        }
+        self.eat_threshold_max_hp.store(max_hp.to_bits(), Relaxed);
+        self.eat_threshold_heal.store(heal.to_bits(), Relaxed);
+        self.eat_threshold_min_hp.store(min_hp.to_bits(), Relaxed);
+        self.eat_threshold_returned_hp
+            .store(returned_hp.to_bits(), Relaxed);
     }
 }
 pub struct SnapshotLease {
@@ -67,12 +184,11 @@ impl Drop for HeapLifetime {
     }
 }
 
-static REGISTRY: std::sync::OnceLock<std::sync::Mutex<Vec<std::sync::Weak<Counters>>>> =
-    std::sync::OnceLock::new();
+static REGISTRY: std::sync::LazyLock<std::sync::Mutex<Vec<std::sync::Weak<Counters>>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(Vec::new()));
 pub fn registered() -> Arc<Counters> {
     let counters = Arc::new(Counters::default());
     let mut rows = REGISTRY
-        .get_or_init(Default::default)
         .lock()
         .expect("memory profile registry mutex is not poisoned");
     rows.retain(|r| r.strong_count() > 0);
@@ -83,7 +199,6 @@ pub fn registered() -> Arc<Counters> {
 /// Weak registration never keeps an isolate or its counters alive.
 pub fn snapshots() -> Vec<serde_json::Value> {
     let mut rows = REGISTRY
-        .get_or_init(Default::default)
         .lock()
         .expect("memory profile registry mutex is not poisoned");
     rows.retain(|r| r.strong_count() > 0);
@@ -138,5 +253,45 @@ mod tests {
         assert!(tx.send(SnapshotLease::new(c.clone(), 1, 8)).is_err());
         assert_eq!(c.bytes.load(Relaxed), 0);
         assert_eq!(c.capacity.load(Relaxed), 0);
+    }
+
+    #[cfg(feature = "memory-profile")]
+    #[test]
+    fn work_oracle_eat_threshold_capture_is_isolate_scoped() {
+        let counters = Arc::new(Counters::default());
+        {
+            let _current = CurrentCountersScope::enter(Arc::clone(&counters));
+            capture_eat_threshold(Some(100.0), Some(10.0), Some(20.0), Some(90.0));
+            capture_eat_threshold(Some(80.0), Some(12.0), Some(18.0), Some(68.0));
+        }
+        let capture = &counters.snapshot()["eat_threshold_capture"];
+        assert_eq!(capture["calls"], 2);
+        assert_eq!(capture["captured"], true);
+        assert_eq!(capture["max_hp"], 80.0);
+        assert_eq!(capture["heal"], 12.0);
+        assert_eq!(capture["min_hp"], 18.0);
+        assert_eq!(capture["returned_hp"], 68.0);
+    }
+
+    #[cfg(feature = "memory-profile")]
+    #[test]
+    fn work_oracle_eat_threshold_capture_fails_closed_for_non_numbers() {
+        let counters = Arc::new(Counters::default());
+        {
+            let _current = CurrentCountersScope::enter(Arc::clone(&counters));
+            capture_eat_threshold(Some(100.0), None, Some(20.0), Some(90.0));
+        }
+        let capture = &counters.snapshot()["eat_threshold_capture"];
+        assert_eq!(capture["calls"], 1);
+        assert_eq!(capture["captured"], false);
+        assert!(capture["heal"].is_null());
+    }
+
+    #[cfg(feature = "memory-profile")]
+    #[test]
+    fn work_oracle_capture_without_profile_scope_is_a_noop() {
+        let counters = Arc::new(Counters::default());
+        capture_eat_threshold(Some(100.0), Some(10.0), Some(20.0), Some(90.0));
+        assert_eq!(counters.snapshot()["eat_threshold_capture"]["calls"], 0);
     }
 }

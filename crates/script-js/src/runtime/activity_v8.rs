@@ -1589,10 +1589,11 @@ mod v8_tests {
     use super::*;
 
     const FAST_CHILD: &str = "SCRIPT_ACTIVITY_DATA_FAST_TEST_CHILD";
-    const FAST_TEST: &str = "activity_v8::v8_tests::activity_data_objects_have_fast_properties";
+    const FAST_TEST: &str =
+        "runtime::activity_v8::v8_tests::activity_data_objects_have_fast_properties";
     const HEAP_CHILD: &str = "SCRIPT_ACTIVITY_DATA_HEAP_TEST_CHILD";
     const HEAP_TEST: &str =
-        "activity_v8::v8_tests::repeated_activity_data_objects_have_bounded_post_gc_heap";
+        "runtime::activity_v8::v8_tests::repeated_activity_data_objects_have_bounded_post_gc_heap";
 
     const SETUP: &str = r#"
 globalThis.__ActivityTestSettingsBag = class {

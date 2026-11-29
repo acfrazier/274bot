@@ -103,6 +103,8 @@ pub(crate) mod test_support;
 mod walk_arm;
 mod walk_permissions;
 mod walk_plan;
+#[cfg(feature = "memory-profile")]
+pub(crate) mod work_oracle_profile;
 pub use map_bind::{
     bake_shipped_map_bundle, load_navpois, map_demand_manager, map_profile_descriptor, map_ready,
     map_ready_catalogue, map_ready_images, open_map_demand, open_map_ready_terrain,
