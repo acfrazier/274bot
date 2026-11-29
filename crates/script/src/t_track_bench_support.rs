@@ -12,7 +12,9 @@ pub fn warm_process() {
     let started = Instant::now();
     let mut value = 1_u64;
     while started.elapsed() < std::time::Duration::from_millis(PROCESS_WARMUP_MS) {
-        value = value.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        value = value
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
         black_box(value);
     }
 }
