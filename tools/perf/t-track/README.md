@@ -13,19 +13,32 @@ seat/slot dispatches and admission permit cycles.
 bash tools/perf/t-track/check.sh /absolute/baseline.json --record-baseline
 # Run the candidate on the same worker, toolchain and measurement configuration.
 bash tools/perf/t-track/check.sh /absolute/candidate.json /absolute/baseline.json
-# Negative proof: the real measured slot dispatch boundary does 5 ms extra work.
+# Negative proof: one real slot dispatch boundary per batch does 5 ms extra work.
 # This must exit 1, reporting slot/mixed-dispatch as fail, not panic or skip.
 bash tools/perf/t-track/check.sh /absolute/seeded.json /absolute/baseline.json --seed-slow-path
 python3 -B -m unittest discover -s tools/perf/t-track -p 'test_*.py'
 ```
 
 The comparator and candidate each have three fresh test-process runs per class.
-Each class deliberately measures warm, activated state: 32 untimed warmups, one
-separate counting-allocator operation, then 1,000 uncensored wall-time samples.
-One sample is a complete operation, not a per-row average. JSON retains every
-sample beside the report in `<report-stem>.runs/`. p99 uses nearest rank.
+Each process first does 250 ms of untimed CPU warmup. Each class then runs 32
+untimed warm batches, one allocation-counted batch, and 1,000 uncensored wall-time
+samples. A sample measures a fixed batch, not a divided per-operation average:
+
+| Class | Operations per sample |
+| --- | ---: |
+| Each admission class | 1,024 |
+| Foreground seat filtering/release | 16 |
+| Owned seat; revoke-after-Take; mixed slot; successful service job | 8 |
+| Saturated service refusal | 256 |
+| Contended service capacity burst | 1 |
+
+These fixed sizes come from the initial per-operation measurements and target
+samples above timer resolution. They never adapt to candidate timing. Schema 2
+records batch sizes and rejects a different methodology, including the original
+single-operation receipts. JSON retains every sample beside the report in
+`<report-stem>.runs/`. p99 uses nearest rank; p99/max units are ns per whole batch.
 Allocation counting and JSON serialization are outside timing. Allocation counts
-are caller-thread counts; worker/thread creation is outside the zero-allocation
+are per batch on the caller thread; worker/thread creation is outside the zero-allocation
 invariants. Successful service admission necessarily allocates and is diagnostic
 for allocations, not exempt from timing.
 
@@ -42,9 +55,9 @@ invariants cannot pass. No baseline is implicitly recorded or widened by a gate
 run. Keep a failing report; do not repeat an unchanged candidate until it passes.
 
 The seeded mode is test-harness-only. Between slot capture and the real
-`dispatch_seat_rows` call it spins for at least 5 ms on **every** operation; the
-normal timing samples, summarizer and comparison consume that elapsed work.
-It never changes samples or band values. `test_check.py` independently checks
+`dispatch_seat_rows` call it spins for at least 5 ms on one operation in **every**
+batch; the normal timing samples, summarizer and comparison consume that elapsed
+work. It never changes samples or band values. `test_check.py` independently checks
 p99 and max boundaries, three-run aggregation and incomplete-load rejection.
 
 ## Coverage

@@ -36,6 +36,7 @@ fn t_track_capacity_grant_release_allocates_nothing() {
 #[test]
 #[ignore = "A10 release timing gate; tools/perf/t-track/check.sh supplies T_TRACK_OUT"]
 fn t_track_admission_microbenchmark() {
+    measure::warm_process();
     let mut classes = Vec::new();
     let mut ledger = CapacityLedger::default();
     classes.push(measure::measure("admission/grant-release", true, || {

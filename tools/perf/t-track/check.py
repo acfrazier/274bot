@@ -74,6 +74,7 @@ def collect(output, seed):
     runs = []
     identity = None
     allocations = {}
+    batches = {}
     for round_index in range(ROUNDS):
         classes = {}
         for entry_index, (crate, test) in enumerate(ENTRIES):
@@ -86,8 +87,8 @@ def collect(output, seed):
             ]
             subprocess.run(command, env=environment, check=True)
             data = json.loads(report.read_text())
-            current = {key: data[key] for key in ("schema", "os", "arch", "release", "samples", "warmup")}
-            if current["schema"] != 1 or not current["release"] or current["samples"] != SAMPLES or current["warmup"] != 32:
+            current = {key: data[key] for key in ("schema", "os", "arch", "release", "samples", "warmup", "process_warmup_ms")}
+            if current["schema"] != 2 or not current["release"] or current["samples"] != SAMPLES or current["warmup"] != 32 or current["process_warmup_ms"] != 250:
                 raise ValueError(f"unexpected measurement methodology: {report}")
             if identity is not None and identity != current:
                 raise ValueError("measurement configuration changed between runs")
@@ -96,13 +97,17 @@ def collect(output, seed):
                 name = row["class"]
                 if name in classes or len(row["samples_ns"]) != SAMPLES:
                     raise ValueError(f"duplicate class or incomplete samples: {name}")
-                if row["zero_allocations_required"] and row["allocations_per_operation"] != 0:
+                batch = row["operations_per_sample"]
+                if type(batch) is not int or batch < 1 or batches.setdefault(name, batch) != batch:
+                    raise ValueError(f"batch size changed: {name}")
+                if row["zero_allocations_required"] and row["allocations_per_sample"] != 0:
                     raise ValueError(f"steady path allocated: {name}")
-                allocations.setdefault(name, []).append(row["allocations_per_operation"])
+                allocations.setdefault(name, []).append(row["allocations_per_sample"])
                 classes[name] = summarize(row["samples_ns"])
         if set(classes) != CLASSES:
             raise ValueError("benchmark load is incomplete")
         runs.append(classes)
+    identity["operations_per_sample"] = batches
     return runs, identity, allocations
 
 
@@ -124,7 +129,7 @@ def main():
     baseline = None
     if args.baseline:
         baseline = json.loads(args.baseline.read_text())
-        if baseline["mode"] != "baseline" or baseline["schema"] != 1:
+        if baseline["mode"] != "baseline" or baseline["schema"] != 2:
             parser.error("expected a recorded A10 baseline")
         if baseline["host"] != platform.node():
             parser.error("baseline must come from this same worker")
@@ -140,9 +145,9 @@ def main():
         raise ValueError("baseline load is incomplete")
     result = compare(baseline["runs"] if baseline else runs, runs)
     result.update({
-        "schema": 1, "mode": "baseline" if args.record_baseline else "gate",
+        "schema": 2, "mode": "baseline" if args.record_baseline else "gate",
         "measurement": identity, "host": platform.node(), "runs": runs,
-        "allocations_per_operation": allocations,
+        "allocations_per_sample": allocations,
         "seeded_slow_class": "slot/mixed-dispatch" if args.seed_slow_path else None,
         "baseline": str(args.baseline) if args.baseline else None,
         "source_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),

@@ -111,6 +111,7 @@ fn t_track_activated_dispatch_allocates_nothing() {
 #[test]
 #[ignore = "A10 release timing gate; tools/perf/t-track/check.sh supplies T_TRACK_OUT"]
 fn t_track_core_microbenchmark() {
+    measure::warm_process();
     let mut classes = Vec::new();
     let mut seat = GameplaySeat::new(run());
     start(&mut seat, 1, None, NativeKind::Hunt);
@@ -182,8 +183,11 @@ fn t_track_core_microbenchmark() {
     let seeded =
         std::env::var("T_TRACK_SEED_SLOW_CLASS").is_ok_and(|class| class == "slot/mixed-dispatch");
     let mut slot = slot();
+    let mut cycles = 0_usize;
+    let batch = measure::batch_size("slot/mixed-dispatch");
     classes.push(measure::measure("slot/mixed-dispatch", true, || {
-        slot_cycle(&mut slot, seeded)
+        cycles += 1;
+        slot_cycle(&mut slot, seeded && cycles.is_multiple_of(batch))
     }));
     measure::write_report(classes);
 }

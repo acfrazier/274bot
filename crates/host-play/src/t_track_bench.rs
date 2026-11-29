@@ -79,6 +79,7 @@ fn wait(shared: &Service, ready: impl Fn(&WorkService) -> bool) {
 #[test]
 #[ignore = "A10 release timing gate; tools/perf/t-track/check.sh supplies T_TRACK_OUT"]
 fn t_track_work_service_microbenchmark() {
+    measure::warm_process();
     let shared = WorkService::shared().unwrap();
     let conditions = ProcessConditions::new(shared.lock().incarnation());
     assert_eq!(shared.lock().capacity().jobs(), 0);
