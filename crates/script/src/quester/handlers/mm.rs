@@ -51,11 +51,54 @@ const SOLVED_TICKS: u64 = 3;
 /// (`plan_length_is_bounded_for_255_move_shuffles` re-checks 500 of them), so
 /// this is more than twice the measured worst case.
 const MAX_MOVES: u32 = 480;
-/// Ticks the cutscene may take from the last click's line to the arrival
-/// teleport. The timer fires 3 ticks after the line (`mm_puzzle.rs2:149`),
-/// then `p_delay` 4, 3 and 7 pass (`:175`, `:181`, `:187`) before
-/// `p_teleport` (`:190`) and `mm_daero` 6 (`:192`): 17 ticks; 34 is twice that.
-const CUTSCENE_TICKS: u64 = 34;
+/// Ticks from the timer's first run to the first cutscene teleport. The timer
+/// is set 3 ticks after the line (`settimer(hangar_cutscene, 3)`,
+/// `mm_puzzle.rs2:149`) and a timer runs when `currentTick >= clock +
+/// interval` (`engine/src/engine/entity/Player.ts`, `processTimers`). Its
+/// first run sets the flag (`:173`), fades out and sleeps `p_delay(4)`
+/// (`:175`), which resumes 5 ticks later (`p_delay(n)` sets `delayedUntil =
+/// currentTick + 1 + n`, `engine/src/engine/script/handlers/PlayerOps.ts`,
+/// `P_DELAY`) at the first teleport (`:176`).
+const TIMER_TICKS: u64 = 3;
+const FADE_TICKS: u64 = 5;
+/// Ticks from that first teleport to the arrival teleport: `p_delay(3)`
+/// (`:181`) is 4 ticks and `p_delay(7)` (`:187`) is 8; the arrival
+/// `p_teleport` (`:190`) clears the flag (`:191`) in the same tick.
+const STAGE_TICKS: u64 = 12;
+/// How long one cutscene holds the flag, first run to arrival: other players
+/// in the area wait that long (`:158-171`).
+const HOLD_TICKS: u64 = FADE_TICKS + STAGE_TICKS;
+/// What each player ahead in the queue costs. The timer returns while another
+/// player holds the flag, without clearing itself (`:159-171`), and runs again
+/// one interval later (`processTimers` sets `clock = currentTick` before it
+/// runs the script). So a waiter starts at most `TIMER_TICKS` after the hold
+/// ends, when no other waiter took the flag first.
+const QUEUE_STEP_TICKS: u64 = HOLD_TICKS + TIMER_TICKS;
+/// Other players this step waits behind. The content has no limit and no
+/// order (whichever timer runs first after a release takes the flag), and
+/// nothing the client holds shows who owns it: `mm_flags` has no `transmit`
+/// (`quest_mm.varp:16-17`; `VarPlayerType.transmit` defaults to false). So the
+/// content gives no bound, and this is a chosen retry budget, not a derived
+/// one: eight cutscenes ahead cost 160 ticks. When it is spent the step fails
+/// with its detail, and the runner's bounded step retry decides what follows.
+/// It never waits without bound.
+const QUEUE_PLACES: u64 = 8;
+/// Observed ticks a late frame may add at each of the two edges below.
+const LATE_FRAME_TICKS: u64 = 2;
+/// Ticks from the line until the player leaves the hangar for the first
+/// teleport: the solo path plus the whole queue.
+const START_TICKS: u64 =
+    TIMER_TICKS + FADE_TICKS + QUEUE_PLACES * QUEUE_STEP_TICKS + LATE_FRAME_TICKS;
+/// Ticks from the first teleport out of the hangar to the arrival tile.
+const RUN_TICKS: u64 = STAGE_TICKS + LATE_FRAME_TICKS;
+
+/// The map square the cutscene timer needs the player to stand in
+/// (`inzone(0_37_154_0_0, 0_37_154_63_63, coord)`, `mm_puzzle.rs2:153`):
+/// level 0, x 2368..=2431, z 9856..=9919. The first teleport leaves it, so a
+/// player still inside has not started the cutscene.
+fn in_hangar(tile: WorldTile) -> bool {
+    tile.level == 0 && (2368..=2431).contains(&tile.x) && (9856..=9919).contains(&tile.z)
+}
 
 /// Pieces are `<prefix>_01` .. `<prefix>_24`, piece `NN` belonging in slot
 /// `NN - 1` (`mm_puzzle.rs2:87-114`, `reinit_puzzle_complete`).
@@ -181,6 +224,9 @@ struct Slide {
     arrival: WorldTile,
     /// The tick the last piece's line was seen: the cutscene runs from it.
     solved_at: Option<u64>,
+    /// The tick the player was first seen outside the hangar after the line:
+    /// the first cutscene teleport has run (`mm_puzzle.rs2:176`).
+    left_hangar_at: Option<u64>,
     chat_since: i32,
     started: u64,
     seen_open: bool,
@@ -200,6 +246,7 @@ impl NativeMachine for Slide {
             pieces: args.pieces,
             arrival: args.arrival,
             solved_at: None,
+            left_hangar_at: None,
             chat_since: reach::last_chat_seq(cx),
             started: cx.evidence().tick,
             seen_open: false,
@@ -227,20 +274,20 @@ impl NativeMachine for Slide {
             return self.closed(cx, tick);
         }
         self.seen_open = true;
-        let rows: Vec<PuzzleRow> = view
-            .items
-            .iter()
-            .map(|item| PuzzleRow {
+        // The rows are read straight from the borrowed widget items: no
+        // per-poll buffer.
+        let Some(live) = read_puzzle_board_by(
+            view.items.iter().map(|item| PuzzleRow {
                 slot: item.slot,
                 id: item.def.id,
-            })
-            .collect();
-        let Some(live) = read_puzzle_board_by(&rows, |id| {
-            self.pieces
-                .iter()
-                .find(|(piece, _)| *piece == id)
-                .map(|(_, target)| *target)
-        }) else {
+            }),
+            |id| {
+                self.pieces
+                    .iter()
+                    .find(|(piece, _)| *piece == id)
+                    .map(|(_, target)| *target)
+            },
+        ) else {
             return self.stuck(tick, OPEN_TICKS, "reinitialisation board is not readable");
         };
         if let Some(pending) = &self.pending {
@@ -336,25 +383,39 @@ impl Slide {
     }
 
     /// The last piece is in: the step is done when the cutscene has teleported
-    /// the player to the authored arrival tile, in the tick `mm_daero` is set
-    /// (`mm_puzzle.rs2:190-192`).
+    /// the player to the authored arrival tile, in the tick `mm_puzzle.rs2:190`
+    /// runs (`mm_daero` follows at `:192`).
+    ///
+    /// The wait has two parts, split on the first teleport out of the hangar.
+    /// Until it, the timer may be returning while another player holds either
+    /// cutscene area (`:158-171`), which the client cannot see: the wait keeps
+    /// going for `START_TICKS`, which includes `QUEUE_PLACES` cutscenes ahead.
+    /// After it, the cutscene is ours and takes `STAGE_TICKS` more.
     fn cutscene(
-        &self,
+        &mut self,
         cx: &ActionContext<'_>,
         tick: u64,
         at: u64,
     ) -> Poll<Result<(), ActionError>> {
-        if cx
-            .snapshot()
-            .here()
-            .is_some_and(|here| here.value == self.arrival)
-        {
+        let here = cx.snapshot().here().map(|here| here.value);
+        if here == Some(self.arrival) {
             return Poll::Ready(Ok(()));
         }
-        if tick >= at + CUTSCENE_TICKS {
-            return fail("reinitialisation cutscene did not reach its arrival tile");
+        if self.left_hangar_at.is_none() && here.is_some_and(|tile| !in_hangar(tile)) {
+            self.left_hangar_at = Some(tick);
         }
-        Poll::Pending
+        match self.left_hangar_at {
+            Some(left) if tick >= left + RUN_TICKS => {
+                fail("reinitialisation cutscene did not reach its arrival tile")
+            }
+            None if tick >= at + START_TICKS => fail(
+                "reinitialisation cutscene did not start within the wait allowance while \
+                 the player stayed in the hangar (the content queues it while another \
+                 player's cutscene holds the area, mm_puzzle.rs2:158-171; the client cannot \
+                 see who holds it)",
+            ),
+            _ => Poll::Pending,
+        }
     }
 
     /// A board that cannot be acted on yet: unreadable, or solved and still
@@ -599,25 +660,52 @@ mod tests {
         })
     }
 
+    /// Where the simulated cutscene gets to.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Cutscene {
+        /// Both teleports run: staging tile, then the arrival tile.
+        Arrives,
+        /// The timer never gets the area: the player stays in the hangar.
+        StaysInHangar,
+        /// The first teleport runs and the second never does.
+        StopsAtStaging,
+    }
+
     /// How the simulated engine ends the run after the completing click.
     #[derive(Clone, Copy)]
     struct Ending {
         /// The line `mm_puzzle.rs2:144` sends is seen.
         line: bool,
-        /// The cutscene teleports the player to the arrival tile.
-        arrives: bool,
+        cutscene: Cutscene,
+        /// Ticks other players' cutscenes hold the area before this one's
+        /// timer gets it (`mm_puzzle.rs2:158-171`).
+        queue: u64,
     }
 
-    /// Ticks from the completing click to the arrival teleport in the
-    /// simulation: more than the 17 the content takes would only slow the test.
-    const CUTSCENE_SIM: u64 = 17;
+    /// `mm_puzzle.rs2:176`: `p_teleport(0_40_70_25_36)`, the staging tile.
+    const STAGING: WorldTile = WorldTile {
+        x: 2585,
+        z: 4516,
+        level: 0,
+    };
+    /// A tile inside the hangar zone (`mm_puzzle.rs2:153`).
+    const HANGAR_TILE: WorldTile = WorldTile {
+        x: 2394,
+        z: 9883,
+        level: 0,
+    };
+
+    /// Ticks from the completing click to the arrival teleport with nobody
+    /// ahead: the timer, the fade and the two stage delays.
+    const SOLO_SIM: u64 = TIMER_TICKS + FADE_TICKS + STAGE_TICKS;
 
     /// Drive the machine against a simulated engine until it finishes: each
     /// accepted click moves the piece into the gap the tick after (the
     /// `opheld5` rule, `mm_puzzle.rs2:116-139`); the completing click closes
     /// the board and sends the line (`:141-144`); the cutscene teleports the
-    /// player `CUTSCENE_SIM` ticks later (`:190`). Returns the click count and
-    /// the ticks from the completing click to the result.
+    /// player to the staging tile (`:176`) after the timer, the queue and the
+    /// fade, and to the arrival tile `STAGE_TICKS` later (`:190`). Returns the
+    /// click count and the ticks from the completing click to the result.
     fn play(start: Board, ending: Ending) -> (Poll<Result<(), ActionError>>, u32, u64) {
         let mut board = start;
         let mut ledger: Ledger = None;
@@ -627,21 +715,24 @@ mod tests {
         let mut solved_at: Option<u64> = None;
         for tick in 2..4_000u64 {
             if let Some(at) = solved_at {
-                let player = (ending.arrives && tick >= at + CUTSCENE_SIM).then_some(ARRIVAL);
-                snapshot = closed_snapshot(
-                    if ending.line { &[FINAL_LINE] } else { &[] },
-                    Some(player.unwrap_or(WorldTile {
-                        x: 2394,
-                        z: 9883,
-                        level: 0,
-                    })),
-                );
+                let staged = at + TIMER_TICKS + ending.queue + FADE_TICKS;
+                let player = match ending.cutscene {
+                    Cutscene::StaysInHangar => HANGAR_TILE,
+                    _ if tick < staged => HANGAR_TILE,
+                    Cutscene::Arrives if tick >= staged + STAGE_TICKS => ARRIVAL,
+                    _ => STAGING,
+                };
+                snapshot =
+                    closed_snapshot(if ending.line { &[FINAL_LINE] } else { &[] }, Some(player));
             }
             let result = poll(&snapshot, &mut ledger, tick, &handle);
             if !result.is_pending() {
                 let waited = solved_at.map_or(0, |at| tick - at);
-                if solved_at.is_some() && ending.arrives {
-                    assert!(waited >= CUTSCENE_SIM, "finished before the cutscene ended");
+                if solved_at.is_some() && matches!(result, Poll::Ready(Ok(()))) {
+                    assert!(
+                        waited >= SOLO_SIM + ending.queue,
+                        "finished before the cutscene ended"
+                    );
                 }
                 return (result, clicks, waited);
             }
@@ -677,7 +768,8 @@ mod tests {
 
     const FULL: Ending = Ending {
         line: true,
-        arrives: true,
+        cutscene: Cutscene::Arrives,
+        queue: 0,
     };
 
     #[test]
@@ -716,16 +808,79 @@ mod tests {
             shuffled(1, 3),
             Ending {
                 line: false,
-                arrives: true,
+                ..FULL
             },
         );
         assert!(matches!(result, Poll::Ready(Ok(()))), "{result:?}");
         assert_eq!(clicks, 1);
-        assert_eq!(waited, CUTSCENE_SIM);
+        assert_eq!(waited, SOLO_SIM);
     }
 
-    /// A cutscene that never reaches the arrival tile fails at its bound
-    /// instead of waiting forever.
+    /// Another player's cutscene holds the area (`mm_puzzle.rs2:158-171`):
+    /// the timer returns and runs again, so the player stays in the hangar
+    /// past the solo path (and past the old 34-tick bound) and then plays the
+    /// whole cutscene. The step keeps waiting and still ends on arrival.
+    #[test]
+    fn a_cutscene_queued_behind_other_players_is_waited_out() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        for ahead in [1, 2, QUEUE_PLACES] {
+            let queue = ahead * QUEUE_STEP_TICKS;
+            let (result, clicks, waited) = play(shuffled(1, 5), Ending { queue, ..FULL });
+            assert!(
+                matches!(result, Poll::Ready(Ok(()))),
+                "{ahead} ahead: {result:?}"
+            );
+            assert_eq!(clicks, 1);
+            assert_eq!(waited, SOLO_SIM + queue);
+            assert!(waited > 34, "longer than the solo bound this replaced");
+        }
+    }
+
+    /// A queue that outlasts the allowance fails, and the failure names the
+    /// queue, not the arrival tile.
+    #[test]
+    fn a_cutscene_queued_past_the_allowance_fails_naming_the_queue() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (result, _, waited) = play(
+            shuffled(1, 4),
+            Ending {
+                cutscene: Cutscene::StaysInHangar,
+                ..FULL
+            },
+        );
+        let Poll::Ready(Err(ActionError::Failed(reason))) = result else {
+            panic!("{result:?}");
+        };
+        assert!(
+            reason.contains("did not start within the wait allowance"),
+            "{reason}"
+        );
+        // The machine sees the closed board one tick after the click.
+        assert_eq!(waited, START_TICKS + 1);
+
+        // One more player ahead than the allowance is the same failure.
+        let (result, _, _) = play(
+            shuffled(1, 4),
+            Ending {
+                queue: (QUEUE_PLACES + 1) * QUEUE_STEP_TICKS,
+                ..FULL
+            },
+        );
+        let Poll::Ready(Err(ActionError::Failed(reason))) = result else {
+            panic!("{result:?}");
+        };
+        assert!(
+            reason.contains("did not start within the wait allowance"),
+            "{reason}"
+        );
+    }
+
+    /// A cutscene that leaves the hangar but never reaches the arrival tile
+    /// fails at its own, shorter bound instead of waiting forever.
     #[test]
     fn a_cutscene_that_never_arrives_fails_at_its_bound() {
         if !api::test_support::game_data_available() {
@@ -734,16 +889,111 @@ mod tests {
         let (result, _, waited) = play(
             shuffled(1, 4),
             Ending {
-                line: true,
-                arrives: false,
+                cutscene: Cutscene::StopsAtStaging,
+                ..FULL
             },
         );
-        assert!(
-            matches!(result, Poll::Ready(Err(ActionError::Failed(_)))),
-            "{result:?}"
+        let Poll::Ready(Err(ActionError::Failed(reason))) = result else {
+            panic!("{result:?}");
+        };
+        assert!(reason.contains("arrival tile"), "{reason}");
+        // The closed board's tick, the timer and the fade, then the run bound.
+        assert_eq!(waited, TIMER_TICKS + FADE_TICKS + RUN_TICKS);
+    }
+
+    /// The player is "in the hangar" exactly inside the zone the cutscene
+    /// timer tests (`mm_puzzle.rs2:153`), so the staging and arrival tiles
+    /// both count as having left it.
+    #[test]
+    fn the_hangar_is_the_timer_zone() {
+        assert!(in_hangar(HANGAR_TILE));
+        assert!(!in_hangar(STAGING) && !in_hangar(ARRIVAL));
+        let edge = |x, z, level| in_hangar(WorldTile { x, z, level });
+        assert!(edge(2368, 9856, 0) && edge(2431, 9919, 0));
+        assert!(!edge(2367, 9856, 0) && !edge(2432, 9856, 0));
+        assert!(!edge(2368, 9855, 0) && !edge(2368, 9920, 0));
+        assert!(!edge(2368, 9856, 1));
+    }
+
+    /// Retained per-bot state of the step. The ceilings are the readings on
+    /// the 64-bit CI targets (the action handle holds the machine inline, so
+    /// `Run` is `Slide` plus 16 B), so a new field is a conscious change.
+    #[test]
+    fn slide_state_stays_compact() {
+        println!(
+            "Slide={} Run={} Plan={} Pending={}",
+            size_of::<Slide>(),
+            size_of::<Run>(),
+            size_of::<Plan>(),
+            size_of::<Pending>()
         );
-        // The machine sees the closed board one tick after the click.
-        assert_eq!(waited, CUTSCENE_TICKS + 1);
+        assert!(size_of::<Slide>() <= 168);
+        assert!(size_of::<Run>() <= 184);
+        assert!(size_of::<Plan>() <= 32);
+    }
+
+    /// Polls that change nothing allocate nothing: a click in flight, the
+    /// settle wait after its receipt, and the wait in the hangar for the
+    /// cutscene. The board is read in place, with no per-poll row buffer.
+    #[test]
+    fn unchanged_polls_allocate_nothing() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let lines = ["a line", "another line", "a third line"];
+        let board = shuffled(30, 9);
+        let open = open_snapshot(&board, &lines);
+
+        // A click in flight: the receipt is not in yet.
+        let mut ledger: Ledger = None;
+        let handle = begin(&open, &mut ledger);
+        assert!(poll(&open, &mut ledger, 2, &handle).is_pending());
+        assert_eq!(ledger.as_ref().map(|l| l.outbox.len()), Some(1));
+        let allocations = allocation_counter::measure(|| {
+            for tick in 3..=1002 {
+                assert!(poll(&open, &mut ledger, tick, &handle).is_pending());
+            }
+        });
+        assert_eq!(allocations, allocation_counter::AllocationInfo::default());
+        assert_eq!(ledger.as_ref().map(|l| l.outbox.len()), Some(1));
+
+        // Accepted, and the board has not moved yet: the settle wait.
+        let mut ledger: Ledger = None;
+        let handle = begin(&open, &mut ledger);
+        assert!(poll(&open, &mut ledger, 2, &handle).is_pending());
+        answer(&mut ledger, 2, true);
+        let allocations = allocation_counter::measure(|| {
+            for tick in 3..2 + SETTLE_TICKS {
+                assert!(poll(&open, &mut ledger, tick, &handle).is_pending());
+            }
+        });
+        assert_eq!(allocations, allocation_counter::AllocationInfo::default());
+        assert!(ledger.as_ref().is_some_and(|l| l.outbox.is_empty()));
+
+        // The board closed on the solved click and the player is still in the
+        // hangar: the cutscene wait, up to the end of the queue allowance.
+        let board = shuffled(1, 10);
+        let open = open_snapshot(&board, &lines);
+        let mut ledger: Ledger = None;
+        let handle = begin(&open, &mut ledger);
+        assert!(poll(&open, &mut ledger, 2, &handle).is_pending());
+        let InteractReq::PuzzleMove { slot, .. } = answer(&mut ledger, 2, true) else {
+            panic!("one click");
+        };
+        let mut solved = board;
+        assert!(apply_puzzle_move(&mut solved, slot as usize));
+        assert!(is_puzzle_solved(&solved));
+        let waiting = closed_snapshot(
+            &[lines[0], lines[1], lines[2], FINAL_LINE],
+            Some(HANGAR_TILE),
+        );
+        assert!(poll(&waiting, &mut ledger, 3, &handle).is_pending());
+        let allocations = allocation_counter::measure(|| {
+            for tick in 4..=100 {
+                assert!(poll(&waiting, &mut ledger, tick, &handle).is_pending());
+            }
+        });
+        assert_eq!(allocations, allocation_counter::AllocationInfo::default());
     }
 
     #[test]
