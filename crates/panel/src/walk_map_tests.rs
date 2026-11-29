@@ -1302,13 +1302,14 @@ fn missing_visible_tile_does_not_churn_prefetch_and_reaches_ready() {
     );
     assert_eq!(map.phase(), MapPhase::Ready);
     assert!(map.status_line().starts_with("ready"));
-    let read_count = map.tile_read_count;
+    let read_count = map.counters().work.tile_reads;
     for _ in 0..10 {
         async_test_turn(&mut map, &world, view);
         map.update_status(view, layers_none(), None);
     }
     assert_eq!(
-        map.tile_read_count, read_count,
+        map.counters().work.tile_reads,
+        read_count,
         "settled visible and prefetch keys must not be read again"
     );
     assert_eq!(map.phase(), MapPhase::Ready);
@@ -1332,12 +1333,13 @@ fn running_visible_decode_does_not_read_its_png_again() {
         map.decode.active_request().is_some(),
         "the visible PNG decode must be active"
     );
-    assert_eq!(map.tile_read_count, 1);
+    assert_eq!(map.counters().work.tile_reads, 1);
     for _ in 0..32 {
         request_async_view(&mut map, view);
     }
     assert_eq!(
-        map.tile_read_count, 1,
+        map.counters().work.tile_reads,
+        1,
         "an active visible decode must prevent repeat PNG reads"
     );
     map.release(None);
@@ -1370,12 +1372,13 @@ fn pending_visible_decode_does_not_read_its_png_again() {
         Some((generation, identity, visible)),
         "the visible PNG decode must be pending"
     );
-    assert_eq!(map.tile_read_count, 1);
+    assert_eq!(map.counters().work.tile_reads, 1);
     for _ in 0..32 {
         request_async_view(&mut map, view);
     }
     assert_eq!(
-        map.tile_read_count, 1,
+        map.counters().work.tile_reads,
+        1,
         "a pending visible decode must prevent repeat PNG reads"
     );
     map.release(None);
@@ -1444,13 +1447,14 @@ fn unreadable_visible_tile_is_recorded_and_status_settles() {
         map.status_line()
     );
     assert!(map.status_line().starts_with("ready"));
-    let read_count = map.tile_read_count;
+    let read_count = map.counters().work.tile_reads;
     for _ in 0..10 {
         async_test_turn(&mut map, &world, view);
         map.update_status(view, layers_none(), None);
     }
     assert_eq!(
-        map.tile_read_count, read_count,
+        map.counters().work.tile_reads,
+        read_count,
         "a settled view must not read the unreadable tile again"
     );
     assert!(!map.decode.is_busy(), "a settled view must not decode");
@@ -1480,12 +1484,12 @@ fn unreadable_ring_tile_is_not_read_again_in_a_settled_view() {
         "the unreadable ring tile must get a negative record"
     );
     assert!(map.status_line().starts_with("ready"));
-    let settled = map.tile_read_count;
+    let settled = map.counters().work.tile_reads;
     for _ in 0..10 {
         sync_test_view(&mut map, &world, view);
     }
     assert_eq!(
-        map.tile_read_count - settled,
+        map.counters().work.tile_reads - settled,
         0,
         "a settled view must not read any PNG again"
     );
@@ -2729,5 +2733,222 @@ fn ring_upload_at_the_texture_cap_is_dropped_not_slotted() {
     assert!(
         !map.slot_keys().contains(&ring),
         "the ring tile must not take a slot past the cap"
+    );
+}
+
+/// One frame's map inputs, as the picker hands them to `present`.
+#[derive(Clone)]
+struct MapFrame {
+    origin: [f32; 2],
+    size: [f32; 2],
+    view: View,
+    layers: OverlayLayers,
+    colors: OverlayColors,
+    path: Vec<(WorldTile, bool)>,
+    sel: Option<nav_planner::tile::Tile>,
+    here: Option<nav_planner::tile::Tile>,
+}
+
+impl MapFrame {
+    fn at(centre: (i32, i32), rem: (f32, f32), scale: f32, plane: u8) -> Self {
+        let size = [400.0, 300.0];
+        Self {
+            origin: [0.0, 0.0],
+            size,
+            view: view_from_canvas(centre, rem, scale, size, plane, 1, 1.0),
+            layers: layers_grid(),
+            colors: OverlayColors::default(),
+            path: Vec::new(),
+            sel: None,
+            here: None,
+        }
+    }
+}
+
+fn present_frame(
+    ctx: &mut dear_imgui_rs::Context,
+    map: &mut WalkMapRenderer,
+    world: &NavWorld,
+    frame: &MapFrame,
+) -> super::MapWork {
+    ctx.prepare_frame(
+        dear_imgui_rs::FramePrepareOptions::new([900.0, 700.0], 1.0 / 60.0).renderer_has_textures(),
+    );
+    let before = map.counters().work;
+    {
+        let ui = ctx.frame();
+        let mut zoom_in = false;
+        map.present(
+            ui,
+            None,
+            frame.origin,
+            frame.size,
+            frame.view,
+            world,
+            frame.layers,
+            frame.colors,
+            &frame.path,
+            &[],
+            None,
+            frame.sel,
+            frame.here,
+            None,
+            &mut zoom_in,
+        );
+    }
+    ctx.render();
+    map.counters().work.since(before)
+}
+
+/// Present `frame` until a whole frame does no map work (tiles decode one
+/// visible key per frame, then the prefetch ring fills).
+fn settle_frame(
+    ctx: &mut dear_imgui_rs::Context,
+    map: &mut WalkMapRenderer,
+    world: &NavWorld,
+    frame: &MapFrame,
+) -> super::MapWork {
+    let mut total = super::MapWork::default();
+    for _ in 0..64 {
+        let work = present_frame(ctx, map, world, frame);
+        if work == super::MapWork::default() {
+            return total;
+        }
+        total = total.plus(work);
+    }
+    panic!("the map never settled: {total:?}");
+}
+
+// Failure modes: an unchanged frame reads a terrain tile again, uploads a
+// terrain texture again, rasterizes or uploads the overlay again, or lays
+// out the map labels again; a hover-only frame (the pending outline, the
+// player marker or the route path moves) does any of that; a pan inside the
+// loaded tiles reads or uploads terrain again; a real pan to other tiles, a
+// zoom, a plane change, a layer toggle, an overlay colour change or a
+// window move does not redo the work it changes.
+#[test]
+fn unchanged_and_hover_frames_rebuild_no_map_chunks() {
+    use nav_planner::tile::Tile;
+    let _guard = crate::test_support::imgui_context_guard();
+    let mut ctx = crate::test_support::imgui_context();
+    let world = open_world(8, 8);
+    let mut map = WalkMapRenderer::new();
+    map.bind_fixtures(FixtureStore::lumbridge().expect("fixtures"));
+    map.note_open();
+    let base = MapFrame::at((3220, 3220), (0.0, 0.0), 8.0, 0);
+    let first = settle_frame(&mut ctx, &mut map, &world, &base);
+    assert!(
+        first.tile_reads > 0
+            && first.tile_uploads > 0
+            && first.overlay_rasters > 0
+            && first.label_layouts > 0,
+        "the first frames build every chunk: {first:?}"
+    );
+    eprintln!("walk-map work: open {first:?}");
+
+    let mut steady = super::MapWork::default();
+    for _ in 0..30 {
+        steady = steady.plus(present_frame(&mut ctx, &mut map, &world, &base));
+    }
+    eprintln!("walk-map work: 30 unchanged frames {steady:?}");
+    assert_eq!(steady, super::MapWork::default(), "unchanged frames");
+
+    let mut hover = super::MapWork::default();
+    for step in 0..30 {
+        let tile = Tile {
+            x: 3210 + step,
+            z: 3215,
+            level: 0,
+        };
+        let frame = MapFrame {
+            sel: Some(tile),
+            here: Some(Tile { z: 3225, ..tile }),
+            path: vec![(
+                WorldTile {
+                    x: tile.x,
+                    z: 3220,
+                    level: 0,
+                },
+                false,
+            )],
+            ..base.clone()
+        };
+        hover = hover.plus(present_frame(&mut ctx, &mut map, &world, &frame));
+    }
+    eprintln!("walk-map work: 30 hover/marker/path frames {hover:?}");
+    assert_eq!(hover, super::MapWork::default(), "hover-only frames");
+
+    let nudged = MapFrame::at((3220, 3220), (0.5, 0.0), 8.0, 0);
+    let nudge = settle_frame(&mut ctx, &mut map, &world, &nudged);
+    eprintln!("walk-map work: half-tile pan {nudge:?}");
+    assert_eq!(
+        (nudge.tile_reads, nudge.tile_uploads),
+        (0, 0),
+        "a pan inside loaded tiles keeps terrain"
+    );
+    assert_eq!(nudge.label_layouts, 1, "labels move with the view once");
+
+    let changes = [
+        (
+            "pan to other tiles",
+            MapFrame::at((3290, 3290), (0.0, 0.0), 8.0, 0),
+        ),
+        ("zoom", MapFrame::at((3290, 3290), (0.0, 0.0), 16.0, 0)),
+        ("plane", MapFrame::at((3290, 3290), (0.0, 0.0), 16.0, 1)),
+        (
+            "layer",
+            MapFrame {
+                layers: OverlayLayers {
+                    collision_fill: true,
+                    ..layers_grid()
+                },
+                ..MapFrame::at((3290, 3290), (0.0, 0.0), 16.0, 1)
+            },
+        ),
+        (
+            "overlay colour",
+            MapFrame {
+                layers: OverlayLayers {
+                    collision_fill: true,
+                    ..layers_grid()
+                },
+                colors: OverlayColors {
+                    grid: [1, 2, 3, 4],
+                    ..OverlayColors::default()
+                },
+                ..MapFrame::at((3290, 3290), (0.0, 0.0), 16.0, 1)
+            },
+        ),
+    ];
+    for (what, frame) in changes {
+        let work = settle_frame(&mut ctx, &mut map, &world, &frame);
+        eprintln!("walk-map work: {what} {work:?}");
+        assert!(work.overlay_rasters > 0, "{what} rebuilds the overlay");
+        if what != "layer" && what != "overlay colour" {
+            assert!(work.label_layouts > 0, "{what} lays out the labels");
+        }
+    }
+    let pan = MapFrame::at((3220, 3220), (0.0, 0.0), 8.0, 0);
+    settle_frame(&mut ctx, &mut map, &world, &pan);
+    let far = settle_frame(
+        &mut ctx,
+        &mut map,
+        &world,
+        &MapFrame::at((3220 + 64 * 3, 3220), (0.0, 0.0), 8.0, 0),
+    );
+    assert!(far.tile_reads > 0, "new tiles are read: {far:?}");
+    let moved = MapFrame {
+        origin: [20.0, 10.0],
+        ..MapFrame::at((3220 + 64 * 3, 3220), (0.0, 0.0), 8.0, 0)
+    };
+    let window = settle_frame(&mut ctx, &mut map, &world, &moved);
+    eprintln!("walk-map work: window move {window:?}");
+    assert_eq!(
+        window,
+        super::MapWork {
+            label_layouts: 1,
+            ..super::MapWork::default()
+        },
+        "a window move only moves the labels"
     );
 }

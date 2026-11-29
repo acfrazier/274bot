@@ -795,11 +795,21 @@ Place names keep `/` as a stored world-map line break (`Port/Sarim`); lists
 and canvas labels show a space (`Port Sarim`). Canvas labels are ranked by
 content `priority`, then kind, then distance to the view centre, and a label
 is omitted when its text rectangle would overlap an already placed one
-(markers still draw; at most 32 labels). Search still splits on `/`.
-Optional map-owned overlay toggles (not per-tile quads), vector route
+(markers still draw; at most 32 labels). Search still splits on `/`. The
+layout runs once per view, canvas and font; frames that only move the
+pending outline, the player marker or the route reuse it, the terrain
+slots and the overlay (`WalkMapRenderer::counters().work` counts each
+rebuild). **Towns** lists `WalkCatalogue::towns`: every place label of the
+catalogue by shown name, the same list as the TUI's `/` with an empty
+query. It is disabled with a reason until the catalogue loads. A row
+selects the label through `select_poi`, so Walk arms only on a walkable
+label tile; while the list is open the canvas ignores clicks under it.
+Optional map-owned overlay toggles (not per-tile quads; the overlay is
+rasterized again only when its view, layers, colours, world, flood sets or
+reach bitset change), vector route
 and destination (pending selection vs armed dest are distinct), wheel-zoom toward
 the cursor, click-to-pick uses the canvas rect (`is_mouse_hovering_rect`),
-header plane/zoom/search/layer controls that wrap at the default Game pane
+header plane/zoom/towns/search/layer controls that wrap at the default Game pane
 and narrower widths, footer **Route through danger zones** / **Recentre** /
 **Walk** / **Send**, and **Teleport** (Local target on a loopback host,
 guarded by `host_play::walk_map`). Walk needs a snapped walkable target. The

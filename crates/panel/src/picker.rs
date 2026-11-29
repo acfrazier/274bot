@@ -20,7 +20,8 @@ use std::sync::{Arc, Mutex};
 use api::snapshot::WorldTile;
 use dear_imgui_rs::{Condition, Key, MouseButton, Ui, WindowFlags};
 use frontend_core::walk_map::{
-    RouteProjectionView, WalkMap, WalkRoutePath, WalkRouteSource, WalkSelection,
+    walk_towns_unavailable, RouteProjectionView, WalkMap, WalkRoutePath, WalkRouteSource,
+    WalkSelection, WALK_TOWNS_TITLE,
 };
 use frontend_core::{
     MapBakePrompt, DANGER_THIS_WALK_LABEL, GLOBAL_DANGER_WARNING, MAP_BAKE_TITLE, MAP_BAKE_WARNING,
@@ -923,13 +924,15 @@ fn map_footer_reserve(ui: &Ui) -> f32 {
 struct ToolbarGeom {
     header_max_x: f32,
     search_max_x: f32,
+    /// The town list is open over the canvas this frame.
+    towns_open: bool,
 }
 
 fn note_toolbar_item(geom: &mut ToolbarGeom, ui: &Ui) {
     geom.header_max_x = geom.header_max_x.max(ui.item_rect_max()[0]);
 }
 
-/// Plane, zoom, search, then wrapping layer checkboxes.
+/// Plane, zoom, towns, search, then wrapping layer checkboxes.
 fn draw_walkto_toolbar(
     ui: &Ui,
     session: &mut Session,
@@ -941,6 +944,7 @@ fn draw_walkto_toolbar(
     let mut geom = ToolbarGeom {
         header_max_x: 0.0,
         search_max_x: 0.0,
+        towns_open: false,
     };
     let combo_w = scale_px(ui, TOOLBAR_COMBO_W);
     let search_min_w = scale_px(ui, TOOLBAR_SEARCH_MIN_W);
@@ -968,6 +972,9 @@ fn draw_walkto_toolbar(
     }) {
         ZOOM.store(zoom as i32, Ordering::Relaxed);
     }
+    note_toolbar_item(&mut geom, ui);
+    toolbar_continue(ui, button_w(ui, WALK_TOWNS_TITLE));
+    geom.towns_open = draw_towns_control(ui, session, map);
     note_toolbar_item(&mut geom, ui);
     let search_remain = remaining_on_row(ui);
     if search_remain >= search_min_w {
@@ -1001,6 +1008,118 @@ fn draw_walkto_toolbar(
         note_toolbar_item(&mut geom, ui);
     }
     geom
+}
+
+/// Rows the town list shows before it scrolls.
+const TOWN_ROWS_VISIBLE: usize = 14;
+/// Logical width of the town list.
+const TOWN_LIST_W: f32 = 280.0;
+const TOWNS_POPUP: &str = "##walkto-towns";
+
+/// The WalkTo town list: the map catalogue's place labels, the same list
+/// and order as the TUI's `/` with an empty query. A row selects the town
+/// through the shared map model, which arms Walk only on a walkable label.
+/// Returns whether the list is open this frame.
+fn draw_towns_control(ui: &Ui, session: &mut Session, map: &mut WalkMapRenderer) -> bool {
+    let block = walk_towns_unavailable(session.map_catalogue.as_deref());
+    {
+        let _off = block.is_some().then(|| ui.begin_disabled());
+        if ui.button(WALK_TOWNS_TITLE) {
+            ui.open_popup(TOWNS_POPUP);
+        }
+        ui.set_item_tooltip(block.unwrap_or("pick a town from the map's place labels"));
+    }
+    record_towns_button(ui, block);
+    let mut open = false;
+    ui.popup(TOWNS_POPUP, || {
+        open = true;
+        let Some(catalogue) = session.map_catalogue.clone() else {
+            ui.close_current_popup();
+            return;
+        };
+        let rows = catalogue.towns().len().clamp(1, TOWN_ROWS_VISIBLE);
+        let height = rows as f32 * ui.text_line_height_with_spacing();
+        ui.child_window("##walkto-town-rows")
+            .size([scale_px(ui, TOWN_LIST_W), height])
+            .build(ui, || {
+                let mut caption = std::mem::take(&mut map.search_caption);
+                for town in catalogue.towns() {
+                    let anchor = town.anchor();
+                    search_hit_caption_into(
+                        &mut caption,
+                        town.name(),
+                        anchor.x,
+                        anchor.z,
+                        anchor.level,
+                    );
+                    if ui.selectable(&caption) {
+                        // Rows sit in a scrolling child, so the selectable
+                        // does not close the popup itself.
+                        ui.close_current_popup();
+                        if session.select_picker_poi(town.index()) {
+                            sync_view_from_model(&session.map_model);
+                        }
+                    }
+                    record_town_row(ui, &caption);
+                }
+                map.search_caption = caption;
+            });
+    });
+    open
+}
+
+/// What a test sees of the town control after one frame.
+#[cfg(test)]
+#[derive(Debug, Default, Clone)]
+pub(crate) struct TownsFrame {
+    /// Button rectangle `[min_x, min_y, max_x, max_y]`.
+    pub button: [f32; 4],
+    /// Why the button is disabled, if it is.
+    pub block: Option<&'static str>,
+    /// The list's rows (caption, rectangle) when it is open.
+    pub rows: Vec<(String, [f32; 4])>,
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static TOWNS_FRAME: std::cell::RefCell<TownsFrame> =
+        std::cell::RefCell::new(TownsFrame::default());
+}
+
+fn record_towns_button(ui: &Ui, block: Option<&'static str>) {
+    #[cfg(test)]
+    {
+        let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+        TOWNS_FRAME.with_borrow_mut(|frame| {
+            *frame = TownsFrame {
+                button: [min[0], min[1], max[0], max[1]],
+                block,
+                rows: Vec::new(),
+            }
+        });
+    }
+    #[cfg(not(test))]
+    let _ = (ui, block);
+}
+
+fn record_town_row(ui: &Ui, caption: &str) {
+    #[cfg(test)]
+    {
+        let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+        TOWNS_FRAME.with_borrow_mut(|frame| {
+            frame
+                .rows
+                .push((caption.to_owned(), [min[0], min[1], max[0], max[1]]))
+        });
+    }
+    #[cfg(not(test))]
+    let _ = (ui, caption);
+}
+
+/// The town control as the last picker frame drew it.
+#[cfg(test)]
+pub(crate) fn last_towns_frame() -> TownsFrame {
+    TOWNS_FRAME.with_borrow(TownsFrame::clone)
 }
 
 #[cfg(test)]
@@ -1703,7 +1822,18 @@ fn picker_map_body(
     let avail = ui.content_region_avail();
     let canvas_h = (avail[1] - footer_h).max(120.0);
     let mut overlay_zoom_in = false;
-    let canvas_inner = draw_canvas(ui, gpu, session, map, world, canvas_h, &mut overlay_zoom_in);
+    let canvas_inner = draw_canvas(
+        ui,
+        gpu,
+        session,
+        map,
+        world,
+        CanvasArea {
+            height: canvas_h,
+            covered: toolbar.towns_open,
+        },
+        &mut overlay_zoom_in,
+    );
     let canvas_item_max = ui.item_rect_max();
     let mut status = if overlay_zoom_in {
         String::from("zoom in for tile layers")
@@ -2038,6 +2168,13 @@ fn apply_search_jump(session: &mut Session, map: &mut WalkMapRenderer, world: &N
     }
 }
 
+/// The canvas child's height, and whether the town list lies over it (then
+/// the canvas takes no clicks, drags or wheel).
+struct CanvasArea {
+    height: f32,
+    covered: bool,
+}
+
 /// The child canvas: terrain images, one overlay, drag-to-pan, wheel-to-zoom,
 /// click-to-select (does not arm).
 fn draw_canvas(
@@ -2046,21 +2183,22 @@ fn draw_canvas(
     session: &mut Session,
     map: &mut WalkMapRenderer,
     world: &NavWorld,
-    height: f32,
+    area: CanvasArea,
     overlay_zoom_in: &mut bool,
 ) -> Option<([f32; 2], [f32; 2])> {
     let mut rect: Option<([f32; 2], [f32; 2])> = None;
     let mut pick: Option<[f32; 2]> = None;
     let mut hovered = false;
     ui.child_window("##walkto-canvas")
-        .size([0.0, height])
+        .size([0.0, area.height])
         .flags(walkto_canvas_flags())
         .build(ui, || {
             let origin = ui.cursor_screen_pos();
             let size = ui.content_region_avail();
             ui.invisible_button("##walkto-hit", size);
             let (min, max) = (origin, [origin[0] + size[0], origin[1] + size[1]]);
-            hovered = ui.is_mouse_hovering_rect(min, max);
+            // A town list open over the canvas takes its clicks and wheel.
+            hovered = !area.covered && ui.is_mouse_hovering_rect(min, max);
             if hovered
                 && ui.is_mouse_clicked(MouseButton::Left)
                 && !ui.is_mouse_dragging_with_threshold(MouseButton::Left, 5.0)

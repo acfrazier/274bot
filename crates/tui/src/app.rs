@@ -25,7 +25,8 @@ use frontend_core::scripts::{
     LoadoutForm, Loadouts, OwnedSchema, PaintFrame, ScriptChoice, ScriptRunState,
 };
 use frontend_core::walk_map::{
-    display_walk_name_into, WalkCatalogue, WalkMap, WalkObservedService, WalkSearch, WalkSlotStatus,
+    display_walk_name_into, walk_towns_unavailable, WalkCatalogue, WalkMap, WalkObservedService,
+    WalkSearch, WalkSlotStatus, WALK_TOWNS_TITLE,
 };
 use frontend_core::{FleetCounts, OperatorCommand, ResourceView, SlotDetail, WalkGlobalsView};
 use frontend_core::{MapBakeChoice, NavPreference};
@@ -1271,11 +1272,17 @@ impl TuiApp {
         }
     }
 
+    /// An open search with an empty query lists the shared WalkTo town list
+    /// (the catalogue's place labels); any text searches the catalogue.
     fn update_map_search(&mut self) {
         if let Some(catalogue) = self.map_catalogue.clone() {
             if self.map_search.is_empty() {
                 self.map_search_index.clear();
                 self.map_search_results.clear();
+                if self.map_search_open {
+                    self.map_search_results
+                        .extend(catalogue.towns().map(|town| town.index()));
+                }
             } else if self
                 .map_search_index
                 .update(&catalogue, &self.map_search)
@@ -1403,6 +1410,10 @@ impl TuiApp {
                     self.select_requested(tile);
                 }
                 self.map_search_open = false;
+                if self.map_search.is_empty() {
+                    // The town list is only the open search's picker.
+                    self.map_search_results.clear();
+                }
             }
             KeyCode::Char(c) if !c.is_control() && self.map_search.len() < 256 => {
                 self.map_search.push(c);
@@ -1693,12 +1704,13 @@ impl TuiApp {
         AppAction::None
     }
 
-    /// Open the map search line (name or `x,z,plane`).
+    /// Open the map search line (name or `x,z,plane`). It opens on the
+    /// WalkTo town list until the first character is typed.
     pub(crate) fn open_map_search(&mut self) {
         self.map_search_open = true;
         self.map_search.clear();
-        self.map_search_results.clear();
         self.map_search_sel = 0;
+        self.update_map_search();
     }
 
     /// A click on the map cells selects that tile through the shared map
@@ -2615,7 +2627,28 @@ impl TuiApp {
             )),
         ];
         if self.map_search_open {
-            info.push(Line::from(format!("/{}", self.map_search)));
+            let mut line = format!("/{}", self.map_search);
+            if self.map_search.is_empty() {
+                line.push_str("  ");
+                line.push_str(WALK_TOWNS_TITLE);
+            }
+            if let Some(row) = self
+                .map_search_results
+                .get(self.map_search_sel)
+                .and_then(|&index| self.search_hit_label(index))
+            {
+                line.push_str(&format!(
+                    "  > {row}  {}/{}",
+                    self.map_search_sel + 1,
+                    self.map_search_results.len()
+                ));
+            } else if self.map_search.is_empty() {
+                if let Some(reason) = walk_towns_unavailable(self.map_catalogue.as_deref()) {
+                    line.push_str(": ");
+                    line.push_str(reason);
+                }
+            }
+            info.push(Line::from(line));
         } else if !self.map_search_results.is_empty() {
             let rows = self
                 .map_search_results

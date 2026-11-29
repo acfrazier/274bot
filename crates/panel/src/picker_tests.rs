@@ -1588,3 +1588,94 @@ fn search_hit_caption_uses_display_name() {
         "the reused buffer is cleared per row"
     );
 }
+
+fn rect_centre(rect: [f32; 4]) -> [f32; 2] {
+    [(rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5]
+}
+
+fn picker_click(ctx: &mut dear_imgui_rs::Context, s: &mut Session, w: &NavWorld, at: [f32; 2]) {
+    picker_click_frame(ctx, s, w, at, false);
+    picker_click_frame(ctx, s, w, at, true);
+    picker_click_frame(ctx, s, w, at, false);
+}
+
+// Failure modes: the Towns control lists a fixed roster, or other rows or
+// another order than the shared catalogue town list the TUI's `/` shows;
+// a row click does not select the town through the shared map model (wrong
+// tile, view not moved, a blocked label armed for Walk); the control is
+// clickable before the catalogue loads, or gives no reason.
+#[test]
+fn towns_popup_lists_the_catalogue_towns_and_selects_through_the_map_model() {
+    use frontend_core::test_support::walk_map::{town_catalogue, TOWN_BLOCKED};
+    use frontend_core::walk_map::walk_towns_unavailable;
+
+    let _guard = crate::test_support::imgui_context_guard();
+    super::note_closed();
+    let mut ctx = crate::test_support::imgui_context();
+    let catalogue = town_catalogue();
+    let world = Arc::clone(catalogue.world());
+    let mut s = Session::new();
+    s.walkto_open = true;
+
+    picker_click_frame(&mut ctx, &mut s, &world, [0.0, 0.0], false);
+    let unloaded = super::last_towns_frame();
+    assert_eq!(unloaded.block, walk_towns_unavailable(None));
+    assert!(
+        unloaded.block.is_some(),
+        "disabled with a reason before load"
+    );
+
+    s.map_catalogue = Some(Arc::clone(&catalogue));
+    picker_click_frame(&mut ctx, &mut s, &world, [0.0, 0.0], false);
+    let ready = super::last_towns_frame();
+    assert_eq!(ready.block, None);
+    assert!(ready.rows.is_empty(), "the list opens on click");
+    picker_click(&mut ctx, &mut s, &world, rect_centre(ready.button));
+    picker_click_frame(&mut ctx, &mut s, &world, [0.0, 0.0], false);
+    let open = super::last_towns_frame();
+    let mut expected = Vec::new();
+    let mut caption = String::new();
+    for town in catalogue.towns() {
+        let anchor = town.anchor();
+        super::search_hit_caption_into(&mut caption, town.name(), anchor.x, anchor.z, 0);
+        expected.push(caption.clone());
+    }
+    let shown: Vec<String> = open.rows.iter().map(|(text, _)| text.clone()).collect();
+    assert_eq!(
+        shown, expected,
+        "the panel rows are the shared town list, in its order"
+    );
+    assert_eq!(shown[3], "Lumbridge  3222 3218 0");
+
+    picker_click(&mut ctx, &mut s, &world, rect_centre(open.rows[3].1));
+    let lumbridge = catalogue.towns().nth(3).unwrap();
+    let pending = s.map_model.pending().expect("the town is selected");
+    assert_eq!(pending.poi_index(), Some(lumbridge.index()));
+    assert_eq!(pending.requested(), lumbridge.anchor());
+    assert_eq!(pending.walk_target(), Some(lumbridge.anchor()));
+    let centre = s.map_model.center();
+    assert_eq!(
+        (centre[0].floor() as i32, centre[1].floor() as i32),
+        (3222, 3218),
+        "the view moves to the town"
+    );
+    picker_click_frame(&mut ctx, &mut s, &world, [0.0, 0.0], false);
+    assert!(
+        super::last_towns_frame().rows.is_empty(),
+        "picking a town closes the list"
+    );
+
+    let ready = super::last_towns_frame();
+    picker_click(&mut ctx, &mut s, &world, rect_centre(ready.button));
+    picker_click_frame(&mut ctx, &mut s, &world, [0.0, 0.0], false);
+    let open = super::last_towns_frame();
+    assert_eq!(open.rows[1].0, "Jail  3205 3205 0");
+    picker_click(&mut ctx, &mut s, &world, rect_centre(open.rows[1].1));
+    let pending = s.map_model.pending().expect("the blocked town is selected");
+    assert_eq!(pending.requested(), TOWN_BLOCKED);
+    assert_eq!(
+        pending.walk_target(),
+        None,
+        "a blocked label is a view jump"
+    );
+}
