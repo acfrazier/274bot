@@ -858,9 +858,13 @@ where
     let mut pass = ObservePassState::default();
     if let Some(slot) = observed_slot.as_ref() {
         if let Ok(mut slot) = slot.lock() {
+            #[cfg(feature = "memory-profile")]
+            let consumed_tick =
+                observe_script_slot(&frame, driver, &snapshot, &mut slot, &mut pass);
+            #[cfg(not(feature = "memory-profile"))]
             observe_script_slot(&frame, driver, &snapshot, &mut slot, &mut pass);
             #[cfg(feature = "memory-profile")]
-            if tick_edge {
+            if consumed_tick {
                 crate::work_oracle_profile::consume_latest(name, tick);
             }
         }
@@ -960,7 +964,9 @@ fn observe_script_slot(
     snapshot: &SnapshotArgument<'_>,
     slot: &mut SlotScript,
     pass: &mut ObservePassState,
-) {
+) -> WorkOracleTickConsumed {
+    #[cfg(feature = "memory-profile")]
+    let mut work_tick_consumed = false;
     let nav = frame
         .world
         .as_ref()
@@ -1075,7 +1081,8 @@ fn observe_script_slot(
                 .is_some_and(|bits| bits.allow_wilderness);
         slot.refresh_bank_preferences(snapshot.read(), allow_wilderness);
     }
-    if wake != ObserveWake::None && slot.state() == script::RunState::Running {
+    let running = slot.state() == script::RunState::Running;
+    if wake != ObserveWake::None && running {
         let tick_input = SlotTickInput {
             wake,
             // Guardian `hold` freezes clocks/nav and cancels owned recovery.
@@ -1088,7 +1095,7 @@ fn observe_script_slot(
             bank_selection,
             nav: nav.as_ref(),
         };
-        tick_running_slot(
+        let _observer_consumed = tick_running_slot(
             frame,
             driver,
             snapshot.read(),
@@ -1096,6 +1103,14 @@ fn observe_script_slot(
             &tick_input,
             &mut pass.wrote,
         );
+        #[cfg(feature = "memory-profile")]
+        {
+            work_tick_consumed = frame.tick_edge
+                && running
+                && !tick_input.isolate_hold
+                && !frame.ours
+                && _observer_consumed;
+        }
     }
     pass.child_rows = step_guardian_fight_child(
         frame,
@@ -1139,6 +1154,12 @@ fn observe_script_slot(
             key: wait.key,
             deadline_tick: wait.deadline_tick,
         });
+    #[cfg(feature = "memory-profile")]
+    {
+        work_tick_consumed
+    }
+    #[cfg(not(feature = "memory-profile"))]
+    {}
 }
 
 fn apply_prayer_cleanup(
@@ -1625,6 +1646,10 @@ fn post_surface_page(
     }
     accepted
 }
+#[cfg(feature = "memory-profile")]
+type WorkOracleTickConsumed = bool;
+#[cfg(not(feature = "memory-profile"))]
+type WorkOracleTickConsumed = ();
 
 fn tick_running_slot(
     frame: &ObserveFrame<'_>,
@@ -1633,7 +1658,9 @@ fn tick_running_slot(
     slot: &mut SlotScript,
     tick_input: &SlotTickInput<'_>,
     wrote: &mut bool,
-) {
+) -> WorkOracleTickConsumed {
+    #[cfg(feature = "memory-profile")]
+    let mut tick_consumed = false;
     // A seat answer posts its page after its poll, below.
     #[cfg(feature = "js")]
     if tick_input.wake != ObserveWake::SeatAnswer
@@ -1705,6 +1732,9 @@ fn tick_running_slot(
             });
             *wrote = true;
         }
+        #[cfg(feature = "memory-profile")]
+        return false;
+        #[cfg(not(feature = "memory-profile"))]
         return;
     }
 
@@ -1822,12 +1852,34 @@ fn tick_running_slot(
                             ctx: &mut ctx,
                         },
                     );
+                    #[cfg(feature = "memory-profile")]
+                    {
+                        tick_consumed = _accepted;
+                    }
                 } else {
+                    #[cfg(feature = "memory-profile")]
+                    let native_dispatch = !slot.surface_active() && slot.native_run().is_some();
                     slot.on_game_tick(&mut ctx);
+                    #[cfg(feature = "memory-profile")]
+                    {
+                        tick_consumed = native_dispatch;
+                    }
                 }
             }
+            #[cfg(all(
+                feature = "memory-profile",
+                not(any(feature = "js", feature = "luau"))
+            ))]
+            let native_dispatch = slot.native_run().is_some();
             #[cfg(not(any(feature = "js", feature = "luau")))]
             slot.on_game_tick(&mut ctx);
+            #[cfg(all(
+                feature = "memory-profile",
+                not(any(feature = "js", feature = "luau"))
+            ))]
+            {
+                tick_consumed = native_dispatch;
+            }
         }
         ObserveWake::Evidence => {
             #[cfg(any(feature = "js", feature = "luau"))]
@@ -1925,6 +1977,120 @@ fn tick_running_slot(
     }
     if tick_input.wake != ObserveWake::SeatAnswer {
         *wrote = true;
+    }
+    #[cfg(feature = "memory-profile")]
+    {
+        tick_consumed
+    }
+    #[cfg(not(feature = "memory-profile"))]
+    {}
+}
+#[cfg(all(test, feature = "memory-profile"))]
+mod work_oracle_consumption_tests {
+    use super::{script_observe_cached, Client};
+    use client::client::ClientConfig;
+    use script::native::{NativeTick, Script, ScriptFailure, ScriptFlow};
+    use std::collections::{HashMap, VecDeque};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    struct CountingTick(Arc<AtomicUsize>);
+
+    impl Script for CountingTick {
+        fn tick(
+            &mut self,
+            _ctx: &mut NativeTick<'_>,
+        ) -> Result<ScriptFlow, ScriptFailure> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(ScriptFlow::Continue)
+        }
+    }
+
+    #[test]
+    fn only_dispatched_native_ticks_are_profiled() {
+        const ACCOUNT: &str = "work-oracle-observer-test";
+        let _guard = crate::work_oracle_profile::TEST_LOCK.lock().unwrap();
+        crate::work_oracle_profile::clear_for_test();
+
+        let mut client = Client::new(ClientConfig {
+            host: "127.0.0.1".into(),
+            port: 1,
+            cache_dir: String::new(),
+            members: true,
+            lowmem: true,
+        });
+        let scripts: super::super::ScriptWall = Arc::new(Mutex::new(HashMap::new()));
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let slot = super::super::script_slot_or_insert(&scripts, ACCOUNT);
+        slot.lock()
+            .unwrap()
+            .start_test_script(Box::new(CountingTick(Arc::clone(&ticks))), None)
+            .unwrap();
+
+        let cheats: Arc<Mutex<HashMap<String, VecDeque<String>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        cheats
+            .lock()
+            .unwrap()
+            .insert(ACCOUNT.to_owned(), VecDeque::new());
+        let navs = Arc::new(crate::SharedMutex::new(HashMap::new()));
+        let world = None;
+        let mut observe = |tick, hold| {
+            script_observe_cached(
+                &mut client,
+                ACCOUNT,
+                true,
+                true,
+                tick,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                &scripts,
+                &cheats,
+                &navs,
+                &world,
+                hold,
+                false,
+                None,
+                None,
+                None,
+                None,
+                None,
+            );
+        };
+
+        crate::work_oracle_profile::begin_window(ACCOUNT);
+        crate::work_oracle_profile::receive_range(ACCOUNT, 1, 1);
+        observe(104, false);
+        assert_eq!(ticks.load(Ordering::Relaxed), 1);
+
+        crate::work_oracle_profile::receive_range(ACCOUNT, 2, 1);
+        observe(105, true);
+        assert_eq!(ticks.load(Ordering::Relaxed), 1);
+
+        slot.lock().unwrap().pause();
+        crate::work_oracle_profile::receive_range(ACCOUNT, 3, 1);
+        observe(106, false);
+        assert_eq!(ticks.load(Ordering::Relaxed), 1);
+
+        let profile = crate::work_oracle_profile::snapshots();
+        let slot = profile["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|slot| slot["account"].as_str() == Some(ACCOUNT))
+            .unwrap();
+        assert_eq!(slot["received"].as_array().unwrap().len(), 3);
+        let consumed = slot["consumed"].as_array().unwrap();
+        assert_eq!(consumed.len(), 1);
+        assert_eq!(consumed[0]["seq"], 1);
+        assert_eq!(consumed[0]["game_tick"], 104);
+
+        crate::work_oracle_profile::end_window(ACCOUNT);
+        crate::work_oracle_profile::clear_for_test();
     }
 }
 

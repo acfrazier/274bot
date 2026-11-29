@@ -53,6 +53,22 @@ const Q4_WORKLOAD_NAME: &str = "AccountLeveler-listener probe";
 fn q4_run_record_metadata(value: &mut serde_json::Value) {
     value["q4_workload"] = Q4_WORKLOAD_NAME.into();
 }
+#[cfg(feature = "memory-profile")]
+fn account_eat_threshold_capture_rows(
+    accounts: &[String],
+    mut capture: impl FnMut(&str) -> Option<serde_json::Value>,
+) -> serde_json::Value {
+    let rows = accounts
+        .iter()
+        .map(|account| {
+            (
+                account.clone(),
+                capture(account).unwrap_or(serde_json::Value::Null),
+            )
+        })
+        .collect();
+    serde_json::Value::Object(rows)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Q4FrameArm {
@@ -3379,6 +3395,10 @@ impl Run {
                     self.validate_q4_cell_end(play)?;
                 }
                 self.write_qualification(play, "observe-end")?;
+                #[cfg(feature = "memory-profile")]
+                for name in &self.names {
+                    crate::work_oracle_profile::end_window(name);
+                }
                 for name in &self.names {
                     play.script_stop(name);
                 }
@@ -3524,6 +3544,10 @@ impl Run {
             #[cfg(feature = "memory-profile")]
             {
                 value["work_oracle_profile"] = crate::work_oracle_profile::snapshots();
+                value["eat_threshold_capture"] = account_eat_threshold_capture_rows(
+                    &self.names,
+                    script_js::runtime::memory_profile::eat_threshold_capture,
+                );
             }
             value["panel_frame_histogram_ms"] = serde_json::json!(panel_frame_histogram());
             // Requested mode metadata only — not observed GPU/cadence proof.
@@ -3794,6 +3818,10 @@ impl Run {
 
 impl Drop for Run {
     fn drop(&mut self) {
+        #[cfg(feature = "memory-profile")]
+        for name in &self.names {
+            crate::work_oracle_profile::end_window(name);
+        }
         if self.q4_frame_arm.is_some() {
             clear_frame_delivery();
         }
@@ -3821,6 +3849,25 @@ mod tests {
 
     /// Env mutation is process-global; serialize these tests.
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+    #[cfg(feature = "memory-profile")]
+    #[test]
+    fn threshold_capture_receipt_keeps_each_account_identity() {
+        let accounts = vec!["alice".to_owned(), "bob".to_owned()];
+        let captures = account_eat_threshold_capture_rows(&accounts, |account| match account {
+            "alice" => Some(serde_json::json!({"returned_hp": 8})),
+            "bob" => Some(serde_json::json!({"returned_hp": 12})),
+            _ => None,
+        });
+
+        assert_eq!(
+            captures,
+            serde_json::json!({
+                "alice": {"returned_hp": 8},
+                "bob": {"returned_hp": 12},
+            })
+        );
+    }
+
 
     struct EnvGuard {
         keys: Vec<&'static str>,
