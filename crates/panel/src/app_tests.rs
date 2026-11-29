@@ -299,8 +299,10 @@ fn panel_exit_status_child() {
             let config = frontend_core::bench::BenchConfig::from_env()
                 .expect("benchmark configuration")
                 .expect("memory benchmark enabled");
-            let mut run =
-                frontend_core::bench::BenchRun::prepare(config, "panel").expect("benchmark run");
+            let mut run = state
+                .session
+                .prepare_memory_run(config)
+                .expect("benchmark run");
             let name = run.names()[0].clone();
             run.finish_for_test();
             let mut play = frontend_core::test_support::empty_play(&host_play::PlayOptions {
@@ -368,10 +370,11 @@ fn panel_exit_status_child() {
             let config = frontend_core::bench::BenchConfig::from_env()
                 .expect("benchmark configuration")
                 .expect("memory benchmark enabled");
-            state.memory = Some(
-                frontend_core::bench::BenchRun::prepare(config, "panel")
-                    .expect("unseeded benchmark"),
-            );
+            let run = state
+                .session
+                .prepare_memory_run(config)
+                .expect("unseeded benchmark");
+            state.memory = Some(run);
             let mut ctx = crate::test_support::imgui_context();
             ctx.prepare_frame(
                 dear_imgui_rs::FramePrepareOptions::new([800.0, 600.0], 1.0 / 60.0)
