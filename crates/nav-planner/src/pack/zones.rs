@@ -227,11 +227,48 @@ pub(super) fn read_table<R: PackRead>(
         shapes.push(bits);
     }
 
-    ZoneTable::from_parts(
+    let threat_count = read_count(r, zone_count, 22, "zone threat envelope")?;
+    let mut threat_envelopes = Vec::with_capacity(threat_count);
+    for _ in 0..threat_count {
+        let zone = read_u16(r)?;
+        let min_x = read_i32(r)?;
+        let min_z = read_i32(r)?;
+        let max_x = read_i32(r)?;
+        let max_z = read_i32(r)?;
+        let word_count = usize::try_from(read_u32(r)?)
+            .map_err(|_| PackError::BadLength("threat envelope word count exceeds usize".into()))?;
+        let expected_words = crate::zones::threat_word_count(min_x, min_z, max_x, max_z)
+            .map(|(word_count, _)| word_count)
+            .ok_or_else(|| {
+                PackError::BadLength("threat envelope bounds or size are invalid".into())
+            })?;
+        if word_count != expected_words || word_count > r.remaining() / 8 {
+            return Err(PackError::BadLength(
+                "threat envelope word count is invalid".into(),
+            ));
+        }
+        let mut words = Vec::with_capacity(word_count);
+        for _ in 0..word_count {
+            words.push(read_u64(r)?);
+        }
+        threat_envelopes.push(crate::zones::ThreatEnvelope {
+            zone,
+            min_x,
+            min_z,
+            max_x,
+            max_z,
+            words: words.into_boxed_slice(),
+        });
+    }
+
+    let table = ZoneTable::from_parts(
         zones, kinds, groups, carves, shapes, origin, cols, rows, wilderness,
     )
-    .map(Some)
-    .map_err(|error| PackError::BadLength(format!("invalid zone table: {error}")))
+    .map_err(|error| PackError::BadLength(format!("invalid zone table: {error}")))?;
+    table
+        .with_threat_envelopes(threat_envelopes)
+        .map(Some)
+        .map_err(|error| PackError::BadLength(format!("invalid zone table: {error}")))
 }
 
 fn read_count<R: PackRead>(

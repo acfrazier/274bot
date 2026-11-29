@@ -3,7 +3,10 @@ use api::snapshot::WorldTile;
 use crate::router::AvoidRect;
 use crate::transport::{WildernessRules, WildernessZone};
 
-use super::{Zone, ZoneClass, ZoneExempt, ZoneFilter, ZoneGroup, ZoneKey, ZoneKind, ZoneTable};
+use super::{
+    ThreatEnvelope, Zone, ZoneClass, ZoneExempt, ZoneFilter, ZoneGroup, ZoneKey, ZoneKind,
+    ZoneTable,
+};
 
 fn tile(x: i32, z: i32, level: i32) -> WorldTile {
     WorldTile { x, z, level }
@@ -473,6 +476,111 @@ fn hunter_reach_overhanging_the_map_indexes_only_its_in_grid_cells() {
         assert!(
             filter.blocking_at(&wilderness, cell).next().is_none(),
             "{cell:?}"
+        );
+    }
+}
+
+fn threat(zone: u16, min_x: i32, min_z: i32, max_x: i32, max_z: i32, bits: u64) -> ThreatEnvelope {
+    ThreatEnvelope {
+        zone,
+        min_x,
+        min_z,
+        max_x,
+        max_z,
+        words: vec![bits].into_boxed_slice(),
+    }
+}
+
+#[test]
+fn threat_masks_are_plane_aware_and_report_missing_rows_explicitly() {
+    let unmasked_table = table();
+    let table = table()
+        .with_threat_envelopes(vec![
+            threat(1, 6, 4, 8, 6, 1),
+            threat(0, 4, 4, 6, 6, (1 << 4) | (1 << 5)),
+        ])
+        .unwrap();
+    assert_eq!(
+        table
+            .threat_envelopes()
+            .iter()
+            .map(|envelope| envelope.zone)
+            .collect::<Vec<_>>(),
+        vec![0, 1]
+    );
+    let mut present = None;
+    let allocation =
+        allocation_counter::measure(|| present = table.threat_contains(0, tile(5, 5, 0)));
+    assert_eq!(allocation.count_total, 0);
+    assert_eq!(present, Some(true));
+    assert_eq!(table.threat_contains(0, tile(6, 5, 0)), Some(true));
+    assert_eq!(
+        table.threat_contains(0, tile(4, 4, 0)),
+        Some(false),
+        "a mask-excluded wall tile is not a threat member"
+    );
+    assert_eq!(table.threat_contains(0, tile(5, 5, 1)), Some(false));
+    assert_eq!(table.threat_contains(0, tile(7, 5, 0)), Some(false));
+    assert_eq!(table.threat_contains(2, tile(10, 10, 0)), None);
+    assert_eq!(unmasked_table.threat_contains(1, tile(7, 5, 0)), None);
+    assert_eq!(table.threat_contains(u16::MAX, tile(5, 5, 0)), None);
+}
+
+#[test]
+fn missing_threat_rows_leave_acquisition_shape_and_carves_separate() {
+    let zone = Zone::shaped_npc(tile(5, 5, 0), 1, 1, ZoneClass::Always, u16::MAX, 0, 0);
+    let table = ZoneTable::from_parts(
+        vec![zone],
+        vec![ZoneKind::new("guard", "Guard", 1, 1, false, false)],
+        Vec::new(),
+        vec![(
+            0,
+            AvoidRect {
+                min_x: 6,
+                max_x: 6,
+                min_z: 5,
+                max_z: 5,
+                level: Some(0),
+            },
+        )],
+        vec![(1 << 4) | (1 << 5)],
+        tile(0, 0, 0),
+        12,
+        12,
+        &WildernessRules::default(),
+    )
+    .unwrap();
+    assert_eq!(table.threat_contains(0, tile(5, 5, 0)), None);
+    assert!(table.zone_contains(0, tile(5, 5, 0)));
+    assert!(!table.zone_contains(0, tile(6, 5, 0)), "carves still apply");
+    assert!(
+        !table.zone_contains(0, tile(4, 4, 0)),
+        "shape bits still apply"
+    );
+    assert!(
+        !table.zone_contains(0, tile(5, 5, 1)),
+        "plane still applies"
+    );
+}
+
+#[test]
+fn threat_mask_constructor_rejects_invalid_envelope_rows() {
+    let table = table();
+    let invalid = [
+        vec![threat(99, 4, 4, 6, 6, 1)],
+        vec![threat(0, 4, 4, 6, 6, 1), threat(0, 4, 4, 6, 6, 1)],
+        vec![threat(0, 6, 4, 4, 6, 1)],
+        vec![ThreatEnvelope {
+            words: Vec::<u64>::new().into_boxed_slice(),
+            ..threat(0, 4, 4, 6, 6, 1)
+        }],
+        vec![threat(0, 4, 4, 6, 6, 1 << 9)],
+        vec![threat(2, 4, 4, 6, 6, 1)],
+    ];
+    for envelopes in invalid {
+        assert!(
+            table.clone().with_threat_envelopes(envelopes).is_err(),
+            "malformed threat rows must not be attached"
         );
     }
 }

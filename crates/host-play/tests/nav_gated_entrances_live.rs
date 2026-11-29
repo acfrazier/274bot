@@ -1169,11 +1169,6 @@ fn run_case(case: EntranceCase) {
         .expect("bind Engine A R289 profile");
     let template = SharedClientTemplate::load(Arc::clone(&profile)).expect("client template");
     let world = template.world().expect("explicit WORLD_NAV_PACK");
-    assert_eq!(
-        nav_planner::pack::FORMAT_ID,
-        "274V19",
-        "acceptance requires pack v19"
-    );
 
     let selected = game_data::for_revision(ClientRevision::R289).expect("selected R289 game data");
     let clock = SystemClock;

@@ -1071,7 +1071,7 @@ host API run through the same isolate as JS API v2 ([`api/js-api-v2.md`](../api/
 
 ## Navigation pack and server profiles
 
-The current pack format is `274V19` (magic `274V`). Older incompatible
+The current pack format is `nav_planner::pack::FORMAT_ID` (magic `274V`). Older incompatible
 versions fail with `BadVersion`; runtime decoding keeps geometry, length, and
 structural checks. Its four sidecars carry flags, reachability, canlight, and
 POI data. Product builds stage the five existing files from

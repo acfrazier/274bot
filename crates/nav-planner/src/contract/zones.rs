@@ -353,6 +353,12 @@ impl<'a> ZoneView<'a> {
         self.table.at(tile).any(|index| index == self.index)
     }
 
+    /// Plane-aware membership in the dedicated packed threat mask.
+    /// `None` requires the consumer's conservative fallback, not `contains`.
+    pub fn threat_contains(self, tile: WorldTile) -> Option<bool> {
+        self.table.threat_contains(self.index, tile)
+    }
+
     /// Kind facts.
     pub fn kind(self) -> ZoneKindView<'a> {
         let zone = &self.table.zones()[usize::from(self.index)];

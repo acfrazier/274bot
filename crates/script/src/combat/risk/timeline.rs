@@ -299,7 +299,7 @@ fn row_is_single_way(
 ) -> Result<bool, UnknownWhy> {
     let kind = risks.npc(row.ident()).ok_or(UnknownWhy::MissingFacts)?;
     let margin = kind.reach.saturating_add(1);
-    for index in row.a..=row.b {
+    for index in row.attack_first()..=row.b {
         let tile = path.point(index).ok_or(UnknownWhy::Overflow)?.tile;
         if !multiway.single_way_around(tile, margin) {
             return Ok(false);
@@ -328,7 +328,11 @@ fn emit_merged(
     if merged.rows < 2 {
         let row = &schedule.plan.intervals[merged.first];
         let (kind, hit, rate) = kind_attack(row, schedule.input, schedule.risks, schedule.tables)?;
-        let start = schedule.path.point(row.a).ok_or(UnknownWhy::Overflow)?.tick;
+        let start = schedule
+            .path
+            .point(row.attack_first())
+            .ok_or(UnknownWhy::Overflow)?
+            .tick;
         let end = schedule.path.interval_end_tick(row)?;
         return add_row_events(events, row, kind, hit, rate, start, end);
     }
@@ -378,7 +382,11 @@ fn flush(
         if !candidate(row, schedule.risks, event, rate) {
             continue;
         }
-        let start = schedule.path.point(row.a).ok_or(UnknownWhy::Overflow)?.tick;
+        let start = schedule
+            .path
+            .point(row.attack_first())
+            .ok_or(UnknownWhy::Overflow)?
+            .tick;
         let end = schedule.path.interval_end_tick(row)?;
         if cluster.rows >= 2
             && !row_is_single_way(schedule.path, row, schedule.risks, schedule.multiway)?
@@ -392,6 +400,7 @@ fn flush(
             .is_some_and(|fact| fact.on_hit_only());
         match open.as_mut() {
             Some(merged) if start < merged.end => {
+                merged.start = merged.start.min(start);
                 merged.end = merged.end.max(end);
                 merged.amount = merged.amount.max(row.max_hit);
                 merged.rate = merged.rate.min(rate);
@@ -443,7 +452,11 @@ fn build(
 
     let mut open: Option<Cluster> = None;
     for (index, row) in schedule.plan.intervals.iter().enumerate() {
-        let start = schedule.path.point(row.a).ok_or(UnknownWhy::Overflow)?.tick;
+        let start = schedule
+            .path
+            .point(row.attack_first())
+            .ok_or(UnknownWhy::Overflow)?
+            .tick;
         let end = schedule.path.interval_end_tick(row)?;
         last_tick = last_tick.max(end);
         if row.hazard() {
@@ -564,7 +577,11 @@ fn build(
         if kind.poison == 0 {
             continue;
         }
-        let first = schedule.path.point(row.a).ok_or(UnknownWhy::Overflow)?.tick;
+        let first = schedule
+            .path
+            .point(row.attack_first())
+            .ok_or(UnknownWhy::Overflow)?
+            .tick;
         extend_poison(
             events.out,
             &mut events.summary,

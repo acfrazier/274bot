@@ -48,7 +48,7 @@ pub fn encode_grid(g: &StepGrid) -> Vec<u8> {
 }
 
 /// Serialize the whole-world collision, transport graph, bank stands, and
-/// zone tables to the v19 pack byte format. The graph's `at` index is not
+/// zone tables to the v20 pack byte format. The graph's `at` index is not
 /// stored; [`nav_planner::pack::decode`] rebuilds it from the edges and
 /// collision. Teleports (kind-4 edges) are written after ordinary edges and
 /// always carry absent approach geometry. Raw flags are stored in a separate
@@ -64,7 +64,7 @@ pub fn encode(
     encode_with_atlas(collision, graph, banks, &atlas)
 }
 
-/// Serialize a v19 pack with a caller-built reachability atlas.
+/// Serialize a v20 pack with a caller-built reachability atlas.
 pub fn encode_with_atlas(
     collision: &WorldCollision,
     graph: &TransportGraph,

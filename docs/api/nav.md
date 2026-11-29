@@ -143,10 +143,10 @@ before interacting and never send from a nearby substitute. Requirement
 counts (`item_req`, `consumed_req`, `item_returns`) must be positive — the
 bake rejects non-positive counts — and returned items require consumed
 resources.
-Version 19 keeps typed per-edge quest-stage gates and the content-derived
-bank-stand table after the edges. It removes quest-family digests and extractor
-schema from the pack. It keeps per-edge `members_req`, a per-edge wilderness
-teleport cap, a wilderness-level formula after the banks, the content-derived
+Version 20 keeps typed per-edge quest-stage gates and the content-derived
+bank-stand table after the edges. Version 19 removed quest-family digests and
+extractor schema. The pack keeps per-edge `members_req`, a per-edge wilderness
+teleport cap, a wilderness-level formula after the banks, and the content-derived
 zone table. V13's approach geometry follows the takeoff tag. It uses tag `0`
 (absent) or tag `1` followed by `width:u8`, `length:u8`, and
 `blocked_sides:u8` (a rotated four-bit mask).
@@ -156,7 +156,7 @@ Door/NPC/teleport admission. Zone data includes stable kind identities/labels,
 NPC/hazard rows, curated groups, carves and shaped masks. A shape row stores a
 zone index u16, north extent u8, and row-major u64 cell mask; the shaped NPC's
 `r` byte stores its east extent.
-Thus shaped bounds up to 8×8 remain self-describing. Decoding any v19 pack
+Thus shaped bounds up to 8×8 remain self-describing. Decoding any v20 pack
 installs `Some(ZoneTable)`, even when its row counts are zero; legacy grids
 and synthetic in-memory graphs use `zones: None`. After the zone table the
 pack stores sorted unique multiway keys and the reachability atlas. Older
@@ -165,19 +165,36 @@ index. Raw `u32` flags stay off the pack wire.
 The optional `274F` sidecar holds raw flags for collision paint. A separate
 `274R` sidecar carries the paint-reach bitset.
 
-Ranged hunters with content `check_vis=lineofsight` retain their
-range-derived bounds, but the bake carves permanent occlusion only for `nomove`
-NPCs and NPCs with `wanderrange=0`. The engine checks LOS from the NPC's
-current tile; the bake uses the spawn tile for these static or zero-wander
-configurations. An already-engaged hunter can pursue the player, so this is
-not immunity from one that has moved into visible range. Areas containing
-openable doors also retain conservative rectangles. Curated group rectangles
-select and name spawn members; they are not additional exclusion surfaces. In
-particular, the Death Plateau scouting ridge is occluded from the throwers
-where it clips their eight-tile hunt boxes, and needs no `cross` grant.
+Stationary ranged hunters with content `check_vis=lineofsight` retain their
+range-derived bounds. The bake carves their permanent occlusion from the spawn.
+Nearby movable doors retain their conservative rectangles, in either open or closed state.
+Curated group rectangles select and name spawn members, not additional exclusion surfaces.
+The Death Plateau scouting ridge is occluded from stationary throwers where it clips their hunt boxes.
+Those tiles need no `cross` grant.
 
-Every other moving hunter keeps its range-derived rectangle as bounds, and the
-bake carves every cell where it could never acquire a player. The NPC's south-west tile floods
+Mobile hunters keep their range-derived acquisition bounds.
+The bake removes only cells where the hunter cannot acquire a player through its hunt-range and visibility tests.
+Acquisition can occur outside the attack mask. The first acquisition tile starts pursuit.
+The bake stores a separate attack-position mask for each mobile spawn.
+This mask contains reachable attack cells inside the content's target tether, including every script-reachable attack style.
+Nonempty masks store only the smallest rectangle containing all their attack cells.
+Melee uses cardinal attack reach. Projectile attacks use content range and a clear player-to-NPC ray.
+The risk model reads this mask through the pack-bound `ZoneView::threat_contains` facade.
+On an entering route, acquisition may precede attack reach. The plan keeps the
+acquisition index, but schedules damage and NPC poison only after both conditions
+hold. An origin-acquired interval whose attack exposure starts later remains
+`Unknown(Overflow)`; enforcing admission refuses that incomplete plan.
+Hunter collision considers movable doors from all production area, quest, and general loc configs.
+Straight doors remove only their own blocking faces.
+Near diagonal, corner, or other non-straight doors, mobile hunters keep conservative acquisition and pursuit rectangles.
+Stationary melee hunters retain every cardinal attack neighbour near those doors.
+This does not create navigation edges or waive a door's requirements.
+If no mask is packed, an unshaped NPC with known risk keeps its conservative spawn-centred pursuit square.
+Shaped zones, non-NPC hazards, and unknown risk keep the prior acquisition-area fallback.
+Missing bake data never proves a smaller threat area.
+The world owns the immutable mask once. Additional bots do not copy it or flood collision.
+
+The NPC's south-west tile floods
 from its spawn by the engine's own steps: `StepValidator.canTravel` masks, with
 diagonal steps only for size-1 NPCs, as `PathingEntity.takeStep` does. Each step
 uses the NPC's own `moverestrict` strategy (`getCollisionStrategy`):
@@ -191,11 +208,12 @@ flood is bounded by the larger of `wanderrange` and the farthest a valid chase
 can carry it (`maxrange` plus the tether reach plus the NPC's size). A
 non-wandering NPC stays wherever a chase ended, so it uses the same bound. A
 cell stays a member when some flooded NPC tile is within `huntrange` of it and,
-for `lineofsight` hunt modes, the player-to-NPC ray is clear. A door in that
-envelope that a player can open or close keeps the whole rectangle. This counts
-closed doors and door configs' open states placed open in the map. Membership
-never grows, so White Wolf Mountain's back ridge leaves the wolf rows whose
-terrain cannot reach it. The mountain's pack wolves and sentries (`vislevel=25`,
+for `lineofsight` hunt modes, the player-to-NPC ray is clear.
+For mobile hunters, the flood clears only each openable door's wall and projectile faces.
+It includes doors placed in either their closed or open state.
+Permanent walls near doors remain collision.
+White Wolf Mountain's back ridge excludes wolf rows whose terrain cannot reach it.
+The mountain's pack wolves and sentries (`vislevel=25`,
 hunt mode `cowardly` with `check_nottoostrong=outside_wilderness`) still walk the
 ridge. Only a known combat level above 50 deactivates them, and only then is
 the land route around the back available; unknown or lower combat is refused
@@ -204,11 +222,11 @@ the raw flags sidecar.
 
 v14 introduced bit `0x80` in the existing edge-kind byte for player-relative
 Ladder/Stairs landings, including supported gangplank Cross edges encoded as
-Ladder; v19 retains this encoding. The remaining kind value keeps its kind.
+Ladder; v20 retains this encoding. The remaining kind value keeps its kind.
 A flagged edge stores the canonical loc-anchor-derived `to`; decoding recovers
 `player_delta = to - at`. The flag is invalid on other kinds. Absolute
 landings do not set it.
-`decode` accepts version 19 only. Older incompatible packs return `BadVersion`.
+`decode` accepts only the current `nav_planner::pack::VERSION`. Older incompatible packs return `BadVersion`.
 The `274N` grid decoder (`decode_grid`) stays for old boolean-walk files.
 
 The local producer writes the current pack and its feature sidecars from local
@@ -421,7 +439,7 @@ The door interpreter distinguishes passability from NPC side effects.
 analysis establishes the same crossing. That proc selects Black Knights and
 starts their attack; it does not change the crossing condition or player
 landing. Unsupported calls and control flow remain outside the derived edge.
-The v19 edge format has no danger-side-effect field. This exception adds no
+The v20 edge format has no danger-side-effect field. This exception adds no
 danger metadata and does not claim that the crossing is safe.
 
 Paired gate entrances can carry existing `QuestGate::Window` conditions for
@@ -537,7 +555,7 @@ door opens, so callers must not relax it for door hops. Diagonal doors keep
 their separate content-derived geometry.
 
 The corrected straight-door geometry adds no door-specific wire fields. The
-v19 pack retains the v12 zone table, resource-accounting vectors, exclusion
+v20 pack retains the v12 zone table, resource-accounting vectors, exclusion
 vectors, multiway key list, and reachability atlas. Local payloads reflect the
 content used for their bake. Re-run `nav-pack` after content changes; product
 builds do not automatically rebake.
@@ -979,7 +997,7 @@ no bank-fetch zone attribution.
 `risk::assess` computes an `Arc<RouteAssessment>` from the immutable found
 route, its zone table, shared combat/risk tables, permissions and a compact
 `RiskInput`. It is compute-only: it does not request another route, admit a
-walk, install an observer or execute an escape. The pack format is unchanged.
+walk, install an observer or execute an escape.
 
 `risk::odds` provides the no-action probability core used by assessment and
 admission. It does not change the escape net.

@@ -531,3 +531,246 @@ fn hunter_move_restriction_follows_the_engine_names_and_fails_closed() {
         }
     }
 }
+
+#[test]
+fn hunter_attack_styles_follow_reachable_mode_changes_and_calls() {
+    let fix = Fixture::new();
+    fix.write(
+        "pack/npc.pack",
+        "1=switcher\n2=plain\n3=category_hunter\n4=queue_only\n5=timer_only\n6=dynamic_mode\n",
+    );
+    fix.write(
+        "scripts/configs/hunters.hunt",
+        "[aggressive]\ntype=player\nfind_newmode=opplayer2\n",
+    );
+    fix.write(
+        "scripts/configs/hunters.npc",
+        "[switcher]\nhuntmode=aggressive\nhuntrange=1\n\
+         [plain]\nhuntmode=aggressive\nhuntrange=1\n\
+         [category_hunter]\nhuntmode=aggressive\nhuntrange=1\ncategory=ranger\n\
+         [queue_only]\nhuntmode=aggressive\nhuntrange=1\n\
+         [timer_only]\nhuntmode=aggressive\nhuntrange=1\n\
+         [dynamic_mode]\nhuntmode=aggressive\nhuntrange=1\n",
+    );
+    fix.write(
+        "scripts/areas/style.rs2",
+        "[ai_opplayer2,switcher]\n~select_style;\n\
+         [proc,select_style]\ngosub(set_ap);\n\
+         [proc,set_ap]\nnpc_setmode ( applayer2 );\n\
+         [ai_applayer2,switcher]\n@switch_back;\n\
+         [label,switch_back]\nnpc_setmode(opplayer2);\n\
+         [ai_opplayer2,plain]\nmes(\"npc_setmode(applayer2) ~unused_style() @unused_label\");\n\
+         // npc_setmode(applayer2)\n\
+         [proc,unused_style]\nnpc_setmode(applayer2);\n\
+         [label,unused_label]\nnpc_setmode(applayer2);\n\
+         [ai_opplayer2,_ranger]\nnpc_setmode(applayer2);\n\
+         [ai_queue2,queue_only]\nnpc_setmode(applayer2);\n\
+         [ai_timer,timer_only]\n~timer_switch;\n\
+         [proc,timer_switch]\nnpc_setmode(applayer2);\n\
+         [ai_queue1,dynamic_mode]\nnpc_setmode(%unresolved_mode);\n",
+    );
+
+    let mut switcher = npc(1, "Switcher", &[]);
+    switcher.vislevel = 10;
+    let mut plain = npc(2, "Plain", &[]);
+    plain.vislevel = 10;
+    let mut category_hunter = npc(3, "Category", &[]);
+    category_hunter.vislevel = 10;
+    let mut queue_only = npc(4, "Queue", &[]);
+    queue_only.vislevel = 10;
+    let mut timer_only = npc(5, "Timer", &[]);
+    timer_only.vislevel = 10;
+    let mut dynamic_mode = npc(6, "Dynamic", &[]);
+    dynamic_mode.vislevel = 10;
+    let inputs = collect_hunter_inputs(
+        &fix.0,
+        &[
+            switcher,
+            plain,
+            category_hunter,
+            queue_only,
+            timer_only,
+            dynamic_mode,
+        ],
+        &HashSet::new(),
+        &HashSet::new(),
+    )
+    .unwrap();
+    let styles = |id| {
+        inputs
+            .definitions
+            .iter()
+            .find(|definition| definition.id == id)
+            .unwrap()
+            .attack_styles
+    };
+
+    assert_eq!(
+        styles("switcher"),
+        HunterAttackStyles {
+            melee: true,
+            ap: true,
+        },
+        "follow the initial AI block, its script procedure, the gosub, and the next mode"
+    );
+    assert_eq!(
+        styles("plain"),
+        HunterAttackStyles {
+            melee: true,
+            ap: false,
+        },
+        "ignore setter text in strings, comments, and unreachable procedures"
+    );
+    assert_eq!(
+        styles("category_hunter"),
+        HunterAttackStyles {
+            melee: true,
+            ap: true,
+        },
+        "include the configured category AI block"
+    );
+    assert_eq!(
+        styles("queue_only"),
+        HunterAttackStyles {
+            melee: true,
+            ap: true,
+        },
+        "include queue AI roots for the NPC"
+    );
+    assert_eq!(
+        styles("timer_only"),
+        HunterAttackStyles {
+            melee: true,
+            ap: true,
+        },
+        "follow the timer AI root and its called procedure"
+    );
+    assert_eq!(
+        styles("dynamic_mode"),
+        HunterAttackStyles {
+            melee: true,
+            ap: true,
+        },
+        "retain both styles for unresolved dynamic modes"
+    );
+}
+
+#[test]
+fn hunter_attack_styles_include_styles_of_all_ai_roots() {
+    let fix = Fixture::new();
+    fix.write("pack/npc.pack", "1=ap_root_only\n");
+    fix.write(
+        "scripts/configs/hunters.hunt",
+        "[idle]\ntype=player\nfind_newmode=none\n",
+    );
+    fix.write(
+        "scripts/configs/hunters.npc",
+        "[ap_root_only]\nhuntmode=idle\nhuntrange=1\n",
+    );
+    fix.write(
+        "scripts/areas/style.rs2",
+        "[ai_applayer2,ap_root_only]\nmes(\"no mode change\");\n",
+    );
+
+    let mut target = npc(1, "AP root only", &[]);
+    target.vislevel = 10;
+    let inputs =
+        collect_hunter_inputs(&fix.0, &[target], &HashSet::new(), &HashSet::new()).unwrap();
+    let styles = inputs.definitions[0].attack_styles;
+
+    assert_eq!(
+        styles,
+        HunterAttackStyles {
+            melee: false,
+            ap: true,
+        },
+        "the AI root's mode contributes even without a mode-change call"
+    );
+}
+
+#[test]
+fn hunter_attack_styles_follow_global_ai_fallbacks() {
+    let fix = Fixture::new();
+    fix.write("pack/npc.pack", "1=global_hunter\n");
+    fix.write(
+        "scripts/configs/hunters.hunt",
+        "[aggressive]\ntype=player\nfind_newmode=opplayer2\n",
+    );
+    fix.write(
+        "scripts/configs/hunters.npc",
+        "[global_hunter]\nhuntmode=aggressive\nhuntrange=1\n",
+    );
+    fix.write(
+        "scripts/areas/style.rs2",
+        "[ai_queue2,_]\n~global_style;\n\
+         [proc,global_style]\nnpc_setmode(applayer2);\n",
+    );
+    let mut target = npc(1, "Global hunter", &[]);
+    target.vislevel = 10;
+    let inputs =
+        collect_hunter_inputs(&fix.0, &[target], &HashSet::new(), &HashSet::new()).unwrap();
+    assert_eq!(
+        inputs.definitions[0].attack_styles,
+        HunterAttackStyles {
+            melee: true,
+            ap: true,
+        },
+        "global AI callbacks can switch a hunter without a type or category handler"
+    );
+}
+
+#[test]
+#[ignore = "NAV_CONTENT_ROOT required; absence fails"]
+fn hunter_attack_styles_cover_real_content_mode_switchers() {
+    let root =
+        PathBuf::from(std::env::var_os("NAV_CONTENT_ROOT").expect("NAV_CONTENT_ROOT required"));
+    let mut tree = load_script_tree(&root).unwrap();
+    load_unpacked_zone_configs(&root, &mut tree).unwrap();
+    bind_pack_ids(&mut tree.npc_cfg, &pack_ids(&root, "npc.pack"));
+    let blocks = index_script_blocks(&tree.files);
+    let ai_blocks = index_hunter_ai_blocks(&tree.files);
+    let mut mixed = Vec::new();
+    for (alias, config) in &tree.npc_cfg {
+        if config.packed_id.is_none() {
+            continue;
+        }
+        let Some(mode_name) = config.huntmode.as_deref() else {
+            continue;
+        };
+        let mode = tree
+            .hunt_cfg
+            .get(mode_name)
+            .expect("hunter mode must exist");
+        if !mode
+            .hunt_type
+            .as_deref()
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("player"))
+        {
+            continue;
+        }
+        let styles = collect_hunter_attack_styles(
+            alias,
+            config.category.as_deref(),
+            mode.find_newmode.as_deref().unwrap_or("none"),
+            &blocks,
+            &ai_blocks,
+        );
+        if styles.melee && styles.ap {
+            mixed.push(alias.as_str());
+        }
+    }
+    mixed.sort_unstable();
+    for required in [
+        "elvarg",
+        "horror_dagganoth_jr",
+        "horror_dagganoth_jr_darker",
+        "horror_dagganoth_jr_lighter",
+        "melzar_the_mad",
+    ] {
+        assert!(
+            mixed.contains(&required),
+            "{required} must retain both attack styles"
+        );
+    }
+    eprintln!("hunter_mixed_attack_styles={}", mixed.join(","));
+}

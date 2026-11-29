@@ -102,7 +102,9 @@ where
     maximum.max(2)
 }
 fn prayer_points_needed(path: RoutePath<'_>, c: &CrossingGeom) -> Option<i32> {
-    let hold = path.ticks().checked_sub(path.point(c.env_first)?.tick)?;
+    // Protection is prepared at acquisition even when attack reach comes later.
+    let first = c.first.min(c.env_first);
+    let hold = path.ticks().checked_sub(path.point(first)?.tick)?;
     if hold < 0 {
         return None;
     }
@@ -199,7 +201,7 @@ where
     let mut damage = 0;
     if !credited {
         for row in rows(plan, c) {
-            if row.a <= i && i <= row.b && !row.hazard() {
+            if row.attack_first() <= i && i <= row.b && !row.hazard() {
                 damage = add(
                     damage,
                     mul(
@@ -331,7 +333,7 @@ where
     let mut value = 0;
     if let Some(c) = crossing_at(plan, i, checkpoint).await {
         for row in rows(plan, c) {
-            if row.a <= i && i <= row.b {
+            if row.attack_first() <= i && i <= row.b {
                 value = add(value, i32::from(row.max_hit))?;
             }
             super::checkpoint(checkpoint).await;
@@ -451,7 +453,10 @@ fn ordinary(food: &FoodFact) -> bool {
         && food.heal > 0
 }
 fn exposure(path: RoutePath<'_>, row: &ZoneInterval) -> Result<(i32, i32), UnknownWhy> {
-    let start = path.point(row.a).ok_or(UnknownWhy::Overflow)?.tick;
+    let start = path
+        .point(row.attack_first())
+        .ok_or(UnknownWhy::Overflow)?
+        .tick;
     let end = path.interval_end_tick(row)?;
     Ok((start, end))
 }

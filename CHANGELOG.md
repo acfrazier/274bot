@@ -216,6 +216,16 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 
 ### Quester
 
+- Quester walks no longer treat walls or cages as open ground for pursuing NPCs.
+  Navigation packs now bake each mobile NPC's reachable attack area in format `274V20`.
+  If a mobile NPC has no baked attack area, walks keep the old conservative square.
+  Nonempty masks use tight bounding boxes and stay shared by all bots.
+  Hunt acquisition remains separate from attack reach, including before an NPC changes attack style.
+  Entering walks can acquire an NPC before reaching its attack area; damage and poison start at attack exposure.
+  An origin interval with delayed attack exposure still fails closed.
+  Area and quest doors stay movable, with conservative reach near diagonal and corner doors.
+  Opening same-collision containers no longer makes nearby hunters ignore permanent cover.
+
 - Quester guides can cross the Underground Pass floor grid
   (`x:upass:cross_grid`). The game keeps each player's safe route private, so
   the step tries lanes: a trap shows the lane is wrong, the step climbs out of

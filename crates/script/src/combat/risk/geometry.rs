@@ -1,6 +1,5 @@
 use super::{
-    drive_synchronously, CrossingGeom, KindRisk, RiskInput, RiskTables, RoutePlan, UnknownWhy,
-    ZoneInterval,
+    drive_synchronously, CrossingGeom, RiskInput, RiskTables, RoutePlan, UnknownWhy, ZoneInterval,
 };
 use api::WorldTile;
 use nav_planner::contract::{
@@ -259,20 +258,6 @@ pub(super) fn row_index(row: &ZoneInterval) -> u16 {
     }
 }
 
-fn in_envelope(tile: WorldTile, zone: ZoneView<'_>, risk: &KindRisk) -> bool {
-    if zone.has_shape()
-        || zone.kind().npc_id().is_none_or(|id| id < 0)
-        || risk.unknown_for().is_some()
-    {
-        zone.contains(tile)
-    } else {
-        let (spawn_x, spawn_z) = zone.spawn();
-        tile.level == i32::from(zone.plane())
-            && (i64::from(tile.x) - i64::from(spawn_x)).abs() <= i64::from(risk.r)
-            && (i64::from(tile.z) - i64::from(spawn_z)).abs() <= i64::from(risk.r)
-    }
-}
-
 async fn interval<F, U>(
     path: RoutePath<'_>,
     zone: ZoneView<'_>,
@@ -287,6 +272,9 @@ where
 {
     let kind = zone.kind();
     let risk = risks.zone_kind(kind);
+    let legacy_square =
+        !zone.has_shape() && kind.npc_id().is_some() && risk.unknown == super::UnknownKind::Known;
+    let (spawn_x, spawn_z) = zone.spawn();
     let mut envelope_first = None;
     let mut envelope_last = None;
     let mut last_after = None;
@@ -294,7 +282,16 @@ where
         let i = i as u16;
         let tile = path.point(i).ok_or(UnknownWhy::Overflow)?.tile;
         let mut stop = false;
-        if in_envelope(tile, zone, &risk) {
+        let in_envelope = zone.threat_contains(tile).unwrap_or_else(|| {
+            if legacy_square {
+                tile.level == i32::from(zone.plane())
+                    && tile.x.abs_diff(spawn_x) <= u32::from(risk.r)
+                    && tile.z.abs_diff(spawn_z) <= u32::from(risk.r)
+            } else {
+                zone.contains(tile)
+            }
+        });
+        if in_envelope {
             envelope_first.get_or_insert(i);
             envelope_last = Some(i);
             if i >= a {
@@ -313,7 +310,6 @@ where
     let e = envelope_first.unwrap_or(a);
     let f = envelope_last.unwrap_or(a);
     let b = last_after.unwrap_or(a);
-    let (spawn_x, spawn_z) = zone.spawn();
     ZoneInterval::new(
         zone.key(),
         kind.npc_id().unwrap_or(-1),
@@ -495,9 +491,9 @@ where
 {
     // Retain origin exposure for observation/replay, but never make leaving
     // it an admission crossing. Re-entering after its exit has a later `a`.
-    // `ZoneInterval::new` enforces `e <= a`, so every `a = 0` row is escaping
-    // and, sorted by `a`, escaping rows are exactly the prefix. (An engaged
-    // origin outside its own envelope fails as `Unknown(Overflow)` instead.)
+    // `ZoneInterval::new` requires `e = 0` when `a = 0`, so every origin row
+    // is escaping and, sorted by `a`, those rows are exactly the prefix.
+    // An engaged origin outside its envelope still fails as Unknown(Overflow).
     let mut start = intervals.partition_point(|row| row.escaping());
     let mut count = 0usize;
     while start < intervals.len() {

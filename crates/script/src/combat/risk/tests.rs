@@ -184,6 +184,203 @@ pub(crate) fn provisioning_cross_fixture() -> (NavLease, String) {
         .unwrap();
     (fixture.lease, name)
 }
+
+#[test]
+fn mobile_without_a_threat_mask_keeps_the_full_conservative_square() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let tables = tables();
+    let risks = RiskTables::build(&tables);
+    let radius = risks.npc(known_kind(&tables).npc_id).unwrap().r;
+    let fixture = Fixture::new(one_zone(&tables, 100, 0), WildernessRules::default());
+    for (dx, dz) in [
+        (-1, -1),
+        (-1, 0),
+        (-1, 1),
+        (0, -1),
+        (0, 1),
+        (1, -1),
+        (1, 0),
+        (1, 1),
+    ] {
+        let walk = Route {
+            legs: vec![Leg::Walk {
+                tiles: (0..=i32::from(radius) + 1)
+                    .map(|step| WorldTile {
+                        x: 100 + dx * step,
+                        z: 100 + dz * step,
+                        level: 0,
+                    })
+                    .collect(),
+            }],
+            dest: WorldTile {
+                x: 100 + dx * (i32::from(radius) + 1),
+                z: 100 + dz * (i32::from(radius) + 1),
+                level: 0,
+            },
+            ticks: f64::from(radius + 1),
+        };
+        let plan = build_plan(
+            fixture.path(&walk),
+            fixture.zones(),
+            &risks,
+            fixture.wilderness(),
+            &input(90, 90, 0, &tables),
+        )
+        .unwrap();
+        assert_eq!(plan.intervals.len(), 1);
+        let interval = &plan.intervals[0];
+        assert_eq!((interval.a, interval.e), (0, 0));
+        assert_eq!(
+            (interval.b, interval.f),
+            (u16::from(radius), u16::from(radius)),
+            "the acquisition point must not shrink pursuit toward ({dx}, {dz})",
+        );
+    }
+}
+
+#[test]
+fn geometry_uses_baked_wall_clipping_and_keeps_open_room_pursuit() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let tables = tables();
+    let risks = RiskTables::build(&tables);
+    let walk = route(95, 110);
+    for (wall, expected_last) in [(true, 8), (false, 15)] {
+        let mask = nav_planner::zones::ThreatEnvelope {
+            zone: 0,
+            min_x: 95,
+            min_z: 100,
+            max_x: 110,
+            max_z: 100,
+            words: vec![if wall { (1 << 9) - 1 } else { (1 << 16) - 1 }].into_boxed_slice(),
+        };
+        let table = one_zone(&tables, 100, 1)
+            .with_threat_envelopes(vec![mask])
+            .unwrap();
+        let fixture = Fixture::new(table, WildernessRules::default());
+        let value = input(90, 90, 0, &tables);
+        let plan = build_plan(
+            fixture.path(&walk),
+            fixture.zones(),
+            &risks,
+            fixture.wilderness(),
+            &value,
+        )
+        .unwrap();
+        assert_eq!(plan.intervals.len(), 1);
+        assert_eq!(
+            plan.intervals[0].a, 4,
+            "acquisition stays distinct from pursuit"
+        );
+        assert_eq!(plan.intervals[0].b, expected_last, "wall={wall}");
+        assert_eq!(plan.intervals[0].f, expected_last, "wall={wall}");
+    }
+}
+
+#[test]
+fn acquisition_before_attack_mask_retains_later_pursuit_exposure() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let tables = tables();
+    let risks = RiskTables::build(&tables);
+    let point = |x, z| WorldTile { x, z, level: 0 };
+    let origin = point(19, 24);
+    let acquisition = point(20, 24);
+    let attack = point(24, 31);
+    let table = zone_table(
+        vec![Zone::npc(point(24, 24), 4, ZoneClass::Always, u16::MAX, 0)],
+        vec![known_kind(&tables)],
+        vec![],
+        vec![],
+        &WildernessRules::default(),
+    )
+    .with_threat_envelopes(vec![nav_planner::zones::ThreatEnvelope {
+        zone: 0,
+        min_x: attack.x,
+        min_z: attack.z,
+        max_x: attack.x,
+        max_z: attack.z,
+        words: vec![1].into_boxed_slice(),
+    }])
+    .unwrap();
+    let fixture = Fixture::new(table, WildernessRules::default());
+    let tiles: Vec<_> = std::iter::once(origin)
+        .chain((24..=30).map(|z| point(20, z)))
+        .chain((21..=24).map(|x| point(x, 30)))
+        .chain([attack])
+        .collect();
+    let last = u16::try_from(tiles.len() - 1).unwrap();
+    let walk = Route {
+        legs: vec![Leg::Walk { tiles }],
+        dest: attack,
+        ticks: 18.0,
+    };
+    let mut value = input(90, 90, 0, &tables);
+    value.pos = origin;
+    assert_eq!(fixture.table.at(origin).count(), 0);
+    assert_eq!(fixture.table.at(acquisition).count(), 1);
+    assert_eq!(fixture.table.threat_contains(0, acquisition), Some(false));
+    assert_eq!(fixture.table.at(attack).count(), 0);
+    let plan = build_plan(
+        fixture.path(&walk),
+        fixture.zones(),
+        &risks,
+        fixture.wilderness(),
+        &value,
+    )
+    .unwrap();
+    assert_eq!(plan.intervals.len(), 1);
+    let interval = &plan.intervals[0];
+    assert_eq!(
+        interval.a, 1,
+        "pursuit starts at the first acquisition X, not the first attack tile"
+    );
+    assert_eq!((interval.b, interval.e, interval.f), (last, last, last));
+    let path = fixture.path(&walk);
+    let crossing = plan.crossings[0];
+    assert_eq!((crossing.first, crossing.env_first), (1, last));
+    assert_eq!(crossing.retreat, last - 1);
+    assert_eq!(candidate_cost(path, &plan, 1, false).unwrap(), Some(0));
+    assert!(candidate_cost(path, &plan, last, false).unwrap().unwrap() > 0);
+    let mut events = odds::EventBuf::new();
+    let summary = timeline::build_timeline(
+        path,
+        &plan,
+        &value,
+        &tables,
+        &risks,
+        timeline::PoisonCharge::None,
+        &mut events,
+    )
+    .unwrap();
+    assert_eq!(summary.attacks + summary.fixed, 1);
+    assert_eq!(
+        events.events()[0].tick,
+        path.point(last).unwrap().tick as u16
+    );
+    let assessment = assess(
+        fixture.route(&walk),
+        &context(&fixture, &risks, &tables),
+        value,
+    );
+    assert!(assessment.plan.complete);
+    assert_eq!(assessment.verdict, Verdict::Survivable);
+    assert_eq!(assessment.bound, 0.0);
+    assert_eq!(assessment.crossings[0].worst, u16::from(interval.max_hit));
+    let hold = path.ticks() - path.point(interval.a).unwrap().tick;
+    let required = u8::try_from((hold + 8) / 5 + 1).unwrap();
+    let mut protected_context = context(&fixture, &risks, &tables);
+    protected_context.allow.prayer = true;
+    value.prayer_base = 99;
+    value.prayer = required - 1;
+    assert!(!assess(fixture.route(&walk), &protected_context, value).crossings[0].protect_credited);
+    value.prayer = required;
+    assert!(assess(fixture.route(&walk), &protected_context, value).crossings[0].protect_credited);
+}
 /// Effective one-attacker fixture for the S3 hand-worked ice examples. This
 /// tests S2a replay arithmetic, not S3's unimplemented eligibility discount.
 fn corridor_plan(fx: &Fixture, tables: &CombatTables, prefix: u16) -> RoutePlan {
@@ -549,6 +746,43 @@ fn timeline_charges_unknown_and_npc_poison_pulses_both() {
         ],
         "the NPC onset and Unknown-state charge are both deterministic sources",
     );
+
+    let delayed = ZoneInterval { a: 1, e: 20, ..row };
+    let delayed_plan = schedule_plan(&fx, vec![delayed]);
+    timeline::build_timeline(
+        fx.path(&walk),
+        &delayed_plan,
+        &value,
+        &tables,
+        &risks,
+        timeline::PoisonCharge::Unknown {
+            q: risks.poison_unknown_v,
+        },
+        &mut events,
+    )
+    .unwrap();
+    let delayed_pulses: Vec<_> = events
+        .events()
+        .iter()
+        .filter(|event| event.kind == odds::EventKind::Poison)
+        .map(|event| (event.tick, event.amount))
+        .collect();
+    assert_eq!(
+        delayed_pulses,
+        [
+            (30, kind.poison),
+            (60, kind.poison),
+            unknown_pulse,
+            (30, risks.poison_unknown_v),
+            (60, risks.poison_unknown_v),
+        ],
+        "NPC poison starts at attack exposure; pre-existing poison does not wait",
+    );
+    assert!(events
+        .events()
+        .iter()
+        .filter(|event| event.kind != odds::EventKind::Poison)
+        .all(|event| event.tick >= 30));
 }
 
 #[test]
@@ -1237,6 +1471,33 @@ fn u9_compact_layout_and_limit_round_trips() {
         ),
         Err(UnknownWhy::Overflow)
     );
+    for (a, b, e, f, valid) in [
+        (1, 3, 2, 3, true),
+        (1, 3, 0, 3, true),
+        (0, 3, 0, 3, true),
+        (0, 3, 1, 3, false),
+        (1, 2, 3, 3, false),
+        (1, 3, 2, 2, false),
+    ] {
+        let row = ZoneInterval::new(
+            zone,
+            1,
+            tile(1),
+            a,
+            b,
+            e,
+            f,
+            1,
+            1,
+            1,
+            1,
+            Style::Melee,
+            None,
+            false,
+            false,
+        );
+        assert_eq!(row.is_ok(), valid, "a={a}, b={b}, e={e}, f={f}");
+    }
 }
 
 #[test]
@@ -3677,8 +3938,8 @@ fn r3_fringe_origin_entering_the_acquisition_set_is_a_crossing() {
 /// S2b R3 N1 (reviewer probe `partition_point_skips_a_non_escaping_origin_row`):
 /// an engaged origin outside its own envelope (rect wider than spawn ± R)
 /// would be a non-escaping `a = 0` row and break the escaping-prefix
-/// partition. `ZoneInterval::new` rejects `e > a`, so the plan fails closed
-/// as `Unknown(Overflow)`, never as a misfiled escape or crossing.
+/// partition. `ZoneInterval::new` rejects `a = 0, e > 0`, so the plan fails
+/// closed as `Unknown(Overflow)`, never as a misfiled escape or crossing.
 #[test]
 fn r3_engaged_origin_outside_its_envelope_fails_closed() {
     if !api::test_support::game_data_available() {
@@ -4067,6 +4328,63 @@ fn assess_knights(fx: &Fixture, tables: &CombatTables, input: RiskInput) -> Arc<
     let mut cx = context(fx, &risk, tables);
     cx.permitted = true;
     assess(fx.route(&walk), &cx, input)
+}
+
+#[test]
+fn single_way_delayed_attack_masks_keep_the_earliest_exposure() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let tables = tables();
+    let fx = Fixture::with_multiway(
+        knight_zones(&tables, &[100, 102]),
+        WildernessRules::default(),
+        &far_multiway(),
+    );
+    let risks = RiskTables::build(&tables);
+    let ident = tables
+        .selected()
+        .npc_by_config("aggressive_black_knight")
+        .unwrap()
+        .id;
+    let kind = risks.npc(ident).unwrap();
+    let delayed = |index, a, e| ZoneInterval {
+        e,
+        ..schedule_interval(&fx, index, ident, 100, a..=18, kind.max_hit, kind.rate)
+    };
+    let walk = route(90, 108);
+    let value = base40_input(&tables);
+    // Acquisition is ordered, but the second NPC can attack first.
+    for rows in [
+        vec![delayed(0, 1, 10)],
+        vec![delayed(0, 1, 10), delayed(1, 2, 4)],
+    ] {
+        let expected_first = if rows.len() == 1 { 10 } else { 4 };
+        let plan = schedule_plan(&fx, rows);
+        let mut events = odds::EventBuf::new();
+        let summary = timeline::build_single_way_timeline(
+            timeline::TimelineInputs::new(
+                fx.path(&walk),
+                &plan,
+                &value,
+                &tables,
+                &risks,
+                fx.multiway(),
+            ),
+            timeline::PoisonCharge::None,
+            &mut events,
+        )
+        .unwrap();
+        assert!(summary.attacks > 0);
+        assert_eq!(
+            events.events()[0].tick,
+            fx.path(&walk).point(expected_first).unwrap().tick as u16
+        );
+        assert!(events
+            .events()
+            .iter()
+            .all(|event| event.tick >= events.events()[0].tick));
+    }
 }
 
 #[test]

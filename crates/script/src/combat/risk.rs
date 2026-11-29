@@ -169,9 +169,13 @@ pub struct ZoneInterval {
     pub zone: BoundZoneKey,
     /// Why the row's kind is unsupported for the assessed world, if it is.
     unknown: Option<UnknownKind>,
+    /// First acquisition index, independent of attack reach.
     pub a: u16,
+    /// Last attack-envelope index at or after acquisition.
     pub b: u16,
+    /// First attack-envelope index; it can follow acquisition on entry.
     pub e: u16,
+    /// Last attack-envelope index.
     pub f: u16,
     pub r: u8,
     pub reach: u8,
@@ -199,7 +203,7 @@ impl ZoneInterval {
         ap: bool,
         hazard: bool,
     ) -> Result<Self, UnknownWhy> {
-        if ident < -1 || a > b || e > a || f < b {
+        if ident < -1 || a > b || e > b || f < b || (a == 0 && e > 0) {
             return Err(UnknownWhy::Overflow);
         }
         Ok(Self {
@@ -240,6 +244,10 @@ impl ZoneInterval {
     }
     pub fn hazard(self) -> bool {
         self.flags & 4 != 0
+    }
+    /// Damage starts only after both acquisition and attack reach.
+    fn attack_first(&self) -> u16 {
+        self.a.max(self.e)
     }
     /// The origin-to-first-exit interval is exposure, not entry authority.
     pub fn escaping(self) -> bool {
