@@ -5,8 +5,7 @@ use api::script_contract::{AbortReason, EmissionClass, Release, MAX_ENCODED_GAME
 use api::selected::RunKey;
 use std::hint::black_box;
 
-#[path = "../../../../tools/perf/t-track/measure.rs"]
-mod measure;
+use crate::t_track_bench_support as measure;
 
 fn run() -> RunKey {
     RunKey {

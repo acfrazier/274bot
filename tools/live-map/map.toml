@@ -329,6 +329,7 @@ globs = [
   # Offline T-core timing and allocation harnesses; no gameplay implementation.
   "crates/script/src/slot/t_track_bench.rs",
   "crates/script/src/work_admission_bench.rs",
+  "crates/script/src/t_track_bench_support.rs",
   "crates/host-play/src/t_track_bench.rs",
   # Compile-time identity producers and declarations. Runtime stamp consumers
   # remain live and are covered by the receipt and panel-label cells below.

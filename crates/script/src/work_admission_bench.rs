@@ -1,8 +1,7 @@
 use super::*;
 use std::hint::black_box;
 
-#[path = "../../../tools/perf/t-track/measure.rs"]
-mod measure;
+use crate::t_track_bench_support as measure;
 
 fn bounds() -> AdmissionBounds {
     AdmissionBounds::new(

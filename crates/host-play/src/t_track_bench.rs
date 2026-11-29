@@ -10,7 +10,7 @@ use std::hint::black_box;
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
-#[path = "../../../tools/perf/t-track/measure.rs"]
+#[path = "../../script/src/t_track_bench_support.rs"]
 mod measure;
 
 type Service = Arc<Mutex<WorkService>>;
