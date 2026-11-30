@@ -2,6 +2,7 @@
 """A10: three-run p99 gate with a measured clock-quantum allowance; no percentage allowance."""
 
 import argparse
+import collections
 import json
 import math
 import os
@@ -43,19 +44,42 @@ def summarize(samples):
 def measure_clock_quantum(sample_lists):
     if not isinstance(sample_lists, (list, tuple)) or not sample_lists:
         raise ValueError("expected nonempty raw sample lists")
-    minimum = None
+    diffs = []
     for samples in sample_lists:
         if not isinstance(samples, (list, tuple)) or not samples:
             raise ValueError("expected nonempty raw sample lists")
         for value in samples:
             if type(value) is not int or value < 0:
                 raise ValueError("expected nonnegative integer nanosecond samples")
-        unique = sorted(set(samples))
-        for earlier, later in zip(unique, unique[1:]):
-            difference = later - earlier
-            if difference > 0 and (minimum is None or difference < minimum):
-                minimum = difference
-    return minimum if minimum is not None else 1
+        counts = collections.Counter(samples)
+        dom = sorted(v for v, count in counts.items() if count >= max(1, len(samples) // 100))
+        if len(dom) < 2:
+            dom = sorted(counts)
+        if len(dom) < 2:
+            continue
+        dom_set = set(dom)
+        if any(v + 1 in dom_set and v + 2 in dom_set for v in dom):
+            diffs.extend(later - earlier for earlier, later in zip(dom, dom[1:]))
+            continue
+        collapsed = []
+        index = 0
+        while index < len(dom):
+            if index + 1 < len(dom) and dom[index + 1] - dom[index] == 1:
+                winner = dom[index] if counts[dom[index]] > counts[dom[index + 1]] else dom[index + 1]
+                collapsed.append(winner)
+                index += 2
+            else:
+                collapsed.append(dom[index])
+                index += 1
+        diffs.extend(later - earlier for earlier, later in zip(collapsed, collapsed[1:]))
+    if not diffs:
+        return 1
+    step_counts = collections.Counter(diffs)
+    best_count = max(step_counts.values())
+    mode_step = max(step for step, count in step_counts.items() if count == best_count)
+    if step_counts.get(mode_step + 1, 0) * 4 >= best_count:
+        return mode_step + 1
+    return mode_step
 
 
 def compare(baseline, candidate, clock_quantum_ns=1):

@@ -52,8 +52,17 @@ measurements must not exceed the band `max(baseline p99) + max(baseline p99
 spread, clock_quantum_ns)`. The allowance comes from the baseline's own measured
 spread across the three runs, with a floor of one observed clock quantum. The
 clock quantum is measured from the raw integer nanosecond samples during
-collection (the minimum positive adjacent difference between unique sample
-values, falling back to 1 ns when every sample is identical) and is recorded in
+collection: per sample list, dominant values (at least 1% of samples, or all
+distinct values when fewer than two dominant values) are used to derive
+candidate steps; isolated sub-tick rounding pairs (adjacent dominant values one
+nanosecond apart) are collapsed into the higher-count member before stepping, so
+1 ns residue noise does not collapse the quantum to 1 ns. Genuine consecutive
+integer samples (three or more consecutive integers) indicate real 1 ns
+resolution and are stepped uncollapsed. The mode step across all candidate steps
+is reported, with the step increased by one when the following step occurs at
+least a quarter as often (fractional-nanosecond ticks, e.g. 41/42 ns on a
+24 MHz counter), falling back to 1 ns when no positive steps exist (all identical
+samples). The quantum is recorded in
 the report JSON; a baseline with an invalid quantum is rejected. This keeps one
 timer-tick jitter from failing a zero-spread baseline while still catching a real
 regressed path. Diagnostic-only metrics and classes never fail the gate:

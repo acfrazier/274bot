@@ -107,8 +107,8 @@ class AllowanceTests(unittest.TestCase):
         self.assertEqual(failing["verdict"], "fail")
         self.assertEqual(failing["gating_failures"], ["seat/owned-batch"])
 
-    def test_chardonnay_handles_saturated_one_tick_candidate_passes(self):
-        # Retained SLICE-A10-1128 baseline: admission/handles-saturated.
+    def test_quantized_handles_saturated_one_tick_candidate_passes(self):
+        # Retained baseline-batched admission/handles-saturated: 997 of 1,000 samples on a 10 ns lattice.
         baseline = [run(1030, 2980, "admission/handles-saturated") for _ in range(3)]
         candidate = [run(1040, 2980, "admission/handles-saturated") for _ in range(3)]
         result = compare(baseline, candidate, clock_quantum_ns=10)
@@ -117,7 +117,7 @@ class AllowanceTests(unittest.TestCase):
         self.assertEqual(result["classes"]["admission/handles-saturated"]["p99_band_ns"], 1040)
 
     def test_seeded_slot_mixed_dispatch_fails(self):
-        # Retained SLICE-A10-1128 seeded candidate: slot/mixed-dispatch at
+        # Retained seeded candidate: slot/mixed-dispatch at
         # 5.09 ms against the ~94.2 µs baseline band is a real regression.
         baseline = [run(v, 94230, "slot/mixed-dispatch") for v in (93710, 94230, 93130)]
         candidate = [run(5090963, 5090963, "slot/mixed-dispatch") for _ in range(3)]
@@ -156,10 +156,25 @@ class DiagnosticClassTests(unittest.TestCase):
 
 
 class QuantumTests(unittest.TestCase):
-    def test_quantized_samples_return_observed_resolution(self):
+    def test_lattice_with_rounding_pairs_yields_tick(self):
+        # 10 ns lattice with occasional 1 ns sub-tick residue (values ending
+        # in 0 and 9): the quantum must be the lattice tick, not the 1 ns gap.
+        samples = (
+            [1030] * 700 + [1020] * 282 + [1010] * 11 + [1029] * 3
+            + [1060, 1070, 1550, 2980]
+        )
+        self.assertEqual(measure_clock_quantum([samples]), 10)
         self.assertEqual(measure_clock_quantum([[100, 110, 120, 130]]), 10)
-        self.assertEqual(measure_clock_quantum([[0, 10, 20, 30], [100, 41, 42]]), 1)
         self.assertEqual(measure_clock_quantum([[515, 517, 519], [0]]), 2)
+
+    def test_fractional_ns_ticks_use_upper_tick(self):
+        # 24 MHz counter: adjacent ticks alternate 41 and 42 ns, roughly 2:1,
+        # so the mode step (41) becomes 42 with multiple 42 ticks present.
+        self.assertEqual(measure_clock_quantum([[0, 41, 82, 123, 165]]), 42)
+
+    def test_genuine_consecutive_samples_yield_one_ns(self):
+        # Three consecutive integers mean real 1 ns resolution, not rounding.
+        self.assertEqual(measure_clock_quantum([[0, 1, 2, 10, 20]]), 1)
 
     def test_identical_samples_fall_back_to_one(self):
         self.assertEqual(measure_clock_quantum([[1030, 1030, 1030]]), 1)
@@ -178,6 +193,20 @@ class QuantumTests(unittest.TestCase):
             measure_clock_quantum([[1030, -1]])
         with self.assertRaises(ValueError):
             measure_clock_quantum([[1030, 41.5]])
+        with self.assertRaises(ValueError):
+            measure_clock_quantum([[1030, True]])
+        with self.assertRaises(ValueError):
+            measure_clock_quantum([[True, 1030]])
+
+    def test_balanced_residue_pairs_collapse_to_higher_count(self):
+        # Two dominant lattice values plus an isolated sub-tick residue that
+        # is outnumbered by the lattice majority: the residue collapses away.
+        samples = [1000] * 90 + [1010] * 8 + [1009] * 2
+        self.assertEqual(measure_clock_quantum([samples]), 10)
+        # An isolated sub-tick residue outnumbered one lattice value on either
+        # side is absorbed into the collapsed (higher-count) member.
+        samples = [1000] * 5 + [1001] * 4 + [1010] * 90
+        self.assertEqual(measure_clock_quantum([samples]), 10)
 
 
 if __name__ == "__main__":
