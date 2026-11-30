@@ -30,6 +30,7 @@ struct Walker {
     arrival: nav_planner::arrival::ArrivalKind,
     options: script::native::WalkOptions,
     candidate_goals: Option<script::native::WalkGoals>,
+    dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
     result: Option<Result<WalkReceipt, ActionError>>,
     results: Vec<Result<WalkReceipt, ActionError>>,
     events: Vec<WalkEvent>,
@@ -107,6 +108,7 @@ impl Script for WalkerScript {
                     food: !shared.disallow_food,
                     ..Default::default()
                 },
+                dialogue_prefer: shared.dialogue_prefer.clone(),
             };
             match tick.actions.begin::<Walk>(request, &mut tick.cx) {
                 Ok(handle) => self.handle = Some(handle),
@@ -613,6 +615,50 @@ fn native_follow_failure_preserves_hop_detail_in_receipt() {
         assert!(detail.contains("tries: 3"), "{detail}");
         assert!(detail.contains("aiming"), "{detail}");
     }
+}
+
+#[test]
+fn native_follow_relocation_reaches_the_receipt_as_a_typed_end() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut rig = open_rig(false);
+    rig.observe(1);
+    rig.wait_routed();
+    let from = WorldTile {
+        x: 0,
+        z: 0,
+        level: 0,
+    };
+    let at = WorldTile {
+        x: 70,
+        z: 90,
+        level: 0,
+    };
+    {
+        let mut navs = rig.navs.lock().unwrap();
+        super::apply_nav_follow_outcome(
+            navs.get_mut("alice").unwrap(),
+            Some(nav_executor::TravelOutcome::Relocated { from, at }),
+            false,
+        );
+    }
+    rig.observe(2);
+    let shared = rig.shared.lock();
+    let receipt = shared.result.as_ref().unwrap().as_ref().unwrap();
+    let relocation = Arc::new(script::native::WalkRelocation { from, at });
+    assert_eq!(receipt.end, WalkEnd::Relocated(Arc::clone(&relocation)));
+    let detail = receipt
+        .failure_detail()
+        .expect("the receipt names the move");
+    assert!(
+        detail.contains("(0, 0, 0)") && detail.contains("(70, 90, 0)"),
+        "{detail}"
+    );
+    assert_eq!(
+        receipt.clone().into_arrival(),
+        Err(ActionError::Relocated(relocation))
+    );
 }
 
 #[test]
@@ -1259,6 +1305,34 @@ fn route_published_after_an_unarmed_check_steps_the_same_player_key() {
     let navs = rig.navs.lock().unwrap();
     let bot = navs.get("alice").unwrap();
     assert_eq!((bot.route_generation, bot.walk_request_id), identity);
+}
+
+#[test]
+fn a_native_walks_dialogue_choice_is_the_bots_until_the_walk_ends() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    for choice in [None, Some("OK then.")] {
+        let mut rig = open_rig(false);
+        let prefer: Option<api::crossing_dialogue::AnswerPreference> =
+            choice.map(|fragment| Arc::new(Box::from([Arc::from(fragment)])));
+        rig.shared.lock().dialogue_prefer = prefer.clone();
+        rig.observe(1);
+        rig.wait_routed();
+        let held = |rig: &Rig| {
+            rig.navs.lock().unwrap()["alice"]
+                .route_dialogue_prefer
+                .clone()
+        };
+        assert_eq!(held(&rig), prefer, "{choice:?}");
+        rig.navs
+            .lock()
+            .unwrap()
+            .get_mut("alice")
+            .unwrap()
+            .end_native_walk(WalkEnd::Cancelled);
+        assert_eq!(held(&rig), None, "{choice:?}");
+    }
 }
 
 #[test]
@@ -3113,6 +3187,218 @@ fn native_walk_failure_receipt_names_missing_route_supplies() {
     assert!(detail.contains("native walk route failed"), "{detail}");
 }
 
+/// A crossing that content opens with either of two items. The player holds
+/// the second item and lacks the tool, so the refusal must name the tool, not
+/// the first item (the Legends jungle exit named Radimus notes the account
+/// already held while the axe was what it lacked).
+#[test]
+fn native_walk_failure_receipt_names_what_the_held_variant_still_lacks() {
+    const FIRST_ITEM: i32 = 701;
+    const HELD_ITEM: i32 = 702;
+    const TOOL: i32 = 900;
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut world = toll_nav_world();
+    let at = world.graph.edges[0].at;
+    world.graph.edges[0].consumed_req.clear();
+    world.graph.edges[0].item_req = vec![(FIRST_ITEM, 1), (TOOL, 1)];
+    let mut second = world.graph.edges[0].clone();
+    second.item_req = vec![(HELD_ITEM, 1), (TOOL, 1)];
+    world.graph.at.entry(at).or_default().push(1);
+    world.graph.edges.push(second);
+    let mut rig = rig(Some(Arc::new(world)), false);
+    rig.snapshot.seed_inventory(
+        vec![seeded_item(
+            HELD_ITEM,
+            api::snapshot::ItemContainer::Inventory,
+        )],
+        28,
+    );
+    rig.snapshot
+        .seed_inventory_packet_generations(Some(1), None);
+    rig.observe(1);
+    assert!(
+        rig.wait_for_route(5_000, || !rig.navs.lock().unwrap()["alice"]
+            .route_work_pending()),
+        "the planner completes the item-gated request"
+    );
+    rig.observe(2);
+
+    let shared = rig.shared.lock();
+    let receipt = shared.result.as_ref().unwrap().as_ref().unwrap();
+    assert_eq!(receipt.end, WalkEnd::NoPath, "{:?}", receipt.detail);
+    let detail = receipt
+        .detail
+        .as_deref()
+        .expect("the failed walk receipt carries its navigation diagnosis");
+    assert!(
+        detail.contains(&format!(
+            "Insufficient route supplies: 1 more item #{TOOL} (need 1, carrying 0)"
+        )),
+        "{detail}"
+    );
+    assert!(
+        !detail.contains(&format!("item #{FIRST_ITEM}")),
+        "the first variant's item is not what the account lacks: {detail}"
+    );
+}
+
+fn seeded_item(id: i32, container: api::snapshot::ItemContainer) -> api::snapshot::ItemView {
+    api::snapshot::ItemView {
+        def: api::ItemDefView {
+            id,
+            name: Some("Seeded item".into()),
+            stackable: false,
+            members: true,
+            base_value: 0,
+            noted: false,
+            certificate_link: -1,
+            certificate_template: -1,
+        },
+        slot: 0,
+        count: 1,
+        container,
+        action_family: api::snapshot::ItemActionFamily::Held,
+        actions: Vec::new(),
+        component_id: 3214,
+    }
+}
+
+/// The toll door opened by wearing either of two items (a worn tool, as a
+/// Legends axe can be worn): the walk's refusal receipt, or `None` when the
+/// walk routed. `worn` seeds one of the two as worn equipment, `carried` as
+/// an inventory item. With `carried_form` the door also opens with either
+/// item carried, as a Legends jungle tree opens with an axe in the
+/// inventory or in the hand (`jungle_tree.rs2:8-25`).
+fn native_walk_gated_on_tools(
+    carried_form: bool,
+    worn: Option<i32>,
+    carried: Option<i32>,
+) -> Option<String> {
+    let mut world = toll_nav_world();
+    world.graph.edges[0].consumed_req.clear();
+    world.graph.edges[0].worn_req = vec![701, 702];
+    if carried_form {
+        let at = world.graph.edges[0].at;
+        for tool in [701, 702] {
+            let mut edge = world.graph.edges[0].clone();
+            edge.worn_req.clear();
+            edge.item_req = vec![(tool, 1)];
+            world
+                .graph
+                .at
+                .entry(at)
+                .or_default()
+                .push(world.graph.edges.len());
+            world.graph.edges.push(edge);
+        }
+    }
+    let mut rig = rig(Some(Arc::new(world)), false);
+    rig.snapshot.seed_inventory(
+        carried
+            .into_iter()
+            .map(|id| seeded_item(id, api::snapshot::ItemContainer::Inventory))
+            .collect(),
+        28,
+    );
+    rig.snapshot
+        .seed_inventory_packet_generations(Some(1), None);
+    rig.snapshot.seed_equipment_packet_generation(Some(1));
+    rig.snapshot.seed_equipment(
+        worn.into_iter()
+            .map(|id| seeded_item(id, api::snapshot::ItemContainer::Equipment))
+            .collect(),
+    );
+    rig.observe(1);
+    assert!(
+        rig.wait_for_route(5_000, || !rig.navs.lock().unwrap()["alice"]
+            .route_work_pending()),
+        "the planner completes the tool-gated request"
+    );
+    let routed = queued(&rig.navs).is_some();
+    rig.observe(2);
+    let shared = rig.shared.lock();
+    match shared.result.as_ref() {
+        Some(Ok(receipt)) if !routed => {
+            Some(receipt.detail.as_deref().unwrap_or_default().to_owned())
+        }
+        _ => None,
+    }
+}
+
+/// An any-of worn gate nothing satisfies used to leave the refusal with no
+/// item named (`search_result=Supply` alone). It names every alternative,
+/// and, where content accepts only a worn item, says to wear it.
+#[test]
+fn native_walk_failure_receipt_names_the_worn_alternatives_it_lacks() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let detail =
+        native_walk_gated_on_tools(false, None, None).expect("an unworn gate refuses the walk");
+    assert!(detail.contains("search_result=Supply"), "{detail}");
+    assert!(
+        detail.contains(
+            "Insufficient route supplies: wear one of item #701, item #702 (none is worn)"
+        ),
+        "a worn-only requirement still says wear: {detail}"
+    );
+    assert!(!detail.contains("carry or wear"), "{detail}");
+}
+
+/// A crossing content also opens with a tool carried (the Legends jungle
+/// axe) is refused with "carry or wear", not "wear" alone.
+#[test]
+fn native_walk_failure_receipt_says_carry_or_wear_when_carrying_also_opens_the_crossing() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let detail = native_walk_gated_on_tools(true, None, None)
+        .expect("a tool-less account is refused the crossing");
+    assert!(detail.contains("search_result=Supply"), "{detail}");
+    assert!(
+        detail.contains(
+            "Insufficient route supplies: carry or wear one of item #701, item #702 \
+             (none is carried or worn)"
+        ),
+        "{detail}"
+    );
+    assert!(
+        !detail.contains("wear one of item #701, item #702 (none is worn)"),
+        "{detail}"
+    );
+}
+
+#[test]
+fn native_walk_routes_when_one_worn_alternative_is_worn() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    assert_eq!(
+        native_walk_gated_on_tools(false, Some(702), None),
+        None,
+        "wearing either alternative opens the gate"
+    );
+}
+
+#[test]
+fn native_walk_routes_when_a_carried_form_tool_is_carried_or_worn() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    assert_eq!(
+        native_walk_gated_on_tools(true, None, Some(701)),
+        None,
+        "carrying either tool opens the crossing"
+    );
+    assert_eq!(
+        native_walk_gated_on_tools(true, Some(702), None),
+        None,
+        "wearing either tool opens the crossing"
+    );
+}
+
 fn native_walk_gated_on_fishing(fishing: i32) -> (bool, Option<Result<WalkEnd, ActionError>>) {
     let mut world = toll_nav_world();
     world.graph.edges[0].consumed_req.clear();
@@ -3253,16 +3539,28 @@ fn an_unproven_crossing_reaches_the_native_owner_typed() {
         return;
     }
     use api::selected::{FactKey, QuestGate, Truth};
-    let gate = QuestGate::Complete(FactKey(Arc::from("tbwt")));
-    let undecided: Arc<[QuestGate]> = Arc::from([gate]);
+    let undecided: Arc<[QuestGate]> = Arc::from([QuestGate::Window(api::selected::StageWindow {
+        quest: FactKey::new("ikov"),
+        signal: FactKey::new("ikov"),
+        values: api::selected::InclusiveRange {
+            min: Some(10),
+            max: Some(90),
+        },
+    })]);
     for (verdict, unresolved, expected) in [
         (
             Truth::Unknown,
             Arc::clone(&undecided),
             WalkEnd::NeedsEvidence(Arc::clone(&undecided)),
         ),
+        (
+            Truth::Unknown,
+            Arc::from([]),
+            WalkEnd::NeedsEvidence(Arc::from([])),
+        ),
         (Truth::False, Arc::from([]), WalkEnd::Blocked),
     ] {
+        let needs_quest_list = matches!(&expected, WalkEnd::NeedsEvidence(_));
         let mut rig = open_rig(false);
         rig.observe(1);
         rig.wait_routed();
@@ -3282,7 +3580,7 @@ fn an_unproven_crossing_reaches_the_native_owner_typed() {
             false,
         );
         rig.observe(2);
-        if matches!(&expected, WalkEnd::NeedsEvidence(_)) {
+        if needs_quest_list {
             assert_eq!(
                 rig.end(),
                 None,
@@ -3296,6 +3594,23 @@ fn an_unproven_crossing_reaches_the_native_owner_typed() {
             rig.observe(tick);
         }
         assert_eq!(rig.end(), Some(Ok(expected)));
+        let shared = rig.shared.lock();
+        let receipt = shared.result.as_ref().unwrap().as_ref().unwrap();
+        let detail = receipt
+            .detail
+            .as_deref()
+            .expect("the gate verdict reaches the refusal");
+        if needs_quest_list {
+            assert!(
+                detail.contains("no usable quest-list status was observed after one game tick"),
+                "{detail}"
+            );
+        } else {
+            assert!(
+                detail.contains(&format!("verdict: {verdict:?}")),
+                "{detail}"
+            );
+        }
     }
 }
 
@@ -4284,6 +4599,74 @@ fn selection_query_and_native_walk_share_effective_card_danger_permissions() {
             assert_eq!(rig.end(), Some(Ok(WalkEnd::Refused)));
         }
     }
+}
+
+#[test]
+fn selection_crossing_view_decides_as_a_walk_that_names_zones_to_cross() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    use script::native::{WalkDanger, WalkDangerQuery};
+
+    let rig = rig(Some(Arc::new(zoned_open_world())), false);
+    rig.navs
+        .lock()
+        .unwrap()
+        .entry("alice".into())
+        .or_default()
+        .walk_globals = Some(Arc::new(Mutex::new(WalkGlobals {
+        allow_danger_zones: false,
+        ..Default::default()
+    })));
+    let query = crate::walk_permissions::SelectionDangerQuery::new(
+        &rig.navs,
+        "alice",
+        rig.world.as_deref().expect("zoned fixture"),
+        Some(&rig.snapshot),
+        None,
+    );
+    let tile = WorldTile {
+        x: 2,
+        z: 0,
+        level: 0,
+    };
+    let arrival = nav_planner::contract::ArrivalKind::Area;
+    assert!(
+        matches!(
+            query.check(tile, None, 0, arrival),
+            WalkDanger::Denied { .. }
+        ),
+        "no declaration and no grant: the zone is denied"
+    );
+    let crossing = query.crossing();
+    assert_eq!(crossing.check(tile, None, 0, arrival), WalkDanger::Allowed);
+    assert!(
+        matches!(
+            crossing.safe_access_goals(tile, None, 0, arrival, None),
+            Ok(None)
+        ),
+        "a declared crossing restricts no access tile"
+    );
+    assert!(
+        matches!(
+            query.check(tile, None, 0, arrival),
+            WalkDanger::Denied { .. }
+        ),
+        "asking the crossing view leaves the plain answer alone"
+    );
+    assert!(
+        crate::walk_permissions::native_admission(
+            &rig.navs,
+            "alice",
+            script::native::WalkOptions::default(),
+            None,
+            true,
+        )
+        .0
+        .zones
+        .is_all(),
+        "the walk's own admission grants the same crossing"
+    );
 }
 
 #[test]
@@ -7078,15 +7461,16 @@ fn s2b_admission_per_bot_layouts() {
     );
     // Protected-food handles add 80 B to NavBot and 16 B to WalkGuard. The
     // slot's factory entry for the Luau surface adds 16 B to SlotScript.
-    // The composed 64-bit baseline is 4192/1616/560/280 B.
-    // Each ceiling leaves 64 B; memory-profile adds separate state.
+    // Crossing/dialogue requests, stage evidence and bounded diagnosis retain
+    // their state inline. The measured 64-bit baseline is 4304/1688/560/288 B;
+    // each ceiling leaves 64 B. Memory-profile adds separate state.
     #[cfg(all(target_pointer_width = "64", not(feature = "memory-profile")))]
     {
-        assert!(std::mem::size_of::<NavBot>() <= 4256);
-        assert!(std::mem::size_of::<script::SlotScript>() <= 1680);
+        assert!(std::mem::size_of::<NavBot>() <= 4368);
+        assert!(std::mem::size_of::<script::SlotScript>() <= 1752);
     }
     assert!(std::mem::size_of::<script::combat::Combat>() <= 624);
-    assert!(std::mem::size_of::<script::combat::WalkGuard>() <= 344);
+    assert!(std::mem::size_of::<script::combat::WalkGuard>() <= 352);
 }
 
 mod s2b_admission_contract {
@@ -7410,6 +7794,7 @@ mod s2b_admission_contract {
                 food_guard: false,
                 cure_guard: false,
                 allow: Default::default(),
+                dialogue_prefer: Default::default(),
             };
             while shared.requests.len() < shared.count {
                 let id = tick
@@ -7672,6 +8057,7 @@ mod s2b_admission_contract {
                 food_guard: false,
                 cure_guard: false,
                 allow: Default::default(),
+                dialogue_prefer: Default::default(),
             };
             let failure = |code: &str, error: ActionError| ScriptFailure {
                 code: code.into(),

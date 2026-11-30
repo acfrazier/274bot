@@ -2546,3 +2546,42 @@ fn walk_refusal_detail_is_logged_once_per_bot_per_event() {
         );
     }
 }
+
+/// The refusal text for an any-of tool requirement: a crossing content opens
+/// with the tool carried or worn says both; a worn-only one says wear. An
+/// account already holding one of the tools gets no clause.
+#[test]
+fn supply_shortfall_text_says_carry_or_wear_only_when_carrying_also_works() {
+    let nav = world(t(0, 0, 0), 4, &[]);
+    let ids = [1351, 1349];
+    let carry_or_wear = |state: &WorldState| {
+        route_supply_shortfall_detail(&nav, state, [RouteSupplyNeed::CarryOrWearAny { ids: &ids }])
+    };
+    let wear = |state: &WorldState| {
+        route_supply_shortfall_detail(&nav, state, [RouteSupplyNeed::WearAny { ids: &ids }])
+    };
+    let bare = WorldState::empty();
+    assert_eq!(
+        carry_or_wear(&bare).as_deref(),
+        Some("carry or wear one of item #1351, item #1349 (none is carried or worn)")
+    );
+    assert_eq!(
+        wear(&bare).as_deref(),
+        Some("wear one of item #1351, item #1349 (none is worn)")
+    );
+    let carrying = WorldState {
+        inv: HashMap::from([(1349, 1)]),
+        ..WorldState::empty()
+    };
+    assert_eq!(carry_or_wear(&carrying), None, "a carried tool meets it");
+    assert!(
+        wear(&carrying).is_some(),
+        "a carried tool does not meet a worn-only requirement"
+    );
+    let wearing = WorldState {
+        worn: std::collections::HashSet::from([1351]),
+        ..WorldState::empty()
+    };
+    assert_eq!(carry_or_wear(&wearing), None);
+    assert_eq!(wear(&wearing), None);
+}

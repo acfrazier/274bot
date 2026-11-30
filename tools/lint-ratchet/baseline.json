@@ -88,13 +88,9 @@
       },
       "dead_code": {
         "non_test": 0,
-        "test": 5
+        "test": 3
       },
       "deprecated": {
-        "non_test": 1,
-        "test": 0
-      },
-      "unused_assignments": {
         "non_test": 1,
         "test": 0
       }
@@ -105,12 +101,6 @@
         "test": 0
       },
       "clippy::type_complexity": {
-        "non_test": 1,
-        "test": 0
-      }
-    },
-    "nav-executor": {
-      "clippy::too_many_arguments": {
         "non_test": 1,
         "test": 0
       }
@@ -171,7 +161,7 @@
     },
     "script": {
       "clippy::large_enum_variant": {
-        "non_test": 10,
+        "non_test": 7,
         "test": 0
       },
       "clippy::manual_clamp": {
@@ -179,7 +169,7 @@
         "test": 0
       },
       "clippy::too_many_arguments": {
-        "non_test": 22,
+        "non_test": 19,
         "test": 3
       },
       "dead_code": {
@@ -240,8 +230,7 @@
     "script-luau": {
       "unsafe_code": {
         "non_test": 1,
-        "test": 0,
-        "reason": "The approved Luau single-step FFI needs unsafe code in its one module."
+        "test": 0
       }
     },
     "vault": {

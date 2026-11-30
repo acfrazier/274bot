@@ -389,6 +389,8 @@ fn a_clock_start_is_progress_and_a_running_clock_is_not() {
     let aim = driver.walked[0];
     plant_player(&mut client, aim.0, aim.1);
     bump_rebuild(&mut client, &mut snapshot);
+    // Running covers this fifteen-tile hop over eight observed ticks.
+    snapshot.seed_tick(68);
     assert!(traveller
         .follow(&mut driver, &snapshot, route, &mut options)
         .is_none());

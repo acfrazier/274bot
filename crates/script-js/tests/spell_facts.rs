@@ -364,6 +364,8 @@ export default class T extends LoopingBot {
             level: 0,
             index: None,
             target_id: None,
+            target_item_id: None,
+            target_item_slot: None,
         }]
     );
     assert_eq!(iso.probe("__landed").unwrap(), serde_json::Value::Null);

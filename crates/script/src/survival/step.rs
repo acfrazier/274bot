@@ -865,6 +865,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         }
     }
 
@@ -1448,7 +1450,7 @@ mod tests {
         let food = lobster();
         let cured = condition(1, PoisonState::Clear);
         let before = with_hitpoints(low_hp_snapshot(vec![food.clone(), food.clone()]), 1);
-        let after = with_hitpoints(low_hp_snapshot(vec![food.clone()]), 1);
+        let after = with_hitpoints(low_hp_snapshot(vec![food]), 1);
         let mut step = SurvivalStep::default();
         let SurvivalWant::Click(first) = want_with_floor(
             &mut step,

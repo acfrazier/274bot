@@ -101,6 +101,7 @@ fn row(id: i32, level: i32, actions: &[String]) -> GroundItemInput<'_> {
             max_health: -1,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions,
             reachable: true,
             reachable_adj: true,

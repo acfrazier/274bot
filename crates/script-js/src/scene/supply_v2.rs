@@ -3,6 +3,7 @@
 
 use api::game_data::SelectedGameData;
 use api::gather_methods::GatherCatalog;
+use api::selected::Truth;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
@@ -12,6 +13,9 @@ thread_local! {
     /// weak cache, and released when the slot is reconfigured or the thread ends.
     static GATHERING: RefCell<Option<Arc<GatherCatalog>>> = const { RefCell::new(None) };
     static RANDOM_EVENT_CASKET_ID: Cell<Option<i32>> = const { Cell::new(None) };
+    /// The bound profile's world type, the fact the native cast step reads from
+    /// the slot (`SlotScript::world_members`); `Unknown` until the slot posts it.
+    static WORLD_MEMBERS: Cell<Truth> = const { Cell::new(Truth::Unknown) };
     static COMBAT: RefCell<Option<Result<Arc<script::combat::tables::CombatTables>, script::native::ActionError>>> = const { RefCell::new(None) };
 }
 /// The actionable explanation when selected content facts were not verified.
@@ -23,8 +27,20 @@ pub fn configure(data: Option<Arc<SelectedGameData>>) {
     GAME_DATA.with(|slot| *slot.borrow_mut() = data);
     GATHERING.with(|slot| slot.borrow_mut().take());
     RANDOM_EVENT_CASKET_ID.with(|slot| slot.set(casket_id));
+    WORLD_MEMBERS.with(|slot| slot.set(Truth::Unknown));
 
     COMBAT.with(|slot| slot.borrow_mut().take());
+}
+
+/// Use the slot's world type for this isolate (`IsolateCmd::WorldMembers`).
+pub(crate) fn set_world_members(world: Truth) {
+    WORLD_MEMBERS.with(|slot| slot.set(world));
+}
+
+/// The world type the slot posted: the host's profile fact, `Unknown` for a
+/// connection with no profile and before the post.
+pub(crate) fn world_members() -> Truth {
+    WORLD_MEMBERS.with(Cell::get)
 }
 
 pub(crate) fn selected_data() -> Option<Arc<SelectedGameData>> {

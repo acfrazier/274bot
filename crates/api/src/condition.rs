@@ -32,6 +32,21 @@ pub struct BotCondition {
     pub food: FoodSummary,
     /// Held cure-dose facts.
     pub cures: CureDoses,
+    /// Tick since which this session has seen no change in its combat-skill
+    /// XP, floored at the first complete frame; `None` until a complete frame
+    /// sets it. A damaging attack always raises combat XP
+    /// (`give_combat_experience`, content `combat.rs2:88-166`), so a quiet
+    /// time proves that no hit this account started within it is still
+    /// queued (the survival bound's own-damage precondition).
+    pub quiet_since: Option<u32>,
+    /// Tick of the last event after which poison this account put on an NPC
+    /// can still be running: a combat XP change while a poison-capable weapon
+    /// or ammunition was worn (in that frame or any complete frame since the
+    /// previous change), or the first complete frame of the session when one
+    /// was worn or carried (poison from an earlier session). A frame that
+    /// cannot tell counts as such an event. `None`: no such event this
+    /// session (see `script::combat::risk::OwnActivity`).
+    pub poison_armed_at: Option<u32>,
 }
 
 /// Progress toward proving that an unknown poison state is clear.
@@ -79,11 +94,14 @@ impl Default for BotCondition {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         }
     }
 }
 
-const _: () = assert!(std::mem::size_of::<BotCondition>() <= 48);
+// Measured 44 B; the default headroom rule (AGENTS.md) adds 64 B.
+const _: () = assert!(std::mem::size_of::<BotCondition>() <= 108);
 
 /// Missing input that prevents a complete condition fact.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]

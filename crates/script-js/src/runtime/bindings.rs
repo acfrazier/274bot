@@ -158,15 +158,23 @@ pub(crate) fn resolve_combat_style_modes(
     })
 }
 
-/// The posted magic-tab button whose label names `spell`, else `-1`. The
-/// magic tab posts one row per target button; the component id is Rust's, not
-/// a JS row scan.
-pub(crate) fn posted_spell_button_com(spell: &str) -> i32 {
+/// What `__rs2b0t_spell_button_row` answers when the shared spell core proves
+/// the cast's requirements unmet: the method answers `false` without sending.
+const SPELL_UNMET: i32 = -2;
+
+/// The posted magic-tab button whose label names `spell`, else `-1`; `-2`
+/// ([`SPELL_UNMET`]) when the shared spell-requirement core proves the cast
+/// unmet from the posted account. The magic tab posts one row per target
+/// button; the component id is Rust's, not a JS row scan.
+pub(crate) fn posted_spell_button_com(
+    spell: &str,
+    selected: Option<&api::game_data::SelectedGameData>,
+) -> i32 {
     let wanted = spell.trim().to_ascii_lowercase();
     if wanted.is_empty() {
         return -1;
     }
-    crate::scene::observed::with(|scene| {
+    let component = crate::scene::observed::with(|scene| {
         scene
             .latest()
             .spell_buttons()
@@ -175,7 +183,18 @@ pub(crate) fn posted_spell_button_com(spell: &str) -> i32 {
                     .find(|row| row.label.trim().to_ascii_lowercase() == wanted)
             })
             .map_or(-1, |row| row.component_id)
-    })
+    });
+    let unmet = selected
+        .and_then(|data| {
+            let cast = data.cast_spell_by_component(component)?;
+            Some(crate::compat::spell_check::proved_unmet(&cast.need(), data))
+        })
+        .unwrap_or(false);
+    if unmet {
+        SPELL_UNMET
+    } else {
+        component
+    }
 }
 
 fn json_tile(value: Option<&serde_json::Value>) -> Option<api::WorldTile> {
@@ -499,12 +518,16 @@ pub(super) fn wire_runtime(
             },
         )
         .map_err(|e| format!("register spell button: {e}"))?;
+    let selected_cast_rows = game_data.clone();
     runtime
         .register_function(
             "__rs2b0t_spell_button_row",
-            |args: &[serde_json::Value]| {
+            move |args: &[serde_json::Value]| {
                 let spell = args.first().and_then(|v| v.as_str()).unwrap_or("");
-                Ok(serde_json::json!(posted_spell_button_com(spell)))
+                Ok(serde_json::json!(posted_spell_button_com(
+                    spell,
+                    selected_cast_rows.as_deref()
+                )))
             },
         )
         .map_err(|e| format!("register spell button row: {e}"))?;

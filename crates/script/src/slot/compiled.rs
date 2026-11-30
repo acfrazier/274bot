@@ -500,6 +500,8 @@ pub(crate) fn frame_context<'a>(
             .with_world_members(ctx.compiled.world_members),
         bank_preferences: ctx.compiled.bank_preferences,
         stage_cross: None,
+        stage_progress: None,
+        quester_npc_scope: Default::default(),
         condition: ctx.compiled.condition.filter(|fact| {
             fact.session == api::condition::SessionMark::Live
                 && ctx
@@ -515,6 +517,7 @@ pub(crate) fn frame_context<'a>(
         eligible_ticks: runtime.eligible_ticks.count(),
         wall_now: now,
         ledger: &mut runtime.ledger,
+        run_policy: &mut runtime.run_policy,
         pending_note_progress: Some(&mut runtime.pending_note_progress),
         budget: &mut runtime.budget,
         eligible: !ctx.compiled.hold,

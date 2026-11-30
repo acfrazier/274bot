@@ -126,7 +126,7 @@ change.
 
 The pack serializes the whole-world `WorldCollision` (four planes, packed
 9-bit walk per tile: `u8` face + `SQ_BLOCKED`, row-major z-then-x) plus
-the derived `TransportGraph`. Magic `b"274V"`, version byte **19**. Each
+the derived `TransportGraph`. Magic `b"274V"`, version byte **20**. Each
 edge's reusable `item_req` remains a held-item gate; v15 added count-prefixed
 `(id, count)` `consumed_req` and `item_returns` vectors after it. Version 16
 added a count-prefixed `worn_all_req` ID vector after the existing any-of
@@ -143,10 +143,10 @@ before interacting and never send from a nearby substitute. Requirement
 counts (`item_req`, `consumed_req`, `item_returns`) must be positive — the
 bake rejects non-positive counts — and returned items require consumed
 resources.
-Version 19 keeps typed per-edge quest-stage gates and the content-derived
-bank-stand table after the edges. It removes quest-family digests and extractor
-schema from the pack. It keeps per-edge `members_req`, a per-edge wilderness
-teleport cap, a wilderness-level formula after the banks, the content-derived
+Version 20 keeps typed per-edge quest-stage gates and the content-derived
+bank-stand table after the edges. Version 19 removed quest-family digests and
+extractor schema. The pack keeps per-edge `members_req`, a per-edge wilderness
+teleport cap, a wilderness-level formula after the banks, and the content-derived
 zone table. V13's approach geometry follows the takeoff tag. It uses tag `0`
 (absent) or tag `1` followed by `width:u8`, `length:u8`, and
 `blocked_sides:u8` (a rotated four-bit mask).
@@ -156,7 +156,7 @@ Door/NPC/teleport admission. Zone data includes stable kind identities/labels,
 NPC/hazard rows, curated groups, carves and shaped masks. A shape row stores a
 zone index u16, north extent u8, and row-major u64 cell mask; the shaped NPC's
 `r` byte stores its east extent.
-Thus shaped bounds up to 8×8 remain self-describing. Decoding any v19 pack
+Thus shaped bounds up to 8×8 remain self-describing. Decoding any v20 pack
 installs `Some(ZoneTable)`, even when its row counts are zero; legacy grids
 and synthetic in-memory graphs use `zones: None`. After the zone table the
 pack stores sorted unique multiway keys and the reachability atlas. Older
@@ -165,19 +165,36 @@ index. Raw `u32` flags stay off the pack wire.
 The optional `274F` sidecar holds raw flags for collision paint. A separate
 `274R` sidecar carries the paint-reach bitset.
 
-Ranged hunters with content `check_vis=lineofsight` retain their
-range-derived bounds, but the bake carves permanent occlusion only for `nomove`
-NPCs and NPCs with `wanderrange=0`. The engine checks LOS from the NPC's
-current tile; the bake uses the spawn tile for these static or zero-wander
-configurations. An already-engaged hunter can pursue the player, so this is
-not immunity from one that has moved into visible range. Areas containing
-openable doors also retain conservative rectangles. Curated group rectangles
-select and name spawn members; they are not additional exclusion surfaces. In
-particular, the Death Plateau scouting ridge is occluded from the throwers
-where it clips their eight-tile hunt boxes, and needs no `cross` grant.
+Stationary ranged hunters with content `check_vis=lineofsight` retain their
+range-derived bounds. The bake carves their permanent occlusion from the spawn.
+Nearby movable doors retain their conservative rectangles, in either open or closed state.
+Curated group rectangles select and name spawn members, not additional exclusion surfaces.
+The Death Plateau scouting ridge is occluded from stationary throwers where it clips their hunt boxes.
+Those tiles need no `cross` grant.
 
-Every other moving hunter keeps its range-derived rectangle as bounds, and the
-bake carves every cell where it could never acquire a player. The NPC's south-west tile floods
+Mobile hunters keep their range-derived acquisition bounds.
+The bake removes only cells where the hunter cannot acquire a player through its hunt-range and visibility tests.
+Acquisition can occur outside the attack mask. The first acquisition tile starts pursuit.
+The bake stores a separate attack-position mask for each mobile spawn.
+This mask contains reachable attack cells inside the content's target tether, including every script-reachable attack style.
+Nonempty masks store only the smallest rectangle containing all their attack cells.
+Melee uses cardinal attack reach. Projectile attacks use content range and a clear player-to-NPC ray.
+The risk model reads this mask through the pack-bound `ZoneView::threat_contains` facade.
+On an entering route, acquisition may precede attack reach. The plan keeps the
+acquisition index, but schedules damage and NPC poison only after both conditions
+hold. An origin-acquired interval whose attack exposure starts later remains
+`Unknown(Overflow)`; enforcing admission refuses that incomplete plan.
+Hunter collision considers movable doors from all production area, quest, and general loc configs.
+Straight doors remove only their own blocking faces.
+Near diagonal, corner, or other non-straight doors, mobile hunters keep conservative acquisition and pursuit rectangles.
+Stationary melee hunters retain every cardinal attack neighbour near those doors.
+This does not create navigation edges or waive a door's requirements.
+If no mask is packed, an unshaped NPC with known risk keeps its conservative spawn-centred pursuit square.
+Shaped zones, non-NPC hazards, and unknown risk keep the prior acquisition-area fallback.
+Missing bake data never proves a smaller threat area.
+The world owns the immutable mask once. Additional bots do not copy it or flood collision.
+
+The NPC's south-west tile floods
 from its spawn by the engine's own steps: `StepValidator.canTravel` masks, with
 diagonal steps only for size-1 NPCs, as `PathingEntity.takeStep` does. Each step
 uses the NPC's own `moverestrict` strategy (`getCollisionStrategy`):
@@ -191,11 +208,12 @@ flood is bounded by the larger of `wanderrange` and the farthest a valid chase
 can carry it (`maxrange` plus the tether reach plus the NPC's size). A
 non-wandering NPC stays wherever a chase ended, so it uses the same bound. A
 cell stays a member when some flooded NPC tile is within `huntrange` of it and,
-for `lineofsight` hunt modes, the player-to-NPC ray is clear. A door in that
-envelope that a player can open or close keeps the whole rectangle. This counts
-closed doors and door configs' open states placed open in the map. Membership
-never grows, so White Wolf Mountain's back ridge leaves the wolf rows whose
-terrain cannot reach it. The mountain's pack wolves and sentries (`vislevel=25`,
+for `lineofsight` hunt modes, the player-to-NPC ray is clear.
+For mobile hunters, the flood clears only each openable door's wall and projectile faces.
+It includes doors placed in either their closed or open state.
+Permanent walls near doors remain collision.
+White Wolf Mountain's back ridge excludes wolf rows whose terrain cannot reach it.
+The mountain's pack wolves and sentries (`vislevel=25`,
 hunt mode `cowardly` with `check_nottoostrong=outside_wilderness`) still walk the
 ridge. Only a known combat level above 50 deactivates them, and only then is
 the land route around the back available; unknown or lower combat is refused
@@ -204,11 +222,11 @@ the raw flags sidecar.
 
 v14 introduced bit `0x80` in the existing edge-kind byte for player-relative
 Ladder/Stairs landings, including supported gangplank Cross edges encoded as
-Ladder; v19 retains this encoding. The remaining kind value keeps its kind.
+Ladder; v20 retains this encoding. The remaining kind value keeps its kind.
 A flagged edge stores the canonical loc-anchor-derived `to`; decoding recovers
 `player_delta = to - at`. The flag is invalid on other kinds. Absolute
 landings do not set it.
-`decode` accepts version 19 only. Older incompatible packs return `BadVersion`.
+`decode` accepts only the current `nav_planner::pack::VERSION`. Older incompatible packs return `BadVersion`.
 The `274N` grid decoder (`decode_grid`) stays for old boolean-walk files.
 
 The local producer writes the current pack and its feature sidecars from local
@@ -336,6 +354,36 @@ jewellery teleports also carry a content-derived wilderness cap; `find`
 will not take them from a tile whose packed `wilderness_level` exceeds
 that cap. `find` also fail-closes on live `WorldState`.
 
+### Content-proved crossings and dialogue
+
+The producer retains directed Tree Gnome gate and Grand Tree door crossings,
+Troll Stronghold stairs, exit and arena doors, Trollheim rocks, the Tai Bwo
+Wannai log balance, and the one-way Underground Pass portcullis lever.
+Quest windows remain directional: Grand Tree stage 80 bars leaving and stage
+90 bars entering. The lever's ungated forced path must cross a real collision
+barrier; a condition that moves the player is never discarded as presentation.
+Safe searched gate paths retain their modal and tool-selector proofs.
+Biohazard gate alternatives preserve direct routes when chemicals are held.
+
+A direct climb may use a content-proved `map_findsquare` landing ring of at
+most two tiles. The baked walkable landing is nearest the centre; a far
+absolute ladder or stair accepts scattered arrival within four tiles.
+This includes the three Ape Atoll cavern ropes, not the monkey-only gate.
+
+Generated `api::crossing_dialogue` rows describe loc operations, conditions,
+pages, accepted answers and writes, and whether the same click crosses.
+`TravelOptions::crossing_dialogues` shares those rows with the follower.
+Every accepted callee path must move; opaque writes invalidate earlier facts.
+Unsupported conditions and unproved paths are refused, not guessed.
+`WalkRequest::dialogue_prefer` reaches `TravelOptions::crossing_dialogue_prefer`.
+One accepted answer needs no preference. Several require a matching preference
+fragment or end as `AmbiguousCrossingDialogue`, with answer and write details.
+A completed next-click dialogue rearms the loc operation once; no loc-specific
+dialogue executor is used.
+
+When a swung door leaf blocks departure, the follower closes that exact leaf
+once. Failure retains `DoorLeafCloseDidNotClear` and its detail through expiry.
+
 ### Content exclusions at entrances
 
 Some content gates an entrance on travelling light: every id in
@@ -421,7 +469,7 @@ The door interpreter distinguishes passability from NPC side effects.
 analysis establishes the same crossing. That proc selects Black Knights and
 starts their attack; it does not change the crossing condition or player
 landing. Unsupported calls and control flow remain outside the derived edge.
-The v19 edge format has no danger-side-effect field. This exception adds no
+The v20 edge format has no danger-side-effect field. This exception adds no
 danger metadata and does not claim that the crossing is safe.
 
 Paired gate entrances can carry existing `QuestGate::Window` conditions for
@@ -537,7 +585,7 @@ door opens, so callers must not relax it for door hops. Diagonal doors keep
 their separate content-derived geometry.
 
 The corrected straight-door geometry adds no door-specific wire fields. The
-v19 pack retains the v12 zone table, resource-accounting vectors, exclusion
+v20 pack retains the v12 zone table, resource-accounting vectors, exclusion
 vectors, multiway key list, and reachability atlas. Local payloads reflect the
 content used for their bake. Re-run `nav-pack` after content changes; product
 builds do not automatically rebake.
@@ -545,10 +593,11 @@ builds do not automatically rebake.
 ### Quest-stage gates (`nav_planner::quest_gates`)
 
 An edge that a quest stage opens carries `quest_gates: Option<QuestGates>`:
-typed quest gates for a completed quest or a closed `StageWindow` over a
-progress signal (`[n,n]` for one stage, `[None,n]` for "up to n"). The pack
-does not bind gates to a source-family digest. Only resolved progress evidence
-decides a gate. The caller attaches an immutable `EvidenceProvider` snapshot
+typed quest gates for a completed quest, a closed `StageWindow` over a
+progress signal (`[n,n]` for one stage, `[None,n]` for "up to n"), or
+`WindowOrComplete` (either that window or proved completion). The pack
+uses quest-gate tags 0, 1 and 2 respectively, without a source-family digest.
+Only resolved progress evidence decides a gate. The caller attaches an immutable `EvidenceProvider` snapshot
 and its causal freshness floor to `WorldState`. An opaque snapshot varp or an
 unqualified green row is not stage evidence.
 
@@ -618,6 +667,22 @@ gates. Each still reports only its own kind, so a door that needs a carried
 rope and an undecided stage names the rope in one and the stage window in the
 other; neither hides behind the other's gate. A `False` gate closes both.
 
+A relaxed diagnosis ignores carry and wear gates, so every variant of one
+crossing costs the same. The baker emits variants when content opens a
+crossing several ways. For a Legends jungle tree, variants cover either
+Radimus notes item, an axe carried or worn, and a machete carried or wielded.
+The diagnosis chooses the variant with the fewest unmet carry and wear facts.
+The lowest edge index breaks a tie.
+
+Two cooperative scans inspect each crossing's edge table: first the best
+variant, then its carried or worn twin. Each edge costs one work unit without
+allocation. The slice deadline and cancellation apply between edges.
+When a chosen worn-any requirement ties with its carried form, the diagnosis
+reports `MissingReq::CarryOrWearAny`: "carry or wear one of ...".
+The borrowed form uses `MissingRequirements::carried_also_satisfies`, while its
+view remains `WearAny`. A requirement accepted only worn stays `WearAny`:
+"wear one of ...".
+
 The generated quest family retains its schema and fact rows. API decoders
 report unsupported schemas and malformed structure as ordinary data errors.
 The pack contains typed quest gates, not a quest-family digest. The standard
@@ -679,10 +744,14 @@ keeping the expired request stamp in every ordinary walk.
 The same catalog can declare a journal evidence source instead of a world
 interaction. The runner reads that page through the native journal owner:
 one quest-row click, a fresh title-checked page, one close, and an observed
-close. All configured exact text rules must match within that page. No match
-or multiple matches leave the gate closed. A failed journal read also leaves
-the gate closed and blocks the walk. The session remembers only the proved
-signal range and its verified preservation range.
+close. Journal rules require every exact `all` line and exclude every `none`
+line. No match or multiple matches leave the gate closed. A failed journal
+read also blocks the walk. The session remembers only the proved signal range
+and its verified preservation range. Content-derived Grand Tree and Biohazard
+rules can establish or disprove route windows, including `WindowOrComplete`.
+After either outcome, the walk replans against the refreshed page's evidence
+stamp. If the plan requests the same journal again, its refusal ends the walk
+instead of repeating a read that cannot establish the gate.
 
 Bank selection uses the same owner after a strict `NoPath`, with a narrower
 diagnostic policy. `GateRelaxation::UnknownOnly` keeps proven-false gates closed.
@@ -964,10 +1033,13 @@ only the active zones blocking transitions on that best all-zone-exempt route,
 using the original transition rules: one-way escape from active origin zones
 (re-entry is reported) and entry into the selected goal's active zones without
 allowing transit out of them. A sufficient witness on the best route is reported
-rather than every blocked alternative. Multi-goal
-`find_first_blocking_zones` retains reachable-frontier attribution per
-goal-zone partition. Neither diagnosis claims a minimal cut; incomplete or
-budget-limited searches return no diagnosis.
+rather than every blocked alternative. Multi-goal diagnosis searches every
+goal under a bounded shared allowance, reserving the zone-check share.
+A completed witness can name a blocking zone; a witness from a cut search is
+only a hint, not a proved cause. Reports identify checks that did not finish.
+Both quest-gate searches must finish before that cause is marked checked.
+Retained-byte accounting includes the continuation's witness hint, and an
+empty first-goal request returns immediately.
 Script bank-fetch refusal hints probe at most eight candidate goals, each
 through the existing bounded router searches, rather than running a separate
 bank/zone diagnosis for every Area tile. This optional hint budget does not
@@ -979,7 +1051,7 @@ no bank-fetch zone attribution.
 `risk::assess` computes an `Arc<RouteAssessment>` from the immutable found
 route, its zone table, shared combat/risk tables, permissions and a compact
 `RiskInput`. It is compute-only: it does not request another route, admit a
-walk, install an observer or execute an escape. The pack format is unchanged.
+walk, install an observer or execute an escape.
 
 `risk::odds` provides the no-action probability core used by assessment and
 admission. It does not change the escape net.
@@ -1041,17 +1113,35 @@ magic attack and refuse it while the player was in combat within 8 ticks and
 `%aggressive_npc` is another NPC. They do nothing on a multiway map cell
 (`maps/multiway.csv`, in the pack's multiway section) or for an NPC with
 `npc_forcemulti`. The timeline counts this when the pack carries a multiway
-table. Rows of one NPC kind (same maximum hit, hit chance and attack interval,
-interval of at most 8 ticks) whose intervals overlap become one cluster that
-attacks once per interval over the union of its intervals, if every route tile
-it can hit the player on, widened by the NPC's reach, lies on a cell outside the
-table. A cluster of an NPC that records combat variables only on a hit
-(`combat_vars_on_hit`, the Mort'ton shades) rolls its damage on every one of
-those slots, because a second NPC may attack after misses and hits stay at
-least one interval apart. Admission takes the smaller of this bound and the
-all-summed bound; both are upper bounds. A pack without a multiway table, a
-multiway cell near the route, a `forcemulti` NPC, a bespoke attack and a ninth
-overlapping kind keep their own schedules.
+table. Overlapping shared-attacker intervals of at most 8 ticks form one
+cluster, across NPC kinds, only where every relevant tile widened by reach
+is outside the multiway table. The cluster uses the smallest interval and
+strongest maximum hit and hit chance. V20 acquisition and attack exposure
+remain separate: `threat_contains` and `attack_first` still govern damage.
+For on-hit combat-variable writers such as shades, every slot rolls damage.
+An NPC death can clear the player's combat tick. A cluster of `k` NPCs adds
+up to `k - 1` immediate attacks for recoil deaths, plus one for each retained
+live attacker that queued damage or poison could kill.
+
+The cluster bound is used only when `RiskInput::own_damage_clear` is proved:
+the unique observed Dwarf Cannon quest row is not complete (no placed cannon),
+the five damaging-combat XP rows are zero or have stayed quiet for 10 ticks
+(no queued own hit), and no own poison can still run. Content-derived
+`poison_items` identifies poison-capable weapons and ammunition by parameter,
+not name. Its worst timer window is 910 ticks (30 pulses of at most severity
+30, plus the 10-tick damage queue). `BotCondition::poison_armed_at` records
+an XP change with a poison-capable item worn since the previous change, or
+one worn or carried at the first complete session frame. An unreadable worn
+set counts as worn. An XP change after an incomplete frame or across a
+multi-tick observation gap also arms that clock, because intervening equipment
+is unknown. A currently worn poison item additionally requires 910 quiet XP
+ticks. Missing facts prove none of these conditions.
+
+Admission uses the smaller of the cluster and all-summed bounds only with that
+precondition; otherwise it sums every attacker. A missing multiway table, a
+nearby multiway cell, `forcemulti`, a bespoke attack or an interval above 8
+keeps its independent schedule. Another player's damage to these NPCs remains
+an environmental premise, not an observed guarantee.
 
 Known poison retains its largest observed pulse until a confirmed cure or
 death and respawn. An onset line invalidates an older severity. The live

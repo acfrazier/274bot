@@ -2,6 +2,9 @@ use super::*;
 use api::snapshot::WorldTile;
 use nav_planner::zones::{ZoneClass, NO_SHAPE};
 
+#[path = "bake_review_tests.rs"]
+mod review_regressions;
+
 #[test]
 fn content_inputs_follow_the_content_root() {
     let inputs = content_inputs(Path::new("/content"));
@@ -477,7 +480,7 @@ fn fixed_ranged_hunter_carves_occluded_tiles_but_retains_visible_range() {
     collision.attach_flags(flags);
     let zone = Zone::npc(spawn, 8, ZoneClass::Always, u16::MAX, 0);
     let mut carves = Vec::new();
-    append_ranged_visibility_carves(&collision, &zone, 0, &mut carves).unwrap();
+    append_ranged_visibility_carves(&collision, &zone, 0, 1, false, &mut carves).unwrap();
     let table = ZoneTable::from_parts(
         vec![zone],
         vec![ZoneKind::new(
@@ -516,7 +519,9 @@ fn fixed_ranged_hunter_carves_occluded_tiles_but_retains_visible_range() {
     );
     assert_eq!(table.at(WorldTile { x: 21, ..spawn }).count(), 0);
     collision.drop_flags();
-    assert!(append_ranged_visibility_carves(&collision, &zone, 0, &mut Vec::new()).is_err());
+    assert!(
+        append_ranged_visibility_carves(&collision, &zone, 0, 1, false, &mut Vec::new()).is_err()
+    );
 }
 
 /// A walk- and sight-blocking scenery ridge along x=2847, covering the whole
@@ -575,10 +580,33 @@ fn derive_zone_table_carves_mobile_hunter_tiles_it_cannot_reach_or_see() {
     for x in 2848..=2863 {
         assert_eq!(thrower_tile_count(&derived.table, x), 1, "x={x}");
     }
+    let threat = derived
+        .table
+        .threat_envelopes()
+        .iter()
+        .find(|threat| usize::from(threat.zone) == zone_index)
+        .unwrap();
+    assert_eq!(
+        (threat.min_x, threat.min_z, threat.max_x, threat.max_z),
+        (2848, 3570, 2879, 3626),
+        "the packed mask omits empty columns behind the ridge"
+    );
+    assert_eq!(threat.words.len(), (32usize * 57).div_ceil(64));
+    for z in 3570..=3626 {
+        for x in 2823..=2879 {
+            assert_eq!(
+                derived
+                    .table
+                    .threat_contains(zone_index as u16, WorldTile { x, z, level: 0 },),
+                Some(x >= 2848),
+                "compacting the bit layout preserves membership at ({x},{z})",
+            );
+        }
+    }
 }
 
 #[test]
-fn derive_zone_table_keeps_mobile_rectangle_near_any_door_state() {
+fn derive_zone_table_keeps_permanent_wall_carves_near_any_door_state() {
     let collision = collision_with_scenery_ridge();
     let closed = SyntheticHunterContent::new(4, false, true);
     let opened = SyntheticHunterContent::new(4, false, true);
@@ -602,10 +630,51 @@ fn derive_zone_table_keeps_mobile_rectangle_near_any_door_state() {
                 .table
                 .carves()
                 .iter()
-                .all(|(index, _)| usize::from(*index) != zone_index),
-            "a door a player can open or close keeps the whole rectangle"
+                .any(|(index, _)| usize::from(*index) == zone_index),
+            "an unrelated openable door does not remove permanent wall collision"
         );
-        assert_eq!(thrower_tile_count(&derived.table, 2846), 1);
+        assert_eq!(thrower_tile_count(&derived.table, 2846), 0);
+    }
+}
+
+#[test]
+fn mobile_threat_crosses_only_the_openable_door_face_in_either_state() {
+    let mut collision = collision_with_flags(64, 64, &[]);
+    collision.origin = WorldTile {
+        x: 2819,
+        z: 3566,
+        level: 0,
+    };
+    let mut flags = vec![0u32; 4 * 64 * 64];
+    for x in 0..64 {
+        flags[32 * 64 + x] = (CollisionFlag::W_N | CollisionFlag::V_N) as u32;
+        flags[33 * 64 + x] = (CollisionFlag::W_S | CollisionFlag::V_S) as u32;
+    }
+    collision.attach_flags(flags);
+    let content = SyntheticHunterContent::new(4, false, true);
+    let target = WorldTile {
+        x: 2851,
+        z: 3600,
+        level: 0,
+    };
+    let sealed =
+        derive_synthetic_hunter_zones_with(&content, &collision, &HashSet::new(), &HashSet::new());
+    let index = synthetic_thrower_zone_index(&sealed.table);
+    assert_eq!(
+        sealed.table.threat_contains(index as u16, target),
+        Some(false)
+    );
+    for (closed, opened) in [
+        (HashSet::from([200]), HashSet::new()),
+        (HashSet::new(), HashSet::from([200])),
+    ] {
+        let derived = derive_synthetic_hunter_zones_with(&content, &collision, &closed, &opened);
+        let index = synthetic_thrower_zone_index(&derived.table);
+        assert_eq!(
+            derived.table.threat_contains(index as u16, target),
+            Some(true)
+        );
+        assert!(derived.table.at(target).any(|row| row == index as u16));
     }
 }
 
@@ -878,3 +947,103 @@ fn derive_zone_table_floods_each_hunter_under_its_move_restriction() {
         (2843..=2859).collect::<Vec<_>>()
     );
 }
+
+fn mobile_threat_fixture(ap: bool, wall: bool, size: i32) -> (Zone, Vec<bool>, ThreatEnvelope) {
+    let mut flags = vec![0u32; 4 * 48 * 48];
+    if wall {
+        for z in 0..48 {
+            flags[z * 48 + 20] = (CollisionFlag::W_E | CollisionFlag::V_E) as u32;
+            flags[z * 48 + 21] = (CollisionFlag::W_W | CollisionFlag::V_W) as u32;
+        }
+    }
+    let mut collision = collision_with_flags(48, 48, &[]);
+    collision.attach_flags(flags);
+    let zone = Zone::npc(
+        WorldTile {
+            x: 24,
+            z: 24,
+            level: 0,
+        },
+        8,
+        ZoneClass::Always,
+        u16::MAX,
+        0,
+    );
+    let (members, threat) = mobile_acquisition(
+        &collision,
+        &|x, z| collision.flag(x, z, 0),
+        &zone,
+        MobileReach {
+            size,
+            move_radius: 19,
+            hunt_range: 2,
+            attack_range: if ap { 8 } else { 1 },
+            target_radius: 17,
+            ap,
+            melee: !ap,
+            line_of_sight: ap,
+            strategy: StepStrategy::Normal,
+        },
+        0,
+    )
+    .unwrap();
+    (zone, members, threat)
+}
+
+fn threat_bit(threat: &ThreatEnvelope, x: i32, z: i32) -> bool {
+    if x < threat.min_x || x > threat.max_x || z < threat.min_z || z > threat.max_z {
+        return false;
+    }
+    let width = (threat.max_x - threat.min_x + 1) as usize;
+    let bit = (z - threat.min_z) as usize * width + (x - threat.min_x) as usize;
+    threat.words[bit / 64] & (1u64 << (bit % 64)) != 0
+}
+
+#[test]
+fn mobile_melee_threat_stops_at_a_wall_without_clipping_acquisition() {
+    let (zone, members, threat) = mobile_threat_fixture(false, true, 2);
+    assert!(!threat_bit(&threat, 20, 24));
+    assert!(threat_bit(&threat, 21, 24));
+    let width = (zone.max_x - zone.min_x + 1) as usize;
+    assert!(members[(24 - zone.min_z) as usize * width + (20 - zone.min_x) as usize]);
+    assert!(members[(24 - zone.min_z) as usize * width + (21 - zone.min_x) as usize]);
+}
+
+#[test]
+fn mobile_melee_threat_keeps_an_open_room_and_the_full_tether() {
+    let (_, _, threat) = mobile_threat_fixture(false, false, 2);
+    assert!(threat_bit(&threat, 17, 24));
+    assert!(threat_bit(&threat, 41, 24), "inclusive melee target tether");
+    assert!(
+        !threat_bit(&threat, 41, 41),
+        "engine excludes melee tether corners"
+    );
+}
+
+#[test]
+fn mobile_melee_threat_rejects_every_tether_corner_for_both_footprints() {
+    for size in [1, 2] {
+        let (_, _, threat) = mobile_threat_fixture(false, false, size);
+        for (x, z) in [(7, 7), (7, 41), (41, 7), (41, 41)] {
+            assert!(
+                !threat_bit(&threat, x, z),
+                "Npc.ts:665-670 rejects corner ({x},{z}) for footprint {size}",
+            );
+        }
+    }
+}
+
+#[test]
+fn mobile_projectile_threat_requires_sight_but_not_walk_collision() {
+    let (_, _, closed) = mobile_threat_fixture(true, true, 2);
+    let (_, _, open) = mobile_threat_fixture(true, false, 2);
+    assert!(!threat_bit(&closed, 17, 24));
+    assert!(threat_bit(&open, 17, 24));
+    assert!(
+        threat_bit(&closed, 21, 24),
+        "the NPC side remains dangerous"
+    );
+}
+
+#[path = "bake_style_tests.rs"]
+mod style_regressions;

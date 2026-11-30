@@ -1,3 +1,64 @@
+use std::sync::Arc;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ModalRoots {
+    AnyOpenRoot,
+    PathRoots(Arc<[i32]>),
+}
+
+/// Permission to close observed main-interface roots.
+///
+/// Compatibility `Modals.close` uses every open root. A compiled Quester Path
+/// carries only roots its selected operations can open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModalCloseCapability {
+    roots: ModalRoots,
+}
+
+impl ModalCloseCapability {
+    /// Permit the compatibility API to close any open main interface.
+    pub fn any_open_root() -> Self {
+        Self {
+            roots: ModalRoots::AnyOpenRoot,
+        }
+    }
+
+    /// Permit no main-interface close.
+    pub fn none() -> Self {
+        Self {
+            roots: ModalRoots::PathRoots(Arc::from([])),
+        }
+    }
+
+    /// Build the root set compiled from a Quester Path's operations.
+    pub(crate) fn from_path_roots(roots: Vec<i32>) -> Self {
+        Self {
+            roots: ModalRoots::PathRoots(Arc::from(roots)),
+        }
+    }
+
+    /// Whether this capability permits closing the observed root.
+    pub fn allows(&self, root: i32) -> bool {
+        if root == -1 {
+            return false;
+        }
+        match &self.roots {
+            ModalRoots::AnyOpenRoot => true,
+            ModalRoots::PathRoots(roots) => roots.contains(&root),
+        }
+    }
+
+    /// Whether the observed root is no longer the authorized close target.
+    pub fn target_closed(&self, target_root: i32, observed_root: i32) -> bool {
+        self.allows(target_root) && target_root != observed_root
+    }
+
+    /// Whether this capability contains no closeable roots.
+    pub fn is_empty(&self) -> bool {
+        matches!(&self.roots, ModalRoots::PathRoots(roots) if roots.is_empty())
+    }
+}
+
 /// One interact request the shim `Bank`/`Banking` modules queue on the
 /// host handle (`__rs2b0t_host.interact`); the isolate thread forwards the
 /// queue to the host after each tick, and host-play dispatches each op
@@ -297,7 +358,12 @@ pub enum InteractReq {
         target_item_id: Option<i32>,
         target_item_slot: Option<i32>,
     },
-    /// Use a widget (spell / interface button) on a scene target.
+    /// Use a widget (spell / interface button) on a scene target. For a pack
+    /// (`held`), ground (`obj`) or loc target, `target_item_id` (and for a
+    /// pack row its `target_item_slot`) name the exact row: host dispatch
+    /// matches that identity and refuses rather than take another row with the
+    /// same display name (several IDs share "Sapphire ring"). Absent ids keep
+    /// the name match for external callers (`Game.castOnItem`).
     #[serde(rename = "use-widget-on")]
     UseWidgetOn {
         component_id: i32,
@@ -310,6 +376,10 @@ pub enum InteractReq {
         /// Expected scene-entity type for fail-closed native targets.
         #[serde(default)]
         target_id: Option<i32>,
+        #[serde(default)]
+        target_item_id: Option<i32>,
+        #[serde(default)]
+        target_item_slot: Option<i32>,
     },
     /// Continue the open chat dialog or an explicitly selected visible pause button.
     #[serde(rename = "continue")]
@@ -337,8 +407,8 @@ pub enum InteractReq {
     },
     /// Press one fixed shop Buy/Sell op on the exact posted shop row. Rust
     /// owns the 10/5/1 batching, the packet-per-tick bound and the held-count
-    /// settlement; the host re-resolves this exact row and refuses a
-    /// same-name fallback.
+    /// settlement; the host selects the row by `id`/`slot`/`component` and
+    /// never by the display `name` (two objs can share one).
     #[serde(rename = "shop-button")]
     ShopButton {
         kind: String,
@@ -368,9 +438,18 @@ pub enum InteractReq {
     /// Switch the active side tab.
     #[serde(rename = "side-tab")]
     SideTab { tab: i32 },
-    /// Wear/wield an inventory item by resolved name.
+    /// Wear/wield an inventory item. `id` selects the exact obj and `slot`
+    /// the exact pack row when the caller knows them; a request that carries
+    /// only `name` resolves to exactly one held obj and refuses a display
+    /// name two held objs share.
     #[serde(rename = "wear")]
-    Wear { name: String },
+    Wear {
+        name: String,
+        #[serde(default)]
+        id: Option<i32>,
+        #[serde(default)]
+        slot: Option<i32>,
+    },
     /// Remove a worn item by resolved name (the worn component's `Remove`).
     #[serde(rename = "unequip")]
     Unequip { name: String },

@@ -330,6 +330,20 @@ impl ZoneGroup {
         }
     }
 }
+/// A row-major hostile-tile mask for one mobile NPC zone.
+///
+/// The plane is inherited from the referenced zone. Bits use x-fast order
+/// over the inclusive bounds, with no set padding bits in the final word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreatEnvelope {
+    pub zone: u16,
+    pub min_x: i32,
+    pub min_z: i32,
+    pub max_x: i32,
+    pub max_z: i32,
+    pub words: Box<[u64]>,
+}
+
 /// Exact shared index capacities and occupancy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ZoneIndexMetrics {
@@ -349,6 +363,7 @@ pub struct ZoneTable {
     pub(crate) groups: Box<[ZoneGroup]>,
     pub(crate) carves: Box<[(u16, AvoidRect)]>,
     pub(crate) shapes: Box<[u64]>,
+    threat_envelopes: Box<[ThreatEnvelope]>,
     present: Box<[u64]>,
     buckets: Box<[(u32, u32)]>,
     entries: Box<[u16]>,
@@ -464,6 +479,7 @@ impl ZoneTable {
             groups: groups.into_boxed_slice(),
             carves: carves.into_boxed_slice(),
             shapes: shapes.into_boxed_slice(),
+            threat_envelopes: Box::new([]),
             present: present.into_boxed_slice(),
             buckets: buckets.into_boxed_slice(),
             entries: entries.into_boxed_slice(),
@@ -473,6 +489,18 @@ impl ZoneTable {
             blocking_detail_bytes_bound,
             max_bucket_zones,
         })
+    }
+
+    /// Attach validated, zone-indexed mobile NPC threat masks.
+    ///
+    /// Envelopes are sorted by zone index for allocation-free lookup.
+    pub fn with_threat_envelopes(
+        mut self,
+        mut envelopes: Vec<ThreatEnvelope>,
+    ) -> Result<Self, ZoneTableError> {
+        validate_threat_envelopes(&mut envelopes, &self.zones, &self.kinds)?;
+        self.threat_envelopes = envelopes.into_boxed_slice();
+        Ok(self)
     }
 
     /// Zone rows in deterministic pack order.
@@ -505,6 +533,11 @@ impl ZoneTable {
         &self.shapes
     }
 
+    /// Mobile NPC threat masks in deterministic zone-index order.
+    pub fn threat_envelopes(&self) -> &[ThreatEnvelope] {
+        &self.threat_envelopes
+    }
+
     /// Grid origin and dimensions used by the bucket index.
     pub fn bounds(&self) -> (WorldTile, u32, u32) {
         (self.origin, self.cols, self.rows)
@@ -519,6 +552,41 @@ impl ZoneTable {
             tile,
             candidates: candidates.iter(),
         }
+    }
+
+    /// Membership in a dedicated packed threat envelope. `None` means the
+    /// row has no such envelope; callers must choose a conservative fallback.
+    pub fn threat_contains(&self, index: u16, tile: WorldTile) -> Option<bool> {
+        let zone = self.zones.get(usize::from(index))?;
+        let position = self
+            .threat_envelopes
+            .binary_search_by_key(&index, |envelope| envelope.zone)
+            .ok()?;
+        let envelope = &self.threat_envelopes[position];
+        if i32::from(zone.level) != tile.level
+            || tile.x < envelope.min_x
+            || tile.x > envelope.max_x
+            || tile.z < envelope.min_z
+            || tile.z > envelope.max_z
+        {
+            return Some(false);
+        }
+        let width = (i64::from(envelope.max_x) - i64::from(envelope.min_x) + 1) as u64;
+        let dx = (i64::from(tile.x) - i64::from(envelope.min_x)) as u64;
+        let dz = (i64::from(tile.z) - i64::from(envelope.min_z)) as u64;
+        let Some(bit) = dz
+            .checked_mul(width)
+            .and_then(|row| row.checked_add(dx))
+            .and_then(|bit| usize::try_from(bit).ok())
+        else {
+            return Some(false);
+        };
+        Some(
+            envelope
+                .words
+                .get(bit / 64)
+                .is_some_and(|word| word & (1u64 << (bit % 64)) != 0),
+        )
     }
 
     /// Resolve a group id, hazard id, or exact NPC spawn identity.
@@ -739,6 +807,12 @@ impl ZoneTable {
             + self.groups.len() * size_of::<ZoneGroup>()
             + self.carves.len() * size_of::<(u16, AvoidRect)>()
             + self.shapes.len() * size_of::<u64>()
+            + self.threat_envelopes.len() * size_of::<ThreatEnvelope>()
+            + self
+                .threat_envelopes
+                .iter()
+                .map(|envelope| envelope.words.len() * size_of::<u64>())
+                .sum::<usize>()
             + self.present.len() * size_of::<u64>()
             + self.buckets.len() * size_of::<(u32, u32)>()
             + self.entries.len() * size_of::<u16>()
@@ -1427,6 +1501,76 @@ fn validate_table_parts(
         }
     }
     Ok(())
+}
+
+fn validate_threat_envelopes(
+    envelopes: &mut [ThreatEnvelope],
+    zones: &[Zone],
+    kinds: &[ZoneKind],
+) -> Result<(), ZoneTableError> {
+    if envelopes.len() > zones.len() {
+        return Err(ZoneTableError(
+            "threat envelope count exceeds the zone count",
+        ));
+    }
+    envelopes.sort_unstable_by_key(|envelope| envelope.zone);
+    let mut previous = None;
+    for envelope in envelopes {
+        if previous == Some(envelope.zone) {
+            return Err(ZoneTableError("duplicate threat envelope zone key"));
+        }
+        previous = Some(envelope.zone);
+        let zone = zones
+            .get(usize::from(envelope.zone))
+            .ok_or(ZoneTableError("threat envelope zone key is out of range"))?;
+        let kind = kinds
+            .get(usize::from(zone.kind))
+            .ok_or(ZoneTableError("threat envelope zone kind is out of range"))?;
+        if kind.npc_id < 0 {
+            return Err(ZoneTableError("threat envelope belongs to a hazard"));
+        }
+        let Some((expected_words, tail_bits)) = threat_word_count(
+            envelope.min_x,
+            envelope.min_z,
+            envelope.max_x,
+            envelope.max_z,
+        ) else {
+            return Err(ZoneTableError("invalid threat envelope bounds"));
+        };
+        if envelope.words.len() != expected_words {
+            return Err(ZoneTableError("threat envelope word count is invalid"));
+        }
+        if tail_bits != 0 {
+            let valid_bits = (1u64 << tail_bits) - 1;
+            if envelope
+                .words
+                .last()
+                .is_some_and(|word| word & !valid_bits != 0)
+            {
+                return Err(ZoneTableError(
+                    "threat envelope has nonzero tail padding bits",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn threat_word_count(
+    min_x: i32,
+    min_z: i32,
+    max_x: i32,
+    max_z: i32,
+) -> Option<(usize, u32)> {
+    if !valid_rect(min_x, min_z, max_x, max_z) {
+        return None;
+    }
+    let width = u128::try_from(i64::from(max_x) - i64::from(min_x) + 1).ok()?;
+    let height = u128::try_from(i64::from(max_z) - i64::from(min_z) + 1).ok()?;
+    let cells = width.checked_mul(height)?;
+    let words = usize::try_from(cells.div_ceil(64)).ok()?;
+    let tail_bits = u32::try_from(cells % 64).ok()?;
+    Some((words, tail_bits))
 }
 
 fn valid_rect(min_x: i32, min_z: i32, max_x: i32, max_z: i32) -> bool {

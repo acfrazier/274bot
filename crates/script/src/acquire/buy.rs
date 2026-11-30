@@ -8,9 +8,10 @@ use crate::interact::InteractReq;
 use crate::native::walk::Walk;
 use crate::native::{ActionContext, ActionError, NativeMachine, WalkRetryState};
 use crate::quester::families::reach::walk_request;
-use crate::reach_route;
+use crate::reach_rules::flood;
 use crate::shop_open::{self, Decision, Facts, Keeper, OpenCore, Session};
 use api::selected::RunKey;
+use api::shop_facts::RestockFact;
 use std::sync::Arc;
 use std::task::Poll;
 
@@ -253,6 +254,9 @@ pub struct BuyRequest {
     pub item_name: Arc<str>,
     /// Held target, not the number of button presses or additional units.
     pub qty: i32,
+    /// Native quest steps wait for content restocks; acquisition planning retains
+    /// its stock receipts and owns retry scheduling when this is absent.
+    pub restock: Option<api::shop_facts::RestockFact>,
 }
 
 /// Observed units only. A refusal applies to the still-missing held target.
@@ -302,6 +306,16 @@ enum ApproachCause {
     Refusal,
 }
 
+/// The engine adds a unit every content rate; its page update reaches the
+/// client in the following tick (World.ts:384-405, 1173-1198).
+const RESTOCK_OBSERVE_TICKS: u64 = 2;
+
+struct RestockWait {
+    started: u64,
+    deadline: u64,
+    empty: bool,
+}
+
 pub struct BuyMachine {
     request: BuyRequest,
     run: RunKey,
@@ -335,6 +349,7 @@ pub struct BuyMachine {
     stock: i32,
     page_closes: u64,
     restock_at: Option<u64>,
+    restock_wait: Option<RestockWait>,
     unanswered: u8,
     finish: Option<Finish>,
 }
@@ -386,6 +401,7 @@ impl NativeMachine for BuyMachine {
             stock: 0,
             page_closes: closes,
             restock_at: None,
+            restock_wait: None,
             unanswered: 0,
             finish: None,
         })
@@ -616,10 +632,20 @@ impl NativeMachine for BuyMachine {
                         .find(|row| row.def.id == self.request.item_id);
                     let Some(row) = row.filter(|row| row.count > 0) else {
                         self.stock = 0;
+                        if self.request.restock.is_some() {
+                            return match self.await_restock(self.held, cx.evidence().tick) {
+                                Some(error) => Poll::Ready(Err(error)),
+                                None => Poll::Pending,
+                            };
+                        }
                         self.finish = Some(Finish::Refused(PurchaseRefusal::Stock));
                         self.start_final_close(cx);
                         continue;
                     };
+                    if let Some(wait) = self.restock_wait.as_mut().filter(|wait| wait.empty) {
+                        wait.empty = false;
+                        cx.note_progress();
+                    }
                     self.stock = row.count;
                     let chunk = buy_chunk(f64::from(self.request.qty - self.held), row.count);
                     let (id, slot, component) = (row.def.id, row.slot, row.component_id);
@@ -719,6 +745,44 @@ impl NativeMachine for BuyMachine {
 }
 
 impl BuyMachine {
+    /// The held count is short and the shop row is empty: keep reading the open
+    /// page while the content restocks the item and the bound is not used up.
+    /// `None` keeps waiting; `Some` is the failure with its last detail. The
+    /// bound starts at the first empty read and covers every unit still
+    /// missing then: the first unit arrives within one rate (the next engine
+    /// tick that is a multiple of it) and each later one a rate after, as long as
+    /// the stock stays under its baseline, which buying what arrives ensures
+    /// (`World.ts:1183-1187`).
+    fn await_restock(&mut self, held: i32, tick: u64) -> Option<ActionError> {
+        let rate = match self.request.restock.as_ref()? {
+            RestockFact::Every { ticks } => u64::from(*ticks),
+            RestockFact::Never(reason) => {
+                return Some(ActionError::Failed(Arc::from(format!(
+                    "shop lacks requested item ({reason}; held {held} of {})",
+                    self.request.qty
+                ))));
+            }
+        };
+        let missing = u64::try_from(self.request.qty - held).unwrap_or(0);
+        let wait = self.restock_wait.get_or_insert(RestockWait {
+            started: tick,
+            deadline: tick
+                .saturating_add(missing.saturating_mul(rate))
+                .saturating_add(RESTOCK_OBSERVE_TICKS),
+            empty: true,
+        });
+        wait.empty = true;
+        if tick < wait.deadline {
+            return None;
+        }
+        Some(ActionError::Failed(Arc::from(format!(
+            "shop did not restock {} within {} ticks (the content restocks one unit every {rate} ticks; held {held} of {})",
+            self.request.item_name,
+            wait.deadline - wait.started,
+            self.request.qty
+        ))))
+    }
+
     fn keeper_needs_approach(route: shop_open::KeeperRoute) -> bool {
         match route {
             shop_open::KeeperRoute::Steps(steps) => steps > 0,
@@ -979,7 +1043,7 @@ impl BuyMachine {
         let snapshot = cx.snapshot();
         let npcs = snapshot.npcs()?;
         let here = snapshot.local_player()?.value.player.network;
-        let view = reach_route::live(snapshot.reach().map(|reach| reach.value), Some(here));
+        let view = flood::live(snapshot.reach().map(|reach| reach.value), Some(here));
         let candidates = npcs
             .value
             .iter()

@@ -83,6 +83,7 @@ fn local_pack_shadow_paths_match_content_and_leave_bake_outputs_unchanged() {
         assert!(report["machine_entries"].as_u64().unwrap_or_default() > 0);
         assert!(report["stage_elapsed_ns"].as_u64().unwrap_or_default() > 0);
         assert_report_limits(&report);
+        assert_unresolved_prefixes_rejected(&report, revision);
         assert_no_removed_edges(&report, revision);
         assert_changed_fields_exact(&report, revision);
         assert_no_open_loc_id_changes(&report, revision);
@@ -362,6 +363,15 @@ fn assert_content_cases(report: &Value, content_root: &Path, revision: u16) {
             loc_id(&names, "ikov_mendedleverdoorl").expect("289 Ikov door loc id"),
             revision,
         );
+        for name in [
+            "troll_stronghold_arena_entrance_left",
+            "troll_stronghold_arena_entrance_right",
+        ] {
+            assert_arena_fault_after_crossing(
+                report,
+                loc_id(&names, name).unwrap_or_else(|| panic!("{name} loc id")),
+            );
+        }
     }
     assert_ikov_active_open_leaf(
         report,
@@ -468,6 +478,78 @@ fn path_has_move(path: &Value) -> bool {
                 .is_some_and(|description| description.starts_with("Move {"))
         })
     })
+}
+
+fn assert_unresolved_prefixes_rejected(report: &Value, revision: u16) {
+    let mut faults_before_move = 0;
+    let mut unsupported_after_move = 0;
+    for entry in entries(report) {
+        for path in paths(entry) {
+            let end = path["end"].as_str().unwrap_or_default();
+            let moved = path_has_move(path);
+            let reject = if end.starts_with("Unsupported(") {
+                unsupported_after_move += usize::from(moved);
+                true
+            } else if end.starts_with("EngineError(") && !moved {
+                faults_before_move += 1;
+                true
+            } else {
+                false
+            };
+            if reject {
+                assert!(
+                    candidates_for_path(entry, path)
+                        .iter()
+                        .all(|candidate| candidate["edge"].is_null()),
+                    "revision {revision} unresolved prefix projected an edge: {path}"
+                );
+            }
+        }
+    }
+    if revision == 289 {
+        assert!(faults_before_move > 0, "289 lacks pre-movement fault cases");
+        assert!(
+            unsupported_after_move > 0,
+            "289 lacks unsupported post-movement cases"
+        );
+    }
+}
+
+fn assert_arena_fault_after_crossing(report: &Value, loc_type: i32) {
+    let groups = paired_groups(entries_for_loc(report, loc_type));
+    assert!(
+        !groups.is_empty(),
+        "289 arena loc {loc_type} lacks both crossing directions"
+    );
+    for group in groups {
+        for entry in group {
+            let mut saw_fault = false;
+            for path in paths(entry) {
+                let end = path["end"].as_str().unwrap_or_default();
+                if !end.starts_with("EngineError(") || !path_has_move(path) {
+                    continue;
+                }
+                saw_fault = true;
+                assert!(
+                    end.contains("NPC list is full"),
+                    "289 arena loc {loc_type} fault is not the post-crossing NPC allocation"
+                );
+                assert!(
+                    candidates_for_path(entry, path).iter().any(|candidate| {
+                        candidate["covered"] == true
+                            && !candidate["edge"].is_null()
+                            && candidate["edge"]["to"] == path["final_tile"]
+                    }),
+                    "289 arena loc {loc_type} lost its committed crossing: {path}"
+                );
+            }
+            assert!(
+                saw_fault,
+                "289 arena loc {loc_type} lacks the post-crossing allocation fault at {}",
+                entry["stand"]
+            );
+        }
+    }
 }
 
 fn condition_signature(path: &Value, kind: &str, constant: i32) -> Option<(String, bool)> {

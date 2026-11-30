@@ -374,6 +374,7 @@ impl Script for SurvivalScript {
                         food: true,
                         escape: false,
                     },
+                    dialogue_prefer: Default::default(),
                 };
                 if self.advisory {
                     let Some(id) = self.advisory_id else {
@@ -651,6 +652,7 @@ fn run(case: Case) -> Result<(), String> {
         wait_if_missing: true,
         target_tile: None,
         reachable_only: true,
+        approach: Default::default(),
     };
     let state = Arc::new(Mutex::new(LiveState {
         case,

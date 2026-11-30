@@ -173,6 +173,7 @@ impl GangRead {
                 JournalRequest {
                     quest: FactKey::new(super::pair::PairQuest::Arrav.path()),
                     facts: Arc::clone(facts),
+                    modal_close: crate::interact::ModalCloseCapability::none(),
                 },
                 &mut tick.cx,
             ) {
@@ -183,10 +184,12 @@ impl GangRead {
                 Err(error) => return Poll::Ready(Err(error)),
             }
         }
-        match tick
-            .actions
-            .poll(self.handle.as_ref().unwrap(), &mut tick.cx)
-        {
+        match tick.actions.poll(
+            self.handle
+                .as_ref()
+                .expect("gang read begins its journal handle before polling"),
+            &mut tick.cx,
+        ) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Err(error)) => {
                 self.cancel();

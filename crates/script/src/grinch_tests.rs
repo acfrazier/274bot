@@ -167,8 +167,10 @@ impl Driver {
             let mut actions = NativeActions { _private: () };
             let cx = ActionContext {
                 stage_cross: None,
+                stage_progress: None,
                 protected_items: None,
                 bank_preferences: Default::default(),
+                quester_npc_scope: Default::default(),
                 walk_prereq: Default::default(),
                 condition: None,
                 poison_unknown_pulse: u8::MAX,
@@ -186,6 +188,7 @@ impl Driver {
                 eligible_ticks: tick,
                 wall_now: Instant::now(),
                 ledger: &mut self.ledger,
+                run_policy: &mut None,
                 pending_note_progress: Some(&mut self.pending_note_progress),
                 budget: &mut budget,
                 eligible: true,

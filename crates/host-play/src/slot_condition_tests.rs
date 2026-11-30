@@ -1717,21 +1717,19 @@ fn condition_frame_allocations_gate_r377() {
 
 #[test]
 fn slot_condition_size_of_pinned() {
+    // Keep exact layout pins as well as the default 64 B owner headroom.
     assert_eq!(
         (
-            std::mem::size_of::<SlotCondition>(),
-            std::mem::size_of::<BotCondition>(),
             std::mem::size_of::<PoisonMemory>(),
             std::mem::size_of::<client::client::ClientGens>(),
             std::mem::size_of::<script::combat::risk::RiskInput>(),
         ),
-        (112, 28, 8, 120, 124),
-        "SlotCondition is 112 B with pending super-drink correlation; no allocation"
+        (8, 120, 124),
     );
-    assert!(
-        std::mem::size_of::<SlotCondition>() <= 176,
-        "measured 112 B leaves 64 B under the 176 B owner ceiling"
-    );
+    assert_eq!(std::mem::size_of::<SlotCondition>(), 136);
+    assert_eq!(std::mem::size_of::<BotCondition>(), 44);
+    assert!(std::mem::size_of::<SlotCondition>() <= 136 + 64);
+    assert!(std::mem::size_of::<BotCondition>() <= 44 + 64);
 }
 
 #[test]

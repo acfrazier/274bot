@@ -55,6 +55,7 @@ fn spawn(source: &str) -> Result<Box<dyn SurfaceRun>, surface::SurfaceError> {
             session: 1,
         }),
         Arc::new(RecoveryHintsCell::default()),
+        api::selected::Truth::Unknown,
     )
 }
 

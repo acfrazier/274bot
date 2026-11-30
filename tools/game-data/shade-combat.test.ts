@@ -7,8 +7,9 @@ import { parseCombatScripts } from './extractors/combat.ts';
 
 // Mort'ton's shadows and shades (content `minigames/game_mortton`): a shadow wakes as its
 // `next_npc_type` shade when it finds a player and the shade attacks with a shared melee roll that
-// records combat variables only on a hit. The routine bodies below are verbatim content; the
-// extractor pins them, so any change must fail closed to bespoke / unknown.
+// records combat variables only on a hit. The extractor derives these facts from the parsed bodies
+// (`extractors/shade-melee.ts`): formatting and comments never matter, a changed effect does, and a
+// body it cannot parse is a decode error with file and line.
 
 const engineNpcTypeSource = `export default class NpcType {
     stats = [1, 1, 1, 1, 1, 1];
@@ -233,6 +234,9 @@ if (randominc($attack_roll) > randominc($defence_roll)) {
     return;
 }
 ~playerhit_n_melee(true, 0, npc_param(attackrate));
+
+[queue,shadeattack_reset]
+%morttonmulti = clearbit(%morttonmulti, ^shadeattack);
 `;
 
 function fixture(script = shadeScript): string {
@@ -285,16 +289,64 @@ for (const config of ['shadow', 'shade']) {
 assert.deepEqual([row('shade').attackrate, row('shade').strengthbonus, row('shade').attackbonus], [4, 0, 0], 'content defaults apply');
 assert.equal(row('khazard_warlord').combat_vars_on_hit, false, 'an ordinary row does not record on hit only');
 
-// Both directions: anything that is not the pinned shade handler stays bespoke and unknown.
+// Facts follow the parsed bodies, not their text. The same handler with a different layout, other
+// comments and a different drain chance gives the same rows.
+const reformatted = shadeScript
+    .replace(/^[ \t]+/gm, '')
+    .replace(/\bif \(/g, 'if(')
+    .replace(/;\n(?=[^\n}])/g, '; /* inline */ // trailing\n\n')
+    .replace(/\{\n/g, '{ // open\n');
+assert.notEqual(reformatted, shadeScript);
+const same = rows(reformatted);
+const drain = rows(shadeScript.replace('if (random(20) = 0) {', 'if (random(2) = 0) {'));
+for (const config of ['shadow', 'shade', 'altered_shadow', 'poisoned_shade', 'orphan_shadow']) {
+    assert.deepEqual(same(config), row(config), `${config}: layout and comments do not change the row`);
+    assert.deepEqual(drain(config), row(config), `${config}: the strength drain is not part of the modeled attack`);
+}
+
+// A handler that wakes the NPC as the same type and attacks with the same routines has the same attack.
+assert.equal(row('altered_shadow').bespoke, false, 'a handler of another shape is read, not compared');
+assert.equal(row('altered_shadow').combat_vars_on_hit, true);
+assert.deepEqual(row('altered_shadow').combat_transform, { kind: 'known', npc_id: 2 });
 assert.equal(row('poisoned_shade').bespoke, true, 'poison keeps the shade attack bespoke');
 assert.equal(row('poisoned_shade').combat_vars_on_hit, false);
-assert.equal(row('altered_shadow').bespoke, true, 'a different handler is not the pinned shade attack');
-assert.deepEqual(row('altered_shadow').combat_transform, { kind: 'unknown' }, 'an unpinned type change fails closed');
 assert.deepEqual(row('orphan_shadow').combat_transform, { kind: 'unknown' }, 'a target outside the pack fails closed');
 
-const changed = rows(shadeScript.replace('if (random(20) = 0) {', 'if (random(2) = 0) {'));
-for (const config of ['shadow', 'shade']) {
-    assert.equal(changed(config).bespoke, true, `${config}: a changed pinned routine is bespoke again`);
-    assert.equal(changed(config).combat_vars_on_hit, false);
+// A changed effect changes the facts. Each variant is parseable content that builds a different attack, so
+// the NPC stays bespoke (and its awakening unknown), never promoted.
+function bespoke(label: string, edit: (script: string) => string) {
+    const edited = edit(shadeScript);
+    assert.notEqual(edited, shadeScript, `${label}: the edit applies`);
+    const changed = rows(edited);
+    for (const config of ['shadow', 'shade']) {
+        assert.equal(changed(config).bespoke, true, `${label}: ${config} is bespoke`);
+        assert.equal(changed(config).combat_vars_on_hit, false, `${label}: ${config}`);
+    }
+    assert.deepEqual(changed('shadow').combat_transform, { kind: 'unknown' }, `${label}: awakening unknown`);
 }
-assert.deepEqual(changed('shadow').combat_transform, { kind: 'unknown' }, 'a changed pinned routine leaves the awakening unknown');
+bespoke('poisons the player', (script) => script.replace('queue(combat_damage_player, 0, $damage);', 'queue(combat_damage_player, 0, $damage);\n~npc_poison_player;'));
+bespoke('raises the damage', (script) => script.replace('queue(combat_damage_player, 0, $damage);', '$damage = add($damage, 5);\nqueue(combat_damage_player, 0, $damage);'));
+bespoke('queues the damage twice', (script) => script.replace('queue(combat_damage_player, 0, $damage);', 'queue(combat_damage_player, 0, $damage);\nqueue(combat_damage_player, 0, $damage);'));
+bespoke('queues the damage again as a strong queue', (script) => script.replace('queue(combat_damage_player, 0, $damage);', 'queue(combat_damage_player, 0, $damage);\nqueue*(combat_damage_player, 0)($damage);'));
+bespoke('drains hitpoints', (script) => script.replace('stat_sub(strength, 1, 0);', 'stat_sub(hitpoints, 1, 0);'));
+bespoke('skips the single-way check', (script) => script.replace(/if \(~npc_check_notcombat_self = false\) \{\s*return;\s*\}/, ''));
+bespoke('never records combat variables', (script) => script.replace('~npc_set_attack_vars;', ''));
+bespoke('changes the roll', (script) => script.replace('randominc($attack_roll) > randominc($defence_roll)', 'randominc($attack_roll) >= randominc($defence_roll)'));
+bespoke('rolls a different maximum', (script) => script.replace('$damage = randominc($maxhit);', '$damage = randominc(add($maxhit, 10));'));
+bespoke('queues an unknown player script', (script) => script.replace('~shade_playerhit($damage', '~shade_playerhit_extra($damage'));
+
+// Recording the variables on every attack is the ordinary shared behaviour, not the hit-only one.
+const always = rows(shadeScript.replace(
+    /if \(\$hit = true\) \{\s*~npc_set_attack_vars;\s*queue\*\(playerhit_n_retaliate, 0\)\(npc_uid\);\s*\}/,
+    '~npc_set_attack_vars;\nqueue*(playerhit_n_retaliate, 0)(npc_uid);',
+));
+for (const config of ['shadow', 'shade']) {
+    assert.equal(always(config).bespoke, false, `${config}: an attack that records on every attack is read`);
+    assert.equal(always(config).combat_vars_on_hit, false, `${config}: not hit-only`);
+}
+
+// A body that cannot be parsed is a decode error with file and line, not a silent fallback.
+assert.throws(
+    () => rows(shadeScript.replace('if ($hit = true) {', 'if ($hit = true) {\n{')),
+    /scripts\/npc\/scripts\/shade\.rs2:\d+: cannot decode/,
+);

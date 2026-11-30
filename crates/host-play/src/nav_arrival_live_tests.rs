@@ -216,6 +216,7 @@ impl WalkSpec {
                 food: self.food_guard,
                 ..Default::default()
             },
+            dialogue_prefer: Default::default(),
         }
     }
 }

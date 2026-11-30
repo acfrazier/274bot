@@ -866,7 +866,11 @@ fn pending_withdraw_x_pause_freezes_while_stop_and_reconnect_abort() {
     assert_eq!(settlement.remaining, Duration::from_millis(4000));
 
     let mut expired = PendingWithdrawX::waiting_dialog(2, 7, 0, 7, 3);
-    expired.deadline = Some(Instant::now() - Duration::from_millis(1));
+    expired.deadline = Some(
+        Instant::now()
+            .checked_sub(Duration::from_millis(1))
+            .expect("fixture clock supports one millisecond of prior time"),
+    );
     assert!(expired.expired(), "expiry uses monotonic wall time");
 }
 

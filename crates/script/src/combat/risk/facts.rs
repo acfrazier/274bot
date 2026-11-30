@@ -71,7 +71,10 @@ impl KindRisk {
     const ON_HIT_ONLY: u8 = 1 << 4;
 
     /// Build a compact fact for synthetic fixtures and focused callers.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Explicit compact fields let fixtures construct the complete combat fact."
+    )]
     pub const fn new(
         max_hit: u8,
         rate: u8,
@@ -524,6 +527,7 @@ mod tests {
             config: "risk_fixture".to_string(),
             display: None,
             ops: vec!["Attack".to_string()],
+            ap_triggers: None,
             size: 1,
             wanderrange: 5,
             maxrange: 7,

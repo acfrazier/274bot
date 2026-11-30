@@ -4494,6 +4494,7 @@ export default class Thiever extends LoopingBot {
                         session: 1,
                     }),
                     Arc::new(RecoveryHintsCell::new()),
+                    api::selected::Truth::Unknown,
                 )
                 .expect("spawn shared-card isolate");
             let deadline = Instant::now() + Duration::from_secs(10);

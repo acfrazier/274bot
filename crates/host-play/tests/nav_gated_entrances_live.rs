@@ -1169,11 +1169,6 @@ fn run_case(case: EntranceCase) {
         .expect("bind Engine A R289 profile");
     let template = SharedClientTemplate::load(Arc::clone(&profile)).expect("client template");
     let world = template.world().expect("explicit WORLD_NAV_PACK");
-    assert_eq!(
-        nav_planner::pack::FORMAT_ID,
-        "274V19",
-        "acceptance requires pack v19"
-    );
 
     let selected = game_data::for_revision(ClientRevision::R289).expect("selected R289 game data");
     let clock = SystemClock;
@@ -1364,6 +1359,16 @@ fn run_case(case: EntranceCase) {
                 )
             })
             .expect("Grand Tree entrance has the exact 160..160 varp stage window");
+        assert_eq!(
+            pre_quest_evidence.test(&QuestGate::Complete(grand_tree.id.clone())),
+            Truth::False,
+            "fresh quest-list evidence disproves completion"
+        );
+        assert_eq!(
+            pre_quest_evidence.test(gate),
+            Truth::Unknown,
+            "quest-list evidence cannot replace the Grand Tree stage observation"
+        );
         let QuestGate::Window(window) = gate else {
             unreachable!("the selector only returns the Grand Tree stage window");
         };

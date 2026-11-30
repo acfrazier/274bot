@@ -366,7 +366,7 @@ impl<'a> Planner<'a> {
                     {
                         self.plan.scan = true;
                         if self.scan.is_none() {
-                            self.scan = Some(detail.clone());
+                            self.scan = Some(detail);
                         }
                     } else if need.kind == NeedKind::Required {
                         let vendor_line = vendor_line_for_purchase(

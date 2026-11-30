@@ -301,6 +301,7 @@ fn scene_loc<'a>(
         max_health: 0,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions,
         reachable: true,
         reachable_adj: true,
@@ -1799,6 +1800,7 @@ fn scene_npc<'a>(
         max_health: 0,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions,
         reachable: true,
         reachable_adj: true,
@@ -2720,6 +2722,8 @@ export default class T extends TaskBot {
         iso.drain_interacts(),
         vec![InteractReq::Wear {
             name: "Dragon dagger(p)".to_string(),
+            id: None,
+            slot: None,
         }],
         "the collect's exit wears the listed name back on"
     );
@@ -2757,6 +2761,8 @@ export default class T extends TaskBot {
         iso.drain_interacts(),
         vec![InteractReq::Wear {
             name: "Rune full helm".to_string(),
+            id: None,
+            slot: None,
         }]
     );
     assert_eq!(

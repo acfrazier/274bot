@@ -2787,6 +2787,25 @@ export default class T extends LoopingBot {
         level: 0,
     });
     snap.stats = &start_stats;
+    // The pack pays both spells' runes: a cast the shared spell core proves unmet
+    // answers false before any click.
+    let rune = |name, count, id| script::native::snapshot_source::ItemRowInput {
+        name: Some(name),
+        count,
+        id,
+        ops: &[],
+        noted: false,
+        cert: -1,
+        component_id: -1,
+        slot: 0,
+    };
+    let packed = [
+        rune("Law rune", 10, 563),
+        rune("Air rune", 30, 556),
+        rune("Fire rune", 10, 554),
+        rune("Water rune", 10, 555),
+    ];
+    snap.inv = &packed;
     post_snapshot_input(&iso, &snap);
     iso.on_game_tick(1);
     let _ = iso.probe("true");
@@ -3148,6 +3167,7 @@ export default class T extends LoopingBot {
         max_health: 0,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &actions,
         reachable: true,
         reachable_adj: true,
@@ -3325,6 +3345,7 @@ export default class T extends LoopingBot {
         max_health: -1,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &actions,
         reachable: true,
         reachable_adj: true,
@@ -4794,7 +4815,9 @@ export default class T extends LoopingBot {
     assert_eq!(
         iso.drain_interacts(),
         vec![script::interact::InteractReq::Wear {
-            name: "Staff of fire".into()
+            name: "Staff of fire".into(),
+            id: None,
+            slot: None,
         }],
         "empty posted ops must still name-map onto host Wear"
     );
@@ -5090,6 +5113,7 @@ export default class T extends LoopingBot {
         max_health: -1,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &talk,
         reachable: true,
         reachable_adj: true,
@@ -5115,6 +5139,7 @@ export default class T extends LoopingBot {
         max_health: -1,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &use_quickly,
         reachable: true,
         reachable_adj: true,
@@ -5552,6 +5577,7 @@ export default class T extends LoopingBot {
         max_health: -1,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &actions,
         reachable: true,
         reachable_adj: true,
@@ -5636,6 +5662,7 @@ export default class T extends LoopingBot {
         max_health: -1,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &use_quickly,
         reachable: true,
         reachable_adj: true,
@@ -5792,6 +5819,7 @@ export default class T extends LoopingBot {
         max_health: -1,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &bank,
         reachable: false,
         reachable_adj: false,
@@ -5988,6 +6016,7 @@ export default class T extends LoopingBot {
         max_health: -1,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &quick,
         reachable: true,
         reachable_adj: true,
@@ -7624,6 +7653,7 @@ export default class T extends LoopingBot {
             max_health: 3,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions: &attack,
             reachable: false,
             reachable_adj: false,
@@ -7648,6 +7678,7 @@ export default class T extends LoopingBot {
             max_health: 3,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions: &attack,
             reachable: false,
             reachable_adj: false,
@@ -7714,6 +7745,8 @@ export default class T extends LoopingBot {
             level: 0,
             index: None,
             target_id: None,
+            target_item_id: None,
+            target_item_slot: None,
         }],
         "Game.castOnItem queues use-widget-on from posted spell label"
     );
@@ -7801,6 +7834,7 @@ export default class T extends LoopingBot {
         max_health: 0,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &use_actions,
         reachable: false,
         reachable_adj: false,
@@ -8475,6 +8509,7 @@ export default class T extends LoopingBot {
         max_health: 10,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &actions,
         reachable: true,
         reachable_adj: true,
@@ -8772,6 +8807,7 @@ export default class T extends LoopingBot {
         max_health: 10,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &actions,
         reachable: true,
         reachable_adj: true,
@@ -8797,6 +8833,7 @@ export default class T extends LoopingBot {
             max_health: 0,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions: &actions,
             reachable: true,
             reachable_adj: true,
@@ -9896,6 +9933,7 @@ export default class T extends LoopingBot {
         max_health: 7,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &actions,
         reachable: true,
         reachable_adj: true,
@@ -9977,6 +10015,7 @@ export default class T extends LoopingBot {
         max_health: 10,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &actions,
         reachable: false,
         reachable_adj: false,
@@ -10029,6 +10068,7 @@ export default class T extends LoopingBot {
         max_health: 10,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &actions,
         reachable: false,
         reachable_adj: false,
@@ -10134,6 +10174,7 @@ export default class T extends LoopingBot {
         max_health: 0,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &actions,
         reachable: false,
         reachable_adj: false,
@@ -10168,6 +10209,8 @@ export default class T extends LoopingBot {
             level: 0,
             index: None,
             target_id: None,
+            target_item_id: None,
+            target_item_slot: None,
         }],
         "Game.castOnLoc queues use-widget-on from posted spell label and loc tile"
     );
@@ -10761,6 +10804,7 @@ export default class T extends LoopingBot {
         max_health: 99,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &actions,
         reachable: true,
         reachable_adj: true,
@@ -11426,6 +11470,7 @@ export default class T extends LoopingBot {
         max_health: 0,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &talk,
         reachable: false,
         reachable_adj: false,
@@ -11485,6 +11530,7 @@ export default class T extends LoopingBot {
         max_health: 0,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &talk,
         reachable: false,
         reachable_adj: false,
@@ -12218,6 +12264,7 @@ fn case23_chicken<'a>(
         max_health: 10,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions,
         reachable: true,
         reachable_adj: true,

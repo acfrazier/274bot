@@ -136,7 +136,7 @@ impl schemars::JsonSchema for super::path::PredicateDocument {
                 {
                     "type": "object",
                     "properties": {
-                        "All": { "type": "array", "items": predicate.clone() }
+                        "All": { "type": "array", "items": predicate }
                     },
                     "required": ["All"],
                     "additionalProperties": false
@@ -144,7 +144,7 @@ impl schemars::JsonSchema for super::path::PredicateDocument {
                 {
                     "type": "object",
                     "properties": {
-                        "Any": { "type": "array", "items": predicate.clone() }
+                        "Any": { "type": "array", "items": predicate }
                     },
                     "required": ["Any"],
                     "additionalProperties": false
@@ -152,7 +152,7 @@ impl schemars::JsonSchema for super::path::PredicateDocument {
                 {
                     "type": "object",
                     "properties": {
-                        "Not": predicate.clone()
+                        "Not": predicate
                     },
                     "required": ["Not"],
                     "additionalProperties": false

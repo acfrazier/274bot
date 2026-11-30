@@ -46,8 +46,10 @@ impl<'ast> Visit<'ast> for NativePaths {
 }
 
 fn rust_files(root: &Path, files: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(root).unwrap() {
-        let path = entry.unwrap().path();
+    for entry in std::fs::read_dir(root).expect("native source directory should be readable") {
+        let path = entry
+            .expect("native source directory entry should be readable")
+            .path();
         if path.is_dir() {
             rust_files(&path, files);
         } else if path.extension().is_some_and(|extension| extension == "rs") {

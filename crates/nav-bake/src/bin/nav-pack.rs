@@ -2,7 +2,7 @@
 #![deny(clippy::disallowed_methods)]
 #![deny(clippy::disallowed_macros)]
 
-//! `nav-pack` CLI: bake local Server content and client config into the v19 nav
+//! `nav-pack` CLI: bake local Server content and client config into the v20 nav
 //! pack and its local sidecars. Revision selection chooses the game-data
 //! schema; it does not authenticate local content or cache files.
 //!

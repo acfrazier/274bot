@@ -250,7 +250,11 @@ fn carried(id: i32, slot: i32, name: &str, actions: &[Option<&str>]) -> api::sna
 }
 
 fn wear(name: &str) -> script::interact::InteractReq {
-    script::interact::InteractReq::Wear { name: name.into() }
+    script::interact::InteractReq::Wear {
+        name: name.into(),
+        id: None,
+        slot: None,
+    }
 }
 
 #[test]

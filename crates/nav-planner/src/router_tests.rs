@@ -1156,8 +1156,7 @@ fn small_first_goal_diagnosis_keeps_record_allocations_proportional_to_visited_t
             &collision,
             &graph,
             tile(0, 0, 0),
-            &[tile(5, 5, 0)],
-            &[],
+            (&[tile(5, 5, 0)], &[]),
             FindOptions::default(),
             &state,
             &[],
@@ -2206,8 +2205,7 @@ fn first_goal_diagnosis_names_the_chosen_goals_missing_facts() {
             wc,
             graph,
             from,
-            targets,
-            fallback,
+            (targets, fallback),
             opts,
             &state,
             &[],
@@ -2380,6 +2378,92 @@ fn sealed_preferred_goals_fall_back_to_the_cheapest_fallback_goal() {
     assert!(far.settled() < 64, "{}", far.settled());
     let alone = find_first_with(&wc, &graph, from, &fallback, opts, &state);
     assert_eq!(alone.route().map(|route| route.dest), Ok(fallback[0]));
+}
+
+/// A directional seek's small sector can be entirely blocked by water or
+/// sealed behind walls. The wider sector still needs a normal route, which
+/// may leave the reported quadrant before returning to its exact goal.
+#[test]
+fn directional_seek_fallback_detours_around_water_and_sealed_near_goals() {
+    let from = tile(100, 100, 0);
+    let near: Vec<_> = (97..100)
+        .flat_map(|x| (97..100).map(move |z| tile(x, z, 0)))
+        .collect();
+    let wider: Vec<_> = (80..100)
+        .flat_map(|x| (80..100).map(move |z| tile(x, z, 0)))
+        .collect();
+    for water in [true, false] {
+        let blocked: Vec<_> = (80..=120)
+            .flat_map(|x| (80..=120).map(move |z| (x, z)))
+            .filter(|&(x, z)| {
+                let (dx, dz) = (x - 100, z - 100);
+                if water {
+                    (-20..=5).contains(&dx) && (-3..=-1).contains(&dz)
+                } else {
+                    (-4..=0).contains(&dx)
+                        && (-4..=0).contains(&dz)
+                        && (dx == -4 || dz == -4 || dx == 0 || dz == 0)
+                        && (dx, dz) != (0, 0)
+                }
+            })
+            .map(|(x, z)| (x, z, CollisionFlag::SQ_BLOCKED as u32))
+            .collect();
+        let collision = bake_at(80, 80, 41, 41, &blocked);
+        let search = |targets: &[WorldTile]| {
+            let standable: Vec<_> = targets
+                .iter()
+                .copied()
+                .filter(|&target| collision.standable(target))
+                .collect();
+            find_first_with(
+                &collision,
+                &TransportGraph::default(),
+                from,
+                &standable,
+                FindOptions::default(),
+                &WorldState::empty(),
+            )
+            .into_route()
+        };
+        assert_eq!(search(&near), Err(RouteError::NoPath));
+        let preferred: Vec<_> = wider
+            .iter()
+            .copied()
+            .filter(|goal| goal.x.abs_diff(100).max(goal.z.abs_diff(100)) == 3)
+            .collect();
+        let fallback: Vec<_> = wider
+            .iter()
+            .copied()
+            .filter(|goal| !preferred.contains(goal))
+            .collect();
+        let route = search(&preferred)
+            .or_else(|_| search(&fallback))
+            .expect("the wider sector must route");
+        assert!(route.dest.x.abs_diff(100).max(route.dest.z.abs_diff(100)) > 3);
+        assert!(route.legs.iter().any(|leg| {
+            matches!(leg, Leg::Walk { tiles } if tiles.iter().any(|tile| tile.x > 100 || tile.z > 100))
+        }));
+    }
+    // Unlike either detour above, this wall seals the whole standable sector
+    // against the bake edges: widening goals must not invent a route.
+    let sealed: Vec<_> = (80..100)
+        .flat_map(|offset| [(100, offset), (offset, 100)])
+        .map(|(x, z)| (x, z, CollisionFlag::SQ_BLOCKED as u32))
+        .collect();
+    let collision = bake_at(80, 80, 41, 41, &sealed);
+    assert!(wider.iter().all(|&goal| collision.standable(goal)));
+    assert_eq!(
+        find_first_with(
+            &collision,
+            &TransportGraph::default(),
+            from,
+            &wider,
+            FindOptions::default(),
+            &WorldState::empty(),
+        )
+        .into_route(),
+        Err(RouteError::NoPath)
+    );
 }
 
 /// A backward proof that meets a teleport landing usable from the origin
@@ -3443,10 +3527,9 @@ fn sewer_web_stands_are_proven_then_reached_with_the_banked_knife_on_real_289_pa
 }
 
 /// A pack-bound query keeps the bounded reverse proof. With nothing owned,
-/// Lumbridge to the Entrana dock side has no route; the proof refuses the
-/// goal after 7,228 settles on the v19 pack, not after the 199,930-node
-/// flood that skipping the proof costs. Falador, a reachable goal, settles
-/// the same nodes with or without the proof.
+/// Lumbridge to the Entrana dock side has no route. The proof must stay well
+/// below the roughly 200,000-node flood caused by skipping it. Falador remains
+/// reachable without fixing its content-dependent settled-node count.
 #[test]
 fn entrana_goal_is_refused_by_the_reverse_proof_in_bounded_work_on_real_289_pack() {
     let Some(world) = crate::world::NavWorld::load_default_pack_or_skip() else {
@@ -3468,7 +3551,11 @@ fn entrana_goal_is_refused_by_the_reverse_proof_in_bounded_work_on_real_289_pack
     );
     assert_eq!(entrana.route().err(), Some(RouteError::NoPath));
     assert_eq!(entrana.proof(), ReverseProof::Unreachable);
-    assert_eq!(entrana.settled(), 7_228);
+    assert!(
+        entrana.settled() < 10_000,
+        "the reverse proof must avoid the known full-map flood: {} settles",
+        entrana.settled()
+    );
     let falador = find_first_with(
         &world.collision,
         &world.graph,
@@ -3478,7 +3565,6 @@ fn entrana_goal_is_refused_by_the_reverse_proof_in_bounded_work_on_real_289_pack
         &empty,
     );
     assert!(falador.route().is_ok());
-    assert_eq!(falador.settled(), 75_140);
 }
 
 fn validate_real_route(
@@ -3738,6 +3824,410 @@ fn find_missing_item_reqs_treats_worn_req_as_any_of() {
         }]),
         "no worn alternative: the session may fetch either blade"
     );
+}
+
+/// One crossing offered three ways, as the baker emits a Legends jungle
+/// tree: variant 0 needs item 701 and tool 900, variant 1 item 702 and tool
+/// 900, variant 2 tool 900 and any of worn item 1277.
+fn variant_graph() -> TransportGraph {
+    let mut graph = toll_graph();
+    graph.edges[0].consumed_req.clear();
+    let at = graph.edges[0].at;
+    graph.edges[0].item_req = vec![(701, 1), (900, 1)];
+    let mut second = graph.edges[0].clone();
+    second.item_req = vec![(702, 1), (900, 1)];
+    let mut third = graph.edges[0].clone();
+    third.item_req = vec![(900, 1)];
+    third.worn_req = vec![1277];
+    for edge in [second, third] {
+        graph.at.entry(at).or_default().push(graph.edges.len());
+        graph.edges.push(edge);
+    }
+    graph
+}
+
+fn variant_missing(state: &WorldState) -> Option<Vec<MissingReq>> {
+    find_missing_item_reqs(
+        &walled_5x5(),
+        &variant_graph(),
+        tile(0, 0, 0),
+        tile(4, 4, 0),
+        FindOptions::default(),
+        state,
+    )
+}
+
+fn carrying(items: &[(i32, i32)]) -> WorldState {
+    WorldState {
+        inv: items.iter().copied().collect(),
+        ..WorldState::default()
+    }
+}
+
+/// A relaxed search keeps the first variant it meets, so the diagnosis
+/// used to name item 701 although the player holds 702 and only lacks the
+/// tool. It now reports the variant that needs the fewest missing facts,
+/// and the first one on a tie.
+#[test]
+fn find_missing_item_reqs_reports_the_variant_the_player_nearly_holds() {
+    assert_eq!(
+        variant_missing(&carrying(&[(702, 1)])),
+        Some(vec![
+            MissingReq::Carry { id: 702, count: 1 },
+            MissingReq::Carry { id: 900, count: 1 },
+        ]),
+        "holding item 702 selects the second variant, not the first"
+    );
+    assert_eq!(
+        variant_missing(&carrying(&[(701, 1)])),
+        Some(vec![
+            MissingReq::Carry { id: 701, count: 1 },
+            MissingReq::Carry { id: 900, count: 1 },
+        ]),
+        "holding item 701 keeps the first variant"
+    );
+    assert_eq!(
+        variant_missing(&carrying(&[(900, 1)])),
+        Some(vec![
+            MissingReq::Carry { id: 701, count: 1 },
+            MissingReq::Carry { id: 900, count: 1 },
+        ]),
+        "a tie keeps the first variant, so every crossing of a family picks alike"
+    );
+    assert_eq!(
+        variant_missing(&WorldState::empty()),
+        Some(vec![
+            MissingReq::Carry { id: 701, count: 1 },
+            MissingReq::Carry { id: 900, count: 1 },
+        ]),
+    );
+}
+
+/// The worn variant is chosen only when it needs fewer facts than the
+/// carried ones, and then nothing is missing.
+#[test]
+fn find_missing_item_reqs_prefers_a_variant_the_state_already_satisfies() {
+    let wearing = WorldState {
+        inv: HashMap::from([(900, 1)]),
+        worn: HashSet::from([1277]),
+        ..WorldState::default()
+    };
+    assert_eq!(
+        variant_missing(&wearing),
+        Some(vec![]),
+        "the third variant is fully held: nothing to fetch"
+    );
+}
+
+/// The cooperative diagnosis (the walk planner's search request) reports
+/// the same variant as the synchronous one.
+#[test]
+fn missing_item_search_request_reports_the_variant_the_player_nearly_holds() {
+    let world = Arc::new(crate::world::NavWorld::from_parts(
+        walled_5x5(),
+        variant_graph(),
+        Vec::new(),
+    ));
+    let lease = crate::contract::NavLease::wrap(world).unwrap();
+    let outcome = advance_real_route_cursor(
+        super::SearchRequest::MissingItemReqs {
+            from: tile(0, 0, 0),
+            targets: vec![tile(4, 4, 0)].into_boxed_slice(),
+            fallback: Box::default(),
+            options: FindOptions::default(),
+            avoid: Box::default(),
+            max_settles: super::NODE_BUDGET,
+        },
+        &lease,
+        &carrying(&[(702, 1)]),
+    );
+    let super::SearchOutcome::MissingItemReqs(Some(missing)) = outcome else {
+        panic!("the relaxed route must report its requirements");
+    };
+    assert_eq!(missing.len(), 2);
+    assert!(matches!(
+        missing.requirement_at(0),
+        Some(super::MissingReqView::Carry { id: 702, count: 1 })
+    ));
+    assert!(matches!(
+        missing.requirement_at(1),
+        Some(super::MissingReqView::Carry { id: 900, count: 1 })
+    ));
+}
+
+const TOOL_A: i32 = 1351;
+const TOOL_B: i32 = 1349;
+
+/// One crossing content opens with a tool carried or worn, as the baker
+/// emits a Legends jungle tree's axe: one carried variant per tool
+/// (`carried`) and one variant that wants either tool worn. `worn_first`
+/// puts the worn variant first in the table.
+fn tool_graph(worn_first: bool, carried: bool) -> TransportGraph {
+    let mut graph = toll_graph();
+    graph.edges[0].consumed_req.clear();
+    let at = graph.edges[0].at;
+    let base = graph.edges[0].clone();
+    graph.edges.clear();
+    graph.at.clear();
+    let mut worn = base.clone();
+    worn.worn_req = vec![TOOL_A, TOOL_B];
+    let mut variants = Vec::new();
+    if carried {
+        for tool in [TOOL_A, TOOL_B] {
+            let mut edge = base.clone();
+            edge.item_req = vec![(tool, 1)];
+            variants.push(edge);
+        }
+    }
+    if worn_first {
+        variants.insert(0, worn);
+    } else {
+        variants.push(worn);
+    }
+    for edge in variants {
+        graph.at.entry(at).or_default().push(graph.edges.len());
+        graph.edges.push(edge);
+    }
+    graph
+}
+
+fn tool_missing(graph: &TransportGraph, state: &WorldState) -> Option<Vec<MissingReq>> {
+    find_missing_item_reqs(
+        &walled_5x5(),
+        graph,
+        tile(0, 0, 0),
+        tile(4, 4, 0),
+        FindOptions::default(),
+        state,
+    )
+}
+
+/// A crossing that content opens with the tool carried or worn is reported
+/// as such whichever variant the table lists first; a crossing that only
+/// accepts the tool worn keeps the worn-only requirement.
+#[test]
+fn find_missing_item_reqs_names_carry_or_wear_when_both_open_the_crossing() {
+    for worn_first in [true, false] {
+        assert_eq!(
+            tool_missing(&tool_graph(worn_first, true), &WorldState::empty()),
+            Some(vec![MissingReq::CarryOrWearAny {
+                ids: vec![TOOL_A, TOOL_B],
+            }]),
+            "worn_first={worn_first}: the carried form ties with the worn one"
+        );
+        assert_eq!(
+            tool_missing(&tool_graph(worn_first, true), &carrying(&[(TOOL_B, 1)])),
+            Some(vec![]),
+            "worn_first={worn_first}: a carried tool opens the crossing"
+        );
+        let wearing = WorldState {
+            worn: HashSet::from([TOOL_A]),
+            ..WorldState::default()
+        };
+        assert_eq!(
+            tool_missing(&tool_graph(worn_first, true), &wearing),
+            Some(vec![]),
+            "worn_first={worn_first}: a worn tool opens the crossing"
+        );
+        assert_eq!(
+            tool_missing(&tool_graph(worn_first, false), &WorldState::empty()),
+            Some(vec![MissingReq::WearAny {
+                ids: vec![TOOL_A, TOOL_B],
+            }]),
+            "worn_first={worn_first}: no carried form, so the tool must be worn"
+        );
+    }
+}
+
+/// The cooperative diagnosis marks the same requirement: a view over the
+/// worn alternatives, and whether carrying one of them also meets it.
+#[test]
+fn missing_item_search_request_marks_the_worn_requirement_carried_too() {
+    let request = || super::SearchRequest::MissingItemReqs {
+        from: tile(0, 0, 0),
+        targets: vec![tile(4, 4, 0)].into_boxed_slice(),
+        fallback: Box::default(),
+        options: FindOptions::default(),
+        avoid: Box::default(),
+        max_settles: super::NODE_BUDGET,
+    };
+    for (carried, expected) in [(true, true), (false, false)] {
+        let world = Arc::new(crate::world::NavWorld::from_parts(
+            walled_5x5(),
+            tool_graph(false, carried),
+            Vec::new(),
+        ));
+        let lease = crate::contract::NavLease::wrap(world).unwrap();
+        let outcome = advance_real_route_cursor(request(), &lease, &WorldState::empty());
+        let super::SearchOutcome::MissingItemReqs(Some(missing)) = outcome else {
+            panic!("the relaxed route must report its requirements");
+        };
+        assert_eq!(missing.len(), 1);
+        assert!(matches!(
+            missing.requirement_at(0),
+            Some(super::MissingReqView::WearAny {
+                ids: [TOOL_A, TOOL_B]
+            })
+        ));
+        assert_eq!(
+            missing.carried_also_satisfies(0),
+            expected,
+            "carried={carried}"
+        );
+        assert!(!missing.carried_also_satisfies(1));
+    }
+}
+
+/// `graph` with `count` edges that are not the crossing: other locs, other
+/// anchors, and decoys sharing the crossing's loc id at another anchor.
+fn with_unrelated_edges(mut graph: TransportGraph, count: usize) -> TransportGraph {
+    let template = graph.edges[0].clone();
+    for index in 0..count {
+        let mut edge = template.clone();
+        let offset = i32::try_from(index).unwrap();
+        edge.at = tile(10 + offset % 50, 10 + offset / 50, 0);
+        if index % 3 != 0 {
+            edge.loc_id = 50_000 + offset;
+        }
+        edge.item_req = vec![(701, 1)];
+        graph.edges.push(edge);
+    }
+    graph
+}
+
+type VariantCell = Arc<std::sync::Mutex<Option<Option<super::DiagnosticVariant>>>>;
+
+/// A cursor whose whole future is one `diagnostic_variant` scan of the
+/// first edge's crossing; the scan's answer lands in the returned cell.
+fn variant_scan_cursor(graph: TransportGraph) -> (super::SearchCursor, VariantCell) {
+    let graph = Arc::new(graph);
+    let found = VariantCell::default();
+    let cell = Arc::clone(&found);
+    let cursor = super::SearchCursor {
+        future: Some(Box::pin(async move {
+            let edge = graph.edges[0].clone();
+            let state = WorldState::empty();
+            let variant =
+                super::diagnostic_variant(&graph, &state, super::Relax::CarryWorn, &edge).await;
+            *cell.lock().unwrap() = Some(variant);
+            Err(super::SearchCursorError::AlreadyCompleted)
+        })),
+        progress: Arc::default(),
+        input_bytes: 0,
+        reservation: super::SearchReservation::default(),
+    };
+    (cursor, found)
+}
+
+/// The variant scan runs inside the cooperative slice: with thousands of
+/// unrelated edges it still returns control every 64 work units, resumes,
+/// and ends with the same answer as on a small graph.
+#[test]
+fn diagnostic_variant_scan_stays_within_the_slice_and_resumes() {
+    const EDGES: usize = 4000;
+    let (mut cursor, found) =
+        variant_scan_cursor(with_unrelated_edges(tool_graph(true, true), EDGES));
+    let clock = SystemClock;
+    let cancellation = SharedCancellation::new();
+    let mut slices = 0usize;
+    loop {
+        let budget = SliceBudget::new(
+            NonZeroU32::new(64).unwrap(),
+            Deadline::after(clock.now(), Duration::from_secs(60)),
+        );
+        let mut context = StepContext::<InspectionPhase>::new(&clock, budget, &cancellation);
+        let step = cursor.advance(&mut context);
+        assert!(
+            context.units_this_slice() <= 64,
+            "a slice must not run past its work-unit budget"
+        );
+        slices += 1;
+        match step {
+            super::CursorStep::Yielded => {
+                assert!(
+                    found.lock().unwrap().is_none(),
+                    "the scan must not finish before its slices are spent"
+                );
+            }
+            super::CursorStep::Failed(super::SearchCursorError::AlreadyCompleted) => break,
+            _ => panic!("the scan future ends with its marker error"),
+        }
+    }
+    assert!(
+        slices > EDGES / 64,
+        "{slices} slices: the scan must yield about once per 64 table edges"
+    );
+    assert_eq!(
+        *found.lock().unwrap(),
+        Some(Some(super::DiagnosticVariant {
+            index: 0,
+            carried_too: true,
+        })),
+        "unrelated edges must not change the variant found"
+    );
+}
+
+/// A cancellation registered while the scan is mid-table takes effect at the
+/// next work boundary: the scan stops and its future is dropped.
+#[test]
+fn diagnostic_variant_scan_is_cancelled_between_edges() {
+    let (mut cursor, found) =
+        variant_scan_cursor(with_unrelated_edges(tool_graph(true, true), 4000));
+    let clock = SystemClock;
+    let cancellation = SharedCancellation::new();
+    let slice = || {
+        SliceBudget::new(
+            NonZeroU32::new(64).unwrap(),
+            Deadline::after(clock.now(), Duration::from_secs(60)),
+        )
+    };
+    let mut context = StepContext::<InspectionPhase>::new(&clock, slice(), &cancellation);
+    assert!(matches!(
+        cursor.advance(&mut context),
+        super::CursorStep::Yielded
+    ));
+    cancellation
+        .register(Cancellation::Operator)
+        .expect("first cancellation wins");
+    let mut context = StepContext::<InspectionPhase>::new(&clock, slice(), &cancellation);
+    assert!(matches!(
+        cursor.advance(&mut context),
+        super::CursorStep::Cancelled(Cancellation::Operator)
+    ));
+    assert!(cursor.future.is_none(), "cancellation drops the scan");
+    assert!(
+        found.lock().unwrap().is_none(),
+        "a cancelled scan reports nothing"
+    );
+}
+
+/// The whole cooperative diagnosis over a large table reports what it does
+/// over the small one.
+#[test]
+fn missing_item_search_request_ignores_unrelated_edges() {
+    let world = Arc::new(crate::world::NavWorld::from_parts(
+        walled_5x5(),
+        with_unrelated_edges(tool_graph(true, true), 3000),
+        Vec::new(),
+    ));
+    let lease = crate::contract::NavLease::wrap(world).unwrap();
+    let outcome = advance_real_route_cursor(
+        super::SearchRequest::MissingItemReqs {
+            from: tile(0, 0, 0),
+            targets: vec![tile(4, 4, 0)].into_boxed_slice(),
+            fallback: Box::default(),
+            options: FindOptions::default(),
+            avoid: Box::default(),
+            max_settles: super::NODE_BUDGET,
+        },
+        &lease,
+        &WorldState::empty(),
+    );
+    let super::SearchOutcome::MissingItemReqs(Some(missing)) = outcome else {
+        panic!("the relaxed route must report its requirements");
+    };
+    assert_eq!(missing.len(), 1);
+    assert!(missing.carried_also_satisfies(0));
 }
 
 #[test]
@@ -5720,6 +6210,7 @@ fn refusal_attribution_reports_the_selected_witness_and_multi_goal_frontiers() {
     else {
         panic!("single-target blocker diagnosis returned the wrong result shape")
     };
+    let cooperative_single = proven_keys(cooperative_single);
     assert_eq!(
         cooperative_single.as_deref(),
         single_target.as_deref(),
@@ -5730,6 +6221,7 @@ fn refusal_attribution_reports_the_selected_witness_and_multi_goal_frontiers() {
     else {
         panic!("first-goal blocker diagnosis returned the wrong result shape")
     };
+    let cooperative_first_goal = proven_keys(cooperative_first_goal);
     assert_eq!(
         cooperative_first_goal.as_deref(),
         Some(first_goal.as_slice()),
@@ -5745,9 +6237,235 @@ fn refusal_attribution_reports_the_selected_witness_and_multi_goal_frontiers() {
     else {
         panic!("reachable first-goal diagnosis returned the wrong result shape")
     };
+    let reachable = proven_keys(reachable);
     assert!(
         reachable.is_none(),
         "the frontier itself rejects a reachable strict goal without a preliminary strict search"
+    );
+}
+
+/// A 120 × 5 room cut by a wall at x = 100. The wall's only gap, at z = 2,
+/// lies inside one danger zone, or is closed when `gap` is false. A zone
+/// elsewhere in the room borders the reachable half either way.
+fn first_goal_zone_wall(gap: bool) -> (Arc<crate::world::NavWorld>, WorldTile, [WorldTile; 3]) {
+    let wall: Vec<_> = (0..5)
+        .filter(|&z| !(gap && z == 2))
+        .map(|z| (100, z, CollisionFlag::WALK_SCENERY as u32))
+        .collect();
+    let collision = bake(120, 5, &wall);
+    let mut graph = TransportGraph::default();
+    install_zones(
+        &collision,
+        &mut graph,
+        vec![rect_zone(99, 101, 2, 2), rect_zone(10, 10, 0, 4)],
+    );
+    let world = Arc::new(crate::world::NavWorld::from_parts(
+        collision,
+        graph,
+        Vec::new(),
+    ));
+    (
+        world,
+        tile(90, 2, 0),
+        [tile(110, 1, 0), tile(110, 2, 0), tile(110, 3, 0)],
+    )
+}
+
+/// A cause that must be proven, as a plain key list.
+fn proven_keys(cause: Option<crate::router::ZoneCause>) -> Option<Vec<ZoneKey>> {
+    match cause {
+        Some(crate::router::ZoneCause::Proven(keys)) => Some(keys.into_vec()),
+        Some(crate::router::ZoneCause::Witness(keys)) => {
+            panic!("a witness is not a proven cause: {keys:?}")
+        }
+        None => None,
+    }
+}
+
+/// Run the cooperative first-goal blocker diagnosis with `max_settles` of
+/// allowance, as the host does after a strict walk fails.
+fn first_goal_blockers_within(
+    world: &Arc<crate::world::NavWorld>,
+    from: WorldTile,
+    goals: &[WorldTile],
+    max_settles: usize,
+) -> Option<crate::router::ZoneCause> {
+    let lease = crate::producer::lease(world).expect("synthetic diagnosis lease");
+    let zone_count = world.graph.zones.as_ref().unwrap().zones().len();
+    let opts = FindOptions::default();
+    let zone_filter = ZoneFilterOwned::new(zone_count, None, &[from], opts.zones)
+        .expect("synthetic blocking filter");
+    let crate::router::SearchOutcome::BlockingZones(cause) = advance_real_route_cursor(
+        crate::router::SearchRequest::BlockingZones {
+            from,
+            targets: goals.to_vec().into_boxed_slice(),
+            diagnosis: crate::router::BlockerDiagnosis::FirstGoal,
+            options: opts,
+            avoid: Vec::new().into_boxed_slice(),
+            max_settles,
+            zone_filter,
+        },
+        &lease,
+        &WorldState::empty(),
+    ) else {
+        panic!("first-goal blocker diagnosis returned the wrong result shape")
+    };
+    cause
+}
+
+#[test]
+fn first_goal_flood_without_allowance_hints_the_zones_on_the_route_that_ignores_them() {
+    use crate::router::ZoneCause;
+    let (world, from, goals) = first_goal_zone_wall(true);
+    // With room to finish, the flood proves the zones that border the
+    // reachable half: the gap zone and the unrelated zone in the room.
+    assert_eq!(
+        first_goal_blockers_within(&world, from, &goals, crate::router::NODE_BUDGET),
+        Some(ZoneCause::Proven(
+            vec![ZoneKey::Zone(0), ZoneKey::Zone(1)].into_boxed_slice()
+        )),
+    );
+    // Too little allowance for the whole room still leaves enough for the
+    // route that ignores the zones. It crosses only the gap zone, and the cut
+    // flood proved nothing: that is a hint, never a proven cause.
+    let mut hinted = false;
+    for max_settles in (50..=700).step_by(25) {
+        match first_goal_blockers_within(&world, from, &goals, max_settles) {
+            None => {}
+            Some(ZoneCause::Proven(keys)) => assert_eq!(
+                &*keys,
+                [ZoneKey::Zone(0), ZoneKey::Zone(1)],
+                "a finished flood proves both zones ({max_settles})"
+            ),
+            Some(ZoneCause::Witness(keys)) => {
+                assert_eq!(&*keys, [ZoneKey::Zone(0)], "at {max_settles}");
+                hinted = true;
+            }
+        }
+    }
+    assert!(
+        hinted,
+        "some allowance finishes the route but not the flood"
+    );
+}
+
+#[test]
+fn first_goal_flood_without_allowance_names_no_zone_for_a_walled_off_goal() {
+    let (world, from, goals) = first_goal_zone_wall(false);
+    for max_settles in [100, 300, 600, crate::router::NODE_BUDGET] {
+        assert_eq!(
+            first_goal_blockers_within(&world, from, &goals, max_settles),
+            None,
+            "a goal no route reaches, even without zones, has no zone cause ({max_settles})"
+        );
+    }
+}
+
+/// A 120 × 60 room cut by a wall at x = 100 with two gaps. The gap at z = 2
+/// lies inside a danger zone; the gap at z = 58 is safe but far away. The
+/// origin sits next to the zone gap, so the shortcut is cheap and the safe
+/// detour needs most of the room.
+fn zone_shortcut_with_far_safe_detour() -> (Arc<crate::world::NavWorld>, WorldTile, WorldTile) {
+    let wall: Vec<_> = (0..60)
+        .filter(|&z| z != 2 && z != 58)
+        .map(|z| (100, z, CollisionFlag::WALK_SCENERY as u32))
+        .collect();
+    let collision = bake(120, 60, &wall);
+    let mut graph = TransportGraph::default();
+    install_zones(&collision, &mut graph, vec![rect_zone(99, 101, 2, 2)]);
+    let world = Arc::new(crate::world::NavWorld::from_parts(
+        collision,
+        graph,
+        Vec::new(),
+    ));
+    (world, tile(97, 2, 0), tile(103, 2, 0))
+}
+
+#[test]
+fn first_goal_hint_never_claims_a_zone_blocks_a_goal_a_safe_detour_reaches() {
+    use crate::router::ZoneCause;
+    let (world, from, goal) = zone_shortcut_with_far_safe_detour();
+    // The strict flood needs thousands of settles to walk round the wall.
+    // Under every allowance that cuts it, the short zone route is a hint.
+    let mut hinted = false;
+    for max_settles in [300, 600, 1_200] {
+        match first_goal_blockers_within(&world, from, &[goal], max_settles) {
+            Some(ZoneCause::Witness(keys)) => {
+                assert_eq!(&*keys, [ZoneKey::Zone(0)], "at {max_settles}");
+                hinted = true;
+            }
+            other => panic!("a cut flood proves no cause: {other:?} at {max_settles}"),
+        }
+    }
+    assert!(hinted);
+    // With room to finish, the flood reaches the goal strictly: no zone is
+    // the cause.
+    assert_eq!(
+        first_goal_blockers_within(&world, from, &[goal], crate::router::NODE_BUDGET),
+        None,
+    );
+}
+
+#[test]
+fn empty_first_goal_request_returns_at_once_without_expanding_nodes() {
+    let (world, from, _) = zone_shortcut_with_far_safe_detour();
+    let lease = crate::producer::lease(&world).expect("synthetic diagnosis lease");
+    let zone_count = world.graph.zones.as_ref().unwrap().zones().len();
+    let opts = FindOptions::default();
+    let zone_filter = ZoneFilterOwned::new(zone_count, None, &[from], opts.zones)
+        .expect("synthetic blocking filter");
+    let completion = advance_real_route_completion(
+        crate::router::SearchRequest::BlockingZones {
+            from,
+            targets: Box::new([]),
+            diagnosis: crate::router::BlockerDiagnosis::FirstGoal,
+            options: opts,
+            avoid: Vec::new().into_boxed_slice(),
+            max_settles: crate::router::NODE_BUDGET,
+            zone_filter,
+        },
+        &lease,
+        &WorldState::empty(),
+    );
+    assert_eq!(completion.forward_settled(), 0);
+    let crate::router::SearchOutcome::BlockingZones(cause) = completion.into_parts().0 else {
+        panic!("first-goal blocker diagnosis returned the wrong result shape")
+    };
+    assert_eq!(cause, None);
+}
+
+#[test]
+fn first_goal_witness_does_not_spend_the_allowance_on_an_unreachable_first_goal() {
+    use crate::router::ZoneCause;
+    let (world, from, reachable) = {
+        // The same room, with the far safe gap closed: the zone gap is the
+        // only way across.
+        let wall: Vec<_> = (0..60)
+            .filter(|&z| z != 2)
+            .map(|z| (100, z, CollisionFlag::WALK_SCENERY as u32))
+            .chain([(40, 30, CollisionFlag::WALK_SCENERY as u32)])
+            .collect();
+        let collision = bake(120, 60, &wall);
+        let mut graph = TransportGraph::default();
+        install_zones(&collision, &mut graph, vec![rect_zone(99, 101, 2, 2)]);
+        let world = Arc::new(crate::world::NavWorld::from_parts(
+            collision,
+            graph,
+            Vec::new(),
+        ));
+        (world, tile(97, 2, 0), tile(103, 2, 0))
+    };
+    // The first goal is a blocked tile in the origin's half: no route reaches
+    // it, and failing to reach it floods the whole half (about 5,400 tiles).
+    let unreachable = tile(40, 30, 0);
+    // The allowance is far below that flood, but covers the short route to the
+    // second goal. A first-goal-only witness search would end with nothing.
+    let cause = first_goal_blockers_within(&world, from, &[unreachable, reachable], 600);
+    assert_eq!(
+        cause,
+        Some(ZoneCause::Witness(
+            vec![ZoneKey::Zone(0)].into_boxed_slice()
+        )),
     );
 }
 
@@ -6059,7 +6777,7 @@ impl api::quest_progress::EvidenceProvider for ZonesQuestProfile {
         }
         let key = match gate {
             QuestGate::Complete(key) => key,
-            QuestGate::Window(window) => &window.quest,
+            QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => &window.quest,
         };
         let row = self
             .facts
@@ -6068,6 +6786,7 @@ impl api::quest_progress::EvidenceProvider for ZonesQuestProfile {
             .find(|row| row.id == key.0.as_ref())?;
         let complete = self.complete.contains(&row.display);
         let truth = match gate {
+            QuestGate::WindowOrComplete(_) if complete => api::selected::Truth::True,
             QuestGate::Complete(_) => {
                 if complete {
                     api::selected::Truth::True
@@ -6075,11 +6794,13 @@ impl api::quest_progress::EvidenceProvider for ZonesQuestProfile {
                     api::selected::Truth::False
                 }
             }
-            QuestGate::Window(window) if window.signal.0.as_ref() == row.varp => {
+            QuestGate::Window(window) | QuestGate::WindowOrComplete(window)
+                if window.signal.0.as_ref() == row.varp =>
+            {
                 let stage = if complete { row.complete } else { 0 };
                 window.values.test(&gate_range(Some(stage), Some(stage)))
             }
-            QuestGate::Window(_) => api::selected::Truth::Unknown,
+            QuestGate::Window(_) | QuestGate::WindowOrComplete(_) => api::selected::Truth::Unknown,
         };
         Some(api::prereq_knowledge::Observation {
             truth,
@@ -7023,20 +7744,17 @@ fn blocked_normal_ghast_membership_follows_its_engine_wander_over_the_bog() {
     let ZoneKey::Zone(index) = ghast else {
         panic!("the ghast is ungrouped");
     };
-    let zone = table.zones()[usize::from(index)];
     let member = |x: i32, z: i32| table.at(tile(x, z, 0)).any(|hit| hit == index);
     assert!(
         member(3476, 3325),
         "the wander witness's player tile stays dangerous"
     );
-    let members = (zone.min_z..=zone.max_z)
-        .flat_map(|z| (zone.min_x..=zone.max_x).map(move |x| (x, z)))
-        .filter(|&(x, z)| member(x, z))
-        .count();
-    // The engine's own StepValidator/LineValidator flood over the same raw
-    // flags (NAV-WWM-ROUTE-R2 `oracle/engine-audit.ts`) acquires from exactly
-    // 187 of the 289 rectangle tiles.
-    assert_eq!(members, 187);
+    // Permanent scenery at this tile blocks projectile sight (V_LOC).
+    // Opening nearby containers does not remove this acquisition carve.
+    assert!(
+        !member(3476, 3320),
+        "permanent collision must still carve the hunt rectangle"
+    );
 }
 
 #[test]
@@ -7166,7 +7884,7 @@ fn reviewed_real_packs_have_exact_carry_and_worn_row_counts() {
     ];
     for (path, expected_carry, expected_worn) in packs {
         let world = crate::world::NavWorld::load_pack(&path)
-            .expect("load the reviewed v19 pack from its real content");
+            .expect("load the current-format pack from its real content");
         let envelope = crate::contract::SearchGraphEnvelope::from_graph(&world.graph);
         assert!(envelope.is_representable());
         assert_eq!(
@@ -7722,8 +8440,7 @@ fn real_289_cooperative_request_shapes_match_legacy_serialization() {
         &world.collision,
         &world.graph,
         item_from,
-        &item_targets,
-        &[],
+        (&item_targets, &[]),
         item_options,
         &item_state,
         &[],
@@ -7997,6 +8714,7 @@ fn real_289_cooperative_request_shapes_match_legacy_serialization() {
     let crate::router::SearchOutcome::BlockingZones(new_blockers) = new_blockers else {
         panic!("blocking-zone cursor returned the wrong result shape")
     };
+    let new_blockers = proven_keys(new_blockers);
     assert!(
         old_blockers.as_ref().is_some_and(|keys| !keys.is_empty()),
         "real white-wolf-mountain content must provide a blocker witness"

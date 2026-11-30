@@ -7,9 +7,9 @@
 use api::interact::{
     answer_count, cheat, cheat_allowed, close_modal, create_interactions, interact, login,
     mainland_hop, offers_operation, op_loc, operation_of, press, seed_at, set_run, still_present,
-    tele_args, walk, ActionSpec, Driver, Interactions, OpTarget, PacketCheckpoint, SendReason,
-    SendResult, WireCommand, MAX_OPERATIONS, OFF_ISLAND_TELE, RUN_ORB_IFACE, RUN_ORB_OFF,
-    SCENE_READY,
+    tele_args, walk, ActionSpec, Driver, Interactions, OpTarget, PackNameError, PackRow,
+    PacketCheckpoint, SendReason, SendResult, ShopNameError, ShopRow, WireCommand, MAX_OPERATIONS,
+    OFF_ISLAND_TELE, RUN_ORB_IFACE, RUN_ORB_OFF, SCENE_READY,
 };
 use api::obj_names::ItemDefView;
 use api::prot::{
@@ -2357,6 +2357,7 @@ fn wire_command_kinds_and_reasons_compile_and_match() {
         SendReason::InvalidTab,
         SendReason::AlreadyIngame,
         SendReason::DriverRejected,
+        SendReason::AmbiguousShopName,
     ];
     let distinct = reasons.iter().map(discriminant).collect::<HashSet<_>>();
     assert_eq!(
@@ -3412,6 +3413,52 @@ fn wear_dispatches_the_held_wear_op() {
         vec![(0, MiniMenuAction::OP_HELD1, 3, 0, 500)],
         "OP_HELD1 at the held item id/slot/component"
     );
+}
+
+/// Two pack slots hold the same obj; `wear_at` acts on the requested slot
+/// and refuses one the pack does not hold.
+#[test]
+fn wear_at_selects_the_requested_pack_slot() {
+    let mut s = scene();
+    plant_inventory(&mut s.client);
+    {
+        let cache = Arc::get_mut(&mut s.client.cache).expect("sole cache owner");
+        cache.objs.resize(4, ObjType::default());
+        cache.objs[3] = ObjType {
+            id: 3,
+            iop: [Some("Wear".into()), None, None, None, None],
+            ..Default::default()
+        };
+    }
+    set_iface_mut(
+        &mut s.client,
+        500,
+        IfTypeMut {
+            link_obj_type: Some(vec![4, 4]),
+            link_obj_number: Some(vec![1, 1]),
+            ..Default::default()
+        },
+    );
+    let snap = rebuild(&mut s.client);
+    assert_eq!(snap.inventory().len(), 2);
+    let mut rec = Recorder::default();
+    {
+        let mut ix = Interactions::new(&snap, &mut rec);
+        assert!(matches!(ix.wear_at(3, Some(1)), SendResult::Sent { .. }));
+        assert!(matches!(
+            ix.wear_at(3, Some(5)),
+            SendResult::Refused {
+                reason: SendReason::StaleTarget,
+                ..
+            }
+        ));
+    }
+    assert_eq!(
+        rec.menus,
+        vec![(0, MiniMenuAction::OP_HELD1, 3, 1, 500)],
+        "the requested pack slot, never the first row with that id"
+    );
+    assert_eq!(rec.actions, vec![0]);
 }
 
 /// Weapons menu their op as Wield; `wear` accepts that label too.
@@ -5302,6 +5349,155 @@ fn plant_shop(c: &mut Client) {
     c.side_modal_id = 3822;
 }
 
+/// A shop whose two stock slots both display "Priest gown" under different
+/// obj ids: the robe (428) in the lower slot, the top (426) above it. The
+/// biohazard step asks for the top by id; nothing may pick the robe for it.
+fn plant_shop_shared_display_name(c: &mut Client) {
+    let cache = Arc::get_mut(&mut c.cache).expect("sole cache owner");
+    if cache.objs.len() < 429 {
+        cache.objs.resize(429, ObjType::default());
+    }
+    cache.objs[426] = ObjType {
+        id: 426,
+        name: "Priest gown".into(),
+        ..Default::default()
+    };
+    cache.objs[428] = ObjType {
+        id: 428,
+        name: "Priest gown".into(),
+        ..Default::default()
+    };
+    set_iface(
+        c,
+        3824,
+        IfType {
+            id: 3824,
+            layer_id: 3824,
+            r#type: ComponentType::TYPE_LAYER,
+            ..Default::default()
+        },
+    );
+    set_iface(
+        c,
+        3900,
+        IfType {
+            id: 3900,
+            layer_id: 3824,
+            r#type: ComponentType::TYPE_INV,
+            iop: [
+                Some("Value".into()),
+                Some("Buy 1".into()),
+                Some("Buy 5".into()),
+                Some("Buy 10".into()),
+                None,
+            ],
+            ..Default::default()
+        },
+    );
+    set_iface_mut(
+        c,
+        3900,
+        IfTypeMut {
+            link_obj_type: Some(vec![429, 427, 0]),
+            link_obj_number: Some(vec![10, 10, 0]),
+            ..Default::default()
+        },
+    );
+    c.main_modal_id = 3824;
+    c.side_modal_id = -1;
+}
+
+/// Two stock slots share the display name "Priest gown" (the biohazard top
+/// 426 and robe 428). Buy acts on the requested obj id's own row, and a
+/// name-only caller refuses naming both candidates instead of guessing.
+#[test]
+fn a_shared_display_name_never_selects_a_shop_row() {
+    let mut s = scene();
+    plant_shop_shared_display_name(&mut s.client);
+    let snap = rebuild(&mut s.client);
+    assert!(snap.shop().open);
+    assert_eq!(snap.shop().stock.len(), 2);
+    let mut rec = Recorder::default();
+    {
+        let mut ix = Interactions::new(&snap, &mut rec);
+        match ix.shop_buy(
+            ShopRow {
+                id: 426,
+                slot: 1,
+                component: 3900,
+            },
+            1,
+        ) {
+            SendResult::Sent { .. } => {}
+            SendResult::Refused { reason, .. } => panic!("the top refused: {reason:?}"),
+        }
+        match ix.shop_buy_by_name("Priest gown", 1) {
+            Err(ShopNameError::Ambiguous(candidates)) => {
+                let ids = candidates.iter().map(|c| c.id).collect::<Vec<_>>();
+                assert_eq!(ids, vec![428, 426], "every candidate is named");
+                assert!(candidates.iter().all(|c| c.name == "Priest gown"));
+            }
+            other => panic!("a shared display name must refuse, got {other:?}"),
+        }
+    }
+    assert_eq!(
+        rec.menus,
+        vec![(0, MiniMenuAction::INV_BUTTON2, 426, 1, 3900)],
+        "the top's own row, never the first same-name slot"
+    );
+    assert_eq!(rec.actions, vec![0]);
+}
+
+/// Two held pack rows share the display name "Priest gown" (obj 426 at slot
+/// 0, obj 428 at slot 1). The exact obj id selects its own row; a name-only
+/// selector refuses naming both candidates instead of guessing.
+#[test]
+fn a_shared_display_name_never_selects_a_pack_row() {
+    let mut snap = GameSnapshot::new();
+    let held = |id: i32, slot: i32| ItemView {
+        def: ItemDefView {
+            id,
+            name: Some("Priest gown".into()),
+            ..item_def()
+        },
+        container: ItemContainer::Inventory,
+        action_family: ItemActionFamily::Held,
+        slot,
+        count: 1,
+        actions: vec![Some("Wear".into())],
+        component_id: 500,
+    };
+    snap.seed_inventory(vec![held(426, 0), held(428, 1)], 28);
+
+    assert_eq!(
+        api::interact::pack_row_by_id(&snap, 426, Some(0)),
+        Ok(PackRow { id: 426, slot: 0 }),
+        "the exact obj id selects its own row"
+    );
+    assert_eq!(
+        api::interact::pack_row_by_id(&snap, 426, None),
+        Ok(PackRow { id: 426, slot: 0 }),
+        "without a slot the first row of that obj is kept"
+    );
+    assert_eq!(
+        api::interact::pack_row_by_id(&snap, 426, Some(1)),
+        Err(PackNameError::NoMatch),
+        "a wrong slot never falls back to the same id elsewhere"
+    );
+    match api::interact::pack_row_by_name(&snap, "priest GOWN") {
+        Err(PackNameError::Ambiguous(candidates)) => {
+            let ids = candidates.iter().map(|c| c.id).collect::<Vec<_>>();
+            assert_eq!(ids, vec![426, 428], "every candidate is named");
+            assert!(candidates.iter().all(|c| c.name == "Priest gown"));
+        }
+        other => panic!("a shared display name must refuse, got {other:?}"),
+    }
+    assert_eq!(
+        api::interact::pack_row_by_name(&snap, "Shark"),
+        Err(PackNameError::NoMatch)
+    );
+}
+
 /// `Shop.buy` presses only the stock container's fixed Buy 1/5/10 slots:
 /// the shared-name pack row is never the target, and a non-fixed amount or a
 /// row that is gone refuses before any packet.
@@ -5313,29 +5509,52 @@ fn shop_buy_presses_buy_slots_on_the_stock_container_only() {
     assert!(snap.shop().open);
     assert_eq!(snap.shop().stock.len(), 2);
     assert!(snap.shop().player_available);
+    let pot = ShopRow {
+        id: 4,
+        slot: 0,
+        component: 3900,
+    };
+    let rope = ShopRow {
+        id: 5,
+        slot: 1,
+        component: 3900,
+    };
     let mut rec = Recorder::default();
     {
         let mut ix = Interactions::new(&snap, &mut rec);
-        for (name, chunk, operation) in [("Pot", 1, 2), ("Rope", 10, 4)] {
-            match ix.shop_buy(name, chunk) {
+        for (row, chunk, operation) in [(pot, 1, 2), (rope, 10, 4)] {
+            match ix.shop_buy(row, chunk) {
                 SendResult::Sent { command, .. } => {
                     assert!(
                         matches!(command, WireCommand::Op { operation: op, .. } if op == operation),
                         "Buy {chunk} must use iop[{operation}]"
                     );
                 }
-                SendResult::Refused { reason, .. } => panic!("{name} refused: {reason:?}"),
+                SendResult::Refused { reason, .. } => panic!("{row:?} refused: {reason:?}"),
             }
         }
         assert!(matches!(
-            ix.shop_buy("Pot", 7),
+            ix.shop_buy(pot, 7),
             SendResult::Refused {
                 reason: SendReason::InvalidCount,
                 ..
             }
         ));
+        // The same display name on the pack row never stands in for a stock
+        // row; a name-only lookup of a missing row also refuses.
         assert!(matches!(
-            ix.shop_buy("Shark", 1),
+            ix.shop_buy_by_name("Shark", 1),
+            Err(ShopNameError::NoMatch)
+        ));
+        assert!(matches!(
+            ix.shop_buy(
+                ShopRow {
+                    id: 99,
+                    slot: 0,
+                    component: 3900,
+                },
+                1
+            ),
             SendResult::Refused {
                 reason: SendReason::StaleTarget,
                 ..
@@ -5363,19 +5582,38 @@ fn shop_sell_presses_sell_slots_on_the_shop_player_pack() {
     let mut rec = Recorder::default();
     {
         let mut ix = Interactions::new(&snap, &mut rec);
-        match ix.shop_sell("Pot", 5) {
+        match ix.shop_sell(
+            ShopRow {
+                id: 6,
+                slot: 0,
+                component: 3823,
+            },
+            5,
+        ) {
             SendResult::Sent { command, .. } => {
                 assert!(matches!(command, WireCommand::Op { operation: 3, .. }));
             }
             SendResult::Refused { reason, .. } => panic!("refused: {reason:?}"),
         }
-        // "Rope" is a stock row only: Sell never falls back to it.
+        // The stock's own "Pot"/"Rope" rows are not in the player pack: Sell
+        // never falls back to them, by id or by name.
         assert!(matches!(
-            ix.shop_sell("Rope", 1),
+            ix.shop_sell(
+                ShopRow {
+                    id: 5,
+                    slot: 1,
+                    component: 3900,
+                },
+                1
+            ),
             SendResult::Refused {
                 reason: SendReason::StaleTarget,
                 ..
             }
+        ));
+        assert!(matches!(
+            ix.shop_sell_by_name("Rope", 1),
+            Err(ShopNameError::NoMatch)
         ));
     }
     assert_eq!(
@@ -5391,22 +5629,41 @@ fn shop_sell_presses_sell_slots_on_the_shop_player_pack() {
 fn shop_ops_refuse_without_an_open_shop() {
     let mut s = scene();
     let snap = rebuild(&mut s.client);
+    let pot = ShopRow {
+        id: 4,
+        slot: 0,
+        component: 3900,
+    };
     let mut rec = Recorder::default();
     {
         let mut ix = Interactions::new(&snap, &mut rec);
         assert!(matches!(
-            ix.shop_buy("Pot", 1),
+            ix.shop_buy(pot, 1),
             SendResult::Refused {
                 reason: SendReason::NoModalOpen,
                 ..
             }
         ));
         assert!(matches!(
-            ix.shop_sell("Pot", 1),
+            ix.shop_sell(pot, 1),
             SendResult::Refused {
                 reason: SendReason::NoModalOpen,
                 ..
             }
+        ));
+        assert!(matches!(
+            ix.shop_buy_by_name("Pot", 1),
+            Ok(SendResult::Refused {
+                reason: SendReason::NoModalOpen,
+                ..
+            })
+        ));
+        assert!(matches!(
+            ix.shop_sell_by_name("Pot", 1),
+            Ok(SendResult::Refused {
+                reason: SendReason::NoModalOpen,
+                ..
+            })
         ));
     }
     assert!(rec.menus.is_empty() && rec.actions.is_empty());
@@ -5469,11 +5726,8 @@ fn shop_sell_refuses_without_a_posted_player_pack() {
     {
         let mut ix = Interactions::new(&snap, &mut rec);
         assert!(matches!(
-            ix.shop_sell("Pot", 1),
-            SendResult::Refused {
-                reason: SendReason::StaleTarget,
-                ..
-            }
+            ix.shop_sell_by_name("Pot", 1),
+            Err(ShopNameError::NoMatch)
         ));
     }
     assert!(rec.menus.is_empty() && rec.actions.is_empty());

@@ -1370,6 +1370,7 @@ pub(crate) mod tests {
 
         fn request(&self) -> WalkRequest {
             WalkRequest {
+                dialogue_prefer: None,
                 target: tile(2610, 3200),
                 candidate_goals: None,
                 loc_id: None,
@@ -2993,6 +2994,8 @@ pub(crate) mod tests {
             poison_window: None,
             food: api::condition::FoodSummary::default(),
             cures: api::condition::CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         let request = scene.request();
         for food_only in [false, true] {
@@ -3097,6 +3100,8 @@ pub(crate) mod tests {
             poison_window: None,
             food: api::condition::FoodSummary::default(),
             cures: api::condition::CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         let mut request = scene.request();
         request.allow.food = false;
@@ -3149,6 +3154,8 @@ pub(crate) mod tests {
             poison_window: None,
             food: api::condition::FoodSummary::default(),
             cures: api::condition::CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         let mut guard = WalkGuard::begin_food_only_with(
             &scene.request(),
@@ -3220,6 +3227,8 @@ pub(crate) mod tests {
                 antipoison: 1,
                 ..api::condition::CureDoses::default()
             },
+            quiet_since: None,
+            poison_armed_at: None,
         };
         let drink = guard
             .tick(&scene.view_at(0), Some(&active), CurePoison::WhenNeeded)
@@ -3279,6 +3288,8 @@ pub(crate) mod tests {
             poison_window: None,
             food: api::condition::FoodSummary::default(),
             cures: api::condition::CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         let mut guard = WalkGuard::begin_food_only_with(
             &scene.request(),

@@ -164,6 +164,57 @@ impl TransportEdge {
         low
     }
 
+    /// Whether `other` is this same crossing offered under another set of
+    /// requirements: the same hop, landing, loc, option, cost, consumption
+    /// and fixed gates, differing only in `item_req`, `worn_req`,
+    /// `worn_all_req` and `quest_gates`. The baker emits one such variant
+    /// per way content lets a player cross (for example each machete,
+    /// axe and map combination of a Legends jungle tree).
+    pub(crate) fn same_crossing_other_requirements(&self, other: &Self) -> bool {
+        self.kind == other.kind
+            && self.at == other.at
+            && self.to == other.to
+            && self.takeoff == other.takeoff
+            && self.player_delta == other.player_delta
+            && self.loc_id == other.loc_id
+            && self.option == other.option
+            && self.ticks == other.ticks
+            && self.dir == other.dir
+            && self.open_loc_id == other.open_loc_id
+            && self.skill_req == other.skill_req
+            && self.consumed_req == other.consumed_req
+            && self.item_returns == other.item_returns
+            && self.quest_req == other.quest_req
+            && self.varp_req == other.varp_req
+            && self.forbidden_held == other.forbidden_held
+            && self.forbidden_worn == other.forbidden_worn
+            && self.members_req == other.members_req
+            && self.wildy_cap == other.wildy_cap
+    }
+
+    /// Whether `carried` is the carried form of this worn-any variant of one
+    /// crossing: the same requirements, except that this edge wants any of
+    /// its `worn_req` worn and `carried` wants one of those objs carried
+    /// instead (one extra `item_req` row, no `worn_req`). The baker emits
+    /// both for content that accepts a tool in the inventory or in the
+    /// hand (a Legends jungle tree accepts any axe either way,
+    /// `jungle_tree.rs2:8-25`). Callers pass two variants of one crossing
+    /// ([`Self::same_crossing_other_requirements`]).
+    pub(crate) fn has_carried_form(&self, carried: &Self) -> bool {
+        !self.worn_req.is_empty()
+            && carried.worn_req.is_empty()
+            && self.worn_all_req == carried.worn_all_req
+            && self.quest_gates == carried.quest_gates
+            && carried.item_req.len() == self.item_req.len() + 1
+            && self
+                .item_req
+                .iter()
+                .all(|row| carried.item_req.contains(row))
+            && carried.item_req.iter().any(|row| {
+                !self.item_req.contains(row) && row.1 == 1 && self.worn_req.contains(&row.0)
+            })
+    }
+
     /// Resolve a landing from the actual takeoff, not the loc's anchor.
     /// Reconstructed route edges keep their exact planned `to` while retaining
     /// this content delta for live settlement from the stand used at send time.
@@ -216,6 +267,28 @@ impl TransportEdge {
             && self.open_loc_id == Some(734)
             && self.dir.is_some()
             && matches!(self.option, 0 | 1)
+    }
+    /// Arrival radius around the baked landing of a far absolute climb.
+    ///
+    /// The Ape Atoll ropes (`quest_mm.rs2:1000-1017`) land on
+    /// `map_findsquare(to, 0, 2, lineofwalk)`: the game tile is random within
+    /// radius 2 of the script destination, while the bake's `to` can itself
+    /// be up to 2 tiles from that destination. Radius 4 covers both choices.
+    /// The packed edge has no scatter marker, so only absolute ladder/stair
+    /// landings on another level or far enough from `at` use this rule.
+    /// Pinned and player-relative moves keep their existing arrival proofs.
+    pub fn far_landing_arrival_radius(&self) -> Option<i32> {
+        if !matches!(self.kind, TransportKind::Ladder | TransportKind::Stairs)
+            || self.takeoff.is_some()
+            || self.player_delta.is_some()
+        {
+            return None;
+        }
+        let apart = (self.to.x - self.at.x)
+            .abs()
+            .max((self.to.z - self.at.z).abs());
+        (self.to.level != self.at.level || apart > 2 * SCATTER_ARRIVE_RADIUS + 1)
+            .then_some(SCATTER_ARRIVE_RADIUS)
     }
 }
 
@@ -388,6 +461,13 @@ fn dir_delta(dir: DoorDir) -> (i32, i32) {
 /// `ladder_cellar`'s +6400/-6400 z shift (m8aq `CELLAR_SHIFT`).
 pub const CELLAR_SHIFT: i32 = 6400;
 
+/// Widest `map_findsquare` radius modeled for absolute ladder/stair landings.
+/// The revision-289 Ape Atoll ropes use radius 2 (`quest_mm.rs2:1000-1017`).
+pub const SCATTER_MAX_RADIUS: i32 = 2;
+
+/// A scattered landing may be twice the script radius from the baked center:
+/// both the bake and `map_findsquare` can choose any point within radius 2.
+pub const SCATTER_ARRIVE_RADIUS: i32 = 2 * SCATTER_MAX_RADIUS;
 // ---------------------------------------------------------------------------
 // Al Kharid border toll and the Shantay northbound hop (item-gated gates).
 // ---------------------------------------------------------------------------

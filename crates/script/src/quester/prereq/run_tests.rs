@@ -193,8 +193,10 @@ fn npc_view(row: &PrereqStep, at: WorldTile, distance: i32) -> NpcView {
 }
 fn npc_snapshot(row: &PrereqStep) -> GameSnapshot {
     let at = row.target.anchor;
-    let mut snapshot = snapshot(at);
-    snapshot.seed_npcs(vec![npc_view(row, at, 0)]);
+    // The player stands on the tile east of the NPC: beside it, so the Talk-to
+    // click goes out now.
+    let mut snapshot = snapshot(WorldTile { x: at.x + 1, ..at });
+    snapshot.seed_npcs(vec![npc_view(row, at, 1)]);
     snapshot
 }
 fn npc_snapshot_with_open_scene(row: &PrereqStep) -> GameSnapshot {
@@ -1485,7 +1487,8 @@ fn prerequisite_state_layout_and_ten_repeated_walks_stay_bounded() {
     assert!(size_of::<RefusalObservation>() <= 256);
     assert!(size_of::<TickWait>() <= 80);
     assert!(size_of::<PrereqBudget>() <= 12);
-    assert!(size_of::<PrereqRun>() <= 1024);
+    // Measured 1,032 B after the shared reach state, plus 64 B headroom.
+    assert!(size_of::<PrereqRun>() <= 1096);
     assert!(size_of::<super::super::walk::PrereqWalk>() <= 1536);
     // Per-bot slot state that had only a printed size. Measured 184 B on the
     // 64-bit CI targets; pinned at the reading plus 8 B.
@@ -1780,6 +1783,249 @@ fn resolve_journal_in_walk(
     snapshot
 }
 
+#[derive(Clone, Copy)]
+enum FreshJournalEnding {
+    Cross,
+    ExcludedWindow,
+    OverlappingWindow,
+    UnknownPage,
+    RepeatedUnknown,
+}
+
+fn stale_journal_walk(ending: FreshJournalEnding) {
+    use api::selected::StageWindow;
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let _ = &*CATALOG;
+    let state = state();
+    let from = WorldTile {
+        x: 3176,
+        z: 3482,
+        level: 0,
+    };
+    let to = WorldTile {
+        x: 3176,
+        z: 3479,
+        level: 0,
+    };
+    let gate = QuestGate::WindowOrComplete(StageWindow {
+        quest: FactKey::new("ikov"),
+        signal: FactKey::new("ikov"),
+        values: InclusiveRange {
+            min: Some(if matches!(ending, FreshJournalEnding::ExcludedWindow) {
+                0
+            } else {
+                10
+            }),
+            max: Some(match ending {
+                FreshJournalEnding::ExcludedWindow => 9,
+                FreshJournalEnding::OverlappingWindow => 20,
+                _ => 90,
+            }),
+        },
+    });
+    let mut snapshot = snapshot(from);
+    snapshot.seed_quest_statuses(
+        vec![api::snapshot::QuestStatusView {
+            name: "Temple of Ikov".into(),
+            component_id: 42,
+            colour: 0xffff00,
+        }],
+        true,
+    );
+    let mut ledger = None;
+    let mut walk = with_tick(&snapshot, &mut ledger, 10, |native| {
+        let old = EvidenceStamp {
+            tick: 1,
+            sequence: 1,
+            ..native.cx.evidence()
+        };
+        let facts = api::game_data::for_revision(ClientRevision::R289)
+            .unwrap()
+            .try_quests()
+            .unwrap();
+        let progress = refreshed_progress(
+            &facts,
+            &JournalRead {
+                quest: FactKey::new("ikov"),
+                root: crate::quest_journal::ROOT_289,
+                lines: Arc::from([Arc::from(
+                    "Lucien has asked me to retrieve the Staff of Armadyl",
+                )]),
+                colour: Some(0xffff00),
+                acquired: old,
+                closed: old,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            progress.test_gate(&gate, native.cx.evidence()),
+            Truth::Unknown
+        );
+        let mut request = reach::walk_request(to, 0, None, native.cx.evidence());
+        request.evidence = Some(Arc::new(progress));
+        super::super::walk::PrereqWalk::begin(request, native.actions, &mut native.cx).unwrap()
+    });
+    for tick in [11, 12] {
+        wrapper_terminal(
+            &mut ledger,
+            tick,
+            WalkEnd::NeedsEvidence(Arc::from([gate.clone()])),
+        );
+        assert!(wrapper_poll(&mut walk, &snapshot, &mut ledger, tick, &state).is_pending());
+    }
+    assert!(matches!(
+        last_interaction(&ledger),
+        InteractReq::IfButton { component_id: 42 }
+    ));
+    assert_eq!(
+        ledger
+            .as_ref()
+            .unwrap()
+            .outbox
+            .iter()
+            .filter(|action| {
+                matches!(
+                    &action.effect,
+                    HostEffect::Interaction(InteractReq::IfButton { component_id: 42 })
+                )
+            })
+            .count(),
+        1,
+        "one journal refresh per logical walk"
+    );
+    accept_last(&mut ledger, 12, 0);
+    let page = if matches!(ending, FreshJournalEnding::UnknownPage) {
+        "I can start this quest by speaking to Lucien"
+    } else {
+        "Lucien has asked me to retrieve the Staff of Armadyl"
+    };
+    snapshot.seed_main_modal(
+        crate::quest_journal::ROOT_289,
+        vec![
+            crate::quest_journal::test_widget(
+                crate::quest_journal::TITLE_289,
+                "@dre@Temple of Ikov",
+            ),
+            crate::quest_journal::test_widget(8145, page),
+        ],
+    );
+    assert!(wrapper_poll(&mut walk, &snapshot, &mut ledger, 13, &state).is_pending());
+    assert!(matches!(last_interaction(&ledger), InteractReq::CloseModal));
+    accept_last(&mut ledger, 13, 0);
+    snapshot.seed_main_modal(-1, vec![]);
+    let result = wrapper_poll(&mut walk, &snapshot, &mut ledger, 14, &state);
+    if matches!(
+        ending,
+        FreshJournalEnding::UnknownPage | FreshJournalEnding::OverlappingWindow
+    ) {
+        let Poll::Ready(Ok(receipt)) = result else {
+            panic!("an unknown fresh page must terminate the walk: {result:?}");
+        };
+        assert!(matches!(receipt.end, WalkEnd::NeedsEvidence(_)));
+        assert_eq!(
+            receipt.detail.as_deref(),
+            Some(if matches!(ending, FreshJournalEnding::UnknownPage) {
+                "journal refresh page has no content-proved stage bound"
+            } else {
+                "journal refresh stage bound does not decide the crossing window"
+            })
+        );
+    } else {
+        assert!(result.is_pending());
+        let HostEffect::Walk(request) = &ledger.as_ref().unwrap().outbox.last().unwrap().effect
+        else {
+            panic!("a fresh proved page must replan the original walk");
+        };
+        assert_eq!(request.target, to);
+        assert_eq!(request.required_after.tick, 14);
+        assert_eq!(
+            request
+                .evidence
+                .as_ref()
+                .unwrap()
+                .test_gate(&gate, request.required_after),
+            if matches!(ending, FreshJournalEnding::ExcludedWindow) {
+                Truth::False
+            } else {
+                Truth::True
+            },
+        );
+        if matches!(ending, FreshJournalEnding::RepeatedUnknown) {
+            wrapper_terminal(
+                &mut ledger,
+                15,
+                WalkEnd::NeedsEvidence(Arc::from([gate.clone()])),
+            );
+            assert!(wrapper_poll(&mut walk, &snapshot, &mut ledger, 15, &state).is_pending());
+            wrapper_terminal(
+                &mut ledger,
+                16,
+                WalkEnd::NeedsEvidence(Arc::from([gate.clone()])),
+            );
+            let result = wrapper_poll(&mut walk, &snapshot, &mut ledger, 16, &state);
+            let Poll::Ready(Ok(receipt)) = result else {
+                panic!("a second unknown must not start another journal read: {result:?}");
+            };
+            assert!(matches!(receipt.end, WalkEnd::NeedsEvidence(_)));
+            assert_eq!(
+                receipt.detail.as_deref(),
+                Some("quest evidence remains unknown after the walk's bounded journal refresh")
+            );
+        } else if matches!(ending, FreshJournalEnding::Cross) {
+            snapshot.seed_local_player(local_player(to));
+            arrive_at_goal(&mut ledger, 15, to);
+            assert!(matches!(
+                wrapper_poll(&mut walk, &snapshot, &mut ledger, 15, &state),
+                Poll::Ready(Ok(WalkReceipt {
+                    end: WalkEnd::Arrived,
+                    ..
+                })),
+            ));
+        }
+    }
+    assert!(state.prereq_snapshot().facts().is_empty());
+}
+
+#[test]
+fn stale_walk_journal_refreshes_and_crosses() {
+    stale_journal_walk(FreshJournalEnding::Cross);
+}
+
+#[test]
+fn a_fresh_excluded_journal_window_replans() {
+    stale_journal_walk(FreshJournalEnding::ExcludedWindow);
+}
+
+#[test]
+fn a_fresh_overlapping_journal_window_stays_unknown() {
+    stale_journal_walk(FreshJournalEnding::OverlappingWindow);
+}
+
+#[test]
+fn a_fresh_unproved_journal_ends_unknown_with_its_reason() {
+    stale_journal_walk(FreshJournalEnding::UnknownPage);
+}
+
+#[test]
+fn a_walk_never_refreshes_its_journal_twice() {
+    stale_journal_walk(FreshJournalEnding::RepeatedUnknown);
+}
+
+#[test]
+fn a_journal_refresh_spends_the_existing_reissue_budget() {
+    let mut budget = PrereqBudget::default();
+    assert!(budget.journal_refresh());
+    assert_eq!(budget.re_issues, 1);
+    assert!(!budget.journal_refresh());
+    let mut budget = PrereqBudget {
+        re_issues: PrereqBudget::MAX_RE_ISSUES,
+        ..Default::default()
+    };
+    assert!(!budget.journal_refresh());
+    assert_eq!(budget.re_issues, PrereqBudget::MAX_RE_ISSUES);
+}
 #[test]
 fn reissued_walks_keep_the_original_effective_prerequisite_grants() {
     if !api::test_support::game_data_available() {
@@ -2060,6 +2306,14 @@ fn reach_handover_captures_inline_walk_grants_and_cancels_the_probe_owner() {
     door.name = Some("Door".into());
     door.actions = vec![Some("Open".into())];
     snapshot.seed_locs(vec![door]);
+    // The player stands one tile beyond the takeoff, where the reach
+    // capability does not operate the door, so the recovery walks first.
+    let (at, takeoff) = (crossing.crossing.at, crossing.crossing.takeoff);
+    snapshot.seed_local_player(crate::quester::families::tests::local_player(WorldTile {
+        x: 2 * takeoff.x - at.x,
+        z: 2 * takeoff.z - at.z,
+        level: at.level,
+    }));
     let args = reach::ReachArgs {
         kind: reach::ReachKind::Loc {
             id: Some(crossing.crossing.loc_id),
@@ -2071,6 +2325,7 @@ fn reach_handover_captures_inline_walk_grants_and_cancels_the_probe_owner() {
         wait_if_missing: false,
         target_tile: Some(crossing.crossing.at),
         reachable_only: false,
+        approach: Default::default(),
     };
     let mut ledger = None;
     let mut action = with_tick(&snapshot, &mut ledger, 1, |native| {
@@ -2090,6 +2345,8 @@ fn reach_handover_captures_inline_walk_grants_and_cancels_the_probe_owner() {
         HostEffect::Walk(_)
     ));
     assert!(original.live(), "Reach owns its inline recovery walk");
+    // The recovery walk brings the player back to the takeoff.
+    snapshot.seed_local_player(crate::quester::families::tests::local_player(takeoff));
     wrapper_terminal(
         &mut ledger,
         3,
@@ -2399,15 +2656,21 @@ fn a_cancelled_talk_ends_its_wait_at_once_and_re_approaches_the_moved_npc() {
     let HostEffect::Walk(request) = &ledger.as_ref().unwrap().outbox.last().unwrap().effect else {
         panic!("the retry approaches the NPC before it talks");
     };
-    assert_eq!(request.target, far, "the walk targets the observed tile");
+    assert_eq!(
+        request.target,
+        WorldTile {
+            x: far.x - 1,
+            ..far
+        },
+        "the walk targets the stand beside the observed tile, on the player's side"
+    );
 
     // He walks back next to the player: the Talk is sent again and the page
     // that follows it is acknowledged inside the ordinary bound.
     arrive(&mut ledger, 5);
-    let near = WorldTile {
-        x: anchor.x + 1,
-        ..anchor
-    };
+    // The player stands east of the anchor (`npc_snapshot`): he comes back to
+    // his own tile, beside the player.
+    let near = anchor;
     snapshot.seed_npcs(vec![npc_view(row, near, 1)]);
     assert!(poll(&mut run, &snapshot, &mut ledger, 6, &state, &mut budget).is_pending());
     assert!(matches!(last_interaction(&ledger), InteractReq::Npc { .. }));
@@ -2472,7 +2735,14 @@ fn network_coords_talk_retries_when_either_network_actor_moves_out_of_range() {
         else {
             panic!("the retry must approach the current network NPC before Talk");
         };
-        assert_eq!(request.target, goal);
+        assert_eq!(
+            request.target,
+            WorldTile {
+                x: goal.x - 1,
+                ..goal
+            }
+        );
+        assert_eq!(request.radius, 0);
         assert_eq!(
             budget.talks, 1,
             "reach recovery keeps the existing Talk budget"
@@ -2521,10 +2791,9 @@ fn repeated_cancels_end_in_a_terminal_failure_that_keeps_the_last_detail() {
     // cancel's: the player's and the NPC's tiles, and the wait it ended.
     let last = i32::from(TALK_REACH_RETRIES) + 1;
     message(&mut snapshot, last, CANT_REACH_TEXT);
-    let near = WorldTile {
-        x: anchor.x + 1,
-        ..anchor
-    };
+    // The player stands east of the anchor (`npc_snapshot`): he comes back to
+    // his own tile, beside the player.
+    let near = anchor;
     snapshot.seed_npcs(vec![npc_view(row, near, 1)]);
     let result = poll(&mut run, &snapshot, &mut ledger, tick, &state, &mut budget);
     let Poll::Ready(Err(PrereqRefusal::StepFailed { why, .. })) = result else {
@@ -2544,7 +2813,14 @@ fn repeated_cancels_end_in_a_terminal_failure_that_keeps_the_last_detail() {
     assert_eq!(attempts, TALK_REACH_RETRIES + 1);
     assert_eq!(at, tick);
     assert_eq!(since, sent_at, "the wait it ended began at its receipt");
-    assert_eq!(from, Some(anchor));
+    assert_eq!(
+        from,
+        Some(WorldTile {
+            x: anchor.x + 1,
+            ..anchor
+        }),
+        "the player's tile (`npc_snapshot`)"
+    );
     assert_eq!(npc, Some(near));
     assert_eq!(cause, TalkReachCause::Cancelled);
     assert_eq!(budget.talks, 1);
@@ -2612,7 +2888,14 @@ fn a_failed_re_approach_is_retried_inside_the_budget_and_the_talk_still_passes()
     let HostEffect::Walk(request) = &ledger.as_ref().unwrap().outbox.last().unwrap().effect else {
         panic!("the retry approaches the NPC");
     };
-    assert_eq!(request.target, first);
+    assert_eq!(
+        request.target,
+        WorldTile {
+            x: first.x - 1,
+            ..first
+        },
+        "the stand beside the observed tile"
+    );
 
     // The walk arrives at that tile, but he wandered on: the approach fails.
     let second = WorldTile {
@@ -2638,16 +2921,19 @@ fn a_failed_re_approach_is_retried_inside_the_budget_and_the_talk_still_passes()
         panic!("the next attempt approaches the NPC again");
     };
     assert_eq!(
-        request.target, second,
-        "the walk targets the newly observed tile"
+        request.target,
+        WorldTile {
+            x: second.x + 1,
+            ..second
+        },
+        "the walk targets the stand beside the newly observed tile"
     );
 
     // He stands next to the player now: the Talk goes out and its page passes.
     arrive(&mut ledger, 7);
-    let near = WorldTile {
-        x: anchor.x + 1,
-        ..anchor
-    };
+    // The player stands east of the anchor (`npc_snapshot`): he comes back to
+    // his own tile, beside the player.
+    let near = anchor;
     snapshot.seed_npcs(vec![npc_view(row, near, 1)]);
     assert!(poll(&mut run, &snapshot, &mut ledger, 8, &state, &mut budget).is_pending());
     assert!(matches!(last_interaction(&ledger), InteractReq::Npc { .. }));
@@ -2753,7 +3039,14 @@ fn failed_re_approaches_end_in_a_terminal_failure_that_keeps_the_approach_detail
     );
     assert_eq!(since, approach_started, "the failed approach began then");
     assert_eq!(at, tick - 1);
-    assert_eq!(from, Some(anchor));
+    assert_eq!(
+        from,
+        Some(WorldTile {
+            x: anchor.x + 1,
+            ..anchor
+        }),
+        "the player's tile (`npc_snapshot`)"
+    );
     assert_eq!(
         npc,
         Some(WorldTile {
@@ -2816,10 +3109,9 @@ fn a_talk_holds_the_auto_run_wait_only_while_its_own_send_awaits_a_page() {
     assert_eq!(modal_wait(&ledger), None, "an approach expects no page");
 
     arrive(&mut ledger, 6);
-    let near = WorldTile {
-        x: anchor.x + 1,
-        ..anchor
-    };
+    // The player stands east of the anchor (`npc_snapshot`): he comes back to
+    // his own tile, beside the player.
+    let near = anchor;
     snapshot.seed_npcs(vec![npc_view(row, near, 1)]);
     assert!(poll(&mut run, &snapshot, &mut ledger, 7, &state, &mut budget).is_pending());
     assert!(matches!(last_interaction(&ledger), InteractReq::Npc { .. }));
@@ -3006,6 +3298,114 @@ fn a_walk_deadline_returns_no_route_to_step_without_a_fact_or_retry() {
         0,
     );
     assert!(!ledger.as_ref().unwrap().test_owner_live());
+}
+
+fn relocated() -> WalkEnd {
+    let tile = |x, z| WorldTile { x, z, level: 0 };
+    WalkEnd::Relocated(Arc::new(crate::native::WalkRelocation {
+        from: tile(2718, 2755),
+        at: tile(2773, 2793),
+    }))
+}
+
+#[test]
+fn a_relocated_probe_approach_is_a_relocation_not_a_missing_route() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (_, holy) = row(ConsentSwitch::PrereqDialogue);
+    let (_, mort) = row(ConsentSwitch::QuestStart);
+    let state = state();
+    let before = state.prereq_snapshot();
+    let snapshot = snapshot(holy.crossings[0].crossing.to);
+    let mut run = runner(mort, &mort.crossings[0], Truth::False);
+    let mut budget = PrereqBudget::default();
+    let mut ledger = None;
+    assert!(poll(&mut run, &snapshot, &mut ledger, 1, &state, &mut budget).is_pending());
+    set_walk_result(&mut ledger, 1, relocated(), None);
+    let Poll::Ready(Err(PrereqRefusal::Relocated(relocation))) =
+        poll(&mut run, &snapshot, &mut ledger, 2, &state, &mut budget)
+    else {
+        panic!("a relocation must stay a relocation, not a missing route");
+    };
+    assert_eq!((relocation.from.x, relocation.at.x), (2718, 2773));
+    assert_eq!(state.prereq_snapshot(), before);
+    assert_eq!(budget.talks, 0);
+    assert!(!ledger.as_ref().unwrap().test_owner_live());
+}
+
+#[test]
+fn a_relocated_step_approach_is_a_relocation_not_a_missing_route() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (_, row) = row(ConsentSwitch::PrereqDialogue);
+    let state = state();
+    let snapshot = snapshot(WorldTile {
+        x: 1,
+        z: 2,
+        level: 0,
+    });
+    let mut run = runner(row, &row.crossings[0], Truth::False);
+    let mut budget = PrereqBudget::default();
+    let mut ledger = None;
+    assert!(poll(&mut run, &snapshot, &mut ledger, 1, &state, &mut budget).is_pending());
+    set_walk_result(&mut ledger, 1, relocated(), None);
+    assert!(matches!(
+        poll(&mut run, &snapshot, &mut ledger, 2, &state, &mut budget),
+        Poll::Ready(Err(PrereqRefusal::Relocated(_)))
+    ));
+    assert_eq!(budget.talks, 0);
+    assert!(!ledger.as_ref().unwrap().test_owner_live());
+}
+
+#[test]
+fn a_prerequisite_walk_ends_relocated_when_its_run_is_relocated_and_other_ends_stay_refusals() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (_, holy) = row(ConsentSwitch::PrereqDialogue);
+    let crossing = &holy.crossings[0];
+    for (end, relocated_end) in [(relocated(), true), (WalkEnd::NoPath, false)] {
+        let state = state();
+        let start = crossing_snapshot(crossing);
+        let (mut walk, mut ledger) = walk_wrapper(&start);
+        wrapper_terminal(
+            &mut ledger,
+            2,
+            WalkEnd::NeedsStep(vec![gate(holy, crossing, Truth::Unknown)].into()),
+        );
+        // The player stands far from the gate's step, so the run walks to it first.
+        let far = snapshot(WorldTile {
+            x: 1,
+            z: 2,
+            level: 0,
+        });
+        assert!(wrapper_poll(&mut walk, &far, &mut ledger, 2, &state).is_pending());
+        assert!(matches!(
+            ledger.as_ref().unwrap().outbox.last().unwrap().effect,
+            HostEffect::Walk(_)
+        ));
+        set_walk_result(&mut ledger, 3, end, None);
+        let Poll::Ready(Ok(receipt)) = wrapper_poll(&mut walk, &far, &mut ledger, 3, &state) else {
+            panic!("the approach ended, so the walk must end");
+        };
+        if relocated_end {
+            assert!(
+                matches!(receipt.end, WalkEnd::Relocated(_)),
+                "{:?}",
+                receipt.end
+            );
+            assert!(receipt.refusal.is_none(), "a relocation is not a refusal");
+            assert!(matches!(
+                receipt.into_arrival(),
+                Err(ActionError::Relocated(_))
+            ));
+        } else {
+            assert_eq!(receipt.end, WalkEnd::Refused);
+            assert!(receipt.refusal.is_some());
+        }
+    }
 }
 
 #[test]

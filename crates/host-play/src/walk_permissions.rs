@@ -383,12 +383,27 @@ fn resolve_native_admission(
 
 /// One callback's borrowed danger authority. Construction only borrows inputs.
 /// The first selection query resolves the same permissions as a native walk.
+/// It answers as a walk with no named crossing; [`crossing`] answers as a walk
+/// whose request names zones to cross (a Quester stage or step `cross`).
+///
+/// [`crossing`]: script::native::WalkDangerQuery::crossing
 pub(crate) struct SelectionDangerQuery<'a> {
+    plain: SelectionAccess<'a>,
+    crossing: CrossingDangerQuery<'a>,
+}
+
+/// The crossing answer of one [`SelectionDangerQuery`].
+struct CrossingDangerQuery<'a>(SelectionAccess<'a>);
+
+/// The access decision for one value of `crossing_requested`, the argument
+/// [`native_admission`] takes for a walk.
+struct SelectionAccess<'a> {
     navs: &'a Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
     name: &'a str,
     world: &'a nav_planner::world::NavWorld,
     snapshot: Option<&'a api::snapshot::GameSnapshot>,
     session_permissions: Option<WalkPermissions>,
+    crossing_requested: bool,
     resolved: OnceCell<SelectionDanger>,
 }
 
@@ -406,16 +421,23 @@ impl<'a> SelectionDangerQuery<'a> {
         snapshot: Option<&'a api::snapshot::GameSnapshot>,
         session_permissions: Option<WalkPermissions>,
     ) -> Self {
-        Self {
+        let access = |crossing_requested| SelectionAccess {
             navs,
             name,
             world,
             snapshot,
             session_permissions,
+            crossing_requested,
             resolved: OnceCell::new(),
+        };
+        Self {
+            plain: access(false),
+            crossing: CrossingDangerQuery(access(true)),
         }
     }
+}
 
+impl SelectionAccess<'_> {
     fn resolved(&self) -> &SelectionDanger {
         self.resolved.get_or_init(|| {
             let (options, _) = native_admission(
@@ -423,7 +445,7 @@ impl<'a> SelectionDangerQuery<'a> {
                 self.name,
                 WalkOptions::default(),
                 self.session_permissions,
-                false,
+                self.crossing_requested,
             );
             if options.zones.is_all() {
                 return SelectionDanger::Allowed;
@@ -448,7 +470,7 @@ impl<'a> SelectionDangerQuery<'a> {
     }
 }
 
-impl script::native::WalkDangerQuery for SelectionDangerQuery<'_> {
+impl SelectionAccess<'_> {
     fn check(
         &self,
         target: api::WorldTile,
@@ -589,6 +611,62 @@ impl script::native::WalkDangerQuery for SelectionDangerQuery<'_> {
             }
             Ok(Some(WalkGoals::new(safe_goals)?))
         }
+    }
+}
+
+impl script::native::WalkDangerQuery for SelectionDangerQuery<'_> {
+    fn check(
+        &self,
+        target: api::WorldTile,
+        loc_id: Option<i32>,
+        radius: u16,
+        arrival: nav_planner::contract::ArrivalKind,
+    ) -> script::native::WalkDanger<'_> {
+        self.plain.check(target, loc_id, radius, arrival)
+    }
+
+    fn safe_access_goals(
+        &self,
+        target: api::WorldTile,
+        loc_id: Option<i32>,
+        radius: u16,
+        arrival: nav_planner::contract::ArrivalKind,
+        existing: Option<&script::native::WalkGoals>,
+    ) -> Result<Option<script::native::WalkGoals>, script::native::WalkGoalsError> {
+        self.plain
+            .safe_access_goals(target, loc_id, radius, arrival, existing)
+    }
+
+    fn crossing(&self) -> &dyn script::native::WalkDangerQuery {
+        &self.crossing
+    }
+}
+
+impl script::native::WalkDangerQuery for CrossingDangerQuery<'_> {
+    fn check(
+        &self,
+        target: api::WorldTile,
+        loc_id: Option<i32>,
+        radius: u16,
+        arrival: nav_planner::contract::ArrivalKind,
+    ) -> script::native::WalkDanger<'_> {
+        self.0.check(target, loc_id, radius, arrival)
+    }
+
+    fn safe_access_goals(
+        &self,
+        target: api::WorldTile,
+        loc_id: Option<i32>,
+        radius: u16,
+        arrival: nav_planner::contract::ArrivalKind,
+        existing: Option<&script::native::WalkGoals>,
+    ) -> Result<Option<script::native::WalkGoals>, script::native::WalkGoalsError> {
+        self.0
+            .safe_access_goals(target, loc_id, radius, arrival, existing)
+    }
+
+    fn crossing(&self) -> &dyn script::native::WalkDangerQuery {
+        self
     }
 }
 

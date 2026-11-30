@@ -1,6 +1,9 @@
-import { stripComment, type Rs2Block } from './gathering-content.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { stripComment, parseRs2Blocks, stripComments, type Rs2Block } from './gathering-content.ts';
+import { walkContentFiles } from './common.ts';
 import { parseBody, walkStatements, type Node, type PathCond, type Stmt } from './gathering-rs2.ts';
-import type { RangeWire } from './prereq-steps.ts';
+import type { PrereqJournalWire, PrereqRowWire, RangeWire } from './prereq-steps.ts';
 import { createProgressValueResolver, type Guard, type ProgressValueResolver } from './progress-values.ts';
 
 type Statement = { text: string; line: number; guards: Guard[] };
@@ -186,6 +189,48 @@ function guardsCanHold(guards: readonly Guard[], variable: string, range: RangeW
         const possibilities = possibleAt(expression, variable, value, constants);
         return possibilities.has(polarity);
     }));
+}
+
+/** Partition a bounded stage domain into intervals with stable predicate outcomes. */
+export function stageConditionCases(
+    conditions: readonly string[],
+    variable: string,
+    range: RangeWire,
+    constants: ReadonlyMap<string, number>,
+): { values: RangeWire; outcomes: ReadonlyMap<string, boolean> }[] | null {
+    if (!Number.isSafeInteger(range.min) || !Number.isSafeInteger(range.max)
+        || range.min > range.max || range.max >= Number.MAX_SAFE_INTEGER) return null;
+    const expressions = [...new Set(conditions)].map((text) => ({ text, expression: parseBool(text) }));
+    const known = (expression: BoolExpr): boolean => {
+        if (expression.kind === 'atom') {
+            const comparison = comparisonAt(expression.text, variable, constants);
+            return comparison !== null && Number.isSafeInteger(comparison.value);
+        }
+        if (expression.kind === 'not') return known(expression.child);
+        return known(expression.left) && known(expression.right);
+    };
+    if (!expressions.every(({ expression }) => known(expression))) return null;
+    const boundaries = new Set([range.min, range.max + 1]);
+    const guards = expressions.map(({ text }) => ({ expression: text, polarity: true }));
+    for (const value of criticalValues(guards, variable, range, constants)) {
+        boundaries.add(value);
+        boundaries.add(value + 1);
+    }
+    const ordered = [...boundaries].sort((left, right) => left - right);
+    const cases: { values: RangeWire; outcomes: ReadonlyMap<string, boolean> }[] = [];
+    for (let index = 0; index + 1 < ordered.length; index += 1) {
+        const values = { min: ordered[index], max: ordered[index + 1] - 1 };
+        const outcomes = new Map<string, boolean>();
+        for (const { text, expression } of expressions) {
+            const possible = possibleAt(expression, variable, values.min, constants);
+            if (possible.size !== 1) return null;
+            const value = possible.values().next().value;
+            if (typeof value !== 'boolean') return null;
+            outcomes.set(text, value);
+        }
+        cases.push({ values, outcomes });
+    }
+    return cases;
 }
 
 /** Partition a bounded domain without enumerating its values. Unknown atoms refuse the proof. */
@@ -679,7 +724,7 @@ function hasEntryPath(writer: { block: BlockRef }, graph: ScriptGraph) {
 }
 
 function feasiblePaths(
-    writer: { block: BlockRef; guards: Guard[] },
+    writer: { block: BlockRef; guards: Guard[]; reviewed?: PrereqRowWire['reviewed_writes'][number] },
     graph: ScriptGraph,
     variable: string,
     range: RangeWire,
@@ -688,24 +733,30 @@ function feasiblePaths(
     domainForVariable?: (name: string) => RangeWire | null,
 ) {
     const out: Guard[][] = [];
+    const reviewedGuard: Guard[] = writer.reviewed ? [{ expression: writer.reviewed.guard_text, polarity: false }] : [];
     const canHold = (guards: readonly Guard[]) => prerequisite
         ? guardsCanHoldWithPrerequisite(guards, variable, range, constants, prerequisite, domainForVariable)
         : guardsCanHold(guards, variable, range, constants);
+    const hasPath = hasEntryPath(writer, graph);
     const visit = (blockId: string, guards: Guard[], seen: Set<string>) => {
         const block = graph.byId.get(blockId)!;
         if (block.entry) {
-            if (canHold(guards)) out.push(guards);
+            if (canHold([...guards, ...reviewedGuard])) out.push([...guards, ...reviewedGuard]);
             return;
         }
         if (seen.has(blockId)) return;
         const nextSeen = new Set(seen).add(blockId);
         for (const edge of graph.reverse.get(blockId) ?? []) {
             const next = [...guards, ...edge.guards];
-            if (!canHold(next)) continue;
+            if (!canHold([...next, ...reviewedGuard])) continue;
             visit(edge.caller, next, nextSeen);
         }
     };
     visit(writer.block.id, writer.guards, new Set());
+    if (!hasPath && reviewedGuard.length) {
+        const guards = [...writer.guards, ...reviewedGuard];
+        if (canHold(guards)) out.push(guards);
+    }
     return out;
 }
 
@@ -755,4 +806,237 @@ export function postCompletionProgressWriters(
         }
     }
     return possible;
+}
+
+type WriterRange = { kind: 'constant'; value: number } | { kind: 'increment' };
+type ProgressWriter = {
+    file: string;
+    line: number;
+    block: BlockRef;
+    rhs: WriterRange;
+    guards: Guard[];
+    reviewed?: PrereqRowWire['reviewed_writes'][number];
+};
+type PreservationGraph = ScriptGraph & { writers: ProgressWriter[] };
+
+function isProductionScript(file: string) {
+    return !file.split(/[\\/]/).some((segment) => segment === '_test' || segment === 'debug');
+}
+
+function readConstants(content: string) {
+    const constants = new Map<string, number>();
+    for (const file of walkContentFiles(path.join(content, 'scripts'), '.constant').filter(isProductionScript)) {
+        const relative = path.relative(content, file);
+        for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+            const match = /^\s*\^([A-Za-z0-9_]+)\s*=\s*(-?\d+)\s*(?:\/\/.*)?$/.exec(raw);
+            if (!match) continue;
+            const value = Number(match[2]);
+            const previous = constants.get(match[1]);
+            if (previous !== undefined && previous !== value) {
+                throw new Error(`prereq preservation: conflicting ^${match[1]} constants (${previous}, ${value}) in ${relative}`);
+            }
+            constants.set(match[1], value);
+        }
+    }
+    return constants;
+}
+
+function parseWriter(file: string, line: number, rhs: string, variable: string, constants: ReadonlyMap<string, number>): WriterRange {
+    const normalized = rhs.trim().replace(/;$/, '').trim();
+    if (new RegExp(`^add\\(\\s*%${variable}\\s*,\\s*1\\s*\\)$`).test(normalized)) return { kind: 'increment' };
+    const value = constantValue(normalized, constants);
+    if (value === undefined) throw new Error(`prereq preservation: non-constant %${variable} writer at ${file}:${line}: ${normalized}`);
+    return { kind: 'constant', value };
+}
+
+function buildGraph(content: string, variable: string, constants: ReadonlyMap<string, number>): PreservationGraph {
+    const sourceBlocks: Rs2Block[] = [];
+    for (const file of walkContentFiles(path.join(content, 'scripts'), '.rs2').filter(isProductionScript)) {
+        const relative = path.relative(content, file).split(path.sep).join('/');
+        sourceBlocks.push(...parseRs2Blocks(relative, fs.readFileSync(file, 'utf8')));
+    }
+    const graph = controlGraph(sourceBlocks, variable, constants, selectorResolver(sourceBlocks, constants));
+    const writers: ProgressWriter[] = [];
+    const assignment = new RegExp(`^%${variable}\\s*=\\s*(.+?)\\s*;?$`);
+    for (const block of graph.byId.values()) for (const statement of block.statements) {
+        const match = assignment.exec(statement.text);
+        if (!match) continue;
+        writers.push({
+            file: block.block.span.file,
+            line: statement.line,
+            block,
+            rhs: parseWriter(block.block.span.file, statement.line, match[1], variable, constants),
+            guards: statement.guards,
+        });
+    }
+    return { ...graph, writers };
+}
+
+function verifyReviewedWrites(content: string, row: Pick<PrereqRowWire, 'reviewed_writes'>, writers: ProgressWriter[]) {
+    for (const reviewed of row.reviewed_writes) {
+        const writeLines = reviewed.write.split(';').map((part) => part.trim());
+        if (writeLines.length !== 1) throw new Error(`prereq preservation: invalid reviewed writer citation ${reviewed.write}`);
+        const match = /^(.+):(\d+)$/.exec(writeLines[0]);
+        if (!match) throw new Error(`prereq preservation: invalid reviewed writer citation ${reviewed.write}`);
+        const file = match[1];
+        const line = Number(match[2]);
+        const writer = writers.find((entry) => entry.file === file && entry.line === line);
+        if (!writer || writer.rhs.kind !== 'constant' || writer.rhs.value !== reviewed.sets) {
+            throw new Error(`prereq preservation: reviewed writer ${reviewed.write} no longer sets ${reviewed.sets}`);
+        }
+        const guardFile = reviewed.guard.split(';')[0].trim().replace(/:\d+(?:-\d+)?$/, '');
+        const guardBlock = graphBlocksForFile(content, guardFile).find((block) => {
+            const first = Number(/:(\d+)/.exec(reviewed.guard)?.[1]);
+            const last = Number(/:(\d+)-(\d+)/.exec(reviewed.guard)?.[2] ?? first);
+            return block.kind === 'proc' && block.span.first <= first && block.span.last >= last;
+        });
+        if (!guardBlock) throw new Error(`prereq preservation: reviewed guard ${reviewed.guard} is not one proc body`);
+        for (const citation of reviewed.called_from.split(';')) {
+            const parsed = /^\s*(.+?):(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*?)\s*$/.exec(citation);
+            if (!parsed) throw new Error(`prereq preservation: invalid caller citation ${citation}`);
+            const sourceLines = fs.readFileSync(path.join(content, parsed[1]), 'utf8').split(/\r?\n/);
+            for (const selection of parsed[2].split(',')) {
+                const [first, last = first] = selection.split('-').map(Number);
+                const text = sourceLines.slice(first - 1, last).join('\n');
+                if (!text.includes(`~${guardBlock.name}`)) {
+                    throw new Error(`prereq preservation: ${parsed[1]}:${selection} no longer calls ~${guardBlock.name}`);
+                }
+            }
+        }
+        writer.reviewed = reviewed;
+    }
+}
+
+function graphBlocksForFile(content: string, file: string) {
+    return parseRs2Blocks(file, fs.readFileSync(path.join(content, file), 'utf8'));
+}
+
+function rangeHull(range: RangeWire, values: readonly number[]) {
+    return { min: Math.min(range.min, ...values), max: Math.max(range.max, ...values) };
+}
+function equalRange(left: RangeWire, right: RangeWire) { return left.min === right.min && left.max === right.max; }
+
+function computedAfter(
+    row: { id: string },
+    initial: RangeWire,
+    graph: PreservationGraph,
+    variable: string,
+    constants: ReadonlyMap<string, number>,
+    stageDomain: RangeWire,
+) {
+    let result = { ...initial };
+    const passLimit = Math.max(graph.writers.length, Math.min(stageDomain.max - stageDomain.min, 65535) + 1);
+    for (let pass = 0; pass <= passLimit; pass += 1) {
+        const additions: number[] = [];
+        for (const writer of graph.writers) {
+            const paths = feasiblePaths(writer, graph, variable, result, constants);
+            if (paths.length === 0) continue;
+            if (writer.rhs.kind === 'constant') additions.push(writer.rhs.value);
+            else {
+                for (const guards of paths) {
+                    const upper = upperBound(guards, variable, result, constants);
+                    if (upper === null) {
+                        throw new Error(`prereq preservation: unbounded add(%${variable}, 1) at ${writer.file}:${writer.line}`);
+                    }
+                    additions.push(Math.min(result.max, upper) + 1);
+                }
+            }
+        }
+        const next = rangeHull(result, additions);
+        if (next.min < stageDomain.min || next.max > stageDomain.max) {
+            throw new Error(`prereq preservation: ${row.id} leaves stage domain [${stageDomain.min},${stageDomain.max}]`);
+        }
+        if (equalRange(next, result)) return result;
+        result = next;
+    }
+    throw new Error(`prereq preservation: fixed point did not converge for ${row.id}`);
+}
+
+function productionStageDomain(
+    questRows: readonly { id: string; colour_authoritative: boolean; transmission: string; stage_domain: RangeWire | null }[],
+    row: PrereqRowWire,
+) {
+    const quest = questRows.find((candidate) => candidate.id === row.establishes.quest);
+    if (!quest || quest.transmission !== 'not_transmitted' || !quest.stage_domain) {
+        throw new Error(`prereq preservation: ${row.id} lacks server-only stage metadata`);
+    }
+    return quest.stage_domain;
+}
+
+function productionJournalStageDomain(
+    questRows: readonly { id: string; colour_authoritative: boolean; transmission: string; stage_domain: RangeWire | null }[],
+    journal: PrereqJournalWire,
+) {
+    const quest = questRows.find((candidate) => candidate.id === journal.quest);
+    if (!quest || quest.transmission !== 'not_transmitted' || !quest.stage_domain) {
+        throw new Error(`prereq preservation: ${journal.id} lacks server-only stage metadata`);
+    }
+    return quest.stage_domain;
+}
+
+function assertRangesInsideDomain(row: PrereqRowWire, domain: RangeWire) {
+    const ranges = [row.establishes.values, ...row.after.flatMap((rule) => [rule.proves, rule.after]),
+        ...row.crossings.map((crossing) => crossing.pass.proves), ...row.probe.refuse.map((refusal) => refusal.proves),
+        ...row.talk.branches.map((branch) => branch.proves)];
+    for (const range of ranges) if (range.min < domain.min || range.max > domain.max) {
+        throw new Error(`prereq preservation: ${row.id} range [${range.min},${range.max}] leaves stage domain [${domain.min},${domain.max}]`);
+    }
+}
+
+function assertJournalRangesInsideDomain(journal: PrereqJournalWire, domain: RangeWire) {
+    const ranges = [journal.establishes.values, ...journal.after.flatMap((rule) => [rule.proves, rule.after]),
+        ...journal.rules.map((rule) => rule.proves)];
+    for (const range of ranges) if (range.min < domain.min || range.max > domain.max) {
+        throw new Error(`prereq preservation: ${journal.id} range [${range.min},${range.max}] leaves stage domain [${domain.min},${domain.max}]`);
+    }
+}
+
+function journalGraph(content: string, variable: string, constants: ReadonlyMap<string, number>) {
+    const graph = buildGraph(content, variable, constants);
+    for (const writer of graph.writers) if (!hasEntryPath(writer, graph)) writer.block.entry = true;
+    return graph;
+}
+
+export function journalAfterWindow(content: string, variable: string, proves: RangeWire, stageDomain: RangeWire): RangeWire {
+    const constants = readConstants(content);
+    return computedAfter({ id: variable }, proves, journalGraph(content, variable, constants), variable, constants, stageDomain);
+}
+
+export function assertPrereqPreservation(
+    content: string,
+    rows: readonly PrereqRowWire[],
+    questRows?: readonly { id: string; colour_authoritative: boolean; transmission: string; stage_domain: RangeWire | null }[],
+    journals: readonly PrereqJournalWire[] = [],
+) {
+    const constants = readConstants(content);
+    for (const row of rows) {
+        const variable = row.establishes.signal;
+        const graph = buildGraph(content, variable, constants);
+        verifyReviewedWrites(content, row, graph.writers);
+        const unreviewedUncalled = graph.writers.find((writer) => !hasEntryPath(writer, graph) && !writer.reviewed);
+        if (unreviewedUncalled) {
+            throw new Error(`prereq preservation: writer path set is empty at ${unreviewedUncalled.file}:${unreviewedUncalled.line}`);
+        }
+        const domain = questRows ? productionStageDomain(questRows, row) : { min: 0, max: 2147483647 };
+        if (questRows) assertRangesInsideDomain(row, domain);
+        for (const rule of row.after) {
+            const actual = computedAfter(row, rule.proves, graph, variable, constants, domain);
+            if (!equalRange(actual, rule.after)) {
+                throw new Error(`prereq preservation: ${row.id} after [${rule.proves.min},${rule.proves.max}] is [${actual.min},${actual.max}], authored [${rule.after.min},${rule.after.max}]`);
+            }
+        }
+    }
+    for (const journal of journals) {
+        const variable = journal.establishes.signal;
+        const graph = journalGraph(content, variable, constants);
+        verifyReviewedWrites(content, journal, graph.writers);
+        const domain = questRows ? productionJournalStageDomain(questRows, journal) : { min: 0, max: 2147483647 };
+        if (questRows) assertJournalRangesInsideDomain(journal, domain);
+        for (const rule of journal.after) {
+            const actual = computedAfter(journal, rule.proves, graph, variable, constants, domain);
+            if (!equalRange(actual, rule.after)) {
+                throw new Error(`prereq preservation: ${journal.id} after [${rule.proves.min},${rule.proves.max}] is [${actual.min},${actual.max}], authored [${rule.after.min},${rule.after.max}]`);
+            }
+        }
+    }
 }

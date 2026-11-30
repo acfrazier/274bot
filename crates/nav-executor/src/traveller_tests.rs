@@ -22,6 +22,8 @@ use nav_planner::transport::{DoorDir, TransportEdge, TransportKind};
 #[path = "traveller/npc_hop_tests.rs"]
 mod npc_hop_tests;
 
+#[path = "traveller/crossing_dialogue_tests.rs"]
+mod crossing_dialogue_tests;
 #[path = "traveller/n1_tests.rs"]
 mod n1_tests;
 
@@ -35,6 +37,8 @@ mod gate_refusal_tests;
 mod occupied_tests;
 #[path = "traveller/open_door_approach_tests.rs"]
 mod open_door_approach_tests;
+#[path = "traveller/relocation_tests.rs"]
+mod relocation_tests;
 #[path = "traveller/walk_budget_tests.rs"]
 mod walk_budget_tests;
 #[path = "traveller/walk_send_tests.rs"]
@@ -1637,6 +1641,95 @@ fn follow_trapdoor_already_open_climb_arrives_cellar_offset() {
         other => panic!("expected Arrived at cellar offset, got {other:?}"),
     }
     assert_eq!(rec.loc_ops, 1, "already-open must not re-click");
+}
+/// Ape Atoll rope: `map_findsquare` scatters the player around the baked landing.
+fn scattered_rope_edge() -> TransportEdge {
+    TransportEdge {
+        at: WorldTile {
+            x: 3202,
+            z: 3204,
+            level: 0,
+        },
+        to: WorldTile {
+            x: 3210,
+            z: 9609,
+            level: 0,
+        },
+        loc_id: 4889,
+        open_loc_id: None,
+        ..trapdoor_edge()
+    }
+}
+
+fn follow_scattered_rope_to(landing: WorldTile) -> (Option<TravelOutcome>, usize) {
+    let mut c = scene_client();
+    plant_loc(&mut c, 4889, "Climbing rope", "Climb", 2, 4);
+    let mut snap = snap_at(&mut c, 2, 3);
+    let mut rec = FollowRec {
+        route: Some((2, 3)),
+        ..FollowRec::default()
+    };
+    let mut t = Traveller::new();
+    let edge = scattered_rope_edge();
+    let route = Route {
+        legs: vec![Leg::Transport {
+            edge: Box::new(edge.clone()),
+        }],
+        dest: edge.to,
+        ticks: 3.0,
+    };
+    let mut options = TravelOptions {
+        close_enough: 0,
+        ..TravelOptions::default()
+    };
+    assert!(
+        t.follow(&mut rec, &snap, route.clone(), &mut options)
+            .is_none(),
+        "Climb on the rope"
+    );
+    assert_eq!(rec.loc_ops, 1);
+    plant_player(&mut c, landing.x - 3200, landing.z - 3200);
+    bump_rebuild(&mut c, &mut snap);
+    (t.follow(&mut rec, &snap, route, &mut options), rec.loc_ops)
+}
+
+#[test]
+fn follow_scattered_rope_arrives_anywhere_in_the_landing_zone() {
+    for (dx, dz) in [(0, 0), (2, -2), (-4, 4), (4, 0)] {
+        let landing = WorldTile {
+            x: 3210 + dx,
+            z: 9609 + dz,
+            level: 0,
+        };
+        let (outcome, loc_ops) = follow_scattered_rope_to(landing);
+        match outcome {
+            Some(TravelOutcome::Arrived { at }) => assert_eq!(at, landing),
+            other => panic!("expected Arrived at {landing:?}, got {other:?}"),
+        }
+        assert_eq!(loc_ops, 1, "no second climb after landing");
+    }
+}
+
+#[test]
+fn follow_scattered_rope_does_not_arrive_outside_the_zone_or_at_the_takeoff() {
+    for landing in [
+        WorldTile {
+            x: 3215,
+            z: 9609,
+            level: 0,
+        },
+        WorldTile {
+            x: 3202,
+            z: 3203,
+            level: 0,
+        },
+    ] {
+        let (outcome, _) = follow_scattered_rope_to(landing);
+        assert!(
+            outcome.is_none(),
+            "{landing:?} is not a completed rope climb: {outcome:?}"
+        );
+    }
 }
 
 #[test]
@@ -8865,7 +8958,8 @@ fn follow_steps_a_long_walk_leg_hop_by_hop() {
             assert!(matches!(outcome, TravelOutcome::Arrived { .. }));
             break;
         }
-        z = (z + 15).min(39);
+        // Running covers two tiles a tick (`api::query::WALK_TILES_PER_TICK`).
+        z = (z + 2).min(39);
         plant_player(&mut c, 0, z);
         bump_rebuild(&mut c, &mut snap);
     }
@@ -8929,16 +9023,20 @@ fn follow_limits_real_walk_packets_per_player_info_tick_and_defers() {
     c.out.set_observer(Some(observer));
     let before = packet_commit_count(&c);
 
-    // Keep the real client's route inside the collision-map boundary.
-    let tiles: Vec<(i32, i32)> = (1..=101).map(|z| (3201, 3200 + z)).collect();
+    // Keep the real client's route inside the collision-map boundary. The
+    // opening two-tile leg admits both same-tick tile changes before the next
+    // packet; the remaining legs still exercise seven separate sends.
+    let legs = std::iter::once(walk_leg(&[(3201, 3201), (3201, 3203)]))
+        .chain((3..=8).map(|z| walk_leg(&[(3201, 3200 + z), (3201, 3201 + z)])))
+        .collect();
     let route = Route {
-        legs: vec![walk_leg(&tiles)],
+        legs,
         dest: WorldTile {
             x: 3201,
-            z: 3301,
+            z: 3209,
             level: 0,
         },
-        ticks: 50.0,
+        ticks: 7.0,
     };
     let mut t = Traveller::new();
     let mut options = TravelOptions {
@@ -8969,7 +9067,7 @@ fn follow_limits_real_walk_packets_per_player_info_tick_and_defers() {
 
     // Client tile changes can re-poll the active follow without a new
     // PLAYER_INFO tick; those same-tick click-ahead sends remain pending.
-    for z in [13, 14] {
+    for z in [1, 2] {
         plant_player(&mut c, 1, z + 1);
         c.bump_gens(ServerProt::REBUILD_NORMAL);
         snap.rebuild(&c);
@@ -8988,8 +9086,8 @@ fn follow_limits_real_walk_packets_per_player_info_tick_and_defers() {
         .is_none());
     assert_eq!(packet_commit_count(&c), before + 2);
 
-    // Later ticks continue click-ahead at the same movement cadence.
-    for (tick, z, commits) in [(3, 29, 3), (4, 45, 4), (5, 61, 5), (6, 77, 6), (7, 93, 7)] {
+    // Later ticks advance through adjacent walk legs at running speed or less.
+    for (tick, z, commits) in [(3, 3, 3), (4, 4, 4), (5, 5, 5), (6, 6, 6), (7, 7, 7)] {
         plant_player(&mut c, 1, z + 1);
         bump_rebuild(&mut c, &mut snap);
         assert_eq!(snap.tick(), tick);
@@ -9000,14 +9098,14 @@ fn follow_limits_real_walk_packets_per_player_info_tick_and_defers() {
     }
 
     // The final hop still requires the exact destination tile.
-    plant_player(&mut c, 1, 101);
+    plant_player(&mut c, 1, 9);
     bump_rebuild(&mut c, &mut snap);
     assert_eq!(snap.tick(), 8);
     assert!(matches!(
         t.follow(&mut c, &snap, route, &mut options),
         Some(TravelOutcome::Arrived { at }) if at == WorldTile {
             x: 3201,
-            z: 3301,
+            z: 3209,
             level: 0,
         }
     ));
@@ -9293,6 +9391,9 @@ fn executor_state_size_pins() {
     // Prerequisite refusal-page tracking adds 176 B to the active hop union.
     // Full physical identity retains takeoff and destination: +24 B over the
     // former anchor-only crossing. It names both A1 approaches and A2 directions.
+    // Relocation rule: +8 B for the previous observed player tile (a packed
+    // `api::query::pack_fix`) and tick, so a walk ends when the server moves
+    // the player instead of stalling against a stale route.
     eprintln!(
         "prereq executor layout Traveller={} FollowRun={}",
         std::mem::size_of::<Traveller>(),
@@ -9302,8 +9403,9 @@ fn executor_state_size_pins() {
     // The walk-packet budget's +8 B reaches both through the active follow.
     // +8 B: the transport leg's loc wait counts server ticks (`TickCount`)
     // like every other follower clock, not polls.
-    assert_eq!(std::mem::size_of::<Traveller>(), 1120);
-    assert_eq!(std::mem::size_of::<FollowRun>(), 1080);
+    // +24 B: closed-leaf recovery and the active crossing-dialogue state.
+    assert_eq!(std::mem::size_of::<Traveller>(), 1152);
+    assert_eq!(std::mem::size_of::<FollowRun>(), 1112);
 }
 const BLOCKED_DISPLAY_TILE: WorldTile = WorldTile {
     x: 12,
@@ -9584,6 +9686,11 @@ fn follow_clips_and_reclips_walks_at_the_route_index_limit() {
         "an already queued hop is re-aimed inside the reduced limit"
     );
 
+    // Ten tiles at running speed take five ticks, which the player spends
+    // without a poll.
+    for _ in 0..4 {
+        bump_rebuild(&mut c, &mut snap);
+    }
     plant_player(&mut c, 0, 10);
     bump_rebuild(&mut c, &mut snap);
     assert!(traveller

@@ -411,18 +411,17 @@ pub(super) fn resource_arrived(
     target: WorldTile,
 ) -> bool {
     snapshot.is_some_and(|snapshot| {
-        snapshot.local_player().is_some_and(|player| match entity {
-            EntityId::Loc(id) => snapshot.walk_loc_arrived(
+        snapshot.local_player().is_some_and(|player| {
+            crate::reach_rules::arrived(
+                snapshot,
                 player.value.player.network,
                 target,
                 i32::from(RESOURCE_APPROACH_RADIUS),
-                id,
-            ),
-            _ => snapshot.walk_arrived(
-                player.value.player.network,
-                target,
-                i32::from(RESOURCE_APPROACH_RADIUS),
-            ),
+                match entity {
+                    EntityId::Loc(id) => Some(id),
+                    _ => None,
+                },
+            )
         })
     })
 }
@@ -487,6 +486,7 @@ impl SelectedTarget {
         Ok(needs_walk.then(|| {
             let restricted = safe_goals.is_some();
             crate::native::WalkRequest {
+                dialogue_prefer: None,
                 target: self.plan.tile,
                 candidate_goals: safe_goals.or_else(|| self.observation_goals.clone()),
                 loc_id: if restricted { None } else { loc_id },
@@ -2031,8 +2031,9 @@ pub(crate) mod tests {
         );
         let mut ledger = None;
         crate::quester::families::tests::with_tick(&snapshot, &mut ledger, 1, |tick| {
+            let rock = loc(1, tile);
             assert!(
-                crate::quester::families::reach::loc_arrived(&tick.cx, &loc(1, tile)),
+                crate::reach_rules::Target::loc(&rock).operable(tick.cx.snapshot()),
                 "quest loc arrival must use the same server position as native Walk"
             );
         });
@@ -2062,6 +2063,10 @@ pub(crate) mod tests {
             _existing: Option<&WalkGoals>,
         ) -> Result<Option<WalkGoals>, WalkGoalsError> {
             Err(WalkGoalsError::Empty)
+        }
+
+        fn crossing(&self) -> &dyn WalkDangerQuery {
+            self
         }
     }
 
@@ -2379,6 +2384,10 @@ pub(crate) mod tests {
             self.calls.set(self.calls.get() + 1);
             self.result.clone()
         }
+
+        fn crossing(&self) -> &dyn WalkDangerQuery {
+            self
+        }
     }
 
     fn safe_access_fixture(
@@ -2627,6 +2636,10 @@ pub(crate) mod tests {
             ) -> Result<Option<WalkGoals>, WalkGoalsError> {
                 Err(WalkGoalsError::Empty)
             }
+
+            fn crossing(&self) -> &dyn WalkDangerQuery {
+                self
+            }
         }
 
         for arrived in [false, true] {
@@ -2689,6 +2702,10 @@ pub(crate) mod tests {
             } else {
                 Ok(None)
             }
+        }
+
+        fn crossing(&self) -> &dyn WalkDangerQuery {
+            self
         }
     }
 

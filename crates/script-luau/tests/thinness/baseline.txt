@@ -6,7 +6,8 @@
 # LUAU-PROMO adds the 11 remaining NativeOp request conversions plus lent-frame route.result, bank.generation, and puzzle.board conversions to convert.rs.
 # L8a adds the gated extension-only registry wrapper without changing ordinary Luau source.
 # L8a adds typed conversions and bounded validation for the approved new Luau action calls.
+# Native wear forwards the selected item's ID and inventory slot.
 mean_binding_lines = 4
-convert_lines = 1711
+convert_lines = 1713
 prelude_lines = 791
 scenario_prelude_extra_lines = 57

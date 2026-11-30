@@ -344,7 +344,10 @@ pub(crate) fn with_tick_collision<R>(
 }
 
 // The world type, bank memory and same-tick observation updates use one builder.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit fixture inputs share one builder for same-tick world observations."
+)]
 fn with_tick_output_reach<R>(
     snapshot: &GameSnapshot,
     reach: Option<&api::query::ReachQueryView>,
@@ -408,6 +411,33 @@ pub(crate) fn with_tick_output_nav<R>(
     )
 }
 
+/// One tick with no selected game-data dependency, for unit tests that do not
+/// consult `api::game_data` and must run in clones without staged game data.
+pub(crate) fn with_tick_without_selected<R>(
+    snapshot: &GameSnapshot,
+    ledger: &mut Option<Box<ledger::Ledger>>,
+    tick: u64,
+    f: impl FnOnce(&mut NativeTick<'_>) -> R,
+) -> R {
+    with_tick_output_reach_selected(
+        TickReachInputs {
+            snapshot,
+            reach: None,
+            world_members: Truth::Unknown,
+            next_snapshot: snapshot,
+            collision: None,
+            nav: None,
+            selected: None,
+        },
+        ledger,
+        tick,
+        &mut Output,
+        None,
+        None,
+        |native, _, _| f(native),
+    )
+}
+
 struct TickReachInputs<'snapshot, 'reach, 'next_snapshot, 'collision, 'nav> {
     snapshot: &'snapshot GameSnapshot,
     reach: Option<&'reach api::query::ReachQueryView>,
@@ -458,8 +488,10 @@ fn with_tick_output_reach_selected<R>(
         actions: &mut actions,
         cx: crate::native::ActionContext {
             stage_cross: None,
+            stage_progress: None,
             protected_items: None,
             bank_preferences: Default::default(),
+            quester_npc_scope: Default::default(),
             walk_prereq: Default::default(),
             condition: None,
             poison_unknown_pulse: u8::MAX,
@@ -480,6 +512,7 @@ fn with_tick_output_reach_selected<R>(
             eligible_ticks: tick,
             wall_now: Instant::now(),
             ledger,
+            run_policy: &mut None,
             pending_note_progress: None,
             budget: &mut budget,
             eligible: true,
@@ -653,6 +686,8 @@ fn with_tick_retained_reach_output<R>(
         actions: &mut actions,
         cx: crate::native::ActionContext {
             stage_cross: None,
+            stage_progress: None,
+            quester_npc_scope: Default::default(),
             walk_prereq: Default::default(),
             protected_items: None,
             bank_preferences: Default::default(),
@@ -672,6 +707,7 @@ fn with_tick_retained_reach_output<R>(
             eligible_ticks: tick,
             wall_now: Instant::now(),
             ledger,
+            run_policy: &mut None,
             pending_note_progress: None,
             budget,
             eligible: true,
@@ -1457,6 +1493,45 @@ fn quest_walk_user_input_and_cancelled_stop_without_retry() {
 }
 
 #[test]
+fn quest_walk_relocated_receipt_ends_the_step_without_a_retry_or_a_blocked_stop() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let relocation = Arc::new(crate::native::WalkRelocation {
+        from: tile(3190, 3200),
+        at: tile(2772, 2794),
+    });
+    let plan = walk_retry_plan(tile(3200, 3200));
+    let snapshot = ready();
+    let mut ledger = None;
+    let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+        with_step(tick, |cx| plan.begin(cx).unwrap())
+    });
+    let first_request = latest_walk_request(&ledger).0;
+    assert_eq!(
+        post_walk_receipt(
+            &mut ledger,
+            2,
+            WalkEnd::Relocated(Arc::clone(&relocation)),
+            None
+        ),
+        first_request
+    );
+    let result = with_tick(&snapshot, &mut ledger, 2, |tick| {
+        with_step(tick, |cx| run.poll(cx))
+    });
+    assert!(
+        matches!(result, Poll::Ready(Err(ActionError::Relocated(found))) if found == relocation),
+        "the step ends with the typed relocation, not NoPath or Blocked"
+    );
+    assert_eq!(
+        walk_request_count(&ledger),
+        1,
+        "no fresh plan toward the old goal"
+    );
+}
+
+#[test]
 fn quest_walk_missing_quest_evidence_waits_one_observed_tick_without_retry() {
     if !api::test_support::game_data_available() {
         return;
@@ -1798,6 +1873,22 @@ pub(crate) fn wall_door_reach_view() -> api::query::ReachQueryView {
         canlight: Vec::new(),
     }
 }
+
+/// The open 3x3 scene under [`wall_door_reach_view`]: with it posted, the
+/// reach capability reads a door it has no wall model for through that flood's
+/// tile arrival, not through the straight line it falls back to without a
+/// scene.
+pub(crate) fn wall_door_scene() -> api::snapshot::SceneView {
+    api::snapshot::SceneView {
+        available: true,
+        base_x: 4,
+        base_z: 4,
+        level: 0,
+        width: 3,
+        height: 3,
+        collision_flags: vec![0; 9],
+    }
+}
 fn reach_args(kind: reach::ReachKind, wait: bool) -> reach::ReachArgs {
     reach::ReachArgs {
         kind,
@@ -1807,6 +1898,7 @@ fn reach_args(kind: reach::ReachKind, wait: bool) -> reach::ReachArgs {
         wait_if_missing: wait,
         target_tile: None,
         reachable_only: false,
+        approach: Default::default(),
     }
 }
 fn egg(wait: bool) -> reach::ReachArgs {
@@ -1891,6 +1983,7 @@ fn reach_held_transports_exact_item_identity() {
         } if name == "IOU" && action == "Read"
     ));
 }
+
 #[test]
 fn missing_drop_waits_without_clicking_then_takes_a_spawn() {
     if !api::test_support::game_data_available() {
@@ -2466,7 +2559,7 @@ fn door_fallback_walks_on_the_tick_the_opened_door_is_observed() {
     leaf.tile = tile(6, 6);
     leaf.distance = 1;
     leaf.layer = LocLayer::Wall;
-    s.seed_locs(vec![wheel.clone(), leaf]);
+    s.seed_locs(vec![wheel, leaf]);
     assert!(with_tick_reach(&s, &reach, &mut ledger, 4, |t| t
         .actions
         .poll(&handle, &mut t.cx))
@@ -2531,10 +2624,17 @@ fn door_recovery_opens_after_network_arrival_while_render_trails() {
             .actions
             .poll(&handle, &mut t.cx))
         .is_pending());
-        assert!(matches!(
-            &ledger.as_ref().unwrap().outbox.last().unwrap().effect,
-            HostEffect::Walk(request) if request.target == door.tile && request.radius == 1
-        ));
+        // The reach capability operates the door from the network tile (5, 5)
+        // beside it, so the recovery opens it with no walk first.
+        assert!(
+            !ledger
+                .as_ref()
+                .unwrap()
+                .outbox
+                .iter()
+                .any(|entry| matches!(&entry.effect, HostEffect::Walk(_))),
+            "rendered x={rendered_x}: no walk to a door already operable"
+        );
         let result = with_tick_reach(&s, &reach, &mut ledger, 3, |t| {
             t.actions.poll(&handle, &mut t.cx)
         });
@@ -2589,6 +2689,7 @@ fn talk_and_interact_near_checks_use_network_position() {
     let plan = InteractPlan {
         kind: egg(true).kind,
         op: Arc::from("Take"),
+        modal_root: None,
         tile: Some(target),
         radius: 2,
         wait_if_missing: true,
@@ -2599,6 +2700,7 @@ fn talk_and_interact_near_checks_use_network_position() {
         until: None,
         target_tile: None,
         reachable_only: false,
+        approach: Default::default(),
         wait_until: None,
     };
     let mut run = with_tick(&snapshot, &mut ledger, 1, |t| {
@@ -2626,6 +2728,7 @@ fn non_straight_wall_door_route_end_before_arrival_does_not_open_the_door() {
     }
     let mut s = ready();
     s.seed_local_player(local_player(tile(5, 5)));
+    s.seed_scene(wall_door_scene());
     let mut wheel = loc(2644, "Spinning wheel", "Spin");
     wheel.tile = tile(8, 5);
     let mut door = loc(1530, "Door", "Open");
@@ -2724,6 +2827,7 @@ fn reach_wait_walk_preserves_typed_needs_evidence() {
     }
     let mut s = ready();
     s.seed_local_player(local_player(tile(5, 5)));
+    s.seed_scene(wall_door_scene());
     let mut wheel = loc(2644, "Spinning wheel", "Spin");
     wheel.tile = tile(8, 5);
     let mut door = loc(1530, "Door", "Open");
@@ -3397,6 +3501,7 @@ fn interact_false_is_failure_not_success() {
         until_progress: None,
         target_tile: None,
         reachable_only: false,
+        approach: Default::default(),
         round_pick: None,
         retargets_left: reach::RETARGET_LIMIT,
         round_before: None,
@@ -3420,6 +3525,7 @@ fn interact_spawn_wait_is_bounded_independently_of_the_click_deadline() {
     let plan = InteractPlan {
         kind: egg(true).kind,
         op: Arc::from("Take"),
+        modal_root: None,
         tile: None,
         radius: 2,
         wait_if_missing: true,
@@ -3430,6 +3536,7 @@ fn interact_spawn_wait_is_bounded_independently_of_the_click_deadline() {
         until: None,
         target_tile: None,
         reachable_only: false,
+        approach: Default::default(),
         wait_until: None,
     };
     let mut run = with_tick(&s, &mut ledger, 1, |t| {
@@ -3455,6 +3562,7 @@ fn missing_spawn_recovers_when_the_observed_stack_respawns() {
     let plan = InteractPlan {
         kind: egg(true).kind,
         op: Arc::from("Take"),
+        modal_root: None,
         tile: None,
         radius: 2,
         wait_if_missing: true,
@@ -3465,6 +3573,7 @@ fn missing_spawn_recovers_when_the_observed_stack_respawns() {
         until: None,
         target_tile: None,
         reachable_only: false,
+        approach: Default::default(),
         wait_until: None,
     };
     let mut run = with_tick(&s, &mut ledger, 1, |t| {
@@ -3922,7 +4031,7 @@ fn buy_and_make_approach_from_the_network_tile() {
                 test_args::<s2::BuyArgs>(serde_json::json!({
                     "shop": {
                         "npc": "generalshopkeeper1",
-                        "anchor": anchor.clone()
+                        "anchor": anchor
                     },
                     "obj": "rope",
                     "qty": 1
@@ -5653,7 +5762,7 @@ fn use_on_until_continues_objbox_before_the_next_attempt() {
             ..shears.clone()
         };
         let mut snapshot = ready();
-        snapshot.seed_inventory(vec![shears.clone(), wool], 28);
+        snapshot.seed_inventory(vec![shears, wool], 28);
         snapshot.seed_chat_modal(2100, vec!["You get some wool.".into()]);
         snapshot.seed_chat_options(vec![], 2105);
         let plan = compile_use_on(
@@ -6959,6 +7068,19 @@ pub(crate) fn seed_dialogue_combat(snapshot: &mut GameSnapshot, in_combat: bool)
 }
 
 pub(crate) fn seed_dialogue_attacker(snapshot: &mut GameSnapshot, kind: api::snapshot::ActorKind) {
+    seed_dialogue_attacker_playing(snapshot, kind, -1, 1);
+}
+
+/// Like `seed_dialogue_attacker`, with the actor playing animation `animation`
+/// (-1 for none) at `distance` tiles from the player: an attack plays its
+/// attack animation in the cycle of its hit, and an actor that only faces the
+/// player plays none.
+pub(crate) fn seed_dialogue_attacker_playing(
+    snapshot: &mut GameSnapshot,
+    kind: api::snapshot::ActorKind,
+    animation: i32,
+    distance: i32,
+) {
     let target = api::snapshot::ActorTargetView {
         kind: api::snapshot::ActorKind::Player,
         index: 0,
@@ -6969,9 +7091,9 @@ pub(crate) fn seed_dialogue_attacker(snapshot: &mut GameSnapshot, kind: api::sna
             r#type: None,
             name: Some("Attacker".into()),
             actions: Vec::new(),
-            tile: tile(3254, 3401),
-            distance: 1,
-            animation: -1,
+            tile: tile(3253 + distance, 3401),
+            distance,
+            animation,
             animation_frame: 0,
             pose_animation: -1,
             orientation: 0,
@@ -6994,9 +7116,11 @@ pub(crate) fn seed_dialogue_attacker(snapshot: &mut GameSnapshot, kind: api::sna
             yaw: 0,
         }]),
         api::snapshot::ActorKind::Player => {
-            let mut attacker = local_player(tile(3254, 3401)).player;
+            let mut attacker = local_player(tile(3253 + distance, 3401)).player;
+            attacker.actor.distance = distance;
             attacker.index = 42;
             attacker.actor.target = Some(target);
+            attacker.actor.animation = animation;
             attacker.actor.in_combat = true;
             snapshot.seed_players(vec![attacker]);
         }
@@ -7382,6 +7506,8 @@ fn dialogue_open_clock_starts_after_approaching_the_npc() {
     let mut snapshot = ready();
     snapshot.seed_local_player(local_player(tile(3184, 3273)));
     snapshot.seed_chat_modal(-1, vec![]);
+    // The player starts five tiles west of Fred.
+    snapshot.seed_local_player(local_player(tile(3184, 3273)));
     let npc = api::snapshot::NpcView {
         index: 7,
         r#type: Some(758),
@@ -7431,6 +7557,8 @@ fn dialogue_open_clock_starts_after_approaching_the_npc() {
             )
             .unwrap()
     });
+    // The walk ends beside Fred.
+    snapshot.seed_local_player(local_player(tile(3188, 3273)));
     snapshot.seed_npcs(vec![api::snapshot::NpcView { distance: 1, ..npc }]);
     snapshot.seed_local_player(local_player(tile(3188, 3273)));
     with_tick(&snapshot, &mut ledger, 32, |t| {
@@ -7537,6 +7665,7 @@ fn dialogue_adjacent_click_first_frame_of_the_page_tick_is_not_a_timeout() {
     let mut snapshot = ready();
     snapshot.seed_local_player(local_player(tile(3188, 3273)));
     snapshot.seed_chat_modal(-1, vec![]);
+    snapshot.seed_local_player(local_player(tile(3189, 3272)));
     snapshot.seed_npcs(vec![fred_npc(1, tile(3189, 3273))]);
     let mut ledger = None;
     let handle = with_tick(&snapshot, &mut ledger, 32, |t| {
@@ -7593,6 +7722,7 @@ fn dialogue_adjacent_click_deadline_counts_from_the_engine_read_tick() {
     let mut snapshot = ready();
     snapshot.seed_local_player(local_player(tile(3188, 3273)));
     snapshot.seed_chat_modal(-1, vec![]);
+    snapshot.seed_local_player(local_player(tile(3189, 3272)));
     snapshot.seed_npcs(vec![fred_npc(1, tile(3189, 3273))]);
     let mut ledger = None;
     let handle = with_tick(&snapshot, &mut ledger, 32, |t| {
@@ -7618,6 +7748,118 @@ fn dialogue_adjacent_click_deadline_counts_from_the_engine_read_tick() {
         Poll::Ready(Err(ActionError::Failed(reason)))
             if reason.as_ref() == "expected dialogue did not open"
     ));
+}
+
+/// The Talk-to click goes out when the NPC is operable from where the player
+/// stands: beside its rectangle, never two tiles off, on a diagonal or under it
+/// (`Target::ready`, `reachedEntity`: `GameMap.ts:428-430`). The server would path
+/// a player after an earlier click (`Player.ts:1054-1083`), but it gives no
+/// distance at which that is safe, so the bot does not choose one.
+#[test]
+fn dialogue_clicks_only_from_beside_the_npc() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let npc = tile(3189, 3273);
+    for (player, clicks) in [
+        (tile(3191, 3273), false),
+        (tile(3190, 3274), false),
+        (npc, false),
+        (tile(3190, 3273), true),
+        (tile(3188, 3273), true),
+        (tile(3189, 3274), true),
+    ] {
+        let mut snapshot = ready();
+        snapshot.seed_chat_modal(-1, vec![]);
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![fred_npc(1, npc)]);
+        let mut ledger = None;
+        let _handle = with_tick(&snapshot, &mut ledger, 1, |t| {
+            let handle = t
+                .actions
+                .begin::<dialogue::Dialogue>(fred_args(), &mut t.cx)
+                .unwrap();
+            assert!(t.actions.poll(&handle, &mut t.cx).is_pending());
+            handle
+        });
+        let clicked = ledger.as_ref().unwrap().outbox.iter().any(|entry| {
+            matches!(
+                entry.effect,
+                HostEffect::Interaction(InteractReq::Npc { .. })
+            )
+        });
+        assert_eq!(clicked, clicks, "from {player:?} beside {npc:?}");
+    }
+}
+
+/// From under the NPC and from its diagonal, a walk to the NPC's tile at radius
+/// one has already arrived, but the NPC is not operable there
+/// (`reachedEntity`: beside its rectangle only). The dialogue walks to the
+/// stand beside it that the reach capability names, at radius 0, so the walk
+/// ends where the NPC is ready; on that tile the Talk-to goes out.
+#[test]
+fn dialogue_walk_ends_beside_the_npc_and_then_clicks() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let npc = tile(3189, 3273);
+    let world = |player: WorldTile| {
+        let mut snapshot = ready();
+        snapshot.seed_chat_modal(-1, vec![]);
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![fred_npc(1, npc)]);
+        snapshot.seed_scene(api::snapshot::SceneView {
+            available: true,
+            base_x: npc.x - 5,
+            base_z: npc.z - 5,
+            level: 0,
+            width: 11,
+            height: 11,
+            collision_flags: vec![0; 121],
+        });
+        let reach = scene_reach(&snapshot);
+        (snapshot, reach)
+    };
+    let clicked = |ledger: &Option<Box<ledger::Ledger>>| {
+        ledger.as_ref().unwrap().outbox.iter().any(|entry| {
+            matches!(
+                entry.effect,
+                HostEffect::Interaction(InteractReq::Npc { .. })
+            )
+        })
+    };
+    for start in [npc, tile(3190, 3274)] {
+        let (snapshot, reach) = world(start);
+        let mut ledger = None;
+        let handle = with_tick_reach(&snapshot, &reach, &mut ledger, 1, |t| {
+            let handle = t
+                .actions
+                .begin::<dialogue::Dialogue>(fred_args(), &mut t.cx)
+                .unwrap();
+            assert!(t.actions.poll(&handle, &mut t.cx).is_pending());
+            handle
+        });
+        assert!(!clicked(&ledger), "no Talk-to from {start:?}");
+        let HostEffect::Walk(request) = last_route_effect(&ledger) else {
+            panic!("from {start:?} the dialogue walks first");
+        };
+        assert_eq!(request.radius, 0, "from {start:?}: an exact stand");
+        let stand = request.target;
+        assert_ne!(stand, start, "from {start:?} the walk is not already over");
+        let (snapshot, reach) = world(stand);
+        let poll = with_tick_reach(&snapshot, &reach, &mut ledger, 2, |t| {
+            assert!(
+                crate::reach_rules::Target::npc(&fred_npc(1, npc)).ready(
+                    t.cx.snapshot(),
+                    crate::reach_rules::Serve::Stand { reachable: true }
+                ),
+                "the walk from {start:?} ends on {stand:?}, where the NPC is operable"
+            );
+            t.actions.poll(&handle, &mut t.cx)
+        });
+        assert!(poll.is_pending());
+        assert!(clicked(&ledger), "the Talk-to goes out from {stand:?}");
+    }
 }
 
 /// The NPC is two tiles away across a wall, so the live flood cannot reach it
@@ -7948,8 +8190,6 @@ fn dialogue_nearby_blocked_npc_keeps_approaching_until_clipping_allows_talk() {
         }]);
         // The posted flood covers both actors; the closed barrier leaves the
         // NPC without a wall-valid adjacent dequeue rank.
-        let mut reachable = vec![0];
-        reachable[0] = 1 << 7;
         let mut exact_rank = vec![u16::MAX; 9];
         exact_rank[7] = 0;
         let blocked = api::query::ReachQueryView {
@@ -7960,10 +8200,10 @@ fn dialogue_nearby_blocked_npc_keeps_approaching_until_clipping_allows_talk() {
             width: 3,
             height: 3,
             walkable: vec![0x1ff],
-            reachable,
-            reachable_adj: vec![0],
+            reachable: vec![1 << 7],
+            reachable_adj: vec![1 << 7],
+            adjacent_rank: exact_rank.clone(),
             exact_rank,
-            adjacent_rank: vec![u16::MAX; 9],
             step: vec![0; 9],
             canlight: vec![],
         };
@@ -8023,10 +8263,20 @@ fn dialogue_nearby_blocked_npc_keeps_approaching_until_clipping_allows_talk() {
             }),
             "do not cancel the door approach and talk while clipping remains blocked"
         );
+        // The barrier opens and the walk brings the player beside the NPC: the
+        // flood now starts on the tile east of it and the NPC is operable from
+        // there.
+        let mut player = snapshot.local_player().unwrap().clone();
+        player.player.actor.tile = tile(3187, 3273);
+        player.player.network = tile(3187, 3273);
+        snapshot.seed_local_player(player);
         let mut opened = blocked;
-        opened.reachable[0] |= 1 << 1;
-        opened.reachable_adj[0] = 1 << 1;
-        opened.exact_rank[1] = 0;
+        opened.reachable[0] = (1 << 4) | (1 << 1);
+        opened.reachable_adj[0] = (1 << 4) | (1 << 1);
+        opened.exact_rank = vec![u16::MAX; 9];
+        opened.exact_rank[4] = 0;
+        opened.exact_rank[1] = 1;
+        opened.adjacent_rank = opened.exact_rank.clone();
         opened.adjacent_rank[1] = 0;
         assert!(with_tick_reach(&snapshot, &opened, &mut ledger, 5, |tick| {
             with_step(tick, |cx| run.poll(cx))
@@ -8059,6 +8309,7 @@ fn walk_protection_warning_is_status_not_a_terminal_or_rewalk() {
         options: crate::native::WalkOptions::default(),
         cross: Arc::<[Arc<str>]>::from(Vec::new()),
         protect: true,
+        dialogue_prefer: None,
     };
     let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
         with_step(tick, |cx| plan.begin(cx).unwrap())
@@ -8330,6 +8581,7 @@ fn use_on_walk_user_input_blocks_before_interaction() {
         anchored_stand_arrived: false,
         default_dialogue: true,
         dialogue_options: None,
+        cast: None,
         dialogue: None,
         dialogue_started: None,
         dialogue_completed: false,
@@ -8343,6 +8595,8 @@ fn use_on_walk_user_input_blocks_before_interaction() {
         anchor_walk: false,
         retargets_left: reach::RETARGET_LIMIT,
         dispatched: None,
+        approach: Default::default(),
+        approach_dispatched: false,
     };
     assert!(with_tick(&snapshot, &mut ledger, 1, |tick| {
         with_step(tick, |cx| run.poll(cx))
@@ -8413,6 +8667,27 @@ fn path_walk_radius_omitted_is_one_and_explicit_zero_is_the_exact_tile() {
 }
 
 #[test]
+fn path_walk_dialogue_prefer_accepts_only_preference_fragments() {
+    let parse = |dialogue: serde_json::Value| {
+        let args = serde_json::json!({
+            "tile": [3224, 3200, 0],
+            "source": "crossing dialogue preference test",
+            "dialogue": dialogue,
+        });
+        super::parse_walk_plan(test_args::<WalkArgs>(args))
+    };
+    let plan = parse(serde_json::json!({"prefer": ["Saradomin"]})).unwrap();
+    assert_eq!(
+        plan.dialogue_prefer
+            .as_deref()
+            .map(|fragments| fragments.iter().map(AsRef::as_ref).collect::<Vec<_>>()),
+        Some(vec!["Saradomin"]),
+    );
+    assert!(parse(serde_json::json!({"prefer": [" "]})).is_err());
+    assert!(parse(serde_json::json!({"choose": 1})).is_err());
+    assert!(parse(serde_json::json!({"strict": true})).is_err());
+}
+#[test]
 fn path_walk_crossing_and_protection_are_independent() {
     if !api::test_support::game_data_available() {
         return;
@@ -8468,12 +8743,14 @@ fn talk_expected_combat_only_hands_off_to_the_authored_opponent() {
                 true,
                 true,
             ),
+            // The player's target (43) left the scene, as the form that just
+            // died does, and the expected opponent attacks: it hands over.
             (
                 api::snapshot::ActorKind::Npc,
                 43,
                 Some(expected.id as usize),
                 true,
-                false,
+                true,
             ),
             (
                 api::snapshot::ActorKind::Player,
@@ -8560,7 +8837,7 @@ fn talk_expected_combat_only_hands_off_to_the_authored_opponent() {
                 };
                 assert!(matches!(
                     outcome.receipt.as_ref().unwrap().as_any().downcast_ref::<TalkReceipt>(),
-                    Some(TalkReceipt::HandedToCombat { npc_type, npc_index: 42 })
+                    Some(TalkReceipt::HandedToCombat { npc_type })
                         if *npc_type == expected.id
                 ));
             } else {
@@ -8588,6 +8865,248 @@ fn talk_expected_combat_rejects_unknown_npc_config() {
         assert!(
             matches!(result, Err(CompileError { code, .. }) if code.as_ref() == "unresolved-npc")
         );
+    });
+}
+
+#[path = "cast_tests.rs"]
+mod cast_tests;
+/// One NPC row for the expected-combat tests: `index`, config `r#type`, and
+/// whether it targets the local player (index 0).
+fn expected_combat_npc(
+    index: usize,
+    r#type: Option<usize>,
+    attacking_local: bool,
+) -> api::snapshot::NpcView {
+    expected_combat_npc_at(index, r#type, attacking_local, 1, -1)
+}
+
+/// `expected_combat_npc` at `distance` tiles from the player, playing
+/// `animation` (-1: none).
+fn expected_combat_npc_at(
+    index: usize,
+    r#type: Option<usize>,
+    attacking_local: bool,
+    distance: i32,
+    animation: i32,
+) -> api::snapshot::NpcView {
+    api::snapshot::NpcView {
+        index,
+        r#type,
+        name: None,
+        actions: vec![],
+        tile: tile(3270 + distance, 3029),
+        distance,
+        animation,
+        animation_frame: 0,
+        pose_animation: -1,
+        orientation: 0,
+        target_orientation: 0,
+        overhead_text: None,
+        spot_animation: -1,
+        spot_animation_stamp: 0,
+        health: 40,
+        total_health: 40,
+        face_entity: -1,
+        target: attacking_local.then_some(api::snapshot::ActorTargetView {
+            kind: api::snapshot::ActorKind::Player,
+            index: 0,
+        }),
+        moving: false,
+        running: false,
+        in_combat: false,
+        level: 40,
+        size: 1,
+        network: tile(3270 + distance, 3029),
+        x: 0,
+        z: 0,
+        yaw: 0,
+    }
+}
+
+/// What the talk step does when the chat closes in an expected-combat case.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Handoff {
+    /// The step hands over to the combat step (`HandedToCombat`).
+    HandsOver,
+    /// The dialogue stops with `CombatInterrupted`.
+    Interrupted,
+    /// Nothing attacks: the dialogue goes on.
+    NotInterrupted,
+}
+
+/// The player's target, the NPC rows in the scene, the expected outcome and
+/// why.
+type HandoffCase = (
+    Option<usize>,
+    Vec<api::snapshot::NpcView>,
+    Handoff,
+    &'static str,
+);
+
+#[test]
+fn talk_expected_combat_matches_the_opponent_that_attacks_before_the_player_retaliates() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|compile| {
+        let expected = compile
+            .selected
+            .npc_by_config("desertminingcaptain")
+            .unwrap();
+        let other = compile.selected.npc_by_config("rowdymineguard").unwrap();
+        let (expected_type, other_type) = (expected.id as usize, other.id as usize);
+        // The player's target, the NPC rows in the scene, and whether the
+        // handoff to the expected opponent succeeds. The chat closes
+        // in the cycle that the opponent attacks: the player's target is the
+        // dead form (gone from the scene, or still there), the talk partner, or
+        // nothing yet.
+        let cases: [HandoffCase; 11] = [
+            (
+                None,
+                vec![expected_combat_npc(42, Some(expected_type), true)],
+                Handoff::HandsOver,
+                "no target yet",
+            ),
+            (
+                Some(7),
+                vec![expected_combat_npc(42, Some(expected_type), true)],
+                Handoff::HandsOver,
+                "the dead form is gone from the scene",
+            ),
+            (
+                Some(7),
+                vec![
+                    expected_combat_npc(7, Some(other_type), false),
+                    expected_combat_npc(42, Some(expected_type), true),
+                ],
+                Handoff::HandsOver,
+                "the dead form is still shown and no longer attacks",
+            ),
+            (
+                Some(7),
+                vec![
+                    expected_combat_npc(7, Some(other_type), true),
+                    expected_combat_npc(42, Some(expected_type), true),
+                ],
+                Handoff::HandsOver,
+                "the player still faces the talk partner, which faces it back, and the expected guard attacks",
+            ),
+            (
+                Some(42),
+                vec![expected_combat_npc(42, Some(expected_type), false)],
+                Handoff::Interrupted,
+                "the expected NPC does not target the player",
+            ),
+            (
+                Some(42),
+                vec![expected_combat_npc(42, Some(other_type), true)],
+                Handoff::Interrupted,
+                "an NPC of another type attacks",
+            ),
+            (
+                Some(42),
+                vec![],
+                Handoff::NotInterrupted,
+                "the player's target left the scene and nothing attacks: its face entity is stale",
+            ),
+            // Two NPCs of the expected type face the player. The handoff
+            // names the attack, not the facing: a same-type bystander that
+            // only faces the player from afar is not the opponent.
+            (
+                Some(43),
+                vec![
+                    expected_combat_npc_at(42, Some(expected_type), true, 3, -1),
+                    expected_combat_npc_at(43, Some(expected_type), true, 3, 390),
+                ],
+                Handoff::HandsOver,
+                "two guards face the player and the one that the player faces animates",
+            ),
+            (
+                None,
+                vec![
+                    expected_combat_npc_at(42, Some(expected_type), true, 3, -1),
+                    expected_combat_npc_at(43, Some(expected_type), true, 3, 390),
+                ],
+                Handoff::HandsOver,
+                "two guards face the player and the other one animates",
+            ),
+            (
+                Some(42),
+                vec![
+                    expected_combat_npc_at(42, Some(expected_type), true, 3, -1),
+                    expected_combat_npc_at(7, Some(other_type), true, 3, 390),
+                ],
+                Handoff::Interrupted,
+                "a bystander of the expected type faces the player and a different NPC attacks",
+            ),
+            (
+                None,
+                vec![
+                    expected_combat_npc_at(42, Some(expected_type), true, 3, -1),
+                    expected_combat_npc_at(7, Some(other_type), true, 1, -1),
+                ],
+                Handoff::Interrupted,
+                "a bystander of the expected type faces the player from afar and another type stands beside it",
+            ),
+        ];
+        for (target_index, npcs, expectation, why) in cases {
+            let plan = compile_talk(
+                test_args::<TalkArgs>(serde_json::json!({
+                    "npc":"desertminingcaptain",
+                    "expect_combat":{"npc":"desertminingcaptain"}
+                })),
+                compile,
+            )
+            .unwrap();
+            let mut snapshot = ready();
+            snapshot.seed_chat_modal(4882, vec!["The skeleton collapses.".into()]);
+            let mut player = local_player(tile(3270, 3029));
+            snapshot.seed_local_player(player.clone());
+            let mut ledger = None;
+            let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+                with_step(tick, |cx| plan.begin(cx).unwrap())
+            });
+            assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+                with_step(tick, |cx| run.poll(cx))
+            })
+            .is_pending());
+            snapshot.seed_chat_modal(-1, vec![]);
+            player.player.actor.in_combat = true;
+            player.player.actor.target = target_index.map(|index| api::snapshot::ActorTargetView {
+                kind: api::snapshot::ActorKind::Npc,
+                index,
+            });
+            snapshot.seed_local_player(player);
+            snapshot.seed_npcs(npcs);
+            let result = with_tick(&snapshot, &mut ledger, 3, |tick| {
+                with_step(tick, |cx| run.poll(cx))
+            });
+            if expectation == Handoff::NotInterrupted {
+                // A face entity that names an actor that is gone from the
+                // scene is no attacker: the chat is closed by content.
+                assert!(
+                    result.is_pending(),
+                    "{why}: the dialogue is not interrupted"
+                );
+            } else if expectation == Handoff::HandsOver {
+                let Poll::Ready(Ok(outcome)) = result else {
+                    panic!("{why}: expected the combat handoff");
+                };
+                assert!(
+                    matches!(
+                        outcome.receipt.as_ref().unwrap().as_any().downcast_ref::<TalkReceipt>(),
+                        Some(TalkReceipt::HandedToCombat { npc_type })
+                            if *npc_type == expected.id
+                    ),
+                    "{why}"
+                );
+            } else {
+                assert!(
+                    matches!(result, Poll::Ready(Err(ActionError::CombatInterrupted))),
+                    "{why}: expected a combat interruption"
+                );
+            }
+        }
     });
 }
 
@@ -8775,7 +9294,9 @@ fn exclusive_loadout_removes_extra_then_equips_held_item_without_banking() {
             })
             .is_pending());
         }
-        assert!(matches!(emitted(&ledger), InteractReq::Wear { name } if name == "Desert boots"));
+        assert!(
+            matches!(emitted(&ledger), InteractReq::Wear { name, .. } if name == "Desert boots")
+        );
         let mut worn_boots = boots;
         worn_boots.container = ItemContainer::Equipment;
         worn_boots.slot = 10;
@@ -8830,7 +9351,9 @@ fn exclusive_loadout_resumes_partial_outfit_without_stripping_correct_items() {
             })
             .is_pending());
         }
-        assert!(matches!(emitted(&ledger), InteractReq::Wear { name } if name == "Desert boots"));
+        assert!(
+            matches!(emitted(&ledger), InteractReq::Wear { name, .. } if name == "Desert boots")
+        );
         boots.container = ItemContainer::Equipment;
         boots.slot = 10;
         snapshot.seed_equipment(vec![shirt, boots]);
@@ -9329,7 +9852,7 @@ fn anchored_use_on_wall_walk_uses_network_side_then_falls_back_once() {
         wall.angle = 2;
         wall.distance = 3;
         snapshot.seed_local_player(local_player_with_network(rendered, network));
-        snapshot.seed_locs(vec![wall.clone()]);
+        snapshot.seed_locs(vec![wall]);
         let plan = compile_use_on(
             test_args::<UseOnArgs>(serde_json::json!({
                 "item": "grain",
@@ -9385,7 +9908,7 @@ fn anchored_use_on_wall_walk_uses_network_side_then_falls_back_once() {
         assert!(
             !ledger.as_ref().unwrap().outbox.iter().any(|entry| {
                 matches!(&entry.effect, HostEffect::Walk(request)
-                    if request.target == wall_tile && request.radius == 1)
+                    if request.target == wall_tile && request.radius == 0)
             }),
             "the retry remains pending after the route receipt uses the last transition"
         );
@@ -9399,7 +9922,7 @@ fn anchored_use_on_wall_walk_uses_network_side_then_falls_back_once() {
         assert!(
             !ledger.as_ref().unwrap().outbox.iter().any(|entry| {
                 matches!(&entry.effect, HostEffect::Walk(request)
-                    if request.target == wall_tile && request.radius == 1)
+                    if request.target == wall_tile && request.radius == 0)
             }),
             "a budget-exhausted retry start remains queued"
         );
@@ -9411,7 +9934,7 @@ fn anchored_use_on_wall_walk_uses_network_side_then_falls_back_once() {
             ledger.as_ref().unwrap().outbox.last().map(|entry| &entry.effect),
             Some(HostEffect::Walk(request))
                 if request.target == wall_tile
-                    && request.radius == 1
+                    && request.radius == 0
                     && request.loc_id.is_none()
         ));
         let fallback_request_id = ledger
@@ -9444,7 +9967,7 @@ fn anchored_use_on_wall_walk_uses_network_side_then_falls_back_once() {
         assert!(matches!(
             ledger.as_ref().unwrap().outbox.last().map(|entry| &entry.effect),
             Some(HostEffect::Walk(request))
-                if request.target == wall_tile && request.radius == 1
+                if request.target == wall_tile && request.radius == 0
         ));
         let final_request_id = ledger
             .as_ref()
@@ -9552,7 +10075,7 @@ fn anchored_interact_wall_walk_preserves_no_path_detail_at_deadline_after_one_fa
         assert!(
             !ledger.as_ref().unwrap().outbox.iter().any(|entry| {
                 matches!(&entry.effect, HostEffect::Walk(request)
-                    if request.target == wall_tile && request.radius == 1)
+                    if request.target == wall_tile && request.radius == 0)
             }),
             "the retry remains pending after the route receipt uses the last transition"
         );
@@ -9566,7 +10089,7 @@ fn anchored_interact_wall_walk_preserves_no_path_detail_at_deadline_after_one_fa
         assert!(
             !ledger.as_ref().unwrap().outbox.iter().any(|entry| {
                 matches!(&entry.effect, HostEffect::Walk(request)
-                    if request.target == wall_tile && request.radius == 1)
+                    if request.target == wall_tile && request.radius == 0)
             }),
             "a budget-exhausted retry start remains queued"
         );
@@ -9578,7 +10101,7 @@ fn anchored_interact_wall_walk_preserves_no_path_detail_at_deadline_after_one_fa
             ledger.as_ref().unwrap().outbox.last().map(|entry| &entry.effect),
             Some(HostEffect::Walk(request))
                 if request.target == wall_tile
-                    && request.radius == 1
+                    && request.radius == 0
                     && request.loc_id.is_none()
         ));
         let fallback_request_id = ledger
@@ -9611,7 +10134,7 @@ fn anchored_interact_wall_walk_preserves_no_path_detail_at_deadline_after_one_fa
         assert!(matches!(
             ledger.as_ref().unwrap().outbox.last().map(|entry| &entry.effect),
             Some(HostEffect::Walk(request))
-                if request.target == wall_tile && request.radius == 1
+                if request.target == wall_tile && request.radius == 0
         ));
         let final_request_id = ledger
             .as_ref()
@@ -10204,7 +10727,7 @@ fn anchored_interact_wall_retries_typed_incomplete_route() {
         assert!(matches!(
             ledger.as_ref().unwrap().outbox.last().map(|entry| &entry.effect),
             Some(HostEffect::Walk(request))
-                if request.target == wall_tile && request.radius == 1
+                if request.target == wall_tile && request.radius == 0
         ));
         let fallback_request_id = ledger
             .as_ref()
@@ -10493,7 +11016,7 @@ fn anchored_use_on_retries_share_the_first_stand_arrival_settle_window() {
 
         snapshot.seed_local_player(local_player(tile(origin.x + 3, origin.z)));
         target.distance = 1;
-        snapshot.seed_locs(vec![target.clone()]);
+        snapshot.seed_locs(vec![target]);
         post_user_input_walk_receipt(&mut ledger, 7);
         ledger.as_mut().unwrap().walk.as_mut().unwrap().end = WalkEnd::Arrived;
         assert!(with_tick(&snapshot, &mut ledger, 7, |tick| {
@@ -10544,6 +11067,7 @@ fn exact_target_tile_interact_loc_ignores_nearer_same_id_decoys() {
                 name: None,
             },
             op: Arc::from("Use"),
+            modal_root: None,
             tile: Some(tile(3166, 3308)),
             radius: 3,
             wait_if_missing: false,
@@ -10554,6 +11078,7 @@ fn exact_target_tile_interact_loc_ignores_nearer_same_id_decoys() {
             until: None,
             target_tile: Some(origin),
             reachable_only: false,
+            approach: Default::default(),
             wait_until: None,
         };
         let mut ledger = None;
@@ -10574,7 +11099,7 @@ fn exact_target_tile_interact_loc_ignores_nearer_same_id_decoys() {
         );
         snapshot.seed_local_player(local_player(tile(3170, 3308)));
         decoy.tile.x = 3171;
-        snapshot.seed_locs(vec![decoy, target.clone()]);
+        snapshot.seed_locs(vec![decoy, target]);
         assert!(with_tick(&snapshot, &mut ledger, 3, |tick| {
             with_step(tick, |cx| run.poll(cx))
         })
@@ -10822,6 +11347,7 @@ fn anchored_interact_wall_door_on_the_east_edge_walks_to_the_doorstep() {
                 name: None,
             },
             op: Arc::from("Open"),
+            modal_root: None,
             tile: Some(door_tile),
             radius: 2,
             wait_if_missing: false,
@@ -10832,6 +11358,7 @@ fn anchored_interact_wall_door_on_the_east_edge_walks_to_the_doorstep() {
             until: None,
             target_tile: None,
             reachable_only: false,
+            approach: Default::default(),
             wait_until: None,
         };
         let mut ledger = None;
@@ -10884,8 +11411,8 @@ fn anchored_interact_wall_gate_approaches_from_the_players_side() {
         };
         for (from, target, radius) in [
             (tile(3428, 9891), tile(3405, 9894), 0),
-            (tile(3405, 9899), gate_tile, 1),
-            (tile(3403, 9895), gate_tile, 1),
+            (tile(3405, 9899), gate_tile, 0),
+            (tile(3403, 9895), gate_tile, 0),
         ] {
             let mut gate = loc(3444, "Gate", "Open");
             gate.tile = gate_tile;
@@ -10902,6 +11429,7 @@ fn anchored_interact_wall_gate_approaches_from_the_players_side() {
                     name: None,
                 },
                 op: Arc::from("Open"),
+                modal_root: None,
                 tile: Some(gate_tile),
                 radius: 2,
                 wait_if_missing: false,
@@ -10912,6 +11440,7 @@ fn anchored_interact_wall_gate_approaches_from_the_players_side() {
                 until: None,
                 target_tile: None,
                 reachable_only: false,
+                approach: Default::default(),
                 wait_until: None,
             };
             let mut ledger = None;
@@ -10964,6 +11493,7 @@ fn temple_door_exit_prewalks_to_the_inside_stand_and_opens_once() {
                 name: None,
             },
             op: Arc::from("Open"),
+            modal_root: None,
             tile: Some(anchor),
             radius,
             wait_if_missing: false,
@@ -10974,6 +11504,7 @@ fn temple_door_exit_prewalks_to_the_inside_stand_and_opens_once() {
             until: None,
             target_tile: None,
             reachable_only: false,
+            approach: Default::default(),
             wait_until: None,
         };
         let opens = |ledger: &Option<Box<ledger::Ledger>>| {
@@ -11049,18 +11580,20 @@ fn temple_door_exit_prewalks_to_the_inside_stand_and_opens_once() {
             matches!(
                 ledger.as_ref().unwrap().outbox.first().map(|entry| &entry.effect),
                 Some(HostEffect::Walk(request))
-                    if request.target == door_tile && request.radius == 1
+                    if request.target == door_tile && request.radius == 0
                         && request.loc_id.is_none()
             ),
-            "the outside entry keeps the door tile, which is on the player's side"
+            "the outside entry stands on the door tile, the one tile of the straight wall the engine operates from across the wall"
         );
     });
 }
 
 /// The side is the half-plane across the wall edge for each angle: strictly
-/// on the facing side walks to the facing tile at r0; the loc's own side, the
-/// wall line and diagonal or corner walls (shapes 1-3, 9) keep the loc tile at
-/// r1. A footprint loc keeps its own arrival rule.
+/// on the facing side walks to the facing tile at r0; the loc's own side and
+/// the wall line of a straight wall walk onto the wall tile at r0, the engine's
+/// other operating tile (`ReachStrategy.reachWall`), because a tile beside it on
+/// that side is refused. Diagonal and corner walls (shapes 1-3, 9) keep the loc
+/// tile at r1. A footprint loc keeps its own arrival rule.
 #[test]
 fn loc_walk_request_picks_the_wall_side_by_half_plane_for_every_angle() {
     let origin = tile(10, 10);
@@ -11082,12 +11615,12 @@ fn loc_walk_request_picks_the_wall_side_by_half_plane_for_every_angle() {
         sequence: 1,
     };
     let walk = |wall: &LocView, here: Option<WorldTile>| {
-        let request = reach::loc_walk_request(wall, here, stamp);
+        let request = crate::reach_rules::loc_walk_request(wall, here, stamp);
         (request.target, request.radius, request.loc_id)
     };
     let fallback_tile = |wall: &LocView, here: Option<WorldTile>| {
-        let request = reach::loc_walk_request(wall, here, stamp);
-        reach::loc_wall_fallback_tile(wall, &request)
+        let request = crate::reach_rules::loc_walk_request(wall, here, stamp);
+        crate::reach_rules::loc_wall_fallback_tile(wall, &request)
     };
     // angle, facing tile, far facing-side tile, far loc-side tile, wall-line tile
     for (angle, facing, far_facing, far_own, along) in [
@@ -11112,7 +11645,7 @@ fn loc_walk_request_picks_the_wall_side_by_half_plane_for_every_angle() {
         for here in [far_own, along, origin] {
             assert_eq!(
                 walk(&door, Some(here)),
-                (origin, 1, None),
+                (origin, 0, None),
                 "angle {angle} from {here:?}"
             );
             assert_eq!(
@@ -11154,23 +11687,27 @@ fn loc_walk_request_picks_the_wall_side_by_half_plane_for_every_angle() {
 
 #[test]
 fn loc_wall_fallback_accepts_typed_incomplete_search_not_text() {
-    assert!(reach::loc_wall_route_failed(&mapped_walk_receipt(
-        WalkEnd::NoPath,
-        None,
-    )));
-    assert!(reach::loc_wall_route_failed(&mapped_walk_receipt(
-        WalkEnd::NoPath,
-        Some(Arc::from("a changed host diagnostic")),
-    )));
+    assert!(crate::reach_rules::loc_wall_route_failed(
+        &mapped_walk_receipt(WalkEnd::NoPath, None,)
+    ));
+    assert!(crate::reach_rules::loc_wall_route_failed(
+        &mapped_walk_receipt(
+            WalkEnd::NoPath,
+            Some(Arc::from("a changed host diagnostic")),
+        )
+    ));
 
     let detail = Arc::from("search_result=BudgetExhausted nodes_settled=unavailable");
     let mut incomplete = mapped_walk_receipt(WalkEnd::Refused, Some(Arc::clone(&detail)));
     incomplete.refusal = Some(crate::native::WalkRefusal::SearchIncomplete {
         nodes_settled: None,
     });
-    assert!(reach::loc_wall_route_failed(&incomplete));
+    assert!(crate::reach_rules::loc_wall_route_failed(&incomplete));
     assert!(
-        !reach::loc_wall_route_failed(&mapped_walk_receipt(WalkEnd::Refused, Some(detail),)),
+        !crate::reach_rules::loc_wall_route_failed(&mapped_walk_receipt(
+            WalkEnd::Refused,
+            Some(detail),
+        )),
         "diagnostic text alone cannot trigger the bounded wall retry",
     );
 
@@ -11180,10 +11717,9 @@ fn loc_wall_fallback_accepts_typed_incomplete_search_not_text() {
         WalkEnd::Failed,
         WalkEnd::Arrived,
     ] {
-        assert!(!reach::loc_wall_route_failed(&mapped_walk_receipt(
-            end,
-            Some(Arc::from("native walk route failed: no path")),
-        )));
+        assert!(!crate::reach_rules::loc_wall_route_failed(
+            &mapped_walk_receipt(end, Some(Arc::from("native walk route failed: no path")),)
+        ));
     }
 }
 

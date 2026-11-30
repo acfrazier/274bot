@@ -393,6 +393,7 @@ impl ShopRun {
                     let retrying = self.walk_retry.pending();
                     let reserve = self.route_coin_reserve;
                     let walk = WalkRequest {
+                        dialogue_prefer: None,
                         target,
                         candidate_goals: None,
                         loc_id: None,
@@ -449,6 +450,7 @@ impl ShopRun {
                             item_id: self.purchase.item,
                             item_name: Arc::clone(&self.item_name),
                             qty: self.purchase.target,
+                            restock: None,
                         },
                         &mut tick.cx,
                     )?));

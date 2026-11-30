@@ -134,7 +134,9 @@ fn evaluate_path(
             RequirementKind::Quest(gate) => {
                 let id = match gate {
                     QuestGate::Complete(id) => id.0.as_ref(),
-                    QuestGate::Window(window) => window.quest.0.as_ref(),
+                    QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => {
+                        window.quest.0.as_ref()
+                    }
                 };
                 check_quest(requirement, id, view, quests, &mut reasons);
             }

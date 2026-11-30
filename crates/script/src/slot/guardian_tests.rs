@@ -13,7 +13,7 @@ use crate::combat_session::tests::World;
 use crate::ctx::test_support::NullDriver;
 use crate::interact::InteractReq;
 use crate::native::{HostAction, HostEffect, InteractionReceipt};
-use crate::reach_route::raw_walk_tests::{
+use crate::reach_rules::flood::raw_walk_tests::{
     self as raw_walk, corners, maze, scattered, Prng, RawWalk,
 };
 use api::query::{pack_reach_query, ReachQueryView, SceneQuery};
@@ -810,7 +810,7 @@ fn the_escape_is_priced_to_the_first_candidate_the_client_can_walk_to() {
     }
 
     let mut ground = Ground::around(here);
-    ground.blocked = ring.clone();
+    ground.blocked = ring;
     assert_eq!(fight.priced(&ground), None, "no candidate, no price");
 
     // The design's worked example: an open seven-step walk is priced at the

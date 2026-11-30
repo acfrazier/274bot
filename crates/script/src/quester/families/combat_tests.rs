@@ -216,6 +216,10 @@ fn mage_family_maps_selected_spell_order_and_explicit_fallback() {
     let plan = compile_plan(serde_json::from_value(args.clone()).unwrap(), &cx).unwrap();
     assert_eq!(plan.request.style, Style::Mage);
     assert!(plan.request.fallback_spells);
+    // A den monster that blocks the listed target in single-way combat is
+    // fought, and a player intruder keeps the default.
+    assert_eq!(plan.request.intruder.npc, IntruderRule::FightBack);
+    assert_eq!(plan.request.intruder.player, IntruderRule::FightBack);
     let order = plan.request.spells.as_ref().unwrap();
     assert_eq!(order.len(), 2);
     assert_eq!(order[0].alias.as_ref(), "magic_spell_fire_bolt");
@@ -2058,13 +2062,13 @@ fn m4_escape_keeps_a_goal_beyond_a_closed_door_in_the_live_flood() {
         }
     }
     let door = api::WorldTile { x: door_x, ..here };
-    assert!(!crate::reach_route::reach_bit(
+    assert!(!crate::reach_rules::flood::reach_bit(
         &reach,
         &reach.walkable,
         door
     ));
     assert!(
-        crate::reach_route::nearest_depth(&reach, std::slice::from_ref(&stand)).is_none(),
+        crate::reach_rules::flood::nearest_depth(&reach, std::slice::from_ref(&stand)).is_none(),
         "the closed door keeps the goal outside the live flood"
     );
 
@@ -6869,6 +6873,7 @@ fn exact_loot_take_args(
         wait_if_missing: false,
         target_tile: Some(tile),
         reachable_only: false,
+        approach: Default::default(),
     }
 }
 
@@ -7207,6 +7212,7 @@ fn other_loot_phase_errors_still_fail_the_combat_step() {
                         wait_if_missing: false,
                         target_tile: None,
                         reachable_only: false,
+                        approach: Default::default(),
                     },
                     &mut cx.tick.cx,
                 )

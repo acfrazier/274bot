@@ -1239,7 +1239,7 @@ impl ExtensionDock {
         state.disposed.queued = state.disposed.queued.saturating_add(state.queued.len());
         state.disposed.completion |= state.completion.is_some();
         state.disposed.handles = state.disposed.handles.saturating_add(state.handles.len());
-        end.first_fault = state.first_fault.clone();
+        end.first_fault.clone_from(&state.first_fault);
         end.disposal_counts = state.disposed;
         state.staged.clear();
         state.queued.clear();

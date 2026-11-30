@@ -518,6 +518,101 @@ fn facts_negative_bonus_is_signed() {
     let halberd = data.item_combat_bonus(3190).expect("bronze halberd");
     assert_eq!((halberd.magicattack, halberd.stabdefence), (-4, -1));
 }
+#[test]
+fn poison_items_decode_and_answer_by_obj_id() {
+    let absent = SelectedGameData::decode(minimal_json("").as_bytes(), ClientRevision::R274)
+        .expect("data without poison facts decodes");
+    assert_eq!(
+        absent.poison_item(3),
+        None,
+        "no facts: the caller cannot tell"
+    );
+    assert_eq!(absent.poison_item_ids(), None);
+    let present = SelectedGameData::decode(
+        minimal_json(r#", "poison_items": {"obj_ids": [3, 7], "item_exclusive": true}"#).as_bytes(),
+        ClientRevision::R274,
+    )
+    .expect("poison facts decode");
+    assert_eq!(present.poison_item(3), Some(true));
+    assert_eq!(present.poison_item(7), Some(true));
+    assert_eq!(present.poison_item(4), Some(false));
+    assert_eq!(present.poison_item_ids(), Some(&[3, 7][..]));
+    assert!(
+        SelectedGameData::decode(
+            minimal_json(r#", "poison_items": []"#).as_bytes(),
+            ClientRevision::R274,
+        )
+        .is_err(),
+        "a bare list is not the family"
+    );
+}
+
+#[test]
+fn poison_item_clearance_requires_an_exclusive_item_source_proof() {
+    for fields in [
+        r#""obj_ids": [3]"#,
+        r#""obj_ids": [3], "item_exclusive": false"#,
+    ] {
+        let data = SelectedGameData::decode(
+            minimal_json(&format!(r#", "poison_items": {{{fields}}}"#)).as_bytes(),
+            ClientRevision::R274,
+        )
+        .expect("incomplete poison proofs decode");
+        assert_eq!(data.poison_item(3), None);
+        assert_eq!(
+            data.poison_item(4),
+            None,
+            "an empty worn set proves nothing"
+        );
+        assert_eq!(data.poison_item_ids(), None);
+    }
+}
+
+#[test]
+fn poison_items_of_the_selected_content_are_the_poisoned_weapons_and_ammunition() {
+    // generate.ts publishes the facts with the PvP V0 families (289 and 377).
+    let Some(unavailable) = crate::game_data::test_data(ClientRevision::R274) else {
+        return;
+    };
+    assert_eq!(unavailable.poison_item_ids(), None);
+    let Some(data) = crate::game_data::test_data(ClientRevision::R289) else {
+        return;
+    };
+    let ids = data.poison_item_ids().expect("289 carries poison facts");
+    for alias in [
+        "dragon_dagger_p",
+        "bronze_dagger_p",
+        "rune_spear_p",
+        "bronze_dart_p",
+        "rune_knife_p",
+        "bronze_javelin_p",
+        "iron_arrow_p",
+        "poison_bolt",
+    ] {
+        let item = data
+            .item_by_alias(alias)
+            .unwrap_or_else(|| panic!("{alias}"));
+        assert_eq!(data.poison_item(item.id), Some(true), "{alias}");
+    }
+    for alias in [
+        "dragon_dagger",
+        "bronze_dagger",
+        "rune_spear",
+        "iron_arrow",
+        "rune_scimitar",
+        "weapon_poison",
+    ] {
+        let item = data
+            .item_by_alias(alias)
+            .unwrap_or_else(|| panic!("{alias}"));
+        assert_eq!(data.poison_item(item.id), Some(false), "{alias}");
+    }
+    assert_eq!(
+        ids.len(),
+        49,
+        "the poisoned daggers, spears, darts, javelins, knives, arrows and bolts"
+    );
+}
 
 fn minimal_json(tail: &str) -> String {
     format!(
@@ -993,6 +1088,57 @@ fn autocast_grid_admits_chooser_spells_and_refuses_manual_only_spells() {
     let legacy =
         SelectedGameData::decode(minimal_json("").as_bytes(), ClientRevision::R274).unwrap();
     assert_eq!(legacy.failed_spell_impact(), None);
+}
+
+#[test]
+fn cast_spell_joins_the_teleport_utility_and_combat_tables() {
+    let tail = r#", "spells": [
+        {"name":"Wind Strike","source_row":"magic_spell_wind_strike","ssb":0,"component_id":1152,"autocast_selectable":true,"level":1,"continue_by_autocast":true,"spellcom":"magic:wind_strike","maxhit":2,"members":false,"impact_spotanim":92,"runes":[{"alias":"mindrune","id":558,"name":"Mind rune","count":1},{"alias":"airrune","id":556,"name":"Air rune","count":1}]}
+    ], "teleports": [
+        {"name":"Varrock","source_row":"magic_spell_teleport_varrock","spell":"varrock_teleport","component_id":1164,"members":false,"level":25,"runes":[{"alias":"firerune","id":554,"name":"Fire rune","count":1}],"experience":350,"tele_coord":"0_50_53_13_32","x":3213,"z":3424,"plane":0}
+    ], "utility_spells": [
+        {"name":"Charge water orb","source_row":"magic_spell_charge_water_orb","spell":"water_orb","component_id":1800,"members":true,"level":56,"runes":[{"alias":"waterrune","id":555,"name":"Water rune","count":30},{"alias":"cosmicrune","id":564,"name":"Cosmic rune","count":3}],"experience":660,"targets":["loc"]},
+        {"name":"Superheat Item","source_row":"magic_spell_superheat","spell":"superheat_item","component_id":1173,"members":false,"level":43,"runes":[],"experience":530,"targets":["heldobj"]},
+        {"name":"Bones to Bananas","source_row":"magic_spell_bones_to_bananas","spell":"bones_to_bananas","component_id":1159,"members":false,"level":15,"runes":[],"experience":250,"targets":[]}
+    ]"#;
+    let data =
+        SelectedGameData::decode(minimal_json(tail).as_bytes(), ClientRevision::R274).unwrap();
+    // A utility spell resolves by display name, spell constant and dbrow name, ignoring case.
+    for key in [
+        "Charge water orb",
+        "charge WATER orb",
+        "water_orb",
+        "magic_spell_charge_water_orb",
+    ] {
+        let orb = data.cast_spell(key).unwrap_or_else(|| panic!("{key}"));
+        assert_eq!(orb.component_id, 1800, "{key}");
+        assert_eq!(orb.level, 56);
+        assert!(orb.members);
+        assert_eq!(orb.aims, [CastAim::Loc]);
+        assert_eq!(
+            orb.runes.iter().map(|rune| rune.count).collect::<Vec<_>>(),
+            [30, 3]
+        );
+    }
+    assert_eq!(
+        data.cast_spell("Superheat Item").unwrap().aims,
+        [CastAim::HeldItem]
+    );
+    assert!(data.cast_spell("Bones to Bananas").unwrap().aims.is_empty());
+    // A teleport resolves by the keys of `teleport` and casts on the player.
+    for key in ["Varrock", "Varrock Teleport", "varrock_teleport"] {
+        let varrock = data.cast_spell(key).unwrap_or_else(|| panic!("{key}"));
+        assert_eq!(varrock.component_id, 1164, "{key}");
+        assert!(varrock.aims.is_empty());
+    }
+    // A combat spell casts onto an NPC through its own magic-tab component.
+    let strike = data.cast_spell("magic:wind_strike").unwrap();
+    assert_eq!(strike.component_id, 1152);
+    assert_eq!(strike.aims, [CastAim::Npc]);
+    assert_eq!(data.cast_spell("wind_strike").unwrap().component_id, 1152);
+    // Unknown and empty names stay refused.
+    assert!(data.cast_spell("No Such Spell").is_none());
+    assert!(data.cast_spell("  ").is_none());
 }
 
 #[test]

@@ -156,6 +156,7 @@ pub struct CompiledPath {
     pub kind: super::path::PathKind,
     pub partner: Option<super::pair::PartnerDeclaration>,
     pub(crate) prereq: crate::native::PrereqOptions,
+    pub(crate) modal_close: crate::interact::ModalCloseCapability,
     pub display_name: Arc<str>,
     pub tested_stats: Option<Arc<[api::selected::SkillMinimum]>>,
     pub digest: [u8; 32],
@@ -401,6 +402,8 @@ pub trait PredicatePlan: Send + Sync {
 }
 pub trait StepPlan: Send + Sync {
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError>;
+    /// Append the main-interface roots this step's content-selected operation can open.
+    fn append_modal_roots(&self, _roots: &mut Vec<i32>) {}
     /// Begin the retry of a step that failed while a dialogue page was still
     /// open. A family that drives dialogue continues that page from the
     /// current tile instead of walking to the step's anchor; every other
@@ -440,9 +443,9 @@ pub trait StepPlan: Send + Sync {
         None
     }
     /// A copy of this plan that knows its step's own `skip_if` and `settle`.
-    /// Only `acquire` uses it, to restart its recipe while the step would
-    /// still run and its goal is still false; every other family returns
-    /// `None` and keeps its plan.
+    /// `acquire` uses it to restart its recipe while the goal is false.
+    /// `herd` uses the settle signal to stop when content records arrival.
+    /// Other families return `None` and keep their plans.
     fn with_goal(&self, _goal: StepGoal) -> Option<Arc<dyn StepPlan>> {
         None
     }
@@ -451,6 +454,12 @@ pub trait StepPlan: Send + Sync {
     /// the stage's danger area. Every other family returns `None`.
     fn walk_target(&self) -> Option<(api::WorldTile, &[Arc<str>])> {
         None
+    }
+    /// Whether `with_goal` also applies to a step with `advances: true`.
+    /// `herd` needs it: its final Prod is the content signal that the
+    /// advancing step then reads from the journal.
+    fn polls_goal_while_advancing(&self) -> bool {
+        false
     }
 }
 /// A step's compiled `skip_if` and `settle`, plus the authored settle
@@ -603,7 +612,11 @@ pub fn abi_set() -> u64 {
         hasher.update(version.to_le_bytes());
     }
     let out = hasher.finalize();
-    u64::from_le_bytes(out[..8].try_into().unwrap())
+    u64::from_le_bytes(
+        out[..8]
+            .try_into()
+            .expect("SHA-256 prefix contains eight bytes"),
+    )
 }
 
 pub fn digest_bytes(bytes: &[u8]) -> [u8; 32] {
@@ -702,7 +715,7 @@ fn cross_id_error(
 }
 
 fn is_route_cross_kind(kind: &str) -> bool {
-    matches!(kind, "walk" | "combat")
+    matches!(kind, "walk" | "combat" | "gather")
 }
 
 fn nested_step_parts(value: &serde_json::Value) -> Option<(&str, &str, &serde_json::Value)> {
@@ -1519,6 +1532,25 @@ pub(super) fn compile_uncached(
             steps,
         });
     }
+    let mut modal_roots = Vec::new();
+    for plan in recipes
+        .values()
+        .flat_map(|steps| steps.iter())
+        .map(|step| &step.plan)
+        .chain(prelude.iter().map(|step| &step.plan))
+        .chain(
+            sequences
+                .iter()
+                .flat_map(|sequence| sequence.steps.iter().map(|step| &step.plan)),
+        )
+        .chain(progress_reader.iter().map(|step| &step.plan))
+    {
+        plan.append_modal_roots(&mut modal_roots);
+    }
+    modal_roots.sort_unstable();
+    modal_roots.dedup();
+    let modal_close = crate::interact::ModalCloseCapability::from_path_roots(modal_roots);
+
     for plan in recipes
         .values()
         .flat_map(|steps| steps.iter())
@@ -1593,6 +1625,7 @@ pub(super) fn compile_uncached(
         kind: document.kind,
         partner: document.partner.clone(),
         prereq: document.prereq.options(),
+        modal_close,
         display_name: Arc::from(document.display_name.as_str()),
         tested_stats: document.tested_stats.as_deref().map(Arc::from),
         digest,
@@ -1755,6 +1788,21 @@ fn compile_step_hazard(
     Ok((Some(compiled), Some(Arc::from(hazard.source.as_str()))))
 }
 
+/// Give the plan its step's goal when the plan polls the goal itself. A
+/// non-advancing step's settle is a live-frame goal. An advancing settle may
+/// wait on a progress read that the plan cannot see, so only a plan that asks
+/// for it ([`StepPlan::polls_goal_while_advancing`]) gets the goal then.
+pub(crate) fn plan_with_step_goal(
+    plan: Arc<dyn StepPlan>,
+    advances: bool,
+    goal: impl FnOnce() -> StepGoal,
+) -> Arc<dyn StepPlan> {
+    if advances && !plan.polls_goal_while_advancing() {
+        return plan;
+    }
+    plan.with_goal(goal()).unwrap_or(plan)
+}
+
 fn compile_steps(
     steps: &[StepDocument],
     cx: &CompileContext<'_>,
@@ -1878,18 +1926,11 @@ fn compile_steps(
             detail: err.detail,
             source: None,
         })?;
-        // A non-advancing step's settle is a live-frame goal the plan may poll
-        // itself; an advancing settle waits on a progress read it cannot see.
-        let plan = if step.advances == Some(true) {
-            plan
-        } else {
-            plan.with_goal(StepGoal {
-                skip_if: Arc::clone(&skip_if),
-                settle: Arc::clone(&settle),
-                summary: Arc::from(predicate_summary(&step.settle)),
-            })
-            .unwrap_or(plan)
-        };
+        let plan = plan_with_step_goal(plan, step.advances == Some(true), || StepGoal {
+            skip_if: Arc::clone(&skip_if),
+            settle: Arc::clone(&settle),
+            summary: Arc::from(predicate_summary(&step.settle)),
+        });
         let loadout: Option<Arc<str>> = if step.kind == "loadout" {
             step.args
                 .get("loadout")
@@ -2500,7 +2541,7 @@ pub fn path_bytes(id: &str) -> Option<&'static [u8]> {
 }
 
 pub fn cook_bytes() -> &'static [u8] {
-    path_bytes("cook").unwrap()
+    COOK_JSON.as_bytes()
 }
 
 pub fn decode_cook() -> Result<PathDocument, CompileError> {
@@ -2559,6 +2600,49 @@ mod tests {
 
     fn quests(data: &SelectedGameData) -> QuestCatalog {
         QuestCatalog::from_identity(data.quest_identity()).unwrap_or_else(|_| QuestCatalog::empty())
+    }
+
+    #[test]
+    fn selected_blackarmgang_role_compiles_only_its_book_modal_root() {
+        crate::require_local_game_data_for_test!(ClientRevision::R289);
+        let data = selected();
+        let book_root = data
+            .dialogue_ui()
+            .expect("selected R289 book interface")
+            .book_root;
+        assert_eq!(book_root, 837, "content/pack/interface.pack:838 book root");
+
+        let document: crate::quester::path::PathDocument =
+            serde_json::from_slice(path_bytes("blackarmgang").unwrap()).unwrap();
+        let black_arm = compile_uncached_for_test_as(
+            &document,
+            &data,
+            &quests(&data),
+            crate::quester::pair::Gang::BlackArm,
+        )
+        .unwrap();
+        let phoenix = compile_uncached_for_test_as(
+            &document,
+            &data,
+            &quests(&data),
+            crate::quester::pair::Gang::Phoenix,
+        )
+        .unwrap();
+
+        assert!(phoenix.modal_close.allows(book_root));
+        assert!(!phoenix.modal_close.allows(777));
+        assert!(!black_arm.modal_close.allows(book_root));
+    }
+
+    #[test]
+    fn path_with_no_modal_opening_operations_compiles_an_empty_close_set() {
+        crate::require_local_game_data_for_test!(ClientRevision::R289);
+        let data = selected();
+        let compiled =
+            compile_uncached_for_test(&decode_cook().unwrap(), &data, &quests(&data)).unwrap();
+
+        assert!(compiled.modal_close.is_empty());
+        assert!(!compiled.modal_close.allows(837));
     }
 
     /// Reproducible release-build measurements for the admitted Path compile
@@ -3127,6 +3211,62 @@ mod tests {
 
         validate_step_cross(&document, &talk, None)
             .expect("unrelated family data is not a danger request");
+    }
+
+    fn cook_gather_step(document: &PathDocument, cross: &[&str]) -> StepDocument {
+        let mut gather = cook_cross_walk(document);
+        gather.id = FactKey::new("cross-test-gather");
+        gather.kind = "gather".into();
+        gather.advances = Some(false);
+        gather.args = serde_json::json!({
+            "skill": "woodcutting",
+            "resource": "normal",
+            "until": { "obj": { "id": 1511 }, "qty": 3 },
+            "cross": cross,
+        });
+        gather
+    }
+
+    #[test]
+    fn gather_step_cross_compiles_exact_catalog_ids() {
+        crate::require_local_game_data_for_test!(ClientRevision::R289);
+        prepare_for_test(move |worker| api::gather_methods::prepare(&selected(), worker)).unwrap();
+        let mut document = decode_cook().unwrap();
+        let gather = cook_gather_step(&document, &["known-zone"]);
+        document.roles[0].sequences[0].steps.push(gather);
+
+        compile_with_stage_cross(&document, &["known-zone"])
+            .expect("a gather step may declare a catalog zone");
+    }
+
+    #[test]
+    fn gather_step_cross_rejects_unknown_catalog_ids() {
+        crate::require_local_game_data_for_test!(ClientRevision::R289);
+        prepare_for_test(move |worker| api::gather_methods::prepare(&selected(), worker)).unwrap();
+        let mut document = decode_cook().unwrap();
+        let gather = cook_gather_step(&document, &["missing-zone"]);
+        document.roles[0].sequences[0].steps.push(gather);
+
+        let error = compile_with_stage_cross(&document, &["known-zone"])
+            .err()
+            .expect("an unknown zone id must fail");
+        assert_eq!(error.code.as_ref(), "unknown-cross-id");
+        assert_eq!(error.step, Some(FactKey::new("cross-test-gather")));
+    }
+
+    #[test]
+    fn gather_step_cross_requires_a_catalog_when_declared() {
+        crate::require_local_game_data_for_test!(ClientRevision::R289);
+        prepare_for_test(move |worker| api::gather_methods::prepare(&selected(), worker)).unwrap();
+        let mut document = decode_cook().unwrap();
+        let gather = cook_gather_step(&document, &["known-zone"]);
+        document.roles[0].sequences[0].steps.push(gather);
+
+        let data = selected();
+        let error = compile_uncached_for_test(&document, &data, &quests(&data))
+            .err()
+            .expect("a declared zone needs the catalog");
+        assert_eq!(error.code.as_ref(), "cross-catalog-unavailable");
     }
 
     #[test]

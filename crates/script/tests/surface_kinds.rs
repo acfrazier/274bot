@@ -69,6 +69,7 @@ impl SurfaceFactory for RefusingFactory {
         _start: &SurfaceStart,
         _execution: ExecutionId,
         _recovery_hints: Arc<RecoveryHintsCell>,
+        _world_members: api::selected::Truth,
     ) -> Result<Box<dyn SurfaceRun>, SurfaceError> {
         self.spawns.fetch_add(1, Ordering::SeqCst);
         Err(SurfaceError::Spawn(format!("{:?} factory", self.kind)))

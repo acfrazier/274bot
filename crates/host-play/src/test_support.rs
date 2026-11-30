@@ -22,7 +22,15 @@ impl EvidenceProvider for Resolved {
                 .iter()
                 .find(|(key, _)| *key == &*quest.0)
                 .map(|&(_, done)| if done { Truth::True } else { Truth::False }),
-            QuestGate::Window(window) => self
+            QuestGate::WindowOrComplete(window)
+                if self
+                    .complete
+                    .iter()
+                    .any(|(quest, complete)| *quest == window.quest.0.as_ref() && *complete) =>
+            {
+                Some(Truth::True)
+            }
+            QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => self
                 .signals
                 .iter()
                 .find(|(quest, signal, _)| {

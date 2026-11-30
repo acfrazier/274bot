@@ -19,11 +19,35 @@ pub(super) enum Outcome {
 /// How the script moves the player (m8aq `Landing`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Landing {
-    Abs { level: i32, x: i32, z: i32 },
-    LocDelta { dx: i32, d_level: i32, dz: i32 },
-    FromLevel { d: i32 },
-    FromZ { d: i32 },
-    PlayerDelta { dx: i32, d_level: i32, dz: i32 },
+    Abs {
+        level: i32,
+        x: i32,
+        z: i32,
+    },
+    LocDelta {
+        dx: i32,
+        d_level: i32,
+        dz: i32,
+    },
+    FromLevel {
+        d: i32,
+    },
+    FromZ {
+        d: i32,
+    },
+    PlayerDelta {
+        dx: i32,
+        d_level: i32,
+        dz: i32,
+    },
+    /// A `map_findsquare` ring around a literal centre.
+    Scatter {
+        level: i32,
+        x: i32,
+        z: i32,
+        min_radius: i32,
+        max_radius: i32,
+    },
 }
 
 impl Landing {
@@ -44,7 +68,7 @@ impl Landing {
                 z: d,
                 level: 0,
             }),
-            Self::Abs { .. } | Self::LocDelta { .. } => None,
+            Self::Abs { .. } | Self::LocDelta { .. } | Self::Scatter { .. } => None,
         }
     }
 }
@@ -275,6 +299,10 @@ fn landing_expr(expr: &Expr) -> Outcome {
     let Expr::Call(name, args) = expr else {
         return Outcome::Skipped(SKIP_UNPARSED);
     };
+
+    if name == "map_findsquare" {
+        return scatter_landing(args);
+    }
     if name != "movecoord" {
         return Outcome::Skipped(SKIP_UNPARSED);
     }
@@ -312,6 +340,36 @@ fn landing_expr(expr: &Expr) -> Outcome {
     Outcome::Skipped(SKIP_UNPARSED)
 }
 
+/// Parse `map_findsquare(<coord>, min, max, ^map_findsquare_<type>)`.
+fn scatter_landing(args: &[Expr]) -> Outcome {
+    let [Expr::Word(coord), Expr::Num(min_radius), Expr::Num(max_radius), Expr::Word(kind)] = args
+    else {
+        return Outcome::Skipped(SKIP_UNPARSED);
+    };
+    let Some((level, x, z)) = coord_literal(coord) else {
+        return Outcome::Skipped(SKIP_UNPARSED);
+    };
+    if !matches!(
+        kind.as_str(),
+        "^map_findsquare_lineofwalk" | "^map_findsquare_lineofsight" | "^map_findsquare_none"
+    ) {
+        return Outcome::Skipped(SKIP_UNPARSED);
+    }
+    if *min_radius < 0
+        || max_radius < min_radius
+        || *max_radius > nav_planner::transport::SCATTER_MAX_RADIUS
+    {
+        return Outcome::Skipped(SKIP_RANDOM);
+    }
+    Outcome::Landing(Landing::Scatter {
+        level,
+        x,
+        z,
+        min_radius: *min_radius,
+        max_radius: *max_radius,
+    })
+}
+
 /// Ladder/stairs edges (m8aq `resolvePlacements` — one edge per placement,
 /// `at` the loc tile, `to` the resolved landing).
 pub(super) fn ladder_stair_edges(
@@ -319,6 +377,7 @@ pub(super) fn ladder_stair_edges(
     ids: &HashMap<String, i32>,
     positions: &HashMap<i32, Vec<Placement>>,
     loc_defs: &LocDefs,
+    collision: &WorldCollision,
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
@@ -335,15 +394,13 @@ pub(super) fn ladder_stair_edges(
             parse_script(&text, kind, &mut rules);
         }
     }
-    resolve_ladder_stair_rules(
-        &rules,
-        &HashMap::new(),
+    let world = ClimbWorld {
         ids,
         positions,
         loc_defs,
-        graph,
-        skipped,
-    );
+        collision,
+    };
+    resolve_ladder_stair_rules(&rules, &HashMap::new(), world, graph, skipped);
 }
 
 /// Complete the same vertical extractor with direct area/quest climbs after
@@ -353,6 +410,7 @@ pub(super) fn scripted_climb_edges(
     ids: &HashMap<String, i32>,
     positions: &HashMap<i32, Vec<Placement>>,
     loc_defs: &LocDefs,
+    collision: &WorldCollision,
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
@@ -464,26 +522,36 @@ pub(super) fn scripted_climb_edges(
     }
     // Specialized coordinate/angle producers retain their existing edges and prices.
     rules.retain(|(name, option), _| !covered.contains(&(ids[name], *option)));
-    resolve_ladder_stair_rules(
-        &rules,
-        &scripted_extras,
+    let world = ClimbWorld {
         ids,
         positions,
         loc_defs,
-        graph,
-        skipped,
-    );
+        collision,
+    };
+    resolve_ladder_stair_rules(&rules, &scripted_extras, world, graph, skipped);
 }
 
+/// Shared read-only context for resolving script rules against concrete locs.
+#[derive(Clone, Copy)]
+pub(super) struct ClimbWorld<'a> {
+    pub(super) ids: &'a HashMap<String, i32>,
+    pub(super) positions: &'a HashMap<i32, Vec<Placement>>,
+    pub(super) loc_defs: &'a LocDefs,
+    pub(super) collision: &'a WorldCollision,
+}
 fn resolve_ladder_stair_rules(
     rules: &HashMap<(String, i32), (TransportKind, ScriptRule)>,
     scripted_extras: &HashMap<(String, i32), i32>,
-    ids: &HashMap<String, i32>,
-    positions: &HashMap<i32, Vec<Placement>>,
-    loc_defs: &LocDefs,
+    world: ClimbWorld<'_>,
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
+    let ClimbWorld {
+        ids,
+        positions,
+        loc_defs,
+        collision,
+    } = world;
     let mut keys: Vec<_> = rules.keys().cloned().collect();
     keys.sort();
     for (loc_name, option) in keys {
@@ -528,7 +596,10 @@ fn resolve_ladder_stair_rules(
                         z: loc.z,
                         level: loc.level,
                     };
-                    let to = landing_tile(landing, loc, &at);
+                    let Some(to) = landing_tile(landing, loc, &at, collision) else {
+                        bump(skipped, SKIP_SCATTER_NO_TILE, 1);
+                        continue;
+                    };
                     if !in_world_box(&to) {
                         bump(skipped, SKIP_DEST_OUTSIDE, 1);
                         continue;
@@ -660,6 +731,7 @@ pub(super) fn trapdoor_edges(
     content_root: &Path,
     ids: &HashMap<String, i32>,
     positions: &HashMap<i32, Vec<Placement>>,
+    collision: &WorldCollision,
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
@@ -704,7 +776,10 @@ pub(super) fn trapdoor_edges(
                     z: loc.z,
                     level: loc.level,
                 };
-                let to = landing_tile(landing, loc, &at);
+                let Some(to) = landing_tile(landing, loc, &at, collision) else {
+                    bump(skipped, SKIP_SCATTER_NO_TILE, 1);
+                    continue;
+                };
                 if !in_world_box(&to) {
                     bump(skipped, SKIP_DEST_OUTSIDE, 1);
                     continue;
@@ -752,7 +827,10 @@ pub(super) fn trapdoor_edges(
             if !seen.insert(at) {
                 continue;
             }
-            let to = landing_tile(landing, loc, &at);
+            let Some(to) = landing_tile(landing, loc, &at, collision) else {
+                bump(skipped, SKIP_SCATTER_NO_TILE, 1);
+                continue;
+            };
             if !in_world_box(&to) {
                 bump(skipped, SKIP_DEST_OUTSIDE, 1);
                 continue;
@@ -786,10 +864,15 @@ pub(super) fn trapdoor_edges(
     }
 }
 
-/// The `to` tile for a landing, per placement (m8aq `resolvePlacements`
-/// dest + `landingOf`).
-pub(super) fn landing_tile(landing: &Landing, loc: &Placement, at: &WorldTile) -> WorldTile {
-    match *landing {
+/// The landing tile per placement. `None` only when a scattered search has
+/// no walkable tile in its requested ring.
+pub(super) fn landing_tile(
+    landing: &Landing,
+    loc: &Placement,
+    at: &WorldTile,
+    collision: &WorldCollision,
+) -> Option<WorldTile> {
+    Some(match *landing {
         Landing::Abs { level, x, z } => WorldTile { level, x, z },
         Landing::LocDelta { dx, d_level, dz } => WorldTile {
             level: loc.level + d_level,
@@ -811,5 +894,41 @@ pub(super) fn landing_tile(landing: &Landing, loc: &Placement, at: &WorldTile) -
             x: at.x + dx,
             z: at.z + dz,
         },
+        Landing::Scatter {
+            level,
+            x,
+            z,
+            min_radius,
+            max_radius,
+        } => scatter_tile(level, x, z, min_radius, max_radius, collision)?,
+    })
+}
+
+fn scatter_tile(
+    level: i32,
+    x: i32,
+    z: i32,
+    min_radius: i32,
+    max_radius: i32,
+    collision: &WorldCollision,
+) -> Option<WorldTile> {
+    let mut best: Option<((i32, i32, i32, i32), WorldTile)> = None;
+    for dx in -max_radius..=max_radius {
+        for dz in -max_radius..=max_radius {
+            let ring = dx.abs().max(dz.abs());
+            let tile = WorldTile {
+                x: x + dx,
+                z: z + dz,
+                level,
+            };
+            if ring < min_radius || !collision.walkable(tile) {
+                continue;
+            }
+            let key = (ring, dx.abs() + dz.abs(), tile.x, tile.z);
+            if best.as_ref().is_none_or(|(held, _)| key < *held) {
+                best = Some((key, tile));
+            }
+        }
     }
+    best.map(|(_, tile)| tile)
 }

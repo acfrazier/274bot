@@ -9,6 +9,7 @@ pub mod gang;
 pub mod handlers;
 pub mod loadouts;
 mod nav_coverage;
+pub mod npc_pin;
 pub mod pair;
 pub mod path;
 mod poison_stop;
@@ -52,4 +53,17 @@ pub struct QuesterRetained {
     /// fact) is the cross-run copy; operator Stop and completion discard this
     /// cell, and a new run reads the fact. Eight bytes.
     pub upass_grid: handlers::GridRun,
+    /// The NPC the last `interact` or `use_on` click chose, with the scope it
+    /// was chosen in ([`npc_pin`]). A repeated operation in the same scope
+    /// (one sequence or the prelude of one Path, in one login session) keeps
+    /// that NPC while it is the same instance (slot index, type, level and a
+    /// tile near its last sighting), is in the scene, offers the operation,
+    /// lies in the step's area and is reachable, instead of picking the
+    /// nearest again (a Sheep Herder Prod moves its sheep, and three sheep of
+    /// a kind stand together: `diseased_sheep.rs2:88`). The Quester clears it
+    /// at every scope change, and admits it only in its own scope. Its
+    /// 12 bytes grow this cell from 56 to 64 bytes, which uses the 8 bytes of
+    /// headroom of the Gatherer exclusive-heap tripwire
+    /// (`gatherer_exclusive_heap_stays_inside_the_measured_native_bound`).
+    pub npc_pin: npc_pin::NpcPin,
 }

@@ -129,6 +129,7 @@ fn request(tick: u16) -> WalkRequest {
         evidence: None,
         cross: Box::default(),
         avoid: Box::default(),
+        dialogue_prefer: None,
         protect: false,
         food_guard: true,
         cure_guard: false,

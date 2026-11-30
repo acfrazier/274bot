@@ -127,7 +127,38 @@ impl ActionContext<'_> {
         }
         Ok(ModalWaitLease { owner, lease_id })
     }
-
+    /// Hold an auto-run policy overlay until this guard is dropped or its finite
+    /// [`WaitDeadline::Tick`] or [`WaitDeadline::Active`] expires. Session/run
+    /// revocation also releases it; [`WaitDeadline::AwaitingDispatch`] is refused.
+    ///
+    /// The guard may span multiple foreground native machines. Its explicit
+    /// fields override the compatibility policy; unspecified fields retain the
+    /// latest compatibility values. Release restores that latest policy, or
+    /// host defaults. A later native lease replaces this one.
+    ///
+    /// This uses the existing host-policy route, not gameplay sending: it
+    /// consumes no send-rate allowance, interaction event, or request id.
+    pub fn hold_run_policy(
+        &mut self,
+        policy: api::run_policy::RunPolicyOverride,
+        deadline: WaitDeadline,
+    ) -> Result<RunPolicyLease, ActionError> {
+        if !self.eligible {
+            return Err(ActionError::Held);
+        }
+        if matches!(deadline, WaitDeadline::AwaitingDispatch) {
+            return Err(ActionError::Unavailable(Arc::from(
+                "a run-policy lease requires a finite deadline",
+            )));
+        }
+        let evidence = self.evidence;
+        self.run_policy.get_or_insert_with(Default::default).hold(
+            evidence.run,
+            evidence.tick,
+            policy,
+            deadline,
+        )
+    }
     /// The owner's bound for its live modal wait moved.
     pub fn renew_modal_wait(&mut self, lease: &ModalWaitLease, deadline: WaitDeadline) {
         if let Some(ledger) = self.ledger.as_mut() {
@@ -138,6 +169,17 @@ impl ActionContext<'_> {
                 ledger.modal_wait_deadline = Some((lease.lease_id, deadline));
             }
         }
+    }
+
+    /// Whether a movement with these step crossings is covered by a crossing
+    /// declaration: the test `apply_stage_cross` applies to a walk request (a
+    /// non-empty union of the step's and the stage's zones).
+    pub(crate) fn crossing_declared(&self, step: &[Arc<str>]) -> bool {
+        !step.is_empty()
+            || self
+                .stage_cross
+                .as_deref()
+                .is_some_and(|stage| !stage.is_empty())
     }
 
     pub fn charge_transition(&mut self) -> bool {
@@ -469,6 +511,11 @@ impl ActionContext<'_> {
                 super::WalkGoalsError::IncompatibleArrival,
             ));
         }
+        if request.evidence.is_none() {
+            request.evidence = self.stage_progress.as_ref().map(|progress| {
+                Arc::clone(progress) as Arc<dyn api::quest_progress::EvidenceProvider>
+            });
+        }
         apply_stage_cross(&mut request, self.stage_cross.as_deref());
         let ledger = self.ledger.get_or_insert_with(Default::default);
         let owner = match ledger.assess_owner.as_ref() {
@@ -544,6 +591,11 @@ impl ActionContext<'_> {
             return Err(ActionError::WalkGoals(
                 super::WalkGoalsError::IncompatibleArrival,
             ));
+        }
+        if request.evidence.is_none() {
+            request.evidence = self.stage_progress.as_ref().map(|progress| {
+                Arc::clone(progress) as Arc<dyn api::quest_progress::EvidenceProvider>
+            });
         }
         apply_stage_cross(&mut request, self.stage_cross.as_deref());
         if !self.budget.event(false) {
@@ -702,7 +754,7 @@ impl ActionContext<'_> {
 
     /// Consume the teleport that the last guardian hold observed: the player's
     /// plane changed, or a jump between two observed frames was beyond what
-    /// running covers in their ticks ([`is_teleport`]). `true` once.
+    /// running covers in their ticks ([`api::query::is_teleport`]). `true` once.
     pub fn take_hold_teleport(&mut self) -> bool {
         self.budget.take_hold_teleport()
     }
@@ -1317,6 +1369,7 @@ mod tests {
             sequence: 1,
         };
         let mut ledger = Some(Box::new(ledger::Ledger::default()));
+        let mut run_policy = None;
         let owner = Owner::new(evidence.run, ledger.as_mut().unwrap().next_id().unwrap());
         ledger.as_mut().unwrap().owner = Some(Arc::clone(&owner));
         let mut retained = RetainedMemory::default();
@@ -1324,8 +1377,10 @@ mod tests {
         budget.observe(1);
         let mut cx = ActionContext {
             stage_cross: None,
+            stage_progress: None,
             protected_items: None,
             bank_preferences: Default::default(),
+            quester_npc_scope: Default::default(),
             walk_prereq: Default::default(),
             condition: None,
             poison_unknown_pulse: u8::MAX,
@@ -1342,6 +1397,7 @@ mod tests {
             active_now: Duration::ZERO,
             eligible_ticks: 0,
             wall_now: Instant::now(),
+            run_policy: &mut run_policy,
             ledger: &mut ledger,
             pending_note_progress: None,
             budget: &mut budget,
@@ -1851,10 +1907,13 @@ mod tests {
         let mut retained = RetainedMemory::default();
         let mut budget = ledger::TickBudget::default();
         budget.observe(tick);
+        let mut run_policy = None;
         let mut cx = ActionContext {
             stage_cross: None,
+            stage_progress: None,
             protected_items: None,
             bank_preferences: Default::default(),
+            quester_npc_scope: Default::default(),
             walk_prereq: Default::default(),
             condition: None,
             poison_unknown_pulse: u8::MAX,
@@ -1871,6 +1930,7 @@ mod tests {
             active_now,
             eligible_ticks: tick,
             wall_now: Instant::now(),
+            run_policy: &mut run_policy,
             ledger,
             pending_note_progress: None,
             budget: &mut budget,
@@ -1996,6 +2056,8 @@ mod tests {
     fn wear_request() -> InteractReq {
         InteractReq::Wear {
             name: "Bronze sword".into(),
+            id: None,
+            slot: None,
         }
     }
 
@@ -2072,6 +2134,8 @@ mod tests {
                 level: 0,
                 index: Some(4),
                 target_id: None,
+                target_item_id: None,
+                target_item_slot: None,
             },
             InteractReq::Obj {
                 x: 2601,
@@ -2381,6 +2445,7 @@ mod tests {
                 Err(ActionError::BudgetExhausted)
             );
             let walk = WalkRequest {
+                dialogue_prefer: None,
                 target: api::WorldTile {
                     x: 9,
                     z: 9,
@@ -2898,6 +2963,7 @@ mod tests {
         let mut ledger = None;
         let (handle, authority) = with_frame(&mut ledger, Duration::ZERO, |cx| {
             let request = WalkRequest {
+                dialogue_prefer: None,
                 target: api::WorldTile {
                     x: 9,
                     z: 9,
@@ -3016,6 +3082,7 @@ mod tests {
                     Some(&moving),
                     |cx| {
                         let request = WalkRequest {
+                            dialogue_prefer: None,
                             target,
                             candidate_goals: None,
                             loc_id: None,
@@ -3103,6 +3170,7 @@ mod tests {
     }
     fn assessment_walk_request(evidence: EvidenceStamp) -> WalkRequest {
         WalkRequest {
+            dialogue_prefer: None,
             target: api::WorldTile {
                 x: 9,
                 z: 9,

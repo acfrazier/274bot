@@ -78,6 +78,33 @@ pub trait EvidenceProvider: Send + Sync {
     }
 }
 
+/// A running guide retains its observed journal bounds until its next progress
+/// read. These bounds concern only that guide's quest, never another quest.
+impl EvidenceProvider for QuestProgress {
+    fn observe_gate(&self, gate: &QuestGate, required_after: EvidenceStamp) -> Option<Observation> {
+        let window = match gate {
+            QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => window,
+            QuestGate::Complete(_) => return None,
+        };
+        if window.quest != self.quest {
+            return None;
+        }
+        let truth =
+            if self.evidence.meets(required_after) && matches!(self.stage, Knowledge::Known(_)) {
+                self.signals
+                    .iter()
+                    .find(|signal| signal.signal == window.signal)
+                    .map_or(Truth::Unknown, |signal| window.values.test(&signal.values))
+            } else {
+                Truth::Unknown
+            };
+        Some(Observation {
+            truth,
+            observed: Some(self.evidence),
+        })
+    }
+}
+
 /// Resolve one canonical quest identity against the observed quest-list rows.
 ///
 /// A missing catalog identity, unavailable quest list, or missing row returns
@@ -114,7 +141,7 @@ pub fn observe_quest_gate(
     let rows = snapshot.quest_statuses()?;
     let quest_id = match gate {
         QuestGate::Complete(quest) => quest.0.as_ref(),
-        QuestGate::Window(window) => window.quest.0.as_ref(),
+        QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => window.quest.0.as_ref(),
     };
     let facts = quests.quest(quest_id).ok()?;
     let (index, status) = status_for_display(&facts.display, rows.value)
@@ -124,11 +151,18 @@ pub fn observe_quest_gate(
     } else {
         match gate {
             QuestGate::Complete(_) => status_truth(status),
-            QuestGate::Window(window) if window.signal == facts.varp => {
+            QuestGate::WindowOrComplete(window)
+                if window.signal == facts.varp && status == QuestListStatus::Complete =>
+            {
+                Truth::True
+            }
+            QuestGate::Window(window) | QuestGate::WindowOrComplete(window)
+                if window.signal == facts.varp =>
+            {
                 stage_colour_range(status, facts, snapshot.quest_green_since_fresh_login(index))
                     .map_or(Truth::Unknown, |possible| window.values.test(&possible))
             }
-            QuestGate::Window(_) => Truth::Unknown,
+            QuestGate::Window(_) | QuestGate::WindowOrComplete(_) => Truth::Unknown,
         }
     };
     Some(Observation {
@@ -269,7 +303,7 @@ impl EvidenceProvider for QuestListEvidenceProvider {
     fn observe_gate(&self, gate: &QuestGate, required_after: EvidenceStamp) -> Option<Observation> {
         let quest = match gate {
             QuestGate::Complete(quest) => quest,
-            QuestGate::Window(window) => &window.quest,
+            QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => &window.quest,
         };
         let status = self.statuses.iter().find(|status| status.quest == *quest);
         let truth = if !self.stamp.is_some_and(|stamp| stamp.meets(required_after)) {
@@ -283,10 +317,20 @@ impl EvidenceProvider for QuestListEvidenceProvider {
             };
             match gate {
                 QuestGate::Complete(_) => status_truth(status.status),
-                QuestGate::Window(window) if window.signal == status.signal => status
-                    .stage_range
-                    .map_or(Truth::Unknown, |possible| window.values.test(&possible)),
-                QuestGate::Window(_) => Truth::Unknown,
+                QuestGate::WindowOrComplete(window)
+                    if window.signal == status.signal
+                        && status.status == QuestListStatus::Complete =>
+                {
+                    Truth::True
+                }
+                QuestGate::Window(window) | QuestGate::WindowOrComplete(window)
+                    if window.signal == status.signal =>
+                {
+                    status
+                        .stage_range
+                        .map_or(Truth::Unknown, |possible| window.values.test(&possible))
+                }
+                QuestGate::Window(_) | QuestGate::WindowOrComplete(_) => Truth::Unknown,
             }
         };
         Some(Observation {
@@ -369,6 +413,114 @@ mod quest_list_tests {
     fn catalog() -> Option<QuestCatalog> {
         let selected = crate::game_data::test_data(ClientRevision::R289)?;
         Some(QuestCatalog::from_identity(selected.quest_identity()).unwrap())
+    }
+    fn catalog_without_colour_authority() -> Option<QuestCatalog> {
+        let selected = crate::game_data::test_data(ClientRevision::R289)?;
+        let mut facts = selected.quest_identity()?.clone();
+        for row in &mut facts.rows {
+            row.colour_authoritative = false;
+        }
+        Some(QuestCatalog::from_identity(Some(&facts)).unwrap())
+    }
+
+    fn biohazard_window_or_complete(values: InclusiveRange) -> QuestGate {
+        QuestGate::WindowOrComplete(StageWindow {
+            quest: FactKey::new("biohazard"),
+            signal: FactKey::new("biohazard"),
+            values,
+        })
+    }
+
+    #[test]
+    fn a_fresh_green_row_proves_window_or_complete_without_colour_authority() {
+        let Some(quests) = catalog_without_colour_authority() else {
+            return;
+        };
+        let facts = quests.quest("biohazard").unwrap();
+        assert!(!facts.colour_authoritative);
+        let observed = stamp(run(), 10, 4);
+        let gate = biohazard_window_or_complete(InclusiveRange {
+            min: Some(14),
+            max: Some(16),
+        });
+        for (colour, expected) in [
+            (0x00F800, Truth::True),
+            (0xF8F800, Truth::Unknown),
+            (0xF80000, Truth::Unknown),
+        ] {
+            let snapshot = snapshot(vec![row(facts.display.to_string(), colour)], true);
+            let provider = evidence(&quests, &snapshot, observed);
+            assert_eq!(provider.test_gate(&gate, observed), expected);
+            assert_eq!(
+                observe_quest_gate(
+                    &quests,
+                    &gate,
+                    SnapshotView::new(Some(&snapshot), observed),
+                    observed,
+                )
+                .unwrap()
+                .truth,
+                expected
+            );
+        }
+        let green = snapshot(vec![row(facts.display.to_string(), 0x00F800)], true);
+        let provider = evidence(&quests, &green, observed);
+        assert_eq!(
+            provider.test_gate(&gate, stamp(run(), 11, 1)),
+            Truth::Unknown
+        );
+        let wrong_signal = QuestGate::WindowOrComplete(StageWindow {
+            quest: facts.id.clone(),
+            signal: FactKey::new("other-signal"),
+            values: InclusiveRange {
+                min: Some(14),
+                max: Some(16),
+            },
+        });
+        assert_eq!(provider.test_gate(&wrong_signal, observed), Truth::Unknown);
+        assert_eq!(
+            observe_quest_gate(
+                &quests,
+                &wrong_signal,
+                SnapshotView::new(Some(&green), observed),
+                observed,
+            )
+            .unwrap()
+            .truth,
+            Truth::Unknown
+        );
+        assert_eq!(
+            observe_quest_gate(
+                &quests,
+                &gate,
+                SnapshotView::new(Some(&green), observed),
+                stamp(run(), 11, 1),
+            )
+            .unwrap()
+            .truth,
+            Truth::Unknown
+        );
+    }
+
+    #[test]
+    fn quest_progress_window_or_complete_still_requires_a_journal_window() {
+        let observed = stamp(run(), 10, 4);
+        let progress = QuestProgress {
+            quest: FactKey::new("biohazard"),
+            stage: Knowledge::Known(FactKey::new("biohazard:16")),
+            complete: Truth::True,
+            signals: Arc::from([]),
+            flags: Arc::from([]),
+            evidence: observed,
+            binding: FactKey::new("journal:biohazard"),
+            role: None,
+            rule: Knowledge::Known(FactKey::new("biohazard:16")),
+        };
+        let gate = biohazard_window_or_complete(InclusiveRange {
+            min: Some(14),
+            max: Some(16),
+        });
+        assert_eq!(progress.test_gate(&gate, observed), Truth::Unknown);
     }
 
     fn quest(quests: &QuestCatalog) -> (FactKey, String) {

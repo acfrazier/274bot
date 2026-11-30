@@ -15,6 +15,9 @@ use nav_planner::map::poi::{
 };
 use nav_planner::map::{Rows, Text};
 
+#[path = "hunter_loc_collision.rs"]
+mod hunter_loc_collision;
+
 /// Engine `CollisionType` of a walking NPC (`PathingEntity.getCollisionStrategy`),
 /// tested per tile by `CollisionStrategy.canMove`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -771,6 +774,8 @@ struct NamedConfig {
     check_nottoostrong: Option<String>,
     check_vis: Option<String>,
     find_newmode: Option<String>,
+    loc_collision: hunter_loc_collision::LocCollision,
+    loc_params: HashMap<String, String>,
 }
 
 fn ingest_named_config(text: &str, out: &mut HashMap<String, NamedConfig>) {
@@ -811,6 +816,17 @@ fn ingest_named_config(text: &str, out: &mut HashMap<String, NamedConfig>) {
             "check_nottoostrong" => cur.check_nottoostrong = Some(value.trim().to_string()),
             "check_vis" => cur.check_vis = Some(value.trim().to_string()),
             "find_newmode" => cur.find_newmode = Some(value.trim().to_string()),
+            "width" => cur.loc_collision.width = Some(value.trim().to_string()),
+            "length" => cur.loc_collision.length = Some(value.trim().to_string()),
+            "blockwalk" => cur.loc_collision.blockwalk = value.trim() != "no",
+            "blockrange" => cur.loc_collision.blockrange = value.trim() != "no",
+            "breakroutefinding" => cur.loc_collision.breakroutefinding = value.trim() == "yes",
+            "param" => {
+                if let Some((key, value)) = value.split_once(',') {
+                    cur.loc_params
+                        .insert(key.trim().to_string(), value.trim().to_string());
+                }
+            }
             key if key.starts_with("op") && key.len() == 3 => {
                 if let Some(slot) = key.as_bytes().get(2).and_then(|b| {
                     let n = b.wrapping_sub(b'1');
@@ -839,12 +855,38 @@ struct ScriptBlock {
     kind: String,
     name: String,
     params: Vec<String>,
-    labels: Vec<String>,
+    labels: Vec<(String, Vec<String>)>,
     proc_calls: Vec<(String, Vec<String>)>,
+    gosub_calls: Vec<Vec<String>>,
+    mode_changes: Vec<String>,
     loc_changes: Vec<String>,
+    loc_deletes: bool,
+    loc_adds: Vec<Vec<String>>,
     mentions_openbank: bool,
     has_dialogue: bool,
     has_members: bool,
+}
+
+type ScriptBlockIndex<'a> = HashMap<(&'a str, &'a str), Vec<&'a ScriptBlock>>;
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct HunterAttackStyles {
+    pub melee: bool,
+    pub ap: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum HunterAttackStyle {
+    Melee,
+    Ap,
+}
+
+impl HunterAttackStyles {
+    fn include(&mut self, style: HunterAttackStyle) {
+        match style {
+            HunterAttackStyle::Melee => self.melee = true,
+            HunterAttackStyle::Ap => self.ap = true,
+        }
+    }
 }
 
 struct ScriptTree {
@@ -945,6 +987,7 @@ pub(crate) struct HunterDefinition {
     pub check_nottoostrong: String,
     pub check_lineofsight: bool,
     pub find_newmode: String,
+    pub attack_styles: HunterAttackStyles,
 }
 
 impl HunterDefinition {
@@ -1017,6 +1060,8 @@ pub(crate) fn collect_hunter_inputs(
     });
 
     let constants = integer_constants(content_root);
+    let script_blocks = index_script_blocks(&tree.files);
+    let hunter_ai_blocks = index_hunter_ai_blocks(&tree.files);
     let mut definitions = Vec::with_capacity(candidates.len());
     let mut hunter_ids = HashSet::with_capacity(candidates.len());
     let mut seen_ids = HashSet::with_capacity(candidates.len());
@@ -1071,6 +1116,14 @@ pub(crate) fn collect_hunter_inputs(
         } else {
             npc.name.clone()
         };
+        let find_newmode = mode.find_newmode.clone().unwrap_or_else(|| "none".into());
+        let attack_styles = collect_hunter_attack_styles(
+            alias,
+            config.category.as_deref(),
+            &find_newmode,
+            &script_blocks,
+            &hunter_ai_blocks,
+        );
         definitions.push(HunterDefinition {
             npc_id,
             id: alias.clone(),
@@ -1095,14 +1148,16 @@ pub(crate) fn collect_hunter_inputs(
                 .check_vis
                 .as_deref()
                 .is_some_and(|vis| vis.eq_ignore_ascii_case("lineofsight")),
-            find_newmode: mode.find_newmode.clone().unwrap_or_else(|| "none".into()),
+            find_newmode,
+            attack_styles,
         });
         hunter_ids.insert(npc_id);
     }
 
-    let scanned_locs: HashSet<i32> = door_ids.union(opened_door_ids).copied().collect();
+    let movable =
+        hunter_loc_collision::movable_locs(&tree, content_root, door_ids, opened_door_ids);
     let (.., total_npc_spawns, npc_hits, loc_hits) =
-        scan_maps(content_root, &hunter_ids, &scanned_locs)?;
+        scan_maps(content_root, &hunter_ids, &movable.scanned_ids())?;
     let spawns = npc_hits
         .into_iter()
         .flat_map(|(npc_id, hits)| {
@@ -1118,6 +1173,9 @@ pub(crate) fn collect_hunter_inputs(
     let mut opened_doors = Vec::new();
     for (loc_id, hits) in loc_hits {
         for hit in hits {
+            if !movable.contains(loc_id, hit.shape) {
+                continue;
+            }
             let level = game_plane(i32::from(hit.plane), hit.link_below)
                 .ok_or_else(|| "door placement has an invalid game plane".to_string())?;
             let door = OpenableDoor {
@@ -1127,7 +1185,7 @@ pub(crate) fn collect_hunter_inputs(
                 shape: hit.shape,
                 rotation: hit.rotation,
             };
-            if door_ids.contains(&loc_id) {
+            if movable.closed.contains(&loc_id) {
                 openable_doors.push(door);
             } else {
                 opened_doors.push(door);
@@ -1141,6 +1199,138 @@ pub(crate) fn collect_hunter_inputs(
         opened_doors,
         total_npc_spawns,
     })
+}
+
+fn index_script_blocks(files: &[ScriptFile]) -> ScriptBlockIndex<'_> {
+    let mut blocks = HashMap::new();
+    for file in files {
+        for block in &file.blocks {
+            blocks
+                .entry((block.kind.as_str(), block.name.as_str()))
+                .or_insert_with(Vec::new)
+                .push(block);
+        }
+    }
+    blocks
+}
+
+fn index_hunter_ai_blocks(files: &[ScriptFile]) -> HashMap<&str, Vec<&ScriptBlock>> {
+    let mut blocks = HashMap::new();
+    for file in files {
+        for block in &file.blocks {
+            if block.kind.starts_with("ai_") {
+                blocks
+                    .entry(block.name.as_str())
+                    .or_insert_with(Vec::new)
+                    .push(block);
+            }
+        }
+    }
+    blocks
+}
+
+fn collect_hunter_attack_styles(
+    alias: &str,
+    category: Option<&str>,
+    initial_mode: &str,
+    blocks: &ScriptBlockIndex<'_>,
+    ai_blocks: &HashMap<&str, Vec<&ScriptBlock>>,
+) -> HunterAttackStyles {
+    let mut styles = HunterAttackStyles::default();
+    if let Some(style) = hunter_attack_style(&initial_mode.to_ascii_lowercase()) {
+        styles.include(style);
+    }
+    let category_name = category.map(|category| format!("_{category}"));
+    let mut reachable: Vec<(&ScriptBlock, HashMap<String, String>)> = Vec::new();
+    // Missing type and category triggers fall back to the engine's global `_` handler.
+    for name in std::iter::once(alias)
+        .chain(category_name.as_deref())
+        .chain(std::iter::once("_"))
+    {
+        if let Some(rows) = ai_blocks.get(name) {
+            reachable.extend(rows.iter().map(|block| (*block, HashMap::new())));
+        }
+    }
+    let mut seen_blocks = HashSet::new();
+
+    while let Some((block, bindings)) = reachable.pop() {
+        let mut binding_key: Vec<_> = bindings
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        binding_key.sort_unstable();
+        let identity = block as *const ScriptBlock;
+        if !seen_blocks.insert((identity, binding_key)) {
+            continue;
+        }
+        if let Some(style) = block.kind.strip_prefix("ai_").and_then(hunter_attack_style) {
+            styles.include(style);
+        }
+
+        for raw_mode in &block.mode_changes {
+            let mode = substitute(raw_mode, &bindings);
+            let mode = mode.trim().trim_matches('"').to_ascii_lowercase();
+            if let Some(style) = hunter_attack_style(&mode) {
+                styles.include(style);
+            } else if !mode.is_empty() && !is_script_identifier(&mode) {
+                // An unresolved expression can select either attack mode.
+                styles.melee = true;
+                styles.ap = true;
+            }
+        }
+
+        for (label, _) in &block.labels {
+            if let Some(rows) = blocks.get(&("label", label.as_str())) {
+                reachable.extend(rows.iter().map(|nested| (*nested, bindings.clone())));
+            }
+        }
+        for (proc, args) in &block.proc_calls {
+            push_hunter_proc_blocks(proc, args, &bindings, blocks, &mut reachable);
+        }
+        for args in &block.gosub_calls {
+            let Some(proc) = args.first() else {
+                continue;
+            };
+            let call_args = args.get(1..).unwrap_or_default();
+            push_hunter_proc_blocks(proc, call_args, &bindings, blocks, &mut reachable);
+            if let Some(rows) = blocks.get(&("label", proc.as_str())) {
+                reachable.extend(rows.iter().map(|nested| (*nested, bindings.clone())));
+            }
+        }
+    }
+    styles
+}
+
+fn hunter_attack_style(mode: &str) -> Option<HunterAttackStyle> {
+    if mode.starts_with("opplayer") {
+        Some(HunterAttackStyle::Melee)
+    } else if mode.starts_with("applayer") {
+        Some(HunterAttackStyle::Ap)
+    } else {
+        None
+    }
+}
+
+fn is_script_identifier(value: &str) -> bool {
+    let mut chars = value.chars();
+    matches!(chars.next(), Some(ch) if ch.is_ascii_alphabetic() || ch == '_')
+        && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+fn push_hunter_proc_blocks<'a>(
+    proc: &str,
+    args: &[String],
+    bindings: &HashMap<String, String>,
+    blocks: &ScriptBlockIndex<'a>,
+    reachable: &mut Vec<(&'a ScriptBlock, HashMap<String, String>)>,
+) {
+    let Some(rows) = blocks.get(&("proc", proc)) else {
+        return;
+    };
+    let bound: Vec<String> = args.iter().map(|arg| substitute(arg, bindings)).collect();
+    for block in rows {
+        reachable.push((*block, bind_params(&block.params, &bound)));
+    }
 }
 
 fn load_unpacked_zone_configs(content_root: &Path, tree: &mut ScriptTree) -> Result<(), String> {
@@ -1165,6 +1355,7 @@ fn load_unpacked_zone_configs(content_root: &Path, tree: &mut ScriptTree) -> Res
             let target = match path.extension().and_then(|ext| ext.to_str()) {
                 Some("npc") => &mut tree.npc_cfg,
                 Some("hunt") => &mut tree.hunt_cfg,
+                Some("loc") => &mut tree.loc_cfg,
                 _ => continue,
             };
             let text = std::fs::read_to_string(&path)
@@ -1222,14 +1413,58 @@ fn compact_block(kind: String, name: String, params: Vec<String>, body: &str) ->
         params,
         labels,
         proc_calls: extract_proc_calls(body),
+        gosub_calls: parsed_call_args(body, "gosub"),
+        mode_changes: parsed_call_args(body, "npc_setmode")
+            .into_iter()
+            .filter_map(|args| args.into_iter().next())
+            .collect(),
         loc_changes: all_call_args(body, "loc_change")
             .into_iter()
             .filter_map(|args| args.into_iter().next())
             .collect(),
+        loc_deletes: !parsed_call_args(body, "loc_del").is_empty(),
+        loc_adds: parsed_call_args(body, "loc_add"),
         mentions_openbank: body_mentions_openbank(body),
         has_dialogue: body_has_dialogue(body),
         has_members: body_has_members(body),
     }
+}
+
+fn parsed_call_args(body: &str, call_name: &str) -> Vec<Vec<String>> {
+    let bytes = body.as_bytes();
+    let mut calls = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'"' {
+            index = skip_quoted_string(bytes, index);
+            continue;
+        }
+        if bytes[index].is_ascii_alphabetic() || bytes[index] == b'_' {
+            let start = index;
+            while index < bytes.len()
+                && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
+            {
+                index += 1;
+            }
+            if &body[start..index] == call_name {
+                let mut open = index;
+                while bytes
+                    .get(open)
+                    .is_some_and(|byte| byte.is_ascii_whitespace())
+                {
+                    open += 1;
+                }
+                if bytes.get(open) == Some(&b'(') {
+                    if let Some(args) = parse_args(&body[open + 1..]) {
+                        calls.push(args);
+                    }
+                }
+            }
+            continue;
+        }
+        index += 1;
+    }
+    calls
 }
 
 fn split_signature(rest: &str) -> (Vec<String>, &str) {
@@ -1490,7 +1725,7 @@ fn loc_change_targets<'a>(
     for raw in &block.loc_changes {
         targets.push(substitute(raw, bindings));
     }
-    for label in &block.labels {
+    for (label, _) in &block.labels {
         if let Some(next) = blocks.get(&("label", label.as_str())) {
             for (_, nested) in next {
                 targets.extend(loc_change_targets(nested, bindings, blocks, false, seen));
@@ -1583,7 +1818,7 @@ fn reaches_openbank_inner<'a>(
     }
     let hit = (block.kind == "label" && block.name == "openbank")
         || block.mentions_openbank
-        || block.labels.iter().any(|label| {
+        || block.labels.iter().any(|(label, _)| {
             blocks
                 .get(&("label", label.as_str()))
                 .into_iter()
@@ -1620,11 +1855,30 @@ fn op_slot(kind: &str) -> Option<u8> {
     rest.parse().ok().filter(|slot| (1..=5).contains(slot))
 }
 
-fn at_names(body: &str) -> Vec<String> {
+fn skip_quoted_string(bytes: &[u8], mut index: usize) -> usize {
+    index += 1;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\\' => index = (index + 2).min(bytes.len()),
+            b'"' => {
+                index += 1;
+                break;
+            }
+            _ => index += 1,
+        }
+    }
+    index
+}
+
+fn at_names(body: &str) -> Vec<(String, Vec<String>)> {
     let mut names = Vec::new();
     let bytes = body.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
+        if bytes[i] == b'"' {
+            i = skip_quoted_string(bytes, i);
+            continue;
+        }
         if bytes[i] == b'@' {
             let start = i + 1;
             let mut end = start;
@@ -1632,7 +1886,12 @@ fn at_names(body: &str) -> Vec<String> {
                 end += 1;
             }
             if end > start {
-                names.push(body[start..end].to_string());
+                let args = bytes
+                    .get(end)
+                    .filter(|byte| **byte == b'(')
+                    .and_then(|_| parse_args(&body[end + 1..]))
+                    .unwrap_or_default();
+                names.push((body[start..end].to_string(), args));
             }
             i = end;
         } else {
@@ -1647,18 +1906,34 @@ fn extract_proc_calls(body: &str) -> Vec<(String, Vec<String>)> {
     let bytes = body.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
+        if bytes[i] == b'"' {
+            i = skip_quoted_string(bytes, i);
+            continue;
+        }
         if bytes[i] == b'~' {
             let start = i + 1;
             let mut end = start;
             while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
                 end += 1;
             }
-            if end > start && end < bytes.len() && bytes[end] == b'(' {
-                let name = body[start..end].to_string();
-                let args = parse_args(&body[end + 1..]).unwrap_or_default();
-                calls.push((name, args));
+            if end > start {
+                let mut open = end;
+                while bytes
+                    .get(open)
+                    .is_some_and(|byte| byte.is_ascii_whitespace())
+                {
+                    open += 1;
+                }
+                let args = if bytes.get(open) == Some(&b'(') {
+                    parse_args(&body[open + 1..]).unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                calls.push((body[start..end].to_string(), args));
+                i = end;
+            } else {
+                i += 1;
             }
-            i = end;
         } else {
             i += 1;
         }
@@ -1666,7 +1941,7 @@ fn extract_proc_calls(body: &str) -> Vec<(String, Vec<String>)> {
     calls
 }
 
-fn multi_labels(body: &str) -> Vec<String> {
+fn multi_labels(body: &str) -> Vec<(String, Vec<String>)> {
     let mut labels = Vec::new();
     for n in 2..=5 {
         let name = format!("@multi{n}");
@@ -1677,7 +1952,7 @@ fn multi_labels(body: &str) -> Vec<String> {
                     if ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                         && ident.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
                     {
-                        labels.push(ident.to_string());
+                        labels.push((ident.to_string(), Vec::new()));
                     }
                 }
             }

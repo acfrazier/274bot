@@ -1671,7 +1671,6 @@ if(coordx(coord) ! 2818) return;
 #[test]
 fn forced_move_unknown_gates_writes_randomness_and_bad_motion_fail_closed() {
     for (label, body) in [
-        ("no requirement", "~forcemove(movecoord(coord, 3, 0, 0));"),
         ("hidden quest window", "if(%plain_flag = 2) ~forcemove(movecoord(coord, 3, 0, 0));"),
         ("unknown gate", "if(stat(agility) < 5) return; if(%missing_flag < 1) return; ~forcemove(movecoord(coord, 3, 0, 0));"),
         ("random fail", "if(stat(agility) < 5) return; if(stat_random(agility, 90, 250) = false) return; ~forcemove(movecoord(coord, 3, 0, 0));"),
@@ -1692,6 +1691,137 @@ fn forced_move_unknown_gates_writes_randomness_and_bad_motion_fail_closed() {
         let (graph, _) = derive_forced(&fx);
         assert!(!graph.edges.iter().any(|edge| edge.loc_id == 6000), "{label}");
     }
+}
+
+/// A forced walk can prove a crossing only when it takes a step the router
+/// refuses: the solid column at x = 2820 lies between the stand and landing.
+#[test]
+fn an_ungated_forced_walk_across_a_barrier_is_a_crossing_with_no_requirement() {
+    let fx = Fixture::new();
+    write_forced_fixture(
+        &fx,
+        "[oploc2,obstacle]\nmes(\"You squeeze through.\");\n~forcemove(movecoord(coord, 3, 0, 0));\n",
+    );
+    let (graph, collision) = derive_forced(&fx);
+    let edges: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.loc_id == 6000)
+        .collect();
+    assert!(!edges.is_empty());
+    for edge in &edges {
+        assert_eq!(edge.kind, TransportKind::AgilityShortcut);
+        assert_eq!(edge.option, 2);
+        assert!(edge.skill_req.is_empty() && edge.item_req.is_empty());
+        assert!(edge.varp_req.is_empty() && edge.quest_gates.is_none());
+        assert!(!edge.members_req && edge.forbidden_held.is_empty());
+    }
+    assert!(crosses(
+        &graph,
+        &collision,
+        tile(2818, 3438),
+        tile(2821, 3438),
+        &WorldState::empty(),
+        6000
+    )
+    .unwrap());
+}
+
+#[test]
+fn an_ungated_forced_walk_over_open_ground_makes_no_edge() {
+    let fx = Fixture::new();
+    write_forced_fixture(
+        &fx,
+        "[oploc2,obstacle]\nmes(\"You squeeze through.\");\n~forcemove(movecoord(coord, 3, 0, 0));\n",
+    );
+    write_open_square(&fx, "0 3 46: 6000 10 0\n");
+    let defs = LocDefs::from_locs(&[LocType {
+        id: 6000,
+        width: 2,
+        length: 2,
+        blockwalk: false,
+        ..Default::default()
+    }]);
+    let collision = bake_collision(&fx, &defs, &HashSet::new());
+    let graph = derive_transports(fx.path(), &defs, &collision);
+    assert!(!graph.edges.iter().any(|edge| edge.loc_id == 6000));
+}
+
+#[test]
+fn a_lever_that_walks_the_player_through_a_barrier_is_a_one_way_crossing() {
+    let fx = Fixture::new();
+    write_stage_engine(&fx);
+    fx.write(
+        "scripts/skill_agility/scripts/agility.rs2",
+        include_str!("engine_forced_procs.rs2"),
+    );
+    fx.write(
+        "pack/loc.pack",
+        "6002=test_lever\n6003=test_lever_down\n6004=test_portcullis\n",
+    );
+    fx.write("scripts/lever.loc", "[test_lever]\nop1=Pull\n");
+    fx.write(
+        "scripts/lever.rs2",
+        "\
+[oploc1,test_lever]
+mes(\"You pull the lever...\");
+sound_synth(lever, 1, 0);
+loc_change(test_lever_down, 15);
+p_delay(1);
+mes(\"The portcullis opens.\");
+if(loc_find(0_44_53_4_46, test_portcullis) = true) {
+    loc_anim(portcullisopen);
+    sound_synth(portcullis_open, 1, 0);
+}
+~forcemove(movecoord(coord, 0, 0, 2));
+~forcemove(movecoord(coord, 2, 0, 1));
+~forcemove(movecoord(coord, 0, 0, 1));
+mes(\"The portcullis closes.\");
+",
+    );
+    write_barrier_square(&fx, &[], "0 3 5: 6002 10 0\n");
+    let defs = loc_defs(&[(6002, 1, 1), (6003, 1, 1), (6004, 1, 1)]);
+    let collision = bake_collision(&fx, &defs, &HashSet::new());
+    let graph = derive_transports(fx.path(), &defs, &collision);
+    let edges: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.loc_id == 6002)
+        .collect();
+    let north = edges
+        .iter()
+        .find(|edge| edge.takeoff == Some(tile(2819, 3398)))
+        .expect("the lever crosses from the tile north of it");
+    assert_eq!(north.kind, TransportKind::AgilityShortcut);
+    assert_eq!((north.at, north.option), (tile(2819, 3397), 1));
+    assert_eq!(north.to, tile(2821, 3402), "net step (+2, +4)");
+    assert_eq!(north.ticks, 8, "start, one delay, 2 + 2 + 1 forced steps");
+    assert!(north.skill_req.is_empty() && north.item_req.is_empty());
+    assert!(north.varp_req.is_empty() && north.quest_gates.is_none());
+    let empty = WorldState::empty();
+    assert!(crosses(
+        &graph,
+        &collision,
+        tile(2819, 3398),
+        tile(2821, 3402),
+        &empty,
+        6002
+    )
+    .unwrap());
+    assert!(
+        matches!(
+            crosses(
+                &graph,
+                &collision,
+                tile(2821, 3402),
+                tile(2819, 3398),
+                &empty,
+                6002
+            ),
+            Err(RouteError::NoPath)
+        ),
+        "the way back stays closed"
+    );
 }
 
 #[test]
@@ -2657,5 +2787,86 @@ fn fortress_aggro_door_refuses_missing_duplicate_and_unknown_procs() {
             vec![((2821, 3438), 'E', (2822, 3438))],
             "{call}\n{proc}"
         );
+    }
+}
+
+/// `quest_troll.rs2:74-88`: the arena entrance's first-pass tail (varp write,
+/// champion spawn, speech) follows the actual door crossing.
+const ARENA_ENTRANCE_LABEL: &str = include_str!("obstacle_handlers.rs2");
+
+fn arena_entrance_fixture(handlers: &str) -> Fixture {
+    let fx = Fixture::new();
+    write_stage_engine(&fx);
+    fx.write(
+        "pack/loc.pack",
+        "3782=troll_stronghold_arena_entrance_left\n3784=troll_stronghold_arena_entrance_inactive\n",
+    );
+    fx.write(
+        "scripts/quests/quest_troll/configs/troll.loc",
+        "[troll_stronghold_arena_entrance_left]\nop1=Open\n[troll_stronghold_arena_entrance_inactive]\n",
+    );
+    fx.write("pack/varp.pack", "1=troll_told\n");
+    fx.write("scripts/troll.varp", "[troll_told]\nscope=perm\n");
+    fx.write("scripts/dir.constant", "^loc_south = 3\n");
+    fx.write(
+        "scripts/quests/quest_troll/scripts/quest_troll.rs2",
+        &format!(
+            "[oploc1,troll_stronghold_arena_entrance_left] @open_troll_stronghold_arena_entrance(^loc_south);\n{handlers}"
+        ),
+    );
+    write_open_square(&fx, "0 5 46: 3782 0 2\n");
+    fx
+}
+
+fn arena_entrance_label() -> String {
+    let start = ARENA_ENTRANCE_LABEL
+        .find("[label,open_troll_stronghold_arena_entrance]")
+        .expect("pinned label");
+    ARENA_ENTRANCE_LABEL[start..].to_owned()
+}
+
+#[test]
+fn arena_entrance_crosses_both_directions_past_its_pinned_first_pass_tail() {
+    let fx = arena_entrance_fixture(&arena_entrance_label());
+    let defs = loc_defs(&[(3782, 1, 1)]);
+    let wc = bake_collision(&fx, &defs, &[3782].into_iter().collect());
+    let (graph, skipped) = derive_transports_with_skips(fx.path(), &defs, &wc);
+    let crossings = door_crossings(&graph, 3782);
+    assert_eq!(
+        crossings.as_slice(),
+        &[
+            ((2821, 3438), 'E', (2822, 3438)),
+            ((2821, 3438), 'W', (2821, 3438)),
+        ],
+        "{skipped:?}",
+    );
+    for edge in graph
+        .edges
+        .iter()
+        .filter(|edge| edge.kind == TransportKind::Door && edge.loc_id == 3782)
+    {
+        assert!(edge.quest_gates.is_none() && edge.varp_req.is_empty());
+        assert!(edge.item_req.is_empty() && edge.skill_req.is_empty());
+    }
+}
+
+/// Only the exact non-moving statements are read past: changes before or after
+/// the door crossing leave the handler without a certified crossing.
+#[test]
+fn arena_entrance_refuses_changed_pinned_statements() {
+    for (from, to) in [
+        ("hint_stop();", "p_teleport(loc_coord);"),
+        (
+            "%troll_told = ^true;",
+            "%troll_told = ^true; p_teleport(loc_coord);",
+        ),
+        ("%troll_told = ^true;", "%other = ^true;"),
+        ("npc_add(0_45_56_32_29,", "npc_add(0_45_56_32_30,"),
+    ] {
+        let label = arena_entrance_label();
+        assert!(label.contains(from), "{from}");
+        let fx = arena_entrance_fixture(&label.replace(from, to));
+        let (graph, _) = derive_stage(&fx, &[3782]);
+        assert!(door_crossings(&graph, 3782).is_empty(), "{to}");
     }
 }

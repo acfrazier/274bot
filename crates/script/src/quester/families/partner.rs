@@ -373,7 +373,12 @@ impl StepRun for PartnerRun {
                 }
             }
         }
-        match self.active.as_mut().unwrap().poll(cx) {
+        match self
+            .active
+            .as_mut()
+            .expect("partner command begins its active role before polling")
+            .poll(cx)
+        {
             Poll::Pending => Poll::Pending,
             Poll::Ready(outcome) => {
                 let detail = outcome
@@ -385,7 +390,9 @@ impl StepRun for PartnerRun {
                     &self.token,
                     RoleReceipt {
                         actor: cx.tick.cx.run(),
-                        command_id: self.command.unwrap(),
+                        command_id: self
+                            .command
+                            .expect("active partner role records its command id when begun"),
                         outcome,
                     },
                 );
@@ -539,9 +546,12 @@ impl StepRun for TradeRun {
                 Err(error) => return Poll::Ready(Err(error)),
             }
         }
-        cx.tick
-            .actions
-            .poll(self.trade.as_ref().unwrap(), &mut cx.tick.cx)
+        cx.tick.actions.poll(
+            self.trade
+                .as_ref()
+                .expect("trade begins and registers its handle before polling"),
+            &mut cx.tick.cx,
+        )
     }
     fn cancel(&mut self, _actions: &mut NativeActions) {
         if let Some(walk) = self.walk.as_mut() {

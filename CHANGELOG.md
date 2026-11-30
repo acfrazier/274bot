@@ -5,6 +5,19 @@ All notable public changes to 274bot. Host workspace crate versions are `0.2.9` 
 
 ## [Unreleased]
 
+### Quest execution and navigation
+
+- Added bounded sheep-herding and direction-seeking quest steps, with live
+  obstacle handling and content-derived hints.
+- Conversations distinguish combat interruptions from slow dialogue and retry
+  from the current position without discarding an open page.
+- Combat keeps the selected opponent while handling an intervening attacker,
+  then resumes the original fight.
+- Combination locks use their observed dial layout and content-defined answers.
+  Quest-owned books and scrolls close only through selected interface controls.
+- Gathering honors its declared danger-zone crossings. Route refusals identify
+  alternative tools that can be carried or worn.
+
 ### Upgrade warning: one-way conversion
 
 This upgrade converts saved state one way. Version 0.2.9 reports a converted vault as corrupt (`unsupported format version`). Do not use Reset or forgotten-passphrase recovery in 0.2.9 on a converted vault. Before upgrading, stop 274bot and make a private paired backup of the vault and its saved state.
@@ -216,6 +229,28 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 
 ### Quester
 
+- Quest steps can cast spells on objects and inventory items, checking levels,
+  runes, equipment and world membership before casting. Interactions respect
+  each object's approach rules and can require the exact tile selected.
+- A quest keeps its chosen NPC while that NPC remains nearby. Unexpected
+  movement rebuilds the current step without losing the walk's failure reason.
+  Steps that send nothing no longer count as productive attempts.
+- Buying and equipping keep the selected item's identity when names overlap.
+  Quest purchases wait for sold-out stock only when the game content says it
+  restocks, and stop with a clear reason if the stock does not return in time.
+- Quest crafting supports silver items, including the mould and menu choice
+  required by the selected recipe.
+
+- Quester walks no longer treat walls or cages as open ground for pursuing NPCs.
+  Navigation packs now bake each mobile NPC's reachable attack area in format `274V20`.
+  If a mobile NPC has no baked attack area, walks keep the old conservative square.
+  Nonempty masks use tight bounding boxes and stay shared by all bots.
+  Hunt acquisition remains separate from attack reach, including before an NPC changes attack style.
+  Entering walks can acquire an NPC before reaching its attack area; damage and poison start at attack exposure.
+  An origin interval with delayed attack exposure still fails closed.
+  Area and quest doors stay movable, with conservative reach near diagonal and corner doors.
+  Opening same-collision containers no longer makes nearby hunters ignore permanent cover.
+
 - Quester guides can cross the Underground Pass floor grid
   (`x:upass:cross_grid`). The game keeps each player's safe route private, so
   the step tries lanes: a trap shows the lane is wrong, the step climbs out of
@@ -291,6 +326,24 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 
 ### Navigation
 
+- Navigation now derives directed quest-stage crossings and fresh journal
+  evidence for the Grand Tree, Troll Stronghold and Biohazard gates, retaining
+  exact exclusion rules and replanning after a page establishes or disproves
+  a route window. Quest-list colours prove only content-supported bounds.
+- Content-proved crossing dialogues use the generic route follower. Path walk
+  steps can choose among safe answers with `dialogue.prefer`; ambiguous or
+  unproved answers refuse rather than guess.
+- Added the Tai Bwo Wannai log balance, Ape Atoll cavern ropes and one-way
+  Underground Pass portcullis lever. A swung door leaf blocking departure is
+  closed once, with the exact failure retained if it does not clear.
+- Bounded no-path diagnosis considers all goals, distinguishes zone hints from
+  proved causes, and names checks it could not finish. Scenario startup reports
+  a rejected folder Path's compile diagnostic instead of claiming it is absent.
+- Danger checks keep the existing attack ranges and now account for a monster
+  attacking immediately after another dies. They lower estimated danger only
+  when the bot has ruled out pending hits, cannon fire and poison from its earlier
+  actions. Missing equipment observations, poison from spells or incomplete
+  poison information keep the more cautious estimate.
 - Danger routing now defaults to **Always**, matching compat v1. Walks may
   cross dangerous monsters without a survival check. Existing saved choices,
   including **Never**, stay unchanged.

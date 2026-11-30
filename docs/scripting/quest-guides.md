@@ -25,7 +25,7 @@ A guide is one JSON file with schema 3. It names the quest, the checks the Quest
 
 - `roles[]`: `role` (`null` for solo), `progress_binding`, `progress`, an optional owned `progress_reader` step (required for `Miniquest`; invoked initially and after every advancing step), guarded `prelude[]`, and `sequences[]`. `progress` declares quest colours, journal stage rules, flags, and monotonicity. Keep the prelude short.
 - `sequences[]`: `stage`, `required`, `terminal`, `recovery_entry`, optional `cross` declarations, optional `order` (`"authored"` default, `"nearest"`, or `"ordered"`), and `steps[]`.
-- `steps[]`: `id`, `kind`, `version`, `args`, `skip_if`, and `settle` are required. `comment` is optional. `advances` is required for Explicit handler kinds (`talk`, `interact`, `use_on`, `make`, `combat`, `gather`, `thieve`, `answer_count`, `if_button`, and `x:*`). Default kinds compile as `false` when it is omitted.
+- `steps[]`: `id`, `kind`, `version`, `args`, `skip_if`, and `settle` are required. `comment` is optional. `advances` is required for Explicit handler kinds (`talk`, `interact`, `herd`, `use_on`, `cast`, `make`, `combat`, `gather`, `thieve`, `answer_count`, `if_button`, and `x:*`). Default kinds compile as `false` when it is omitted.
 
 ### Retry limits
 
@@ -33,7 +33,10 @@ Optional `max_attempts` sets a per-step limit from 1 to 32. Pair it with a nonbl
 
 The runner counts failed begins, soft poll failures, and settle timeouts. It also parks after 32 consecutive counted failures across budgeted steps, even if another step runs after a failure. A successful settle resets this run-wide count.
 
-Hard poll failures (`Blocked`, `CombatInterrupted`, or `NeedsEvidence`) and user input still stop the guide at once. User input does not spend an attempt. If the per-step limit is spent, the runner reports its named stop. Without the pair, the existing five-failure park limit applies.
+Hard poll failures (`Blocked` or `NeedsEvidence`) and user input stop the guide at once. User input spends no attempt.
+Unexpected combat interruptions use the separate per-step bound under "Interrupted conversation". Other failures retain their named stop or five-failure default.
+
+A server relocation during a walk or an approach is not a hard failure and not a failed attempt of its own kind. It has its own count, one streak for the run, and the limit of the step that was moved (`max_attempts`, or five). It does not add to the failed-attempt count of that step. See "The server moves the player during a walk".
 
 After a settle timeout, an advancing step rereads progress before it retries.
 
@@ -42,12 +45,13 @@ and `stop`. It names evidence that an attempt failed without changing anything
 the watchdog tracks, such as a `message` fact on the content's failure text.
 
 The runner checks chat since the step began. It checks when a settle timeout
-closes an attempt that ran to its end and sent its operation. A timeout with
+closes an attempt that ran to its end and sent at least one game event. A timeout with
 the signal counts as watchdog progress, so only `max_attempts` bounds those
 retries.
 
 A timeout without the signal still counts toward the watchdog's
-eight-observation park. So does a timeout from a step that never ran to its end.
+eight-observation park. So does a timeout from a step that never ran to its end
+or sent nothing, such as `wait`.
 Cite the content line that prints the signal in the step `comment`.
 
 Example: Dwarf Cannon's railing repair uses
@@ -87,8 +91,8 @@ The sequence field uses stable navigation zone ids, with a `name` and `reason` f
 }]
 ```
 
-Walk and combat steps can also declare an `args.cross` array of stable zone ids.
-Those requests apply only to that step's routes, including a combat step's first approach.
+Walk, combat and gather steps can also declare an `args.cross` array of stable zone ids.
+Those requests apply only to that step's routes, including combat and gather approaches.
 A prelude step keeps its own requests.
 Each route is covered by the union of its step and current stage declarations, without duplicates.
 A guide can declare any number of zones.
@@ -120,32 +124,120 @@ informational. With the setting off and a declaration, survival admission
 checks the route. It refuses a chance of death above 1%, whichever zones the
 route crosses.
 
+A gather step uses the union of its `args.cross` and the current stage's
+`cross` for resource access, the walk to its anchor, and the resource approach.
+This includes a tree or rock inside a danger zone.
+Without permission, the refusal names the zone.
+Gathering uses the walk's danger decision, not a separate permission rule.
+
 ## Steps
 
 Every step `kind` below is version 1. Explicit kinds require `advances`; the rest compile as `false` when it is omitted.
 
 | `kind` | Class | Purpose |
 | --- | --- | --- |
-| `walk` | Default | Walk to an authored `tile` (`source`, `radius`, optional `cross` danger-zone names, `guard: "protect"`, and per-step teleport or Wilderness overrides). An omitted `radius` means 1; an explicit `0` requires the exact tile, and a blocked or unstandable tile is refused rather than approached. |
-| `talk` | Explicit | Selected NPC dialogue with shared answer rules (`prefer`, `choose`, `line_rules`, `strict`). An optional end gap (`gap_ticks`; see Gaps, waits, and combat finish), `continue_only` draining, or an `expect_combat` handoff can follow. |
-| `interact` | Explicit | One selected scene, ground-item, named, or held-item operation with optional repetition (`until` inventory-count goal) and shared dialogue handling. |
-| `use_on` | Explicit | Held-item operation onto one NPC, loc, item, or exact ground stack, with the same `until` goal and dialogue handling as `interact`. |
+| `walk` | Default | Walk to an authored `tile` (`source`, `radius`, optional `cross` danger-zone names, `guard: "protect"`, per-step teleport or Wilderness overrides, and optional `dialogue: {"prefer": ["answer fragment"]}` for content-proved crossing choices; only `prefer` is accepted for walk dialogue). An omitted `radius` means 1; an explicit `0` requires the exact tile, and a blocked or unstandable tile is refused rather than approached. |
+| `seek` | Default | Operate a tracking item (`held` config), follow fresh direction guidance, and repeat bounded walk legs until its appearance message or target NPC appears. Use an `order: "ordered"` sequence followed by normal combat. |
+| `talk` | Explicit | Selected NPC dialogue with shared answer rules (`prefer`, `choose`, `line_rules`, `strict`), optional `gap_ticks`, `continue_only`, and `expect_combat` handling. Approach-script NPCs can be talked to from their approach range with sight. |
+| `interact` | Explicit | One selected scene, ground-item, named, or held-item operation with optional repetition (`until` inventory-count goal) and shared dialogue handling. NPC repetition and approach ranges follow the rules below. |
+| `herd` | Explicit | Push a pinned NPC toward a named `goal` using `npc`, `op`, `anchor` (spawn tile), `radius`, `max_ticks`, and `max_prods`. See Herding bounds for cardinal stands and intermediate goals. |
+| `use_on` | Explicit | Held-item operation onto one NPC, loc, item, or exact ground stack, with the same `until` goal and dialogue handling as `interact`, and the same NPC pin as `interact`. A `loc` or single `npc` whose item use has an approach script (`[aplocu,…]`, `[apnpcu,…]`) follows the same approach rule as `interact`. |
+| `cast` | Explicit | Cast one selected spell on the player, NPC, loc, item, or ground stack. See Casting spells for target selection, approach, and requirements. |
 | `acquire` | Default | Run a named `quest.acquire` recipe as a restartable cursor. |
 | `wait` | Default | Bounded wait for `until`, with `max_ticks`. Optional `park_on_timeout: true` parks immediately at expiry instead of consuming runner retries. |
 | `bank` | Default | Authored bank visit. |
-| `buy` | Default | Authored shop purchase. |
-| `make` | Explicit | An action that makes an item (for example cooking or crafting). |
+| `buy` | Default | Authored shop purchase (`qty` is a held target). A shop that restocks can supply missing units within the bounded wait described below. |
+| `make` | Explicit | Make `product` by pressing the production `menu` row, or the product row when `menu` is omitted. Set `use_item` when the item used on the `loc` differs, such as `silver_bar` for `silver_sickle`; otherwise the step uses the menu item or product. |
 | `equip` / `unequip` | Default | Wear or remove equipment. |
 | `loadout` | Default | Apply a named `quest.loadouts` entry (`loadout`, `at: "quest_bank"` or `"nearest"`, `allow_lower_tier`, `strip`, `exclusive`); see Loadouts and paired guides. `exclusive` requires exactly the listed worn items and cannot be combined with `strip` or `allow_lower_tier`. |
 | `setting` | Default | Flip an observed game setting, currently `retaliate` on or off. |
 | `combat` | Explicit | Native fight with a tactic (`melee_mode`, `ranged_style`, or mage `spells`), optional `cross`/`guard` walks, looting, and dialogue answers. |
 | `partner` | Default | One side of a paired Shield of Arrav / Hero's Quest handoff (a guide-authoring reference; no bundled Beta 2 guide uses it). |
-| `gather` | Explicit | One finite Woodcutting, Mining, or Fishing goal (`skill`, one `resource` key or `method` id, `until` inventory goal, optional `anchor`/`radius`). |
+| `gather` | Explicit | One finite Woodcutting, Mining, or Fishing goal (`skill`, one `resource` key or `method` id, `until` inventory goal, optional `anchor`/`radius`, optional `cross` danger-zone names). |
 | `thieve` | Explicit | One finite pickpocket goal against a selected NPC (`target`, `until` inventory goal, optional `anchor`/`radius`). |
 | `answer_count` | Explicit | Answer the numeric count dialog (content `p_countdialog`) with `value`; `source` cites the content. Waits at most `max_ticks` observed ticks for the dialog, sends one answer, and ends when the dialog is closed. |
 | `if_button` | Explicit | Press one interface component (`component`, the content pack id) once it and every layer above it are shown; `source` cites the content. Waits at most `max_ticks` observed ticks, sends one press, and ends on the host's receipt. |
+| `x:lock:combination` | Explicit | Open Tribal Totem's `tribal_door2` or the Fremennik Seer's `combolockdoor` using `lock` (interface alias), `door` (loc config), `anchor` (`tile` and `source`), and optional `radius`. See Combination locks for generated answers and confirmation. |
 | `x:mm:solve_reinitialisation` | Explicit | Monkey Madness: solve the open 5 by 5 reinitialisation board. See [Reinitialisation board](#reinitialisation-board) for inputs and failure conditions. |
 | `x:upass:cross_grid` | Explicit | Underground Pass: cross the floor grid to the far side `arrival`. See [Underground Pass grid](#underground-pass-grid) for inputs, bounds and the saved route. |
+
+Quester compiles the main-interface roots its selected Path operations can
+open. It may close one of those roots before reading progress.
+For a held-item `Read`, selected content supplies the book root.
+A Path with no modal-opening operations allows no close.
+Unrelated roots still block the journal read.
+
+### Herding bounds
+
+Use `walk` to reach the spawn region first. The step chooses reachable cardinal stands and waits for a walking NPC to stop.
+Stand walks use the scene, not world navigation. A pass retains its NPC outside the initial search area.
+
+Disappearance, type or level changes, or a network jump exceeding four tiles ends the pass.
+A nearby same-type replacement in the same slot without an observed gap is indistinguishable.
+A new pass prefers the last-pushed NPC when it still qualifies.
+
+Each accepted Prod needs movement to its exact requested tile within four observed ticks.
+Persistent overhead text does not prove a new push. Recovery bounds failed stands, occupied push tiles and unconfirmed Prods.
+Six consecutive unconfirmed Prods end the pass. The step holds `run_auto: false` and restores the latest script policy when it ends.
+
+Derive `max_ticks`, `max_prods` and outer retry bounds from content and route length.
+Sheep Herder moves one tile per Prod and restores wandering every 25 ticks (`diseased_sheep.rs2:88,110-113`).
+Allow for return movement. See [Herd timing and recovery](../dev/quest-paths.md#herd-timing-and-recovery) for phase timing and distance windows.
+
+Both advancing and non-advancing herd steps use their live `settle` goal.
+An always-true `All([])` does not bypass the physical goal. Intermediate legs can use `advances: false` with `npc_in_area`.
+For the final Sheep Herder gate Prod, use the live `h4` message as settle, `h4` in `skip_if`, and `advances: true`.
+Its owner waits six ticks for the delayed message, including one observation tick (`diseased_sheep.rs2:90-100`).
+
+An exhausted pass reaches the runner's settle check only after an accepted dispatch, exact requested movement and net distance improvement.
+This does not prove arrival. Outstanding recovery cannot count as success.
+Pair `max_attempts` and `stop` with a failure signal such as `Not(npc_in_area)` for bounded outer retries.
+
+### Direction seeking
+
+Selected content supplies direction messages, vectors, reveal range, placement radius and lifetime.
+The planner first offers exact goals within reveal range minus one, then widens bounded retries to the placement radius.
+Routes can leave the reported sector to pass obstacles, but destinations stay inside it (`viking_sigil.rs2:221-248`).
+
+Each completed or exhausted leg requests fresh guidance. Silent guidance retries after an observed tick advances, within the same bound.
+Expiry retains the last walk failure. A fresh appearance message or the selected target NPC in view ends seeking.
+Use `order: "ordered"` to advance to normal combat instead of selecting `seek` again.
+
+### Combination locks
+
+Generated content facts supply components, letter wheels, answers, riddle text and confirmation messages. The guide supplies no answer.
+The Totem door opens its lock directly. The Seer's door requires its expected introduction, read-riddle option and two matching pages.
+Client line wrapping does not affect matching. An unrelated page is not clicked.
+
+Each dial turns the shortest way, at most once per observed tick, with a three-tick echo bound before retry.
+The confirm script's success message ends the step. Its failure message, inconsistent riddles or a lock opened before reading its riddle fails.
+
+Missing pages or lock wait at most two observed ticks per anchor-radius tile plus two.
+The runner may close the lock before its journal read. Settle on the quest's own progress or confirmation message.
+
+### NPC repetition and approach ranges
+
+Repeated NPC operations keep the last clicked target while the steps stay in one sequence or in the prelude. The NPC must still match, offer `op`, remain reachable and lie within `anchor` ± max(`radius`, 10). Its index, type and level must match, and it must stay within four tiles on each axis of its last sighting. Otherwise the step selects the nearest match.
+
+Changing sequences, entering or leaving the prelude, reconnecting, or starting another queued guide clears that choice. A vanished or replaced NPC also clears it. Set `anchor` and `radius` to cover a moving NPC's whole route.
+
+An NPC or loc with an approach script can receive the operation within its approach range and line of sight. The default range is ten tiles; content can lower it, as Wormbrain does to three. Without an operate script, the step clicks from that range or walks to the nearest reachable tile with range and sight. It does not need to stand beside the target, and `reachable_only` does not apply.
+
+When both scripts exist, the step first tries to stand beside the target. It uses approach range only when no such stand is reachable. An exact `target.tile` without `anchor` can select a loc anywhere in the scene.
+
+### Waiting for shop stock
+
+A `buy` step purchases the available stock first. When content allows restocking, it waits at the open shop for at most `missing * rate + 2` observed game ticks. It never closes or reopens the shop to search for stock.
+
+An item that does not restock, or a wait that expires, fails with the last detail. Use an `acquire` recipe or another `buy` step to choose a different seller.
+
+### Casting spells
+
+Set `spell` to a display name, content spell constant, or spellbook row name. Compilation resolves it against the selected spellbook. Omitting `target` casts on the player, as with teleports or Bones to Bananas.
+
+A target can be an `npc`, `loc`, `item`, or `ground` stack. For example, use a loc for orb charging or an item for enchantment, alchemy, and Superheat Item. A loc or ground target can select an exact `tile` with its `source`. The step's `source` cites the spell script.
+
+Target casts use the same approach, `anchor`, `radius`, and dialogue rules as `use_on`. A cast on the player takes none of those fields. Spell requirements use the posted magic level, runes, equipment, and world membership. A staff supplies only the runes that its selected content defines.
 
 ### Count dialogs and interface buttons
 
@@ -202,6 +294,7 @@ The step waits at most 40 observed ticks for its last write to reach a terminal
 outcome. If the writer does not settle in that time, the step still ends. The
 route stays in the run's memory, and one warning says the save is unconfirmed.
 
+
 ## Checks a guide can use
 
 Combinators are `All`, `Any`, and `Not`, with the envelope shown above. Every fact below is version 1. Only `stage_in`, `flag`, and `quest_colour` read quest progress, and any of them inside `settle` requires `advances: true`.
@@ -216,6 +309,7 @@ Combinators are `All`, `Any`, and `Not`, with the envelope shown above. Every fa
 | `in_combat`, `combat_end` | Combat flag or a finished fight. |
 | `npc_present`, `npc_absent`, `loc_present`, `ground_item_near` | Scene entities (ground goals accept an exact `at` tile). |
 | `npc_near` | `{ "npc": config, "radius": nonnegative integer }`: a visible NPC of that config is within the inclusive Chebyshev radius of the player on the same level. Reuses NPC-presence matching; unknown until both NPC-list and player-position evidence are observed. |
+| `npc_in_area` | `{ "npc": config, "area": named_area }`: an exact-type NPC's network tile is inside a named area box on its level. An unobserved list is `Unknown`, while an observed list without a match is `False`. |
 | `modal_open` | Whether a main modal is posted. |
 | `skill_at_least`, `hp_fraction_below`, `prayer_points_at_least` | Observed stats. |
 | `bank_known`, `bank_has` | The account's bank memory: whether the bank is known (seen this session or from the saved record; `Unknown` until then), or whether it holds an item. |
@@ -244,6 +338,11 @@ Shield of Arrav and Hero's Quest declare `partner` in guide authoring: a two-rol
 3. **Select a step.** At each boundary, the runner checks `prelude` before the current stage sequence. `True` skips a step, and `Unknown` blocks lower-priority steps until evidence becomes available. An attempted step is not automatically done: `skip_if` must describe an already-achieved condition. The sequence's `order` decides which proven-`False` step starts; see Step order within a stage.
 4. **Run the step.** A family plan may drive one or several actions; its run is polled over ticks. Provisioning recipes run their own sequence of steps. Temporary blocking or missing evidence can wait; repeated failures can park the guide.
 5. **Read and settle.** When a successful step has `advances: true`, the runner requests a progress read and then evaluates `settle` against current evidence inside the family's settle window. The read's latency does not consume that window. A true settle resets the failure streak and selects from the newly resolved stage. A timeout is recorded as a step failure, not treated as a skip; an advancing step requests a fresh progress read before another attempt.
+
+Fresh journal observations also publish content-proved numeric bounds for the
+guide's own quest. Prerequisite walks can read another supported journal to
+establish or exclude a gate, then replan using that page's freshness stamp.
+Unknown stage never substitutes for completion or an open route.
 
 ## Step order within a stage
 
@@ -291,9 +390,23 @@ The host reports position on every frame, including during the hold. A jump away
 
 A trip entirely between two frames with the same position cannot be observed. The step then stays, and its action resumes a lost request as described above.
 
-With `settings.random_events` off, the handler neither holds the script nor acts. The Quester keeps its step, progress, and cursor, and logs the event. It does not classify a teleport without a surrounding hold.
+With `settings.random_events` off, the handler neither holds the script nor acts. The Quester keeps its step, progress, and cursor, and logs the event. It does not treat a teleport that no hold surrounds as a hold teleport. A teleport during a walk or an approach is a relocation with or without the guardian, and the next section covers it.
 
 The step's own checks handle effects from ignored events, such as attacks, content teleports, or trapped squares.
+
+### The server moves the player during a walk
+
+Content can move a player during a walk or approach. A jail teleport is one example. The old route and goal no longer apply.
+
+A plane change, or a jump that running cannot cover between polls, ends the walk as *relocated*, not blocked or unreachable. Running covers two tiles per tick, with one tick of slack. The follower sends nothing more toward the old goal. A smaller move follows the normal stall handling and replans from the observed tile.
+
+A transport sent by the walk itself does not count as relocation. After that interaction is sent, its own arrival rules handle the landing.
+
+The runner drops the relocated step, reads progress, and selects again: prelude first, then the sequence at its cursor. An ordered sequence keeps its cursor. A jail-escape prelude can therefore handle the new position. Survival interruptions differ: eating resumes the interrupted step because it does not move the player.
+
+Relocations form one streak across the run, separate from failed attempts. A settled main-sequence step clears it; prelude steps and skipped steps do not. The limit is the last moved step's `max_attempts`, or five when omitted. Reaching it ends the guide with its named stop, or a message identifying the step, count and last move's tiles.
+
+Partner steps keep their own failure handling. Gatherer return, bank-access and resource approaches replan at most twice, as does manual walking. Grinch return also replans within its own limit. Prerequisite work passes relocation on unchanged rather than calling it blocked or refused.
 
 ### Author safe ordered steps
 
@@ -590,6 +703,18 @@ Filliman Tarlock reopens the same four-option menu after each of his three quest
 
   Each page is answered on the tick it is first observed; a choice page whose text changed on the same chat root waits one tick for its option rows.
 - **Combat `finish`.** Flat `prefer`/`choose`/`strict`/`line_rules`/`answer_once` fields use the shared dialogue selector, and `max_ticks` measures observed game ticks, not host polls.
+
+### Interrupted conversation
+
+A real attack closing `talk`, `interact` or `use_on` leaves the step unsettled. The runner selects again.
+Supply a combat guard with `skip_if` and `until` meaning "not `in_combat`".
+In `Authored` or `Nearest` sequences, place it before the conversation.
+In `Ordered` sequences, use the role's prelude or another sequence checked first. A guard before the interrupted cursor is already passed.
+
+Selection retries the conversation after the guard. Its interruption count survives the guard's success and ends on settle.
+`max_attempts` bounds interruptions, or 5 when omitted. The last fails with `dialogue interrupted by combat (attempt N of N)`.
+Without a reachable guard, retries repeat until that bound. Use `expect_combat` only for a fight the conversation itself starts.
+A server-ended conversation without an attack keeps its normal outcome. See [Quester expected combat handoff](../api/script.md#quester-expected-combat-handoff).
 
 `interact.wait_until` optionally gates each new operation round with a predicate.
 False or unknown evidence waits without clicking; the fixed `settle_ms` deadline

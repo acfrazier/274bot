@@ -564,6 +564,9 @@ globs = [
   "crates/nav-bake/Cargo.toml",
   "crates/nav-bake/src/pack/sidecars.rs",
   "crates/nav-bake/src/services.rs",
+  "crates/nav-bake/src/hunter_doors.rs",
+  "crates/nav-bake/src/hunter_loc_collision.rs",
+  "crates/nav-bake/src/pack/zones.rs",
   # Luau's L2b run now dispatches against real game snapshots; its source
   # belongs to [live] and the lifecycle cell below reaches it.
 ]
@@ -1241,7 +1244,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/nav-planner/src/zones.rs", "crates/nav-planner/src/zones/**", "crates/nav-planner/src/quest_gates.rs", "crates/nav-planner/src/quest_gates/**", "crates/nav-planner/src/contract/transport.rs", "crates/nav-bake/src/transport.rs", "crates/nav-bake/src/transport/**", "crates/api/src/game_data.rs", "crates/api/src/quest_facts.rs", "crates/api/src/quest_facts/**", "crates/api/src/quest_progress.rs", "crates/api/src/selected.rs"]
+globs = ["crates/nav-planner/src/zones.rs", "crates/nav-planner/src/zones/**", "crates/nav-planner/src/pack/zones.rs", "crates/nav-planner/src/quest_gates.rs", "crates/nav-planner/src/quest_gates/**", "crates/nav-planner/src/contract/transport.rs", "crates/nav-bake/src/transport.rs", "crates/nav-bake/src/transport/**", "crates/api/src/game_data.rs", "crates/api/src/quest_facts.rs", "crates/api/src/quest_facts/**", "crates/api/src/quest_progress.rs", "crates/api/src/selected.rs"]
 cells = [
   "host.nav-quest-doors|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_NAV_SNAPSHOT_ROOT=${NAV_SNAPSHOT_ROOT_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_QUEST_DOORS_EVIDENCE=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test nav_quest_doors_live -- --ignored --exact live_fortress_disguise_and_secret_wall_use_content_navigation --nocapture --test-threads=1",
   "host.nav-gated-entrances|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_NAV_SNAPSHOT_ROOT=${NAV_SNAPSHOT_ROOT_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_GATED_ENTRANCES_EVIDENCE=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test nav_gated_entrances_live -- --ignored --exact live_grand_tree_mine_requires_quest_completion_and_reaches_resources --nocapture --test-threads=1",
@@ -1334,6 +1337,28 @@ globs = [
 ]
 cells = [
   "api.selected-facts-headless|${ISOHOME:?} env -u GITHUB_ACTIONS nice -n 10 cargo test --locked -p api --features test-support,test-hooks,debug-catalog --lib -- --nocapture --test-threads=1",
+]
+
+# Controlled crossing-dialogue decoding and same-page answer selection, not a
+# gameplay witness. Executor live cells remain required for real crossings.
+[[cover]]
+globs = ["crates/api/src/crossing_dialogue.rs"]
+cells = [
+  "api.crossing-dialogue-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p api --lib crossing_dialogue::tests:: -- --nocapture --test-threads=1|--locked -p api --lib crossing_dialogue::tests:: --",
+]
+
+# Controlled lock-fact decoding and policy-lease lifecycle proofs, not complete
+# quest gameplay witnesses. Both cells require the staged selected game data.
+[[cover]]
+globs = ["crates/api/src/combination_lock.rs"]
+cells = [
+  "api.combination-lock-facts-headless|${ISOHOME:?} env -u GITHUB_ACTIONS nice -n 10 cargo test --locked -p api --test game_data generated_combination_lock_facts_hold_together_on_both_revisions -- --exact --nocapture --test-threads=1",
+]
+
+[[cover]]
+globs = ["crates/script/src/native/run_policy.rs"]
+cells = [
+  "script.native-policy-lease-headless|${ISOHOME:?} env -u GITHUB_ACTIONS nice -n 10 cargo test --locked -p script --lib slot::compiled::tests:: -- --nocapture --test-threads=1",
 ]
 
 # Both typed catalogue consumers execute their real option-resolution code.
@@ -1910,9 +1935,18 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/script/src/reach_route.rs", "crates/script/src/quester/families/combat.rs", "crates/host-play/src/combat_proof.rs"]
+# Keep the removed flood owner covered in cutover diffs.
+globs = ["crates/script/src/reach_rules/**", "crates/script/src/reach_route.rs", "crates/script/src/quester/families/combat.rs", "crates/host-play/src/combat_proof.rs"]
 cells = [
+  "script.reach-rules-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script --lib reach_rules::",
   "host.combat-m4-unattackable-escape|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 BOT_NAV_PACK=${NAV_PACK_289:?} BOT_ENGINE_DIR=${ENGINE_A_DIR:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact combat_live_proof_tests::live_combat_m4_static_nasty_tree_unattackable --nocapture --test-threads=1",
+]
+
+[[cover]]
+globs = ["crates/script/src/cast.rs", "crates/script/tests/cast_alloc.rs"]
+cells = [
+  "script.cast-step-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script --lib quester::families::tests::cast_tests::",
+  "script.cast-allocation-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script --test cast_alloc",
 ]
 [[cover]]
 globs = ["crates/scenario/src/scenarios/quester.rs"]
@@ -2084,6 +2118,22 @@ globs = [
 ]
 cells = [
   "host.script-compat-journal-twice|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test script_api_live -- --ignored --exact script_api_compat_journal_twice --nocapture --test-threads=1",
+]
+
+# Compat Game.teleport on the real engine: the shared spell-requirement core refuses
+# a missing rune before any press, and a met cast sends the Varrock button
+# (component 1164) and answers true on Magic XP and a changed tile. The slot posts
+# its bound world type to the isolate when it spawns.
+[[cover]]
+globs = [
+  "crates/api/src/spell_requirements.rs",
+  "crates/script-js/src/compat/spell_check.rs",
+  "crates/script-js/src/compat/teleport.rs",
+  "crates/script-js/src/scene/supply_v2.rs",
+  "crates/script-js/src/runtime/isolate/thread.rs",
+]
+cells = [
+  "host.script-compat-teleport|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test script_api_live -- --ignored --exact script_api_compat_teleport --nocapture --test-threads=1",
 ]
 
 # Held-box claim refresh crosses the real Load cache and native Guardian.

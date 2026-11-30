@@ -26,10 +26,15 @@ use crate::transport::{
 use nav_planner::canlight::BANK_ZONES_REL;
 use nav_planner::collision::WorldCollision;
 use nav_planner::paint::bake_reach;
-use nav_planner::zones::{Zone, ZoneClass, ZoneGroup, ZoneKind, ZoneTable, NO_GROUP, NO_SHAPE};
+use nav_planner::zones::{
+    ThreatEnvelope, Zone, ZoneClass, ZoneGroup, ZoneKind, ZoneTable, NO_GROUP, NO_SHAPE,
+};
 
 #[path = "loc_defs_377.rs"]
 mod loc_defs_377;
+
+#[path = "hunter_doors.rs"]
+mod hunter_doors;
 
 /// Door loc configs under `content/scripts/doors/configs`.
 pub const DOOR_CONFIGS: [&str; 3] = ["doors.loc", "doubledoors.loc", "opened_doors.loc"];
@@ -143,6 +148,14 @@ struct MobileReach {
     move_radius: i32,
     /// `huntrange`, measured from the NPC's south-west tile.
     hunt_range: i32,
+    /// Attack distance beyond the NPC footprint for AP attacks.
+    attack_range: i32,
+    /// The engine's spawn-to-target tether, before collision clipping.
+    target_radius: i32,
+    /// A reachable script mode uses melee attacks.
+    melee: bool,
+    /// Reachable script modes use the player-to-NPC projectile ray.
+    ap: bool,
     /// The hunt mode requires `check_vis=lineofsight`.
     line_of_sight: bool,
     /// The collision rule the engine steps this NPC under.
@@ -244,15 +257,20 @@ fn derive_zone_table(
             format!("{} (L{})", definition.display_name, definition.vislevel),
             definition.npc_id,
             vislevel,
-            definition
-                .find_newmode
-                .to_ascii_lowercase()
-                .starts_with("applayer"),
+            definition.attack_styles.ap,
             definition.vis_off,
         ));
     }
 
-    let open_door_faces = openable_door_faces(&inputs.openable_doors)?;
+    let mut movable_door_faces = openable_door_faces(&inputs.openable_doors)?;
+    movable_door_faces.extend(openable_door_faces(&inputs.opened_doors)?);
+    let mut door_masks = HashMap::new();
+    for &(x, z, level, face) in &movable_door_faces {
+        // A door may open. Remove only its own wall and projectile face, not
+        // permanent collision elsewhere in the hunter's rectangle.
+        *door_masks.entry((x, z, level)).or_insert(0u32) |=
+            u32::from(face) | (u32::from(face) << 9);
+    }
     let mut pending = Vec::with_capacity(used_ids.len());
     for spawn in &inputs.spawns {
         let Some(definition) = definitions.get(&spawn.npc_id).copied() else {
@@ -294,7 +312,7 @@ fn derive_zone_table(
                 });
             }
         };
-        let ap = dispatch == HuntDispatch::Ranged;
+        let ap = definition.attack_styles.ap;
         let kind = *kind_indices.get(&spawn.npc_id).ok_or_else(|| {
             crate::GenerationError::HunterKindMissing {
                 npc_id: definition.id.clone(),
@@ -341,7 +359,14 @@ fn derive_zone_table(
                 .ok_or_else(|| crate::GenerationError::StationaryMeleeHunterTooLarge {
                     npc_id: definition.id.clone(),
                 })?;
-            let bits = stationary_melee_shape(collision, tile, width, &open_door_faces).map_err(
+            let bits = hunter_doors::stationary_shape(
+                &inputs,
+                collision,
+                tile,
+                width,
+                &movable_door_faces,
+            )
+            .map_err(
                 |source| crate::GenerationError::StationaryMeleeShapeInvalid {
                     npc_id: definition.id.clone(),
                     source: Box::new(source),
@@ -353,14 +378,16 @@ fn derive_zone_table(
                 None,
             )
         } else if definition.stationary() && ap {
+            let attack_range = definition
+                .attackrange
+                .max(i32::from(definition.attack_styles.melee));
             let (min_x, min_z, max_x, max_z) =
-                stationary_ranged_bounds(tile, size, definition.huntrange, definition.attackrange)
-                    .map_err(
-                        |detail| crate::GenerationError::StationaryHunterBoundsInvalid {
-                            npc_id: definition.id.clone(),
-                            detail,
-                        },
-                    )?;
+                stationary_ranged_bounds(tile, size, definition.huntrange, attack_range).map_err(
+                    |detail| crate::GenerationError::StationaryHunterBoundsInvalid {
+                        npc_id: definition.id.clone(),
+                        detail,
+                    },
+                )?;
             // Unshaped zones must be squares around the south-west tile. A
             // size>1 footprint makes the attack intersection wider east and
             // north; the pack stores the smallest covering square, which
@@ -388,7 +415,11 @@ fn derive_zone_table(
                     npc_id: definition.id.clone(),
                 }
             })?;
-            let tether_range = if ap { definition.attackrange } else { 1 };
+            let melee = definition.attack_styles.melee;
+            let ranged = definition.attack_styles.ap;
+            let attack_range = if ranged { definition.attackrange } else { 1 };
+            let tether_range =
+                (if ranged { definition.attackrange } else { 0 }).max(if melee { 1 } else { 0 });
             let tether = definition
                 .maxrange
                 .checked_add(tether_range)
@@ -419,25 +450,28 @@ fn derive_zone_table(
                 size,
                 move_radius,
                 hunt_range: definition.huntrange,
+                attack_range,
+                target_radius: i32::from(u8::try_from(tether).map_err(|_| {
+                    crate::GenerationError::HunterRadiusTooLarge {
+                        npc_id: definition.id.clone(),
+                        radius: tether,
+                    }
+                })?),
+                melee,
+                ap: ranged,
                 line_of_sight: definition.check_lineofsight,
                 strategy,
             };
             (Zone::npc(tile, radius, class, cap, kind), None, Some(reach))
         };
-        // The engine checks LOS from the NPC's current tile. Keep positive-
-        // wander hunters conservative; carve only for nomove or zero-wander
-        // hunters around their spawn tile.
-        let carve_visibility = ap
-            && definition.check_lineofsight
-            && (definition.stationary() || definition.wanderrange == 0);
+        // Only a stationary NPC always casts from its spawn.
+        let carve_visibility = ap && definition.check_lineofsight && definition.stationary();
         pending.push(PendingZone {
             zone,
             npc_id: spawn.npc_id,
             shape_bits,
             carve_visibility,
-            // Spawn-centred visibility carving already narrows zero-wander
-            // ranged hunters; every other moving hunter gets its reach flood.
-            mobile_reach: mobile_reach.filter(|_| !carve_visibility),
+            mobile_reach,
         });
     }
     pending.sort_unstable_by_key(|row| {
@@ -458,6 +492,7 @@ fn derive_zone_table(
     let mut zones = Vec::with_capacity(npc_count + nav_planner::zones::curated::HAZARDS.len());
     let mut shapes = Vec::new();
     let mut carves = Vec::new();
+    let mut threats = Vec::new();
     for mut row in pending {
         if let Some(bits) = row.shape_bits {
             row.zone.shape = u16::try_from(shapes.len())
@@ -471,28 +506,41 @@ fn derive_zone_table(
             row.zone.max_x,
             row.zone.max_z,
         );
-        // Closed openable doors are not permanent cover or walls. Keep the
-        // conservative rectangle wherever such a door could affect LOS or
-        // the hunter's movement.
+        // Movable door leaves are not permanent cover or walls. Keep the
+        // conservative rectangle wherever an open or closed leaf could affect
+        // LOS or the hunter's movement.
         if row.carve_visibility
             && !openable_door_within(&inputs.openable_doors, level, min_x, min_z, max_x, max_z)
+            && !openable_door_within(&inputs.opened_doors, level, min_x, min_z, max_x, max_z)
         {
-            append_ranged_visibility_carves(collision, &row.zone, zones.len(), &mut carves)?;
+            let definition = definitions[&row.npc_id];
+            append_ranged_visibility_carves(
+                collision,
+                &row.zone,
+                zones.len(),
+                definition.size,
+                definition.attack_styles.melee,
+                &mut carves,
+            )?;
         }
         if let Some(reach) = row.mobile_reach {
-            // The hunter can stand anywhere within its move radius, so a door
-            // that could open or close a passage for it anywhere there counts.
-            let envelope = reach.move_radius + reach.size;
-            let (min_x, min_z, max_x, max_z) = (
-                min_x.min(row.zone.spawn_x - envelope),
-                min_z.min(row.zone.spawn_z - envelope),
-                max_x.max(row.zone.spawn_x + envelope),
-                max_z.max(row.zone.spawn_z + envelope),
-            );
-            if !openable_door_within(&inputs.openable_doors, level, min_x, min_z, max_x, max_z)
-                && !openable_door_within(&inputs.opened_doors, level, min_x, min_z, max_x, max_z)
-            {
-                append_mobile_reach_carves(collision, &row.zone, reach, zones.len(), &mut carves)?;
+            if hunter_doors::needs_conservative_reach(&inputs, &row.zone, reach) {
+                // Preserve the old upper bound near movable non-straight
+                // leaves until their complete collision footprint is known.
+                threats.push(hunter_doors::conservative_threat(
+                    &row.zone,
+                    reach,
+                    zones.len(),
+                )?);
+            } else {
+                let flag = |x, z| {
+                    collision.flag(x, z, level)
+                        & !door_masks.get(&(x, z, level)).copied().unwrap_or(0)
+                };
+                let (member, threat) =
+                    mobile_acquisition(collision, &flag, &row.zone, reach, zones.len())?;
+                append_mobile_reach_carves(&row.zone, &member, zones.len(), &mut carves)?;
+                threats.push(threat);
             }
         }
         zones.push(row.zone);
@@ -559,6 +607,7 @@ fn derive_zone_table(
             .map_err(|_| crate::GenerationError::ZoneGridDimensionOverflow { axis: "height" })?,
         &graph.wilderness,
     )
+    .and_then(|table| table.with_threat_envelopes(threats))
     .map_err(|source| crate::GenerationError::DerivedZoneTableInvalid { source })?;
     Ok(DerivedZones {
         npc_count,
@@ -655,12 +704,15 @@ fn stationary_ranged_bounds(
 /// Keep the range-derived index bounds, subtracting only cells hidden from the
 /// NPC's spawn tile. The engine's HuntIterator casts from the player to the
 /// NPC's current tile; the caller limits this spawn-centred approximation to
-/// `nomove` and zero-wander NPCs.
+/// stationary NPCs. A zero-wander mobile NPC can still finish a chase elsewhere.
 /// Horizontal runs keep the existing packed carve representation compact.
+/// Mixed scripts also keep cardinal melee contact when projectile sight fails.
 fn append_ranged_visibility_carves(
     collision: &WorldCollision,
     zone: &Zone,
     index: usize,
+    npc_size: i32,
+    melee: bool,
     carves: &mut Vec<(u16, nav_planner::router::AvoidRect)>,
 ) -> Result<(), crate::GenerationError> {
     use api::line_of_sight::{has_line_of_sight_local, Footprint};
@@ -674,9 +726,18 @@ fn append_ranged_visibility_carves(
     let npc = Footprint {
         lx: zone.spawn_x,
         lz: zone.spawn_z,
-        size: 1,
+        size: npc_size,
     };
     let visible = |x, z| {
+        if melee {
+            let dx = x - zone.spawn_x;
+            let dz = z - zone.spawn_z;
+            if (dx >= 0 && dx < npc_size && dz >= -1 && dz <= npc_size)
+                || (dz >= 0 && dz < npc_size && dx >= -1 && dx <= npc_size)
+            {
+                return true;
+            }
+        }
         has_line_of_sight_local(
             &|x, z| Some(collision.flag(x, z, level) as i32),
             Footprint {
@@ -810,18 +871,25 @@ fn npc_step_ok(
     }
 }
 
-/// Tiles of a moving hunter's zone rectangle from which the engine could
-/// acquire a player: the NPC's south-west tile reaches a cell by engine steps
-/// (under its own collision strategy) from its spawn without leaving
-/// `move_radius`, and the player stands within `huntrange` of it (plus, for
-/// `lineofsight` hunt modes, the player-to-NPC ray the engine's `HuntIterator`
-/// casts). Row-major over the zone bounds.
-fn mobile_acquisition(collision: &WorldCollision, zone: &Zone, reach: MobileReach) -> Vec<bool> {
+/// Bake acquisition and pursuit from the same collision-reachable NPC positions.
+/// `Npc.ts:652-701` bounds the target by its spawn tether. Movement follows
+/// `PathingEntity.takeStep`; attacks follow `inOperableDistance` (melee) or
+/// `inApproachDistance` (footprint range and the reverse projectile ray).
+fn mobile_acquisition(
+    collision: &WorldCollision,
+    flag: &impl Fn(i32, i32) -> u32,
+    zone: &Zone,
+    reach: MobileReach,
+    index: usize,
+) -> Result<(Vec<bool>, ThreatEnvelope), crate::GenerationError> {
     use api::line_of_sight::{has_line_of_sight_local, Footprint};
+    use api::query::loc_approach::LocApproach;
 
+    if collision.flags.is_none() {
+        return Err(crate::GenerationError::MobileReachNeedsRawFlags);
+    }
     let level = i32::from(zone.level);
-    let flag = |x: i32, z: i32| collision.flag(x, z, level);
-    let radius = reach.move_radius.max(0);
+    let radius = reach.move_radius;
     let side = (2 * radius + 1) as usize;
     let (spawn_x, spawn_z) = (zone.spawn_x, zone.spawn_z);
     let cell = |x: i32, z: i32| -> Option<usize> {
@@ -833,7 +901,7 @@ fn mobile_acquisition(collision: &WorldCollision, zone: &Zone, reach: MobileReac
     let mut queue = std::collections::VecDeque::from([(spawn_x, spawn_z)]);
     occupied[cell(spawn_x, spawn_z).expect("spawn is the flood centre")] = true;
     while let Some((x, z)) = queue.pop_front() {
-        for (dx, dz) in [
+        for dir @ (dx, dz) in [
             (0, -1),
             (0, 1),
             (-1, 0),
@@ -846,62 +914,152 @@ fn mobile_acquisition(collision: &WorldCollision, zone: &Zone, reach: MobileReac
             let Some(next) = cell(x + dx, z + dz) else {
                 continue;
             };
-            if occupied[next] || !npc_step_ok(&flag, x, z, (dx, dz), reach.size, reach.strategy) {
+            if occupied[next] || !npc_step_ok(flag, x, z, dir, reach.size, reach.strategy) {
                 continue;
             }
             occupied[next] = true;
             queue.push_back((x + dx, z + dz));
         }
     }
-
+    let occupied_at = |x, z| cell(x, z).is_some_and(|index| occupied[index]);
+    let visible = |x, z, npc_x, npc_z, size| {
+        has_line_of_sight_local(
+            &|x, z| Some(flag(x, z) as i32),
+            Footprint {
+                lx: x,
+                lz: z,
+                size: 1,
+            },
+            Footprint {
+                lx: npc_x,
+                lz: npc_z,
+                size,
+            },
+        )
+    };
+    let mut threat = ThreatEnvelope {
+        zone: u16::try_from(index)
+            .map_err(|_| crate::GenerationError::ZoneCarveIndexOverflow { index })?,
+        min_x: spawn_x - reach.target_radius,
+        min_z: spawn_z - reach.target_radius,
+        max_x: spawn_x + reach.target_radius,
+        max_z: spawn_z + reach.target_radius,
+        words: Box::new([]),
+    };
+    let threat_width = (threat.max_x - threat.min_x + 1) as usize;
+    let mut words = vec![0u64; (threat_width * threat_width).div_ceil(64)];
+    let melee = LocApproach {
+        width: u8::try_from(reach.size).map_err(|_| crate::GenerationError::HunterSizeInvalid {
+            npc_id: format!("zone {index}"),
+            size: reach.size,
+        })?,
+        length: reach.size as u8,
+        blocked_sides: 0,
+    };
+    let mut attack_min = (i32::MAX, i32::MAX);
+    let mut attack_max = (i32::MIN, i32::MIN);
+    let melee_radius = reach.target_radius - reach.attack_range.max(1) + 1;
+    for z in threat.min_z..=threat.max_z {
+        for x in threat.min_x..=threat.max_x {
+            // Npc.ts:665-670 excludes OpTrigger target-tether corners only
+            // from melee reach, independently of the NPC's footprint.
+            let melee_corner = reach.melee
+                && (x - spawn_x).abs() == melee_radius
+                && (z - spawn_z).abs() == melee_radius;
+            let ap_attacked = reach.ap
+                && (z - reach.size + 1 - reach.attack_range..=z + reach.attack_range).any(
+                    |npc_z| {
+                        (x - reach.size + 1 - reach.attack_range..=x + reach.attack_range).any(
+                            |npc_x| {
+                                occupied_at(npc_x, npc_z) && visible(x, z, npc_x, npc_z, reach.size)
+                            },
+                        )
+                    },
+                );
+            let melee_attacked = reach.melee
+                && !melee_corner
+                && (z - reach.size..=z + 1).any(|npc_z| {
+                    (x - reach.size..=x + 1).any(|npc_x| {
+                        occupied_at(npc_x, npc_z)
+                            && melee.can_operate(
+                                WorldTile {
+                                    x: npc_x,
+                                    z: npc_z,
+                                    level,
+                                },
+                                WorldTile { x, z, level },
+                                flag(x, z) as i32,
+                            )
+                    })
+                });
+            let attacked = ap_attacked || melee_attacked;
+            if attacked {
+                let bit = (z - threat.min_z) as usize * threat_width + (x - threat.min_x) as usize;
+                words[bit / 64] |= 1u64 << (bit % 64);
+                attack_min.0 = attack_min.0.min(x);
+                attack_min.1 = attack_min.1.min(z);
+                attack_max.0 = attack_max.0.max(x);
+                attack_max.1 = attack_max.1.max(z);
+            }
+        }
+    }
     let width = (zone.max_x - zone.min_x + 1) as usize;
     let height = (zone.max_z - zone.min_z + 1) as usize;
     let hunt = reach.hunt_range;
     let mut member = vec![false; width * height];
     for z in zone.min_z..=zone.max_z {
         for x in zone.min_x..=zone.max_x {
+            // HuntIterator acquires through a clear hunt ray even where no
+            // attack is possible. Pursuit can reach attack tiles later.
             let acquired = (z - hunt..=z + hunt).any(|npc_z| {
                 (x - hunt..=x + hunt).any(|npc_x| {
-                    cell(npc_x, npc_z).is_some_and(|index| occupied[index])
-                        && (!reach.line_of_sight
-                            || has_line_of_sight_local(
-                                &|x, z| Some(flag(x, z) as i32),
-                                Footprint {
-                                    lx: x,
-                                    lz: z,
-                                    size: 1,
-                                },
-                                Footprint {
-                                    lx: npc_x,
-                                    lz: npc_z,
-                                    size: 1,
-                                },
-                            ))
+                    occupied_at(npc_x, npc_z)
+                        && (!reach.line_of_sight || visible(x, z, npc_x, npc_z, 1))
                 })
             });
             member[(z - zone.min_z) as usize * width + (x - zone.min_x) as usize] = acquired;
         }
     }
-    member
+    // Store only the nonzero bounding box. This changes the bit layout, not
+    // attack membership, and costs nothing in the runtime lookup.
+    if attack_min.0 <= attack_max.0
+        && (attack_min != (threat.min_x, threat.min_z)
+            || attack_max != (threat.max_x, threat.max_z))
+    {
+        let compact_width = (attack_max.0 - attack_min.0 + 1) as usize;
+        let compact_height = (attack_max.1 - attack_min.1 + 1) as usize;
+        let mut compact = vec![0u64; (compact_width * compact_height).div_ceil(64)];
+        for z in attack_min.1..=attack_max.1 {
+            for x in attack_min.0..=attack_max.0 {
+                let source =
+                    (z - threat.min_z) as usize * threat_width + (x - threat.min_x) as usize;
+                if words[source / 64] & (1u64 << (source % 64)) != 0 {
+                    let target =
+                        (z - attack_min.1) as usize * compact_width + (x - attack_min.0) as usize;
+                    compact[target / 64] |= 1u64 << (target % 64);
+                }
+            }
+        }
+        (threat.min_x, threat.min_z) = attack_min;
+        (threat.max_x, threat.max_z) = attack_max;
+        words = compact;
+    }
+    threat.words = words.into_boxed_slice();
+    Ok((member, threat))
 }
 
 /// Subtract every cell of a moving hunter's rectangle that
 /// [`mobile_acquisition`] rules out. Identical horizontal runs on consecutive
 /// rows merge into one rectangle to keep the packed carve list compact.
 fn append_mobile_reach_carves(
-    collision: &WorldCollision,
     zone: &Zone,
-    reach: MobileReach,
+    member: &[bool],
     index: usize,
     carves: &mut Vec<(u16, nav_planner::router::AvoidRect)>,
 ) -> Result<(), crate::GenerationError> {
-    if collision.flags.is_none() {
-        return Err(crate::GenerationError::MobileReachNeedsRawFlags);
-    }
     let index = u16::try_from(index)
         .map_err(|_| crate::GenerationError::ZoneCarveIndexOverflow { index })?;
     let level = i32::from(zone.level);
-    let member = mobile_acquisition(collision, zone, reach);
     let width = (zone.max_x - zone.min_x + 1) as usize;
     // (min_x, max_x, carve position) of the runs that end on the previous row.
     let mut open_runs: Vec<(i32, i32, usize)> = Vec::new();

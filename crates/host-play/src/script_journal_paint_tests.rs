@@ -34,6 +34,7 @@ impl Script for Reader {
                         JournalRequest {
                             quest: api::selected::FactKey::new("cook"),
                             facts: Arc::clone(&self.facts),
+                            modal_close: script::interact::ModalCloseCapability::none(),
                         },
                         &mut tick.cx,
                     )

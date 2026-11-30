@@ -21,7 +21,8 @@ use crate::transport::{
 use crate::world::NavWorld;
 use crate::world_state::WorldState;
 use crate::zones::{
-    Zone, ZoneClass, ZoneExempt, ZoneFilter, ZoneGroup, ZoneKey, ZoneKind, ZoneTable,
+    ThreatEnvelope, Zone, ZoneClass, ZoneExempt, ZoneFilter, ZoneGroup, ZoneKey, ZoneKind,
+    ZoneTable,
 };
 
 use super::*;
@@ -860,6 +861,13 @@ fn wilderness_view_has_no_grid_and_reports_membership() {
     let inside = tile(3072, 3525, 0);
     assert!(wild.contains(inside));
     assert!(wild.level(inside) > 0);
+}
+
+#[test]
+fn multiway_view_borrows_the_cell_table_as_one_slice() {
+    // A view is a borrowed slice: no copy of the pack's cell table, and the
+    // `Estimate` that carries it stays small.
+    assert_eq!(size_of::<MultiwayView<'_>>(), 2 * size_of::<usize>());
 }
 
 #[test]
@@ -1894,6 +1902,15 @@ fn shaped_zone_table() -> ZoneTable {
         &WildernessRules::default(),
     )
     .unwrap()
+    .with_threat_envelopes(vec![ThreatEnvelope {
+        zone: 0,
+        min_x: 1,
+        min_z: 1,
+        max_x: 3,
+        max_z: 3,
+        words: vec![1 << 4].into_boxed_slice(),
+    }])
+    .unwrap()
 }
 
 /// Membership of every tile of `index`'s bounding rect, one tile beyond it,
@@ -1968,9 +1985,23 @@ fn zone_shape_carve_class_and_hazard_facts_match_the_table() {
         "an uncarved corner is a member"
     );
     assert!(!plain.contains(tile(1, 3, 0)), "the carved tile is not");
+    assert_eq!(
+        plain.threat_contains(tile(2, 2, 0)),
+        Some(true),
+        "a present threat bit is exposed through the pack-bound facade"
+    );
+    assert_eq!(
+        plain.threat_contains(tile(1, 1, 0)),
+        Some(false),
+        "a mask-excluded tile stays outside the threat envelope"
+    );
+    assert_eq!(plain.threat_contains(tile(2, 2, 1)), Some(false));
     assert!(!plain.contains(tile(2, 2, 1)), "membership is plane-aware");
     assert!(capped.contains(tile(8, 8, 1)));
     assert!(!capped.contains(tile(8, 8, 0)));
+    assert_eq!(shaped.threat_contains(tile(8, 2, 0)), None);
+    assert_eq!(shaped.threat_contains(tile(7, 1, 0)), None);
+    assert_eq!(hazard.threat_contains(tile(3, 8, 0)), None);
     assert_eq!(
         zones.containing(tile(1, 3, 0)).count(),
         0,

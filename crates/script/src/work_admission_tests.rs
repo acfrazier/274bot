@@ -1545,7 +1545,11 @@ fn background_step_warns_at_exact_stall_limit_without_settling_the_job() {
         &conditions,
     );
     entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-    clock.advance(WORKER_STALL_LIMIT - Duration::from_nanos(1));
+    clock.advance(
+        WORKER_STALL_LIMIT
+            .checked_sub(Duration::from_nanos(1))
+            .expect("worker stall limit is at least one nanosecond"),
+    );
     {
         let service = shared.lock();
         service.observe_health();

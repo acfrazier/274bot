@@ -120,7 +120,8 @@ impl IsolatedEnv {
                 std::env::temp_dir().join(format!("274bot-test-thread-{}-{n}", std::process::id()));
             let home = dir.join("home");
             let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&home).unwrap();
+            std::fs::create_dir_all(&home)
+                .expect("temp dir is writable; unique scratch home must be creatable");
             HOME_OVERRIDE.with(|c| {
                 if c.borrow().is_none() {
                     *c.borrow_mut() = Some(home.clone());
@@ -141,7 +142,8 @@ impl IsolatedEnv {
             std::env::temp_dir().join(format!("274bot-iso-{label}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let home = dir.join("home");
-        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&home)
+            .expect("temp dir is writable; unique scratch home must be creatable");
         let prev_home = HOME_OVERRIDE.with(|c| c.borrow().clone());
         let prev_rs2b0t = RS2B0T_OVERRIDE.with(|c| c.borrow().clone());
         HOME_OVERRIDE.with(|c| *c.borrow_mut() = Some(home.clone()));
@@ -169,8 +171,8 @@ impl IsolatedEnv {
 
 impl Drop for IsolatedEnv {
     fn drop(&mut self) {
-        HOME_OVERRIDE.with(|c| *c.borrow_mut() = self.prev_home.clone());
-        RS2B0T_OVERRIDE.with(|c| *c.borrow_mut() = self.prev_rs2b0t.clone());
+        HOME_OVERRIDE.with(|c| (*c.borrow_mut()).clone_from(&self.prev_home));
+        RS2B0T_OVERRIDE.with(|c| (*c.borrow_mut()).clone_from(&self.prev_rs2b0t));
         restore_thread_pin();
         let _ = std::fs::remove_dir_all(&self.dir);
     }

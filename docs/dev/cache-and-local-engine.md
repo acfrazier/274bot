@@ -67,7 +67,7 @@ environment and the direct `nav-pack` rebake command. The host build stages
 the five existing payloads from `target/local-data/nav/<revision>/`; it does
 not bake them. `BOT_NAV_BUILD=skip` stages nothing. `BOT_NAV_REVISION` selects
 the staged revision. `NAV_PACK` is a runtime override, not a build input.
-The current pack format is `274V19`; older incompatible packs fail with
+`nav_planner::pack::FORMAT_ID` names the current pack format; older incompatible packs fail with
 `BadVersion`. The pack and its flags, reachability, canlight, and POI sidecars
 are ordinary local data, not a published reference.
 

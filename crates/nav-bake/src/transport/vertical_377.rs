@@ -8,6 +8,7 @@ pub(in crate::transport) fn supplemental_edges_377(
     ids: &HashMap<String, i32>,
     positions: &HashMap<i32, Vec<Placement>>,
     loc_defs: &LocDefs,
+    collision: &WorldCollision,
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
@@ -106,8 +107,22 @@ pub(in crate::transport) fn supplemental_edges_377(
             extras.insert(key, ticks);
         }
     });
-    resolve_ladder_stair_rules(&rules, &extras, ids, positions, loc_defs, graph, skipped);
-    manhole_edges_377(content_root, ids, positions, loc_defs, graph, skipped);
+    let world = ClimbWorld {
+        ids,
+        positions,
+        loc_defs,
+        collision,
+    };
+    resolve_ladder_stair_rules(&rules, &extras, world, graph, skipped);
+    manhole_edges_377(
+        content_root,
+        ids,
+        positions,
+        loc_defs,
+        collision,
+        graph,
+        skipped,
+    );
 }
 
 /// Only a canonical location-coordinate switch whose arms each make one
@@ -183,6 +198,7 @@ fn manhole_edges_377(
     ids: &HashMap<String, i32>,
     positions: &HashMap<i32, Vec<Placement>>,
     loc_defs: &LocDefs,
+    collision: &WorldCollision,
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
@@ -263,7 +279,13 @@ fn manhole_edges_377(
         extras.insert(key, cost);
     }
     let first = graph.edges.len();
-    resolve_ladder_stair_rules(&rules, &extras, ids, positions, loc_defs, graph, skipped);
+    let world = ClimbWorld {
+        ids,
+        positions,
+        loc_defs,
+        collision,
+    };
+    resolve_ladder_stair_rules(&rules, &extras, world, graph, skipped);
     if let Some((closed_id, open_id)) = pair {
         for edge in &mut graph.edges[first..] {
             if edge.loc_id == closed_id {

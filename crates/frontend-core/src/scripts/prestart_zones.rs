@@ -364,7 +364,7 @@ fn append_step_args_zones(
     comment: Option<&str>,
     args: &Value,
 ) {
-    if matches!(kind, "walk" | "combat") {
+    if matches!(kind, "walk" | "combat" | "gather") {
         let reason = comment
             .filter(|comment| !comment.trim().is_empty())
             .map(str::to_owned)

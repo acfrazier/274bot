@@ -3,8 +3,8 @@
 Request: `BAKED-REACH-1023`, BR0. Status: accepted integration contract.
 
 This document records the reachability format and runtime ownership rules.
-The current pack format is `274V19`; ADR 0019 removed file-identity fields and
-manifest bindings from the earlier `274V18` design. `nav-bake` is a local
+Version 20 adds baked mobile threat masks. `nav_planner::pack::FORMAT_ID` names the current format.
+ADR 0019 removed file-identity fields and manifest bindings in `274V19`. `nav-bake` is a local
 tooling producer. Product builds stage pre-generated payloads from
 `target/local-data/nav/<revision>/`; they do not run the baker or publish a
 reference pack. Generate game data and navigation from your own engine and
@@ -22,7 +22,7 @@ the start of the section payload, not to its length prefix or the file.
 No implicit padding is permitted. Reserved bytes must be zero.
 
 Keep the existing body through the zone section in its existing order.
-The current whole-world version byte is 19 and `FORMAT_ID` is `274V19`.
+`nav_planner::pack::VERSION` names the whole-world version byte; `FORMAT_ID` names its format.
 Append these fields in exactly this order:
 
 1. Multiway keys: `u32 count`, followed by `count` sorted unique `u32` keys.
@@ -31,14 +31,45 @@ Append these fields in exactly this order:
 4. Placements: `u32 byte_length`, followed by the placements payload.
 5. Stands: `u32 byte_length`, followed by the stands payload.
 
-All v19 coordinate keys use `level << 28 | x << 14 | z`, including the S3
+All coordinate keys use `level << 28 | x << 14 | z`, including the S3
 multiway keys (`x = zx`, `z = zz`) and the packed game tiles below.
-Use this order for every v19 coordinate key.
+Use this order for every coordinate key.
 Check `level < 4` and both coordinates below `1 << 14` before packing.
 Bits 30 and 31 are zero. Decode the multiway list into
 `TransportGraph.multiway: Box<[u32]>`. The approved 289 source has 4,697 keys.
 This is a source expectation, not permission to truncate.
-S3's older document calls this field v17. The current combined format includes it.
+S3's older document calls the multiway field v17. The current combined format includes it.
+
+**Mobile threat masks.**
+
+The zone section ends with a `u32` threat-record count, after the stationary shapes.
+Each record stores a zone index (`u16`), four inclusive bounds (`i32`), a word count (`u32`), and mask words (`u64`).
+The bound order is `min_x`, `min_z`, `max_x`, `max_z`.
+Bits use row-major order, with x changing fastest. Unused final-word bits are zero.
+The baker trims empty border rows and columns from nonempty masks without changing membership.
+The zone supplies the plane. Duplicate indices, hazard indices, invalid bounds, and inconsistent word counts are refused.
+
+The baker floods mobile NPC positions over collision with the NPC's footprint and movement rule.
+It removes straight openable doors' own faces, not nearby permanent walls.
+Hunter collision reads parsed loc configs, including unpacked base locs, and Open handlers from all production area, quest, and general content.
+Wall-shaped Open leaves and declared doors or gates can move or rotate.
+Other shapes count only when the counterpart changes size or blocking, or the handler changes collision geometry.
+The parser follows configured state parameters, procedure arguments, labels, and loc-change calls.
+Same-collision containers remain permanent cover, even when their Open operation changes the model.
+Near movable diagonal, corner, or other non-straight leaves, mobile acquisition and pursuit retain their conservative rectangles.
+Stationary melee retains all cardinal attack neighbours near these leaves.
+Stationary projectile reach is not visibility-carved near a movable leaf in either state.
+This does not create navigation edges or waive a door's account requirements.
+It extends reachable positions by every attack style reachable through the hunter's parsed scripts.
+Melee uses contact reach. Projectile attacks use their content range and line of sight.
+The larger spawn-to-target tether bounds pursuit when scripts can switch styles.
+Acquisition retains its independent hunt-range and visibility tests, including cells outside the attack mask.
+The risk model starts pursuit at the first acquisition tile and reads attack positions through `ZoneView::threat_contains`.
+An absent mask is explicit, not an acquisition-area fallback.
+For an unshaped NPC with known risk, the risk model then keeps the conservative spawn-centred square from its risk radius.
+Shaped zones, non-NPC hazards, and unknown risk retain their existing acquisition geometry.
+Only a packed collision mask can narrow a known mobile NPC's pursuit area.
+The pack owns these immutable masks once per world. No bot floods collision or owns a mask copy.
 
 Each reach section starts with a `u32` subtable count and a directory.
 A directory entry is `(kind: u32, offset: u32, count: u32, stride: u32)`.
@@ -71,7 +102,7 @@ Reason 5 is complete only when its transition records cover every legal outgoing
 transition. Other reasons prevent a complete negative for the affected query.
 
 Packed game tiles use z in bits 0..13, x in 14..27, and plane in 28..29,
-with the same v19 coordinate key order stated above.
+with the same coordinate key order stated above.
 Reject coordinates outside those fields. Bits 30 and 31 must be zero.
 A collision cell is plane-major, then z, then x. Check the full four-plane
 cell count fits `u32` before encoding runs. Never clamp a coordinate.
@@ -197,7 +228,7 @@ The test `validate_and_the_reader_refuse_the_same_tables` in
 at a time, and requires `validate` and the reader to refuse each with the same
 message. It is a sample, not every invariant: the parity itself comes from the
 shared `check_*` functions that both sides call.
-A pack older than `274V19` fails with `BadVersion`. There is no runtime
+A pack with another version fails with `BadVersion`. There is no runtime
 migration, partial reach-only pack, or straight-line fallback.
 The local bake writes the pack and feature sidecars under
 `target/local-data/nav/<revision>/`. The canonical wrapper exports the real
@@ -212,11 +243,9 @@ labels and immutable tables. `NavLease::reachability()` returns a borrowed
 No runtime dense labels, whole-world floods, or per-idle-bot reach bitset exists.
 Admitted jobs own their temporary account traversal scratch.
 
-The revision-289 atlas retains 6,436,920 table bytes once per process.
-Its regression guard permits 8 additional bytes. The v18 producer introduced
-these tables in `4dd65ac8aa8280f4e0ee98106f069f63d9450289`. The retained v18
-and canonical v19 tables are byte-identical, so this cost predates the
-provenance strip. Additional bot leases do not duplicate the tables.
+The rebuilt revision-289 atlas retains 6,436,968 table bytes once per process.
+Its regression guard permits 8 additional bytes. Mobile threat masks do not
+change this atlas measurement. Additional bot leases do not duplicate the tables.
 
 The closed facade exposes these meanings, not raw atlas or transport storage:
 

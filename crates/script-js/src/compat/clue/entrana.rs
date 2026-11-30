@@ -640,8 +640,8 @@ impl ClueRuntime {
     /// One bounded Entrana bank approach shared by strip and restore. This
     /// clue is a page→verb machine, not BankOpen's `Cx` action-poll context;
     /// nesting it would transfer token ownership into that scheduler.
-    /// Sherlock instead borrows its cached flood and projects the shared
-    /// `booth_approach` facts in Rust.
+    /// Sherlock instead posts the reach capability's stand facts for the
+    /// booth (`script::reach_rules::Target::stand_facts`), and this follows them.
     ///
     /// Native pages walk their proved stand directly; compatibility pages
     /// send one nearest-bank route. Each changed stand is walked once. Shared

@@ -11,6 +11,7 @@ mod wire;
 
 pub(crate) use cache::{cached, prepare};
 
+use std::fmt;
 use std::sync::Arc;
 
 /// API-owned transport identity, deliberately independent of nav policy types.
@@ -53,12 +54,24 @@ pub struct ActionableGate {
     pub crossing: CrossingId,
 }
 
+/// Content citation serialized as the authored `file:first-last` string.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PrereqSource(pub Arc<str>);
+
+impl fmt::Display for PrereqSource {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PrereqCrossing {
     pub crossing: CrossingId,
     pub pass: PassEvidence,
     pub delay: CrossingDelay,
+    pub source: PrereqSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,12 +80,15 @@ pub struct PassEvidence {
     pub message: Arc<str>,
     pub landing: WorldTile,
     pub proves: InclusiveRange,
+    pub source: PrereqSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CrossingDelay {
     pub ticks: u16,
+    #[serde(default)]
+    pub source: Option<PrereqSource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,6 +98,15 @@ pub struct AfterRule {
     pub after: InclusiveRange,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewedWrite {
+    pub write: PrereqSource,
+    pub sets: i32,
+    pub guard: PrereqSource,
+    pub guard_text: Arc<str>,
+    pub called_from: Arc<str>,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Probe {
@@ -94,6 +119,7 @@ pub struct RefusalPage {
     pub page: Arc<str>,
     pub then: RefusalThen,
     pub proves: InclusiveRange,
+    pub source: PrereqSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,13 +136,21 @@ pub struct PrereqTarget {
     pub op: u8,
     pub anchor: WorldTile,
     pub leash: u16,
+    pub source: PrereqSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PrereqPrecondition {
-    Gate { gate: QuestGate },
-    OwnedAnywhere { item: FactKey, otherwise: OwnedElse },
+    Gate {
+        gate: QuestGate,
+        source: PrereqSource,
+    },
+    OwnedAnywhere {
+        item: FactKey,
+        otherwise: OwnedElse,
+        source: PrereqSource,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +190,7 @@ pub struct TalkBranch {
     #[serde(default)]
     pub terminal: Option<Arc<str>>,
     pub proves: InclusiveRange,
+    pub source: PrereqSource,
     #[serde(default)]
     pub requires_at_opener: Option<OpenerRequirement>,
     #[serde(default)]
@@ -185,6 +220,7 @@ pub struct Talk {
 pub struct LineRule {
     pub page: Arc<str>,
     pub choice: Arc<str>,
+    pub source: PrereqSource,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,6 +245,7 @@ pub struct PrereqStep {
     pub crossings: Arc<[PrereqCrossing]>,
     pub establishes: StageWindow,
     pub after: Arc<[AfterRule]>,
+    pub reviewed_writes: Arc<[ReviewedWrite]>,
     pub probe: Probe,
     pub target: PrereqTarget,
     pub preconditions: Arc<[PrereqPrecondition]>,
@@ -232,6 +269,10 @@ impl PrereqStep {
         u8::try_from(index).ok().map(|index| (index, entry))
     }
 
+    /// Content identity source for runner diagnostics is the matched crossing's citation.
+    pub fn source(&self, crossing: &CrossingId) -> Option<&PrereqSource> {
+        self.crossing(crossing).map(|(_, entry)| &entry.source)
+    }
     /// Authored range that holds after a page establishes `possible`.
     pub fn after_for(&self, possible: InclusiveRange) -> Option<InclusiveRange> {
         let mut matches = self.after.iter().filter(|rule| rule.proves == possible);
@@ -240,7 +281,7 @@ impl PrereqStep {
     }
 }
 
-/// A journal page that establishes one account signal.
+/// A source-pinned journal page that establishes one account signal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PrereqJournal {
@@ -249,17 +290,35 @@ pub struct PrereqJournal {
     pub quest: FactKey,
     pub establishes: StageWindow,
     pub after: Arc<[AfterRule]>,
+    pub reviewed_writes: Arc<[ReviewedWrite]>,
     pub rules: Arc<[JournalRule]>,
+    pub source: PrereqSource,
 }
 
-/// Every normalized substring must occur in the same acquired journal page.
+/// Every normalized `all` substring must occur in the same acquired journal
+/// page, and no `none` substring may occur in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JournalRule {
     pub all: Arc<[Arc<str>]>,
+    /// Text a page of this rule's stages never shows. It separates a stage
+    /// whose lines later stages restate word for word from those later stages.
+    #[serde(default)]
+    pub none: Arc<[Arc<str>]>,
     pub proves: InclusiveRange,
+    pub source: PrereqSource,
 }
 
+impl JournalRule {
+    /// Whether the normalized journal `page` satisfies this rule.
+    pub fn matches(&self, page: &str) -> bool {
+        self.all.iter().all(|needle| page.contains(needle.as_ref()))
+            && !self
+                .none
+                .iter()
+                .any(|needle| page.contains(needle.as_ref()))
+    }
+}
 /// A prerequisite table violates a structural catalog invariant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum PrereqCatalogError {
@@ -346,6 +405,7 @@ impl PrereqCatalog {
                 || journal.rules.iter().any(|rule| {
                     rule.all.is_empty()
                         || rule.all.iter().any(|text| text.trim().is_empty())
+                        || rule.none.iter().any(|text| text.trim().is_empty())
                         || !valid_range(&rule.proves)
                         || journal
                             .after
@@ -362,12 +422,27 @@ impl PrereqCatalog {
                 return Err(PrereqCatalogError::InvalidJournalFacts);
             }
         }
-        let establishable_windows = rows
+        // A journal read also proves every window one of its rules proves
+        // (`for_journal` serves the same windows), so each rule's window is
+        // establishable too. A derived journal has an exact rule per stage.
+        let mut establishable_windows: Vec<StageWindow> = rows
             .iter()
             .map(|row| row.establishes.clone())
             .chain(journals.iter().map(|journal| journal.establishes.clone()))
-            .collect::<Vec<_>>()
-            .into();
+            .collect();
+        for journal in &journals {
+            for rule in journal.rules.iter() {
+                let window = StageWindow {
+                    quest: journal.establishes.quest.clone(),
+                    signal: journal.establishes.signal.clone(),
+                    values: rule.proves,
+                };
+                if !establishable_windows.contains(&window) {
+                    establishable_windows.push(window);
+                }
+            }
+        }
+        let establishable_windows = establishable_windows.into();
         Ok(Self {
             entries: Arc::new(PrereqEntries {
                 rows: rows.into_boxed_slice(),
@@ -397,19 +472,33 @@ impl PrereqCatalog {
 
     /// Find a page that can establish this signal without a world interaction.
     pub fn for_journal(&self, gate: &QuestGate) -> Option<(u16, &PrereqJournal)> {
-        self.entries
+        let ordinal = |index: usize| {
+            u16::try_from(self.entries.rows.len() + index).expect("catalog row count was checked")
+        };
+        let (QuestGate::Window(required) | QuestGate::WindowOrComplete(required)) = gate else {
+            return None;
+        };
+        let strict = self
+            .entries
             .journals
             .iter()
             .enumerate()
-            .find_map(|(index, journal)| {
-                proves(&journal.establishes, gate).then(|| {
-                    (
-                        u16::try_from(self.entries.rows.len() + index)
-                            .expect("catalog row count was checked"),
-                        journal,
-                    )
+            .find(|(_, journal)| proves(&journal.establishes, gate));
+        let (index, journal) = strict.or_else(|| {
+            self.entries
+                .journals
+                .iter()
+                .enumerate()
+                .find(|(_, journal)| {
+                    journal.establishes.quest == required.quest
+                        && journal.establishes.signal == required.signal
+                        && journal
+                            .rules
+                            .iter()
+                            .any(|rule| required.values.test(&rule.proves) == Truth::True)
                 })
-            })
+        })?;
+        Some((ordinal(index), journal))
     }
 
     /// Iterate rows with their stable ordinal for refusal and page facts.
@@ -448,7 +537,7 @@ fn valid_range(range: &InclusiveRange) -> bool {
 
 /// True only when every stage established by the row satisfies this gate.
 pub fn proves(established: &StageWindow, gate: &QuestGate) -> bool {
-    let QuestGate::Window(required) = gate else {
+    let (QuestGate::Window(required) | QuestGate::WindowOrComplete(required)) = gate else {
         return false;
     };
     established.quest == required.quest
@@ -510,6 +599,90 @@ mod tests {
         assert!(!proves(
             &established,
             &QuestGate::Complete(FactKey::new("druidspirit"))
+        ));
+    }
+    fn range(min: i32, max: i32) -> InclusiveRange {
+        InclusiveRange {
+            min: Some(min),
+            max: Some(max),
+        }
+    }
+
+    fn texts(lines: &[&str]) -> Arc<[Arc<str>]> {
+        lines.iter().map(|line| Arc::<str>::from(*line)).collect()
+    }
+
+    fn rule(all: &[&str], none: &[&str], stage: i32) -> JournalRule {
+        JournalRule {
+            all: texts(all),
+            none: texts(none),
+            proves: range(stage, stage),
+            source: PrereqSource(Arc::from("test")),
+        }
+    }
+
+    #[test]
+    fn journal_rules_require_all_lines_and_exclude_none_lines() {
+        let stage_one = rule(&["first line"], &["second line"], 10);
+        assert!(stage_one.matches("the first line only"));
+        assert!(!stage_one.matches("the first line then the second line"));
+        assert!(!stage_one.matches("no required line"));
+        assert!(rule(&["first line"], &[], 10).matches("first line, second line"));
+    }
+
+    #[test]
+    fn a_journal_can_prove_an_exact_stage_inside_a_larger_window() {
+        let journal = |establishes: StageWindow| PrereqJournal {
+            id: Arc::from("demo:journal"),
+            quest: FactKey::new("demo"),
+            establishes,
+            after: Arc::from([
+                AfterRule {
+                    proves: range(10, 10),
+                    after: range(10, 40),
+                },
+                AfterRule {
+                    proves: range(40, 40),
+                    after: range(40, 40),
+                },
+            ]),
+            reviewed_writes: Arc::from([]),
+            rules: Arc::from([rule(&["a"], &[], 10), rule(&["b"], &[], 40)]),
+            source: PrereqSource(Arc::from("test")),
+        };
+        let catalog =
+            PrereqCatalog::from_entries(Vec::new(), vec![journal(window("demo", "demo", 0, 40))])
+                .expect("catalog");
+        let gate = |min, max| QuestGate::Window(window("demo", "demo", min, max));
+        assert!(catalog.for_journal(&gate(0, 20)).is_some());
+        assert!(catalog.for_journal(&gate(40, 40)).is_some());
+        assert!(catalog
+            .for_journal(&QuestGate::WindowOrComplete(window("demo", "demo", 0, 20)))
+            .is_some());
+        let windows = catalog.establishable_windows();
+        for (min, max) in [(0, 40), (10, 10), (40, 40)] {
+            assert!(windows
+                .iter()
+                .any(|established| established.values == range(min, max)));
+        }
+        assert!(catalog.for_journal(&gate(11, 39)).is_none());
+        assert!(catalog
+            .for_journal(&QuestGate::Window(window("demo", "other", 0, 40)))
+            .is_none());
+        assert!(catalog
+            .for_journal(&QuestGate::Complete(FactKey::new("demo")))
+            .is_none());
+    }
+
+    #[test]
+    fn window_or_complete_uses_the_same_journal_window_proof() {
+        assert!(proves(
+            &window("druidspirit", "druidspirit", 5, 5),
+            &QuestGate::WindowOrComplete(window("druidspirit", "druidspirit", 1, i32::MAX))
+        ));
+        assert!(!proves(
+            &window("druidspirit", "druidspirit", 5, 5),
+            &QuestGate::WindowOrComplete(window("druidspirit", "other", 1, i32::MAX))
         ));
     }
 

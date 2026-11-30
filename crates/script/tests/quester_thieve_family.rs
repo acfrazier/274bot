@@ -9,9 +9,11 @@ use serde_json::{json, Value};
 
 fn compile(args: Value) -> Result<(), CompileError> {
     let _home = script::IsolatedEnv::enter("quester-thieve-family");
-    let selected = api::game_data::for_revision(ClientRevision::R289).unwrap();
-    let quests = QuestCatalog::from_identity(selected.quest_identity()).unwrap();
-    let mut document = decode_cook().unwrap();
+    let selected = api::game_data::for_revision(ClientRevision::R289)
+        .expect("R289 thieving fixture game data should be available");
+    let quests = QuestCatalog::from_identity(selected.quest_identity())
+        .expect("thieving fixture catalog should match selected identity");
+    let mut document = decode_cook().expect("bundled Cook Path fixture should decode");
     let step = &mut document.roles[0].sequences[0].steps[0];
     step.kind = "thieve".into();
     step.advances = false.into();

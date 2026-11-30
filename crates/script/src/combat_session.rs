@@ -47,10 +47,6 @@ pub(crate) enum Settle {
 pub(crate) type SettleCell = Arc<Mutex<Option<Settle>>>;
 
 /// One live native machine. Never both Combat and ClearPrayers.
-#[allow(
-    clippy::large_enum_variant,
-    reason = "Keep the live combat machine inline, as Sherlock does."
-)]
 enum Fight {
     Combat(ActionHandle<Combat>),
     ClearPrayers(ActionHandle<ClearPrayers>),
@@ -273,6 +269,7 @@ fn error_reason(error: &ActionError) -> Arc<str> {
         ActionError::BankDeposit(reason) => Arc::from(format!("bank-deposit:{reason}")),
         ActionError::Blocked(why) => Arc::from(format!("blocked:{why}")),
         ActionError::CombatInterrupted => Arc::from("combat-interrupted"),
+        ActionError::Relocated(relocation) => Arc::from(format!("relocated:{relocation}")),
         ActionError::NeedsEvidence(_) => Arc::from("needs-evidence"),
         ActionError::NeedsStep(gates) => Arc::from(format!("needs-step:{gates:?}")),
         ActionError::GateRefused(observation) => Arc::from(format!("gate-refused:{observation:?}")),

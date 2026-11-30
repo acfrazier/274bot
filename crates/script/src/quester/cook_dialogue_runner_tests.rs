@@ -70,7 +70,8 @@ impl CookDialogueFixture {
         let cook_name = cook.display.as_deref().unwrap().to_owned();
         let mut snapshot = GameSnapshot::new();
         snapshot.seed_ingame(2);
-        snapshot.seed_local_player(local_player(tile(3209, 3215)));
+        // The player stands on the tile east of the Cook, beside her.
+        snapshot.seed_local_player(local_player(tile(3210, 3215)));
         snapshot.seed_quest_statuses(
             vec![QuestStatusView {
                 name: "Cook's Assistant".into(),
@@ -374,7 +375,7 @@ fn a_teleport_out_and_back_inside_one_tick_drops_the_talk_once_and_the_hand_in_r
     }
     let mut fixture = CookDialogueFixture::new();
     fixture.talk_opens_page = false;
-    let start = tile(3209, 3215);
+    let start = tile(3210, 3215);
     let mut tick = 1;
     while fixture.talks == 0 {
         fixture.budget.observe_fix(tick, Some(start));

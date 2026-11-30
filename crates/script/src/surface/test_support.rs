@@ -754,7 +754,8 @@ impl SurfaceRun for StubSurfaceRun {
                 expr: expr.to_owned(),
             },
         );
-        match lock(&self.state.probe_response).clone() {
+        let response = lock(&self.state.probe_response).clone();
+        match response {
             Ok(value) => Ok(value),
             Err(message) => Err(SurfaceError::Probe(message)),
         }
@@ -824,6 +825,7 @@ pub struct StubSurfaceFactory {
     runs: Mutex<Vec<StubSurfaceHandle>>,
     next_spawn_errors: Mutex<VecDeque<String>>,
     spawn_attempts: AtomicUsize,
+    spawned_world_members: Mutex<Vec<api::selected::Truth>>,
 }
 
 impl StubSurfaceFactory {
@@ -840,6 +842,11 @@ impl StubSurfaceFactory {
     /// Return the number of spawn attempts, including failed attempts.
     pub fn spawn_attempts(&self) -> usize {
         self.spawn_attempts.load(Ordering::Acquire)
+    }
+
+    /// The world type the slot passed to each spawn attempt, in order.
+    pub fn spawned_world_members(&self) -> Vec<api::selected::Truth> {
+        lock(&self.spawned_world_members).clone()
     }
 
     /// Return handles for every successful run, in spawn order.
@@ -868,12 +875,15 @@ impl SurfaceFactory for StubSurfaceFactory {
         start: &SurfaceStart,
         execution: ExecutionId,
         recovery_hints: Arc<RecoveryHintsCell>,
+        world_members: api::selected::Truth,
     ) -> Result<Box<dyn SurfaceRun>, SurfaceError> {
         self.spawn_attempts.fetch_add(1, Ordering::Relaxed);
+        lock(&self.spawned_world_members).push(world_members);
         if start.card.kind() != self.kind() {
             return Err(SurfaceError::ForeignCard(self.kind()));
         }
-        if let Some(message) = lock(&self.next_spawn_errors).pop_front() {
+        let spawn_error = lock(&self.next_spawn_errors).pop_front();
+        if let Some(message) = spawn_error {
             return Err(SurfaceError::Spawn(message));
         }
         let run = StubSurfaceRun::new(start.clone(), execution, recovery_hints);

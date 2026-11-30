@@ -17,6 +17,7 @@ pub mod bank_hints;
 pub mod boost_potions;
 pub mod canvas;
 pub mod card;
+pub mod cast;
 pub mod channel;
 pub mod combat;
 mod combat_session;
@@ -64,8 +65,9 @@ pub mod preparation;
 pub mod quester;
 /// Pure ranged supply predicate (`rangeSupplyEmpty`).
 pub mod ranged;
-/// Walking-depth helpers over the posted reach view.
-pub mod reach_route;
+/// The reach capability: whether a loc, NPC or ground item can be operated from
+/// here, where to stand, and the walk there; plus the posted-flood readers.
+pub mod reach_rules;
 pub mod registry;
 pub(crate) mod source_pick;
 

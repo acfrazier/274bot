@@ -749,6 +749,8 @@ fn ordinary_action_bindings_queue_native_requests() {
             },
             InteractReq::Wear {
                 name: "Bronze axe".into(),
+                id: Some(1351),
+                slot: Some(3),
             },
             InteractReq::Unequip {
                 name: "Oil lamp".into(),

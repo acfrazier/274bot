@@ -11,16 +11,17 @@ use std::sync::Arc;
 
 fn compile(args: Value) -> Result<(), CompileError> {
     let _home = script::IsolatedEnv::enter("quester-gather-family");
-    let selected = api::game_data::for_revision(ClientRevision::R289).unwrap();
+    let selected = api::game_data::for_revision(ClientRevision::R289)
+        .expect("R289 gathering fixture game data should be available");
     let catalog = FamilyPreparation::run({
         let selected = Arc::clone(&selected);
         move |worker| api::gather_methods::prepare(&selected, worker)
     })
-    .unwrap()
+    .expect("gathering fixture worker should start")
     .join()
-    .unwrap()
-    .unwrap();
-    let mut document = decode_cook().unwrap();
+    .expect("gathering fixture worker should join")
+    .expect("gathering fixture catalog should prepare");
+    let mut document = decode_cook().expect("bundled Cook Path fixture should decode");
     let step = &mut document.roles[0].sequences[0].steps[0];
     step.kind = "gather".into();
     step.advances = false.into();
@@ -38,14 +39,18 @@ fn compile(args: Value) -> Result<(), CompileError> {
         args: settle,
     };
     step.args = args;
-    let quests = QuestCatalog::from_identity(selected.quest_identity()).unwrap();
+    let quests = QuestCatalog::from_identity(selected.quest_identity())
+        .expect("gathering fixture catalog should match selected identity");
     let result = compile_uncached_for_test(&document, &selected, &quests).map(|_| ());
     drop(catalog);
     result
 }
 
 fn id(selected: &SelectedGameData, alias: &str) -> i32 {
-    selected.item_by_alias(alias).unwrap().id
+    selected
+        .item_by_alias(alias)
+        .expect("gathering fixture item alias should exist in selected data")
+        .id
 }
 
 #[test]

@@ -357,16 +357,15 @@ pub fn capture_excluding(
     world: Option<&NavWorld>,
     protected_items: &[script::combat::FoodReserve],
 ) -> RiskInput {
-    let poison = condition
-        .filter(|fact| {
-            fact.tick == snapshot.tick() && fact.session == api::condition::SessionMark::Live
-        })
-        .map_or(
-            PoisonState::Unknown {
-                since: snapshot.tick() as u16,
-            },
-            |fact| fact.poison,
-        );
+    let current = condition.filter(|fact| {
+        fact.tick == snapshot.tick() && fact.session == api::condition::SessionMark::Live
+    });
+    let poison = current.map_or(
+        PoisonState::Unknown {
+            since: snapshot.tick() as u16,
+        },
+        |fact| fact.poison,
+    );
     let mut input = unavailable(map_members);
     input.poison = poison;
     input.set_off_debt(off_debt);
@@ -387,12 +386,24 @@ pub fn capture_excluding(
         if let Some(frame) = Frame::borrow(SnapshotView::new(Some(snapshot), stamp)) {
             let mut threats = ThreatSet::default();
             threats.observe(&frame, &tables, frame.tick);
-            input = RiskInput::capture_excluding(
+            // The cluster bound needs proof that no damage this account
+            // started earlier is pending: a unique non-complete cannon quest
+            // row and the condition observer's quiet and poison clocks.
+            // Missing evidence proves nothing, so the all-summed bound applies.
+            let since = |tick: Option<u32>| tick.map(|since| snapshot.tick().saturating_sub(since));
+            let own = script::combat::risk::OwnActivity::observe(
+                &tables,
+                snapshot.quest_statuses(),
+                since(current.and_then(|fact| fact.quiet_since)),
+                since(current.and_then(|fact| fact.poison_armed_at)),
+            );
+            input = RiskInput::capture_excluding_with_own(
                 &frame,
                 &tables,
                 &threats,
                 poison,
                 off_debt,
+                own,
                 protected_items,
             );
         }
@@ -629,14 +640,14 @@ pub fn log(slot: Option<&str>, assessment: &RouteAssessment, compat_v1: bool) {
         .sum::<u32>();
     api::host_log!(api::hostlog::Category::NavEvent, log_level(assessment),
         slot = slot.unwrap_or("?"),
-        "risk={:?} bound={:.12} poison_test={:?} worst={} volley={} floor={} hp={}/{} food={:?} prayer={} poison={:?} compat_v1={} reason={}",
+        "risk={:?} bound={:.12} poison_test={:?} worst={} volley={} floor={} hp={}/{} food={:?} prayer={} poison={:?} own_clear={} compat_v1={} reason={}",
         assessment.verdict,
         assessment.bound, assessment.poison_test, worst,
         assessment.volley, assessment.crossings.iter().map(|row| row.floor_deep).max().unwrap_or(0),
         assessment.input.hp, assessment.input.hp_max,
         assessment.input.food_counts,
         if assessment.crossings.iter().any(|row| row.protect_credited) { "credited" } else { "no" },
-        assessment.input.poison, compat_v1, assessment.reason,
+        assessment.input.poison, assessment.input.own_damage_clear(), compat_v1, assessment.reason,
     );
 }
 

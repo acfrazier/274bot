@@ -329,9 +329,18 @@ Host-order edges have `basis: "host-policy"` and `synchronous: false`.
 This includes the banker pause-resume edge, whose engine handler is not checked.
 Loading these facts does not change existing interaction producers or send packets.
 
+`extractors/combination-locks.ts` derives combination-lock components, letter
+wheels, answers, riddles and confirmation messages from the selected content.
+`extractors/direction-seek.ts` derives tracking messages, direction vectors,
+reveal range, placement radius and lifetime. Neither extractor substitutes
+another revision's facts when the selected content does not prove them.
+
 Run the extractor tests with the generation checks:
 
 ```bash
 bun tools/game-data/server-ordered.test.ts
 bun tools/game-data/npc-transforms.test.ts
+bun tools/game-data/loc-names.test.ts
+bun tools/game-data/combination-locks.test.ts
+bun tools/game-data/extractors/direction-seek.test.ts
 ```

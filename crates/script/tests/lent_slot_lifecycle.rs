@@ -25,10 +25,11 @@ fn started_slot() -> (SlotScript, Arc<StubSurfaceFactory>) {
         wilderness_rules: script::surface::no_wilderness(),
         loadouts: Arc::from([]),
     };
-    slot.start_surface(start).unwrap();
+    slot.start_surface(start)
+        .expect("slot lifecycle fixture surface should start");
     factory
         .last_run()
-        .unwrap()
+        .expect("stub surface factory should retain the started run")
         .set_readiness(SurfaceReady::Ready);
     slot.poll_start();
     (slot, factory)

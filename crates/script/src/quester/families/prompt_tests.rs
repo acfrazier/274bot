@@ -73,7 +73,14 @@ fn begin(
 ) -> ActionHandle<Prompt> {
     with_tick(snapshot, ledger, tick, |tick| {
         tick.actions
-            .begin::<Prompt>(PromptArgs { op, max_ticks }, &mut tick.cx)
+            .begin::<Prompt>(
+                PromptArgs {
+                    op,
+                    max_ticks,
+                    cast: None,
+                },
+                &mut tick.cx,
+            )
             .unwrap()
     })
 }
@@ -283,4 +290,87 @@ fn shown_component_walks_the_layers_and_rejects_cycles_and_orphans() {
     // A parent cycle ends instead of looping.
     let cycle = vec![widget(1, 2, false, 1), widget(2, 1, false, 0)];
     assert!(shown_component(&cycle, 1).is_none());
+}
+
+/// Per-bot size tripwire for the prompt machine's state, which holds the
+/// spell a self-cast presses (`Prompt::cast`). `PromptPlan` is compiled once
+/// per Path; `PromptRun` and `Prompt` are per bot while the step runs.
+///
+/// Measured on a 64-bit target: `PromptPlan` 24, `PromptRun` 56 and `Prompt`
+/// 40 bytes. The parent measured 16, 48 and 32: the spell adds one
+/// `Option<Arc<CastSource>>` (8 bytes) to each. `PromptRun` and `Prompt` are per
+/// bot, so each ceiling is the measured size plus the default 64 B of headroom
+/// (AGENTS.md, "Default headroom"): 56 + 64 = 120 and 40 + 64 = 104.
+/// `PromptPlan` is shared per Path and keeps its measured size. A larger value
+/// is a conscious choice: raise the ceiling in the same diff and say why.
+#[test]
+fn prompt_state_stays_inside_its_size_tripwires() {
+    use std::mem::size_of;
+    assert!(size_of::<PromptPlan>() <= 24);
+    assert!(size_of::<PromptRun>() <= 120);
+    assert!(size_of::<Prompt>() <= 104);
+}
+/// The polls that wait (for the prompt, for the host's receipt, for the
+/// dialog to close) allocate nothing: 1000 of them after the first.
+fn assert_waiting_polls_allocate_nothing(
+    handle: &ActionHandle<Prompt>,
+    snapshot: &GameSnapshot,
+    ledger: &mut Option<Box<ledger::Ledger>>,
+    first_tick: u64,
+) {
+    assert!(poll(handle, snapshot, ledger, first_tick).is_pending());
+    let allocations = allocation_counter::measure(|| {
+        for tick in first_tick + 1..=first_tick + 1000 {
+            assert!(poll(handle, snapshot, ledger, tick).is_pending());
+        }
+    });
+    assert_eq!(
+        allocations,
+        allocation_counter::AllocationInfo::default(),
+        "unchanged waiting polls must allocate nothing"
+    );
+}
+
+#[test]
+fn count_answer_unchanged_polls_allocate_nothing() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    // Waiting for the dialog to open.
+    let mut ledger = None;
+    let closed = snapshot(false, Vec::new());
+    let handle = begin(&closed, &mut ledger, 1, Op::Count(101), 5000);
+    assert_waiting_polls_allocate_nothing(&handle, &closed, &mut ledger, 2);
+    assert!(sent(&ledger).is_empty());
+
+    // Waiting for the host's receipt after the one request.
+    let mut ledger = None;
+    let open = snapshot(true, Vec::new());
+    let handle = begin(&open, &mut ledger, 1, Op::Count(101), 5000);
+    assert!(poll(&handle, &open, &mut ledger, 2).is_pending());
+    assert_eq!(sent(&ledger).len(), 1);
+    assert_waiting_polls_allocate_nothing(&handle, &open, &mut ledger, 3);
+    assert_eq!(sent(&ledger).len(), 1);
+}
+
+#[test]
+fn button_unchanged_polls_allocate_nothing() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    // Waiting under a hidden layer: the widget list is searched, not copied.
+    let mut ledger = None;
+    let hidden = snapshot(false, tree(true, 1));
+    let handle = begin(&hidden, &mut ledger, 1, Op::Button(BUTTON), 5000);
+    assert_waiting_polls_allocate_nothing(&handle, &hidden, &mut ledger, 2);
+    assert!(sent(&ledger).is_empty());
+
+    // Waiting for the host's receipt after the one press.
+    let mut ledger = None;
+    let shown = snapshot(false, tree(false, 1));
+    let handle = begin(&shown, &mut ledger, 1, Op::Button(BUTTON), 5000);
+    assert!(poll(&handle, &shown, &mut ledger, 2).is_pending());
+    assert_eq!(sent(&ledger).len(), 1);
+    assert_waiting_polls_allocate_nothing(&handle, &shown, &mut ledger, 3);
+    assert_eq!(sent(&ledger).len(), 1);
 }

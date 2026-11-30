@@ -2190,7 +2190,7 @@ fn assessment_json(
         "plan_crossing_count":assessment.plan.crossings.len(),
         "crossings":crossings,
         "engaged_kinds":engaged,
-        "bound":debug_number(&debug,"bound"),
+        "probability_bound":assessment.bound,
         "fire":debug_number(&debug,"fire"),
         "estimate":debug_field(&debug,"estimate"),
         "mitigation":debug_field(&debug,"mitigation"),
@@ -2294,6 +2294,15 @@ fn debug_number(debug: &str, field: &str) -> Value {
         .ok()
         .filter(|number| number.is_finite())
         .map_or(Value::Null, |number| json!(number))
+}
+
+fn assessment_probability_bound(assessment: &Value) -> Value {
+    if assessment["probability_bound"].is_number() {
+        return assessment["probability_bound"].clone();
+    }
+    assessment["assessment_debug"]
+        .as_str()
+        .map_or(Value::Null, |debug| debug_number(debug, "bound"))
 }
 
 fn canonical_route(route: &Route) -> Value {
@@ -2584,8 +2593,10 @@ fn diff_artifacts(old: &Value, new: &Value) -> Result<Value, String> {
                 if old_assessment["mitigation"] != new_assessment["mitigation"] {
                     other_changes.push("mitigation");
                 }
-                if old_assessment["bound"] != new_assessment["bound"] {
-                    other_changes.push("bound");
+                if assessment_probability_bound(old_assessment)
+                    != assessment_probability_bound(new_assessment)
+                {
+                    other_changes.push("probability_bound");
                 }
                 if old_assessment["poison_test"] != new_assessment["poison_test"] {
                     other_changes.push("poison_test");

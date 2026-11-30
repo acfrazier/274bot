@@ -1094,7 +1094,8 @@ impl StatePort for FakeService {
 
     fn start_knowledge_read(&self, _: &DomainIdentity) -> Result<KnowledgeTicket, ErrorCode> {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        match *self.refuse.lock().unwrap() {
+        let refusal = *self.refuse.lock().unwrap();
+        match refusal {
             Some(code) => Err(code),
             None => Ok(KnowledgeTicket::new(0, 1)),
         }

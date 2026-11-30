@@ -4,24 +4,29 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseRows, parsePack, integer, parseParamDefinitions, parseMapsquarePath, jm2SectionName, parseJm2LocPlacements, worldFromMapsquare, requireGatherText, placementMapFiles } from './extractors/common.ts';
 import { extractGatheringFamily, compareCodepoint, gatherResources, gatherSites, hiddenSitesBytes, hiddenSitesRecord, HIDDEN_SITES_FILE, miningHazards, type GatherSiteWire, type HiddenSitesRecord, type MethodWire } from './extractors/gathering.ts';
 import { extractQuestIdentityFacts } from './extractors/quests.ts';
-import { assertPrereqStepFacts, extractPrereqStepsFacts, PREREQ_STEPS_SCHEMA } from './extractors/prereq-steps.ts';
+import { assertPrereqStepFacts, deriveStageJournals, extractPrereqStepsFacts, PREREQ_STEPS_SCHEMA } from './extractors/prereq-steps.ts';
 import { extractQuestStartFacts } from './extractors/quest-starts.ts';
 import { extractCombatStyleFacts, parseCombatScripts, buildSpellMaxHits, extractSpecialWeaponFacts, extractItemCombatBonus, extractMeleeWeaponTiers, type MeleeWeaponTierFacts } from './extractors/combat.ts';
 import { extractDuelRuleButtons, extractDuelZones, type DuelRuleButtonWire } from './extractors/duel.ts';
+import { extractPoisonItems } from './extractors/poison-items.ts';
 import { consumptionRule, parseConsumeMessageDelays, parseConsumptionEffects } from './extractors/consumption.ts';
 import { extractNpcNamesFacts } from './extractors/npc-names.ts';
 import { extractLocNamesFacts } from './extractors/loc-names.ts';
 import { extractNpcPlacementsFacts } from './extractors/npc-placements.ts';
 import { extractObjSpawnsFacts } from './extractors/obj-spawns.ts';
+import { extractShopStock } from './extractors/shop-stock.ts';
 import { extractKaramjaFacts } from './extractors/karamja.ts';
 import { extractDebugCatalog, engineHandlerRelative } from './extractors/debug.ts';
 import { extractDialogueUiFacts } from './extractors/dialogue-ui.ts';
+import { extractCrossingDialogues } from './extractors/crossing-dialogues.ts';
+import { extractCombinationLocks } from './extractors/combination-locks.ts';
 import { loadServerOrderedFacts } from './extractors/server-ordered.ts';
 import { gatherCatalogFiles } from './extractors/gather-catalog.ts';
 import { requireEnvPath } from './extractors/rs2b0t-literals.ts';
 import { extractNpcTransformClosure, type NpcTransformClosureEvidence } from './extractors/npc-transforms.ts';
 import { parseRs2Blocks, stripComments, walkContent } from './extractors/gathering-content.ts';
 import { extractNpcBankAccesses, type NpcBankAccess } from './extractors/banks.ts';
+import { extractDirectionSeek } from './extractors/direction-seek.ts';
 
 type ObjType = { id: number; debugname: string | null; name: string | null; cost: number; stackable: boolean; members: boolean; certlink: number; certtemplate: number; wearpos: number; wearpos2: number; wearpos3: number; manwear: number; tradeable?: boolean; countobj?: ArrayLike<number> | null; category?: number; params?: Map<number, number | string> };
 type NpcType = { id: number; debugname?: string | null; name: string | null; respawnrate?: number };
@@ -771,6 +776,74 @@ export function extractTeleportSpells(content: string, items: ObjType[]) {
     }
     if (teleports.length === 0) throw new Error('teleport: no tele_coord rows');
     return teleports;
+}
+/**
+ * magic.if section -> the client facts a cast is sent from: the button type
+ * (`normal` casts on the player, `target` waits for a target click), the
+ * `action=` label (a target button) or `option=` label (a normal button, as
+ * `Cast @gre@Bones to bananas`) and the `actiontarget=` list.
+ */
+export function parseMagicButtons(text: string) {
+    type Button = { action: string | null; option: string | null; button: string | null; targets: string[] };
+    const out = new Map<string, Button>();
+    let current: Button | null = null;
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (line.startsWith('[') && line.endsWith(']')) {
+            const name = line.slice(1, -1);
+            if (out.has(name)) throw new Error(`magic.if: duplicate section ${name}`);
+            current = { action: null, option: null, button: null, targets: [] };
+            out.set(name, current);
+            continue;
+        }
+        if (!current) continue;
+        if (line.startsWith('action=')) current.action = line.slice('action='.length);
+        else if (line.startsWith('option=')) current.option = line.slice('option='.length);
+        else if (line.startsWith('buttontype=')) current.button = line.slice('buttontype='.length);
+        else if (line.startsWith('actiontarget=')) current.targets = line.slice('actiontarget='.length).split(',').map((target) => target.trim()).filter(Boolean);
+    }
+    return out;
+}
+/** `actiontarget=` words the cast step knows; Component.ts `ComActionTarget`. */
+const CAST_TARGETS = new Set(['npc', 'player', 'obj', 'loc', 'heldobj']);
+/**
+ * Spellbook rows that are neither teleports nor combat spells: enchant, orb
+ * charging, alchemy, Superheat Item, Bones to Bananas, Telekinetic Grab and
+ * Charge. One row per `magic_spell_table` row that has no `tele_coord` and
+ * whose `magic.if` component exists in the selected interface pack.
+ */
+export function extractUtilitySpells(content: string, items: ObjType[]) {
+    const itemIds = new Map(items.filter((item) => item.debugname !== null).map((item) => [item.debugname as string, { id: item.id, name: item.name }]));
+    const interfaces = parsePack(fs.readFileSync(path.join(content, 'pack/interface.pack'), 'utf8'));
+    const buttons = parseMagicButtons(fs.readFileSync(path.join(content, 'scripts/skill_magic/interfaces/magic.if'), 'utf8'));
+    const spells = [];
+    const seen = new Set<string>();
+    for (const parsed of parseRows(fs.readFileSync(path.join(content, 'scripts/skill_magic/configs/magic_spells.dbrow'), 'utf8'))) {
+        if (parsed.values.tele_coord?.[0]?.[0]) continue;
+        const spellConst = required(parsed.values, 'spell', parsed.name);
+        const spell = spellConst.startsWith('^') ? spellConst.slice(1) : spellConst;
+        const componentId = interfaces.get(`magic:${spell}`);
+        const button = buttons.get(spell);
+        const label = button?.action ?? (button?.option ? button.option.replace(/^Cast\s+/, '').replace(/@\w+@/g, '').trim() : null);
+        if (componentId === undefined || !button || !label) continue;
+        if (seen.has(spell)) throw new Error(`${parsed.name}: duplicate spell ^${spell}`);
+        seen.add(spell);
+        if (button.button !== 'normal' && button.button !== 'target') throw new Error(`${parsed.name}: magic.if ${spell} has buttontype ${button.button}`);
+        if ((button.button === 'target') !== (button.targets.length > 0)) throw new Error(`${parsed.name}: magic.if ${spell} buttontype ${button.button} disagrees with actiontarget ${button.targets.join(',')}`);
+        for (const target of button.targets) if (!CAST_TARGETS.has(target)) throw new Error(`${parsed.name}: magic.if ${spell} has unknown actiontarget ${target}`);
+        spells.push({
+            name: label,
+            source_row: parsed.name,
+            spell,
+            component_id: componentId,
+            members: boolean(parsed.values, 'members', parsed.name),
+            level: integer(required(parsed.values, 'levelrequired', parsed.name), parsed.name),
+            runes: runeCosts(parsed.values, parsed.name, itemIds),
+            experience: integer(required(parsed.values, 'experience', parsed.name), parsed.name),
+            targets: button.targets,
+        });
+    }
+    return spells;
 }
 
 type ObjSection = { name?: string; cost?: number; params: Map<string, string> };
@@ -2634,6 +2707,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
     const duel = extractDuelControls(spec.content);
     const special = spec.revision === 377 ? undefined : extractSpecialControls(spec.content, objModule.default.configs);
     const teleports = extractTeleportSpells(spec.content, objModule.default.configs);
+    const utilitySpells = extractUtilitySpells(spec.content, objModule.default.configs);
     const prayer = extractPrayerFacts(spec.content);
     const nurmofEssence = spec.revision === 377 ? undefined : extractNurmofEssenceFacts(spec.content, objModule.default.configs, npcModule.default.configs);
     const flourSix = spec.revision === 377 ? undefined : extractFlourSixFacts(spec.content, objModule.default.configs);
@@ -2646,7 +2720,8 @@ async function generate(spec: Revision, stage: GenerationStage) {
     const questIdentity = extractQuestIdentityFacts(spec.content, spec.revision);
     const questStarts = extractQuestStartFacts(spec.content, questIdentity.rows, spec.revision);
     Object.assign(facts, { quest_starts: questStarts });
-    if (spec.revision !== 377) Object.assign(facts, { dialogue_ui: extractDialogueUiFacts(spec.content) });
+    if (spec.revision !== 377) Object.assign(facts, { dialogue_ui: extractDialogueUiFacts(spec.content), combination_locks: extractCombinationLocks(spec.content) });
+    if (spec.revision === 289) Object.assign(facts, { crossing_dialogues: extractCrossingDialogues(spec.content) });
     const npcEvidence = spec.revision === 289 ? extractNpcTransformClosure(spec.engine, spec.content) : undefined;
     const serverOrdered = spec.revision === 289 ? {
         ...await loadServerOrderedFacts({
@@ -2696,6 +2771,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
         Object.assign(facts, {
             special_weapons: specialWeapons,
             item_combat_bonus: itemCombatBonus,
+            poison_items: extractPoisonItems(spec.content, objModule.default.configs),
             melee_weapon_tiers: meleeWeaponTiers.rows,
             duel_zones: duelZones,
         });
@@ -2712,13 +2788,16 @@ async function generate(spec: Revision, stage: GenerationStage) {
     fs.writeFileSync(questsFile, familyBytes(quests, 'quests'));
     let prereqStepsFile: string | undefined;
     if (stage === 2 && spec.revision === 289) {
-        const prereqSteps = extractPrereqStepsFacts(spec.revision);
-        assertPrereqStepFacts(prereqSteps);
+        const authoredSteps = extractPrereqStepsFacts(spec.revision);
+        const derivedJournals = deriveStageJournals(spec.content, questIdentity.rows);
+        assertPrereqStepFacts(spec.content, authoredSteps, questIdentity.rows, derivedJournals);
+        const prereqSteps = { rows: authoredSteps.rows, journals: [...authoredSteps.journals, ...derivedJournals] };
         const prereqFamily: FamilyDraft = { schema: PREREQ_STEPS_SCHEMA, payload: prereqSteps };
         prereqStepsFile = path.join(path.dirname(spec.output), String(spec.revision), 'prereq_steps.json');
         fs.writeFileSync(prereqStepsFile, familyBytes(prereqFamily, 'prereq_steps'));
     }
 
+    const directionSeek = extractDirectionSeek(spec.content);
     const trails = extractTrailFacts(spec.content, objModule.default.configs, spec.revision);
     const talkKey = extractTalkKeyFacts(spec.content, objModule.default.configs);
     const trioGivers = extractTrioGiversFacts(spec.content, spec.revision);
@@ -2752,6 +2831,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
     fs.rmSync(path.join(root, 'crates/api/data/game-data/bank-catalog.rs'), { force: true });
     fs.rmSync(path.join(root, 'crates/api/data/game-data/cook-catalog.rs'), { force: true });
     const shops = extractShopFacts(spec.content, items, spec.revision);
+    const shopStock = spec.revision === 377 ? undefined : extractShopStock(spec.content, new Set(items.flatMap((item) => item.alias === null ? [] : [item.alias])));
     const gatherItemNames = new Map<number, string>();
     for (const item of items) if (item.name !== null && item.name !== '') gatherItemNames.set(item.id, item.name);
     const gatherResourceRows = gatherResources(gathering.payload, gatherItemNames);
@@ -2764,6 +2844,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
         revision: spec.revision,
         items,
         shops,
+        ...(shopStock ? { shop_stock: shopStock } : {}),
         ...facts,
         drop_tables: drops,
         ...magic,
@@ -2779,11 +2860,13 @@ async function generate(spec: Revision, stage: GenerationStage) {
         obj_spawns: { rows: objSpawns.rows },
         trails,
         talk_key: talkKey,
+        ...(directionSeek ? { direction_seek: directionSeek } : {}),
         trio_givers: trioGivers,
         autocast,
         duel,
         special,
         teleports,
+        utility_spells: utilitySpells,
         bank_placements: bankPlacements.facts,
         cook_surfaces: cookSurfaces.facts,
         mining_hazards: miningHazards(gathering.payload),
@@ -2794,6 +2877,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
         { family: 'special_weapons', status: 'UNKNOWN', reason: 'SPECIAL_SPECS is a frozen 14-row PvP effect table rather than extraction from selected scripts; 377 also has additional effects such as the Abyssal whip energy drain, so no legacy effect rows are copied' },
         ...(meleeWeaponTiers?.unknown.length ? [{ family: 'melee_weapon_tiers', status: 'UNKNOWN', reason: meleeWeaponTiers.unknown.map(row => `${row.alias} (${row.obj_id}): ${row.reason}`).join('; ') }] : []),
         ...(duelRuleButtons && duelRuleButtons.length < 14 ? [{ family: 'duel.rule_buttons', status: 'UNKNOWN', reason: `selected settings handlers prove ${duelRuleButtons.length} of the 14 declared bits; unavailable button slots ${(ruleButtons ?? []).flatMap((id, bit) => id === 0 ? [bit] : []).join(', ')} stay zero and the API refuses them` }] : []),
+        { family: 'shop_stock', status: 'UNKNOWN', reason: '377 shop inventories are in the unpacked all.inv and all.npc; the per-keeper restock join is derived for 274 and 289 only' },
         { family: 'nurmof_essence', status: 'UNKNOWN', reason: 'legacy shop/essence family embeds frozen 289 bank and stand tactics' },
         { family: 'flour_six', status: 'UNKNOWN', reason: 'legacy family embeds frozen 289 stand and bank tactics' },
         { family: 'trails.access', status: 'UNKNOWN', reason: '289 curated constrained-clue annotation is not a 377 script proof' },
@@ -2803,6 +2887,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
         { family: 'spells.runtime_maxhit', status: 'UNKNOWN', reason: 'maxhit records the selected spell DB value, not a full runtime damage proof; Magic Dart uses stat(magic) / 10 + 10 and equipment/target modifiers are not encoded by that scalar' },
         { family: 'equipment_names.ambiguous_queries', status: 'UNKNOWN', reason: 'same-name eligible variants retain candidate identities with disposition ambiguous and no selected id; the frozen display-name query does not establish a preferred 377 variant' },
         { family: 'dialogue_ui', status: 'UNKNOWN', reason: '377 opens questscroll for Seaslug/Watchtower and questscroll_death for the default completion branch; the legacy single common quest_scroll_root contract does not represent both' },
+        { family: 'combination_locks', status: 'UNKNOWN', reason: 'the four-dial lock scripts are read for 274 and 289 only; 377 has not been read' },
         { family: 'server_ordered', status: 'UNKNOWN', reason: 'existing route and NPC-transform proof is owned by revision 289' },
     ] });
     const debugArtifact = buildDebugArtifact(spec.revision, debugCatalog);

@@ -1086,7 +1086,7 @@ impl BuyReplyProbeScript {
         let snapshot = cx.snapshot();
         let rows = snapshot.npcs()?;
         let here = snapshot.local_player().map(|row| row.value.player.network);
-        let view = script::reach_route::live(snapshot.reach().map(|row| row.value), here);
+        let view = script::reach_rules::flood::live(snapshot.reach().map(|row| row.value), here);
         let candidates = rows
             .value
             .iter()

@@ -213,7 +213,7 @@ fn drive_to_wear(
             unreachable!();
         };
         match request {
-            crate::interact::InteractReq::Wear { name } => {
+            crate::interact::InteractReq::Wear { name, .. } => {
                 return (withdrawn, name.clone());
             }
             crate::interact::InteractReq::WithdrawX {
@@ -798,7 +798,7 @@ fn drive_loadout(
             );
         };
         match request {
-            crate::interact::InteractReq::Wear { name } => {
+            crate::interact::InteractReq::Wear { name, .. } => {
                 return (withdrawn, Ok(Some(name.clone())));
             }
             crate::interact::InteractReq::Unequip { name } => {
@@ -1290,7 +1290,7 @@ fn survival_loadout_wears_each_piece_before_withdrawing_the_next() {
                     bank_row.count -= *count;
                     snapshot.seed_bank_observation(100, now, Some(bank_rows.clone()), vec![]);
                 }
-                HostEffect::Interaction(crate::interact::InteractReq::Wear { name }) => {
+                HostEffect::Interaction(crate::interact::InteractReq::Wear { name, .. }) => {
                     let expected = items
                         .get(events.len() / 2)
                         .expect("wear follows its selected withdrawal");

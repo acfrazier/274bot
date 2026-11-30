@@ -9,9 +9,9 @@ use super::reach::{self, Reach, ReachArgs, ReachKind};
 use super::{compile_dialogue_options, DialogueOptionsDocument, LineRuleDocument};
 use crate::combat::{
     AbortReason, ActorRef, Allowances, Combat, CombatEnd, CombatReport, CombatRequest,
-    CombatTables, CompiledKit, Fallback, GuardOp, GuardRefusal, IntruderPolicy, MeleeMode, Pick,
-    PrayerMode, RaisedPrayers, RangedMode, SpellRef, Style, StyleKits, SwitchPolicy, Tactic,
-    Target, WalkGuard,
+    CombatTables, CompiledKit, Fallback, GuardOp, GuardRefusal, IntruderPolicy, IntruderRule,
+    MeleeMode, Pick, PrayerMode, RaisedPrayers, RangedMode, SpellRef, Style, StyleKits,
+    SwitchPolicy, Tactic, Target, WalkGuard,
 };
 use crate::dialogue_outcome::DialogueOutcome;
 use crate::interact::InteractReq;
@@ -579,7 +579,13 @@ fn compile_plan(args: CombatArgs, cx: &CompileContext<'_>) -> Result<CombatPlan,
         budget_ticks: args.kill_budget_ticks,
         allow: Allowances::default(),
         fallback: Fallback::Abort,
-        intruder: IntruderPolicy::default(),
+        // A den monster that hits the bot holds it in single-way combat
+        // (`player_combat.rs2:115`) and keeps the listed target from hitting it
+        // (`npc_combat.rs2:63`, `372-381`): only fighting that monster goes on.
+        intruder: IntruderPolicy {
+            npc: IntruderRule::FightBack,
+            ..IntruderPolicy::default()
+        },
         retaliate: args.tactic.auto_retaliate,
         prayer_mode: PrayerMode::Hold,
         pvp: args.pvp,
@@ -1060,10 +1066,6 @@ enum Phase {
     FinishDialogue,
 }
 
-#[allow(
-    clippy::large_enum_variant,
-    reason = "Keep native machines inline instead of allocating on every combat/loot transition."
-)]
 enum Action {
     Combat(ActionHandle<Combat>),
     Walk(ActionHandle<Walk>),
@@ -1668,7 +1670,8 @@ impl CombatRun {
             stand: self.request.stand,
             chase_range,
         };
-        let reach = crate::reach_route::live(snapshot.reach().map(|reach| reach.value), Some(here));
+        let reach =
+            crate::reach_rules::flood::live(snapshot.reach().map(|reach| reach.value), Some(here));
         self.abort_escape
             .next_goals(&geometry, cx.tick.frame.compiled.collision, reach)
     }
@@ -2169,6 +2172,7 @@ impl CombatRun {
                     wait_if_missing: false,
                     target_tile: Some(target_tile),
                     reachable_only: false,
+                    approach: Default::default(),
                 },
                 &mut cx.tick.cx,
             )?;

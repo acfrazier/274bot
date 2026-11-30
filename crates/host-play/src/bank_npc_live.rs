@@ -2661,6 +2661,7 @@ impl Script for BankPickBurstScript {
                         food_guard: false,
                         cure_guard: false,
                         allow: Default::default(),
+                        dialogue_prefer: Default::default(),
                     };
                     self.guest.lock().burst.walk_started_at_ms =
                         Some(self.started.elapsed().as_millis());

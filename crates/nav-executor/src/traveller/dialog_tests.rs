@@ -376,3 +376,190 @@ fn door_dialog_unknown_or_duplicate_page_fails_closed() {
         None
     );
 }
+
+// The spell-teleport requirement check is the shared core's
+// (`api::spell_requirements`) over a navigation snapshot.
+
+const AIR: i32 = 556;
+const STAFF_OF_AIR: i32 = 1381;
+const AIR_BATTLESTAFF: i32 = 1397;
+
+/// A free staff of air and a members air battlestaff.
+struct AirStaves;
+
+impl api::spell_requirements::StaffSupply for AirStaves {
+    fn supply(&self, staff: i32, rune: i32) -> api::spell_requirements::Supply {
+        use api::spell_requirements::Supply;
+        match (staff, rune) {
+            (STAFF_OF_AIR, AIR) => Supply::Free,
+            (AIR_BATTLESTAFF, AIR) => Supply::MembersOnly,
+            _ => Supply::None,
+        }
+    }
+}
+
+fn spell_edge() -> TransportEdge {
+    TransportEdge {
+        loc_id: 0,
+        kind: TransportKind::Teleport,
+        skill_req: vec![(MAGIC_SKILL, 25)],
+        consumed_req: vec![(554, 1), (AIR, 3), (563, 1)],
+        ..edge(TransportKind::Teleport)
+    }
+}
+
+fn item_row(
+    id: i32,
+    slot: i32,
+    count: i32,
+    container: api::snapshot::ItemContainer,
+) -> api::snapshot::ItemView {
+    api::snapshot::ItemView {
+        def: api::obj_names::ItemDefView {
+            id,
+            name: None,
+            stackable: false,
+            members: false,
+            base_value: 1,
+            noted: false,
+            certificate_link: -1,
+            certificate_template: -1,
+        },
+        container,
+        action_family: api::snapshot::ItemActionFamily::Held,
+        slot,
+        count,
+        actions: Vec::new(),
+        component_id: 0,
+    }
+}
+
+/// An account with the given Magic level (`None`: stats not posted), pack runes
+/// and right-hand item.
+fn caster(magic: Option<i32>, air: i32, right_hand: Option<i32>) -> GameSnapshot {
+    let mut snapshot = GameSnapshot::new();
+    snapshot.seed_stats(
+        magic
+            .map(|level| api::snapshot::StatView {
+                index: MAGIC_SKILL,
+                name: "Magic".into(),
+                effective: level,
+                base: level,
+                xp: 0,
+                used: true,
+            })
+            .into_iter()
+            .collect(),
+    );
+    let mut pack = vec![
+        item_row(554, 0, 1, api::snapshot::ItemContainer::Inventory),
+        item_row(563, 1, 1, api::snapshot::ItemContainer::Inventory),
+    ];
+    if air > 0 {
+        pack.push(item_row(
+            AIR,
+            2,
+            air,
+            api::snapshot::ItemContainer::Inventory,
+        ));
+    }
+    snapshot.seed_inventory(pack, 28);
+    snapshot.seed_equipment(
+        right_hand
+            .map(|id| item_row(id, 3, 1, api::snapshot::ItemContainer::Equipment))
+            .into_iter()
+            .collect(),
+    );
+    snapshot
+}
+
+#[test]
+fn a_spell_edge_with_its_level_and_runes_is_not_blocked() {
+    assert_eq!(
+        spell_requirement_blocked(&caster(Some(25), 3, None), &spell_edge(), &()),
+        None
+    );
+}
+
+#[test]
+fn a_spell_edge_blocks_on_level_runes_and_unposted_stats() {
+    assert_eq!(
+        spell_requirement_blocked(&caster(Some(24), 3, None), &spell_edge(), &()),
+        Some(BlockedWhy::TeleportSkillRequirementUnmet {
+            skill: MAGIC_SKILL,
+            level: 25,
+            observed: Some(24),
+        })
+    );
+    assert_eq!(
+        spell_requirement_blocked(&caster(None, 3, None), &spell_edge(), &()),
+        Some(BlockedWhy::TeleportSkillRequirementUnmet {
+            skill: MAGIC_SKILL,
+            level: 25,
+            observed: None,
+        })
+    );
+    assert_eq!(
+        spell_requirement_blocked(&caster(Some(25), 2, None), &spell_edge(), &()),
+        Some(BlockedWhy::TeleportItemRequirementUnmet {
+            count: 3,
+            item_id: AIR,
+            carried: 2,
+        })
+    );
+}
+
+#[test]
+fn a_wielded_free_staff_stands_in_for_its_rune_on_a_spell_edge() {
+    let staved = caster(Some(25), 0, Some(STAFF_OF_AIR));
+    // With the staff table, the staff pays the air runes.
+    assert_eq!(
+        spell_requirement_blocked(&staved, &spell_edge(), &AirStaves),
+        None
+    );
+    // Without one (the traveller was given no table), no staff counts: the old rule.
+    assert!(matches!(
+        spell_requirement_blocked(&staved, &spell_edge(), &()),
+        Some(BlockedWhy::TeleportItemRequirementUnmet { item_id: AIR, .. })
+    ));
+}
+
+#[test]
+fn a_members_staff_is_not_counted_when_the_world_type_is_unknown() {
+    // `magic.rs2:63-65`: a members staff supplies nothing on a free world, and the
+    // navigation snapshot does not know the world type, so the pack must pay.
+    let members_staff = caster(Some(25), 0, Some(AIR_BATTLESTAFF));
+    assert!(matches!(
+        spell_requirement_blocked(&members_staff, &spell_edge(), &AirStaves),
+        Some(BlockedWhy::TeleportItemRequirementUnmet {
+            item_id: AIR,
+            carried: 0,
+            ..
+        })
+    ));
+    // The pack holding the runes passes with the staff too.
+    assert_eq!(
+        spell_requirement_blocked(
+            &caster(Some(25), 3, Some(AIR_BATTLESTAFF)),
+            &spell_edge(),
+            &AirStaves
+        ),
+        None
+    );
+}
+
+#[test]
+fn the_spell_requirement_check_allocates_nothing() {
+    // A teleport press that waits for its button asks the check every tick.
+    let edge = spell_edge();
+    let met = caster(Some(25), 3, None);
+    let short = caster(Some(25), 2, Some(AIR_BATTLESTAFF));
+    let allocations = allocation_counter::measure(|| {
+        for _ in 0..1000 {
+            assert_eq!(spell_requirement_blocked(&met, &edge, &AirStaves), None);
+            assert!(spell_requirement_blocked(&short, &edge, &AirStaves).is_some());
+        }
+    })
+    .count_total;
+    assert_eq!(allocations, 0);
+}

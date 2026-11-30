@@ -102,7 +102,9 @@ where
     maximum.max(2)
 }
 fn prayer_points_needed(path: RoutePath<'_>, c: &CrossingGeom) -> Option<i32> {
-    let hold = path.ticks().checked_sub(path.point(c.env_first)?.tick)?;
+    // Protection is prepared at acquisition even when attack reach comes later.
+    let first = c.first.min(c.env_first);
+    let hold = path.ticks().checked_sub(path.point(first)?.tick)?;
     if hold < 0 {
         return None;
     }
@@ -199,7 +201,7 @@ where
     let mut damage = 0;
     if !credited {
         for row in rows(plan, c) {
-            if row.a <= i && i <= row.b && !row.hazard() {
+            if row.attack_first() <= i && i <= row.b && !row.hazard() {
                 damage = add(
                     damage,
                     mul(
@@ -331,7 +333,7 @@ where
     let mut value = 0;
     if let Some(c) = crossing_at(plan, i, checkpoint).await {
         for row in rows(plan, c) {
-            if row.a <= i && i <= row.b {
+            if row.attack_first() <= i && i <= row.b {
                 value = add(value, i32::from(row.max_hit))?;
             }
             super::checkpoint(checkpoint).await;
@@ -451,7 +453,10 @@ fn ordinary(food: &FoodFact) -> bool {
         && food.heal > 0
 }
 fn exposure(path: RoutePath<'_>, row: &ZoneInterval) -> Result<(i32, i32), UnknownWhy> {
-    let start = path.point(row.a).ok_or(UnknownWhy::Overflow)?.tick;
+    let start = path
+        .point(row.attack_first())
+        .ok_or(UnknownWhy::Overflow)?
+        .tick;
     let end = path.interval_end_tick(row)?;
     Ok((start, end))
 }
@@ -675,7 +680,6 @@ fn input_problem(input: &RiskInput, tables: &CombatTables) -> Option<UnknownWhy>
 /// [`assess`] (the 1 % `timeline_bound` with the `guarded_bound` supply
 /// planner), so this replay's failure rule (HP at or below the route floor
 /// `estimated_floor`) is not a production gate.
-#[allow(clippy::too_many_arguments)]
 pub fn replay(
     path: RoutePath<'_>,
     plan: &RoutePlan,
@@ -699,7 +703,10 @@ pub fn replay(
 }
 
 /// Replays the public, complete route plan and never skips crossing physics.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "The replay borrows its independent route, combat inputs, observer and checkpoint."
+)]
 async fn replay_cooperative<F, U>(
     path: RoutePath<'_>,
     plan: &RoutePlan,
@@ -1013,7 +1020,7 @@ pub fn assess(
     let mut checkpoint = || std::future::ready(());
     super::drive_synchronously(assess_cooperative(route, context, input, &mut checkpoint))
 }
-fn timeline_bound(
+pub(super) fn timeline_bound(
     path: RoutePath<'_>,
     plan: &RoutePlan,
     input: &RiskInput,
@@ -1022,9 +1029,13 @@ fn timeline_bound(
 ) -> Result<(super::timeline::TimelineSummary, super::odds::DeathBound), UnknownWhy> {
     super::timeline::with_event_buffer(|events| {
         // Single-way combat (content `npc_combat.rs2:372-389`) lets one
-        // attacker at a time hit the player. The schedule that counts it is
-        // an upper bound of the real process, and so is the all-summed
-        // schedule; the smaller of the two bounds is still an upper bound.
+        // attacker at a time hit the player. The schedule that counts it allows
+        // one extra attack per NPC death that clears the combat timer
+        // (`npc_death.rs2:15-20`; see `build_single_way_timeline`), and it
+        // merges rows only when `input.own_damage_clear()` proves that no
+        // damage the account started earlier is pending; otherwise it is the
+        // all-summed schedule. Either is an upper bound of the real process,
+        // so the smaller of the two bounds is still an upper bound.
         let single = super::timeline::build_single_way_timeline(
             super::timeline::TimelineInputs::new(
                 path,

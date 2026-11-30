@@ -27,7 +27,12 @@ impl EvidenceProvider for StageEvidence {
                         Truth::False
                     }
                 }
-                QuestGate::Window(window)
+                QuestGate::WindowOrComplete(window)
+                    if window.quest.0.as_ref() == self.quest && self.complete =>
+                {
+                    Truth::True
+                }
+                QuestGate::Window(window) | QuestGate::WindowOrComplete(window)
                     if window.quest.0.as_ref() == self.quest
                         && window.signal.0.as_ref() == self.signal =>
                 {
@@ -279,7 +284,7 @@ fn window_covers(edge: &TransportEdge, quest: &str, signal: &str, value: i32) ->
     let Some(gates) = &edge.quest_gates else {
         return false;
     };
-    let [QuestGate::Window(window)] = gates.gates() else {
+    let [QuestGate::Window(window) | QuestGate::WindowOrComplete(window)] = gates.gates() else {
         return false;
     };
     window.quest.0.as_ref() == quest
@@ -291,7 +296,7 @@ fn window_covers(edge: &TransportEdge, quest: &str, signal: &str, value: i32) ->
 }
 
 #[test]
-fn grand_tree_gate_retains_stage_windows_without_colour_authority() {
+fn grand_tree_gate_retains_windows_without_narrowing_the_completion_domain() {
     if !api::test_support::game_data_available() {
         return;
     }
@@ -312,14 +317,21 @@ fn grand_tree_gate_retains_stage_windows_without_colour_authority() {
         .find(|edge| window_covers(edge, "grandtree", "grandtree", 80))
         .expect("Grand Tree's pre-completion gate window");
     assert!(!WorldState::empty().allows(window));
-    // Current guarded-writer analysis is conservative, not colour-authoritative.
-    // See BATCH-029-INT/w3-hero-grandtree-colour-guards.md for both actual writers.
-    assert!(edges
+    assert!(matches!(
+        window.quest_gates.as_ref().unwrap().gates(),
+        [QuestGate::Window(_)]
+    ));
+    let complete_stage_edge = edges
         .iter()
-        .any(|edge| window_covers(edge, "grandtree", "grandtree", 160)));
+        .find(|edge| window_covers(edge, "grandtree", "grandtree", 160))
+        .expect("Grand Tree's completion-stage partition");
+    assert!(matches!(
+        complete_stage_edge.quest_gates.as_ref().unwrap().gates(),
+        [QuestGate::Window(_)]
+    ));
     assert!(edges.iter().all(|edge| {
         edge.quest_gates.as_ref().is_some_and(|gates| {
-            matches!(gates.gates(), [QuestGate::Window(window)]
+            matches!(gates.gates(), [QuestGate::Window(window) | QuestGate::WindowOrComplete(window)]
                 if window.quest.0.as_ref() == "grandtree"
                     && window.signal.0.as_ref() == "grandtree")
         })
@@ -373,7 +385,7 @@ fn grand_tree_gate_retains_stage_windows_without_colour_authority() {
             6000,
         ),
         Err(RouteError::NoPath),
-        "colour-only completion cannot prove the guarded stage window"
+        "Grand Tree's complete-colour domain also contains stages below 80"
     );
     assert_eq!(
         crosses(&graph, &collision, from, to, &WorldState::empty(), 6000),

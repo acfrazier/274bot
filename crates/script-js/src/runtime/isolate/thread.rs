@@ -1778,6 +1778,7 @@ fn tick_loop(
             },
             IsolateCmd::Loadouts(rows) => crate::materialize::loadout_v8::post(rows),
             IsolateCmd::RecoveryHints(hints) => crate::runtime::recovery_hints_v8::post(hints),
+            IsolateCmd::WorldMembers(world) => crate::scene::supply_v2::set_world_members(world),
             IsolateCmd::Settings(bag) => {
                 if let Err(e) = materialize_settings_bag(&mut runtime, &bag) {
                     let _ = out.send(ThreadMsg::Log(format!("settings: {e}")));

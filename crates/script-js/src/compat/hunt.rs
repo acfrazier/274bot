@@ -911,6 +911,8 @@ fn game_op(kind: &str, effect: &Value) -> Option<InteractReq> {
         },
         "wear" => InteractReq::Wear {
             name: string(effect, "name"),
+            id: None,
+            slot: None,
         },
         "held" => InteractReq::Held {
             name: string(effect, "name"),

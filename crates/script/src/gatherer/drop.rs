@@ -207,7 +207,9 @@ impl DropBatch {
                     {
                         // Keep observing the slot until it is re-sent. A late
                         // empty observation still confirms the original drop.
-                        self.entries[index].as_mut().unwrap().request = None;
+                        if let Some(tracked) = self.entries[index].as_mut() {
+                            tracked.request = None;
+                        }
                         retry_round = true;
                     }
                 }

@@ -110,6 +110,7 @@ fn facts_from_row(row: &QuestIdentityRow) -> QuestFacts {
         completion_range: row.completion_range,
         completion_range_after_login: row.completion_range_after_login,
         stage_domain: row.stage_domain,
+        journal_stage_keys: Arc::from(row.journal_stage_keys.clone()),
         transmission: row.transmission,
         display: Arc::from(row.display.as_str()),
         kind,
@@ -181,6 +182,9 @@ pub struct QuestFacts {
     #[serde(default)]
     pub completion_range_after_login: Option<crate::selected::InclusiveRange>,
     pub stage_domain: Option<crate::selected::InclusiveRange>,
+    /// Content-proved keys, bound to the positive needles of their guide rules.
+    #[serde(default)]
+    pub journal_stage_keys: Arc<[crate::game_data::JournalStageKeyProof]>,
     pub transmission: Transmission,
     pub display: Arc<str>,
     pub kind: QuestKind,

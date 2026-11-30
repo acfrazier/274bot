@@ -2807,6 +2807,7 @@ globalThis.checkThirteenScopes = () => __scope_cache_control(true);
                 network_size: 0,
                 network_x: 0,
                 network_z: 0,
+                animation: -1,
             };
             2
         ];

@@ -54,6 +54,17 @@ const PROVISION_REPLANS: u8 = 3;
 /// Three 8-tick close operations fit within 24 open-page observations.
 /// Refused begins and spent interaction events use the same bound.
 const PARK_PAGE_LIMIT: u8 = 24;
+/// Consecutive failures, or server relocations without a settled step, of a
+/// step that declares no `max_attempts` before the runner parks it. This is
+/// the runner's own cap, not a content timer: a step that declares
+/// `max_attempts` uses that count.
+const UNBUDGETED_STEP_FAILURES: u8 = 5;
+/// Interruptions of one dialogue step by a real attack that the Quester
+/// absorbs before the step fails, when the step declares no `max_attempts`.
+/// A step without a budget already parks after 5 failures in a row
+/// (`record_step_failure`, `record_step_begin_failure`); an interrupted
+/// conversation uses the same count. The Nth interruption fails the step.
+const DIALOGUE_COMBAT_ATTEMPTS: u8 = 5;
 
 /// A selected step's position, independent of its live machine handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +72,34 @@ struct StepSlot {
     in_prelude: bool,
     seq_index: usize,
     step_index: usize,
+}
+
+/// The step that a real attack last interrupted mid-conversation and how often.
+/// Packed small: the Quester is a per-bot struct. A Path holds far fewer than
+/// 65536 sequences or steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct InterruptedStep {
+    in_prelude: bool,
+    count: u8,
+    seq_index: u16,
+    step_index: u16,
+}
+
+impl InterruptedStep {
+    fn new(slot: StepSlot, count: u8) -> Self {
+        Self {
+            in_prelude: slot.in_prelude,
+            count,
+            seq_index: u16::try_from(slot.seq_index).unwrap_or(u16::MAX),
+            step_index: u16::try_from(slot.step_index).unwrap_or(u16::MAX),
+        }
+    }
+
+    fn is(self, slot: StepSlot) -> bool {
+        self.in_prelude == slot.in_prelude
+            && usize::from(self.seq_index) == slot.seq_index
+            && usize::from(self.step_index) == slot.step_index
+    }
 }
 
 /// Survival owns this damage until selection names a different step.
@@ -458,6 +497,7 @@ fn trace_error_reason(error: &ActionError) -> &str {
         ActionError::BankDeposit(reason) => reason.message(),
         ActionError::NeedsEvidence(_) => "needs evidence",
         ActionError::CombatInterrupted => "dialogue interrupted by combat",
+        ActionError::Relocated(_) => "the server moved the player during the walk",
         ActionError::UserInput => super::families::MANUAL_MOVEMENT_MESSAGE,
         _ => "step error",
     }
@@ -473,7 +513,8 @@ fn quest_gate_evidence_detail(gates: &[api::selected::QuestGate]) -> Arc<str> {
             api::selected::QuestGate::Complete(quest) => {
                 let _ = write!(detail, "{}; completion; evidence state unknown", quest.0);
             }
-            api::selected::QuestGate::Window(window) => {
+            api::selected::QuestGate::Window(window)
+            | api::selected::QuestGate::WindowOrComplete(window) => {
                 let _ = write!(
                     detail,
                     "{}; signal {}; window; minimum ",
@@ -527,6 +568,7 @@ pub struct Quester {
     journal_text: Option<Arc<str>>,
     read_requested: bool,
     selection_since: Option<Duration>,
+    /// Write only through [`Quester::move_scope`].
     seq_index: usize,
     step_index: usize,
     /// Resume index for an `Ordered` sequence: past the last settled step,
@@ -566,8 +608,17 @@ pub struct Quester {
     published_receipt: Option<Arc<dyn super::compile::FamilyReceipt>>,
     last_attempt_receipt: Option<Arc<dyn super::compile::FamilyReceipt>>,
     advances: bool,
+    /// Write only through [`Quester::move_scope`].
     in_prelude: bool,
+    /// The NPC-pin scope this Quester is in ([`super::npc_pin::NpcScope`]).
+    /// Changed only by [`Quester::new_npc_scope`].
+    npc_scope: super::npc_pin::NpcScope,
     settling: bool,
+    /// The step run of the current attempt queued a game event (a click, a
+    /// walk, a batch) through its begin or one of its polls. A settle timeout
+    /// shows a completed attempt only when the step sent something: an outcome
+    /// alone is not proof (a `wait` returns one and sends nothing).
+    attempt_sent: bool,
     settle_deadline: Duration,
     chat_since: i32,
     needs_read: bool,
@@ -579,6 +630,9 @@ pub struct Quester {
     /// `(in_prelude, sequence, step)`. Its next begin continues that page
     /// from the current tile; every begin takes the value.
     open_page_retry: Option<(bool, usize, usize)>,
+    /// The step that a real attack last interrupted mid-conversation, with
+    /// its interruption count. A retry begins the step again after the fight.
+    combat_interrupts: Option<InterruptedStep>,
     journal_quiet_since: Option<NonZeroU32>,
     empty_reads: u8,
     park_reason: &'static str,
@@ -591,6 +645,14 @@ pub struct Quester {
     attempts: u8,
     step_attempts: u32,
     attempt_step: Option<FactKey>,
+    /// How many times the server has moved the player during a walk or
+    /// approach since a main step last settled. It is one streak for the run,
+    /// not one per step: it outlives the steps that run in between (a prelude
+    /// jail escape, a re-read) and two steps the server alternately moves the
+    /// player away from still end at the budget of the step moved last. A
+    /// settled non-prelude step clears it (see [`Self::record_step_success`]),
+    /// so does [`Self::cancel_step`]; a survival interruption does not.
+    relocations: u8,
     fail_streak: u8,
     parked: bool,
     journal_opened: bool,
@@ -916,7 +978,9 @@ impl Quester {
             last_attempt_receipt: None,
             advances: false,
             in_prelude: false,
+            npc_scope: super::npc_pin::NpcScope::default().next(),
             settling: false,
+            attempt_sent: false,
             settle_deadline: Duration::ZERO,
             chat_since: 0,
             needs_read: true,
@@ -925,6 +989,7 @@ impl Quester {
             journal_attempts: 0,
             journal_retry_pending: false,
             open_page_retry: None,
+            combat_interrupts: None,
             journal_quiet_since: None,
             empty_reads: 0,
             park_reason: "no progress",
@@ -940,6 +1005,7 @@ impl Quester {
             attempts: 0,
             step_attempts: 0,
             attempt_step: None,
+            relocations: 0,
             fail_streak: 0,
             parked: false,
             journal_opened: false,
@@ -1434,6 +1500,9 @@ impl Quester {
                 QuesterFailureKind::Other,
                 Arc::from("dialogue interrupted by combat"),
             ),
+            ActionError::Relocated(relocation) => {
+                (QuesterFailureKind::Other, Arc::from(relocation.to_string()))
+            }
             error => (
                 QuesterFailureKind::Other,
                 Arc::from(format!("step error: {error:?}")),
@@ -2840,8 +2909,10 @@ impl Quester {
         self.gang_reader.cancel();
         self.advances = false;
         self.attempts = 0;
+        self.combat_interrupts = None;
         self.step_attempts = 0;
         self.attempt_step = None;
+        self.relocations = 0;
         self.last_attempt_receipt = None;
         self.settling = false;
         self.settle_deadline = Duration::ZERO;
@@ -2878,6 +2949,15 @@ impl Quester {
             self.cursor,
             self.settling
         );
+        self.drop_in_flight_step();
+    }
+
+    /// Drop the step handle and everything that belongs to the position it
+    /// planned from, and read progress again, so selection picks the step
+    /// from what the player now has and where it now stands. Shared by the
+    /// hold teleport ([`Self::drop_step_for_teleport`]) and a server
+    /// relocation during a walk ([`Self::step_relocated`]).
+    fn drop_in_flight_step(&mut self) {
         let settling = self.settling;
         self.pair_admission = None;
         self.pair_admission_since = None;
@@ -2970,6 +3050,142 @@ impl Quester {
         Some(ScriptFlow::Continue)
     }
 
+    /// The server moved the player while this step's walk or approach was in
+    /// flight ([`ActionError::Relocated`]). The step's goal belonged to the
+    /// old position, so it is neither retried toward that goal nor failed as
+    /// unreachable: the step handle is dropped and progress is read again, and
+    /// selection starts from the top (a prelude step, such as the Monkey
+    /// Madness jail escape, comes before the interrupted step; an `Ordered`
+    /// sequence keeps its cursor, as a survival interruption does). Each
+    /// relocation counts in one streak that only a settled main step clears,
+    /// against the moved step's `max_attempts`, or
+    /// [`UNBUDGETED_STEP_FAILURES`] when it declares none, so a server that
+    /// keeps moving the player, also between two steps, ends the run with its
+    /// reason.
+    fn step_relocated(
+        &mut self,
+        relocation: Arc<crate::native::WalkRelocation>,
+        tick: &mut NativeTick<'_>,
+    ) -> ScriptFlow {
+        let root_step = if self.in_prelude {
+            self.path.prelude.get(self.step_index)
+        } else {
+            self.path
+                .sequences
+                .get(self.seq_index)
+                .and_then(|sequence| sequence.steps.get(self.step_index))
+        };
+        if let Some(step) = root_step {
+            let stage = self
+                .stage
+                .as_ref()
+                .map_or("unknown", |stage| stage.0.as_ref());
+            trace_root_event(
+                &mut self.trace,
+                tick.output,
+                api::hostlog::Level::Warn,
+                self.path.id.0.as_ref(),
+                stage,
+                step,
+                format_args!("failed: relocated: {relocation}"),
+            );
+        }
+        self.capture_prayer_cleanup();
+        self.capture_failed_acquisition_child();
+        self.record_failure(ActionError::Relocated(relocation));
+        let count = self.count_relocation();
+        let (limit, stop) = match self.current_attempt_budget() {
+            Some(budget) => (budget.max_attempts, Some(budget.stop)),
+            None => (u32::from(UNBUDGETED_STEP_FAILURES), None),
+        };
+        if count >= limit {
+            self.step = None;
+            self.last_outcome = None;
+            self.prayer_cleanup_pending = !self.prayer_cleanup_owned.is_empty();
+            self.park_at_relocation_limit(count, stop);
+            self.update_wait();
+            self.publish(tick.output);
+            return ScriptFlow::Blocked(self.blocked_failure());
+        }
+        api::host_log!(
+            api::hostlog::Category::ScriptLifecycle,
+            api::hostlog::Level::Info,
+            "quester {}: the server moved the player during a walk; relocation {count} of {limit} for this step, dropping it and selecting again from progress (cursor {})",
+            self.path.id.0,
+            self.cursor
+        );
+        self.drop_in_flight_step();
+        self.prayer_cleanup_pending = !self.prayer_cleanup_owned.is_empty();
+        self.on_step_boundary(tick);
+        self.update_wait();
+        self.publish(tick.output);
+        ScriptFlow::Continue
+    }
+
+    /// Count one server relocation in the run's streak.
+    fn count_relocation(&mut self) -> u32 {
+        self.relocations = self.relocations.saturating_add(1);
+        u32::from(self.relocations)
+    }
+
+    fn park_at_relocation_limit(&mut self, count: u32, stop: Option<Arc<str>>) {
+        let Some((sequence_index, step_index, in_prelude, step_id)) =
+            self.current_step().map(|step| {
+                (
+                    self.seq_index,
+                    self.step_index,
+                    self.in_prelude,
+                    Arc::clone(&step.id.0),
+                )
+            })
+        else {
+            return;
+        };
+        let reason = self
+            .last_error
+            .as_deref()
+            .map(Arc::<str>::from)
+            .unwrap_or_else(|| Arc::from("the server moved the player"));
+        self.parked_step = Some(ParkedStep {
+            sequence_index,
+            step_index,
+            in_prelude,
+            id: Arc::clone(&step_id),
+        });
+        self.parked = true;
+        self.last_error = Some(Arc::from(match stop {
+            Some(stop) => {
+                format!("{stop}: step {step_id} stopped after {count} server relocations: {reason}")
+            }
+            None => format!("step {step_id} stopped after {count} server relocations: {reason}"),
+        }));
+        self.dirty = true;
+    }
+
+    /// Moves the Quester to sequence `seq_index`, or to its prelude. Every
+    /// change of the active sequence or prelude goes through here, so a
+    /// change starts a new NPC-pin scope before any step of the new scope can
+    /// begin or read the pin. Staying in the same sequence keeps the scope:
+    /// the repeated clicks of one loop keep their NPC.
+    fn move_scope(&mut self, tick: &mut NativeTick<'_>, seq_index: usize, in_prelude: bool) {
+        let changed = seq_index != self.seq_index || in_prelude != self.in_prelude;
+        self.seq_index = seq_index;
+        self.in_prelude = in_prelude;
+        if changed {
+            self.new_npc_scope(tick);
+        }
+    }
+
+    /// Starts a new NPC-pin scope ([`super::npc_pin`]): the next generation,
+    /// published to this frame, and the pin cleared. The only writer of
+    /// `npc_scope`. Called at every sequence or prelude change
+    /// ([`Self::move_scope`]), at a relog, and when a queued Path starts.
+    fn new_npc_scope(&mut self, tick: &mut NativeTick<'_>) {
+        self.npc_scope = self.npc_scope.next();
+        tick.cx.quester_npc_scope = self.npc_scope;
+        tick.cx.retained().quester().npc_pin.clear();
+    }
+
     fn current_step(&self) -> Option<&CompiledStep> {
         if self.in_prelude {
             self.path.prelude.get(self.step_index)
@@ -2991,12 +3207,20 @@ impl Quester {
             .and_then(|stage| sequence_for_stage(&self.path, &stage.0))
             .map_or(&*EMPTY, |index| &self.path.sequences[index].cross);
         tick.cx.stage_cross = Some(Arc::clone(cross));
+        tick.cx.stage_progress = self
+            .progress
+            .as_ref()
+            .filter(|progress| {
+                !self.needs_read
+                    && matches!(&progress.stage, Knowledge::Known(stage) if self.stage.as_ref() == Some(stage))
+            })
+            .cloned();
     }
 
     /// Re-targets the sequence after a settle outcome. The ordered cursor moves
     /// past a settled sequence step, holds on a failed one, and starts over
     /// when the stage now names another sequence.
-    fn retarget_after_settle(&mut self, settled: bool) {
+    fn retarget_after_settle(&mut self, tick: &mut NativeTick<'_>, settled: bool) {
         let Some(stage) = self.stage.as_ref() else {
             return;
         };
@@ -3006,7 +3230,7 @@ impl Quester {
         } else if settled && !self.in_prelude {
             self.cursor = self.step_index + 1;
         }
-        self.seq_index = sequence;
+        self.move_scope(tick, sequence, self.in_prelude);
         self.step_index = 0;
     }
 
@@ -3288,7 +3512,8 @@ impl Quester {
                             }
                         }
                     }
-                    let progress = resolve_journal(&self.path, &read, self.progress.as_deref());
+                    let mut progress = resolve_journal(&self.path, &read, self.progress.as_deref());
+                    super::progress::record_stage_bound(&self.path, &self.quests, &mut progress);
                     self.journal_text = Some(Arc::from(
                         read.lines
                             .iter()
@@ -3308,11 +3533,12 @@ impl Quester {
                 return self.wait_for_read(tick, "quest colour unavailable or unknown stage");
             }
             if colour == QuestListStatus::InProgress && !self.path.progress.rules.is_empty() {
-                // A random-event owner can still be closing its Main window when
-                // the step requests progress. Do not begin or close over it.
+                // Only roots declared by this compiled Path may be closed before its journal read.
+                let modal_close = &self.path.modal_close;
                 if tick.cx.snapshot().main_modal().is_some_and(|modal| {
-                    modal.value.root != ROOT_289
-                        && (modal.value.root != -1 || !modal.value.texts.is_empty())
+                    let foreign = modal.value.root != ROOT_289
+                        && (modal.value.root != -1 || !modal.value.texts.is_empty());
+                    foreign && !modal_close.allows(modal.value.root)
                 }) {
                     return self
                         .wait_for_journal_read(tick, "journal blocked by an occupied modal");
@@ -3350,6 +3576,7 @@ impl Quester {
                 let args = JournalRequest {
                     quest: self.path.id.clone(),
                     facts: Arc::clone(&self.quests),
+                    modal_close: self.path.modal_close.clone(),
                 };
                 match tick.actions.begin::<JournalMachine>(args, &mut tick.cx) {
                     Ok(handle) => {
@@ -3464,9 +3691,8 @@ impl Quester {
             if self.seq_index != sequence {
                 self.cursor = 0;
             }
-            self.seq_index = sequence;
+            self.move_scope(tick, sequence, false);
             self.step_index = 0;
-            self.in_prelude = false;
         } else {
             // Journal latency does not spend the family's post-read settle
             // window; its stage predicate only sees the newly acquired proof.
@@ -3527,7 +3753,7 @@ impl Quester {
                 self.path
                     .progress_reader
                     .as_ref()
-                    .unwrap()
+                    .expect("custom stage dispatch requires a progress reader")
                     .plan
                     .begin(&mut cx)
             };
@@ -3546,9 +3772,14 @@ impl Quester {
                 }
             }
         }
-        let mut reader = self.custom_reader.take().unwrap();
+        let mut reader = self
+            .custom_reader
+            .take()
+            .expect("custom reader begins before polling");
         let result = {
-            let after = self.custom_read_after.unwrap();
+            let after = self
+                .custom_read_after
+                .expect("custom reader has a captured evidence watermark");
             let mut cx = StepContext {
                 tick,
                 quests: &self.quests,
@@ -3570,7 +3801,10 @@ impl Quester {
                 false
             }
             Poll::Ready(Ok(outcome)) => {
-                let after = self.custom_read_after.take().unwrap();
+                let after = self
+                    .custom_read_after
+                    .take()
+                    .expect("completed custom reader has a captured evidence watermark");
                 let Some(progress) = outcome.progress else {
                     self.record_failure(ActionError::Blocked(Arc::from(
                         "progress reader returned no owned progress",
@@ -3691,7 +3925,10 @@ impl Quester {
             }
         }
 
-        let mut run = self.pair_admission.take().unwrap();
+        let mut run = self
+            .pair_admission
+            .take()
+            .expect("pair admission begins before polling");
         let result = {
             let after = tick.cx.evidence();
             let mut cx = StepContext {
@@ -3840,17 +4077,19 @@ impl Quester {
             if !self.parked && u32::from(self.fail_streak) >= super::path::MAX_STEP_ATTEMPTS {
                 self.park_at_run_retry_limit();
             }
-        } else if self.attempts >= 5 {
+        } else if self.attempts >= UNBUDGETED_STEP_FAILURES {
             self.parked = true;
         }
     }
 
     /// A settle timeout that closes a completed attempt: the step ran to its
-    /// end (its operation was sent) and the step's declared `failure_signal`
-    /// holds on the chat since the step began. A step without the signal, or
-    /// one that never ran, stays an ordinary unchanged observation.
+    /// end, the step queued at least one game event during this attempt
+    /// (`attempt_sent`), and the step's declared `failure_signal` holds on the
+    /// chat since the step began. A step that sent nothing (a `wait`), one
+    /// without the signal, and one that never ran stay ordinary unchanged
+    /// observations: an outcome alone does not show that anything happened.
     fn completed_attempt_observed(&self, tick: &NativeTick<'_>) -> bool {
-        if self.last_outcome.is_none() {
+        if self.last_outcome.is_none() || !self.attempt_sent {
             return false;
         }
         let Some(signal) = self
@@ -3870,13 +4109,57 @@ impl Quester {
         };
         signal.evaluate(&pred) == Truth::True
     }
+    fn current_slot(&self) -> Option<StepSlot> {
+        self.current_step().map(|_| StepSlot {
+            in_prelude: self.in_prelude,
+            seq_index: self.seq_index,
+            step_index: self.step_index,
+        })
+    }
+
+    /// Counts a real attack that interrupted the current step's conversation
+    /// and tells whether the step may run again. The step's own `max_attempts`
+    /// bounds the count; a step without one uses `DIALOGUE_COMBAT_ATTEMPTS`.
+    /// The Nth interruption is the last: the step then fails with the detail.
+    /// The count survives the fight steps between two tries and ends when this
+    /// step settles.
+    fn absorb_combat_interrupt(&mut self) -> bool {
+        let Some(slot) = self.current_slot() else {
+            return false;
+        };
+        let bound = self
+            .current_step()
+            .and_then(|step| step.attempt_budget.as_ref())
+            .map_or(DIALOGUE_COMBAT_ATTEMPTS, |budget| {
+                u8::try_from(budget.max_attempts).unwrap_or(u8::MAX)
+            });
+        let count = match self.combat_interrupts {
+            Some(held) if held.is(slot) => held.count.saturating_add(1),
+            _ => 1,
+        };
+        self.combat_interrupts = Some(InterruptedStep::new(slot, count));
+        let message = format!("dialogue interrupted by combat (attempt {count} of {bound})");
+        self.set_last_error(QuesterFailureKind::Other, Arc::from(message));
+        count < bound
+    }
 
     fn record_step_success(&mut self) {
+        if self
+            .combat_interrupts
+            .is_some_and(|held| self.current_slot().is_some_and(|slot| held.is(slot)))
+        {
+            self.combat_interrupts = None;
+        }
         if let Some(budget) = self.current_attempt_budget() {
             self.record_budgeted_attempt(&budget, true);
         }
         self.attempt_step = None;
         self.step_attempts = 0;
+        // A settled prelude step (the jail escape) is no progress against the
+        // relocation streak; a settled main step is.
+        if !self.in_prelude {
+            self.relocations = 0;
+        }
     }
 
     fn record_step_failure(&mut self, error: ActionError, tick: &NativeTick<'_>) {
@@ -3906,7 +4189,7 @@ impl Quester {
                 if !self.parked && u32::from(self.fail_streak) >= super::path::MAX_STEP_ATTEMPTS {
                     self.park_at_run_retry_limit();
                 }
-            } else if self.fail_streak >= 5 {
+            } else if self.fail_streak >= UNBUDGETED_STEP_FAILURES {
                 self.parked = true;
             }
         }
@@ -4166,7 +4449,7 @@ impl Quester {
             self.settle_deadline = Duration::ZERO;
             self.fail_streak = 0;
             self.record_step_success();
-            self.retarget_after_settle(true);
+            self.retarget_after_settle(tick, true);
             self.on_step_boundary(tick);
             // Select on the snapshot that proved the settle instead of a
             // tick later. Anything the next tick's prologue would do first
@@ -4219,7 +4502,7 @@ impl Quester {
             if self.parked {
                 self.parked_step = failed_step;
             }
-            self.retarget_after_settle(false);
+            self.retarget_after_settle(tick, false);
         }
         SettleAdvance::Continue
     }
@@ -4256,7 +4539,7 @@ impl Quester {
         self.step_index = index;
         self.advances = advances;
         self.empty_reads = 0;
-        self.in_prelude = prelude;
+        self.move_scope(tick, self.seq_index, prelude);
         self.failed_acquisition_child = None;
         self.parked_step = None;
         if self.pair_begin_since.is_some_and(|since| {
@@ -4432,7 +4715,7 @@ impl Quester {
             }
             self.empty_reads += 1;
             if self.empty_reads >= 2 {
-                self.in_prelude = false;
+                self.move_scope(tick, self.seq_index, false);
                 self.step_index = self
                     .path
                     .sequences
@@ -4561,6 +4844,7 @@ impl Quester {
         #[cfg(test)]
         self.begun.push(Arc::clone(&step.id.0));
         let resume_page = self.open_page_retry.take() == Some((prelude, self.seq_index, index));
+        let spent_before_begin = tick.cx.interaction_event_spent();
         let result = {
             let mut step_cx = StepContext {
                 tick,
@@ -4576,6 +4860,7 @@ impl Quester {
                 step.plan.begin(&mut step_cx)
             }
         };
+        let begin_sent = !spent_before_begin && tick.cx.interaction_event_spent();
         self.bank_lent_to_step = lent_bank && result.is_ok();
         match result {
             Ok(run) => {
@@ -4584,6 +4869,7 @@ impl Quester {
                 self.step = Some(run);
                 self.step_after = required_after;
                 self.last_outcome = None;
+                self.attempt_sent = begin_sent;
                 self.dirty = true;
                 self.clear_last_error();
             }
@@ -4651,6 +4937,7 @@ impl Quester {
         tick: &mut NativeTick<'_>,
     ) -> Poll<Result<StepOutcome, ActionError>> {
         let required_after = tick.cx.evidence();
+        let spent_before_poll = tick.cx.interaction_event_spent();
         let poll = {
             let mut step_cx = StepContext {
                 tick,
@@ -4669,6 +4956,9 @@ impl Quester {
                 .map(|step| step.poll(&mut step_cx))
                 .unwrap_or(Poll::Pending)
         };
+        if !spent_before_poll && tick.cx.interaction_event_spent() {
+            self.attempt_sent = true;
+        }
         loop {
             let event = self.step.as_mut().and_then(|step| step.take_trace_event());
             let Some(event) = event else {
@@ -4740,6 +5030,54 @@ impl Quester {
         error: ActionError,
     ) -> Option<ScriptFlow> {
         match error {
+            ActionError::CombatInterrupted if self.absorb_combat_interrupt() => {
+                // A real attack ended the conversation. The step is not
+                // terminal: drop it and select again. The fight is the Path's
+                // own combat step (`in_combat` selects it), as after an
+                // `expect_combat` handoff; the step is still unsettled, so
+                // selection begins it again and its approach walks back.
+                let root_step = if self.in_prelude {
+                    self.path.prelude.get(self.step_index)
+                } else {
+                    self.path
+                        .sequences
+                        .get(self.seq_index)
+                        .and_then(|sequence| sequence.steps.get(self.step_index))
+                };
+                if let Some(step) = root_step {
+                    let stage = self
+                        .stage
+                        .as_ref()
+                        .map_or("unknown", |stage| stage.0.as_ref());
+                    trace_root_event(
+                        &mut self.trace,
+                        tick.output,
+                        api::hostlog::Level::Warn,
+                        self.path.id.0.as_ref(),
+                        stage,
+                        step,
+                        format_args!(
+                            "interrupted, retrying: {}",
+                            self.last_error.as_deref().unwrap_or("")
+                        ),
+                    );
+                    api::host_log!(
+                        api::hostlog::Category::ScriptTrace,
+                        api::hostlog::Level::Info,
+                        "quester {}: stage {stage} step {} ({}) interrupted by combat; selecting again: {}",
+                        self.path.id.0,
+                        step.id.0,
+                        step.kind,
+                        self.last_error.as_deref().unwrap_or("")
+                    );
+                }
+                self.capture_prayer_cleanup();
+                self.step = None;
+                self.last_outcome = None;
+                self.prayer_cleanup_pending = !self.prayer_cleanup_owned.is_empty();
+                self.on_step_boundary(tick);
+                None
+            }
             error @ (ActionError::Blocked(_)
             | ActionError::CombatInterrupted
             | ActionError::NeedsEvidence(_)
@@ -4774,7 +5112,11 @@ impl Quester {
                         self.record_budgeted_attempt(budget, false);
                     }
                 }
-                self.record_failure(error);
+                // The interrupted conversation's last detail already names the
+                // attempt count (`absorb_combat_interrupt`).
+                if !matches!(error, ActionError::CombatInterrupted) {
+                    self.record_failure(error);
+                }
                 self.step = None;
                 self.last_outcome = None;
                 self.prayer_cleanup_pending = !self.prayer_cleanup_owned.is_empty();
@@ -4785,6 +5127,9 @@ impl Quester {
                 self.update_wait();
                 self.publish(tick.output);
                 Some(ScriptFlow::Blocked(self.blocked_failure()))
+            }
+            ActionError::Relocated(relocation) if !self.pair_step_active() => {
+                Some(self.step_relocated(relocation, tick))
             }
             error => {
                 let reason = trace_error_reason(&error);
@@ -4836,6 +5181,10 @@ impl Script for Quester {
             .food_reserves
             .as_ref()
             .map(Arc::clone);
+        // The frame carries this Quester's NPC-pin scope, so the chooser
+        // admits only a pin set in it. Scope changes inside the tick publish
+        // the new scope themselves (`new_npc_scope`).
+        tick.cx.quester_npc_scope = self.npc_scope;
         if tick.cx.run() != self.run {
             api::host_log!(
                 api::hostlog::Category::ScriptLifecycle,
@@ -4873,7 +5222,17 @@ impl Script for Quester {
             self.needs_read = true;
             self.progress = None;
             self.survival_resume = false;
+            // The pin belongs to one login session.
+            self.new_npc_scope(tick);
         }
+        // The pin follows its NPC, and is cleared when the NPC is gone or no
+        // longer the same instance.
+        let npcs = tick.cx.snapshot().npcs().map(|npcs| npcs.value);
+        tick.cx
+            .retained()
+            .quester()
+            .npc_pin
+            .follow(self.npc_scope, npcs);
         self.trace_start(tick.output);
         if !tick.cx.eligible {
             self.watchdog = Watchdog::default();
@@ -5077,8 +5436,10 @@ impl Script for Quester {
         }
         let guarded_survival_step = self.survival_deferred && self.guarded_survival_step();
         let previous_cross = tick.cx.stage_cross.take();
+        let previous_progress = tick.cx.stage_progress.take();
         let flow = self.advance(tick, 0);
         tick.cx.stage_cross = previous_cross;
+        tick.cx.stage_progress = previous_progress;
         let flow = flow?;
         let transfer_boundary = self.finish_survival_transfer(tick);
         let guarded_step_finished = guarded_survival_step && self.step.is_none();
@@ -5214,7 +5575,7 @@ impl Script for Quester {
     ///   re-issues that request once, after one observed tick and only if its
     ///   goal is not already met ([`crate::native::NativeMachine::after_hold`]).
     /// - If the player was teleported while the hold lasted
-    ///   ([`crate::native::is_teleport`]), the step handle is dropped
+    ///   ([`api::query::is_teleport`]), the step handle is dropped
     ///   ([`Self::drop_step_for_teleport`]); progress and the ordered cursor
     ///   stay.
     ///
@@ -5732,6 +6093,9 @@ impl QueuedQuester {
                 active.max_deaths = self.max_deaths;
                 active.anchor = self.anchor;
                 active.death = DeathLatch::from_watermark(tick.cx.retained().quester().death_seq);
+                // A new Path is a new NPC-pin scope: the previous Path's pin
+                // stays in the slot's retained cell until this clears it.
+                active.new_npc_scope(tick);
                 active.required_vs_live = skill_status_fields(&result.skill_gates);
                 active.tested_stats_warning = match active.path.tested_stats.as_deref() {
                     None => Arc::from("No qualified stats recorded"),
@@ -5960,7 +6324,10 @@ impl Script for QueuedQuester {
             return Ok(ScriptFlow::Continue);
         }
         if let Some(index) = self.queue.next_candidate() {
-            let paired = super::pair::PairQuest::from_path(self.queue.id(index).unwrap()).is_some();
+            let paired = super::pair::PairQuest::from_path(
+                self.queue.id(index).expect("selected queue row"),
+            )
+            .is_some();
             let gang = if paired {
                 match self.prepare_pair_role(index, tick) {
                     Poll::Pending => {
@@ -6475,12 +6842,23 @@ mod tests {
         }
     }
 
+    /// What the step of one settle-timeout attempt did before it timed out.
+    #[derive(Clone, Copy)]
+    enum Ran {
+        /// It queued a game event and returned an outcome.
+        Sent,
+        /// It returned an outcome but queued nothing (a `wait`).
+        OutcomeOnly,
+        /// It never ran to its end.
+        NoOutcome,
+    }
+
     /// Settle-timeout failures of the first Cook step, with `signal` declared
-    /// and `sent` saying whether the step ran to its end (its operation was
-    /// sent). Returns the script after the run parks or `attempts` failures.
+    /// and `ran` saying what the step did. Returns the script after the run
+    /// parks or `attempts` failures.
     fn settle_timeouts_with_signal(
         signal: Option<Truth>,
-        sent: bool,
+        ran: Ran,
         attempts: u32,
     ) -> (Quester, u32) {
         let (mut script, snapshot) = fixture();
@@ -6509,11 +6887,12 @@ mod tests {
         let mut done = 0;
         for tick in 1..=u64::from(attempts) {
             super::super::families::tests::with_tick(&snapshot, &mut ledger, tick, |native| {
-                script.last_outcome = sent.then(|| StepOutcome {
+                script.last_outcome = (!matches!(ran, Ran::NoOutcome)).then(|| StepOutcome {
                     progress: None,
                     evidence: native.cx.evidence(),
                     receipt: None,
                 });
+                script.attempt_sent = matches!(ran, Ran::Sent);
                 script.record_step_failure_with_outcome(
                     ActionError::Failed(Arc::from("step settle timeout")),
                     native,
@@ -6533,7 +6912,7 @@ mod tests {
         if !api::test_support::game_data_available() {
             return;
         }
-        let (script, done) = settle_timeouts_with_signal(Some(Truth::True), true, 40);
+        let (script, done) = settle_timeouts_with_signal(Some(Truth::True), Ran::Sent, 40);
         assert_eq!(done, 32, "the step's own max_attempts is the bound");
         assert_eq!(script.step_attempts, 32);
         assert!(script.parked);
@@ -6554,16 +6933,21 @@ mod tests {
             return;
         }
         // No signal declared.
-        let (script, done) = settle_timeouts_with_signal(None, true, 40);
+        let (script, done) = settle_timeouts_with_signal(None, Ran::Sent, 40);
         assert_eq!(done, 9);
         assert_eq!(script.watchdog.unchanged(), 8);
         assert!(script.parked);
         // Signal declared but not observed.
-        let (script, done) = settle_timeouts_with_signal(Some(Truth::False), true, 40);
+        let (script, done) = settle_timeouts_with_signal(Some(Truth::False), Ran::Sent, 40);
         assert_eq!(done, 9);
         assert_eq!(script.watchdog.unchanged(), 8);
-        // Signal observed from older chat, but the step never ran to its end.
-        let (script, done) = settle_timeouts_with_signal(Some(Truth::True), false, 40);
+        // Signal holds and the step returned an outcome, but it sent nothing.
+        let (script, done) = settle_timeouts_with_signal(Some(Truth::True), Ran::OutcomeOnly, 40);
+        assert_eq!(done, 9);
+        assert_eq!(script.watchdog.unchanged(), 8);
+        assert!(script.parked);
+        // Signal holds, but the step never ran to its end.
+        let (script, done) = settle_timeouts_with_signal(Some(Truth::True), Ran::NoOutcome, 40);
         assert_eq!(done, 9);
         assert_eq!(script.watchdog.unchanged(), 8);
         assert!(script.parked);
@@ -7614,6 +7998,342 @@ mod tests {
         });
     }
 
+    /// A Path with one prelude step that runs only inside the jail area and an
+    /// ordered sequence of one `walk` step, the shape of the Monkey Madness
+    /// jail escape in front of its ravine walk.
+    fn relocation_document(max_attempts: Option<u32>) -> super::super::path::PathDocument {
+        use super::super::path::{
+            NamedAreaDocument, PredicateDocument, SequenceOrder, StepDocument,
+        };
+        let mut document = super::super::compile::decode_cook().unwrap();
+        document.quest.as_mut().unwrap().areas.insert(
+            "jail".into(),
+            NamedAreaDocument {
+                boxes: vec![[2766, 2793, 2776, 2794, 0]],
+                source: "relocation test".into(),
+            },
+        );
+        let step =
+            |id: &str, kind: &str, args: serde_json::Value, skip_if, max_attempts| StepDocument {
+                id: FactKey::new(id),
+                kind: kind.into(),
+                version: 1,
+                args,
+                comment: None,
+                advances: Some(false),
+                max_attempts,
+                stop: max_attempts.map(|_| "walk-relocated-stop".into()),
+                failure_signal: None,
+                hazard: None,
+                skip_if,
+                settle: PredicateDocument::All(vec![]),
+            };
+        document.roles[0].prelude = vec![step(
+            "escape-jail",
+            "setting",
+            serde_json::json!({ "retaliate": true }),
+            PredicateDocument::Not(Box::new(PredicateDocument::Fact {
+                kind: "in_area".into(),
+                version: 1,
+                args: serde_json::json!({ "area": "jail" }),
+            })),
+            None,
+        )];
+        let sequence = &mut document.roles[0].sequences[0];
+        sequence.order = SequenceOrder::Ordered;
+        sequence.steps = vec![step(
+            "walk-away",
+            "walk",
+            serde_json::json!({ "tile": [3200, 3200, 0], "source": "relocation test" }),
+            PredicateDocument::Any(vec![]),
+            max_attempts,
+        )];
+        document
+    }
+
+    fn relocation(from: (i32, i32), at: (i32, i32)) -> Arc<crate::native::WalkRelocation> {
+        let tile = |(x, z)| api::WorldTile { x, z, level: 0 };
+        Arc::new(crate::native::WalkRelocation {
+            from: tile(from),
+            at: tile(at),
+        })
+    }
+
+    #[test]
+    fn a_server_relocation_during_a_walk_selects_the_prelude_step_again() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        use super::super::families::tests::{local_player, post_walk_receipt, with_tick};
+        let (mut script, mut snapshot) = status_fixture(relocation_document(None));
+        let outside = api::WorldTile {
+            x: 3190,
+            z: 3200,
+            level: 0,
+        };
+        let jail = api::WorldTile {
+            x: 2772,
+            z: 2794,
+            level: 0,
+        };
+        snapshot.seed_local_player(local_player(outside));
+        let mut ledger = None;
+        with_tick(&snapshot, &mut ledger, 1, |tick| {
+            script.tick(tick).unwrap();
+        });
+        assert_eq!(script.begun, [Arc::<str>::from("walk-away")]);
+        assert!(script.step.is_some(), "the walk is in flight");
+
+        // The server knocks the player out and wakes it in the jail; the
+        // walk's host follow ends with the typed relocation.
+        post_walk_receipt(
+            &mut ledger,
+            2,
+            crate::native::WalkEnd::Relocated(relocation((3190, 3200), (2772, 2794))),
+            None,
+        );
+        snapshot.seed_local_player(local_player(jail));
+        with_tick(&snapshot, &mut ledger, 2, |tick| {
+            assert!(matches!(
+                script.tick(tick),
+                Ok(crate::native::ScriptFlow::Continue)
+            ));
+        });
+        assert!(
+            script.step.is_none(),
+            "the walk toward the old goal is dropped"
+        );
+        assert!(!script.parked, "a relocation is not a stop");
+        assert!(script.needs_read, "progress is read again");
+        assert_eq!(script.cursor, 0, "the cursor stays");
+        assert_eq!(script.fail_streak, 0, "a relocation is not a failed step");
+        assert_eq!(script.relocations, 1);
+
+        // The progress read is the journal's; this test judges the selection.
+        script.needs_read = false;
+        with_tick(&snapshot, &mut ledger, 3, |tick| {
+            script.tick(tick).unwrap();
+        });
+        assert_eq!(
+            script.begun.last().map(|id| id.as_ref()),
+            Some("escape-jail"),
+            "the guide's own prelude runs from the new position"
+        );
+        assert!(script.in_prelude);
+    }
+
+    #[test]
+    fn a_blocked_walk_still_stops_the_run_and_counts_no_relocation() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        use super::super::families::tests::{local_player, post_walk_receipt, with_tick};
+        let (mut script, mut snapshot) = status_fixture(relocation_document(None));
+        snapshot.seed_local_player(local_player(api::WorldTile {
+            x: 3190,
+            z: 3200,
+            level: 0,
+        }));
+        let mut ledger = None;
+        with_tick(&snapshot, &mut ledger, 1, |tick| {
+            script.tick(tick).unwrap();
+        });
+        post_walk_receipt(
+            &mut ledger,
+            2,
+            crate::native::WalkEnd::Blocked,
+            Some("blocked zone"),
+        );
+        with_tick(&snapshot, &mut ledger, 2, |tick| {
+            assert!(matches!(
+                script.tick(tick),
+                Ok(crate::native::ScriptFlow::Blocked(_))
+            ));
+        });
+        assert!(script.parked);
+        assert_eq!(script.relocations, 0);
+    }
+
+    #[test]
+    fn repeated_relocations_of_one_step_end_at_its_attempt_budget() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        use super::super::families::tests::with_tick;
+        let (mut script, snapshot) = status_fixture(relocation_document(Some(3)));
+        let mut ledger = None;
+        for round in 1..=3u64 {
+            with_tick(&snapshot, &mut ledger, round, |tick| {
+                let flow = script.step_relocated(relocation((3190, 3200), (2772, 2794)), tick);
+                assert_eq!(
+                    matches!(flow, crate::native::ScriptFlow::Blocked(_)),
+                    round == 3,
+                    "round {round}"
+                );
+            });
+            assert_eq!(script.parked, round == 3, "round {round}");
+        }
+        let reason = script.last_error.as_deref().unwrap();
+        assert!(
+            reason.contains("walk-relocated-stop")
+                && reason.contains("step walk-away stopped after 3 server relocations")
+                && reason.contains("the server moved the player from (3190, 3200, 0)"),
+            "{reason}"
+        );
+        assert_eq!(
+            script.parked_step.as_ref().unwrap().id.as_ref(),
+            "walk-away"
+        );
+    }
+
+    #[test]
+    fn repeated_relocations_of_an_unbudgeted_step_end_at_the_runner_cap() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        use super::super::families::tests::with_tick;
+        let (mut script, snapshot) = status_fixture(relocation_document(None));
+        let mut ledger = None;
+        let cap = u64::from(UNBUDGETED_STEP_FAILURES);
+        for round in 1..=cap {
+            with_tick(&snapshot, &mut ledger, round, |tick| {
+                script.step_relocated(relocation((3190, 3200), (2772, 2794)), tick);
+            });
+            assert_eq!(script.parked, round == cap, "round {round}");
+        }
+        assert!(script
+            .last_error
+            .as_deref()
+            .unwrap()
+            .contains("step walk-away stopped after 5 server relocations"));
+        assert_eq!(script.blocked_failure().code.as_ref(), "parked");
+    }
+
+    #[test]
+    fn the_relocation_streak_outlives_the_prelude_step_and_clears_when_a_main_step_settles() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (mut script, _) = status_fixture(relocation_document(None));
+        assert_eq!(script.count_relocation(), 1);
+        // The jail escape (a prelude step) settles between two knock-outs.
+        script.in_prelude = true;
+        script.step_index = 0;
+        script.record_step_success();
+        script.in_prelude = false;
+        assert_eq!(
+            script.count_relocation(),
+            2,
+            "the streak survives the escape"
+        );
+        script.record_step_success();
+        assert_eq!(script.relocations, 0, "a main step settled");
+        assert_eq!(script.count_relocation(), 1);
+    }
+
+    /// Two `Authored` walk steps, each skipped from inside the area the server
+    /// moves the player to: from the first area the second step is chosen and
+    /// from the second area the first, so selection alternates.
+    fn alternating_relocation_document() -> super::super::path::PathDocument {
+        use super::super::path::{NamedAreaDocument, PredicateDocument, StepDocument};
+        let mut document = super::super::compile::decode_cook().unwrap();
+        let quest = document.quest.as_mut().unwrap();
+        for (name, boxes) in [
+            ("area-a", [2766, 2793, 2776, 2794, 0]),
+            ("area-b", [3300, 3300, 3310, 3310, 0]),
+        ] {
+            quest.areas.insert(
+                name.into(),
+                NamedAreaDocument {
+                    boxes: vec![boxes],
+                    source: "relocation test".into(),
+                },
+            );
+        }
+        let step = |id: &str, goal: [i32; 3], area: &str| StepDocument {
+            id: FactKey::new(id),
+            kind: "walk".into(),
+            version: 1,
+            args: serde_json::json!({ "tile": goal, "source": "relocation test" }),
+            comment: None,
+            advances: Some(false),
+            max_attempts: None,
+            stop: None,
+            failure_signal: None,
+            hazard: None,
+            skip_if: PredicateDocument::Fact {
+                kind: "in_area".into(),
+                version: 1,
+                args: serde_json::json!({ "area": area }),
+            },
+            settle: PredicateDocument::All(vec![]),
+        };
+        document.roles[0].prelude = vec![];
+        let sequence = &mut document.roles[0].sequences[0];
+        sequence.order = super::super::path::SequenceOrder::Authored;
+        sequence.steps = vec![
+            step("walk-a", [3200, 3200, 0], "area-a"),
+            step("walk-b", [3250, 3250, 0], "area-b"),
+        ];
+        document
+    }
+
+    #[test]
+    fn relocations_that_alternate_between_two_steps_end_the_run_with_the_reason() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        use super::super::families::tests::{local_player, post_walk_receipt, with_tick};
+        let (mut script, mut snapshot) = status_fixture(alternating_relocation_document());
+        let tile = |x, z| api::WorldTile { x, z, level: 0 };
+        let outside = tile(3190, 3200);
+        let in_area = [tile(2772, 2794), tile(3305, 3305)];
+        snapshot.seed_local_player(local_player(outside));
+        let mut ledger = None;
+        let mut tick = 1;
+        let cap = UNBUDGETED_STEP_FAILURES;
+        for round in 1..=cap {
+            with_tick(&snapshot, &mut ledger, tick, |tick| {
+                script.tick(tick).unwrap();
+            });
+            tick += 1;
+            assert!(script.step.is_some(), "round {round}: a walk is in flight");
+            // The server moves the player into the other step's skip area.
+            let landing = in_area[usize::from(round - 1) % 2];
+            post_walk_receipt(
+                &mut ledger,
+                tick,
+                crate::native::WalkEnd::Relocated(relocation(
+                    (outside.x, outside.z),
+                    (landing.x, landing.z),
+                )),
+                None,
+            );
+            snapshot.seed_local_player(local_player(landing));
+            let flow = with_tick(&snapshot, &mut ledger, tick, |tick| {
+                script.tick(tick).unwrap()
+            });
+            tick += 1;
+            assert_eq!(
+                matches!(flow, crate::native::ScriptFlow::Blocked(_)),
+                round == cap,
+                "round {round}"
+            );
+            assert_eq!(script.parked, round == cap, "round {round}");
+            assert_eq!(script.relocations, round, "round {round}");
+            // The progress read is the journal's; this test judges the selection.
+            script.needs_read = false;
+        }
+        let begun: Vec<&str> = script.begun.iter().map(|id| id.as_ref()).collect();
+        assert_eq!(begun, ["walk-a", "walk-b", "walk-a", "walk-b", "walk-a"]);
+        let reason = script.last_error.as_deref().unwrap();
+        assert!(
+            reason.contains("stopped after 5 server relocations")
+                && reason.contains("the server moved the player from (3190, 3200, 0)"),
+            "{reason}"
+        );
+    }
+
     #[test]
     fn stage_cross_follows_observed_stage_and_never_the_previous_cursor() {
         if !api::test_support::game_data_available() {
@@ -7654,6 +8374,118 @@ mod tests {
         );
     }
 
+    #[test]
+    fn observed_stage_bound_reaches_native_walks_without_poll_allocations() {
+        use api::selected::{InclusiveRange, QuestGate, StageWindow};
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let document = serde_json::from_slice(
+            super::super::compile::path_bytes("grail").expect("authored Grail Path"),
+        )
+        .unwrap();
+        let (mut script, snapshot) = status_fixture(document);
+        let mut ledger = None;
+        super::super::families::tests::with_tick(&snapshot, &mut ledger, 20, |tick| {
+            let read = JournalRead {
+                quest: script.path.id.clone(),
+                root: ROOT_289,
+                lines: Arc::from([Arc::from(
+                    "Merlin suggested two things to help find the Grail",
+                )]),
+                colour: Some(0xf8f800),
+                acquired: tick.cx.evidence(),
+                closed: tick.cx.evidence(),
+            };
+            let mut progress = resolve_journal(&script.path, &read, None);
+            super::super::progress::record_stage_bound(&script.path, &script.quests, &mut progress);
+            assert_eq!(progress.signals.len(), 1);
+            assert!(script.adopt_progress(tick, Arc::new(progress), true));
+            script.scope_stage_cross(tick);
+            let allocations = allocation_counter::measure(|| {
+                for _ in 0..1_000 {
+                    script.scope_stage_cross(tick);
+                }
+            });
+            assert_eq!(allocations.count_total, 0);
+            assert_eq!(std::mem::size_of::<Option<Arc<QuestProgress>>>(), 8);
+            let request = super::super::families::reach::walk_request(
+                api::WorldTile {
+                    x: 3200,
+                    z: 3200,
+                    level: 0,
+                },
+                1,
+                None,
+                tick.cx.evidence(),
+            );
+            let handle = tick
+                .actions
+                .begin::<crate::native::walk::Walk>(request, &mut tick.cx)
+                .unwrap();
+            let crate::native::HostEffect::Walk(request) =
+                &tick.cx.ledger.as_ref().unwrap().outbox[0].effect
+            else {
+                panic!("native walk request");
+            };
+            let gate = QuestGate::Window(StageWindow {
+                quest: script.path.id.clone(),
+                signal: script.quests.quest("grail").unwrap().varp.clone(),
+                values: InclusiveRange {
+                    min: Some(1),
+                    max: None,
+                },
+            });
+            assert_eq!(
+                request
+                    .evidence
+                    .as_ref()
+                    .unwrap()
+                    .test_gate(&gate, tick.cx.evidence()),
+                Truth::True
+            );
+            drop(handle);
+            let request = super::super::families::reach::walk_request(
+                api::WorldTile {
+                    x: 3200,
+                    z: 3200,
+                    level: 0,
+                },
+                1,
+                None,
+                tick.cx.evidence(),
+            );
+            tick.actions.assess_walk(request, &mut tick.cx).unwrap();
+            let crate::native::HostEffect::AssessWalk(request) = &tick
+                .cx
+                .ledger
+                .as_ref()
+                .unwrap()
+                .outbox
+                .last()
+                .unwrap()
+                .effect
+            else {
+                panic!("native walk assessment");
+            };
+            assert_eq!(
+                request
+                    .evidence
+                    .as_ref()
+                    .unwrap()
+                    .test_gate(&gate, tick.cx.evidence()),
+                Truth::True
+            );
+            script.needs_read = true;
+            script.scope_stage_cross(tick);
+            assert!(tick.cx.stage_progress.is_none());
+            script.needs_read = false;
+            script.stage = None;
+            script.scope_stage_cross(tick);
+            assert!(tick.cx.stage_progress.is_none());
+        });
+    }
+
     pub(super) struct SurvivalTestCounts {
         pub(super) began: std::sync::atomic::AtomicUsize,
         pub(super) cancelled: std::sync::atomic::AtomicUsize,
@@ -7674,6 +8506,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         }
     }
 
@@ -8731,6 +9565,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         super::super::families::tests::with_tick(&snapshot, &mut ledger, 2, |tick| {
             tick.cx.condition = Some(condition(PoisonState::Clear));
@@ -9043,6 +9879,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         super::super::families::tests::with_tick_bank(
             &snapshot,
@@ -9459,6 +10297,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         super::super::families::tests::with_tick_bank(
             &snapshot,
@@ -9533,6 +10373,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         super::super::families::tests::with_tick_bank(
             &snapshot,
@@ -9686,6 +10528,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
 
         let stand = api::WorldTile {
@@ -9897,7 +10741,7 @@ mod tests {
             component_id: 0,
         };
         snapshot.seed_tick(21);
-        snapshot.seed_inventory(vec![dose_item.clone(), held_item.clone()], 28);
+        snapshot.seed_inventory(vec![dose_item, held_item.clone()], 28);
         snapshot.seed_bank_observation(10, 2, Some(Vec::new()), Vec::new());
         memory.observe(
             &[],
@@ -10085,6 +10929,8 @@ mod tests {
             poison_window: None,
             food,
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         let mut ledger = None;
         snapshot.seed_local_player(super::super::families::tests::local_player(
@@ -10213,6 +11059,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         let mut ledger = None;
         let mut output = StatusCapture::default();
@@ -11936,7 +12784,8 @@ mod tests {
     }
 
     #[test]
-    fn combat_interrupted_talk_parks_without_advancing_or_reading() {
+    fn combat_interrupted_talk_parks_at_its_last_attempt_without_advancing_or_reading() {
+        const LAST_ATTEMPT: &str = "dialogue interrupted by combat (attempt 5 of 5)";
         if !api::test_support::game_data_available() {
             return;
         }
@@ -11996,6 +12845,11 @@ mod tests {
             });
         }
         let cursor = (script.seq_index, script.step_index);
+        // The earlier interruptions were retried (see
+        // `combat_interrupt_retry_tests`); this one is the last.
+        script.combat_interrupts = script
+            .current_slot()
+            .map(|slot| InterruptedStep::new(slot, DIALOGUE_COMBAT_ATTEMPTS - 1));
         let progress_evidence = script.progress.as_ref().unwrap().evidence;
         snapshot.seed_chat_modal(-1, vec![]);
         seed_dialogue_combat(&mut snapshot, true);
@@ -12009,7 +12863,7 @@ mod tests {
                 assert!(matches!(
                     script.tick(t).unwrap(),
                     ScriptFlow::Blocked(failure)
-                        if failure.message.as_ref() == "dialogue interrupted by combat"
+                        if failure.message.as_ref() == LAST_ATTEMPT
                 ));
             });
         }
@@ -12024,14 +12878,14 @@ mod tests {
         assert_eq!(status.phase, NativePhase::Blocked);
         assert_eq!(
             status.failure.as_ref().unwrap().message.as_ref(),
-            "dialogue interrupted by combat"
+            LAST_ATTEMPT
         );
         script.interrupt(Interrupt::Resume);
         with_tick_output(&snapshot, &mut ledger, 10, &mut output, |t| {
             assert!(matches!(
                 script.tick(t).unwrap(),
                 ScriptFlow::Blocked(failure)
-                    if failure.message.as_ref() == "dialogue interrupted by combat"
+                    if failure.message.as_ref() == LAST_ATTEMPT
             ));
         });
         script.interrupt(Interrupt::SessionReady);
@@ -12039,7 +12893,7 @@ mod tests {
             assert!(matches!(
                 script.tick(t).unwrap(),
                 ScriptFlow::Blocked(failure)
-                    if failure.message.as_ref() == "dialogue interrupted by combat"
+                    if failure.message.as_ref() == LAST_ATTEMPT
             ));
         });
     }
@@ -13118,6 +13972,10 @@ mod recovery_tests;
 mod cook_bank_tests;
 
 #[cfg(test)]
+#[path = "npc_pin_runner_tests.rs"]
+mod npc_pin_tests;
+
+#[cfg(test)]
 #[path = "cook_dialogue_runner_tests.rs"]
 mod cook_dialogue_tests;
 
@@ -13148,3 +14006,7 @@ mod poison_stop_tests;
 #[cfg(test)]
 #[path = "step_space_runner_tests.rs"]
 mod step_space_tests;
+
+#[cfg(test)]
+#[path = "combat_interrupt_retry_runner_tests.rs"]
+mod combat_interrupt_retry_tests;

@@ -1417,10 +1417,10 @@ fn external_real_v10_pack_reports_format_error_without_deleting_user_file() {
     assert_external_old_pack_reports_format_error(upgrade_home::V10_PACK);
 }
 
-/// A stale home pack never shadows the staged format-19 revision bundle.
+/// A stale home pack never shadows the staged current-format revision bundle.
 /// The packaged world is shared by every template.
 #[test]
-fn packaged_v19_bundle_supersedes_a_stale_v10_home_pack() {
+fn packaged_current_bundle_supersedes_a_stale_v10_home_pack() {
     let home = upgrade_home::UpgradeHome::new();
     let profile = home.bind(None);
     let layout = host_play::nav_assets::artifact_layout(289);

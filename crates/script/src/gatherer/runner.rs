@@ -55,7 +55,12 @@ const MAX_AVOID: usize = 8;
 /// last reason. It is the bound the open attempts used before the trip moved
 /// into the acquisition core (`MAX_OPEN_ATTEMPTS`); a choice, not a derivation.
 const MAX_TRIP_SESSION_RESTARTS: u8 = 3;
-
+/// Replans of the walk to a resource after a stall or a server relocation
+/// (Monkey Madness knock-out: `aa_archer_knockout`, `p_teleport`). The first
+/// observes again from the new position; the second absorbs one more such end.
+/// A third in a row is a pattern, so the run stops with the last receipt. Two
+/// is a policy bound, as for the access walk; the engine states no count.
+const MAX_APPROACH_RECOVERY_ACTIONS: u8 = 2;
 // Fishing's maximum movement timer is 529 ticks (280 + random(250)):
 // skill_fishing/scripts/fishing_movement.rs2:8-12. Add a 60-tick whirlpool
 // (macro events/scripts/fishing/macro_event_whirlpool.rs2:7); 800 exceeds both.
@@ -332,6 +337,8 @@ struct GatherScratch {
     rebuild_park_request: bool,
     /// Restarts of the current bank trip after a session change.
     session_restarts: u8,
+    /// Consecutive interrupted resource approaches, reset on arrival.
+    approach_replans: u8,
     /// The last reason the trip's acquisition recorded before its session ended;
     /// kept for the terminal message when the restarts are spent.
     trip_reason: Option<Arc<str>>,
@@ -485,6 +492,7 @@ impl Gatherer {
         self.scratch.needs = None;
         self.scratch.kept_unbankable = false;
         self.scratch.withdrew_supplies = false;
+        self.scratch.approach_replans = 0;
         self.scratch.session_restarts = 0;
         self.scratch.fresh_access = false;
         self.scratch.trip_reason = None;
@@ -572,6 +580,7 @@ impl Gatherer {
         self.wait_until = None;
         self.scratch.kept_unbankable = false;
         self.scratch.walk.retry.reset();
+        self.scratch.approach_replans = 0;
         self.set_event("session changed; restarting bank trip");
     }
 
@@ -752,6 +761,7 @@ impl Gatherer {
     ) -> bool {
         let observation_walk = candidate_goals.is_some();
         let request = WalkRequest {
+            dialogue_prefer: None,
             target,
             candidate_goals,
             loc_id: None,
@@ -1907,6 +1917,39 @@ impl Gatherer {
                 return;
             }
         }
+        // The walk to a resource is information first (AGENTS.md: a walk
+        // failure is never terminal until its bounded retries are spent). A
+        // stall, or a server relocation, leaves the old selection stale: drop
+        // the target and observe again from where the player now stands. The
+        // budget is spent after [`MAX_APPROACH_RECOVERY_ACTIONS`] such ends in
+        // a row; the terminal failure below then names the last receipt.
+        if self.trip == TripStep::Idle
+            && matches!(result.end, WalkEnd::Relocated(_) | WalkEnd::Stalled(_))
+            && self.scratch.approach_replans < MAX_APPROACH_RECOVERY_ACTIONS
+        {
+            self.scratch.approach_replans += 1;
+            api::host_log!(
+                api::hostlog::Category::NavTrace,
+                api::hostlog::Level::Debug,
+                "gather-approach clear reason=replan attempt={}/{MAX_APPROACH_RECOVERY_ACTIONS} end={:?} target={:?}",
+                self.scratch.approach_replans,
+                result.end,
+                self.target
+                    .as_ref()
+                    .map(|target| (target.entity, target.tile)),
+            );
+            self.target = None;
+            self.set_event("approach interrupted; observing resources again");
+            return;
+        }
+        if self.trip == TripStep::Idle
+            && matches!(result.end, WalkEnd::Relocated(_) | WalkEnd::Stalled(_))
+        {
+            self.reset_walk_retry();
+            self.target = None;
+            self.fail("walk-failed", walk_failure_message(&result));
+            return;
+        }
         if result.end != WalkEnd::Arrived {
             api::host_log!(
                 api::hostlog::Category::NavTrace,
@@ -1974,6 +2017,9 @@ impl Gatherer {
                 self.fail("walk-failed", walk_failure_message(&result));
             }
             return;
+        }
+        if self.trip == TripStep::Idle {
+            self.scratch.approach_replans = 0;
         }
         match self.trip {
             TripStep::Return => {
@@ -2770,6 +2816,7 @@ impl Gatherer {
             return;
         };
         let request = WalkRequest {
+            dialogue_prefer: None,
             target,
             candidate_goals: None,
             loc_id: None,
@@ -3115,9 +3162,12 @@ impl Script for Gatherer {
         }
         let recovering = matches!(self.retained.recovery, RecoveryState::Pending { .. });
         let survival_wanted = !recovering && self.poll_survival(tick);
-        if self.failure.is_some() && !survival_wanted && self.survival.parked().is_none() {
-            self.publish(tick);
-            return Ok(ScriptFlow::Blocked(self.failure.clone().unwrap()));
+        if let Some(failure) = &self.failure {
+            if !survival_wanted && self.survival.parked().is_none() {
+                let failure = failure.clone();
+                self.publish(tick);
+                return Ok(ScriptFlow::Blocked(failure));
+            }
         }
         let recoveries = self.retained.recoveries;
         self.observe_progress(tick);
@@ -3308,6 +3358,8 @@ mod tests {
             poison_window: None,
             food,
             cures: api::condition::CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         }
     }
 
@@ -6205,6 +6257,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
 
         for tick in 1..=8 {
@@ -6260,6 +6314,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
 
         with_tick(&snapshot, &mut ledger, 1, |native| {
@@ -6325,6 +6381,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         let set_hp = |snapshot: &mut api::snapshot::GameSnapshot, hp| {
             snapshot.seed_stats(vec![StatView {
@@ -6477,6 +6535,8 @@ mod tests {
                     more_kinds: false,
                 },
                 cures: CureDoses::default(),
+                quiet_since: None,
+                poison_armed_at: None,
             }
         }
 

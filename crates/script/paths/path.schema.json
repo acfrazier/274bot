@@ -423,13 +423,22 @@
           "$ref": "#/$defs/step.walk.v1"
         },
         {
+          "$ref": "#/$defs/step.seek.v1"
+        },
+        {
           "$ref": "#/$defs/step.talk.v1"
         },
         {
           "$ref": "#/$defs/step.interact.v1"
         },
         {
+          "$ref": "#/$defs/step.herd.v1"
+        },
+        {
           "$ref": "#/$defs/step.use_on.v1"
+        },
+        {
+          "$ref": "#/$defs/step.cast.v1"
         },
         {
           "$ref": "#/$defs/step.acquire.v1"
@@ -477,10 +486,10 @@
           "$ref": "#/$defs/step.if_button.v1"
         },
         {
-          "$ref": "#/$defs/step.x:mm:solve_reinitialisation.v1"
+          "$ref": "#/$defs/step.x:lock:combination.v1"
         },
         {
-          "$ref": "#/$defs/step.x:totem:solve_combination.v1"
+          "$ref": "#/$defs/step.x:mm:solve_reinitialisation.v1"
         },
         {
           "$ref": "#/$defs/step.x:upass:cross_grid.v1"
@@ -562,11 +571,91 @@
           ],
           "description": "Additive quest-start permission; false is a request-level Forbid.",
           "default": null
+        },
+        "dialogue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DialogueOptionsDocument"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Choice among the answers of a crossing dialogue on the route.\nOnly `prefer` applies to a walk."
         }
       },
       "required": [
         "tile"
       ]
+    },
+    "DialogueOptionsDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prefer": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Answer text fragments, checked in this order.",
+          "default": []
+        },
+        "choose": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "description": "A fixed, one-based answer index."
+        },
+        "line_rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LineRuleDocument"
+          },
+          "description": "Page text rules, checked before the general answer preferences."
+        },
+        "strict": {
+          "type": "boolean",
+          "description": "Refuse missing or ambiguous answer text instead of choosing a fallback.",
+          "default": false
+        },
+        "answer_once": {
+          "type": "boolean",
+          "description": "Skip a `prefer` entry that already answered a page in this\nconversation, so a repeated menu can be answered once and left.\n`line_rules` and `choose` are unaffected. With this option on,\n`prefer` holds at most 32 entries; a longer list fails compilation.",
+          "default": false
+        },
+        "gap_ticks": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "Quiet ticks after the chat closes before the conversation counts as\nover (default 1). Author it only where the NPC's script closes the chat\nand delays before its next page, citing the content lines: the client\nsees the same close at a script's end."
+        }
+      },
+      "description": "Answer selection rules shared by talk and operation-started dialogues."
+    },
+    "LineRuleDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "when_line": {
+          "type": "string",
+          "description": "Text fragment that identifies the current dialogue page."
+        },
+        "choose": {
+          "type": "string",
+          "description": "Text fragment that identifies the required answer."
+        }
+      },
+      "required": [
+        "when_line",
+        "choose"
+      ],
+      "description": "Select an answer when the current dialogue page contains a text fragment."
     },
     "PredicateDocument": {
       "oneOf": [
@@ -640,6 +729,9 @@
                 },
                 {
                   "$ref": "#/$defs/fact.npc_near.v1"
+                },
+                {
+                  "$ref": "#/$defs/fact.npc_in_area.v1"
                 },
                 {
                   "$ref": "#/$defs/fact.loc_present.v1"
@@ -1007,6 +1099,44 @@
         },
         "args": {
           "$ref": "#/$defs/NpcNearArg"
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "args"
+      ],
+      "additionalProperties": false
+    },
+    "Args": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "npc": {
+          "type": "string",
+          "description": "Symbolic NPC config name."
+        },
+        "area": {
+          "type": "string",
+          "description": "Named Path area whose boxes are tested."
+        }
+      },
+      "required": [
+        "npc",
+        "area"
+      ]
+    },
+    "fact.npc_in_area.v1": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "npc_in_area"
+        },
+        "version": {
+          "const": 1
+        },
+        "args": {
+          "$ref": "#/$defs/Args"
         }
       },
       "required": [
@@ -1991,6 +2121,102 @@
       },
       "additionalProperties": false
     },
+    "Args2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "held": {
+          "type": "string",
+          "description": "Held tracking item. Its selected content supplies the operation and signals."
+        }
+      },
+      "required": [
+        "held"
+      ]
+    },
+    "step.seek.v1": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "const": "seek"
+        },
+        "version": {
+          "const": 1
+        },
+        "args": {
+          "$ref": "#/$defs/Args2"
+        },
+        "comment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "advances": {
+          "type": "boolean"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "stop": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "failure_signal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredicateDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skip_if": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "settle": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "hazard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HazardDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "version",
+        "args",
+        "skip_if",
+        "settle"
+      ],
+      "dependentRequired": {
+        "max_attempts": [
+          "stop"
+        ],
+        "stop": [
+          "max_attempts"
+        ],
+        "failure_signal": [
+          "max_attempts"
+        ]
+      },
+      "additionalProperties": false
+    },
     "TalkArgs": {
       "type": "object",
       "additionalProperties": false,
@@ -2105,25 +2331,6 @@
       "required": [
         "tile"
       ]
-    },
-    "LineRuleDocument": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "when_line": {
-          "type": "string",
-          "description": "Text fragment that identifies the current dialogue page."
-        },
-        "choose": {
-          "type": "string",
-          "description": "Text fragment that identifies the required answer."
-        }
-      },
-      "required": [
-        "when_line",
-        "choose"
-      ],
-      "description": "Select an answer when the current dialogue page contains a text fragment."
     },
     "ExpectedCombatArgs": {
       "type": "object",
@@ -2415,56 +2622,6 @@
       ],
       "description": "Unconfigured continuation policy for an operation-started dialogue."
     },
-    "DialogueOptionsDocument": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "prefer": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Answer text fragments, checked in this order.",
-          "default": []
-        },
-        "choose": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "default": null,
-          "description": "A fixed, one-based answer index."
-        },
-        "line_rules": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/LineRuleDocument"
-          },
-          "description": "Page text rules, checked before the general answer preferences."
-        },
-        "strict": {
-          "type": "boolean",
-          "description": "Refuse missing or ambiguous answer text instead of choosing a fallback.",
-          "default": false
-        },
-        "answer_once": {
-          "type": "boolean",
-          "description": "Skip a `prefer` entry that already answered a page in this\nconversation, so a repeated menu can be answered once and left.\n`line_rules` and `choose` are unaffected. With this option on,\n`prefer` holds at most 32 entries; a longer list fails compilation.",
-          "default": false
-        },
-        "gap_ticks": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "default": null,
-          "minimum": 0,
-          "maximum": 65535,
-          "description": "Quiet ticks after the chat closes before the conversation counts as\nover (default 1). Author it only where the NPC's script closes the chat\nand delays before its next page, citing the content lines: the client\nsees the same close at a script's end."
-        }
-      },
-      "description": "Answer selection rules shared by talk and operation-started dialogues."
-    },
     "UseOnUntil": {
       "type": "object",
       "additionalProperties": false,
@@ -2499,6 +2656,136 @@
         },
         "args": {
           "$ref": "#/$defs/InteractArgs"
+        },
+        "comment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "advances": {
+          "type": "boolean"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "stop": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "failure_signal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredicateDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skip_if": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "settle": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "hazard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HazardDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "version",
+        "args",
+        "skip_if",
+        "settle",
+        "advances"
+      ],
+      "dependentRequired": {
+        "max_attempts": [
+          "stop"
+        ],
+        "stop": [
+          "max_attempts"
+        ],
+        "failure_signal": [
+          "max_attempts"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "Args3": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "npc": {
+          "type": "string",
+          "description": "NPC config whose operation says BAAAAA! and pushes it one tile away from the player."
+        },
+        "op": {
+          "type": "string",
+          "description": "Offered directional operation, for example Sheep Herder Prod."
+        },
+        "goal": {
+          "type": "string",
+          "description": "Named area the NPC must reach. Use intermediate areas around barriers."
+        },
+        "anchor": {
+          "$ref": "#/$defs/AnchorArg",
+          "description": "The NPC's spawn tile, cited from its map file. It is the initial search\nanchor and the home that a timer return walks to. The pin follows the\nsame NPC after it leaves this area."
+        },
+        "radius": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Initial NPC search radius, with the shared chooser's ten-tile minimum."
+        },
+        "max_ticks": {
+          "type": "integer",
+          "description": "Total observed ticks, including approach and NPC movement waits.",
+          "minimum": 1
+        },
+        "max_prods": {
+          "type": "integer",
+          "description": "Maximum admitted pushes plus failed stand walks. Re-prods spend this budget.",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "npc",
+        "op",
+        "goal",
+        "anchor",
+        "radius",
+        "max_ticks",
+        "max_prods"
+      ]
+    },
+    "step.herd.v1": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "const": "herd"
+        },
+        "version": {
+          "const": 1
+        },
+        "args": {
+          "$ref": "#/$defs/Args3"
         },
         "comment": {
           "type": [
@@ -2703,7 +2990,7 @@
           },
           "minItems": 3,
           "maxItems": 3,
-          "description": "Exact ground-item tile. The source field is required with this tile.",
+          "description": "Exact tile of the target: a ground item (`ground`) or one specific loc\n(`loc`), as `interact`'s loc target. Without it a loc is the nearest\nmatch within `radius` (or the anchor's area). It is refused with an NPC\nor inventory target. The source field is required with this tile.",
           "default": null
         },
         "source": {
@@ -2711,7 +2998,7 @@
             "string",
             "null"
           ],
-          "description": "Provenance for an explicit ground-item tile.",
+          "description": "Provenance for an explicit target tile.",
           "default": null
         }
       },
@@ -2746,6 +3033,148 @@
         },
         "args": {
           "$ref": "#/$defs/UseOnArgs"
+        },
+        "comment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "advances": {
+          "type": "boolean"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "stop": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "failure_signal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredicateDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skip_if": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "settle": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "hazard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HazardDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "version",
+        "args",
+        "skip_if",
+        "settle",
+        "advances"
+      ],
+      "dependentRequired": {
+        "max_attempts": [
+          "stop"
+        ],
+        "stop": [
+          "max_attempts"
+        ],
+        "failure_signal": [
+          "max_attempts"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "CastArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "spell": {
+          "type": "string",
+          "description": "The spell: its display name (`Charge water orb`, `Varrock Teleport`,\n`Wind Strike`), its content spell constant (`water_orb`,\n`varrock_teleport`) or its dbrow name. It is resolved against the\nselected spellbook at compile time."
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UseOnTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the spell is cast onto. Omit it for a spell cast on the player\n(teleports, Bones to Bananas, Charge); a spell that aims at something\nneeds exactly one selector that its button accepts: `npc` (combat\nspells), `loc` (orb charging), `item` (enchant, alchemy, Superheat\nItem) or `ground` (Telekinetic Grab). A `loc` or `ground` target may\npin one tile with `tile` and `source`."
+        },
+        "anchor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnchorArg"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional approach anchor, as for `use_on`. Only with a target."
+        },
+        "radius": {
+          "type": "integer",
+          "default": 0,
+          "description": "Maximum interaction distance, as for `use_on`; 0 or omitted means 1\ntile. Only with a target."
+        },
+        "dialogue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DialogueDocument"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Dialogue policy after the cast, as for `use_on`: omission drains chat\nand Scroll/Book pages without answering menus. Only with a target."
+        },
+        "source": {
+          "type": "string",
+          "description": "Content citation for the spell and the script that handles the cast.",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "spell",
+        "source"
+      ],
+      "description": "Cast one spellbook spell, on the player or onto one target."
+    },
+    "step.cast.v1": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "const": "cast"
+        },
+        "version": {
+          "const": 1
+        },
+        "args": {
+          "$ref": "#/$defs/CastArgs"
         },
         "comment": {
           "type": [
@@ -3340,7 +3769,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional loc trigger. With `op`, click that operation; without `op`,\nuse the menu item on the loc. When omitted, the menu must already be open."
+          "description": "Optional loc trigger. With `op`, click that operation; without `op`,\nuse `use_item`, or the menu item, on the loc. When omitted, the menu must already be open."
         },
         "anchor": {
           "anyOf": [
@@ -3367,6 +3796,17 @@
             }
           ],
           "description": "Optional production-menu row, when it differs from the product."
+        },
+        "use_item": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MakeUseItem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional item used on the loc, when it differs from the menu row.\nNeeds `loc` without `op`. When omitted, the menu row item is used."
         },
         "qty": {
           "$ref": "#/$defs/QuantityDocument",
@@ -3396,7 +3836,7 @@
             "string",
             "null"
           ],
-          "description": "Optional loc operation. Omit it to use the menu item on this loc.",
+          "description": "Optional loc operation. Omit it to use `use_item`, or the menu item, on this loc.",
           "default": null
         }
       },
@@ -3415,6 +3855,25 @@
         "source": {
           "type": "string",
           "description": "Source citation for the menu option.",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "obj",
+        "source"
+      ]
+    },
+    "MakeUseItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "obj": {
+          "type": "string",
+          "description": "Symbolic item config name used on the loc to open the production menu."
+        },
+        "source": {
+          "type": "string",
+          "description": "Source citation for the item that opens the menu.",
           "pattern": "\\S"
         }
       },
@@ -4481,7 +4940,7 @@
       },
       "additionalProperties": false
     },
-    "Args": {
+    "Args4": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -4581,7 +5040,7 @@
           "const": 1
         },
         "args": {
-          "$ref": "#/$defs/Args"
+          "$ref": "#/$defs/Args4"
         },
         "comment": {
           "type": [
@@ -4650,7 +5109,7 @@
       },
       "additionalProperties": false
     },
-    "Args2": {
+    "Args5": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -4694,6 +5153,14 @@
           "type": "integer",
           "default": 120000,
           "minimum": 1
+        },
+        "cross": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Named danger zones this step may cross: the resource access check and\nthe walks to the gather area and the resource, with the stage's zones.",
+          "default": []
         }
       },
       "required": [
@@ -4761,7 +5228,7 @@
           "const": 1
         },
         "args": {
-          "$ref": "#/$defs/Args2"
+          "$ref": "#/$defs/Args5"
         },
         "comment": {
           "type": [
@@ -4831,7 +5298,7 @@
       },
       "additionalProperties": false
     },
-    "Args3": {
+    "Args6": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -4910,7 +5377,7 @@
           "const": 1
         },
         "args": {
-          "$ref": "#/$defs/Args3"
+          "$ref": "#/$defs/Args6"
         },
         "comment": {
           "type": [
@@ -5202,7 +5669,138 @@
       },
       "additionalProperties": false
     },
-    "Args4": {
+    "Args7": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lock": {
+          "type": "string",
+          "description": "Lock interface alias in the generated combination-lock facts:\n`tribal_door2` (the Tribal Totem security door) or `combolockdoor`\n(the Fremennik Seer's door). The answer comes from content."
+        },
+        "door": {
+          "type": "string",
+          "description": "Door loc config name whose Open op presents the lock (`combodoor`,\n`viking_seers_door1`)."
+        },
+        "anchor": {
+          "$ref": "#/$defs/AnchorArg2"
+        },
+        "radius": {
+          "type": "integer",
+          "default": 0
+        }
+      },
+      "required": [
+        "lock",
+        "door",
+        "anchor"
+      ]
+    },
+    "AnchorArg2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tile": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "source": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "tile"
+      ]
+    },
+    "step.x:lock:combination.v1": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "const": "x:lock:combination"
+        },
+        "version": {
+          "const": 1
+        },
+        "args": {
+          "$ref": "#/$defs/Args7"
+        },
+        "comment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "advances": {
+          "type": "boolean"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "stop": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "failure_signal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredicateDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skip_if": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "settle": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "hazard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HazardDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "version",
+        "args",
+        "skip_if",
+        "settle",
+        "advances"
+      ],
+      "dependentRequired": {
+        "max_attempts": [
+          "stop"
+        ],
+        "stop": [
+          "max_attempts"
+        ],
+        "failure_signal": [
+          "max_attempts"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "Args8": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5256,7 +5854,7 @@
           "const": 1
         },
         "args": {
-          "$ref": "#/$defs/Args4"
+          "$ref": "#/$defs/Args8"
         },
         "comment": {
           "type": [
@@ -5326,138 +5924,7 @@
       },
       "additionalProperties": false
     },
-    "Args5": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "combination": {
-          "type": "string",
-          "description": "Four-letter word the security door accepts (`KURT` on 289)."
-        },
-        "door": {
-          "type": "string",
-          "description": "Combo-door loc config name (`combodoor`)."
-        },
-        "anchor": {
-          "$ref": "#/$defs/AnchorArg2"
-        },
-        "radius": {
-          "type": "integer",
-          "default": 0
-        }
-      },
-      "required": [
-        "combination",
-        "door",
-        "anchor"
-      ]
-    },
-    "AnchorArg2": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tile": {
-          "type": "array",
-          "items": {
-            "type": "integer"
-          },
-          "minItems": 3,
-          "maxItems": 3
-        },
-        "source": {
-          "type": "string",
-          "default": ""
-        }
-      },
-      "required": [
-        "tile"
-      ]
-    },
-    "step.x:totem:solve_combination.v1": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "kind": {
-          "const": "x:totem:solve_combination"
-        },
-        "version": {
-          "const": 1
-        },
-        "args": {
-          "$ref": "#/$defs/Args5"
-        },
-        "comment": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "advances": {
-          "type": "boolean"
-        },
-        "max_attempts": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 32
-        },
-        "stop": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        },
-        "failure_signal": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PredicateDocument"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "skip_if": {
-          "$ref": "#/$defs/PredicateDocument"
-        },
-        "settle": {
-          "$ref": "#/$defs/PredicateDocument"
-        },
-        "hazard": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/HazardDocument"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "kind",
-        "version",
-        "args",
-        "skip_if",
-        "settle",
-        "advances"
-      ],
-      "dependentRequired": {
-        "max_attempts": [
-          "stop"
-        ],
-        "stop": [
-          "max_attempts"
-        ],
-        "failure_signal": [
-          "max_attempts"
-        ]
-      },
-      "additionalProperties": false
-    },
-    "Args6": {
+    "Args9": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5507,7 +5974,7 @@
           "const": 1
         },
         "args": {
-          "$ref": "#/$defs/Args6"
+          "$ref": "#/$defs/Args9"
         },
         "comment": {
           "type": [

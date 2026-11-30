@@ -1612,9 +1612,10 @@ pub fn reload_quester_path_source(
                     | script::quester::registry::PathSource::Draft
             )
         {
-            return Err(format!(
-                "{quest} is not present in QUESTER_PATH_DIR {}",
-                source.folder.display()
+            return Err(folder_path_missing(
+                quest,
+                &source.folder,
+                loaded.diagnostics(),
             ));
         }
         Ok(path_source.label())
@@ -1623,6 +1624,35 @@ pub fn reload_quester_path_source(
         registry::set_source(previous);
     }
     loaded
+}
+
+/// Explain why a folder Path did not load: its own compile diagnostics when the
+/// registry rejected the file, otherwise a missing file.
+fn folder_path_missing(
+    quest: &str,
+    folder: &std::path::Path,
+    diagnostics: &[script::quester::registry::PathDiagnostic],
+) -> String {
+    use std::fmt::Write as _;
+
+    let mut own = diagnostics.iter().filter(|diagnostic| {
+        diagnostic.file.file_stem().and_then(|stem| stem.to_str()) == Some(quest)
+    });
+    let Some(first) = own.next() else {
+        return format!(
+            "{quest} is not present in QUESTER_PATH_DIR {} ({} other Path diagnostics)",
+            folder.display(),
+            diagnostics.len()
+        );
+    };
+    let mut message = format!(
+        "{quest} in QUESTER_PATH_DIR {} failed to compile: {first}",
+        folder.display()
+    );
+    for diagnostic in own {
+        write!(message, "; {diagnostic}").expect("writing to a String cannot fail");
+    }
+    message
 }
 
 /// The first authored approach in the Path's not-started sequence. Path
@@ -1783,7 +1813,12 @@ fn require_quester_path(value: Option<String>) -> Result<String, String> {
     Ok(quest)
 }
 
-fn quester_path_deadline() -> Result<Duration, String> {
+/// The whole-run deadline of a Quester Path cell, shared by the headed
+/// `quester_path` scenario and the headless live smoke: 45 minutes, or the
+/// `QUESTER_PATH_DEADLINE_S` seconds the runner passes for a long guide. A
+/// run always has a finite bound, so zero, non-numeric, non-UTF-8 and
+/// beyond-one-day values are refused.
+pub fn quester_path_deadline() -> Result<Duration, String> {
     let raw = std::env::var_os("QUESTER_PATH_DEADLINE_S")
         .map(|raw| {
             raw.into_string()
@@ -1795,6 +1830,9 @@ fn quester_path_deadline() -> Result<Duration, String> {
 
 fn quester_path_deadline_from(raw: Option<&str>) -> Result<Duration, String> {
     const DEFAULT_SECONDS: u64 = 45 * 60;
+    // One day: past it the bound no longer stops a stuck run in any useful
+    // time, and a larger number could overflow the clock arithmetic.
+    const MAX_SECONDS: u64 = 24 * 60 * 60;
     let Some(raw) = raw else {
         return Ok(Duration::from_secs(DEFAULT_SECONDS));
     };
@@ -1804,6 +1842,11 @@ fn quester_path_deadline_from(raw: Option<&str>) -> Result<Duration, String> {
     if seconds == 0 {
         return Err("QUESTER_PATH_DEADLINE_S must be greater than zero".into());
     }
+    if seconds > MAX_SECONDS {
+        return Err(format!(
+            "QUESTER_PATH_DEADLINE_S must be at most {MAX_SECONDS} seconds, found {seconds}"
+        ));
+    }
     Ok(Duration::from_secs(seconds))
 }
 
@@ -1812,6 +1855,31 @@ mod tests {
     use super::*;
     use api::selected::{ClientRevision, FactKey};
     use script::quester::path::QuestRequirementDocument;
+
+    #[test]
+    fn folder_path_missing_names_the_quests_own_compile_error() {
+        let mut error = script::quester::compile::CompileError::code("invalid-args");
+        error.step = Some(FactKey::new("light-candle"));
+        let diagnostics = [
+            script::quester::registry::PathDiagnostic {
+                file: std::path::PathBuf::from("/paths/zombiequeen.json"),
+                error,
+            },
+            script::quester::registry::PathDiagnostic {
+                file: std::path::PathBuf::from("/paths/other.json"),
+                error: script::quester::compile::CompileError::code("unknown-zone"),
+            },
+        ];
+        let folder = std::path::Path::new("/paths");
+        let own = folder_path_missing("zombiequeen", folder, &diagnostics);
+        assert!(own.contains("failed to compile"), "{own}");
+        assert!(own.contains("step=light-candle"), "{own}");
+        assert!(own.contains("code=invalid-args"), "{own}");
+        assert!(!own.contains("other.json"), "{own}");
+        let absent = folder_path_missing("legends", folder, &diagnostics);
+        assert!(absent.contains("is not present"), "{absent}");
+        assert!(absent.contains("2 other Path diagnostics"), "{absent}");
+    }
 
     #[test]
     fn quester_fast_settings_parse_tick_and_sustain_controls() {
@@ -2742,5 +2810,38 @@ mod tests {
         );
         assert!(quester_path_deadline_from(Some("0")).is_err());
         assert!(quester_path_deadline_from(Some("soon")).is_err());
+        assert!(quester_path_deadline_from(Some("-5")).is_err());
+        assert!(quester_path_deadline_from(Some("")).is_err());
+        assert_eq!(
+            quester_path_deadline_from(Some("86400")).unwrap(),
+            Duration::from_secs(86_400)
+        );
+        assert!(quester_path_deadline_from(Some("86401"))
+            .unwrap_err()
+            .contains("at most 86400"));
+    }
+
+    /// The one test that touches `QUESTER_PATH_DEADLINE_S`: the live smoke and
+    /// the headed scenario both read it through `quester_path_deadline`.
+    #[test]
+    fn path_deadline_reader_uses_the_environment_value_default_and_refusal() {
+        const NAME: &str = "QUESTER_PATH_DEADLINE_S";
+        std::env::remove_var(NAME);
+        assert_eq!(
+            quester_path_deadline().unwrap(),
+            Duration::from_secs(45 * 60),
+            "unset: the fixed default applies"
+        );
+        std::env::set_var(NAME, "5400");
+        assert_eq!(
+            quester_path_deadline().unwrap(),
+            Duration::from_secs(5400),
+            "set: the runner's value is used"
+        );
+        std::env::set_var(NAME, "forever");
+        assert!(quester_path_deadline().unwrap_err().contains(NAME));
+        std::env::set_var(NAME, "0");
+        assert!(quester_path_deadline().is_err());
+        std::env::remove_var(NAME);
     }
 }

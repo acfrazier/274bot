@@ -569,9 +569,11 @@ fn unavailable_colour_waits_eight_active_seconds_and_hold_does_not_read() {
         ProgressSeat::Reading { since: None, .. }
     ));
     let now = Instant::now();
-    slot.native_runtime
-        .clock
-        .observe(now - Duration::from_secs(7), true);
+    slot.native_runtime.clock.observe(
+        now.checked_sub(Duration::from_secs(7))
+            .expect("fixture clock supports seven seconds of prior time"),
+        true,
+    );
     if let ProgressSeat::Reading { since, .. } = &mut slot.api.as_mut().unwrap().progress {
         *since = Some(Duration::ZERO);
     }
@@ -747,4 +749,25 @@ fn progress_flag_count_is_bounded_to_nine_digits_by_shared_resolver() {
     assert_eq!(row.flags[0].count, None);
     assert_eq!(row.flags[0].truth, Truth::Unknown);
     slot.stop();
+}
+
+#[test]
+fn a_surface_spawns_with_the_world_type_the_host_bound() {
+    for world in [Truth::True, Truth::False, Truth::Unknown] {
+        let mut slot = SlotScript::new();
+        slot.bind_incarnation(401);
+        let factory = Arc::new(crate::surface::test_support::StubSurfaceFactory::new());
+        slot.bind_surface_factory(factory.clone());
+        slot.bind_world_members(world);
+        slot.start_surface(crate::surface::SurfaceStart {
+            card: Arc::new(crate::surface::test_support::StubSurfaceCard),
+            settings_bag: None,
+            game_data: None,
+            named_banks: Arc::default(),
+            loadouts: Arc::default(),
+            wilderness_rules: crate::surface::no_wilderness(),
+        })
+        .unwrap();
+        assert_eq!(factory.spawned_world_members(), vec![world]);
+    }
 }

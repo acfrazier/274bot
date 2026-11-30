@@ -1,7 +1,6 @@
 //! Loc entrances whose content performs a deterministic sequence of door
 //! crossings and teleports. Every live-NPC lookup is universally quantified;
 //! a possible refusal or different landing rejects that state alternative.
-use super::super::rs2_syntax::parse_expr;
 use super::*;
 
 // Bound the full item, NPC, quest-completion, and quest-stage product.
@@ -159,6 +158,8 @@ struct Reads {
     quests: HashSet<String>,
     stage_thresholds: HashMap<String, HashSet<i32>>,
     stage_partitionable: bool,
+    skip_rolls: bool,
+    skip_dialogue_guards: bool,
     seen: HashSet<String>,
     valid: bool,
 }
@@ -255,6 +256,8 @@ impl Reads {
     fn body(&mut self, body: &[Stmt], src: &Sources) {
         for stmt in body {
             match stmt {
+                Stmt::If(..) if self.skip_rolls && obstacles::failure(stmt) => {}
+                Stmt::If(..) if self.skip_dialogue_guards && obstacles::dialogue_guard(stmt) => {}
                 Stmt::If(arms, other) => {
                     for (test, body) in arms {
                         self.expression(test, src);
@@ -947,6 +950,7 @@ struct TrajectoryInputs<'a> {
     proofs: &'a HashSet<String>,
     supported: &'a HashSet<String>,
     selectors: &'a HashMap<String, Vec<Tool>>,
+    dialogue_procs: &'a HashSet<String>,
     handler: &'a Block,
     id: i32,
     placement: &'a Placement,
@@ -970,6 +974,7 @@ fn trajectory(input: TrajectoryInputs<'_>) -> Option<Trajectory> {
         proofs,
         supported,
         selectors,
+        dialogue_procs,
         handler,
         id,
         placement,
@@ -1009,6 +1014,7 @@ fn trajectory(input: TrajectoryInputs<'_>) -> Option<Trajectory> {
             facts: loc_facts,
             proofs,
             selectors,
+            dialogue_procs,
             tool: None,
             here: stand,
             loc_id: id,
@@ -1018,6 +1024,8 @@ fn trajectory(input: TrajectoryInputs<'_>) -> Option<Trajectory> {
             ticks: 1,
             gate_read: false,
             entry_modal_closed: true,
+            dialogue_close_pending: false,
+            dialogue_close_allowed: false,
             entrance: Some(Inputs {
                 facts,
                 positions,
@@ -1035,8 +1043,10 @@ fn trajectory(input: TrajectoryInputs<'_>) -> Option<Trajectory> {
             value_query: false,
             timer: None,
             obstacle,
+            steps: Vec::new(),
         };
         if motion.run(&handler.body, &mut Env::new()) == End::Refused
+            || motion.dialogue_close_pending
             || !motion.moved
             || motion.here == stand
         {
@@ -1060,137 +1070,240 @@ fn trajectory(input: TrajectoryInputs<'_>) -> Option<Trajectory> {
     normalize(&mut result.needs).then_some(result)
 }
 
-// east_gate.rs2:4-47. Only the two Guidor gate placements use this proof.
-fn guidor_gate_side(id: i32, placement: &Placement) -> bool {
-    placement.shape == 0
-        && placement.angle == 0
-        && placement.level == 0
-        && placement.x == 3264
-        && matches!((id, placement.z), (2050, 3405) | (2051, 3406))
+fn stage_proves_gate(
+    src: &Sources,
+    stages: &[StagePartition],
+    gate: &api::selected::QuestGate,
+) -> bool {
+    use api::selected::QuestGate;
+    stages.iter().any(|stage| {
+        let Some(signal) = stage.varp.strip_prefix('%') else {
+            return false;
+        };
+        let Some((quest, complete)) = src.quest_complete.get(signal) else {
+            return false;
+        };
+        match gate {
+            QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => {
+                window.quest == *quest
+                    && window.signal.0.as_ref() == signal
+                    && window.values.test(&stage.values) == api::selected::Truth::True
+            }
+            QuestGate::Complete(required) => {
+                required == quest
+                    && stage.values.min == Some(*complete)
+                    && stage.values.max == Some(*complete)
+                    && src.quest_stage.get(signal).is_some_and(|facts| {
+                        facts.colour_authoritative
+                            && authoritative_stage_domain(*facts, *complete)
+                                .is_some_and(|(_, max)| max == *complete)
+                    })
+            }
+        }
+    })
 }
 
-fn guidor_gate_paths(handler: &Block, supported: &HashSet<String>) -> Option<[Block; 2]> {
-    let [members, Stmt::If(sides, None), direct, open] = handler.body.as_slice() else {
-        return None;
-    };
-    let [(axis, west)] = sides.as_slice() else {
-        return None;
-    };
-    let [members_again, Stmt::If(searches, None)] = west.as_slice() else {
-        return None;
-    };
-    let [(search, searched)] = searches.as_slice() else {
-        return None;
-    };
-    let [halt, close_halt, notice, delay, ethenea, honey, broline, pass, close_pass, motion @ ..] =
-        searched.as_slice()
-    else {
-        return None;
-    };
+fn stage_proves_axis_gate(
+    src: &Sources,
+    stages: &[StagePartition],
+    axis: usize,
+    gate: &api::selected::QuestGate,
+) -> bool {
+    stages
+        .get(axis)
+        .is_some_and(|stage| stage_proves_gate(src, std::slice::from_ref(stage), gate))
+}
 
-    let condition =
-        |expr: &Expr, text| lex(text).and_then(|tokens| parse_expr(&tokens)).as_ref() == Some(expr);
-    let message = |stmt: &Stmt, command: &str| {
-        matches!(stmt, Stmt::Call(name, args) if name == command
-            && matches!(args.as_slice(), [Expr::Str(calls)] if calls.is_empty()))
-    };
-    let closed = |stmt: &Stmt| matches!(stmt, Stmt::Call(name, args) if name == "if_close" && args.is_empty());
-    let delays = |stmt: &Stmt| {
-        matches!(stmt, Stmt::Call(name, args) if name == "p_delay"
-            && matches!(args.as_slice(), [Expr::Num(ticks)] if *ticks >= 0))
-    };
-    if !supported.contains("check_axis")
-        || !condition(axis, "~check_axis(coord, loc_coord, loc_angle) = false")
-        || members_again != members
-        || !matches!(open, Stmt::Jump(label, args) if label == "open_varrockgate" && args.is_empty())
-        || motion.last() != Some(open)
-        || !condition(
-            search,
-            concat!(
-                "%biohazard >= ^biohazard_given_distillator & ",
-                "%biohazard < ^biohazard_found_secret & npc_find(coord, bioguard1, 2, 0) = true"
-            ),
-        )
-        || !message(halt, "~chatnpc")
-        || !message(notice, "mes")
-        || !message(pass, "~chatnpc")
-        || !delays(delay)
-        || !closed(close_halt)
-        || !closed(close_pass)
+fn adjacent_stage_trajectory(
+    src: &Sources,
+    left_stages: &[StagePartition],
+    left: &Trajectory,
+    right_stages: &[StagePartition],
+    right: &Trajectory,
+    axis: usize,
+) -> Option<Trajectory> {
+    if left_stages.len() != right_stages.len()
+        || left_stages
+            .iter()
+            .zip(right_stages)
+            .enumerate()
+            .any(|(index, (left, right))| {
+                left.varp != right.varp || index != axis && left.values != right.values
+            })
+        || left_stages[axis].values.max?.checked_add(1) != right_stages[axis].values.min
+        || left.to != right.to
+        || left.needs.varps != right.needs.varps
+        || left.needs.skills != right.needs.skills
+        || left.needs.items != right.needs.items
+        || left.needs.worn != right.needs.worn
+        || left.needs.members != right.needs.members
+        || !left
+            .needs
+            .quests
+            .iter()
+            .any(|gate| stage_proves_axis_gate(src, left_stages, axis, gate))
+        || !right
+            .needs
+            .quests
+            .iter()
+            .any(|gate| stage_proves_axis_gate(src, right_stages, axis, gate))
+        || !left
+            .needs
+            .quests
+            .iter()
+            .filter(|gate| !stage_proves_axis_gate(src, left_stages, axis, gate))
+            .eq(right
+                .needs
+                .quests
+                .iter()
+                .filter(|gate| !stage_proves_axis_gate(src, right_stages, axis, gate)))
     {
         return None;
     }
-
-    // The executor handles the two chat pauses. Price all three vial delays,
-    // but do not turn vial presence into a route requirement. Nothing else
-    // can be deleted on this path.
-    let mut search_body = vec![members.clone(), delay.clone()];
-    for (stmt, vial) in [
-        (ethenea, "ethenea"),
-        (honey, "liquid_honey"),
-        (broline, "sulphuric_broline"),
-    ] {
-        let Stmt::If(arms, None) = stmt else {
-            return None;
-        };
-        let [(Expr::Cmp(CmpOp::Gt, total, zero), body)] = arms.as_slice() else {
-            return None;
-        };
-        let [notice, Stmt::Call(del, args), delay] = body.as_slice() else {
-            return None;
-        };
-        let item = |args: &[Expr]| matches!(args, [Expr::Word(inv), Expr::Word(obj)] if inv == "inv" && obj == vial);
-        if **zero != Expr::Num(0)
-            || !matches!(total.as_ref(), Expr::Call(name, args) if name == "inv_total" && item(args))
-            || !message(notice, "mes")
-            || !delays(delay)
-            || del != "inv_del"
-            || !matches!(args.split_last(), Some((Expr::Num(1), held)) if item(held))
-        {
-            return None;
-        }
-        search_body.push(delay.clone());
-    }
-    search_body.extend_from_slice(motion);
-    Some([
-        Block {
-            body: vec![members.clone(), direct.clone(), open.clone()],
-            params: Vec::new(),
-            reads_members: true,
-        },
-        Block {
-            body: search_body,
-            params: Vec::new(),
-            reads_members: true,
-        },
-    ])
-}
-
-fn guidor_gate_trajectory(
-    input: TrajectoryInputs<'_>,
-    [direct, searched]: &[Block; 2],
-    landing: WorldTile,
-) -> Option<Trajectory> {
-    let input = TrajectoryInputs {
-        npc: &[],
-        scenery: &[],
-        above: &[],
-        ..input
-    };
-    let mut direct = trajectory(TrajectoryInputs {
-        handler: direct,
-        ..input
-    })?;
-    let searched = trajectory(TrajectoryInputs {
-        handler: searched,
-        ..input
-    })?;
-    if direct.to != landing || searched.to != landing {
+    let mut quests = Vec::with_capacity(left.needs.quests.len());
+    quests.extend(
+        left.needs
+            .quests
+            .iter()
+            .filter(|gate| !stage_proves_axis_gate(src, left_stages, axis, gate))
+            .cloned(),
+    );
+    let stage = &left_stages[axis];
+    let signal = stage.varp.strip_prefix('%')?;
+    let (quest, _) = src.quest_complete.get(signal)?;
+    if src.quest_signals.get(signal) != Some(quest) {
         return None;
     }
-    direct.needs.merge(searched.needs);
-    direct.ticks = direct.ticks.max(searched.ticks);
-    direct.needs.members.then_some(direct)
+    let mut values = stage.values;
+    values.max = right_stages[axis].values.max;
+    quests.push(api::selected::QuestGate::Window(
+        api::selected::StageWindow {
+            quest: quest.clone(),
+            signal: api::selected::FactKey::new(signal),
+            values,
+        },
+    ));
+    let mut needs = Needs {
+        varps: left.needs.varps.clone(),
+        skills: left.needs.skills.clone(),
+        items: left.needs.items.clone(),
+        worn: left.needs.worn.clone(),
+        quests,
+        forbidden_held: left.needs.forbidden_held.clone(),
+        forbidden_worn: left.needs.forbidden_worn.clone(),
+        members: left.needs.members,
+    };
+    for (ids, other) in [
+        (&mut needs.forbidden_held, &right.needs.forbidden_held),
+        (&mut needs.forbidden_worn, &right.needs.forbidden_worn),
+    ] {
+        ids.extend_from_slice(other);
+        ids.sort_unstable();
+        ids.dedup();
+    }
+    Some(Trajectory {
+        to: left.to,
+        ticks: left.ticks.max(right.ticks),
+        needs,
+    })
+}
+
+/// A stage split does not make an ungated path depend on the stage.
+fn passes_entrance_admission_filter(
+    needs: &Needs,
+    obstacle: bool,
+    paired_gate: bool,
+    stage_partitioned: bool,
+) -> bool {
+    obstacle
+        || paired_gate
+        || stage_partitioned
+        || !needs.quests.is_empty()
+        || !needs.forbidden_held.is_empty()
+        || !needs.forbidden_worn.is_empty()
+        || !needs.items.is_empty()
+        || !needs.worn.is_empty()
+}
+
+/// Add sufficient windows without replacing the exact stage paths. Each
+/// union spans consecutive partitions on one signal and preserves every
+/// non-stage requirement; work shares the existing bounded alternative cap.
+fn stage_unions(
+    src: &Sources,
+    variants: &[Vec<StagePartition>],
+    paths: &[Option<Trajectory>],
+) -> Vec<Trajectory> {
+    let mut unions = Vec::new();
+    let Some(first) = variants.first() else {
+        return unions;
+    };
+    let mut order: Vec<_> = (0..variants.len()).collect();
+    let mut attempts = 0;
+    for axis in 0..first.len() {
+        if variants
+            .iter()
+            .all(|stages| stages[axis].values == first[axis].values)
+        {
+            continue;
+        }
+        order.sort_unstable_by(|&left, &right| {
+            variants[left]
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| *index != axis)
+                .map(|(_, stage)| (&stage.varp, stage.values.min, stage.values.max))
+                .cmp(
+                    variants[right]
+                        .iter()
+                        .enumerate()
+                        .filter(|(index, _)| *index != axis)
+                        .map(|(_, stage)| (&stage.varp, stage.values.min, stage.values.max)),
+                )
+                .then_with(|| {
+                    let left = &variants[left][axis];
+                    let right = &variants[right][axis];
+                    (&left.varp, left.values.min, left.values.max).cmp(&(
+                        &right.varp,
+                        right.values.min,
+                        right.values.max,
+                    ))
+                })
+        });
+        for (offset, &start) in order.iter().enumerate() {
+            let Some(first_path) = paths.get(start).and_then(Option::as_ref) else {
+                continue;
+            };
+            let mut stages: Option<Vec<StagePartition>> = None;
+            let mut previous = None;
+            for &next in &order[offset + 1..] {
+                if attempts == MAX_ALTERNATIVES {
+                    return unions;
+                }
+                attempts += 1;
+                let Some(next_path) = paths.get(next).and_then(Option::as_ref) else {
+                    break;
+                };
+                let current = previous.map_or(first_path, |index| &unions[index]);
+                let current_stages = stages.as_deref().unwrap_or(&variants[start]);
+                let Some(union) = adjacent_stage_trajectory(
+                    src,
+                    current_stages,
+                    current,
+                    &variants[next],
+                    next_path,
+                    axis,
+                ) else {
+                    break;
+                };
+                stages.get_or_insert_with(|| variants[start].clone())[axis]
+                    .values
+                    .max = variants[next][axis].values.max;
+                previous = Some(unions.len());
+                unions.push(union);
+            }
+        }
+    }
+    unions
 }
 
 pub(super) fn edges(input: EntranceInputs<'_>) {
@@ -1210,6 +1323,7 @@ pub(super) fn edges(input: EntranceInputs<'_>) {
         proofs,
         supported,
         selectors,
+        dialogue_procs,
     } = input;
     let first_new_edge = graph.edges.len();
     let covered: HashSet<_> = graph
@@ -1270,10 +1384,6 @@ pub(super) fn edges(input: EntranceInputs<'_>) {
             if covered.contains(&(id, option)) && obstacle != Some(obstacles::Class::Ladder) {
                 continue;
             }
-            let guidor_paths =
-                (handler_name == "_varrock_gate" && option == 1 && matches!(id, 2050 | 2051))
-                    .then(|| guidor_gate_paths(handler, supported))
-                    .flatten();
             let calls = reachable_calls(handler, src);
             if !calls.iter().any(|call| {
                 matches!(
@@ -1292,6 +1402,11 @@ pub(super) fn edges(input: EntranceInputs<'_>) {
             }
             let mut reads = Reads {
                 stage_partitionable: true,
+                skip_rolls: matches!(
+                    obstacle,
+                    Some(obstacles::Class::Rocks | obstacles::Class::Log)
+                ),
+                skip_dialogue_guards: obstacle == Some(obstacles::Class::Gate),
                 valid: true,
                 ..Reads::default()
             };
@@ -1451,6 +1566,7 @@ pub(super) fn edges(input: EntranceInputs<'_>) {
                         proofs,
                         supported,
                         selectors,
+                        dialogue_procs,
                         handler,
                         id,
                         placement,
@@ -1465,14 +1581,12 @@ pub(super) fn edges(input: EntranceInputs<'_>) {
                         above_mask: 0,
                     };
                     let mut admit = |result: Trajectory| {
-                        if obstacle.is_none()
-                            && !paired_gate
-                            && result.needs.quests.is_empty()
-                            && result.needs.forbidden_held.is_empty()
-                            && result.needs.forbidden_worn.is_empty()
-                            && result.needs.items.is_empty()
-                            && result.needs.worn.is_empty()
-                        {
+                        if !passes_entrance_admission_filter(
+                            &result.needs,
+                            obstacle.is_some(),
+                            paired_gate,
+                            stage_variants.is_some(),
+                        ) {
                             return;
                         }
                         if !collision.standable(result.to) {
@@ -1499,22 +1613,6 @@ pub(super) fn edges(input: EntranceInputs<'_>) {
                             audit.record_member_path(graph.edges.last().expect("admitted edge"));
                         }
                     };
-                    if let Some(paths) = guidor_paths
-                        .as_ref()
-                        .filter(|_| guidor_gate_side(id, placement) && stand.x < at.x)
-                    {
-                        // The search takes both leaves' users via the south
-                        // stand. Only the south leaf lands at the same tile
-                        // in both branches (east_gate.rs2:34-47).
-                        if id == 2050 {
-                            if let Some(result) =
-                                guidor_gate_trajectory(trajectory_inputs, paths, at)
-                            {
-                                admit(result);
-                            }
-                        }
-                        continue;
-                    }
                     for mask in 0..(1usize << reads.items.len()) {
                         let absent: Vec<_> = reads
                             .items
@@ -1529,13 +1627,18 @@ pub(super) fn edges(input: EntranceInputs<'_>) {
                             ..trajectory_inputs
                         };
                         if let Some(variants) = &stage_variants {
-                            for stage_ranges in variants {
-                                if let Some(result) = trajectory(TrajectoryInputs {
-                                    stage_ranges: Some(stage_ranges),
-                                    ..trajectory_inputs
-                                }) {
-                                    admit(result);
-                                }
+                            let paths: Vec<_> = variants
+                                .iter()
+                                .map(|stage_ranges| {
+                                    trajectory(TrajectoryInputs {
+                                        stage_ranges: Some(stage_ranges),
+                                        ..trajectory_inputs
+                                    })
+                                })
+                                .collect();
+                            let unions = stage_unions(src, variants, &paths);
+                            for result in paths.into_iter().flatten().chain(unions) {
+                                admit(result);
                             }
                         } else {
                             for above_mask in 0..(1usize << above.len()) {
@@ -1780,6 +1883,7 @@ mod stage_window_tests {
         let above_queries: [String; 0] = [];
         let proofs = HashSet::new();
         let selectors = HashMap::new();
+        let dialogue_procs = HashSet::new();
         let at = WorldTile {
             x: 0,
             z: 0,
@@ -1799,6 +1903,7 @@ mod stage_window_tests {
             facts: &loc_facts,
             proofs: &proofs,
             selectors: &selectors,
+            dialogue_procs: &dialogue_procs,
             tool: None,
             here: at,
             loc_id: 900,
@@ -1808,6 +1913,8 @@ mod stage_window_tests {
             ticks: 1,
             gate_read: false,
             entry_modal_closed: true,
+            dialogue_close_pending: false,
+            dialogue_close_allowed: false,
             entrance: Some(Inputs {
                 facts: &facts,
                 positions: &positions,
@@ -1825,6 +1932,7 @@ mod stage_window_tests {
             value_query: false,
             timer: None,
             obstacle: None,
+            steps: Vec::new(),
         };
         let lhs = Expr::Word("%heroquest".to_owned());
         let rhs = Expr::Word("^hero_complete".to_owned());
@@ -1849,6 +1957,228 @@ mod stage_window_tests {
             assert_eq!(window.signal.0.as_ref(), "heroquest");
             assert_eq!(window.values.min, Some(15));
             assert_eq!(window.values.max, Some(i32::MAX));
+        }
+    }
+
+    fn stage_source(
+        colour_authoritative: bool,
+        stage_domain: Option<api::selected::InclusiveRange>,
+    ) -> Sources {
+        Sources {
+            oplocs: std::array::from_fn(|_| HashMap::new()),
+            oplocu: HashMap::new(),
+            quest_complete: HashMap::from([(
+                "heroquest".to_owned(),
+                (api::selected::FactKey::new("hero"), 15),
+            )]),
+            quest_stage: HashMap::from([(
+                "heroquest".to_owned(),
+                QuestStageFacts {
+                    colour_authoritative,
+                    stage_domain,
+                    transmission: api::game_data::Transmission::NotTransmitted,
+                },
+            )]),
+            quest_signals: HashMap::from([(
+                "heroquest".to_owned(),
+                api::selected::FactKey::new("hero"),
+            )]),
+            quest_exact: HashSet::new(),
+            labels: HashMap::new(),
+            timers: HashMap::new(),
+            procs: HashMap::new(),
+            non_moving: std::cell::RefCell::new(HashMap::new()),
+            constants: HashMap::from([("hero_complete".to_owned(), 15)]),
+            varps: HashMap::from([("heroquest".to_owned(), 188)]),
+            objs: HashMap::new(),
+            ids: HashMap::new(),
+            worn_slots: HashMap::new(),
+        }
+    }
+
+    fn stage_partition_values(min: i32, max: i32) -> Vec<StagePartition> {
+        vec![StagePartition {
+            varp: "%heroquest".to_owned(),
+            values: range(min, max),
+        }]
+    }
+
+    fn stage_path(stages: &[StagePartition], forbidden: &[i32], ticks: i32) -> Trajectory {
+        Trajectory {
+            to: WorldTile {
+                x: 1,
+                z: 0,
+                level: 0,
+            },
+            ticks,
+            needs: Needs {
+                quests: vec![quest_gate(
+                    &api::selected::FactKey::new("hero"),
+                    "heroquest",
+                    stages[0].values,
+                    15,
+                    15,
+                    true,
+                )],
+                forbidden_held: forbidden.to_vec(),
+                ..Needs::default()
+            },
+        }
+    }
+
+    #[test]
+    fn adjacent_stage_unions_keep_guards_prices_and_exact_paths() {
+        let src = stage_source(true, Some(range(0, 15)));
+        let variants = vec![
+            stage_partition_values(10, 13),
+            stage_partition_values(14, 14),
+            stage_partition_values(15, 15),
+        ];
+        let mut searched = stage_path(&variants[0], &[415], 6);
+        searched.needs.forbidden_worn.push(99);
+        let paths = vec![
+            Some(searched),
+            Some(stage_path(&variants[1], &[], 2)),
+            Some(stage_path(&variants[2], &[], 2)),
+        ];
+        let unions = stage_unions(&src, &variants, &paths);
+        assert_eq!(unions.len(), 3);
+        let full = unions
+            .iter()
+            .find(|path| {
+                matches!(
+                    path.needs.quests.as_slice(),
+                    [api::selected::QuestGate::Window(window)] if window.values == range(10, 15)
+                )
+            })
+            .expect("contiguous range includes completion");
+        assert_eq!(full.needs.forbidden_held, [415]);
+        assert_eq!(full.needs.forbidden_worn, [99]);
+        assert_eq!(full.ticks, 6);
+        let direct = unions
+            .iter()
+            .find(|path| {
+                matches!(
+                    path.needs.quests.as_slice(),
+                    [api::selected::QuestGate::Window(window)] if window.values == range(14, 15)
+                )
+            })
+            .expect("direct suffix remains unrestricted");
+        assert!(direct.needs.forbidden_held.is_empty());
+        assert!(direct.needs.forbidden_worn.is_empty());
+        assert_eq!(direct.ticks, 2);
+        assert!(paths[1].as_ref().unwrap().needs.forbidden_held.is_empty());
+        assert!(matches!(
+            paths[2].as_ref().unwrap().needs.quests.as_slice(),
+            [api::selected::QuestGate::Complete(_)]
+        ));
+    }
+
+    #[test]
+    fn stage_unions_refuse_holes_changed_landings_and_other_requirements() {
+        let src = stage_source(true, Some(range(0, 15)));
+        let gap = vec![
+            stage_partition_values(10, 13),
+            stage_partition_values(15, 15),
+        ];
+        let paths = vec![
+            Some(stage_path(&gap[0], &[], 2)),
+            Some(stage_path(&gap[1], &[], 2)),
+        ];
+        assert!(stage_unions(&src, &gap, &paths).is_empty());
+
+        let variants = vec![
+            stage_partition_values(10, 13),
+            stage_partition_values(14, 14),
+            stage_partition_values(15, 15),
+        ];
+        let paths = vec![
+            Some(stage_path(&variants[0], &[], 2)),
+            None,
+            Some(stage_path(&variants[2], &[], 2)),
+        ];
+        assert!(stage_unions(&src, &variants, &paths).is_empty());
+
+        let variants = vec![
+            stage_partition_values(10, 13),
+            stage_partition_values(14, 15),
+        ];
+        let mut paths = vec![
+            Some(stage_path(&variants[0], &[], 2)),
+            Some(stage_path(&variants[1], &[], 2)),
+        ];
+        paths[1].as_mut().unwrap().to.x = 2;
+        assert!(stage_unions(&src, &variants, &paths).is_empty());
+        let right = paths[1].as_mut().unwrap();
+        right.to.x = 1;
+        right.needs.items.push((7, 1));
+        assert!(stage_unions(&src, &variants, &paths).is_empty());
+        let right = paths[1].as_mut().unwrap();
+        right.needs.items.clear();
+        right.needs.quests.push(api::selected::QuestGate::Complete(
+            api::selected::FactKey::new("foreign"),
+        ));
+        assert!(stage_unions(&src, &variants, &paths).is_empty());
+    }
+
+    #[test]
+    fn stage_independent_paths_stay_ungated_and_need_no_union() {
+        let src = stage_source(true, Some(range(0, 15)));
+        let variants = vec![stage_partition_values(0, 3), stage_partition_values(4, 10)];
+        let ungated_path = || Trajectory {
+            to: WorldTile {
+                x: 1,
+                z: 0,
+                level: 0,
+            },
+            ticks: 2,
+            needs: Needs::default(),
+        };
+        let paths = vec![Some(ungated_path()), Some(ungated_path())];
+        assert!(stage_unions(&src, &variants, &paths).is_empty());
+        assert!(paths
+            .iter()
+            .flatten()
+            .all(|path| path.needs.quests.is_empty()));
+        assert!(paths
+            .iter()
+            .flatten()
+            .all(|path| { passes_entrance_admission_filter(&path.needs, false, false, true) }));
+        assert!(!passes_entrance_admission_filter(
+            &paths[0].as_ref().unwrap().needs,
+            false,
+            false,
+            false,
+        ));
+    }
+
+    #[test]
+    fn stage_union_requires_the_merged_gate_on_both_paths() {
+        let src = stage_source(true, Some(range(0, 15)));
+        let variants = vec![stage_partition_values(0, 3), stage_partition_values(4, 10)];
+        let ungated_path = || Trajectory {
+            to: WorldTile {
+                x: 1,
+                z: 0,
+                level: 0,
+            },
+            ticks: 2,
+            needs: Needs::default(),
+        };
+        for (left_gated, right_gated) in [(true, false), (false, true)] {
+            let paths = vec![
+                Some(if left_gated {
+                    stage_path(&variants[0], &[], 2)
+                } else {
+                    ungated_path()
+                }),
+                Some(if right_gated {
+                    stage_path(&variants[1], &[], 2)
+                } else {
+                    ungated_path()
+                }),
+            ];
+            assert!(stage_unions(&src, &variants, &paths).is_empty());
         }
     }
 }

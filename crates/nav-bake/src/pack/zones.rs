@@ -2,13 +2,18 @@ use nav_planner::pack::{PackError, MAX_PACKED_INDEX};
 use nav_planner::zones::{Zone, ZoneClass, ZoneKind, ZoneTable, NO_SHAPE};
 pub(super) fn wire_size(table: Option<&ZoneTable>) -> Result<usize, PackError> {
     let Some(table) = table else {
-        return Ok(20);
+        return Ok(24);
     };
 
     packed_count(table.kinds().len(), u16::MAX as usize, "zone kind")?;
     packed_count(table.zones().len(), MAX_PACKED_INDEX, "zone")?;
     packed_count(table.groups().len(), MAX_PACKED_INDEX, "zone group")?;
     packed_count(table.carves().len(), u32::MAX as usize, "zone carve")?;
+    packed_count(
+        table.threat_envelopes().len(),
+        table.zones().len().min(MAX_PACKED_INDEX),
+        "zone threat envelope",
+    )?;
     packed_count(table.shapes().len(), MAX_PACKED_INDEX, "zone shape")?;
     if table.shapes().len() > table.zones().len() {
         return Err(PackError::BadLength(
@@ -16,7 +21,7 @@ pub(super) fn wire_size(table: Option<&ZoneTable>) -> Result<usize, PackError> {
         ));
     }
 
-    let mut bytes = 20usize;
+    let mut bytes = 24usize;
     for kind in table.kinds() {
         bytes = add_size(bytes, 7, "zone kind fields")?;
         bytes = add_size(bytes, string_size(&kind.id, "zone kind id")?, "zone kind")?;
@@ -142,13 +147,73 @@ pub(super) fn wire_size(table: Option<&ZoneTable>) -> Result<usize, PackError> {
             .ok_or_else(|| PackError::BadLength("zone shape size overflows".into()))?,
         "zone shapes",
     )?;
+    let mut previous_threat_zone = None;
+    for envelope in table.threat_envelopes() {
+        if previous_threat_zone.is_some_and(|zone| zone >= envelope.zone) {
+            return Err(PackError::BadLength(
+                "threat envelope keys are duplicated or unsorted".into(),
+            ));
+        }
+        previous_threat_zone = Some(envelope.zone);
+        let zone = table
+            .zones()
+            .get(usize::from(envelope.zone))
+            .ok_or_else(|| {
+                PackError::BadLength("threat envelope zone key is out of range".into())
+            })?;
+        let kind = table
+            .kinds()
+            .get(usize::from(zone.kind))
+            .ok_or_else(|| PackError::BadLength("threat envelope kind is out of range".into()))?;
+        if kind.npc_id < 0 {
+            return Err(PackError::BadLength(
+                "threat envelope belongs to a hazard".into(),
+            ));
+        }
+        let (expected_words, tail_bits) = threat_word_count(
+            envelope.min_x,
+            envelope.min_z,
+            envelope.max_x,
+            envelope.max_z,
+        )
+        .ok_or_else(|| PackError::BadLength("threat envelope bounds are invalid".into()))?;
+        if envelope.words.len() != expected_words {
+            return Err(PackError::BadLength(
+                "threat envelope word count is invalid".into(),
+            ));
+        }
+        if tail_bits != 0 {
+            let valid_bits = (1u64 << tail_bits) - 1;
+            if envelope
+                .words
+                .last()
+                .is_some_and(|word| word & !valid_bits != 0)
+            {
+                return Err(PackError::BadLength(
+                    "threat envelope has nonzero tail padding bits".into(),
+                ));
+            }
+        }
+        packed_count(
+            envelope.words.len(),
+            u32::MAX as usize,
+            "threat envelope word",
+        )?;
+        let word_bytes = envelope
+            .words
+            .len()
+            .checked_mul(8)
+            .ok_or_else(|| PackError::BadLength("threat envelope size overflows".into()))?;
+        bytes = add_size(bytes, 22, "threat envelope fields")?;
+        bytes = add_size(bytes, word_bytes, "threat envelope words")?;
+    }
     Ok(bytes)
 }
 
 pub(super) fn write_table(out: &mut Vec<u8>, table: Option<&ZoneTable>) -> Result<(), PackError> {
     // `encode` preflights the complete table with `wire_size` before writing.
     let Some(table) = table else {
-        for _ in 0..5 {
+        for _ in 0..6 {
             out.extend_from_slice(&0u32.to_le_bytes());
         }
         return Ok(());
@@ -245,6 +310,27 @@ pub(super) fn write_table(out: &mut Vec<u8>, table: Option<&ZoneTable>) -> Resul
             .ok_or_else(|| PackError::BadLength("zone shape index is out of range".into()))?;
         out.extend_from_slice(&bits.to_le_bytes());
     }
+    out.extend_from_slice(
+        &to_u32(table.threat_envelopes().len(), "zone threat envelope count")?.to_le_bytes(),
+    );
+    for envelope in table.threat_envelopes() {
+        out.extend_from_slice(&envelope.zone.to_le_bytes());
+        for value in [
+            envelope.min_x,
+            envelope.min_z,
+            envelope.max_x,
+            envelope.max_z,
+        ] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(
+            &to_u32(envelope.words.len(), "threat envelope word count")?.to_le_bytes(),
+        );
+        for word in envelope.words.iter() {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+    }
+
     Ok(())
 }
 fn packed_count(value: usize, max: usize, what: &str) -> Result<u32, PackError> {
@@ -266,6 +352,19 @@ fn string_size(value: &str, what: &str) -> Result<usize, PackError> {
     u32::try_from(value.len())
         .map_err(|_| PackError::BadLength(format!("{what} length exceeds u32")))?;
     add_size(4, value.len(), what)
+}
+
+fn threat_word_count(min_x: i32, min_z: i32, max_x: i32, max_z: i32) -> Option<(usize, u32)> {
+    if min_x > max_x || min_z > max_z {
+        return None;
+    }
+    let width = u128::try_from(i64::from(max_x) - i64::from(min_x) + 1).ok()?;
+    let height = u128::try_from(i64::from(max_z) - i64::from(min_z) + 1).ok()?;
+    let cells = width.checked_mul(height)?;
+    Some((
+        usize::try_from(cells.div_ceil(64)).ok()?,
+        u32::try_from(cells % 64).ok()?,
+    ))
 }
 
 fn expected_cap(kind: &ZoneKind, class: ZoneClass) -> Result<u16, PackError> {

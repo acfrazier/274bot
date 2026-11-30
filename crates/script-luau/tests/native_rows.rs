@@ -37,29 +37,29 @@ const JS_SEAT_WITNESSES: &[SeatWitness] = &[
     SeatWitness {
         row: "Bank",
         member: "NativeApi.bankNearestReachable",
-        // crates/script-js/src/runtime/bindings.rs:1243
-        line: 1243,
+        // crates/script-js/src/runtime/bindings.rs:1266
+        line: 1266,
         call: "const out = await runMachine('bank_select', {",
     },
     SeatWitness {
         row: "Gather",
         member: "NativeApi.gather.run",
-        // crates/script-js/src/runtime/bindings.rs:1185
-        line: 1185,
+        // crates/script-js/src/runtime/bindings.rs:1208
+        line: 1208,
         call: "return runMachine('gather', settings == null ? {} : settings, {});",
     },
     SeatWitness {
         row: "Combat",
         member: "NativeApi.combat.fight",
-        // crates/script-js/src/runtime/bindings.rs:1197
-        line: 1197,
+        // crates/script-js/src/runtime/bindings.rs:1220
+        line: 1220,
         call: "return runMachine('combat', request, {});",
     },
     SeatWitness {
         row: "QuestProgress",
         member: "NativeApi.questProgress",
-        // crates/script-js/src/runtime/bindings.rs:1213
-        line: 1213,
+        // crates/script-js/src/runtime/bindings.rs:1236
+        line: 1236,
         call: "return runMachine('quest-progress', { quest: input.quest }, {});",
     },
 ];
@@ -1108,7 +1108,7 @@ fn seat_citation_refuses_a_duplicate_citation_with_a_distinct_member() {
     witnesses[2].call = witnesses[1].call;
     assert_refused(
         check_with_seat_witnesses(&Sources::read(), ROWS, &witnesses),
-        "duplicate JavaScript seat witness citation: crates/script-js/src/runtime/bindings.rs:1185",
+        "duplicate JavaScript seat witness citation: crates/script-js/src/runtime/bindings.rs:1208",
     );
 }
 

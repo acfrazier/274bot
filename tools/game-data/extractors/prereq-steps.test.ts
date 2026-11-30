@@ -3,8 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { captureProgressWriterDomains, extractQuestIdentityFacts } from './quests.ts';
-import { assertPrereqStepFacts, extractPrereqStepsFacts, loadPrereqCrossingProjection, PREREQ_STEPS_SCHEMA } from './prereq-steps.ts';
+import { assertPrereqJournalPins, assertPrereqStepFacts, deriveStageJournals, extractPrereqStepsFacts, loadPrereqCrossingProjection, PREREQ_STEPS_SCHEMA } from './prereq-steps.ts';
 import { revisions } from '../generate.ts';
+import { parseBody } from './gathering-rs2.ts';
+import { boundedJournalRange } from './prereq-journal-proof.ts';
 import { postCompletionProgressWriters, questCompletionPrerequisites } from './prereq-preservation.ts';
 import { parseRs2Blocks } from './gathering-content.ts';
 
@@ -14,7 +16,19 @@ assert.deepEqual(extractPrereqStepsFacts(274), { rows: [], journals: [] });
 const content = revisions.find((spec) => spec.revision === 289)!.content;
 const facts = extractPrereqStepsFacts(289);
 const quests = extractQuestIdentityFacts(content, 289);
-assertPrereqStepFacts(facts);
+assertPrereqStepFacts(content, facts, quests.rows);
+
+// The Grand Tree journal row is derived from its journal script, so the Tree Gnome gate's stage windows (80 cannot
+// leave, 90 cannot enter) can be proved from the page. Stage 80 and stage 90 each get their own exact rule.
+const derived = deriveStageJournals(content, quests.rows);
+assert.deepEqual(derived.map((journal) => journal.id), ['grandtree:journal']);
+assert.deepEqual(derived[0].establishes, { quest: 'grandtree', signal: 'grandtree', values: { min: 0, max: 160 } });
+for (const stage of [80, 90]) {
+    assert.equal(derived[0].rules.filter((rule) => rule.proves.min === stage && rule.proves.max === stage).length, 1, `stage ${stage}`);
+}
+assert.ok(derived[0].rules.every((rule) => rule.source.startsWith('scripts/quests/quest_grandtree/scripts/grandtree_journal.rs2:')));
+assert.throws(() => deriveStageJournals(content, quests.rows.filter((row) => row.id !== 'grandtree')), /no journal script/);
+assertPrereqStepFacts(content, facts, quests.rows, derived);
 
 assert.deepEqual(facts.rows.map((row) => row.id), ['priestperil:drezel-advice', 'druidspirit:drezel-start']);
 assert.deepEqual(facts.journals.map((journal) => journal.id), [
@@ -100,7 +114,7 @@ assert.deepEqual(doors.crossings.map((entry) => entry.delay.ticks), [2, 2, 0, 0]
 
 const overstatedHeroEstablishment = structuredClone(facts.journals[1]);
 overstatedHeroEstablishment.establishes.values.max = 14;
-assert.throws(() => assertPrereqStepFacts({ rows: [], journals: [overstatedHeroEstablishment] }), /establishment window has no matching after rule/);
+assert.throws(() => assertPrereqStepFacts(content, { rows: [], journals: [overstatedHeroEstablishment] }, quests.rows), /establishment window has no matching after rule/);
 
 // Synthetic-projection checks below exercise the fail-closed projection joins
 // without content: templates bind to pack geometry, never to edited constants.
@@ -485,5 +499,8 @@ withContent({
     fs.rmSync(unboundedFile);
     fs.mkdirSync(path.join(root, 'scripts/_test'));
     fs.writeFileSync(path.join(root, 'scripts/_test/debug.rs2'), '[proc,debug](int $value)()\n%progress = $value;\n');
-    assert.deepEqual(captureProgressWriterDomains(root)('progress'), domain, 'debug writers are excluded by the production census');
+    const domains = captureProgressWriterDomains(root);
+    assert.deepEqual(domains('progress'), domain, 'debug writers are excluded by the production census');
+    assert.deepEqual(domains.values('progress'), [{ min: 0, max: 0 }, { min: 61, max: 61 }]);
+    assert.deepEqual(domains.completed('progress', 61), [{ min: 61, max: 61 }]);
 });

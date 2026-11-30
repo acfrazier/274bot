@@ -1057,7 +1057,7 @@ mod tests {
                     npcs: false,
                     players: false,
                 },
-                ..valid.clone()
+                ..valid
             },
         ] {
             assert!(forged.check().is_err(), "{forged:?}");

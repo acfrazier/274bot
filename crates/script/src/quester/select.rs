@@ -223,8 +223,10 @@ mod tests {
         let mut budget = TickBudget::default();
         let cx = ActionContext {
             stage_cross: None,
+            stage_progress: None,
             protected_items: None,
             bank_preferences: Default::default(),
+            quester_npc_scope: Default::default(),
             walk_prereq: Default::default(),
             condition: None,
             poison_unknown_pulse: u8::MAX,
@@ -242,6 +244,7 @@ mod tests {
             eligible_ticks: 0,
             wall_now: Instant::now(),
             ledger: &mut ledger,
+            run_policy: &mut None,
             pending_note_progress: None,
             budget: &mut budget,
             eligible: true,

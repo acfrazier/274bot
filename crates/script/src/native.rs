@@ -71,11 +71,13 @@ pub mod custody;
 pub mod divergence;
 pub mod recovery_hints;
 pub mod request;
+pub(crate) mod run_policy;
 pub mod seat;
 pub mod seat_rows;
 pub mod services;
 pub mod snapshot_source;
 pub use request::NativeRequest;
+pub use run_policy::RunPolicyLease;
 pub use services::{
     LocalStateCapability, PromptPoint, ScriptServices, SeatPromptPort, ServiceAuthority,
     ServiceError,
@@ -96,8 +98,7 @@ pub mod tickcycle;
 pub mod walk;
 pub mod walk_wait;
 pub use ledger::{
-    is_teleport, AfterHold, BankDepositTrace, HostAction, HostAuthority, HostEffect,
-    QuietReadOwner, WALK_TILES_PER_TICK,
+    AfterHold, BankDepositTrace, HostAction, HostAuthority, HostEffect, QuietReadOwner,
 };
 /// Static avoid-catalog identities shared with external runtime adapters.
 pub use nav_planner::contract::AVOID_CATALOG_IDS;
@@ -263,6 +264,12 @@ pub trait WalkDangerQuery {
         arrival: nav_planner::contract::ArrivalKind,
         existing: Option<&WalkGoals>,
     ) -> Result<Option<WalkGoals>, WalkGoalsError>;
+
+    /// This query as it answers a request that names zones to cross (a stage
+    /// or step `cross`). The host takes the same danger decision as for a
+    /// walk with that request, so no caller reimplements what a declaration
+    /// permits.
+    fn crossing(&self) -> &dyn WalkDangerQuery;
 }
 
 /// Test fixtures with no host danger policy explicitly allow every access tile.
@@ -290,6 +297,10 @@ impl WalkDangerQuery for AllowWalkDanger {
         _existing: Option<&WalkGoals>,
     ) -> Result<Option<WalkGoals>, WalkGoalsError> {
         Ok(None)
+    }
+
+    fn crossing(&self) -> &dyn WalkDangerQuery {
+        self
     }
 }
 
@@ -830,9 +841,11 @@ pub fn with_test_tick<R>(
     let mut retained = RetainedMemory::default();
     let mut budget = ledger::TickBudget::default();
     budget.observe(evidence.tick);
+    let mut run_policy = None;
     let mut actions = NativeActions { _private: () };
     let snapshot = SnapshotView::new(frame.snapshot(), evidence)
-        .with_bank_memory(frame.compiled().bank_memory);
+        .with_bank_memory(frame.compiled().bank_memory)
+        .with_reach(frame.compiled().reach);
     let eligible = !frame.compiled().hold;
     let mut tick = NativeTick {
         walk_danger: None,
@@ -843,7 +856,9 @@ pub fn with_test_tick<R>(
         actions: &mut actions,
         cx: ActionContext {
             stage_cross: None,
+            stage_progress: None,
             protected_items: None,
+            quester_npc_scope: Default::default(),
             walk_prereq: PrereqOptions::default(),
             condition: None,
             poison_unknown_pulse: u8::MAX,
@@ -860,6 +875,7 @@ pub fn with_test_tick<R>(
             active_now: clock.0,
             eligible_ticks: evidence.tick,
             wall_now: clock.1,
+            run_policy: &mut run_policy,
             ledger,
             pending_note_progress: None,
             budget: &mut budget,
@@ -942,6 +958,11 @@ pub struct ActionContext<'a> {
     pub(crate) bank_preferences: api::named_banks::BankPreferences,
     /// Frame-local stage consent. Every route keeps the existing named `cross` path.
     pub(crate) stage_cross: Option<Arc<[Arc<str>]>>,
+    pub(crate) stage_progress: Option<Arc<api::quest_progress::QuestProgress>>,
+    /// The Quester's NPC-pin scope for this frame: the Quester publishes it
+    /// at the start of its tick and at every scope change inside the tick.
+    /// The default scope outside a Quester tick.
+    pub(crate) quester_npc_scope: crate::quester::npc_pin::NpcScope,
     pub(crate) condition: Option<api::condition::BotCondition>,
     pub(crate) poison_unknown_pulse: u8,
     pub(crate) cure_poison: crate::survival::CurePoison,
@@ -953,6 +974,8 @@ pub struct ActionContext<'a> {
     /// ([`ledger::EligibleTicks`]), as of this frame.
     pub(crate) eligible_ticks: u64,
     pub(crate) wall_now: Instant,
+    /// Lazily allocated native and compatibility run-policy ownership.
+    pub(crate) run_policy: &'a mut Option<Box<run_policy::NativeRunPolicyState>>,
     pub(crate) ledger: &'a mut Option<Box<ledger::Ledger>>,
     pub(crate) pending_note_progress: Option<&'a mut Option<RunKey>>,
     pub(crate) budget: &'a mut ledger::TickBudget,
@@ -1222,6 +1245,8 @@ pub struct WalkRequest {
     /// Represented on the request so a protect walk can still be refused
     /// when the owner disallows prayer.
     pub allow: WalkAllow,
+    /// Preferred crossing-dialogue answer fragments for this walk.
+    pub dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WalkRefusal {
@@ -1314,6 +1339,25 @@ pub struct WalkStall {
     pub tries: u32,
 }
 
+/// The server moved the player while a native walk was in flight: where the
+/// player stood on the previous observed tick and where it stands now
+/// ([`api::query::is_teleport`]). Shared like [`WalkStall`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalkRelocation {
+    pub from: WorldTile,
+    pub at: WorldTile,
+}
+
+impl std::fmt::Display for WalkRelocation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the server moved the player from ({}, {}, {}) to ({}, {}, {}) during the walk",
+            self.from.x, self.from.z, self.from.level, self.at.x, self.at.z, self.at.level
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WalkEnd {
     Arrived,
@@ -1324,6 +1368,14 @@ pub enum WalkEnd {
     /// A Traveller hop reached its finite budget without its aim being reached.
     /// Retain its actual position, aim, reason and send count for the owner.
     Stalled(Arc<WalkStall>),
+    /// The server moved the player while the walk followed its route, with no
+    /// hop of the walk in flight (Monkey Madness knock-outs wake a human in the
+    /// jail, `mm_archer.rs2:66-91`). The route belonged to the old position, so
+    /// the walk ends at once instead of stalling against it. A Quester step
+    /// that owns the walk lets its runner select the step again from progress
+    /// ([`ActionError::Relocated`]); a machine that keeps its own goal
+    /// ([`ReturnStallRecovery::observe`]) plans afresh from the new position.
+    Relocated(Arc<WalkRelocation>),
     Refused,
     Blocked,
     Failed,
@@ -1467,6 +1519,10 @@ impl WalkRetryState {
         true
     }
 
+    /// Whether an approach or walk owner may plan again toward the same goal.
+    /// A relocation ([`WalkEnd::Relocated`]) is never retryable here: the goal
+    /// belonged to the old position, so the Quester step surfaces it
+    /// ([`ActionError::Relocated`]) and its runner selects the step again.
     pub(crate) fn retryable_receipt(receipt: &WalkReceipt) -> bool {
         let has_blocked_zones = receipt
             .blocked
@@ -1550,12 +1606,16 @@ impl ReturnStallRecovery {
         }
     }
 
+    /// A machine that keeps its own goal plans afresh from the observed
+    /// position after a stall that made no or partial progress, and after the
+    /// server moved the player ([`WalkEnd::Relocated`]): the old route is
+    /// stale and a new plan starts from where the player now stands.
     pub(crate) fn observe(&mut self, end: &WalkEnd) -> bool {
         let transient = matches!(
             end,
             WalkEnd::Stalled(stall)
                 if matches!(stall.why, WalkStallReason::Expired | WalkStallReason::Dropped)
-        );
+        ) || matches!(end, WalkEnd::Relocated(_));
         self.observe_retryable(transient)
     }
 
@@ -1581,6 +1641,7 @@ impl ReturnStallRecovery {
                 | WalkEnd::Blocked
                 | WalkEnd::RouteEnded
                 | WalkEnd::Stalled(_)
+                | WalkEnd::Relocated(_)
         );
         ordinary && self.admit(budget)
     }
@@ -1649,6 +1710,7 @@ impl WalkReceipt {
                     "walk stalled ({:?}) at {:?}, aiming at {:?}, tries: {}",
                     stall.why, stall.at, stall.aiming, stall.tries
                 ))),
+                WalkEnd::Relocated(relocation) => Some(Arc::from(relocation.to_string())),
                 _ => None,
             })
             .or_else(|| {
@@ -1688,6 +1750,7 @@ impl WalkReceipt {
             WalkEnd::NeedsStep(gates) => Err(ActionError::NeedsStep(gates)),
             WalkEnd::GateRefused(observation) => Err(ActionError::GateRefused(observation)),
             WalkEnd::Cancelled => Err(ActionError::Cancelled),
+            WalkEnd::Relocated(relocation) => Err(ActionError::Relocated(relocation)),
             WalkEnd::NoPath => Err(ActionError::Blocked(failure_detail.unwrap_or_else(|| {
                 static REASON: LazyLock<Arc<str>> =
                     LazyLock::new(|| Arc::from("walk has no route"));
@@ -1764,6 +1827,84 @@ mod walk_receipt_tests {
                 "walk route ended before arrival"
             )))
         );
+    }
+
+    fn relocated_receipt() -> (WalkReceipt, Arc<WalkRelocation>) {
+        let relocation = Arc::new(WalkRelocation {
+            from: WorldTile {
+                x: 2724,
+                z: 2744,
+                level: 0,
+            },
+            at: WorldTile {
+                x: 2771,
+                z: 2794,
+                level: 0,
+            },
+        });
+        let receipt = WalkReceipt {
+            request_id: 7,
+            evidence: EvidenceStamp {
+                run: RunKey {
+                    slot: 1,
+                    run: 1,
+                    session: 1,
+                },
+                tick: 1,
+                sequence: 1,
+            },
+            goal: None,
+            end: WalkEnd::Relocated(Arc::clone(&relocation)),
+            blocked: None,
+            detail: None,
+            refusal: None,
+            assessment: None,
+            escape: None,
+            prereq_allow: None,
+        };
+        (receipt, relocation)
+    }
+
+    #[test]
+    fn a_relocated_walk_is_a_typed_failure_that_names_both_tiles() {
+        let (receipt, relocation) = relocated_receipt();
+        assert_eq!(
+            receipt.failure_detail().as_deref(),
+            Some(
+                "the server moved the player from (2724, 2744, 0) to (2771, 2794, 0) \
+                 during the walk"
+            )
+        );
+        assert_eq!(
+            receipt.into_arrival(),
+            Err(ActionError::Relocated(relocation)),
+            "not NoPath and not Blocked"
+        );
+    }
+
+    #[test]
+    fn a_relocated_walk_is_not_planned_again_toward_its_old_goal() {
+        let (receipt, _) = relocated_receipt();
+        assert!(!WalkRetryState::retryable_receipt(&receipt));
+        let mut retry = WalkRetryState::default();
+        assert!(!retry.observe_failure(&receipt, 5));
+        assert!(!retry.observe_approach_failure(&receipt, 5));
+        assert!(!retry.observe_wall_approach_failure(&receipt, 5, true));
+        assert!(!retry.pending());
+    }
+
+    #[test]
+    fn a_machine_that_keeps_its_goal_plans_again_from_the_new_position() {
+        let (receipt, _) = relocated_receipt();
+        let mut recovery = ReturnStallRecovery::default();
+        assert!(recovery.observe(&receipt.end));
+        recovery.action_submitted();
+        assert!(
+            !recovery.observe(&receipt.end),
+            "the recovery budget still ends the walk"
+        );
+        let mut access = ReturnStallRecovery::default();
+        assert!(access.observe_failure(&receipt.end, 1));
     }
 }
 
@@ -1895,6 +2036,29 @@ impl<'a> ActionContext<'a> {
     pub fn retained(&mut self) -> &mut RetainedMemory {
         self.retained
     }
+    /// The sighting of the NPC the Quester's last NPC interaction chose, if
+    /// it was chosen in this frame's scope; see
+    /// [`crate::quester::QuesterRetained::npc_pin`].
+    pub(crate) fn quester_npc_pin(&self) -> Option<crate::quester::npc_pin::NpcSighting> {
+        self.retained
+            .quester
+            .npc_pin
+            .sighting(self.quester_npc_scope)
+    }
+    /// Pins the NPC at slot `index` of this frame, in this frame's scope: the
+    /// Quester's click chose it. An NPC that is not in the frame, or whose
+    /// record does not fit the compact sighting, clears the pin instead.
+    pub(crate) fn set_quester_npc_pin(&mut self, index: usize) {
+        let sighting = self
+            .snapshot
+            .npcs()
+            .and_then(|npcs| npcs.value.iter().find(|npc| npc.index == index))
+            .and_then(crate::quester::npc_pin::NpcSighting::of);
+        self.retained
+            .quester
+            .npc_pin
+            .set(self.quester_npc_scope, sighting);
+    }
     pub fn action_id(&self) -> u64 {
         self.action_id
     }
@@ -2012,6 +2176,12 @@ pub enum ActionError {
     /// A hit on the local player closed the dialogue before it finished.
     #[error("combat interrupted the dialogue")]
     CombatInterrupted,
+    /// The server moved the player while a native walk or approach was in
+    /// flight ([`WalkEnd::Relocated`]). The step that owned the walk planned
+    /// toward a goal that belonged to the old position; its owner selects what
+    /// to do from where the player now stands.
+    #[error("{0}")]
+    Relocated(Arc<WalkRelocation>),
     /// The step cannot continue safely without an explicit operator retry.
     #[error("the native action is blocked: {0}")]
     Blocked(Arc<str>),

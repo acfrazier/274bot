@@ -901,9 +901,9 @@ fn unlock_upgrade_home(template: &Arc<map_host::SharedClientTemplate>) -> Sessio
 }
 
 /// A 0.1.9.x home keeps its v10 pack at the default path. The panel uses
-/// the packaged format-19 world. An explicit old-pack override fails decoding.
+/// the packaged current-format world. An explicit old-pack override fails decoding.
 #[test]
-fn panel_upgraded_from_v10_home_plays_on_the_packaged_v19_world() {
+fn panel_upgraded_from_v10_home_plays_on_the_packaged_current_world() {
     let home = UpgradeHome::new();
     let _work_service_guard = crate::work_service_test_lock();
     let profile = home.bind(None);

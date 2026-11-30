@@ -1099,7 +1099,7 @@ impl SlotScript {
                 if let GatherSeat::Running { run, .. } = &mut seat.gather {
                     run.rekey_session(self.work_epoch);
                     if let Some(page) = seat.page.as_mut() {
-                        Arc::make_mut(page).status = run.output.status.clone();
+                        Arc::make_mut(page).status.clone_from(&run.output.status);
                     }
                 }
                 seat.progress.rekey(self.work_epoch);
@@ -1136,7 +1136,7 @@ impl SlotScript {
             GatherSeat::Running { run, .. } => {
                 run.rekey_session(session);
                 if let Some(page) = seat.page.as_mut() {
-                    Arc::make_mut(page).status = run.output.status.clone();
+                    Arc::make_mut(page).status.clone_from(&run.output.status);
                 }
             }
             GatherSeat::Idle | GatherSeat::Preparing { .. } => {}

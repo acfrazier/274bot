@@ -140,7 +140,8 @@ The cell still requires spinning, twenty balls of wool, hand-in, green progress,
 and the retained `Completed` lifecycle receipt.
 
 The Quester Path smoke runs one content quest id from the embedded release
-index (or from `QUESTER_PATH_DIR`) under a fixed 45-minute deadline:
+index (or from `QUESTER_PATH_DIR`) under a fixed 45-minute deadline.
+`QUESTER_PATH_DEADLINE_S` selects another deadline for long guides:
 
 ```sh
 env HOME="$(mktemp -d)" LIVE=1 BOT_CPU=1 BOT_LIVE_NAME_PREFIX=qh BOT_NAV_BUILD=skip \
@@ -288,11 +289,13 @@ not count; `elapsed_ms` records wall time separately.
 - **Nothing cheats after Start.** In the Quester Path and Gatherer cells, all
   fixture seeds, kit, stats and teleports happen before Start; after Start the
   cell only observes completion, stops and restarts.
-- **Fixed deadlines.** Every cell runs under a fixed bound: 45 minutes for
-  the Quester Path smoke (`QUESTER_PATH_DEADLINE_S` overrides the headed
-  scenario's deadline; zero and non-integer values are rejected), per-scenario
-  deadlines with a short terminal grace elsewhere. A cell that cannot finish
-  inside its bound fails instead of burning the shared engine.
+- **Fixed deadlines.** Every cell runs under a fixed bound. The Quester Path
+  smoke defaults to 45 minutes. `QUESTER_PATH_DEADLINE_S` selects one deadline
+  in seconds for both the headed scenario and the headless smoke.
+  Zero, non-integers and values above 86400 are rejected. Other scenarios use
+  their own deadlines with a short terminal grace.
+  A cell that cannot finish inside its bound fails instead of occupying the
+  shared engine indefinitely.
 - **Random-event Guardian cells are the one exception** (operator decision
   2026-10-14): after the activity's first XP they summon one random event
   through the engine's own random-event machinery. A random event always
@@ -543,9 +546,10 @@ When supplied, the seed file's `stand` selects the fixture's starting tile and
 may differ from the Path's authored not-started anchor (for example, it may
 start at a bank). Without a seed file, the fixture starts from a clean account
 and teleports to the authored anchor after relog.
-`QUESTER_PATH_DEADLINE_S` overrides the 45-minute deadline in seconds;
-zero and non-integer values are rejected. A terminal window shot is captured
-when the scenario completes.
+`QUESTER_PATH_DEADLINE_S` overrides the 45-minute deadline in seconds for both
+the headed scenario and the headless smoke.
+Zero, non-integers and values above 86400 are rejected.
+A terminal window shot is captured when the scenario completes.
 
 Live runs mint fresh accounts named `live<token>_<i>` (at most 12
 characters). Set `BOT_LIVE_NAME_PREFIX` to 1–4 characters (default `live`)

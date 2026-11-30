@@ -92,7 +92,7 @@ fn rows(batch: &DrainedBatch) -> Vec<String> {
 fn wear_names(batch: &DrainedBatch) -> Vec<String> {
     (0..batch.len())
         .filter_map(|index| match batch.get(index) {
-            Some(HostEffect::Interaction(InteractReq::Wear { name })) => Some(name.clone()),
+            Some(HostEffect::Interaction(InteractReq::Wear { name, .. })) => Some(name.clone()),
             _ => None,
         })
         .collect()
@@ -752,7 +752,11 @@ fn step_keeping(
         .collect();
     let mut filtered = DrainedBatch::default();
     for name in names {
-        filtered.effects[filtered.len] = Some(HostEffect::Interaction(InteractReq::Wear { name }));
+        filtered.effects[filtered.len] = Some(HostEffect::Interaction(InteractReq::Wear {
+            name,
+            id: None,
+            slot: None,
+        }));
         filtered.len += 1;
     }
     apply_wears(scene, &filtered);
@@ -1707,8 +1711,9 @@ fn a_melee_only_request_never_switches() {
 #[test]
 fn the_machine_layout_stays_inside_its_tripwires() {
     eprintln!(
-        "LAYOUT Combat={} CombatReport={} CombatRequest={} SwitchState={} StyleKits={} SwitchPolicy={}",
+        "LAYOUT Combat={} MagicState={} CombatReport={} CombatRequest={} SwitchState={} StyleKits={} SwitchPolicy={}",
         std::mem::size_of::<Combat>(),
+        std::mem::size_of::<MagicState>(),
         std::mem::size_of::<CombatReport>(),
         std::mem::size_of::<CombatRequest>(),
         std::mem::size_of::<SwitchState>(),
@@ -1716,12 +1721,18 @@ fn the_machine_layout_stays_inside_its_tripwires() {
         std::mem::size_of::<SwitchPolicy>(),
     );
     assert!(std::mem::size_of::<Combat>() <= MACHINE_BYTES);
+    assert!(std::mem::size_of::<MagicState>() <= MAGIC_STATE_BYTES);
     assert!(std::mem::size_of::<CombatReport>() <= 80);
 }
 
-/// Main-approved ceiling for the measured 552 B composed machine plus 8 B.
-/// Field attribution and both platform measurements are beside Combat's guard.
-const MACHINE_BYTES: usize = 560;
+/// Ceiling for the composed machine: measured 560 B (arm64 macOS) plus 64 B
+/// (AGENTS.md "Memory per bot"). Field attribution is beside Combat's guard in
+/// `machine.rs`.
+const MACHINE_BYTES: usize = 624;
+/// Ceiling for the boxed magic state: measured 292 B plus 64 B. The blocker
+/// fight's `parked_cursor` lives here, so the inline `Combat` size does not
+/// show it.
+const MAGIC_STATE_BYTES: usize = 356;
 
 #[test]
 fn a_steady_pvp_fight_with_kits_allocates_nothing_for_two_hundred_ticks() {

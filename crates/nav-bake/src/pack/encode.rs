@@ -48,7 +48,7 @@ pub fn encode_grid(g: &StepGrid) -> Vec<u8> {
 }
 
 /// Serialize the whole-world collision, transport graph, bank stands, and
-/// zone tables to the v19 pack byte format. The graph's `at` index is not
+/// zone tables to the v20 pack byte format. The graph's `at` index is not
 /// stored; [`nav_planner::pack::decode`] rebuilds it from the edges and
 /// collision. Teleports (kind-4 edges) are written after ordinary edges and
 /// always carry absent approach geometry. Raw flags are stored in a separate
@@ -64,7 +64,7 @@ pub fn encode(
     encode_with_atlas(collision, graph, banks, &atlas)
 }
 
-/// Serialize a v19 pack with a caller-built reachability atlas.
+/// Serialize a v20 pack with a caller-built reachability atlas.
 pub fn encode_with_atlas(
     collision: &WorldCollision,
     graph: &TransportGraph,
@@ -381,7 +381,7 @@ fn size_quest_gates(total: &mut usize, gates: Option<&QuestGates>) -> Result<(),
         *total = add_encoded_size(*total, 1, "quest gate tag")?;
         match gate {
             QuestGate::Complete(quest) => size_key(total, quest)?,
-            QuestGate::Window(window) => {
+            QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => {
                 size_key(total, &window.quest)?;
                 size_key(total, &window.signal)?;
                 for bound in [window.values.min, window.values.max] {
@@ -490,6 +490,13 @@ fn write_quest_gates(out: &mut Vec<u8>, gates: Option<&QuestGates>) {
             }
             QuestGate::Window(window) => {
                 out.push(1);
+                write_key(out, &window.quest);
+                write_key(out, &window.signal);
+                write_bound(out, window.values.min);
+                write_bound(out, window.values.max);
+            }
+            QuestGate::WindowOrComplete(window) => {
+                out.push(2);
                 write_key(out, &window.quest);
                 write_key(out, &window.signal);
                 write_bound(out, window.values.min);

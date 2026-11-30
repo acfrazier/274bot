@@ -1,14 +1,18 @@
 //! S1 step families and predicate plans.
 
+pub mod cast;
 pub mod combat;
 pub mod dialogue;
 pub mod gather;
+mod herd;
 pub mod item_arg;
+mod npc_area;
 pub mod partner;
 pub mod progress_predicates;
 pub mod prompt;
 pub mod reach;
 pub mod s2;
+mod seek;
 pub mod setting;
 pub mod thieve;
 pub mod timed_ground;
@@ -27,6 +31,7 @@ use crate::interact::InteractReq;
 use crate::native::walk::Walk;
 use crate::native::{ActionError, ActionHandle, NativeActions, WalkOptions, WalkReceipt};
 use crate::quester::prereq::{reach::PrereqReach, walk::PrereqWalk};
+use crate::reach_rules::{self, Serve, Target};
 use api::selected::{FactKey, Truth};
 use api::snapshot::{ChatLineView, QuestListStatus};
 use api::WorldTile;
@@ -84,15 +89,15 @@ fn loc_needs_approach(
     locally_reachable: bool,
     settle: Duration,
 ) -> bool {
-    if reach::loc_arrived(cx, loc) {
+    let target = Target::loc(loc);
+    if target.operable(cx.snapshot()) {
         return false;
     }
-    // A footprint flood does not prove the client's straight-wall facing rule.
-    if !locally_reachable || (loc.layer == api::snapshot::LocLayer::Wall && loc.shape == 0) {
+    if !locally_reachable {
         return true;
     }
-    // Keep engine-owned approaches local and leave at least half the settle
-    // window after walking: one tile per 600 ms tick, plus the dispatch tick.
+    // Preserve the native client's short-approach policy: one 600 ms tile per
+    // tick plus dispatch, leaving at least half of the settlement window.
     let Some(max_steps) = u32::try_from((settle / 2).as_millis() / 600)
         .unwrap_or(u32::MAX)
         .checked_sub(1)
@@ -100,45 +105,7 @@ fn loc_needs_approach(
     else {
         return true;
     };
-    if reach::loc_route_steps(cx, loc).is_none_or(|steps| steps > max_steps) {
-        return true;
-    }
-    if loc.force_approach == 0 {
-        return false;
-    }
-    let snapshot = cx.snapshot();
-    let Some(view) = snapshot.reach() else {
-        return true;
-    };
-    let can_stand = |stand| {
-        snapshot.walk_loc_arrived(stand, loc.tile, 1, loc.id)
-            && view.value.can_reach(
-                stand,
-                &api::query::SceneReachOptions {
-                    max_steps: Some(max_steps),
-                    adjacent_ok: false,
-                },
-            )
-    };
-    let width = loc.footprint_width.max(1);
-    let length = loc.footprint_length.max(1);
-    !(0..width).any(|dx| {
-        [loc.tile.z - 1, loc.tile.z + length].into_iter().any(|z| {
-            can_stand(WorldTile {
-                x: loc.tile.x + dx,
-                z,
-                level: loc.tile.level,
-            })
-        })
-    }) && !(0..length).any(|dz| {
-        [loc.tile.x - 1, loc.tile.x + width].into_iter().any(|x| {
-            can_stand(WorldTile {
-                x,
-                z: loc.tile.z + dz,
-                level: loc.tile.level,
-            })
-        })
-    })
+    !target.client_approach_ready(cx.snapshot(), max_steps)
 }
 
 pub fn handlers() -> &'static [super::compile::StepHandler] {
@@ -150,9 +117,12 @@ pub fn handlers() -> &'static [super::compile::StepHandler] {
             args_schema: super::schema::args_schema::<WalkArgs>(),
             compile: compile_walk,
         },
+        super::compile::step!("seek", 1, Default, seek::Args, seek::compile),
         super::compile::step!("talk", 1, Explicit, TalkArgs, compile_talk),
         super::compile::step!("interact", 1, Explicit, InteractArgs, compile_interact),
+        super::compile::step!("herd", 1, Explicit, herd::Args, herd::compile),
         super::compile::step!("use_on", 1, Explicit, UseOnArgs, compile_use_on),
+        super::compile::step!("cast", 1, Explicit, cast::CastArgs, cast::compile_cast),
         super::compile::step!("acquire", 1, Default, AcquireArgs, compile_acquire),
         super::compile::step!("wait", 1, Default, WaitArgs, compile_wait),
         super::compile::step!("bank", 1, Default, s2::BankArgs, s2::compile_bank),
@@ -247,6 +217,13 @@ pub fn predicate_handlers() -> &'static [super::compile::PredicateHandler] {
             super::compile::ProgressRead::None,
             NpcNearArg,
             compile_npc_near
+        ),
+        super::compile::fact!(
+            "npc_in_area",
+            1,
+            super::compile::ProgressRead::None,
+            npc_area::Args,
+            npc_area::compile
         ),
         super::compile::fact!(
             "loc_present",
@@ -1255,6 +1232,10 @@ struct WalkArgs {
     /// Additive quest-start permission; false is a request-level Forbid.
     #[serde(default)]
     allow_quest_start: Option<bool>,
+    /// Choice among the answers of a crossing dialogue on the route.
+    /// Only `prefer` applies to a walk.
+    #[serde(default)]
+    dialogue: Option<DialogueOptionsDocument>,
 }
 
 impl WalkArgs {
@@ -1281,6 +1262,42 @@ fn compile_walk(
     let arg = super::compile::decode_args::<WalkArgs>(value)?;
     Ok(Arc::new(parse_walk_plan(arg)?))
 }
+/// A walk can prefer crossing-dialogue options but cannot answer a conversation
+/// held by the step itself; unsupported dialogue options are authoring errors.
+fn walk_dialogue_prefer(
+    dialogue: Option<&DialogueOptionsDocument>,
+) -> Result<Option<api::crossing_dialogue::AnswerPreference>, CompileError> {
+    let Some(dialogue) = dialogue else {
+        return Ok(None);
+    };
+    if dialogue.choose.is_some()
+        || !dialogue.line_rules.is_empty()
+        || dialogue.strict
+        || dialogue.answer_once
+        || dialogue.gap_ticks.is_some()
+    {
+        return Err(
+            CompileError::code("invalid-args").with_detail("walk: `dialogue` takes only `prefer`")
+        );
+    }
+    if dialogue
+        .prefer
+        .iter()
+        .any(|fragment| fragment.trim().is_empty())
+    {
+        return Err(CompileError::code("invalid-args")
+            .with_detail("walk: a `dialogue.prefer` entry names no option text"));
+    }
+    Ok((!dialogue.prefer.is_empty()).then(|| {
+        Arc::new(
+            dialogue
+                .prefer
+                .iter()
+                .map(|fragment| Arc::<str>::from(fragment.as_str()))
+                .collect(),
+        )
+    }))
+}
 
 fn parse_walk_plan(arg: WalkArgs) -> Result<WalkPlan, CompileError> {
     let protect = match arg.guard.as_deref() {
@@ -1293,6 +1310,7 @@ fn parse_walk_plan(arg: WalkArgs) -> Result<WalkPlan, CompileError> {
         }
     };
     validate_tile(arg.tile, &arg.source)?;
+    let dialogue_prefer = walk_dialogue_prefer(arg.dialogue.as_ref())?;
     let options = arg.options();
     let cross: Arc<[Arc<str>]> = arg
         .cross
@@ -1310,6 +1328,7 @@ fn parse_walk_plan(arg: WalkArgs) -> Result<WalkPlan, CompileError> {
         options,
         cross,
         protect,
+        dialogue_prefer,
     })
 }
 
@@ -1320,6 +1339,7 @@ struct WalkPlan {
     options: WalkOptions,
     cross: Arc<[Arc<str>]>,
     protect: bool,
+    dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
 }
 impl WalkPlan {
     fn request(&self, evidence: api::quest_progress::EvidenceStamp) -> crate::native::WalkRequest {
@@ -1332,6 +1352,7 @@ impl WalkPlan {
             .into_boxed_slice();
         request.options = self.options;
         request.protect = self.protect;
+        request.dialogue_prefer.clone_from(&self.dialogue_prefer);
         request
     }
 }
@@ -1648,7 +1669,7 @@ struct ExpectedCombatArgs {
 /// A dialogue deliberately ceded control to its authored combat opponent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TalkReceipt {
-    HandedToCombat { npc_type: i32, npc_index: usize },
+    HandedToCombat { npc_type: i32 },
 }
 
 impl super::compile::FamilyReceipt for TalkReceipt {
@@ -1666,8 +1687,11 @@ pub(crate) fn compile_talk(
     }
     let tile = anchor_tile(arg.anchor.as_ref())?;
     let target = if let Some(npc) = arg.npc {
-        let id = resolve_npc(cx, &npc)?;
-        let row = cx.selected.npc_by_config(&npc).unwrap();
+        let row = cx
+            .selected
+            .npc_by_config(&npc)
+            .ok_or_else(|| CompileError::code("unresolved-npc").with_detail(npc.as_str()))?;
+        let id = row.id;
         // 377 multinpc roots have no static name; some, such as Reldo,
         // still declare operations. Require Talk-to when operations are
         // declared, and always observe the current form in nearest_talk.
@@ -1766,11 +1790,9 @@ struct TalkRun {
     /// The retry of a step that failed with its dialogue page open: no anchor walk.
     open_page: bool,
 }
-// Linux measures 912 B: the pre-lease 856 B +40 B nested Dialogue lease state
-// +8 B own first-page Options +8 B nested Dialogue Options. The 520 B
-// Dialogue is contained, not another allocation. Keep 8 B headroom below 920 B.
-// NAV-PREREQ-RUNNER retains PrereqWalk plus Dialogue's last-send receipt.
-const _: [(); 1] = [(); (std::mem::size_of::<TalkRun>() <= 920) as usize];
+// Dialogue, its last-send receipt and PrereqWalk remain inline. Measured 920 B
+// with combat interruption and retry state, plus 64 B headroom.
+const _: [(); 1] = [(); (std::mem::size_of::<TalkRun>() <= 984) as usize];
 impl StepRun for TalkRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
         let now_tick = cx.tick.cx.evidence().tick;
@@ -1847,17 +1869,14 @@ impl StepRun for TalkRun {
                     Poll::Ready(Err(ActionError::Failed(Arc::from("dialogue failed"))))
                 }
                 Poll::Ready(Err(error @ ActionError::CombatInterrupted)) => {
-                    if let Some((npc_type, npc_index)) = self
+                    if let Some(npc_type) = self
                         .expect_combat
                         .and_then(|npc_type| expected_combat_target(&cx.tick.cx, npc_type))
                     {
                         return Poll::Ready(Ok(StepOutcome {
                             progress: None,
                             evidence: cx.tick.cx.evidence(),
-                            receipt: Some(Arc::new(TalkReceipt::HandedToCombat {
-                                npc_type,
-                                npc_index,
-                            })),
+                            receipt: Some(Arc::new(TalkReceipt::HandedToCombat { npc_type })),
                         }));
                     }
                     Poll::Ready(Err(error))
@@ -1883,27 +1902,49 @@ impl StepRun for TalkRun {
     }
 }
 
-fn expected_combat_target(
-    cx: &crate::native::ActionContext<'_>,
-    npc_type: i32,
-) -> Option<(i32, usize)> {
+/// The authored opponent of an expected combat handoff, when the interrupted
+/// talk really hands over to it: an NPC of the expected type that attacks the
+/// local player (`api::snapshot::AttackActor::attacks`, the actor rule of the
+/// attack that closed the chat), while the player does not target another
+/// player. An NPC of that type that only faces the player from afar (a
+/// bystander, or a hunter on its way) is not the opponent, whatever closed the
+/// chat. The talk has already been interrupted by an attack
+/// (`DialogueOutcome::combat_interrupted`), so the player's own target need not
+/// be the opponent. A fight can start in the cycle that closes the chat,
+/// before the player has retaliated: the next Nazastarool form attacks in the
+/// cycle that the last form's defeat closes the chat
+/// (`quest_zombiequeen.rs2:1541-1572`, `nazastarool.rs2:36-46`), and a Rowdy
+/// Guard attacks while the player still faces the slave it talks to
+/// (`desertrescue.npc:364-400`). The handoff names no NPC: the combat step that
+/// follows selects its own target. The conversation partner is not excluded
+/// here, so a partner of the expected type that stands beside the player is
+/// the opponent, as it is when the talk partner itself turns on the player.
+fn expected_combat_target(cx: &crate::native::ActionContext<'_>, npc_type: i32) -> Option<i32> {
     let snapshot = cx.snapshot();
     let local = snapshot.local_player()?.value;
     let combat = snapshot.in_combat()?.value;
-    let target = combat.target?;
-    if !combat.in_combat || target.kind != api::snapshot::ActorKind::Npc {
+    if !combat.in_combat {
         return None;
     }
-    snapshot.npcs()?.value.iter().find_map(|npc| {
-        (npc.index == target.index
-            && npc.r#type == Some(npc_type as usize)
-            && npc.target
-                == Some(api::snapshot::ActorTargetView {
-                    kind: api::snapshot::ActorKind::Player,
-                    index: local.player.index,
-                }))
-        .then_some((npc_type, npc.index))
-    })
+    if combat
+        .target
+        .is_some_and(|target| target.kind != api::snapshot::ActorKind::Npc)
+    {
+        return None;
+    }
+    let local_target = api::snapshot::ActorTargetView {
+        kind: api::snapshot::ActorKind::Player,
+        index: local.player.index,
+    };
+    snapshot
+        .npcs()?
+        .value
+        .iter()
+        .any(|npc| {
+            npc.r#type == Some(npc_type as usize)
+                && dialogue::npc_actor(npc, local_target, -1).attacks()
+        })
+        .then_some(npc_type)
 }
 
 /// Exactly one selected entity plus optional source-pinned loc coordinates.
@@ -2029,6 +2070,7 @@ pub(crate) fn compile_interact(
         .name
         .as_deref()
         .is_some_and(|name| name_matches(cx, name, &arg.op) > 1);
+    let mut approach = reach::ApproachMode::Never;
     let kind = if let Some(ground) = arg.target.ground {
         let item = cx
             .selected
@@ -2049,19 +2091,31 @@ pub(crate) fn compile_interact(
             obj: Arc::from(item.name.as_deref().unwrap_or(&held)),
         }
     } else if let Some(loc) = arg.target.loc {
-        let id = Some(resolve_loc(cx, &loc)?);
-        offered(&cx.selected.loc_by_config(&loc).unwrap().ops, &arg.op)?;
+        let row = cx
+            .selected
+            .loc_by_config(&loc)
+            .ok_or_else(|| CompileError::code("unresolved-loc").with_detail(loc.as_str()))?;
+        let id = Some(row.id);
+        offered(&row.ops, &arg.op)?;
+        // A slot with an `[aploc…]` script is served from the engine's approach
+        // range (`Player.ts:1185-1186`): the click needs no stand (always without an
+        // `[oploc…]` script, and when no stand is reachable with one).
+        approach = row.approach_op(&arg.op);
         reach::ReachKind::Loc {
             id,
             name: Some(Arc::from(loc)),
         }
     } else if let Some(npc) = arg.target.npc {
-        let id = resolve_npc(cx, &npc)?;
-        offered(&cx.selected.npc_by_config(&npc).unwrap().ops, &arg.op)?;
-        let display = cx
+        let row = cx
             .selected
             .npc_by_config(&npc)
-            .and_then(|row| row.display.as_deref())
+            .ok_or_else(|| CompileError::code("unresolved-npc").with_detail(npc.as_str()))?;
+        let id = row.id;
+        offered(&row.ops, &arg.op)?;
+        approach = row.approach_op(&arg.op);
+        let display = row
+            .display
+            .as_deref()
             .ok_or_else(|| CompileError::code("unresolved-npc").with_detail(npc.as_str()))?;
         reach::ReachKind::Npc {
             id,
@@ -2102,9 +2156,19 @@ pub(crate) fn compile_interact(
     {
         return Err(CompileError::code("invalid-args"));
     }
+    // The selected cache supplies the book interface root; R289's value is
+    // recorded at content/pack/interface.pack:838.
+    // Its close handler is content/scripts/general/scripts/book.rs2:1-2.
+    let modal_root =
+        if matches!(&kind, reach::ReachKind::Held { .. }) && arg.op.eq_ignore_ascii_case("Read") {
+            cx.selected.dialogue_ui().map(|ids| ids.book_root)
+        } else {
+            None
+        };
     Ok(Arc::new(InteractPlan {
         kind,
         op: Arc::from(arg.op),
+        modal_root,
         tile,
         radius: arg.radius.max(1),
         wait_if_missing: arg.wait_if_missing,
@@ -2120,12 +2184,14 @@ pub(crate) fn compile_interact(
             .transpose()?,
         target_tile,
         reachable_only: arg.reachable_only,
+        approach,
     }))
 }
 
 struct InteractPlan {
     kind: reach::ReachKind,
     op: Arc<str>,
+    modal_root: Option<i32>,
     tile: Option<WorldTile>,
     radius: i32,
     wait_if_missing: bool,
@@ -2137,6 +2203,7 @@ struct InteractPlan {
     wait_until: Option<Arc<dyn PredicatePlan>>,
     target_tile: Option<WorldTile>,
     reachable_only: bool,
+    approach: reach::ApproachMode,
 }
 impl InteractPlan {
     /// `open_page`: the step's retry found its dialogue page still open; the
@@ -2154,6 +2221,11 @@ impl InteractPlan {
 impl StepPlan for InteractPlan {
     fn anchor(&self) -> Option<WorldTile> {
         self.tile
+    }
+    fn append_modal_roots(&self, roots: &mut Vec<i32>) {
+        if let Some(root) = self.modal_root {
+            roots.push(root);
+        }
     }
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
         self.run(cx, false)
@@ -2208,6 +2280,9 @@ pub(crate) struct InteractRun {
     /// Authored exact loc tile; `None` makes the target fungible.
     target_tile: Option<WorldTile>,
     reachable_only: bool,
+    /// Whether the operation's approach trigger (`[aploc…]`, `[apnpc…]`) serves the
+    /// click from the engine's approach range instead of from a stand.
+    approach: reach::ApproachMode,
     /// The fungible loc chosen for this round's stand approach.
     round_pick: Option<WorldTile>,
     retargets_left: u8,
@@ -2252,6 +2327,7 @@ impl InteractRun {
             wait_until: plan.wait_until.clone(),
             target_tile: plan.target_tile,
             reachable_only: plan.reachable_only,
+            approach: plan.approach,
             round_pick: None,
             retargets_left: reach::RETARGET_LIMIT,
             round_before: None,
@@ -2277,6 +2353,7 @@ impl InteractRun {
                     name: None,
                 },
                 op,
+                modal_root: None,
                 tile: Some(crossing.at),
                 radius: 1,
                 wait_if_missing: false,
@@ -2288,6 +2365,7 @@ impl InteractRun {
                 wait_until: None,
                 target_tile: Some(loc_tile),
                 reachable_only: true,
+                approach: reach::ApproachMode::Never,
             },
             None,
         )
@@ -2309,6 +2387,7 @@ impl InteractRun {
                         wait_if_missing: false,
                         target_tile: self.target_tile,
                         reachable_only: true,
+                        approach: reach::ApproachMode::Never,
                     },
                     actions,
                     cx
@@ -2408,7 +2487,7 @@ impl InteractRun {
             .reachable()
             .filter(|loc| Some(loc.tile) != self.round_pick)
             .and_then(|loc| {
-                let steps = reach::loc_route_steps(cx, loc)?;
+                let steps = Target::loc(loc).steps(cx.snapshot())?;
                 let current = self.round_pick.and_then(|pick| {
                     reach::choose_loc(
                         cx,
@@ -2420,7 +2499,7 @@ impl InteractRun {
                         &none,
                     )
                     .reachable()
-                    .and_then(|loc| reach::loc_route_steps(cx, loc))
+                    .and_then(|loc| Target::loc(loc).steps(cx.snapshot()))
                 });
                 current
                     .is_none_or(|current| steps < current)
@@ -2436,7 +2515,7 @@ impl InteractRun {
                     &none,
                 )
                 .reachable()
-                .and_then(|npc| reach::npc_route_steps(cx, npc))
+                .and_then(|npc| Target::npc(npc).steps(cx.snapshot()))
                 .map(|steps| (steps, None)),
                 reach::ReachKind::Ground { id, .. } => reach::choose_ground(
                     cx,
@@ -2551,11 +2630,11 @@ impl InteractRun {
                     if self.until.is_none() {
                         return Poll::Ready(Ok(outcome));
                     }
-                    let elapsed = cx
-                        .tick
-                        .cx
-                        .active_now()
-                        .saturating_sub(self.dialogue_started.take().unwrap());
+                    let elapsed = cx.tick.cx.active_now().saturating_sub(
+                        self.dialogue_started
+                            .take()
+                            .expect("active dialogue records its start time when begun"),
+                    );
                     self.round_deadline = self
                         .round_deadline
                         .map(|deadline| deadline.saturating_add(elapsed));
@@ -2644,10 +2723,13 @@ impl InteractRun {
             self.radius,
             self.tile,
             self.target_tile,
+            self.approach,
         ) && (!matches!(self.kind, reach::ReachKind::Ground { .. })
             || cx.tick.cx.snapshot().inventory().is_some());
         if self.round_accepted {
-            let (id, _) = self.until.unwrap();
+            let (id, _) = self
+                .until
+                .expect("accepted round without an until condition returns above");
             let Some(count) = inventory_count(&cx.tick.cx, id) else {
                 return Poll::Pending;
             };
@@ -2677,7 +2759,7 @@ impl InteractRun {
         if let Some(tile) = self.wall_fallback_pending {
             self.walk = Some(std::task::ready!(begin_approach_walk(
                 &mut self.walk_retry,
-                reach::walk_request(tile, 1, None, cx.required_after),
+                reach_rules::loc_wall_fallback_request(tile, cx.required_after),
                 cx,
             ))?);
             self.wall_fallback_pending = None;
@@ -2701,7 +2783,7 @@ impl InteractRun {
                         cx.tick.cx.evidence().tick,
                         self.wall_fallback_tile.is_some(),
                     ) {
-                        if reach::loc_wall_route_failed(&receipt) {
+                        if reach_rules::loc_wall_route_failed(&receipt) {
                             self.wall_fallback_pending = self.wall_fallback_tile;
                         }
                         self.walk = None;
@@ -2733,7 +2815,63 @@ impl InteractRun {
             }
         }
         if !self.started {
-            if let (Some(anchor), Some((id, name, radius))) = (self.tile, self.loc_selector()) {
+            // An approach-trigger loc is clicked from range, not from a stand: walk
+            // only when the player is outside the engine's approach range. With both
+            // an approach and an operate script the stand rule holds while a stand
+            // is reachable (`ApproachMode::applies`).
+            let ap_loc = (self.approach != reach::ApproachMode::Never)
+                .then(|| self.loc_selector())
+                .flatten()
+                .and_then(|(id, name, radius)| {
+                    let none = reach::Avoid::default();
+                    let area =
+                        reach::loc_area(self.tile, radius, self.pinned_tile(), self.approach);
+                    let choose = |pinned| {
+                        reach::choose_loc(
+                            &cx.tick.cx,
+                            id,
+                            name,
+                            Some(&self.op),
+                            area,
+                            pinned,
+                            &none,
+                        )
+                    };
+                    let mut pick = choose(self.pinned_tile());
+                    if matches!(pick, reach::Pick::None) && self.target_tile.is_none() {
+                        pick = choose(None);
+                    }
+                    let serve =
+                        Serve::of(self.approach, !matches!(pick, reach::Pick::Unreachable(_)));
+                    pick.any()
+                        .filter(|_| matches!(serve, Serve::Range(_)))
+                        .map(|loc| {
+                            (
+                                loc.tile,
+                                Target::loc(loc).walk(
+                                    cx.tick.cx.snapshot(),
+                                    serve,
+                                    cx.required_after,
+                                ),
+                            )
+                        })
+                });
+            if let Some((tile, approach)) = ap_loc {
+                if self.target_tile.is_none() {
+                    self.round_pick = Some(tile);
+                }
+                if let Some(approach) = approach {
+                    self.walk = Some(std::task::ready!(begin_approach_walk(
+                        &mut self.walk_retry,
+                        approach.request,
+                        cx,
+                    ))?);
+                    return Poll::Pending;
+                }
+                self.walk_retry.reset();
+            } else if let (Some(anchor), Some((id, name, radius))) =
+                (self.tile, self.loc_selector())
+            {
                 let none = reach::Avoid::default();
                 let area = reach::Area::new(Some(anchor), radius);
                 let choose = |pinned| {
@@ -2744,38 +2882,37 @@ impl InteractRun {
                     // The round's fungible pick is gone: choose again.
                     pick = choose(None);
                 }
+                let locally_reachable = pick.reachable().is_some();
                 let chosen = pick.select(self.reachable_only).map(|loc| {
-                    let request = reach::loc_walk_request(
-                        loc,
-                        cx.tick
-                            .cx
-                            .snapshot()
-                            .local_player()
-                            .map(|player| player.value.player.network),
-                        cx.required_after,
-                    );
-                    let fallback_tile = reach::loc_wall_fallback_tile(loc, &request);
                     (
                         loc.tile,
-                        request,
                         loc_needs_approach(
                             &cx.tick.cx,
                             loc,
-                            pick.reachable().is_some(),
+                            locally_reachable,
                             self.settle_duration,
-                        ),
-                        fallback_tile,
+                        )
+                        .then(|| {
+                            Target::loc(loc).walk(
+                                cx.tick.cx.snapshot(),
+                                Serve::Stand {
+                                    reachable: locally_reachable,
+                                },
+                                cx.required_after,
+                            )
+                        })
+                        .flatten(),
                     )
                 });
-                if let Some((tile, request, needs_approach, fallback_tile)) = chosen {
+                if let Some((tile, approach)) = chosen {
                     if self.target_tile.is_none() {
                         self.round_pick = Some(tile);
                     }
-                    if needs_approach {
-                        self.wall_fallback_tile = fallback_tile;
+                    if let Some(approach) = approach {
+                        self.wall_fallback_tile = approach.wall_fallback;
                         self.walk = Some(std::task::ready!(begin_approach_walk(
                             &mut self.walk_retry,
-                            request,
+                            approach.request,
                             cx,
                         ))?);
                         return Poll::Pending;
@@ -2875,6 +3012,7 @@ impl InteractRun {
                         wait_if_missing: self.wait_if_missing,
                         target_tile: self.pinned_tile(),
                         reachable_only: self.strict(),
+                        approach: self.approach,
                     },
                     cx.tick.actions,
                     &mut cx.tick.cx,
@@ -3032,10 +3170,13 @@ struct UseOnTarget {
     /// Selected ground-item config. This target is distinct from a held item.
     #[serde(default)]
     ground: Option<String>,
-    /// Exact ground-item tile. The source field is required with this tile.
+    /// Exact tile of the target: a ground item (`ground`) or one specific loc
+    /// (`loc`), as `interact`'s loc target. Without it a loc is the nearest
+    /// match within `radius` (or the anchor's area). It is refused with an NPC
+    /// or inventory target. The source field is required with this tile.
     #[serde(default)]
     tile: Option<[i32; 3]>,
-    /// Provenance for an explicit ground-item tile.
+    /// Provenance for an explicit target tile.
     #[serde(default)]
     source: Option<String>,
 }
@@ -3139,7 +3280,7 @@ fn loc_within_interaction_range(
         &reach::Avoid::default(),
     )
     .select(reachable_only)
-    .is_some_and(|loc| loc.distance <= 1)
+    .is_some_and(|loc| Target::loc(loc).operable(cx.snapshot()))
 }
 
 /// The chosen NPC is operable now: beside its footprint, across no wall.
@@ -3157,7 +3298,7 @@ fn npc_within_interaction_range(
         &reach::Avoid::default(),
     )
     .any()
-    .is_some_and(|npc| reach::npc_adjacent(cx, npc))
+    .is_some_and(|npc| Target::npc(npc).operable(cx.snapshot()))
 }
 
 fn scene_target_within_interaction_range(
@@ -3286,12 +3427,12 @@ pub(super) fn compile_use_on(
         return Err(CompileError::code("invalid-args"));
     }
     let target_tile = if let Some(tile) = arg.target.tile {
-        if arg.target.ground.is_none() {
+        if arg.target.ground.is_none() && arg.target.loc.is_none() {
             return Err(CompileError::code("invalid-args"));
         }
         anchor_tile(Some(&AnchorArg {
             tile,
-            source: arg.target.source.unwrap_or_default(),
+            source: arg.target.source.clone().unwrap_or_default(),
         }))?
     } else {
         None
@@ -3302,57 +3443,33 @@ pub(super) fn compile_use_on(
         .item_by_alias(&arg.item)
         .and_then(|row| row.name.as_deref())
         .ok_or_else(|| CompileError::code("unresolved-obj").with_detail(arg.item.as_str()))?;
-    let npc_names = arg.target.npc.as_ref().map(|npc| match npc {
-        UseOnNpc::One(name) => std::slice::from_ref(name),
-        UseOnNpc::Many(names) => names.as_slice(),
-    });
-    if npc_names.is_some_and(|names| names.is_empty()) {
-        return Err(CompileError::code("invalid-args"));
+    let ResolvedUseOnTarget {
+        kind,
+        id: target_id,
+        name: target_name,
+        npc_ids,
+    } = resolve_use_on_target(&arg.target, cx)?;
+    // An item used on a target with an approach script (`[aplocu,…]`, `[apnpcu,…]`)
+    // is served from the approach range (`Player.ts:1185-1186`), so it needs no
+    // stand beside the target. Alternatives of several NPCs keep the stand rule.
+    let approach = match (kind, &arg.target.npc) {
+        ("loc", _) => arg
+            .target
+            .loc
+            .as_deref()
+            .and_then(|loc| cx.selected.loc_by_config(loc))
+            .map(|row| row.approach_use()),
+        ("npc", Some(UseOnNpc::One(name))) => cx
+            .selected
+            .npc_by_config(name)
+            .map(|row| row.approach_use()),
+        ("npc", Some(UseOnNpc::Many(names))) if npc_ids.is_none() => names
+            .first()
+            .and_then(|name| cx.selected.npc_by_config(name))
+            .map(|row| row.approach_use()),
+        _ => None,
     }
-    let npc_ids = npc_names
-        .filter(|names| names.len() > 1)
-        .map(|names| {
-            names
-                .iter()
-                .map(|name| resolve_npc(cx, name))
-                .collect::<Result<Arc<[i32]>, _>>()
-        })
-        .transpose()?;
-    let (kind, target_id, target_name) = if let Some(npc) = npc_names.map(|names| &names[0]) {
-        let id = resolve_npc(cx, npc)?;
-        let name = cx
-            .selected
-            .npc_by_config(npc)
-            .and_then(|row| row.display.as_deref())
-            .ok_or_else(|| CompileError::code("unresolved-npc").with_detail(npc.as_str()))?;
-        ("npc", id, Arc::<str>::from(name))
-    } else if let Some(loc) = &arg.target.loc {
-        let id = resolve_loc(cx, loc)?;
-        let name = cx
-            .selected
-            .loc_by_config(loc)
-            .and_then(|row| row.display.as_deref())
-            .ok_or_else(|| CompileError::code("unresolved-loc").with_detail(loc.as_str()))?;
-        ("loc", id, Arc::<str>::from(name))
-    } else if let Some(item) = &arg.target.item {
-        let id = resolve_obj(cx, item)?;
-        let name = cx
-            .selected
-            .item_by_alias(item)
-            .and_then(|row| row.name.as_deref())
-            .ok_or_else(|| CompileError::code("unresolved-obj").with_detail(item.as_str()))?;
-        ("item", id, Arc::<str>::from(name))
-    } else if let Some(ground) = &arg.target.ground {
-        let id = resolve_obj(cx, ground)?;
-        let name = cx
-            .selected
-            .item_by_alias(ground)
-            .and_then(|row| row.name.as_deref())
-            .ok_or_else(|| CompileError::code("unresolved-obj").with_detail(ground.as_str()))?;
-        ("obj", id, Arc::<str>::from(name))
-    } else {
-        return Err(CompileError::code("invalid-args"));
-    };
+    .unwrap_or_default();
     let tile = anchor_tile(arg.anchor.as_ref())?;
     let product = arg
         .product
@@ -3381,7 +3498,81 @@ pub(super) fn compile_use_on(
         target_tile,
         default_dialogue: arg.dialogue.is_none(),
         dialogue_options: compile_dialogue(arg.dialogue)?,
+        approach,
+        cast: None,
     }))
+}
+
+/// A compiled `use_on` or `cast` target: its scene or pack kind, config id,
+/// display name, and the extra NPC ids of a fungible NPC list.
+struct ResolvedUseOnTarget {
+    kind: &'static str,
+    id: i32,
+    name: Arc<str>,
+    npc_ids: Option<Arc<[i32]>>,
+}
+
+fn resolve_use_on_target(
+    target: &UseOnTarget,
+    cx: &CompileContext<'_>,
+) -> Result<ResolvedUseOnTarget, CompileError> {
+    let npc_names = target.npc.as_ref().map(|npc| match npc {
+        UseOnNpc::One(name) => std::slice::from_ref(name),
+        UseOnNpc::Many(names) => names.as_slice(),
+    });
+    if npc_names.is_some_and(|names| names.is_empty()) {
+        return Err(CompileError::code("invalid-args"));
+    }
+    let npc_ids = npc_names
+        .filter(|names| names.len() > 1)
+        .map(|names| {
+            names
+                .iter()
+                .map(|name| resolve_npc(cx, name))
+                .collect::<Result<Arc<[i32]>, _>>()
+        })
+        .transpose()?;
+    let (kind, id, name) = if let Some(npc) = npc_names.map(|names| &names[0]) {
+        let id = resolve_npc(cx, npc)?;
+        let name = cx
+            .selected
+            .npc_by_config(npc)
+            .and_then(|row| row.display.as_deref())
+            .ok_or_else(|| CompileError::code("unresolved-npc").with_detail(npc.as_str()))?;
+        ("npc", id, Arc::<str>::from(name))
+    } else if let Some(loc) = &target.loc {
+        let id = resolve_loc(cx, loc)?;
+        let name = cx
+            .selected
+            .loc_by_config(loc)
+            .and_then(|row| row.display.as_deref())
+            .ok_or_else(|| CompileError::code("unresolved-loc").with_detail(loc.as_str()))?;
+        ("loc", id, Arc::<str>::from(name))
+    } else if let Some(item) = &target.item {
+        let id = resolve_obj(cx, item)?;
+        let name = cx
+            .selected
+            .item_by_alias(item)
+            .and_then(|row| row.name.as_deref())
+            .ok_or_else(|| CompileError::code("unresolved-obj").with_detail(item.as_str()))?;
+        ("item", id, Arc::<str>::from(name))
+    } else if let Some(ground) = &target.ground {
+        let id = resolve_obj(cx, ground)?;
+        let name = cx
+            .selected
+            .item_by_alias(ground)
+            .and_then(|row| row.name.as_deref())
+            .ok_or_else(|| CompileError::code("unresolved-obj").with_detail(ground.as_str()))?;
+        ("obj", id, Arc::<str>::from(name))
+    } else {
+        return Err(CompileError::code("invalid-args"));
+    };
+    Ok(ResolvedUseOnTarget {
+        kind,
+        id,
+        name,
+        npc_ids,
+    })
 }
 
 struct UseOnPlan {
@@ -3400,6 +3591,9 @@ struct UseOnPlan {
     target_tile: Option<WorldTile>,
     default_dialogue: bool,
     dialogue_options: Option<dialogue::DialogueOptions>,
+    approach: reach::ApproachMode,
+    /// The spell cast onto the target; `None` uses the held `item`.
+    cast: Option<Arc<crate::cast::CastSource>>,
 }
 impl StepPlan for UseOnPlan {
     fn anchor(&self) -> Option<WorldTile> {
@@ -3448,6 +3642,9 @@ impl StepPlan for UseOnPlan {
             anchor_walk: false,
             retargets_left: reach::RETARGET_LIMIT,
             dispatched: None,
+            approach: self.approach,
+            approach_dispatched: false,
+            cast: self.cast.clone(),
         }))
     }
     fn settle_timeout(&self) -> Duration {
@@ -3486,6 +3683,8 @@ struct UseOnRun {
     anchored_stand_arrived: bool,
     default_dialogue: bool,
     dialogue_options: Option<dialogue::DialogueOptions>,
+    /// The spell cast onto the target; `None` uses the held `item`.
+    cast: Option<Arc<crate::cast::CastSource>>,
     dialogue: Option<ActionHandle<dialogue::Dialogue>>,
     dialogue_started: Option<Duration>,
     dialogue_completed: bool,
@@ -3503,6 +3702,10 @@ struct UseOnRun {
     retargets_left: u8,
     /// The fungible target of the last dispatch, for "I can't reach that!".
     dispatched: Option<reach::AvoidKey>,
+    /// Whether the item use's approach trigger serves it from range.
+    approach: reach::ApproachMode,
+    /// The last dispatch was inside the approach range with line of sight.
+    approach_dispatched: bool,
 }
 
 /// Re-picks and re-walks allowed before a chase walk must run to completion.
@@ -3524,7 +3727,7 @@ impl UseOnRun {
         cx: &'a crate::native::ActionContext<'_>,
         avoid: &reach::Avoid,
     ) -> reach::Pick<&'a api::snapshot::NpcView> {
-        reach::choose_npc_matching(cx, self.area(), avoid, |npc| self.matches_npc(npc))
+        reach::choose_npc_sticky(cx, self.area(), avoid, |npc| self.matches_npc(npc))
     }
 
     fn clear_round(&mut self) {
@@ -3543,10 +3746,19 @@ impl UseOnRun {
         self.scene_in_range_at_acceptance = false;
         self.walk_retry.reset();
         self.dispatched = None;
+        self.approach_dispatched = false;
     }
 
+    /// The chooser's area. A loc pinned to an exact tile is chosen
+    /// wherever it lies within the probe radius, as `interact` does, not only
+    /// within `radius` of the player.
     fn area(&self) -> reach::Area {
-        reach::Area::new(self.tile, self.radius)
+        let radius = if self.kind.as_ref() == "loc" && self.target_tile.is_some() {
+            self.radius.max(reach::PROBE_RADIUS)
+        } else {
+            self.radius
+        };
+        reach::Area::new(self.tile, radius)
     }
 
     /// Re-read a chased unreachable NPC each tick. Once any matching NPC in
@@ -3624,7 +3836,7 @@ impl UseOnRun {
             "npc" => self
                 .choose_npc(cx, &avoid)
                 .reachable()
-                .and_then(|npc| reach::npc_route_steps(cx, npc)),
+                .and_then(|npc| Target::npc(npc).steps(cx.snapshot())),
             "obj" => reach::choose_ground(cx, self.target_id, None, self.area(), &avoid)
                 .reachable()
                 .and_then(|item| item.steps),
@@ -3708,7 +3920,7 @@ enum UseOnLoopStep {
 }
 
 /// Target location, scene/inventory handle, and resolved display name for `UseOn`.
-struct ResolvedUseOnTarget {
+struct SelectedUseOnTarget {
     tile: WorldTile,
     index: Option<i32>,
     target_item_slot: Option<i32>,
@@ -3744,11 +3956,11 @@ impl UseOnRun {
                 Poll::Pending => return Some(Poll::Pending),
                 Poll::Ready(Err(error)) => return Some(Poll::Ready(Err(error))),
                 Poll::Ready(Ok(_)) => {
-                    let elapsed = cx
-                        .tick
-                        .cx
-                        .active_now()
-                        .saturating_sub(self.dialogue_started.take().unwrap());
+                    let elapsed = cx.tick.cx.active_now().saturating_sub(
+                        self.dialogue_started
+                            .take()
+                            .expect("active dialogue records its start time when begun"),
+                    );
                     self.round_deadline = self
                         .round_deadline
                         .map(|deadline| deadline.saturating_add(elapsed));
@@ -3794,7 +4006,7 @@ impl UseOnRun {
                         cx.tick.cx.evidence().tick,
                         self.wall_fallback_tile.is_some(),
                     ) {
-                        if reach::loc_wall_route_failed(&receipt) {
+                        if reach_rules::loc_wall_route_failed(&receipt) {
                             self.wall_fallback_pending = self.wall_fallback_tile;
                         }
                         self.walk = None;
@@ -3827,7 +4039,7 @@ impl UseOnRun {
         if let Some(tile) = self.wall_fallback_pending {
             match begin_approach_walk(
                 &mut self.walk_retry,
-                reach::walk_request(tile, 1, None, cx.required_after),
+                reach_rules::loc_wall_fallback_request(tile, cx.required_after),
                 cx,
             ) {
                 Poll::Pending => return Some(Poll::Pending),
@@ -3869,7 +4081,14 @@ impl UseOnRun {
             )
             .any()
             .is_some(),
-            "npc" => self.choose_npc(&cx.tick.cx, &avoid).usable().is_some(),
+            "npc" => {
+                let pick = self.choose_npc(&cx.tick.cx, &avoid);
+                if self.approach != reach::ApproachMode::Never {
+                    pick.any().is_some()
+                } else {
+                    pick.usable().is_some()
+                }
+            }
             "obj" => reach::choose_ground(
                 &cx.tick.cx,
                 self.target_id,
@@ -3909,7 +4128,7 @@ impl UseOnRun {
         &mut self,
         cx: &mut StepContext<'_, '_>,
         avoid: &reach::Avoid,
-    ) -> Result<ResolvedUseOnTarget, Poll<Result<StepOutcome, ActionError>>> {
+    ) -> Result<SelectedUseOnTarget, Poll<Result<StepOutcome, ActionError>>> {
         let mut target_name = self.target_name.as_deref();
         let mut dispatched = None;
         match self.kind.as_ref() {
@@ -3926,29 +4145,49 @@ impl UseOnRun {
                 let Some(loc) = pick.any() else {
                     return Err(Poll::Pending);
                 };
-                if self.tile.is_some() || reach::loc_walk_id(loc).is_some() {
+                let serve = Serve::of(self.approach, !matches!(pick, reach::Pick::Unreachable(_)));
+                let target = Target::loc(loc);
+                if matches!(serve, Serve::Range(_)) {
                     self.target_tile = Some(loc.tile);
-                    if loc_needs_approach(
+                    if let Some(approach) =
+                        target.walk(cx.tick.cx.snapshot(), serve, cx.required_after)
+                    {
+                        if self.tile.is_some() && !self.anchored_stand_arrived {
+                            self.deadline = None;
+                        }
+                        return match begin_approach_walk(&mut self.walk_retry, approach.request, cx)
+                        {
+                            Poll::Pending => Err(Poll::Pending),
+                            Poll::Ready(Err(error)) => Err(Poll::Ready(Err(error))),
+                            Poll::Ready(Ok(handle)) => {
+                                self.walk = Some(handle);
+                                Err(Poll::Pending)
+                            }
+                        };
+                    }
+                    self.anchored_stand_arrived |= self.tile.is_some();
+                    self.approach_dispatched = target.ready(cx.tick.cx.snapshot(), serve);
+                } else if self.tile.is_some()
+                    || self.target_tile.is_some()
+                    || crate::reach_rules::loc_walk_id(loc).is_some()
+                {
+                    self.target_tile = Some(loc.tile);
+                    if let Some(approach) = loc_needs_approach(
                         &cx.tick.cx,
                         loc,
-                        pick.reachable().is_some(),
+                        !matches!(pick, reach::Pick::Unreachable(_)),
                         self.settle_duration,
-                    ) {
+                    )
+                    .then(|| target.walk(cx.tick.cx.snapshot(), serve, cx.required_after))
+                    .flatten()
+                    {
                         // Defer the anchored loc deadline until its first legal stand.
                         if self.tile.is_some() && !self.anchored_stand_arrived {
                             self.deadline = None;
                         }
-                        let request = reach::loc_walk_request(
-                            loc,
-                            cx.tick
-                                .cx
-                                .snapshot()
-                                .local_player()
-                                .map(|player| player.value.player.network),
-                            cx.required_after,
-                        );
-                        self.wall_fallback_tile = reach::loc_wall_fallback_tile(loc, &request);
-                        return match begin_approach_walk(&mut self.walk_retry, request, cx) {
+                        self.wall_fallback_tile = approach.wall_fallback;
+                        return match begin_approach_walk(&mut self.walk_retry, approach.request, cx)
+                        {
                             Poll::Pending => Err(Poll::Pending),
                             Poll::Ready(Err(error)) => Err(Poll::Ready(Err(error))),
                             Poll::Ready(Ok(handle)) => {
@@ -3959,9 +4198,9 @@ impl UseOnRun {
                     }
                     self.wall_fallback_tile = None;
                     self.anchored_stand_arrived |=
-                        self.tile.is_some() && reach::loc_arrived(&cx.tick.cx, loc);
+                        self.tile.is_some() && Target::loc(loc).operable(cx.tick.cx.snapshot());
                 }
-                Ok(ResolvedUseOnTarget {
+                Ok(SelectedUseOnTarget {
                     tile: loc.tile,
                     index: None,
                     target_item_slot: None,
@@ -3976,7 +4215,24 @@ impl UseOnRun {
                     reach::Pick::None => return Err(Poll::Pending),
                 };
                 let (npc_tile, npc_index) = (npc.network, npc.index);
-                if !reachable {
+                if self.approach.applies(reachable) {
+                    let target = Target::npc(npc);
+                    if let Some(request) = target.range_walk(
+                        cx.tick.cx.snapshot(),
+                        self.approach.range(),
+                        cx.required_after,
+                    ) {
+                        return match begin_approach_walk(&mut self.walk_retry, request, cx) {
+                            Poll::Pending => Err(Poll::Pending),
+                            Poll::Ready(Err(error)) => Err(Poll::Ready(Err(error))),
+                            Poll::Ready(Ok(handle)) => {
+                                self.walk = Some(handle);
+                                Err(Poll::Pending)
+                            }
+                        };
+                    }
+                    self.approach_dispatched = true;
+                } else if !reachable {
                     // Approach an unreachable NPC (for example behind a closed
                     // gate or fence); the walk is re-checked every tick and
                     // ends as soon as any matching NPC is reachable.
@@ -3998,7 +4254,7 @@ impl UseOnRun {
                     target_name = npc.name.as_deref();
                 }
                 dispatched = Some(reach::AvoidKey::Npc(npc_index));
-                Ok(ResolvedUseOnTarget {
+                Ok(SelectedUseOnTarget {
                     tile: npc_tile,
                     index: Some(npc_index as i32),
                     target_item_slot: None,
@@ -4020,12 +4276,11 @@ impl UseOnRun {
                     reach::Pick::Unreachable(item) => (item.tile, false),
                     reach::Pick::None => return Err(Poll::Pending),
                 };
-                if !reachable {
-                    return match begin_approach_walk(
-                        &mut self.walk_retry,
-                        reach::walk_request(target, 1, None, cx.required_after),
-                        cx,
-                    ) {
+                let ground = Target::ground(target);
+                let serve = Serve::of(self.approach, reachable);
+                if let Some(approach) = ground.walk(cx.tick.cx.snapshot(), serve, cx.required_after)
+                {
+                    return match begin_approach_walk(&mut self.walk_retry, approach.request, cx) {
                         Poll::Pending => Err(Poll::Pending),
                         Poll::Ready(Err(error)) => Err(Poll::Ready(Err(error))),
                         Poll::Ready(Ok(handle)) => {
@@ -4034,10 +4289,12 @@ impl UseOnRun {
                         }
                     };
                 }
+                self.approach_dispatched =
+                    matches!(serve, Serve::Range(_)) && ground.ready(cx.tick.cx.snapshot(), serve);
                 if self.target_tile.is_none() {
                     dispatched = Some(reach::AvoidKey::Tile(target));
                 }
-                Ok(ResolvedUseOnTarget {
+                Ok(SelectedUseOnTarget {
                     tile: target,
                     index: None,
                     target_item_slot: None,
@@ -4056,7 +4313,7 @@ impl UseOnRun {
                 else {
                     return Err(Poll::Pending);
                 };
-                Ok(ResolvedUseOnTarget {
+                Ok(SelectedUseOnTarget {
                     tile: WorldTile {
                         x: 0,
                         z: 0,
@@ -4114,39 +4371,60 @@ impl UseOnRun {
         };
         let observed_id = self.until.map(|(id, _)| id).or(self.product);
         self.round_before = observed_id.and_then(|id| inventory_count(&cx.tick.cx, id));
-        let Some(source) = inventory
+        let source = inventory
             .value
             .iter()
-            .find(|row| row.def.id == self.item_id && row.count > 0)
-        else {
+            .find(|row| row.def.id == self.item_id && row.count > 0);
+        if let Some(cast) = &self.cast {
+            match cast.readiness(&cx.tick.cx) {
+                crate::cast::Readiness::Ready => {}
+                crate::cast::Readiness::Unobserved => return UseOnLoopStep::Return(Poll::Pending),
+                crate::cast::Readiness::Blocked(reason) => {
+                    return UseOnLoopStep::Return(Poll::Ready(Err(ActionError::Failed(reason))))
+                }
+            }
+        } else if source.is_none() {
             return UseOnLoopStep::Return(Poll::Ready(Err(ActionError::Failed(Arc::from(
                 "use_on source missing",
             )))));
         };
-        let (source_item_id, source_item_slot) = (source.def.id, source.slot);
+        let (source_item_id, source_item_slot) =
+            (source.map(|row| row.def.id), source.map(|row| row.slot));
         let avoid = self.avoid.at(cx.tick.cx.evidence().tick);
         let target = match self.resolve_use_on_target(cx, &avoid) {
             Ok(target) => target,
             Err(poll) => return UseOnLoopStep::Return(poll),
         };
-        let request = InteractReq::UseOn {
-            name: self.item.to_string(),
-            // Compiled Path targets call inventory rows `item`; InteractReq uses `inv`.
-            kind: match self.kind.as_ref() {
-                "item" => "inv",
-                kind => kind,
+        let request = if let Some(cast) = &self.cast {
+            cast.on_target(&crate::cast::CastTarget {
+                kind: self.kind.as_ref(),
+                name: target.target_name.as_deref(),
+                tile: target.tile,
+                index: target.index,
+                item_id: matches!(self.kind.as_ref(), "item" | "obj" | "loc")
+                    .then_some(self.target_id),
+                item_slot: target.target_item_slot,
+            })
+        } else {
+            InteractReq::UseOn {
+                name: self.item.to_string(),
+                // Compiled Path targets call inventory rows `item`; InteractReq uses `inv`.
+                kind: match self.kind.as_ref() {
+                    "item" => "inv",
+                    kind => kind,
+                }
+                .to_string(),
+                target_name: target.target_name,
+                x: target.tile.x,
+                z: target.tile.z,
+                level: target.tile.level,
+                index: target.index,
+                source_item_id,
+                source_item_slot,
+                target_item_id: matches!(self.kind.as_ref(), "item" | "obj" | "loc")
+                    .then_some(self.target_id),
+                target_item_slot: target.target_item_slot,
             }
-            .to_string(),
-            target_name: target.target_name,
-            x: target.tile.x,
-            z: target.tile.z,
-            level: target.tile.level,
-            index: target.index,
-            source_item_id: Some(source_item_id),
-            source_item_slot: Some(source_item_slot),
-            target_item_id: matches!(self.kind.as_ref(), "item" | "obj" | "loc")
-                .then_some(self.target_id),
-            target_item_slot: target.target_item_slot,
         };
         match crate::native::defer_budget(
             cx.tick
@@ -4183,6 +4461,9 @@ impl UseOnRun {
             )
         };
         self.scene_in_range_at_acceptance = false;
+        if let Some(reach::AvoidKey::Npc(index)) = target.dispatched {
+            cx.tick.cx.set_quester_npc_pin(index);
+        }
         self.dispatched = target.dispatched;
         UseOnLoopStep::Return(Poll::Pending)
     }
@@ -4224,7 +4505,8 @@ impl UseOnRun {
             Poll::Ready(Ok(UseOnDispatch::Accepted { chat_since })) => {
                 self.accepted = true;
                 self.accepted_tick = Some(cx.tick.cx.evidence().tick);
-                self.scene_in_range_at_acceptance = self.scene_in_range_at_dispatch
+                self.scene_in_range_at_acceptance = self.approach_dispatched
+                    || self.scene_in_range_at_dispatch
                     || if self.kind.as_ref() == "npc" {
                         self.npc_ids.as_ref().map_or_else(
                             || {
@@ -4421,7 +4703,7 @@ impl StepRun for UseOnRun {
                     locs.value.iter().any(|loc| {
                         loc.id == self.target_id
                             && Some(loc.tile) == self.target_tile
-                            && reach::loc_arrived(&cx.tick.cx, loc)
+                            && Target::loc(loc).operable(cx.tick.cx.snapshot())
                     })
                 });
             }
@@ -4922,8 +5204,12 @@ impl AcquireRun {
                 }
             }
         }
-        let child_poll = self.current.as_mut().unwrap().poll(cx);
-        while let Some(event) = self.current.as_mut().and_then(|run| run.take_trace_event()) {
+        let current = self
+            .current
+            .as_mut()
+            .expect("acquire selects and begins a child before polling");
+        let child_poll = current.poll(cx);
+        while let Some(event) = current.take_trace_event() {
             self.trace_events.push_back(event);
         }
         match child_poll {
@@ -4933,8 +5219,7 @@ impl AcquireRun {
                 Poll::Ready(Err(error))
             }
             Poll::Ready(Ok(outcome)) => {
-                self.prayer_cleanup_owned
-                    .merge(self.current.as_ref().unwrap().prayer_cleanup());
+                self.prayer_cleanup_owned.merge(current.prayer_cleanup());
                 self.current = None;
                 self.child_outcome = Some(outcome);
                 self.settling = true;
