@@ -173,7 +173,7 @@ use panel::session::Session;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct FocusSnapshot {
     input: bool,
     worker: Option<bool>,
@@ -204,7 +204,11 @@ fn focus_snapshot(session: &Session, name: &str) -> Option<FocusSnapshot> {
         applications: stats.focus_applications(),
         writes: wake.successful_writes(),
         drained: wake.drained_bytes(),
-        scenes: stats.scene_consumes(),
+        scenes: if stats.backend() == client::render::backend::BackendKind::Cpu {
+            stats.rebuilt_scenes()
+        } else {
+            stats.scene_consumes()
+        },
         connected,
         valid: stats.has_valid_scene(),
         fault: slot.pixels.refusal().is_some(),
@@ -391,8 +395,12 @@ fn t44_panel_focus_wake_live() {
         }
         assert!(
             Instant::now() < deadline,
-            "panel live head deadline: {:?}",
-            session.error
+            "panel live head deadline: {:?}; states: {:?}",
+            session.error,
+            names
+                .iter()
+                .map(|name| (name, focus_snapshot(&session, name)))
+                .collect::<Vec<_>>()
         );
         std::thread::sleep(Duration::from_millis(5));
     }

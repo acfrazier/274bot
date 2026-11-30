@@ -607,6 +607,9 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   Unconfigured rendering also keeps the original sprite-cache capacity.
   Explicitly budgeted geometry still reserves memory before allocation and
   releases it with its owner. Fair rendering remains opt-in pending qualification.
+- Full-rate workers drain control wakes without changing their frame cadence.
+  CPU render heads apply Game-pane focus independently of GPU scene scheduling;
+  the live focus proof measures actual CPU scene rebuilds.
 
 - The terminal app can skip the tutorial: on a Local profile, the Overview
   shows **[Skip tutorial k]** for a focused bot that is still in the

@@ -566,6 +566,11 @@ impl Host {
                 return slot.run_policy;
             }
             if frame_cadence(client, input.as_deref()) || busy {
+                // Full-rate workers still consume control wakes. Keep the
+                // fixed frame cadence rather than turning kicks into ticks.
+                if let Some(ctl) = ctl.as_deref() {
+                    ctl.drain();
+                }
                 socket_stalled = false;
                 let start = std::time::Instant::now();
                 let overshoot = wake_overshoot(slot.next_wake.take(), start);

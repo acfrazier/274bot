@@ -926,7 +926,7 @@ impl Head {
         focused: bool,
         now: Instant,
     ) {
-        if !enabled() || self.backend_kind() != BackendKind::Gpu {
+        if !enabled() {
             return;
         }
         let Some(lease) = self.lease.as_ref() else {
@@ -943,6 +943,10 @@ impl Head {
             }
         }
         self.fair.stats.render_focused = self.fair.focused;
+        if self.backend_kind() != BackendKind::Gpu {
+            self.output.publish_fair_stats(self.fair.stats);
+            return;
+        }
         match PROCESS.service.poll(lease, now) {
             Ok((_, snapshot)) => {
                 self.fair.refresh(snapshot, now);
