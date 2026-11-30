@@ -161,7 +161,7 @@ pub fn slot_of_piece(selected: Option<&SelectedGameData>, id: i32) -> Option<u8>
 /// fails closed rather than filling a board the interface did not post. The
 /// gap is the slot no row named; the page itself is never padded to 25.
 pub fn read_puzzle_board(rows: &[PuzzleRow], selected: Option<&SelectedGameData>) -> Option<Board> {
-    read_puzzle_board_by(rows, |id| slot_of_piece(selected, id))
+    read_puzzle_board_by(rows.iter().copied(), |id| slot_of_piece(selected, id))
 }
 
 /// [`read_puzzle_board`] over a caller-owned piece map. Another 5×5 board
@@ -170,8 +170,10 @@ pub fn read_puzzle_board(rows: &[PuzzleRow], selected: Option<&SelectedGameData>
 /// `None` for an id the board does not hold. The fail-closed reads are the
 /// same: a piece the map cannot place, a row off the board, a second row for
 /// one slot, and a page that is not 24 pieces around one gap all read `None`.
+/// The rows are consumed as they come, so a caller reading borrowed widget
+/// items needs no row buffer.
 pub fn read_puzzle_board_by(
-    rows: &[PuzzleRow],
+    rows: impl IntoIterator<Item = PuzzleRow>,
     target_of: impl Fn(i32) -> Option<u8>,
 ) -> Option<Board> {
     let mut board: Board = [None; PUZZLE_SIZE];
@@ -658,16 +660,28 @@ mod tests {
             })
             .collect();
         let map = |id: i32| u8::try_from(id - 9000).ok().filter(|target| *target < 24);
-        assert_eq!(read_puzzle_board_by(&rows, map), Some(board));
+        assert_eq!(read_puzzle_board_by(rows.iter().copied(), map), Some(board));
         let plan = solve_puzzle(&board).expect("a shuffled board is solvable");
         assert!(replays(&board, &plan));
 
         let mut foreign = rows.clone();
         foreign[3].id = 1;
-        assert_eq!(read_puzzle_board_by(&foreign, map), None, "unknown piece");
+        assert_eq!(
+            read_puzzle_board_by(foreign.iter().copied(), map),
+            None,
+            "unknown piece"
+        );
         let mut doubled = rows.clone();
         doubled[4].slot = doubled[5].slot;
-        assert_eq!(read_puzzle_board_by(&doubled, map), None, "one slot twice");
-        assert_eq!(read_puzzle_board_by(&rows[1..], map), None, "23 pieces");
+        assert_eq!(
+            read_puzzle_board_by(doubled.iter().copied(), map),
+            None,
+            "one slot twice"
+        );
+        assert_eq!(
+            read_puzzle_board_by(rows[1..].iter().copied(), map),
+            None,
+            "23 pieces"
+        );
     }
 }

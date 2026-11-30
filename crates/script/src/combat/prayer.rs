@@ -243,7 +243,7 @@ impl PrayerSweep {
 
 /// Result of admitting shared prayer hygiene. Scoped callers clear only
 /// accepted Combat raises; broad callers may clear all active prayers.
-#[allow(
+#[expect(
     clippy::large_enum_variant,
     reason = "Hygiene is a return value, not stored beside Combat."
 )]
