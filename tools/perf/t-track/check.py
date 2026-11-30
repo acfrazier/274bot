@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A10: three-run measured upper edges, with no percentage allowance."""
+"""A10: three-run p99 gate with a measured clock-quantum allowance; no percentage allowance."""
 
 import argparse
 import json
@@ -24,8 +24,13 @@ CLASSES = {
     "work-service/admit-complete-release", "work-service/saturated-refusal",
     "work-service/contended-capacity",
 }
+DIAGNOSTIC_CLASSES = {"work-service/admit-complete-release", "work-service/contended-capacity"}
+GATING_CLASSES = CLASSES - DIAGNOSTIC_CLASSES
+if GATING_CLASSES | DIAGNOSTIC_CLASSES != CLASSES or GATING_CLASSES & DIAGNOSTIC_CLASSES:
+    raise ValueError("class partition is inconsistent")
 ROUNDS = 3
 SAMPLES = 1000
+SCHEMA = 3
 
 
 def summarize(samples):
@@ -35,7 +40,27 @@ def summarize(samples):
     return {"p99_ns": ordered[math.ceil(len(ordered) * 0.99) - 1], "max_ns": ordered[-1]}
 
 
-def compare(baseline, candidate):
+def measure_clock_quantum(sample_lists):
+    if not isinstance(sample_lists, (list, tuple)) or not sample_lists:
+        raise ValueError("expected nonempty raw sample lists")
+    minimum = None
+    for samples in sample_lists:
+        if not isinstance(samples, (list, tuple)) or not samples:
+            raise ValueError("expected nonempty raw sample lists")
+        for value in samples:
+            if type(value) is not int or value < 0:
+                raise ValueError("expected nonnegative integer nanosecond samples")
+        unique = sorted(set(samples))
+        for earlier, later in zip(unique, unique[1:]):
+            difference = later - earlier
+            if difference > 0 and (minimum is None or difference < minimum):
+                minimum = difference
+    return minimum if minimum is not None else 1
+
+
+def compare(baseline, candidate, clock_quantum_ns=1):
+    if type(clock_quantum_ns) is not int or clock_quantum_ns < 1:
+        raise ValueError("clock_quantum_ns must be a positive int")
     if len(baseline) != ROUNDS or len(candidate) != ROUNDS:
         raise ValueError("the gate requires exactly three runs per arm")
     names = set(baseline[0])
@@ -44,25 +69,44 @@ def compare(baseline, candidate):
     classes = {}
     failures = []
     for name in sorted(names):
-        values = {}
-        passed = True
-        for metric in ("p99", "max"):
-            old = [run[name][f"{metric}_ns"] for run in baseline]
-            new = [run[name][f"{metric}_ns"] for run in candidate]
-            if any(not math.isfinite(value) or value < 0 for value in old + new):
-                raise ValueError(f"invalid {metric} samples for {name}")
-            band = max(old)
-            median = statistics.median(new)
-            values[f"{metric}_baseline_runs_ns"] = old
-            values[f"{metric}_candidate_runs_ns"] = new
-            values[f"{metric}_band_ns"] = band
-            values[f"{metric}_candidate_median_ns"] = median
-            passed &= median <= band
-        values["verdict"] = "pass" if passed else "fail"
-        classes[name] = values
-        if not passed:
+        old_p99 = [run[name]["p99_ns"] for run in baseline]
+        new_p99 = [run[name]["p99_ns"] for run in candidate]
+        old_max = [run[name]["max_ns"] for run in baseline]
+        new_max = [run[name]["max_ns"] for run in candidate]
+        if any(not math.isfinite(value) or value < 0 for value in old_p99 + new_p99 + old_max + new_max):
+            raise ValueError(f"invalid samples for {name}")
+        p99_spread_ns = max(old_p99) - min(old_p99)
+        p99_allowance_ns = max(p99_spread_ns, clock_quantum_ns)
+        p99_band_ns = max(old_p99) + p99_allowance_ns
+        p99_median = statistics.median(new_p99)
+        p99_passed = p99_median <= p99_band_ns
+        max_band_ns = max(old_max)
+        max_median = statistics.median(new_max)
+        gating = name not in DIAGNOSTIC_CLASSES
+        classes[name] = {
+            "p99_baseline_runs_ns": old_p99,
+            "p99_candidate_runs_ns": new_p99,
+            "p99_candidate_median_ns": p99_median,
+            "p99_spread_ns": p99_spread_ns,
+            "p99_allowance_ns": p99_allowance_ns,
+            "p99_band_ns": p99_band_ns,
+            "p99_within_band": p99_passed,
+            "max_baseline_runs_ns": old_max,
+            "max_candidate_runs_ns": new_max,
+            "max_candidate_median_ns": max_median,
+            "max_band_ns": max_band_ns,
+            "max_within_band": max_median <= max_band_ns,
+            "gating": gating,
+            "verdict": "diagnostic" if not gating else ("pass" if p99_passed else "fail"),
+        }
+        if gating and not p99_passed:
             failures.append(name)
-    return {"verdict": "fail" if failures else "pass", "gating_failures": failures, "classes": classes}
+    return {
+        "verdict": "fail" if failures else "pass",
+        "gating_failures": failures,
+        "clock_quantum_ns": clock_quantum_ns,
+        "classes": classes,
+    }
 
 
 def collect(output, seed):
@@ -75,6 +119,13 @@ def collect(output, seed):
     identity = None
     allocations = {}
     batches = {}
+    quantum_samples = []
+    for crate in dict.fromkeys(crate for crate, _test in ENTRIES):
+        subprocess.run(
+            ["cargo", "test", "--locked", "--release", "-p", crate,
+             "--no-default-features", "--lib", "--no-run"],
+            env=environment, check=True,
+        )
     for round_index in range(ROUNDS):
         classes = {}
         for entry_index, (crate, test) in enumerate(ENTRIES):
@@ -104,11 +155,12 @@ def collect(output, seed):
                     raise ValueError(f"steady path allocated: {name}")
                 allocations.setdefault(name, []).append(row["allocations_per_sample"])
                 classes[name] = summarize(row["samples_ns"])
+                quantum_samples.append(row["samples_ns"])
         if set(classes) != CLASSES:
             raise ValueError("benchmark load is incomplete")
         runs.append(classes)
     identity["operations_per_sample"] = batches
-    return runs, identity, allocations
+    return runs, identity, allocations, measure_clock_quantum(quantum_samples)
 
 
 def main():
@@ -129,8 +181,10 @@ def main():
     baseline = None
     if args.baseline:
         baseline = json.loads(args.baseline.read_text())
-        if baseline["mode"] != "baseline" or baseline["schema"] != 2:
+        if baseline["mode"] != "baseline" or baseline["schema"] != SCHEMA:
             parser.error("expected a recorded A10 baseline")
+        if type(baseline.get("clock_quantum_ns")) is not int or baseline["clock_quantum_ns"] < 1:
+            parser.error("baseline is missing a valid clock quantum")
         if baseline["host"] != platform.node():
             parser.error("baseline must come from this same worker")
     toolchain = subprocess.check_output(["rustc", "-Vv"], text=True).strip()
@@ -138,21 +192,22 @@ def main():
         raise ValueError("baseline must use the same Rust toolchain")
     output = args.report.with_suffix(".runs")
     output.mkdir(parents=True, exist_ok=False)
-    runs, identity, allocations = collect(output, args.seed_slow_path)
+    runs, identity, allocations, clock_quantum_ns = collect(output, args.seed_slow_path)
     if baseline and baseline["measurement"] != identity:
         raise ValueError("baseline must use the same OS, architecture, profile and methodology")
     if baseline and any(set(run) != CLASSES for run in baseline["runs"]):
         raise ValueError("baseline load is incomplete")
-    result = compare(baseline["runs"] if baseline else runs, runs)
+    gate_quantum_ns = baseline["clock_quantum_ns"] if baseline else clock_quantum_ns
+    result = compare(baseline["runs"] if baseline else runs, runs, clock_quantum_ns=gate_quantum_ns)
     result.update({
-        "schema": 2, "mode": "baseline" if args.record_baseline else "gate",
+        "schema": SCHEMA, "mode": "baseline" if args.record_baseline else "gate",
         "measurement": identity, "host": platform.node(), "runs": runs,
         "allocations_per_sample": allocations,
         "seeded_slow_class": "slot/mixed-dispatch" if args.seed_slow_path else None,
         "baseline": str(args.baseline) if args.baseline else None,
         "source_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
         "toolchain": toolchain,
-        "rule": "per-class candidate median of three p99/max <= maximum of three baseline p99/max; no allowance",
+        "rule": "per-class candidate p99 median of three runs <= max of three baseline p99 + max(baseline p99 spread, measured clock quantum); single-thread gating classes only; max and cross-thread service classes are diagnostic; no percentage allowance",
     })
     with args.report.open("x") as destination:
         json.dump(result, destination, indent=2, allow_nan=False)

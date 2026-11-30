@@ -1,10 +1,12 @@
 # Shared T-core microbenchmark
 
-Run this lane alone on one lab worker, through the site's isolated-HOME runner.
+Run this lane alone, on a worker otherwise idle, through the site's isolated-HOME runner.
 It uses no engine, navigation pack or local game data. Like the local-state
 microbenchmark, the entrypoint runs exact ignored lib tests in locked release
 builds, without default features, and retains JSON even when a timing band fails.
-Normal script lib tests separately enforce zero allocations across 1,000 activated
+Before the first measurement round, `collect()` pre-builds each distinct crate in
+the entries (`cargo test --locked --release -p <crate> --no-default-features --lib --no-run`)
+so compile heat stays out of the first sampled round. Normal script lib tests separately enforce zero allocations across 1,000 activated
 seat/slot dispatches and admission permit cycles.
 
 ```sh
@@ -33,10 +35,11 @@ samples. A sample measures a fixed batch, not a divided per-operation average:
 | Contended service capacity burst | 1 |
 
 These fixed sizes come from the initial per-operation measurements and target
-samples above timer resolution. They never adapt to candidate timing. Schema 2
+samples above timer resolution. They never adapt to candidate timing. Schema 3
 records batch sizes and rejects a different methodology, including the original
-single-operation receipts. JSON retains every sample beside the report in
-`<report-stem>.runs/`. p99 uses nearest rank; p99/max units are ns per whole batch.
+single-operation receipts, and records a measured clock quantum per report. JSON
+retains every sample beside the report in `<report-stem>.runs/`. p99 uses nearest
+rank; p99/max units are ns per whole batch.
 Allocation counting and JSON serialization are outside timing. Allocation counts
 are per batch on the caller thread; worker/thread creation is outside the zero-allocation
 invariants. Successful service admission necessarily allocates and is diagnostic
@@ -44,21 +47,37 @@ for allocations, not exempt from timing.
 
 ## Gate
 
-For **each** class and **each** of p99 and maximum, the band is the maximum of
-its three baseline measurements; the candidate's median of three measurements
-must not exceed it. This applies the measured-upper-edge FLOOR rule without a
-percentage allowance. The max band is the class's hard-ceiling metric; it uses
-the same three-run aggregation, not an invented multiple of p99. These are not
-the SQL microbenchmark's unrelated 250/500 ms bands. Missing classes, samples,
-reports, non-release builds, changed platform/methodology, and violated allocation
-invariants cannot pass. No baseline is implicitly recorded or widened by a gate
-run. Keep a failing report; do not repeat an unchanged candidate until it passes.
+For **each** single-thread gating class, the candidate's median of three p99
+measurements must not exceed the band `max(baseline p99) + max(baseline p99
+spread, clock_quantum_ns)`. The allowance comes from the baseline's own measured
+spread across the three runs, with a floor of one observed clock quantum. The
+clock quantum is measured from the raw integer nanosecond samples during
+collection (the minimum positive adjacent difference between unique sample
+values, falling back to 1 ns when every sample is identical) and is recorded in
+the report JSON; a baseline with an invalid quantum is rejected. This keeps one
+timer-tick jitter from failing a zero-spread baseline while still catching a real
+regressed path. Diagnostic-only metrics and classes never fail the gate:
+
+- **max** is diagnostic for every class. A single-sample maximum is dominated by
+  interrupts and preemption, and is not a gate.
+- **Cross-thread service classes** (`work-service/admit-complete-release`,
+  `work-service/contended-capacity`) are diagnostic: they measure condvar wakes
+  and barrier/mutex handoffs, i.e. OS scheduling latency, rather than T-core cost.
+
+`seat/*`, `slot/mixed-dispatch`, `admission/*` and
+`work-service/saturated-refusal` are the gating classes. They must use an idle
+worker; the lane must not run concurrently with other load. Missing classes,
+samples, reports, non-release builds, changed platform/methodology, violated
+allocation invariants and invalid clock quanta cannot pass. No baseline is
+implicitly recorded or widened by a gate run. Keep a failing report; do not repeat
+an unchanged candidate until it passes.
 
 The seeded mode is test-harness-only. Between slot capture and the real
 `dispatch_seat_rows` call it spins for at least 5 ms on one operation in **every**
 batch; the normal timing samples, summarizer and comparison consume that elapsed
 work. It never changes samples or band values. `test_check.py` independently checks
-p99 and max boundaries, three-run aggregation and incomplete-load rejection.
+the allowance boundaries, the partition, diagnostic-only max/service classes,
+clock-quantum measurement, and incomplete-load/wrong-round/invalid-quantum rejection.
 
 ## Coverage
 
