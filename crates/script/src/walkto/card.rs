@@ -116,7 +116,7 @@ impl Script for WalkTo {
 mod tests {
     use super::*;
     use crate::native::{HostEffect, WalkEnd, WalkRelocation};
-    use crate::quester::families::tests::{post_walk_receipt, with_tick};
+    use crate::quester::families::tests::{post_walk_receipt, with_tick_without_selected};
     use api::snapshot::GameSnapshot;
     use api::WorldTile;
 
@@ -152,7 +152,7 @@ mod tests {
             z: 2736,
             level: 0,
         };
-        let walk = with_tick(&snapshot, &mut ledger, 1, |tick| {
+        let walk = with_tick_without_selected(&snapshot, &mut ledger, 1, |tick| {
             let request =
                 crate::quester::families::reach::walk_request(target, 0, None, tick.cx.evidence());
             PrereqWalk::begin(request, tick.actions, &mut tick.cx).expect("the walk begins")
@@ -166,13 +166,13 @@ mod tests {
         for round in 1..=3u64 {
             let tick_no = round * 10;
             post_walk_receipt(&mut ledger, tick_no, relocated(2717 + round as i32), None);
-            let flow = with_tick(&snapshot, &mut ledger, tick_no, |tick| {
+            let flow = with_tick_without_selected(&snapshot, &mut ledger, tick_no, |tick| {
                 card.tick(tick).unwrap()
             });
             if round <= u64::from(MAX_RELOCATION_REPLANS) {
                 assert!(matches!(flow, ScriptFlow::Continue), "round {round}");
                 // The next observed tick walks to the same goal from where the player is.
-                with_tick(&snapshot, &mut ledger, tick_no + 1, |tick| {
+                with_tick_without_selected(&snapshot, &mut ledger, tick_no + 1, |tick| {
                     assert!(matches!(card.tick(tick).unwrap(), ScriptFlow::Continue));
                 });
                 let (id, goal) = last_walk(&ledger).expect("a new walk is queued");

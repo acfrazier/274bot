@@ -408,6 +408,33 @@ pub(crate) fn with_tick_output_nav<R>(
     )
 }
 
+/// One tick with no selected game-data dependency, for unit tests that do not
+/// consult `api::game_data` and must run in clones without staged game data.
+pub(crate) fn with_tick_without_selected<R>(
+    snapshot: &GameSnapshot,
+    ledger: &mut Option<Box<ledger::Ledger>>,
+    tick: u64,
+    f: impl FnOnce(&mut NativeTick<'_>) -> R,
+) -> R {
+    with_tick_output_reach_selected(
+        TickReachInputs {
+            snapshot,
+            reach: None,
+            world_members: Truth::Unknown,
+            next_snapshot: snapshot,
+            collision: None,
+            nav: None,
+            selected: None,
+        },
+        ledger,
+        tick,
+        &mut Output,
+        None,
+        None,
+        |native, _, _| f(native),
+    )
+}
+
 struct TickReachInputs<'snapshot, 'reach, 'next_snapshot, 'collision, 'nav> {
     snapshot: &'snapshot GameSnapshot,
     reach: Option<&'reach api::query::ReachQueryView>,
