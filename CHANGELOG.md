@@ -550,6 +550,10 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   Its full and focus1 memory phases use the shared cadence input.
   Architecture ownership now includes the memory case and process budget
   regression sources. The memory sample fixture includes the optional fastbin field.
+- Render budget metadata no longer enlarges empty model and tile-cache slots.
+  Unconfigured rendering also keeps the original sprite-cache capacity.
+  Explicitly budgeted geometry still reserves memory before allocation and
+  releases it with its owner. Fair rendering remains opt-in pending qualification.
 
 - The terminal app can skip the tutorial: on a Local profile, the Overview
   shows **[Skip tutorial k]** for a focused bot that is still in the

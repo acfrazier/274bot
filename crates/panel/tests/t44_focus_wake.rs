@@ -342,6 +342,12 @@ fn t44_panel_focus_wake_live() {
     let vault = profiles
         .panel_vault(&session.core, "local-289", 274_000_001, true)
         .expect("create paired panel live vault");
+    session
+        .core
+        .local_state_for_test()
+        .expect("live panel session owns its state service")
+        .wait_server_roster(Duration::from_secs(30))
+        .expect("wait for server roster before unlock");
     assert!(
         session.unlock_at(&vault, profiles.passphrase()),
         "{:?}",
