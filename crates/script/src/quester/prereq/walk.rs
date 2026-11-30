@@ -115,6 +115,9 @@ enum Phase {
     Entry(HandoverEntry),
     Resolving(Box<PrereqRun>),
     Reissue,
+    /// Walk to the original goal again after a server relocation; see
+    /// [`PrereqWalk::replan`].
+    Replan,
     Cancelled,
     Refreshing(Box<JournalRefresh>),
     Complete,
@@ -196,6 +199,17 @@ impl PrereqWalk {
         }
     }
 
+    /// After a receipt that ended [`WalkEnd::Relocated`], walk again from where
+    /// the player now stands to the original goal. The owner bounds how often.
+    /// Returns `false` when the walk is not finished, so nothing changes.
+    pub fn replan(&mut self) -> bool {
+        if !matches!(self.phase, Phase::Complete) {
+            return false;
+        }
+        self.phase = Phase::Replan;
+        true
+    }
+
     /// Dropping the only live handle revokes its queued requests. Do not click a page.
     pub fn cancel(&mut self) {
         if matches!(self.phase, Phase::Complete) {
@@ -234,6 +248,13 @@ impl PrereqWalk {
     }
 
     fn refused(&mut self, cx: &ActionContext<'_>, refusal: PrereqRefusal) -> WalkReceipt {
+        // A relocation is its own end, not a refusal: the owner plans again from
+        // the new position.
+        if let PrereqRefusal::Relocated(relocation) = &refusal {
+            let mut receipt = self.receipt(cx, WalkEnd::Relocated(Arc::clone(relocation)));
+            receipt.detail = Some(Arc::from(refusal.to_string()));
+            return receipt;
+        }
         let end = match refusal {
             PrereqRefusal::StepFailed { .. }
             | PrereqRefusal::StepUnwitnessed { .. }
@@ -442,15 +463,20 @@ impl PrereqWalk {
                     self.phase = Phase::Walking(handle);
                     return Poll::Pending;
                 }
-                Phase::Reissue => {
+                Phase::Reissue | Phase::Replan => {
                     if !cx.may_begin_this_tick() {
                         return Poll::Pending;
                     }
+                    let counted = matches!(self.phase, Phase::Reissue);
                     let request = self.request(cx);
                     let handle = std::task::ready!(crate::native::defer_budget(
                         actions.begin::<Walk>(request, cx)
                     ))?;
-                    self.budget.re_issues += 1;
+                    // A replan after a relocation is the owner's own bounded
+                    // retry; it does not spend the prerequisite re-issue budget.
+                    if counted {
+                        self.budget.re_issues += 1;
+                    }
                     self.phase = Phase::Walking(handle);
                     return Poll::Pending;
                 }

@@ -9,6 +9,7 @@
 use super::super::compile::{
     CompileContext, CompileError, StepContext, StepOutcome, StepPlan, StepRun,
 };
+use crate::cast::{CastSource, Readiness};
 use crate::interact::InteractReq;
 use crate::native::{
     defer_budget, ActionContext, ActionError, ActionHandle, InteractionDispatch, NativeActions,
@@ -84,6 +85,7 @@ pub(super) fn compile_answer_count(
     Ok(Arc::new(PromptPlan {
         op: Op::Count(args.value),
         max_ticks: u64::from(args.max_ticks),
+        cast: None,
     }))
 }
 
@@ -100,7 +102,24 @@ pub(super) fn compile_if_button(
     Ok(Arc::new(PromptPlan {
         op: Op::Button(args.component),
         max_ticks: u64::from(args.max_ticks),
+        cast: None,
     }))
+}
+
+/// Observed ticks a self-cast waits for its spell's magic-tab component to be
+/// shown. The tab's interface is open from login (it is a permanent side tab),
+/// so the wait covers only a snapshot published late, as `COUNT_CLOSE_TICKS`
+/// does for its dialog.
+const SPELL_SHOWN_TICKS: u64 = 1;
+
+/// The plan of a `cast` step with no target: one press of the spell's
+/// component once its level and runes are met.
+pub(super) fn self_cast_plan(source: Arc<CastSource>) -> Arc<dyn StepPlan> {
+    Arc::new(PromptPlan {
+        op: Op::Button(source.component_id()),
+        max_ticks: SPELL_SHOWN_TICKS,
+        cast: Some(source),
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +140,7 @@ impl Op {
 struct PromptPlan {
     op: Op,
     max_ticks: u64,
+    cast: Option<Arc<CastSource>>,
 }
 
 impl StepPlan for PromptPlan {
@@ -130,6 +150,7 @@ impl StepPlan for PromptPlan {
                 PromptArgs {
                     op: self.op,
                     max_ticks: self.max_ticks,
+                    cast: self.cast.clone(),
                 },
                 &mut cx.tick.cx,
             )?),
@@ -165,6 +186,7 @@ impl StepRun for PromptRun {
 struct PromptArgs {
     op: Op,
     max_ticks: u64,
+    cast: Option<Arc<CastSource>>,
 }
 
 /// The prompt machine: wait until the prompt is shown, send one request,
@@ -175,6 +197,9 @@ struct Prompt {
     /// still counts, as for the `wait` step.
     deadline_tick: u64,
     request: Option<u64>,
+    /// The spell this button casts; its level and runes are checked before the
+    /// press.
+    cast: Option<Arc<CastSource>>,
 }
 
 impl NativeMachine for Prompt {
@@ -186,6 +211,7 @@ impl NativeMachine for Prompt {
             op: args.op,
             deadline_tick: cx.evidence().tick.saturating_add(args.max_ticks),
             request: None,
+            cast: args.cast,
         })
     }
 
@@ -236,13 +262,29 @@ impl Prompt {
         cx: &mut ActionContext<'_>,
         tick: u64,
     ) -> Poll<Result<EvidenceStamp, ActionError>> {
-        let Some(request) = self.shown_request(cx) else {
+        // A spell press is sent from the cast's own readiness: its component
+        // is on the magic side tab, not under an open interface root.
+        let request = match &self.cast {
+            Some(cast) => match cast.readiness(cx) {
+                Readiness::Blocked(reason) => return Poll::Ready(Err(ActionError::Failed(reason))),
+                Readiness::Unobserved => None,
+                Readiness::Ready => Some(crate::cast::press_request(cast.component_id())),
+            },
+            None => self.shown_request(cx),
+        };
+        let Some(request) = request else {
             if tick >= self.deadline_tick {
-                return Poll::Ready(Err(failure(
-                    "no prompt appeared for the",
-                    self.op,
-                    "within the authored ticks",
-                )));
+                return Poll::Ready(Err(match &self.cast {
+                    Some(cast) => ActionError::Failed(Arc::from(format!(
+                        "cast {}: the magic tab does not show the spell, or the stats, pack or worn items are not observed",
+                        cast.name()
+                    ))),
+                    None => failure(
+                        "no prompt appeared for the",
+                        self.op,
+                        "within the authored ticks",
+                    ),
+                }));
             }
             return Poll::Pending;
         };

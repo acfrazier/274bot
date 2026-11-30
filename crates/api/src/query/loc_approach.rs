@@ -182,6 +182,64 @@ pub fn distance_from(loc: &LocView, from: WorldTile) -> Option<u32> {
     Some(from.x.abs_diff(nearest_x).max(from.z.abs_diff(nearest_z)))
 }
 
+/// The engine's approach range for an `[aploc…]` or `[apnpc…]` trigger that does
+/// not call `p_aprange` (`engine/src/engine/entity/PathingEntity.ts:67`, reset at
+/// `:541` and `:567`).
+pub const APPROACH_RANGE: i32 = 10;
+
+/// Chebyshev distance from a tile to the `width` x `length` rectangle whose
+/// south-west tile is `origin`: the engine's `CoordGrid.distanceTo`
+/// (`CoordGrid.ts:60-73`) that `inApproachDistance` compares with the approach
+/// range (`PathingEntity.ts:422-436`). A loc passes its rotated footprint, an NPC
+/// its size. `None` on another level.
+pub fn approach_distance(
+    origin: WorldTile,
+    width: i32,
+    length: i32,
+    from: WorldTile,
+) -> Option<i32> {
+    if from.level != origin.level {
+        return None;
+    }
+    let nearest_x = from.x.clamp(origin.x, origin.x + width.max(1) - 1);
+    let nearest_z = from.z.clamp(origin.z, origin.z + length.max(1) - 1);
+    Some((from.x - nearest_x).abs().max((from.z - nearest_z).abs()))
+}
+
+/// Whether the engine sees the rectangle from `from` for an approach trigger:
+/// `isApproached` (`GameMap.ts:467-469`), the frozen line-of-sight ray from the
+/// player tile to the rectangle edge facing it (`LineValidator.ts`). The
+/// entity-block flag the engine adds is not in the client collision map, so a
+/// player or NPC standing on the ray is not seen. `None` when the scene is not
+/// posted for either end.
+pub fn approach_line_of_sight(
+    scene: &SceneView,
+    origin: WorldTile,
+    width: i32,
+    length: i32,
+    from: WorldTile,
+) -> Option<bool> {
+    let query = super::SceneQuery::new(scene, None);
+    let start = query.to_local(from)?;
+    let corner = query.to_local(origin)?;
+    let end_x = crate::line_of_sight::coordinate(corner.lx, start.lx, width.max(1));
+    let end_z = crate::line_of_sight::coordinate(corner.lz, start.lz, length.max(1));
+    let flags = |lx: i32, lz: i32| query.collision_at_local(super::LocalTile { lx, lz });
+    Some(crate::line_of_sight::has_line_of_sight_local(
+        &flags,
+        crate::line_of_sight::Footprint {
+            lx: start.lx,
+            lz: start.lz,
+            size: 1,
+        },
+        crate::line_of_sight::Footprint {
+            lx: end_x,
+            lz: end_z,
+            size: 1,
+        },
+    ))
+}
+
 /// Whether an identified loc is absent from an observed, ready scene.
 /// Off-scene and rebuilding targets are unknown, not gone.
 pub fn target_gone(snapshot: &GameSnapshot, to: WorldTile, loc_id: i32) -> bool {

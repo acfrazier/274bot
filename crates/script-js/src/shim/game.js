@@ -47,7 +47,12 @@ function selectCombatMode(mode) {
     return btn !== null && actions.ifButton(btn);
 }
 
-/** One Rust call: the posted magic-tab component for `spell`, else -1. */
+/**
+ * One Rust call: the posted magic-tab component for `spell`, else -1, or
+ * SPELL_UNMET when the shared spell-requirement core proves the cast's
+ * requirements unmet (level, runes, worn item, members world).
+ */
+const SPELL_UNMET = -2;
 function spellButtonComponent(spell) {
     return hostFn('__rs2b0t_spell_button_row')(String(spell ?? ''));
 }
@@ -131,6 +136,7 @@ export const Game = new Proxy(
             // the posted rows); no row is the honest miss, never a silent
             // false and never a JS row scan.
             const component = spellButtonComponent(spell);
+            if (component === SPELL_UNMET) return false;
             if (component < 0) throw notImpl('Game.castOnItem');
             const held = (snap().inv || []).some(
                 (slot) =>
@@ -156,6 +162,7 @@ export const Game = new Proxy(
             if (!loc) return false;
             // Same posted-row read as `castOnItem`.
             const component = spellButtonComponent(spell);
+            if (component === SPELL_UNMET) return false;
             if (component < 0) throw notImpl('Game.castOnLoc');
             const tile = typeof loc.tile === 'function' ? loc.tile() : loc;
             queue({

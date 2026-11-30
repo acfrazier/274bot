@@ -332,17 +332,28 @@ struct Harness {
 
 impl Harness {
     fn new(document: PathDocument) -> Self {
+        Self::build(document, true)
+    }
+
+    /// The compiled step plans stay: the real `wait` family runs.
+    fn with_compiled_plans(document: PathDocument) -> Self {
+        Self::build(document, false)
+    }
+
+    fn build(document: PathDocument, one_tick_plans: bool) -> Self {
         let (mut script, snapshot) = status_fixture(document);
         // Production starts with a progress read; the first adoption is the
         // fresh one that places the cursor at the top.
         script.needs_read = true;
-        let path = Arc::get_mut(&mut script.path).expect("unshared path");
-        for step in path
-            .sequences
-            .iter_mut()
-            .flat_map(|sequence| sequence.steps.iter_mut())
-        {
-            step.plan = Arc::new(OneTick);
+        if one_tick_plans {
+            let path = Arc::get_mut(&mut script.path).expect("unshared path");
+            for step in path
+                .sequences
+                .iter_mut()
+                .flat_map(|sequence| sequence.steps.iter_mut())
+            {
+                step.plan = Arc::new(OneTick);
+            }
         }
         Self {
             script,
@@ -1680,5 +1691,207 @@ fn the_trap_bound_holds_across_a_survival_resume() {
             .is_some_and(|error| error.contains("traps taken")),
         "{:?}",
         harness.script.last_error
+    );
+}
+
+/// A one-step sequence of the real `wait` family with a retry budget and a
+/// `failure_signal` that always holds, over `order`. Its `until` holds at
+/// once, so the step sends nothing and returns an outcome; `settle` decides
+/// whether the boundary settles (`All []`) or times out (`Any []`).
+fn budgeted_wait_harness(order: SequenceOrder, settle: PredicateDocument) -> Harness {
+    let mut document = document(order, |_| never(), settle.clone());
+    let sequence = &mut document.roles[0].sequences[0];
+    sequence.steps.truncate(1);
+    let step = &mut sequence.steps[0];
+    step.settle = settle;
+    step.max_attempts = Some(32);
+    step.stop = Some("retry-stop".into());
+    step.failure_signal = Some(always());
+    let mut harness = Harness::with_compiled_plans(document);
+    harness.script_reads(&[QuestListStatus::NotStarted]);
+    harness
+}
+
+/// Counts the begins of the compiled plan it wraps.
+struct CountedBegins {
+    inner: Arc<dyn StepPlan>,
+    begins: Arc<AtomicUsize>,
+}
+
+impl StepPlan for CountedBegins {
+    fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
+        self.begins.fetch_add(1, Ordering::Relaxed);
+        self.inner.begin(cx)
+    }
+
+    fn settle_timeout(&self) -> std::time::Duration {
+        self.inner.settle_timeout()
+    }
+}
+
+/// Settles on every second attempt: false while the begin count is odd.
+struct EverySecondAttempt(Arc<AtomicUsize>);
+
+impl PredicatePlan for EverySecondAttempt {
+    fn evaluate(&self, _: &PredicateContext<'_, '_>) -> api::selected::Truth {
+        if self.0.load(Ordering::Relaxed).is_multiple_of(2) {
+            api::selected::Truth::True
+        } else {
+            api::selected::Truth::False
+        }
+    }
+}
+
+/// A machine whose begin queues one real game event (the tick's event
+/// allowance is spent) and which then completes.
+struct SendOnce;
+
+impl crate::native::NativeMachine for SendOnce {
+    type Args = ();
+    type Output = ();
+
+    fn begin(_: (), cx: &mut crate::native::ActionContext<'_>) -> Result<Self, ActionError> {
+        cx.emit(crate::interact::InteractReq::CloseModal)?;
+        Ok(Self)
+    }
+
+    fn poll(&mut self, _: &mut crate::native::ActionContext<'_>) -> Poll<Result<(), ActionError>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn cancel(&mut self) {}
+}
+
+/// A step that sends one game event at its begin and returns an outcome on
+/// its first poll.
+struct SendingStep;
+
+impl StepPlan for SendingStep {
+    fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
+        let handle = cx.tick.actions.begin::<SendOnce>((), &mut cx.tick.cx)?;
+        Ok(Box::new(SendingRun(Some(Box::new(handle)))))
+    }
+
+    fn settle_timeout(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
+}
+
+struct SendingRun(Option<Box<crate::native::ActionHandle<SendOnce>>>);
+
+impl StepRun for SendingRun {
+    fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
+        let Some(handle) = self.0.as_ref() else {
+            return Poll::Pending;
+        };
+        match cx.tick.actions.poll(handle, &mut cx.tick.cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+            Poll::Ready(Ok(())) => {
+                self.0 = None;
+                Poll::Ready(Ok(StepOutcome {
+                    progress: None,
+                    evidence: cx.tick.cx.evidence(),
+                    receipt: None,
+                }))
+            }
+        }
+    }
+
+    fn cancel(&mut self, _: &mut NativeActions) {}
+}
+
+/// A no-op `wait` returns an outcome and sends nothing. With a
+/// `failure_signal` that always holds, an outcome alone must not count as a
+/// completed attempt: the run parks at the watchdog's own limit, not at the
+/// step's 32 attempts.
+#[test]
+fn a_no_send_wait_with_an_always_true_failure_signal_parks_at_the_watchdog_limit() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut harness = budgeted_wait_harness(SequenceOrder::Authored, never());
+    harness.run_until_parked();
+
+    let script = &harness.script;
+    assert!(
+        script.step_attempts <= 9,
+        "the watchdog parks after eight unchanged boundaries, got {} attempts",
+        script.step_attempts
+    );
+    assert!(
+        script.watchdog.unchanged() >= 8,
+        "unchanged boundaries counted"
+    );
+    assert!(script
+        .last_error
+        .as_deref()
+        .is_none_or(|error| !error.contains("retry-stop")));
+    assert!(!harness.script.attempt_sent, "the wait queued nothing");
+}
+
+/// One authored-order wait alternates a settle timeout with a successful
+/// settle. It sends nothing and every watchdog-hashed fact stays fixed, so it
+/// must park: a failed settle must not clear the watchdog without a send, and
+/// a successful settle clears only the attempt counters.
+#[test]
+fn a_no_send_wait_alternating_timeouts_and_settles_parks() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut harness = budgeted_wait_harness(SequenceOrder::Authored, never());
+    let begins = Arc::new(AtomicUsize::new(0));
+    {
+        let path = Arc::get_mut(&mut harness.script.path).expect("unshared path");
+        let step = &mut path.sequences[0].steps[0];
+        step.settle = Arc::new(EverySecondAttempt(Arc::clone(&begins)));
+        step.plan = Arc::new(CountedBegins {
+            inner: Arc::clone(&step.plan),
+            begins: Arc::clone(&begins),
+        });
+    }
+    harness.run_until_parked();
+
+    assert!(
+        begins.load(Ordering::Relaxed) < 40,
+        "the watchdog parks the cycle, began {} attempts",
+        begins.load(Ordering::Relaxed)
+    );
+    assert!(harness.script.watchdog.unchanged() >= 8);
+    assert!(harness
+        .script
+        .last_error
+        .as_deref()
+        .is_none_or(|error| !error.contains("retry-stop")));
+}
+
+/// The positive control: a step that really queues a game event each attempt
+/// and shows its failure signal still reaches its own 32 attempts.
+#[test]
+fn a_sending_step_with_the_failure_signal_still_reaches_its_budget() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut harness = budgeted_wait_harness(SequenceOrder::Authored, never());
+    {
+        let path = Arc::get_mut(&mut harness.script.path).expect("unshared path");
+        path.sequences[0].steps[0].plan = Arc::new(SendingStep);
+    }
+    harness.run_until_parked();
+
+    assert_eq!(harness.script.step_attempts, 32);
+    assert!(harness
+        .script
+        .last_error
+        .as_deref()
+        .is_some_and(|error| error.contains("retry-stop")));
+    assert!(
+        !harness
+            .ledger
+            .as_ref()
+            .expect("the steps began a native owner")
+            .test_outbox()
+            .is_empty(),
+        "each attempt queued a real game event"
     );
 }

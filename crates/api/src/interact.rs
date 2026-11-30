@@ -12,6 +12,7 @@ use crate::snapshot::{
     GameSnapshot, GroundItemView, ItemActionFamily, ItemContainer, ItemView, LocView, NpcView,
     PlayerView, ReadContext, SceneView, ToggleControlsView, WidgetView, WorldTile,
 };
+use std::sync::Arc;
 
 mod driver;
 pub use driver::*;
@@ -101,6 +102,79 @@ pub enum WireCommand<'a> {
     },
 }
 
+/// One posted shop row a fixed Buy/Sell op acts on: the obj id, the
+/// container slot and the component id. The triple is the row's identity on
+/// the posted page; a display name is not (two objs can share one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShopRow {
+    /// The posted item's obj id (`it.def.id`), the selector callers hold.
+    pub id: i32,
+    /// The container slot the posted row occupies (`it.slot`).
+    pub slot: i32,
+    /// The component id posting the row (`it.component_id`).
+    pub component: i32,
+}
+
+/// One posted shop obj that shares a display name with another. The obj id
+/// is the selector the caller must use instead of the name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShopCandidate {
+    /// The obj id to pass in [`ShopRow::id`].
+    pub id: i32,
+    /// The display name every candidate shares.
+    pub name: String,
+    /// The container slot this candidate occupies.
+    pub slot: i32,
+    /// The component id posting this candidate.
+    pub component: i32,
+}
+
+/// Why a display name did not resolve to exactly one posted shop row.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ShopNameError {
+    /// No posted row in the selected container has that display name.
+    #[error("no posted shop row has that display name")]
+    NoMatch,
+    /// Several posted objs share the display name; each candidate is named
+    /// so the caller can pass its obj id.
+    #[error("more than one posted shop obj shares that display name; select one by obj id")]
+    Ambiguous(Arc<[ShopCandidate]>),
+}
+
+/// One held pack row the Wear action selects: the obj id and the
+/// inventory slot holding it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PackRow {
+    /// The held item's obj id.
+    pub id: i32,
+    /// The inventory slot holding the item.
+    pub slot: i32,
+}
+
+/// One held pack obj that shares a display name with another. The obj id is
+/// the selector the caller must use instead of the name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackCandidate {
+    /// The obj id to pass in [`PackRow::id`].
+    pub id: i32,
+    /// The display name every candidate shares.
+    pub name: String,
+    /// The inventory slot holding this candidate.
+    pub slot: i32,
+}
+
+/// Why the Wear action did not resolve exactly one held pack row.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PackNameError {
+    /// No held pack row matches the requested obj id, slot or display name.
+    #[error("no held pack row matches that selector")]
+    NoMatch,
+    /// Several held objs share the display name; each candidate is named so
+    /// the caller can select one by its obj id.
+    #[error("more than one held pack obj shares that display name; select one by obj id")]
+    Ambiguous(Arc<[PackCandidate]>),
+}
+
 /// Why a wire interaction was refused before dispatch. Every variant is one
 /// precondition or legality check the task-9 gate runs; the host surfaces
 /// these verbatim.
@@ -137,6 +211,11 @@ pub enum SendReason {
     StaleSession,
     /// The observation belongs to another scene.
     StaleScene,
+    /// A display-name shop selector matched more than one posted obj. The
+    /// name ops return the candidates through [`ShopNameError::Ambiguous`];
+    /// this one-byte marker is the refusal for a caller that only carries a
+    /// [`SendReason`].
+    AmbiguousShopName,
 }
 
 /// The outcome of a wire interaction: the command was accepted and sent at
@@ -555,11 +634,22 @@ impl<'a> Interactions<'a> {
     /// [`Interactions::interact`]. Refuses `StaleTarget` when the item is
     /// not held, `InvalidAction` when its menu has none of the three.
     pub fn wear(&mut self, id: i32) -> SendResult<'a> {
+        self.wear_at(id, None)
+    }
+
+    /// Wear or wield the exact held pack row: `slot` selects one row when
+    /// several hold the same obj id, and `None` keeps the first row with
+    /// that id. The rest is [`Self::wear`].
+    pub fn wear_at(&mut self, id: i32, slot: Option<i32>) -> SendResult<'a> {
         let snapshot = self.snapshot;
         if let Some(reason) = self.precondition(snapshot, false) {
             return refuse(snapshot, reason);
         }
-        let Some(item) = snapshot.inventory().iter().find(|it| it.def.id == id) else {
+        let Some(item) = snapshot
+            .inventory()
+            .iter()
+            .find(|it| it.def.id == id && slot.is_none_or(|slot| it.slot == slot))
+        else {
             return refuse(snapshot, SendReason::StaleTarget);
         };
         let target = OpTarget::Item(item);
@@ -1024,27 +1114,76 @@ impl<'a> Interactions<'a> {
         self.dispatch(WireCommand::Count { value }, snapshot.tick() as u64)
     }
 
-    /// Press one shop Buy op (`Buy 1`/`Buy 5`/`Buy 10`) on the named stock
-    /// row. `chunk` must be a fixed shop amount — the 10/5/1 batching and
-    /// the held-count settlement live in the host shop runtime
+    /// Press one shop Buy op (`Buy 1`/`Buy 5`/`Buy 10`) on the exact posted
+    /// stock row. `chunk` must be a fixed shop amount — the 10/5/1 batching
+    /// and the held-count settlement live in the host shop runtime
     /// (`script::shop`), not here. This never selects the `Buy X` menu
     /// entry, so it never answers a count dialog.
-    pub fn shop_buy(&mut self, name: &str, chunk: i32) -> SendResult<'a> {
-        self.shop_item_op(ItemContainer::ShopStock, name, chunk)
+    pub fn shop_buy(&mut self, row: ShopRow, chunk: i32) -> SendResult<'a> {
+        self.shop_row_op(ItemContainer::ShopStock, row, chunk)
     }
 
-    /// Press one shop Sell op (`Sell 1`/`Sell 5`/`Sell 10`) on the named
-    /// row of the shop's player pack (`shop_template_side:inv`, 3823).
-    /// Selling never acts on the stock container or the backpack component.
-    pub fn shop_sell(&mut self, name: &str, chunk: i32) -> SendResult<'a> {
-        self.shop_item_op(ItemContainer::ShopPlayer, name, chunk)
+    /// Press one shop Sell op (`Sell 1`/`Sell 5`/`Sell 10`) on the exact
+    /// posted row of the shop's player pack (`shop_template_side:inv`,
+    /// 3823). Selling never acts on the stock container or the backpack
+    /// component.
+    pub fn shop_sell(&mut self, row: ShopRow, chunk: i32) -> SendResult<'a> {
+        self.shop_row_op(ItemContainer::ShopPlayer, row, chunk)
     }
 
-    /// Resolve `name` in the selected shop container and dispatch its fixed
-    /// Buy/Sell op slot (`iop[1..4]`). Refuses when the shop or that
+    /// Press one shop Buy op on the single stock row whose display name is
+    /// `name`. A name more than one posted obj shares returns
+    /// [`ShopNameError::Ambiguous`] naming every candidate; it never picks
+    /// one of them. Other refusals (no open shop, a stale row) stay in the
+    /// returned [`SendResult`].
+    pub fn shop_buy_by_name(
+        &mut self,
+        name: &str,
+        chunk: i32,
+    ) -> Result<SendResult<'a>, ShopNameError> {
+        self.shop_name_op(ItemContainer::ShopStock, name, chunk)
+    }
+
+    /// Press one shop Sell op on the single player-pack row whose display
+    /// name is `name`; ambiguity returns the candidates instead of guessing.
+    pub fn shop_sell_by_name(
+        &mut self,
+        name: &str,
+        chunk: i32,
+    ) -> Result<SendResult<'a>, ShopNameError> {
+        self.shop_name_op(ItemContainer::ShopPlayer, name, chunk)
+    }
+
+    /// Resolve a display name in the selected posted shop container, then
+    /// act on the exact row. A name that resolves to no row, or to more
+    /// than one, is the returned [`ShopNameError`]; every other refusal is
+    /// a [`SendResult::Refused`].
+    fn shop_name_op(
+        &mut self,
+        container: ItemContainer,
+        name: &str,
+        chunk: i32,
+    ) -> Result<SendResult<'a>, ShopNameError> {
+        let snapshot = self.snapshot;
+        if let Some(reason) = self.precondition(snapshot, false) {
+            return Ok(refuse(snapshot, reason));
+        }
+        if !snapshot.shop().open {
+            return Ok(refuse(snapshot, SendReason::NoModalOpen));
+        }
+        let row = shop_row_by_name(snapshot, container, name)?;
+        Ok(self.shop_row_op_checked(container, row, chunk))
+    }
+
+    /// Act on `row`'s exact posted row. Refuses when the shop or that
     /// container is not posted, when the chunk is not 1/5/10, or when the
-    /// row is gone (stale exact row).
-    fn shop_item_op(&mut self, container: ItemContainer, name: &str, chunk: i32) -> SendResult<'a> {
+    /// row is gone (a stale exact row): no same-name fallback, ever.
+    fn shop_row_op(
+        &mut self,
+        container: ItemContainer,
+        row: ShopRow,
+        chunk: i32,
+    ) -> SendResult<'a> {
         let snapshot = self.snapshot;
         if let Some(reason) = self.precondition(snapshot, false) {
             return refuse(snapshot, reason);
@@ -1052,6 +1191,17 @@ impl<'a> Interactions<'a> {
         if !snapshot.shop().open {
             return refuse(snapshot, SendReason::NoModalOpen);
         }
+        self.shop_row_op_checked(container, row, chunk)
+    }
+
+    /// The row-level half of [`Self::shop_row_op`] after its preconditions.
+    fn shop_row_op_checked(
+        &mut self,
+        container: ItemContainer,
+        row: ShopRow,
+        chunk: i32,
+    ) -> SendResult<'a> {
+        let snapshot = self.snapshot;
         // iop[0]=Value, iop[1]=Buy/Sell 1, iop[2]=…5, iop[3]=…10.
         let operation = match chunk {
             1 => 2,
@@ -1066,12 +1216,8 @@ impl<'a> Interactions<'a> {
         if rows.is_empty() {
             return refuse(snapshot, SendReason::StaleTarget);
         }
-        let wanted = name.trim().to_lowercase();
         let Some(item) = rows.iter().find(|it| {
-            it.def
-                .name
-                .as_deref()
-                .is_some_and(|n| n.trim().to_lowercase() == wanted)
+            it.def.id == row.id && it.slot == row.slot && it.component_id == row.component
         }) else {
             return refuse(snapshot, SendReason::StaleTarget);
         };
@@ -1514,6 +1660,106 @@ impl<'a> Interactions<'a> {
             return false;
         }
         lx >= 0 && lz >= 0 && lx < scene.width && lz < scene.height
+    }
+}
+
+/// Resolve `name` in the selected posted shop container to exactly one row.
+///
+/// The match is the display name (trimmed, ASCII case-folded), the same
+/// leniency the old name-only ops had. The result is a [`ShopRow`] identity,
+/// never a guess: a name two posted objs share is
+/// [`ShopNameError::Ambiguous`] with every candidate named.
+pub fn shop_row_by_name(
+    snapshot: &GameSnapshot,
+    container: ItemContainer,
+    name: &str,
+) -> Result<ShopRow, ShopNameError> {
+    let rows = match container {
+        ItemContainer::ShopPlayer => &snapshot.shop().player,
+        _ => &snapshot.shop().stock,
+    };
+    let wanted = name.trim().to_lowercase();
+    let candidates: Vec<ShopCandidate> = rows
+        .iter()
+        .filter(|it| {
+            it.def
+                .name
+                .as_deref()
+                .is_some_and(|n| n.trim().to_lowercase() == wanted)
+        })
+        .map(|it| ShopCandidate {
+            id: it.def.id,
+            name: it.def.name.clone().unwrap_or_default(),
+            slot: it.slot,
+            component: it.component_id,
+        })
+        .collect();
+    match candidates.as_slice() {
+        [] => Err(ShopNameError::NoMatch),
+        [only] => Ok(ShopRow {
+            id: only.id,
+            slot: only.slot,
+            component: only.component,
+        }),
+        many => Err(ShopNameError::Ambiguous(many.into())),
+    }
+}
+
+/// Resolve one held pack row by exact obj id. `slot` selects one row when
+/// several hold the same obj; `None` keeps the first row with that id.
+///
+/// The selector is the obj identity, never the display name: an id (or
+/// id/slot pair) no held row matches is [`PackNameError::NoMatch`].
+pub fn pack_row_by_id(
+    snapshot: &GameSnapshot,
+    id: i32,
+    slot: Option<i32>,
+) -> Result<PackRow, PackNameError> {
+    snapshot
+        .inventory()
+        .iter()
+        .find(|it| it.def.id == id && slot.is_none_or(|slot| it.slot == slot))
+        .map(|it| PackRow {
+            id: it.def.id,
+            slot: it.slot,
+        })
+        .ok_or(PackNameError::NoMatch)
+}
+
+/// Resolve `name` in the local player's pack to exactly one held obj.
+///
+/// The match is the display name (trimmed, ASCII case-folded). A name two
+/// held objs share is [`PackNameError::Ambiguous`] with every candidate
+/// named; a name none has is [`PackNameError::NoMatch`]. Several rows of
+/// the same obj id are one candidate, and its first row names the slot.
+pub fn pack_row_by_name(snapshot: &GameSnapshot, name: &str) -> Result<PackRow, PackNameError> {
+    let wanted = name.trim().to_lowercase();
+    let mut candidates: Vec<PackCandidate> = Vec::new();
+    for item in snapshot.inventory().iter() {
+        let named = item
+            .def
+            .name
+            .as_deref()
+            .is_some_and(|n| n.trim().to_lowercase() == wanted);
+        if named
+            && !candidates
+                .iter()
+                .any(|candidate| candidate.id == item.def.id)
+        {
+            candidates.push(PackCandidate {
+                id: item.def.id,
+                name: item.def.name.clone().unwrap_or_default(),
+                slot: item.slot,
+            });
+        }
+    }
+    match candidates.as_slice() {
+        [] => Err(PackNameError::NoMatch),
+        [only] => Ok(PackRow {
+            id: only.id,
+            slot: only.slot,
+        }),
+        many => Err(PackNameError::Ambiguous(many.into())),
     }
 }
 

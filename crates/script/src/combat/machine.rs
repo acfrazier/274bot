@@ -677,6 +677,9 @@ impl NativeMachine for Combat {
                             }
                             WalkEnd::Cancelled => ActionError::Cancelled,
                             WalkEnd::UserInput => ActionError::UserInput,
+                            WalkEnd::Relocated(relocation) => {
+                                ActionError::Relocated(Arc::clone(relocation))
+                            }
                             _ => ActionError::Blocked(receipt.failure_detail_or_fallback()),
                         };
                         return Poll::Ready(Err(error));
@@ -3886,9 +3889,7 @@ impl Combat {
                 row.def.id == self.ranged().ammo_pick
                     && row.count > 0
                     && distance(frame.here, row.tile) <= 2
-                    && reach
-                        .value
-                        .can_reach(row.tile, &api::query::SceneReachOptions::default())
+                    && crate::reach_rules::flood::walkable_onto(reach.value, row.tile)
             })
             .min_by_key(|row| (distance(frame.here, row.tile), row.tile.x, row.tile.z));
         if let Some(item) = next {
@@ -4185,9 +4186,19 @@ impl Combat {
                 RowKind::Prayer | RowKind::Style => InteractReq::IfButton {
                     component_id: row.id,
                 },
-                RowKind::Wear => InteractReq::Wear {
-                    name: item_name(frame.inventory, row.id)?.to_owned(),
-                },
+                RowKind::Wear => {
+                    let name = item_name(frame.inventory, row.id)?.to_owned();
+                    let slot = frame
+                        .inventory
+                        .iter()
+                        .find(|item| item.def.id == row.id && item.count > 0)
+                        .map(|item| item.slot);
+                    InteractReq::Wear {
+                        name,
+                        id: Some(row.id),
+                        slot,
+                    }
+                }
                 RowKind::Retaliate => InteractReq::SetRetaliate { on: row.aux != 0 },
                 RowKind::Arm if row.aux & arbiter::ARM_SIDE_TAB_FLAG != 0 => {
                     InteractReq::SideTab { tab: 0 }
@@ -4223,21 +4234,21 @@ impl Combat {
                     }
                     .ok_or_else(|| unavailable("cast target identity changed"))?;
                     let spell = &self.tables.selected().spells()[row.id as usize];
-                    InteractReq::UseWidgetOn {
-                        component_id: spell.component_id,
-                        kind: if actor.kind == ActorKind::Npc {
-                            "npc"
-                        } else {
-                            "player"
-                        }
-                        .into(),
-                        target_name: name.map(str::to_owned),
-                        x: tile.x,
-                        z: tile.z,
-                        level: tile.level,
-                        index: Some(i32::from(actor.index)),
-                        target_id: None,
-                    }
+                    crate::cast::target_request(
+                        spell.component_id,
+                        &crate::cast::CastTarget {
+                            kind: if actor.kind == ActorKind::Npc {
+                                "npc"
+                            } else {
+                                "player"
+                            },
+                            name,
+                            tile,
+                            index: Some(i32::from(actor.index)),
+                            item_id: None,
+                            item_slot: None,
+                        },
+                    )
                 }
                 RowKind::Attack => {
                     let actor = self

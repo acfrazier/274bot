@@ -1036,7 +1036,7 @@ impl PrereqRun {
                     return StepOutcome::Pending;
                 }
                 Err(error) => {
-                    return StepOutcome::Ready(Err(failed(self.step(row), action_failure(error))));
+                    return StepOutcome::Ready(Err(action_refusal(self.step(row), error)));
                 }
             }
         }
@@ -1073,12 +1073,11 @@ impl PrereqRun {
                 self.phase = Phase::ProbeApproach(None);
                 StepOutcome::Continue
             }
-            Poll::Ready(Ok(receipt)) => StepOutcome::Ready(Err(PrereqRefusal::NoRouteToStep {
-                step: self.step(row),
-                end: receipt.end,
-            })),
+            Poll::Ready(Ok(receipt)) => {
+                StepOutcome::Ready(Err(approach_refusal(self.step(row), receipt.end)))
+            }
             Poll::Ready(Err(error)) => {
-                StepOutcome::Ready(Err(failed(self.step(row), action_failure(error))))
+                StepOutcome::Ready(Err(action_refusal(self.step(row), error)))
             }
         }
     }
@@ -1102,7 +1101,7 @@ impl PrereqRun {
                     return StepOutcome::Pending;
                 }
                 Poll::Ready(Err(error)) => {
-                    return StepOutcome::Ready(Err(failed(self.step(row), action_failure(error))));
+                    return StepOutcome::Ready(Err(action_refusal(self.step(row), error)));
                 }
                 Poll::Ready(Ok(())) => {
                     wait = Some(
@@ -1202,9 +1201,7 @@ impl PrereqRun {
                         self.phase = Phase::ProbeDrain(ChatDrive::unstarted(true));
                         StepOutcome::Pending
                     }
-                    Err(error) => {
-                        StepOutcome::Ready(Err(failed(self.step(row), action_failure(error))))
-                    }
+                    Err(error) => StepOutcome::Ready(Err(action_refusal(self.step(row), error))),
                 };
             }
         }
@@ -1346,7 +1343,7 @@ impl PrereqRun {
                     return StepOutcome::Pending;
                 }
                 Err(error) => {
-                    return StepOutcome::Ready(Err(failed(self.step(row), action_failure(error))));
+                    return StepOutcome::Ready(Err(action_refusal(self.step(row), error)));
                 }
             }
         }
@@ -1359,12 +1356,11 @@ impl PrereqRun {
                 self.phase = Phase::TalkStart;
                 StepOutcome::Continue
             }
-            Poll::Ready(Ok(receipt)) => StepOutcome::Ready(Err(PrereqRefusal::NoRouteToStep {
-                step: self.step(row),
-                end: receipt.end,
-            })),
+            Poll::Ready(Ok(receipt)) => {
+                StepOutcome::Ready(Err(approach_refusal(self.step(row), receipt.end)))
+            }
             Poll::Ready(Err(error)) => {
-                StepOutcome::Ready(Err(failed(self.step(row), action_failure(error))))
+                StepOutcome::Ready(Err(action_refusal(self.step(row), error)))
             }
         }
     }
@@ -1389,7 +1385,7 @@ impl PrereqRun {
                 self.phase = Phase::TalkStart;
                 StepOutcome::Pending
             }
-            Err(error) => StepOutcome::Ready(Err(failed(self.step(row), action_failure(error)))),
+            Err(error) => StepOutcome::Ready(Err(action_refusal(self.step(row), error))),
         }
     }
 
@@ -1466,7 +1462,7 @@ impl PrereqRun {
                 self.phase = Phase::CloseStart(result);
                 StepOutcome::Pending
             }
-            Err(error) => StepOutcome::Ready(Err(failed(self.step(row), action_failure(error)))),
+            Err(error) => StepOutcome::Ready(Err(action_refusal(self.step(row), error))),
         }
     }
 
@@ -1489,7 +1485,7 @@ impl PrereqRun {
             }),
             Poll::Ready(Ok(Err(why))) => StepOutcome::Ready(Err(failed(self.step(row), why))),
             Poll::Ready(Err(error)) => {
-                StepOutcome::Ready(Err(failed(self.step(row), action_failure(error))))
+                StepOutcome::Ready(Err(action_refusal(self.step(row), error)))
             }
         }
     }
@@ -1562,6 +1558,21 @@ fn journal_identity(journal: &PrereqJournal) -> PrereqStepIdentity {
 }
 fn failed(step: PrereqStepIdentity, why: PrereqFailure) -> PrereqRefusal {
     PrereqRefusal::StepFailed { step, why }
+}
+/// The refusal for a prerequisite approach walk that did not arrive. A server
+/// relocation is not a refusal: the walk's goal belonged to the old position,
+/// so it goes on as its own outcome for the owner to plan again from.
+fn approach_refusal(step: PrereqStepIdentity, end: WalkEnd) -> PrereqRefusal {
+    match end {
+        WalkEnd::Relocated(relocation) => PrereqRefusal::Relocated(relocation),
+        end => PrereqRefusal::NoRouteToStep { step, end },
+    }
+}
+fn action_refusal(step: PrereqStepIdentity, error: ActionError) -> PrereqRefusal {
+    match error {
+        ActionError::Relocated(relocation) => PrereqRefusal::Relocated(relocation),
+        error => failed(step, action_failure(error)),
+    }
 }
 fn action_failure(error: ActionError) -> PrereqFailure {
     match error {

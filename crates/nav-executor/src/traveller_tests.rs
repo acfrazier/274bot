@@ -37,6 +37,8 @@ mod gate_refusal_tests;
 mod occupied_tests;
 #[path = "traveller/open_door_approach_tests.rs"]
 mod open_door_approach_tests;
+#[path = "traveller/relocation_tests.rs"]
+mod relocation_tests;
 #[path = "traveller/walk_budget_tests.rs"]
 mod walk_budget_tests;
 #[path = "traveller/walk_send_tests.rs"]
@@ -8956,7 +8958,8 @@ fn follow_steps_a_long_walk_leg_hop_by_hop() {
             assert!(matches!(outcome, TravelOutcome::Arrived { .. }));
             break;
         }
-        z = (z + 15).min(39);
+        // Running covers two tiles a tick (`api::query::WALK_TILES_PER_TICK`).
+        z = (z + 2).min(39);
         plant_player(&mut c, 0, z);
         bump_rebuild(&mut c, &mut snap);
     }
@@ -9021,15 +9024,17 @@ fn follow_limits_real_walk_packets_per_player_info_tick_and_defers() {
     let before = packet_commit_count(&c);
 
     // Keep the real client's route inside the collision-map boundary.
-    let tiles: Vec<(i32, i32)> = (1..=101).map(|z| (3201, 3200 + z)).collect();
+    let legs = (1..=7)
+        .map(|z| walk_leg(&[(3201, 3200 + z), (3201, 3201 + z)]))
+        .collect();
     let route = Route {
-        legs: vec![walk_leg(&tiles)],
+        legs,
         dest: WorldTile {
             x: 3201,
-            z: 3301,
+            z: 3208,
             level: 0,
         },
-        ticks: 50.0,
+        ticks: 7.0,
     };
     let mut t = Traveller::new();
     let mut options = TravelOptions {
@@ -9060,7 +9065,7 @@ fn follow_limits_real_walk_packets_per_player_info_tick_and_defers() {
 
     // Client tile changes can re-poll the active follow without a new
     // PLAYER_INFO tick; those same-tick click-ahead sends remain pending.
-    for z in [13, 14] {
+    for z in [1, 1] {
         plant_player(&mut c, 1, z + 1);
         c.bump_gens(ServerProt::REBUILD_NORMAL);
         snap.rebuild(&c);
@@ -9079,8 +9084,8 @@ fn follow_limits_real_walk_packets_per_player_info_tick_and_defers() {
         .is_none());
     assert_eq!(packet_commit_count(&c), before + 2);
 
-    // Later ticks continue click-ahead at the same movement cadence.
-    for (tick, z, commits) in [(3, 29, 3), (4, 45, 4), (5, 61, 5), (6, 77, 6), (7, 93, 7)] {
+    // Later ticks advance through adjacent walk legs at running speed or less.
+    for (tick, z, commits) in [(3, 2, 3), (4, 3, 4), (5, 4, 5), (6, 5, 6), (7, 6, 7)] {
         plant_player(&mut c, 1, z + 1);
         bump_rebuild(&mut c, &mut snap);
         assert_eq!(snap.tick(), tick);
@@ -9091,14 +9096,14 @@ fn follow_limits_real_walk_packets_per_player_info_tick_and_defers() {
     }
 
     // The final hop still requires the exact destination tile.
-    plant_player(&mut c, 1, 101);
+    plant_player(&mut c, 1, 8);
     bump_rebuild(&mut c, &mut snap);
     assert_eq!(snap.tick(), 8);
     assert!(matches!(
         t.follow(&mut c, &snap, route, &mut options),
         Some(TravelOutcome::Arrived { at }) if at == WorldTile {
             x: 3201,
-            z: 3301,
+            z: 3208,
             level: 0,
         }
     ));
@@ -9384,6 +9389,9 @@ fn executor_state_size_pins() {
     // Prerequisite refusal-page tracking adds 176 B to the active hop union.
     // Full physical identity retains takeoff and destination: +24 B over the
     // former anchor-only crossing. It names both A1 approaches and A2 directions.
+    // Relocation rule: +8 B for the previous observed player tile (a packed
+    // `api::query::pack_fix`) and tick, so a walk ends when the server moves
+    // the player instead of stalling against a stale route.
     eprintln!(
         "prereq executor layout Traveller={} FollowRun={}",
         std::mem::size_of::<Traveller>(),
@@ -9394,8 +9402,8 @@ fn executor_state_size_pins() {
     // +8 B: the transport leg's loc wait counts server ticks (`TickCount`)
     // like every other follower clock, not polls.
     // +24 B: closed-leaf recovery and the active crossing-dialogue state.
-    assert_eq!(std::mem::size_of::<Traveller>(), 1144);
-    assert_eq!(std::mem::size_of::<FollowRun>(), 1104);
+    assert_eq!(std::mem::size_of::<Traveller>(), 1152);
+    assert_eq!(std::mem::size_of::<FollowRun>(), 1112);
 }
 const BLOCKED_DISPLAY_TILE: WorldTile = WorldTile {
     x: 12,
@@ -9676,6 +9684,11 @@ fn follow_clips_and_reclips_walks_at_the_route_index_limit() {
         "an already queued hop is re-aimed inside the reduced limit"
     );
 
+    // Ten tiles at running speed take five ticks, which the player spends
+    // without a poll.
+    for _ in 0..4 {
+        bump_rebuild(&mut c, &mut snap);
+    }
     plant_player(&mut c, 0, 10);
     bump_rebuild(&mut c, &mut snap);
     assert!(traveller

@@ -54,7 +54,7 @@
 
 #[cfg(test)]
 use api::game_data::SelectedGameData;
-use api::snapshot::{ActorKind, ActorTargetView, GameSnapshot, WorldTile};
+use api::snapshot::{ActorKind, ActorTargetView, GameSnapshot, SnapshotView, WorldTile};
 use serde_json::{json, Map, Value};
 
 use std::sync::{Arc, LazyLock};
@@ -74,6 +74,7 @@ use script::native::{
     ScriptFlow, ScriptStatus, SettingsApply, SettingsBag, StartError, StatusField, StatusValue,
 };
 use script::paint::{host_control_buttons, ScriptPaint};
+use script::reach_rules::Target;
 use script::registry::CompiledId;
 use std::task::Poll;
 
@@ -647,7 +648,7 @@ impl Sherlock {
             }
         };
         let combat = self.outcome.take().map(Outcome::page);
-        let page = next_payload(tick.frame(), token, combat);
+        let page = next_payload(tick.frame(), tick.cx.snapshot(), token, combat);
         #[cfg(test)]
         record_combat_page(page.get("combat"));
         self.iterate(tick, page, sink, death_observed);
@@ -681,7 +682,7 @@ impl Sherlock {
             }
         };
         let combat = self.outcome.take().map(Outcome::page);
-        let page = next_payload(ctx, token, combat);
+        let page = next_payload(ctx, test_view(ctx), token, combat);
         #[cfg(test)]
         record_combat_page(page.get("combat"));
         self.iterate_host(selected, page, sink, output);
@@ -958,11 +959,34 @@ fn begin_payload(ctx: &HostFrame<'_>) -> Value {
     })
 }
 
+/// A test host frame as the native tick sees it: the same snapshot and packed
+/// reach flood (`slot/compiled.rs` attaches `compiled.reach` the same way),
+/// under a fixed test stamp.
+#[cfg(test)]
+fn test_view<'a>(ctx: &HostFrame<'a>) -> SnapshotView<'a> {
+    let stamp = api::quest_progress::EvidenceStamp {
+        run: RunKey {
+            slot: 1,
+            run: 1,
+            session: 1,
+        },
+        tick: 1,
+        sequence: 1,
+    };
+    SnapshotView::new(ctx.snapshot(), stamp).with_reach(ctx.compiled().reach)
+}
+
 /// The `next` page set is the adapter's: required keys always, optional
 /// chat / bank / shop / overlay slots only when this frame carried them.
 /// Native death authority is a separate Rust argument to `next_native`, not
-/// a page field. Compatibility retains its posted-HP rule.
-fn next_payload(ctx: &HostFrame<'_>, token: u64, combat: Option<Value>) -> Value {
+/// a page field. Compatibility retains its posted-HP rule. `view` is the same
+/// frame with its reach flood, which the reach facts are read through.
+fn next_payload(
+    ctx: &HostFrame<'_>,
+    view: SnapshotView<'_>,
+    token: u64,
+    combat: Option<Value>,
+) -> Value {
     let mut page = Map::new();
     page.insert("op".into(), json!("next"));
     page.insert("token".into(), json!(token));
@@ -973,7 +997,7 @@ fn next_payload(ctx: &HostFrame<'_>, token: u64, combat: Option<Value>) -> Value
     if let Some(combat) = combat {
         page.insert("combat".into(), combat);
     }
-    page.insert("locs".into(), loc_page(ctx));
+    page.insert("locs".into(), loc_page(ctx, view));
     page.insert("ground".into(), ground_page(ctx));
     page.insert("inv".into(), inv_page(ctx));
     page.insert("npcs".into(), npc_page(ctx));
@@ -984,7 +1008,7 @@ fn next_payload(ctx: &HostFrame<'_>, token: u64, combat: Option<Value>) -> Value
     let Some(snapshot) = ctx.snapshot() else {
         return Value::Object(page);
     };
-    if let Some(booth) = nearest_booth(ctx) {
+    if let Some(booth) = nearest_booth(snapshot, view) {
         page.insert("nearest_booth".into(), booth);
     }
     page.insert(
@@ -1058,7 +1082,7 @@ fn held_page(ctx: &HostFrame<'_>) -> Value {
 
 /// The posted scene page: every placed loc on the observed frame with its
 /// native ops and, only when nearby, its current approach proof.
-fn loc_page(ctx: &HostFrame<'_>) -> Value {
+fn loc_page(ctx: &HostFrame<'_>, view: SnapshotView<'_>) -> Value {
     let rows: &[api::snapshot::LocView] = ctx.snapshot().map_or(&[], GameSnapshot::locs);
     Value::Array(
         rows.iter()
@@ -1070,7 +1094,7 @@ fn loc_page(ctx: &HostFrame<'_>) -> Value {
                     "level": loc.tile.level,
                     "actions": action_strings(&loc.actions),
                 });
-                if let Some(can_operate_here) = loc_operable_here(ctx, loc) {
+                if let Some(can_operate_here) = loc_operable_here(ctx, view, loc) {
                     row["can_operate_here"] = json!(can_operate_here);
                 }
                 row
@@ -1079,12 +1103,17 @@ fn loc_page(ctx: &HostFrame<'_>) -> Value {
     )
 }
 
-/// Native-only approach proof for a clue loc already at the player's stand.
-/// Keep it off distant rows and omit unknown geometry rather than posting a
-/// guessed false.
-fn loc_operable_here(ctx: &HostFrame<'_>, loc: &api::snapshot::LocView) -> Option<bool> {
+/// Native-only approach proof for a clue loc near the player: the reach
+/// capability's operate verdict for a footprint loc
+/// (`Target::footprint_operable`). Keep it off distant rows (outside the clue
+/// arrival radius the page is read at) and omit unknown geometry rather than
+/// posting a guessed false.
+fn loc_operable_here(
+    ctx: &HostFrame<'_>,
+    view: SnapshotView<'_>,
+    loc: &api::snapshot::LocView,
+) -> Option<bool> {
     let (x, z, level) = ctx.here()?;
-    let here = WorldTile { x, z, level };
     if loc.tile.level != level
         || (i64::from(loc.tile.x) - i64::from(x))
             .abs()
@@ -1093,8 +1122,7 @@ fn loc_operable_here(ctx: &HostFrame<'_>, loc: &api::snapshot::LocView) -> Optio
     {
         return None;
     }
-    let snapshot = ctx.snapshot()?;
-    api::query::loc_approach::can_operate_from(loc, snapshot.scene(), here)
+    Target::loc(loc).footprint_operable(view)
 }
 
 /// The posted ground page the collect arm Takes from: the scene shape plus the
@@ -1196,11 +1224,11 @@ fn equipment_page(ctx: &HostFrame<'_>) -> Value {
     )
 }
 
-/// The posted nearest Use-quickly booth and, when its Rust-side cached reach
-/// flood can prove one, the shared operability/approach facts. Only those
-/// small facts enter the clue page; the borrowed flood never crosses a wire.
-fn nearest_booth(ctx: &HostFrame<'_>) -> Option<Value> {
-    let snapshot = ctx.snapshot()?;
+/// The posted nearest Use-quickly booth and, once the frame's reach flood is
+/// posted, the reach capability's operate verdict and stand for it
+/// (`Target::stand_facts`). Only those small facts enter the clue page; the
+/// borrowed flood never crosses a wire.
+fn nearest_booth(snapshot: &GameSnapshot, view: SnapshotView<'_>) -> Option<Value> {
     let loc = snapshot.nearest_use_quickly_booth()?;
     let mut row = Map::new();
     row.insert("x".into(), json!(loc.tile.x));
@@ -1219,23 +1247,16 @@ fn nearest_booth(ctx: &HostFrame<'_>) -> Option<Value> {
         row.insert("op".into(), json!(op));
     }
     row.insert("approach".into(), Value::Null);
-    if let (Some((x, z, level)), Some(flood)) = (ctx.here(), ctx.compiled().reach_flood) {
-        if let Some(approach) = api::query::loc_approach::booth_approach(
-            loc,
-            snapshot.scene(),
-            WorldTile { x, z, level },
-            flood,
-        ) {
-            let mut facts = Map::new();
-            facts.insert("can_operate".into(), json!(approach.can_operate));
-            if let Some(dest) = approach.dest {
-                facts.insert(
-                    "dest".into(),
-                    json!({ "x": dest.x, "z": dest.z, "level": dest.level }),
-                );
-            }
-            row.insert("approach".into(), Value::Object(facts));
+    if let Some(facts) = Target::loc(loc).stand_facts(view) {
+        let mut approach = Map::new();
+        approach.insert("can_operate".into(), json!(facts.ready));
+        if let Some(dest) = facts.stand {
+            approach.insert(
+                "dest".into(),
+                json!({ "x": dest.x, "z": dest.z, "level": dest.level }),
+            );
         }
+        row.insert("approach".into(), Value::Object(approach));
     }
     Some(Value::Object(row))
 }
@@ -1646,13 +1667,13 @@ mod tests {
     /// One observed frame: its snapshot, the posted tile, this frame's
     /// cooperative interrupt and the obj-id → name table its pages resolve
     /// against (`None` for the frames whose observed scene posts no name),
-    /// plus this tick's cached Rust-side reach flood.
+    /// plus this tick's packed Rust-side reach flood.
     struct Frame {
         snapshot: GameSnapshot,
         here: Option<(i32, i32, i32)>,
         hold: bool,
         names: Option<api::obj_names::ObjNames>,
-        reach_flood: Option<api::query::ReachFlood>,
+        reach: Option<api::query::ReachQueryView>,
     }
 
     impl Frame {
@@ -1663,7 +1684,7 @@ mod tests {
                 here,
                 hold: false,
                 names: None,
-                reach_flood: None,
+                reach: None,
             }
         }
 
@@ -1684,8 +1705,8 @@ mod tests {
                     wilderness: None,
                     pvp_globals: None,
                     selected,
-                    reach: None,
-                    reach_flood: self.reach_flood.as_ref(),
+                    reach: self.reach.as_ref(),
+                    reach_flood: None,
                     bank_memory: None,
                     bank_preferences: Default::default(),
                     shop_keepers: None,
@@ -1699,6 +1720,46 @@ mod tests {
             )
         }
     }
+
+    /// The local player row the reach capability reads the player's tile from
+    /// (its network tile), on `at`.
+    fn seat_player(snapshot: &mut GameSnapshot, at: WorldTile) {
+        snapshot.seed_local_player(api::snapshot::LocalPlayerView {
+            player: api::snapshot::PlayerView {
+                index: 0,
+                network: at,
+                actor: api::snapshot::ActorView {
+                    name: None,
+                    actions: Vec::new(),
+                    tile: at,
+                    distance: 0,
+                    animation: -1,
+                    animation_frame: -1,
+                    pose_animation: -1,
+                    orientation: 0,
+                    target_orientation: 0,
+                    overhead_text: None,
+                    spot_animation: -1,
+                    spot_animation_stamp: -1,
+                    health: 10,
+                    total_health: 10,
+                    face_entity: -1,
+                    target: None,
+                    moving: false,
+                    running: false,
+                    in_combat: false,
+                },
+                combat_level: 3,
+                skill_level: 0,
+                headicons: 0,
+                weapon: None,
+            },
+            energy: 100,
+            weight: 0,
+            animation_update: None,
+        });
+    }
+
     fn draynor_diagonal_booth_frame() -> Frame {
         let here = WorldTile {
             x: 3092,
@@ -1708,6 +1769,7 @@ mod tests {
         let mut snapshot = GameSnapshot::new();
         snapshot.seed_ingame(2);
         snapshot.seed_tile(here);
+        seat_player(&mut snapshot, here);
         let mut collision_flags = vec![0; 25];
         // Both booth tiles are blocked. The second booth also occupies the
         // diagonal booth's north stand, leaving its east stand at
@@ -1748,16 +1810,23 @@ mod tests {
             force_approach: 0,
         };
         snapshot.seed_locs(vec![booth(3091, 3242), booth(3091, 3243)]);
-        let reach_flood = api::query::SceneQuery::new(snapshot.scene(), Some(here))
-            .flood_reach()
-            .expect("Draynor scene and player tile produce one reach flood");
+        let reach = draynor_reach(&snapshot, here);
         Frame {
             snapshot,
             here: Some((here.x, here.z, here.level)),
             hold: false,
             names: None,
-            reach_flood: Some(reach_flood),
+            reach: Some(reach),
         }
+    }
+
+    /// The packed reach flood the host posts for `snapshot` with the player on
+    /// `here`.
+    fn draynor_reach(snapshot: &GameSnapshot, here: WorldTile) -> api::query::ReachQueryView {
+        let flood = api::query::SceneQuery::new(snapshot.scene(), Some(here))
+            .flood_reach()
+            .expect("Draynor scene and player tile produce one reach flood");
+        api::query::pack_reach_query(snapshot.scene(), Some(&flood))
     }
 
     /// A frame whose observed scene posts one named, takeable ground stack of
@@ -1796,7 +1865,7 @@ mod tests {
             here: Some(tile),
             hold: false,
             names: Some(names),
-            reach_flood: None,
+            reach: None,
         }
     }
 
@@ -1819,7 +1888,7 @@ mod tests {
             here: Some(far()),
             hold: false,
             names: None,
-            reach_flood: None,
+            reach: None,
         }
     }
 
@@ -1830,6 +1899,7 @@ mod tests {
         frame.here = Some((here.x, here.z, here.level));
         frame.snapshot.seed_ingame(2);
         frame.snapshot.seed_tile(here);
+        seat_player(&mut frame.snapshot, here);
         frame.snapshot.seed_scene(api::snapshot::SceneView {
             available: true,
             base_x: 2816,
@@ -1907,7 +1977,7 @@ mod tests {
             here,
             hold: false,
             names: None,
-            reach_flood: None,
+            reach: None,
         }
     }
 
@@ -2041,7 +2111,7 @@ mod tests {
         let mut driver = script::ctx::test_support::NullDriver::default();
         let page = {
             let ctx = frame.ctx(&mut driver, Some(&data));
-            next_payload(&ctx, 7, None)
+            next_payload(&ctx, test_view(&ctx), 7, None)
         };
         assert_eq!(
             page_keys(&page),
@@ -2114,7 +2184,7 @@ mod tests {
         let mut driver = script::ctx::test_support::NullDriver::default();
         let page = {
             let ctx = frame.ctx(&mut driver, None);
-            next_payload(&ctx, 3, None)
+            next_payload(&ctx, test_view(&ctx), 3, None)
         };
         assert_eq!(page["nearest_booth"]["x"], 3091, "{page}");
         assert_eq!(page["nearest_booth"]["z"], 3242, "{page}");
@@ -2128,6 +2198,60 @@ mod tests {
             "{page}"
         );
         assert!(page.get("reach_flood").is_none(), "{page}");
+    }
+
+    /// The booth facts are the reach capability's answers, not a second rule:
+    /// the page's `approach` is `Target::stand_facts`, a
+    /// walk to its `dest` ends where the page says the booth operates, and a
+    /// frame with no packed flood posts no approach facts (the clue's bounded
+    /// fallback then applies) rather than a guessed refusal.
+    #[test]
+    fn native_booth_facts_are_the_reach_capabilitys_answers() {
+        let mut frame = draynor_diagonal_booth_frame();
+        let mut driver = script::ctx::test_support::NullDriver::default();
+        let (page, expected) = {
+            let ctx = frame.ctx(&mut driver, None);
+            let view = test_view(&ctx);
+            let booth = ctx
+                .snapshot()
+                .and_then(GameSnapshot::nearest_use_quickly_booth)
+                .expect("the frame posts a booth");
+            let facts = Target::loc(booth).stand_facts(view).expect("flood posted");
+            (next_payload(&ctx, view, 3, None), facts)
+        };
+        assert!(!expected.ready);
+        let dest = expected.stand.expect("a stand");
+        assert_eq!(
+            page["nearest_booth"]["approach"],
+            json!({
+                "can_operate": false,
+                "dest": { "x": dest.x, "z": dest.z, "level": dest.level },
+            })
+        );
+
+        // On the stand the walk ends at, the booth operates.
+        let mut arrived = draynor_diagonal_booth_frame();
+        arrived.here = Some((dest.x, dest.z, dest.level));
+        arrived.snapshot.seed_tile(dest);
+        seat_player(&mut arrived.snapshot, dest);
+        arrived.reach = Some(draynor_reach(&arrived.snapshot, dest));
+        let page = {
+            let ctx = arrived.ctx(&mut driver, None);
+            next_payload(&ctx, test_view(&ctx), 3, None)
+        };
+        assert_eq!(
+            page["nearest_booth"]["approach"]["can_operate"], true,
+            "{page}"
+        );
+
+        // No packed flood: no facts, never a guessed refusal.
+        let mut unflooded = draynor_diagonal_booth_frame();
+        unflooded.reach = None;
+        let page = {
+            let ctx = unflooded.ctx(&mut driver, None);
+            next_payload(&ctx, test_view(&ctx), 3, None)
+        };
+        assert_eq!(page["nearest_booth"]["approach"], Value::Null, "{page}");
     }
 
     /// The native Sherlock paint advertises the host Pause and Stop
@@ -2169,7 +2293,7 @@ mod tests {
         let mut driver = script::ctx::test_support::NullDriver::default();
         let untiled_page = {
             let ctx = untiled.ctx(&mut driver, None);
-            next_payload(&ctx, 7, None)
+            next_payload(&ctx, test_view(&ctx), 7, None)
         };
         assert!(untiled_page.get("here").is_none(), "{untiled_page}");
         assert_eq!(untiled_page["held"], json!([]));
@@ -2182,7 +2306,7 @@ mod tests {
         let mut driver = script::ctx::test_support::NullDriver::default();
         let mut ctx = unobserved.ctx(&mut driver, None);
         ctx.set_test_snapshot(None);
-        let page = next_payload(&ctx, 1, None);
+        let page = next_payload(&ctx, test_view(&ctx), 1, None);
         assert_eq!(
             page_keys(&page),
             [
@@ -2373,7 +2497,7 @@ mod tests {
         let page = {
             let mut driver = script::ctx::test_support::NullDriver::default();
             let ctx = frame.ctx(&mut driver, Some(&data));
-            next_payload(&ctx, 1, None)
+            next_payload(&ctx, test_view(&ctx), 1, None)
         };
         assert_eq!(page["locs"][0]["can_operate_here"], false, "{page}");
 
@@ -2385,7 +2509,7 @@ mod tests {
         let east_page = {
             let mut driver = script::ctx::test_support::NullDriver::default();
             let ctx = east.ctx(&mut driver, Some(&data));
-            next_payload(&ctx, 1, None)
+            next_payload(&ctx, test_view(&ctx), 1, None)
         };
         assert_eq!(
             east_page["locs"][0]["can_operate_here"], false,
@@ -2400,7 +2524,7 @@ mod tests {
         let north_page = {
             let mut driver = script::ctx::test_support::NullDriver::default();
             let ctx = north.ctx(&mut driver, Some(&data));
-            next_payload(&ctx, 1, None)
+            next_payload(&ctx, test_view(&ctx), 1, None)
         };
         assert_eq!(
             north_page["locs"][0]["can_operate_here"], true,
@@ -2415,7 +2539,7 @@ mod tests {
         let distant_page = {
             let mut driver = script::ctx::test_support::NullDriver::default();
             let ctx = distant.ctx(&mut driver, Some(&data));
-            next_payload(&ctx, 1, None)
+            next_payload(&ctx, test_view(&ctx), 1, None)
         };
         assert!(
             distant_page["locs"][0].get("can_operate_here").is_none(),
@@ -2683,7 +2807,7 @@ mod tests {
         let mut frame = Frame::new(&[(held_id, 1)], Some(far()));
         let mut driver = script::ctx::test_support::NullDriver::default();
         let ctx = frame.ctx(&mut driver, Some(&data));
-        let page = next_payload(&ctx, 3, None);
+        let page = next_payload(&ctx, test_view(&ctx), 3, None);
         let inv = page["inv"].as_array().expect("inv page");
         assert_eq!(inv.len(), 1, "{page}");
         assert_eq!(inv[0]["id"], held_id);
@@ -2706,7 +2830,7 @@ mod tests {
         let mut driver = script::ctx::test_support::NullDriver::default();
         let inert = {
             let ctx = frame.ctx(&mut driver, None);
-            next_payload(&ctx, 1, None)
+            next_payload(&ctx, test_view(&ctx), 1, None)
         };
         assert_eq!(inert["hold"], false);
 
@@ -2716,7 +2840,7 @@ mod tests {
         frame.hold = true;
         let held = {
             let ctx = frame.ctx(&mut driver, None);
-            next_payload(&ctx, 1, None)
+            next_payload(&ctx, test_view(&ctx), 1, None)
         };
         assert_eq!(held["hold"], true);
     }
@@ -2898,6 +3022,8 @@ mod tests {
                 },
                 InteractReq::Wear {
                     name: "Bronze platebody".into(),
+                    id: None,
+                    slot: None,
                 },
                 InteractReq::Unequip {
                     name: "Bronze platebody".into(),
@@ -3021,7 +3147,12 @@ mod tests {
         let page = {
             let mut driver = script::ctx::test_support::NullDriver::default();
             let ctx = chatting.ctx(&mut driver, Some(&data));
-            next_payload(&ctx, script.token.expect("live token"), None)
+            next_payload(
+                &ctx,
+                test_view(&ctx),
+                script.token.expect("live token"),
+                None,
+            )
         };
         assert_eq!(page["chat_continue"], true, "{page}");
         assert_eq!(page["chat_modal_id"], 2000, "{page}");

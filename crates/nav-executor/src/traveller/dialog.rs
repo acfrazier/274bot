@@ -564,17 +564,146 @@ pub(super) fn find_component(snapshot: &GameSnapshot, com_id: i32) -> Option<&Wi
         .find(|w| w.component_id == com_id)
 }
 
+/// The Magic skill's stat index (the 2004 skill order).
+const MAGIC_SKILL: i32 = 6;
+
+/// The navigation snapshot as the shared spell-requirement core's
+/// observation ([`api::spell_requirements`]). It carries no world-type fact;
+/// the planner already refused members edges on a free world.
+struct SnapshotObserver<'a>(&'a GameSnapshot);
+
+impl api::spell_requirements::SpellObserver for SnapshotObserver<'_> {
+    fn magic_level(&self) -> Option<i32> {
+        self.0
+            .stats()
+            .iter()
+            .find(|stat| stat.index == MAGIC_SKILL)
+            .map(|stat| stat.effective)
+    }
+
+    fn members_world(&self) -> api::selected::Truth {
+        api::selected::Truth::Unknown
+    }
+
+    fn pack_count(&self, id: i32) -> Option<i32> {
+        Some(self.0.inv_count(id))
+    }
+
+    fn right_hand(&self) -> Option<Option<i32>> {
+        Some(
+            self.0
+                .equipment()
+                .iter()
+                .find(|row| row.slot == api::spell_requirements::RIGHT_HAND_SLOT)
+                .map(|row| row.def.id),
+        )
+    }
+
+    fn worn(&self, id: i32) -> Option<bool> {
+        Some(self.0.equipment().iter().any(|row| row.def.id == id))
+    }
+}
+
+/// What a spell-teleport edge's packed requirements (the Magic level and the
+/// runes) say, decided by the shared core so a wielded staff stands in for its
+/// rune here as it does for every other caster. `None`: nothing blocks the
+/// press.
+fn spell_requirement_blocked(
+    snapshot: &GameSnapshot,
+    edge: &TransportEdge,
+    staves: &dyn api::spell_requirements::StaffSupply,
+) -> Option<BlockedWhy> {
+    use api::spell_requirements::{
+        check_counting_free_staves, SpellCheck, SpellNeed, SpellUnmet, Unobserved,
+    };
+    let level = edge
+        .skill_req
+        .iter()
+        .find(|(skill, _)| *skill == MAGIC_SKILL)
+        .map_or(0, |&(_, level)| level);
+    // A spell costs at most three runes (`runesrequired`, `magic.rs2:36-47`): the
+    // rows live on the stack, and a longer packed list (never seen) spills to the
+    // heap, so the press path allocates nothing in the ordinary case.
+    const INLINE: usize = 4;
+    let row = |&(id, count): &(i32, i32)| api::game_data::SpellRune {
+        alias: String::new(),
+        id,
+        name: String::new(),
+        count,
+    };
+    let packed = edge.item_req.iter().chain(&edge.consumed_req);
+    let total = packed.clone().count();
+    let inline: [api::game_data::SpellRune; INLINE] =
+        std::array::from_fn(|index| packed.clone().nth(index).map_or_else(|| row(&(-1, 0)), row));
+    let spilled: Vec<api::game_data::SpellRune>;
+    let runes: &[api::game_data::SpellRune] = if total <= INLINE {
+        &inline[..total]
+    } else {
+        spilled = packed.map(row).collect();
+        &spilled
+    };
+    let need = SpellNeed {
+        level,
+        members: false,
+        runes,
+        worn: None,
+    };
+    let observer = SnapshotObserver(snapshot);
+    // The snapshot carries no world type. A members staff then decides nothing,
+    // and a hop must not press on the hope of a supply the content refuses on a
+    // free world: the shared fallback counts no members staff.
+    let verdict = check_counting_free_staves(&need, staves, &observer);
+    match verdict {
+        SpellCheck::Unmet(SpellUnmet::Level { needs, has }) => {
+            Some(BlockedWhy::TeleportSkillRequirementUnmet {
+                skill: MAGIC_SKILL,
+                level: needs,
+                observed: Some(has),
+            })
+        }
+        SpellCheck::Unobserved(Unobserved::Stats) => {
+            Some(BlockedWhy::TeleportSkillRequirementUnmet {
+                skill: MAGIC_SKILL,
+                level,
+                observed: None,
+            })
+        }
+        SpellCheck::Unmet(SpellUnmet::Runes { rune, held }) => {
+            Some(BlockedWhy::TeleportItemRequirementUnmet {
+                count: rune.count,
+                item_id: rune.id,
+                carried: held,
+            })
+        }
+        _ => None,
+    }
+}
+
 /// Send a packed `TransportKind::Teleport` hop's op: a held-item Rub
 /// (`OP_HELD<option>` on the charged jewellery obj the edge names) or the
 /// spellbook button of the standard spell the edge's landing names (a
 /// gated IF_BUTTON press on the live button, else the unconditional 2004
 /// fallback id). Never the WalkTo `::tele` cheat.
+///
+/// A spell edge's requirements are the shared spell core's; a jewellery edge
+/// keeps the general skill and item loops (the charged item is the
+/// requirement).
 pub(super) fn teleport_send<D: Driver>(
     snapshot: &GameSnapshot,
     d: &mut D,
     edge: &TransportEdge,
+    staves: Option<&dyn api::spell_requirements::StaffSupply>,
 ) -> TeleportSend {
+    let spell = edge.loc_id <= 0;
+    if spell {
+        if let Some(why) = spell_requirement_blocked(snapshot, edge, staves.unwrap_or(&())) {
+            return TeleportSend::Blocked(why);
+        }
+    }
     for &(skill, level) in &edge.skill_req {
+        if spell && skill == MAGIC_SKILL {
+            continue;
+        }
         let effective = snapshot
             .stats()
             .iter()
@@ -588,14 +717,16 @@ pub(super) fn teleport_send<D: Driver>(
             });
         }
     }
-    for &(id, count) in edge.item_req.iter().chain(&edge.consumed_req) {
-        let carried = snapshot.inv_count(id);
-        if carried < count {
-            return TeleportSend::Blocked(BlockedWhy::TeleportItemRequirementUnmet {
-                count,
-                item_id: id,
-                carried,
-            });
+    if !spell {
+        for &(id, count) in edge.item_req.iter().chain(&edge.consumed_req) {
+            let carried = snapshot.inv_count(id);
+            if carried < count {
+                return TeleportSend::Blocked(BlockedWhy::TeleportItemRequirementUnmet {
+                    count,
+                    item_id: id,
+                    carried,
+                });
+            }
         }
     }
     if edge.loc_id > 0 {

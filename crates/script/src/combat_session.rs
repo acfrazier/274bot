@@ -273,6 +273,7 @@ fn error_reason(error: &ActionError) -> Arc<str> {
         ActionError::BankDeposit(reason) => Arc::from(format!("bank-deposit:{reason}")),
         ActionError::Blocked(why) => Arc::from(format!("blocked:{why}")),
         ActionError::CombatInterrupted => Arc::from("combat-interrupted"),
+        ActionError::Relocated(relocation) => Arc::from(format!("relocated:{relocation}")),
         ActionError::NeedsEvidence(_) => Arc::from("needs-evidence"),
         ActionError::NeedsStep(gates) => Arc::from(format!("needs-step:{gates:?}")),
         ActionError::GateRefused(observation) => Arc::from(format!("gate-refused:{observation:?}")),

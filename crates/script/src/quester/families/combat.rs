@@ -1668,7 +1668,8 @@ impl CombatRun {
             stand: self.request.stand,
             chase_range,
         };
-        let reach = crate::reach_route::live(snapshot.reach().map(|reach| reach.value), Some(here));
+        let reach =
+            crate::reach_rules::flood::live(snapshot.reach().map(|reach| reach.value), Some(here));
         self.abort_escape
             .next_goals(&geometry, cx.tick.frame.compiled.collision, reach)
     }
@@ -2169,6 +2170,7 @@ impl CombatRun {
                     wait_if_missing: false,
                     target_tile: Some(target_tile),
                     reachable_only: false,
+                    approach: Default::default(),
                 },
                 &mut cx.tick.cx,
             )?;

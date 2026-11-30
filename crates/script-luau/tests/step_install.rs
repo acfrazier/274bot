@@ -54,6 +54,7 @@ fn spawn(source: &str) -> Box<dyn SurfaceRun> {
                 session: 1,
             }),
             Arc::new(RecoveryHintsCell::default()),
+            api::selected::Truth::Unknown,
         )
         .expect("the straight-line Luau run starts")
 }

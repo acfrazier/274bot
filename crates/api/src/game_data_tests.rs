@@ -1091,6 +1091,57 @@ fn autocast_grid_admits_chooser_spells_and_refuses_manual_only_spells() {
 }
 
 #[test]
+fn cast_spell_joins_the_teleport_utility_and_combat_tables() {
+    let tail = r#", "spells": [
+        {"name":"Wind Strike","source_row":"magic_spell_wind_strike","ssb":0,"component_id":1152,"autocast_selectable":true,"level":1,"continue_by_autocast":true,"spellcom":"magic:wind_strike","maxhit":2,"members":false,"impact_spotanim":92,"runes":[{"alias":"mindrune","id":558,"name":"Mind rune","count":1},{"alias":"airrune","id":556,"name":"Air rune","count":1}]}
+    ], "teleports": [
+        {"name":"Varrock","source_row":"magic_spell_teleport_varrock","spell":"varrock_teleport","component_id":1164,"members":false,"level":25,"runes":[{"alias":"firerune","id":554,"name":"Fire rune","count":1}],"experience":350,"tele_coord":"0_50_53_13_32","x":3213,"z":3424,"plane":0}
+    ], "utility_spells": [
+        {"name":"Charge water orb","source_row":"magic_spell_charge_water_orb","spell":"water_orb","component_id":1800,"members":true,"level":56,"runes":[{"alias":"waterrune","id":555,"name":"Water rune","count":30},{"alias":"cosmicrune","id":564,"name":"Cosmic rune","count":3}],"experience":660,"targets":["loc"]},
+        {"name":"Superheat Item","source_row":"magic_spell_superheat","spell":"superheat_item","component_id":1173,"members":false,"level":43,"runes":[],"experience":530,"targets":["heldobj"]},
+        {"name":"Bones to Bananas","source_row":"magic_spell_bones_to_bananas","spell":"bones_to_bananas","component_id":1159,"members":false,"level":15,"runes":[],"experience":250,"targets":[]}
+    ]"#;
+    let data =
+        SelectedGameData::decode(minimal_json(tail).as_bytes(), ClientRevision::R274).unwrap();
+    // A utility spell resolves by display name, spell constant and dbrow name, ignoring case.
+    for key in [
+        "Charge water orb",
+        "charge WATER orb",
+        "water_orb",
+        "magic_spell_charge_water_orb",
+    ] {
+        let orb = data.cast_spell(key).unwrap_or_else(|| panic!("{key}"));
+        assert_eq!(orb.component_id, 1800, "{key}");
+        assert_eq!(orb.level, 56);
+        assert!(orb.members);
+        assert_eq!(orb.aims, [CastAim::Loc]);
+        assert_eq!(
+            orb.runes.iter().map(|rune| rune.count).collect::<Vec<_>>(),
+            [30, 3]
+        );
+    }
+    assert_eq!(
+        data.cast_spell("Superheat Item").unwrap().aims,
+        [CastAim::HeldItem]
+    );
+    assert!(data.cast_spell("Bones to Bananas").unwrap().aims.is_empty());
+    // A teleport resolves by the keys of `teleport` and casts on the player.
+    for key in ["Varrock", "Varrock Teleport", "varrock_teleport"] {
+        let varrock = data.cast_spell(key).unwrap_or_else(|| panic!("{key}"));
+        assert_eq!(varrock.component_id, 1164, "{key}");
+        assert!(varrock.aims.is_empty());
+    }
+    // A combat spell casts onto an NPC through its own magic-tab component.
+    let strike = data.cast_spell("magic:wind_strike").unwrap();
+    assert_eq!(strike.component_id, 1152);
+    assert_eq!(strike.aims, [CastAim::Npc]);
+    assert_eq!(data.cast_spell("wind_strike").unwrap().component_id, 1152);
+    // Unknown and empty names stay refused.
+    assert!(data.cast_spell("No Such Spell").is_none());
+    assert!(data.cast_spell("  ").is_none());
+}
+
+#[test]
 fn same_name_food_facts_keep_per_item_heals_and_legacy_name_ambiguity() {
     let json = minimal_json("").replace(
         r#""consumption": []"#,

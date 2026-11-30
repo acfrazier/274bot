@@ -20,6 +20,8 @@ import {
     extractPrayerFacts,
     extractSpecialControls,
     extractTeleportSpells,
+    extractUtilitySpells,
+    parseMagicButtons,
     herbKeyFromName,
     identifiedHerbLevelDefault,
     joinEquipmentName,
@@ -32,6 +34,7 @@ import {
     parsePrayerInterface,
 } from './generate.ts';
 
+import { extractShopStock, parseInvStockSections, parseNpcOwnedShops } from './extractors/shop-stock.ts';
 import { parseJm2LocPlacements, parseMapsquarePath, parsePack, parseRows, parseParamDefinitions } from './extractors/common.ts';
 import { extractGatheringFamily, compareCodepoint, gatherMethodGap, gatherResources, gatherSites, GATHERING_SCHEMA, isKnownGatherTarget, SITE_OVERRIDES, type GatheringFacts, type GatheringFamily, type Know, type MethodWire, type SiteOverride, type TargetWire } from './extractors/gathering.ts';
 import { parseDbRows, parseSections, stripComments } from './extractors/gathering-content.ts';
@@ -1270,6 +1273,93 @@ assert.throws(
 );
 fs.writeFileSync(teleportScript, knownTeleportScript);
 
+// Utility spells: every non-teleport row whose magic.if button and interface component exist.
+const utilityContent = fs.mkdtempSync(path.join(os.tmpdir(), 'utility-spells-'));
+fs.mkdirSync(path.join(utilityContent, 'pack'), { recursive: true });
+fs.mkdirSync(path.join(utilityContent, 'scripts/skill_magic/configs'), { recursive: true });
+fs.mkdirSync(path.join(utilityContent, 'scripts/skill_magic/interfaces'), { recursive: true });
+fs.writeFileSync(path.join(utilityContent, 'pack/interface.pack'), '1164=magic:varrock_teleport\n1922=magic:highlvl_alchemy\n1801=magic:water_orb\n1802=magic:bones_to_bananas\n');
+const utilityMagicIf = `[varrock_teleport]
+buttontype=normal
+action=Varrock Teleport
+[water_orb]
+buttontype=target
+actionverb=Cast on
+actiontarget=loc
+action=Charge water orb
+[highlvl_alchemy]
+buttontype=target
+actiontarget=heldobj
+action=High level alchemy
+[bones_to_bananas]
+buttontype=normal
+option=Cast @gre@Bones to bananas
+`;
+fs.writeFileSync(path.join(utilityContent, 'scripts/skill_magic/interfaces/magic.if'), utilityMagicIf);
+const utilityDbrows = `[magic_spell_teleport_varrock]
+data=spell,^varrock_teleport
+data=members,false
+data=levelrequired,25
+data=runesrequired,firerune,1,airrune,3,lawrune,1
+data=experience,350
+data=tele_coord,0_50_53_13_32
+[magic_spell_charge_water_orb]
+data=spell,^water_orb
+data=members,true
+data=levelrequired,56
+data=runesrequired,waterrune,30,cosmicrune,3,null,null
+data=experience,660
+data=loc_type,obelisk_water
+[magic_spell_high_alch]
+data=spell,^highlvl_alchemy
+data=members,false
+data=levelrequired,55
+data=runesrequired,naturerune,1,firerune,5,null,null
+data=experience,650
+[magic_spell_bones_to_bananas]
+data=spell,^bones_to_bananas
+data=members,false
+data=levelrequired,15
+data=runesrequired,earthrune,2,waterrune,2,naturerune,1
+data=experience,250
+[magic_spell_charge]
+data=spell,^charge
+data=members,true
+data=levelrequired,80
+data=runesrequired,firerune,3,bloodrune,3,airrune,3
+data=experience,1800
+`;
+fs.writeFileSync(path.join(utilityContent, 'scripts/skill_magic/configs/magic_spells.dbrow'), utilityDbrows);
+const utilityRune = (id: number, debugname: string, name: string) => ({ id, debugname, name, cost: 0, stackable: true, members: false, certlink: -1, certtemplate: -1, wearpos: -1, wearpos2: -1, wearpos3: -1 });
+const utilityItems = [
+    utilityRune(554, 'firerune', 'Fire rune'),
+    utilityRune(555, 'waterrune', 'Water rune'),
+    utilityRune(557, 'earthrune', 'Earth rune'),
+    utilityRune(561, 'naturerune', 'Nature rune'),
+    utilityRune(564, 'cosmicrune', 'Cosmic rune'),
+];
+const utility = extractUtilitySpells(utilityContent, utilityItems as never);
+assert.deepEqual(utility.map((row) => row.name), ['Charge water orb', 'High level alchemy', 'Bones to bananas'], 'teleports and rows without a magic.if button or interface component are not utility spells');
+const waterOrb = utility[0]!;
+assert.equal(waterOrb.source_row, 'magic_spell_charge_water_orb');
+assert.equal(waterOrb.spell, 'water_orb');
+assert.equal(waterOrb.component_id, 1801);
+assert.equal(waterOrb.members, true);
+assert.equal(waterOrb.level, 56);
+assert.equal(waterOrb.experience, 660);
+assert.deepEqual(waterOrb.targets, ['loc']);
+assert.deepEqual(waterOrb.runes.map((rune) => [rune.name, rune.count]), [['Water rune', 30], ['Cosmic rune', 3]]);
+assert.deepEqual(utility[1]!.targets, ['heldobj']);
+assert.deepEqual(utility[2]!.targets, []);
+assert.deepEqual(utility[2]!.runes.map((rune) => [rune.name, rune.count]), [['Earth rune', 2], ['Water rune', 2], ['Nature rune', 1]]);
+assert.deepEqual([...parseMagicButtons(utilityMagicIf).get('water_orb')!.targets], ['loc']);
+// A target button with no actiontarget, or an unknown target word, fails closed.
+fs.writeFileSync(path.join(utilityContent, 'scripts/skill_magic/interfaces/magic.if'), utilityMagicIf.replace('actiontarget=loc\n', ''));
+assert.throws(() => extractUtilitySpells(utilityContent, utilityItems as never), /buttontype target disagrees with actiontarget/);
+fs.writeFileSync(path.join(utilityContent, 'scripts/skill_magic/interfaces/magic.if'), utilityMagicIf.replace('actiontarget=loc', 'actiontarget=boat'));
+assert.throws(() => extractUtilitySpells(utilityContent, utilityItems as never), /unknown actiontarget boat/);
+fs.rmSync(utilityContent, { recursive: true, force: true });
+
 assert.equal(herbKeyFromName('Guam leaf'), 'guam');
 assert.equal(herbKeyFromName('Dwarf weed'), 'dwarf weed');
 assert.equal(herbKeyFromName('Snake weed'), 'snake weed');
@@ -1510,6 +1600,28 @@ assert.throws(() => extractPrayerFacts(prayerContent), /missing prayer rows/);
 
 assert.deepEqual(parseInvShopStock('[pickaxeshop]\nstock1=bronze_pickaxe,6,50\n', 'pickaxeshop').map((row) => row.alias), ['bronze_pickaxe']);
 assert.throws(() => parseInvShopStock('[other]\nstock1=a,1,1\n', 'pickaxeshop'), /missing stock rows/);
+// Shop stock family: `restock=yes` and stock rows per inv, `param=owned_shop` per keeper.
+const stockSections = parseInvStockSections('[bakery]\nscope=shared\nrestock=yes\nstock1=bread,10,100\n// stock4=chocolate_bar,7,200\n\n[fixed]\n//restock=yes\nstock1=pot,1,5\n\n[guide]\nstock1=logs,1\n\n[empty]\nsize=3\n');
+assert.deepEqual([...stockSections.keys()], ['bakery', 'fixed', 'guide'], 'only sections with a stockN row');
+assert.equal(stockSections.get('bakery')?.restock, true);
+assert.equal(stockSections.get('fixed')?.restock, false, 'a commented restock line does not count');
+assert.throws(() => parseInvStockSections('[a]\nstock1=x,1,1\n[a]\nstock1=x,1,1\n'), /defined twice/);
+assert.deepEqual([...parseNpcOwnedShops('[baker]\nname=Baker\nparam=owned_shop,bakery\n[tramp]\nname=Tramp\n')], [['baker', 'bakery']]);
+const stockContent = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-stock-'));
+fs.mkdirSync(path.join(stockContent, 'scripts/areas'), { recursive: true });
+fs.writeFileSync(path.join(stockContent, 'scripts/areas/shops.inv'), '[bakery]\nrestock=yes\nstock1=bread,10,100\nstock2=cake,3,800\n\n[fixed]\nstock1=pot,1,5\n\n[guide]\nstock1=logs,1\n');
+fs.writeFileSync(path.join(stockContent, 'scripts/areas/shops.npc'), '[baker]\nparam=owned_shop,bakery\n[baker_twin]\nparam=owned_shop,bakery\n[potter]\nparam=owned_shop,fixed\n');
+const stockRows = extractShopStock(stockContent, new Set(['bread', 'cake', 'pot', 'logs'])).rows;
+assert.deepEqual(stockRows, [
+    { inv: 'bakery', restock: true, keepers: ['baker', 'baker_twin'], items: [{ obj: 'bread', baseline: 10, restockTicks: 100 }, { obj: 'cake', baseline: 3, restockTicks: 800 }] },
+    { inv: 'fixed', restock: false, keepers: ['potter'], items: [{ obj: 'pot', baseline: 1, restockTicks: 5 }] },
+], 'owned shops only, sorted, the unowned guide inv left out');
+assert.throws(() => extractShopStock(stockContent, new Set(['bread', 'pot'])), /unknown item cake/);
+fs.writeFileSync(path.join(stockContent, 'scripts/areas/more.npc'), '[baker]\nparam=owned_shop,fixed\n');
+assert.throws(() => extractShopStock(stockContent, new Set(['bread', 'cake', 'pot'])), /baker: owned_shop (bakery and fixed|fixed and bakery)/);
+fs.writeFileSync(path.join(stockContent, 'scripts/areas/more.npc'), '[ghost]\nparam=owned_shop,missing_inv\n');
+assert.throws(() => extractShopStock(stockContent, new Set(['bread', 'cake', 'pot'])), /missing_inv: owned_shop names an inv without stock rows/);
+fs.rmSync(stockContent, { recursive: true, force: true });
 const locSection = '==== LOC ====\n0 47 62: 2662 10 1\n';
 assert.deepEqual(parseJm2LocPlacements(locSection, new Set([2662])), [{ plane: 0, lx: 47, lz: 62, loc_id: 2662, shape: 10, angle: 1 }]);
 assert.deepEqual(parseJm2LocPlacements('==== LOC ====\n', new Set([2662])), []);

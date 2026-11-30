@@ -6,7 +6,6 @@
 
 use crate::machine::{Begin, Cx, Family, Step};
 use crate::scene::observed::{self, Scene};
-use script::interact::InteractReq;
 use serde::Deserialize;
 
 /// Steps after the click before an unobserved arrival is a timeout.
@@ -24,7 +23,6 @@ struct NativeObservation {
     ingame: bool,
     here: Option<Tile>,
     magic_xp: Option<i32>,
-    magic_level: Option<i32>,
 }
 
 impl NativeObservation {
@@ -40,7 +38,6 @@ impl NativeObservation {
                 level: tile.level,
             }),
             magic_xp: magic.map(|row| row.xp),
-            magic_level: magic.map(|row| row.effective),
         }
     }
 }
@@ -77,13 +74,14 @@ impl Family for Teleport {
         if !spell.available() {
             return Begin::Refuse("absent control".into());
         }
-        let obs = observed::with(NativeObservation::from_scene);
-        if obs.magic_level.is_some_and(|level| level < spell.level) {
+        // A cast the shared core proves unmet (Magic level, runes after the
+        // right-hand staff's supply, members world) is the server's refusal:
+        // answer false before any click.
+        if super::spell_check::proved_unmet(&spell.need(), &selected) {
             return Begin::Done(false);
         }
-        cx.emit(InteractReq::IfButton {
-            component_id: spell.component_id,
-        });
+        let obs = observed::with(NativeObservation::from_scene);
+        cx.emit(script::cast::press_request(spell.component_id));
         Begin::Run(Self {
             polls_left: SETTLE_POLLS,
             start_here: obs.here,

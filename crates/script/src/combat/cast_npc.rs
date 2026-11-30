@@ -137,6 +137,8 @@ impl NativeMachine for CastNpc {
                     level: npc.network.level,
                     index: Some(self.npc_index),
                     target_id: Some(self.npc_type),
+                    target_item_id: None,
+                    target_item_slot: None,
                 };
                 match cx.emit(request) {
                     Ok(request_id) => {

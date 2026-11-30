@@ -587,29 +587,21 @@ fn npc_dialog_opens_the_door_in_front_of_an_unreachable_npc_then_talks() {
     snap.npcs = &npcs;
     post(&iso, &snap);
     tick(&iso, 1);
-    let request_id = match iso.drain_interacts().as_slice() {
-        [InteractReq::WalkNear {
-            x: 7,
-            z: 5,
-            radius: 1,
-            request_id,
-            ..
-        }] => *request_id,
-        other => panic!("walk to the blocking door first, got {other:?}"),
-    };
-    // Frozen approaches the door with walkResilient (Reach.ts:112-114): a
-    // failed baked walk takes the ladder's scene step, not the Open.
-    snap.tick = 2;
-    post_native(&iso, &snap, &fail_native(request_id, 7, 5, 1));
-    tick(&iso, 2);
-    assert_eq!(
-        iso.drain_interacts(),
-        vec![InteractReq::WalkTo {
-            x: 7,
-            z: 5,
-            level: 0
-        }]
+    assert!(
+        matches!(
+            iso.drain_interacts().as_slice(),
+            [InteractReq::Walk {
+                x: 6,
+                z: 5,
+                level: 0,
+                ..
+            }]
+        ),
+        "walk to the door's operating tile first"
     );
+    // The approach is the shared door goal (`reach_rules::door_walk`: the
+    // wall's operating tile at radius 0): the Open follows once the player
+    // stands on that tile.
     let beside = grid((6, 5), &[], &[(7, 5)]);
     snap.tick = 3;
     snap.here = Some(TileInput {
@@ -661,13 +653,13 @@ fn a_hold_during_the_door_approach_stops_the_armed_walk() {
     post(&iso, &snap);
     tick(&iso, 1);
     let request_id = match iso.drain_interacts().as_slice() {
-        [InteractReq::WalkNear {
-            x: 7,
+        [InteractReq::Walk {
+            x: 6,
             z: 5,
             request_id,
             ..
         }] => *request_id,
-        other => panic!("walk to the blocking door first, got {other:?}"),
+        other => panic!("walk to the door's operating tile first, got {other:?}"),
     };
     snap.tick = 2;
     snap.hold = true;
@@ -946,32 +938,21 @@ fn entity_op_walks_to_and_opens_the_door_toward_the_target_then_retries() {
     snap.chat_lines = &lines;
     post(&iso, &snap);
     tick(&iso, 2);
-    let walk = iso.drain_interacts();
-    let request_id = match walk.as_slice() {
-        [InteractReq::WalkNear {
-            x: 7,
-            z: 5,
-            radius: 1,
-            request_id,
-            ..
-        }] => *request_id,
-        other => panic!("walk to the blocking door, got {other:?}"),
-    };
-
-    // The approach is frozen walkResilient (Reach.ts:112-114): a failed
-    // baked walk takes the scene step; the Open follows once the ladder
-    // ends beside the door.
-    snap.tick = 3;
-    post_native(&iso, &snap, &fail_native(request_id, 7, 5, 1));
-    tick(&iso, 3);
-    assert_eq!(
-        iso.drain_interacts(),
-        vec![InteractReq::WalkTo {
-            x: 7,
-            z: 5,
-            level: 0
-        }]
+    assert!(
+        matches!(
+            iso.drain_interacts().as_slice(),
+            [InteractReq::Walk {
+                x: 6,
+                z: 5,
+                level: 0,
+                ..
+            }]
+        ),
+        "walk to the door's operating tile"
     );
+
+    // The approach is the shared door goal (the wall's operating tile at
+    // radius 0): the Open follows once the player stands on that tile.
     let beside = grid((6, 5), &[], &[(7, 5)]);
     snap.here = Some(TileInput {
         x: 6,
@@ -1072,6 +1053,79 @@ fn west_straight_wall_door_opens_from_engine_reachable_side_without_walk() {
         vec![loc_op(6, 5, "Open", 1530)],
         "the engine-reachable west stand opens directly instead of walking across the wall"
     );
+    iso.join();
+}
+
+#[test]
+fn refused_wall_side_door_approach_walks_to_the_wall_tile_then_opens() {
+    // The player stands on the east side of a west-facing straight door, a side
+    // the engine refuses. The door approach takes the shared door goal (the
+    // wall's own tile at radius 0, `reach_rules::door_walk`), not a radius-1
+    // walk that would already be complete on the refused tile.
+    let iso = spawn(NPC_DIALOG);
+    iso.probe("globalThis.__near = { x: 8, z: 5, level: 0 }")
+        .unwrap();
+    let open = ["Open".to_string()];
+    let talk = ["Talk-to".to_string()];
+    let g = grid((8, 5), &[(7, 5)], &[]);
+    let mut door = barrier("Door", &open, 1530, 7, 5, 1);
+    door.shape = 0;
+    door.angle = 0; // WALL_STRAIGHT / WEST.
+    let doors = [door];
+    let npcs = [npc("Traiborn", &talk, 4, 5, 5, 3, false)];
+    let here = TileInput {
+        x: 8,
+        z: 5,
+        level: 0,
+    };
+    let mut snap = base(here);
+    snap.locs = &doors;
+    snap.npcs = &npcs;
+    post(&iso, &snap);
+    tick(&iso, 1);
+    assert_eq!(
+        iso.drain_interacts(),
+        vec![InteractReq::Npc {
+            name: "Traiborn".into(),
+            action: "Talk-to".into(),
+            index: Some(4),
+        }],
+        "the first round clicks the NPC"
+    );
+
+    // The server refuses the click on tick 2, with the flood from the player's
+    // tile now posted: it reaches the wall's own tile and no stand beside the NPC.
+    let lines = cant_reach(3);
+    snap.tick = 2;
+    snap.reach = view(&g);
+    snap.chat_lines = &lines;
+    post(&iso, &snap);
+    tick(&iso, 2);
+    assert!(
+        matches!(
+            iso.drain_interacts().as_slice(),
+            [InteractReq::Walk {
+                x: 7,
+                z: 5,
+                level: 0,
+                ..
+            }]
+        ),
+        "walk to the wall's own tile at radius 0"
+    );
+
+    // The Open follows once the player stands on the wall's own tile.
+    let on_wall = grid((7, 5), &[], &[]);
+    snap.here = Some(TileInput {
+        x: 7,
+        z: 5,
+        level: 0,
+    });
+    snap.reach = view(&on_wall);
+    post(&iso, &snap);
+    tick(&iso, 3);
+    assert_eq!(iso.drain_interacts(), vec![loc_op(7, 5, "Open", 1530)]);
+    assert!(logs(&iso).contains(&"reach: opening blocking 'Door' at (7,5)".to_string()));
     iso.join();
 }
 

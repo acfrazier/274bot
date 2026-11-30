@@ -43,6 +43,119 @@ pub struct ShopRecord {
     pub allstock: bool,
     pub items: Vec<ShopItemFact>,
 }
+/// One `stockN=<obj>,<baseline>,<rate>` row of a keeper's shop inv.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ShopStockItem {
+    pub obj: String,
+    pub baseline: i32,
+    /// The row's restock rate in engine ticks (`World.ts:1173-1198`).
+    #[serde(rename = "restockTicks")]
+    pub restock_ticks: i32,
+}
+
+/// One shop inv an NPC owns (`param=owned_shop`, `shop.rs2:14`), with the
+/// inv's `restock` flag. Generated for every owned shop, unlike [`ShopRecord`]
+/// which covers a curated catalogue.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ShopStockRow {
+    pub inv: String,
+    pub restock: bool,
+    /// NPC config aliases that own this inv.
+    pub keepers: Vec<String>,
+    pub items: Vec<ShopStockItem>,
+}
+
+/// The generated `shop_stock` family.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ShopStockFacts {
+    pub rows: Vec<ShopStockRow>,
+}
+
+/// What the content says about restocking one item at one shop keeper.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RestockFact {
+    /// The engine adds one unit whenever the stock is under its baseline and the
+    /// engine tick is a multiple of `ticks` (`World.ts:1183-1187`).
+    Every { ticks: u32 },
+    /// The stock never comes back, for the stated reason.
+    Never(RestockRefusal),
+}
+
+/// Why the content gives no restock for an item at a keeper.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RestockRefusal {
+    /// The local game data has no shop stock for this keeper.
+    #[error("the game data holds no shop stock for this keeper")]
+    UnknownKeeper,
+    /// The game data has no config name for the item id.
+    #[error("the game data has no config name for item {id}")]
+    UnknownItem { id: i32 },
+    /// The inv has no `restock=yes` (`World.ts:1173`).
+    #[error("shop inv {inv} has no restock=yes")]
+    InvDoesNotRestock { inv: String },
+    /// The inv has no stock row for the item.
+    #[error("shop inv {inv} has no stock row for {obj}")]
+    ItemNotStocked { inv: String, obj: String },
+    /// A restock rate under 1 never matches an engine tick (`World.ts:1183`).
+    #[error("stock row of {obj} in shop inv {inv} has restock rate {ticks}")]
+    NoRate {
+        inv: String,
+        obj: String,
+        ticks: i32,
+    },
+    /// A stock is restored only while it is under its baseline (`World.ts:1183`).
+    #[error("stock row of {obj} in shop inv {inv} has baseline 0")]
+    NoBaseline { inv: String, obj: String },
+}
+
+/// The restock the content gives `item_id` at the shop owned by NPC config
+/// `keeper_config`. The first keeper row that lists the keeper decides, and
+/// every fact comes from the selected revision only.
+pub fn restock_for(data: &SelectedGameData, keeper_config: &str, item_id: i32) -> RestockFact {
+    let Some(rows) = data.shop_stock() else {
+        return RestockFact::Never(RestockRefusal::UnknownKeeper);
+    };
+    let Some(row) = rows
+        .rows
+        .iter()
+        .find(|row| row.keepers.iter().any(|keeper| keeper == keeper_config))
+    else {
+        return RestockFact::Never(RestockRefusal::UnknownKeeper);
+    };
+    if !row.restock {
+        return RestockFact::Never(RestockRefusal::InvDoesNotRestock {
+            inv: row.inv.clone(),
+        });
+    }
+    let Some(obj) = data
+        .item_by_id(item_id)
+        .and_then(|item| item.alias.as_deref())
+    else {
+        return RestockFact::Never(RestockRefusal::UnknownItem { id: item_id });
+    };
+    let Some(item) = row.items.iter().find(|item| item.obj == obj) else {
+        return RestockFact::Never(RestockRefusal::ItemNotStocked {
+            inv: row.inv.clone(),
+            obj: obj.to_owned(),
+        });
+    };
+    let (inv, obj) = (row.inv.clone(), obj.to_owned());
+    if item.baseline < 1 {
+        return RestockFact::Never(RestockRefusal::NoBaseline { inv, obj });
+    }
+    let Some(ticks) = u32::try_from(item.restock_ticks)
+        .ok()
+        .filter(|ticks| *ticks > 0)
+    else {
+        return RestockFact::Never(RestockRefusal::NoRate {
+            inv,
+            obj,
+            ticks: item.restock_ticks,
+        });
+    };
+    RestockFact::Every { ticks }
+}
+
 /// A borrowed shop, keeper identity, and stocked item.
 #[derive(Debug)]
 pub struct VendorFact<'a> {

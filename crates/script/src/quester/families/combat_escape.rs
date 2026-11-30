@@ -6,7 +6,7 @@
 //! filter goals.
 use super::tile_distance;
 use crate::native::WalkGoals;
-use crate::reach_route;
+use crate::reach_rules::flood;
 use api::query::ReachQueryView;
 use api::WorldTile;
 use nav_planner::contract::CollisionView;
@@ -273,7 +273,7 @@ impl AbortEscape {
             .iter()
             .copied()
             .min_by_key(|tile| (tile_distance(focus, *tile), squared_gap(focus, *tile)))?;
-        let depth = reach.and_then(|view| reach_route::nearest_depth(view, &tiers[preferred]));
+        let depth = reach.and_then(|view| flood::nearest_depth(view, &tiers[preferred]));
         let region =
             GoalRegion::for_request(preferred, geometry, &tiers[preferred], &tiers[STAND])?;
         let goals = WalkGoals::new(std::mem::take(&mut tiers[preferred])).ok()?;

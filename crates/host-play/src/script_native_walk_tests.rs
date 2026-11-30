@@ -618,6 +618,50 @@ fn native_follow_failure_preserves_hop_detail_in_receipt() {
 }
 
 #[test]
+fn native_follow_relocation_reaches_the_receipt_as_a_typed_end() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut rig = open_rig(false);
+    rig.observe(1);
+    rig.wait_routed();
+    let from = WorldTile {
+        x: 0,
+        z: 0,
+        level: 0,
+    };
+    let at = WorldTile {
+        x: 70,
+        z: 90,
+        level: 0,
+    };
+    {
+        let mut navs = rig.navs.lock().unwrap();
+        super::apply_nav_follow_outcome(
+            navs.get_mut("alice").unwrap(),
+            Some(nav_executor::TravelOutcome::Relocated { from, at }),
+            false,
+        );
+    }
+    rig.observe(2);
+    let shared = rig.shared.lock();
+    let receipt = shared.result.as_ref().unwrap().as_ref().unwrap();
+    let relocation = Arc::new(script::native::WalkRelocation { from, at });
+    assert_eq!(receipt.end, WalkEnd::Relocated(Arc::clone(&relocation)));
+    let detail = receipt
+        .failure_detail()
+        .expect("the receipt names the move");
+    assert!(
+        detail.contains("(0, 0, 0)") && detail.contains("(70, 90, 0)"),
+        "{detail}"
+    );
+    assert_eq!(
+        receipt.clone().into_arrival(),
+        Err(ActionError::Relocated(relocation))
+    );
+}
+
+#[test]
 fn native_follow_failure_names_the_last_crossing_refusal_in_the_receipt() {
     let mut rig = synthetic_open_rig(false);
     rig.observe(1);
@@ -7138,11 +7182,11 @@ fn s2b_admission_per_bot_layouts() {
     // Protected-food handles add 80 B to NavBot and 16 B to WalkGuard. The
     // slot's factory entry for the Luau surface adds 16 B to SlotScript.
     // Crossing/dialogue requests, stage evidence and bounded diagnosis retain
-    // their state inline. The measured 64-bit baseline is 4296/1680/560/288 B;
+    // their state inline. The measured 64-bit baseline is 4304/1680/560/288 B;
     // each ceiling leaves 64 B. Memory-profile adds separate state.
     #[cfg(all(target_pointer_width = "64", not(feature = "memory-profile")))]
     {
-        assert!(std::mem::size_of::<NavBot>() <= 4360);
+        assert!(std::mem::size_of::<NavBot>() <= 4368);
         assert!(std::mem::size_of::<script::SlotScript>() <= 1744);
     }
     assert!(std::mem::size_of::<script::combat::Combat>() <= 624);

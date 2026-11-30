@@ -216,6 +216,7 @@ impl StepRun for Run {
                         wait_if_missing: true,
                         target_tile: None,
                         reachable_only: false,
+                        approach: Default::default(),
                     },
                     cx.tick.actions,
                     &mut cx.tick.cx,
@@ -522,7 +523,11 @@ mod tests {
         snapshot.seed_ingame(2);
         snapshot.seed_local_player(local_player_with_network(
             door,
-            WorldTile { x: 2640, z: 3322, level: 0 },
+            WorldTile {
+                x: 2640,
+                z: 3322,
+                level: 0,
+            },
         ));
         let mut ledger = None;
         let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
@@ -633,7 +638,7 @@ mod tests {
             with_step(tick, |cx| run.poll(cx))
         })
         .is_pending());
-    
+
         let retry = ledger.as_ref().unwrap().outbox.last().unwrap();
         let crate::native::HostEffect::Walk(request) = &retry.effect else {
             panic!("the next attempt should be a fresh totem approach walk");
@@ -748,7 +753,11 @@ mod tests {
             .is_pending()
         );
         let outbox = &ledger.as_ref().unwrap().outbox;
-        assert_eq!(outbox.len(), 2, "the deferred click goes out on the next tick");
+        assert_eq!(
+            outbox.len(),
+            2,
+            "the deferred click goes out on the next tick"
+        );
         let crate::native::HostEffect::Interaction(InteractReq::IfButton { component_id }) =
             &outbox.last().unwrap().effect
         else {

@@ -1093,7 +1093,7 @@ impl SlotScript {
     }
 
     /// One host frame's observed player position, for the teleport rule
-    /// ([`crate::native::is_teleport`]). The host calls it on every frame,
+    /// ([`api::query::is_teleport`]). The host calls it on every frame,
     /// after [`Self::seat_guardian_hold`], held or not: the script does not run
     /// while the guardian holds the slot, and the guardian's Maze and Mime
     /// events move the player and return it to the tile it left, so only the
@@ -1748,6 +1748,7 @@ impl SlotScript {
             execution,
             Arc::clone(&self.recovery_hints),
             self.local_state.clone(),
+            self.world_members,
         )?;
         if let Some(raw_settings) = raw_settings {
             start.settings_bag = raw_settings;

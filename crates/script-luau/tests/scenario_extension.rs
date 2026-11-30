@@ -68,6 +68,7 @@ fn spawn(
             session: 1,
         }),
         Arc::new(RecoveryHintsCell::default()),
+        api::selected::Truth::Unknown,
     )
 }
 
@@ -184,6 +185,7 @@ fn ordinary_start_has_no_scenario_global() {
                 session: 1,
             }),
             Arc::new(RecoveryHintsCell::default()),
+            api::selected::Truth::Unknown,
         )
         .expect("ordinary card starts without the extension");
     assert_eq!(dispatch(&mut *run, 1, false), LentOutcome::Accepted);

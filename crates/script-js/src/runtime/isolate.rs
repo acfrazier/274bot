@@ -242,6 +242,8 @@ enum IsolateCmd {
     RecoveryHints(std::sync::Arc<RecoveryHintsCell>),
     /// The owning slot's run-fenced compatibility context.
     RuntimeContext(Arc<script::surface::ScriptRuntimeContext>),
+    /// The slot's bound world type, read by the compat spell checks.
+    WorldMembers(api::selected::Truth),
     Pause,
     Resume,
     /// One-shot script-local paint button, tagged with the isolate
@@ -1179,6 +1181,12 @@ impl LoadIsolate {
     /// restart finds what the previous run latched.
     pub fn post_recovery_hints(&self, hints: std::sync::Arc<RecoveryHintsCell>) {
         self.send(IsolateCmd::RecoveryHints(hints));
+    }
+
+    /// Post the slot's bound world type: the host profile fact the native cast
+    /// step reads, for the compat spell checks.
+    pub fn post_world_members(&self, world_members: api::selected::Truth) {
+        self.send(IsolateCmd::WorldMembers(world_members));
     }
 
     /// Post the merged operator settings bag (schema defaults + panel/TUI

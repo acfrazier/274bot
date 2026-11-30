@@ -2058,13 +2058,13 @@ fn m4_escape_keeps_a_goal_beyond_a_closed_door_in_the_live_flood() {
         }
     }
     let door = api::WorldTile { x: door_x, ..here };
-    assert!(!crate::reach_route::reach_bit(
+    assert!(!crate::reach_rules::flood::reach_bit(
         &reach,
         &reach.walkable,
         door
     ));
     assert!(
-        crate::reach_route::nearest_depth(&reach, std::slice::from_ref(&stand)).is_none(),
+        crate::reach_rules::flood::nearest_depth(&reach, std::slice::from_ref(&stand)).is_none(),
         "the closed door keeps the goal outside the live flood"
     );
 
@@ -6869,6 +6869,7 @@ fn exact_loot_take_args(
         wait_if_missing: false,
         target_tile: Some(tile),
         reachable_only: false,
+        approach: Default::default(),
     }
 }
 
@@ -7207,6 +7208,7 @@ fn other_loot_phase_errors_still_fail_the_combat_step() {
                         wait_if_missing: false,
                         target_tile: None,
                         reachable_only: false,
+                        approach: Default::default(),
                     },
                     &mut cx.tick.cx,
                 )

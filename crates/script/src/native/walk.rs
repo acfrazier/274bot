@@ -324,10 +324,9 @@ impl Observation for Frame<'_> {
                 })
             }
             (ArrivalKind::Area, Some(_)) => false,
-            (ArrivalKind::Reach, Some(id)) => self
-                .snapshot
-                .walk_loc_arrived(here, key.tile, key.radius, id),
-            (ArrivalKind::Reach, None) => self.snapshot.walk_arrived(here, key.tile, key.radius),
+            (ArrivalKind::Reach, loc_id) => {
+                crate::reach_rules::arrived(self.snapshot, here, key.tile, key.radius, loc_id)
+            }
         }
     }
     fn moving(&self) -> Option<bool> {

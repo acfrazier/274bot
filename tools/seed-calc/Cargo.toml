@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-api = { path = "../../crates/api" }
+api = { path = "../../crates/api", features = ["test-support"] }
 client = { workspace = true }
 host-play = { path = "../../crates/host-play", default-features = false }
 nav-planner = { path = "../../crates/nav-planner" }

@@ -4,7 +4,9 @@ use crate::combat::frame::Frame;
 use crate::combat::request::{ActorKind, ActorRef, CombatRequest};
 use crate::combat::tables::{CombatTab, CombatTables};
 use api::game_data::{AutocastControls, SelectedGameData, SpellFact};
+use api::selected::Truth;
 use api::snapshot::SnapshotView;
+use api::spell_requirements::{check, stands_in, SpellCheck, SpellNeed, SpellObserver};
 
 pub const CAST_TICKS: u16 = 5;
 
@@ -110,22 +112,71 @@ pub(crate) fn observed_autocast_spell_matches(
     })
 }
 
-pub(crate) fn staff_provides(tables: &CombatTables, rhand: i32, rune: i32, members: bool) -> bool {
-    staff_provides_selected(tables.selected(), rhand, rune, members)
+/// The combat frame as the shared spell-requirement core's observation
+/// ([`api::spell_requirements`]). `right_hand` is the staff the caller asks
+/// about: the worn one, or the one a kit would wield.
+pub(crate) struct FrameObserver<'a, 'f> {
+    frame: &'a Frame<'f>,
+    right_hand: Option<i32>,
 }
 
-fn staff_provides_selected(
-    selected: &SelectedGameData,
-    rhand: i32,
-    rune: i32,
-    members: bool,
-) -> bool {
-    (members || selected.item_by_id(rhand).is_some_and(|item| !item.members))
-        && selected
-            .staves()
-            .iter()
-            .find(|row| row.id == rhand)
-            .is_some_and(|row| row.runes.iter().any(|provided| provided.id == rune))
+impl<'a, 'f> FrameObserver<'a, 'f> {
+    /// The account as it stands, wielding what it wields.
+    pub(crate) fn worn(frame: &'a Frame<'f>) -> Self {
+        Self {
+            frame,
+            right_hand: frame
+                .equipment
+                .iter()
+                .find(|row| row.slot == api::spell_requirements::RIGHT_HAND_SLOT)
+                .map(|row| row.def.id),
+        }
+    }
+
+    /// The account as it would stand wielding `right_hand` in the right hand.
+    pub(crate) fn wielding(frame: &'a Frame<'f>, right_hand: Option<i32>) -> Self {
+        Self { frame, right_hand }
+    }
+}
+
+impl SpellObserver for FrameObserver<'_, '_> {
+    fn magic_level(&self) -> Option<i32> {
+        Some(arbiter::stat(self.frame, 6).0)
+    }
+
+    fn members_world(&self) -> Truth {
+        if self.frame.world.members {
+            Truth::True
+        } else {
+            Truth::False
+        }
+    }
+
+    fn pack_count(&self, id: i32) -> Option<i32> {
+        Some(arbiter::count(self.frame, id))
+    }
+
+    fn right_hand(&self) -> Option<Option<i32>> {
+        Some(self.right_hand)
+    }
+
+    fn worn(&self, id: i32) -> Option<bool> {
+        Some(
+            self.right_hand == Some(id)
+                || self.frame.equipment.iter().any(|row| {
+                    row.slot != api::spell_requirements::RIGHT_HAND_SLOT && row.def.id == id
+                }),
+        )
+    }
+}
+
+pub(crate) fn staff_provides(tables: &CombatTables, rhand: i32, rune: i32, members: bool) -> bool {
+    stands_in(
+        tables.selected().as_ref(),
+        rhand,
+        rune,
+        if members { Truth::True } else { Truth::False },
+    )
 }
 
 pub(crate) fn applicable(
@@ -150,27 +201,61 @@ pub(crate) fn applicable(
     }
 }
 
+/// Whether the spell's requirements short of runes are met (members world,
+/// Magic level, worn item) and its target rule allows it.
 pub(crate) fn eligible(
     spell: &SpellFact,
     frame: &Frame<'_>,
     tables: &CombatTables,
     target: Option<ActorRef>,
 ) -> bool {
-    let rhand = frame
-        .equipment
-        .iter()
-        .find(|row| row.slot == 3)
-        .map(|row| row.def.id);
-    (!spell.members || frame.world.members)
-        && spell.level <= arbiter::stat(frame, 6).0
-        && spell.component_id >= 0
-        && spell.wornrequired.as_ref().is_none_or(|alias| {
-            tables
-                .selected()
-                .item_by_alias(alias)
-                .is_some_and(|item| Some(item.id) == rhand)
-        })
+    let cast = tables.selected().combat_cast_spell(spell);
+    let need = SpellNeed {
+        runes: &[],
+        ..cast.need()
+    };
+    spell.component_id >= 0
+        && check(
+            &need,
+            tables.selected().as_ref(),
+            &FrameObserver::worn(frame),
+        ) == SpellCheck::Met
         && applicable(spell, frame, tables, target)
+}
+
+/// The number of the spell's runes the staff stands in for when the spell is
+/// castable wielding `right_hand` (every requirement met, runes included);
+/// `None` when it is not castable.
+pub(crate) fn castable_wielding(
+    spell: &SpellFact,
+    frame: &Frame<'_>,
+    tables: &CombatTables,
+    target: Option<ActorRef>,
+    right_hand: Option<i32>,
+) -> Option<u32> {
+    let cast = tables.selected().combat_cast_spell(spell);
+    let observer = FrameObserver::wielding(frame, right_hand);
+    if spell.component_id < 0
+        || !applicable(spell, frame, tables, target)
+        || check(&cast.need(), tables.selected().as_ref(), &observer) != SpellCheck::Met
+    {
+        return None;
+    }
+    let supplied = cast
+        .runes
+        .iter()
+        .filter(|rune| {
+            right_hand.is_some_and(|staff| {
+                stands_in(
+                    tables.selected().as_ref(),
+                    staff,
+                    rune.id,
+                    observer.members_world(),
+                )
+            })
+        })
+        .count();
+    Some(supplied as u32)
 }
 
 pub(crate) fn castable(
@@ -179,16 +264,14 @@ pub(crate) fn castable(
     tables: &CombatTables,
     target: Option<ActorRef>,
 ) -> bool {
-    let rhand = frame
-        .equipment
-        .iter()
-        .find(|row| row.slot == 3)
-        .map_or(-1, |row| row.def.id);
-    eligible(spell, frame, tables, target)
-        && spell.runes.iter().all(|rune| {
-            staff_provides(tables, rhand, rune.id, frame.world.members)
-                || arbiter::count(frame, rune.id) >= rune.count
-        })
+    castable_wielding(
+        spell,
+        frame,
+        tables,
+        target,
+        FrameObserver::worn(frame).right_hand,
+    )
+    .is_some()
 }
 
 /// Whether the selected spell can be cast on this exact NPC with observed
@@ -280,4 +363,18 @@ pub(crate) fn strongest(
         })
         .max_by_key(|(_, spell)| (spell.maxhit, spell.level))
         .map(|(index, _)| index as u8)
+}
+
+fn staff_provides_selected(
+    selected: &SelectedGameData,
+    rhand: i32,
+    rune: i32,
+    members: bool,
+) -> bool {
+    stands_in(
+        selected,
+        rhand,
+        rune,
+        if members { Truth::True } else { Truth::False },
+    )
 }

@@ -84,6 +84,7 @@ impl JsSurfaceFactory {
         execution: ExecutionId,
         recovery_hints: Arc<RecoveryHintsCell>,
         local_state: Option<Arc<script::local_state::SlotState>>,
+        world_members: api::selected::Truth,
     ) -> Result<Box<dyn SurfaceRun>, SurfaceError> {
         #[cfg(feature = "memory-profile")]
         let (card, profile_account) =
@@ -125,6 +126,7 @@ impl JsSurfaceFactory {
         .map_err(|error| SurfaceError::Spawn(error.to_string()))?;
         isolate.post_loadouts(&start.loadouts);
         isolate.post_recovery_hints(recovery_hints);
+        isolate.post_world_members(world_members);
         if let Some(bag) = start.settings_bag.as_deref() {
             isolate.post_settings_bag(bag);
         }
@@ -146,8 +148,9 @@ impl SurfaceFactory for JsSurfaceFactory {
         start: &SurfaceStart,
         execution: ExecutionId,
         recovery_hints: Arc<RecoveryHintsCell>,
+        world_members: api::selected::Truth,
     ) -> Result<Box<dyn SurfaceRun>, SurfaceError> {
-        self.spawn_inner(start, execution, recovery_hints, None)
+        self.spawn_inner(start, execution, recovery_hints, None, world_members)
     }
 
     fn spawn_with_state(
@@ -156,8 +159,9 @@ impl SurfaceFactory for JsSurfaceFactory {
         execution: ExecutionId,
         recovery_hints: Arc<RecoveryHintsCell>,
         local_state: Option<Arc<script::local_state::SlotState>>,
+        world_members: api::selected::Truth,
     ) -> Result<Box<dyn SurfaceRun>, SurfaceError> {
-        self.spawn_inner(start, execution, recovery_hints, local_state)
+        self.spawn_inner(start, execution, recovery_hints, local_state, world_members)
     }
 }
 

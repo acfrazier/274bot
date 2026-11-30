@@ -55,6 +55,7 @@ pub mod service_pick;
 pub mod settle;
 pub mod shop_facts;
 pub mod snapshot;
+pub mod spell_requirements;
 pub mod stock;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;

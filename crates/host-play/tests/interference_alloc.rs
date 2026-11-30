@@ -166,7 +166,7 @@ fn measured_combat_owner_has_fixed_state_size() {
     assert!(std::mem::size_of::<CombatObserver>() <= 280);
     // Measured 328 B, including eleven fixed u64 receive intervals (88 B).
     assert!(std::mem::size_of::<api::tick_health::TickHealth>() <= 328);
-    // Measured 6,360 B + 64 B headroom. GameSnapshot owns its fixed-size
+    // Measured 6,368 B + 64 B headroom. GameSnapshot owns its fixed-size
     // TickHealth state inline; the optional actor owners stay unallocated.
-    assert!(std::mem::size_of::<scenario::ScenarioRunner>() <= 6_424);
+    assert!(std::mem::size_of::<scenario::ScenarioRunner>() <= 6_432);
 }

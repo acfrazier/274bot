@@ -349,6 +349,98 @@ impl TeleportSpell {
     pub fn available(&self) -> bool {
         self.component_id >= 0 && self.level > 0 && !self.name.is_empty()
     }
+
+    /// The requirements [`crate::spell_requirements::check`] decides.
+    pub fn need(&self) -> crate::spell_requirements::SpellNeed<'_> {
+        crate::spell_requirements::SpellNeed {
+            level: self.level,
+            members: self.members,
+            runes: &self.runes,
+            worn: None,
+        }
+    }
+}
+
+/// What a spell is cast on: the `actiontarget=` word of its magic-tab button
+/// (`scripts/skill_magic/interfaces/magic.if`; `ComActionTarget` in the
+/// engine's `Component.ts`).
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub enum CastAim {
+    /// `npc`.
+    #[serde(rename = "npc")]
+    Npc,
+    /// `player`.
+    #[serde(rename = "player")]
+    Player,
+    /// `obj`: an item lying on the ground.
+    #[serde(rename = "obj")]
+    GroundItem,
+    /// `loc`.
+    #[serde(rename = "loc")]
+    Loc,
+    /// `heldobj`: an item in the pack.
+    #[serde(rename = "heldobj")]
+    HeldItem,
+}
+
+/// A spellbook row that is neither a teleport nor a combat spell: enchant,
+/// orb charging, alchemy, Superheat Item, Bones to Bananas, Telekinetic Grab
+/// and Charge. `name` is the magic tab button's own `action=` label.
+#[derive(Debug, Deserialize, Clone)]
+pub struct UtilitySpell {
+    /// Display name, the button's `action=` label.
+    pub name: String,
+    /// The `magic_spell_table` dbrow name.
+    pub source_row: String,
+    /// The row's `spell` constant without `^` (for example `water_orb`).
+    pub spell: String,
+    /// The `magic:<spell>` component in the interface pack.
+    pub component_id: i32,
+    /// Members only.
+    pub members: bool,
+    /// Magic level required.
+    pub level: i32,
+    /// Runes spent per cast.
+    pub runes: Vec<SpellRune>,
+    /// Magic experience per cast, times ten.
+    pub experience: i32,
+    /// What the spell is cast on; empty casts on the player.
+    pub targets: Vec<CastAim>,
+}
+
+/// One spellbook entry a Quester `cast` step can cast, joined from the
+/// teleport, utility and combat spell tables.
+#[derive(Debug, Clone, Copy)]
+pub struct CastSpell<'a> {
+    /// Display name.
+    pub name: &'a str,
+    /// The `magic_spell_table` or combat dbrow name.
+    pub source_row: &'a str,
+    /// The magic tab component the cast starts from.
+    pub component_id: i32,
+    /// Magic level required.
+    pub level: i32,
+    /// Members only.
+    pub members: bool,
+    /// Runes spent per cast, before any staff substitution.
+    pub runes: &'a [SpellRune],
+    /// What the spell is cast on; empty casts on the player (teleports).
+    pub aims: &'a [CastAim],
+    /// The worn item the cast requires (`wornrequired`: the god staves, Iban's
+    /// staff).
+    pub worn: Option<crate::spell_requirements::WornNeed<'a>>,
+}
+
+impl<'a> CastSpell<'a> {
+    /// The requirements [`crate::spell_requirements::check`] decides.
+    pub fn need(&self) -> crate::spell_requirements::SpellNeed<'a> {
+        crate::spell_requirements::SpellNeed {
+            level: self.level,
+            members: self.members,
+            runes: self.runes,
+            worn: self.worn,
+        }
+    }
 }
 
 /// Packed special-attack varps, bars and weapon costs from the selected cache.
@@ -676,7 +768,7 @@ pub struct DuelZoneFacts {
 }
 
 /// One generated per-cast rune cost.
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
 pub struct SpellRune {
     pub alias: String,
     pub id: i32,
@@ -1288,6 +1380,9 @@ pub struct NpcNameRow {
     pub config: String,
     pub display: Option<String>,
     pub ops: Vec<String>,
+    /// Approach-trigger facts; absent for almost every NPC.
+    #[serde(default)]
+    pub ap_triggers: Option<Box<ApTriggers>>,
     pub size: i32,
     /// Decoded wander range, including the supported engines' five-tile default.
     pub wanderrange: i32,
@@ -1419,6 +1514,139 @@ pub struct LocNameRow {
     pub config: String,
     pub display: Option<String>,
     pub ops: Vec<String>,
+    /// Approach-trigger facts; absent for almost every loc. Boxed so a row
+    /// without them pays one pointer.
+    #[serde(default)]
+    pub ap_triggers: Option<Box<ApTriggers>>,
+}
+
+/// The approach-trigger (`[aploc…]`, `[apnpc…]`) facts of one loc or NPC config.
+///
+/// The engine runs a click's operate script when the player stands at the target and
+/// its approach script from anywhere inside the approach range with line of sight
+/// (`engine/src/engine/entity/Player.ts:1168-1217` `tryInteract`,
+/// `PathingEntity.ts:422-436` `inApproachDistance`). The generator lists a slot
+/// by the operation text of that slot's `opN` config line.
+#[derive(Debug, Deserialize, Clone, Default)]
+pub struct ApTriggers {
+    /// Operations whose slot has an approach script and no operate script.
+    #[serde(default)]
+    pub ops: Vec<String>,
+    /// Operations whose slot has both scripts.
+    #[serde(default)]
+    pub ops_also_op: Vec<String>,
+    /// The item-on-target slot (`[aplocu,…]`, `[apnpcu,…]`).
+    #[serde(default)]
+    pub use_item: Option<ApUse>,
+    /// The smallest constant `p_aprange(n)` an approach script of this config calls: the
+    /// range at which the script serves the click when its first run asks for a closer
+    /// one (`death_barman.rs2:1-4`). Absent: the engine default
+    /// ([`crate::query::loc_approach::APPROACH_RANGE`]).
+    #[serde(default)]
+    pub range: Option<u8>,
+}
+
+/// Whether an item-on-target approach script stands alone or beside an operate script.
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ApUse {
+    /// No `[oploc…u]` or `[opnpc…u]` script exists.
+    Only,
+    /// An operate script exists as well.
+    Also,
+}
+
+/// How the Quester treats an operation whose slot has an approach script. The
+/// payload is the range the script serves the click at, in tiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ApproachMode {
+    /// No approach script: the player stands at the target.
+    #[default]
+    Never,
+    /// Only an approach script: it serves the click from range, never from a stand.
+    Always(u8),
+    /// Both scripts: the operate script serves a player at a reachable stand, so the
+    /// approach script serves the click only when no stand is reachable.
+    Unreachable(u8),
+}
+
+impl ApproachMode {
+    /// Whether the approach rule governs a target with this reachability.
+    pub fn applies(self, reachable: bool) -> bool {
+        match self {
+            Self::Never => false,
+            Self::Always(_) => true,
+            Self::Unreachable(_) => !reachable,
+        }
+    }
+
+    /// The range the approach script serves the click at.
+    pub fn range(self) -> i32 {
+        match self {
+            Self::Never => crate::query::loc_approach::APPROACH_RANGE,
+            Self::Always(range) | Self::Unreachable(range) => i32::from(range),
+        }
+    }
+}
+
+impl ApTriggers {
+    fn range(&self) -> u8 {
+        self.range
+            .unwrap_or(crate::query::loc_approach::APPROACH_RANGE as u8)
+    }
+
+    /// The mode of `op` (any letter case).
+    pub fn mode_for_op(&self, op: &str) -> ApproachMode {
+        let named = |ops: &[String]| ops.iter().any(|name| name.eq_ignore_ascii_case(op));
+        if named(&self.ops) {
+            ApproachMode::Always(self.range())
+        } else if named(&self.ops_also_op) {
+            ApproachMode::Unreachable(self.range())
+        } else {
+            ApproachMode::Never
+        }
+    }
+
+    /// The mode of an item used on the target.
+    pub fn mode_for_use(&self) -> ApproachMode {
+        match self.use_item {
+            Some(ApUse::Only) => ApproachMode::Always(self.range()),
+            Some(ApUse::Also) => ApproachMode::Unreachable(self.range()),
+            None => ApproachMode::Never,
+        }
+    }
+}
+
+impl NpcNameRow {
+    /// The approach mode of `op`.
+    pub fn approach_op(&self, op: &str) -> ApproachMode {
+        self.ap_triggers
+            .as_ref()
+            .map_or(ApproachMode::Never, |ap| ap.mode_for_op(op))
+    }
+
+    /// The approach mode of an item used on this NPC.
+    pub fn approach_use(&self) -> ApproachMode {
+        self.ap_triggers
+            .as_ref()
+            .map_or(ApproachMode::Never, |ap| ap.mode_for_use())
+    }
+}
+
+impl LocNameRow {
+    /// The approach mode of `op`.
+    pub fn approach_op(&self, op: &str) -> ApproachMode {
+        self.ap_triggers
+            .as_ref()
+            .map_or(ApproachMode::Never, |ap| ap.mode_for_op(op))
+    }
+
+    /// The approach mode of an item used on this loc.
+    pub fn approach_use(&self) -> ApproachMode {
+        self.ap_triggers
+            .as_ref()
+            .map_or(ApproachMode::Never, |ap| ap.mode_for_use())
+    }
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -1949,6 +2177,8 @@ pub struct SelectedGameData {
     #[serde(default)]
     teleports: Vec<TeleportSpell>,
     #[serde(default)]
+    utility_spells: Vec<UtilitySpell>,
+    #[serde(default)]
     herbs: Vec<HerbFact>,
     #[serde(default)]
     herb_level_default: Option<i32>,
@@ -2035,6 +2265,8 @@ pub struct SelectedGameData {
     gather_sites: Vec<GatherSiteOption>,
     #[serde(default)]
     shops: Option<Vec<crate::shop_facts::ShopRecord>>,
+    #[serde(default)]
+    shop_stock: Option<crate::shop_facts::ShopStockFacts>,
     #[serde(skip)]
     item_id_index: Vec<Option<usize>>,
     #[serde(skip)]
@@ -2876,6 +3108,9 @@ impl SelectedGameData {
             .map(|facts| facts.rows.as_slice())
             .ok_or_else(|| FactError::FamilyUnavailable((*LOCAL_GAME_DATA_FAMILY).clone()))
     }
+    pub(crate) fn shop_stock(&self) -> Option<&crate::shop_facts::ShopStockFacts> {
+        self.shop_stock.as_ref()
+    }
     pub(crate) fn shop_records(&self) -> Result<&[crate::shop_facts::ShopRecord], FactError> {
         self.shops
             .as_deref()
@@ -2966,6 +3201,112 @@ impl SelectedGameData {
                         .strip_suffix("_teleport")
                         .is_some_and(|dest| dest.eq_ignore_ascii_case(&wanted)))
         })
+    }
+
+    /// Every non-combat, non-teleport spellbook row.
+    pub fn utility_spells(&self) -> &[UtilitySpell] {
+        &self.utility_spells
+    }
+
+    /// The spellbook entry a `cast` step names: a teleport (by
+    /// [`Self::teleport`]'s keys), a utility spell, or a combat spell, each by
+    /// display name, `spell` constant or dbrow name, ignoring case. A teleport
+    /// without a control is not castable.
+    pub fn cast_spell(&self, name: &str) -> Option<CastSpell<'_>> {
+        let wanted = name.trim();
+        const NO_WORN: Option<crate::spell_requirements::WornNeed<'static>> = None;
+        if wanted.is_empty() {
+            return None;
+        }
+        if let Some(row) = self.utility_spells.iter().find(|row| {
+            row.name.eq_ignore_ascii_case(wanted)
+                || row.spell.eq_ignore_ascii_case(wanted)
+                || row.source_row.eq_ignore_ascii_case(wanted)
+        }) {
+            return Some(CastSpell {
+                name: &row.name,
+                source_row: &row.source_row,
+                component_id: row.component_id,
+                level: row.level,
+                members: row.members,
+                runes: &row.runes,
+                aims: &row.targets,
+                worn: NO_WORN,
+            });
+        }
+        if let Some(row) = self.teleport(wanted).or_else(|| {
+            self.teleports
+                .iter()
+                .find(|row| row.available() && row.source_row.eq_ignore_ascii_case(wanted))
+        }) {
+            return Some(CastSpell {
+                name: &row.name,
+                source_row: &row.source_row,
+                component_id: row.component_id,
+                level: row.level,
+                members: row.members,
+                runes: &row.runes,
+                aims: &[],
+                worn: NO_WORN,
+            });
+        }
+        let combat = self.spells.iter().find(|row| {
+            row.name.eq_ignore_ascii_case(wanted)
+                || row.source_row.eq_ignore_ascii_case(wanted)
+                || row.spellcom.eq_ignore_ascii_case(wanted)
+                || row
+                    .spellcom
+                    .split_once(':')
+                    .is_some_and(|(_, com)| com.eq_ignore_ascii_case(wanted))
+        })?;
+        Some(self.combat_cast_spell(combat))
+    }
+
+    /// The cast view of one combat spell row, with its worn requirement
+    /// resolved against the selected items.
+    pub fn combat_cast_spell<'a>(&'a self, spell: &'a SpellFact) -> CastSpell<'a> {
+        const NPC_ONLY: &[CastAim] = &[CastAim::Npc];
+        CastSpell {
+            name: &spell.name,
+            source_row: &spell.source_row,
+            component_id: spell.component_id,
+            level: spell.level,
+            members: spell.members,
+            runes: &spell.runes,
+            aims: NPC_ONLY,
+            worn: spell
+                .wornrequired
+                .as_deref()
+                .map(|alias| crate::spell_requirements::WornNeed {
+                    item_id: self.item_by_alias(alias).map_or(-1, |item| item.id),
+                    message: spell.worn_reqmessage.as_deref(),
+                }),
+        }
+    }
+
+    /// The spellbook entry whose magic-tab button is `component_id` (a
+    /// teleport, utility or combat spell), for callers that hold the posted
+    /// button and not the spell's name.
+    pub fn cast_spell_by_component(&self, component_id: i32) -> Option<CastSpell<'_>> {
+        if component_id < 0 {
+            return None;
+        }
+        self.utility_spells
+            .iter()
+            .find(|row| row.component_id == component_id)
+            .and_then(|row| self.cast_spell(&row.source_row))
+            .or_else(|| {
+                self.teleports
+                    .iter()
+                    .find(|row| row.available() && row.component_id == component_id)
+                    .and_then(|row| self.cast_spell(&row.source_row))
+            })
+            .or_else(|| {
+                self.spells
+                    .iter()
+                    .find(|row| row.component_id == component_id)
+                    .map(|row| self.combat_cast_spell(row))
+            })
     }
 
     pub fn spell(&self, name: &str) -> Option<&SpellFact> {

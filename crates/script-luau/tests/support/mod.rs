@@ -49,6 +49,7 @@ pub fn spawn_with_game_data(
             session: 1,
         }),
         Arc::new(RecoveryHintsCell::default()),
+        api::selected::Truth::Unknown,
     )
 }
 

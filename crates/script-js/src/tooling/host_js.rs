@@ -2886,12 +2886,26 @@ const INTERACT_VARIANTS: &[InteractVariant] = &[
     },
     InteractVariant {
         op: "wear",
-        fields: &[TsField {
-            name: "name",
-            ty: "string",
-            optional: false,
-            doc: None,
-        }],
+        fields: &[
+            TsField {
+                name: "name",
+                ty: "string",
+                optional: false,
+                doc: None,
+            },
+            TsField {
+                name: "id",
+                ty: "number",
+                optional: true,
+                doc: None,
+            },
+            TsField {
+                name: "slot",
+                ty: "number",
+                optional: true,
+                doc: None,
+            },
+        ],
     },
     InteractVariant {
         op: "unequip",

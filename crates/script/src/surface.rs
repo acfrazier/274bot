@@ -122,13 +122,16 @@ pub trait SurfaceFactory: Send + Sync {
     /// Spawn one run with the slot's shared recovery-hints cell.
     ///
     /// The slot passes the same `start` and `recovery_hints` values on every
-    /// restart. The factory posts loadouts, recovery hints, and the settings
-    /// bag before it returns, in that order.
+    /// restart, with the world type its host bound
+    /// ([`crate::slot::SlotScript::bind_world_members`]). The factory posts
+    /// loadouts, recovery hints, the world type, and the settings bag before
+    /// it returns, in that order.
     fn spawn(
         &self,
         start: &SurfaceStart,
         execution: ExecutionId,
         recovery_hints: Arc<RecoveryHintsCell>,
+        world_members: api::selected::Truth,
     ) -> Result<Box<dyn SurfaceRun>, SurfaceError>;
     /// Spawn with the slot's bound local-state capability when the surface
     /// can consume it. Existing factories retain their original entry point.
@@ -138,9 +141,10 @@ pub trait SurfaceFactory: Send + Sync {
         execution: ExecutionId,
         recovery_hints: Arc<RecoveryHintsCell>,
         local_state: Option<Arc<crate::local_state::SlotState>>,
+        world_members: api::selected::Truth,
     ) -> Result<Box<dyn SurfaceRun>, SurfaceError> {
         let _ = local_state;
-        self.spawn(start, execution, recovery_hints)
+        self.spawn(start, execution, recovery_hints, world_members)
     }
 }
 

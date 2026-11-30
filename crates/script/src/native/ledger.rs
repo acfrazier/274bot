@@ -5,6 +5,7 @@ use crate::native_bank::{
     BankPickReceipt, BankPickRequest, ServicePickReceipt, ServicePickRequest,
 };
 use api::identity::ActiveClock;
+use api::query::{is_teleport, pack_fix, unpack_fix};
 use api::selected::RunKey;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -1069,61 +1070,6 @@ pub enum AfterHold {
     /// re-issues its request at most once (consume with
     /// [`ActionContext::take_hold_resume`](super::ActionContext)).
     Resume,
-}
-
-/// Most tiles a player walks in one engine cycle: running advances two
-/// (`PathingEntity.ts:135-149`).
-pub const WALK_TILES_PER_TICK: u32 = 2;
-
-/// Whether the player's observed position changed by a teleport instead of by
-/// walking, between two observations `ticks` engine cycles apart. A plane
-/// change is always one (stairs and ladders are the player's own click, and
-/// the guardian climbs none). On a plane, a jump beyond what running covers in
-/// the observed cycles is one, plus one cycle of slack: the position reaches
-/// the client in the PLAYER_INFO that follows the tick marker (`World.ts:
-/// 1108-1123`, `dialogue.rs` `DIALOGUE_APPROACH_SLACK_TICKS`).
-///
-/// Content that moves the player this way: the Maze and Mime events
-/// (`macro_event_maze.rs2:15-18` `p_telejump`, `macro_event_mime.rs2:9-11`
-/// `p_teleport`), the teleport of an ignored Genie or Mysterious Old Man
-/// (`macro_events.rs2:120-137` `macro_event_fail_teleport`), and the return
-/// to Lumbridge when the tile the player left is blocked or gone
-/// (`macro_events.rs2:235-241`). A guardian walk away from a hostile event
-/// covers a few tiles at running speed, which this rule never calls a
-/// teleport.
-pub fn is_teleport(from: api::WorldTile, to: api::WorldTile, ticks: u32) -> bool {
-    if from.level != to.level {
-        return true;
-    }
-    let distance = (from.x - to.x)
-        .unsigned_abs()
-        .max((from.z - to.z).unsigned_abs());
-    distance > WALK_TILES_PER_TICK.saturating_mul(ticks.saturating_add(1))
-}
-
-const FIX_COORD_BITS: u32 = 14;
-const FIX_COORD_MASK: u32 = (1 << FIX_COORD_BITS) - 1;
-const FIX_VALID: u32 = 1 << 31;
-
-/// A tile in 31 bits: x and z in 14 bits each, the plane in 2. A tile outside
-/// that range packs to `None`.
-fn pack_fix(tile: api::WorldTile) -> Option<u32> {
-    let coord = |value: i32| u32::try_from(value).ok().filter(|v| *v <= FIX_COORD_MASK);
-    let level = u32::try_from(tile.level).ok().filter(|level| *level <= 3)?;
-    Some(
-        FIX_VALID
-            | coord(tile.x)?
-            | (coord(tile.z)? << FIX_COORD_BITS)
-            | (level << (2 * FIX_COORD_BITS)),
-    )
-}
-
-fn unpack_fix(fix: u32) -> api::WorldTile {
-    api::WorldTile {
-        x: (fix & FIX_COORD_MASK) as i32,
-        z: ((fix >> FIX_COORD_BITS) & FIX_COORD_MASK) as i32,
-        level: ((fix >> (2 * FIX_COORD_BITS)) & 0b11) as i32,
-    }
 }
 
 const SCENE_KEY_BITS: u32 = 25;

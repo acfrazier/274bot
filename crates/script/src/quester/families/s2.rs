@@ -1,5 +1,5 @@
 //! Bank, shop, production, equipment and loadout compiled families.
-use super::{begin_approach_walk, reach, walk_step_evidence, NoArgs};
+use super::{begin_approach_walk, loc_needs_approach, reach, walk_step_evidence, NoArgs};
 use crate::acquire::buy::{BuyMachine, BuyRequest, PurchaseRefusal};
 use crate::acquire::run::AcquireRun;
 use crate::acquire::{AcquireOutcome, AcquirePlan, AcquireRequest, DepositSpec, OpenGate};
@@ -13,6 +13,7 @@ use crate::quester::compile::{
     StepContext, StepOutcome, StepPlan, StepRun,
 };
 use crate::quester::prereq::{reach::PrereqReach, walk::PrereqWalk};
+use crate::reach_rules::{Serve, Target};
 use api::bank_memory::Origin;
 use api::quest_progress::{EvidenceStamp, QuestProgress};
 use api::selected::{FactKey, Knowledge, Truth};
@@ -510,6 +511,7 @@ pub(super) fn compile_buy(
         tile: anchor(args.shop.anchor.tile),
         npc_id: npc.id,
         npc_name: Arc::from(npc.display.as_deref().unwrap_or(&args.shop.npc)),
+        restock: api::shop_facts::restock_for(cx.selected, &args.shop.npc, item.id),
         item,
         qty: args.qty,
     }))
@@ -520,6 +522,7 @@ struct BuyPlan {
     npc_name: Arc<str>,
     item: BankItem,
     qty: i32,
+    restock: api::shop_facts::RestockFact,
 }
 impl StepPlan for BuyPlan {
     fn begin(&self, _cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
@@ -531,6 +534,7 @@ impl StepPlan for BuyPlan {
                 item_id: self.item.id,
                 item_name: Arc::clone(&self.item.name),
                 qty: self.qty,
+                restock: Some(self.restock.clone()),
             },
             walk: None,
             retry: crate::native::WalkRetryState::default(),
@@ -624,7 +628,7 @@ impl StepRun for BuyRun {
 struct MakeLoc {
     /// Symbolic location config name.
     name: String,
-    /// Optional loc operation. Omit it to use the menu item on this loc.
+    /// Optional loc operation. Omit it to use `use_item`, or the menu item, on this loc.
     #[serde(default)]
     op: Option<String>,
 }
@@ -641,9 +645,19 @@ struct MakeMenu {
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
+struct MakeUseItem {
+    /// Symbolic item config name used on the loc to open the production menu.
+    obj: String,
+    /// Source citation for the item that opens the menu.
+    #[cfg_attr(feature = "path-schema", schemars(regex(pattern = r"\S")))]
+    source: String,
+}
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub(super) struct MakeArgs {
     /// Optional loc trigger. With `op`, click that operation; without `op`,
-    /// use the menu item on the loc. When omitted, the menu must already be open.
+    /// use `use_item`, or the menu item, on the loc. When omitted, the menu must already be open.
     #[serde(default)]
     loc: Option<MakeLoc>,
     /// Required with `loc`; the authored approach anchor and its source.
@@ -654,6 +668,10 @@ pub(super) struct MakeArgs {
     /// Optional production-menu row, when it differs from the product.
     #[serde(default)]
     menu: Option<MakeMenu>,
+    /// Optional item used on the loc, when it differs from the menu row.
+    /// Needs `loc` without `op`. When omitted, the menu row item is used.
+    #[serde(default)]
+    use_item: Option<MakeUseItem>,
     /// Held-target quantity after this production step.
     qty: QuantityDocument,
     /// Allow Make-X only when the exact fixed quantity is not posted.
@@ -667,6 +685,8 @@ struct MakeTrigger {
     loc_id: i32,
     loc_name: Arc<str>,
     op: Option<Arc<str>>,
+    /// Inventory item used on the loc when `op` is absent.
+    use_item_id: i32,
 }
 pub(super) fn compile_make(
     args: MakeArgs,
@@ -676,6 +696,28 @@ pub(super) fn compile_make(
     if qty.fixed().is_some_and(|qty| qty < 1) {
         return Err(CompileError::code("invalid-make"));
     }
+    let product_id = item(cx, &args.product)?.id;
+    let menu_item_id = match args.menu {
+        Some(menu) => {
+            if menu.source.trim().is_empty() {
+                return Err(CompileError::code("invalid-make-menu"));
+            }
+            item(cx, &menu.obj)?.id
+        }
+        None => product_id,
+    };
+    let use_item_id = match args.use_item {
+        Some(use_item) => {
+            // The item is used on the loc, so it needs a loc and no loc op.
+            if use_item.source.trim().is_empty()
+                || args.loc.as_ref().is_none_or(|loc| loc.op.is_some())
+            {
+                return Err(CompileError::code("invalid-make-use-item"));
+            }
+            item(cx, &use_item.obj)?.id
+        }
+        None => menu_item_id,
+    };
     let trigger = match (args.loc, args.anchor) {
         (Some(loc_arg), Some(anchor_arg)) => {
             if anchor_arg.source.trim().is_empty() {
@@ -696,20 +738,11 @@ pub(super) fn compile_make(
                 loc_id: loc.id,
                 loc_name: Arc::from(loc.display.as_deref().unwrap_or(&loc_arg.name)),
                 op: loc_arg.op.map(Arc::from),
+                use_item_id,
             })
         }
         (None, None) => None,
         _ => return Err(CompileError::code("invalid-make-trigger")),
-    };
-    let product_id = item(cx, &args.product)?.id;
-    let menu_item_id = match args.menu {
-        Some(menu) => {
-            if menu.source.trim().is_empty() {
-                return Err(CompileError::code("invalid-make-menu"));
-            }
-            item(cx, &menu.obj)?.id
-        }
-        None => product_id,
     };
     Ok(Arc::new(MakePlan {
         trigger,
@@ -801,9 +834,9 @@ struct MakeRun {
 fn make_use_on_request(
     trigger: &MakeTrigger,
     loc: &api::snapshot::LocView,
-    menu_id: i32,
     cx: &ActionContext<'_>,
 ) -> Result<crate::interact::InteractReq, ActionError> {
+    let use_item_id = trigger.use_item_id;
     let source_item = cx
         .snapshot()
         .inventory()
@@ -811,7 +844,7 @@ fn make_use_on_request(
             items
                 .value
                 .iter()
-                .find(|item| item.def.id == menu_id && item.count > 0)
+                .find(|item| item.def.id == use_item_id && item.count > 0)
         })
         .ok_or_else(|| {
             ActionError::Unavailable(Arc::from("production trigger item is not held"))
@@ -827,7 +860,7 @@ fn make_use_on_request(
         z: loc.tile.z,
         level: loc.tile.level,
         index: None,
-        source_item_id: Some(menu_id),
+        source_item_id: Some(use_item_id),
         source_item_slot: Some(source_item.slot),
         target_item_id: Some(trigger.loc_id),
         target_item_slot: None,
@@ -909,18 +942,21 @@ impl StepRun for MakeRun {
                 let Some(loc) = pick.any() else {
                     return Poll::Pending;
                 };
-                if super::loc_needs_approach(
-                    &cx.tick.cx,
-                    loc,
-                    locally_reachable,
-                    MAKE_SETTLE_TIMEOUT,
-                ) {
+                if let Some(approach) =
+                    loc_needs_approach(&cx.tick.cx, loc, locally_reachable, MAKE_SETTLE_TIMEOUT)
+                        .then(|| {
+                            Target::loc(loc).walk(
+                                cx.tick.cx.snapshot(),
+                                Serve::Stand {
+                                    reachable: locally_reachable,
+                                },
+                                cx.required_after,
+                            )
+                        })
+                        .flatten()
+                {
                     self.small_handle = Some(MakeSmallHandle::Walk(std::task::ready!(
-                        begin_approach_walk(
-                            &mut self.retry,
-                            reach::loc_walk_request(loc, here, cx.required_after),
-                            cx,
-                        )
+                        begin_approach_walk(&mut self.retry, approach.request, cx,)
                     )?));
                     return Poll::Pending;
                 }
@@ -938,14 +974,14 @@ impl StepRun for MakeRun {
                                 wait_if_missing: true,
                                 target_tile: None,
                                 reachable_only: false,
+                                approach: Default::default(),
                             },
                             cx.tick.actions,
                             &mut cx.tick.cx,
                         )
                     ))?);
                 } else {
-                    let request =
-                        make_use_on_request(&trigger, loc, self.request.menu_id, &cx.tick.cx)?;
+                    let request = make_use_on_request(&trigger, loc, &cx.tick.cx)?;
                     self.small_handle = Some(MakeSmallHandle::UseOn(std::task::ready!(
                         crate::native::defer_budget(
                             cx.tick
@@ -2192,6 +2228,7 @@ mod make_retry_tests {
                 loc_id: 41,
                 loc_name: Arc::from("Anvil"),
                 op: Some(Arc::from("Smith")),
+                use_item_id: 1,
             }),
             request: MakeRequest {
                 product_id: 1,

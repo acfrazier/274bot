@@ -97,6 +97,8 @@ pub fn verb_req(step: &Value) -> Option<InteractReq> {
         }),
         "wear" => Some(InteractReq::Wear {
             name: text_field(step, "name")?.to_string(),
+            id: None,
+            slot: None,
         }),
         "unequip" => Some(InteractReq::Unequip {
             name: text_field(step, "name")?.to_string(),

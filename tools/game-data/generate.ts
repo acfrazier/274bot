@@ -14,6 +14,7 @@ import { extractNpcNamesFacts } from './extractors/npc-names.ts';
 import { extractLocNamesFacts } from './extractors/loc-names.ts';
 import { extractNpcPlacementsFacts } from './extractors/npc-placements.ts';
 import { extractObjSpawnsFacts } from './extractors/obj-spawns.ts';
+import { extractShopStock } from './extractors/shop-stock.ts';
 import { extractKaramjaFacts } from './extractors/karamja.ts';
 import { extractDebugCatalog, engineHandlerRelative } from './extractors/debug.ts';
 import { extractDialogueUiFacts } from './extractors/dialogue-ui.ts';
@@ -773,6 +774,74 @@ export function extractTeleportSpells(content: string, items: ObjType[]) {
     }
     if (teleports.length === 0) throw new Error('teleport: no tele_coord rows');
     return teleports;
+}
+/**
+ * magic.if section -> the client facts a cast is sent from: the button type
+ * (`normal` casts on the player, `target` waits for a target click), the
+ * `action=` label (a target button) or `option=` label (a normal button, as
+ * `Cast @gre@Bones to bananas`) and the `actiontarget=` list.
+ */
+export function parseMagicButtons(text: string) {
+    type Button = { action: string | null; option: string | null; button: string | null; targets: string[] };
+    const out = new Map<string, Button>();
+    let current: Button | null = null;
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (line.startsWith('[') && line.endsWith(']')) {
+            const name = line.slice(1, -1);
+            if (out.has(name)) throw new Error(`magic.if: duplicate section ${name}`);
+            current = { action: null, option: null, button: null, targets: [] };
+            out.set(name, current);
+            continue;
+        }
+        if (!current) continue;
+        if (line.startsWith('action=')) current.action = line.slice('action='.length);
+        else if (line.startsWith('option=')) current.option = line.slice('option='.length);
+        else if (line.startsWith('buttontype=')) current.button = line.slice('buttontype='.length);
+        else if (line.startsWith('actiontarget=')) current.targets = line.slice('actiontarget='.length).split(',').map((target) => target.trim()).filter(Boolean);
+    }
+    return out;
+}
+/** `actiontarget=` words the cast step knows; Component.ts `ComActionTarget`. */
+const CAST_TARGETS = new Set(['npc', 'player', 'obj', 'loc', 'heldobj']);
+/**
+ * Spellbook rows that are neither teleports nor combat spells: enchant, orb
+ * charging, alchemy, Superheat Item, Bones to Bananas, Telekinetic Grab and
+ * Charge. One row per `magic_spell_table` row that has no `tele_coord` and
+ * whose `magic.if` component exists in the selected interface pack.
+ */
+export function extractUtilitySpells(content: string, items: ObjType[]) {
+    const itemIds = new Map(items.filter((item) => item.debugname !== null).map((item) => [item.debugname as string, { id: item.id, name: item.name }]));
+    const interfaces = parsePack(fs.readFileSync(path.join(content, 'pack/interface.pack'), 'utf8'));
+    const buttons = parseMagicButtons(fs.readFileSync(path.join(content, 'scripts/skill_magic/interfaces/magic.if'), 'utf8'));
+    const spells = [];
+    const seen = new Set<string>();
+    for (const parsed of parseRows(fs.readFileSync(path.join(content, 'scripts/skill_magic/configs/magic_spells.dbrow'), 'utf8'))) {
+        if (parsed.values.tele_coord?.[0]?.[0]) continue;
+        const spellConst = required(parsed.values, 'spell', parsed.name);
+        const spell = spellConst.startsWith('^') ? spellConst.slice(1) : spellConst;
+        const componentId = interfaces.get(`magic:${spell}`);
+        const button = buttons.get(spell);
+        const label = button?.action ?? (button?.option ? button.option.replace(/^Cast\s+/, '').replace(/@\w+@/g, '').trim() : null);
+        if (componentId === undefined || !button || !label) continue;
+        if (seen.has(spell)) throw new Error(`${parsed.name}: duplicate spell ^${spell}`);
+        seen.add(spell);
+        if (button.button !== 'normal' && button.button !== 'target') throw new Error(`${parsed.name}: magic.if ${spell} has buttontype ${button.button}`);
+        if ((button.button === 'target') !== (button.targets.length > 0)) throw new Error(`${parsed.name}: magic.if ${spell} buttontype ${button.button} disagrees with actiontarget ${button.targets.join(',')}`);
+        for (const target of button.targets) if (!CAST_TARGETS.has(target)) throw new Error(`${parsed.name}: magic.if ${spell} has unknown actiontarget ${target}`);
+        spells.push({
+            name: label,
+            source_row: parsed.name,
+            spell,
+            component_id: componentId,
+            members: boolean(parsed.values, 'members', parsed.name),
+            level: integer(required(parsed.values, 'levelrequired', parsed.name), parsed.name),
+            runes: runeCosts(parsed.values, parsed.name, itemIds),
+            experience: integer(required(parsed.values, 'experience', parsed.name), parsed.name),
+            targets: button.targets,
+        });
+    }
+    return spells;
 }
 
 type ObjSection = { name?: string; cost?: number; params: Map<string, string> };
@@ -2636,6 +2705,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
     const duel = extractDuelControls(spec.content);
     const special = spec.revision === 377 ? undefined : extractSpecialControls(spec.content, objModule.default.configs);
     const teleports = extractTeleportSpells(spec.content, objModule.default.configs);
+    const utilitySpells = extractUtilitySpells(spec.content, objModule.default.configs);
     const prayer = extractPrayerFacts(spec.content);
     const nurmofEssence = spec.revision === 377 ? undefined : extractNurmofEssenceFacts(spec.content, objModule.default.configs, npcModule.default.configs);
     const flourSix = spec.revision === 377 ? undefined : extractFlourSixFacts(spec.content, objModule.default.configs);
@@ -2758,6 +2828,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
     fs.rmSync(path.join(root, 'crates/api/data/game-data/bank-catalog.rs'), { force: true });
     fs.rmSync(path.join(root, 'crates/api/data/game-data/cook-catalog.rs'), { force: true });
     const shops = extractShopFacts(spec.content, items, spec.revision);
+    const shopStock = spec.revision === 377 ? undefined : extractShopStock(spec.content, new Set(items.flatMap((item) => item.alias === null ? [] : [item.alias])));
     const gatherItemNames = new Map<number, string>();
     for (const item of items) if (item.name !== null && item.name !== '') gatherItemNames.set(item.id, item.name);
     const gatherResourceRows = gatherResources(gathering.payload, gatherItemNames);
@@ -2770,6 +2841,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
         revision: spec.revision,
         items,
         shops,
+        ...(shopStock ? { shop_stock: shopStock } : {}),
         ...facts,
         drop_tables: drops,
         ...magic,
@@ -2790,6 +2862,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
         duel,
         special,
         teleports,
+        utility_spells: utilitySpells,
         bank_placements: bankPlacements.facts,
         cook_surfaces: cookSurfaces.facts,
         mining_hazards: miningHazards(gathering.payload),
@@ -2800,6 +2873,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
         { family: 'special_weapons', status: 'UNKNOWN', reason: 'SPECIAL_SPECS is a frozen 14-row PvP effect table rather than extraction from selected scripts; 377 also has additional effects such as the Abyssal whip energy drain, so no legacy effect rows are copied' },
         ...(meleeWeaponTiers?.unknown.length ? [{ family: 'melee_weapon_tiers', status: 'UNKNOWN', reason: meleeWeaponTiers.unknown.map(row => `${row.alias} (${row.obj_id}): ${row.reason}`).join('; ') }] : []),
         ...(duelRuleButtons && duelRuleButtons.length < 14 ? [{ family: 'duel.rule_buttons', status: 'UNKNOWN', reason: `selected settings handlers prove ${duelRuleButtons.length} of the 14 declared bits; unavailable button slots ${(ruleButtons ?? []).flatMap((id, bit) => id === 0 ? [bit] : []).join(', ')} stay zero and the API refuses them` }] : []),
+        { family: 'shop_stock', status: 'UNKNOWN', reason: '377 shop inventories are in the unpacked all.inv and all.npc; the per-keeper restock join is derived for 274 and 289 only' },
         { family: 'nurmof_essence', status: 'UNKNOWN', reason: 'legacy shop/essence family embeds frozen 289 bank and stand tactics' },
         { family: 'flour_six', status: 'UNKNOWN', reason: 'legacy family embeds frozen 289 stand and bank tactics' },
         { family: 'trails.access', status: 'UNKNOWN', reason: '289 curated constrained-clue annotation is not a 377 script proof' },

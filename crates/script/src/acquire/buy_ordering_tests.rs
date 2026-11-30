@@ -247,6 +247,7 @@ fn request(qty: i32) -> BuyRequest {
         item_id: 4,
         item_name: std::sync::Arc::from("Pot"),
         qty,
+        restock: None,
     }
 }
 
@@ -2528,4 +2529,190 @@ fn shop_keeper_walk_terminal_failure_keeps_the_last_failure_detail() {
         message.contains("third route failed"),
         "the terminal failure must name the last receipt: {message}"
     );
+}
+
+fn set_stock(client: &mut Client, count: i32) {
+    client.set_iface_mut(
+        3900,
+        IfTypeMut {
+            link_obj_type: Some(vec![5, 0]),
+            link_obj_number: Some(vec![count, 0]),
+            ..Default::default()
+        },
+    );
+}
+
+fn start_restock_purchase(
+    client: &mut Client,
+    ledger: &mut Option<Box<crate::native::ledger::Ledger>>,
+    log: &mut ActionLog,
+    restock: api::shop_facts::RestockFact,
+) -> crate::native::ActionHandle<BuyMachine> {
+    let closed = snapshot(client, Vec::new(), vec![npc_row(7, 123, 1)]);
+    let mut args = request(3);
+    args.restock = Some(restock);
+    let handle = with_tick(&closed, ledger, 1, |tick| {
+        tick.actions
+            .begin::<BuyMachine>(args, &mut tick.cx)
+            .unwrap()
+    });
+    assert!(poll_machine(&closed, &handle, ledger, 2).is_pending());
+    drain_trade(ledger, log, 2, 7);
+    open_shop(client);
+    handle
+}
+
+#[test]
+fn content_restock_wait_buys_partial_stock_without_reopening() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (_listener, mut client) = attached_client_with_shop(false);
+    set_stock(&mut client, 1);
+    let mut ledger = None;
+    let mut log = ActionLog::default();
+    let handle = start_restock_purchase(
+        &mut client,
+        &mut ledger,
+        &mut log,
+        api::shop_facts::RestockFact::Every { ticks: 100 },
+    );
+    assert!(poll_machine(
+        &snapshot(&client, Vec::new(), Vec::new()),
+        &handle,
+        &mut ledger,
+        3
+    )
+    .is_pending());
+    drain_button(&mut ledger, &mut log, 3, 1);
+    set_stock(&mut client, 0);
+    let sold_out = snapshot(&client, vec![item(4, "Pot", 1)], Vec::new());
+    for tick in 4..104 {
+        assert!(poll_machine(&sold_out, &handle, &mut ledger, tick).is_pending());
+        assert_no_queued_action(&ledger);
+    }
+    set_stock(&mut client, 1);
+    assert!(poll_machine(
+        &snapshot(&client, vec![item(4, "Pot", 1)], Vec::new()),
+        &handle,
+        &mut ledger,
+        104
+    )
+    .is_pending());
+    drain_button(&mut ledger, &mut log, 104, 1);
+    set_stock(&mut client, 0);
+    let sold_out = snapshot(&client, vec![item(4, "Pot", 2)], Vec::new());
+    for tick in 105..204 {
+        assert!(poll_machine(&sold_out, &handle, &mut ledger, tick).is_pending());
+        assert_no_queued_action(&ledger);
+    }
+    set_stock(&mut client, 1);
+    assert!(poll_machine(
+        &snapshot(&client, vec![item(4, "Pot", 2)], Vec::new()),
+        &handle,
+        &mut ledger,
+        204
+    )
+    .is_pending());
+    drain_button(&mut ledger, &mut log, 204, 1);
+    let held = vec![item(4, "Pot", 3)];
+    assert!(poll_machine(
+        &snapshot(&client, held.clone(), Vec::new()),
+        &handle,
+        &mut ledger,
+        205
+    )
+    .is_pending());
+    close_with_api(&mut client, &mut ledger, &mut log, 205);
+    client.apply_if_close();
+    let done = poll_machine(
+        &snapshot(&client, held, Vec::new()),
+        &handle,
+        &mut ledger,
+        206,
+    );
+    assert!(
+        matches!(
+            done,
+            Poll::Ready(Ok(BuyReceipt {
+                held: 3,
+                bought: 3,
+                refusal: None,
+                ..
+            }))
+        ),
+        "{done:?}"
+    );
+    assert_eq!(log.trades, [7]);
+    assert_eq!(log.buttons, [1, 1, 1]);
+    assert_eq!(log.closes, 1);
+}
+
+#[test]
+fn content_restock_failure_names_missing_units_and_keeps_original_bound() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut client = client_with_shop(false);
+    set_stock(&mut client, 1);
+    let mut ledger = None;
+    let mut log = ActionLog::default();
+    let handle = start_restock_purchase(
+        &mut client,
+        &mut ledger,
+        &mut log,
+        api::shop_facts::RestockFact::Every { ticks: 100 },
+    );
+    assert!(poll_machine(
+        &snapshot(&client, Vec::new(), Vec::new()),
+        &handle,
+        &mut ledger,
+        3
+    )
+    .is_pending());
+    drain_button(&mut ledger, &mut log, 3, 1);
+    set_stock(&mut client, 0);
+    let empty = snapshot(&client, vec![item(4, "Pot", 1)], Vec::new());
+    for tick in 4..206 {
+        assert!(poll_machine(&empty, &handle, &mut ledger, tick).is_pending());
+        assert_no_queued_action(&ledger);
+    }
+    let failed = poll_machine(&empty, &handle, &mut ledger, 206);
+    assert!(
+        matches!(failed, Poll::Ready(Err(ActionError::Failed(ref reason))) if reason.contains("within 202 ticks") && reason.contains("held 1 of 3")),
+        "{failed:?}"
+    );
+    assert_eq!(log.buttons, [1]);
+}
+
+#[test]
+fn non_restocking_content_fails_without_buying_or_reopening() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut client = client_with_shop(false);
+    set_stock(&mut client, 0);
+    let mut ledger = None;
+    let mut log = ActionLog::default();
+    let handle = start_restock_purchase(
+        &mut client,
+        &mut ledger,
+        &mut log,
+        api::shop_facts::RestockFact::Never(api::shop_facts::RestockRefusal::InvDoesNotRestock {
+            inv: "food_shop".into(),
+        }),
+    );
+    let failed = poll_machine(
+        &snapshot(&client, Vec::new(), Vec::new()),
+        &handle,
+        &mut ledger,
+        3,
+    );
+    assert!(
+        matches!(failed, Poll::Ready(Err(ActionError::Failed(ref reason))) if reason.contains("no restock=yes") && reason.contains("held 0 of 3")),
+        "{failed:?}"
+    );
+    assert_no_queued_action(&ledger);
+    assert_eq!(log.trades, [7]);
+    assert!(log.buttons.is_empty());
 }

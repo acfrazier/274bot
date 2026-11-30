@@ -52,6 +52,7 @@ headings to jump to the part you need.
 | Regenerate the game data the app ships with | [Generate the selected game data](dev/selected-data-generation.md) |
 | Learn the crates and who owns what | [Architecture](dev/architecture.md) |
 | Change navigation generation or the v20 pack format | [Baked reachability contract](dev/baked-reachability.md) |
+| Change where the bot stands to use a loc, NPC or ground item | [Reach rules](dev/reach.md) |
 | Change the Quester guide format or step handlers | [Quest paths for contributors](dev/quest-paths.md) |
 | Learn the terms the code uses | [CONTEXT.md](../CONTEXT.md) |
 | Read the Rust API for reading and acting | [Reference pages in `docs/api`](api/README.md) |

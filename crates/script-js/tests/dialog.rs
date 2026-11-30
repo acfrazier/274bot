@@ -184,21 +184,6 @@ fn post_native(iso: &LoadIsolate, snap: &SnapshotInput<'_>, native: &NativeFacts
     iso.post_snapshot(encode_snapshot_with_native(snap, *native));
 }
 
-fn failed_reach_walk(request_id: u64, x: i32, z: i32, radius: i32) -> NativeFactsInput<'static> {
-    NativeFactsInput {
-        walk_outcome_seq: 1,
-        walk_outcome_generation: 1,
-        walk_outcome_request_id: request_id,
-        walk_outcome_failed: true,
-        walk_outcome_x: x,
-        walk_outcome_z: z,
-        walk_outcome_level: 0,
-        walk_outcome_radius: radius,
-        walk_outcome_allow_teleports: false,
-        ..Default::default()
-    }
-}
-
 fn post(iso: &LoadIsolate, snap: &SnapshotInput<'_>) {
     iso.post_snapshot(encode_snapshot(snap));
 }
@@ -1178,29 +1163,19 @@ fn open_dialogue_uses_door_aware_npc_reach() {
     snap.reach = reach_view(&grid);
     post(&iso, &snap);
     tick(&iso, 1);
-    let request_id = match iso.drain_interacts().as_slice() {
-        [InteractReq::WalkNear {
-            x: 7,
-            z: 5,
-            radius: 1,
-            request_id,
-            ..
-        }] => *request_id,
-        other => panic!("reach must approach the blocking door first, got {other:?}"),
-    };
-    assert_eq!(iso.probe("__ok").unwrap(), Value::Null);
-
-    snap.tick = 2;
-    post_native(&iso, &snap, &failed_reach_walk(request_id, 7, 5, 1));
-    tick(&iso, 2);
-    assert_eq!(
-        iso.drain_interacts(),
-        vec![InteractReq::WalkTo {
-            x: 7,
-            z: 5,
-            level: 0,
-        }]
+    assert!(
+        matches!(
+            iso.drain_interacts().as_slice(),
+            [InteractReq::Walk {
+                x: 6,
+                z: 5,
+                level: 0,
+                ..
+            }]
+        ),
+        "reach must approach the door's operating tile first (the shared door goal)"
     );
+    assert_eq!(iso.probe("__ok").unwrap(), Value::Null);
 
     snap.tick = 3;
     snap.here = Some(TileInput {

@@ -311,8 +311,22 @@ impl CookFixture {
                     },
                 ),
                 HostEffect::Walk(request) => {
-                    self.snapshot
-                        .seed_local_player(local_player(request.target));
+                    // A radius walk ends beside an NPC, never under its footprint.
+                    let target = if request.radius > 0
+                        && self
+                            .snapshot
+                            .npcs()
+                            .iter()
+                            .any(|npc| npc.network == request.target)
+                    {
+                        WorldTile {
+                            x: request.target.x - 1,
+                            ..request.target
+                        }
+                    } else {
+                        request.target
+                    };
+                    self.snapshot.seed_local_player(local_player(target));
                     // Moving away closes the real bank modal. Do not keep an
                     // impossible open-bank fixture while collecting an egg.
                     self.snapshot

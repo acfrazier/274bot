@@ -164,6 +164,27 @@ impl<'a> SnapshotView<'a> {
         })
     }
 
+    /// Whether the engine sees the `width` x `length` rectangle at `origin` from
+    /// `from` for an approach trigger
+    /// ([`crate::query::loc_approach::approach_line_of_sight`]). `None` until the
+    /// scene is ready and posts both tiles.
+    pub fn approach_sight(
+        &self,
+        origin: super::WorldTile,
+        width: i32,
+        length: i32,
+        from: super::WorldTile,
+    ) -> Option<bool> {
+        let snapshot = self.scene_ready()?;
+        crate::query::loc_approach::approach_line_of_sight(
+            snapshot.scene(),
+            origin,
+            width,
+            length,
+            from,
+        )
+    }
+
     /// The local player once the scene and player family are ready.
     /// Disconnect, a loading scene, or a pre-player frame is not a posted row.
     pub fn local_player(&self) -> Option<Observed<&'a LocalPlayerView>> {

@@ -1,12 +1,14 @@
-//! Walking depth to an entity from the posted reach view.
+//! The flood readers of the reach capability ([`super`]): walking depth to a
+//! target rectangle and the stands beside it, from the posted reach view.
 //!
 //! The host floods the live scene's collision from the player's tile
 //! ([`api::query::SceneQuery::flood_reach`], packed by
 //! [`api::query::pack_reach_query`]) and posts the dequeue ranks with the
 //! step masks. A closed door is a wall in that collision, so an entity behind
 //! one has no stand. [`route_steps`] reads the flood without running a
-//! second one (the Quester target chooser); [`bounded_steps`] walks the
-//! posted step masks inside a fixed box (`Shop.open`).
+//! second one (the target choosers); [`bounded_steps`] walks the posted step
+//! masks inside a fixed box (`Shop.open`). Nothing here allocates except
+//! [`bounded_steps`].
 
 use api::query::ReachQueryView;
 use api::WorldTile;
@@ -20,18 +22,18 @@ pub(crate) mod raw_walk_tests;
 /// (`BuildArea.PREFERRED_VIEW_DISTANCE = 15`, `src/network/rsbuf/build.ts:57`;
 /// checked by `CoordGrid.withinDistanceSw` at `build.ts:259` and
 /// `info.ts:310`). Any NPC a script can see is inside this box.
-pub(crate) const NPC_VIEW_DISTANCE: i32 = 15;
+pub const NPC_VIEW_DISTANCE: i32 = 15;
 
 /// An entity's tiles: `width` × `length` from its south-west `tile`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Footprint {
+pub struct Footprint {
     pub tile: WorldTile,
     pub width: i32,
     pub length: i32,
 }
 
 impl Footprint {
-    pub(crate) fn tiles(self) -> impl Iterator<Item = WorldTile> {
+    pub fn tiles(self) -> impl Iterator<Item = WorldTile> {
         (0..self.width).flat_map(move |dx| {
             (0..self.length).map(move |dz| WorldTile {
                 x: self.tile.x + dx,
@@ -39,6 +41,13 @@ impl Footprint {
                 level: self.tile.level,
             })
         })
+    }
+
+    /// Whether `tile` is one of the footprint's tiles.
+    pub fn contains(self, tile: WorldTile) -> bool {
+        tile.level == self.tile.level
+            && (self.tile.x..self.tile.x + self.width).contains(&tile.x)
+            && (self.tile.z..self.tile.z + self.length).contains(&tile.z)
     }
 }
 
@@ -49,14 +58,14 @@ pub fn live(view: Option<&ReachQueryView>, here: Option<WorldTile>) -> Option<&R
     (exact_rank_at(view, here?) == Some(0)).then_some(view)
 }
 
-pub(crate) fn local_index(view: &ReachQueryView, tile: WorldTile) -> Option<usize> {
+pub fn local_index(view: &ReachQueryView, tile: WorldTile) -> Option<usize> {
     let lx = tile.x - view.base_x;
     let lz = tile.z - view.base_z;
     (tile.level == view.level && lx >= 0 && lz >= 0 && lx < view.width && lz < view.height)
         .then(|| (lx as usize) * (view.height as usize) + (lz as usize))
 }
 
-pub(crate) fn reach_bit(view: &ReachQueryView, words: &[u32], tile: WorldTile) -> bool {
+pub fn reach_bit(view: &ReachQueryView, words: &[u32], tile: WorldTile) -> bool {
     ReachQueryView::bit_at(
         words,
         view.width,
@@ -68,7 +77,7 @@ pub(crate) fn reach_bit(view: &ReachQueryView, words: &[u32], tile: WorldTile) -
     )
 }
 
-fn exact_rank_at(view: &ReachQueryView, tile: WorldTile) -> Option<u16> {
+pub fn exact_rank_at(view: &ReachQueryView, tile: WorldTile) -> Option<u16> {
     if !reach_bit(view, &view.reachable, tile) {
         return None;
     }
@@ -78,7 +87,7 @@ fn exact_rank_at(view: &ReachQueryView, tile: WorldTile) -> Option<u16> {
 
 /// A legal stand from the posted flood, with its walking depth and dequeue rank.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RouteStand {
+pub struct RouteStand {
     pub tile: WorldTile,
     pub steps: u32,
     pub rank: u16,
@@ -86,7 +95,7 @@ pub(crate) struct RouteStand {
 
 /// Best stand on, or wall-valid orthogonally beside, the footprint.
 /// This reads the posted flood. It does not create another search.
-pub(crate) fn route_stand(view: &ReachQueryView, fp: Footprint) -> Option<RouteStand> {
+pub fn route_stand(view: &ReachQueryView, fp: Footprint) -> Option<RouteStand> {
     let (rank, stand) = fp
         .tiles()
         .filter_map(|tile| {
@@ -105,14 +114,22 @@ pub(crate) fn route_stand(view: &ReachQueryView, fp: Footprint) -> Option<RouteS
 }
 
 /// Walking depth and rank of the footprint's best legal stand.
-pub(crate) fn route_steps(view: &ReachQueryView, fp: Footprint) -> Option<(u32, u16)> {
+pub fn route_steps(view: &ReachQueryView, fp: Footprint) -> Option<(u32, u16)> {
     route_stand(view, fp).map(|stand| (stand.steps, stand.rank))
+}
+
+/// Whether the player can walk onto `tile`: it is exactly reachable in the posted
+/// flood, within the flood's own 400-step bound. This is the stand rule of a
+/// ground item, which the engine serves only to a player on its tile
+/// (`reachedObj`, `GameMap.ts:436-438`).
+pub fn walkable_onto(view: &ReachQueryView, tile: WorldTile) -> bool {
+    view.can_reach(tile, &api::query::SceneReachOptions::default())
 }
 
 /// Walking depth, in steps, of the nearest of `goals` in the posted flood.
 /// It reads the flood without a second search. `None` when no goal lies in
 /// the flood: off the posted window, walled off, or on another level.
-pub(crate) fn nearest_depth(view: &ReachQueryView, goals: &[WorldTile]) -> Option<u32> {
+pub fn nearest_depth(view: &ReachQueryView, goals: &[WorldTile]) -> Option<u32> {
     let (rank, tile) = goals
         .iter()
         .filter_map(|&goal| Some((exact_rank_at(view, goal)?, goal)))
@@ -158,6 +175,56 @@ impl Route {
 pub(crate) fn route_to(view: &ReachQueryView, goal: WorldTile) -> Option<Route> {
     let rank = exact_rank_at(view, goal)?;
     flood_route(view, goal, rank)
+}
+
+/// Whether a player on `here` operates an NPC occupying `fp` right now: beside
+/// the NPC's whole rectangle across a wall-valid edge, never inside it (engine
+/// `reachedEntity`, the exclusive rectangle strategy, shape `-2`:
+/// `GameMap.ts:428-430`, `ReachStrategy.ts:16-35`, `:49-58` and `:61-63`,
+/// `RectangleBoundary.ts:15-27`). A flood that does not start on `here` knows
+/// nothing and answers `None`.
+pub fn npc_operable(view: &ReachQueryView, here: WorldTile, fp: Footprint) -> Option<bool> {
+    live(Some(view), Some(here))?;
+    Some(
+        !fp.contains(here)
+            && fp.tiles().any(|tile| {
+                reach_bit(view, &view.reachable_adj, tile)
+                    && local_index(view, tile).and_then(|i| view.adjacent_rank.get(i)) == Some(&0)
+            }),
+    )
+}
+
+/// The nearest legal stand beside the NPC rectangle `fp` that `skip` does not
+/// rule out: a tile outside the rectangle, orthogonally against it, exactly
+/// reachable in the flood, whose edge to the rectangle is open (the step from
+/// the rectangle's tile onto it, [`reaches_npc_from`]: neither the wall facing the
+/// NPC nor a blocked square). Dequeue ranks are unique, so the lowest rank is
+/// the nearest by walking depth. Allocates nothing.
+pub fn stand_beside(
+    view: &ReachQueryView,
+    fp: Footprint,
+    skip: impl Fn(WorldTile) -> bool,
+) -> Option<WorldTile> {
+    const SIDES: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+    fp.tiles()
+        .flat_map(|edge| {
+            SIDES.into_iter().map(move |(dx, dz)| {
+                (
+                    edge,
+                    WorldTile {
+                        x: edge.x + dx,
+                        z: edge.z + dz,
+                        level: edge.level,
+                    },
+                )
+            })
+        })
+        .filter(|&(edge, stand)| {
+            !fp.contains(stand) && !skip(stand) && reaches_npc_from(view, stand, edge)
+        })
+        .filter_map(|(_, stand)| Some((exact_rank_at(view, stand)?, stand)))
+        .min_by_key(|&(rank, _)| rank)
+        .map(|(_, stand)| stand)
 }
 
 /// The tile whose exact rank produced `rank`: the tile itself or one of its

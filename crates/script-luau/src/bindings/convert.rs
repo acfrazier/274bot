@@ -815,6 +815,8 @@ pub(crate) fn wear_request(
     let name = unique_host_item_name(row, input.inv, "name")?;
     Ok(InteractReq::Wear {
         name: name.to_owned(),
+        id: Some(row.id),
+        slot: Some(row.slot),
     })
 }
 

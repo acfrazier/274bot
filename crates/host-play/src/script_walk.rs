@@ -2021,7 +2021,11 @@ fn follow_bot_route<D: Driver>(
         )))]
         let on_event = existing_event;
         let follow_outcome = {
+            let spell_data = api::game_data::for_revision(driver.revision()).ok();
             let mut options = TravelOptions {
+                staves: spell_data
+                    .as_deref()
+                    .map(|data| data as &dyn api::spell_requirements::StaffSupply),
                 // Exact arrival matches the armed walk's destination.
                 close_enough: 0,
                 door_crossings: bot

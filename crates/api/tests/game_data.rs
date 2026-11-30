@@ -351,6 +351,58 @@ fn generated_spell_and_staff_facts_match_selected_content() {
 }
 
 #[test]
+fn generated_utility_spells_join_the_selected_spellbook() {
+    if !assets_available() {
+        return;
+    }
+    use api::game_data::CastAim;
+    for revision in [ClientRevision::R274, ClientRevision::R289] {
+        let data = for_revision(revision).expect("selected data");
+        // The four orb-charging spells, as `magic_spells.dbrow:125-163` and the
+        // `magic.if` buttons (`buttontype=target`, `actiontarget=loc`) declare them.
+        for (name, level, element) in [
+            ("Charge air orb", 66, "Air rune"),
+            ("Charge water orb", 56, "Water rune"),
+            ("Charge earth orb", 60, "Earth rune"),
+            ("Charge fire orb", 63, "Fire rune"),
+        ] {
+            let orb = data.cast_spell(name).unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(orb.level, level, "{name}");
+            assert!(orb.members, "{name}");
+            assert_eq!(orb.aims, [CastAim::Loc], "{name}");
+            assert_eq!(orb.runes[0].name, element, "{name}");
+            assert_eq!(orb.runes[0].count, 30, "{name}");
+            assert_eq!(orb.runes[1].name, "Cosmic rune", "{name}");
+            assert_eq!(orb.runes[1].count, 3, "{name}");
+        }
+        let water = data.cast_spell("water_orb").expect("water orb constant");
+        assert_eq!(water.source_row, "magic_spell_charge_water_orb");
+        assert_eq!(water.component_id, 1179);
+        // Alchemy and Superheat Item take a pack item, Telekinetic Grab a ground item,
+        // Bones to Bananas the player.
+        assert_eq!(
+            data.cast_spell("High level alchemy").unwrap().aims,
+            [CastAim::HeldItem]
+        );
+        assert_eq!(
+            data.cast_spell("Superheat Item").unwrap().aims,
+            [CastAim::HeldItem]
+        );
+        assert_eq!(
+            data.cast_spell("telekinetic_grab").unwrap().aims,
+            [CastAim::GroundItem]
+        );
+        assert!(data.cast_spell("Bones to Bananas").unwrap().aims.is_empty());
+        // A teleport and a combat spell resolve through the same call.
+        let varrock = data.cast_spell("Varrock Teleport").expect("teleport");
+        assert_eq!(varrock.component_id, 1164);
+        assert_eq!(varrock.level, 25);
+        assert!(varrock.aims.is_empty());
+        assert_eq!(data.cast_spell("Wind Strike").unwrap().aims, [CastAim::Npc]);
+    }
+}
+
+#[test]
 fn generated_wearpos_maps_to_loadout_slots_without_guessing_names() {
     if !assets_available() {
         return;

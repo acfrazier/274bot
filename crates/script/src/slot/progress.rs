@@ -95,6 +95,7 @@ fn error_reason(error: ActionError) -> Arc<str> {
         }
         ActionError::BankDeposit(reason) => format!("failed:{reason}").into(),
         ActionError::CombatInterrupted => "combat-interrupted".into(),
+        ActionError::Relocated(relocation) => format!("relocated:{relocation}").into(),
         ActionError::NeedsEvidence(gates) => format!("needs-evidence:{gates:?}").into(),
         ActionError::NeedsStep(gates) => format!("needs-step:{gates:?}").into(),
         ActionError::GateRefused(observation) => format!("gate-refused:{observation:?}").into(),

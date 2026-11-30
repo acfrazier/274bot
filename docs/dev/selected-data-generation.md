@@ -334,4 +334,5 @@ Run the extractor tests with the generation checks:
 ```bash
 bun tools/game-data/server-ordered.test.ts
 bun tools/game-data/npc-transforms.test.ts
+bun tools/game-data/loc-names.test.ts
 ```

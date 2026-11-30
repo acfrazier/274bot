@@ -2787,6 +2787,25 @@ export default class T extends LoopingBot {
         level: 0,
     });
     snap.stats = &start_stats;
+    // The pack pays both spells' runes: a cast the shared spell core proves unmet
+    // answers false before any click.
+    let rune = |name, count, id| script::native::snapshot_source::ItemRowInput {
+        name: Some(name),
+        count,
+        id,
+        ops: &[],
+        noted: false,
+        cert: -1,
+        component_id: -1,
+        slot: 0,
+    };
+    let packed = [
+        rune("Law rune", 10, 563),
+        rune("Air rune", 30, 556),
+        rune("Fire rune", 10, 554),
+        rune("Water rune", 10, 555),
+    ];
+    snap.inv = &packed;
     post_snapshot_input(&iso, &snap);
     iso.on_game_tick(1);
     let _ = iso.probe("true");
@@ -4794,7 +4813,9 @@ export default class T extends LoopingBot {
     assert_eq!(
         iso.drain_interacts(),
         vec![script::interact::InteractReq::Wear {
-            name: "Staff of fire".into()
+            name: "Staff of fire".into(),
+            id: None,
+            slot: None,
         }],
         "empty posted ops must still name-map onto host Wear"
     );
@@ -7714,6 +7735,8 @@ export default class T extends LoopingBot {
             level: 0,
             index: None,
             target_id: None,
+            target_item_id: None,
+            target_item_slot: None,
         }],
         "Game.castOnItem queues use-widget-on from posted spell label"
     );
@@ -10168,6 +10191,8 @@ export default class T extends LoopingBot {
             level: 0,
             index: None,
             target_id: None,
+            target_item_id: None,
+            target_item_slot: None,
         }],
         "Game.castOnLoc queues use-widget-on from posted spell label and loc tile"
     );

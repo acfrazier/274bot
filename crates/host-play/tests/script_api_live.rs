@@ -142,6 +142,11 @@ struct Fixture {
     /// pre-relog reseed.
     tutorial_reseed_baseline: i32,
     tutorial_reseed: Option<scenario::tutorial::PostRelogTutorial>,
+    /// Cheats a running cell asks the fixture to send, one per free frame,
+    /// after the fixture is `started` (the seed a script needs on top of the
+    /// fixture's own state).
+    seed: Vec<String>,
+    seed_sent: usize,
 }
 #[cfg(feature = "luau")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -389,6 +394,13 @@ fn fixture_frame(
                 return;
             }
             state.bank_axe_seeded = true;
+        }
+        if !held && state.seed_sent < state.seed.len() {
+            let command = state.seed[state.seed_sent].clone();
+            state.seed_sent += 1;
+            if let Err(error) = cheat(client, &command) {
+                state.error = Some(error);
+            }
         }
         let inventory = snapshot
             .inventory()
@@ -1192,6 +1204,131 @@ fn compat_journal_twice_cell() {
         "script-api-compat-journal-twice-receipt.json",
         &json!({"cell":"script_api_compat_journal_twice", "account":account,
                "seed":"setvar rjquest 30", "reads":reads, "hidden_frames":hidden}),
+    );
+}
+
+/// The compat `Game.teleport('Varrock')` on the real engine. Compat teleport
+/// presses the spell's magic-tab button and answers true only on Magic XP and
+/// a changed tile; the shared spell core refuses first when the account's
+/// Magic level or runes are short (`crates/script-js/src/compat/spell_check.rs`).
+///
+/// The seed is Magic 25 with one fire and three air runes and no law rune: the
+/// first call must answer false with no cast request. The cell then gives the
+/// law rune, and the second call must answer true with Magic XP gained, a
+/// changed tile, the three runes spent and one component-1164 request in the
+/// Driver trace (checked by `run_captured`).
+const COMPAT_TELEPORT_SCRIPT: &str = r#"
+import { Game } from '../../api/game/Game.js';
+import { Inventory } from '../../api/inventory/Inventory.js';
+import { Skills } from '../../api/skills/Skills.js';
+export default class TeleportWitness extends LoopingBot {
+    read() {
+        return {
+            level: Skills.level('magic'),
+            xp: Skills.xp('magic'),
+            tile: Game.tile(),
+            fire: Inventory.count('Fire rune'),
+            air: Inventory.count('Air rune'),
+            law: Inventory.count('Law rune'),
+        };
+    }
+    async loop() {
+        const now = this.read();
+        const stage = globalThis.__tp_stage || 'refuse';
+        if (stage === 'refuse') {
+            // The seed is in once the level and the two rune stacks are posted.
+            if (now.level < 25 || now.fire < 1 || now.air < 3 || now.law !== 0) return;
+            globalThis.__tp_stage = 'refusing';
+            const ok = await Game.teleport('Varrock');
+            this.log('TP_REFUSED ' + JSON.stringify({ ok, before: now, after: this.read() }));
+            globalThis.__tp_stage = 'cast';
+        } else if (stage === 'cast') {
+            if (now.law < 1) return;
+            globalThis.__tp_stage = 'casting';
+            globalThis.__tp_before = now;
+            globalThis.__tp_ok = await Game.teleport('Varrock');
+            globalThis.__tp_settle = 0;
+            globalThis.__tp_stage = 'settle';
+        } else if (stage === 'settle') {
+            // Let the pack's rune stacks post after the cast settles.
+            if (++globalThis.__tp_settle < 4) return;
+            globalThis.__tp_stage = 'done';
+            this.log('TP_CAST ' + JSON.stringify({
+                ok: globalThis.__tp_ok, before: globalThis.__tp_before, after: now,
+            }));
+        }
+    }
+}
+"#;
+
+fn compat_teleport_cell() {
+    let (play, account, fixture) = start_fixture(false);
+    {
+        let mut state = fixture.lock().unwrap();
+        state.started = true;
+        state.seed = ["setstat magic 25", "give firerune 1", "give airrune 3"]
+            .map(String::from)
+            .to_vec();
+    }
+    let prepared =
+        script_js::prepare_raw_origin_for_test("teleport-compat.js", COMPAT_TELEPORT_SCRIPT, &[])
+            .expect("compatibility teleport fixture prepares");
+    play.script_start_load(&account, prepared.js, prepared.checked, None, vec![])
+        .expect("Load the compat teleport witness");
+    let mut logs = Vec::new();
+    wait_for(&play, &account, &fixture, Duration::from_secs(90), |play| {
+        take_logs(play, &account, &mut logs);
+        logs.iter().any(|line| line.starts_with("TP_REFUSED "))
+    });
+    let refused = logged(&logs, "TP_REFUSED ");
+    assert_eq!(
+        refused["ok"], false,
+        "missing law rune must refuse: {refused}"
+    );
+    assert_eq!(refused["before"]["level"], 25, "{refused}");
+    assert_eq!(refused["before"]["law"], 0, "{refused}");
+    for key in ["xp", "tile", "fire", "air", "law"] {
+        assert_eq!(
+            refused["before"][key], refused["after"][key],
+            "the refused cast changed {key}: {refused}"
+        );
+    }
+    // The refusal sent no press: the Driver trace holds no component-1164
+    // request until the law rune is given (`run_captured` counts exactly one,
+    // the cast below).
+    fixture
+        .lock()
+        .unwrap()
+        .seed
+        .push("give lawrune 1".to_string());
+    wait_for(&play, &account, &fixture, Duration::from_secs(90), |play| {
+        take_logs(play, &account, &mut logs);
+        logs.iter().any(|line| line.starts_with("TP_CAST "))
+    });
+    let cast = logged(&logs, "TP_CAST ");
+    assert_eq!(cast["ok"], true, "Varrock teleport must arrive: {cast}");
+    assert!(
+        cast["after"]["xp"].as_i64() > cast["before"]["xp"].as_i64(),
+        "Magic XP gain: {cast}"
+    );
+    assert_ne!(cast["after"]["tile"], cast["before"]["tile"], "{cast}");
+    for (key, spent) in [("fire", 1), ("air", 3), ("law", 1)] {
+        assert_eq!(
+            cast["before"][key].as_i64().unwrap() - cast["after"][key].as_i64().unwrap(),
+            spent,
+            "{key} spent: {cast}"
+        );
+    }
+    no_drops(&account);
+    play.script_stop(&account);
+    wait_for(&play, &account, &fixture, Duration::from_secs(30), |play| {
+        play.script_state(&account) == script::RunState::Idle
+    });
+    save(
+        "script-api-compat-teleport-receipt.json",
+        &json!({"cell":"script_api_compat_teleport", "account":account,
+               "seed":["setstat magic 25", "give firerune 1", "give airrune 3", "give lawrune 1"],
+               "refused":refused, "cast":cast}),
     );
 }
 
@@ -2717,6 +2854,21 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
     ) {
         receipt["driver"] =
             json!({"trace":trace,"accepted_requests":requests,"packet_ticks":packets});
+    } else if cell == "script_api_compat_teleport" {
+        // The Driver trace names each request. The refused cast sent none and
+        // the cast sent exactly one: the Varrock button, component 1164.
+        let presses = text
+            .lines()
+            .filter(|line| {
+                line.contains(account) && line.contains("interact IfButton { component_id: 1164 }")
+            })
+            .count();
+        assert_eq!(
+            presses, 1,
+            "the refused cast sent no press and the cast sent one"
+        );
+        receipt["driver"] = json!({"trace":trace,"accepted_requests":requests,
+            "packet_ticks":packets,"component_1164_requests":presses});
     } else {
         let button =
             client::io::map_client_prot(revision, client::io::ClientProt::IF_BUTTON).id as u8;
@@ -3016,4 +3168,14 @@ mod pre_relog_tutorial_tests {
         assert!(error.contains("get tutorial: 2"), "{error}");
         assert!(error.contains("fixture phase 10"), "{error}");
     }
+}
+
+#[test]
+#[ignore = "requires LIVE=1, disposable HOME/cache and Engine A"]
+fn script_api_compat_teleport() {
+    run_captured(
+        "script_api_compat_teleport",
+        "script-api-compat-teleport-receipt.json",
+        compat_teleport_cell,
+    );
 }

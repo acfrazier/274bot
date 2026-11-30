@@ -400,30 +400,16 @@ impl Combat {
         spell: &api::game_data::SpellFact,
         frame: &Frame<'_>,
     ) -> Option<u32> {
-        let (magic_level, members) = (arbiter::stat(frame, 6).0, frame.world.members);
-        let eligible = self.spell_ordered(index)
-            && (!spell.members || members)
-            && spell.level <= magic_level
-            && spell.component_id >= 0
-            && spell.wornrequired.as_ref().is_none_or(|alias| {
-                self.tables
-                    .selected()
-                    .item_by_alias(alias)
-                    .is_some_and(|item| item.id == rhand)
-            })
-            && magic::applicable(spell, frame, &self.tables, self.engaged);
-        if !eligible {
+        if !self.spell_ordered(index) {
             return None;
         }
-        let mut supplied = 0u32;
-        for rune in &spell.runes {
-            if magic::staff_provides(&self.tables, rhand, rune.id, members) {
-                supplied += 1;
-            } else if arbiter::count(frame, rune.id) < rune.count {
-                return None;
-            }
-        }
-        Some(supplied)
+        magic::castable_wielding(
+            spell,
+            frame,
+            &self.tables,
+            self.engaged,
+            (rhand >= 0).then_some(rhand),
+        )
     }
 
     /// Whether some castable spell has its runes held (a staff only when the

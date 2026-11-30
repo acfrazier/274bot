@@ -78,7 +78,7 @@ use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::observed::{self, SceneRow};
 use crate::scene::walk_wait;
 use api::line_of_sight::CollisionQuery;
-use api::query::{SceneQuery, SceneReachOptions};
+use api::query::SceneQuery;
 use api::snapshot::{SceneView, WorldTile};
 use script::interact::{InspectAvoidWire, InteractReq};
 use serde::Deserialize;
@@ -720,18 +720,6 @@ fn barrier_still_shut(tile: WorldTile, name: &str) -> bool {
     })
 }
 
-fn can_reach_adjacent(tile: WorldTile, max_steps: Option<u32>) -> bool {
-    crate::materialize::reach_query::with_view(|view| {
-        view.can_reach(
-            tile,
-            &SceneReachOptions {
-                max_steps,
-                adjacent_ok: true,
-            },
-        )
-    })
-}
-
 fn can_step(from: WorldTile, to: WorldTile) -> bool {
     crate::materialize::reach_query::with_view(|view| view.can_step(from, to))
 }
@@ -782,7 +770,7 @@ fn pick_opening_door(
         .filter(|loc| {
             openable_obstacle(loc, obstacles)
                 && walk_chebyshev(me, loc_world(loc)) <= ESCAPE_RADIUS
-                && can_reach_adjacent(loc_world(loc), None)
+                && crate::compat::reach_entity::door_approachable(loc)
         })
         .collect();
     pick_helpful_door(me, dest, radius, in_range)
@@ -2111,7 +2099,8 @@ impl WalkOpening {
                             return Some(false);
                         };
                         let tile = loc_world(&door);
-                        if walk_chebyshev(me, tile) > 1 {
+                        if let Some((stand, radius)) = crate::compat::reach_entity::door_walk(&door)
+                        {
                             self.logs.push_back(format!(
                                 "walking to {} at {},{} to open it",
                                 door.name_or_empty(),
@@ -2119,8 +2108,8 @@ impl WalkOpening {
                                 tile.z
                             ));
                             match Walk::begin_opening_segment(
-                                tile,
-                                1,
+                                stand,
+                                radius,
                                 OPENING_DOOR_WALK_MS,
                                 false,
                                 cx,
@@ -3647,6 +3636,101 @@ pub(crate) mod tests {
             straight_wall_door(true).is_some(),
             "the reciprocal edge must also be cleared for a player-side placement"
         );
+    }
+
+    /// `pick_opening_door` asks the shared door rule, `wall_stand_reachable`: a
+    /// west-facing straight wall whose own tile the player cannot stand on is
+    /// operated only from its west side, so reaching its east neighbour does not
+    /// make it a door worth walking to.
+    fn opening_door_pick(door_tile_blocked: bool) -> Option<crate::scene::observed::SceneRow> {
+        use client::dash3d::CollisionFlag;
+        let mut scene = counterfactual_scene(0);
+        for z in -16..16 {
+            counterfactual_set(&mut scene, -2, z, CollisionFlag::SQ_BLOCKED);
+        }
+        if !door_tile_blocked {
+            // The door tile is standable and closed on its west edge.
+            counterfactual_set(&mut scene, -2, 0, CollisionFlag::W_W);
+            counterfactual_set(&mut scene, -3, 0, CollisionFlag::W_E);
+        }
+        let mut door = door_loc(1530, -2, 0);
+        door.shape = client::dash3d::LocShape::WALL_STRAIGHT as u8;
+        door.angle = client::dash3d::LocAngle::WEST as u8;
+        let me = WorldTile {
+            x: 0,
+            z: 0,
+            level: 0,
+        };
+        post_counterfactual_scene(me, &scene, vec![door]);
+        let flood = api::query::SceneQuery::new(&scene, Some(me)).flood_reach();
+        crate::materialize::reach_query::set_view_for_tests(api::query::pack_reach_query(
+            &scene,
+            flood.as_ref(),
+        ));
+        pick_opening_door(
+            me,
+            WorldTile {
+                x: -6,
+                z: 0,
+                level: 0,
+            },
+            0,
+            &["door".to_string()],
+        )
+    }
+
+    #[test]
+    fn an_opening_door_needs_a_legal_operating_side_in_the_flood() {
+        reset();
+        assert!(
+            opening_door_pick(false).is_some(),
+            "control: the player can stand on the wall's own tile"
+        );
+        reset();
+        assert!(
+            opening_door_pick(true).is_none(),
+            "only the refused east side is reachable"
+        );
+    }
+
+    /// A west-facing straight door at (-2, 0). East of it the old
+    /// `walkChebyshev <= 1` gate opened it from a side the engine refuses
+    /// (`ReachStrategy.ts:98-128`); the capability's door rule
+    /// (`reach_entity::door_walk`, the same rule the clear-door Open admission
+    /// reads) walks onto the wall's own tile first, and opens from there or
+    /// from the facing west side.
+    #[test]
+    fn the_door_crossing_opens_only_from_a_side_the_wall_rule_accepts() {
+        use client::dash3d::CollisionFlag;
+        let walk_from = |me: WorldTile| {
+            reset();
+            let mut scene = counterfactual_scene(0);
+            counterfactual_set(&mut scene, -2, 0, CollisionFlag::W_W);
+            counterfactual_set(&mut scene, -3, 0, CollisionFlag::W_E);
+            let mut door = door_loc(1530, -2, 0);
+            door.shape = client::dash3d::LocShape::WALL_STRAIGHT as u8;
+            door.angle = client::dash3d::LocAngle::WEST as u8;
+            post_counterfactual_scene(me, &scene, vec![door]);
+            let flood = api::query::SceneQuery::new(&scene, Some(me)).flood_reach();
+            crate::materialize::reach_query::set_view_for_tests(api::query::pack_reach_query(
+                &scene,
+                flood.as_ref(),
+            ));
+            let row = locs()
+                .into_iter()
+                .find(|loc| loc.id == 1530)
+                .expect("the posted door");
+            crate::compat::reach_entity::door_walk(&row)
+        };
+        let at = |x| WorldTile { x, z: 0, level: 0 };
+        assert_eq!(
+            walk_from(at(-1)),
+            Some((at(-2), 0)),
+            "east of the wall is refused: walk onto the wall's own tile"
+        );
+        assert_eq!(walk_from(at(-2)), None, "the wall's own tile operates it");
+        assert_eq!(walk_from(at(-3)), None, "the facing west side operates it");
+        reset();
     }
 
     #[test]

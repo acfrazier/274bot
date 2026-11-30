@@ -856,6 +856,7 @@ fn interact_until_rearms_after_adjacent_instant_progress() {
         until: Some((1, s2::QuantityPlan::Fixed(2))),
         target_tile: None,
         reachable_only: false,
+        approach: Default::default(),
         wait_until: None,
     };
     let reach_view = wall_door_reach_view();
@@ -1068,6 +1069,149 @@ fn extension_args_reject_invalid_target_provenance_and_dialogue_rules() {
         assert!(crate::quester::compile::decode_args::<UseOnArgs>(&args)
             .and_then(|args| compile_use_on(args, compile))
             .is_err());
+    });
+}
+
+#[test]
+fn use_on_loc_tile_compiles_for_a_loc_and_is_refused_elsewhere() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|compile| {
+        let compiles = |args: serde_json::Value| {
+            crate::quester::compile::decode_args::<UseOnArgs>(&args)
+                .and_then(|args| compile_use_on(args, compile))
+                .is_ok()
+        };
+        assert!(compiles(serde_json::json!({
+            "item": "death_cannonball_blue",
+            "target": {
+                "loc": "death_stone_mechanism_corner",
+                "tile": [2894, 3562, 0],
+                "source": "quest_death.rs2:80-90"
+            }
+        })));
+        for target in [
+            // A loc tile needs its source, as a ground tile does.
+            serde_json::json!({"loc": "death_stone_mechanism_corner", "tile": [2894, 3562, 0]}),
+            // An NPC or an inventory item has no tile to pin.
+            serde_json::json!({"npc": "fred_the_farmer", "tile": [2894, 3562, 0], "source": "unit"}),
+            serde_json::json!({"item": "shears", "tile": [2894, 3562, 0], "source": "unit"}),
+            // Off the map.
+            serde_json::json!({"loc": "death_stone_mechanism_corner", "tile": [-1, 3562, 0], "source": "unit"}),
+        ] {
+            assert!(
+                !compiles(serde_json::json!({"item": "death_cannonball_blue", "target": target})),
+                "{target}"
+            );
+        }
+    });
+}
+
+fn pedestal_fixture(compile: &CompileContext<'_>, player: WorldTile) -> (GameSnapshot, i32, i32) {
+    let item_id = resolve_obj(compile, "death_cannonball_blue").unwrap();
+    let loc_id = resolve_loc(compile, "death_stone_mechanism_corner").unwrap();
+    let mut snapshot = ready();
+    snapshot.seed_local_player(local_player(player));
+    snapshot.seed_scene(api::snapshot::SceneView {
+        available: true,
+        base_x: 2880,
+        base_z: 3550,
+        level: 0,
+        width: 30,
+        height: 30,
+        collision_flags: vec![0; 900],
+    });
+    snapshot.seed_inventory(vec![held(item_id, "Blue stone", 4, 1, None)], 28);
+    // Two identical pedestals beside each other; the decoy is listed first and
+    // is at least as near, so the nearest rule would pick it.
+    let pedestal = |at: WorldTile| {
+        let mut loc = loc(loc_id, "Stone Mechanism", "Use");
+        loc.actions = vec![];
+        loc.tile = at;
+        loc.distance = (at.x - player.x).abs().max((at.z - player.z).abs());
+        loc
+    };
+    snapshot.seed_locs(vec![pedestal(tile(2894, 3564)), pedestal(tile(2894, 3562))]);
+    (snapshot, item_id, loc_id)
+}
+
+fn use_on_pedestal_plan(
+    compile: &CompileContext<'_>,
+    pin: bool,
+) -> Arc<dyn crate::quester::compile::StepPlan> {
+    let mut target = serde_json::json!({"loc": "death_stone_mechanism_corner"});
+    if pin {
+        target["tile"] = serde_json::json!([2894, 3562, 0]);
+        target["source"] = serde_json::json!("quest_death.rs2:80-90");
+    }
+    compile_use_on(
+        test_args::<UseOnArgs>(serde_json::json!({
+            "item": "death_cannonball_blue",
+            "target": target,
+            "dialogue": "none"
+        })),
+        compile,
+    )
+    .unwrap()
+}
+
+#[test]
+fn use_on_loc_with_a_tile_uses_that_loc_not_the_nearest_identical_one() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|compile| {
+        for (pin, want_z) in [(false, 3564), (true, 3562)] {
+            let (snapshot, item_id, loc_id) = pedestal_fixture(compile, tile(2893, 3563));
+            let plan = use_on_pedestal_plan(compile, pin);
+            let mut ledger = None;
+            let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+                with_step(tick, |cx| plan.begin(cx).unwrap())
+            });
+            assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+                with_step(tick, |cx| run.poll(cx))
+            })
+            .is_pending());
+            assert!(
+                matches!(
+                    emitted(&ledger),
+                    InteractReq::UseOn { kind, x: 2894, z, source_item_id: Some(source), target_item_id: Some(target), .. }
+                        if kind == "loc" && *z == want_z && *source == item_id && *target == loc_id
+                ),
+                "pin {pin}: {:?}",
+                emitted(&ledger)
+            );
+        }
+    });
+}
+
+#[test]
+fn use_on_loc_with_a_tile_walks_to_it_from_beyond_radius_one() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|compile| {
+        // The player is five tiles west: the loc is not within `radius` 1 of
+        // the player, so only a pinned loc is still chosen and approached.
+        let (snapshot, _, loc_id) = pedestal_fixture(compile, tile(2889, 3563));
+        let plan = use_on_pedestal_plan(compile, true);
+        let mut ledger = None;
+        let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        let outbox = &ledger.as_ref().expect("a request was emitted").outbox;
+        assert!(
+            matches!(&outbox.last().unwrap().effect,
+                HostEffect::Walk(request)
+                    if request.target == tile(2894, 3562) && request.radius == 1
+                        && request.loc_id.is_none_or(|id| id == loc_id)),
+            "the pinned pedestal is approached first"
+        );
     });
 }
 
@@ -1514,6 +1658,7 @@ fn interact_until_reports_rejected_reach_without_waiting_for_settlement() {
         until: Some((1, s2::QuantityPlan::Fixed(2))),
         target_tile: None,
         reachable_only: false,
+        approach: Default::default(),
         wait_until: None,
     };
     let reach_view = wall_door_reach_view();
@@ -2283,6 +2428,7 @@ fn reach_scene_operations_require_accepted_receipt() {
                             wait_if_missing: false,
                             target_tile: None,
                             reachable_only: false,
+                            approach: Default::default(),
                         },
                         &mut tick.cx,
                     )
@@ -2419,6 +2565,7 @@ fn loc_interact_plan(settle_ms: u64, until: Option<(i32, s2::QuantityPlan)>) -> 
         until,
         target_tile: None,
         reachable_only: false,
+        approach: Default::default(),
         wait_until: None,
     }
 }
@@ -4396,6 +4543,214 @@ fn main_make_retriggers_item_on_loc_after_each_closed_batch() {
                 with_step(tick, |cx| run.poll(cx))
             }),
             Poll::Ready(Ok(_))
+        ));
+    });
+}
+
+/// Silver craft: the silver bar opens the furnace menu, but the menu posts
+/// only product rows (`jewellery.rs2:275-318`), never a silver bar row.
+const SILVER_USE_ITEM_SOURCE: &str =
+    "C:scripts/skill_smithing/scripts/smelting/smelting.rs2:14 case silver_bar -> @craft_silver";
+
+#[test]
+fn make_use_item_is_validated_in_both_directions() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|compile| {
+        let anchor = serde_json::json!({"tile": [3225, 3255, 0], "source": "runner fixture"});
+        let accepted = serde_json::json!({
+            "loc": {"name": "furnace1"},
+            "anchor": anchor,
+            "product": "silver_sickle",
+            "use_item": {"obj": "silver_bar", "source": SILVER_USE_ITEM_SOURCE},
+            "qty": 1
+        });
+        assert!(
+            crate::quester::compile::decode_args::<s2::MakeArgs>(&accepted)
+                .and_then(|args| s2::compile_make(args, compile))
+                .is_ok(),
+            "use_item on a loc without op compiles"
+        );
+        let with_menu = serde_json::json!({
+            "loc": {"name": "furnace1"},
+            "anchor": anchor,
+            "product": "silver_sickle",
+            "menu": {"obj": "silver_sickle", "source": SILVER_USE_ITEM_SOURCE},
+            "use_item": {"obj": "silver_bar", "source": SILVER_USE_ITEM_SOURCE},
+            "qty": 1
+        });
+        assert!(
+            crate::quester::compile::decode_args::<s2::MakeArgs>(&with_menu)
+                .and_then(|args| s2::compile_make(args, compile))
+                .is_ok(),
+            "use_item and menu together compile"
+        );
+        for invalid in [
+            // A loc operation clicks the loc, so no item is used.
+            serde_json::json!({
+                "loc": {"name": "spinningwheel", "op": "Spin"},
+                "anchor": anchor,
+                "product": "ball_of_wool",
+                "use_item": {"obj": "wool", "source": SILVER_USE_ITEM_SOURCE},
+                "qty": 1
+            }),
+            // No loc to use the item on.
+            serde_json::json!({
+                "product": "silver_sickle",
+                "use_item": {"obj": "silver_bar", "source": SILVER_USE_ITEM_SOURCE},
+                "qty": 1
+            }),
+            serde_json::json!({
+                "loc": {"name": "furnace1"},
+                "anchor": anchor,
+                "product": "silver_sickle",
+                "use_item": {"obj": "silver_bar", "source": " "},
+                "qty": 1
+            }),
+            serde_json::json!({
+                "loc": {"name": "furnace1"},
+                "anchor": anchor,
+                "product": "silver_sickle",
+                "use_item": {"obj": "missing-use-item", "source": SILVER_USE_ITEM_SOURCE},
+                "qty": 1
+            }),
+            serde_json::json!({
+                "loc": {"name": "furnace1"},
+                "anchor": anchor,
+                "product": "silver_sickle",
+                "use_item": {"source": SILVER_USE_ITEM_SOURCE},
+                "qty": 1
+            }),
+        ] {
+            assert!(
+                crate::quester::compile::decode_args::<s2::MakeArgs>(&invalid)
+                    .and_then(|args| s2::compile_make(args, compile))
+                    .is_err(),
+                "{invalid}"
+            );
+        }
+    });
+}
+
+#[test]
+fn make_use_item_opens_the_menu_and_selects_the_product_row_without_a_trigger_item_row() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|compile| {
+        let bar_id = resolve_obj(compile, "silver_bar").unwrap();
+        let mould_id = resolve_obj(compile, "sickle_mould").unwrap();
+        let sickle_id = resolve_obj(compile, "silver_sickle").unwrap();
+        let snake_id = resolve_obj(compile, "nostringsnake").unwrap();
+        let star_id = resolve_obj(compile, "nostringstar").unwrap();
+        let furnace_id = resolve_loc(compile, "furnace1").unwrap();
+        let plan = s2::compile_make(
+            test_args::<s2::MakeArgs>(serde_json::json!({
+                "loc": {"name": "furnace1"},
+                "anchor": {"tile": [6, 7, 0], "source": "unit fixture"},
+                "product": "silver_sickle",
+                "use_item": {"obj": "silver_bar", "source": SILVER_USE_ITEM_SOURCE},
+                "qty": 1
+            })),
+            compile,
+        )
+        .unwrap();
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(tile(5, 6)));
+        snapshot.seed_inventory(
+            vec![
+                held(mould_id, "Sickle mould", 3, 1, None),
+                held(bar_id, "Silver bar", 8, 1, None),
+            ],
+            28,
+        );
+        let mut furnace = loc(furnace_id, "Furnace", "Use");
+        furnace.tile = tile(5, 6);
+        furnace.distance = 0;
+        snapshot.seed_locs(vec![furnace]);
+        let mut ledger = None;
+        let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        // The silver bar is the item used on the furnace; the product is not.
+        assert!(matches!(
+            emitted(&ledger),
+            InteractReq::UseOn {
+                kind,
+                source_item_id: Some(source),
+                source_item_slot: Some(8),
+                target_item_id: Some(target),
+                ..
+            } if kind == "loc" && *source == bar_id && *target == furnace_id
+        ));
+
+        accept_last(&mut ledger, 3, true);
+        assert!(with_tick(&snapshot, &mut ledger, 3, |tick| {
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        // The posted menu has the three product rows and no silver bar row.
+        let menu_client = production_menu_client(&[
+            (snake_id, "Symbol of Zamorak"),
+            (star_id, "Symbol of Saradomin"),
+            (sickle_id, "Silver sickle"),
+        ]);
+        snapshot.rebuild_family(&menu_client, api::snapshot::Family::MakeProducts);
+        snapshot.rebuild_family(&menu_client, api::snapshot::Family::Modals);
+        assert!(with_tick(&snapshot, &mut ledger, 4, |tick| {
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        // Third row (index 2): Make 1 is its first button, 2110 + 2 * 20 + 10.
+        assert!(matches!(
+            emitted(&ledger),
+            InteractReq::IfButton { component_id: 2160 }
+        ));
+    });
+}
+
+#[test]
+fn make_without_use_item_still_uses_the_menu_row_as_the_trigger_item() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|compile| {
+        let bar_id = resolve_obj(compile, "silver_bar").unwrap();
+        let furnace_id = resolve_loc(compile, "furnace1").unwrap();
+        let plan = s2::compile_make(
+            test_args::<s2::MakeArgs>(serde_json::json!({
+                "loc": {"name": "furnace1"},
+                "anchor": {"tile": [6, 7, 0], "source": "unit fixture"},
+                "product": "silver_sickle",
+                "menu": {"obj": "silver_bar", "source": SILVER_USE_ITEM_SOURCE},
+                "qty": 1
+            })),
+            compile,
+        )
+        .unwrap();
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(tile(5, 6)));
+        snapshot.seed_inventory(vec![held(bar_id, "Silver bar", 8, 1, None)], 28);
+        let mut furnace = loc(furnace_id, "Furnace", "Use");
+        furnace.tile = tile(5, 6);
+        furnace.distance = 0;
+        snapshot.seed_locs(vec![furnace]);
+        let mut ledger = None;
+        let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+            with_step(tick, |cx| run.poll(cx))
+        })
+        .is_pending());
+        assert!(matches!(
+            emitted(&ledger),
+            InteractReq::UseOn { source_item_id: Some(source), .. } if *source == bar_id
         ));
     });
 }

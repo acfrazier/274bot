@@ -496,7 +496,10 @@ impl Family for CastNpc {
     type Output = bool;
 
     fn begin(args: Self::Args, cx: &mut Cx<'_>) -> Begin<Self> {
-        let component_id = crate::runtime::bindings::posted_spell_button_com(&args.spell);
+        let component_id = crate::runtime::bindings::posted_spell_button_com(
+            &args.spell,
+            crate::scene::supply_v2::selected_data().as_deref(),
+        );
         if component_id < 0 || args.index < 0 {
             return Begin::Done(false);
         }

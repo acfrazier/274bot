@@ -385,6 +385,7 @@ impl NativeMachine for Thieve {
                         wait_if_missing: true,
                         target_tile: None,
                         reachable_only: false,
+                        approach: Default::default(),
                     },
                     cx,
                 )))?;

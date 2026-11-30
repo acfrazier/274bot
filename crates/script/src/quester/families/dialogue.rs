@@ -9,6 +9,7 @@ use crate::native::{
     ActionContext, ActionError, ActionHandle, HoldResume, InteractionDispatch, ModalWaitLease,
     NativeActions, NativeMachine, WaitDeadline,
 };
+use crate::reach_rules::{Approach, Serve, Target};
 use api::snapshot::{chat_page_fingerprint, WidgetRoot, WidgetView};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -475,8 +476,11 @@ pub struct Dialogue {
     talk_approach_budget_ticks: u32,
     /// An explicit refusal has started the one recovery approach.
     refusal_recovery_active: bool,
-    /// NPC tile that the current route was planned to. A route that ends
+    /// NPC tile that the current route was planned for. A route that ends
     /// short replans only when the NPC has since moved.
+    plan_npc: api::WorldTile,
+    /// Target tile of the planned walk (a stand beside the NPC, or the NPC's
+    /// tile for the router).
     plan_tile: api::WorldTile,
     /// Arrival radius of the planned route.
     plan_radius: u16,
@@ -569,6 +573,11 @@ impl NativeMachine for Dialogue {
             approach_replans_left,
             talk_approach_budget_ticks: 0,
             refusal_recovery_active: false,
+            plan_npc: api::WorldTile {
+                x: 0,
+                z: 0,
+                level: 0,
+            },
             plan_tile: api::WorldTile {
                 x: 0,
                 z: 0,
@@ -843,7 +852,7 @@ impl Dialogue {
                 // unseen is a walk failure with the same bounded fresh plan.
                 let goal = match seen {
                     Some(goal) => {
-                        self.last_seen_tile = goal.tile;
+                        self.last_seen_tile = goal.npc;
                         goal
                     }
                     None => held_goal(cx, self.last_seen_tile),
@@ -1334,8 +1343,9 @@ impl Dialogue {
         self.content_deadline_tick = cx.evidence().tick.saturating_add(u64::from(budget_ticks));
     }
 
-    /// Start a route to the NPC's observed tile. The live flood's route depth
-    /// is the budget when it reaches the NPC. Otherwise the router assesses the
+    /// Start the goal's walk: to the stand beside the NPC the capability names,
+    /// or the NPC's tile for the router. The live flood's route depth is the
+    /// budget when it reaches the walk's target. Otherwise the router assesses the
     /// same request first (`Phase::Plan`), and the walk's budget is the
     /// router's route length, which includes any door or wall detour.
     fn start_route(
@@ -1365,9 +1375,10 @@ impl Dialogue {
         if previous != 0 && previous != self.walk_request_id {
             cx.cancel_request(previous);
         }
+        self.plan_npc = goal.npc;
         self.plan_tile = goal.tile;
         self.plan_radius = goal.radius;
-        self.last_seen_tile = goal.tile;
+        self.last_seen_tile = goal.npc;
         self.talk_arrival_tick = None;
         self.talk_message_tick = None;
         Ok(())
@@ -1408,7 +1419,7 @@ impl Dialogue {
                     .unwrap_or_else(|| Arc::from(format!("{:?}", receipt.end))),
             )
         });
-        if goal.tile != self.plan_tile {
+        if goal.npc != self.plan_npc {
             if self.approach_replans_left == 0 {
                 self.cancel_route(cx);
                 return Poll::Ready(Err(self.approach_error(cx, WalkFailure::NpcKeepsMoving)));
@@ -1507,7 +1518,7 @@ impl Dialogue {
         let Some(target) = self.npc_id().and_then(|id| nearest_talk(cx, id)) else {
             return;
         };
-        if reach::npc_adjacent(cx, target.npc) {
+        if Target::npc(target.npc).operable(cx.snapshot()) {
             self.talk_arrival_tick = Some(tick);
         }
     }
@@ -1634,7 +1645,7 @@ impl Dialogue {
             // a flood, direct dispatch remains limited to two tiles.
             talk_approach_budget_ticks = goal
                 .route_steps
-                .unwrap_or_else(|| u32::try_from(goal.distance.max(0)).unwrap_or(u32::MAX))
+                .unwrap_or(0)
                 .saturating_add(DIALOGUE_APPROACH_SLACK_TICKS);
         }
         let DialogueTarget::Npc { name, .. } = &self.args.target else {
@@ -2256,19 +2267,6 @@ struct TalkTarget<'a> {
     distance: i32,
 }
 
-fn talk_reachable(cx: &ActionContext<'_>, tile: api::WorldTile) -> bool {
-    cx.snapshot().reach().is_none_or(|view| {
-        reach::reach_known(cx)
-            && view.value.can_reach(
-                tile,
-                &api::query::SceneReachOptions {
-                    max_steps: None,
-                    adjacent_ok: true,
-                },
-            )
-    })
-}
-
 /// Number of non-home tiles in an NPC's configured wander square.
 pub(crate) fn npc_approach_replan_budget(cx: &ActionContext<'_>, npc_id: i32) -> u16 {
     let Ok(data) = api::game_data::for_revision(cx.revision()) else {
@@ -2300,25 +2298,95 @@ enum WalkFailure {
 /// What one approach decision reads from the NPC and the live reach flood.
 #[derive(Clone, Copy)]
 struct ApproachGoal {
+    /// The NPC's tile; a route replans when the NPC leaves it.
+    npc: api::WorldTile,
+    /// The walk's target and radius ([`Target::walk`]).
     tile: api::WorldTile,
     radius: u16,
-    /// Route depth from the live flood, when it reaches the NPC.
+    /// Route depth from the live flood, when it reaches the walk's target.
     route_steps: Option<u32>,
-    distance: i32,
-    /// Locally reachable when enabled, or within two tiles.
+    /// Ready under the reach rule, or explicitly delegated to the server.
     close: bool,
 }
 
-/// The approach goal while the NPC is missing from the snapshot: its last seen
-/// tile. The router assesses any new route to it, and the bot never clicks an
-/// NPC it cannot see, so the goal is never close.
+impl ApproachGoal {
+    /// The goal of a walk the reach capability asks for ([`Target::walk`]).
+    fn walk(npc: api::WorldTile, approach: Approach) -> Self {
+        Self {
+            npc,
+            tile: approach.request.target,
+            radius: approach.request.radius,
+            route_steps: approach.steps,
+            close: false,
+        }
+    }
+}
+
+/// The approach goal while the NPC is missing from the snapshot: the stand walk
+/// to its last seen tile, or that tile at radius one when the player already
+/// stands beside it. The router assesses any new route to it, and the bot never
+/// clicks an NPC it cannot see, so the goal is never close.
 fn held_goal(cx: &ActionContext<'_>, tile: api::WorldTile) -> ApproachGoal {
+    let target = Target::npc_at(tile, 1);
+    let serve = Serve::Stand {
+        reachable: target.reachable(cx.snapshot()).unwrap_or(true),
+    };
+    let (walk, radius) = target
+        .walk(cx.snapshot(), serve, cx.evidence())
+        .map_or((tile, 1), |approach| {
+            (approach.request.target, approach.request.radius)
+        });
     ApproachGoal {
-        tile,
-        radius: u16::from(talk_reachable(cx, tile)),
+        npc: tile,
+        tile: walk,
+        radius,
         route_steps: None,
-        distance: i32::MAX,
         close: false,
+    }
+}
+
+/// The approach mode of the Talk-to operation of this NPC type, from the selected
+/// content's `[apnpc…]` scripts.
+fn talk_approach_mode(cx: &ActionContext<'_>, target: &TalkTarget<'_>) -> reach::ApproachMode {
+    let Some(npc_type) = target.npc.r#type.and_then(|id| i32::try_from(id).ok()) else {
+        return reach::ApproachMode::Never;
+    };
+    let Ok(data) = api::game_data::for_revision(cx.revision()) else {
+        return reach::ApproachMode::Never;
+    };
+    data.npc_name(npc_type)
+        .map_or(reach::ApproachMode::Never, |row| {
+            row.approach_op(target.action)
+        })
+}
+
+/// The goal of an NPC whose Talk-to has an approach script (Charlie in his cell,
+/// `charlie.rs2:1`; Wormbrain, `wormbrain.rs2:14`): the engine runs it from inside the
+/// approach range with line of sight, so the talk is clicked from there. Inside it the
+/// click goes out; outside, the route ends at the nearest reachable tile with sight
+/// of the NPC, never beside it. With no such tile known the ordinary goal applies.
+fn approach_trigger_goal(
+    cx: &ActionContext<'_>,
+    target: &TalkTarget<'_>,
+    reachable: bool,
+) -> Option<ApproachGoal> {
+    let mode = talk_approach_mode(cx, target);
+    let serve = Serve::of(mode, reachable);
+    if !matches!(serve, Serve::Range(_)) {
+        return None;
+    }
+    match Target::npc(target.npc).walk(cx.snapshot(), serve, cx.evidence()) {
+        None => Some(ApproachGoal {
+            npc: target.tile,
+            tile: target.tile,
+            radius: 0,
+            route_steps: Some(0),
+            close: true,
+        }),
+        Some(approach) if approach.request.radius == 0 => {
+            Some(ApproachGoal::walk(target.tile, approach))
+        }
+        Some(_) => None,
     }
 }
 
@@ -2327,14 +2395,41 @@ fn approach_goal(
     target: &TalkTarget<'_>,
     local_approach: bool,
 ) -> ApproachGoal {
-    let route_steps = reach::npc_route_steps(cx, target.npc);
-    let reachable = cx.snapshot().reach().is_none() || route_steps.is_some();
-    ApproachGoal {
-        tile: target.tile,
-        radius: u16::from(reachable),
-        route_steps,
-        distance: target.distance,
-        close: (local_approach && route_steps.is_some()) || (target.distance <= 2 && reachable),
+    let reachable = Target::npc(target.npc)
+        .reachable(cx.snapshot())
+        .unwrap_or(true);
+    if let Some(goal) = approach_trigger_goal(cx, target, reachable) {
+        return goal;
+    }
+    // The operate trigger: click once the NPC is operable from where the player
+    // stands ([`Target::ready`]), and until then walk to the stand beside it
+    // that the capability names, whose arrival is that rule. The engine would
+    // path the player after an early click (`Player.pathToPathingTarget`,
+    // `Player.ts:1054-1083`), but it gives no distance at which that is safe,
+    // so the bot does not guess one. A ready goal keeps the router's walk to
+    // the NPC for the one recovery after a server refusal.
+    let npc = Target::npc(target.npc);
+    // Keep the current runner's explicit server-owned approach policy. The
+    // shared capability decides geometry; this policy may delegate a proved
+    // reachable NPC to the engine instead of issuing another native walk.
+    if local_approach && npc.reachable(cx.snapshot()) == Some(true) {
+        return ApproachGoal {
+            npc: target.tile,
+            tile: target.tile,
+            radius: 1,
+            route_steps: npc.steps(cx.snapshot()),
+            close: true,
+        };
+    }
+    match npc.walk(cx.snapshot(), Serve::Stand { reachable }, cx.evidence()) {
+        Some(approach) => ApproachGoal::walk(target.tile, approach),
+        None => ApproachGoal {
+            npc: target.tile,
+            tile: target.tile,
+            radius: 1,
+            route_steps: npc.steps(cx.snapshot()),
+            close: true,
+        },
     }
 }
 
@@ -2365,7 +2460,8 @@ fn approach_end_error(end: crate::native::ApproachEnd) -> ActionError {
 // Talk anchors constrain the player's initial approach only; same-type NPC
 // instances remain fungible, as in the subsequent Dialogue target lookup.
 pub(super) fn locally_reachable(cx: &ActionContext<'_>, wanted: i32) -> bool {
-    nearest_talk(cx, wanted).is_some_and(|target| reach::npc_route_steps(cx, target.npc).is_some())
+    nearest_talk(cx, wanted)
+        .is_some_and(|target| Target::npc(target.npc).steps(cx.snapshot()).is_some())
 }
 
 fn nearest_talk<'a>(cx: &'a ActionContext<'_>, wanted: i32) -> Option<TalkTarget<'a>> {

@@ -8436,6 +8436,12 @@ impl NavBot {
                     tries: *tries,
                 },
             ))),
+            nav_executor::TravelOutcome::Relocated { from, at } => Some(
+                script::native::WalkEnd::Relocated(Arc::new(script::native::WalkRelocation {
+                    from: *from,
+                    at: *at,
+                })),
+            ),
             nav_executor::TravelOutcome::Refused { .. } => Some(script::native::WalkEnd::Refused),
             nav_executor::TravelOutcome::Blocked { .. }
             | nav_executor::TravelOutcome::EntranceRefused { .. } => {
@@ -8490,7 +8496,8 @@ impl NavBot {
                     "walk stalled ({why:?}) at {at:?}, aiming at {aiming:?}, tries: {tries}, \
                      last refusal: {refusal}"
                 ))),
-                nav_executor::TravelOutcome::Stalled { .. } => None,
+                nav_executor::TravelOutcome::Stalled { .. }
+                | nav_executor::TravelOutcome::Relocated { .. } => None,
                 _ => Some(Arc::from(format!("native follow failed: {outcome:?}"))),
             };
         }

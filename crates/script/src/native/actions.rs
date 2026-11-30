@@ -712,7 +712,7 @@ impl ActionContext<'_> {
 
     /// Consume the teleport that the last guardian hold observed: the player's
     /// plane changed, or a jump between two observed frames was beyond what
-    /// running covers in their ticks ([`is_teleport`]). `true` once.
+    /// running covers in their ticks ([`api::query::is_teleport`]). `true` once.
     pub fn take_hold_teleport(&mut self) -> bool {
         self.budget.take_hold_teleport()
     }
@@ -1337,6 +1337,7 @@ mod tests {
             stage_progress: None,
             protected_items: None,
             bank_preferences: Default::default(),
+            quester_npc_scope: Default::default(),
             walk_prereq: Default::default(),
             condition: None,
             poison_unknown_pulse: u8::MAX,
@@ -1867,6 +1868,7 @@ mod tests {
             stage_progress: None,
             protected_items: None,
             bank_preferences: Default::default(),
+            quester_npc_scope: Default::default(),
             walk_prereq: Default::default(),
             condition: None,
             poison_unknown_pulse: u8::MAX,
@@ -2008,6 +2010,8 @@ mod tests {
     fn wear_request() -> InteractReq {
         InteractReq::Wear {
             name: "Bronze sword".into(),
+            id: None,
+            slot: None,
         }
     }
 
@@ -2084,6 +2088,8 @@ mod tests {
                 level: 0,
                 index: Some(4),
                 target_id: None,
+                target_item_id: None,
+                target_item_slot: None,
             },
             InteractReq::Obj {
                 x: 2601,

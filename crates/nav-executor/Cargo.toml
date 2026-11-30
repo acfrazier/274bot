@@ -16,3 +16,4 @@ thiserror = "2.0.20"
 [dev-dependencies]
 api = { path = "../api", features = ["test-support"] }
 nav-planner = { path = "../nav-planner", features = ["test-support"] }
+allocation-counter = "0.8.1"

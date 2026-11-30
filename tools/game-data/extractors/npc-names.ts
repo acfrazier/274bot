@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parsePack, parseParamDefinitions, requireGatherText, walkContentFiles } from './common.ts';
+import { apTriggers, parseTriggerHeaders } from './ap-triggers.ts';
 import { stripComments } from './gathering-content.ts';
 import { buildSpellMaxHits, combatConstantCodes, extractNpcCombatFacts, extractNpcCombatTransformTarget, parseCombatScripts, type CombatNpcSource, type CombatScripts, type NpcCombatTransformTarget } from './combat.ts';
 
@@ -17,6 +18,7 @@ type NpcBlock = {
     name: string;
     display: string | null;
     ops: string[];
+    opSlots: Map<number, string>;
     size: number;
     wanderrange: number;
     maxrange: number;
@@ -207,6 +209,7 @@ export function parseNpcFiles(content: string, revision: 274 | 289 | 377, engine
                     name,
                     display: null,
                     ops: [],
+                    opSlots: new Map(),
                     size: 1,
                     wanderrange: 5,
                     maxrange: defaultMaxrange,
@@ -248,7 +251,10 @@ export function parseNpcFiles(content: string, revision: 274 | 289 | 377, engine
             const key = line.slice(0, eq);
             const value = line.slice(eq + 1);
             if (key === 'name') current.display = value;
-            else if (/^op[1-5]$/.test(key) && value) current.ops.push(value);
+            else if (/^op[1-5]$/.test(key) && value) {
+                current.ops.push(value);
+                current.opSlots.set(Number(key.slice(2)), value);
+            }
             else if (key === 'size') current.size = optionalField(value, `${current.name}.size`, 1);
             else if (key === 'wanderrange') current.wanderrange = optionalField(value, `${current.name}.wanderrange`, 5);
             else if (key === 'maxrange') current.maxrange = optionalField(value, `${current.name}.maxrange`, defaultMaxrange);
@@ -356,6 +362,7 @@ export function extractNpcNamesFacts(
     const { blocks, files, stats, combatDefaults } = parseNpcFiles(content, revision, engineNpcTypeSource);
     const combatTransforms = resolveNpcCombatTransforms(pack, blocks, scripts);
     const combatNpcs: CombatNpcSource[] = [];
+    const apTriggerScripts = parseTriggerHeaders(content, 'npc');
     const rows = [...pack.entries()]
         .sort((a, b) => a[1] - b[1])
         .map(([config, id]) => {
@@ -397,12 +404,14 @@ export function extractNpcNamesFacts(
                 attack_kind: combat.attack_kind,
                 dragonfire: combat.dragonfire,
             });
+            const ap = apTriggers(block, 'npc', apTriggerScripts);
             return {
                 id,
                 config,
                 combat_transform: combatTransforms.get(config) ?? null,
                 display: block?.display ?? null,
                 ops: block?.ops ?? [],
+                ...(ap ? { ap_triggers: ap } : {}),
                 size: block?.size ?? 1,
                 wanderrange,
                 maxrange,

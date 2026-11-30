@@ -58,10 +58,10 @@ struct GameDataSourceBounds {
 }
 
 const GAME_DATA_274_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 5_883_295,
-    json_objects: 24_537,
-    array_items: 30_087,
-    string_bytes: 2_091_848,
+    json_bytes: 6_031_049,
+    json_objects: 25_719,
+    array_items: 31_409,
+    string_bytes: 2_135_148,
     item_index_len: 3_894,
     consumption_rows: 262,
     quest_start_rows: 43,
@@ -69,10 +69,10 @@ const GAME_DATA_274_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
 };
 
 const GAME_DATA_289_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 6_920_587,
-    json_objects: 28_081,
-    array_items: 34_542,
-    string_bytes: 2_484_024,
+    json_bytes: 7_080_626,
+    json_objects: 29_364,
+    array_items: 35_975,
+    string_bytes: 2_530_753,
     item_index_len: 4_089,
     consumption_rows: 262,
     quest_start_rows: 44,
@@ -80,10 +80,10 @@ const GAME_DATA_289_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
 };
 
 const GAME_DATA_377_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 13_293_236,
-    json_objects: 47_775,
-    array_items: 62_929,
-    string_bytes: 4_901_987,
+    json_bytes: 13_327_832,
+    json_objects: 48_045,
+    array_items: 63_218,
+    string_bytes: 4_911_874,
     item_index_len: 7_956,
     consumption_rows: 265,
     quest_start_rows: 50,
@@ -144,6 +144,10 @@ const GAME_DATA_TYPED_OBJECT_ROW_BYTES: usize = {
         size_of::<data::WeaponStyleFact>(),
         size_of::<data::NpcNameRow>(),
         size_of::<data::LocNameRow>(),
+        size_of::<data::ApTriggers>(),
+        size_of::<api::shop_facts::ShopStockFacts>(),
+        size_of::<api::shop_facts::ShopStockRow>(),
+        size_of::<api::shop_facts::ShopStockItem>(),
         size_of::<data::NpcPlacementRow>(),
         size_of::<data::ObjSpawn>(),
         size_of::<data::KaramjaSpawn>(),

@@ -146,11 +146,10 @@ pub(crate) fn resolve(
                     .ok_or("held op out of range")?,
             })
         }
-        InteractReq::Wear { name } => {
-            // script_interact::dispatch_wear sends the carried row of this
-            // name; api Interactions::wear takes its first Wear, then Wield,
-            // then Equip option. The same option is the File held op.
-            let item = carried(None, None, name)?;
+        InteractReq::Wear { name, id, slot } => {
+            // Use the same carried identity as the host dispatch. The API
+            // takes the first Wear, then Wield, then Equip option.
+            let item = carried(*id, *slot, name)?;
             let row = snapshot
                 .inventory()
                 .iter()

@@ -450,6 +450,7 @@ impl ShopRun {
                             item_id: self.purchase.item,
                             item_name: Arc::clone(&self.item_name),
                             qty: self.purchase.target,
+                            restock: None,
                         },
                         &mut tick.cx,
                     )?));

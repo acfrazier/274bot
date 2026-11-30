@@ -104,6 +104,9 @@ struct World {
     seq: i32,
     luthas_posted: bool,
     ours: bool,
+    /// The reach flood the host would post from the player's tile, posted again
+    /// on every [`Self::post`] so it always starts where the player stands.
+    flood: Option<Flood>,
 }
 
 impl World {
@@ -122,11 +125,15 @@ impl World {
             seq: 0,
             luthas_posted: true,
             ours: false,
+            flood: None,
         }
     }
 
     fn post(&mut self) {
         self.tick += 1;
+        if let Some(flood) = &self.flood {
+            flood.install(self.here);
+        }
         let mut inv = vec![ItemRow {
             id: self.facts.coins,
             count: self.coins,
@@ -341,69 +348,115 @@ fn set_reach_bit(bits: &mut [u32], index: usize) {
     bits[index / 32] |= 1 << (index % 32);
 }
 
-fn install_luthas_reach_view(anchor: WorldTile, blocked: Option<WorldTile>) {
-    install_luthas_reach_view_with(anchor, blocked, None);
-}
-
-fn install_only_walkable_unreachable_luthas_stand(anchor: WorldTile, stand: WorldTile) {
-    install_luthas_reach_view_with(anchor, None, Some(stand));
-}
-
-fn install_luthas_reach_view_with(
-    anchor: WorldTile,
-    blocked: Option<WorldTile>,
-    only_walkable_unreachable: Option<WorldTile>,
-) {
-    let npc = WorldTile {
+fn luthas_tile(anchor: WorldTile) -> WorldTile {
+    WorldTile {
         x: anchor.x,
         z: anchor.z + 1,
         level: anchor.level,
-    };
-    let base_x = npc.x - 2;
-    let base_z = npc.z - 2;
-    let index = |tile: WorldTile| ((tile.x - base_x) as usize) * 5 + (tile.z - base_z) as usize;
-    let mut walkable = vec![0; 1];
-    let mut reachable = vec![0; 1];
-    let mut reachable_adj = vec![0; 1];
-    let mut exact_rank = vec![u16::MAX; 25];
-    let mut adjacent_rank = vec![u16::MAX; 25];
-    for (dx, dz) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
-        let stand = WorldTile {
+    }
+}
+
+/// The four stands beside Luthas, except `blocked`, all reachable.
+fn luthas_flood(anchor: WorldTile, blocked: Option<WorldTile>) -> Flood {
+    let npc = luthas_tile(anchor);
+    let reached = [(0, -1), (1, 0), (0, 1), (-1, 0)]
+        .into_iter()
+        .map(|(dx, dz)| WorldTile {
             x: npc.x + dx,
             z: npc.z + dz,
             level: npc.level,
-        };
-        if blocked == Some(stand) || only_walkable_unreachable.is_some_and(|only| only != stand) {
-            continue;
-        }
-        let i = index(stand);
-        set_reach_bit(&mut walkable, i);
-        if only_walkable_unreachable == Some(stand) {
-            continue;
-        }
-        set_reach_bit(&mut reachable, i);
-        set_reach_bit(&mut reachable_adj, i);
-        exact_rank[i] = 1;
-        adjacent_rank[i] = 1;
+        })
+        .filter(|stand| blocked != Some(*stand))
+        .map(|stand| (stand, 1))
+        .collect();
+    Flood {
+        npc,
+        reached,
+        walkable_only: Vec::new(),
     }
-    let npc_index = index(npc);
-    set_reach_bit(&mut reachable_adj, npc_index);
-    adjacent_rank[npc_index] = 1;
-    crate::materialize::reach_query::set_view_for_tests(ReachQueryView {
-        available: true,
-        base_x,
-        base_z,
-        level: npc.level,
-        width: 5,
-        height: 5,
-        walkable,
-        reachable,
-        reachable_adj,
-        exact_rank,
-        adjacent_rank,
-        step: vec![0; 25],
-        canlight: Vec::new(),
-    });
+}
+
+/// Luthas's only stand is walkable but outside the flood.
+fn unreachable_luthas_flood(anchor: WorldTile, stand: WorldTile) -> Flood {
+    Flood {
+        npc: luthas_tile(anchor),
+        reached: Vec::new(),
+        walkable_only: vec![stand],
+    }
+}
+
+/// What the host posts for a player's tile: one flood from it. Tiles in `reached`
+/// are exactly reachable with the dequeue order given by their rank, ties broken
+/// by distance from the player, and every step between tiles is open; the player's
+/// own tile has rank 0.
+#[derive(Clone)]
+struct Flood {
+    npc: WorldTile,
+    reached: Vec<(WorldTile, u16)>,
+    walkable_only: Vec<WorldTile>,
+}
+
+impl Flood {
+    fn install(&self, here: WorldTile) {
+        let mut order: Vec<(u16, u32, WorldTile)> = self
+            .reached
+            .iter()
+            .filter(|(stand, _)| *stand != here)
+            .map(|&(stand, rank)| {
+                let distance = here.x.abs_diff(stand.x) + here.z.abs_diff(stand.z);
+                (rank, distance, stand)
+            })
+            .collect();
+        order.sort_by_key(|&(rank, distance, stand)| (rank, distance, stand.x, stand.z));
+        let tiles: Vec<WorldTile> = [here, self.npc]
+            .into_iter()
+            .chain(order.iter().map(|&(_, _, stand)| stand))
+            .chain(self.walkable_only.iter().copied())
+            .collect();
+        let min_x = tiles.iter().map(|tile| tile.x).min().unwrap_or(here.x) - 2;
+        let min_z = tiles.iter().map(|tile| tile.z).min().unwrap_or(here.z) - 2;
+        let width = tiles.iter().map(|tile| tile.x).max().unwrap_or(here.x) + 3 - min_x;
+        let height = tiles.iter().map(|tile| tile.z).max().unwrap_or(here.z) + 3 - min_z;
+        let cells = (width * height) as usize;
+        let index = |tile: WorldTile| ((tile.x - min_x) * height + (tile.z - min_z)) as usize;
+        let mut walkable = vec![0; cells.div_ceil(32)];
+        let mut reachable = vec![0; cells.div_ceil(32)];
+        let mut reachable_adj = vec![0; cells.div_ceil(32)];
+        let mut exact_rank = vec![u16::MAX; cells];
+        let mut adjacent_rank = vec![u16::MAX; cells];
+        let mut reach = |tile: WorldTile, rank: u16| {
+            let i = index(tile);
+            set_reach_bit(&mut walkable, i);
+            set_reach_bit(&mut reachable, i);
+            set_reach_bit(&mut reachable_adj, i);
+            exact_rank[i] = rank;
+            adjacent_rank[i] = rank;
+        };
+        reach(here, 0);
+        for (position, &(_, _, stand)) in order.iter().enumerate() {
+            reach(stand, position as u16 + 1);
+        }
+        for &tile in &self.walkable_only {
+            set_reach_bit(&mut walkable, index(tile));
+        }
+        set_reach_bit(&mut reachable_adj, index(self.npc));
+        adjacent_rank[index(self.npc)] = 1;
+        crate::materialize::reach_query::set_view_for_tests(ReachQueryView {
+            available: true,
+            base_x: min_x,
+            base_z: min_z,
+            level: self.npc.level,
+            width,
+            height,
+            walkable,
+            reachable,
+            reachable_adj,
+            exact_rank,
+            adjacent_rank,
+            step: vec![u8::MAX; cells],
+            canlight: Vec::new(),
+        });
+    }
 }
 
 fn install_luthas_staging_reach_view(anchor: WorldTile) {
@@ -476,47 +529,13 @@ fn install_luthas_staging_reach_view_with_ranks(
     });
 }
 
-fn install_ranked_luthas_reach_view(anchor: WorldTile, ranked_stands: &[(WorldTile, u16)]) {
-    let npc = WorldTile {
-        x: anchor.x,
-        z: anchor.z + 1,
-        level: anchor.level,
-    };
-    let base_x = npc.x - 2;
-    let base_z = npc.z - 2;
-    let width = 5;
-    let height = 5;
-    let index = |tile: WorldTile| {
-        ((tile.x - base_x) as usize) * height as usize + (tile.z - base_z) as usize
-    };
-    let mut walkable = vec![0; 1];
-    let mut reachable = vec![0; 1];
-    let mut reachable_adj = vec![0; 1];
-    let mut exact_rank = vec![u16::MAX; width as usize * height as usize];
-    let mut adjacent_rank = vec![u16::MAX; width as usize * height as usize];
-    for (stand, rank) in ranked_stands {
-        let i = index(*stand);
-        set_reach_bit(&mut walkable, i);
-        set_reach_bit(&mut reachable, i);
-        set_reach_bit(&mut reachable_adj, i);
-        exact_rank[i] = *rank;
-        adjacent_rank[i] = *rank;
+/// A flood that reaches exactly the given stands, in the given rank order.
+fn ranked_luthas_flood(anchor: WorldTile, ranked_stands: &[(WorldTile, u16)]) -> Flood {
+    Flood {
+        npc: luthas_tile(anchor),
+        reached: ranked_stands.to_vec(),
+        walkable_only: Vec::new(),
     }
-    crate::materialize::reach_query::set_view_for_tests(ReachQueryView {
-        available: true,
-        base_x,
-        base_z,
-        level: anchor.level,
-        width,
-        height,
-        walkable,
-        reachable,
-        reachable_adj,
-        exact_rank,
-        adjacent_rank,
-        step: vec![0; width as usize * height as usize],
-        canlight: Vec::new(),
-    });
 }
 
 #[test]
@@ -795,7 +814,7 @@ fn luthas_stand_selection_uses_search_rank_before_manhattan_distance() {
         z: closer.z,
         level: closer.level,
     };
-    install_ranked_luthas_reach_view(anchor, &[(lower_rank, 1), (closer, 2)]);
+    world.flood = Some(ranked_luthas_flood(anchor, &[(lower_rank, 1), (closer, 2)]));
     world.post();
     let options = api::query::SceneReachOptions {
         max_steps: Some(400),
@@ -813,9 +832,10 @@ fn luthas_stand_selection_uses_search_rank_before_manhattan_distance() {
         assert!(view.can_reach(closer, &options));
         assert_eq!(rank(lower_rank), 1);
         assert_eq!(rank(closer), 2);
+        assert_eq!(rank(world.here), 0, "the flood starts on the player");
     });
     assert_eq!(
-        super::next_orthogonal_stand(npc, &super::TriedStands::default(), "no stand"),
+        super::next_talk_stand(&world.facts.luthas_name, &super::TriedStands::default()),
         Ok(lower_rank)
     );
     let coins = world.facts.coins;
@@ -829,6 +849,32 @@ fn luthas_stand_selection_uses_search_rank_before_manhattan_distance() {
         lower_rank,
         "search rank wins when the lower-rank tile is farther away"
     );
+}
+
+/// The stand search reads a flood that starts on the player. A flood posted from
+/// another tile says nothing about which stands this player can reach, so no stand
+/// is chosen from it.
+#[test]
+fn a_flood_from_another_tile_chooses_no_luthas_stand() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    reset();
+    let mut world = World::new(MUSA, 5);
+    let anchor = world.facts.luthas_anchor;
+    world.post();
+    luthas_flood(anchor, None).install(WorldTile {
+        x: world.here.x + 3,
+        z: world.here.z,
+        level: world.here.level,
+    });
+    let name = world.facts.luthas_name.clone();
+    assert_eq!(
+        super::next_talk_stand(&name, &super::TriedStands::default()),
+        Err("the posted reach flood does not start on the player")
+    );
+    luthas_flood(anchor, None).install(world.here);
+    assert!(super::next_talk_stand(&name, &super::TriedStands::default()).is_ok());
 }
 
 fn is_talk(name: String) -> impl Fn(&InteractReq) -> bool {
@@ -938,7 +984,7 @@ fn earn_the_fare(
 ) -> (machine::Handle, World, InteractReq, InteractReq) {
     reset();
     let mut world = World::new(MUSA, 5);
-    install_luthas_reach_view(world.facts.luthas_anchor, None);
+    world.flood = Some(luthas_flood(world.facts.luthas_anchor, None));
     let luthas = world.facts.luthas_anchor;
     let crate_tile = world.facts.crate_tile;
     let grove_tile = world.facts.grove_tile;
@@ -1125,7 +1171,7 @@ fn failed_luthas_approaches_spend_the_budget_and_keep_the_last_detail() {
     }
     reset();
     let mut world = World::new(MUSA, 5);
-    install_luthas_reach_view(world.facts.luthas_anchor, None);
+    world.flood = Some(luthas_flood(world.facts.luthas_anchor, None));
     let coins = world.facts.coins;
     let fare = world.facts.coin_payout;
     let luthas = world.facts.luthas_anchor;
@@ -1230,7 +1276,7 @@ fn a_walkable_but_unreachable_luthas_stand_is_not_selected() {
     let mut world = World::new(MUSA, 5);
     let luthas = world.facts.luthas_anchor;
     let unreachable = luthas;
-    install_only_walkable_unreachable_luthas_stand(luthas, unreachable);
+    world.flood = Some(unreachable_luthas_flood(luthas, unreachable));
     world.post();
     let coins = world.facts.coins;
     let fare = world.facts.coin_payout;
@@ -1284,7 +1330,7 @@ fn first_luthas_approach_uses_an_orthogonal_stand_from_a_diagonal_tile() {
     };
     assert_eq!(world.here.x.abs_diff(npc.x), 1);
     assert_eq!(world.here.z.abs_diff(npc.z), 1);
-    install_luthas_reach_view(luthas, None);
+    world.flood = Some(luthas_flood(luthas, None));
     world.post();
     let coins = world.facts.coins;
     let fare = world.facts.coin_payout;
@@ -1345,6 +1391,7 @@ fn initial_luthas_move_stages_without_a_posted_row_then_replans_orthogonally() {
 
     world.here = staging_tile;
     world.luthas_posted = true;
+    world.flood = Some(luthas_flood(anchor, None));
     world.post();
     world.tick += 1;
     post_walk_outcome(
@@ -1393,7 +1440,7 @@ fn retries_skip_a_blocked_luthas_stand() {
         z: npc.z,
         level: npc.level,
     };
-    install_luthas_reach_view(luthas, Some(blocked));
+    world.flood = Some(luthas_flood(luthas, Some(blocked)));
     world.post();
     fail_short(&mut world, 1, PORT_SARIM, 2, (coins, fare));
     let (mut recover, mut clock, mut logs, initial_ops) = start_recovery();
@@ -1435,7 +1482,7 @@ fn dialogue_timeout_retries_within_the_talk_budget() {
     let luthas = world.facts.luthas_anchor;
     let coins = world.facts.coins;
     let fare = world.facts.coin_payout;
-    install_luthas_reach_view(luthas, None);
+    world.flood = Some(luthas_flood(luthas, None));
     world.post();
     fail_short(&mut world, 1, PORT_SARIM, 2, (coins, fare));
     let (mut recover, mut clock, mut logs, initial_ops) = start_recovery();
@@ -1500,7 +1547,7 @@ fn a_failed_talk_walk_retries_and_logs_the_terminal_failure() {
     let luthas = world.facts.luthas_anchor;
     let coins = world.facts.coins;
     let fare = world.facts.coin_payout;
-    install_luthas_reach_view(luthas, None);
+    world.flood = Some(luthas_flood(luthas, None));
     fail_short(&mut world, 1, PORT_SARIM, 2, (coins, fare));
     world.post();
     let (mut recover, mut clock, mut logs, initial_ops) = start_recovery();
@@ -1681,7 +1728,7 @@ fn walk_resilient_baked_failure_short_of_the_fare_goes_to_luthas() {
     let coins_id = world.facts.coins;
     let luthas = world.facts.luthas_anchor;
     let fare = world.facts.coin_payout;
-    install_luthas_reach_view(luthas, None);
+    world.flood = Some(luthas_flood(luthas, None));
     world.post();
     let args = json!({
         "tile": { "x": PORT_SARIM.x, "z": PORT_SARIM.z, "level": 0 },

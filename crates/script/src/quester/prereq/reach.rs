@@ -242,6 +242,10 @@ impl<M: PrereqMachine> PrereqAction<M> {
                 Phase::Resolving(run) => {
                     match std::task::ready!(run.poll(actions, cx, state, &mut self.budget)) {
                         Ok(_) => self.phase = Phase::Reissue,
+                        Err(PrereqRefusal::Relocated(relocation)) => {
+                            self.phase = Phase::Complete;
+                            return Poll::Ready(Err(ActionError::Relocated(relocation)));
+                        }
                         Err(refusal) => {
                             self.phase = Phase::Complete;
                             return Poll::Ready(Err(ActionError::Prerequisite(Arc::new(refusal))));

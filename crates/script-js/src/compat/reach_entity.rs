@@ -17,8 +17,8 @@ use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::observed::{self, SceneRow};
 use script::interact::InteractReq;
 
-use api::query::SceneReachOptions;
 use api::snapshot::WorldTile;
+use script::reach_rules::{self, Target};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -27,14 +27,13 @@ use std::collections::VecDeque;
 const DOOR_ATTEMPTS: u32 = 8;
 /// Frozen `PROBE_RADIUS`.
 const PROBE_RADIUS: i32 = 10;
-/// Frozen `REACH_BFS_STEPS`.
-pub(crate) const BFS_STEPS: u32 = 400;
 /// Frozen `towardDest` slack.
 const TOWARD_SLACK: i32 = 4;
 /// Door-open settle wait.
 const DOOR_WAIT_MS: u64 = 5_000;
-/// Frozen `openBlockingDoor` walk: `walkResilient(t, { radius: 1,
-/// attempts: 3, timeoutMs: 30_000 })` (`Reach.ts:112–114`).
+/// Frozen `openBlockingDoor` walk budget: `walkResilient(t, { attempts: 3,
+/// timeoutMs: 30_000 })` (`Reach.ts:112–114`). The goal and radius come from
+/// the shared `door_walk`, not the frozen fixed radius 1.
 const DOOR_WALK_MS: u64 = 30_000;
 const DOOR_WALK_ATTEMPTS: u32 = 3;
 /// Frozen `Traversal.walkResilient` default baked timeout (`Traversal.ts:107`).
@@ -133,38 +132,6 @@ pub(crate) fn npc_network_distance(here: WorldTile, origin: WorldTile, size: i32
     api::query::npc_footprint_distance(here, origin, size)
 }
 
-/// Whether the local server tile is on or beside an NPC's network footprint.
-pub(crate) fn npc_network_adjacent(here: WorldTile, origin: WorldTile, size: i32) -> bool {
-    npc_network_distance(here, origin, size).is_some_and(|distance| distance <= 1)
-}
-
-fn can_reach_npc_footprint(origin: Tile, size: i32, adjacent_ok: bool) -> bool {
-    if size <= 0 {
-        return false;
-    }
-    for dx in 0..size {
-        let Some(x) = origin.x.checked_add(dx) else {
-            continue;
-        };
-        for dz in 0..size {
-            let Some(z) = origin.z.checked_add(dz) else {
-                continue;
-            };
-            if can_reach(
-                Tile {
-                    x,
-                    z,
-                    level: origin.level,
-                },
-                adjacent_ok,
-            ) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
 fn here() -> Option<Tile> {
     observed::with(|scene| {
         scene.since_login().here().map(|t| Tile {
@@ -239,44 +206,52 @@ fn interact(loc: &SceneRow, op: &str, cx: &mut Cx<'_>) -> bool {
     true
 }
 
-/// Frozen `Reachability.canReach(tile, { maxSteps: 400, adjacentOk })`.
-fn can_reach(tile: Tile, adjacent_ok: bool) -> bool {
-    let options = SceneReachOptions {
-        max_steps: Some(BFS_STEPS),
-        adjacent_ok,
-    };
-    crate::materialize::reach_query::with_view(|view| view.can_reach(tile.world(), &options))
-}
-
-/// Frozen `doorApproachable`: some tile on or beside the door is reachable.
-fn door_approachable(door: Tile) -> bool {
-    (-1..=1).any(|dx| {
-        (-1..=1).any(|dz| {
-            can_reach(
-                Tile {
-                    x: door.x + dx,
-                    z: door.z + dz,
-                    level: door.level,
-                },
-                false,
-            )
+/// The entity of `size` on `tile` has no legal stand in the posted flood: the
+/// engine's NPC operate rule finds none beside its rectangle
+/// (`script::reach_rules::Target::reachable_in`). A flood that does not start
+/// on the player's tile knows nothing, so nothing is blocked.
+fn has_no_stand(tile: Tile, size: i32) -> bool {
+    here().is_some_and(|here| {
+        crate::materialize::reach_query::with_view(|view| {
+            Target::npc_at(tile.world(), size).reachable_in(Some(view), here.world()) == Some(false)
         })
     })
 }
 
-fn door_wall_reachable(door: &SceneRow) -> bool {
-    let Some(here) = here() else {
-        return false;
-    };
+/// Frozen `doorApproachable`: the door has a legal operating tile in the posted
+/// flood (`script::reach_rules::wall_stand_reachable`).
+pub(crate) fn door_approachable(door: &SceneRow) -> bool {
     crate::materialize::reach_query::with_view(|view| {
-        api::query::straight_wall_reachable(
-            here.world(),
+        reach_rules::wall_stand_reachable(
+            view,
             loc_tile(door).world(),
-            door.shape,
-            door.angle,
-            |from, to| view.can_step(from, to),
+            i32::from(door.shape),
+            i32::from(door.angle),
         )
     })
+}
+
+/// The capability's door rule from the player's posted tile
+/// (`script::reach_rules::door_walk`): `None` when the player operates the door
+/// now, else the tile and radius to walk to first. A straight wall is operated
+/// only from the sides the engine accepts, so a refused side walks to the
+/// operating tile however near it is. With no posted tile nothing is
+/// operable, and the walk goes to the door at radius one.
+pub(crate) fn door_walk(door: &SceneRow) -> Option<(WorldTile, i32)> {
+    let tile = loc_tile(door).world();
+    let Some(here) = here() else {
+        return Some((tile, 1));
+    };
+    crate::materialize::reach_query::with_view(|view| {
+        reach_rules::door_walk(
+            Some(view),
+            here.world(),
+            tile,
+            i32::from(door.shape),
+            i32::from(door.angle),
+        )
+    })
+    .map(|(stand, radius)| (stand, i32::from(radius)))
 }
 
 /// Frozen `towardDest`.
@@ -344,9 +319,7 @@ impl Clear {
                     let Some(shut) = shut_at(door) else {
                         return Some(true);
                     };
-                    if !crate::materialize::reach_query::arrived(door.world(), 1)
-                        && !door_wall_reachable(&shut)
-                    {
+                    if door_walk(&shut).is_some() {
                         return Some(false);
                     }
                     let Some(op) = op_starting(&shut, "open") else {
@@ -399,7 +372,7 @@ impl Clear {
             openable_barrier(loc)
                 && loc.distance <= 6
                 && toward_dest(loc_tile(loc), here, toward)
-                && door_approachable(loc_tile(loc))
+                && door_approachable(loc)
         }) else {
             if nearest(|loc| {
                 open_leaf(loc) && loc.distance <= 6 && toward_dest(loc_tile(loc), here, toward)
@@ -425,21 +398,15 @@ impl Clear {
                 Err(_) => Some(Some(false)),
             };
         };
-        if door_wall_reachable(&door) {
-            self.phase = ClearPhase::DoorOpen {
-                door: loc_tile(&door),
-            };
-            return None;
-        }
+        // The shared capability's approach: its tile and radius, and no walk
+        // when the player already operates the door from where it stands.
+        let walk_goal = door_walk(&door);
         let door = loc_tile(&door);
-        match Resilient::new(
-            door.world(),
-            1,
-            DOOR_WALK_MS,
-            Some(DOOR_WALK_ATTEMPTS),
-            false,
-        )
-        .start(cx)
+        let Some((stand, radius)) = walk_goal else {
+            self.phase = ClearPhase::DoorOpen { door };
+            return None;
+        };
+        match Resilient::new(stand, radius, DOOR_WALK_MS, Some(DOOR_WALK_ATTEMPTS), false).start(cx)
         {
             Ok(walk) => {
                 self.phase = ClearPhase::DoorWalk {
@@ -658,7 +625,7 @@ impl EntityOp {
                     here().is_some_and(|here| {
                         blocked.level == here.level
                             && here.cheb(*blocked) <= PROBE_RADIUS
-                            && !can_reach(*blocked, true)
+                            && has_no_stand(*blocked, 1)
                     })
                 });
                 match blocked {
@@ -1295,7 +1262,6 @@ pub(crate) struct TalkRow {
     index: i32,
     tile: Tile,
     size: i32,
-    pub(crate) reachable_adj: bool,
 }
 
 impl TalkRow {
@@ -1305,6 +1271,11 @@ impl TalkRow {
             .and_then(|here| footprint_tile(here, self.tile, self.size))
             .unwrap_or(self.tile)
             .world()
+    }
+
+    /// The NPC's rectangle for the reach rules.
+    pub(crate) fn target(&self) -> Target<'static> {
+        Target::npc_at(self.world_tile(), self.size)
     }
 }
 
@@ -1337,7 +1308,6 @@ pub(crate) fn talk_row(npc: &str) -> Option<TalkRow> {
                 index: row.index,
                 tile,
                 size: row.size,
-                reachable_adj: row.reachable_adj,
             })
     })
 }
@@ -1416,9 +1386,8 @@ impl NpcReach {
                             let here = here()?;
                             let distance = footprint_distance(here, row.tile, row.size)?;
                             let target = footprint_tile(here, row.tile, row.size)?;
-                            (distance <= PROBE_RADIUS
-                                && !can_reach_npc_footprint(row.tile, row.size, true))
-                            .then_some(target)
+                            (distance <= PROBE_RADIUS && has_no_stand(row.tile, row.size))
+                                .then_some(target)
                         });
                         if let Some(blocked) = blocked {
                             self.phase = NpcReachPhase::Clearing {
@@ -1890,6 +1859,93 @@ mod tests {
              script's walk, whose token differs)"
         );
         assert_eq!(machine::take(h), Take::Pending);
+    }
+
+    /// Posts `player` as the player's tile and a flood from it over a 32-square
+    /// open scene at the origin, with the `blocked` tiles solid.
+    fn post_flood(player: Tile, blocked: &[Tile]) {
+        use client::dash3d::CollisionFlag;
+        observed::on_reset();
+        observed::post(1, |post| {
+            post.session(true).here(observed::Tile {
+                x: player.x,
+                z: player.z,
+                level: 0,
+            });
+        });
+        let mut scene = api::snapshot::SceneView {
+            available: true,
+            base_x: 0,
+            base_z: 0,
+            level: 0,
+            width: 32,
+            height: 32,
+            collision_flags: vec![0; 32 * 32],
+        };
+        for tile in blocked {
+            scene.collision_flags[(tile.x * 32 + tile.z) as usize] = CollisionFlag::SQ_BLOCKED;
+        }
+        let flood = api::query::SceneQuery::new(&scene, Some(player.world())).flood_reach();
+        crate::materialize::reach_query::set_view_for_tests(api::query::pack_reach_query(
+            &scene,
+            flood.as_ref(),
+        ));
+    }
+
+    fn tile(x: i32, z: i32) -> Tile {
+        Tile { x, z, level: 0 }
+    }
+
+    /// The scene probe clears a door for an entity with no legal stand, and
+    /// leaves one beside the player alone (`reachedEntity`, shape `-2`).
+    #[test]
+    fn an_entity_is_blocked_only_when_the_flood_finds_no_stand_beside_it() {
+        let ring: Vec<Tile> = (-1..=1)
+            .flat_map(|dx| (-1..=1).map(move |dz| (dx, dz)))
+            .filter(|&(dx, dz)| (dx, dz) != (0, 0))
+            .map(|(dx, dz)| tile(20 + dx, 20 + dz))
+            .collect();
+        post_flood(tile(10, 10), &ring);
+        assert!(has_no_stand(tile(20, 20), 1), "walled in");
+        assert!(!has_no_stand(tile(14, 10), 1), "open ground");
+        assert!(!has_no_stand(tile(11, 10), 2), "a 2x2 beside the player");
+        // A flood that does not start on the player says nothing.
+        post_flood(tile(10, 10), &[]);
+        observed::post(2, |post| {
+            post.session(true).here(observed::Tile {
+                x: 3,
+                z: 3,
+                level: 0,
+            });
+        });
+        assert!(!has_no_stand(tile(20, 20), 1), "unknown is not blocked");
+    }
+
+    /// A door is worth approaching only when the flood reaches a side the
+    /// engine operates it from (`ReachStrategy.reachWall1`).
+    #[test]
+    fn a_door_with_no_reachable_operating_side_is_not_approachable() {
+        let door = SceneRow {
+            id: 1530,
+            name: Some("Door".into()),
+            x: 20,
+            z: 20,
+            level: 0,
+            distance: 10,
+            actions: Default::default(),
+            in_combat: false,
+            shape: 0,
+            angle: 0,
+        };
+        post_flood(tile(10, 10), &[]);
+        assert!(door_approachable(&door));
+        let sealed: Vec<Tile> = (-2i32..=2)
+            .flat_map(|dx| (-2i32..=2).map(move |dz| (dx, dz)))
+            .filter(|&(dx, dz)| dx.abs() == 2 || dz.abs() == 2)
+            .map(|(dx, dz)| tile(20 + dx, 20 + dz))
+            .collect();
+        post_flood(tile(10, 10), &sealed);
+        assert!(!door_approachable(&door));
     }
 
     #[test]

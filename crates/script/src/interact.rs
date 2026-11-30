@@ -297,7 +297,12 @@ pub enum InteractReq {
         target_item_id: Option<i32>,
         target_item_slot: Option<i32>,
     },
-    /// Use a widget (spell / interface button) on a scene target.
+    /// Use a widget (spell / interface button) on a scene target. For a pack
+    /// (`held`), ground (`obj`) or loc target, `target_item_id` (and for a
+    /// pack row its `target_item_slot`) name the exact row: host dispatch
+    /// matches that identity and refuses rather than take another row with the
+    /// same display name (several IDs share "Sapphire ring"). Absent ids keep
+    /// the name match for external callers (`Game.castOnItem`).
     #[serde(rename = "use-widget-on")]
     UseWidgetOn {
         component_id: i32,
@@ -310,6 +315,10 @@ pub enum InteractReq {
         /// Expected scene-entity type for fail-closed native targets.
         #[serde(default)]
         target_id: Option<i32>,
+        #[serde(default)]
+        target_item_id: Option<i32>,
+        #[serde(default)]
+        target_item_slot: Option<i32>,
     },
     /// Continue the open chat dialog or an explicitly selected visible pause button.
     #[serde(rename = "continue")]
@@ -337,8 +346,8 @@ pub enum InteractReq {
     },
     /// Press one fixed shop Buy/Sell op on the exact posted shop row. Rust
     /// owns the 10/5/1 batching, the packet-per-tick bound and the held-count
-    /// settlement; the host re-resolves this exact row and refuses a
-    /// same-name fallback.
+    /// settlement; the host selects the row by `id`/`slot`/`component` and
+    /// never by the display `name` (two objs can share one).
     #[serde(rename = "shop-button")]
     ShopButton {
         kind: String,
@@ -368,9 +377,18 @@ pub enum InteractReq {
     /// Switch the active side tab.
     #[serde(rename = "side-tab")]
     SideTab { tab: i32 },
-    /// Wear/wield an inventory item by resolved name.
+    /// Wear/wield an inventory item. `id` selects the exact obj and `slot`
+    /// the exact pack row when the caller knows them; a request that carries
+    /// only `name` resolves to exactly one held obj and refuses a display
+    /// name two held objs share.
     #[serde(rename = "wear")]
-    Wear { name: String },
+    Wear {
+        name: String,
+        #[serde(default)]
+        id: Option<i32>,
+        #[serde(default)]
+        slot: Option<i32>,
+    },
     /// Remove a worn item by resolved name (the worn component's `Remove`).
     #[serde(rename = "unequip")]
     Unequip { name: String },

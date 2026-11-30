@@ -605,7 +605,8 @@ fn terminal_at(outcome: &nav_executor::TravelOutcome) -> WorldTile {
         | TravelOutcome::EvidenceUnproven { at, .. }
         | TravelOutcome::EntranceRefused { at, .. }
         | TravelOutcome::GateRefused { at, .. }
-        | TravelOutcome::GaveUp { at, .. } => *at,
+        | TravelOutcome::GaveUp { at, .. }
+        | TravelOutcome::Relocated { at, .. } => *at,
     }
 }
 
@@ -649,6 +650,9 @@ impl fmt::Display for TerminalReason<'_> {
                 write!(f, "GateRefused({crossing:?})")
             }
             TravelOutcome::GaveUp { .. } => f.write_str("GaveUp"),
+            TravelOutcome::Relocated { from, .. } => {
+                write!(f, "Relocated(from {},{},{})", from.x, from.z, from.level)
+            }
         }
     }
 }

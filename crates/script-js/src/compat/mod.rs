@@ -35,6 +35,7 @@ pub(crate) mod reach_entity;
 pub mod sherlock;
 pub(crate) mod shop;
 pub(crate) mod special;
+pub(crate) mod spell_check;
 pub(crate) mod teleport;
 pub(crate) mod trade;
 pub(crate) mod walk;

@@ -347,7 +347,7 @@ export default class T extends LoopingBot {
     assert!(
         reqs.iter().any(|r| matches!(
             &r.req,
-            script::interact::InteractReq::Wear { name } if name == "Rune scimitar"
+            script::interact::InteractReq::Wear { name, .. } if name == "Rune scimitar"
         )),
         "wear must use righthand, not a queued success: {reqs:?}"
     );

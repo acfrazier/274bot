@@ -1797,9 +1797,18 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/script/src/reach_route.rs", "crates/script/src/quester/families/combat.rs", "crates/host-play/src/combat_proof.rs"]
+# Keep the removed flood owner covered in cutover diffs.
+globs = ["crates/script/src/reach_rules/**", "crates/script/src/reach_route.rs", "crates/script/src/quester/families/combat.rs", "crates/host-play/src/combat_proof.rs"]
 cells = [
+  "script.reach-rules-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script --lib reach_rules::",
   "host.combat-m4-unattackable-escape|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 BOT_NAV_PACK=${NAV_PACK_289:?} BOT_ENGINE_DIR=${ENGINE_A_DIR:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact combat_live_proof_tests::live_combat_m4_static_nasty_tree_unattackable --nocapture --test-threads=1",
+]
+
+[[cover]]
+globs = ["crates/script/src/cast.rs", "crates/script/tests/cast_alloc.rs"]
+cells = [
+  "script.cast-step-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script --lib quester::families::tests::cast_tests::",
+  "script.cast-allocation-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script --test cast_alloc",
 ]
 [[cover]]
 globs = ["crates/scenario/src/scenarios/quester.rs"]
@@ -1971,6 +1980,22 @@ globs = [
 ]
 cells = [
   "host.script-compat-journal-twice|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test script_api_live -- --ignored --exact script_api_compat_journal_twice --nocapture --test-threads=1",
+]
+
+# Compat Game.teleport on the real engine: the shared spell-requirement core refuses
+# a missing rune before any press, and a met cast sends the Varrock button
+# (component 1164) and answers true on Magic XP and a changed tile. The slot posts
+# its bound world type to the isolate when it spawns.
+[[cover]]
+globs = [
+  "crates/api/src/spell_requirements.rs",
+  "crates/script-js/src/compat/spell_check.rs",
+  "crates/script-js/src/compat/teleport.rs",
+  "crates/script-js/src/scene/supply_v2.rs",
+  "crates/script-js/src/runtime/isolate/thread.rs",
+]
+cells = [
+  "host.script-compat-teleport|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test script_api_live -- --ignored --exact script_api_compat_teleport --nocapture --test-threads=1",
 ]
 
 # Held-box claim refresh crosses the real Load cache and native Guardian.
