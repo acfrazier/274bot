@@ -383,6 +383,9 @@ fn native_policy_per_bot_layouts_and_unchanged_polls_are_bounded() {
 
 #[test]
 fn native_policy_lease_layers_over_compat_and_spans_ephemeral_native_machines() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let native = run_policy(Some(false), None);
     let compatibility = run_policy(Some(true), Some(api::run_policy::RunEnergyMin::Floor(35)));
     let newest_compatibility =
@@ -449,6 +452,9 @@ fn native_policy_lease_layers_over_compat_and_spans_ephemeral_native_machines() 
 
 #[test]
 fn native_policy_session_reset_restores_compat_without_another_native_tick() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let native = run_policy(Some(false), None);
     let compatibility = run_policy(Some(true), Some(api::run_policy::RunEnergyMin::Floor(55)));
     let effective = run_policy(Some(false), Some(api::run_policy::RunEnergyMin::Floor(55)));
@@ -477,6 +483,9 @@ fn native_policy_session_reset_restores_compat_without_another_native_tick() {
 
 #[test]
 fn native_policy_step_end_stop_and_new_generation_release_without_a_tick() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let native = run_policy(Some(false), None);
     let compatibility = run_policy(Some(true), Some(api::run_policy::RunEnergyMin::Floor(55)));
     let effective = run_policy(Some(false), Some(api::run_policy::RunEnergyMin::Floor(55)));
@@ -550,6 +559,9 @@ fn native_policy_step_end_stop_and_new_generation_release_without_a_tick() {
 
 #[test]
 fn native_policy_deadline_expiry_restores_compatibility_snapshot() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let native = run_policy(Some(false), None);
     let compatibility = run_policy(Some(true), Some(api::run_policy::RunEnergyMin::Floor(44)));
     let effective = run_policy(Some(false), Some(api::run_policy::RunEnergyMin::Floor(44)));
@@ -577,6 +589,9 @@ fn native_policy_deadline_expiry_restores_compatibility_snapshot() {
 
 #[test]
 fn stale_native_policy_guard_cannot_clear_a_replacement_lease() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let first = run_policy(Some(false), None);
     let second = run_policy(Some(true), None);
     let mut slot = SlotScript::new();
@@ -602,6 +617,9 @@ fn stale_native_policy_guard_cannot_clear_a_replacement_lease() {
 
 #[test]
 fn raw_run_policy_emit_stays_refused_and_does_not_shift_request_ids() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let native = run_policy(Some(false), None);
     let mut slot = SlotScript::new();
     slot.bind_incarnation(700_116);

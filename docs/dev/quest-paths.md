@@ -8,7 +8,7 @@ Schema 3 is the only accepted document version. `PATH_SCHEMA` is `3` (`crates/sc
 
 1. Change the top-level `"schema"` value from `2` to `3`.
 2. Add `"$schema": "../path.schema.json"` to every file in `crates/script/paths/289/`, or the matching relative path in another guide directory.
-3. Add `"advances": true` or `"advances": false` to every Explicit step kind: `talk`, `interact`, `use_on`, `cast`, `make`, `combat`, `gather`, `thieve`, `answer_count`, and `if_button`. Use `true` when the server changes quest progress, and `false` when it does not. Default-class kinds may omit the key, which compiles as `false`.
+3. Add `"advances": true` or `"advances": false` to every Explicit step kind: `talk`, `interact`, `herd`, `use_on`, `cast`, `make`, `combat`, `gather`, `thieve`, `answer_count`, `if_button`, and `x:*`. Use `true` when the server changes quest progress, and `false` when it does not. Default-class kinds may omit the key, which compiles as `false`.
 
 The compiler rejects a missing `advances` on an Explicit kind with `advances-undeclared` (`crates/script/src/quester/compile.rs:1714-1719`), and a direct progress fact in `settle` without `advances: true` with `settle-needs-advance` (`crates/script/src/quester/compile.rs:1720-1729`). A direct progress fact is any of `stage_in`, `flag`, or `quest_colour`, matched through the handler's `ProgressRead` class (`crates/script/src/quester/compile.rs:1806-1815`). A journal count used as an item quantity (`qty: { "progress": ... }`) is inventory evidence, not a direct progress fact, and does not require it (`crates/script/src/quester/families/s2.rs:57-62`, `crates/script/src/quester/families/mod.rs:849-854`).
 
@@ -22,7 +22,7 @@ The runner also stops after 32 consecutive counted failures across budgeted step
 
 Step handlers live in `crates/script/src/quester/families/mod.rs:55-82`, registered with `step!`. Predicate handlers follow in the same file (`:84-298`), registered with `fact!`. Both macros are defined in `crates/script/src/quester/compile.rs:114-145`. Each row names one `Args` type, which supplies compiler decoding and the generated schema. Do not maintain a separate argument-field list.
 
-Each `step!` row declares an `AdvanceClass`: `Explicit` or `Default` (`crates/script/src/quester/compile.rs:95-100`). Quest-specific steps use the same macro: `x:totem:solve_combination` is Explicit (`crates/script/src/quester/handlers/totem.rs:60-63`). The compiler looks handlers up by `kind` and `version`; an unregistered pair fails with `unknown-handler` (`crates/script/src/quester/compile.rs:1235`). Adding an optional `Args` field keeps the handler version. Renaming, removing, or retyping a field needs a new version row, and the generated schema then exposes the new contract (`crates/script/src/quester/schema.rs:56-100`).
+Each `step!` row declares an `AdvanceClass`: `Explicit` or `Default` (`crates/script/src/quester/compile.rs:95-100`). Quest-specific steps use the same macro: `x:lock:combination` is Explicit (the `STEPS` row in `crates/script/src/quester/handlers/lock.rs`). The compiler looks handlers up by `kind` and `version`; an unregistered pair fails with `unknown-handler` (`crates/script/src/quester/compile.rs:1235`). Adding an optional `Args` field keeps the handler version. Renaming, removing, or retyping a field needs a new version row, and the generated schema then exposes the new contract (`crates/script/src/quester/schema.rs:56-100`).
 
 ## Generated schema and shape checks
 
@@ -283,3 +283,83 @@ An `acquire` recipe restarts at most eight times past its last settled child (`c
 Paired validation compiles each declared gang role before the guide is available, and names the failing gang alongside the per-file error (`crates/script/src/quester/registry.rs:1159-1180`). A run activates only the account's effective gang after owned membership admission (`crates/script/src/quester/pair.rs:65`, `crates/script/src/quester/gang.rs:132-160`).
 
 Bank memory has three states. A bank never seen (`Unknown`) costs one scan trip. A shortage known from an earlier login (`Hint`) costs one verifying trip. Only a shortage in a bank seen open this login (`Session`) blocks in place (`crates/script/src/quester/provision.rs:4-6,27-29,511-512`). An item with `from_stage` is ignored until its stage, and an `Unknown` stage keeps it out (`crates/script/src/quester/compile.rs:183,797`, `crates/script/src/quester/provision.rs:275`). The terminal `finish` line is emitted even when the stage's trace hits its event cap, and the queue logs the next guide being prepared (`crates/script/src/quester/runner.rs:1093-1096,4008`).
+
+## Herd timing and recovery
+
+The `herd` family chooses a reachable stand on the NPC's row or column.
+A diagonal approach can move the player before the operation and change its
+push direction (`Player.ts:1146-1170`).
+The direct scene-walk deadline is the recovered flood path length plus two
+observation ticks.
+Keep the click until arrival unless no stand remains reachable or the NPC
+starts walking home. Repeated cancellation can prevent host dispatch.
+
+An accepted Prod needs movement to its exact requested tile within four
+observed ticks (`diseased_sheep.rs2:81-88`).
+Persistent `BAAAAA!` overhead text has no arrival stamp and proves no new SAY.
+`Baa` with movement away from the goal, or `I can't reach that!`, starts
+recovery immediately (`Player.ts:1290-1296`).
+Each unconfirmed Prod or failed stand walk spends `max_prods`.
+Six consecutive unconfirmed Prods end the pass.
+Recovery lasts at most 25 observed ticks and retains its last failure detail.
+Occupied push tiles wait inside that same bound.
+
+### Timer phase
+
+Sheep Herder's timer restores wandering every 25 ticks.
+Its random interval is replaced by fixed `timer=25` after `npc_setmode(null)`
+(`diseased_sheep.rs2:110-113`, `NpcOps.ts:216-218`, `Npc.ts:429-441`,
+`quest_sheepherder.npc:160`).
+Record each `Baa` onset to predict the next timer tick T.
+NPC timers run before player scripts (`World.ts:367,378`).
+A Prod must run on T, after the timer restores wandering.
+It then sets mode `none` again (`diseased_sheep.rs2:83`).
+An earlier Prod does not prevent the timer's wander roll.
+
+The Prod script starts one tick after submission, plus one tick if the
+player moved on that tick (`diseased_sheep.rs2:24`, `PlayerOps.ts:359-367`,
+`Player.ts:695`).
+Measured movement follows at submit + 2 from rest or submit + 3 after arrival.
+A still player submits at T − 1.
+A player arriving on the current tick submits at T − 2.
+A one-step stand click waits until T − 3 and arrives one tick later.
+Each phase adjustment delays an action by at most three ticks.
+
+### Walk-home and progress bounds
+
+After unrequested movement away from the goal, wait until the NPC stops for
+one tick before another Prod.
+Each walk-home wait uses distance to `anchor` plus `wanderrange` plus one
+observation tick (`Npc.ts:420-422,705-713`).
+A still-moving NPC starts another bound from its current tile.
+This wait suspends approach recovery and the nine-tick Prod cadence, but not
+the outer `max_ticks` or `max_prods`.
+
+The server lists NPCs only within 15 tiles (`network/rsbuf/build.ts:57,259`).
+When the gap exceeds nine tiles, the player follows to a tile beside the NPC.
+The native run-policy lease holds `run_auto: false` so stand walks move one
+tile per tick. Other script policy fields remain unchanged.
+Step end, cancellation or a session reset restores the latest script override
+or host defaults. No energy refill is requested.
+
+A nine-tick Prod gap starts recovery.
+Distance windows span the 25-tick timer plus a four-tick Prod turnaround.
+Losing more than three goal-distance tiles starts recovery with a new baseline.
+A second consecutive losing window ends the pass.
+A window losing three tiles or fewer resets the consecutive-loss count.
+Only net distance improvement can turn an exhausted pass into a completed attempt.
+An outstanding recovery cannot become success because an earlier push improved distance.
+
+### Final goal operation
+
+Both advancing and non-advancing herd steps receive their live `settle` goal.
+An always-true `All([])` does not bypass the physical area goal.
+At that goal, a false settle keeps the pinned NPC's final Prod active until
+the content message arrives.
+For Sheep Herder, the gate script resumes three ticks after `p_delay(2)`
+(`PlayerOps.ts:376-379`).
+Keep its owner for six ticks, covering submit + 5 and one observation tick
+(`diseased_sheep.rs2:90-100`).
+Send this goal Prod without a phase delay.
+Its bounded teleport or replacement is permitted while awaiting the delayed message.
+

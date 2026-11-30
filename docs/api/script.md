@@ -994,6 +994,17 @@ journal during the fight. The combat step may declare `"advances": true` once
 the fight and its reward have settled. An ordinary dialogue completion retains
 the normal talk outcome; `expect_combat` does not fabricate a fight.
 
+A conversation interrupted by a real attack retries unless it declares a
+matching `expect_combat`. The runner drops the step and selects again.
+A Path-authored `combat` step selected by `in_combat` can fight the attacker.
+Selection then begins the unsettled conversation again.
+The interruption count belongs to that step and survives the guard's success.
+Its `max_attempts` bounds the count, or 5 when omitted.
+The last interruption fails with
+`dialogue interrupted by combat (attempt N of N)`.
+This covers `talk`, `interact`, `use_on`, and combat `finish` dialogues.
+A conversation that the server ends without an attack retains its normal outcome.
+
 ### Quester combat-owned walks
 
 A `combat` step may declare `cross: ["danger-zone-id"]` and
@@ -1145,20 +1156,35 @@ with chat closed (one by default, or the step's `gap_ticks`), rather than an
 elapsed host-millisecond gap. Inventory changes and
 active scripted work may re-arm this gap using a finite budget. This drains
 delayed reward/work pages without allowing unrelated activity to wait forever.
-Combat interruption
-is keyed directly to the client's `in_combat` flag, not to a newly observed hit
-or a combat baseline. The flag stays set for about 8 s (400 client cycles)
-after any hitsplat.
-Thus a talk step that starts or ends within that window after unrelated combat
-parks as **Blocked**, even if the dialogue itself was not hit. This is
-fail-closed and requires an explicit operator Start. Poison hits count too:
-poison closes interfaces before applying its damage hitsplat, which sets the
-same flag. A closed chat while the flag is set produces an explicit
-combat-interruption outcome, including during dialogue opening or page
-acknowledgement. Without an explicit expected-combat handoff, Quester does not
-count that interruption as successful work, settle the step, or request an
-advancement journal read. It does not fight or
-automatically retry the conversation. A journal transaction
+Combat interruption requires all four facts:
+
+1. The chat is closed.
+2. The client's `in_combat` flag is set. It lasts about 6 seconds
+   (300 client cycles) after a hitsplat.
+3. A visible actor targets the player. The player's own target counts only
+   while that actor remains in the scene.
+4. An attack reached the player after the dialogue began.
+
+A projectile aimed at the player is an attack.
+A player hitsplat, animation or spot animation requires additional attacker
+evidence: an animating actor targeting the player, an adjacent hostile NPC
+other than the conversation partner, or a fight observed during the conversation.
+A health-bar window left raised after a kill does not establish a fight.
+Scripted damage, poison damage or a climb animation alone does not establish
+an attack. The shared rule is `AttackMarks::attack_landed`.
+The `dialog` family uses the same rule, but does not track its conversation
+partner, so it also treats an adjacent partner as an attacker.
+
+A conversation inside an earlier combat window completes normally without a
+new attack. A real attack produces an explicit interruption outcome, including
+during dialogue opening or page acknowledgement.
+Without a matching expected-combat handoff, Quester neither settles the step
+nor requests an advancement journal read.
+The runner selects again and retries within the step's bound.
+It does not fight automatically. The Path must supply a reachable combat guard.
+See "Interrupted conversation" in [Write a quest guide](../scripting/quest-guides.md#gaps-waits-and-combat-finish).
+
+A journal transaction
 that loses ownership or becomes transiently busy is retried only after both
 main and chat modals have been observed closed for three game ticks. Unknown
 modal observations or reopened modals restart this quiet interval.

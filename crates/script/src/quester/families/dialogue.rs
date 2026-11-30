@@ -509,7 +509,7 @@ pub struct Dialogue {
     /// when this dialogue began or at a poll since. A hit then counts as an
     /// attack without further evidence (`attack_after`). A window that an
     /// earlier fight left raised, with nothing attacking in view, does not
-    /// count: the monster is dead (live run gap-talk-combat-interrupt ha3).
+    /// count: the monster is dead.
     fight_going: bool,
     last_send: Option<DialogueSend>,
     /// The wait for the page of the current send; see [`Phase::awaits_page`].
@@ -2249,10 +2249,9 @@ fn combat_attacker_evidence(cx: &ActionContext<'_>) -> bool {
     let snapshot = cx.snapshot();
     // The local combat target is slot-owned state, but only a face entity, not
     // a hit source, and it can be stale: a teleport rebuilds the scene and the
-    // face entity keeps naming an actor that is gone (live run
-    // gap-talk-combat-interrupt gu2: a closed chat after a climb, with no NPC
-    // in the scene and the health-bar window still raised by an earlier
-    // fight). It counts only while the actor it names is in the rebuilt scene.
+    // face entity keeps naming an actor that is gone, even with chat closed
+    // and the health-bar window still raised by an earlier fight. It counts
+    // only while the actor it names is in the rebuilt scene.
     // Visible actors targeting this local player are separate evidence.
     let slot_target = snapshot.in_combat().is_some_and(|combat| {
         combat.value.target.is_some_and(|target| match target.kind {

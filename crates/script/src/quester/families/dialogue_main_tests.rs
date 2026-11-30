@@ -2043,9 +2043,7 @@ fn a_hitmark_in_a_fight_that_was_going_on_interrupts() {
     // (`Player.ts:1922-1932`). The attacker's animation can also be over when
     // the poll sees the close. In a fight that was going on when the dialogue
     // began (the window was raised and the NPC attacked: here its animation
-    // 390), a hit is all the evidence there is, and it interrupts (live
-    // gap-talk-combat-interrupt run gt6: the guard took the bot from 38 to
-    // 22 hitpoints while a hit-only close was not counted).
+    // 390), a hit is all the evidence there is, and it interrupts.
     assert!(hit_after_an_earlier_fight_interrupts(Some(390), false));
 }
 
@@ -2055,12 +2053,10 @@ fn a_window_left_raised_by_a_dead_monster_is_no_fight() {
         return;
     }
 
-    // Live run ha3 (gap-talk-combat-interrupt, zombiequeen
-    // `get-crumpled-scroll`): the conversation begins 6 s after a kill, so the
-    // health-bar window is still raised, and a skeleton that faces the player
-    // from 11 tiles plays nothing. The cave's own damage closes the chat
-    // (`quest_zombiequeen.rs2:530-556`): with nothing attacking in view at the
-    // start, that is no fight and the hit is no attack.
+    // The conversation begins after a kill while the health-bar window is
+    // still raised. A skeleton facing the player from 11 tiles plays nothing.
+    // The cave's own damage closes the chat (`quest_zombiequeen.rs2:530-556`).
+    // With nothing attacking in view at the start, the hit is no attack.
     assert!(!hit_after_an_earlier_fight_interrupts(Some(-1), false));
 }
 
@@ -2109,9 +2105,8 @@ fn a_zero_hit_with_the_defend_animation_interrupts() {
     }
     use super::tests::DialogueAttackMark::{Animation, Hit};
 
-    // The live receipt of the Rowdy Guard at 3296,3027 (gap-talk-combat-
-    // interrupt, tick 364): a 0 hit (kind 0), the player's defend animation
-    // (seq 424, `human_unarmedblock`) and the guard's slash (seq 390).
+    // A Rowdy Guard's miss supplies a zero hit (kind 0), the player's defend
+    // animation (seq 424, `human_unarmedblock`) and the guard's slash (seq 390).
     for close in [ChatClose::BeforeTheFirstPage, ChatClose::AfterAPage] {
         assert!(
             attack_interrupts_with(
@@ -2140,12 +2135,11 @@ fn a_script_animation_with_a_far_facing_npc_is_no_attack() {
     }
     use super::tests::DialogueAttackMark::Animation;
 
-    // Live run ha1 (gap-talk-combat-interrupt, zombiequeen `leave-cavern`):
-    // the answer closes the chat and the script plays its own animation on the
-    // player (`quest_zombiequeen.rs2:1002-1035`) while a zombie that faces the
-    // player stands 7 tiles away and plays nothing, with the health-bar window
-    // raised by an earlier kill. An animation on the player is an attack only
-    // with an attacking actor in view.
+    // The answer closes the chat and the script plays its own animation on
+    // the player (`quest_zombiequeen.rs2:1002-1035`). A zombie facing the player
+    // stands 7 tiles away and plays nothing. An earlier kill left the
+    // health-bar window raised. A player animation is an attack only with an
+    // attacking actor in view.
     for close in [ChatClose::BeforeTheFirstPage, ChatClose::AfterAPage] {
         assert!(
             !attack_interrupts_with(&[], &[Animation { serial: 9 }], close, -1, 7, false),
@@ -2169,12 +2163,11 @@ fn a_stale_local_target_is_no_attacker_evidence() {
     }
     use super::tests::{seed_dialogue_attack_mark, DialogueAttackMark::Projectile};
 
-    // Live run gu2 (gap-talk-combat-interrupt, zombiequeen `return-upper-
-    // cavern`): the answer closes the chat and the scene is rebuilt with no
-    // NPC in it, while the health-bar window is still raised by an earlier
-    // fight and the local face entity still names the NPC that died there.
-    // Nothing in the scene attacks, so the face entity is no attacker
-    // evidence (a projectile mark would otherwise count by itself).
+    // The answer closes the chat and the scene is rebuilt with no NPC in it.
+    // An earlier fight left the health-bar window raised, and the local face
+    // entity still names the dead NPC. Nothing in the scene attacks, so the
+    // face entity is no attacker evidence. A projectile mark would otherwise
+    // count by itself.
     let mut snapshot = snapshot();
     snapshot.seed_chat_modal(100, vec!["You climb up.".into()]);
     snapshot.seed_chat_options(vec![], 101);
@@ -2992,7 +2985,7 @@ fn begin_far_cook() -> (
     (ledger, handle, before, cook_tile)
 }
 
-/// The host never answers the route assessment (the stall seen in live run `d3c1`).
+/// The host never answers the route assessment.
 /// The wait is 8 observed ticks per plan, up to the shared three-attempt limit.
 #[test]
 fn dialogue_unanswered_route_assessment_retries_until_the_budget_is_spent() {

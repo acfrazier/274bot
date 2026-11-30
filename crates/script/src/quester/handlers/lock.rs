@@ -882,7 +882,7 @@ mod tests {
     use super::*;
     use crate::native::HostEffect;
     use crate::quester::families::tests::{
-        local_player, post_walk_receipt, with_tick, with_tick_snapshots,
+        local_player, local_player_with_network, post_walk_receipt, with_tick, with_tick_snapshots,
     };
     use api::combination_lock::CombinationAnswer;
     use api::snapshot::{ChatLineView, ChatOptionView, GameSnapshot, WidgetKind, WidgetRoot, WidgetView};
@@ -1003,9 +1003,10 @@ mod tests {
 
     /// The door approach is gated on `reach::within` against the authored
     /// anchor and radius, so it must accept any standable tile in that area
-    /// rather than demand a path onto the door tile.
+    /// rather than demand a path onto the door tile. The server tile controls
+    /// approach even when the rendered player is already at the door.
     #[test]
-    fn door_approach_walks_the_anchor_area() {
+    fn network_coords_door_approach_walks_the_anchor_area() {
         if !api::test_support::game_data_available() {
             return;
         }
@@ -1017,11 +1018,14 @@ mod tests {
         let plan = plan(arc(fixed_lock([10, 20, 17, 19])), door, 2);
         let mut snapshot = GameSnapshot::new();
         snapshot.seed_ingame(2);
-        snapshot.seed_local_player(local_player(WorldTile {
-            x: 2640,
-            z: 3322,
-            level: 0,
-        }));
+        snapshot.seed_local_player(local_player_with_network(
+            door,
+            WorldTile {
+                x: 2640,
+                z: 3322,
+                level: 0,
+            },
+        ));
         let mut ledger = None;
         let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
             with_step(tick, |cx| plan.begin(cx).unwrap())
