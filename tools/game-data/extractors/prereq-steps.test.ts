@@ -242,6 +242,40 @@ const stageWindow = (stage: number) => ({
         assert.equal(joined.rows[0].crossings.length, 2);
     });
 }
+// The V20 `WindowOrComplete` gate admits a window proof or a fresh completed
+// quest-list row. It carries the exact `Window` stage-window shape, so the
+// loader applies the same strict validation and preserves it byte-for-byte.
+const windowOrComplete = (stage: number) => ({
+    WindowOrComplete: { quest: 'mcannon', signal: 'mcannon', values: { min: stage, max: 11 } },
+});
+{
+    const gated = packEntry(3443, tile(10, 20), tile(10, 21), tile(30, 40), true, true,
+        [[windowOrComplete(6)]]);
+    withProjection([gated, ...baseEntries().slice(1)], (overrides) => {
+        const projection = loadPrereqCrossingProjection(289, overrides)!;
+        const match = projection.entries.filter((entry) =>
+            entry.crossing.loc_id === 3443
+            && JSON.stringify(entry.crossing.takeoff) === JSON.stringify(tile(10, 21)));
+        assert.equal(match.length, 1);
+        assert.deepEqual(match[0].quest_gate_alternatives, [[windowOrComplete(6)]]);
+    });
+}
+{
+    const malformed = baseEntries().map((entry, index) => index === 0
+        ? {
+            ...entry,
+            quest_gate_alternatives: [[{
+                WindowOrComplete: { quest: 'mcannon', signal: 'mcannon', values: { min: 6 } },
+            }]],
+        }
+        : entry);
+    withProjection(malformed, (overrides) => {
+        assert.throws(
+            () => loadPrereqCrossingProjection(289, overrides),
+            /WindowOrComplete gate values are malformed/,
+        );
+    });
+}
 {
     const malformed = baseEntries().map((entry, index) => index === 0
         ? { ...entry, quest_gate_alternatives: [{ Complete: 'priestperil' }] }

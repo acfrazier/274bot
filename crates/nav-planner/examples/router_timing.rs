@@ -62,7 +62,7 @@ const CALIBRATED_BANDS: [timing::Band; 7] = [
     },
 ];
 const REFERENCE_PACK_SHA256: &str =
-    "2445d7b560fd9d4983e07f11bc9bfac70c543acc0162405759de5d9e04b3865c";
+    "bc7c8772a72ba0e367794724986b6854988126c5908f86543e603667d6311444";
 
 #[derive(Clone, Copy)]
 enum Kind {
