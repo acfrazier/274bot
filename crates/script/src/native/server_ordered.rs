@@ -174,6 +174,7 @@ mod tests {
                 eligible_ticks: 0,
                 wall_now: Instant::now(),
                 ledger: &mut self.ledger,
+                run_policy: &mut None,
                 pending_note_progress: None,
                 budget: &mut self.budget,
                 eligible: true,

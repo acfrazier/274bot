@@ -12,7 +12,7 @@ use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 #[cfg(test)]
 use crate::scene::observed::Ops;
 use crate::scene::observed::{self, Scene, Text};
-use api::snapshot::AttackMarks;
+use api::snapshot::{AttackActor, AttackMarks};
 use script::dialogue_outcome::DialogueOutcome;
 use script::interact::InteractReq;
 use script::quester::families::dialogue::PageAcknowledgement;
@@ -49,6 +49,7 @@ struct Npc {
     index: i32,
     target_kind: i32,
     target_index: i32,
+    animation: i32,
 }
 
 /// The posted facts this module decides from, read from the isolate scene.
@@ -68,6 +69,9 @@ struct NativeObservation {
     in_combat: bool,
     /// A visible NPC or player targets the local player's slot.
     attacker_evidence: bool,
+    /// A visible NPC or player attacks the local player
+    /// (`api::snapshot::AttackActor::attacks`).
+    attacker: bool,
     /// The local player's attack marks as posted; `None` when absent.
     attack_marks: Option<AttackMarks>,
     #[cfg(test)]
@@ -94,6 +98,41 @@ impl NativeObservation {
                     targets_local_player(player.target_kind, player.target_index, self_slot)
                 })
             }));
+        // The dialog does not follow which NPC it talks to, so no actor is
+        // the partner: a partner beside the player counts as an attacker
+        // here, as every facing actor did before the shared rule.
+        let attacker = self_slot >= 0
+            && (session.npcs().is_some_and(|npcs| {
+                npcs.iter().any(|npc| {
+                    AttackActor {
+                        targets_local_player: targets_local_player(
+                            npc.target_kind,
+                            npc.target_index,
+                            self_slot,
+                        ),
+                        animation: npc.animation,
+                        distance: npc.distance,
+                        size: npc.size,
+                        partner: false,
+                    }
+                    .attacks()
+                })
+            }) || session.players().is_some_and(|players| {
+                players.iter().any(|player| {
+                    AttackActor {
+                        targets_local_player: targets_local_player(
+                            player.target_kind,
+                            player.target_index,
+                            self_slot,
+                        ),
+                        animation: player.animation,
+                        distance: player.distance,
+                        size: 1,
+                        partner: false,
+                    }
+                    .attacks()
+                })
+            }));
         Self {
             ingame: session.ingame().unwrap_or(false),
             tick: scene.tick().unwrap_or(0),
@@ -107,6 +146,7 @@ impl NativeObservation {
             bank_open: session.bank_open().unwrap_or(false),
             in_combat: session.in_combat().unwrap_or(false),
             attacker_evidence,
+            attacker,
             attack_marks: session
                 .local_attack_marks()
                 .and_then(AttackMarks::from_wire),
@@ -205,6 +245,8 @@ pub(crate) struct Dialog {
     /// The local player's attack marks when this dialogue began; `None`
     /// when the host posted none.
     attack_baseline: Option<AttackMarks>,
+    /// A fight is going on (`api::snapshot::AttackMarks::fight_going`).
+    fight_going: bool,
 }
 
 impl Family for Dialog {
@@ -251,6 +293,7 @@ impl Family for Dialog {
             chat_seen: false,
             combat_close_seen: false,
             attack_baseline: obs.attack_marks,
+            fight_going: AttackMarks::fight_going(false, obs.in_combat, obs.attacker),
         };
         match dialog.start(&obs, cx) {
             // A queued log line is written by the first step (the start kick).
@@ -460,37 +503,39 @@ impl Dialog {
 
     /// Latch a witnessed combat close: the chat was open earlier and is now
     /// closed while the player is in combat, a visible actor targets the
-    /// local player, and an attack mark reached the player after this
-    /// dialogue began (`attack_after`). The compat contract stays the frozen
-    /// bool. This only changes a would-be success to the failure value
-    /// `false`. The native Quester dialogue applies the same rule
+    /// local player, and an attack reached the player after this dialogue
+    /// began (`attack_after`). The compat contract stays the frozen bool.
+    /// This only changes a would-be success to the failure value `false`.
+    /// The native Quester dialogue applies the same rule
     /// (`script::quester::families::dialogue`).
     fn note_obs(&mut self, obs: &NativeObservation) {
+        let landed = self.attack_after(obs);
+        self.fight_going = AttackMarks::fight_going(self.fight_going, obs.in_combat, obs.attacker);
         if obs.dialog_ready() {
             self.chat_seen = true;
         } else if self.chat_seen
             && DialogueOutcome::combat_interrupted(
                 obs.dialog_ready(),
                 obs.in_combat,
-                obs.attacker_evidence && self.attack_after(obs),
+                obs.attacker_evidence && landed,
             )
         {
             self.combat_close_seen = true;
         }
     }
 
-    /// Whether an attack mark reached the local player after this dialogue
-    /// began: a hit, a defend or spot animation, or a new projectile (see
-    /// `api::snapshot::AttackMarks`). A closed chat with none is the
-    /// content's own close (an NPC that faces the player after a script
-    /// while the fight's health-bar window is still raised). With no
-    /// baseline or no observation the answer is `true`: the earlier rule
+    /// Whether an attack reached the local player after this dialogue began:
+    /// `api::snapshot::AttackMarks::attack_landed`, the rule that the Quester
+    /// shares. A closed chat with no attack is the content's own close. With
+    /// no baseline or no observation the answer is `true`: the earlier rule
     /// holds.
     fn attack_after(&self, obs: &NativeObservation) -> bool {
-        match (self.attack_baseline, obs.attack_marks) {
-            (Some(baseline), Some(marks)) => marks.after(baseline),
-            _ => true,
-        }
+        AttackMarks::attack_landed(
+            self.attack_baseline,
+            obs.attack_marks,
+            self.fight_going,
+            obs.attacker,
+        )
     }
 
     /// The frozen closed-chat success, minus a witnessed combat close.
@@ -718,6 +763,7 @@ mod tests {
             index,
             target_kind: 0,
             target_index: -1,
+            animation: -1,
         }
     }
 
@@ -730,6 +776,7 @@ mod tests {
             network_size: 0,
             network_x: 0,
             network_z: 0,
+            animation: -1,
         }
     }
 
@@ -746,6 +793,7 @@ mod tests {
             bank_open: false,
             in_combat: false,
             attacker_evidence: false,
+            attacker: false,
             attack_marks: None,
             npcs,
             players: Vec::new(),
@@ -787,6 +835,7 @@ mod tests {
                             actions: npc.actions.clone(),
                             target_kind: npc.target_kind,
                             target_index: npc.target_index,
+                            animation: npc.animation,
                             ..observed::EntityRow::default()
                         })
                         .collect(),
@@ -1060,36 +1109,6 @@ mod tests {
         AttackMarks::new(900, 3, 700, 4000)
     }
 
-    /// Begin a drive dialogue with its chat open and the fight's marks in
-    /// view, then close the chat while the health-bar window is raised and
-    /// an NPC targets the local player, with `marks` at the close. Report
-    /// the dialogue's settled bool.
-    fn closed_dialogue_settles(marks: AttackMarks) -> bool {
-        let mut observation = obs(vec![npc("Gundai", &["Talk-to"], 1, 3)]);
-        observation.chat_modal_id = 968;
-        observation.attack_marks = Some(fight_marks());
-        post(&observation);
-        let drive = running(start("drive"));
-        assert!(ops().is_empty());
-        observation.tick = 2;
-        observation.chat_modal_id = -1;
-        observation.in_combat = true;
-        observation.npcs[0].target_kind = PLAYER_TARGET_KIND;
-        observation.npcs[0].target_index = LOCAL_SLOT;
-        observation.attack_marks = Some(marks);
-        post(&observation);
-        assert!(tick().is_empty());
-        assert_eq!(machine::take(drive), Take::Pending);
-        machine::tests::expire_deadlines();
-        assert!(tick().is_empty());
-        match machine::take(drive) {
-            Take::Settled(Outcome::Done(settled)) => settled
-                .as_bool()
-                .unwrap_or_else(|| panic!("dialog settled with {settled}")),
-            other => panic!("dialog did not settle: {other:?}"),
-        }
-    }
-
     #[test]
     fn a_close_with_no_new_attack_mark_is_not_a_combat_close() {
         // Sir Mordred's spare script closes the chat at its end while the
@@ -1141,12 +1160,134 @@ mod tests {
     }
 
     #[test]
-    fn a_melee_hit_and_poison_fail_the_dialogue_on_their_hitmark() {
-        // The marks fold every hitmark kind, poison included: a poison tick
-        // closes the chat (`poison.rs2:36-40`).
-        assert!(!closed_dialogue_settles(AttackMarks::new(
-            1100, 3, 700, 4000
-        )));
+    fn a_hit_beside_an_actor_that_faces_the_player_fails_the_dialogue() {
+        // A swing whose defend and attack animations are both missing
+        // (`misc_people.rs2:138-152`) and the shadow spider
+        // (`shadow_spider.rs2:1-20`) leave a hit and an adjacent NPC that
+        // faces the player.
+        assert!(!closed_dialogue_with(
+            AttackMarks::new(1100, 3, 700, 4000),
+            Scene::BESIDE
+        ));
+    }
+
+    #[test]
+    fn a_hit_while_an_actor_that_faces_the_player_animates_fails_the_dialogue() {
+        // A close-range dragon breath: an NPC animation and spot animation
+        // on the NPC, no mark on the player (`elvarg.rs2:68-81`).
+        assert!(!closed_dialogue_with(
+            AttackMarks::new(1100, 3, 700, 4000),
+            Scene {
+                distance: 4,
+                animation: 81,
+                ..Scene::BESIDE
+            }
+        ));
+    }
+
+    #[test]
+    fn a_hit_in_a_fight_that_was_going_on_fails_the_dialogue() {
+        // The NPC attacked (animation 81) as the dialogue began; at the close
+        // its animation is over and it stands 4 tiles away.
+        assert!(!closed_dialogue_with(
+            AttackMarks::new(1100, 3, 700, 4000),
+            Scene {
+                distance: 4,
+                at_start: Some(81),
+                ..Scene::BESIDE
+            }
+        ));
+    }
+
+    #[test]
+    fn a_window_left_raised_by_a_dead_monster_is_no_fight() {
+        // The window is raised by an earlier kill and the NPC only faces the
+        // player from 4 tiles: the cave's own damage is a script effect.
+        assert!(closed_dialogue_with(
+            AttackMarks::new(1100, 3, 700, 4000),
+            Scene {
+                distance: 4,
+                at_start: Some(-1),
+                ..Scene::BESIDE
+            }
+        ));
+    }
+
+    #[test]
+    fn a_hit_with_no_actor_beside_or_animating_is_a_script_effect() {
+        // `damage_self` (`damage.rs2:1-12`): the desert heat, a failed
+        // search, a guard's cuff; and a poison tick (`poison.rs2:32-40`). An
+        // actor that faces the player from afar plays nothing.
+        assert!(closed_dialogue_with(
+            AttackMarks::new(1100, 3, 700, 4000),
+            Scene {
+                distance: 4,
+                ..Scene::BESIDE
+            }
+        ));
+    }
+    /// What the scene shows at the close of a drive dialogue.
+    #[derive(Clone, Copy)]
+    struct Scene {
+        /// Distance of the NPC that faces the local player.
+        distance: i32,
+        /// That NPC's primary animation id, -1 for none.
+        animation: i32,
+        /// `Some(animation)`: the health-bar window was raised and the NPC
+        /// faced the player, playing `animation`, when the dialogue began.
+        at_start: Option<i32>,
+    }
+
+    impl Scene {
+        /// An NPC that faces the player from the next tile and plays nothing,
+        /// with no fight going on.
+        const BESIDE: Self = Self {
+            distance: 1,
+            animation: -1,
+            at_start: None,
+        };
+    }
+
+    /// Begin a drive dialogue with its chat open and the fight's marks in
+    /// view, then close the chat while the health-bar window is raised and
+    /// an NPC targets the local player, with `marks` at the close. Report
+    /// the dialogue's settled bool.
+    fn closed_dialogue_with(marks: AttackMarks, scene: Scene) -> bool {
+        let mut observation = obs(vec![npc("Gundai", &["Talk-to"], scene.distance, 3)]);
+        observation.chat_modal_id = 968;
+        if let Some(animation) = scene.at_start {
+            // The window is raised and the NPC faces the player from the start.
+            observation.in_combat = true;
+            observation.npcs[0].target_kind = PLAYER_TARGET_KIND;
+            observation.npcs[0].target_index = LOCAL_SLOT;
+            observation.npcs[0].animation = animation;
+        }
+        observation.attack_marks = Some(fight_marks());
+        post(&observation);
+        let drive = running(start("drive"));
+        assert!(ops().is_empty());
+        observation.tick = 2;
+        observation.chat_modal_id = -1;
+        observation.in_combat = true;
+        observation.npcs[0].target_kind = PLAYER_TARGET_KIND;
+        observation.npcs[0].target_index = LOCAL_SLOT;
+        observation.npcs[0].animation = scene.animation;
+        observation.attack_marks = Some(marks);
+        post(&observation);
+        assert!(tick().is_empty());
+        assert_eq!(machine::take(drive), Take::Pending);
+        machine::tests::expire_deadlines();
+        assert!(tick().is_empty());
+        match machine::take(drive) {
+            Take::Settled(Outcome::Done(settled)) => settled
+                .as_bool()
+                .unwrap_or_else(|| panic!("dialog settled with {settled}")),
+            other => panic!("dialog did not settle: {other:?}"),
+        }
+    }
+
+    fn closed_dialogue_settles(marks: AttackMarks) -> bool {
+        closed_dialogue_with(marks, Scene::BESIDE)
     }
 
     #[test]

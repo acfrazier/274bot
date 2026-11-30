@@ -164,6 +164,57 @@ impl TransportEdge {
         low
     }
 
+    /// Whether `other` is this same crossing offered under another set of
+    /// requirements: the same hop, landing, loc, option, cost, consumption
+    /// and fixed gates, differing only in `item_req`, `worn_req`,
+    /// `worn_all_req` and `quest_gates`. The baker emits one such variant
+    /// per way content lets a player cross (for example each machete,
+    /// axe and map combination of a Legends jungle tree).
+    pub(crate) fn same_crossing_other_requirements(&self, other: &Self) -> bool {
+        self.kind == other.kind
+            && self.at == other.at
+            && self.to == other.to
+            && self.takeoff == other.takeoff
+            && self.player_delta == other.player_delta
+            && self.loc_id == other.loc_id
+            && self.option == other.option
+            && self.ticks == other.ticks
+            && self.dir == other.dir
+            && self.open_loc_id == other.open_loc_id
+            && self.skill_req == other.skill_req
+            && self.consumed_req == other.consumed_req
+            && self.item_returns == other.item_returns
+            && self.quest_req == other.quest_req
+            && self.varp_req == other.varp_req
+            && self.forbidden_held == other.forbidden_held
+            && self.forbidden_worn == other.forbidden_worn
+            && self.members_req == other.members_req
+            && self.wildy_cap == other.wildy_cap
+    }
+
+    /// Whether `carried` is the carried form of this worn-any variant of one
+    /// crossing: the same requirements, except that this edge wants any of
+    /// its `worn_req` worn and `carried` wants one of those objs carried
+    /// instead (one extra `item_req` row, no `worn_req`). The baker emits
+    /// both for content that accepts a tool in the inventory or in the
+    /// hand (a Legends jungle tree accepts any axe either way,
+    /// `jungle_tree.rs2:8-25`). Callers pass two variants of one crossing
+    /// ([`Self::same_crossing_other_requirements`]).
+    pub(crate) fn has_carried_form(&self, carried: &Self) -> bool {
+        !self.worn_req.is_empty()
+            && carried.worn_req.is_empty()
+            && self.worn_all_req == carried.worn_all_req
+            && self.quest_gates == carried.quest_gates
+            && carried.item_req.len() == self.item_req.len() + 1
+            && self
+                .item_req
+                .iter()
+                .all(|row| carried.item_req.contains(row))
+            && carried.item_req.iter().any(|row| {
+                !self.item_req.contains(row) && row.1 == 1 && self.worn_req.contains(&row.0)
+            })
+    }
+
     /// Resolve a landing from the actual takeoff, not the loc's anchor.
     /// Reconstructed route edges keep their exact planned `to` while retaining
     /// this content delta for live settlement from the stand used at send time.

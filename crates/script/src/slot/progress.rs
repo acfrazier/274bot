@@ -545,6 +545,7 @@ impl SlotScript {
             };
             if colour == QuestListStatus::InProgress && !path.progress.rules.is_empty() {
                 // A modal owned by another quest is foreground occupancy, not a failed read.
+                let modal_close = &path.modal_close;
                 let snapshot = cx.snapshot();
                 let occupied = snapshot.main_modal().is_some_and(|modal| {
                     if modal.value.root == ROOT_289 {
@@ -558,8 +559,10 @@ impl SlotScript {
                                 .journal_widgets(ROOT_289, TITLE_289)
                                 .is_some_and(|page| title_matches(page.value.title, expected))
                         })
+                    } else if modal_close.allows(modal.value.root) {
+                        false
                     } else {
-                        modal.value.root != -1
+                        modal.value.root != -1 || !modal.value.texts.is_empty()
                     }
                 }) || snapshot
                     .chat_modal()
@@ -574,6 +577,7 @@ impl SlotScript {
                         JournalRequest {
                             quest: path.id.clone(),
                             facts: Arc::clone(&prepared.quests),
+                            modal_close: modal_close.clone(),
                         },
                         &mut cx,
                     ) {
@@ -634,6 +638,7 @@ impl SlotScript {
                             JournalRequest {
                                 quest: facts.id.clone(),
                                 facts: Arc::clone(&prepared.quests),
+                                modal_close: crate::interact::ModalCloseCapability::none(),
                             },
                             &mut cx,
                         ) {

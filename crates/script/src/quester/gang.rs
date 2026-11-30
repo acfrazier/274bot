@@ -173,6 +173,7 @@ impl GangRead {
                 JournalRequest {
                     quest: FactKey::new(super::pair::PairQuest::Arrav.path()),
                     facts: Arc::clone(facts),
+                    modal_close: crate::interact::ModalCloseCapability::none(),
                 },
                 &mut tick.cx,
             ) {

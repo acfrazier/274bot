@@ -693,3 +693,527 @@ fn the_first_pick_ignores_an_npc_that_faces_the_bot_but_is_not_in_combat() {
     let mut harness = Harness::new(&scene, scene.request());
     attack_on(harness.pending(&scene, 1), 7);
 }
+
+/// A cow that is not in the request's types and hits the bot, as the poison
+/// spider does in the Chronozon den: the imp at index 7 is the listed target.
+fn with_cow_blocker(scene: &mut Scene, index: usize, x: i32) {
+    let mut cow = scene.npcs[0].clone();
+    cow.index = index;
+    cow.r#type = Some(scene.data.npc_by_config("cow").unwrap().id as usize);
+    cow.tile = tile(x, 3200);
+    cow.network = cow.tile;
+    cow.distance = (x - 2600).abs();
+    cow.health = 8;
+    cow.total_health = 8;
+    faces_the_bot(&mut cow);
+    scene.npcs.push(cow);
+    scene.refresh();
+}
+
+fn npc_ref(index: u16) -> ActorRef {
+    ActorRef {
+        kind: ActorKind::Npc,
+        index,
+    }
+}
+
+fn fights_back_npc_intruders(scene: &Scene) -> CombatRequest {
+    let mut request = scene.request();
+    request.intruder.npc = IntruderRule::FightBack;
+    request
+}
+
+/// While a den monster the request does not list holds the bot, every attack
+/// on the listed target is refused (`player_combat.rs2:115`) and the listed
+/// target cannot hit the bot (`npc_combat.rs2:63`, `372-381`). With NPC
+/// intruders fought back, the refusal moves the fight to that monster, keeps
+/// the listed target suspended, and returns to it when the monster dies.
+#[test]
+fn a_blocker_the_request_does_not_list_is_fought_and_the_listed_target_resumes() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut scene = Scene::new("imp");
+    with_cow_blocker(&mut scene, 8, 2599);
+    let mut harness = Harness::new(&scene, fights_back_npc_intruders(&scene));
+    attack_on(harness.pending(&scene, 1), 7);
+    say(&mut scene, 1, REFUSAL);
+    attack_on(harness.pending(&scene, 2), 8);
+    assert_eq!(harness.machine.engaged, Some(npc_ref(8)));
+    assert_eq!(harness.machine.suspended, Some(npc_ref(7)));
+    assert_eq!(harness.machine.counters.intruders, 1);
+    assert!(harness.machine.end.is_none());
+    // The blocker is not a listed type, and it stays engaged while it lives.
+    for tick in 3..=5 {
+        harness.pending_batch(&scene, tick);
+        assert_eq!(harness.machine.engaged, Some(npc_ref(8)), "tick {tick}");
+        assert!(harness.machine.end.is_none(), "ended at tick {tick}");
+    }
+    // The blocker dies: the fight returns to the listed target, not ends.
+    scene.npcs[1].health = 0;
+    scene.refresh();
+    harness.pending_batch(&scene, 6);
+    assert_eq!(harness.machine.engaged, Some(npc_ref(7)));
+    assert_eq!(harness.machine.suspended, None);
+    assert!(harness.machine.end.is_none());
+    assert_eq!(
+        harness.machine.single_way_lines, 0,
+        "the refusals the blocker caused ended with it"
+    );
+}
+
+/// The live Chronozon den has several Poison spiders. A refusal that follows
+/// a dead blocker is a new one, so killing three blockers in a row (a refusal
+/// window opens for each, with a kill between) never reads as three windows
+/// without progress. Before the count restarted at the resume, the third
+/// window closed at tick 32 and ended the fight as `SingleWayBlocked`.
+#[test]
+fn killing_blockers_one_after_another_never_ends_the_fight_as_single_way_blocked() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut scene = Scene::new("imp");
+    for (index, x) in [(8, 2599), (9, 2598), (10, 2597)] {
+        with_cow_blocker(&mut scene, index, x);
+    }
+    // Only the first cow hits the bot; each next one starts when one dies.
+    for row in scene.npcs.iter_mut().skip(2) {
+        row.target = None;
+        row.in_combat = false;
+    }
+    scene.refresh();
+    let mut harness = Harness::new(&scene, fights_back_npc_intruders(&scene));
+    attack_on(harness.pending(&scene, 1), 7);
+    let mut tick = 2;
+    for (cycle, index) in [8_usize, 9, 10].into_iter().enumerate() {
+        say(&mut scene, cycle as i32 + 1, REFUSAL);
+        attack_on(harness.pending(&scene, tick), index as i32);
+        assert_eq!(harness.machine.engaged, Some(npc_ref(index as u16)));
+        assert_eq!(harness.machine.single_way_lines, 1, "cycle {cycle}");
+        scene.npcs[index - 7].health = 0;
+        if let Some(next) = scene.npcs.get_mut(index - 6) {
+            faces_the_bot(next);
+        }
+        scene.refresh();
+        tick += 1;
+        harness.pending_batch(&scene, tick);
+        assert_eq!(harness.machine.engaged, Some(npc_ref(7)), "cycle {cycle}");
+        assert_eq!(harness.machine.single_way_lines, 0, "cycle {cycle}");
+        assert!(harness.machine.end.is_none(), "cycle {cycle}");
+        // The next refusal opens a window of its own.
+        tick += 10;
+    }
+    // Past the close of the third window.
+    for _ in 0..12 {
+        let _ = pending_unless_ended(&mut harness, &scene, tick);
+        tick += 1;
+    }
+    assert_eq!(harness.machine.engaged, Some(npc_ref(7)));
+}
+
+/// The blocker that vanishes without dying does not end the fight either.
+#[test]
+fn a_blocker_that_leaves_returns_the_fight_to_the_listed_target() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut scene = Scene::new("imp");
+    with_cow_blocker(&mut scene, 8, 2599);
+    let mut harness = Harness::new(&scene, fights_back_npc_intruders(&scene));
+    attack_on(harness.pending(&scene, 1), 7);
+    say(&mut scene, 1, REFUSAL);
+    attack_on(harness.pending(&scene, 2), 8);
+    scene.npcs.truncate(1);
+    scene.refresh();
+    for tick in 3..=8 {
+        let _ = pending_unless_ended(&mut harness, &scene, tick);
+    }
+    assert_eq!(harness.machine.engaged, Some(npc_ref(7)));
+    assert_eq!(harness.machine.suspended, None);
+}
+
+/// A listed NPC that hits the bot is the content-allowed target and comes
+/// before an unlisted one, even when the unlisted one is nearer and in combat.
+#[test]
+fn a_listed_attacker_comes_before_an_unlisted_blocker() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut scene = two_imps();
+    let mut harness = Harness::new(&scene, fights_back_npc_intruders(&scene));
+    // Nothing hits the bot yet: the nearest imp, 7, is engaged.
+    attack_on(harness.pending(&scene, 1), 7);
+    // The imp at 8 and the cow at 9 then both hit the bot; the cow is nearer.
+    faces_the_bot(&mut scene.npcs[1]);
+    scene.refresh();
+    with_cow_blocker(&mut scene, 9, 2601);
+    say(&mut scene, 1, REFUSAL);
+    attack_on(harness.pending(&scene, 2), 8);
+    assert_eq!(harness.machine.engaged, Some(npc_ref(8)));
+    assert_eq!(harness.machine.suspended, None);
+    assert_eq!(harness.machine.counters.intruders, 0);
+}
+
+/// A monster that only faces the bot, as the skeleton behind the den's
+/// closed gate does, has no route to it in the posted reach flood and cannot
+/// be the one that hits it. A farther monster with a route is taken instead.
+#[test]
+fn a_blocker_with_no_route_to_the_bot_is_not_fought() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut scene = Scene::new("imp");
+    let here = scene.local.player.actor.tile;
+    let penned = tile(here.x + 3, here.z);
+    with_cow_blocker(&mut scene, 8, penned.x);
+    with_cow_blocker(&mut scene, 9, here.x - 5);
+    let reach = flood_view(tile(here.x - 10, here.z - 10), 32, &pen_flags(penned), here);
+    let mut harness = Harness::new_with_reach(&scene, fights_back_npc_intruders(&scene), reach);
+    attack_on(harness.pending(&scene, 1), 7);
+    say(&mut scene, 1, REFUSAL);
+    attack_on(harness.pending(&scene, 2), 9);
+    assert_eq!(harness.machine.engaged, Some(npc_ref(9)));
+    assert_eq!(harness.machine.suspended, Some(npc_ref(7)));
+}
+
+/// The NPC that attacked last holds the single-way lock: every other NPC is
+/// refused while it attacks. It is taken before a nearer NPC that attacked
+/// earlier (live run gm2: three NPCs hit the bot and the fight alternated
+/// between two of them while the third held the lock).
+#[test]
+fn the_blocker_that_attacked_last_is_taken_before_a_nearer_one() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut scene = Scene::new("imp");
+    with_cow_blocker(&mut scene, 8, 2599);
+    with_cow_blocker(&mut scene, 9, 2596);
+    let mut harness = Harness::new(&scene, fights_back_npc_intruders(&scene));
+    attack_on(harness.pending(&scene, 1), 7);
+    // The near cow attacks at tick 2, the far cow at tick 3.
+    scene.npcs[1].animation = scene.melee_seq();
+    scene.npcs[1].animation_frame = 0;
+    scene.refresh();
+    harness.pending_batch(&scene, 2);
+    scene.npcs[1].animation = -1;
+    scene.npcs[2].animation = scene.melee_seq();
+    scene.npcs[2].animation_frame = 0;
+    scene.refresh();
+    harness.pending_batch(&scene, 3);
+    say(&mut scene, 1, REFUSAL);
+    attack_on(harness.pending(&scene, 4), 9);
+    assert_eq!(harness.machine.engaged, Some(npc_ref(9)));
+}
+
+/// The same order holds between a listed attacker and a blocker: the one that
+/// attacked last is the one that holds the lock, listed or not.
+#[test]
+fn a_blocker_that_attacked_after_a_listed_attacker_is_taken_first() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut scene = two_imps();
+    with_cow_blocker(&mut scene, 9, 2596);
+    let mut harness = Harness::new(&scene, fights_back_npc_intruders(&scene));
+    // Nothing attacks yet: the nearest imp, 7, is engaged.
+    attack_on(harness.pending(&scene, 1), 7);
+    // The listed imp at 8 attacks at tick 2, the cow at tick 3.
+    faces_the_bot(&mut scene.npcs[1]);
+    scene.npcs[1].animation = scene.melee_seq();
+    scene.npcs[1].animation_frame = 0;
+    scene.refresh();
+    harness.pending_batch(&scene, 2);
+    scene.npcs[1].animation = -1;
+    scene.npcs[2].animation = scene.melee_seq();
+    scene.npcs[2].animation_frame = 0;
+    scene.refresh();
+    harness.pending_batch(&scene, 3);
+    say(&mut scene, 1, REFUSAL);
+    attack_on(harness.pending(&scene, 4), 9);
+    assert_eq!(harness.machine.suspended, Some(npc_ref(7)));
+}
+
+/// With the default NPC rule (`Ignore`) the same blocker is not fought: the
+/// attack is held for the window and three windows end the fight.
+#[test]
+fn an_ignored_npc_intruder_is_not_fought() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut scene = Scene::new("imp");
+    with_cow_blocker(&mut scene, 8, 2599);
+    assert_eq!(scene.request().intruder.npc, IntruderRule::Ignore);
+    let mut harness = Harness::new(&scene, scene.request());
+    attack_on(harness.pending(&scene, 1), 7);
+    say(&mut scene, 1, REFUSAL);
+    for tick in 2..=9 {
+        assert!(!has_attack(&harness.pending_batch(&scene, tick)));
+    }
+    assert_eq!(harness.machine.engaged, Some(npc_ref(7)));
+    assert_eq!(harness.machine.suspended, None);
+}
+
+/// A monster with no Attack option is never taken as a blocker.
+#[test]
+fn a_blocker_without_the_attack_option_is_not_fought() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut scene = Scene::new("imp");
+    with_cow_blocker(&mut scene, 8, 2599);
+    scene.npcs[1].actions = vec![None; 5];
+    scene.refresh();
+    let mut harness = Harness::new(&scene, fights_back_npc_intruders(&scene));
+    attack_on(harness.pending(&scene, 1), 7);
+    say(&mut scene, 1, REFUSAL);
+    for tick in 2..=9 {
+        assert!(!has_attack(&harness.pending_batch(&scene, tick)));
+    }
+    assert_eq!(harness.machine.engaged, Some(npc_ref(7)));
+}
+
+/// The fight with the blocker gets the same window budget: a blocker whose
+/// attacks are refused as well, with nothing to retarget, ends the fight.
+#[test]
+fn a_blocker_fight_that_never_lands_still_ends_as_single_way_blocked() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut scene = Scene::new("imp");
+    with_cow_blocker(&mut scene, 8, 2599);
+    // The imp cannot hit the bot, so the cow is the only attacker: after the
+    // retarget there is no other NPC, and every later refusal holds.
+    scene.npcs[0].target = None;
+    scene.npcs[0].in_combat = false;
+    scene.refresh();
+    let mut harness = Harness::new(&scene, fights_back_npc_intruders(&scene));
+    let _ = harness.pending(&scene, 1);
+    let mut sequence = 0;
+    let mut ended = None;
+    for tick in 2..=40 {
+        if matches!(tick, 2 | 10 | 18) {
+            sequence += 1;
+            say(&mut scene, sequence, REFUSAL);
+        }
+        match harness.poll(&scene.snapshot, tick) {
+            Poll::Pending => {
+                harness.drain(None);
+            }
+            Poll::Ready(Ok(report)) => {
+                ended = Some((tick, report.end));
+                break;
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(
+        ended.map(|(_, end)| end),
+        Some(CombatEnd::Aborted(AbortReason::SingleWayBlocked)),
+        "ended {ended:?}"
+    );
+}
+
+/// An NPC the request lists is never a blocker. Three listed imps: 7 is
+/// engaged, 8 attacks, then 9 attacks and holds the lock. The refusal makes
+/// the machine fight 9 as a listed target: nothing is suspended, no intruder
+/// is counted, and the spell order is not parked. Before the blocker pick
+/// skipped listed types, the farther imp 9 (newer evidence) won over the
+/// nearer imp 8 as a blocker and suspended imp 7.
+#[test]
+fn the_newest_listed_attacker_is_a_listed_target_and_never_a_blocker() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut scene = two_imps();
+    let mut newest = scene.npcs[1].clone();
+    newest.index = 9;
+    newest.tile = tile(2605, 3200);
+    newest.network = newest.tile;
+    newest.distance = 5;
+    scene.npcs.push(newest);
+    scene.refresh();
+    let mut harness = Harness::new(&scene, fights_back_npc_intruders(&scene));
+    attack_on(harness.pending(&scene, 1), 7);
+    faces_the_bot(&mut scene.npcs[1]);
+    scene.npcs[1].animation = scene.melee_seq();
+    scene.npcs[1].animation_frame = 0;
+    scene.refresh();
+    harness.pending_batch(&scene, 2);
+    scene.npcs[1].animation = -1;
+    faces_the_bot(&mut scene.npcs[2]);
+    scene.npcs[2].animation = scene.melee_seq();
+    scene.npcs[2].animation_frame = 0;
+    scene.refresh();
+    harness.pending_batch(&scene, 3);
+    say(&mut scene, 1, REFUSAL);
+    attack_on(harness.pending(&scene, 4), 9);
+    assert_eq!(harness.machine.engaged, Some(npc_ref(9)));
+    assert_eq!(
+        harness.machine.suspended, None,
+        "the newest attacker is in the request, so it must not become a blocker"
+    );
+    assert_eq!(harness.machine.counters.intruders, 0);
+    // Its death is the kill of a listed target: the fight is done. Before the
+    // fix it resumed the suspended imp 7 instead.
+    scene.npcs[2].health = 0;
+    scene.refresh();
+    let report = harness.ready(&scene, 5);
+    assert_eq!(report.end, CombatEnd::Killed);
+}
+
+/// One poll, measured; its effects are drained after the measurement.
+fn poll_allocations(harness: &mut Harness, scene: &Scene, tick: u64) -> (u64, u64) {
+    let measured = allocation_counter::measure(|| {
+        assert!(matches!(harness.poll(&scene.snapshot, tick), Poll::Pending));
+    });
+    harness.drain(None);
+    (measured.count_total, measured.bytes_total)
+}
+
+/// A scene over a small synthetic selected-data set: an imp (type 7) and a cow
+/// (type 8), both with the Attack option, one melee sequence, and empty item,
+/// consumption and pickpocket tables. It needs no local game data, so the
+/// allocation budget below runs on hosted CI.
+fn synthetic_scene() -> Scene {
+    let npcs: Vec<_> = [(7, "imp"), (8, "cow")]
+        .into_iter()
+        .map(|(id, config)| {
+            serde_json::json!({
+                "id": id, "config": config, "display": config, "ops": ["Attack"],
+                "size": 1, "wanderrange": 0, "maxrange": 1, "attackrange": 1,
+                "huntrange": 1, "vislevel": 1, "hitpoints": 30,
+                "attack": 1, "defence": 1, "magic": 1, "damagetype": null,
+                "attackbonus": 0, "rangeattack": 0, "magicattack": 0,
+                "stabdefence": 0, "slashdefence": 0, "crushdefence": 0,
+                "magicdefence": 0, "rangedefence": 0, "max_dealt": 1000,
+                "attackrate": 4
+            })
+        })
+        .collect();
+    let data: Arc<SelectedGameData> = Arc::new(
+        serde_json::from_value(serde_json::json!({
+            "schema_version": 5, "revision": 289,
+            "items": [], "consumption": [], "pickpocket": [],
+            "npc_names": {"combat_facts_version": 2, "rows": npcs},
+            "style_seqs": [{"seq_id": 10, "style": 1}]
+        }))
+        .unwrap(),
+    );
+    let tables = CombatTables::build(Arc::clone(&data)).unwrap();
+    let at = tile(2600, 3200);
+    let npc = NpcView {
+        index: 7,
+        r#type: Some(7),
+        name: Some("imp".into()),
+        actions: vec![Some("Attack".into())],
+        tile: tile(2601, 3200),
+        distance: 1,
+        animation: -1,
+        animation_frame: -1,
+        pose_animation: -1,
+        orientation: 0,
+        target_orientation: 0,
+        overhead_text: None,
+        spot_animation: -1,
+        spot_animation_stamp: -1,
+        health: 30,
+        total_health: 30,
+        face_entity: -1,
+        target: None,
+        moving: false,
+        running: false,
+        in_combat: false,
+        level: 1,
+        size: 1,
+        network: tile(2601, 3200),
+        x: 0,
+        z: 0,
+        yaw: 0,
+    };
+    let mut scene = Scene {
+        data,
+        tables,
+        snapshot: GameSnapshot::new(),
+        npcs: vec![npc],
+        players: Vec::new(),
+        local: LocalPlayerView {
+            player: PlayerView {
+                index: 1,
+                network: at,
+                actor: actor(at),
+                combat_level: 60,
+                skill_level: 0,
+                headicons: 0,
+                weapon: None,
+            },
+            energy: 100,
+            weight: 0,
+            animation_update: None,
+        },
+        stats: (0..25)
+            .map(|index| StatView {
+                index,
+                name: String::new(),
+                effective: if index == 5 { 1 } else { 40 },
+                base: if index == 5 { 1 } else { 40 },
+                xp: 0,
+                used: api::snapshot::stat_used(index as usize),
+            })
+            .collect(),
+        varps: vec![VarpView {
+            index: super::super::super::OPTION_NODEF,
+            value: 0,
+        }],
+        inventory: Vec::new(),
+        equipment: Vec::new(),
+        wilderness: None,
+        globals: crate::native::PvpGlobals::fail_closed(),
+    };
+    scene.refresh();
+    scene
+}
+
+/// Allocation budget of the single-way paths with the debug trace off. A poll
+/// that only reads a refusal (the hold) allocates nothing. A poll that sends
+/// an attack (the engagement of a blocker, the return to the listed target)
+/// allocates what any attack costs, the request text, and nothing more:
+/// the refusal trace formats lazily and collects no threat or hitting-bot
+/// list. It runs over `synthetic_scene`, so it needs no local game data and
+/// runs on hosted CI too.
+#[test]
+fn single_way_refusal_blocker_engagement_and_resume_allocate_nothing_with_debug_off() {
+    assert!(
+        !api::hostlog::enabled(api::hostlog::Category::ScriptTrace),
+        "the budget is for a run with the ScriptTrace category off"
+    );
+    // The hold: a refusal with no attacker and no blocker.
+    let mut scene = synthetic_scene();
+    let mut harness = Harness::new(&scene, fights_back_npc_intruders(&scene));
+    attack_on(harness.pending(&scene, 1), 7);
+    say(&mut scene, 1, REFUSAL);
+    assert_eq!(poll_allocations(&mut harness, &scene, 2), (0, 0), "hold");
+    assert_eq!(harness.machine.suspended, None);
+    // A blocker: the first attack, the refusal that engages the blocker,
+    // and the blocker's death that returns to the listed target.
+    let mut scene = synthetic_scene();
+    with_cow_blocker(&mut scene, 8, 2599);
+    let mut harness = Harness::new(&scene, fights_back_npc_intruders(&scene));
+    let first = poll_allocations(&mut harness, &scene, 1);
+    say(&mut scene, 1, REFUSAL);
+    let engage = poll_allocations(&mut harness, &scene, 2);
+    assert_eq!(harness.machine.suspended, Some(npc_ref(7)));
+    scene.npcs[1].health = 0;
+    scene.refresh();
+    let resume = poll_allocations(&mut harness, &scene, 6);
+    assert_eq!(harness.machine.engaged, Some(npc_ref(7)));
+    assert_eq!(harness.machine.suspended, None);
+    // Budget: the hold and the resume allocate nothing. An attack request
+    // costs the first poll's allocations (measured 2 allocations, 9 bytes:
+    // the request text), and the engagement of the blocker adds nothing.
+    assert!(first.0 <= 2 && first.1 <= 16, "first {first:?}");
+    assert!(
+        engage.0 <= first.0 && engage.1 <= first.1,
+        "engage {engage:?} first {first:?}"
+    );
+    assert_eq!(resume, (0, 0), "resume");
+}

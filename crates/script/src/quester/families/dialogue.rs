@@ -63,7 +63,7 @@ pub const DIALOGUE_OPEN_TICKS: u64 = DIALOGUE_PAGE_DELAY_TICKS + DIALOGUE_OBSERV
 /// for the engine to read the input after `processClientsIn` and one for the
 /// next `PLAYER_INFO` position observation (`World.ts:350-355`,
 /// `NetworkPlayer.ts:171-177`, `host/src/slot.rs:22-25`).
-pub(super) const DIALOGUE_APPROACH_SLACK_TICKS: u32 = 2;
+pub(crate) const DIALOGUE_APPROACH_SLACK_TICKS: u32 = 2;
 /// Observed ticks to wait for the router's answer to one route assessment.
 /// The host publishes the answer on the first observation after its route
 /// job ends (`script_observe.rs:2116-2119`). A route cleanup drops a pending
@@ -113,10 +113,14 @@ const CONTINUE_PAGE_DELAY_TICKS: u64 = 6 + 1;
 /// accepted receipt reaches ends it the same way. At the 300 ms tick of
 /// Engine Q the bound is 3,000 ms, the value of the wall-clock bound that it
 /// replaces.
-pub const PAGE_ACK_TICKS: u64 = CONTINUE_DISPATCH_TICKS
-    + CONTINUE_ENGINE_TICKS
-    + CONTINUE_PAGE_DELAY_TICKS
-    + DIALOGUE_OBSERVE_TICKS;
+pub const PAGE_ACK_TICKS: u64 = BUTTON_ECHO_TICKS + CONTINUE_PAGE_DELAY_TICKS;
+/// Observed ticks from a press on an interface button to the content's own
+/// reply, when the script answers at once (no `p_delay`): dispatch, the
+/// engine's read cycle, and one observed tick for the reply's packets. A
+/// combination lock's dial letter (`if_settext`) and its confirm message
+/// (`mes`) are such replies (`quest_totem.rs2:79-88`, `viking_peer.rs2:398-407`).
+pub(crate) const BUTTON_ECHO_TICKS: u64 =
+    CONTINUE_DISPATCH_TICKS + CONTINUE_ENGINE_TICKS + DIALOGUE_OBSERVE_TICKS;
 /// Ticks before acting on a page that changed text on the same root (a same-
 /// root choice page, a book or scroll forward) or offered no input: its text
 /// can still be arriving in later frames of the server tick under the
@@ -500,6 +504,13 @@ pub struct Dialogue {
     /// player after the dialogue began. `None`: the snapshot carried no mark
     /// data, so the combat guard keeps its earlier evidence rule.
     attack_baseline: Option<api::snapshot::AttackMarks>,
+    /// A fight is going on (`api::snapshot::AttackMarks::fight_going`): an
+    /// attacking actor was in view while the health-bar window was raised,
+    /// when this dialogue began or at a poll since. A hit then counts as an
+    /// attack without further evidence (`attack_after`). A window that an
+    /// earlier fight left raised, with nothing attacking in view, does not
+    /// count: the monster is dead (live run gap-talk-combat-interrupt ha3).
+    fight_going: bool,
     last_send: Option<DialogueSend>,
     /// The wait for the page of the current send; see [`Phase::awaits_page`].
     modal_wait: Option<ModalWaitLease>,
@@ -598,6 +609,11 @@ impl NativeMachine for Dialogue {
             chat_page_owned: false,
             chat_advance_request_id: None,
             attack_baseline: local_attack_marks(cx),
+            fight_going: api::snapshot::AttackMarks::fight_going(
+                false,
+                local_in_combat(cx),
+                attacker_visible(cx, -1),
+            ),
             last_send: None,
             modal_wait: None,
             modal_wait_epoch: (0, 0),
@@ -1201,43 +1217,44 @@ impl Dialogue {
     /// The shared combat-close rule with this dialogue's attack gate. Three
     /// facts together mean combat closed the chat: no page is open, the
     /// local health-bar window is raised, and an attacker is present. The
-    /// attacker evidence counts only once an attack mark has reached the
-    /// player after this dialogue began (`attack_after`).
+    /// attacker evidence counts only once an attack has reached the player
+    /// after this dialogue began (`attack_after`).
     ///
-    /// Every attack handler in the pinned content sends at least one of these
-    /// marks in the cycle that it closes the chat: the defend animation
-    /// (melee, ranged), a spot animation (magic hit or splash), a projectile
-    /// (ranged, magic, breath) or a hitmark (melee hit or miss, poison). The
-    /// marks are written before the close (`PLAYER_INFO` precedes the
+    /// Most attack handlers in the pinned content send at least one of the
+    /// player's attack marks (a defend animation, a spot animation, a
+    /// projectile) in the cycle that they close the chat. A projectile counts
+    /// alone. A hitmark, an animation or a spot animation counts only with a
+    /// second fact that a script's own damage (heat, a failed search, a
+    /// guard's cuff) and its own climb or fall do not supply: an attacking
+    /// actor (`api::snapshot::AttackActor::attacks`: it targets the player
+    /// and plays an animation, or stands beside the player and is not the
+    /// NPC that this dialogue talks to) or a fight that was going on
+    /// (`api::snapshot::AttackMarks::fight_going`, refreshed at every poll).
+    /// The marks are written before the close (`PLAYER_INFO` precedes the
     /// interface packets: `World.ts:1105-1122`). The citations are on
     /// `api::snapshot::AttackMarks`. A hit is not required: a magic splash,
     /// a magic miss and a melee swing on the default handler at 0 hitpoints
     /// close the chat with no hitmark (`npc_combat_magic.rs2:148-161`,
-    /// `npc_combat_melee.rs2:36-43`). Two documented cases leave no such
-    /// mark, and there the interruption is seen only when the bounded
-    /// dialogue wait ends: an NPC at 0 hitpoints whose own handler sends no
-    /// defend animation (`shadow_spider.rs2:1-20` with
-    /// `npc_combat_melee.rs2:40-43`), and a player under persistent animation
-    /// protection (`Player.ts:1922-1932`). Outside those cases, a closed chat
-    /// with no new mark is the content's own close. Sir Mordred's spare
-    /// script is the case: it closes the fight page, spawns Morgan and opens
-    /// her first page in one cycle, and Mordred and Morgan then face the
-    /// player (`sir_mordred.rs2:7-27`). The health-bar window from the fight
-    /// lasts another 300 client cycles, so it can still be raised at the
-    /// first poll (before Morgan's page is visible) and at the close after
-    /// her last page.
+    /// `npc_combat_melee.rs2:36-43`). A closed chat with no new mark is the
+    /// content's own close. Sir Mordred's spare script is the case: it
+    /// closes the fight page, spawns Morgan and opens her first page in one
+    /// cycle, and Mordred and Morgan then face the player
+    /// (`sir_mordred.rs2:7-27`). The health-bar window from the fight lasts
+    /// another 300 client cycles, so it can still be raised at the first
+    /// poll (before Morgan's page is visible) and at the close after her
+    /// last page.
     fn combat_closed(
-        &self,
+        &mut self,
         cx: &ActionContext<'_>,
         page_open: bool,
         in_combat: bool,
         attacker_evidence: bool,
     ) -> bool {
-        DialogueOutcome::combat_interrupted(
-            page_open,
-            in_combat,
-            attacker_evidence && attack_after(cx, self.attack_baseline),
-        )
+        let attacker = attacker_evidence && attacker_visible(cx, self.npc_index);
+        let landed = attack_after(cx, self.attack_baseline, self.fight_going, attacker);
+        self.fight_going =
+            api::snapshot::AttackMarks::fight_going(self.fight_going, in_combat, attacker);
+        DialogueOutcome::combat_interrupted(page_open, in_combat, attacker_evidence && landed)
     }
 
     /// Whether this driver's own Continue request was accepted by the host and
@@ -2144,15 +2161,81 @@ fn local_attack_marks(cx: &ActionContext<'_>) -> Option<api::snapshot::AttackMar
     cx.snapshot().local_attack_marks().map(|marks| marks.value)
 }
 
-/// Whether an attack mark landed on the local player after `baseline`, the
-/// marks from this dialogue's start. With no baseline or no mark data the
-/// answer is `true`: the guard then keeps its earlier rule and a closed chat
-/// in combat with an attacker interrupts.
-fn attack_after(cx: &ActionContext<'_>, baseline: Option<api::snapshot::AttackMarks>) -> bool {
-    let Some(baseline) = baseline else {
-        return true;
+/// Whether the local health-bar window is raised.
+fn local_in_combat(cx: &ActionContext<'_>) -> bool {
+    cx.snapshot()
+        .in_combat()
+        .is_some_and(|combat| combat.value.in_combat)
+}
+
+/// Whether an attack landed on the local player after `baseline`, the marks
+/// from this dialogue's start: `api::snapshot::AttackMarks::attack_landed`,
+/// the one rule that the compat dialog shares. `fight_going` and `attacker`
+/// are the facts that it asks for besides the marks.
+pub(super) fn attack_after(
+    cx: &ActionContext<'_>,
+    baseline: Option<api::snapshot::AttackMarks>,
+    fight_going: bool,
+    attacker: bool,
+) -> bool {
+    api::snapshot::AttackMarks::attack_landed(
+        baseline,
+        local_attack_marks(cx),
+        fight_going,
+        attacker,
+    )
+}
+
+/// The local player as the target that an attacker's `target` names.
+fn local_target(cx: &ActionContext<'_>) -> Option<api::snapshot::ActorTargetView> {
+    cx.snapshot()
+        .local_player()
+        .map(|player| api::snapshot::ActorTargetView {
+            kind: api::snapshot::ActorKind::Player,
+            index: player.value.player.index,
+        })
+}
+
+/// What the attack rule reads from `npc`: `partner` is the index of the NPC
+/// that this dialogue talks to, -1 for none.
+pub(super) fn npc_actor(
+    npc: &api::snapshot::NpcView,
+    local: api::snapshot::ActorTargetView,
+    partner: i32,
+) -> api::snapshot::AttackActor {
+    api::snapshot::AttackActor {
+        targets_local_player: npc.target == Some(local),
+        animation: npc.animation,
+        distance: npc.distance,
+        size: npc.size,
+        partner: i32::try_from(npc.index).is_ok_and(|index| index == partner),
+    }
+}
+
+/// Whether a visible NPC or other player attacks the local player
+/// (`api::snapshot::AttackActor::attacks`). Allocation-free.
+pub(super) fn attacker_visible(cx: &ActionContext<'_>, partner: i32) -> bool {
+    let Some(local) = local_target(cx) else {
+        return false;
     };
-    local_attack_marks(cx).is_none_or(|marks| marks.after(baseline))
+    let snapshot = cx.snapshot();
+    snapshot.npcs().is_some_and(|npcs| {
+        npcs.value
+            .iter()
+            .any(|npc| npc_actor(npc, local, partner).attacks())
+    }) || snapshot.players().is_some_and(|players| {
+        players.value.iter().any(|player| {
+            player.index != local.index
+                && api::snapshot::AttackActor {
+                    targets_local_player: player.actor.target == Some(local),
+                    animation: player.actor.animation,
+                    distance: player.actor.distance,
+                    size: 1,
+                    partner: false,
+                }
+                .attacks()
+        })
+    })
 }
 
 /// An observed tick as the 4 B stamp that `gap_rearm_tick` keeps. It is only
@@ -2165,12 +2248,25 @@ fn tick_stamp(tick: u64) -> u32 {
 fn combat_attacker_evidence(cx: &ActionContext<'_>) -> bool {
     let snapshot = cx.snapshot();
     // The local combat target is slot-owned state, but only a face entity, not
-    // a hit source, and it may be stale. An attacker outside the rebuilt scene
-    // is not seen; visible actors targeting this local player are separate
-    // evidence.
-    let slot_target = snapshot
-        .in_combat()
-        .is_some_and(|combat| combat.value.target.is_some());
+    // a hit source, and it can be stale: a teleport rebuilds the scene and the
+    // face entity keeps naming an actor that is gone (live run
+    // gap-talk-combat-interrupt gu2: a closed chat after a climb, with no NPC
+    // in the scene and the health-bar window still raised by an earlier
+    // fight). It counts only while the actor it names is in the rebuilt scene.
+    // Visible actors targeting this local player are separate evidence.
+    let slot_target = snapshot.in_combat().is_some_and(|combat| {
+        combat.value.target.is_some_and(|target| match target.kind {
+            api::snapshot::ActorKind::Npc => snapshot
+                .npcs()
+                .is_none_or(|npcs| npcs.value.iter().any(|npc| npc.index == target.index)),
+            api::snapshot::ActorKind::Player => snapshot.players().is_none_or(|players| {
+                players
+                    .value
+                    .iter()
+                    .any(|player| player.index == target.index)
+            }),
+        })
+    });
     let Some(local_index) = snapshot
         .local_player()
         .map(|player| player.value.player.index)

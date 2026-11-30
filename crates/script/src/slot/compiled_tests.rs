@@ -1,6 +1,6 @@
 use super::*;
 use crate::ctx::test_support::NullDriver;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 fn selected() -> Arc<api::game_data::SelectedGameData> {
     api::game_data::for_revision(api::selected::ClientRevision::R289).unwrap()
@@ -67,10 +67,10 @@ fn settle(slot: &mut SlotScript) -> StartOutcome {
     }
 }
 
-fn tick(slot: &mut SlotScript) {
+fn tick_at(slot: &mut SlotScript, tick: u64) {
     slot.on_game_tick(&mut ScriptCtx {
         driver: &mut NullDriver::default(),
-        tick: 1,
+        tick,
         here: None,
         walk: None,
         walk_with: None,
@@ -79,6 +79,584 @@ fn tick(slot: &mut SlotScript) {
         obj_names: None,
         compiled: crate::CompiledTick::default(),
     });
+}
+
+fn tick(slot: &mut SlotScript) {
+    tick_at(slot, 1);
+}
+
+struct PolicyProbeArgs {
+    requests: Arc<std::sync::Mutex<Vec<u64>>>,
+    raw_refused: Option<Arc<AtomicBool>>,
+}
+
+struct PolicyProbeMachine {
+    requests: Arc<std::sync::Mutex<Vec<u64>>>,
+    raw_refused: Option<Arc<AtomicBool>>,
+}
+
+impl crate::native::NativeMachine for PolicyProbeMachine {
+    type Args = PolicyProbeArgs;
+    type Output = ();
+
+    fn begin(
+        args: Self::Args,
+        _: &mut crate::native::ActionContext<'_>,
+    ) -> Result<Self, crate::native::ActionError> {
+        Ok(Self {
+            requests: args.requests,
+            raw_refused: args.raw_refused,
+        })
+    }
+
+    fn poll(
+        &mut self,
+        cx: &mut crate::native::ActionContext<'_>,
+    ) -> std::task::Poll<Result<(), crate::native::ActionError>> {
+        if let Some(raw_refused) = &self.raw_refused {
+            let result = cx.emit(crate::interact::InteractReq::RunPolicyOverride {
+                policy: Some(api::run_policy::RunPolicyOverride {
+                    run_auto: Some(false),
+                    energy_min: None,
+                }),
+            });
+            raw_refused.store(
+                matches!(result, Err(crate::native::ActionError::Unavailable(_))),
+                Ordering::Release,
+            );
+        }
+        match cx.emit(crate::interact::InteractReq::CloseModal) {
+            Ok(request_id) => {
+                self.requests.lock().unwrap().push(request_id);
+                std::task::Poll::Pending
+            }
+            Err(error) => std::task::Poll::Ready(Err(error)),
+        }
+    }
+}
+
+struct PolicyLeaseStepRun {
+    policies: Vec<api::run_policy::RunPolicyOverride>,
+    deadline: crate::native::WaitDeadline,
+    lease: Option<crate::native::RunPolicyLease>,
+    acquisitions: usize,
+    reacquire: Arc<AtomicBool>,
+    release_at: Option<u64>,
+    requests: Arc<std::sync::Mutex<Vec<u64>>>,
+    raw_refused: Option<Arc<AtomicBool>>,
+}
+
+impl PolicyLeaseStepRun {
+    fn poll(&mut self, tick: &mut crate::native::NativeTick<'_>) {
+        if self.lease.is_none() || self.reacquire.swap(false, Ordering::AcqRel) {
+            let policy = *self
+                .policies
+                .get(self.acquisitions)
+                .expect("policy test has a replacement value");
+            self.acquisitions += 1;
+            let next = tick
+                .cx
+                .hold_run_policy(policy, self.deadline)
+                .expect("native policy lease is admitted");
+            if let Some(stale) = self.lease.replace(next) {
+                drop(stale);
+            }
+        }
+
+        let handle = tick
+            .actions
+            .begin::<PolicyProbeMachine>(
+                PolicyProbeArgs {
+                    requests: Arc::clone(&self.requests),
+                    raw_refused: self.raw_refused.as_ref().map(Arc::clone),
+                },
+                &mut tick.cx,
+            )
+            .expect("foreground machine begins after the policy lease");
+        assert!(matches!(
+            tick.actions.poll(&handle, &mut tick.cx),
+            std::task::Poll::Pending
+        ));
+        drop(handle);
+
+        if self.release_at == Some(tick.cx.evidence().tick) {
+            self.lease = None;
+        }
+    }
+}
+
+struct PolicyLeaseScript {
+    step: PolicyLeaseStepRun,
+    complete_at: Option<u64>,
+}
+
+impl crate::native::Script for PolicyLeaseScript {
+    fn tick(
+        &mut self,
+        tick: &mut crate::native::NativeTick<'_>,
+    ) -> Result<crate::native::ScriptFlow, crate::native::ScriptFailure> {
+        self.step.poll(tick);
+        if self.complete_at == Some(tick.cx.evidence().tick) {
+            Ok(crate::native::ScriptFlow::Complete)
+        } else {
+            Ok(crate::native::ScriptFlow::Continue)
+        }
+    }
+}
+struct AwaitingPolicyRejectScript {
+    rejected: Arc<AtomicBool>,
+}
+
+impl crate::native::Script for AwaitingPolicyRejectScript {
+    fn tick(
+        &mut self,
+        tick: &mut crate::native::NativeTick<'_>,
+    ) -> Result<crate::native::ScriptFlow, crate::native::ScriptFailure> {
+        let result = tick.cx.hold_run_policy(
+            run_policy(Some(false), None),
+            crate::native::WaitDeadline::AwaitingDispatch,
+        );
+        let rejected = matches!(
+            result,
+            Err(crate::native::ActionError::Unavailable(detail))
+                if detail.as_ref() == "a run-policy lease requires a finite deadline"
+        );
+        self.rejected.store(rejected, Ordering::Release);
+        Ok(crate::native::ScriptFlow::Continue)
+    }
+}
+
+struct PolicyLeaseFixture {
+    script: Box<dyn Script>,
+    reacquire: Arc<AtomicBool>,
+    requests: Arc<std::sync::Mutex<Vec<u64>>>,
+    raw_refused: Arc<AtomicBool>,
+}
+
+fn policy_lease_script(
+    policies: Vec<api::run_policy::RunPolicyOverride>,
+    deadline: crate::native::WaitDeadline,
+    release_at: Option<u64>,
+    complete_at: Option<u64>,
+    raw_policy: bool,
+) -> PolicyLeaseFixture {
+    let reacquire = Arc::new(AtomicBool::new(false));
+    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let raw_refused = Arc::new(AtomicBool::new(false));
+    PolicyLeaseFixture {
+        script: Box::new(PolicyLeaseScript {
+            step: PolicyLeaseStepRun {
+                policies,
+                deadline,
+                lease: None,
+                acquisitions: 0,
+                reacquire: Arc::clone(&reacquire),
+                release_at,
+                requests: Arc::clone(&requests),
+                raw_refused: raw_policy.then(|| Arc::clone(&raw_refused)),
+            },
+            complete_at,
+        }),
+        reacquire,
+        requests,
+        raw_refused,
+    }
+}
+
+fn run_policy(
+    run_auto: Option<bool>,
+    energy_min: Option<api::run_policy::RunEnergyMin>,
+) -> api::run_policy::RunPolicyOverride {
+    api::run_policy::RunPolicyOverride {
+        run_auto,
+        energy_min,
+    }
+}
+
+fn queue_compat_policy(slot: &mut SlotScript, policy: Option<api::run_policy::RunPolicyOverride>) {
+    slot.restore_interacts(vec![crate::interact::InteractReq::RunPolicyOverride {
+        policy,
+    }]);
+}
+
+fn install_policy_lease_script(
+    slot: &mut SlotScript,
+    policies: Vec<api::run_policy::RunPolicyOverride>,
+    deadline: crate::native::WaitDeadline,
+    release_at: Option<u64>,
+    complete_at: Option<u64>,
+    raw_policy: bool,
+) -> (
+    Arc<AtomicBool>,
+    Arc<std::sync::Mutex<Vec<u64>>>,
+    Arc<AtomicBool>,
+) {
+    let PolicyLeaseFixture {
+        script,
+        reacquire,
+        requests,
+        raw_refused,
+    } = policy_lease_script(policies, deadline, release_at, complete_at, raw_policy);
+    slot.start_test_script(script, Some(selected())).unwrap();
+    (reacquire, requests, raw_refused)
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn native_policy_per_bot_layouts_and_unchanged_polls_are_bounded() {
+    let mut runtime = crate::native::ledger::Runtime::default();
+    let runtime_before_policy = std::mem::size_of_val(&runtime.ledger)
+        + std::mem::size_of_val(&runtime.budget)
+        + std::mem::size_of_val(&runtime.clock)
+        + std::mem::size_of_val(&runtime.eligible_ticks)
+        + std::mem::size_of_val(&runtime.observed_walk_outcome)
+        + std::mem::size_of_val(&runtime.takeover_consumed_seq)
+        + std::mem::size_of_val(&runtime.pending_note_progress);
+    let runtime_bytes = std::mem::size_of_val(&runtime);
+    let policy_handle = std::mem::size_of_val(&runtime.run_policy);
+    let ledger_bytes = std::mem::size_of::<crate::native::ledger::Ledger>();
+    let ledger_ceiling = 1_072 + 64;
+    let mut slot = SlotScript::new();
+    let slot_bytes = std::mem::size_of_val(&slot);
+    println!("NativePolicy Runtime={runtime_bytes} Ledger={ledger_bytes} SlotScript={slot_bytes}");
+    assert_eq!(policy_handle, 8);
+    assert_eq!(runtime_bytes, runtime_before_policy + policy_handle);
+    // Measured modern 64-bit layouts retain one cache line of headroom.
+    assert!(ledger_bytes <= ledger_ceiling, "Ledger={ledger_bytes}");
+    assert!(runtime_bytes <= 136 + 64, "Runtime={runtime_bytes}");
+    assert!(slot_bytes <= 1_688 + 64, "SlotScript={slot_bytes}");
+    assert!(runtime.run_policy.is_none());
+    assert!(slot.run_policy_output.is_none());
+    let idle = allocation_counter::measure(|| {
+        for tick in 1..1001 {
+            runtime.observe_run_policy_tick(tick);
+            assert!(runtime
+                .run_policy_override(None, std::time::Instant::now())
+                .is_none());
+        }
+    });
+    assert_eq!(idle.count_total, 0);
+    let run = api::selected::RunKey {
+        slot: 1,
+        run: 1,
+        session: 1,
+    };
+    let policy = run_policy(Some(false), None);
+    let lease = runtime
+        .run_policy
+        .get_or_insert_with(Default::default)
+        .hold(run, 1001, policy, crate::native::WaitDeadline::Tick(1002))
+        .unwrap();
+    assert_eq!(
+        slot.update_run_policy_output(None, Some(policy)),
+        Some(Some(policy))
+    );
+    let unchanged = allocation_counter::measure(|| {
+        for _ in 0..1000 {
+            let native = runtime.run_policy_override(Some(run), std::time::Instant::now());
+            assert_eq!(native, Some(policy));
+            assert_eq!(slot.update_run_policy_output(None, native), None);
+        }
+    });
+    assert_eq!(unchanged.count_total, 0);
+    drop(lease);
+    let native = runtime.run_policy_override(Some(run), std::time::Instant::now());
+    assert_eq!(native, None);
+    assert_eq!(slot.update_run_policy_output(None, native), Some(None));
+    println!(
+        "native-policy-layout os={} arch={} runtime_before_policy={} runtime={} runtime_tripwire={} ledger={} ledger_ceiling={} slot={} native_policy_state={} policy_output={} lease_guard={} idle_allocations={} unchanged_allocations={}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        runtime_before_policy,
+        runtime_bytes,
+        runtime_before_policy + policy_handle,
+        ledger_bytes,
+        ledger_ceiling,
+        slot_bytes,
+        std::mem::size_of::<crate::native::run_policy::NativeRunPolicyState>(),
+        std::mem::size_of::<RunPolicyOutput>(),
+        std::mem::size_of::<crate::native::RunPolicyLease>(),
+        idle.count_total,
+        unchanged.count_total,
+    );
+}
+
+#[test]
+fn native_policy_lease_layers_over_compat_and_spans_ephemeral_native_machines() {
+    let native = run_policy(Some(false), None);
+    let compatibility = run_policy(Some(true), Some(api::run_policy::RunEnergyMin::Floor(35)));
+    let newest_compatibility =
+        run_policy(Some(true), Some(api::run_policy::RunEnergyMin::Floor(60)));
+    let effective = run_policy(Some(false), Some(api::run_policy::RunEnergyMin::Floor(35)));
+    let newest_effective = run_policy(Some(false), Some(api::run_policy::RunEnergyMin::Floor(60)));
+    let mut slot = SlotScript::new();
+    slot.bind_incarnation(700_110);
+    let (_, requests, _) = install_policy_lease_script(
+        &mut slot,
+        vec![native],
+        crate::native::WaitDeadline::Tick(20),
+        Some(3),
+        None,
+        false,
+    );
+
+    assert_eq!(
+        slot.drain_host_interacts(None).0,
+        None,
+        "host defaults are untouched"
+    );
+    queue_compat_policy(&mut slot, Some(compatibility));
+    assert_eq!(
+        slot.drain_host_interacts(None).0,
+        Some(Some(compatibility)),
+        "compatibility policy still uses the existing route"
+    );
+
+    tick_at(&mut slot, 1);
+    assert_eq!(slot.drain_host_interacts(None).0, Some(Some(effective)));
+    tick_at(&mut slot, 2);
+    assert_eq!(
+        slot.drain_host_interacts(None).0,
+        None,
+        "the same lease remains published while foreground machines are dropped"
+    );
+    assert_eq!(
+        &*requests.lock().unwrap(),
+        &[2, 4],
+        "lease acquisition consumes neither a native request id nor a gameplay event"
+    );
+
+    queue_compat_policy(&mut slot, Some(newest_compatibility));
+    assert_eq!(
+        slot.drain_host_interacts(None).0,
+        Some(Some(newest_effective)),
+        "the newest compat snapshot updates underneath explicit native fields"
+    );
+    tick_at(&mut slot, 3);
+    assert_eq!(
+        slot.drain_host_interacts(None).0,
+        Some(Some(newest_compatibility)),
+        "dropping the StepRun lease promptly restores the newest compat baseline"
+    );
+
+    queue_compat_policy(&mut slot, None);
+    assert_eq!(
+        slot.drain_host_interacts(None).0,
+        Some(None),
+        "clearing compat restores the host's own defaults"
+    );
+}
+
+#[test]
+fn native_policy_session_reset_restores_compat_without_another_native_tick() {
+    let native = run_policy(Some(false), None);
+    let compatibility = run_policy(Some(true), Some(api::run_policy::RunEnergyMin::Floor(55)));
+    let effective = run_policy(Some(false), Some(api::run_policy::RunEnergyMin::Floor(55)));
+    let mut slot = SlotScript::new();
+    slot.bind_incarnation(700_111);
+    install_policy_lease_script(
+        &mut slot,
+        vec![native],
+        crate::native::WaitDeadline::Tick(20),
+        None,
+        None,
+        false,
+    );
+    queue_compat_policy(&mut slot, Some(compatibility));
+    assert_eq!(slot.drain_host_interacts(None).0, Some(Some(compatibility)));
+    tick_at(&mut slot, 1);
+    assert_eq!(slot.drain_host_interacts(None).0, Some(Some(effective)));
+
+    slot.reset_session_work();
+    assert_eq!(
+        slot.drain_host_interacts(None).0,
+        Some(Some(compatibility)),
+        "session revocation restores the baseline in the same drain without polling the script"
+    );
+}
+
+#[test]
+fn native_policy_step_end_stop_and_new_generation_release_without_a_tick() {
+    let native = run_policy(Some(false), None);
+    let compatibility = run_policy(Some(true), Some(api::run_policy::RunEnergyMin::Floor(55)));
+    let effective = run_policy(Some(false), Some(api::run_policy::RunEnergyMin::Floor(55)));
+    let mut completed = SlotScript::new();
+    completed.bind_incarnation(700_112);
+    install_policy_lease_script(
+        &mut completed,
+        vec![native],
+        crate::native::WaitDeadline::Tick(20),
+        None,
+        Some(2),
+        false,
+    );
+    queue_compat_policy(&mut completed, Some(compatibility));
+    assert_eq!(
+        completed.drain_host_interacts(None).0,
+        Some(Some(compatibility))
+    );
+    tick_at(&mut completed, 1);
+    assert_eq!(
+        completed.drain_host_interacts(None).0,
+        Some(Some(effective))
+    );
+    tick_at(&mut completed, 2);
+    assert_eq!(
+        completed.drain_host_interacts(None).0,
+        Some(Some(compatibility)),
+        "completed StepRun destruction releases its lease before the host drain"
+    );
+
+    let mut stopped = SlotScript::new();
+    stopped.bind_incarnation(700_113);
+    install_policy_lease_script(
+        &mut stopped,
+        vec![native],
+        crate::native::WaitDeadline::Tick(20),
+        None,
+        None,
+        false,
+    );
+    queue_compat_policy(&mut stopped, Some(compatibility));
+    assert_eq!(
+        stopped.drain_host_interacts(None).0,
+        Some(Some(compatibility))
+    );
+    tick_at(&mut stopped, 1);
+    assert_eq!(stopped.drain_host_interacts(None).0, Some(Some(effective)));
+    stopped.stop();
+    assert_eq!(
+        stopped.drain_host_interacts(None).0,
+        Some(None),
+        "Stop revokes the lease and prevents the old runtime baseline from leaking"
+    );
+
+    let next_native = run_policy(Some(false), None);
+    install_policy_lease_script(
+        &mut stopped,
+        vec![next_native],
+        crate::native::WaitDeadline::Tick(20),
+        None,
+        None,
+        false,
+    );
+    tick_at(&mut stopped, 2);
+    assert_eq!(
+        stopped.drain_host_interacts(None).0,
+        Some(Some(next_native)),
+        "a new script starts without the previous generation's compatibility fields"
+    );
+}
+
+#[test]
+fn native_policy_deadline_expiry_restores_compatibility_snapshot() {
+    let native = run_policy(Some(false), None);
+    let compatibility = run_policy(Some(true), Some(api::run_policy::RunEnergyMin::Floor(44)));
+    let effective = run_policy(Some(false), Some(api::run_policy::RunEnergyMin::Floor(44)));
+    let mut slot = SlotScript::new();
+    slot.bind_incarnation(700_114);
+    install_policy_lease_script(
+        &mut slot,
+        vec![native],
+        crate::native::WaitDeadline::Tick(2),
+        None,
+        None,
+        false,
+    );
+    queue_compat_policy(&mut slot, Some(compatibility));
+    assert_eq!(slot.drain_host_interacts(None).0, Some(Some(compatibility)));
+    tick_at(&mut slot, 1);
+    assert_eq!(slot.drain_host_interacts(None).0, Some(Some(effective)));
+    tick_at(&mut slot, 2);
+    assert_eq!(
+        slot.drain_host_interacts(None).0,
+        Some(Some(compatibility)),
+        "the host-observed tick expires a stalled native lease"
+    );
+}
+
+#[test]
+fn stale_native_policy_guard_cannot_clear_a_replacement_lease() {
+    let first = run_policy(Some(false), None);
+    let second = run_policy(Some(true), None);
+    let mut slot = SlotScript::new();
+    slot.bind_incarnation(700_115);
+    let (reacquire, _, _) = install_policy_lease_script(
+        &mut slot,
+        vec![first, second],
+        crate::native::WaitDeadline::Tick(20),
+        None,
+        None,
+        false,
+    );
+    tick_at(&mut slot, 1);
+    assert_eq!(slot.drain_host_interacts(None).0, Some(Some(first)));
+    reacquire.store(true, Ordering::Release);
+    tick_at(&mut slot, 2);
+    assert_eq!(
+        slot.drain_host_interacts(None).0,
+        Some(Some(second)),
+        "dropping the superseded guard cannot clear the later lease"
+    );
+}
+
+#[test]
+fn raw_run_policy_emit_stays_refused_and_does_not_shift_request_ids() {
+    let native = run_policy(Some(false), None);
+    let mut slot = SlotScript::new();
+    slot.bind_incarnation(700_116);
+    let (_, requests, raw_refused) = install_policy_lease_script(
+        &mut slot,
+        vec![native],
+        crate::native::WaitDeadline::Tick(20),
+        None,
+        None,
+        true,
+    );
+    tick_at(&mut slot, 1);
+    let (policy, rows, _) = slot.drain_host_interacts(None);
+    assert_eq!(policy, Some(Some(native)));
+    assert!(
+        rows.iter().all(|row| !matches!(
+            &row.req,
+            crate::interact::InteractReq::RunPolicyOverride { .. }
+        )),
+        "the native override is control state, never a raw gameplay row"
+    );
+    assert!(raw_refused.load(Ordering::Acquire));
+    assert_eq!(
+        &*requests.lock().unwrap(),
+        &[2],
+        "a refused raw override spends no request id"
+    );
+}
+
+#[test]
+fn awaiting_dispatch_policy_lease_is_rejected_without_host_or_gameplay_output() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut slot = SlotScript::new();
+    slot.bind_incarnation(700_117);
+    let rejected = Arc::new(AtomicBool::new(false));
+    slot.start_test_script(
+        Box::new(AwaitingPolicyRejectScript {
+            rejected: Arc::clone(&rejected),
+        }),
+        Some(selected()),
+    )
+    .unwrap();
+
+    let (before_policy, before_requests, before_foreground) = slot.drain_host_interacts(None);
+    tick_at(&mut slot, 1);
+    let (after_policy, after_requests, after_foreground) = slot.drain_host_interacts(None);
+
+    assert!(rejected.load(Ordering::Acquire));
+    assert_eq!(after_policy, before_policy);
+    assert_eq!(after_policy, None);
+    assert!(after_requests.is_empty());
+    assert_eq!(after_requests, before_requests);
+    assert_eq!(after_foreground, before_foreground);
 }
 
 #[test]

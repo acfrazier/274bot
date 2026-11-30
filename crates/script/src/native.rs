@@ -71,11 +71,13 @@ pub mod custody;
 pub mod divergence;
 pub mod recovery_hints;
 pub mod request;
+pub(crate) mod run_policy;
 pub mod seat;
 pub mod seat_rows;
 pub mod services;
 pub mod snapshot_source;
 pub use request::NativeRequest;
+pub use run_policy::RunPolicyLease;
 pub use services::{
     LocalStateCapability, PromptPoint, ScriptServices, SeatPromptPort, ServiceAuthority,
     ServiceError,
@@ -262,6 +264,12 @@ pub trait WalkDangerQuery {
         arrival: nav_planner::contract::ArrivalKind,
         existing: Option<&WalkGoals>,
     ) -> Result<Option<WalkGoals>, WalkGoalsError>;
+
+    /// This query as it answers a request that names zones to cross (a stage
+    /// or step `cross`). The host takes the same danger decision as for a
+    /// walk with that request, so no caller reimplements what a declaration
+    /// permits.
+    fn crossing(&self) -> &dyn WalkDangerQuery;
 }
 
 /// Test fixtures with no host danger policy explicitly allow every access tile.
@@ -289,6 +297,10 @@ impl WalkDangerQuery for AllowWalkDanger {
         _existing: Option<&WalkGoals>,
     ) -> Result<Option<WalkGoals>, WalkGoalsError> {
         Ok(None)
+    }
+
+    fn crossing(&self) -> &dyn WalkDangerQuery {
+        self
     }
 }
 
@@ -829,6 +841,7 @@ pub fn with_test_tick<R>(
     let mut retained = RetainedMemory::default();
     let mut budget = ledger::TickBudget::default();
     budget.observe(evidence.tick);
+    let mut run_policy = None;
     let mut actions = NativeActions { _private: () };
     let snapshot = SnapshotView::new(frame.snapshot(), evidence)
         .with_bank_memory(frame.compiled().bank_memory)
@@ -862,6 +875,7 @@ pub fn with_test_tick<R>(
             active_now: clock.0,
             eligible_ticks: evidence.tick,
             wall_now: clock.1,
+            run_policy: &mut run_policy,
             ledger,
             pending_note_progress: None,
             budget: &mut budget,
@@ -960,6 +974,8 @@ pub struct ActionContext<'a> {
     /// ([`ledger::EligibleTicks`]), as of this frame.
     pub(crate) eligible_ticks: u64,
     pub(crate) wall_now: Instant,
+    /// Lazily allocated native and compatibility run-policy ownership.
+    pub(crate) run_policy: &'a mut Option<Box<run_policy::NativeRunPolicyState>>,
     pub(crate) ledger: &'a mut Option<Box<ledger::Ledger>>,
     pub(crate) pending_note_progress: Option<&'a mut Option<RunKey>>,
     pub(crate) budget: &'a mut ledger::TickBudget,

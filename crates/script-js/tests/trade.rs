@@ -47,6 +47,7 @@ fn player<'a>(name: &'a str, distance: i32, actions: &'a [String]) -> SceneEntit
         max_health: 99,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions,
         reachable: true,
         reachable_adj: true,

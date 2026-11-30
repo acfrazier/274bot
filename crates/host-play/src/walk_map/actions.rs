@@ -282,23 +282,87 @@ fn single_line(text: &str) -> Cow<'_, str> {
 }
 impl std::error::Error for ActionError {}
 
-pub(crate) fn route_supply_shortfall_detail(
+/// One thing a route needs that the account lacks, as the navigator names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RouteSupplyNeed<'a> {
+    /// A carried stack of `count` of obj `id`.
+    Carry { id: i32, count: i32 },
+    /// Any one of these objs worn.
+    WearAny { ids: &'a [i32] },
+    /// Any one of these objs carried or worn (a tool the content accepts in
+    /// the inventory or in the hand).
+    CarryOrWearAny { ids: &'a [i32] },
+}
+
+impl<'a> From<&'a nav_planner::router::MissingReq> for RouteSupplyNeed<'a> {
+    fn from(requirement: &'a nav_planner::router::MissingReq) -> Self {
+        match requirement {
+            nav_planner::router::MissingReq::Carry { id, count } => Self::Carry {
+                id: *id,
+                count: *count,
+            },
+            nav_planner::router::MissingReq::WearAny { ids } => Self::WearAny { ids },
+            nav_planner::router::MissingReq::CarryOrWearAny { ids } => Self::CarryOrWearAny { ids },
+        }
+    }
+}
+
+impl<'a> From<nav_planner::router::MissingReqView<'a>> for RouteSupplyNeed<'a> {
+    fn from(requirement: nav_planner::router::MissingReqView<'a>) -> Self {
+        match requirement {
+            nav_planner::router::MissingReqView::Carry { id, count } => Self::Carry { id, count },
+            nav_planner::router::MissingReqView::WearAny { ids } => Self::WearAny { ids },
+        }
+    }
+}
+
+/// The refusal text for what a route still needs, one clause per shortfall:
+/// a carried stack that is short, or an any-of worn requirement with none of
+/// its alternatives worn. `None` when the state already holds everything.
+pub(crate) fn route_supply_shortfall_detail<'a>(
     world: &NavWorld,
     state: &WorldState,
-    requirements: impl IntoIterator<Item = (i32, i32)>,
+    requirements: impl IntoIterator<Item = RouteSupplyNeed<'a>>,
 ) -> Option<String> {
+    let name = |id: i32| {
+        world
+            .transport_item_name(id)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("item #{id}"))
+    };
     let shortfalls: Vec<_> = requirements
         .into_iter()
-        .filter_map(|(id, count)| {
-            let carried = state.inv.get(&id).copied().unwrap_or(0);
-            let short = count.saturating_sub(carried);
-            (short > 0).then(|| {
-                let name = world
-                    .transport_item_name(id)
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| format!("item #{id}"));
-                format!("{short} more {name} (need {count}, carrying {carried})")
-            })
+        .filter_map(|need| match need {
+            RouteSupplyNeed::Carry { id, count } => {
+                let carried = state.inv.get(&id).copied().unwrap_or(0);
+                let short = count.saturating_sub(carried);
+                (short > 0).then(|| {
+                    format!(
+                        "{short} more {} (need {count}, carrying {carried})",
+                        name(id)
+                    )
+                })
+            }
+            RouteSupplyNeed::WearAny { ids } => {
+                let none_worn = !ids.is_empty() && !ids.iter().any(|id| state.worn.contains(id));
+                none_worn.then(|| {
+                    let names: Vec<_> = ids.iter().map(|&id| name(id)).collect();
+                    format!("wear one of {} (none is worn)", names.join(", "))
+                })
+            }
+            RouteSupplyNeed::CarryOrWearAny { ids } => {
+                let none_held = !ids.is_empty()
+                    && !ids.iter().any(|id| {
+                        state.worn.contains(id) || state.inv.get(id).copied().unwrap_or(0) > 0
+                    });
+                none_held.then(|| {
+                    let names: Vec<_> = ids.iter().map(|&id| name(id)).collect();
+                    format!(
+                        "carry or wear one of {} (none is carried or worn)",
+                        names.join(", ")
+                    )
+                })
+            }
         })
         .collect();
     (!shortfalls.is_empty()).then(|| shortfalls.join("; "))
@@ -1269,14 +1333,8 @@ impl MapCommand {
                 self.options,
                 state,
             ) {
-                let shortfalls = route_supply_shortfall_detail(
-                    world,
-                    state,
-                    missing.into_iter().filter_map(|req| match req {
-                        nav_planner::router::MissingReq::Carry { id, count } => Some((id, count)),
-                        nav_planner::router::MissingReq::WearAny { .. } => None,
-                    }),
-                );
+                let shortfalls =
+                    route_supply_shortfall_detail(world, state, missing.iter().map(Into::into));
                 if let Some(detail) = shortfalls {
                     return Err(ActionError::InsufficientItems { detail });
                 }

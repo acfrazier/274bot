@@ -664,6 +664,7 @@ pub struct SceneEntityFp {
     pub max_health: i32,
     pub in_combat: bool,
     pub animating: bool,
+    pub animation: i32,
     pub actions: Vec<String>,
     pub reachable: bool,
     pub reachable_adj: bool,
@@ -1247,6 +1248,7 @@ impl SnapshotFingerprint {
                 max_health: e.max_health,
                 in_combat: e.in_combat,
                 animating: e.animating,
+                animation: e.animation,
                 actions: e.actions.iter().map(|a| a.to_string()).collect(),
                 reachable: e.reachable,
                 reachable_adj: e.reachable_adj,
@@ -4462,6 +4464,7 @@ fn scene_entity_off<'b>(
     table.add_max_health(e.max_health);
     table.add_in_combat(e.in_combat);
     table.add_animating(e.animating);
+    table.add_animation(e.animation);
     table.add_actions(actions_off);
     table.add_reachable(e.reachable);
     table.add_reachable_adj(e.reachable_adj);
@@ -8020,6 +8023,7 @@ pub(crate) mod tests {
             max_health: 3,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions: &actions,
             reachable: false,
             reachable_adj: false,
@@ -8082,6 +8086,7 @@ pub(crate) mod tests {
             max_health: 5,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions: &actions,
             reachable: false,
             reachable_adj: false,
@@ -8163,6 +8168,7 @@ pub(crate) mod tests {
             max_health: 1,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions: &actions,
             reachable: false,
             reachable_adj: false,
@@ -8200,6 +8206,7 @@ pub(crate) mod tests {
             max_health: -1,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions: &actions,
             reachable: false,
             reachable_adj: false,
@@ -8238,6 +8245,7 @@ pub(crate) mod tests {
             max_health: 5,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions: &actions,
             reachable: false,
             reachable_adj: false,
@@ -8592,6 +8600,7 @@ pub(crate) mod tests {
             max_health: 5,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions: &actions,
             reachable: false,
             reachable_adj: false,

@@ -892,6 +892,21 @@ deadline. The `retaliate` fact takes the same args and remains unknown when the
 varp is absent or invalid. Paths author explicit off/on steps when needed;
 the family does not restore a prior state automatically.
 
+### Bounded herding and direction seeking
+
+`herd` selects a content NPC and operation, a named `goal` area, and an authored
+`anchor`. Its `radius`, `max_ticks`, and `max_prods` bound target selection and
+work. It pins one observed NPC, stages a legal cardinal push stand, and holds
+running off while it owns the action. Movement, overhead text, and authored
+settlement remain separate observations; a dispatched Prod alone is not arrival.
+The `npc_in_area` predicate reads the selected NPC's network position in a named
+area. An advancing herd step still polls its authored goal before another push.
+
+`seek` uses a held item's content-defined directional hints to locate its
+declared NPC. It follows only extracted messages and spawn regions, uses live
+collision to select reachable stands, and retains bounded retry and lifetime
+limits. Neither family establishes completion of an entire quest by itself.
+
 ### Quester magic combat arguments
 
 The combat family accepts `tactic.style: "mage"`. Root `spells: null` (or

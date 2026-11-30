@@ -59,6 +59,12 @@ const PARK_PAGE_LIMIT: u8 = 24;
 /// the runner's own cap, not a content timer: a step that declares
 /// `max_attempts` uses that count.
 const UNBUDGETED_STEP_FAILURES: u8 = 5;
+/// Interruptions of one dialogue step by a real attack that the Quester
+/// absorbs before the step fails, when the step declares no `max_attempts`.
+/// A step without a budget already parks after 5 failures in a row
+/// (`record_step_failure`, `record_step_begin_failure`); an interrupted
+/// conversation uses the same count. The Nth interruption fails the step.
+const DIALOGUE_COMBAT_ATTEMPTS: u8 = 5;
 
 /// A selected step's position, independent of its live machine handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +72,34 @@ struct StepSlot {
     in_prelude: bool,
     seq_index: usize,
     step_index: usize,
+}
+
+/// The step that a real attack last interrupted mid-conversation and how often.
+/// Packed small: the Quester is a per-bot struct. A Path holds far fewer than
+/// 65536 sequences or steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct InterruptedStep {
+    in_prelude: bool,
+    count: u8,
+    seq_index: u16,
+    step_index: u16,
+}
+
+impl InterruptedStep {
+    fn new(slot: StepSlot, count: u8) -> Self {
+        Self {
+            in_prelude: slot.in_prelude,
+            count,
+            seq_index: u16::try_from(slot.seq_index).unwrap_or(u16::MAX),
+            step_index: u16::try_from(slot.step_index).unwrap_or(u16::MAX),
+        }
+    }
+
+    fn is(self, slot: StepSlot) -> bool {
+        self.in_prelude == slot.in_prelude
+            && usize::from(self.seq_index) == slot.seq_index
+            && usize::from(self.step_index) == slot.step_index
+    }
 }
 
 /// Survival owns this damage until selection names a different step.
@@ -596,6 +630,9 @@ pub struct Quester {
     /// `(in_prelude, sequence, step)`. Its next begin continues that page
     /// from the current tile; every begin takes the value.
     open_page_retry: Option<(bool, usize, usize)>,
+    /// The step that a real attack last interrupted mid-conversation, with
+    /// its interruption count. A retry begins the step again after the fight.
+    combat_interrupts: Option<InterruptedStep>,
     journal_quiet_since: Option<NonZeroU32>,
     empty_reads: u8,
     park_reason: &'static str,
@@ -952,6 +989,7 @@ impl Quester {
             journal_attempts: 0,
             journal_retry_pending: false,
             open_page_retry: None,
+            combat_interrupts: None,
             journal_quiet_since: None,
             empty_reads: 0,
             park_reason: "no progress",
@@ -2871,6 +2909,7 @@ impl Quester {
         self.gang_reader.cancel();
         self.advances = false;
         self.attempts = 0;
+        self.combat_interrupts = None;
         self.step_attempts = 0;
         self.attempt_step = None;
         self.relocations = 0;
@@ -3494,11 +3533,12 @@ impl Quester {
                 return self.wait_for_read(tick, "quest colour unavailable or unknown stage");
             }
             if colour == QuestListStatus::InProgress && !self.path.progress.rules.is_empty() {
-                // A random-event owner can still be closing its Main window when
-                // the step requests progress. Do not begin or close over it.
+                // Only roots declared by this compiled Path may be closed before its journal read.
+                let modal_close = &self.path.modal_close;
                 if tick.cx.snapshot().main_modal().is_some_and(|modal| {
-                    modal.value.root != ROOT_289
-                        && (modal.value.root != -1 || !modal.value.texts.is_empty())
+                    let foreign = modal.value.root != ROOT_289
+                        && (modal.value.root != -1 || !modal.value.texts.is_empty());
+                    foreign && !modal_close.allows(modal.value.root)
                 }) {
                     return self
                         .wait_for_journal_read(tick, "journal blocked by an occupied modal");
@@ -3536,6 +3576,7 @@ impl Quester {
                 let args = JournalRequest {
                     quest: self.path.id.clone(),
                     facts: Arc::clone(&self.quests),
+                    modal_close: self.path.modal_close.clone(),
                 };
                 match tick.actions.begin::<JournalMachine>(args, &mut tick.cx) {
                     Ok(handle) => {
@@ -4057,8 +4098,47 @@ impl Quester {
         };
         signal.evaluate(&pred) == Truth::True
     }
+    fn current_slot(&self) -> Option<StepSlot> {
+        self.current_step().map(|_| StepSlot {
+            in_prelude: self.in_prelude,
+            seq_index: self.seq_index,
+            step_index: self.step_index,
+        })
+    }
+
+    /// Counts a real attack that interrupted the current step's conversation
+    /// and tells whether the step may run again. The step's own `max_attempts`
+    /// bounds the count; a step without one uses `DIALOGUE_COMBAT_ATTEMPTS`.
+    /// The Nth interruption is the last: the step then fails with the detail.
+    /// The count survives the fight steps between two tries and ends when this
+    /// step settles.
+    fn absorb_combat_interrupt(&mut self) -> bool {
+        let Some(slot) = self.current_slot() else {
+            return false;
+        };
+        let bound = self
+            .current_step()
+            .and_then(|step| step.attempt_budget.as_ref())
+            .map_or(DIALOGUE_COMBAT_ATTEMPTS, |budget| {
+                u8::try_from(budget.max_attempts).unwrap_or(u8::MAX)
+            });
+        let count = match self.combat_interrupts {
+            Some(held) if held.is(slot) => held.count.saturating_add(1),
+            _ => 1,
+        };
+        self.combat_interrupts = Some(InterruptedStep::new(slot, count));
+        let message = format!("dialogue interrupted by combat (attempt {count} of {bound})");
+        self.set_last_error(QuesterFailureKind::Other, Arc::from(message));
+        count < bound
+    }
 
     fn record_step_success(&mut self) {
+        if self
+            .combat_interrupts
+            .is_some_and(|held| self.current_slot().is_some_and(|slot| held.is(slot)))
+        {
+            self.combat_interrupts = None;
+        }
         if let Some(budget) = self.current_attempt_budget() {
             self.record_budgeted_attempt(&budget, true);
         }
@@ -4939,6 +5019,54 @@ impl Quester {
         error: ActionError,
     ) -> Option<ScriptFlow> {
         match error {
+            ActionError::CombatInterrupted if self.absorb_combat_interrupt() => {
+                // A real attack ended the conversation. The step is not
+                // terminal: drop it and select again. The fight is the Path's
+                // own combat step (`in_combat` selects it), as after an
+                // `expect_combat` handoff; the step is still unsettled, so
+                // selection begins it again and its approach walks back.
+                let root_step = if self.in_prelude {
+                    self.path.prelude.get(self.step_index)
+                } else {
+                    self.path
+                        .sequences
+                        .get(self.seq_index)
+                        .and_then(|sequence| sequence.steps.get(self.step_index))
+                };
+                if let Some(step) = root_step {
+                    let stage = self
+                        .stage
+                        .as_ref()
+                        .map_or("unknown", |stage| stage.0.as_ref());
+                    trace_root_event(
+                        &mut self.trace,
+                        tick.output,
+                        api::hostlog::Level::Warn,
+                        self.path.id.0.as_ref(),
+                        stage,
+                        step,
+                        format_args!(
+                            "interrupted, retrying: {}",
+                            self.last_error.as_deref().unwrap_or("")
+                        ),
+                    );
+                    api::host_log!(
+                        api::hostlog::Category::ScriptTrace,
+                        api::hostlog::Level::Info,
+                        "quester {}: stage {stage} step {} ({}) interrupted by combat; selecting again: {}",
+                        self.path.id.0,
+                        step.id.0,
+                        step.kind,
+                        self.last_error.as_deref().unwrap_or("")
+                    );
+                }
+                self.capture_prayer_cleanup();
+                self.step = None;
+                self.last_outcome = None;
+                self.prayer_cleanup_pending = !self.prayer_cleanup_owned.is_empty();
+                self.on_step_boundary(tick);
+                None
+            }
             error @ (ActionError::Blocked(_)
             | ActionError::CombatInterrupted
             | ActionError::NeedsEvidence(_)
@@ -4973,7 +5101,11 @@ impl Quester {
                         self.record_budgeted_attempt(budget, false);
                     }
                 }
-                self.record_failure(error);
+                // The interrupted conversation's last detail already names the
+                // attempt count (`absorb_combat_interrupt`).
+                if !matches!(error, ActionError::CombatInterrupted) {
+                    self.record_failure(error);
+                }
                 self.step = None;
                 self.last_outcome = None;
                 self.prayer_cleanup_pending = !self.prayer_cleanup_owned.is_empty();
@@ -12638,7 +12770,8 @@ mod tests {
     }
 
     #[test]
-    fn combat_interrupted_talk_parks_without_advancing_or_reading() {
+    fn combat_interrupted_talk_parks_at_its_last_attempt_without_advancing_or_reading() {
+        const LAST_ATTEMPT: &str = "dialogue interrupted by combat (attempt 5 of 5)";
         if !api::test_support::game_data_available() {
             return;
         }
@@ -12698,6 +12831,11 @@ mod tests {
             });
         }
         let cursor = (script.seq_index, script.step_index);
+        // The earlier interruptions were retried (see
+        // `combat_interrupt_retry_tests`); this one is the last.
+        script.combat_interrupts = script
+            .current_slot()
+            .map(|slot| InterruptedStep::new(slot, DIALOGUE_COMBAT_ATTEMPTS - 1));
         let progress_evidence = script.progress.as_ref().unwrap().evidence;
         snapshot.seed_chat_modal(-1, vec![]);
         seed_dialogue_combat(&mut snapshot, true);
@@ -12711,7 +12849,7 @@ mod tests {
                 assert!(matches!(
                     script.tick(t).unwrap(),
                     ScriptFlow::Blocked(failure)
-                        if failure.message.as_ref() == "dialogue interrupted by combat"
+                        if failure.message.as_ref() == LAST_ATTEMPT
                 ));
             });
         }
@@ -12726,14 +12864,14 @@ mod tests {
         assert_eq!(status.phase, NativePhase::Blocked);
         assert_eq!(
             status.failure.as_ref().unwrap().message.as_ref(),
-            "dialogue interrupted by combat"
+            LAST_ATTEMPT
         );
         script.interrupt(Interrupt::Resume);
         with_tick_output(&snapshot, &mut ledger, 10, &mut output, |t| {
             assert!(matches!(
                 script.tick(t).unwrap(),
                 ScriptFlow::Blocked(failure)
-                    if failure.message.as_ref() == "dialogue interrupted by combat"
+                    if failure.message.as_ref() == LAST_ATTEMPT
             ));
         });
         script.interrupt(Interrupt::SessionReady);
@@ -12741,7 +12879,7 @@ mod tests {
             assert!(matches!(
                 script.tick(t).unwrap(),
                 ScriptFlow::Blocked(failure)
-                    if failure.message.as_ref() == "dialogue interrupted by combat"
+                    if failure.message.as_ref() == LAST_ATTEMPT
             ));
         });
     }
@@ -13854,3 +13992,7 @@ mod poison_stop_tests;
 #[cfg(test)]
 #[path = "step_space_runner_tests.rs"]
 mod step_space_tests;
+
+#[cfg(test)]
+#[path = "combat_interrupt_retry_runner_tests.rs"]
+mod combat_interrupt_retry_tests;

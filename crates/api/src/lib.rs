@@ -13,6 +13,7 @@ pub mod clue_facts;
 pub mod clue_logic;
 pub mod clue_pack;
 pub mod clue_puzzle;
+pub mod combination_lock;
 pub mod condition;
 pub mod content;
 pub mod cook_locations;

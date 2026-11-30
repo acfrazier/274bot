@@ -109,6 +109,7 @@ fn player_row<'a>(
         max_health: 10,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions,
         reachable: true,
         reachable_adj: true,

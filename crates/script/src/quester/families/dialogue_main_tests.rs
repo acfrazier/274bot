@@ -514,6 +514,7 @@ fn journal_read_begins_after_chapter_page_closes() {
     let request = JournalRequest {
         quest: FactKey::new("mm"),
         facts: Arc::new(QuestCatalog::from_identity(data.quest_identity()).unwrap()),
+        modal_close: crate::interact::ModalCloseCapability::none(),
     };
     let journal = with_tick(&snapshot, &mut ledger, settle_tick + 1, |tick| {
         tick.actions
@@ -1707,8 +1708,25 @@ fn attack_interrupts(
     marks: &[super::tests::DialogueAttackMark],
     close: ChatClose,
 ) -> bool {
+    attack_interrupts_with(baseline, marks, close, -1, 1, true)
+}
+
+/// `attack_interrupts` with the NPC that targets the player playing animation
+/// `attacker_animation` (-1: it only faces the player) `attacker_distance`
+/// tiles from it. `fight_at_start` tells whether the health-bar window was
+/// already raised when the dialogue began; when it was not, the window rises
+/// with the marks at the close.
+fn attack_interrupts_with(
+    baseline: &[super::tests::DialogueAttackMark],
+    marks: &[super::tests::DialogueAttackMark],
+    close: ChatClose,
+    attacker_animation: i32,
+    attacker_distance: i32,
+    fight_at_start: bool,
+) -> bool {
     use super::tests::{
-        seed_dialogue_attack_mark, seed_dialogue_attacker, seed_dialogue_combat, seed_dialogue_hit,
+        seed_dialogue_attack_mark, seed_dialogue_attacker_playing, seed_dialogue_combat,
+        seed_dialogue_hit,
     };
 
     let mut snapshot = snapshot();
@@ -1716,8 +1734,13 @@ fn attack_interrupts(
         snapshot.seed_chat_modal(100, vec!["I will not let you pass.".into()]);
         snapshot.seed_chat_options(vec![], 101);
     }
-    seed_dialogue_combat(&mut snapshot, true);
-    seed_dialogue_attacker(&mut snapshot, api::snapshot::ActorKind::Npc);
+    seed_dialogue_combat(&mut snapshot, fight_at_start);
+    seed_dialogue_attacker_playing(
+        &mut snapshot,
+        api::snapshot::ActorKind::Npc,
+        attacker_animation,
+        attacker_distance,
+    );
     seed_dialogue_hit(&mut snapshot, 1, 900);
     for mark in baseline {
         seed_dialogue_attack_mark(&mut snapshot, *mark);
@@ -1745,6 +1768,14 @@ fn attack_interrupts(
     }
     for mark in marks {
         seed_dialogue_attack_mark(&mut snapshot, *mark);
+    }
+    if !fight_at_start {
+        let mut player = snapshot
+            .local_player()
+            .expect("a seeded local player")
+            .clone();
+        player.player.actor.in_combat = true;
+        snapshot.seed_local_player(player);
     }
     let result = with_tick(&snapshot, &mut ledger, tick_number, |tick| {
         tick.actions.poll(&handle, &mut tick.cx)
@@ -1869,35 +1900,437 @@ fn a_breath_from_range_interrupts_on_its_projectile_alone() {
 }
 
 #[test]
-fn poison_interrupts_with_only_its_hitmark() {
+fn a_hitmark_alone_is_no_attacker_while_nothing_animates_or_stands_beside() {
     if !api::test_support::game_data_available() {
         return;
     }
     use super::tests::DialogueAttackMark::Hit;
 
-    // `poison_damage` (`poison.rs2:32-40`) runs `if_close` and then sends a
-    // poison hitmark and nothing else.
-    assert_attack_interrupts(
-        "poison",
-        &[Hit {
-            kind: 2,
-            stamp: 1100,
-        }],
+    // A script's own damage closes the chat and sends a hitmark and no
+    // animation: `damage_self` (`damage.rs2:1-12`) is `if_close` and
+    // `damage`. The desert heat (`desert_heat.rs2:118`), a failed search
+    // (`quest_zombiequeen.rs2:850-853`) and a guard's cuff
+    // (`camp_guard.rs2:110-112`) all use it. Poison is `if_close` and a
+    // poison hitmark (`poison.rs2:32-40`). A 0 hit (kind 0) is the same.
+    // The NPC that targets the player only faces it from 3 tiles (a hunter
+    // on its way, or a bystander) and plays nothing, and no fight was going
+    // on when the dialogue began, so none of these is an attacker.
+    for kind in [0, 1, 2] {
+        for close in [ChatClose::BeforeTheFirstPage, ChatClose::AfterAPage] {
+            assert!(
+                !attack_interrupts_with(&[], &[Hit { kind, stamp: 1100 }], close, -1, 3, false),
+                "a hit of kind {kind} with no actor beside or animating is no attack at {close:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_hitmark_beside_an_npc_that_plays_nothing_interrupts() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    use super::tests::DialogueAttackMark::Hit;
+
+    // Two attacks leave a hit, an NPC that faces the player from the next
+    // tile and nothing else. A swing whose defend animation the player
+    // discards (`Player.ts:1922-1932`) and whose own animation is `null`
+    // (`misc_people.rs2:138-152`); and the shadow spider, whose attack calls
+    // `~npc_meleeattack` only (`shadow_spider.rs2:1-20`), with no animation
+    // on either side. Melee acts from operable distance (`Npc.ts:944`).
+    for kind in [0, 1] {
+        for close in [ChatClose::BeforeTheFirstPage, ChatClose::AfterAPage] {
+            assert!(
+                attack_interrupts_with(&[], &[Hit { kind, stamp: 1100 }], close, -1, 1, false),
+                "a hit of kind {kind} beside a facing NPC must interrupt {close:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_conversation_partner_beside_the_player_is_no_attacker() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    use super::tests::{seed_dialogue_attacker_playing, seed_dialogue_combat};
+
+    // The talk partner faces the player and stands beside it, and a guard's
+    // cuff (`camp_guard.rs2:110-112`) is the partner's own script damage. The
+    // content puts the partner into `playerfaceclose` (`chat.rs2:330`), so the
+    // dialogue names it (NPC 42 here) and the rule skips it, unless it plays
+    // an animation. An NPC that is not the partner is an attacker.
+    let mut snapshot = snapshot();
+    seed_dialogue_combat(&mut snapshot, true);
+    seed_dialogue_attacker_playing(&mut snapshot, api::snapshot::ActorKind::Npc, -1, 1);
+    let mut ledger = None;
+    with_tick(&snapshot, &mut ledger, 1, |tick| {
+        assert!(super::dialogue::attacker_visible(&tick.cx, -1));
+        assert!(!super::dialogue::attacker_visible(&tick.cx, 42));
+        assert!(super::dialogue::attacker_visible(&tick.cx, 7));
+    });
+    seed_dialogue_attacker_playing(&mut snapshot, api::snapshot::ActorKind::Npc, 390, 1);
+    with_tick(&snapshot, &mut ledger, 2, |tick| {
+        assert!(
+            super::dialogue::attacker_visible(&tick.cx, 42),
+            "a partner that animates attacks"
+        );
+    });
+}
+
+/// A dialogue that begins with the health-bar window raised (`at_start`:
+/// `Some(animation)` is the animation of the NPC that faces the player from 4
+/// tiles, `None` is no window), optionally shows an attacking NPC at its
+/// second tick (`sighting`: it animates 390 while the window is raised, and
+/// the page stays open), and at its third tick closes the chat with a hit and
+/// an NPC that faces the player from 4 tiles and plays nothing. Report
+/// whether that close interrupts.
+fn hit_after_an_earlier_fight_interrupts(at_start: Option<i32>, sighting: bool) -> bool {
+    use super::tests::{seed_dialogue_attacker_playing, seed_dialogue_combat, seed_dialogue_hit};
+
+    let mut snapshot = snapshot();
+    snapshot.seed_chat_modal(100, vec!["I will not let you pass.".into()]);
+    snapshot.seed_chat_options(vec![], 101);
+    seed_dialogue_combat(&mut snapshot, at_start.is_some());
+    seed_dialogue_attacker_playing(
+        &mut snapshot,
+        api::snapshot::ActorKind::Npc,
+        at_start.unwrap_or(-1),
+        4,
     );
-    assert_attack_interrupts(
-        "block",
-        &[Hit {
-            kind: 0,
-            stamp: 1100,
-        }],
+    seed_dialogue_hit(&mut snapshot, 1, 900);
+    let mut ledger = None;
+    let handle = with_tick(&snapshot, &mut ledger, 1, |tick| {
+        tick.actions
+            .begin::<Dialogue>(continuation_args(), &mut tick.cx)
+            .unwrap()
+    });
+    if sighting {
+        let mut player = snapshot.local_player().expect("a local player").clone();
+        player.player.actor.in_combat = true;
+        snapshot.seed_local_player(player);
+        seed_dialogue_attacker_playing(&mut snapshot, api::snapshot::ActorKind::Npc, 390, 4);
+    }
+    assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+        tick.actions.poll(&handle, &mut tick.cx)
+    })
+    .is_pending());
+    complete_last_interaction(&mut ledger, 2, true);
+    snapshot.seed_chat_modal(-1, vec![]);
+    snapshot.seed_chat_options(vec![], -1);
+    let mut player = snapshot.local_player().expect("a local player").clone();
+    player.player.actor.in_combat = true;
+    snapshot.seed_local_player(player);
+    seed_dialogue_attacker_playing(&mut snapshot, api::snapshot::ActorKind::Npc, -1, 4);
+    seed_dialogue_hit(&mut snapshot, 1, 1100);
+    match with_tick(&snapshot, &mut ledger, 3, |tick| {
+        tick.actions.poll(&handle, &mut tick.cx)
+    }) {
+        Poll::Ready(Err(ActionError::CombatInterrupted)) => true,
+        Poll::Pending => false,
+        other => panic!("unexpected result {other:?}"),
+    }
+}
+
+#[test]
+fn a_hitmark_in_a_fight_that_was_going_on_interrupts() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+
+    // A player who hits back plays its own attack animation, and a running
+    // animation discards the defend animation of the next hit
+    // (`Player.ts:1922-1932`). The attacker's animation can also be over when
+    // the poll sees the close. In a fight that was going on when the dialogue
+    // began (the window was raised and the NPC attacked: here its animation
+    // 390), a hit is all the evidence there is, and it interrupts (live
+    // gap-talk-combat-interrupt run gt6: the guard took the bot from 38 to
+    // 22 hitpoints while a hit-only close was not counted).
+    assert!(hit_after_an_earlier_fight_interrupts(Some(390), false));
+}
+
+#[test]
+fn a_window_left_raised_by_a_dead_monster_is_no_fight() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+
+    // Live run ha3 (gap-talk-combat-interrupt, zombiequeen
+    // `get-crumpled-scroll`): the conversation begins 6 s after a kill, so the
+    // health-bar window is still raised, and a skeleton that faces the player
+    // from 11 tiles plays nothing. The cave's own damage closes the chat
+    // (`quest_zombiequeen.rs2:530-556`): with nothing attacking in view at the
+    // start, that is no fight and the hit is no attack.
+    assert!(!hit_after_an_earlier_fight_interrupts(Some(-1), false));
+}
+
+#[test]
+fn a_fight_that_the_dialogue_saw_keeps_counting_hits() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+
+    // The fight began after the dialogue did, so `fight_going` was false at
+    // the start. An earlier poll saw an attacking NPC while the window was
+    // raised: the next hit, with the attacker's animation over, is an attack.
+    // The same close with no earlier sighting is a script effect.
+    assert!(hit_after_an_earlier_fight_interrupts(None, true));
+    assert!(!hit_after_an_earlier_fight_interrupts(None, false));
+}
+
+#[test]
+fn a_hitmark_with_an_animating_attacker_interrupts() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    use super::tests::DialogueAttackMark::Hit;
+
+    // The Rowdy Guard that attacked the Tourist Trap guide at the slave plays
+    // `human_sword_slash` (seq 390, `desertrescue.npc:364-400`) in the cycle
+    // of its hit. When the player's own defend animation is discarded
+    // (`Player.ts:1922-1932`), the hit and the attacker's animation are all
+    // that is left, and they still interrupt. Close-range dragon breath is
+    // the same with no player mark at all (`elvarg.rs2:68-81`); the NPC is
+    // 4 tiles away here, so only its animation says that it attacks.
+    for kind in [0, 1] {
+        for close in [ChatClose::BeforeTheFirstPage, ChatClose::AfterAPage] {
+            assert!(
+                attack_interrupts_with(&[], &[Hit { kind, stamp: 1100 }], close, 390, 4, false),
+                "a hit of kind {kind} with an animating attacker must interrupt {close:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_zero_hit_with_the_defend_animation_interrupts() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    use super::tests::DialogueAttackMark::{Animation, Hit};
+
+    // The live receipt of the Rowdy Guard at 3296,3027 (gap-talk-combat-
+    // interrupt, tick 364): a 0 hit (kind 0), the player's defend animation
+    // (seq 424, `human_unarmedblock`) and the guard's slash (seq 390).
+    for close in [ChatClose::BeforeTheFirstPage, ChatClose::AfterAPage] {
+        assert!(
+            attack_interrupts_with(
+                &[],
+                &[
+                    Animation { serial: 49 },
+                    Hit {
+                        kind: 0,
+                        stamp: 1100,
+                    },
+                ],
+                close,
+                390,
+                1,
+                false,
+            ),
+            "the guard's miss must interrupt {close:?}"
+        );
+    }
+}
+
+#[test]
+fn a_script_animation_with_a_far_facing_npc_is_no_attack() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    use super::tests::DialogueAttackMark::Animation;
+
+    // Live run ha1 (gap-talk-combat-interrupt, zombiequeen `leave-cavern`):
+    // the answer closes the chat and the script plays its own animation on the
+    // player (`quest_zombiequeen.rs2:1002-1035`) while a zombie that faces the
+    // player stands 7 tiles away and plays nothing, with the health-bar window
+    // raised by an earlier kill. An animation on the player is an attack only
+    // with an attacking actor in view.
+    for close in [ChatClose::BeforeTheFirstPage, ChatClose::AfterAPage] {
+        assert!(
+            !attack_interrupts_with(&[], &[Animation { serial: 9 }], close, -1, 7, false),
+            "a script's own animation, far zombie, {close:?}"
+        );
+        assert!(
+            attack_interrupts_with(&[], &[Animation { serial: 9 }], close, 260, 7, false),
+            "the same animation with the zombie attacking (animation 260), {close:?}"
+        );
+        assert!(
+            attack_interrupts_with(&[], &[Animation { serial: 9 }], close, -1, 1, false),
+            "the same animation with the zombie beside the player, {close:?}"
+        );
+    }
+}
+
+#[test]
+fn a_stale_local_target_is_no_attacker_evidence() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    use super::tests::{seed_dialogue_attack_mark, DialogueAttackMark::Projectile};
+
+    // Live run gu2 (gap-talk-combat-interrupt, zombiequeen `return-upper-
+    // cavern`): the answer closes the chat and the scene is rebuilt with no
+    // NPC in it, while the health-bar window is still raised by an earlier
+    // fight and the local face entity still names the NPC that died there.
+    // Nothing in the scene attacks, so the face entity is no attacker
+    // evidence (a projectile mark would otherwise count by itself).
+    let mut snapshot = snapshot();
+    snapshot.seed_chat_modal(100, vec!["You climb up.".into()]);
+    snapshot.seed_chat_options(vec![], 101);
+    super::tests::seed_dialogue_combat(&mut snapshot, true);
+    let mut player = snapshot.local_player().expect("a local player").clone();
+    player.player.actor.target = Some(api::snapshot::ActorTargetView {
+        kind: api::snapshot::ActorKind::Npc,
+        index: 1305,
+    });
+    snapshot.seed_local_player(player);
+    snapshot.seed_npcs(Vec::new());
+    super::tests::seed_dialogue_hit(&mut snapshot, 1, 900);
+    let mut ledger = None;
+    let handle = with_tick(&snapshot, &mut ledger, 1, |tick| {
+        tick.actions
+            .begin::<Dialogue>(continuation_args(), &mut tick.cx)
+            .unwrap()
+    });
+    assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+        tick.actions.poll(&handle, &mut tick.cx)
+    })
+    .is_pending());
+    complete_last_interaction(&mut ledger, 2, true);
+    snapshot.seed_chat_modal(-1, vec![]);
+    snapshot.seed_chat_options(vec![], -1);
+    seed_dialogue_attack_mark(&mut snapshot, Projectile { start: 1040 });
+    assert!(
+        with_tick(&snapshot, &mut ledger, 3, |tick| {
+            tick.actions.poll(&handle, &mut tick.cx)
+        })
+        .is_pending(),
+        "a target that is gone from the scene is no attacker"
     );
-    assert_attack_interrupts(
-        "damage",
-        &[Hit {
-            kind: 1,
-            stamp: 1100,
-        }],
+    // The same close with that NPC still in the scene, not facing the
+    // player, is an attack: the face entity then names an actor that is there.
+    super::tests::seed_dialogue_attacker_playing(
+        &mut snapshot,
+        api::snapshot::ActorKind::Npc,
+        -1,
+        4,
     );
+    let mut npcs = snapshot.npcs().to_vec();
+    npcs[0].index = 1305;
+    npcs[0].target = None;
+    snapshot.seed_npcs(npcs);
+    seed_dialogue_attack_mark(&mut snapshot, Projectile { start: 1050 });
+    assert!(matches!(
+        with_tick(&snapshot, &mut ledger, 4, |tick| {
+            tick.actions.poll(&handle, &mut tick.cx)
+        }),
+        Poll::Ready(Err(ActionError::CombatInterrupted))
+    ));
+}
+
+#[test]
+fn the_talk_partner_that_hurts_the_player_is_no_attacker_but_another_npc_is() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    use super::tests::{seed_dialogue_combat, seed_dialogue_hit};
+
+    // A guard's cuff (`camp_guard.rs2:110-112`) is the talk partner's own
+    // `damage_self`: the partner faces the player from the next tile and
+    // plays nothing. The dialogue talks to NPC 7, so the close is the
+    // content's own. The same close with a second NPC beside the player that
+    // faces it (a guard that swings with no animation) is an attack.
+    for second_npc in [false, true] {
+        let mut snapshot = snapshot();
+        seed_dialogue_combat(&mut snapshot, false);
+        let local = api::snapshot::ActorTargetView {
+            kind: api::snapshot::ActorKind::Player,
+            index: 0,
+        };
+        let tile = api::WorldTile {
+            x: 3254,
+            z: 3401,
+            level: 0,
+        };
+        let mut partner = dialogue_npc_at(1, tile);
+        partner.target = Some(local);
+        let mut npcs = vec![partner];
+        if second_npc {
+            let mut other = dialogue_npc_at(1, tile);
+            other.index = 8;
+            other.name = Some("Guard".into());
+            other.actions = Vec::new();
+            npcs.push(other.clone());
+            other.target = Some(local);
+            npcs[1] = other;
+        }
+        snapshot.seed_npcs(npcs);
+        seed_dialogue_hit(&mut snapshot, 1, 900);
+        let mut ledger = None;
+        let handle = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            tick.actions
+                .begin::<Dialogue>(npc_args(), &mut tick.cx)
+                .unwrap()
+        });
+        complete_talk(&mut ledger, 2, true, false);
+        snapshot.seed_chat_modal(4882, vec!["Move along.".into()]);
+        snapshot.seed_chat_options(vec![], 4883);
+        assert!(with_tick(&snapshot, &mut ledger, 3, |tick| {
+            tick.actions.poll(&handle, &mut tick.cx)
+        })
+        .is_pending());
+        complete_last_interaction(&mut ledger, 4, true);
+        snapshot.seed_chat_modal(-1, vec![]);
+        snapshot.seed_chat_options(vec![], -1);
+        let mut player = snapshot.local_player().expect("a local player").clone();
+        player.player.actor.in_combat = true;
+        snapshot.seed_local_player(player);
+        seed_dialogue_hit(&mut snapshot, 1, 1100);
+        let result = with_tick(&snapshot, &mut ledger, 5, |tick| {
+            tick.actions.poll(&handle, &mut tick.cx)
+        });
+        if second_npc {
+            assert!(
+                matches!(result, Poll::Ready(Err(ActionError::CombatInterrupted))),
+                "a second NPC beside the player attacks: {result:?}"
+            );
+        } else {
+            assert!(result.is_pending(), "the partner's cuff is no attack");
+        }
+    }
+}
+
+#[test]
+fn the_attack_gate_allocates_nothing_on_a_poll() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    use super::tests::{seed_dialogue_attacker_playing, seed_dialogue_combat, seed_dialogue_hit};
+
+    // The gate runs on every poll of a closed chat. A hit with no other
+    // mark takes the longest path: it walks the NPC and player tables for an
+    // attacking actor, then reads the marks.
+    let mut snapshot = snapshot();
+    seed_dialogue_combat(&mut snapshot, true);
+    seed_dialogue_attacker_playing(&mut snapshot, api::snapshot::ActorKind::Npc, 390, 4);
+    seed_dialogue_hit(&mut snapshot, 1, 1100);
+    let baseline = api::snapshot::AttackMarks::new(900, 0, -1, 0);
+    let mut ledger = None;
+    with_tick(&snapshot, &mut ledger, 1, |tick| {
+        let mut attack = false;
+        let allocations = allocation_counter::measure(|| {
+            let attacker = super::dialogue::attacker_visible(&tick.cx, std::hint::black_box(-1));
+            attack = super::dialogue::attack_after(
+                &tick.cx,
+                std::hint::black_box(Some(baseline)),
+                false,
+                attacker,
+            );
+        });
+        assert!(attack, "the hit and the animating NPC are an attack");
+        assert_eq!(allocations.count_total, 0);
+    });
 }
 
 #[test]

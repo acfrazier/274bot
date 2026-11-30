@@ -577,6 +577,17 @@ pub struct InteractionWait {
     /// The observed tick by which a polled owner has ended this wait itself.
     pub deadline_tick: u64,
 }
+/// The compatibility policy snapshot and last host-visible overlay belong to
+/// one runtime generation. Session changes keep the snapshot; a new script
+/// generation starts from host defaults.
+#[derive(Default)]
+struct RunPolicyOutput {
+    runtime_generation: u64,
+    compatibility: Option<api::run_policy::RunPolicyOverride>,
+    published: Option<Option<api::run_policy::RunPolicyOverride>>,
+    /// The newest run-policy update deferred while the frame is held.
+    held_policy: Option<Option<api::run_policy::RunPolicyOverride>>,
+}
 
 #[derive(Default)]
 struct SurfaceTerminal {
@@ -629,10 +640,8 @@ pub struct SlotScript {
     /// first, for the first frame after the hold (operator decision
     /// 2026-10-16). One for each walk request, at most `MAX_WALK_RELEASES`.
     held_aborts: Vec<crate::interact::QueuedInteract>,
-    /// The newest run-policy update that the script sent while the frame was
-    /// held, for the first frame after the hold. The outer option is "an
-    /// update was kept". The inner option is replace versus clear.
-    held_policy: Option<Option<api::run_policy::RunPolicyOverride>>,
+    /// Lazily allocated compatibility baseline and effective-policy receipt.
+    run_policy_output: Option<Box<RunPolicyOutput>>,
     /// A missing host session also freezes the shared seat.
     seat_session_held: bool,
     /// Physical Walk terminals deferred until guardian hold lifts.
@@ -798,7 +807,7 @@ impl SlotScript {
 
             held_aborts: Vec::new(),
 
-            held_policy: None,
+            run_policy_output: None,
             seat_session_held: false,
             held_walk_terminals: Vec::new(),
 
@@ -1303,9 +1312,7 @@ impl SlotScript {
 
         self.held_aborts.clear();
 
-        {
-            self.held_policy = None;
-        }
+        self.clear_held_policy();
 
         self.seat_lifecycle.clear();
 
@@ -2237,7 +2244,7 @@ impl SlotScript {
         self.seat_native_delivery.clear();
         self.seat_interact_delivery.clear();
         self.held_aborts.clear();
-        self.held_policy = None;
+        self.clear_held_policy();
         self.seat_lifecycle.clear();
         self.held_channel_refusals.clear();
         self.teardown_api(reason);
@@ -2402,7 +2409,7 @@ impl SlotScript {
             self.seat_native_delivery.clear();
             self.seat_interact_delivery.clear();
             self.held_aborts.clear();
-            self.held_policy = None;
+            self.clear_held_policy();
         }
         self.seat_lifecycle.clear();
         self.held_channel_refusals.clear();
@@ -4304,6 +4311,78 @@ impl SlotScript {
         }
     }
 
+    fn run_policy_output_mut(&mut self) -> &mut RunPolicyOutput {
+        let generation = self.runtime_generation;
+        self.run_policy_output.get_or_insert_with(|| {
+            Box::new(RunPolicyOutput {
+                runtime_generation: generation,
+                ..RunPolicyOutput::default()
+            })
+        })
+    }
+
+    fn take_held_policy(&mut self) -> Option<Option<api::run_policy::RunPolicyOverride>> {
+        self.run_policy_output
+            .as_mut()
+            .and_then(|state| state.held_policy.take())
+    }
+
+    fn store_held_policy(&mut self, policy: Option<api::run_policy::RunPolicyOverride>) {
+        self.run_policy_output_mut().held_policy = Some(policy);
+    }
+
+    fn clear_held_policy(&mut self) {
+        if let Some(state) = self.run_policy_output.as_mut() {
+            state.held_policy = None;
+        }
+    }
+
+    fn update_run_policy_output(
+        &mut self,
+        compatibility_update: Option<Option<api::run_policy::RunPolicyOverride>>,
+        native: Option<api::run_policy::RunPolicyOverride>,
+    ) -> Option<Option<api::run_policy::RunPolicyOverride>> {
+        let generation = self.runtime_generation;
+        let generation_changed = self
+            .run_policy_output
+            .as_ref()
+            .is_some_and(|state| state.runtime_generation != generation);
+        let previous_published = self
+            .run_policy_output
+            .as_ref()
+            .is_some_and(|state| state.published.is_some());
+        if self.run_policy_output.is_none() && compatibility_update.is_none() && native.is_none() {
+            return None;
+        }
+        let state = self.run_policy_output_mut();
+        if state.runtime_generation != generation {
+            state.runtime_generation = generation;
+            state.compatibility = None;
+            state.published = None;
+        }
+        if let Some(update) = compatibility_update {
+            state.compatibility = update;
+        }
+        let effective = crate::native::run_policy::effective_policy(state.compatibility, native);
+        if compatibility_update.is_some() {
+            state.published = Some(effective);
+            return Some(effective);
+        }
+        if native.is_some() && state.published != Some(effective) {
+            state.published = Some(effective);
+            return Some(effective);
+        }
+        if state.published.is_some() && state.published != Some(effective) {
+            state.published = Some(effective);
+            return Some(effective);
+        }
+        if generation_changed && previous_published {
+            state.published = Some(None);
+            return Some(None);
+        }
+        None
+    }
+
     /// Drain one host frame's decoded isolate messages, separating the latest
     /// run-policy replacement from game/lifecycle interacts. The outer option
     /// is "an update was sent"; the inner option is replace versus clear.
@@ -4462,6 +4541,11 @@ impl SlotScript {
             _ => true,
         });
         self.keep_held_aborts(&mut policy, &mut reqs);
+        let compatibility_update = policy;
+        let native_policy = self
+            .native_runtime
+            .run_policy_override(self.native_run(), Instant::now());
+        let policy = self.update_run_policy_output(compatibility_update, native_policy);
         (policy, reqs, self.api_owns_foreground())
     }
 
@@ -4503,7 +4587,7 @@ impl SlotScript {
                 reqs.splice(0..0, self.held_aborts.drain(..));
             }
             // A policy update of this frame is newer than the kept one.
-            let kept = self.held_policy.take();
+            let kept = self.take_held_policy();
             if policy.is_none() {
                 *policy = kept;
             }
@@ -4515,7 +4599,7 @@ impl SlotScript {
             if let Some(seat) = self.seat.as_mut() {
                 seat.discard_policy();
             }
-            self.held_policy = Some(update);
+            self.store_held_policy(update);
         }
         let mut dropped = 0;
         let kept = &mut self.held_aborts;
@@ -5206,6 +5290,7 @@ impl SlotScript {
         )>,
     ) -> LentOutcome {
         self.observe_lifecycle();
+        self.native_runtime.observe_run_policy_tick(ctx.tick);
         if self.state != RunState::Running || !self.want_run {
             self.evidence_wait_run = None;
             self.native_runtime.clear_note_progress();

@@ -28,6 +28,7 @@ fn entity<'a>(
         max_health: 11,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions,
         reachable: true,
         reachable_adj: true,

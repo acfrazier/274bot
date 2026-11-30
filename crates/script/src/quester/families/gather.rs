@@ -8,6 +8,9 @@
 //! the initial search area; its radius is fixed for the whole step (default 12,
 //! maximum 32). `settle_ms` bounds eligible execution time (default 120000);
 //! only the initial authored anchor walk is excluded, not resource approaches.
+//! `cross` names danger zones the step may cross, as a walk step's does: with
+//! the stage's zones it makes the walk's danger request for the resource
+//! access check and for both approach walks.
 //! The Quester Provisioner can supply one compatible tool from the bank when
 //! none is carried or equipped. There is no inventory bank loop or map survey.
 
@@ -83,6 +86,10 @@ pub(super) struct Args {
     #[serde(default = "default_settle_ms")]
     #[cfg_attr(feature = "path-schema", schemars(range(min = 1)))]
     pub settle_ms: u64,
+    /// Named danger zones this step may cross: the resource access check and
+    /// the walks to the gather area and the resource, with the stage's zones.
+    #[serde(default)]
+    pub cross: Vec<String>,
 }
 
 fn default_radius() -> u16 {
@@ -209,6 +216,7 @@ pub(super) fn compile(
         qty: super::s2::compile_quantity(args.until.qty, cx)?,
         anchor,
         radius: args.radius,
+        cross: args.cross.into_iter().map(Arc::<str>::from).collect(),
         duration: Duration::from_millis(args.settle_ms),
     }))
 }
@@ -222,6 +230,7 @@ struct Plan {
     qty: super::s2::QuantityPlan,
     anchor: Option<WorldTile>,
     radius: u16,
+    cross: Arc<[Arc<str>]>,
     duration: Duration,
 }
 
@@ -245,6 +254,7 @@ impl StepPlan for Plan {
             }),
             radius: self.radius,
             approach: self.anchor,
+            cross: Arc::clone(&self.cross),
             deadline: None,
             pre_harvest_deadline: Some(cx.tick.cx.active_now() + self.duration),
             approach_paused_at: None,
@@ -282,6 +292,7 @@ struct Run {
     walk: Option<PrereqWalk>,
     walk_retry: crate::native::WalkRetryState,
     last_attempt: Option<u64>,
+    cross: Arc<[Arc<str>]>,
 }
 
 impl StepRun for Run {
@@ -402,10 +413,19 @@ impl StepRun for Run {
         else {
             return Poll::Pending;
         };
+        // The step's crossing request, with the stage's, is the same request a
+        // walk makes: the host then answers resource access as it answers a
+        // walk (`WalkDangerQuery::crossing`), and the approach walks carry it.
+        let crossing = cx.tick.cx.crossing_declared(&self.cross);
+        let walk_danger = cx
+            .tick
+            .walk_danger
+            .map(|query| if crossing { query.crossing() } else { query });
         if let Some(anchor) = self.approach {
             if !super::reach::within(here.value, anchor, i32::from(self.radius)) {
                 let mut request =
                     super::reach::walk_request(anchor, self.radius, None, cx.required_after);
+                request.cross = self.cross.iter().cloned().collect();
                 // The approach gate is the authored anchor radius; any
                 // standable tile inside the gather area is enough.
                 request.arrival = nav_planner::contract::ArrivalKind::Area;
@@ -461,7 +481,7 @@ impl StepRun for Run {
             area,
             SelectionObservation {
                 snapshot: Some(snapshot),
-                walk_danger: cx.tick.walk_danger,
+                walk_danger,
                 world: world.value,
                 locs: locs.value,
                 npcs: npcs.value,
@@ -484,12 +504,13 @@ impl StepRun for Run {
         else {
             return Poll::Pending;
         };
-        if let Some(request) = target
-            .approach(snapshot, cx.required_after, cx.tick.walk_danger)
+        if let Some(mut request) = target
+            .approach(snapshot, cx.required_after, walk_danger)
             .map_err(|error| {
                 ActionError::Unavailable(format!("safe resource access goals: {error}").into())
             })?
         {
+            request.cross = self.cross.iter().cloned().collect();
             let walk = std::task::ready!(super::begin_approach_walk(
                 &mut self.walk_retry,
                 request,
@@ -569,6 +590,7 @@ mod tests {
             qty: super::super::s2::QuantityPlan::Fixed(qty),
             anchor: None,
             radius: 12,
+            cross: Arc::from([]),
             duration: Duration::from_secs(30),
         }
     }
@@ -856,6 +878,10 @@ mod tests {
                 })
                 .transpose()
         }
+
+        fn crossing(&self) -> &dyn crate::native::WalkDangerQuery {
+            self
+        }
     }
 
     fn assert_quest_mixed_resource_walk(restricted: bool) {
@@ -921,6 +947,122 @@ mod tests {
             return;
         }
         assert_quest_mixed_resource_walk(false);
+    }
+
+    /// The host's answer for a tree inside a shade zone: denied as a walk with
+    /// no named crossing, allowed as a walk whose request names zones to cross.
+    struct ShadeZoneAccess;
+
+    impl crate::native::WalkDangerQuery for ShadeZoneAccess {
+        fn check(
+            &self,
+            _target: WorldTile,
+            _loc_id: Option<i32>,
+            _radius: u16,
+            _arrival: nav_planner::contract::ArrivalKind,
+        ) -> crate::native::WalkDanger<'_> {
+            crate::native::WalkDanger::Denied {
+                zone: "Loar Shadow (L40)",
+            }
+        }
+
+        fn safe_access_goals(
+            &self,
+            _target: WorldTile,
+            _loc_id: Option<i32>,
+            _radius: u16,
+            _arrival: nav_planner::contract::ArrivalKind,
+            _existing: Option<&crate::native::WalkGoals>,
+        ) -> Result<Option<crate::native::WalkGoals>, crate::native::WalkGoalsError> {
+            Err(crate::native::WalkGoalsError::Empty)
+        }
+
+        fn crossing(&self) -> &dyn crate::native::WalkDangerQuery {
+            &crate::native::AllowWalkDanger
+        }
+    }
+
+    /// One step poll's result, and the zones of the walk the step started.
+    type ShadePoll = (
+        Poll<Result<StepOutcome, ActionError>>,
+        Option<Vec<Arc<str>>>,
+    );
+
+    /// Poll the step once at a tree in a shade zone.
+    fn poll_at_a_shade_zone_tree(step_cross: &[&str], stage_cross: &[&str]) -> ShadePoll {
+        let mut plan = plan("mining.copper", 1);
+        plan.cross = step_cross
+            .iter()
+            .map(|zone| Arc::<str>::from(*zone))
+            .collect();
+        let mut snapshot = snapshot(&plan, 1);
+        let loc = snapshot.locs()[0].clone();
+        snapshot.seed_local_player(local_player(WorldTile {
+            x: loc.tile.x - 4,
+            ..loc.tile
+        }));
+        let mut ledger = None;
+        let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            tick.walk_danger = Some(&ShadeZoneAccess);
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        let polled = with_tick(&snapshot, &mut ledger, 2, |tick| {
+            tick.walk_danger = Some(&ShadeZoneAccess);
+            tick.cx.stage_cross = Some(stage_cross.iter().map(|zone| Arc::from(*zone)).collect());
+            with_step(tick, |cx| run.poll(cx))
+        });
+        let walk = ledger
+            .as_ref()
+            .and_then(|ledger| ledger.outbox.last())
+            .and_then(|action| match &action.effect {
+                crate::native::HostEffect::Walk(request) => Some(request.cross.to_vec()),
+                _ => None,
+            });
+        (polled, walk)
+    }
+
+    #[test]
+    fn gather_in_a_danger_zone_is_refused_naming_the_zone_without_a_crossing() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (polled, walk) = poll_at_a_shade_zone_tree(&[], &[]);
+        let Poll::Ready(Err(ActionError::Unavailable(detail))) = polled else {
+            panic!("a tree inside a danger zone is refused");
+        };
+        assert_eq!(
+            &*detail,
+            "no safe resource access: danger zone Loar Shadow (L40) is not allowed"
+        );
+        assert!(walk.is_none(), "a refused target starts no walk");
+    }
+
+    #[test]
+    fn gather_with_a_declared_step_zone_is_admitted_and_walks_with_it() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (polled, walk) = poll_at_a_shade_zone_tree(&["shadeshadow_level1@3481,3285,0"], &[]);
+        assert!(polled.is_pending(), "the declared tree is admitted");
+        let walk = walk.expect("the step walks to the admitted tree");
+        assert_eq!(walk.len(), 1);
+        assert_eq!(&*walk[0], "shadeshadow_level1@3481,3285,0");
+    }
+
+    #[test]
+    fn gather_with_a_declared_stage_zone_is_admitted_like_a_walk() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (polled, walk) = poll_at_a_shade_zone_tree(&[], &["stage-zone"]);
+        assert!(polled.is_pending(), "the stage's crossing covers the step");
+        assert_eq!(
+            walk.expect("the step walks to the admitted tree")
+                .iter()
+                .map(|zone| &**zone)
+                .collect::<Vec<_>>(),
+            ["stage-zone"]
+        );
     }
     #[test]
     fn network_coords_gather_arrival_clears_authored_approach_before_stale_tile_can_rewalk() {

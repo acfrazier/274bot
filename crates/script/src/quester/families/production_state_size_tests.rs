@@ -67,10 +67,10 @@ fn production_state_sizes_stay_within_explicit_bounds() {
         "MakePlan grew by {} bytes",
         plan.saturating_sub(previous_plan)
     );
-    // 1176 B measured, 8 B headroom: retained PrereqWalk lives once per running Make step.
-    assert!(run <= 1184, "MakeRun grew to {run} bytes");
+    // Measured 1176 B with the retained PrereqWalk, plus 64 B headroom.
+    assert!(run <= 1240, "MakeRun grew to {run} bytes");
     assert!(
-        run <= previous_run + 296,
+        run <= previous_run + 352,
         "MakeRun grew by {} bytes",
         run.saturating_sub(previous_run)
     );

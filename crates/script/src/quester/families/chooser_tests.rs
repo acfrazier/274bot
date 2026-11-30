@@ -697,6 +697,7 @@ fn wheat_met_on_the_way_replaces_the_anchor_wheat_walk() {
             name: Some(Arc::from("wheat")),
         },
         op: Arc::from("Pick"),
+        modal_root: None,
         tile: Some(anchor),
         radius: 1,
         wait_if_missing: false,
@@ -1046,6 +1047,17 @@ fn plague_sheep(
     sheep
 }
 
+fn prodded_sheep(
+    cx: &CompileContext<'_>,
+    index: usize,
+    at: WorldTile,
+    from: WorldTile,
+) -> api::snapshot::NpcView {
+    let mut sheep = plague_sheep(cx, index, at, from);
+    sheep.overhead_text = Some("BAAAAA!".into());
+    sheep
+}
+
 fn prod_plan(cx: &CompileContext<'_>, player: WorldTile) -> Arc<dyn StepPlan> {
     compile_interact(
         test_args::<InteractArgs>(serde_json::json!({
@@ -1182,6 +1194,13 @@ fn pin_yields_to_the_nearest_when_the_pinned_sheep_cannot_be_used() {
             );
             assert_eq!(pinned_index(&pin), Some(2), "the new click re-pins ({why})");
         }
+        // Control: the pinned sheep itself, one tile on, still holds the pin.
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3254, 3280), player), near]);
+        let mut pin = pin_on(&plague_sheep(cx, 1, tile(3253, 3280), player));
+        let effect = first_effect(&plan, &snapshot, &view, &mut pin);
+        assert!(effect.contains("index: Some(1)"), "{effect}");
     });
 }
 
@@ -1939,5 +1958,1487 @@ fn use_on_a_caged_npc_with_an_approach_script_is_used_from_range() {
                 );
             }
         }
+    });
+}
+
+fn with_herd_context(f: impl FnOnce(&CompileContext<'_>)) {
+    compile_context_test(|base| {
+        let areas =
+            std::collections::HashMap::from([("goal".into(), vec![[3255, 3280, 3255, 3280, 0]])]);
+        f(&CompileContext {
+            areas: &areas,
+            path: base.path,
+            kind: base.kind,
+            pair: base.pair,
+            progress: base.progress,
+            selected: base.selected,
+            quests: base.quests,
+            gathering: base.gathering,
+            recipes: base.recipes,
+            bank: None,
+            bank_required: false,
+            keep_ids: base.keep_ids,
+            loadouts: base.loadouts,
+            loadout_carry: base.loadout_carry,
+        });
+    });
+}
+
+fn herd_args() -> serde_json::Value {
+    serde_json::json!({
+        "npc": "plaguesheep_4", "op": "Prod", "goal": "goal",
+        "anchor": {"tile": [3251, 3280, 0], "source": "simulated one-tile push"},
+        "radius": 10, "max_ticks": 64, "max_prods": 16
+    })
+}
+
+fn herd_plan(cx: &CompileContext<'_>, args: serde_json::Value) -> Arc<dyn StepPlan> {
+    let handler = handlers().iter().find(|h| h.kind == "herd").unwrap();
+    (handler.compile)(&args, cx).unwrap()
+}
+
+/// Exercise the initial explicit run-off under the normal product policy.
+/// Each new foreground owner replaces the preceding owner's outbox.
+fn begin_herd(
+    plan: &Arc<dyn StepPlan>,
+    snapshot: &GameSnapshot,
+    view: &api::query::ReachQueryView,
+    ledger: &mut Option<Box<ledger::Ledger>>,
+    tick: u64,
+) -> Box<dyn StepRun> {
+    let run = with_tick_reach(snapshot, view, ledger, tick, |t| {
+        with_step(t, |s| {
+            let mut run = plan.begin(s).unwrap();
+            assert!(run.poll(s).is_pending());
+            run
+        })
+    });
+    assert!(matches!(
+        last_effect(ledger),
+        HostEffect::Interaction(InteractReq::SetRun { on: false })
+    ));
+    accept_last(ledger, tick, true);
+    run
+}
+
+fn poll_herd(
+    run: &mut dyn StepRun,
+    snapshot: &GameSnapshot,
+    ledger: &mut Option<Box<ledger::Ledger>>,
+    tick: u64,
+) -> Poll<Result<StepOutcome, ActionError>> {
+    let here = snapshot.local_player().unwrap().player.network;
+    let view = flood_view(tile(3200, 3240), 96, &[], here);
+    with_tick_reach(snapshot, &view, ledger, tick, |t| {
+        with_step(t, |s| run.poll(s))
+    })
+}
+
+#[test]
+fn herd_follows_a_sheep_that_steps_away_and_replans_after_wandering() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let player = tile(3250, 3280);
+        let view = flood_view(tile(3238, 3268), 24, &[], player);
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+        let plan = herd_plan(cx, herd_args());
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+        with_tick_reach(&snapshot, &view, &mut ledger, 2, |t| {
+            with_step(t, |s| {
+                assert!(run.poll(s).is_pending());
+                let count = s.tick.cx.evidence().tick;
+                assert_eq!(count, 2);
+                assert!(run.poll(s).is_pending());
+            })
+        });
+        assert_eq!(
+            ledger.as_ref().unwrap().outbox.len(),
+            1,
+            "one op per observed tick"
+        );
+        assert!(describe(&ledger).contains("index: Some(1)"));
+        accept_last(&mut ledger, 2, true);
+        // The same sheep moved after Prod. A nearer second sheep must not steal the pin.
+        snapshot.seed_npcs(vec![
+            prodded_sheep(cx, 1, tile(3252, 3280), player),
+            plague_sheep(cx, 2, tile(3251, 3281), player),
+        ]);
+        with_tick_reach(&snapshot, &view, &mut ledger, 3, |t| {
+            with_step(t, |s| assert!(run.poll(s).is_pending()))
+        });
+        assert!(matches!(
+            last_effect(&ledger),
+            HostEffect::Interaction(InteractReq::WalkTo {
+                x: 3251,
+                z: 3280,
+                level: 0
+            })
+        ));
+        // A spawn-directed wander crosses behind the player. Wait until it
+        // stops, then restage west; never Prod east from the old side.
+        accept_last(&mut ledger, 3, true);
+        let walk = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+        snapshot.seed_local_player(local_player(tile(3251, 3280)));
+        let wandered_view = flood_view(tile(3238, 3268), 24, &[], tile(3251, 3280));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3249, 3280), player)]);
+        with_tick_reach(&snapshot, &wandered_view, &mut ledger, 4, |t| {
+            with_step(t, |s| assert!(run.poll(s).is_pending()))
+        });
+        assert_eq!(
+            ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+            walk,
+            "a stepping sheep gets no click"
+        );
+        with_tick_reach(&snapshot, &wandered_view, &mut ledger, 5, |t| {
+            with_step(t, |s| assert!(run.poll(s).is_pending()))
+        });
+        assert!(matches!(
+            last_effect(&ledger),
+            HostEffect::Interaction(InteractReq::WalkTo {
+                x: 3248,
+                z: 3280,
+                level: 0
+            })
+        ));
+        for (tick, x) in [(6, 3251), (7, 3253)] {
+            snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(x, 3280), player)]);
+            with_tick_reach(&snapshot, &wandered_view, &mut ledger, tick, |t| {
+                with_step(t, |s| assert!(run.poll(s).is_pending()))
+            });
+        }
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3255, 3280), player)]);
+        let result = with_tick_reach(&snapshot, &wandered_view, &mut ledger, 8, |t| {
+            with_step(t, |s| run.poll(s))
+        });
+        assert!(
+            matches!(result, Poll::Ready(Ok(_))),
+            "arrival ends the in-flight walk"
+        );
+    });
+}
+
+#[test]
+fn herd_does_not_prod_from_a_diagonal_approach_stand() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|base| {
+        let areas =
+            std::collections::HashMap::from([("goal".into(), vec![[3247, 3276, 3247, 3284, 0]])]);
+        let cx = CompileContext {
+            areas: &areas,
+            ..*base
+        };
+        let player = tile(3252, 3279);
+        let npc = tile(3251, 3280);
+        let view = flood_view(tile(3238, 3268), 24, &[], player);
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(&cx, 1, npc, player)]);
+        let plan = herd_plan(&cx, herd_args());
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+        with_tick_reach(&snapshot, &view, &mut ledger, 2, |t| {
+            with_step(t, |s| assert!(run.poll(s).is_pending()))
+        });
+        assert!(
+            matches!(
+                last_effect(&ledger),
+                HostEffect::Interaction(InteractReq::WalkTo {
+                    x: 3252,
+                    z: 3280,
+                    level: 0
+                })
+            ),
+            "a diagonal NPC approach can reposition the player before Prod: {}",
+            describe(&ledger)
+        );
+    });
+}
+
+#[test]
+fn herd_finishes_its_walk_before_replanning_goalward_motion() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|base| {
+        let areas =
+            std::collections::HashMap::from([("goal".into(), vec![[3259, 3280, 3259, 3280, 0]])]);
+        let cx = &CompileContext {
+            areas: &areas,
+            ..*base
+        };
+        let player = tile(3250, 3280);
+        let view = flood_view(tile(3238, 3268), 24, &[], player);
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3253, 3280), player)]);
+        let plan = herd_plan(cx, herd_args());
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+        let mut first_request = None;
+        for tick in 2..=5 {
+            snapshot.seed_npcs(vec![plague_sheep(
+                cx,
+                1,
+                tile(3253 + (tick - 2) as i32, 3280),
+                player,
+            )]);
+            with_tick_reach(&snapshot, &view, &mut ledger, tick, |t| {
+                with_step(t, |s| {
+                    if tick == 2 {
+                        assert!(run.poll(s).is_pending());
+                    } else {
+                        let allocations =
+                            allocation_counter::measure(|| assert!(run.poll(s).is_pending()));
+                        assert_eq!(allocations.count_total, 0, "{allocations:?}");
+                    }
+                })
+            });
+            let request = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+            if let Some(first) = first_request {
+                assert_eq!(request, first, "movement must not revoke the pending click");
+            } else {
+                first_request = Some(request);
+            }
+        }
+        assert_eq!(
+            ledger.as_ref().unwrap().outbox.len(),
+            1,
+            "restarting each moving tick starves the asynchronous walk"
+        );
+        accept_last(&mut ledger, 5, true);
+        snapshot.seed_local_player(local_player(tile(3252, 3280)));
+        let later_view = flood_view(tile(3238, 3268), 24, &[], tile(3252, 3280));
+        for tick in 6..=7 {
+            with_tick_reach(&snapshot, &later_view, &mut ledger, tick, |t| {
+                with_step(t, |s| assert!(run.poll(s).is_pending()))
+            });
+        }
+        assert!(
+            matches!(
+                last_effect(&ledger),
+                HostEffect::Interaction(InteractReq::WalkTo {
+                    x: 3255,
+                    z: 3280,
+                    level: 0
+                })
+            ),
+            "after arrival, use the NPC's current tile, not the old stand: {}",
+            describe(&ledger)
+        );
+    });
+}
+
+#[test]
+fn herd_direct_walk_replans_from_the_observed_position_after_its_deadline() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let player = tile(3250, 3280);
+        let view = flood_view(tile(3238, 3268), 24, &[], player);
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3253, 3280), player)]);
+        let plan = herd_plan(cx, herd_args());
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+        with_tick_reach(&snapshot, &view, &mut ledger, 2, |t| {
+            with_step(t, |s| assert!(run.poll(s).is_pending()))
+        });
+        accept_last(&mut ledger, 2, true);
+        for tick in 3..=5 {
+            with_tick_reach(&snapshot, &view, &mut ledger, tick, |t| {
+                with_step(t, |s| assert!(run.poll(s).is_pending()))
+            });
+        }
+        let result = with_tick_reach(&snapshot, &view, &mut ledger, 6, |t| {
+            with_step(t, |s| run.poll(s))
+        });
+        assert!(result.is_pending(), "the first walk failure must retry");
+        snapshot.seed_local_player(local_player(tile(3251, 3280)));
+        assert!(poll_herd(&mut *run, &snapshot, &mut ledger, 7).is_pending());
+        assert!(matches!(
+            last_effect(&ledger),
+            HostEffect::Interaction(InteractReq::WalkTo {
+                x: 3252,
+                z: 3280,
+                ..
+            })
+        ));
+        accept_last(&mut ledger, 7, true);
+        snapshot.seed_local_player(local_player(tile(3252, 3280)));
+        assert!(poll_herd(&mut *run, &snapshot, &mut ledger, 8).is_pending());
+        assert!(matches!(
+            last_effect(&ledger),
+            HostEffect::Interaction(InteractReq::Npc { index: Some(1), .. })
+        ));
+    });
+}
+
+#[test]
+fn herd_abandons_a_direct_walk_when_no_push_stand_remains_reachable() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let player = tile(3250, 3280);
+        let view = flood_view(tile(3238, 3268), 24, &[], player);
+        let blocked = flood_view(
+            tile(3238, 3268),
+            24,
+            &fence_west_of(3254, 3268..3292),
+            player,
+        );
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3253, 3280), player)]);
+        let plan = herd_plan(cx, herd_args());
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+        with_tick_reach(&snapshot, &view, &mut ledger, 2, |t| {
+            with_step(t, |s| assert!(run.poll(s).is_pending()))
+        });
+        with_tick_reach(&snapshot, &blocked, &mut ledger, 3, |t| {
+            with_step(t, |s| assert!(run.poll(s).is_pending()))
+        });
+        assert!(
+            ledger
+                .as_ref()
+                .unwrap()
+                .outbox
+                .iter()
+                .all(|action| !action.live()),
+            "the now-useless queued direct click must lose its owner"
+        );
+    });
+}
+
+#[test]
+fn herd_does_not_count_a_homeward_move_as_a_completed_push() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let player = tile(3250, 3280);
+        let view = flood_view(tile(3238, 3268), 24, &[], player);
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+        let mut args = herd_args();
+        args["max_prods"] = 1.into();
+        let plan = herd_plan(cx, args);
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+        with_tick_reach(&snapshot, &view, &mut ledger, 2, |t| {
+            with_step(t, |s| assert!(run.poll(s).is_pending()))
+        });
+        accept_last(&mut ledger, 2, true);
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3250, 3280), player)]);
+        for tick in 3..6 {
+            assert!(with_tick_reach(&snapshot, &view, &mut ledger, tick, |t| {
+                with_step(t, |s| run.poll(s))
+            })
+            .is_pending());
+        }
+        let result = with_tick_reach(&snapshot, &view, &mut ledger, 6, |t| {
+            with_step(t, |s| run.poll(s))
+        });
+        assert!(
+            matches!(result, Poll::Ready(Err(_))),
+            "a walk back toward spawn must not mint completed-attempt progress"
+        );
+    });
+}
+
+#[test]
+fn herd_rejects_a_reused_slot_at_the_goal_even_with_a_stale_rendered_tile() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        for stale_render in [false, true] {
+            let player = tile(3247, 3280);
+            let view = flood_view(tile(3238, 3268), 24, &[], player);
+            let mut snapshot = ready();
+            snapshot.seed_local_player(local_player(player));
+            snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3248, 3280), player)]);
+            let mut ledger = None;
+            let plan = herd_plan(cx, herd_args());
+            let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+            with_tick_reach(&snapshot, &view, &mut ledger, 2, |t| {
+                with_step(t, |s| assert!(run.poll(s).is_pending()))
+            });
+            let mut replacement = plague_sheep(cx, 1, tile(3255, 3280), player);
+            if stale_render {
+                replacement.tile = tile(3248, 3280);
+            }
+            snapshot.seed_npcs(vec![replacement]);
+            assert!(matches!(
+                with_tick_reach(&snapshot, &view, &mut ledger, 3, |t| {
+                    with_step(t, |s| run.poll(s))
+                }),
+                Poll::Ready(Err(_))
+            ));
+            assert_eq!(ledger.as_ref().unwrap().outbox.len(), 1);
+        }
+    });
+}
+
+#[test]
+fn herd_loses_its_target_instead_of_inheriting_a_reused_slot() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let player = tile(3250, 3280);
+        let view = flood_view(tile(3238, 3268), 24, &[], player);
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+        let mut ledger = None;
+        let plan = herd_plan(cx, herd_args());
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+        with_tick_reach(&snapshot, &view, &mut ledger, 2, |t| {
+            with_step(t, |s| assert!(run.poll(s).is_pending()))
+        });
+        // The pinned slot disappears while another sheep remains. End this
+        // run now; a later NPC in slot 1 must not inherit its pending push.
+        snapshot.seed_npcs(vec![plague_sheep(cx, 2, tile(3251, 3281), player)]);
+        assert!(matches!(
+            with_tick_reach(&snapshot, &view, &mut ledger, 3, |t| {
+                with_step(t, |s| run.poll(s))
+            }),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(ledger.as_ref().unwrap().outbox.len(), 1);
+    });
+}
+
+#[test]
+fn herd_at_goal_completes_without_a_click_and_budgets_bound_no_motion() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let player = tile(3254, 3280);
+        let view = flood_view(tile(3238, 3268), 24, &[], player);
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3255, 3280), player)]);
+        let mut at_goal_args = herd_args();
+        at_goal_args["max_ticks"] = 1.into();
+        let plan = herd_plan(cx, at_goal_args);
+        let mut ledger = None;
+        let mut run = with_tick_reach(&snapshot, &view, &mut ledger, 1, |t| {
+            with_step(t, |s| plan.begin(s).unwrap())
+        });
+        assert!(matches!(
+            with_tick_reach(&snapshot, &view, &mut ledger, 2, |t| with_step(t, |s| run
+                .poll(s))),
+            Poll::Ready(Ok(_))
+        ));
+        assert!(ledger
+            .as_ref()
+            .is_none_or(|ledger| ledger.outbox.is_empty()));
+        let mut args = herd_args();
+        args["max_ticks"] = 2.into();
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3253, 3280), player)]);
+        let plan = herd_plan(cx, args);
+        let mut run = with_tick_reach(&snapshot, &view, &mut ledger, 3, |t| {
+            with_step(t, |s| plan.begin(s).unwrap())
+        });
+        assert!(matches!(
+            with_tick_reach(&snapshot, &view, &mut ledger, 5, |t| with_step(t, |s| run
+                .poll(s))),
+            Poll::Ready(Err(ActionError::Failed(_)))
+        ));
+    });
+}
+
+#[test]
+fn herd_completed_push_reaches_the_bounded_pass_settle_boundary() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let player = tile(3250, 3280);
+        let view = flood_view(tile(3238, 3268), 24, &[], player);
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+        let mut args = herd_args();
+        args["max_prods"] = 1.into();
+        let plan = herd_plan(cx, args);
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+        with_tick_reach(&snapshot, &view, &mut ledger, 2, |t| {
+            with_step(t, |s| assert!(run.poll(s).is_pending()))
+        });
+        accept_last(&mut ledger, 2, true);
+        // Accepted but motionless is not a completed pass.
+        snapshot.seed_npcs(vec![prodded_sheep(cx, 1, tile(3251, 3280), player)]);
+        with_tick_reach(&snapshot, &view, &mut ledger, 3, |t| {
+            with_step(t, |s| assert!(run.poll(s).is_pending()))
+        });
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3252, 3280), player)]);
+        assert!(matches!(
+            with_tick_reach(&snapshot, &view, &mut ledger, 4, |t| {
+                with_step(t, |s| run.poll(s))
+            }),
+            Poll::Ready(Ok(_))
+        ));
+        assert_eq!(ledger.as_ref().unwrap().outbox.len(), 1);
+        // The goal fact remains false. The runner must use settle/failure_signal,
+        // not mistake the native pass boundary for arrival.
+        let fact = predicate_handlers()
+            .iter()
+            .find(|h| h.kind == "npc_in_area")
+            .unwrap();
+        let fact = (fact.compile)(
+            &serde_json::json!({"npc":"plaguesheep_4","area":"goal"}),
+            cx,
+        )
+        .unwrap();
+        with_tick(&snapshot, &mut ledger, 4, |t| {
+            assert_eq!(
+                fact.evaluate(&PredicateContext {
+                    cx: &t.cx,
+                    pairs: t.pairs,
+                    quests: cx.quests,
+                    progress: &[],
+                    required_after: t.cx.evidence(),
+                    chat_since: 0,
+                    outcome: None,
+                }),
+                Truth::False
+            );
+        });
+    });
+}
+
+#[test]
+fn herd_content_signal_ends_a_gate_push_without_an_extra_click() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Signal(Arc<AtomicBool>);
+    impl PredicatePlan for Signal {
+        fn evaluate(&self, _: &PredicateContext<'_, '_>) -> Truth {
+            if self.0.load(Ordering::Relaxed) {
+                Truth::True
+            } else {
+                Truth::False
+            }
+        }
+    }
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let signal = Arc::new(AtomicBool::new(false));
+        let predicate: Arc<dyn PredicatePlan> = Arc::new(Signal(Arc::clone(&signal)));
+        let plan = herd_plan(cx, herd_args())
+            .with_goal(StepGoal {
+                skip_if: Arc::clone(&predicate),
+                settle: predicate,
+                summary: Arc::from("content recorded the sheep in its pen"),
+            })
+            .unwrap();
+        let player = tile(3254, 3280);
+        let open = flood_view(tile(3238, 3268), 24, &[], player);
+        let blocked = flood_view(tile(3238, 3268), 24, &pen(tile(3255, 3280)), player);
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3255, 3280), player)]);
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &blocked, &mut ledger, 1);
+        let run_request = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+
+        for tick in 2..=23 {
+            let mut sheep = plague_sheep(cx, 1, tile(3255, 3280), player);
+            sheep.overhead_text = Some("Baa".into());
+            snapshot.seed_npcs(vec![sheep]);
+            assert!(
+                with_tick_reach(&snapshot, &blocked, &mut ledger, tick, |t| {
+                    with_step(t, |s| run.poll(s))
+                })
+                .is_pending()
+            );
+            assert_eq!(
+                ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+                run_request
+            );
+        }
+
+        // The false settle signal keeps the sheep at the physical goal. Tick
+        // 24 is in the ordinary still-Prod hold (Baa+21..23); the gate Prod
+        // must bypass it.
+        let mut sheep = plague_sheep(cx, 1, tile(3255, 3280), player);
+        sheep.overhead_text = Some("BAAAAA!".into());
+        snapshot.seed_npcs(vec![sheep]);
+        assert!(with_tick_reach(&snapshot, &open, &mut ledger, 24, |t| {
+            with_step(t, |s| run.poll(s))
+        })
+        .is_pending());
+        assert!(matches!(
+            last_effect(&ledger),
+            HostEffect::Interaction(InteractReq::Npc { index: Some(1), .. })
+        ));
+        let gate_prod = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+        assert_ne!(gate_prod, run_request);
+        accept_last(&mut ledger, 24, true);
+
+        // The gate deletes or replaces this sheep before its delayed message.
+        snapshot.seed_npcs(vec![]);
+        assert!(with_tick_reach(&snapshot, &open, &mut ledger, 25, |t| {
+            with_step(t, |s| run.poll(s))
+        })
+        .is_pending());
+        assert_eq!(
+            ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+            gate_prod
+        );
+
+        assert!(with_tick_reach(&snapshot, &open, &mut ledger, 26, |t| {
+            with_step(t, |s| run.poll(s))
+        })
+        .is_pending());
+        assert_eq!(
+            ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+            gate_prod
+        );
+
+        signal.store(true, Ordering::Relaxed);
+        assert!(matches!(
+            with_tick_reach(&snapshot, &open, &mut ledger, 27, |t| {
+                with_step(t, |s| run.poll(s))
+            }),
+            Poll::Ready(Ok(_))
+        ));
+        assert_eq!(
+            ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+            gate_prod,
+            "the content signal must finish without another operation"
+        );
+
+        // A settle that is true from the start cannot replace the NPC area
+        // goal. Physical arrival at the goal remains the completion signal.
+        let mut ledger = None;
+        snapshot.seed_npcs(vec![plague_sheep(
+            cx,
+            1,
+            tile(3255, 3280),
+            tile(3254, 3280),
+        )]);
+        let mut run = with_tick_reach(&snapshot, &open, &mut ledger, 28, |t| {
+            with_step(t, |s| plan.begin(s).unwrap())
+        });
+        assert!(matches!(
+            with_tick_reach(&snapshot, &open, &mut ledger, 29, |t| {
+                with_step(t, |s| run.poll(s))
+            }),
+            Poll::Ready(Ok(_))
+        ));
+        assert!(
+            ledger
+                .as_ref()
+                .is_none_or(|ledger| ledger.outbox.is_empty()),
+            "physical arrival needs no additional NPC operation"
+        );
+    });
+}
+
+/// The compiler hands a herd step its settle as the goal for both values of
+/// `advances`. Without the goal, a sheep standing at the area goal ends the
+/// pass before the gate Prod, so the content signal never arrives.
+#[test]
+fn herd_step_gets_its_goal_whether_or_not_it_advances() {
+    use crate::quester::compile::plan_with_step_goal;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Signal(Arc<AtomicBool>);
+    impl PredicatePlan for Signal {
+        fn evaluate(&self, _: &PredicateContext<'_, '_>) -> Truth {
+            if self.0.load(Ordering::Relaxed) {
+                Truth::True
+            } else {
+                Truth::False
+            }
+        }
+    }
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        for advances in [false, true] {
+            let signal = Arc::new(AtomicBool::new(false));
+            let predicate: Arc<dyn PredicatePlan> = Arc::new(Signal(Arc::clone(&signal)));
+            let plan = plan_with_step_goal(herd_plan(cx, herd_args()), advances, || StepGoal {
+                skip_if: Arc::clone(&predicate),
+                settle: Arc::clone(&predicate),
+                summary: Arc::from("content recorded the sheep in its pen"),
+            });
+            let player = tile(3254, 3280);
+            let open = flood_view(tile(3238, 3268), 24, &[], player);
+            let mut snapshot = ready();
+            snapshot.seed_local_player(local_player(player));
+            snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3255, 3280), player)]);
+            let mut ledger = None;
+            let mut run = begin_herd(&plan, &snapshot, &open, &mut ledger, 1);
+            assert!(
+                with_tick_reach(&snapshot, &open, &mut ledger, 2, |t| {
+                    with_step(t, |s| run.poll(s))
+                })
+                .is_pending(),
+                "advances {advances}: the sheep at the goal must not end the pass before the signal"
+            );
+            signal.store(true, Ordering::Relaxed);
+            assert!(
+                matches!(
+                    with_tick_reach(&snapshot, &open, &mut ledger, 3, |t| {
+                        with_step(t, |s| run.poll(s))
+                    }),
+                    Poll::Ready(Ok(_))
+                ),
+                "advances {advances}: the content signal must end the pass"
+            );
+        }
+    });
+}
+
+#[test]
+fn herd_does_not_push_into_a_wall_and_its_wait_tick_allocates_nothing() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let player = tile(3250, 3280);
+        let view = flood_view(
+            tile(3238, 3268),
+            24,
+            &fence_west_of(3252, 3268..3292),
+            player,
+        );
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+        let plan = herd_plan(cx, herd_args());
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+        with_tick_reach(&snapshot, &view, &mut ledger, 2, |t| {
+            with_step(t, |s| {
+                let info = allocation_counter::measure(|| assert!(run.poll(s).is_pending()));
+                assert_eq!(info.count_total, 0, "{info:?}");
+            })
+        });
+        assert!(ledger
+            .as_ref()
+            .unwrap()
+            .outbox
+            .iter()
+            .all(|action| matches!(
+                action.effect,
+                HostEffect::Interaction(InteractReq::SetRun { on: false })
+            )));
+    });
+}
+
+#[test]
+fn herd_ends_a_refused_prod_at_once() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    for max_prods in [1, 16] {
+        with_herd_context(|cx| {
+            let player = tile(3250, 3280);
+            let view = flood_view(tile(3200, 3240), 96, &[], player);
+            let mut snapshot = ready();
+            snapshot.seed_local_player(local_player(player));
+            snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+            let mut args = herd_args();
+            args["max_prods"] = max_prods.into();
+            let plan = herd_plan(cx, args);
+            let mut ledger = None;
+            let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+            assert!(poll_herd(&mut *run, &snapshot, &mut ledger, 2).is_pending());
+            accept_last(&mut ledger, 2, true);
+            let first = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+            // The engine ended the interaction (Player.ts:1290-1296). No
+            // script runs, so do not wait out the four-tick motion bound.
+            snapshot.seed_chat_lines(vec![api::snapshot::ChatLineView {
+                sequence: 1,
+                text: "I can't reach that!".into(),
+                type_: 0,
+                username: None,
+            }]);
+            let result = poll_herd(&mut *run, &snapshot, &mut ledger, 3);
+            if max_prods == 1 {
+                assert!(matches!(result, Poll::Ready(Err(ActionError::Failed(why)))
+                    if why.contains("accepted 1 consecutive")
+                        && why.contains("I can't reach that!")));
+            } else {
+                assert!(result.is_pending());
+                assert!(matches!(
+                    last_effect(&ledger),
+                    HostEffect::Interaction(InteractReq::Npc { index: Some(1), .. })
+                ));
+                assert_ne!(
+                    ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+                    first,
+                    "the refused Prod is replaced on the refusal tick"
+                );
+            }
+        });
+    }
+}
+
+/// Replay gh11 386-444 (r3 `run.log:1376-1500`). A Prod is outstanding when a
+/// timer return escapes at 408. The sheep walks home and stops near spawn at
+/// 432. The walk-home wait sends no Prod and follows the sheep inside the NPC
+/// view; it suspends the 25-tick approach bound, which ended gh11 at 433.
+/// R2-1's second consecutive losing window ends the pass at 444.
+#[test]
+fn herd_gh11_escaped_return_is_decided_by_two_losing_windows() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let mut args = herd_args();
+        args["anchor"] = serde_json::json!({
+            "tile": [3228, 3280, 0], "source": "simulated spawn west of the goal"
+        });
+        args["radius"] = 48.into();
+        args["max_ticks"] = 1728.into();
+        args["max_prods"] = 144.into();
+        let plan = herd_plan(cx, args);
+        // Goal distance 9 at 386, as in gh11; the player starts four steps away.
+        let mut sheep_x = 3246;
+        let mut player_x = 3241;
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(tile(player_x, 3280)));
+        snapshot.seed_npcs(vec![plague_sheep(
+            cx,
+            1,
+            tile(sheep_x, 3280),
+            tile(player_x, 3280),
+        )]);
+        let view = flood_view(tile(3200, 3240), 96, &[], tile(player_x, 3280));
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 386);
+        let mut last = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+        let mut prod_at: Option<u64> = None;
+        // The player walks one tile per tick toward its latest click.
+        let mut walk: Option<i32> = None;
+        let mut sent = Vec::new();
+        let mut widest_gap_while_walking_home = 0;
+        for tick in 387..=444 {
+            if (408..=431).contains(&tick) {
+                // The escaped return: one tile per tick toward spawn.
+                sheep_x -= 1;
+                prod_at = None;
+            } else if prod_at.is_some_and(|at| tick == at + 3) {
+                // An arrival-tick Prod moves the sheep at submit + 3.
+                sheep_x += 1;
+                prod_at = None;
+            }
+            if let Some(target) = walk {
+                player_x += (target - player_x).signum();
+                if player_x == target {
+                    walk = None;
+                }
+            }
+            if (408..=431).contains(&tick) {
+                widest_gap_while_walking_home =
+                    widest_gap_while_walking_home.max((sheep_x - player_x).abs());
+            }
+            let mut sheep = plague_sheep(cx, 1, tile(sheep_x, 3280), tile(player_x, 3280));
+            if (408..=411).contains(&tick) {
+                sheep.overhead_text = Some("Baa".into());
+            }
+            snapshot.seed_local_player(local_player(tile(player_x, 3280)));
+            snapshot.seed_npcs(vec![sheep]);
+            let result = poll_herd(&mut *run, &snapshot, &mut ledger, tick);
+            let request = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+            if request != last {
+                last = request;
+                match &ledger.as_ref().unwrap().outbox.last().unwrap().effect {
+                    HostEffect::Interaction(InteractReq::Npc { .. }) => {
+                        prod_at = Some(tick);
+                        sent.push(("prod", tick));
+                    }
+                    HostEffect::Interaction(InteractReq::WalkTo { x, .. }) => {
+                        walk = Some(*x);
+                        sent.push(("walk", tick));
+                    }
+                    _ => panic!("unexpected effect at {tick}: {}", describe(&ledger)),
+                }
+                accept_last(&mut ledger, tick, true);
+            }
+            let shown = match &result {
+                Poll::Pending => "pending".to_string(),
+                Poll::Ready(Ok(_)) => "ok".to_string(),
+                Poll::Ready(Err(ActionError::Failed(why))) => why.to_string(),
+                Poll::Ready(Err(error)) => error.to_string(),
+            };
+            if tick == 444 {
+                assert_eq!(
+                    shown,
+                    "herd regressed more than 3 goal tiles over 29 observed ticks: \
+                     ticks 415..444 distance 13 to 29; previous losing window: \
+                     ticks 386..415 distance 9 to 13"
+                );
+            } else {
+                assert_eq!(shown, "pending", "tick {tick}");
+            }
+        }
+        assert_eq!(
+            sent[..10],
+            [
+                ("walk", 387),
+                ("prod", 391),
+                ("walk", 394),
+                ("prod", 395),
+                ("walk", 398),
+                ("prod", 399),
+                ("walk", 402),
+                ("prod", 403),
+                ("walk", 406),
+                ("prod", 407),
+            ]
+        );
+        // No Prod while the sheep walks home (408-431); follow walks only.
+        let home: Vec<_> = sent
+            .iter()
+            .filter(|(_, tick)| (408..=431).contains(tick))
+            .collect();
+        assert!(!home.is_empty(), "{sent:?}");
+        assert!(home.iter().all(|(kind, _)| *kind == "walk"), "{sent:?}");
+        // Follow beyond nine tiles keeps the sheep inside the 15-tile view.
+        assert_eq!(widest_gap_while_walking_home, 10, "{sent:?}");
+        // Re-approach on the first tick the sheep stands still.
+        assert!(sent.contains(&("walk", 432)), "{sent:?}");
+    });
+}
+
+#[test]
+fn herd_recovers_one_losing_window_and_reports_two_consecutive_losses() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let player = tile(3250, 3280);
+        let view = flood_view(tile(3200, 3240), 96, &[], player);
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+        let mut args = herd_args();
+        args["max_prods"] = 64.into();
+        let plan = herd_plan(cx, args);
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+        assert!(poll_herd(&mut *run, &snapshot, &mut ledger, 2).is_pending());
+        accept_last(&mut ledger, 2, true);
+        snapshot.seed_npcs(vec![prodded_sheep(cx, 1, tile(3252, 3280), player)]);
+        let before = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+        assert!(poll_herd(&mut *run, &snapshot, &mut ledger, 3).is_pending());
+        if ledger.as_ref().unwrap().outbox.last().unwrap().request_id != before {
+            accept_last(&mut ledger, 3, true);
+        }
+
+        // The sheep walks home on every tick. The walk-home wait sends no
+        // operation; it re-arms its spawn-distance bound (spawn 3251) while
+        // the walk continues past it.
+        for tick in 4..=29 {
+            let at = tile(3255 - tick as i32, 3280);
+            snapshot.seed_local_player(local_player(at));
+            snapshot.seed_npcs(vec![plague_sheep(cx, 1, at, player)]);
+            let before = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+            assert!(poll_herd(&mut *run, &snapshot, &mut ledger, tick).is_pending());
+            assert_eq!(
+                ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+                before,
+                "tick {tick}"
+            );
+        }
+
+        // At the first losing window the sheep stands still beside the live
+        // stand. The first window must continue and submit another Prod.
+        let first_window_npc = tile(3226, 3280);
+        snapshot.seed_local_player(local_player(tile(3225, 3280)));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, first_window_npc, player)]);
+        let result = poll_herd(&mut *run, &snapshot, &mut ledger, 30);
+        assert!(result.is_pending(), "the first losing window must recover");
+        assert!(matches!(
+            last_effect(&ledger),
+            HostEffect::Interaction(InteractReq::Npc { index: Some(1), .. })
+        ));
+        let retry_prod = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+        accept_last(&mut ledger, 30, true);
+
+        // Confirm this Prod with its exact goalward tile. Then block every
+        // stand while the next distance window loses.
+        let after_prod = tile(3227, 3280);
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, after_prod, player)]);
+        let blocked = flood_view(tile(3150, 3220), 128, &pen(after_prod), tile(3225, 3280));
+        assert!(with_tick_reach(&snapshot, &blocked, &mut ledger, 31, |t| {
+            with_step(t, |s| run.poll(s))
+        })
+        .is_pending());
+        assert_eq!(
+            ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+            retry_prod
+        );
+
+        for tick in 32..=59 {
+            let at = tile(3257 - tick as i32, 3280);
+            snapshot.seed_npcs(vec![plague_sheep(cx, 1, at, player)]);
+            let blocked = flood_view(tile(3150, 3220), 128, &pen(at), tile(3225, 3280));
+            let result = with_tick_reach(&snapshot, &blocked, &mut ledger, tick, |t| {
+                with_step(t, |s| run.poll(s))
+            });
+            if tick == 59 {
+                assert!(matches!(
+                    result,
+                    Poll::Ready(Err(ActionError::Failed(why)))
+                        if why.contains("ticks 30..59 distance 29 to 57")
+                            && why.contains("previous losing window: ticks 1..30 distance 4 to 29")
+                ));
+            } else {
+                assert!(result.is_pending(), "tick {tick}");
+            }
+        }
+    });
+}
+
+#[test]
+fn herd_reprods_a_still_sheep_after_the_measured_motion_bound() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let player = tile(3250, 3280);
+        let view = flood_view(tile(3200, 3240), 96, &[], player);
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+        let plan = herd_plan(cx, herd_args());
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+        assert!(poll_herd(&mut *run, &snapshot, &mut ledger, 2).is_pending());
+        accept_last(&mut ledger, 2, true);
+        let first = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+        for tick in 3..6 {
+            assert!(poll_herd(&mut *run, &snapshot, &mut ledger, tick).is_pending());
+            assert_eq!(
+                ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+                first
+            );
+        }
+        assert!(poll_herd(&mut *run, &snapshot, &mut ledger, 6).is_pending());
+        assert!(matches!(
+            last_effect(&ledger),
+            HostEffect::Interaction(InteractReq::Npc { index: Some(1), .. })
+        ));
+        assert_ne!(
+            ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+            first
+        );
+        accept_last(&mut ledger, 6, true);
+        snapshot.seed_npcs(vec![prodded_sheep(cx, 1, tile(3252, 3280), player)]);
+        assert!(poll_herd(&mut *run, &snapshot, &mut ledger, 7).is_pending());
+        assert!(matches!(
+            last_effect(&ledger),
+            HostEffect::Interaction(InteractReq::WalkTo {
+                x: 3251,
+                z: 3280,
+                ..
+            })
+        ));
+    });
+}
+
+#[test]
+fn herd_cancels_a_prod_immediately_for_baa_and_waits_for_the_return_to_stop() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let player = tile(3250, 3280);
+        let view = flood_view(tile(3200, 3240), 96, &[], player);
+        let mut snapshot = ready();
+        snapshot.seed_local_player(local_player(player));
+        snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+        let plan = herd_plan(cx, herd_args());
+        let mut ledger = None;
+        let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+        assert!(poll_herd(&mut *run, &snapshot, &mut ledger, 2).is_pending());
+        accept_last(&mut ledger, 2, true);
+        let prod = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+
+        // The timer return steps away with Baa. Release the Prod on this
+        // observation, but send nothing while the sheep keeps stepping.
+        let mut returned = plague_sheep(cx, 1, tile(3250, 3281), player);
+        returned.overhead_text = Some("Baa".into());
+        snapshot.seed_npcs(vec![returned]);
+        assert!(poll_herd(&mut *run, &snapshot, &mut ledger, 3).is_pending());
+        assert_eq!(
+            ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+            prod
+        );
+        // It stops on the next tick, before the Prod's four-tick motion bound.
+        assert!(poll_herd(&mut *run, &snapshot, &mut ledger, 4).is_pending());
+        assert!(
+            matches!(
+                last_effect(&ledger),
+                HostEffect::Interaction(InteractReq::WalkTo { .. })
+            ),
+            "the released Prod is replaced by a re-approach: {}",
+            describe(&ledger)
+        );
+    });
+}
+
+#[test]
+fn herd_still_prods_stop_after_one_timer_period_or_the_authored_budget() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    for max_prods in [2, 16] {
+        with_herd_context(|cx| {
+            let player = tile(3250, 3280);
+            let view = flood_view(tile(3200, 3240), 96, &[], player);
+            let mut snapshot = ready();
+            snapshot.seed_local_player(local_player(player));
+            snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+            let mut args = herd_args();
+            args["max_prods"] = max_prods.into();
+            let plan = herd_plan(cx, args);
+            let mut ledger = None;
+            let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+            let count = max_prods.min(6);
+            let terminal = 2 + 4 * count as u64;
+            let mut submitted = 0;
+            for tick in 2..=terminal {
+                let result = poll_herd(&mut *run, &snapshot, &mut ledger, tick);
+                if tick == terminal {
+                    assert!(matches!(result, Poll::Ready(Err(ActionError::Failed(why)))
+                        if why.contains(&format!("{count} consecutive"))
+                            && why.contains("npc=3251,3280 push=3252,3280")
+                            && why.contains("without a confirmed one-tile Prod")));
+                } else {
+                    assert!(result.is_pending(), "tick {tick}");
+                    if (tick - 2) % 4 == 0 {
+                        submitted += 1;
+                        assert!(matches!(
+                            last_effect(&ledger),
+                            HostEffect::Interaction(InteractReq::Npc { index: Some(1), .. })
+                        ));
+                        accept_last(&mut ledger, tick, true);
+                    }
+                }
+            }
+            assert_eq!(submitted, count);
+        });
+    }
+}
+
+#[test]
+fn herd_requires_prod_dispatch_and_exact_goalward_motion() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    for (overhead, x, completes, immediate_failure) in [
+        (Some("BAAAAA!"), 3252, true, false),
+        (Some("Baa"), 3252, true, false),
+        (None, 3252, true, false),
+        (Some("BAAAAA!"), 3250, false, false),
+        (Some("Baa"), 3250, false, true),
+        (None, 3250, false, false),
+        (Some("BAAAAA!"), 3251, false, false),
+        (Some("Baa"), 3251, false, false),
+        (None, 3251, false, false),
+    ] {
+        with_herd_context(|cx| {
+            let player = tile(3250, 3280);
+            let view = flood_view(tile(3200, 3240), 96, &[], player);
+            let mut snapshot = ready();
+            snapshot.seed_local_player(local_player(player));
+            snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+            let mut args = herd_args();
+            args["max_prods"] = 1.into();
+            let plan = herd_plan(cx, args);
+            let mut ledger = None;
+            let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+            assert!(poll_herd(&mut *run, &snapshot, &mut ledger, 2).is_pending());
+            // A matching movement only counts after the host accepts dispatch.
+            accept_last(&mut ledger, 2, true);
+            let mut sheep = plague_sheep(cx, 1, tile(x, 3280), player);
+            sheep.overhead_text = overhead.map(Into::into);
+            snapshot.seed_npcs(vec![sheep]);
+            let result = poll_herd(&mut *run, &snapshot, &mut ledger, 3);
+            if completes {
+                assert!(matches!(result, Poll::Ready(Ok(_))));
+            } else if immediate_failure {
+                assert!(matches!(result, Poll::Ready(Err(ActionError::Failed(_)))));
+            } else {
+                assert!(result.is_pending(), "overhead={overhead:?} x={x}");
+                for tick in 4..6 {
+                    assert!(poll_herd(&mut *run, &snapshot, &mut ledger, tick).is_pending());
+                }
+                assert!(matches!(
+                    poll_herd(&mut *run, &snapshot, &mut ledger, 6),
+                    Poll::Ready(Err(ActionError::Failed(why)))
+                        if why.contains("without a confirmed one-tile Prod")
+                ));
+            }
+            assert_eq!(ledger.as_ref().unwrap().outbox.len(), 1);
+        });
+    }
+}
+
+/// Baa at tick 2 puts the next timer tick at 27. A still player sends at 26;
+/// a player one step away clicks at 24, arrives at 25 and sends on arrival.
+/// Both Prod scripts run at 27, after the timer (p_arrivedelay,
+/// diseased_sheep.rs2:24; PlayerOps.ts:359-367).
+#[test]
+fn herd_times_still_and_arrival_prods_to_the_timer_tick_after_text_overwrite() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    for arriving in [false, true] {
+        with_herd_context(|cx| {
+            let stand = tile(3250, 3280);
+            let player = if arriving { tile(3249, 3280) } else { stand };
+            let open = flood_view(tile(3238, 3268), 24, &[], player);
+            let blocked = flood_view(tile(3238, 3268), 24, &pen(tile(3251, 3280)), player);
+            let mut snapshot = ready();
+            snapshot.seed_local_player(local_player(player));
+            snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+            let plan = herd_plan(cx, herd_args());
+            let mut ledger = None;
+            let mut run = begin_herd(&plan, &snapshot, &blocked, &mut ledger, 1);
+            let run_request = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+            let first_open = if arriving { 21 } else { 23 };
+            for tick in 2..first_open {
+                let mut sheep = plague_sheep(cx, 1, tile(3251, 3280), player);
+                sheep.overhead_text = Some("Baa".into());
+                snapshot.seed_npcs(vec![sheep]);
+                assert!(
+                    with_tick_reach(&snapshot, &blocked, &mut ledger, tick, |t| {
+                        with_step(t, |s| run.poll(s))
+                    })
+                    .is_pending()
+                );
+                assert_eq!(
+                    ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+                    run_request
+                );
+            }
+            // The old Baa text can be overwritten. The observed phase holds:
+            // a still Prod waits at 23-25; a one-step click waits at 21-23.
+            let mut sheep = plague_sheep(cx, 1, tile(3251, 3280), player);
+            sheep.overhead_text = Some("BAAAAA!".into());
+            snapshot.seed_npcs(vec![sheep]);
+            let send = if arriving { 24 } else { 26 };
+            for tick in first_open..send {
+                assert!(with_tick_reach(&snapshot, &open, &mut ledger, tick, |t| {
+                    with_step(t, |s| run.poll(s))
+                })
+                .is_pending());
+                assert_eq!(
+                    ledger.as_ref().unwrap().outbox.last().unwrap().request_id,
+                    run_request,
+                    "tick {tick} is Baa+{} and must not submit",
+                    tick - 2
+                );
+            }
+            assert!(with_tick_reach(&snapshot, &open, &mut ledger, send, |t| {
+                with_step(t, |s| run.poll(s))
+            })
+            .is_pending());
+            if arriving {
+                assert!(matches!(
+                    last_effect(&ledger),
+                    HostEffect::Interaction(InteractReq::WalkTo {
+                        x: 3250,
+                        z: 3280,
+                        level: 0
+                    })
+                ));
+                accept_last(&mut ledger, send, true);
+                snapshot.seed_local_player(local_player(stand));
+                let arrived = flood_view(tile(3238, 3268), 24, &[], stand);
+                assert!(with_tick_reach(&snapshot, &arrived, &mut ledger, 25, |t| {
+                    with_step(t, |s| run.poll(s))
+                })
+                .is_pending());
+            }
+            assert!(
+                matches!(
+                    last_effect(&ledger),
+                    HostEffect::Interaction(InteractReq::Npc { index: Some(1), .. })
+                ),
+                "arriving={arriving}: {}",
+                describe(&ledger)
+            );
+        });
+    }
+}
+
+#[test]
+fn herd_failed_stand_walks_retry_then_keep_the_last_failure_detail() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    for rejected in [false, true] {
+        with_herd_context(|cx| {
+            let player = tile(3250, 3280);
+            let view = flood_view(tile(3200, 3240), 96, &[], player);
+            let mut snapshot = ready();
+            snapshot.seed_local_player(local_player(player));
+            snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3253, 3280), player)]);
+            let plan = herd_plan(cx, herd_args());
+            let mut ledger = None;
+            let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+            let mut previous = None;
+            let mut clicks = 0;
+            let terminal = if rejected { 28 } else { 31 };
+            for tick in 2..=terminal {
+                let result = poll_herd(&mut *run, &snapshot, &mut ledger, tick);
+                if tick == terminal {
+                    assert!(matches!(result, Poll::Ready(Err(ActionError::Failed(why)))
+                        if why.contains(if rejected { "rejected" } else { "path-length tick budget" })));
+                } else {
+                    assert!(result.is_pending(), "tick {tick}");
+                    let request = ledger.as_ref().unwrap().outbox.last().unwrap().request_id;
+                    if Some(request) != previous {
+                        previous = Some(request);
+                        clicks += 1;
+                        accept_last(&mut ledger, tick, !rejected);
+                    }
+                }
+            }
+            assert!(clicks > 1, "a failed walk must re-plan before termination");
+        });
+    }
+}
+
+#[test]
+fn herd_waits_for_an_observed_push_occupant_within_one_timer_period() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    for (clears, player_occupant) in [(false, false), (true, false), (false, true), (true, true)] {
+        with_herd_context(|cx| {
+            let player = tile(3250, 3280);
+            let view = flood_view(tile(3200, 3240), 96, &[], player);
+            let mut snapshot = ready();
+            snapshot.seed_local_player(local_player(player));
+            let mut npcs = vec![plague_sheep(cx, 1, tile(3251, 3280), player)];
+            if player_occupant {
+                let mut blocker = local_player(tile(3252, 3280)).player;
+                blocker.index = 2;
+                snapshot.seed_players(vec![blocker]);
+            } else {
+                npcs.push(plague_sheep(cx, 2, tile(3252, 3280), player));
+            }
+            snapshot.seed_npcs(npcs);
+            let plan = herd_plan(cx, herd_args());
+            let mut ledger = None;
+            let mut run = begin_herd(&plan, &snapshot, &view, &mut ledger, 1);
+            let last_tick = if clears { 6 } else { 27 };
+            for tick in 2..last_tick {
+                with_tick_reach(&snapshot, &view, &mut ledger, tick, |t| {
+                    with_step(t, |s| {
+                        let allocations =
+                            allocation_counter::measure(|| assert!(run.poll(s).is_pending()));
+                        assert_eq!(allocations.count_total, 0, "{allocations:?}");
+                    })
+                });
+                assert!(matches!(
+                    last_effect(&ledger),
+                    HostEffect::Interaction(InteractReq::SetRun { on: false })
+                ));
+            }
+            if clears {
+                snapshot.seed_npcs(vec![plague_sheep(cx, 1, tile(3251, 3280), player)]);
+                snapshot.seed_players(vec![]);
+            }
+            let result = poll_herd(&mut *run, &snapshot, &mut ledger, last_tick);
+            if clears {
+                assert!(result.is_pending());
+                assert!(matches!(
+                    last_effect(&ledger),
+                    HostEffect::Interaction(InteractReq::Npc { index: Some(1), .. })
+                ));
+            } else {
+                assert!(matches!(result, Poll::Ready(Err(ActionError::Failed(why)))
+                    if why.contains("3252,3280") && why.contains("NPC or player")));
+            }
+        });
+    }
+}
+
+#[test]
+fn herd_and_npc_area_compile_registered_arguments_and_reject_bad_inputs() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    with_herd_context(|cx| {
+        let herd = handlers().iter().find(|h| h.kind == "herd").unwrap();
+        let fact = predicate_handlers()
+            .iter()
+            .find(|h| h.kind == "npc_in_area")
+            .unwrap();
+        for (field, value) in [
+            ("npc", serde_json::json!("not_an_npc")),
+            ("op", serde_json::json!("not_an_op")),
+            ("goal", serde_json::json!("not_an_area")),
+            ("max_ticks", serde_json::json!(0)),
+            ("max_prods", serde_json::json!(0)),
+            ("radius", serde_json::json!(-1)),
+        ] {
+            let mut args = herd_args();
+            args[field] = value;
+            assert!((herd.compile)(&args, cx).is_err(), "{args}");
+        }
+        for args in [
+            serde_json::json!({"npc":"not_an_npc","area":"goal"}),
+            serde_json::json!({"npc":"plaguesheep_4","area":"not_an_area"}),
+            serde_json::json!({"npc":"plaguesheep_4","area":"goal","radius":1}),
+        ] {
+            assert!((fact.compile)(&args, cx).is_err());
+        }
+        let fact = (fact.compile)(
+            &serde_json::json!({"npc":"plaguesheep_4","area":"goal"}),
+            cx,
+        )
+        .unwrap();
+        let mut snapshot = GameSnapshot::new();
+        let evaluate = |snapshot: &GameSnapshot| {
+            with_tick(snapshot, &mut None, 1, |t| {
+                fact.evaluate(&PredicateContext {
+                    cx: &t.cx,
+                    pairs: t.pairs,
+                    quests: cx.quests,
+                    progress: &[],
+                    required_after: t.cx.evidence(),
+                    chat_since: 0,
+                    outcome: None,
+                })
+            })
+        };
+        assert_eq!(evaluate(&snapshot), Truth::Unknown);
+        snapshot.seed_ingame(2);
+        snapshot.seed_npcs(vec![]);
+        assert_eq!(evaluate(&snapshot), Truth::False);
+        let mut npc = plague_sheep(cx, 1, tile(3255, 3280), tile(3254, 3280));
+        npc.tile = tile(3250, 3280); // Render pose is not the observed network position.
+        snapshot.seed_npcs(vec![npc]);
+        assert_eq!(evaluate(&snapshot), Truth::True);
     });
 }

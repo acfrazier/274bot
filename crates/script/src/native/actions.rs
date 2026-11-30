@@ -127,7 +127,38 @@ impl ActionContext<'_> {
         }
         Ok(ModalWaitLease { owner, lease_id })
     }
-
+    /// Hold an auto-run policy overlay until this guard is dropped or its finite
+    /// [`WaitDeadline::Tick`] or [`WaitDeadline::Active`] expires. Session/run
+    /// revocation also releases it; [`WaitDeadline::AwaitingDispatch`] is refused.
+    ///
+    /// The guard may span multiple foreground native machines. Its explicit
+    /// fields override the compatibility policy; unspecified fields retain the
+    /// latest compatibility values. Release restores that latest policy, or
+    /// host defaults. A later native lease replaces this one.
+    ///
+    /// This uses the existing host-policy route, not gameplay sending: it
+    /// consumes no send-rate allowance, interaction event, or request id.
+    pub fn hold_run_policy(
+        &mut self,
+        policy: api::run_policy::RunPolicyOverride,
+        deadline: WaitDeadline,
+    ) -> Result<RunPolicyLease, ActionError> {
+        if !self.eligible {
+            return Err(ActionError::Held);
+        }
+        if matches!(deadline, WaitDeadline::AwaitingDispatch) {
+            return Err(ActionError::Unavailable(Arc::from(
+                "a run-policy lease requires a finite deadline",
+            )));
+        }
+        let evidence = self.evidence;
+        self.run_policy.get_or_insert_with(Default::default).hold(
+            evidence.run,
+            evidence.tick,
+            policy,
+            deadline,
+        )
+    }
     /// The owner's bound for its live modal wait moved.
     pub fn renew_modal_wait(&mut self, lease: &ModalWaitLease, deadline: WaitDeadline) {
         if let Some(ledger) = self.ledger.as_mut() {
@@ -138,6 +169,17 @@ impl ActionContext<'_> {
                 ledger.modal_wait_deadline = Some((lease.lease_id, deadline));
             }
         }
+    }
+
+    /// Whether a movement with these step crossings is covered by a crossing
+    /// declaration: the test `apply_stage_cross` applies to a walk request (a
+    /// non-empty union of the step's and the stage's zones).
+    pub(crate) fn crossing_declared(&self, step: &[Arc<str>]) -> bool {
+        !step.is_empty()
+            || self
+                .stage_cross
+                .as_deref()
+                .is_some_and(|stage| !stage.is_empty())
     }
 
     pub fn charge_transition(&mut self) -> bool {
@@ -1327,6 +1369,7 @@ mod tests {
             sequence: 1,
         };
         let mut ledger = Some(Box::new(ledger::Ledger::default()));
+        let mut run_policy = None;
         let owner = Owner::new(evidence.run, ledger.as_mut().unwrap().next_id().unwrap());
         ledger.as_mut().unwrap().owner = Some(Arc::clone(&owner));
         let mut retained = RetainedMemory::default();
@@ -1354,6 +1397,7 @@ mod tests {
             active_now: Duration::ZERO,
             eligible_ticks: 0,
             wall_now: Instant::now(),
+            run_policy: &mut run_policy,
             ledger: &mut ledger,
             pending_note_progress: None,
             budget: &mut budget,
@@ -1863,6 +1907,7 @@ mod tests {
         let mut retained = RetainedMemory::default();
         let mut budget = ledger::TickBudget::default();
         budget.observe(tick);
+        let mut run_policy = None;
         let mut cx = ActionContext {
             stage_cross: None,
             stage_progress: None,
@@ -1885,6 +1930,7 @@ mod tests {
             active_now,
             eligible_ticks: tick,
             wall_now: Instant::now(),
+            run_policy: &mut run_policy,
             ledger,
             pending_note_progress: None,
             budget: &mut budget,

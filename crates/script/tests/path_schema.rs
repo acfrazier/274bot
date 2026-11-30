@@ -73,7 +73,7 @@ fn nested_route_step_has_cross(value: &Value) -> bool {
     match value {
         Value::Object(object) => {
             if let Some((kind, args)) = nested_step_parts(value) {
-                (matches!(kind, "walk" | "combat")
+                (matches!(kind, "walk" | "combat" | "gather")
                     && args
                         .get("cross")
                         .and_then(Value::as_array)
@@ -89,7 +89,7 @@ fn nested_route_step_has_cross(value: &Value) -> bool {
 }
 
 fn step_has_cross_declaration(step: &script::quester::path::StepDocument) -> bool {
-    (matches!(step.kind.as_str(), "walk" | "combat")
+    (matches!(step.kind.as_str(), "walk" | "combat" | "gather")
         && step
             .args
             .get("cross")
@@ -197,6 +197,42 @@ fn path_schema_matches_generator() {
         "{} is stale; run: cargo run -p script --example regen_path_schema --features path-schema",
         path_schema_path().display()
     );
+}
+
+#[test]
+fn seek_compiles_only_for_an_extracted_held_signal_source() {
+    let Some((selected, quests)) = selected_and_quests() else {
+        return;
+    };
+    let mut value = read_path(&paths_dir().join("cook.json"));
+    value["roles"][0]["prelude"] = json!([{
+        "id": "seek-test", "kind": "seek", "version": 1,
+        "args": { "held": "viking_draugen_talisman_uncharged" },
+        "skip_if": { "Any": [] }, "settle": { "All": [] }
+    }]);
+    compile_value(value.clone(), &selected, &quests).expect("content-derived seeker compiles");
+    value["roles"][0]["prelude"][0]["args"]["held"] = json!("egg");
+    assert_eq!(
+        expect_compile_error(value.clone(), &selected, &quests)
+            .code
+            .as_ref(),
+        "seek-content-unavailable"
+    );
+    value["roles"][0]["prelude"][0]["args"] =
+        json!({ "held": "viking_draugen_talisman_uncharged", "direction": "north" });
+    assert_eq!(
+        expect_compile_error(value, &selected, &quests)
+            .code
+            .as_ref(),
+        "invalid-args"
+    );
+    let schema: Value = serde_json::from_str(&render()).unwrap();
+    assert!(schema["$defs"].get("step.seek.v1").is_some());
+    let reference = schema["$defs"]["step.seek.v1"]["properties"]["args"]["$ref"]
+        .as_str()
+        .unwrap();
+    let name = reference.strip_prefix("#/$defs/").unwrap();
+    assert_eq!(schema["$defs"][name]["additionalProperties"], json!(false));
 }
 
 /// Redberries come from the respawning Varrock ground spawns rather than
@@ -2845,4 +2881,92 @@ fn mm_reinitialisation_step_compiles_and_refuses_bad_pieces() {
         .detail
         .as_deref()
         .is_some_and(|detail| detail.contains("moves")));
+}
+
+/// `x:lock:combination` compiles for both locks the generated facts hold: the
+/// Tribal Totem door in the shipped Tribal Totem guide, and the Seer's door
+/// (`viking_peer.rs2`, `[oploc1,viking_seers_door1]`), where the same step
+/// takes the riddle from the door's pages. It refuses a lock the facts do not
+/// hold, a door that is not a loc or has no Open op, a blank source, a bad
+/// tile and unknown fields. The old per-quest kind and its hand-written
+/// `combination` no longer compile.
+#[test]
+fn lock_step_compiles_for_both_locks_and_refuses_bad_args() {
+    let _home = script::IsolatedEnv::enter("path-schema-lock-step");
+    let Some((selected, quests)) = selected_and_quests() else {
+        return;
+    };
+    let path = paths_dir().join("totem.json");
+    let Some(facts) = selected.combination_locks() else {
+        panic!("the generated 289 data must hold the combination_locks family");
+    };
+    let totem = facts.lock("tribal_door2").expect("the totem door's lock");
+    let seer = facts.lock("combolockdoor").expect("the Seer's door lock");
+    assert!(totem.read_option.is_none() && totem.answers.len() == 1);
+    assert!(seer.read_option.is_some() && seer.answers.len() > 1);
+
+    let compile = |edit: &dyn Fn(&mut Value)| {
+        let mut value = read_path(&path);
+        let step = find_step_mut(&mut value, "solve-combination").expect("lock step");
+        edit(step);
+        compile_value(value, &selected, &quests)
+    };
+    let refused = |edit: &dyn Fn(&mut Value), code: &str, why: &str| {
+        let error = compile(edit)
+            .err()
+            .unwrap_or_else(|| panic!("{why} compiled"));
+        assert_eq!(error.code.as_ref(), code, "{why}");
+    };
+
+    compile(&|_| {}).expect("the shipped totem step compiles");
+    compile(&|step| {
+        step["args"]["lock"] = json!("combolockdoor");
+        step["args"]["door"] = json!("viking_seers_door1");
+        step["args"]["anchor"] = json!({"tile": [2632, 3667, 0], "source": "viking_peer.rs2:280"});
+        step["args"]["radius"] = json!(1);
+    })
+    .expect("the Seer's door step compiles");
+
+    refused(
+        &|step| step["args"]["lock"] = json!("no_such_lock"),
+        "unresolved-lock",
+        "a lock the facts do not hold",
+    );
+    refused(
+        &|step| step["args"]["door"] = json!("no_such_door"),
+        "unresolved-loc",
+        "a door that is not a loc",
+    );
+    refused(
+        &|step| step["args"]["door"] = json!("horncrate"),
+        "unavailable-op",
+        "a loc with no Open op",
+    );
+    refused(
+        &|step| step["args"]["anchor"]["source"] = json!(" "),
+        "tile-source-required",
+        "a blank anchor source",
+    );
+    refused(
+        &|step| step["args"]["anchor"]["tile"] = json!([2635, 3323, 7]),
+        "invalid-tile",
+        "a bad anchor level",
+    );
+    refused(
+        &|step| step["args"]["combination"] = json!("KURT"),
+        "invalid-args",
+        "the old hand-written combination",
+    );
+    refused(
+        &|step| {
+            step["args"].as_object_mut().expect("args").remove("lock");
+        },
+        "invalid-args",
+        "a step with no lock",
+    );
+    refused(
+        &|step| step["kind"] = json!("x:totem:solve_combination"),
+        "unknown-handler",
+        "the old per-quest kind",
+    );
 }

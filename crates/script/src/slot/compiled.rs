@@ -517,6 +517,7 @@ pub(crate) fn frame_context<'a>(
         eligible_ticks: runtime.eligible_ticks.count(),
         wall_now: now,
         ledger: &mut runtime.ledger,
+        run_policy: &mut runtime.run_policy,
         pending_note_progress: Some(&mut runtime.pending_note_progress),
         budget: &mut runtime.budget,
         eligible: !ctx.compiled.hold,

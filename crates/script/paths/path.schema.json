@@ -423,10 +423,16 @@
           "$ref": "#/$defs/step.walk.v1"
         },
         {
+          "$ref": "#/$defs/step.seek.v1"
+        },
+        {
           "$ref": "#/$defs/step.talk.v1"
         },
         {
           "$ref": "#/$defs/step.interact.v1"
+        },
+        {
+          "$ref": "#/$defs/step.herd.v1"
         },
         {
           "$ref": "#/$defs/step.use_on.v1"
@@ -480,10 +486,10 @@
           "$ref": "#/$defs/step.if_button.v1"
         },
         {
-          "$ref": "#/$defs/step.x:mm:solve_reinitialisation.v1"
+          "$ref": "#/$defs/step.x:lock:combination.v1"
         },
         {
-          "$ref": "#/$defs/step.x:totem:solve_combination.v1"
+          "$ref": "#/$defs/step.x:mm:solve_reinitialisation.v1"
         },
         {
           "$ref": "#/$defs/step.x:upass:cross_grid.v1"
@@ -723,6 +729,9 @@
                 },
                 {
                   "$ref": "#/$defs/fact.npc_near.v1"
+                },
+                {
+                  "$ref": "#/$defs/fact.npc_in_area.v1"
                 },
                 {
                   "$ref": "#/$defs/fact.loc_present.v1"
@@ -1090,6 +1099,44 @@
         },
         "args": {
           "$ref": "#/$defs/NpcNearArg"
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "args"
+      ],
+      "additionalProperties": false
+    },
+    "Args": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "npc": {
+          "type": "string",
+          "description": "Symbolic NPC config name."
+        },
+        "area": {
+          "type": "string",
+          "description": "Named Path area whose boxes are tested."
+        }
+      },
+      "required": [
+        "npc",
+        "area"
+      ]
+    },
+    "fact.npc_in_area.v1": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "npc_in_area"
+        },
+        "version": {
+          "const": 1
+        },
+        "args": {
+          "$ref": "#/$defs/Args"
         }
       },
       "required": [
@@ -2074,6 +2121,102 @@
       },
       "additionalProperties": false
     },
+    "Args2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "held": {
+          "type": "string",
+          "description": "Held tracking item. Its selected content supplies the operation and signals."
+        }
+      },
+      "required": [
+        "held"
+      ]
+    },
+    "step.seek.v1": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "const": "seek"
+        },
+        "version": {
+          "const": 1
+        },
+        "args": {
+          "$ref": "#/$defs/Args2"
+        },
+        "comment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "advances": {
+          "type": "boolean"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "stop": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "failure_signal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredicateDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skip_if": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "settle": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "hazard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HazardDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "version",
+        "args",
+        "skip_if",
+        "settle"
+      ],
+      "dependentRequired": {
+        "max_attempts": [
+          "stop"
+        ],
+        "stop": [
+          "max_attempts"
+        ],
+        "failure_signal": [
+          "max_attempts"
+        ]
+      },
+      "additionalProperties": false
+    },
     "TalkArgs": {
       "type": "object",
       "additionalProperties": false,
@@ -2513,6 +2656,136 @@
         },
         "args": {
           "$ref": "#/$defs/InteractArgs"
+        },
+        "comment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "advances": {
+          "type": "boolean"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "stop": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "failure_signal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredicateDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skip_if": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "settle": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "hazard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HazardDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "version",
+        "args",
+        "skip_if",
+        "settle",
+        "advances"
+      ],
+      "dependentRequired": {
+        "max_attempts": [
+          "stop"
+        ],
+        "stop": [
+          "max_attempts"
+        ],
+        "failure_signal": [
+          "max_attempts"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "Args3": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "npc": {
+          "type": "string",
+          "description": "NPC config whose operation says BAAAAA! and pushes it one tile away from the player."
+        },
+        "op": {
+          "type": "string",
+          "description": "Offered directional operation, for example Sheep Herder Prod."
+        },
+        "goal": {
+          "type": "string",
+          "description": "Named area the NPC must reach. Use intermediate areas around barriers."
+        },
+        "anchor": {
+          "$ref": "#/$defs/AnchorArg",
+          "description": "The NPC's spawn tile, cited from its map file. It is the initial search\nanchor and the home that a timer return walks to. The pin follows the\nsame NPC after it leaves this area."
+        },
+        "radius": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Initial NPC search radius, with the shared chooser's ten-tile minimum."
+        },
+        "max_ticks": {
+          "type": "integer",
+          "description": "Total observed ticks, including approach and NPC movement waits.",
+          "minimum": 1
+        },
+        "max_prods": {
+          "type": "integer",
+          "description": "Maximum admitted pushes plus failed stand walks. Re-prods spend this budget.",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "npc",
+        "op",
+        "goal",
+        "anchor",
+        "radius",
+        "max_ticks",
+        "max_prods"
+      ]
+    },
+    "step.herd.v1": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "const": "herd"
+        },
+        "version": {
+          "const": 1
+        },
+        "args": {
+          "$ref": "#/$defs/Args3"
         },
         "comment": {
           "type": [
@@ -4667,7 +4940,7 @@
       },
       "additionalProperties": false
     },
-    "Args": {
+    "Args4": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -4767,7 +5040,7 @@
           "const": 1
         },
         "args": {
-          "$ref": "#/$defs/Args"
+          "$ref": "#/$defs/Args4"
         },
         "comment": {
           "type": [
@@ -4836,7 +5109,7 @@
       },
       "additionalProperties": false
     },
-    "Args2": {
+    "Args5": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -4880,6 +5153,14 @@
           "type": "integer",
           "default": 120000,
           "minimum": 1
+        },
+        "cross": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Named danger zones this step may cross: the resource access check and\nthe walks to the gather area and the resource, with the stage's zones.",
+          "default": []
         }
       },
       "required": [
@@ -4947,7 +5228,7 @@
           "const": 1
         },
         "args": {
-          "$ref": "#/$defs/Args2"
+          "$ref": "#/$defs/Args5"
         },
         "comment": {
           "type": [
@@ -5017,7 +5298,7 @@
       },
       "additionalProperties": false
     },
-    "Args3": {
+    "Args6": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5096,7 +5377,7 @@
           "const": 1
         },
         "args": {
-          "$ref": "#/$defs/Args3"
+          "$ref": "#/$defs/Args6"
         },
         "comment": {
           "type": [
@@ -5388,7 +5669,138 @@
       },
       "additionalProperties": false
     },
-    "Args4": {
+    "Args7": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lock": {
+          "type": "string",
+          "description": "Lock interface alias in the generated combination-lock facts:\n`tribal_door2` (the Tribal Totem security door) or `combolockdoor`\n(the Fremennik Seer's door). The answer comes from content."
+        },
+        "door": {
+          "type": "string",
+          "description": "Door loc config name whose Open op presents the lock (`combodoor`,\n`viking_seers_door1`)."
+        },
+        "anchor": {
+          "$ref": "#/$defs/AnchorArg2"
+        },
+        "radius": {
+          "type": "integer",
+          "default": 0
+        }
+      },
+      "required": [
+        "lock",
+        "door",
+        "anchor"
+      ]
+    },
+    "AnchorArg2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tile": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "source": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "tile"
+      ]
+    },
+    "step.x:lock:combination.v1": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "const": "x:lock:combination"
+        },
+        "version": {
+          "const": 1
+        },
+        "args": {
+          "$ref": "#/$defs/Args7"
+        },
+        "comment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "advances": {
+          "type": "boolean"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "stop": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "failure_signal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredicateDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skip_if": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "settle": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "hazard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HazardDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "version",
+        "args",
+        "skip_if",
+        "settle",
+        "advances"
+      ],
+      "dependentRequired": {
+        "max_attempts": [
+          "stop"
+        ],
+        "stop": [
+          "max_attempts"
+        ],
+        "failure_signal": [
+          "max_attempts"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "Args8": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5442,7 +5854,7 @@
           "const": 1
         },
         "args": {
-          "$ref": "#/$defs/Args4"
+          "$ref": "#/$defs/Args8"
         },
         "comment": {
           "type": [
@@ -5512,138 +5924,7 @@
       },
       "additionalProperties": false
     },
-    "Args5": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "combination": {
-          "type": "string",
-          "description": "Four-letter word the security door accepts (`KURT` on 289)."
-        },
-        "door": {
-          "type": "string",
-          "description": "Combo-door loc config name (`combodoor`)."
-        },
-        "anchor": {
-          "$ref": "#/$defs/AnchorArg2"
-        },
-        "radius": {
-          "type": "integer",
-          "default": 0
-        }
-      },
-      "required": [
-        "combination",
-        "door",
-        "anchor"
-      ]
-    },
-    "AnchorArg2": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tile": {
-          "type": "array",
-          "items": {
-            "type": "integer"
-          },
-          "minItems": 3,
-          "maxItems": 3
-        },
-        "source": {
-          "type": "string",
-          "default": ""
-        }
-      },
-      "required": [
-        "tile"
-      ]
-    },
-    "step.x:totem:solve_combination.v1": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "kind": {
-          "const": "x:totem:solve_combination"
-        },
-        "version": {
-          "const": 1
-        },
-        "args": {
-          "$ref": "#/$defs/Args5"
-        },
-        "comment": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "advances": {
-          "type": "boolean"
-        },
-        "max_attempts": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 32
-        },
-        "stop": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        },
-        "failure_signal": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PredicateDocument"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "skip_if": {
-          "$ref": "#/$defs/PredicateDocument"
-        },
-        "settle": {
-          "$ref": "#/$defs/PredicateDocument"
-        },
-        "hazard": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/HazardDocument"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "kind",
-        "version",
-        "args",
-        "skip_if",
-        "settle",
-        "advances"
-      ],
-      "dependentRequired": {
-        "max_attempts": [
-          "stop"
-        ],
-        "stop": [
-          "max_attempts"
-        ],
-        "failure_signal": [
-          "max_attempts"
-        ]
-      },
-      "additionalProperties": false
-    },
-    "Args6": {
+    "Args9": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5693,7 +5974,7 @@
           "const": 1
         },
         "args": {
-          "$ref": "#/$defs/Args6"
+          "$ref": "#/$defs/Args9"
         },
         "comment": {
           "type": [

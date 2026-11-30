@@ -20,8 +20,14 @@ fn fixture() -> (GameSnapshot, JournalRequest) {
         JournalRequest {
             quest: FactKey::new("cook"),
             facts: Arc::new(QuestCatalog::from_identity(data.quest_identity()).unwrap()),
+            modal_close: ModalCloseCapability::none(),
         },
     )
+}
+const BOOK_ROOT_FOR_TEST: i32 = 837; // content/pack/interface.pack:838
+
+fn book_modal_capability() -> ModalCloseCapability {
+    ModalCloseCapability::from_path_roots(vec![BOOK_ROOT_FOR_TEST])
 }
 
 pub fn widget(component_id: i32, text: &str) -> WidgetView {
@@ -142,6 +148,244 @@ fn journal_owns_click_capture_close_and_releases_after_observed_close() {
         .unwrap()
         .quiet_read(std::time::Instant::now())
         .is_none());
+}
+
+#[test]
+fn a_path_book_modal_closes_before_the_journal_click() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (mut snapshot, mut request) = fixture();
+    let mut ledger = None;
+    request.modal_close = book_modal_capability();
+    snapshot.seed_main_modal(BOOK_ROOT_FOR_TEST, vec![]);
+    snapshot.seed_main_modal_texts(vec!["The Shield of Arrav".into()]);
+
+    let handle = with_tick(&snapshot, &mut ledger, 2, |tick| {
+        tick.actions
+            .begin::<JournalMachine>(request, &mut tick.cx)
+            .unwrap()
+    });
+    with_tick(&snapshot, &mut ledger, 2, |tick| {
+        assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending())
+    });
+    assert!(matches!(
+        acknowledge(&mut ledger, 2),
+        HostEffect::Interaction(InteractReq::CloseModal)
+    ));
+
+    with_tick(&snapshot, &mut ledger, 3, |tick| {
+        assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending())
+    });
+    assert!(ledger.as_ref().unwrap().outbox.is_empty());
+    snapshot.seed_main_modal(-1, vec![]);
+    snapshot.seed_main_modal_texts(vec![]);
+    with_tick(&snapshot, &mut ledger, 4, |tick| {
+        assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending())
+    });
+    assert!(matches!(
+        acknowledge(&mut ledger, 4),
+        HostEffect::Interaction(InteractReq::IfButton { component_id: 42 })
+    ));
+
+    snapshot.seed_main_modal(
+        ROOT_289,
+        vec![
+            widget(8145, "@str@The Shield of Arrav"),
+            widget(TITLE_289, "@dre@The Cook's Quest"),
+        ],
+    );
+    with_tick(&snapshot, &mut ledger, 5, |tick| {
+        assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending())
+    });
+    assert!(matches!(
+        acknowledge(&mut ledger, 5),
+        HostEffect::Interaction(InteractReq::CloseModal)
+    ));
+    with_tick(&snapshot, &mut ledger, 6, |tick| {
+        assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending())
+    });
+    snapshot.seed_main_modal(-1, vec![]);
+    let read = with_tick(&snapshot, &mut ledger, 7, |tick| {
+        match tick.actions.poll(&handle, &mut tick.cx) {
+            Poll::Ready(Ok(read)) => read,
+            other => panic!("expected journal read after both closes, got {other:?}"),
+        }
+    });
+    assert_eq!(
+        read.lines.as_ref(),
+        &[Arc::<str>::from("@str@The Shield of Arrav")]
+    );
+}
+
+#[test]
+fn a_book_modal_opened_after_the_journal_click_closes_before_retry() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (mut snapshot, mut request) = fixture();
+    request.modal_close = book_modal_capability();
+    let mut ledger = None;
+    let handle = with_tick(&snapshot, &mut ledger, 1, |tick| {
+        tick.actions
+            .begin::<JournalMachine>(request, &mut tick.cx)
+            .unwrap()
+    });
+    with_tick(&snapshot, &mut ledger, 2, |tick| {
+        assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending())
+    });
+    assert!(matches!(
+        acknowledge(&mut ledger, 2),
+        HostEffect::Interaction(InteractReq::IfButton { component_id: 42 })
+    ));
+
+    snapshot.seed_main_modal(BOOK_ROOT_FOR_TEST, vec![]);
+    snapshot.seed_main_modal_texts(vec!["The Shield of Arrav".into()]);
+    with_tick(&snapshot, &mut ledger, 3, |tick| {
+        assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending())
+    });
+    assert!(matches!(
+        acknowledge(&mut ledger, 3),
+        HostEffect::Interaction(InteractReq::CloseModal)
+    ));
+    with_tick(&snapshot, &mut ledger, 4, |tick| {
+        assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending())
+    });
+    assert!(ledger.as_ref().unwrap().outbox.is_empty());
+
+    snapshot.seed_main_modal(-1, vec![]);
+    snapshot.seed_main_modal_texts(vec![]);
+    with_tick(&snapshot, &mut ledger, 5, |tick| {
+        assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending())
+    });
+    assert!(matches!(
+        acknowledge(&mut ledger, 5),
+        HostEffect::Interaction(InteractReq::IfButton { component_id: 42 })
+    ));
+
+    snapshot.seed_main_modal(
+        ROOT_289,
+        vec![
+            widget(8145, "@str@The Shield of Arrav"),
+            widget(TITLE_289, "@dre@The Cook's Quest"),
+        ],
+    );
+    with_tick(&snapshot, &mut ledger, 6, |tick| {
+        assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending())
+    });
+    assert!(matches!(
+        acknowledge(&mut ledger, 6),
+        HostEffect::Interaction(InteractReq::CloseModal)
+    ));
+    with_tick(&snapshot, &mut ledger, 7, |tick| {
+        assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending())
+    });
+    snapshot.seed_main_modal(-1, vec![]);
+    let read = with_tick(&snapshot, &mut ledger, 8, |tick| {
+        match tick.actions.poll(&handle, &mut tick.cx) {
+            Poll::Ready(Ok(read)) => read,
+            other => panic!("expected journal read after the book close, got {other:?}"),
+        }
+    });
+    assert_eq!(
+        read.lines.as_ref(),
+        &[Arc::<str>::from("@str@The Shield of Arrav")]
+    );
+}
+
+#[test]
+fn a_foreign_modal_after_the_journal_click_is_not_closed() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (mut snapshot, mut request) = fixture();
+    request.modal_close = book_modal_capability();
+    let mut ledger = None;
+    let handle = with_tick(&snapshot, &mut ledger, 1, |tick| {
+        tick.actions
+            .begin::<JournalMachine>(request, &mut tick.cx)
+            .unwrap()
+    });
+    with_tick(&snapshot, &mut ledger, 2, |tick| {
+        assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending())
+    });
+    assert!(matches!(
+        acknowledge(&mut ledger, 2),
+        HostEffect::Interaction(InteractReq::IfButton { component_id: 42 })
+    ));
+    snapshot.seed_main_modal(777, vec![]);
+    let result = with_tick(&snapshot, &mut ledger, 3, |tick| {
+        tick.actions.poll(&handle, &mut tick.cx)
+    });
+    assert!(matches!(
+        result,
+        Poll::Ready(Err(ActionError::Failed(message))) if message.contains("777")
+    ));
+    assert!(ledger.as_ref().unwrap().outbox.is_empty());
+}
+
+#[test]
+fn a_root_outside_the_path_set_is_left_open_and_reported() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (mut snapshot, mut request) = fixture();
+    let mut ledger = None;
+    request.modal_close = book_modal_capability();
+    snapshot.seed_main_modal(777, vec![]);
+    snapshot.seed_main_modal_texts(vec!["The Shield of Arrav".into()]);
+
+    let result = with_tick(&snapshot, &mut ledger, 1, |tick| {
+        tick.actions.begin::<JournalMachine>(request, &mut tick.cx)
+    });
+    assert!(matches!(
+        result,
+        Err(ActionError::Failed(message)) if message.contains("777")
+    ));
+    assert!(ledger
+        .as_ref()
+        .is_none_or(|ledger| ledger.outbox.is_empty()));
+}
+
+#[test]
+fn a_nonbook_main_modal_is_not_closed_before_click() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (mut snapshot, request) = fixture();
+    let mut ledger = None;
+    snapshot.seed_main_modal(777, vec![]);
+    with_tick(&snapshot, &mut ledger, 2, |tick| {
+        assert!(matches!(
+            tick.actions.begin::<JournalMachine>(request, &mut tick.cx),
+            Err(ActionError::Failed(_))
+        ));
+    });
+    assert!(ledger
+        .as_ref()
+        .is_none_or(|ledger| ledger.outbox.is_empty()));
+}
+
+#[test]
+fn a_count_dialog_blocks_book_modal_close() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (mut snapshot, mut request) = fixture();
+    let mut ledger = None;
+    request.modal_close = book_modal_capability();
+    snapshot.seed_main_modal(BOOK_ROOT_FOR_TEST, vec![]);
+    snapshot.seed_count_dialog(true);
+
+    with_tick(&snapshot, &mut ledger, 2, |tick| {
+        assert!(matches!(
+            tick.actions.begin::<JournalMachine>(request, &mut tick.cx),
+            Err(ActionError::Busy)
+        ));
+    });
+    assert!(ledger
+        .as_ref()
+        .is_none_or(|ledger| ledger.outbox.is_empty()));
 }
 
 /// R4S-1: the quiet-read lease carries the machine's own window, in observed

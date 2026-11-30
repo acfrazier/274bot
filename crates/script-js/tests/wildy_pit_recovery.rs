@@ -146,6 +146,7 @@ fn loc_row<'a>(
         max_health: -1,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions,
         reachable: true,
         reachable_adj: true,

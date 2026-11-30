@@ -56,6 +56,7 @@ fn fixture(id: &str) -> (GameSnapshot, JournalRequest, String, i32) {
         JournalRequest {
             quest: FactKey::new(id),
             facts: catalog,
+            modal_close: crate::interact::ModalCloseCapability::none(),
         },
         title,
         component,

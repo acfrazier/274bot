@@ -1,4 +1,5 @@
 use super::owner::Owner;
+use super::run_policy::NativeRunPolicyState;
 use super::{ActionError, AssessReceipt, InteractionReceipt, WalkEvent, WalkReceipt, WalkRequest};
 use crate::interact::InteractReq;
 use crate::native_bank::{
@@ -24,6 +25,8 @@ pub(crate) struct Runtime {
     pub takeover_consumed_seq: u64,
     /// One confirmed native gameplay change, fenced to its run and session.
     pub pending_note_progress: Option<RunKey>,
+    /// Lazily allocated native and compatibility run-policy state.
+    pub run_policy: Option<Box<NativeRunPolicyState>>,
 }
 
 impl Runtime {
@@ -37,6 +40,9 @@ impl Runtime {
     pub fn revoke(&mut self) {
         if let Some(ledger) = &mut self.ledger {
             ledger.revoke();
+        }
+        if let Some(run_policy) = &mut self.run_policy {
+            run_policy.revoke();
         }
         self.clear_note_progress();
     }
@@ -68,6 +74,28 @@ impl Runtime {
     pub fn quiet_read_wait(&mut self, now: Instant, tick: u64) -> Option<(QuietReadOwner, u64)> {
         let active_now = self.clock.now(now).as_duration();
         self.ledger.as_mut()?.quiet_read_wait(now, active_now, tick)
+    }
+
+    /// Record the latest host-observed game tick without advancing native
+    /// action budgets. Policy deadlines remain observable while a script is
+    /// paused and therefore not receiving native frames.
+    pub fn observe_run_policy_tick(&mut self, tick: u64) {
+        if let Some(run_policy) = &mut self.run_policy {
+            run_policy.observe_tick(tick);
+        }
+    }
+
+    /// The live native overlay for this exact compiled run/session, sampled
+    /// against the same active clock used by native waits.
+    pub fn run_policy_override(
+        &mut self,
+        current_run: Option<RunKey>,
+        now: Instant,
+    ) -> Option<api::run_policy::RunPolicyOverride> {
+        let active_now = self.clock.now(now).as_duration();
+        self.run_policy
+            .as_mut()?
+            .override_for(current_run, active_now)
     }
 }
 

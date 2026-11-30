@@ -2665,6 +2665,20 @@ impl RouteJob {
         Ok(())
     }
 
+    /// Whether the relaxed route needs a carried row or a worn alternative.
+    /// The navigator reports a worn alternative only when none is worn.
+    fn has_supply_shortfall(&self) -> bool {
+        !self.missing.is_empty()
+            || self.missing_requirements.as_ref().is_some_and(|missing| {
+                (0..missing.len()).any(|index| {
+                    matches!(
+                        missing.requirement_at(index),
+                        Some(MissingReqView::WearAny { .. })
+                    )
+                })
+            })
+    }
+
     fn search_result_kind(&self) -> RouteSearchResultKind {
         if let Some(settled) = self.budget_settled {
             RouteSearchResultKind::BudgetExhausted {
@@ -2677,7 +2691,7 @@ impl RouteJob {
             )
         {
             RouteSearchResultKind::Danger
-        } else if !self.missing.is_empty() {
+        } else if self.has_supply_shortfall() {
             RouteSearchResultKind::Supply
         } else if self.refusal.is_some()
             || matches!(
@@ -2808,11 +2822,30 @@ impl RouteJob {
                     None => context,
                 });
             }
-            if self.budget_settled.is_none() && !self.missing.is_empty() {
+            if self.budget_settled.is_none() && self.has_supply_shortfall() {
+                let worn = self.missing_requirements.iter().flat_map(|missing| {
+                    (0..missing.len()).filter_map(|index| match missing.requirement_at(index) {
+                        Some(MissingReqView::WearAny { ids }) => {
+                            Some(if missing.carried_also_satisfies(index) {
+                                crate::walk_map::RouteSupplyNeed::CarryOrWearAny { ids }
+                            } else {
+                                crate::walk_map::RouteSupplyNeed::WearAny { ids }
+                            })
+                        }
+                        _ => None,
+                    })
+                });
+                let carried =
+                    self.missing
+                        .iter()
+                        .map(|row| crate::walk_map::RouteSupplyNeed::Carry {
+                            id: row.id,
+                            count: row.count,
+                        });
                 if let Some(shortfall) = crate::walk_map::route_supply_shortfall_detail(
                     &self.request.world,
                     &self.state,
-                    self.missing.iter().map(|row| (row.id, row.count)),
+                    carried.chain(worn),
                 ) {
                     let shortfall =
                         crate::walk_map::ActionError::InsufficientItems { detail: shortfall }
@@ -3271,16 +3304,23 @@ impl CooperativeJob for RouteJob {
                         self.stage = RouteJobStage::Assess;
                         continue;
                     };
-                    if let Some(MissingReqView::Carry { id, count }) =
-                        missing.requirement_at(self.missing_diag_index)
-                    {
-                        if let Err(error) = self.record_missing_carry(MissingCarry { id, count }) {
-                            return StepOutcome::Failed(error);
+                    match missing.requirement_at(self.missing_diag_index) {
+                        Some(MissingReqView::Carry { id, count }) => {
+                            if let Err(error) =
+                                self.record_missing_carry(MissingCarry { id, count })
+                            {
+                                return StepOutcome::Failed(error);
+                            }
+                            self.missing_diag_index += 1;
                         }
-                        self.missing_diag_index += 1;
-                    } else {
-                        self.stage = RouteJobStage::Assess;
-                        continue;
+                        // A worn alternative is not a carry row. The refusal
+                        // text reads it from the requirement view, and the
+                        // carry rows sorted after it still need recording.
+                        Some(MissingReqView::WearAny { .. }) => self.missing_diag_index += 1,
+                        None => {
+                            self.stage = RouteJobStage::Assess;
+                            continue;
+                        }
                     }
                     match ctx.consume_unit() {
                         Checkpoint::Continue => {}

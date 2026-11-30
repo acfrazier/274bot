@@ -114,6 +114,7 @@ fn npc_at<'a>(id: i32, x: i32, z: i32, level: i32) -> SceneEntityInput<'a> {
         max_health: 10,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &[],
         reachable: true,
         reachable_adj: true,

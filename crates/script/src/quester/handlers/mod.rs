@@ -31,7 +31,7 @@ macro_rules! quest_handlers {
     };
 }
 
-quest_handlers!(mm, totem, upass);
+quest_handlers!(lock, mm, upass);
 
 pub use upass::GridRun;
 mod upass_store;

@@ -1320,3 +1320,90 @@ fn a_members_staff_supplies_runes_only_on_a_members_world() {
         "on a free world the members staff supplies nothing"
     );
 }
+
+/// The spell order belongs to the listed target (Chronozon needs each blast
+/// once). A blocker that single-way combat puts in front of it is fought with
+/// the first castable spell only, and the order goes on where the listed
+/// target left it when the target comes back, so no runes go to the blasts it
+/// still needs and interruptions never restart the order (Chronozon
+/// regenerates when he reaches 0 before every blast has hit).
+#[test]
+fn a_blocker_is_fought_with_one_spell_and_the_order_goes_on_where_the_target_left_it() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let mut scene = magic_scene(Some("staff_of_fire"), 60);
+    let order = ["wind_blast", "water_blast", "earth_blast", "fire_blast"];
+    let mut request = request(&scene, Some(&order), false);
+    request.intruder.npc = IntruderRule::FightBack;
+    let mut harness = Harness::new(&scene, request);
+    cast(harness.pending(&scene, 1), component(&scene, order[0]));
+    // A cow the request does not list hits the bot: the next click is refused.
+    let mut cow = scene.npcs[0].clone();
+    cow.index = 8;
+    cow.r#type = Some(scene.data.npc_by_config("cow").unwrap().id as usize);
+    cow.tile = tile(cow.tile.x - 1, cow.tile.z);
+    cow.network = cow.tile;
+    cow.health = 8;
+    cow.total_health = 8;
+    cow.in_combat = true;
+    cow.target = Some(ActorTargetView {
+        kind: ActorKind::Player,
+        index: 1,
+    });
+    scene.npcs.push(cow);
+    let (mut at_blocker, mut after) = (Vec::new(), Vec::new());
+    let mut spend_next = Some(order[0]);
+    let mut killed = false;
+    for tick in 2..=80 {
+        if let Some(alias) = spend_next.take() {
+            spend(&mut scene, alias);
+        }
+        refresh_magic(&mut scene, 3, false);
+        if tick == 3 {
+            scene
+                .snapshot
+                .seed_chat_lines(vec![api::snapshot::ChatLineView {
+                    type_: 0,
+                    username: None,
+                    text: "I'm already under attack!".into(),
+                    sequence: 1,
+                }]);
+        }
+        let batch = harness.pending_batch(&scene, tick);
+        for row in 0..batch.len() {
+            if let Some(HostEffect::Interaction(InteractReq::UseWidgetOn {
+                component_id,
+                index,
+                ..
+            })) = batch.get(row)
+            {
+                let alias = order
+                    .iter()
+                    .copied()
+                    .find(|alias| component(&scene, alias) == *component_id)
+                    .expect("a cast of the order");
+                spend_next = Some(alias);
+                if *index == Some(8) {
+                    at_blocker.push(alias);
+                } else {
+                    assert_eq!(*index, Some(7), "a cast at neither target");
+                    after.push(alias);
+                }
+            }
+        }
+        if at_blocker.len() == 3 && !killed {
+            scene.npcs[1].health = 0;
+            killed = true;
+        }
+        if killed && after.len() == 2 {
+            break;
+        }
+    }
+    assert_eq!(at_blocker, ["wind_blast"; 3], "the blocker costs one spell");
+    assert_eq!(
+        after,
+        ["water_blast", "earth_blast"],
+        "the order goes on after the cast the target already took"
+    );
+}

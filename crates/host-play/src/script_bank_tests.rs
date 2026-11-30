@@ -1605,7 +1605,7 @@ mod bank_pick_capture {
     use nav_planner::router::{SearchCursor, SearchPreflight, SearchRequest, SearchRequestShape};
     use std::fmt::Debug;
     use std::num::NonZeroU64;
-    use std::sync::{mpsc, Mutex};
+    use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
     use super::super::harness::request;
@@ -4286,7 +4286,9 @@ mod bank_pick_capture {
                 },
             ),
         ] {
-            let navs = Arc::new(Mutex::new(HashMap::<String, crate::NavBot>::new()));
+            let navs = Arc::new(crate::SharedMutex::new(
+                HashMap::<String, crate::NavBot>::new(),
+            ));
             let (mut slot, input) = native_service_input(ground_request(eligible, tile(1, 1)));
             super::super::queue_native_service_pick_scoped(
                 &navs,
@@ -4311,7 +4313,9 @@ mod bank_pick_capture {
             slot.stop();
         }
         let outside = u16::try_from(data.obj_spawns().len()).unwrap();
-        let navs = Arc::new(Mutex::new(HashMap::<String, crate::NavBot>::new()));
+        let navs = Arc::new(crate::SharedMutex::new(
+            HashMap::<String, crate::NavBot>::new(),
+        ));
         let (mut slot, input) = native_service_input(ground_request(&[outside], tile(1, 1)));
         super::super::queue_native_service_pick_scoped(
             &navs,

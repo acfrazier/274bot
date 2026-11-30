@@ -145,6 +145,7 @@ impl Probe<'_> {
             eligible_ticks: evidence.tick,
             wall_now: Instant::now(),
             ledger: &mut ledger,
+            run_policy: &mut None,
             pending_note_progress: None,
             budget: &mut budget,
             eligible: true,

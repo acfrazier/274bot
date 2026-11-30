@@ -4220,7 +4220,7 @@ if (process.env.GAME_DATA_377_CONTENT) {
     assert.deepEqual(payload.duel.rule_buttons, Array.from({ length: 14 }, (_, bit) => ruleButtons377.get(bit) ?? 0), 'absent selected rule handlers retain unavailable slots, not legacy components');
     assert.deepEqual(payload.duel.rule_buttons.flatMap((id: number, bit: number) => id === 0 ? [bit] : []), [2, 3, 11]);
     assert.throws(() => extractDialogueUiFacts(spec377.content), /quest completion does not open the authored quest scroll in both branches/, '377 must not weaken the single-common-root proof or select just one completion branch');
-    for (const family of ['autocast', 'special', 'special_weapons', 'nurmof_essence', 'flour_six', 'dialogue_ui', 'server_ordered']) {
+    for (const family of ['autocast', 'special', 'special_weapons', 'nurmof_essence', 'flour_six', 'dialogue_ui', 'combination_locks', 'server_ordered']) {
         assert.equal(family in payload, false, `${family}: no legacy facts may be substituted on 377`);
         assert.ok(payload.coverage.some((row: { family: string; status: string; reason: string }) => row.family === family && row.status === 'UNKNOWN' && row.reason.length > 0), `${family}: omitted family needs named UNKNOWN coverage`);
     }

@@ -216,6 +216,10 @@ fn mage_family_maps_selected_spell_order_and_explicit_fallback() {
     let plan = compile_plan(serde_json::from_value(args.clone()).unwrap(), &cx).unwrap();
     assert_eq!(plan.request.style, Style::Mage);
     assert!(plan.request.fallback_spells);
+    // A den monster that blocks the listed target in single-way combat is
+    // fought, and a player intruder keeps the default.
+    assert_eq!(plan.request.intruder.npc, IntruderRule::FightBack);
+    assert_eq!(plan.request.intruder.player, IntruderRule::FightBack);
     let order = plan.request.spells.as_ref().unwrap();
     assert_eq!(order.len(), 2);
     assert_eq!(order[0].alias.as_ref(), "magic_spell_fire_bolt");
