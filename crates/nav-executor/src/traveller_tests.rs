@@ -9023,15 +9023,17 @@ fn follow_limits_real_walk_packets_per_player_info_tick_and_defers() {
     c.out.set_observer(Some(observer));
     let before = packet_commit_count(&c);
 
-    // Keep the real client's route inside the collision-map boundary.
-    let legs = (1..=7)
-        .map(|z| walk_leg(&[(3201, 3200 + z), (3201, 3201 + z)]))
+    // Keep the real client's route inside the collision-map boundary. The
+    // opening two-tile leg admits both same-tick tile changes before the next
+    // packet; the remaining legs still exercise seven separate sends.
+    let legs = std::iter::once(walk_leg(&[(3201, 3201), (3201, 3203)]))
+        .chain((3..=8).map(|z| walk_leg(&[(3201, 3200 + z), (3201, 3201 + z)])))
         .collect();
     let route = Route {
         legs,
         dest: WorldTile {
             x: 3201,
-            z: 3208,
+            z: 3209,
             level: 0,
         },
         ticks: 7.0,
@@ -9065,7 +9067,7 @@ fn follow_limits_real_walk_packets_per_player_info_tick_and_defers() {
 
     // Client tile changes can re-poll the active follow without a new
     // PLAYER_INFO tick; those same-tick click-ahead sends remain pending.
-    for z in [1, 1] {
+    for z in [1, 2] {
         plant_player(&mut c, 1, z + 1);
         c.bump_gens(ServerProt::REBUILD_NORMAL);
         snap.rebuild(&c);
@@ -9085,7 +9087,7 @@ fn follow_limits_real_walk_packets_per_player_info_tick_and_defers() {
     assert_eq!(packet_commit_count(&c), before + 2);
 
     // Later ticks advance through adjacent walk legs at running speed or less.
-    for (tick, z, commits) in [(3, 2, 3), (4, 3, 4), (5, 4, 5), (6, 5, 6), (7, 6, 7)] {
+    for (tick, z, commits) in [(3, 3, 3), (4, 4, 4), (5, 5, 5), (6, 6, 6), (7, 7, 7)] {
         plant_player(&mut c, 1, z + 1);
         bump_rebuild(&mut c, &mut snap);
         assert_eq!(snap.tick(), tick);
@@ -9096,14 +9098,14 @@ fn follow_limits_real_walk_packets_per_player_info_tick_and_defers() {
     }
 
     // The final hop still requires the exact destination tile.
-    plant_player(&mut c, 1, 8);
+    plant_player(&mut c, 1, 9);
     bump_rebuild(&mut c, &mut snap);
     assert_eq!(snap.tick(), 8);
     assert!(matches!(
         t.follow(&mut c, &snap, route, &mut options),
         Some(TravelOutcome::Arrived { at }) if at == WorldTile {
             x: 3201,
-            z: 3208,
+            z: 3209,
             level: 0,
         }
     ));

@@ -117,6 +117,7 @@ const GAME_DATA_TYPED_OBJECT_ROW_BYTES: usize = {
         size_of::<data::SpecialBar>(),
         size_of::<data::SpecialWeapon>(),
         size_of::<data::TeleportSpell>(),
+        size_of::<data::UtilitySpell>(),
         size_of::<data::SpellRune>(),
         size_of::<data::SpellFact>(),
         size_of::<data::StaffRune>(),
