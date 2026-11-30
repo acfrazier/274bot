@@ -13,10 +13,10 @@
 use crate::world::NavWorld;
 use std::path::Path;
 
-/// Measured decoded world on the V20 R289 content pack: 91,772,721 B.
+/// Measured decoded world on the V20 R289 content pack: 92,048,745 B.
 /// Pursuit envelopes retain both acquisition carves and attack masks. Add the
-/// smaller of 1 % and 64 KiB, rounded up to the 8-byte alignment: 91,838,264 B.
-const PROFILE_BOUND_SHARED_NAV_STATE_LIMIT: usize = 91_838_264;
+/// smaller of 1 % and 64 KiB, rounded up to the 8-byte alignment: 92,114,288 B.
+const PROFILE_BOUND_SHARED_NAV_STATE_LIMIT: usize = 92_114_288;
 
 /// Measured V20 R377 decoded world: 86,086,513 B. Apply the same capped
 /// headroom and 8-byte alignment as the R289 bound: 86,152,056 B.

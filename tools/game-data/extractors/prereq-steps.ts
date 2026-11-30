@@ -231,9 +231,26 @@ function projectionTile(value: unknown, label: string): ProjectionTile {
     return { x: value.x as number, z: value.z as number, level };
 }
 
+/** `Window` and `WindowOrComplete` carry the identical `StageWindow` payload,
+ * so one strict validator owns both; `variant` only labels the errors. */
+function projectionStageWindow(variant: 'Window' | 'WindowOrComplete', window: unknown, label: string): void {
+    if (!isRecord(window) || Object.keys(window).sort().join(',') !== 'quest,signal,values') {
+        throw new Error(`prereq_steps: ${label} ${variant} gate is malformed`);
+    }
+    if (typeof window.quest !== 'string' || window.quest.length === 0
+        || typeof window.signal !== 'string' || window.signal.length === 0) {
+        throw new Error(`prereq_steps: ${label} ${variant} gate identity is malformed`);
+    }
+    if (!isRecord(window.values) || Object.keys(window.values).sort().join(',') !== 'max,min'
+        || (window.values.min !== null && !Number.isInteger(window.values.min))
+        || (window.values.max !== null && !Number.isInteger(window.values.max))) {
+        throw new Error(`prereq_steps: ${label} ${variant} gate values are malformed`);
+    }
+}
+
 function projectionGate(value: unknown, label: string): unknown {
     if (!isRecord(value) || Object.keys(value).length !== 1) {
-        throw new Error(`prereq_steps: ${label} is not a QuestGate (exactly one of Complete/Window)`);
+        throw new Error(`prereq_steps: ${label} is not a QuestGate (exactly one of Complete/Window/WindowOrComplete)`);
     }
     if ('Complete' in value) {
         if (typeof value.Complete !== 'string' || value.Complete.length === 0) {
@@ -241,23 +258,13 @@ function projectionGate(value: unknown, label: string): unknown {
         }
         return value;
     }
-    if ('Window' in value) {
-        const window = value.Window;
-        if (!isRecord(window) || Object.keys(window).sort().join(',') !== 'quest,signal,values') {
-            throw new Error(`prereq_steps: ${label} Window gate is malformed`);
+    for (const variant of ['Window', 'WindowOrComplete'] as const) {
+        if (variant in value) {
+            projectionStageWindow(variant, value[variant], label);
+            return value;
         }
-        if (typeof window.quest !== 'string' || window.quest.length === 0
-            || typeof window.signal !== 'string' || window.signal.length === 0) {
-            throw new Error(`prereq_steps: ${label} Window gate identity is malformed`);
-        }
-        if (!isRecord(window.values) || Object.keys(window.values).sort().join(',') !== 'max,min'
-            || (window.values.min !== null && !Number.isInteger(window.values.min))
-            || (window.values.max !== null && !Number.isInteger(window.values.max))) {
-            throw new Error(`prereq_steps: ${label} Window gate values are malformed`);
-        }
-        return value;
     }
-    throw new Error(`prereq_steps: ${label} is not a QuestGate (exactly one of Complete/Window)`);
+    throw new Error(`prereq_steps: ${label} is not a QuestGate (exactly one of Complete/Window/WindowOrComplete)`);
 }
 
 function projectionGateAlternatives(value: unknown, label: string): unknown[][] {
