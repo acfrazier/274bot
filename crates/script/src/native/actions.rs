@@ -469,6 +469,11 @@ impl ActionContext<'_> {
                 super::WalkGoalsError::IncompatibleArrival,
             ));
         }
+        if request.evidence.is_none() {
+            request.evidence = self.stage_progress.as_ref().map(|progress| {
+                Arc::clone(progress) as Arc<dyn api::quest_progress::EvidenceProvider>
+            });
+        }
         apply_stage_cross(&mut request, self.stage_cross.as_deref());
         let ledger = self.ledger.get_or_insert_with(Default::default);
         let owner = match ledger.assess_owner.as_ref() {
@@ -544,6 +549,11 @@ impl ActionContext<'_> {
             return Err(ActionError::WalkGoals(
                 super::WalkGoalsError::IncompatibleArrival,
             ));
+        }
+        if request.evidence.is_none() {
+            request.evidence = self.stage_progress.as_ref().map(|progress| {
+                Arc::clone(progress) as Arc<dyn api::quest_progress::EvidenceProvider>
+            });
         }
         apply_stage_cross(&mut request, self.stage_cross.as_deref());
         if !self.budget.event(false) {
@@ -1324,6 +1334,7 @@ mod tests {
         budget.observe(1);
         let mut cx = ActionContext {
             stage_cross: None,
+            stage_progress: None,
             protected_items: None,
             bank_preferences: Default::default(),
             walk_prereq: Default::default(),
@@ -1853,6 +1864,7 @@ mod tests {
         budget.observe(tick);
         let mut cx = ActionContext {
             stage_cross: None,
+            stage_progress: None,
             protected_items: None,
             bank_preferences: Default::default(),
             walk_prereq: Default::default(),
@@ -2381,6 +2393,7 @@ mod tests {
                 Err(ActionError::BudgetExhausted)
             );
             let walk = WalkRequest {
+                dialogue_prefer: None,
                 target: api::WorldTile {
                     x: 9,
                     z: 9,
@@ -2898,6 +2911,7 @@ mod tests {
         let mut ledger = None;
         let (handle, authority) = with_frame(&mut ledger, Duration::ZERO, |cx| {
             let request = WalkRequest {
+                dialogue_prefer: None,
                 target: api::WorldTile {
                     x: 9,
                     z: 9,
@@ -3016,6 +3030,7 @@ mod tests {
                     Some(&moving),
                     |cx| {
                         let request = WalkRequest {
+                            dialogue_prefer: None,
                             target,
                             candidate_goals: None,
                             loc_id: None,
@@ -3103,6 +3118,7 @@ mod tests {
     }
     fn assessment_walk_request(evidence: EvidenceStamp) -> WalkRequest {
         WalkRequest {
+            dialogue_prefer: None,
             target: api::WorldTile {
                 x: 9,
                 z: 9,

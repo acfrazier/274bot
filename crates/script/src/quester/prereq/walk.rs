@@ -1,5 +1,5 @@
 //! One logical walk, with bounded prerequisite resolution between native walks.
-use super::run::{PrereqBudget, PrereqRun, RepairWalk, RunEntry};
+use super::run::{JournalRefresh, PrereqBudget, PrereqRun, RepairWalk, RunEntry};
 use crate::local_state::SlotState;
 use crate::native::walk::Walk;
 use crate::native::{
@@ -28,6 +28,7 @@ struct SavedNativeWalk {
     food_guard: bool,
     cure_guard: bool,
     allow: WalkAllow,
+    dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
 }
 
 impl From<WalkRequest> for SavedNativeWalk {
@@ -46,6 +47,7 @@ impl From<WalkRequest> for SavedNativeWalk {
             protect,
             food_guard,
             cure_guard,
+            dialogue_prefer,
             allow,
         } = request;
         Self {
@@ -61,6 +63,7 @@ impl From<WalkRequest> for SavedNativeWalk {
             protect,
             food_guard,
             cure_guard,
+            dialogue_prefer,
             allow,
         }
     }
@@ -83,6 +86,7 @@ impl SavedNativeWalk {
             food_guard: self.food_guard,
             cure_guard: self.cure_guard,
             allow: self.allow,
+            dialogue_prefer: self.dialogue_prefer.clone(),
         }
     }
 
@@ -96,6 +100,7 @@ impl SavedNativeWalk {
             cross: &self.cross,
             avoid: &self.avoid,
             evidence: self.evidence.as_ref(),
+            dialogue_prefer: self.dialogue_prefer.as_ref(),
         }
     }
 }
@@ -111,6 +116,7 @@ enum Phase {
     Resolving(Box<PrereqRun>),
     Reissue,
     Cancelled,
+    Refreshing(Box<JournalRefresh>),
     Complete,
 }
 
@@ -125,10 +131,15 @@ pub struct PrereqWalk {
 
 impl PrereqWalk {
     pub fn begin(
-        request: WalkRequest,
+        mut request: WalkRequest,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
     ) -> Result<Self, ActionError> {
+        if request.evidence.is_none() {
+            request.evidence = cx.stage_progress.as_ref().map(|progress| {
+                Arc::clone(progress) as Arc<dyn api::quest_progress::EvidenceProvider>
+            });
+        }
         let handle = actions.begin::<Walk>(request.clone(), cx)?;
         Ok(Self {
             original: OriginalWalk::Native(request.into()),
@@ -163,6 +174,7 @@ impl PrereqWalk {
         match &self.phase {
             Phase::Walking(handle) => Some(handle.revoker()),
             Phase::Resolving(run) => run.revoker(),
+            Phase::Refreshing(refresh) => refresh.revoker(),
             _ => None,
         }
     }
@@ -257,6 +269,7 @@ impl PrereqWalk {
                 protect: false,
                 food_guard: false,
                 cure_guard: false,
+                dialogue_prefer: None,
                 allow: WalkAllow::default(),
             },
         }
@@ -298,6 +311,32 @@ impl PrereqWalk {
                         self.allow = receipt.prereq_allow.unwrap_or_default();
                     }
                     receipt.prereq_allow = Some(self.allow);
+                    if let WalkEnd::NeedsEvidence(gates) = &receipt.end {
+                        let refresh = match &self.original {
+                            OriginalWalk::Native(request) => {
+                                request.evidence.as_ref().and_then(|evidence| {
+                                    JournalRefresh::for_stale(gates, evidence, cx)
+                                })
+                            }
+                            OriginalWalk::Handover(_) => None,
+                        };
+                        if let Some(refresh) = refresh {
+                            if !self.budget.journal_refresh() {
+                                receipt.detail = Some(Arc::from(
+                                    "quest evidence remains unknown after the walk's bounded journal refresh",
+                                ));
+                                self.phase = Phase::Complete;
+                                return Poll::Ready(Ok(receipt));
+                            }
+                            if let Some(retained) = self.last_receipt.as_mut() {
+                                **retained = receipt;
+                            } else {
+                                self.last_receipt = Some(Box::new(receipt));
+                            }
+                            self.phase = Phase::Refreshing(Box::new(refresh));
+                            continue;
+                        }
+                    }
                     let entry = match &receipt.end {
                         WalkEnd::NeedsStep(gates) => {
                             Some(HandoverEntry::NeedsStep(Arc::clone(gates)))
@@ -372,6 +411,37 @@ impl PrereqWalk {
                         }
                     }
                 }
+                Phase::Refreshing(refresh) => {
+                    let fresh = match std::task::ready!(refresh.poll(actions, cx)) {
+                        Ok(fresh) => fresh,
+                        Err(reason) => {
+                            let end = self
+                                .last_receipt
+                                .as_ref()
+                                .expect("journal refresh retains the unknown gate")
+                                .end
+                                .clone();
+                            let mut receipt = self.receipt(cx, end);
+                            receipt.detail = Some(reason);
+                            self.phase = Phase::Complete;
+                            return Poll::Ready(Ok(receipt));
+                        }
+                    };
+                    if !cx.may_begin_this_tick() {
+                        return Poll::Pending;
+                    }
+                    let mut request = self.request(cx);
+                    request.required_after = fresh.observed;
+                    request.evidence = Some(Arc::clone(&fresh.evidence));
+                    let handle = std::task::ready!(crate::native::defer_budget(
+                        actions.begin::<Walk>(request, cx)
+                    ))?;
+                    if let OriginalWalk::Native(request) = &mut self.original {
+                        request.evidence = Some(fresh.evidence);
+                    }
+                    self.phase = Phase::Walking(handle);
+                    return Poll::Pending;
+                }
                 Phase::Reissue => {
                     if !cx.may_begin_this_tick() {
                         return Poll::Pending;
@@ -433,12 +503,16 @@ mod tests {
         request.food_guard = true;
         request.cure_guard = true;
         request.allow.food = false;
+        let preferred: api::crossing_dialogue::AnswerPreference =
+            Arc::new(vec![Arc::<str>::from("Saradomin")].into_boxed_slice());
+        request.dialogue_prefer = Some(Arc::clone(&preferred));
         let mut saved = None;
         let measured = allocation_counter::measure(|| {
             saved = Some(SavedNativeWalk::from(request));
         });
         let saved = saved.unwrap();
         let reissued = saved.request(next);
+        assert_eq!(reissued.dialogue_prefer, Some(preferred));
         assert_eq!(measured.count_total, 0);
         assert_eq!(reissued.required_after, next);
         assert_eq!(reissued.target, target);

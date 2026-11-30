@@ -20,8 +20,8 @@ use api::prereq_steps::{
     ActionableGate, BranchOutcome, ConsentSwitch, OpenerRequirement, PrereqCatalog, PrereqJournal,
     PrereqPrecondition, PrereqStep, RefusalThen,
 };
-use api::quest_progress::{EvidenceProvider, EvidenceStamp};
-use api::selected::{InclusiveRange, QuestGate, Truth};
+use api::quest_progress::{EvidenceProvider, EvidenceStamp, JournalRead, QuestProgress};
+use api::selected::{FactKey, InclusiveRange, Knowledge, QuestGate, SignalRange, Truth};
 use api::snapshot::chat_page_matches;
 use api::WorldTile;
 use std::sync::Arc;
@@ -126,6 +126,7 @@ pub(crate) struct RepairWalk<'a> {
     pub(super) cross: &'a [Arc<str>],
     pub(super) avoid: &'a [Arc<str>],
     pub(super) evidence: Option<&'a Arc<dyn EvidenceProvider>>,
+    pub(super) dialogue_prefer: Option<&'a api::crossing_dialogue::AnswerPreference>,
 }
 impl<'a> RepairWalk<'a> {
     #[cfg(test)]
@@ -139,6 +140,7 @@ impl<'a> RepairWalk<'a> {
             cross: &request.cross,
             avoid: &request.avoid,
             evidence: request.evidence.as_ref(),
+            dialogue_prefer: request.dialogue_prefer.as_ref(),
         }
     }
     pub(crate) fn from_outer(outer: &'a OuterWalk) -> Self {
@@ -159,6 +161,7 @@ impl<'a> RepairWalk<'a> {
         request.cross = self.cross.into();
         request.avoid = self.avoid.into();
         request.evidence = self.evidence.cloned();
+        request.dialogue_prefer = self.dialogue_prefer.cloned();
         request
     }
     fn request_goals(
@@ -181,6 +184,7 @@ pub struct PrereqBudget {
     talks: u8,
     probes: u8,
     pub re_issues: u8,
+    journal_refresh_used: bool,
     visited: [u16; MAX_DISTINCT_ROWS as usize],
     /// One bit per visited-row index in the current session.
     visited_in_session: u8,
@@ -189,6 +193,14 @@ pub struct PrereqBudget {
 impl PrereqBudget {
     // The logical reissue cap is global; session revalidation spends it too.
     pub const MAX_RE_ISSUES: u8 = MAX_DISTINCT_ROWS;
+    pub(super) fn journal_refresh(&mut self) -> bool {
+        if self.journal_refresh_used || self.re_issues >= Self::MAX_RE_ISSUES {
+            return false;
+        }
+        self.journal_refresh_used = true;
+        self.re_issues += 1;
+        true
+    }
 
     /// Clear only session-local admission, preserving the distinct-row roster.
     pub(super) fn session_changed(&mut self) {
@@ -217,7 +229,200 @@ impl PrereqBudget {
         true
     }
 }
+/// A stale walk proof is acquired again by the same native journal owner as
+/// prerequisite rows. The walk spends one existing reissue, never an extra
+/// unbounded retry or a new stamp on its retained page.
+pub(super) struct JournalRefresh {
+    gate: QuestGate,
+    request: JournalRequest,
+    floor: EvidenceStamp,
+    previous: Arc<dyn EvidenceProvider>,
+    handle: Option<ActionHandle<JournalMachine>>,
+    ready: Option<FreshJournal>,
+}
 
+#[derive(Clone)]
+pub(super) struct FreshJournal {
+    pub evidence: Arc<dyn EvidenceProvider>,
+    pub observed: EvidenceStamp,
+}
+
+struct RefreshedJournalEvidence {
+    progress: QuestProgress,
+    previous: Arc<dyn EvidenceProvider>,
+}
+
+impl EvidenceProvider for RefreshedJournalEvidence {
+    fn observe_gate(&self, gate: &QuestGate, floor: EvidenceStamp) -> Option<Observation> {
+        self.progress
+            .observe_gate(gate, floor)
+            .or_else(|| self.previous.observe_gate(gate, floor))
+    }
+}
+
+impl JournalRefresh {
+    pub(super) fn for_stale(
+        gates: &[QuestGate],
+        previous: &Arc<dyn EvidenceProvider>,
+        cx: &ActionContext<'_>,
+    ) -> Option<Self> {
+        let floor = cx.evidence();
+        let facts = api::game_data::for_revision(cx.revision())
+            .ok()?
+            .try_quests()?;
+        let gate = gates.iter().find(|gate| {
+            let (QuestGate::Window(window) | QuestGate::WindowOrComplete(window)) = gate else {
+                return false;
+            };
+            let Some(observation) = previous.observe_gate(gate, floor) else {
+                return false;
+            };
+            observation.truth == Truth::Unknown
+                && observation
+                    .observed
+                    .is_some_and(|observed| observed.run == floor.run && !observed.meets(floor))
+                && facts.quest(window.quest.0.as_ref()).is_ok_and(|quest| {
+                    quest.varp == window.signal && !quest.journal_stage_keys.is_empty()
+                })
+        })?;
+        let (QuestGate::Window(window) | QuestGate::WindowOrComplete(window)) = gate else {
+            unreachable!("only window gates can refresh a journal");
+        };
+        Some(Self {
+            gate: gate.clone(),
+            request: JournalRequest {
+                quest: window.quest.clone(),
+                facts,
+            },
+            floor,
+            previous: Arc::clone(previous),
+            handle: None,
+            ready: None,
+        })
+    }
+
+    pub(super) fn revoker(&self) -> Option<crate::native::ActionRevoker> {
+        self.handle.as_ref().map(ActionHandle::revoker)
+    }
+
+    pub(super) fn poll(
+        &mut self,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+    ) -> Poll<Result<FreshJournal, Arc<str>>> {
+        if let Some(ready) = &self.ready {
+            return Poll::Ready(Ok(ready.clone()));
+        }
+        if self.handle.is_none() {
+            if !cx.may_begin_this_tick() {
+                return Poll::Pending;
+            }
+            let request = JournalRequest {
+                quest: self.request.quest.clone(),
+                facts: Arc::clone(&self.request.facts),
+            };
+            match actions.begin::<JournalMachine>(request, cx) {
+                Ok(handle) => self.handle = Some(handle),
+                Err(ActionError::BudgetExhausted) => return Poll::Pending,
+                Err(error) => return Poll::Ready(Err(refresh_failure(error))),
+            }
+        }
+        let read = match std::task::ready!(
+            actions.poll(self.handle.as_ref().expect("journal refresh owner"), cx)
+        ) {
+            Ok(read) => read,
+            Err(error) => return Poll::Ready(Err(refresh_failure(error))),
+        };
+        if read.quest != self.request.quest
+            || !read.acquired.meets(self.floor)
+            || !read.closed.meets(read.acquired)
+            || !cx.evidence().meets(read.closed)
+        {
+            return Poll::Ready(Err(Arc::from(
+                "journal refresh does not meet the walk's causal floor",
+            )));
+        }
+        let Some(progress) = refreshed_progress(&self.request.facts, &read) else {
+            return Poll::Ready(Err(Arc::from(
+                "journal refresh page has no content-proved stage bound",
+            )));
+        };
+        if progress.test_gate(&self.gate, self.floor) == Truth::Unknown {
+            return Poll::Ready(Err(Arc::from(
+                "journal refresh stage bound does not decide the crossing window",
+            )));
+        }
+        let ready = FreshJournal {
+            observed: read.closed,
+            evidence: Arc::new(RefreshedJournalEvidence {
+                progress,
+                previous: Arc::clone(&self.previous),
+            }),
+        };
+        self.ready = Some(ready.clone());
+        Poll::Ready(Ok(ready))
+    }
+}
+
+fn refresh_failure(error: ActionError) -> Arc<str> {
+    Arc::from(format!("journal refresh failed: {error}"))
+}
+
+fn refreshed_progress(
+    quests: &api::quest_facts::QuestCatalog,
+    read: &JournalRead,
+) -> Option<QuestProgress> {
+    let facts = quests.quest(read.quest.0.as_ref()).ok()?;
+    let domain = facts.stage_domain?;
+    let (Some(minimum), Some(maximum)) = (domain.min, domain.max) else {
+        return None;
+    };
+    let Knowledge::Known(binding) = &facts.progress_binding else {
+        return None;
+    };
+    let text = super::super::progress::normalize_journal(&read.lines);
+    let proof = facts
+        .journal_stage_keys
+        .iter()
+        .filter(|proof| {
+            (minimum..=maximum).contains(&proof.minimum)
+                && proof.stage.rsplit_once(':').is_some_and(|(quest, value)| {
+                    quest == facts.id.0.as_ref()
+                        && value.parse::<i32>().is_ok_and(|value| {
+                            (minimum..=maximum).contains(&value) && value <= proof.minimum
+                        })
+                })
+                && (!proof.all.is_empty() || !proof.any.is_empty())
+                && proof
+                    .all
+                    .iter()
+                    .all(|needle| !needle.is_empty() && text.contains(needle.as_str()))
+                && (proof.any.is_empty()
+                    || proof
+                        .any
+                        .iter()
+                        .any(|needle| !needle.is_empty() && text.contains(needle.as_str())))
+        })
+        .max_by_key(|proof| proof.minimum)?;
+    let stage = FactKey::new(proof.stage.as_str());
+    Some(QuestProgress {
+        quest: facts.id.clone(),
+        stage: Knowledge::Known(stage.clone()),
+        complete: Truth::Unknown,
+        signals: Arc::from([SignalRange {
+            signal: facts.varp.clone(),
+            values: InclusiveRange {
+                min: Some(proof.minimum),
+                max: Some(maximum),
+            },
+        }]),
+        flags: Arc::from([]),
+        evidence: read.closed,
+        binding: binding.clone(),
+        role: None,
+        rule: Knowledge::Known(stage),
+    })
+}
 pub enum RunEntry {
     NeedsStep,
     GateRefused(Arc<RefusalObservation>),
@@ -662,7 +867,7 @@ impl PrereqRun {
             .rules
             .iter()
             .enumerate()
-            .filter(|(_, rule)| rule.all.iter().all(|needle| text.contains(needle.as_ref())));
+            .filter(|(_, rule)| rule.matches(&text));
         let Some((line, rule)) = matched.next() else {
             return Poll::Ready(Err(PrereqRefusal::StepUnwitnessed { step }));
         };
@@ -689,7 +894,8 @@ impl PrereqRun {
                 observed: read.acquired,
             });
         }
-        let QuestGate::Window(window) = &self.gate.gate else {
+        let (QuestGate::Window(window) | QuestGate::WindowOrComplete(window)) = &self.gate.gate
+        else {
             return Poll::Ready(Err(PrereqRefusal::StepUnwitnessed { step }));
         };
         Poll::Ready(if window.values.test(&rule.proves) == Truth::True {
@@ -1947,7 +2153,9 @@ impl ChatDrive {
             {
                 self.refusal = Some(index);
                 let refused = match gate {
-                    QuestGate::Window(window) => Some(window.values),
+                    QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => {
+                        Some(window.values)
+                    }
                     _ => None,
                 };
                 record(

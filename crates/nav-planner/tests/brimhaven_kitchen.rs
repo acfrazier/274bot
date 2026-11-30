@@ -35,7 +35,7 @@ impl EvidenceProvider for Account {
             return None;
         }
         let truth = match gate {
-            QuestGate::Window(window) => {
+            QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => {
                 let value = match (window.quest.0.as_ref(), window.signal.0.as_ref()) {
                     ("hero", "heroquest") => self.hero,
                     ("blackarmgang", "phoenixgang") => self.phoenix,

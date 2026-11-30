@@ -171,6 +171,15 @@ pub(super) struct ObservableGates {
     journal: JournalLinks,
     stage_windows: HashMap<i32, api::selected::StageWindow>,
     signal_windows: HashMap<i32, api::selected::StageWindow>,
+    completion_domains: HashMap<String, (String, Vec<api::selected::InclusiveRange>)>,
+}
+
+fn inclusive_range_contains(
+    outer: api::selected::InclusiveRange,
+    inner: api::selected::InclusiveRange,
+) -> bool {
+    outer.min.unwrap_or(i32::MIN) <= inner.min.unwrap_or(i32::MIN)
+        && outer.max.unwrap_or(i32::MAX) >= inner.max.unwrap_or(i32::MAX)
 }
 
 impl ObservableGates {
@@ -236,6 +245,19 @@ impl ObservableGates {
                         })
                 })
                 .collect(),
+            completion_domains: quests
+                .into_iter()
+                .flat_map(|quests| &quests.facts.rows)
+                .filter_map(|row| {
+                    let completion = row.completion_domain.as_ref()?;
+                    (row.transmission == api::game_data::Transmission::NotTransmitted
+                        && !row.varp.is_empty()
+                        && !completion.is_empty()
+                        && row.varp_id >= 0
+                        && row.complete > 0)
+                        .then(|| (row.id.clone(), (row.varp.clone(), completion.clone())))
+                })
+                .collect(),
         }
     }
     pub(super) fn completed_quest_name(
@@ -255,6 +277,21 @@ impl ObservableGates {
     pub(super) fn signal_window(&self, varp_id: i32) -> Option<&api::selected::StageWindow> {
         self.stage_window(varp_id)
             .or_else(|| self.signal_windows.get(&varp_id))
+    }
+
+    fn window_gate(&self, window: api::selected::StageWindow) -> api::selected::QuestGate {
+        let Some((signal, domains)) = self.completion_domains.get(window.quest.0.as_ref()) else {
+            return api::selected::QuestGate::Window(window);
+        };
+        if signal != window.signal.0.as_ref()
+            || domains.is_empty()
+            || !domains
+                .iter()
+                .all(|domain| inclusive_range_contains(window.values, *domain))
+        {
+            return api::selected::QuestGate::Window(window);
+        }
+        api::selected::QuestGate::WindowOrComplete(window)
     }
 
     pub(super) fn admit_edge(
@@ -281,7 +318,7 @@ impl ObservableGates {
                     return false;
                 }
                 window.values.min = Some(min.max(0));
-                windows.push(api::selected::QuestGate::Window(window));
+                windows.push(self.window_gate(window));
                 continue;
             }
             let name = self
@@ -326,6 +363,62 @@ pub(crate) fn assert_transmitted_varp_reqs(content_root: &Path, graph: &Transpor
                 "producer emitted non-transmitted varp {id} on {:?} loc {}",
                 edge.kind,
                 edge.loc_id
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod completion_tests {
+    use super::*;
+    use api::selected::{FactKey, InclusiveRange, QuestGate, StageWindow};
+
+    #[test]
+    fn completion_proof_requires_every_content_value_inside_the_window() {
+        let window = StageWindow {
+            quest: FactKey::new("quest"),
+            signal: FactKey::new("progress"),
+            values: InclusiveRange {
+                min: Some(10),
+                max: Some(90),
+            },
+        };
+        for (signal, values, sufficient) in [
+            ("progress", vec![80, 90], true),
+            ("progress", vec![80, 9], false),
+            ("progress", vec![80, 91], false),
+            ("different", vec![80], false),
+        ] {
+            let gates = ObservableGates {
+                transmitted: HashSet::new(),
+                names_by_id: HashMap::new(),
+                journal: JournalLinks {
+                    by_varp: HashMap::new(),
+                    constants: HashMap::new(),
+                },
+                stage_windows: HashMap::new(),
+                signal_windows: HashMap::new(),
+                completion_domains: HashMap::from([(
+                    "quest".to_owned(),
+                    (
+                        signal.to_owned(),
+                        values
+                            .into_iter()
+                            .map(|value| InclusiveRange {
+                                min: Some(value),
+                                max: Some(value),
+                            })
+                            .collect(),
+                    ),
+                )]),
+            };
+            assert_eq!(
+                gates.window_gate(window.clone()),
+                if sufficient {
+                    QuestGate::WindowOrComplete(window.clone())
+                } else {
+                    QuestGate::Window(window.clone())
+                },
             );
         }
     }

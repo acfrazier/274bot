@@ -1046,6 +1046,7 @@ impl BankRow {
             return PollStep::Ready(Ok(json!(true)));
         }
         let request = crate::native::WalkRequest {
+            dialogue_prefer: None,
             target,
             candidate_goals: None,
             loc_id: None,

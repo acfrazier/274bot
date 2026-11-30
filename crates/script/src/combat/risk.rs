@@ -130,6 +130,26 @@ pub mod consts {
     /// attack in single-way combat: content `npc_combat.rs2:374-378`
     /// (`lastcombat + 8 > map_clock` refuses the attack).
     pub const SINGLE_WAY_LULL: u8 = 8;
+    /// An NPC's poison timer fires every 30 ticks (`npc_settimer(30)`,
+    /// content `npc_poison.rs2:39`; the engine counts it in `Npc.ts:551`).
+    pub const NPC_POISON_PERIOD: u32 = 30;
+    /// Greatest `poison_severity` of a player's weapon or ammunition in the
+    /// selected content (`param=poison_severity,30` in
+    /// `skill_combat/configs/{melee,ranged}`; the 55 on the Kalphite is an
+    /// NPC's own poison on a player). Each timer fire lowers `%npc_poison`
+    /// by one (`npc_poison.rs2:5`) and the poison clears at zero, so one
+    /// poison lasts at most this many fires.
+    pub const NPC_POISON_MAX_SEVERITY: u32 = 30;
+    /// Ticks from a player's hit or poison fire to the death script that
+    /// clears the combat timer: a queued hit lands after at most
+    /// `(41 + 35 + 5 * 15) / 30 + 1 = 6` ticks (`projectile.rs2:7-11`,
+    /// `player_ranged.rs2:68-70`, `npc_death.rs2:16`), and the death queue
+    /// (`npc_poison.rs2:13`, `npc_combat.rs2:93`) takes at most 2 more.
+    pub const OWN_DAMAGE_QUEUE_TICKS: u32 = 10;
+    /// Longest time that an own poison can stay pending: `severity * period`
+    /// plus queue ticks; see [`super::OwnActivity`].
+    pub const OWN_POISON_WINDOW: u32 =
+        NPC_POISON_MAX_SEVERITY * NPC_POISON_PERIOD + OWN_DAMAGE_QUEUE_TICKS;
     /// Shared cap for scheduled attacks, fixed hazards and poison pulses.
     pub const MAX_EVENTS: usize = 2048;
 }

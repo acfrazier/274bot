@@ -673,3 +673,128 @@ fn morytania_sites_compare_proof_unknown_and_false_gate_routes() {
         "unknown and false A1/A2 evidence must produce byte-identical strict route results"
     );
 }
+
+/// One stage of `%grandtree`, as a journal fact the prerequisite run recorded
+/// would answer it: every Grand Tree window by the same range test.
+struct GrandTreeStage(Option<(i32, i32)>);
+
+impl EvidenceProvider for GrandTreeStage {
+    fn observe_gate(
+        &self,
+        gate: &QuestGate,
+        _required_after: EvidenceStamp,
+    ) -> Option<Observation> {
+        let (QuestGate::Window(window) | QuestGate::WindowOrComplete(window)) = gate else {
+            return None;
+        };
+        if window.quest.0.as_ref() != "grandtree" {
+            return None;
+        }
+        let truth = self.0.map_or(Truth::Unknown, |(min, max)| {
+            window.values.test(&api::selected::InclusiveRange {
+                min: Some(min),
+                max: Some(max),
+            })
+        });
+        Some(Observation {
+            truth,
+            observed: Some(stamp()),
+        })
+    }
+}
+
+fn grand_tree_state(stage: Option<(i32, i32)>, establishable: &Arc<[StageWindow]>) -> WorldState {
+    WorldState {
+        inventory_ready: true,
+        equipment_ready: true,
+        stats: (0..=30).map(|id| (id, 30)).collect(),
+        combat_level: Some(60),
+        ..WorldState::empty().with_map_members(true)
+    }
+    .with_quest_evidence(QuestEvidence::new(Arc::new(GrandTreeStage(stage)), stamp()))
+    .with_establishable(Arc::clone(establishable))
+}
+
+fn used_loc_ids(route: &nav_planner::router::Route) -> Vec<i32> {
+    route
+        .legs
+        .iter()
+        .filter_map(|leg| match leg {
+            Leg::Transport { edge } => Some(edge.loc_id),
+            Leg::Walk { .. } => None,
+        })
+        .collect()
+}
+
+/// gnome_gate.rs2:3-20: the stronghold gate (loc 190) bars leaving only at stage 80;
+/// spirit_tree.rs2:1-4: the tree (loc 1293) works only at stage 160. A guide
+/// that starts inside the stronghold (QUEST-CAMPAIGN-1109: Eadgar's Ruse, Scorpion
+/// Catcher) has no route while the stage is unknown, and the planner asks for the
+/// journal page. With the stage known, the route exists unless the content bars it.
+#[test]
+#[ignore = "requires freshly baked real 289 NAV_PACK and its sidecars"]
+fn grand_tree_stage_decides_the_way_out_of_the_stronghold() {
+    let establishable = prerequisite_catalog().establishable_windows();
+    let from = tile(2466, 3491);
+    let targets: Vec<WorldTile> = (2558 - 2..=2558 + 2)
+        .flat_map(|x| (3444 - 2..=3444 + 2).map(move |z| tile(x, z)))
+        .filter(|&at| world().collision.standable(at))
+        .collect();
+    let search = |state: &WorldState| {
+        find_first_with(
+            &world().collision,
+            &world().graph,
+            from,
+            &targets,
+            FindOptions::default(),
+            state,
+        )
+    };
+
+    // Unknown stage: strict NoPath, and the tree's gate is the one the plan names.
+    let unknown = grand_tree_state(None, &establishable);
+    assert!(matches!(search(&unknown).route(), Err(RouteError::NoPath)));
+    let actionable = find_actionable_quest_gates(
+        &world().collision,
+        &world().graph,
+        from,
+        &targets,
+        FindOptions::default(),
+        &unknown,
+        &[],
+    )
+    .expect("an unknown Grand Tree stage is a request for the journal page");
+    assert_eq!(actionable.len(), 1);
+    assert_eq!(actionable[0].crossing.loc_id, 1293);
+    assert!(matches!(
+        &actionable[0].gate,
+        QuestGate::WindowOrComplete(window)
+            if window.quest.0.as_ref() == "grandtree"
+                && window.values.min == Some(160)
+                && window.values.max == Some(160)
+    ));
+
+    // The tree window excluded and every other window undecided: no route, and
+    // nothing to name (the other way out needs the stage too).
+    let tree_excluded = grand_tree_state(Some((0, 159)), &establishable);
+    assert!(matches!(
+        search(&tree_excluded).route(),
+        Err(RouteError::NoPath)
+    ));
+
+    // Not started (0), started (10) and the window after the bar (90): out by the gate.
+    for stage in [0, 10, 90] {
+        let state = grand_tree_state(Some((stage, stage)), &establishable);
+        let result = search(&state);
+        let route = result.route().expect("a known stage has a way out");
+        assert_eq!(used_loc_ids(route), [190], "stage {stage}");
+    }
+    // Completed (160): the tree is the shorter way.
+    let done = grand_tree_state(Some((160, 160)), &establishable);
+    let result = search(&done);
+    let route = result.route().expect("a completed quest has a way out");
+    assert_eq!(used_loc_ids(route), [1293]);
+    // Stage 80: the content bars leaving.
+    let barred = grand_tree_state(Some((80, 80)), &establishable);
+    assert!(matches!(search(&barred).route(), Err(RouteError::NoPath)));
+}

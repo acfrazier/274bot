@@ -58,10 +58,10 @@ struct GameDataSourceBounds {
 }
 
 const GAME_DATA_274_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 5_871_926,
-    json_objects: 24_441,
-    array_items: 29_991,
-    string_bytes: 2_089_032,
+    json_bytes: 5_883_295,
+    json_objects: 24_537,
+    array_items: 30_087,
+    string_bytes: 2_091_848,
     item_index_len: 3_894,
     consumption_rows: 262,
     quest_start_rows: 43,
@@ -69,10 +69,10 @@ const GAME_DATA_274_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
 };
 
 const GAME_DATA_289_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 6_874_750,
-    json_objects: 27_778,
-    array_items: 34_109,
-    string_bytes: 2_469_018,
+    json_bytes: 6_920_587,
+    json_objects: 28_081,
+    array_items: 34_542,
+    string_bytes: 2_484_024,
     item_index_len: 4_089,
     consumption_rows: 262,
     quest_start_rows: 44,
@@ -80,10 +80,10 @@ const GAME_DATA_289_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
 };
 
 const GAME_DATA_377_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 13_292_688,
-    json_objects: 47_780,
-    array_items: 62_880,
-    string_bytes: 4_902_000,
+    json_bytes: 13_293_236,
+    json_objects: 47_775,
+    array_items: 62_929,
+    string_bytes: 4_901_987,
     item_index_len: 7_956,
     consumption_rows: 265,
     quest_start_rows: 50,
@@ -132,6 +132,7 @@ const GAME_DATA_TYPED_OBJECT_ROW_BYTES: usize = {
         size_of::<data::QuestSkillGate>(),
         size_of::<data::QuestIdentityRow>(),
         size_of::<data::QuestCoverageRecord>(),
+        size_of::<data::JournalStageKeyProof>(),
         size_of::<data::QuestStartRow>(),
         size_of::<data::StyleSequenceFact>(),
         size_of::<data::StyleSpotanimFact>(),
@@ -158,6 +159,20 @@ const GAME_DATA_TYPED_OBJECT_ROW_BYTES: usize = {
         size_of::<data::GatherSiteOption>(),
         size_of::<data::GatherSiteRequirement>(),
         size_of::<data::GatherSiteKey>(),
+        size_of::<api::crossing_dialogue::CrossingDialogue>(),
+        size_of::<api::crossing_dialogue::Answer>(),
+        size_of::<api::crossing_dialogue::Condition>(),
+        size_of::<api::crossing_dialogue::Step>(),
+        size_of::<api::crossing_dialogue::Write>(),
+        size_of::<api::prereq_steps::PrereqStep>(),
+        size_of::<api::prereq_steps::PrereqCrossing>(),
+        size_of::<api::prereq_steps::RefusalPage>(),
+        size_of::<api::prereq_steps::PrereqPrecondition>(),
+        size_of::<api::prereq_steps::TalkBranch>(),
+        size_of::<api::prereq_steps::AfterRule>(),
+        size_of::<api::prereq_steps::ReviewedWrite>(),
+        size_of::<api::prereq_steps::PrereqJournal>(),
+        size_of::<api::prereq_steps::JournalRule>(),
         size_of::<api::named_banks::BankPlacement>(),
         size_of::<api::cook_locations::CookSurface>(),
         size_of::<api::gather_methods::MiningHazard>(),

@@ -126,7 +126,7 @@ Every step `kind` below is version 1. Explicit kinds require `advances`; the res
 
 | `kind` | Class | Purpose |
 | --- | --- | --- |
-| `walk` | Default | Walk to an authored `tile` (`source`, `radius`, optional `cross` danger-zone names, `guard: "protect"`, and per-step teleport or Wilderness overrides). An omitted `radius` means 1; an explicit `0` requires the exact tile, and a blocked or unstandable tile is refused rather than approached. |
+| `walk` | Default | Walk to an authored `tile` (`source`, `radius`, optional `cross` danger-zone names, `guard: "protect"`, per-step teleport or Wilderness overrides, and optional `dialogue: {"prefer": ["answer fragment"]}` for content-proved crossing choices; only `prefer` is accepted for walk dialogue). An omitted `radius` means 1; an explicit `0` requires the exact tile, and a blocked or unstandable tile is refused rather than approached. |
 | `talk` | Explicit | Selected NPC dialogue with shared answer rules (`prefer`, `choose`, `line_rules`, `strict`). An optional end gap (`gap_ticks`; see Gaps, waits, and combat finish), `continue_only` draining, or an `expect_combat` handoff can follow. |
 | `interact` | Explicit | One selected scene, ground-item, named, or held-item operation with optional repetition (`until` inventory-count goal) and shared dialogue handling. |
 | `use_on` | Explicit | Held-item operation onto one NPC, loc, item, or exact ground stack, with the same `until` goal and dialogue handling as `interact`. |
@@ -244,6 +244,11 @@ Shield of Arrav and Hero's Quest declare `partner` in guide authoring: a two-rol
 3. **Select a step.** At each boundary, the runner checks `prelude` before the current stage sequence. `True` skips a step, and `Unknown` blocks lower-priority steps until evidence becomes available. An attempted step is not automatically done: `skip_if` must describe an already-achieved condition. The sequence's `order` decides which proven-`False` step starts; see Step order within a stage.
 4. **Run the step.** A family plan may drive one or several actions; its run is polled over ticks. Provisioning recipes run their own sequence of steps. Temporary blocking or missing evidence can wait; repeated failures can park the guide.
 5. **Read and settle.** When a successful step has `advances: true`, the runner requests a progress read and then evaluates `settle` against current evidence inside the family's settle window. The read's latency does not consume that window. A true settle resets the failure streak and selects from the newly resolved stage. A timeout is recorded as a step failure, not treated as a skip; an advancing step requests a fresh progress read before another attempt.
+
+Fresh journal observations also publish content-proved numeric bounds for the
+guide's own quest. Prerequisite walks can read another supported journal to
+establish or exclude a gate, then replan using that page's freshness stamp.
+Unknown stage never substitutes for completion or an open route.
 
 ## Step order within a stage
 

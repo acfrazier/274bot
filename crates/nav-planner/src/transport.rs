@@ -217,6 +217,28 @@ impl TransportEdge {
             && self.dir.is_some()
             && matches!(self.option, 0 | 1)
     }
+    /// Arrival radius around the baked landing of a far absolute climb.
+    ///
+    /// The Ape Atoll ropes (`quest_mm.rs2:1000-1017`) land on
+    /// `map_findsquare(to, 0, 2, lineofwalk)`: the game tile is random within
+    /// radius 2 of the script destination, while the bake's `to` can itself
+    /// be up to 2 tiles from that destination. Radius 4 covers both choices.
+    /// The packed edge has no scatter marker, so only absolute ladder/stair
+    /// landings on another level or far enough from `at` use this rule.
+    /// Pinned and player-relative moves keep their existing arrival proofs.
+    pub fn far_landing_arrival_radius(&self) -> Option<i32> {
+        if !matches!(self.kind, TransportKind::Ladder | TransportKind::Stairs)
+            || self.takeoff.is_some()
+            || self.player_delta.is_some()
+        {
+            return None;
+        }
+        let apart = (self.to.x - self.at.x)
+            .abs()
+            .max((self.to.z - self.at.z).abs());
+        (self.to.level != self.at.level || apart > 2 * SCATTER_ARRIVE_RADIUS + 1)
+            .then_some(SCATTER_ARRIVE_RADIUS)
+    }
 }
 
 /// Transport edges indexed by exact pinned takeoff tiles, operable footprint
@@ -388,6 +410,13 @@ fn dir_delta(dir: DoorDir) -> (i32, i32) {
 /// `ladder_cellar`'s +6400/-6400 z shift (m8aq `CELLAR_SHIFT`).
 pub const CELLAR_SHIFT: i32 = 6400;
 
+/// Widest `map_findsquare` radius modeled for absolute ladder/stair landings.
+/// The revision-289 Ape Atoll ropes use radius 2 (`quest_mm.rs2:1000-1017`).
+pub const SCATTER_MAX_RADIUS: i32 = 2;
+
+/// A scattered landing may be twice the script radius from the baked center:
+/// both the bake and `map_findsquare` can choose any point within radius 2.
+pub const SCATTER_ARRIVE_RADIUS: i32 = 2 * SCATTER_MAX_RADIUS;
 // ---------------------------------------------------------------------------
 // Al Kharid border toll and the Shantay northbound hop (item-gated gates).
 // ---------------------------------------------------------------------------

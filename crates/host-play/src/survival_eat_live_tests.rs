@@ -465,6 +465,7 @@ impl Script for NativeWalkScript {
                 food_guard: false,
                 cure_guard: false,
                 allow: Default::default(),
+                dialogue_prefer: Default::default(),
             };
             match tick.actions.begin::<Walk>(request, &mut tick.cx) {
                 Ok(handle) => self.handle = Some(handle),

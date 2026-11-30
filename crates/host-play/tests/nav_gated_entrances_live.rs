@@ -1359,6 +1359,16 @@ fn run_case(case: EntranceCase) {
                 )
             })
             .expect("Grand Tree entrance has the exact 160..160 varp stage window");
+        assert_eq!(
+            pre_quest_evidence.test(&QuestGate::Complete(grand_tree.id.clone())),
+            Truth::False,
+            "fresh quest-list evidence disproves completion"
+        );
+        assert_eq!(
+            pre_quest_evidence.test(gate),
+            Truth::Unknown,
+            "quest-list evidence cannot replace the Grand Tree stage observation"
+        );
         let QuestGate::Window(window) = gate else {
             unreachable!("the selector only returns the Grand Tree stage window");
         };

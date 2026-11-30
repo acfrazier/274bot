@@ -854,7 +854,10 @@ fn real_pack_display_overflow_is_judged_numerically_by_enforcing_avoid() {
 /// Black Knights' Fortress grill-door walk (seven knights; 61.3% before, with
 /// every attacker summed) and a walk through Mort'ton (every Loar Shadow was
 /// `MissingFacts`). Each walk declares its crossing, as the guide does, and the
-/// account has no armour bonus and no food credit.
+/// account has no armour bonus and no food credit. The account is on a fresh
+/// walk: it has no cannon and started no hit, so the single-way precondition
+/// (`RiskInput::own_damage_clear`) holds; without it the walk keeps the
+/// all-summed bound.
 #[test]
 #[ignore = "needs WORLD_NAV_PACK (a real 289 pack)"]
 fn real_pack_fortress_and_mortton_walks_of_a_base_40_account_are_admitted() {
@@ -897,6 +900,7 @@ fn real_pack_fortress_and_mortton_walks_of_a_base_40_account_are_admitted() {
         risk_input.hp_max = 40;
         risk_input.defence = 40;
         risk_input.combat = Some(40);
+        risk_input.set_own_damage_clear(true);
         let request = Admission {
             decision: DangerDecision {
                 policy: RiskPolicy::Avoid,
@@ -907,6 +911,7 @@ fn real_pack_fortress_and_mortton_walks_of_a_base_40_account_are_admitted() {
             ..never_admission(risk_input)
         };
         let assessment = admission::assess(&route, &world, &request);
+        eprintln!("real pack {name}: bound {:e}", assessment.bound);
         assert!(assessment.plan.complete, "{name}: {}", assessment.reason);
         assert_eq!(
             assessment.verdict,
@@ -923,5 +928,20 @@ fn real_pack_fortress_and_mortton_walks_of_a_base_40_account_are_admitted() {
             admission::permits(&route, &world, &request, &assessment),
             "{name}"
         );
+        // Unproved, the cluster is not used: the fortress walk is the
+        // all-summed 7 knights again and is refused.
+        let mut unproved = request;
+        unproved.input.set_own_damage_clear(false);
+        let summed = admission::assess(&route, &world, &unproved);
+        eprintln!("real pack {name}: unproved bound {:e}", summed.bound);
+        assert!(summed.bound >= assessment.bound, "{name}");
+        if name == "fortress" {
+            assert!(
+                summed.bound > script::combat::risk::consts::DEATH_BOUND,
+                "{name}: bound {}",
+                summed.bound
+            );
+            assert_eq!(summed.verdict, Verdict::Unsurvivable, "{name}");
+        }
     }
 }

@@ -110,8 +110,12 @@ impl Ord for QuestGates {
 fn gate_key(gate: &QuestGate) -> (u8, &str, &str, Option<i32>, Option<i32>) {
     match gate {
         QuestGate::Complete(quest) => (0, &*quest.0, "", None, None),
-        QuestGate::Window(window) => (
-            1,
+        QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => (
+            if matches!(gate, QuestGate::WindowOrComplete(_)) {
+                2
+            } else {
+                1
+            },
             &*window.quest.0,
             &*window.signal.0,
             window.values.min,
@@ -124,7 +128,7 @@ fn validate(gate: &QuestGate) -> Result<(), QuestGateError> {
     match gate {
         QuestGate::Complete(quest) if quest.0.is_empty() => Err(QuestGateError::EmptyKey),
         QuestGate::Complete(_) => Ok(()),
-        QuestGate::Window(window) => {
+        QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => {
             if window.quest.0.is_empty() || window.signal.0.is_empty() {
                 return Err(QuestGateError::EmptyKey);
             }

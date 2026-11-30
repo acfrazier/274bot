@@ -1600,6 +1600,7 @@ fn resource_approach_arrival_selects_and_clicks_without_a_settle_tick() {
         gatherer.active = Active::Walk(
             PrereqWalk::begin(
                 WalkRequest {
+                    dialogue_prefer: None,
                     target: target.tile,
                     candidate_goals: None,
                     loc_id: match target.entity {
@@ -3359,6 +3360,8 @@ fn cure_condition(
         poison_window: None,
         food: api::condition::FoodSummary::default(),
         cures: api::condition::CureDoses::default(),
+        quiet_since: None,
+        poison_armed_at: None,
     }
 }
 

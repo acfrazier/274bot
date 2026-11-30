@@ -473,7 +473,8 @@ fn quest_gate_evidence_detail(gates: &[api::selected::QuestGate]) -> Arc<str> {
             api::selected::QuestGate::Complete(quest) => {
                 let _ = write!(detail, "{}; completion; evidence state unknown", quest.0);
             }
-            api::selected::QuestGate::Window(window) => {
+            api::selected::QuestGate::Window(window)
+            | api::selected::QuestGate::WindowOrComplete(window) => {
                 let _ = write!(
                     detail,
                     "{}; signal {}; window; minimum ",
@@ -2991,6 +2992,14 @@ impl Quester {
             .and_then(|stage| sequence_for_stage(&self.path, &stage.0))
             .map_or(&*EMPTY, |index| &self.path.sequences[index].cross);
         tick.cx.stage_cross = Some(Arc::clone(cross));
+        tick.cx.stage_progress = self
+            .progress
+            .as_ref()
+            .filter(|progress| {
+                !self.needs_read
+                    && matches!(&progress.stage, Knowledge::Known(stage) if self.stage.as_ref() == Some(stage))
+            })
+            .cloned();
     }
 
     /// Re-targets the sequence after a settle outcome. The ordered cursor moves
@@ -3288,7 +3297,8 @@ impl Quester {
                             }
                         }
                     }
-                    let progress = resolve_journal(&self.path, &read, self.progress.as_deref());
+                    let mut progress = resolve_journal(&self.path, &read, self.progress.as_deref());
+                    super::progress::record_stage_bound(&self.path, &self.quests, &mut progress);
                     self.journal_text = Some(Arc::from(
                         read.lines
                             .iter()
@@ -5077,8 +5087,10 @@ impl Script for Quester {
         }
         let guarded_survival_step = self.survival_deferred && self.guarded_survival_step();
         let previous_cross = tick.cx.stage_cross.take();
+        let previous_progress = tick.cx.stage_progress.take();
         let flow = self.advance(tick, 0);
         tick.cx.stage_cross = previous_cross;
+        tick.cx.stage_progress = previous_progress;
         let flow = flow?;
         let transfer_boundary = self.finish_survival_transfer(tick);
         let guarded_step_finished = guarded_survival_step && self.step.is_none();
@@ -7654,6 +7666,118 @@ mod tests {
         );
     }
 
+    #[test]
+    fn observed_stage_bound_reaches_native_walks_without_poll_allocations() {
+        use api::selected::{InclusiveRange, QuestGate, StageWindow};
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let document = serde_json::from_slice(
+            super::super::compile::path_bytes("grail").expect("authored Grail Path"),
+        )
+        .unwrap();
+        let (mut script, snapshot) = status_fixture(document);
+        let mut ledger = None;
+        super::super::families::tests::with_tick(&snapshot, &mut ledger, 20, |tick| {
+            let read = JournalRead {
+                quest: script.path.id.clone(),
+                root: ROOT_289,
+                lines: Arc::from([Arc::from(
+                    "Merlin suggested two things to help find the Grail",
+                )]),
+                colour: Some(0xf8f800),
+                acquired: tick.cx.evidence(),
+                closed: tick.cx.evidence(),
+            };
+            let mut progress = resolve_journal(&script.path, &read, None);
+            super::super::progress::record_stage_bound(&script.path, &script.quests, &mut progress);
+            assert_eq!(progress.signals.len(), 1);
+            assert!(script.adopt_progress(tick, Arc::new(progress), true));
+            script.scope_stage_cross(tick);
+            let allocations = allocation_counter::measure(|| {
+                for _ in 0..1_000 {
+                    script.scope_stage_cross(tick);
+                }
+            });
+            assert_eq!(allocations.count_total, 0);
+            assert_eq!(std::mem::size_of::<Option<Arc<QuestProgress>>>(), 8);
+            let request = super::super::families::reach::walk_request(
+                api::WorldTile {
+                    x: 3200,
+                    z: 3200,
+                    level: 0,
+                },
+                1,
+                None,
+                tick.cx.evidence(),
+            );
+            let handle = tick
+                .actions
+                .begin::<crate::native::walk::Walk>(request, &mut tick.cx)
+                .unwrap();
+            let crate::native::HostEffect::Walk(request) =
+                &tick.cx.ledger.as_ref().unwrap().outbox[0].effect
+            else {
+                panic!("native walk request");
+            };
+            let gate = QuestGate::Window(StageWindow {
+                quest: script.path.id.clone(),
+                signal: script.quests.quest("grail").unwrap().varp.clone(),
+                values: InclusiveRange {
+                    min: Some(1),
+                    max: None,
+                },
+            });
+            assert_eq!(
+                request
+                    .evidence
+                    .as_ref()
+                    .unwrap()
+                    .test_gate(&gate, tick.cx.evidence()),
+                Truth::True
+            );
+            drop(handle);
+            let request = super::super::families::reach::walk_request(
+                api::WorldTile {
+                    x: 3200,
+                    z: 3200,
+                    level: 0,
+                },
+                1,
+                None,
+                tick.cx.evidence(),
+            );
+            tick.actions.assess_walk(request, &mut tick.cx).unwrap();
+            let crate::native::HostEffect::AssessWalk(request) = &tick
+                .cx
+                .ledger
+                .as_ref()
+                .unwrap()
+                .outbox
+                .last()
+                .unwrap()
+                .effect
+            else {
+                panic!("native walk assessment");
+            };
+            assert_eq!(
+                request
+                    .evidence
+                    .as_ref()
+                    .unwrap()
+                    .test_gate(&gate, tick.cx.evidence()),
+                Truth::True
+            );
+            script.needs_read = true;
+            script.scope_stage_cross(tick);
+            assert!(tick.cx.stage_progress.is_none());
+            script.needs_read = false;
+            script.stage = None;
+            script.scope_stage_cross(tick);
+            assert!(tick.cx.stage_progress.is_none());
+        });
+    }
+
     pub(super) struct SurvivalTestCounts {
         pub(super) began: std::sync::atomic::AtomicUsize,
         pub(super) cancelled: std::sync::atomic::AtomicUsize,
@@ -7674,6 +7798,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         }
     }
 
@@ -8731,6 +8857,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         super::super::families::tests::with_tick(&snapshot, &mut ledger, 2, |tick| {
             tick.cx.condition = Some(condition(PoisonState::Clear));
@@ -9043,6 +9171,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         super::super::families::tests::with_tick_bank(
             &snapshot,
@@ -9459,6 +9589,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         super::super::families::tests::with_tick_bank(
             &snapshot,
@@ -9533,6 +9665,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         super::super::families::tests::with_tick_bank(
             &snapshot,
@@ -9686,6 +9820,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
 
         let stand = api::WorldTile {
@@ -10085,6 +10221,8 @@ mod tests {
             poison_window: None,
             food,
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         let mut ledger = None;
         snapshot.seed_local_player(super::super::families::tests::local_player(
@@ -10213,6 +10351,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         let mut ledger = None;
         let mut output = StatusCapture::default();

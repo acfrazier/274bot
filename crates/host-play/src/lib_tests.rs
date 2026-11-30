@@ -29771,6 +29771,7 @@ fn native_walk_receives_host_arrival_even_if_the_next_frame_is_outside_radius() 
                                 food_guard: false,
                                 cure_guard: false,
                                 allow: Default::default(),
+                                dialogue_prefer: Default::default(),
                             },
                             &mut tick.cx,
                         )
@@ -34037,6 +34038,7 @@ export default class T extends LoopingBot {
                             food_guard: false,
                             cure_guard: false,
                             allow: Default::default(),
+                            dialogue_prefer: Default::default(),
                         },
                         &mut tick.cx,
                     )
@@ -34286,6 +34288,8 @@ export default class T extends LoopingBot {
                     antipoison,
                     ..CureDoses::default()
                 },
+                quiet_since: None,
+                poison_armed_at: None,
             }
         }
 

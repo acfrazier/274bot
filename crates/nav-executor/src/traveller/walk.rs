@@ -279,7 +279,7 @@ impl FollowRun {
         api::host_log!(
             Category::NavEvent,
             Level::Info,
-            "walk-stall why={why:?} start={:?} end={end:?} aim={:?} first_send_tick={} last_send_tick={} tries={} waited_ticks={} budget_ticks={} idle_ticks={} last_scene_rebuild_tick={:?} run_energy={} run_mode={} last_server_movement_tick={:?}",
+            "walk-stall why={why:?} start={:?} end={end:?} aim={:?} first_send_tick={} last_send_tick={} tries={} waited_ticks={} budget_ticks={} idle_ticks={} last_scene_rebuild_tick={:?} run_energy={} run_mode={} last_server_movement_tick={:?} closed_leaf={:?}",
             hop.start_tile,
             hop.aim,
             hop.first_sent_tick,
@@ -292,6 +292,7 @@ impl FollowRun {
             snapshot.runenergy(),
             ReadContext::new(snapshot).varp(173) != 0,
             snapshot.last_server_movement_tick(),
+            hop.closed_leaf,
         );
     }
 
@@ -536,7 +537,9 @@ impl FollowRun {
                 aiming: hop.aim,
                 why: HopFailure::Dropped,
                 tries: hop.tries,
-                last_refusal: None,
+                last_refusal: hop.closed_leaf.map(|(loc_id, tile)| {
+                    TransportRefusal::DoorLeafCloseDidNotClear { loc_id, tile }
+                }),
             });
         }
         if self.hops >= self.max_hops {
@@ -595,6 +598,7 @@ impl FollowRun {
                     hop.aim_index = idx;
                     hop.sent = true;
                     hop.send_refusal = None;
+                    hop.closed_leaf = None;
                     hop.sent_tick = snapshot.tick();
                     hop.start_tile = here;
                     hop.first_sent_tick = snapshot.tick();
@@ -625,7 +629,9 @@ impl FollowRun {
                         aiming: aim,
                         why: HopFailure::EndBlocked,
                         tries: hop.tries,
-                        last_refusal: None,
+                        last_refusal: hop.closed_leaf.map(|(loc_id, tile)| {
+                            TransportRefusal::DoorLeafCloseDidNotClear { loc_id, tile }
+                        }),
                     });
                 }
                 SendResult::Refused {
@@ -645,6 +651,19 @@ impl FollowRun {
                         | SendReason::SceneUnavailable),
                     ..
                 } => {
+                    if reason == SendReason::Unreachable {
+                        if let Err(reason) = close_blocking_door_step(
+                            d,
+                            snapshot,
+                            here,
+                            aim,
+                            &mut hop.closed_leaf,
+                            options,
+                        ) {
+                            fire_leg(options, &hop.leg(), LegPhase::Failed);
+                            return Poll::Terminal(TravelOutcome::Refused { at: here, reason });
+                        }
+                    }
                     // Rebuild (`scene_state != 2`) refuses the walk before
                     // a packet goes out — wait, do not fail the follow.
                     (hop.end_refused_ticks, hop.end_refused_last_tick) = refused;

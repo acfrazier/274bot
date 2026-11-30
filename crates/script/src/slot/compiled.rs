@@ -500,6 +500,7 @@ pub(crate) fn frame_context<'a>(
             .with_world_members(ctx.compiled.world_members),
         bank_preferences: ctx.compiled.bank_preferences,
         stage_cross: None,
+        stage_progress: None,
         condition: ctx.compiled.condition.filter(|fact| {
             fact.session == api::condition::SessionMark::Live
                 && ctx

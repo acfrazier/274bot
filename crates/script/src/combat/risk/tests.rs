@@ -4303,10 +4303,13 @@ fn knight_zones(tables: &CombatTables, spawns: &[i32]) -> ZoneTable {
     )
 }
 
-/// A Base40 account: 40 hitpoints and 40 defence, no armour bonus.
+/// A Base40 account: 40 hitpoints and 40 defence, no armour bonus. It never
+/// hit and has no cannon, so the single-way precondition holds
+/// (`RiskInput::own_damage_clear`).
 fn base40_input(tables: &CombatTables) -> RiskInput {
     let mut value = input(40, 40, 0, tables);
     value.defence = 40;
+    value.set_own_damage_clear(true);
     value
 }
 
@@ -5035,4 +5038,673 @@ fn production_admits_the_ice_corridor_with_one_lobster() {
     // A 20-point start needs two (one is refused, 29 % death bound).
     assert_eq!(at(20, 40, 1).verdict, Verdict::Unsurvivable);
     assert_eq!(at(20, 40, 2).verdict, Verdict::Survivable);
+}
+// ---- Single-way combat and NPC deaths (content `npc_death.rs2:15-20`) ----
+
+/// Black Knight rows (maximum hit 4) on a 41-tile walk: one `(first, last,
+/// rate)` route-index range per row, each row its own spawn.
+fn knight_rows(
+    tables: &CombatTables,
+    rows: &[(u16, u16, u8)],
+    multiway: &[WorldTile],
+) -> (Fixture, Route, RoutePlan) {
+    let spawns: Vec<i32> = (0..rows.len())
+        .map(|index| 100 + 2 * i32::try_from(index).unwrap())
+        .collect();
+    let fx = Fixture::with_multiway(
+        knight_zones(tables, &spawns),
+        WildernessRules::default(),
+        multiway,
+    );
+    let ident = tables
+        .selected()
+        .npc_by_config("aggressive_black_knight")
+        .unwrap()
+        .id;
+    let intervals = rows
+        .iter()
+        .enumerate()
+        .map(|(index, (first, last, rate))| {
+            schedule_interval(
+                &fx,
+                u16::try_from(index).unwrap(),
+                ident,
+                spawns[index],
+                *first..=*last,
+                4,
+                *rate,
+            )
+        })
+        .collect();
+    let plan = schedule_plan(&fx, intervals);
+    (fx, route(100, 140), plan)
+}
+
+/// Both schedules of one plan: single-way counted, and all summed.
+struct Schedules {
+    single: timeline::TimelineSummary,
+    single_events: Vec<odds::Event>,
+    summed: timeline::TimelineSummary,
+    summed_events: Vec<odds::Event>,
+}
+
+fn schedules(
+    fx: &Fixture,
+    walk: &Route,
+    plan: &RoutePlan,
+    value: &RiskInput,
+    tables: &CombatTables,
+    risk: &RiskTables,
+) -> Schedules {
+    let mut buffer = odds::EventBuf::new();
+    let single = timeline::build_single_way_timeline(
+        timeline::TimelineInputs::new(fx.path(walk), plan, value, tables, risk, fx.multiway()),
+        timeline::PoisonCharge::None,
+        &mut buffer,
+    )
+    .unwrap();
+    let single_events = buffer.events().to_vec();
+    let summed = timeline::build_timeline(
+        fx.path(walk),
+        plan,
+        value,
+        tables,
+        risk,
+        timeline::PoisonCharge::None,
+        &mut buffer,
+    )
+    .unwrap();
+    Schedules {
+        single,
+        single_events,
+        summed,
+        summed_events: buffer.events().to_vec(),
+    }
+}
+
+/// `(start tick, end tick, attack interval)` of every row, as the schedule
+/// builder reads them.
+fn row_times(fx: &Fixture, walk: &Route, plan: &RoutePlan) -> Vec<(i32, i32, i32)> {
+    let path = fx.path(walk);
+    plan.intervals
+        .iter()
+        .map(|row| {
+            (
+                path.point(row.a).unwrap().tick,
+                path.interval_end_tick(row).unwrap(),
+                i32::from(row.rate),
+            )
+        })
+        .collect()
+}
+
+/// The most attacks the content rules let NPCs with these `(start, end,
+/// rate)` windows land on one player when any of them may die at any moment.
+/// An attack needs the NPC alive and in its window, its own cooldown
+/// over, and either no combat of the player within 8 ticks or itself as the
+/// player's last attacker (`npc_combat.rs2:372-389`); a death clears the
+/// player's last-combat tick (`npc_death.rs2:15-20`). Exhaustive search
+/// over every attack and death order, kills allowed between two attacks of
+/// one tick.
+fn most_attacks_with_deaths(npcs: &[(i32, i32, i32)]) -> u32 {
+    use std::collections::HashMap;
+    #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    struct State {
+        tick: i32,
+        last: Option<i32>,
+        who: Option<usize>,
+        alive: u8,
+        ready: [i32; 4],
+    }
+    fn go(npcs: &[(i32, i32, i32)], state: State, memo: &mut HashMap<State, u32>) -> u32 {
+        if let Some(known) = memo.get(&state) {
+            return *known;
+        }
+        let end = npcs.iter().map(|npc| npc.1).max().unwrap_or(0);
+        let mut best = 0;
+        if state.tick + 1 < end {
+            best = go(
+                npcs,
+                State {
+                    tick: state.tick + 1,
+                    ..state
+                },
+                memo,
+            );
+        }
+        for (index, (start, stop, rate)) in npcs.iter().enumerate() {
+            if state.alive & (1 << index) == 0 {
+                continue;
+            }
+            best = best.max(go(
+                npcs,
+                State {
+                    alive: state.alive & !(1 << index),
+                    last: None,
+                    ..state
+                },
+                memo,
+            ));
+            let lull =
+                state.last.is_none_or(|last| state.tick - last >= 8) || state.who == Some(index);
+            if state.tick >= *start
+                && state.tick < *stop
+                && state.tick >= state.ready[index]
+                && lull
+            {
+                let mut ready = state.ready;
+                ready[index] = state.tick + rate;
+                best = best.max(
+                    1 + go(
+                        npcs,
+                        State {
+                            last: Some(state.tick),
+                            who: Some(index),
+                            ready,
+                            ..state
+                        },
+                        memo,
+                    ),
+                );
+            }
+        }
+        memo.insert(state, best);
+        best
+    }
+    let first = npcs.iter().map(|npc| npc.0).min().unwrap_or(0);
+    let start = State {
+        tick: first,
+        last: None,
+        who: None,
+        alive: (1u8 << npcs.len()) - 1,
+        ready: [i32::MIN; 4],
+    };
+    go(npcs, start, &mut HashMap::new())
+}
+
+#[test]
+fn single_way_cluster_allows_an_attack_right_after_an_npc_death() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let tables = tables();
+    let risk = RiskTables::build(&tables);
+    // Two rate-5 NPCs with maximum hit 4 over one five-tick interval.
+    let (fx, walk, plan) = knight_rows(&tables, &[(0, 1, 5), (0, 1, 5)], &far_multiway());
+    let times = row_times(&fx, &walk, &plan);
+    let span = times.iter().map(|t| t.1).max().unwrap() - times.iter().map(|t| t.0).min().unwrap();
+    assert!(span <= 5, "one slot of the plain cluster: span {span}");
+    let mut five = base40_input(&tables);
+    five.hp = 5;
+    five.hp_max = 40;
+    // The premise: with no ring of recoil and no live NPC nothing kills an
+    // NPC during the walk, so one slot is the whole cluster.
+    assert_eq!(
+        schedules(&fx, &walk, &plan, &five, &tables, &risk)
+            .single
+            .attacks,
+        1
+    );
+    // Recoil (`npc_combat.rs2:347-352`) can kill an attacking NPC.
+    five.set_worn_recoil_ring(true);
+    let both = schedules(&fx, &walk, &plan, &five, &tables, &risk);
+    assert_eq!(both.single.single_way_rows, 2);
+    // The counterexample: A attacks, A dies and clears the player's
+    // last-combat tick, B attacks at once. One slot would deal 4 at most and
+    // admit a 5-HP player.
+    assert_eq!(most_attacks_with_deaths(&times), 2);
+    assert_eq!(
+        both.single.attacks, 2,
+        "one slot plus one attack after a death"
+    );
+    assert!(both.single_events.iter().all(|event| event.amount == 4));
+    let cluster = odds::death_bound(&both.single_events, 5).unwrap();
+    assert!(!cluster.admits(consts::DEATH_BOUND), "{cluster:?}");
+    let cx = context(&fx, &risk, &tables);
+    let (_, chosen) = super::replay::timeline_bound(
+        fx.path(&walk),
+        &plan,
+        &five,
+        &cx,
+        timeline::PoisonCharge::None,
+    )
+    .unwrap();
+    assert!(!chosen.admits(consts::DEATH_BOUND), "{chosen:?}");
+}
+
+#[test]
+fn single_way_cluster_counts_at_least_the_attacks_a_death_order_can_land() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let tables = tables();
+    let risk = RiskTables::build(&tables);
+    let mut value = base40_input(&tables);
+    value.set_worn_recoil_ring(true);
+    let mut checked = 0;
+    // Every pair and triple of overlapping windows, the cluster's attack
+    // count never falls below what an adversarial death order can land.
+    let windows = [(0u16, 2u16), (1, 5), (4, 9)];
+    let rates = [3u8, 8];
+    for k in [2usize, 3] {
+        let combos = (windows.len() * rates.len()).pow(u32::try_from(k).unwrap());
+        for code in 0..combos {
+            let mut rest = code;
+            let mut rows = Vec::new();
+            for _ in 0..k {
+                let pick = rest % (windows.len() * rates.len());
+                rest /= windows.len() * rates.len();
+                let (first, last) = windows[pick / rates.len()];
+                rows.push((first, last, rates[pick % rates.len()]));
+            }
+            rows.sort_unstable_by_key(|row| row.0);
+            let (fx, walk, plan) = knight_rows(&tables, &rows, &far_multiway());
+            let times = row_times(&fx, &walk, &plan);
+            let mut reach = times[0].1;
+            let chained = times[1..].iter().all(|row| {
+                let linked = row.0 < reach;
+                reach = reach.max(row.1);
+                linked
+            });
+            if !chained {
+                continue;
+            }
+            let both = schedules(&fx, &walk, &plan, &value, &tables, &risk);
+            assert_eq!(usize::from(both.single.single_way_rows), k, "{rows:?}");
+            let most = most_attacks_with_deaths(&times);
+            assert!(
+                u32::from(both.single.attacks) >= most,
+                "{rows:?} times {times:?}: cluster {} < {most}",
+                both.single.attacks
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked >= 60, "only {checked} chained cases");
+}
+
+#[test]
+fn single_way_bound_is_the_summed_bound_when_the_death_allowance_exceeds_it() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let tables = tables();
+    let risk = RiskTables::build(&tables);
+    // A chain of single-attack rows, each overlapping the next by half: the
+    // cluster has fewer slots than rows, but `rows - 1` extra attacks put it
+    // above the summed schedule.
+    let rows = [(0, 2, 8), (1, 3, 8), (2, 4, 8), (3, 5, 8), (4, 6, 8)];
+    let (fx, walk, plan) = knight_rows(&tables, &rows, &far_multiway());
+    let cx = context(&fx, &risk, &tables);
+    for hp in [3u8, 6, 10, 16] {
+        let mut value = base40_input(&tables);
+        value.hp = hp;
+        value.hp_max = 40;
+        value.set_worn_recoil_ring(true);
+        let both = schedules(&fx, &walk, &plan, &value, &tables, &risk);
+        assert_eq!(both.single.single_way_rows, 5);
+        assert!(
+            both.single.attacks > both.summed.attacks,
+            "the allowance exceeds the summed schedule: {} vs {}",
+            both.single.attacks,
+            both.summed.attacks
+        );
+        let summed = odds::death_bound(&both.summed_events, hp).unwrap();
+        let single = odds::death_bound(&both.single_events, hp).unwrap();
+        let (_, chosen) = super::replay::timeline_bound(
+            fx.path(&walk),
+            &plan,
+            &value,
+            &cx,
+            timeline::PoisonCharge::None,
+        )
+        .unwrap();
+        assert!(single.bound >= summed.bound, "hp {hp}");
+        assert_eq!(chosen.bound.to_bits(), summed.bound.to_bits(), "hp {hp}");
+    }
+}
+
+#[test]
+fn single_way_cluster_counts_a_live_npcs_death_as_a_reset() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let tables = tables();
+    let risk = RiskTables::build(&tables);
+    let (fx, walk, plan) = knight_rows(&tables, &[(0, 4, 5), (1, 5, 5)], &far_multiway());
+    let free = base40_input(&tables);
+    let mut engaged = free;
+    engaged.live_len = 1;
+    engaged.live[0] = LiveRow {
+        actor: crate::combat::ActorRef {
+            kind: crate::combat::ActorKind::Npc,
+            index: 9,
+        },
+        ident: tables
+            .selected()
+            .npc_by_config("aggressive_black_knight")
+            .unwrap()
+            .id,
+        max_hit: 4,
+        rate: 5,
+        due_tick: u16::MAX,
+    };
+    let without = schedules(&fx, &walk, &plan, &free, &tables, &risk);
+    let with = schedules(&fx, &walk, &plan, &engaged, &tables, &risk);
+    // The live NPC's own schedule is the same in both counts; the cluster
+    // adds one immediate attack for its death on top.
+    assert_eq!(
+        with.single.attacks - without.single.attacks,
+        with.summed.attacks - without.summed.attacks + 1
+    );
+}
+
+fn cannon_quest(colour: i32) -> [api::snapshot::QuestStatusView; 1] {
+    [api::snapshot::QuestStatusView {
+        component_id: 1,
+        name: "Dwarf Cannon".to_owned(),
+        colour,
+    }]
+}
+
+const QUEST_RED: i32 = 0xF80000;
+const QUEST_GREEN: i32 = 0x00F800;
+
+/// The reviewer's counterexample for the cluster bound: this account hit and
+/// poisoned an NPC earlier. The NPC dies in the middle of a later walk
+/// (`npc_poison.rs2:3-14`) and its death clears the account's combat timer
+/// (`npc_death.rs2:15-20`), so a second knight attacks within the first
+/// one's interval. There is no ring and no live row. Whether this can still
+/// happen is decided by the observed clocks, in both directions: a hit
+/// within the queue ticks, or a poison-capable weapon (worn now, or worn at
+/// a hit inside the window, or present at the session start) keeps the
+/// all-summed schedule; an account with neither is proved after the queue
+/// ticks and uses the cluster.
+#[test]
+fn a_poisoned_npc_of_the_account_falls_back_to_the_all_summed_bound() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let tables = tables();
+    let risk = RiskTables::build(&tables);
+    let (fx, walk, plan) = knight_rows(&tables, &[(0, 1, 5), (0, 1, 5)], &far_multiway());
+    let times = row_times(&fx, &walk, &plan);
+    assert_eq!(most_attacks_with_deaths(&times), 2, "two attacks can land");
+    let cx = context(&fx, &risk, &tables);
+    let bound = |value: &RiskInput| {
+        super::replay::timeline_bound(
+            fx.path(&walk),
+            &plan,
+            value,
+            &cx,
+            timeline::PoisonCharge::None,
+        )
+        .unwrap()
+        .1
+    };
+    let quests = cannon_quest(QUEST_RED);
+    // Combat XP above zero: the account has hit.
+    let combat_xp = Some(5000);
+    let window = consts::OWN_POISON_WINDOW;
+    let queue = consts::OWN_DAMAGE_QUEUE_TICKS;
+    let mut five = base40_input(&tables);
+    five.hp = 5;
+    five.hp_max = 40;
+    // (ticks since the last combat XP change, ticks since the last
+    // poison-capable event, a poison-capable item is worn now)
+    let unproved = [
+        (None, None, Some(false)),
+        (Some(0), None, Some(false)),
+        (Some(queue - 1), None, Some(false)),
+        // Poison-capable weapon used inside the window, nothing worn now.
+        (Some(100), Some(100), Some(false)),
+        (Some(window - 1), Some(window - 1), Some(false)),
+        // Poison-capable weapon worn now: the whole window must be quiet.
+        (Some(100), None, Some(true)),
+        (Some(window - 1), None, Some(true)),
+        (Some(window), Some(window - 1), Some(true)),
+        // Poison facts missing: nothing can be proved.
+        (Some(100), None, None),
+    ];
+    for (quiet, poison, worn) in unproved {
+        five.set_own_damage_clear(
+            OwnActivity::observe(&tables, &quests, quiet, poison).clear(combat_xp, worn),
+        );
+        assert!(!five.own_damage_clear(), "{quiet:?} {poison:?} {worn:?}");
+        let both = schedules(&fx, &walk, &plan, &five, &tables, &risk);
+        assert_eq!(
+            both.single.single_way_rows, 0,
+            "no merge, {quiet:?} {poison:?} {worn:?}"
+        );
+        assert_eq!(
+            both.single.attacks, 2,
+            "both knights attack, {quiet:?} {poison:?} {worn:?}"
+        );
+        assert_eq!(both.single_events, both.summed_events);
+        let chosen = bound(&five);
+        let summed = odds::death_bound(&both.summed_events, 5).unwrap();
+        assert_eq!(chosen.bound.to_bits(), summed.bound.to_bits());
+        assert!(!chosen.admits(consts::DEATH_BOUND), "{chosen:?}");
+    }
+    // The same account with the hit out of the queue and no poison-capable
+    // item in the window (a harness-seeded account, for instance): the
+    // cluster schedule (one slot) is used and its count is lower.
+    let proved_cases = [
+        (Some(queue), None, Some(false)),
+        (Some(100), None, Some(false)),
+        (Some(100), Some(window), Some(false)),
+        (Some(window), None, Some(true)),
+        (Some(window + 500), Some(window), Some(true)),
+    ];
+    for (quiet, poison, worn) in proved_cases {
+        five.set_own_damage_clear(
+            OwnActivity::observe(&tables, &quests, quiet, poison).clear(combat_xp, worn),
+        );
+        assert!(five.own_damage_clear(), "{quiet:?} {poison:?} {worn:?}");
+        let proved = schedules(&fx, &walk, &plan, &five, &tables, &risk);
+        assert_eq!(proved.single.single_way_rows, 2);
+        assert_eq!(proved.single.attacks, 1);
+        assert!(proved.single.attacks < proved.summed.attacks);
+    }
+}
+
+/// A cannon of this account fires at an NPC on its own and may kill it
+/// (`cannon_fire.rs2:107-124`). After the Dwarf Cannon quest a cannon can be
+/// placed anywhere, so a completed, unreadable or missing quest row proves
+/// nothing, even for an account that has never hit.
+#[test]
+fn a_cannon_falls_back_to_the_all_summed_bound() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let tables = tables();
+    let risk = RiskTables::build(&tables);
+    let (fx, walk, plan) = knight_rows(&tables, &[(0, 1, 5), (0, 1, 5)], &far_multiway());
+    let mut five = base40_input(&tables);
+    five.hp = 5;
+    five.hp_max = 40;
+    let cx = context(&fx, &risk, &tables);
+    let window = Some(consts::OWN_POISON_WINDOW);
+    for quests in [
+        cannon_quest(QUEST_GREEN).to_vec(),
+        cannon_quest(0xFFFF00).to_vec(),
+        Vec::new(),
+    ] {
+        five.set_own_damage_clear(
+            OwnActivity::observe(&tables, &quests, window, None).clear(Some(0), Some(false)),
+        );
+        assert!(!five.own_damage_clear(), "{quests:?}");
+        let both = schedules(&fx, &walk, &plan, &five, &tables, &risk);
+        assert_eq!(both.single.single_way_rows, 0, "{quests:?}");
+        assert_eq!(both.single.attacks, both.summed.attacks, "{quests:?}");
+        let (_, chosen) = super::replay::timeline_bound(
+            fx.path(&walk),
+            &plan,
+            &five,
+            &cx,
+            timeline::PoisonCharge::None,
+        )
+        .unwrap();
+        let summed = odds::death_bound(&both.summed_events, 5).unwrap();
+        assert_eq!(chosen.bound.to_bits(), summed.bound.to_bits(), "{quests:?}");
+    }
+    // The quest is not complete: no cannon exists, and the account never hit.
+    let red = cannon_quest(QUEST_RED);
+    five.set_own_damage_clear(
+        OwnActivity::observe(&tables, &red, None, None).clear(Some(0), Some(false)),
+    );
+    assert!(five.own_damage_clear());
+    let proved = schedules(&fx, &walk, &plan, &five, &tables, &risk);
+    assert_eq!(proved.single.single_way_rows, 2);
+    assert_eq!(proved.single.attacks, 1);
+}
+
+/// Whole assessment of the fortress shape (seven knights, a pack with a
+/// multiway table): the precondition decides between the admitted cluster
+/// bound and the refused all-summed bound.
+#[test]
+fn the_seven_knight_walk_is_admitted_only_with_the_precondition() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let tables = tables();
+    let table = knight_zones(&tables, &KNIGHT_SPAWNS);
+    let single = Fixture::with_multiway(table.clone(), WildernessRules::default(), &far_multiway());
+    let summed_fx = Fixture::new(table, WildernessRules::default());
+    let proved = base40_input(&tables);
+    let mut unproved = proved;
+    unproved.set_own_damage_clear(false);
+    let admitted = assess_knights(&single, &tables, proved);
+    assert_eq!(admitted.verdict, Verdict::Survivable, "{}", admitted.reason);
+    let refused = assess_knights(&single, &tables, unproved);
+    let summed = assess_knights(&summed_fx, &tables, unproved);
+    assert_eq!(refused.verdict, Verdict::Unsurvivable, "{}", refused.reason);
+    assert_eq!(refused.bound.to_bits(), summed.bound.to_bits());
+    assert!(admitted.bound < refused.bound);
+}
+
+#[test]
+fn single_way_assessment_with_a_multiway_table_allocates_nothing_after_warmup() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let tables = tables();
+    let risk = RiskTables::build(&tables);
+    // A non-empty table with cells on both sides of the route, so every
+    // exposure tile is tested against the cells; seven overlapping rows
+    // merge into one cluster and both bounds are evaluated.
+    let cells = [
+        far_multiway()[0],
+        WorldTile {
+            x: 200,
+            z: 100,
+            level: 0,
+        },
+        WorldTile {
+            x: 40,
+            z: 100,
+            level: 0,
+        },
+    ];
+    let fx = Fixture::with_multiway(
+        knight_zones(&tables, &KNIGHT_SPAWNS),
+        WildernessRules::default(),
+        &cells,
+    );
+    let walk = route(90, 108);
+    let mut cx = context(&fx, &risk, &tables);
+    cx.permitted = true;
+    let value = base40_input(&tables);
+    let warm = assess(fx.route(&walk), &cx, value);
+    assert_eq!(warm.plan.intervals.len(), 7, "{}", warm.reason);
+    let path = fx.path(&walk);
+    let mut merged = None;
+    // `timeline_bound` builds the single-way schedule, then the summed one,
+    // and convolves both; it uses only the warmed thread buffer.
+    let allocations = allocation_counter::measure(|| {
+        merged = Some(
+            super::replay::timeline_bound(
+                path,
+                &warm.plan,
+                &value,
+                &cx,
+                timeline::PoisonCharge::None,
+            )
+            .unwrap(),
+        );
+    });
+    let (summary, chosen) = merged.unwrap();
+    assert_eq!(summary.single_way_rows, 7, "the rows merged");
+    assert_eq!(allocations.count_total, 0, "{allocations:?}");
+    let both = schedules(&fx, &walk, &warm.plan, &value, &tables, &risk);
+    let summed = odds::death_bound(&both.summed_events, value.hp).unwrap();
+    assert!(chosen.bound < summed.bound, "the single-way bound won");
+    let whole = allocation_counter::measure(|| {
+        std::hint::black_box(assess(fx.route(&walk), &cx, value));
+    });
+    assert!(whole.count_total <= 6, "{whole:?}");
+    // With the death allowance added (a worn ring of recoil) the same two
+    // bounds are evaluated, still without a new allocation.
+    let mut ringed = value;
+    ringed.set_worn_recoil_ring(true);
+    let mut again = None;
+    let allocations = allocation_counter::measure(|| {
+        again = Some(
+            super::replay::timeline_bound(
+                path,
+                &warm.plan,
+                &ringed,
+                &cx,
+                timeline::PoisonCharge::None,
+            )
+            .unwrap(),
+        );
+    });
+    assert_eq!(allocations.count_total, 0, "{allocations:?}");
+    let (_, with_ring) = again.unwrap();
+    assert!(
+        with_ring.bound >= chosen.bound,
+        "the allowance never lowers the bound"
+    );
+    // Without the precondition the cluster is not built, and the fallback
+    // (the all-summed schedule, evaluated once) allocates nothing either.
+    let mut unproved = value;
+    unproved.set_own_damage_clear(false);
+    let mut fallback = None;
+    let allocations = allocation_counter::measure(|| {
+        fallback = Some(
+            super::replay::timeline_bound(
+                path,
+                &warm.plan,
+                &unproved,
+                &cx,
+                timeline::PoisonCharge::None,
+            )
+            .unwrap(),
+        );
+    });
+    assert_eq!(allocations.count_total, 0, "{allocations:?}");
+    let (summary, summed) = fallback.unwrap();
+    assert_eq!(summary.single_way_rows, 0, "nothing merged");
+    assert!(
+        summed.bound > chosen.bound,
+        "the cluster bound is the lower"
+    );
+}
+
+#[test]
+fn estimate_and_multiway_view_stay_small() {
+    // The view borrows the pack's cell table: one fat slice, no copy.
+    assert_eq!(
+        std::mem::size_of::<MultiwayView<'_>>(),
+        2 * std::mem::size_of::<usize>()
+    );
+    // `Estimate` lives on the stack of every assessment. Measured 112 bytes
+    // on arm64 with the view, 96 without it; a tripwire, not physics: raise
+    // it only with a stated reason.
+    assert!(
+        std::mem::size_of::<Estimate<'_>>() <= 112,
+        "Estimate grew to {} bytes",
+        std::mem::size_of::<Estimate<'_>>()
+    );
 }

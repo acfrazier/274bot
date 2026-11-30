@@ -3,6 +3,8 @@ import path from 'node:path';
 import { parsePack, parseParamDefinitions, parseRows, requireGatherText, walkContentFiles } from './common.ts';
 import { stripComments } from './gathering-content.ts';
 import { parseBody } from './gathering-rs2.ts';
+import { extractCustomMelee } from './shade-melee.ts';
+import type { CustomMeleeFacts } from './shade-melee.ts';
 
 export const STYLE = {
     MELEE: 0x01,
@@ -27,14 +29,16 @@ export type CombatNpcFacts = {
     dragonfire: DragonfireKind | null;
     bespoke: boolean;
     ordinary_melee: boolean;
-    /** The pinned Mort'ton shade attack: a shared melee roll that records combat variables only on a hit. */
-    shade_melee: boolean;
+    /** The attack is the shared melee roll built from the NPC's own routines (derived from their parsed bodies). */
+    custom_melee: boolean;
+    /** With `custom_melee`: the player's combat variables are recorded on a hit only. */
+    vars_on_hit_only: boolean;
     counter_protect: boolean;
 };
 
-type ScriptSection = { kind: string; target: string | null; body: string };
-type ProcedureBody = { key: string; kind: string; body: string };
-type CombatScript = {
+export type ScriptSection = { kind: string; target: string | null; body: string; bodyLine: number };
+export type ProcedureBody = { key: string; kind: string; body: string; file: string; bodyLine: number };
+export type CombatScript = {
     relative: string;
     dragonResist: boolean;
     triggers: ScriptSection[];
@@ -43,6 +47,8 @@ type CombatScript = {
 export type CombatScripts = {
     files: CombatScript[];
     procedures: Map<string, ProcedureBody[]>;
+    /** `[queue,name]` bodies (player queues), by name. */
+    queues: Map<string, ProcedureBody[]>;
     triggers: Map<string, { script: CombatScript; section: ScriptSection }[]>;
 };
 
@@ -67,20 +73,28 @@ type CombatStyleSlot = Pick<WeaponStyleFactWire, 'style_slot' | 'damagetype' | '
 // 377 declares ai_queue1..20: queue1 retaliates; queue2/3 handle damage/death. Queue1 stays in the legacy trigger set.
 const AI_KINDS = new Set(['ai_applayer2', 'ai_opplayer2', 'ai_queue1']);
 
-function parseSections(text: string) {
+export function parseSections(text: string) {
     const sections: ScriptSection[] = [];
-    let current: { kind: string; target: string | null; lines: string[] } | null = null;
+    let current: { kind: string; target: string | null; lines: string[]; bodyLine: number } | null = null;
     const flush = () => {
-        if (current) sections.push({ kind: current.kind, target: current.target, body: current.lines.join('\n') });
+        if (current) sections.push({ kind: current.kind, target: current.target, body: current.lines.join('\n'), bodyLine: current.bodyLine });
     };
-    for (const line of text.split(/\r?\n/)) {
+    const lines = text.split(/\r?\n/);
+    for (const [index, line] of lines.entries()) {
         const header = /^\s*\[\s*([A-Za-z0-9_]+)(?:\s*,\s*([^\]]+))?\]\s*(.*)$/.exec(line);
         if (!header) {
             if (current) current.lines.push(line);
             continue;
         }
         flush();
-        current = { kind: header[1]!, target: header[2]?.trim() ?? null, lines: header[3] ? [header[3]] : [] };
+        // `bodyLine` is the 1-based file line of the first body line: the header's own line when it carries
+        // the start of the body (a signature), the next line otherwise.
+        current = {
+            kind: header[1]!,
+            target: header[2]?.trim() ?? null,
+            lines: header[3] ? [header[3]] : [],
+            bodyLine: header[3] ? index + 1 : index + 2,
+        };
     }
     flush();
     return sections;
@@ -89,6 +103,7 @@ function parseSections(text: string) {
 export function parseCombatScripts(content: string): CombatScripts {
     const files: CombatScript[] = [];
     const procedures = new Map<string, ProcedureBody[]>();
+    const queues = new Map<string, ProcedureBody[]>();
     const triggers = new Map<string, { script: CombatScript; section: ScriptSection }[]>();
     for (const file of walkContentFiles(path.join(content, 'scripts'), '.rs2')) {
         const relative = path.relative(content, file).split(path.sep).join('/');
@@ -97,9 +112,24 @@ export function parseCombatScripts(content: string): CombatScripts {
         const localProcedures = new Map<string, ProcedureBody[]>();
         for (const section of sections) {
             if ((section.kind === 'proc' || section.kind === 'label') && section.target) {
-                const procedure = { key: `${relative}:${section.kind}:${section.target}:${localProcedures.get(section.target)?.length ?? 0}`, kind: section.kind, body: section.body };
+                const procedure = {
+                    key: `${relative}:${section.kind}:${section.target}:${localProcedures.get(section.target)?.length ?? 0}`,
+                    kind: section.kind,
+                    body: section.body,
+                    file: relative,
+                    bodyLine: section.bodyLine,
+                };
                 (localProcedures.get(section.target) ?? (localProcedures.set(section.target, []), localProcedures.get(section.target)!)).push(procedure);
                 (procedures.get(section.target) ?? (procedures.set(section.target, []), procedures.get(section.target)!)).push(procedure);
+            } else if (section.kind === 'queue' && section.target) {
+                const queue = {
+                    key: `${relative}:queue:${section.target}:${queues.get(section.target)?.length ?? 0}`,
+                    kind: section.kind,
+                    body: section.body,
+                    file: relative,
+                    bodyLine: section.bodyLine,
+                };
+                (queues.get(section.target) ?? (queues.set(section.target, []), queues.get(section.target)!)).push(queue);
             }
         }
         const script: CombatScript = {
@@ -114,7 +144,7 @@ export function parseCombatScripts(content: string): CombatScripts {
             (triggers.get(section.target) ?? (triggers.set(section.target, []), triggers.get(section.target)!)).push({ script, section });
         }
     }
-    return { files, procedures, triggers };
+    return { files, procedures, queues, triggers };
 }
 
 function matchingTriggers(config: string, category: string | null, scripts: CombatScripts) {
@@ -292,11 +322,12 @@ export function extractNpcCombatTransformTarget(
     scripts: CombatScripts,
     params: ReadonlyMap<string, string> = new Map(),
 ): NpcCombatTransformTarget | null {
-    // The pinned shade handler wakes a shadow as its own `next_npc_type`
-    // shade; a shade has none and attacks in place.
     const attackHandlers = matchingTriggers(config, category, scripts).filter(({ section }) => AI_KINDS.has(section.kind));
-    if (isShadeFamily(attackHandlers, scripts)) {
-        const next = params.get('next_npc_type')?.trim().replace(/^\^/, '');
+    const custom = customMeleeFacts(attackHandlers, scripts);
+    if (custom !== null) {
+        const wakes = custom.wakes;
+        if (wakes === null) return null;
+        const next = wakes.kind === 'param' ? params.get(wakes.name)?.trim().replace(/^\^/, '') : wakes.name;
         return next === undefined || next === '' || next === 'null' ? null : { kind: 'known', config: next };
     }
     const handlers = matchingTriggers(config, category, scripts)
@@ -430,6 +461,9 @@ const ORDINARY_MELEE_SAFE_CALLS = new Set([
 function standardMeleeRoutineExists(scripts: CombatScripts) {
     return (scripts.procedures.get('npc_meleeattack') ?? []).length === 1
         && (scripts.procedures.get('npc_melee_maxhit') ?? []).length === 1;
+}
+function standardMeleeMaxHitRoutineExists(scripts: CombatScripts) {
+    return (scripts.procedures.get('npc_melee_maxhit') ?? []).length === 1;
 }
 
 function ordinaryMeleeBodyIsSafe(
@@ -569,40 +603,19 @@ function ordinaryMeleeAttackHandlers(relevant: { script: CombatScript; section: 
 }
 
 
-// Mort'ton's shade family (`minigames/game_mortton/scripts/mortton_shades.rs2`)
-// attacks through its own routines. They roll exactly the shared melee attack
-// (`npc_melee_attack_roll`, `npc_melee_maxhit`, uniform damage on a hit, the
-// protect-melee check, the NPC's `attackrate`), but record the player's combat
-// variables only on a hit, so they are not bespoke damage. The normalized
-// bodies pin the complete semantics: a changed routine fails closed to bespoke.
-const SHADE_PINNED_PROCEDURES: ReadonlyArray<readonly [string, string]> = [
-    ['shade_attack', 'if (%npc_action_delay > map_clock) { return; } if (~npc_check_notcombat = false) { npc_changetype(npc_param(shadeshadow), ^max_32bit_int); npc_setmode(null); %npc_int2 = 0; if (npc_type ! shadeshadow_level1) { npc_statheal(hitpoints, 0, 100); } return; } if (~npc_check_notcombat_self = false) { return; } anim(%com_defendanim, 0); npc_anim(npc_param(attack_anim), 0); if (npc_param(attack_sound) ! null) { sound_synth(npc_param(attack_sound), 1, 0); } ~shade_meleeattack;'],
-    ['shade_meleeattack', 'def_int $attack_roll = ~npc_melee_attack_roll; def_int $defence_roll = ~player_defence_roll_specific(npc_param(damagetype)); def_int $maxhit = ~npc_melee_maxhit; def_int $damage = 0; def_boolean $hit = false; if (randominc($attack_roll) > randominc($defence_roll)) { $damage = randominc($maxhit); $hit = true; } ~shade_playerhit($damage, npc_param(attackrate), $hit);'],
-    ['shade_playerhit', '(int $damage, int $delay, boolean $hit) if_close; %npc_action_delay = add(map_clock, $delay); if (npc_stat(hitpoints) = 0) { return; } if ($hit = true) { ~npc_set_attack_vars; queue*(playerhit_n_retaliate, 0)(npc_uid); } if (~check_protect_prayer(^melee_style) = true) { $damage = 0; } queue(combat_damage_player, 0, $damage); if ($damage > 0) { spotanim_pl(shade_attack, 0, 0); if (random(20) = 0) { stat_sub(strength, 1, 0); mes("You feel weakened."); } }'],
-    ['npc_melee_attack_roll', '()(int) def_int $attackbonus = npc_param(attackbonus); def_int $effective_attack = ~combat_effective_stat(npc_stat(attack), 100); $effective_attack = add($effective_attack, 9); return(~combat_stat($effective_attack, $attackbonus));'],
-];
-// The `_shade` opplayer handler: a shadow (`next_npc_type` set) wakes as that
-// shade and attacks; a shade (no `next_npc_type`) attacks.
-const SHADE_HANDLER_BODY = 'if(npc_param(next_npc_type) = null) { ~shade_attack; } else { if (npc_stat(hitpoints) = 0) { return; } if(%npc_aggressive_player ! uid & testbit(%morttonmulti, ^shadeattack) = ^false) { .npc_findall(npc_coord, npc_type, 10, ^vis_lineofsight); while (.npc_findnext = true) { if(.npc_getmode = wander) { .npc_setmode(opplayer2); .%npc_aggressive_player = uid; } } } %morttonmulti = setbit(%morttonmulti, ^shadeattack); clearqueue(shadeattack_reset); longqueue(shadeattack_reset, 100, 0, ^accelerate); sound_synth(shade_appear, 1, 0); npc_changetype(npc_param(next_npc_type), 500); %npc_attacking_uid = uid; npc_queue(14, 0, 95); ~shade_attack; }';
-
-function normalizedBody(body: string) {
-    return body.replace(/\s+/g, ' ').trim();
-}
-
-function shadeRoutinesAreContent(scripts: CombatScripts) {
-    return standardMeleeRoutineExists(scripts)
-        && SHADE_PINNED_PROCEDURES.every(([name, pinned]) => {
-            const routines = scripts.procedures.get(name) ?? [];
-            return routines.length === 1 && normalizedBody(routines[0]!.body) === pinned;
-        });
-}
-
-/** True when the NPC's only attack handler is the pinned shade handler. */
-function isShadeFamily(relevant: { script: CombatScript; section: ScriptSection }[], scripts: CombatScripts) {
-    return relevant.length === 1
-        && relevant[0]!.section.kind === 'ai_opplayer2'
-        && normalizedBody(relevant[0]!.section.body) === SHADE_HANDLER_BODY
-        && shadeRoutinesAreContent(scripts);
+/**
+ * An NPC whose only attack handler rolls the shared melee attack through its own routines (Mort'ton's shades,
+ * `minigames/game_mortton/scripts/mortton_shades.rs2`). `shade-melee.ts` reads the parsed bodies and derives what
+ * the attack does, so formatting and comments never matter. Only a handler that reaches the shared attack roll is
+ * read; every other body keeps the general rules.
+ */
+function customMeleeFacts(relevant: { script: CombatScript; section: ScriptSection }[], scripts: CombatScripts): CustomMeleeFacts | null {
+    if (relevant.length !== 1 || relevant[0]!.section.kind !== 'ai_opplayer2') return null;
+    const { script, section } = relevant[0]!;
+    if (!/\bnpc_melee_attack_roll\b/.test(expandBody(section.body, script, scripts))) return null;
+    // The shared maximum hit that the roll calls is the same routine the ordinary melee reading relies on.
+    if (!standardMeleeMaxHitRoutineExists(scripts)) return null;
+    return extractCustomMelee(section, script, scripts);
 }
 
 export function extractNpcCombatFacts(config: string, category: string | null, scripts: CombatScripts, maxHits: ReadonlyMap<string, number>, revision: number = 289): CombatNpcFacts {
@@ -654,13 +667,24 @@ export function extractNpcCombatFacts(config: string, category: string | null, s
         && dragonfire === null
         && !counterProtect
         && ordinaryMeleeAttackHandlers(relevant, scripts);
-    const shadeMelee = bespoke
+    const customMelee = bespoke
         && attackKind === null
         && forced.length === 0
         && dragonfire === null
         && !counterProtect
-        && isShadeFamily(relevant, scripts);
-    return { ap_attack: apAttack, attack_kind: attackKind, forced_max_hit: forced.length ? Math.max(...forced) : null, dragonfire, bespoke, ordinary_melee: ordinaryMelee, shade_melee: shadeMelee, counter_protect: counterProtect };
+        ? customMeleeFacts(relevant, scripts)
+        : null;
+    return {
+        ap_attack: apAttack,
+        attack_kind: attackKind,
+        forced_max_hit: forced.length ? Math.max(...forced) : null,
+        dragonfire,
+        bespoke,
+        ordinary_melee: ordinaryMelee,
+        custom_melee: customMelee !== null,
+        vars_on_hit_only: customMelee?.varsOnHitOnly ?? false,
+        counter_protect: counterProtect,
+    };
 }
 
 /** `^name = token` rows. Two different values for one name are ambiguous (`null`). */
@@ -696,11 +720,11 @@ function sourceValueId(value: string | number | undefined, pack: ReadonlyMap<str
     return sourceValueId(alias, pack, label, constants, depth + 1);
 }
 
-function packParameterIds(content: string) {
+export function packParameterIds(content: string) {
     return parsePack(requireGatherText(content, 'pack/param.pack'));
 }
 
-function parameterValue(params: ReadonlyMap<number, number | string> | null | undefined, ids: ReadonlyMap<string, number>, name: string) {
+export function parameterValue(params: ReadonlyMap<number, number | string> | null | undefined, ids: ReadonlyMap<string, number>, name: string) {
     const id = ids.get(name);
     if (id === undefined) throw new Error(`pack/param.pack: missing ${name}`);
     return params?.get(id);

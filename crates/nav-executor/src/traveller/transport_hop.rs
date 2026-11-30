@@ -84,6 +84,9 @@ pub(super) fn interact_transport<'t, 'o>(
                 },
             }
         }
+        TransportTarget::Loc(loc) if edge.kind == TransportKind::Door => {
+            return interact_door(snapshot, ix, loc, edge.loc_id, edge.option, on_event);
+        }
         TransportTarget::Loc(loc) => {
             ix.interact(OpTarget::Loc(loc), ActionSpec::Operation(edge.option))
         }
@@ -104,6 +107,34 @@ pub(super) fn interact_transport<'t, 'o>(
             target: tile,
             option: edge.option,
             refusal,
+        });
+    }
+    result
+}
+
+/// Door crossings and leaf closes share the same live operation and event
+/// evidence.
+fn interact_door<'t, 'o>(
+    snapshot: &'t GameSnapshot,
+    ix: &mut Interactions<'t>,
+    loc: &'t LocView,
+    expected_id: i32,
+    option: i32,
+    on_event: &mut Option<Box<dyn FnMut(TravelEvent) + 'o>>,
+) -> SendResult<'t> {
+    let result = ix.interact(OpTarget::Loc(loc), ActionSpec::Operation(option));
+    if let Some(cb) = on_event.as_mut() {
+        cb(TravelEvent::TransportAttempt {
+            tick: snapshot.tick(),
+            kind: TransportKind::Door,
+            expected_id,
+            actual_id: loc.id,
+            target: loc.tile,
+            option,
+            refusal: match &result {
+                SendResult::Sent { .. } => None,
+                SendResult::Refused { reason, .. } => Some(*reason),
+            },
         });
     }
     result
@@ -140,15 +171,123 @@ pub(super) fn find_door_loc<'s>(
     find_transport_loc(snapshot, edge)
 }
 
-/// Whether this transport hop drives chat itself: existing NPC-backed,
-/// jewellery, spirit-tree and dialogue-door pages, plus authored quest-gate
-/// refusal pages.
-pub(super) fn drives_hop_dialogs(edge: &TransportEdge, options: &TravelOptions<'_>) -> bool {
+/// Close only the live straight swing leaf on this exact blocked departure
+/// step. The content swaps it back immediately; the walk hop's budget and
+/// one-close latch bound recovery if the step remains blocked.
+pub(super) fn close_blocking_door_step<D: Driver>(
+    d: &mut D,
+    snapshot: &GameSnapshot,
+    here: WorldTile,
+    next: WorldTile,
+    closed_leaf: &mut Option<(i32, WorldTile)>,
+    options: &mut TravelOptions<'_>,
+) -> Result<(), SendReason> {
+    if here.level != next.level
+        || here.x.abs_diff(next.x) + here.z.abs_diff(next.z) != 1
+        || closed_leaf.is_some()
+        || SceneQuery::new(snapshot.scene(), None).can_step(here, next)
+    {
+        return Ok(());
+    }
+    let Some((loc, option)) = snapshot.locs().iter().find_map(|loc| {
+        if loc.tile != here
+            || loc.layer != api::snapshot::LocLayer::Wall
+            || loc.shape != 0
+            || !loc.block_walk
+        {
+            return None;
+        }
+        let (dx, dz) = match loc.angle {
+            0 => (-1, 0),
+            1 => (0, 1),
+            2 => (1, 0),
+            3 => (0, -1),
+            _ => return None,
+        };
+        if (here.x + dx, here.z + dz) != (next.x, next.z) {
+            return None;
+        }
+        loc.actions
+            .iter()
+            .position(|action| {
+                action
+                    .as_deref()
+                    .is_some_and(|action| api::query::door_is_open([action]))
+            })
+            .map(|index| (loc, index as i32 + 1))
+    }) else {
+        return Ok(());
+    };
+    *closed_leaf = Some((loc.id, loc.tile));
+    let mut ix = Interactions::new(snapshot, d);
+    let result = interact_door(
+        snapshot,
+        &mut ix,
+        loc,
+        loc.id,
+        option,
+        &mut options.on_event,
+    );
+    match &result {
+        SendResult::Sent { .. } => api::host_log!(
+            Category::NavEvent,
+            Level::Info,
+            "door leaf close at={here:?} next={next:?} loc_id={} loc_tile={:?} result=sent",
+            loc.id,
+            loc.tile
+        ),
+        SendResult::Refused { reason, .. } => api::host_log!(
+            Category::NavEvent,
+            Level::Info,
+            "door leaf close at={here:?} next={next:?} loc_id={} loc_tile={:?} result=refused reason={reason:?}",
+            loc.id,
+            loc.tile
+        ),
+    }
+    match result {
+        SendResult::Sent { .. } => Ok(()),
+        SendResult::Refused { reason, .. } => Err(reason),
+    }
+}
+
+/// Whether this transport kind drives chat itself: NPC-backed, jewellery,
+/// spirit-tree and dialogue-door pages, plus authored quest-gate refusals.
+fn kind_drives_hop_dialogs(edge: &TransportEdge) -> bool {
     npc_backed(edge)
         || edge.kind == TransportKind::SpiritTree
         || (edge.kind == TransportKind::Teleport && edge.loc_id > 0)
         || (edge.kind == TransportKind::Door && is_dialogue_door_loc(edge.loc_id))
+}
+
+/// The content dialogue a loc operation plays instead of crossing. Do not
+/// reinterpret pages owned by another transport-dialogue flow.
+pub(super) fn crossing_dialogue<'a>(
+    edge: &TransportEdge,
+    options: &'a TravelOptions<'_>,
+) -> Option<&'a api::crossing_dialogue::CrossingDialogue> {
+    if kind_drives_hop_dialogs(edge) || has_refusal_texts(edge, options) {
+        return None;
+    }
+    options
+        .crossing_dialogues
+        .as_deref()?
+        .iter()
+        .find(|row| row.is_for(edge.loc_id, edge.option))
+}
+
+/// The active leg's bounded crossing-dialogue progress.
+#[derive(Debug, Default)]
+pub(super) struct DialogueRun {
+    finished: bool,
+    clicks: u8,
+}
+
+/// Whether this transport hop drives chat itself: established dialog flows,
+/// authored quest-gate refusal pages, and content-derived crossing dialogues.
+pub(super) fn drives_hop_dialogs(edge: &TransportEdge, options: &TravelOptions<'_>) -> bool {
+    kind_drives_hop_dialogs(edge)
         || has_refusal_texts(edge, options)
+        || crossing_dialogue(edge, options).is_some()
 }
 
 fn guidor_gate_search_page(edge: &TransportEdge, snapshot: &GameSnapshot) -> bool {
@@ -578,6 +717,9 @@ fn build_arrived_arm(
                     && (origin.z - radius..=origin.z + length - 1 + radius).contains(&here.z)
             })
         });
+    }
+    if let Some(radius) = edge.far_landing_arrival_radius() {
+        return arrived(edge.to, radius);
     }
     if (edge.to.z - edge.at.z).abs() == CELLAR_SHIFT && edge.to.level == edge.at.level {
         // `movecoord(coord(), 0, 0, ±6400)` lands on the player's tile, one
@@ -1096,12 +1238,55 @@ impl FollowRun {
             // `poll` never produces `Refused` (only `Interactions` does);
             // keep watching defensively.
             Some(Outcome::Refused { .. }) => Poll::Watching,
-            None => self.handle_hop_still_watching(snapshot, &mut hop, here, npc_hop, options),
+            None => {
+                if let Some(poll) = self.click_again_after_dialogue(snapshot, &hop, options) {
+                    return poll;
+                }
+                self.handle_hop_still_watching(snapshot, &mut hop, here, npc_hop, options)
+            }
         };
         if matches!(poll, Poll::Watching) {
             self.transport = Some(hop);
         }
         poll
+    }
+
+    /// Restart the loc once only when its selected content answer says the
+    /// dialogue ended without crossing and the chat modal has closed.
+    fn click_again_after_dialogue(
+        &mut self,
+        snapshot: &GameSnapshot,
+        hop: &TransportHop,
+        options: &TravelOptions<'_>,
+    ) -> Option<Poll> {
+        let Leg::Transport { edge } = &hop.leg else {
+            return None;
+        };
+        let dialogue = crossing_dialogue(edge, options)?;
+        let prefer = options
+            .crossing_dialogue_prefer
+            .as_deref()
+            .map_or(&[][..], |prefer| &prefer[..]);
+        let answer = dialogue.answer_for(prefer).ok()?;
+        if hop.approach.is_some()
+            || !self.dialogue.finished
+            || snapshot.modals().chat != -1
+            || self.dialogue.clicks >= answer.then.extra_clicks()
+        {
+            return None;
+        }
+        self.dialogue.clicks += 1;
+        self.dialogue.finished = false;
+        self.requeue_transport(Leg::Transport { edge: edge.clone() });
+        api::host_log!(
+            Category::NavEvent,
+            Level::Info,
+            "crossing dialogue for loc {} ended without the crossing; clicking again ({}/{})",
+            edge.loc_id,
+            self.dialogue.clicks,
+            answer.then.extra_clicks()
+        );
+        Some(Poll::Watching)
     }
 
     fn emit_transport_state(
@@ -1381,7 +1566,7 @@ impl FollowRun {
     }
 
     fn drive_hop_dialogue<D: Driver>(
-        &self,
+        &mut self,
         d: &mut D,
         snapshot: &GameSnapshot,
         hop: &mut TransportHop,
@@ -1422,111 +1607,150 @@ impl FollowRun {
         // teleport to?" with each location named — the dueling ring's single
         // arena first and "Nowhere." last), a Shantay henge `oploc1` shows the
         // pass handover (and the first-crossing disclaimer choice), and the Al
-        // Kharid toll `oploc1` opens the border-guard pay page. Drive the
-        // dialog the same way: press the modal's continue button while it is
-        // up, and press the content-defined choice exactly once when the
-        // choice page is up, then keep watching `arrived(to)`. Unknown Door
+        // Kharid toll `oploc1` opens the border-guard pay page. Content-derived
+        // crossing rows are driven from their selected answer. Unknown Door
         // pages and an Al Kharid pay page without 10 coins refuse instead of
         // guessing.
-        if hop.refusal_watch.is_some() || !drives_hop_dialogs(edge, options) {
-            return None;
-        }
-        if npc_hop
-            && (snapshot.chat_continue_component_id() != -1
-                || !snapshot.chat_options().is_empty()
-                || snapshot.modals().main == GLIDER_MAP_ROOT)
-        {
-            // Once fare dialogue begins, a reach line cannot justify an
-            // NPC/approach click that would cancel the pending journey.
-            hop.npc_recovery.dialog_started = true;
-        }
-        let mut ix = Interactions::new(snapshot, d);
-        if snapshot.chat_continue_component_id() != -1 {
-            if matches!(ix.continue_dialog(None), SendResult::Sent { .. }) {
-                api::host_log!(
-                    Category::NavEvent,
-                    Level::Info,
-                    "continued the npc {} dialog",
-                    edge.loc_id
-                );
+        let dialogue = crossing_dialogue(edge, options);
+        let chat_open =
+            snapshot.chat_continue_component_id() != -1 || !snapshot.chat_options().is_empty();
+        let chosen = dialogue
+            .filter(|_| chat_open || self.dialogue.finished)
+            .map(|row| {
+                row.answer_for(
+                    options
+                        .crossing_dialogue_prefer
+                        .as_deref()
+                        .map_or(&[], |prefer| &prefer[..]),
+                )
+            });
+        let answer = match &chosen {
+            Some(Ok(answer)) => Some(*answer),
+            _ => None,
+        };
+        if hop.refusal_watch.is_none() && drives_hop_dialogs(edge, options) {
+            if let Some(Err(ambiguous)) = &chosen {
+                let why = BlockedWhy::AmbiguousCrossingDialogue(ambiguous.clone());
+                api::host_log!(Category::NavEvent, Level::Warn, "{why}");
+                fire_leg(options, &hop.leg, LegPhase::Failed);
+                return Some(TravelOutcome::Blocked {
+                    at: here,
+                    leg: self.leg_index,
+                    why,
+                });
             }
-        } else if !snapshot.chat_options().is_empty() {
-            // A jewellery rub's destination choice is the edge's case index:
-            // the script maps the answered option through `switch_int($choice)`,
-            // so the choice of the edge being followed is the 1-based index of
-            // its `to` among the packed same-`loc_id` rub edges (the dueling
-            // ring — the only sibling — answers 1). NPC ride dialogs select
-            // the content-defined affirmative or packed destination choice,
-            // independent of the NPC operation index. Dragon Slayer puts
-            // Crandor before the normal sailor fare.
-            // Spirit trees are two pages: adult trees ask "Where can I go?"
-            // before the dest list; answering the dest index on the first page
-            // is "No thanks, old tree." and the hop returns. Answer each
-            // distinct option-page once.
-            let page = chat_page_key(snapshot);
-            if hop.dialog_page.as_deref() != Some(page.as_str()) {
-                if let Some(choice) = hop_dialog_choice(
-                    &hop.leg,
-                    options.teleports,
-                    options.edges,
-                    snapshot.chat_options(),
-                ) {
-                    if let Some(why) = door_hop_choice_blocked(edge, snapshot, choice) {
+            if answer.is_some_and(|answer| answer.shows_last_page(snapshot.chat_modal_texts())) {
+                self.dialogue.finished = true;
+            }
+            if npc_hop
+                && (snapshot.chat_continue_component_id() != -1
+                    || !snapshot.chat_options().is_empty()
+                    || snapshot.modals().main == GLIDER_MAP_ROOT)
+            {
+                // Once fare dialogue begins, a reach line cannot justify an
+                // NPC/approach click that would cancel the pending journey.
+                hop.npc_recovery.dialog_started = true;
+            }
+            let mut ix = Interactions::new(snapshot, d);
+            if snapshot.chat_continue_component_id() != -1 {
+                if matches!(ix.continue_dialog(None), SendResult::Sent { .. }) {
+                    api::host_log!(
+                        Category::NavEvent,
+                        Level::Info,
+                        "continued the npc {} dialog",
+                        edge.loc_id
+                    );
+                }
+            } else if !snapshot.chat_options().is_empty() {
+                // A jewellery rub's destination choice is the edge's case index:
+                // the script maps the answered option through `switch_int($choice)`,
+                // so the choice of the edge being followed is the 1-based index of
+                // its `to` among the packed same-`loc_id` rub edges (the dueling
+                // ring — the only sibling — answers 1). NPC ride dialogs select
+                // the content-defined affirmative or packed destination choice,
+                // independent of the NPC operation index. Dragon Slayer puts
+                // Crandor before the normal sailor fare.
+                // Spirit trees are two pages: adult trees ask "Where can I go?"
+                // before the dest list; answering the dest index on the first page
+                // is "No thanks, old tree." and the hop returns. Answer each
+                // distinct option-page once.
+                let page = chat_page_key(snapshot);
+                if hop.dialog_page.as_deref() != Some(page.as_str()) {
+                    let choice = match (dialogue, answer) {
+                        (Some(_), answer) => {
+                            answer.and_then(|answer| answer.answer(snapshot.chat_options()))
+                        }
+                        (None, _) => hop_dialog_choice(
+                            &hop.leg,
+                            options.teleports,
+                            options.edges,
+                            snapshot.chat_options(),
+                        ),
+                    };
+                    if let Some(choice) = choice {
+                        if let Some(why) = door_hop_choice_blocked(edge, snapshot, choice) {
+                            fire_leg(options, &hop.leg, LegPhase::Failed);
+                            return Some(TravelOutcome::Blocked {
+                                at: here,
+                                leg: self.leg_index,
+                                why,
+                            });
+                        }
+                        if matches!(ix.answer_choice(choice), SendResult::Sent { .. }) {
+                            hop.dialog_page = Some(page);
+                            if answer.is_some_and(|answer| answer.ends_with_choice()) {
+                                self.dialogue.finished = true;
+                            }
+                            api::host_log!(
+                                Category::NavEvent,
+                                Level::Info,
+                                "answered choice {} for {} {}",
+                                choice,
+                                match edge.kind {
+                                    _ if dialogue.is_some() => "crossing dialogue loc",
+                                    TransportKind::SpiritTree => "spirit tree",
+                                    TransportKind::Teleport => "jewellery",
+                                    TransportKind::Door => "door",
+                                    _ => "npc",
+                                },
+                                edge.loc_id
+                            );
+                        }
+                    } else if edge.kind == TransportKind::Door || dialogue.is_some() {
                         fire_leg(options, &hop.leg, LegPhase::Failed);
                         return Some(TravelOutcome::Blocked {
                             at: here,
                             leg: self.leg_index,
-                            why,
+                            why: BlockedWhy::UnrecognizedJourneyDialogue,
                         });
+                    } else {
+                        hop.npc_recovery.detail =
+                            Some(NpcHopBlockReason::UnrecognizedJourneyDialogue);
                     }
-                    if matches!(ix.answer_choice(choice), SendResult::Sent { .. }) {
-                        hop.dialog_page = Some(page);
-                        api::host_log!(
-                            Category::NavEvent,
-                            Level::Info,
-                            "answered choice {} for {} {}",
-                            choice,
-                            match edge.kind {
-                                TransportKind::SpiritTree => "spirit tree",
-                                TransportKind::Teleport => "jewellery",
-                                TransportKind::Door => "door",
-                                _ => "npc",
-                            },
-                            edge.loc_id
-                        );
-                    }
-                } else if edge.kind == TransportKind::Door {
-                    fire_leg(options, &hop.leg, LegPhase::Failed);
-                    return Some(TravelOutcome::Blocked {
-                        at: here,
-                        leg: self.leg_index,
-                        why: BlockedWhy::UnrecognizedJourneyDialogue,
-                    });
-                } else {
-                    hop.npc_recovery.detail = Some(NpcHopBlockReason::UnrecognizedJourneyDialogue);
                 }
-            }
-        } else if snapshot.modals().main == GLIDER_MAP_ROOT {
-            // Gnome glider: after "Can you take me on the glider?" the script
-            // `if_openmain(glidermap)` and dests are IF_BUTTON on com_21..=25,
-            // not chat. Boat `ship_journey` has no dest buttons — the hop just
-            // waits for the telejump.
-            if let Some(com) = dest_map_component(edge) {
-                let page = format!("if:{com}");
-                if hop.dialog_page.as_deref() != Some(page.as_str()) {
-                    if let Some(widget) = snapshot.widgets().iter().find(|w| w.component_id == com)
-                    {
-                        if matches!(ix.press(widget), SendResult::Sent { .. }) {
-                            hop.dialog_page = Some(page);
-                            api::host_log!(
-                                Category::NavEvent,
-                                Level::Info,
-                                "pressed glidermap {} for dest ({}, {}, {})",
-                                com,
-                                edge.to.x,
-                                edge.to.z,
-                                edge.to.level
-                            );
+            } else if snapshot.modals().main == GLIDER_MAP_ROOT {
+                // Gnome glider: after "Can you take me on the glider?" the script
+                // `if_openmain(glidermap)` and dests are IF_BUTTON on com_21..=25,
+                // not chat. Boat `ship_journey` has no dest buttons — the hop just
+                // waits for the telejump.
+                if let Some(com) = dest_map_component(edge) {
+                    let page = format!("if:{com}");
+                    if hop.dialog_page.as_deref() != Some(page.as_str()) {
+                        if let Some(widget) =
+                            snapshot.widgets().iter().find(|w| w.component_id == com)
+                        {
+                            if matches!(ix.press(widget), SendResult::Sent { .. }) {
+                                hop.dialog_page = Some(page);
+                                api::host_log!(
+                                    Category::NavEvent,
+                                    Level::Info,
+                                    "pressed glidermap {} for dest ({}, {}, {})",
+                                    com,
+                                    edge.to.x,
+                                    edge.to.z,
+                                    edge.to.level
+                                );
+                            }
                         }
                     }
                 }
@@ -1629,6 +1853,7 @@ impl FollowRun {
                 );
             }
         }
+        self.dialogue = DialogueRun::default();
         fire_leg(options, &hop.leg, LegPhase::Done);
         self.leg_index += 1;
         Poll::LegDone

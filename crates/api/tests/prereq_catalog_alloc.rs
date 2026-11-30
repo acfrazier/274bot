@@ -100,8 +100,8 @@ fn process_catalog_is_bounded_and_warm_preparation_and_queries_allocate_nothing(
     let catalog = prepared.expect("cold preparation returns the shared table");
     assert_eq!(
         catalog.len(),
-        5,
-        "two dialogue rows and three journal sources"
+        6,
+        "two dialogue rows and four journal sources, including Grand Tree"
     );
     let (ordinal, row) = catalog.iter().next().expect("A1 exists");
     let crossing = row.crossings[0].crossing;

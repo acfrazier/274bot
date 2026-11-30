@@ -1612,9 +1612,10 @@ pub fn reload_quester_path_source(
                     | script::quester::registry::PathSource::Draft
             )
         {
-            return Err(format!(
-                "{quest} is not present in QUESTER_PATH_DIR {}",
-                source.folder.display()
+            return Err(folder_path_missing(
+                quest,
+                &source.folder,
+                loaded.diagnostics(),
             ));
         }
         Ok(path_source.label())
@@ -1623,6 +1624,35 @@ pub fn reload_quester_path_source(
         registry::set_source(previous);
     }
     loaded
+}
+
+/// Explain why a folder Path did not load: its own compile diagnostics when the
+/// registry rejected the file, otherwise a missing file.
+fn folder_path_missing(
+    quest: &str,
+    folder: &std::path::Path,
+    diagnostics: &[script::quester::registry::PathDiagnostic],
+) -> String {
+    use std::fmt::Write as _;
+
+    let mut own = diagnostics.iter().filter(|diagnostic| {
+        diagnostic.file.file_stem().and_then(|stem| stem.to_str()) == Some(quest)
+    });
+    let Some(first) = own.next() else {
+        return format!(
+            "{quest} is not present in QUESTER_PATH_DIR {} ({} other Path diagnostics)",
+            folder.display(),
+            diagnostics.len()
+        );
+    };
+    let mut message = format!(
+        "{quest} in QUESTER_PATH_DIR {} failed to compile: {first}",
+        folder.display()
+    );
+    for diagnostic in own {
+        write!(message, "; {diagnostic}").expect("writing to a String cannot fail");
+    }
+    message
 }
 
 /// The first authored approach in the Path's not-started sequence. Path
@@ -1812,6 +1842,31 @@ mod tests {
     use super::*;
     use api::selected::{ClientRevision, FactKey};
     use script::quester::path::QuestRequirementDocument;
+
+    #[test]
+    fn folder_path_missing_names_the_quests_own_compile_error() {
+        let mut error = script::quester::compile::CompileError::code("invalid-args");
+        error.step = Some(FactKey::new("light-candle"));
+        let diagnostics = [
+            script::quester::registry::PathDiagnostic {
+                file: std::path::PathBuf::from("/paths/zombiequeen.json"),
+                error,
+            },
+            script::quester::registry::PathDiagnostic {
+                file: std::path::PathBuf::from("/paths/other.json"),
+                error: script::quester::compile::CompileError::code("unknown-zone"),
+            },
+        ];
+        let folder = std::path::Path::new("/paths");
+        let own = folder_path_missing("zombiequeen", folder, &diagnostics);
+        assert!(own.contains("failed to compile"), "{own}");
+        assert!(own.contains("step=light-candle"), "{own}");
+        assert!(own.contains("code=invalid-args"), "{own}");
+        assert!(!own.contains("other.json"), "{own}");
+        let absent = folder_path_missing("legends", folder, &diagnostics);
+        assert!(absent.contains("is not present"), "{absent}");
+        assert!(absent.contains("2 other Path diagnostics"), "{absent}");
+    }
 
     #[test]
     fn quester_fast_settings_parse_tick_and_sustain_controls() {

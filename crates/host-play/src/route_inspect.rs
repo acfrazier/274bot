@@ -1397,15 +1397,17 @@ impl InspectJob {
             }
             (
                 InspectSearchPurpose::Blockers { bank_planned },
-                SearchOutcome::BlockingZones(keys),
+                SearchOutcome::BlockingZones(cause),
             ) => {
-                if let Some(keys) = keys.filter(|keys| !keys.is_empty()) {
-                    self.phase = InspectJobPhase::BlockerDetail {
-                        cursor: BlockingDetailCursor::new(keys),
-                        bank_planned,
-                    };
-                } else {
-                    self.set_failure("NoPath", bank_planned);
+                // The single-target diagnosis only returns a proven cause.
+                match cause {
+                    Some(nav_planner::router::ZoneCause::Proven(keys)) if !keys.is_empty() => {
+                        self.phase = InspectJobPhase::BlockerDetail {
+                            cursor: BlockingDetailCursor::new(keys),
+                            bank_planned,
+                        };
+                    }
+                    _ => self.set_failure("NoPath", bank_planned),
                 }
             }
             _ => return Err(InspectJobError::WrongOutcome),

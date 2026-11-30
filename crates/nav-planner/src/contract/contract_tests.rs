@@ -864,6 +864,13 @@ fn wilderness_view_has_no_grid_and_reports_membership() {
 }
 
 #[test]
+fn multiway_view_borrows_the_cell_table_as_one_slice() {
+    // A view is a borrowed slice: no copy of the pack's cell table, and the
+    // `Estimate` that carries it stays small.
+    assert_eq!(size_of::<MultiwayView<'_>>(), 2 * size_of::<usize>());
+}
+
+#[test]
 fn multiway_view_claims_single_way_only_from_a_table_and_away_from_its_cells() {
     // The multiway table keys 8x8 cells by their origin tile (`maps/multiway.csv`).
     let keys = crate::pack::keys_from_tiles([tile(96, 96, 0), tile(0, 8, 2)]).unwrap();

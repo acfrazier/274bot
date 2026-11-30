@@ -1255,6 +1255,10 @@ struct WalkArgs {
     /// Additive quest-start permission; false is a request-level Forbid.
     #[serde(default)]
     allow_quest_start: Option<bool>,
+    /// Choice among the answers of a crossing dialogue on the route.
+    /// Only `prefer` applies to a walk.
+    #[serde(default)]
+    dialogue: Option<DialogueOptionsDocument>,
 }
 
 impl WalkArgs {
@@ -1281,6 +1285,42 @@ fn compile_walk(
     let arg = super::compile::decode_args::<WalkArgs>(value)?;
     Ok(Arc::new(parse_walk_plan(arg)?))
 }
+/// A walk can prefer crossing-dialogue options but cannot answer a conversation
+/// held by the step itself; unsupported dialogue options are authoring errors.
+fn walk_dialogue_prefer(
+    dialogue: Option<&DialogueOptionsDocument>,
+) -> Result<Option<api::crossing_dialogue::AnswerPreference>, CompileError> {
+    let Some(dialogue) = dialogue else {
+        return Ok(None);
+    };
+    if dialogue.choose.is_some()
+        || !dialogue.line_rules.is_empty()
+        || dialogue.strict
+        || dialogue.answer_once
+        || dialogue.gap_ticks.is_some()
+    {
+        return Err(
+            CompileError::code("invalid-args").with_detail("walk: `dialogue` takes only `prefer`")
+        );
+    }
+    if dialogue
+        .prefer
+        .iter()
+        .any(|fragment| fragment.trim().is_empty())
+    {
+        return Err(CompileError::code("invalid-args")
+            .with_detail("walk: a `dialogue.prefer` entry names no option text"));
+    }
+    Ok((!dialogue.prefer.is_empty()).then(|| {
+        Arc::new(
+            dialogue
+                .prefer
+                .iter()
+                .map(|fragment| Arc::<str>::from(fragment.as_str()))
+                .collect(),
+        )
+    }))
+}
 
 fn parse_walk_plan(arg: WalkArgs) -> Result<WalkPlan, CompileError> {
     let protect = match arg.guard.as_deref() {
@@ -1293,6 +1333,7 @@ fn parse_walk_plan(arg: WalkArgs) -> Result<WalkPlan, CompileError> {
         }
     };
     validate_tile(arg.tile, &arg.source)?;
+    let dialogue_prefer = walk_dialogue_prefer(arg.dialogue.as_ref())?;
     let options = arg.options();
     let cross: Arc<[Arc<str>]> = arg
         .cross
@@ -1310,6 +1351,7 @@ fn parse_walk_plan(arg: WalkArgs) -> Result<WalkPlan, CompileError> {
         options,
         cross,
         protect,
+        dialogue_prefer,
     })
 }
 
@@ -1320,6 +1362,7 @@ struct WalkPlan {
     options: WalkOptions,
     cross: Arc<[Arc<str>]>,
     protect: bool,
+    dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
 }
 impl WalkPlan {
     fn request(&self, evidence: api::quest_progress::EvidenceStamp) -> crate::native::WalkRequest {
@@ -1332,6 +1375,7 @@ impl WalkPlan {
             .into_boxed_slice();
         request.options = self.options;
         request.protect = self.protect;
+        request.dialogue_prefer.clone_from(&self.dialogue_prefer);
         request
     }
 }

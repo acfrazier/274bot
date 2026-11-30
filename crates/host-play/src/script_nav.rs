@@ -31,7 +31,8 @@ use nav_planner::router::find_missing_item_reqs_with_avoid;
 use nav_planner::router::{
     AvoidRect, BlockerDiagnosis, CompactFallbackRoute, CompactRoute, CursorStep, FindOptions,
     MissingReqView, MissingRequirements, Route, RouteError, SearchCursor, SearchOutcome,
-    SearchPreflight, SearchRequest, SearchRequestShape, FIRST_TARGET_BUDGET, NODE_BUDGET,
+    SearchPreflight, SearchRequest, SearchRequestShape, ZoneCause, FIRST_TARGET_BUDGET,
+    NODE_BUDGET,
 };
 use nav_planner::world::NavWorld;
 use nav_planner::zones::{ZoneExempt, ZoneFilterOwned, ZoneKey};
@@ -45,6 +46,78 @@ use crate::walk_plan::{PendingBankFetch, RouteOutcome, RoutePath, RouteSearchRes
 // finds the actionable item. Two first-goal allowances retain that result
 // while bounding all post-failure searches together (about 180 MB of tables).
 const DIAGNOSTIC_BUDGET: usize = 2 * FIRST_TARGET_BUDGET;
+// Entrance-rule floods leave half of the remaining allowance for the following
+// danger-zone check, which can otherwise be cut off by reachable ground.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct DiagnosisChecks(u8);
+
+impl DiagnosisChecks {
+    const ITEMS: u8 = 1;
+    const ENTRANCE: u8 = 1 << 1;
+    const ZONES: u8 = 1 << 2;
+    const ACTIONABLE: u8 = 1 << 3;
+    const UNRESOLVED: u8 = 1 << 4;
+    const NAMES: [(u8, &'static str); 4] = [
+        (Self::ITEMS, "items the route needs"),
+        (Self::ENTRANCE, "entrance rules"),
+        (Self::ZONES, "danger zones"),
+        (Self::ACTIONABLE | Self::UNRESOLVED, "quest gates"),
+    ];
+
+    fn for_purpose(purpose: RouteSearchPurpose) -> u8 {
+        match purpose {
+            RouteSearchPurpose::MissingCarry => Self::ITEMS,
+            RouteSearchPurpose::Entrance => Self::ENTRANCE,
+            RouteSearchPurpose::Blocking => Self::ZONES,
+            RouteSearchPurpose::Actionable => Self::ACTIONABLE,
+            RouteSearchPurpose::Unresolved => Self::UNRESOLVED,
+            _ => 0,
+        }
+    }
+
+    fn record(&mut self, purpose: RouteSearchPurpose) {
+        self.0 |= Self::for_purpose(purpose);
+    }
+
+    fn write_names(self, done: bool, out: &mut impl std::fmt::Write) -> std::fmt::Result {
+        let mut first = true;
+        for (bits, name) in Self::NAMES {
+            if (self.0 & bits == bits) == done {
+                if !first {
+                    out.write_str(", ")?;
+                }
+                out.write_str(name)?;
+                first = false;
+            }
+        }
+        if first {
+            out.write_str("none")?;
+        }
+        Ok(())
+    }
+}
+
+fn write_diagnostic_cutoff_detail(
+    out: &mut impl std::fmt::Write,
+    settled: usize,
+    checks: DiagnosisChecks,
+) -> std::fmt::Result {
+    write!(
+        out,
+        "no route found; the route check stopped after {settled} places before it found the cause (checked: "
+    )?;
+    checks.write_names(true, out)?;
+    out.write_str("; not checked: ")?;
+    checks.write_names(false, out)?;
+    out.write_str(")")
+}
+
+fn diagnostic_cutoff_detail(settled: usize, checks: DiagnosisChecks) -> String {
+    let mut detail = String::new();
+    write_diagnostic_cutoff_detail(&mut detail, settled, checks)
+        .expect("writing to a String cannot fail");
+    detail
+}
 
 #[derive(Default)]
 pub(crate) struct RouteCompletion {
@@ -922,9 +995,13 @@ fn route_output_detail_bound(
         request.radius
     )
     .ok()?;
+    let hint_extra = ZONE_HINT_PREFIX
+        .len()
+        .saturating_sub(BLOCKED_ZONES_PREFIX.len());
     let blocked = if let Some(table) = request.world.graph.zones.as_ref() {
         table
             .blocking_detail_bytes_bound()
+            .checked_add(hint_extra)?
             .checked_add(SCRIPT_DANGER_HINT.len())?
             .checked_add(2)?
     } else {
@@ -940,12 +1017,15 @@ fn route_output_detail_bound(
         .checked_mul(supply_row_bytes)?
         .checked_add(missing_capacity.saturating_sub(1).checked_mul(2)?)?;
     let mut diagnostic_limit = TextByteCounter(0);
-    write!(
+    write_diagnostic_cutoff_detail(
         &mut diagnostic_limit,
-        "no route found; the route check stopped after {} places before it found the cause",
-        usize::MAX
+        usize::MAX,
+        DiagnosisChecks::default(),
     )
     .ok()?;
+    let mut all_checked = TextByteCounter(0);
+    write_diagnostic_cutoff_detail(&mut all_checked, usize::MAX, DiagnosisChecks(u8::MAX)).ok()?;
+    diagnostic_limit.0 = diagnostic_limit.0.max(all_checked.0);
     let detail_len = blocked_with_context
         .checked_add(2)?
         .checked_add(diagnostic_limit.0)?
@@ -1210,6 +1290,8 @@ pub(crate) struct RouteJob {
     bank_avoid_copy: Vec<AvoidRect>,
     bank_avoid_index: usize,
     diagnostics_started: bool,
+    diagnostic_checked: DiagnosisChecks,
+    search_settle_cap: usize,
     diagnostic_settled: usize,
     #[cfg(test)]
     diagnostic_budget: usize,
@@ -1219,6 +1301,9 @@ pub(crate) struct RouteJob {
     assessment: Option<Arc<script::combat::risk::RouteAssessment>>,
     refusal: Option<script::native::WalkRefusal>,
     blocked: Box<[ZoneKey]>,
+    /// A route that ignores these zones crosses them, but strict failure was
+    /// not proved; this is message text only.
+    zone_hint: Box<[ZoneKey]>,
     native_failure: Option<script::native::WalkEnd>,
     detail: Option<String>,
     missing: Vec<MissingCarry>,
@@ -1362,6 +1447,8 @@ impl RouteJob {
             bank_avoid_copy: Vec::new(),
             bank_avoid_index: 0,
             diagnostics_started: false,
+            diagnostic_checked: DiagnosisChecks::default(),
+            search_settle_cap: 0,
             diagnostic_settled: 0,
             #[cfg(test)]
             diagnostic_budget: DIAGNOSTIC_BUDGET,
@@ -1371,6 +1458,7 @@ impl RouteJob {
             assessment: None,
             refusal: None,
             blocked: Box::default(),
+            zone_hint: Box::default(),
             native_failure: None,
             detail: None,
             missing_diag_index: 0,
@@ -1426,6 +1514,9 @@ impl RouteJob {
             route_vec_bytes(&self.bank_undo)?,
             route_vec_bytes(&self.missing)?,
             self.blocked
+                .len()
+                .checked_mul(std::mem::size_of::<ZoneKey>())?,
+            self.zone_hint
                 .len()
                 .checked_mul(std::mem::size_of::<ZoneKey>())?,
         ] {
@@ -1755,6 +1846,22 @@ impl RouteJob {
         true
     }
 
+    /// Settles the next search may spend. Before diagnosis that is the full
+    /// node budget. After it, the searches share the allowance left over.
+    fn search_cap(&self) -> usize {
+        if !self.diagnostics_started {
+            return NODE_BUDGET;
+        }
+        let remaining = self
+            .diagnostic_budget()
+            .saturating_sub(self.diagnostic_settled)
+            .min(NODE_BUDGET);
+        if self.search_purpose == RouteSearchPurpose::Entrance {
+            remaining / 2
+        } else {
+            remaining
+        }
+    }
     fn start_search(&mut self) -> Result<bool, RouteJobError> {
         if !self.search_avoid_started {
             self.search_avoid
@@ -1770,13 +1877,8 @@ impl RouteJob {
         let avoid = std::mem::take(&mut self.search_avoid).into_boxed_slice();
         self.search_avoid_started = false;
         let options = route_search_options(&self.request);
-        let max_settles = if self.diagnostics_started {
-            self.diagnostic_budget()
-                .saturating_sub(self.diagnostic_settled)
-                .min(NODE_BUDGET)
-        } else {
-            NODE_BUDGET
-        };
+        let max_settles = self.search_cap();
+        self.search_settle_cap = max_settles;
         let single_preflight = if self.search_purpose == RouteSearchPurpose::PostBank {
             self.preflights.post_bank_single
         } else {
@@ -2056,10 +2158,7 @@ impl RouteJob {
                 .diagnostic_settled
                 .saturating_add(cursor.forward_settled());
         }
-        let reason = format!(
-            "no route found; the route check stopped after {} places before it found the cause",
-            self.diagnostic_settled
-        );
+        let reason = diagnostic_cutoff_detail(self.diagnostic_settled, self.diagnostic_checked);
         self.detail = Some(match self.detail.take() {
             Some(detail) => format!("{detail}; {reason}"),
             None => reason,
@@ -2124,6 +2223,19 @@ impl RouteJob {
         search: SearchOutcome,
         settled: usize,
     ) -> Result<(), RouteJobError> {
+        let cut_zone_search = matches!(
+            &search,
+            SearchOutcome::BlockingZones(Some(ZoneCause::Witness(_)))
+        );
+        if self.diagnostics_started && settled < self.search_settle_cap && !cut_zone_search {
+            self.diagnostic_checked.record(self.search_purpose);
+            if self.search_purpose == RouteSearchPurpose::Unresolved
+                && self.preflights.actionable.is_none()
+            {
+                self.diagnostic_checked
+                    .record(RouteSearchPurpose::Actionable);
+            }
+        }
         match (self.search_purpose, search) {
             (RouteSearchPurpose::Strict, SearchOutcome::Single { route }) => match route {
                 Ok(route) => {
@@ -2261,9 +2373,11 @@ impl RouteJob {
                     self.start_restore_fetchable(RouteRestoreNext::Diagnostics)?;
                 }
             }
-            (RouteSearchPurpose::Blocking, SearchOutcome::BlockingZones(blocked)) => {
-                if let Some(keys) = blocked.filter(|keys| !keys.is_empty()) {
-                    self.blocked = keys;
+            (RouteSearchPurpose::Blocking, SearchOutcome::BlockingZones(cause)) => {
+                match cause {
+                    Some(ZoneCause::Proven(keys)) if !keys.is_empty() => self.blocked = keys,
+                    Some(ZoneCause::Witness(keys)) => self.zone_hint = keys,
+                    _ => {}
                 }
                 if self.kind.as_ref().is_some_and(|kind| match kind {
                     RouteDemandKind::Walk { authority } => {
@@ -2272,14 +2386,12 @@ impl RouteJob {
                     RouteDemandKind::Advisory { .. } => false,
                 }) {
                     if self.blocked.is_empty() {
-                        self.prepare_goal_copy(
-                            RouteGoalCopy::Diagnostics,
-                            if self.preflights.actionable.is_some() {
-                                RouteSearchPurpose::Actionable
-                            } else {
-                                RouteSearchPurpose::Unresolved
-                            },
-                        )?;
+                        let next = if self.preflights.actionable.is_some() {
+                            RouteSearchPurpose::Actionable
+                        } else {
+                            RouteSearchPurpose::Unresolved
+                        };
+                        self.prepare_goal_copy(RouteGoalCopy::Diagnostics, next)?;
                     } else {
                         self.native_failure = Some(script::native::WalkEnd::Refused);
                         self.stage = RouteJobStage::Diagnostics;
@@ -2646,20 +2758,27 @@ impl RouteJob {
             detail = Some(format!("candidate_goal_tier={tier}"));
         }
         if matches!(&outcome, RouteJobOutcome::NoPath) {
-            let mut route_detail = if self.blocked.is_empty() {
-                self.request
-                    .world
-                    .graph
-                    .zones
-                    .is_none()
-                    .then(|| crate::walk_map::LEGACY_ZONES_DETAIL.to_owned())
-            } else {
+            let mut route_detail = if !self.blocked.is_empty() {
                 self.request.world.graph.zones.as_ref().map(|table| {
                     format!(
                         "{}; {SCRIPT_DANGER_HINT}",
                         blocked_zone_detail(table, &self.blocked)
                     )
                 })
+            } else if !self.zone_hint.is_empty() {
+                self.request.world.graph.zones.as_ref().map(|table| {
+                    format!(
+                        "{}; {SCRIPT_DANGER_HINT}",
+                        zone_hint_detail(table, &self.zone_hint)
+                    )
+                })
+            } else {
+                self.request
+                    .world
+                    .graph
+                    .zones
+                    .is_none()
+                    .then(|| crate::walk_map::LEGACY_ZONES_DETAIL.to_owned())
             };
             if self.refusal.is_some() {
                 route_detail = self
@@ -5199,6 +5318,8 @@ pub(crate) struct NavBot {
     pub(crate) native_end_risk: Option<Box<NativeEndRisk>>,
     /// Evidence retained with the published route, not a newer pending retarget.
     pub(crate) route_quest_evidence: Option<nav_planner::quest_gates::QuestEvidence>,
+    /// Preference among answers when the live route reaches a crossing dialogue.
+    pub(crate) route_dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
     /// Dest, radius, FindOptions bits, and the per-walk zone exemptions.
     pub(crate) requested_route: Option<(WorldTile, i32, bool, bool, bool, ZoneExempt)>,
     /// The current route came from a compat tile-destination walk.
@@ -5471,7 +5592,16 @@ pub(crate) fn blocked_zone_detail(
     keys: &[ZoneKey],
 ) -> String {
     format!(
-        "blocked by danger zones: {}",
+        "{BLOCKED_ZONES_PREFIX}{}",
+        zone_witness_items(table, keys).join(", ")
+    )
+}
+const BLOCKED_ZONES_PREFIX: &str = "blocked by danger zones: ";
+const ZONE_HINT_PREFIX: &str = "a route exists if these zones are crossed: ";
+
+fn zone_hint_detail(table: &nav_planner::zones::ZoneTable, keys: &[ZoneKey]) -> String {
+    format!(
+        "{ZONE_HINT_PREFIX}{}",
         zone_witness_items(table, keys).join(", ")
     )
 }
@@ -6005,6 +6135,7 @@ impl ScriptWalkArm {
         if queued {
             if let Some(bot) = self.navs.lock().unwrap().get_mut(&self.name) {
                 bot.walk_guard = guard;
+                bot.route_dialogue_prefer = request.dialogue_prefer;
             }
         }
         queued
@@ -7880,6 +8011,7 @@ impl NavBot {
         self.bank_fetch = None;
         self.requested_route = None;
         self.native_walk = None;
+        self.route_dialogue_prefer = None;
         self.native_walk_failure = None;
         self.route_quest_evidence = None;
         self.walk_request_id = 0;
@@ -8215,6 +8347,7 @@ impl NavBot {
     /// on the next observation; a revoked owner is owed nothing.
     pub(crate) fn end_native_walk(&mut self, end: script::native::WalkEnd) {
         super::script_walk::owe_walk_guard_off(self);
+        self.route_dialogue_prefer = None;
         if let Some(owner) = self.native_walk.take() {
             self.native_walk_failure = None;
             self.walk_outcome_detail = None;
@@ -8329,9 +8462,9 @@ impl NavBot {
                 verdict: Truth::Unknown,
                 unresolved,
                 ..
-            } if !unresolved.is_empty() => Some(script::native::WalkEnd::NeedsEvidence(
-                Arc::clone(unresolved),
-            )),
+            } => Some(script::native::WalkEnd::NeedsEvidence(Arc::clone(
+                unresolved,
+            ))),
             nav_executor::TravelOutcome::EvidenceUnproven { .. } => {
                 Some(script::native::WalkEnd::Blocked)
             }
@@ -11841,10 +11974,10 @@ mod route_quest_provider_tests {
         let observed = stamp(run(), 126, 126);
         let context = context(Arc::clone(&selected), observed);
         let quests = selected.try_quests().expect("prepared quest catalog");
-        // elena.rs2:118,126-132 is conservatively analysed without its outer
-        // guard. Keep real authoritative positive and disjoint-window controls.
+        // Include a content-opaque colour row and authoritative positive and
+        // disjoint-window controls.
         for (quest, authoritative, min, window_truth) in [
-            ("biohazard", false, None, Truth::Unknown),
+            ("ikov", false, None, Truth::Unknown),
             ("druidspirit", true, None, Truth::True),
             ("druidspirit", true, Some(1), Truth::False),
         ] {

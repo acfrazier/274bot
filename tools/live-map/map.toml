@@ -1215,6 +1215,14 @@ cells = [
   "api.selected-facts-headless|${ISOHOME:?} env -u GITHUB_ACTIONS nice -n 10 cargo test --locked -p api --features test-support,test-hooks,debug-catalog --lib -- --nocapture --test-threads=1",
 ]
 
+# Controlled crossing-dialogue decoding and same-page answer selection, not a
+# gameplay witness. Executor live cells remain required for real crossings.
+[[cover]]
+globs = ["crates/api/src/crossing_dialogue.rs"]
+cells = [
+  "api.crossing-dialogue-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p api --lib crossing_dialogue::tests:: -- --nocapture --test-threads=1|--locked -p api --lib crossing_dialogue::tests:: --",
+]
+
 # Both typed catalogue consumers execute their real option-resolution code.
 # These deterministic catalogue proofs do not stand in for bank gameplay.
 [[cover]]

@@ -1599,6 +1599,18 @@ pub struct SearchReservation {
     pub zone_filter_bytes: usize,
 }
 
+/// The zones a blocker diagnosis names, and how far that finding reaches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ZoneCause {
+    /// The strict search proved failure (it ended below its cap without a goal)
+    /// and a route that lifts these zones reaches a goal. They block the walk.
+    Proven(Box<[ZoneKey]>),
+    /// A route that lifts these zones reaches a goal, but the strict search
+    /// did not finish below its cap. A safe detour may exist, so these zones
+    /// are a hint and never a cause.
+    Witness(Box<[ZoneKey]>),
+}
+
 /// Result of one cooperative search, transferred exactly once at completion.
 pub enum SearchOutcome {
     Single {
@@ -1617,7 +1629,7 @@ pub enum SearchOutcome {
         route: CompactRoute,
         missing: MissingRequirements,
     },
-    BlockingZones(Option<Box<[ZoneKey]>>),
+    BlockingZones(Option<ZoneCause>),
     UnresolvedQuestGates(Option<Box<[QuestGate]>>),
     ActionableQuestGates(Option<Box<[ActionableGate]>>),
     /// First real exclusion on the relaxed route, if the route contains one.
@@ -2324,6 +2336,19 @@ fn search_worst_case_reservation(
     } else {
         0
     };
+    // A first-goal diagnosis keeps the witness route's zones in a second set
+    // while the frontier flood fills the first.
+    let witness_blocker_set = if matches!(
+        shape,
+        SearchRequestShape::BlockingZones {
+            diagnosis: BlockerDiagnosis::FirstGoal,
+            ..
+        }
+    ) {
+        set_storage_peak::<u16>(zone_count)?
+    } else {
+        0
+    };
     let progress_counter_bytes = std::mem::size_of::<Arc<AtomicUsize>>()
         .checked_add(std::mem::size_of::<AtomicUsize>().checked_mul(3)?)?;
     // RouteTrace counts its path first, then reserves exactly that many u32s.
@@ -2354,6 +2379,7 @@ fn search_worst_case_reservation(
         zone_partition_bytes,
         first_target_sets,
         blocking_key_scratch,
+        witness_blocker_set,
         set_storage_peak::<u16>(zone_count)?,
     ] {
         add_reserved(&mut common_bytes, bytes)?;
@@ -2884,6 +2910,89 @@ async fn run_single_compact_search(
         _ => Err(RouteError::NoPath),
     };
     Ok((route, search.capacities, search.settled))
+}
+
+/// The cheapest route to any of `targets`, found with every zone lifted. One
+/// search serves all goals, so a goal no route reaches cannot spend the
+/// allowance another goal needs. The result is exact: `NoPath` means no goal
+/// is reachable at all, `BudgetExhausted` that the search ran out first.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the nearest-goal search borrows the unchanged collision, graph and search inputs"
+)]
+async fn run_nearest_compact_search(
+    collision: &WorldCollision,
+    graph: &TransportGraph,
+    from: WorldTile,
+    targets: &[WorldTile],
+    options: FindOptions,
+    state: &WorldState,
+    avoid: &[AvoidRect],
+    budget: usize,
+    progress: Option<&AtomicUsize>,
+) -> Result<(Result<CompactRoute, RouteError>, usize), SearchCursorError> {
+    // No goal can be reached: answer at once, with no table, heap or search.
+    if targets.is_empty() {
+        return Ok((Err(RouteError::NoPath), 0));
+    }
+    for &target in targets {
+        work_unit().await;
+        if target == from {
+            let route = compact_route_from_predecessors(
+                from,
+                from,
+                0.0,
+                &Predecessors::empty(),
+                graph,
+                options.essence,
+            )
+            .await?;
+            return Ok((Ok(route), 0));
+        }
+    }
+    let mut goals = Goals::Nearest {
+        targets: FirstTargets::new_cooperative(targets).await?,
+        found: None,
+    };
+    let search = search_kernel(
+        collision,
+        graph,
+        from,
+        CostModel::running(),
+        budget,
+        options.allow_teleports,
+        options.allow_wilderness,
+        state,
+        options.essence.as_ref(),
+        Relax::Strict,
+        avoid,
+        None,
+        &mut goals,
+        None,
+        true,
+        progress,
+    )
+    .await;
+    if search.stop == SearchStop::Allocation {
+        return Err(SearchCursorError::Allocation);
+    }
+    let route = match goals {
+        Goals::Nearest {
+            found: Some((goal, cost)),
+            ..
+        } => Ok(compact_route_from_predecessors(
+            from,
+            goal,
+            cost.ticks,
+            &search.came_from,
+            graph,
+            options.essence,
+        )
+        .await?),
+        _ if search.stop == SearchStop::Budget => Err(RouteError::BudgetExhausted),
+        _ => Err(RouteError::NoPath),
+    };
+    Ok((route, search.settled))
 }
 
 async fn new_owned_zone_filter(
@@ -4539,6 +4648,11 @@ pub const FIRST_TARGET_BUDGET: usize = 1 << 19;
 /// caps its own set (a 12-byte tile each, plus hash-table overhead) when
 /// the forward budget is larger.
 const REVERSE_PROOF_BUDGET: usize = 1 << 18;
+/// Settles a blocker flood leaves unspent below its request's cap. The kernel
+/// counts the settle that trips its own cap, and the host ends a diagnosis
+/// when the shared counter reaches the allowance. Staying below both lets a
+/// flood that runs out of allowance still return its fallback witness.
+const FRONTIER_CAP_RESERVE: usize = 2;
 
 /// A target's exact shortest-path cost and 1-based shared settle ordinal.
 /// An origin shortcut has ordinal zero.
@@ -5941,7 +6055,7 @@ async fn blocking_frontier_cooperative(
     blockers: &mut HashSet<u16>,
     budget: usize,
     progress: Option<&AtomicUsize>,
-) -> Result<(bool, usize), SearchCursorError> {
+) -> Result<(SearchStop, usize), SearchCursorError> {
     let mut goals = Goals::Frontier {
         targets: FirstTargets::new_cooperative(targets).await?,
         blockers,
@@ -5968,7 +6082,7 @@ async fn blocking_frontier_cooperative(
     if search.stop == SearchStop::Allocation {
         return Err(SearchCursorError::Allocation);
     }
-    Ok((search.stop == SearchStop::Exhausted, search.settled))
+    Ok((search.stop, search.settled))
 }
 
 async fn blocking_zone_keys_cooperative(
@@ -5993,50 +6107,17 @@ async fn blocking_zone_keys_cooperative(
     Ok((!keys.is_empty()).then(|| keys.into_boxed_slice()))
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the blocker diagnosis borrows the unchanged single-target inputs"
-)]
-async fn blocking_single_target_cooperative(
-    collision: &WorldCollision,
+/// Collect the zones that block each transition of `route`, a route found
+/// with every zone exempt. The filter carries the origin and, when the goal
+/// lies inside an active zone, the destination of `target`.
+async fn route_blockers_cooperative(
     graph: &TransportGraph,
+    filter: &ZoneFilter<'_>,
+    route: &CompactRoute,
     from: WorldTile,
     target: WorldTile,
-    options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    filter: &ZoneFilter<'_>,
-    budget: usize,
-    progress: Option<&AtomicUsize>,
-) -> Result<(Option<Box<[ZoneKey]>>, usize), SearchCursorError> {
-    let (strict, mut forward_settled) = single_cursor_search(
-        collision, graph, from, target, options, state, avoid, budget, progress,
-    )
-    .await?;
-    if !matches!(&strict, Err(RouteError::NoPath)) {
-        return Ok((None, forward_settled));
-    }
-    drop(strict);
-
-    let (relaxed, _, relaxed_settled) = run_single_compact_search(
-        collision, graph, from, target, options, state, avoid, budget, None, None, progress,
-    )
-    .await?;
-    forward_settled = forward_settled
-        .checked_add(relaxed_settled)
-        .ok_or(SearchCursorError::ResultNotRepresentable)?;
-    let Ok(route) = relaxed else {
-        return Ok((None, forward_settled));
-    };
-
-    let table = graph
-        .zones
-        .as_ref()
-        .ok_or(SearchCursorError::ResultNotRepresentable)?;
-    let mut blockers = HashSet::new();
-    blockers
-        .try_reserve(table.zones().len())
-        .map_err(|_| SearchCursorError::Allocation)?;
+    blockers: &mut HashSet<u16>,
+) -> Result<(), SearchCursorError> {
     let mut previous = from;
     for leg in route.cursor(graph) {
         work_unit().await;
@@ -6069,9 +6150,59 @@ async fn blocking_single_target_cooperative(
             }
         }
     }
+    Ok(())
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the blocker diagnosis borrows the unchanged single-target inputs"
+)]
+async fn blocking_single_target_cooperative(
+    collision: &WorldCollision,
+    graph: &TransportGraph,
+    from: WorldTile,
+    target: WorldTile,
+    options: FindOptions,
+    state: &WorldState,
+    avoid: &[AvoidRect],
+    filter: &ZoneFilter<'_>,
+    budget: usize,
+    progress: Option<&AtomicUsize>,
+) -> Result<(Option<ZoneCause>, usize), SearchCursorError> {
+    let (strict, mut forward_settled) = single_cursor_search(
+        collision, graph, from, target, options, state, avoid, budget, progress,
+    )
+    .await?;
+    if !matches!(&strict, Err(RouteError::NoPath)) {
+        return Ok((None, forward_settled));
+    }
+    drop(strict);
+
+    let (relaxed, _, relaxed_settled) = run_single_compact_search(
+        collision, graph, from, target, options, state, avoid, budget, None, None, progress,
+    )
+    .await?;
+    forward_settled = forward_settled
+        .checked_add(relaxed_settled)
+        .ok_or(SearchCursorError::ResultNotRepresentable)?;
+    let Ok(route) = relaxed else {
+        return Ok((None, forward_settled));
+    };
+
+    let table = graph
+        .zones
+        .as_ref()
+        .ok_or(SearchCursorError::ResultNotRepresentable)?;
+    let mut blockers = HashSet::new();
+    blockers
+        .try_reserve(table.zones().len())
+        .map_err(|_| SearchCursorError::Allocation)?;
+    route_blockers_cooperative(graph, filter, &route, from, target, &mut blockers).await?;
     drop(route);
     Ok((
-        blocking_zone_keys_cooperative(table, blockers).await?,
+        blocking_zone_keys_cooperative(table, blockers)
+            .await?
+            .map(ZoneCause::Proven),
         forward_settled,
     ))
 }
@@ -6092,7 +6223,7 @@ async fn blocking_cursor_search(
     mut filter: ZoneFilterOwned,
     budget: usize,
     progress: Option<&AtomicUsize>,
-) -> Result<(Option<Box<[ZoneKey]>>, usize), SearchCursorError> {
+) -> Result<(Option<ZoneCause>, usize), SearchCursorError> {
     if diagnosis == BlockerDiagnosis::SingleTarget && targets.len() != 1 {
         return Err(SearchCursorError::ResultNotRepresentable);
     }
@@ -6115,36 +6246,53 @@ async fn blocking_cursor_search(
         )
         .await;
     }
-    let relaxed = FindOptions {
-        zones: ZoneExempt::all(),
-        ..options
-    };
-    let relaxed_search = first_cursor_search(
-        collision,
-        graph,
-        from,
-        targets,
-        &[],
-        relaxed,
-        state,
-        Relax::Strict,
-        avoid,
-        FIRST_TARGET_BUDGET.min(budget),
-        budget,
-        progress,
-    )
-    .await?;
     // The frontier below proves strict failure while collecting its blockers.
     // Repeating the failed strict search first spends time and budget without
     // adding evidence. A reachable strict goal makes that frontier return None.
-    let mut forward_settled = relaxed_search.settled();
-    let (relaxed_preferred, _) = relaxed_search.into_routes();
-    if relaxed_preferred.is_err() {
+    //
+    // A zone-free search over every goal at once is the cheap witness. One
+    // search serves all goals, so an unreachable first goal cannot spend the
+    // allowance a reachable later goal needs. Without a zone-free route to
+    // any goal, zones are not the cause.
+    let (witness, witness_settled) = run_nearest_compact_search(
+        collision, graph, from, targets, options, state, avoid, budget, progress,
+    )
+    .await?;
+    let mut forward_settled = witness_settled;
+    let Ok(witness_route) = witness else {
         return Ok((None, forward_settled));
+    };
+    // The frontier floods every tile the zones leave reachable, which can
+    // exceed the whole allowance. Name the zones on the route that ignores
+    // them first, so a cut flood still has a cause to report. Drop the route
+    // before the flood starts another full-budget search.
+    let witness_goal = witness_route.destination();
+    let witness_key = {
+        let view = filter
+            .view(table)
+            .ok_or(SearchCursorError::ResultNotRepresentable)?;
+        goal_zone_key_cooperative(graph, &view, witness_goal).await?
+    };
+    filter.select_destination((!witness_key.is_empty()).then_some(witness_goal));
+    let mut witness_blockers = HashSet::new();
+    witness_blockers
+        .try_reserve(table.zones().len())
+        .map_err(|_| SearchCursorError::Allocation)?;
+    {
+        let view = filter
+            .view(table)
+            .ok_or(SearchCursorError::ResultNotRepresentable)?;
+        route_blockers_cooperative(
+            graph,
+            &view,
+            &witness_route,
+            from,
+            witness_goal,
+            &mut witness_blockers,
+        )
+        .await?;
     }
-    // This result is only a reachability witness. Do not retain its walk
-    // buffers while the blocker frontier starts another full-budget search.
-    drop(relaxed_preferred);
+    drop(witness_route);
     let mut partitions = Vec::new();
     partitions
         .try_reserve_exact(targets.len())
@@ -6186,7 +6334,17 @@ async fn blocking_cursor_search(
         let view = filter
             .view(table)
             .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        let (exhausted, settled) = blocking_frontier_cooperative(
+        // The shared progress counter already holds every settle this
+        // request spent, the witness search included.
+        let spent = progress.map_or(forward_settled, |counter| {
+            counter.load(AtomicOrdering::Relaxed)
+        });
+        let flood_cap = NODE_BUDGET.min(
+            budget
+                .saturating_sub(spent)
+                .saturating_sub(FRONTIER_CAP_RESERVE),
+        );
+        let (stop, settled) = blocking_frontier_cooperative(
             collision,
             graph,
             from,
@@ -6196,20 +6354,37 @@ async fn blocking_cursor_search(
             avoid,
             &view,
             &mut blockers,
-            NODE_BUDGET.min(budget),
+            flood_cap,
             progress,
         )
         .await?;
         forward_settled = forward_settled
             .checked_add(settled)
             .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        if !exhausted {
-            return Ok((None, forward_settled));
+        match stop {
+            SearchStop::Exhausted => {}
+            // A strict route reaches a goal: no zone is the cause.
+            SearchStop::Completed => return Ok((None, forward_settled)),
+            // The flood ran out of allowance, so strict failure is unproved.
+            // The route that ignores the zones shows where they could be
+            // crossed, and nothing more: a safe detour may exist.
+            _ => {
+                return Ok((
+                    blocking_zone_keys_cooperative(table, witness_blockers)
+                        .await?
+                        .map(ZoneCause::Witness),
+                    forward_settled,
+                ));
+            }
         }
         start = end;
     }
+    // Every flood ended below its cap without reaching a goal: strict failure
+    // is proved, and the zone-free witness reaches a goal.
     Ok((
-        blocking_zone_keys_cooperative(table, blockers).await?,
+        blocking_zone_keys_cooperative(table, blockers)
+            .await?
+            .map(ZoneCause::Proven),
         forward_settled,
     ))
 }
@@ -6342,16 +6517,11 @@ pub fn find_missing_item_reqs_with_avoid_bounded(
 /// proof permits the full caller budget. A goal set costs what its strict
 /// search may, never one diagnosis per goal. The `Unknown` stage-gate retry
 /// and the `None` cases are [`find_missing_item_reqs`]'s.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 pub fn find_first_missing_item_reqs_with_avoid(
     collision: &WorldCollision,
     graph: &TransportGraph,
     from: WorldTile,
-    targets: &[WorldTile],
-    fallback: &[WorldTile],
+    (targets, fallback): (&[WorldTile], &[WorldTile]),
     opts: FindOptions,
     state: &WorldState,
     avoid: &[AvoidRect],
@@ -7861,6 +8031,12 @@ enum Goals<'a> {
         costs: &'a mut [Result<TargetCost, TargetError>],
         remaining: usize,
     },
+    /// The cheapest goal of a set, searched without zones: the first goal
+    /// to settle ends the search, as for [`Goals::Single`].
+    Nearest {
+        targets: FirstTargets<'a>,
+        found: Option<(WorldTile, TargetCost)>,
+    },
     /// Exhausts the source-reachable graph while recording zone-blocked
     /// transitions; used only for refusal attribution.
     Frontier {
@@ -7888,7 +8064,7 @@ impl Goals<'_> {
                 .len()
                 .checked_add(first.fallback.targets.len()),
             Self::Many { unique, .. } => Some(unique.len()),
-            Self::Frontier { targets, .. } => Some(targets.len()),
+            Self::Nearest { targets, .. } | Self::Frontier { targets, .. } => Some(targets.len()),
         }
     }
     fn is_target(&self, tile: WorldTile) -> bool {
@@ -7898,7 +8074,9 @@ impl Goals<'_> {
                 first.preferred.targets.contains(&tile) || first.fallback.targets.contains(&tile)
             }
             Self::Many { unique, .. } => unique.contains_key(&tile),
-            Self::Frontier { targets, .. } => targets.contains(&tile),
+            Self::Nearest { targets, .. } | Self::Frontier { targets, .. } => {
+                targets.contains(&tile)
+            }
         }
     }
     fn is_frontier(&self) -> bool {
@@ -7944,6 +8122,12 @@ impl Goals<'_> {
                 }
                 *remaining == 0
             }
+            Goals::Nearest { targets, found } => {
+                if targets.contains(&tile) {
+                    *found = Some((tile, cost));
+                }
+                found.is_some()
+            }
             Goals::Frontier { targets, .. } => targets.contains(&tile),
         };
         if done {
@@ -7965,9 +8149,10 @@ impl Goals<'_> {
     fn finish_proofs(&mut self) -> ReverseReport {
         match self {
             Goals::First(first) => first.finish_proofs(),
-            Goals::Single { .. } | Goals::Many { .. } | Goals::Frontier { .. } => {
-                ReverseReport::default()
-            }
+            Goals::Single { .. }
+            | Goals::Nearest { .. }
+            | Goals::Many { .. }
+            | Goals::Frontier { .. } => ReverseReport::default(),
         }
     }
 }

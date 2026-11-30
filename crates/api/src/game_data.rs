@@ -583,6 +583,26 @@ pub struct ItemCombatBonus {
     pub magicdefence: i16,
     pub rangedefence: i16,
 }
+/// The objs whose use poisons an NPC: weapons and ammunition whose
+/// `poison_severity` param is positive where a player attack calls the NPC
+/// poison start procedure (`npc_poison.rs2`; callers `player_melee.rs2`,
+/// `player_ranged.rs2` and the `pvm_*` specials).
+///
+/// Every positive severity counts. An ordinary ranged attack subtracts 14
+/// from the ammunition's severity (`player_ranged.rs2:57-60`), so ammunition
+/// with severity at most 14 never poisons on ordinary ranged attacks. Bow
+/// specials do not subtract 14 (`pvm_magic_longbow.rs2:28-31`,
+/// `pvm_magic_shortbow.rs2:51-54`), so such ammunition could still poison on
+/// a special. The selected content has none.
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+pub struct PoisonItemFacts {
+    /// Selected obj ids.
+    pub obj_ids: Vec<i32>,
+    /// All NPC-poison call sites were proved to depend on these item parameters.
+    /// A non-item source or an older fact row cannot clear own poison by equipment.
+    #[serde(default)]
+    pub item_exclusive: bool,
+}
 
 /// Melee attack tier of one wearable obj (PVP-DESIGN-1026 §4.2, V0).
 ///
@@ -1012,6 +1032,15 @@ const QUEST_IDENTITY_UNKNOWN_SIDES: &[&str] = &[
     "quest_points",
     "requirements",
 ];
+/// A numeric guide key proved from every content page matching its positive needles.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct JournalStageKeyProof {
+    pub stage: String,
+    pub all: Vec<String>,
+    pub any: Vec<String>,
+    pub minimum: i32,
+}
 /// One seed join. `id` is the seed id; `complete` is one constant, not a range.
 /// `unknown_sides` names unproved aspects: `progress_operand`, `varp_pack_id`,
 /// `completion_operand`, `quest_points`, or `requirements`. Enum index is not a field.
@@ -1034,6 +1063,12 @@ pub struct QuestIdentityRow {
     pub completion_range_after_login: Option<crate::selected::InclusiveRange>,
     #[serde(default)]
     pub stage_domain: Option<crate::selected::InclusiveRange>,
+    /// Every possible production value at and after a completed quest-list row.
+    /// Missing means the writer analysis cannot prove a complete domain.
+    #[serde(default)]
+    pub completion_domain: Option<Vec<crate::selected::InclusiveRange>>,
+    #[serde(default)]
+    pub journal_stage_keys: Vec<JournalStageKeyProof>,
     #[serde(default)]
     pub transmission: Transmission,
     pub quest_points: i32,
@@ -1948,6 +1983,12 @@ pub struct SelectedGameData {
     /// or `rangebonus` param (§3.3).
     #[serde(default)]
     item_combat_bonus: Vec<ItemCombatBonus>,
+    /// Objs whose attacks can poison an NPC, derived from the
+    /// call sites of the NPC poison start procedure
+    /// (`tools/game-data/extractors/poison-items.ts`). Absent for data
+    /// written before it or for a revision without PvP V0 facts.
+    #[serde(default)]
+    poison_items: Option<PoisonItemFacts>,
     /// PvP V0 melee attack tiers from the `levelrequire` scripts (§4.2).
     #[serde(default)]
     melee_weapon_tiers: Vec<MeleeWeaponTier>,
@@ -1986,6 +2027,8 @@ pub struct SelectedGameData {
     cook_surfaces: Option<crate::cook_locations::CookSurfaceFacts>,
     #[serde(default)]
     mining_hazards: Option<Vec<crate::gather_methods::MiningHazard>>,
+    #[serde(default)]
+    crossing_dialogues: Option<crate::crossing_dialogue::CrossingDialogueFacts>,
     #[serde(default)]
     gather_resources: Vec<GatherResourceOption>,
     #[serde(default)]
@@ -2126,6 +2169,9 @@ impl SelectedGameData {
                     "karamja facts are incomplete or do not join selected content".to_string(),
                 );
             }
+        }
+        if let Some(facts) = &data.crossing_dialogues {
+            facts.validate().map_err(|error| error.to_string())?;
         }
         if let Some(facts) = &data.bank_placements {
             if facts
@@ -2681,6 +2727,20 @@ impl SelectedGameData {
             .find(|row| row.obj_id == obj_id)
             .copied()
     }
+    /// Whether an obj can poison an NPC, or `None` when the selected data cannot
+    /// prove that all NPC-poison sources depend on item parameters.
+    pub fn poison_item(&self, obj_id: i32) -> Option<bool> {
+        self.poison_item_ids()
+            .map(|ids| ids.binary_search(&obj_id).is_ok())
+    }
+
+    /// Poison-capable objs, only when every NPC-poison source has an item-only proof.
+    pub fn poison_item_ids(&self) -> Option<&[i32]> {
+        self.poison_items
+            .as_ref()
+            .filter(|facts| facts.item_exclusive)
+            .map(|facts| facts.obj_ids.as_slice())
+    }
 
     /// PvP V0 melee attack tiers from the `levelrequire` scripts (§4.2).
     pub fn melee_weapon_tier_rows(&self) -> &[MeleeWeaponTier] {
@@ -2760,6 +2820,14 @@ impl SelectedGameData {
     }
     pub fn karamja(&self) -> Option<&KaramjaFacts> {
         self.karamja.as_ref()
+    }
+
+    /// The loc op dialogues derived from the content scripts, shared without a copy.
+    /// `None` is family absence (a revision the generator does not cover), not an empty extract.
+    pub fn crossing_dialogues(&self) -> Option<Arc<[crate::crossing_dialogue::CrossingDialogue]>> {
+        self.crossing_dialogues
+            .as_ref()
+            .map(crate::crossing_dialogue::CrossingDialogueFacts::rows)
     }
 
     /// Trail inventory and challenge answers. `None` is family absence, not an empty extract.

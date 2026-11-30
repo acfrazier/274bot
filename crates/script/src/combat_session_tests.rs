@@ -343,6 +343,7 @@ fn with_tick<R>(
         actions: &mut actions,
         cx: crate::native::ActionContext {
             stage_cross: None,
+            stage_progress: None,
             protected_items: None,
             bank_preferences: Default::default(),
             walk_prereq: Default::default(),

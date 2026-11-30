@@ -248,22 +248,41 @@ pub(crate) fn build_timeline(
 ///
 /// Rows that can attack in single-way combat and whose intervals overlap form
 /// one cluster, whatever their kinds. Its attacks are at most one per `g`
-/// ticks over the union of its intervals, where `g` is its smallest attack
+/// ticks over the union of their intervals, where `g` is its smallest attack
 /// interval (at most 8): the same NPC repeats at its own interval, and a
 /// different NPC may attack only 8 ticks after the player's last combat. So
 /// the cluster is `ceil(span / g)` attacks with its largest maximum hit and
-/// highest hit chance, never more events than the rows summed for rows of one
-/// kind. An NPC that records combat only on a hit (`combat_vars_on_hit`,
-/// content `mortton_shades.rs2:239-246`) can let a second NPC attack after
-/// misses; its hits are still `g` ticks apart (a hit sets the variables), so a
-/// cluster with such a member rolls damage on every one of those slots.
+/// highest hit chance. An NPC that records combat only on a hit
+/// (`combat_vars_on_hit`, content `mortton_shades.rs2:239-246`) can let a
+/// second NPC attack after misses; its hits are still `g` ticks apart (a hit
+/// sets the variables), so a cluster with such a member rolls damage on every
+/// one of those slots. An NPC death clears `%lastcombat` (`npc_death.rs2:15-20`)
+/// and lets another NPC attack at once; `death_resets` counts the immediate
+/// attacks this adds (a worn ring of recoil and live NPC rows), at the
+/// cluster's largest maximum hit.
+///
+/// The count of deaths is complete only if no damage this account started
+/// earlier is still pending (poisoned NPC outside the live rows, a cannon):
+/// [`RiskInput::own_damage_clear`]. Without that proof, this uses the
+/// all-summed schedule (no multiway table), whatever the pack carries.
 /// The caller takes the smaller of this bound and the all-summed bound.
 pub(crate) fn build_single_way_timeline(
     schedule: TimelineInputs<'_>,
     poison: PoisonCharge,
     out: &mut EventBuf,
 ) -> Result<TimelineSummary, UnknownWhy> {
-    build(schedule, poison, out)
+    if schedule.input.own_damage_clear() {
+        build(schedule, poison, out)
+    } else {
+        build(
+            TimelineInputs {
+                multiway: MultiwayView::none(),
+                ..schedule
+            },
+            poison,
+            out,
+        )
+    }
 }
 
 /// The rows of one overlapping run that may attack in single-way combat.
@@ -318,6 +337,37 @@ fn candidate(row: &ZoneInterval, risks: &RiskTables, event: EventKind, rate: u8)
             .is_some_and(|kind| kind.shared_attack() && !kind.forcemulti())
 }
 
+/// Timer resets an NPC death can cause over a cluster of `rows` NPCs. Content
+/// `npc_death.rs2:15-20` clears the player's `%lastcombat` when the dying NPC
+/// holds the player as its `%npc_aggressive_player`, so another NPC may attack
+/// at once and the spacing of the cluster schedule breaks. Each reset adds at
+/// most one attack: the span splits into segments, and `ceil(a/g) + ceil(b/g)`
+/// is at most `ceil((a+b)/g) + 1`.
+///
+/// The cluster is built only when [`RiskInput::own_damage_clear`] holds: the
+/// account has no placed cannon, no queued hit and no running poison of its
+/// own, so no earlier hit, poison or cannon shot can be pending. The walk then
+/// gives an NPC damage only through the ring of recoil
+/// (`npc_combat.rs2:347-352`) and what the account already has engaged. A death
+/// that resets during the walk therefore needs a worn ring of recoil (any of
+/// the `rows` NPCs; the last one to die leaves nobody to attack, so `rows - 1`
+/// resets), or an NPC already engaged with the account (a live row: hits in
+/// flight, poison), one reset each. An unknown ring item counts as worn.
+///
+/// Environmental premise, not enforced: no other player acts on the
+/// cluster's NPCs (another player's poison or queued hit on an NPC that holds
+/// the account as its aggressive player, for instance after this account
+/// attacked and missed).
+fn death_resets(input: &RiskInput, rows: u32) -> Result<u32, UnknownWhy> {
+    let live = u32::try_from(input.live_iter().count()).map_err(|_| UnknownWhy::Overflow)?;
+    let recoil = if input.worn_recoil_ring() {
+        rows.saturating_sub(1)
+    } else {
+        0
+    };
+    recoil.checked_add(live).ok_or(UnknownWhy::Overflow)
+}
+
 /// Emit a merged run: one attacker at a time when it holds two rows or more,
 /// else the row's own schedule.
 fn emit_merged(
@@ -356,6 +406,16 @@ fn emit_merged(
         tick = tick
             .checked_add(i32::from(merged.rate))
             .ok_or(UnknownWhy::Overflow)?;
+    }
+    for _ in 0..death_resets(schedule.input, merged.rows)? {
+        add_event(
+            events.out,
+            &mut events.summary,
+            merged.start,
+            EventKind::Attack,
+            merged.amount,
+            hit,
+        )?;
     }
     events.summary.single_way_rows = events
         .summary

@@ -223,6 +223,7 @@ mod tests {
         let mut budget = TickBudget::default();
         let cx = ActionContext {
             stage_cross: None,
+            stage_progress: None,
             protected_items: None,
             bank_preferences: Default::default(),
             walk_prereq: Default::default(),

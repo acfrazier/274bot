@@ -393,6 +393,7 @@ impl ShopRun {
                     let retrying = self.walk_retry.pending();
                     let reserve = self.route_coin_reserve;
                     let walk = WalkRequest {
+                        dialogue_prefer: None,
                         target,
                         candidate_goals: None,
                         loc_id: None,

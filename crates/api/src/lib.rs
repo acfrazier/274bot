@@ -16,6 +16,7 @@ pub mod clue_puzzle;
 pub mod condition;
 pub mod content;
 pub mod cook_locations;
+pub mod crossing_dialogue;
 pub mod debug_commands;
 pub mod ent;
 pub mod fishing_gear;

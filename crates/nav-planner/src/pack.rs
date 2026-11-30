@@ -692,17 +692,24 @@ fn read_quest_gates<R: PackRead>(
     for _ in 0..n {
         gates.push(match read_u8(r)? {
             0 => QuestGate::Complete(read_key(r, keys)?),
-            1 => QuestGate::Window(StageWindow {
-                quest: read_key(r, keys)?,
-                signal: read_key(r, keys)?,
-                values: InclusiveRange {
-                    min: read_bound(r)?,
-                    max: read_bound(r)?,
-                },
-            }),
+            tag @ (1 | 2) => {
+                let window = StageWindow {
+                    quest: read_key(r, keys)?,
+                    signal: read_key(r, keys)?,
+                    values: InclusiveRange {
+                        min: read_bound(r)?,
+                        max: read_bound(r)?,
+                    },
+                };
+                if tag == 2 {
+                    QuestGate::WindowOrComplete(window)
+                } else {
+                    QuestGate::Window(window)
+                }
+            }
             other => {
                 return Err(PackError::BadLength(format!(
-                    "quest gate tag {other} is not 0 or 1"
+                    "quest gate tag {other} is not 0, 1 or 2"
                 )));
             }
         });

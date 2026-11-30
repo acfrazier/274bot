@@ -4,10 +4,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseRows, parsePack, integer, parseParamDefinitions, parseMapsquarePath, jm2SectionName, parseJm2LocPlacements, worldFromMapsquare, requireGatherText, placementMapFiles } from './extractors/common.ts';
 import { extractGatheringFamily, compareCodepoint, gatherResources, gatherSites, hiddenSitesBytes, hiddenSitesRecord, HIDDEN_SITES_FILE, miningHazards, type GatherSiteWire, type HiddenSitesRecord, type MethodWire } from './extractors/gathering.ts';
 import { extractQuestIdentityFacts } from './extractors/quests.ts';
-import { assertPrereqStepFacts, extractPrereqStepsFacts, PREREQ_STEPS_SCHEMA } from './extractors/prereq-steps.ts';
+import { assertPrereqStepFacts, deriveStageJournals, extractPrereqStepsFacts, PREREQ_STEPS_SCHEMA } from './extractors/prereq-steps.ts';
 import { extractQuestStartFacts } from './extractors/quest-starts.ts';
 import { extractCombatStyleFacts, parseCombatScripts, buildSpellMaxHits, extractSpecialWeaponFacts, extractItemCombatBonus, extractMeleeWeaponTiers, type MeleeWeaponTierFacts } from './extractors/combat.ts';
 import { extractDuelRuleButtons, extractDuelZones, type DuelRuleButtonWire } from './extractors/duel.ts';
+import { extractPoisonItems } from './extractors/poison-items.ts';
 import { consumptionRule, parseConsumeMessageDelays, parseConsumptionEffects } from './extractors/consumption.ts';
 import { extractNpcNamesFacts } from './extractors/npc-names.ts';
 import { extractLocNamesFacts } from './extractors/loc-names.ts';
@@ -16,6 +17,7 @@ import { extractObjSpawnsFacts } from './extractors/obj-spawns.ts';
 import { extractKaramjaFacts } from './extractors/karamja.ts';
 import { extractDebugCatalog, engineHandlerRelative } from './extractors/debug.ts';
 import { extractDialogueUiFacts } from './extractors/dialogue-ui.ts';
+import { extractCrossingDialogues } from './extractors/crossing-dialogues.ts';
 import { loadServerOrderedFacts } from './extractors/server-ordered.ts';
 import { gatherCatalogFiles } from './extractors/gather-catalog.ts';
 import { requireEnvPath } from './extractors/rs2b0t-literals.ts';
@@ -2647,6 +2649,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
     const questStarts = extractQuestStartFacts(spec.content, questIdentity.rows, spec.revision);
     Object.assign(facts, { quest_starts: questStarts });
     if (spec.revision !== 377) Object.assign(facts, { dialogue_ui: extractDialogueUiFacts(spec.content) });
+    if (spec.revision === 289) Object.assign(facts, { crossing_dialogues: extractCrossingDialogues(spec.content) });
     const npcEvidence = spec.revision === 289 ? extractNpcTransformClosure(spec.engine, spec.content) : undefined;
     const serverOrdered = spec.revision === 289 ? {
         ...await loadServerOrderedFacts({
@@ -2696,6 +2699,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
         Object.assign(facts, {
             special_weapons: specialWeapons,
             item_combat_bonus: itemCombatBonus,
+            poison_items: extractPoisonItems(spec.content, objModule.default.configs),
             melee_weapon_tiers: meleeWeaponTiers.rows,
             duel_zones: duelZones,
         });
@@ -2712,8 +2716,10 @@ async function generate(spec: Revision, stage: GenerationStage) {
     fs.writeFileSync(questsFile, familyBytes(quests, 'quests'));
     let prereqStepsFile: string | undefined;
     if (stage === 2 && spec.revision === 289) {
-        const prereqSteps = extractPrereqStepsFacts(spec.revision);
-        assertPrereqStepFacts(prereqSteps);
+        const authoredSteps = extractPrereqStepsFacts(spec.revision);
+        const derivedJournals = deriveStageJournals(spec.content, questIdentity.rows);
+        assertPrereqStepFacts(spec.content, authoredSteps, questIdentity.rows, derivedJournals);
+        const prereqSteps = { rows: authoredSteps.rows, journals: [...authoredSteps.journals, ...derivedJournals] };
         const prereqFamily: FamilyDraft = { schema: PREREQ_STEPS_SCHEMA, payload: prereqSteps };
         prereqStepsFile = path.join(path.dirname(spec.output), String(spec.revision), 'prereq_steps.json');
         fs.writeFileSync(prereqStepsFile, familyBytes(prereqFamily, 'prereq_steps'));
