@@ -50,10 +50,15 @@ import './gather-catalog.test.ts';
 import './extractors/progress-values.test.ts';
 import './quest-junk.test.ts';
 import './extractors/prereq-steps.test.ts';
+import './extractors/crossing-dialogues.test.ts';
+import './extractors/journal-rules.test.ts';
+import './extractors/prereq-journal-proof.test.ts';
+import './extractors/prereq-journal-keys.test.ts';
 import './server-ordered.test.ts';
 import './npc-transforms.test.ts';
 import './npc-stat-default.test.ts';
 import './shade-combat.test.ts';
+import './poison-items.test.ts';
 import './banks.test.ts';
 import './obj-spawns.test.ts';
 import { extractKaramjaFacts } from './extractors/karamja.ts';
@@ -2022,6 +2027,15 @@ if (%cookquest = 1) {
         fs.rmSync(root, { recursive: true, force: true });
     }
 }
+{
+    const root = questFixture((files) => addCookColourMetadata(files));
+    try {
+        const row = extractQuestIdentityFacts(root, 289).rows.find((entry) => entry.id === 'cook');
+        assert.deepEqual(row?.completion_domain, [{ min: 2, max: 2 }]);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+}
 
 const questStarts = extractQuestStartFacts(questRoot, quest289.rows, 289);
 assert.equal(questStarts.schema, 1);
@@ -2264,7 +2278,7 @@ assert.equal(withExtras.rows.some((row) => row.id === 'misc' || row.id === 'trol
     assert.deepEqual(draft.payload, quest289, 'the family payload is the existing identity extract, unchanged');
     const payload = JSON.parse(JSON.stringify(draft.payload)) as { rows: { id: string }[]; coverage: unknown[] };
     assert.deepEqual(Object.keys(payload).sort(), ['coverage', 'rows'], 'static identity rows plus coverage only');
-    const rowKeys = ['id', 'component', 'display', 'varp', 'varp_id', 'complete', 'quest_points', 'colour_authoritative', 'completion_range', 'completion_range_after_login', 'stage_domain', 'transmission', 'unknown_sides', 'requirements', 'members', 'kind', 'journal_title', 'journal_script'];
+    const rowKeys = ['id', 'component', 'display', 'varp', 'varp_id', 'complete', 'quest_points', 'colour_authoritative', 'completion_range', 'completion_range_after_login', 'completion_domain', 'journal_stage_keys', 'stage_domain', 'transmission', 'unknown_sides', 'requirements', 'members', 'kind', 'journal_title', 'journal_script'];
     for (const row of payload.rows) assert.deepEqual(Object.keys(row).sort(), [...rowKeys].sort(), `quest row ${row.id} carries static metadata, not per-account progress`);
     const first = familyBytes(draft, 'quests');
     const envelope = JSON.parse(first);
@@ -3050,9 +3064,23 @@ function listContentFiles(root: string, dir: string, extension: string, out: str
 const realGathering = revisions.find((spec) => spec.revision === 289)!.content;
 function gatheringFixture(mutate?: (rootDir: string) => void) {
     const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gathering-fixture-'));
-    fs.cpSync(path.join(realGathering, 'scripts'), path.join(rootDir, 'scripts'), { recursive: true });
+    fs.cpSync(path.join(realGathering, 'scripts'), path.join(rootDir, 'scripts'), { recursive: true, dereference: true });
+    // The selected content can be read-only; only this owned mutation fixture is writable.
+    const makeWritable = (directory: string) => {
+        fs.chmodSync(directory, 0o700);
+        for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+            const target = path.join(directory, entry.name);
+            if (entry.isDirectory()) makeWritable(target);
+            else fs.chmodSync(target, 0o600);
+        }
+    };
+    makeWritable(path.join(rootDir, 'scripts'));
     fs.mkdirSync(path.join(rootDir, 'pack'));
-    for (const pack of ['loc', 'npc', 'obj', 'seq']) fs.copyFileSync(path.join(realGathering, `pack/${pack}.pack`), path.join(rootDir, `pack/${pack}.pack`));
+    for (const pack of ['loc', 'npc', 'obj', 'seq']) {
+        const target = path.join(rootDir, `pack/${pack}.pack`);
+        fs.copyFileSync(path.join(realGathering, `pack/${pack}.pack`), target);
+        fs.chmodSync(target, 0o600);
+    }
     const loc = parsePack(fs.readFileSync(path.join(rootDir, 'pack/loc.pack'), 'utf8'));
     const npc = parsePack(fs.readFileSync(path.join(rootDir, 'pack/npc.pack'), 'utf8'));
     fs.mkdirSync(path.join(rootDir, 'maps'));

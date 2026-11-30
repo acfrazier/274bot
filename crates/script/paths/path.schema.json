@@ -562,6 +562,11 @@
           ],
           "description": "Additive quest-start permission; false is a request-level Forbid.",
           "default": null
+        },
+        "dialogue": {
+          "$ref": "#/$defs/DialogueOptionsDocument",
+          "description": "Preferred option-text fragments for crossing dialogue. Only `prefer` applies to a walk; unsupported dialogue options are rejected.",
+          "default": null
         }
       },
       "required": [

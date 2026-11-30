@@ -1671,7 +1671,6 @@ if(coordx(coord) ! 2818) return;
 #[test]
 fn forced_move_unknown_gates_writes_randomness_and_bad_motion_fail_closed() {
     for (label, body) in [
-        ("no requirement", "~forcemove(movecoord(coord, 3, 0, 0));"),
         ("hidden quest window", "if(%plain_flag = 2) ~forcemove(movecoord(coord, 3, 0, 0));"),
         ("unknown gate", "if(stat(agility) < 5) return; if(%missing_flag < 1) return; ~forcemove(movecoord(coord, 3, 0, 0));"),
         ("random fail", "if(stat(agility) < 5) return; if(stat_random(agility, 90, 250) = false) return; ~forcemove(movecoord(coord, 3, 0, 0));"),
@@ -1692,6 +1691,137 @@ fn forced_move_unknown_gates_writes_randomness_and_bad_motion_fail_closed() {
         let (graph, _) = derive_forced(&fx);
         assert!(!graph.edges.iter().any(|edge| edge.loc_id == 6000), "{label}");
     }
+}
+
+/// A forced walk can prove a crossing only when it takes a step the router
+/// refuses: the solid column at x = 2820 lies between the stand and landing.
+#[test]
+fn an_ungated_forced_walk_across_a_barrier_is_a_crossing_with_no_requirement() {
+    let fx = Fixture::new();
+    write_forced_fixture(
+        &fx,
+        "[oploc2,obstacle]\nmes(\"You squeeze through.\");\n~forcemove(movecoord(coord, 3, 0, 0));\n",
+    );
+    let (graph, collision) = derive_forced(&fx);
+    let edges: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.loc_id == 6000)
+        .collect();
+    assert!(!edges.is_empty());
+    for edge in &edges {
+        assert_eq!(edge.kind, TransportKind::AgilityShortcut);
+        assert_eq!(edge.option, 2);
+        assert!(edge.skill_req.is_empty() && edge.item_req.is_empty());
+        assert!(edge.varp_req.is_empty() && edge.quest_gates.is_none());
+        assert!(!edge.members_req && edge.forbidden_held.is_empty());
+    }
+    assert!(crosses(
+        &graph,
+        &collision,
+        tile(2818, 3438),
+        tile(2821, 3438),
+        &WorldState::empty(),
+        6000
+    )
+    .unwrap());
+}
+
+#[test]
+fn an_ungated_forced_walk_over_open_ground_makes_no_edge() {
+    let fx = Fixture::new();
+    write_forced_fixture(
+        &fx,
+        "[oploc2,obstacle]\nmes(\"You squeeze through.\");\n~forcemove(movecoord(coord, 3, 0, 0));\n",
+    );
+    write_open_square(&fx, "0 3 46: 6000 10 0\n");
+    let defs = LocDefs::from_locs(&[LocType {
+        id: 6000,
+        width: 2,
+        length: 2,
+        blockwalk: false,
+        ..Default::default()
+    }]);
+    let collision = bake_collision(&fx, &defs, &HashSet::new());
+    let graph = derive_transports(fx.path(), &defs, &collision);
+    assert!(!graph.edges.iter().any(|edge| edge.loc_id == 6000));
+}
+
+#[test]
+fn a_lever_that_walks_the_player_through_a_barrier_is_a_one_way_crossing() {
+    let fx = Fixture::new();
+    write_stage_engine(&fx);
+    fx.write(
+        "scripts/skill_agility/scripts/agility.rs2",
+        include_str!("engine_forced_procs.rs2"),
+    );
+    fx.write(
+        "pack/loc.pack",
+        "6002=test_lever\n6003=test_lever_down\n6004=test_portcullis\n",
+    );
+    fx.write("scripts/lever.loc", "[test_lever]\nop1=Pull\n");
+    fx.write(
+        "scripts/lever.rs2",
+        "\
+[oploc1,test_lever]
+mes(\"You pull the lever...\");
+sound_synth(lever, 1, 0);
+loc_change(test_lever_down, 15);
+p_delay(1);
+mes(\"The portcullis opens.\");
+if(loc_find(0_44_53_4_46, test_portcullis) = true) {
+    loc_anim(portcullisopen);
+    sound_synth(portcullis_open, 1, 0);
+}
+~forcemove(movecoord(coord, 0, 0, 2));
+~forcemove(movecoord(coord, 2, 0, 1));
+~forcemove(movecoord(coord, 0, 0, 1));
+mes(\"The portcullis closes.\");
+",
+    );
+    write_barrier_square(&fx, &[], "0 3 5: 6002 10 0\n");
+    let defs = loc_defs(&[(6002, 1, 1), (6003, 1, 1), (6004, 1, 1)]);
+    let collision = bake_collision(&fx, &defs, &HashSet::new());
+    let graph = derive_transports(fx.path(), &defs, &collision);
+    let edges: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.loc_id == 6002)
+        .collect();
+    let north = edges
+        .iter()
+        .find(|edge| edge.takeoff == Some(tile(2819, 3398)))
+        .expect("the lever crosses from the tile north of it");
+    assert_eq!(north.kind, TransportKind::AgilityShortcut);
+    assert_eq!((north.at, north.option), (tile(2819, 3397), 1));
+    assert_eq!(north.to, tile(2821, 3402), "net step (+2, +4)");
+    assert_eq!(north.ticks, 8, "start, one delay, 2 + 2 + 1 forced steps");
+    assert!(north.skill_req.is_empty() && north.item_req.is_empty());
+    assert!(north.varp_req.is_empty() && north.quest_gates.is_none());
+    let empty = WorldState::empty();
+    assert!(crosses(
+        &graph,
+        &collision,
+        tile(2819, 3398),
+        tile(2821, 3402),
+        &empty,
+        6002
+    )
+    .unwrap());
+    assert!(
+        matches!(
+            crosses(
+                &graph,
+                &collision,
+                tile(2821, 3402),
+                tile(2819, 3398),
+                &empty,
+                6002
+            ),
+            Err(RouteError::NoPath)
+        ),
+        "the way back stays closed"
+    );
 }
 
 #[test]

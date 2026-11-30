@@ -301,6 +301,25 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 
 ### Navigation
 
+- Navigation now derives directed quest-stage crossings and fresh journal
+  evidence for the Grand Tree, Troll Stronghold and Biohazard gates, retaining
+  exact exclusion rules and replanning after a page establishes or disproves
+  a route window. Quest-list colours prove only content-supported bounds.
+- Content-proved crossing dialogues use the generic route follower. Path walk
+  steps can choose among safe answers with `dialogue.prefer`; ambiguous or
+  unproved answers refuse rather than guess.
+- Added the Tai Bwo Wannai log balance, Ape Atoll cavern ropes and one-way
+  Underground Pass portcullis lever. A swung door leaf blocking departure is
+  closed once, with the exact failure retained if it does not clear.
+- Bounded no-path diagnosis considers all goals, distinguishes zone hints from
+  proved causes, and names checks it could not finish. Scenario startup reports
+  a rejected folder Path's compile diagnostic instead of claiming it is absent.
+- Survival admission retains V20 attack geometry and timing while accounting
+  for single-way combat resets after NPC deaths. The reduced cluster bound
+  requires observed proof against queued own damage, cannon fire and lingering
+  own poison; equipment gaps at an XP change cannot prove poison absent.
+  Equipment also cannot clear poison when content includes a non-item source,
+  such as a spell, or lacks an exclusive item-source proof.
 - Danger routing now defaults to **Always**, matching compat v1. Walks may
   cross dangerous monsters without a survival check. Existing saved choices,
   including **Never**, stay unchanged.

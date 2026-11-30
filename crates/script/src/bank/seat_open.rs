@@ -377,6 +377,7 @@ fn build_walk_request(
     options: WalkOptions,
 ) -> WalkRequest {
     WalkRequest {
+        dialogue_prefer: None,
         target,
         candidate_goals: None,
         loc_id: None,

@@ -5,9 +5,10 @@ use crate::DangerDecision;
 use api::condition::{PoisonState, WindowReset};
 use api::interact::Driver;
 use api::snapshot::{
-    GameSnapshot, HitmarkView, HitmarksView, LocalPlayerView, PlayerView, SceneView, StatView,
-    WorldStateView, WorldTile,
+    GameSnapshot, HitmarkView, HitmarksView, ItemActionFamily, ItemContainer, ItemView,
+    LocalPlayerView, PlayerView, SceneView, StatView, WorldStateView, WorldTile,
 };
+use api::ItemDefView;
 use client::client::{Client, ClientConfig};
 use client::io::{map_client_prot, ClientProt, ClientRevision};
 use nav_planner::collision::{pack_walk, WorldCollision};
@@ -1089,4 +1090,337 @@ fn known_clear_or_poisoned_fact_with_no_world_never_becomes_unsettled() {
             .map(|entry| &entry.1),
         Some(WalkRefusal::PoisonUnsettled { .. })
     ));
+}
+/// The own-damage precondition of the single-way cluster bound
+/// (`RiskInput::own_damage_clear`) reaches the admission input from
+/// observation alone, in three parts (`OwnActivity`): the quest list proves
+/// that no cannon is placed, the observer's quiet clock proves that no hit of
+/// the account is still queued (10 ticks), and the poison clock proves that no
+/// poison runs (910 ticks, only after a poison-capable weapon or ammunition
+/// was worn at a hit, is worn now, or was worn or carried at the session's
+/// first frame).
+#[test]
+fn the_quest_list_and_the_observer_clocks_prove_the_own_damage_precondition() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    const RED: i32 = 0xF80000;
+    const GREEN: i32 = 0x00F800;
+    let world = Arc::new(test_world(0, 0));
+    let (combat, poison_rate) =
+        admission::condition_tables(&world).expect("selected risk tables are available");
+    let id = |alias: &str| combat.selected().item_by_alias(alias).expect(alias).id;
+    let (plain, poisoned, poisoned_ammo) = (
+        id("bronze_dagger"),
+        id("bronze_dagger_p"),
+        id("iron_arrow_p"),
+    );
+    let (observer, _listener) = outgoing_client();
+    let window = script::combat::risk::consts::OWN_POISON_WINDOW;
+    let queue = script::combat::risk::consts::OWN_DAMAGE_QUEUE_TICKS;
+    let item = |obj: i32, container: ItemContainer, slot: i32| ItemView {
+        def: ItemDefView {
+            id: obj,
+            name: None,
+            stackable: false,
+            members: false,
+            base_value: 0,
+            noted: false,
+            certificate_link: -1,
+            certificate_template: -1,
+        },
+        container,
+        action_family: ItemActionFamily::None,
+        slot,
+        count: 1,
+        actions: Vec::new(),
+        component_id: -1,
+    };
+    // `worn` is the weapon in the right hand, `carried` an inventory item.
+    let snapshot_at = |tick: u32, xp: i32, cannon: i32, worn: Option<i32>, carried: Option<i32>| {
+        let mut snapshot = frame(&observer, tick, tile(0), None, None, world_width(0));
+        let mut stats = snapshot.stats().to_vec();
+        for row in &mut stats {
+            if row.index == 1 {
+                row.xp = xp;
+            }
+        }
+        for (index, name) in [(0, "Attack"), (2, "Strength"), (4, "Ranged"), (6, "Magic")] {
+            stats.push(StatView {
+                index,
+                name: name.into(),
+                effective: 1,
+                base: 1,
+                xp,
+                used: true,
+            });
+        }
+        snapshot.seed_stats(stats);
+        snapshot.seed_equipment(
+            worn.map(|obj| item(obj, ItemContainer::Equipment, 3))
+                .into_iter()
+                .collect(),
+        );
+        snapshot.seed_inventory(
+            carried
+                .map(|obj| item(obj, ItemContainer::Inventory, 0))
+                .into_iter()
+                .collect(),
+            28,
+        );
+        snapshot.seed_quest_statuses(
+            vec![api::snapshot::QuestStatusView {
+                component_id: 1,
+                name: "Dwarf Cannon".into(),
+                colour: cannon,
+            }],
+            true,
+        );
+        snapshot
+    };
+    let new_bot = || {
+        let mut bot = NavBot::default();
+        bot.condition
+            .session_started(0, 0, Some((combat.clone(), poison_rate)));
+        bot
+    };
+    let clear = |bot: &NavBot, snapshot: &GameSnapshot| {
+        admission::capture(snapshot, false, bot.condition.current(), false, None).own_damage_clear()
+    };
+    let observe = |bot: &mut NavBot, snapshot: &GameSnapshot| {
+        bot.condition.observe_frame(snapshot, &drain(true), false);
+    };
+
+    // An account that never hit, with the cannon quest not complete: proved
+    // at once, and by its stats alone when there is no condition fact.
+    let mut bot = new_bot();
+    let first = snapshot_at(0, 0, RED, Some(poisoned), None);
+    observe(&mut bot, &first);
+    assert_eq!(bot.condition.current().unwrap().quiet_since, Some(0));
+    assert!(clear(&bot, &first));
+    assert!(admission::capture(&first, false, None, false, None).own_damage_clear());
+    // A completed quest may have placed a cannon: unproved for any account.
+    assert!(!clear(
+        &bot,
+        &snapshot_at(0, 0, GREEN, Some(poisoned), None)
+    ));
+
+    // Queued hits and a harness-seeded account. Combat XP set at the session
+    // start (setstat) with no poison-capable item worn or carried: proved
+    // once the XP has been still for the queue ticks, with no 910-tick wait.
+    // A later change (another setstat, or a hit) restarts only the queue
+    // clock.
+    let mut bot = new_bot();
+    let seeded = snapshot_at(0, 5000, RED, Some(plain), None);
+    observe(&mut bot, &seeded);
+    assert_eq!(bot.condition.current().unwrap().poison_armed_at, None);
+    assert!(!clear(&bot, &seeded), "the first frame: no quiet time yet");
+    let nine = snapshot_at(queue - 1, 5000, RED, Some(plain), None);
+    observe(&mut bot, &nine);
+    assert!(!clear(&bot, &nine));
+    let ten = snapshot_at(queue, 5000, RED, Some(plain), None);
+    observe(&mut bot, &ten);
+    assert!(clear(&bot, &ten), "10 quiet ticks prove no queued hit");
+    // A condition fact of another tick is stale and proves nothing.
+    assert!(!clear(
+        &bot,
+        &snapshot_at(queue + 1, 5000, RED, Some(plain), None)
+    ));
+    // The hit is seen one tick after the previous observation, so both frames
+    // bound the equipment (a longer gap would not, see below).
+    let hit_tick = queue + 1;
+    let hit = snapshot_at(hit_tick, 5040, RED, Some(plain), None);
+    observe(&mut bot, &hit);
+    assert_eq!(bot.condition.current().unwrap().quiet_since, Some(hit_tick));
+    assert_eq!(
+        bot.condition.current().unwrap().poison_armed_at,
+        None,
+        "a hit with a plain weapon arms no poison"
+    );
+    assert!(!clear(&bot, &hit));
+    let settled = snapshot_at(hit_tick + queue, 5040, RED, Some(plain), None);
+    observe(&mut bot, &settled);
+    assert!(clear(&bot, &settled));
+
+    // A poison-capable weapon worn at the first frame: poison from an earlier
+    // session can still run for the whole window, and worn now also demands
+    // that the XP stayed still for it. The window passes at tick `window`.
+    for (label, worn, carried) in [
+        ("worn dagger", Some(poisoned), None),
+        ("worn ammunition", Some(poisoned_ammo), None),
+    ] {
+        let mut bot = new_bot();
+        let start = snapshot_at(0, 5000, RED, worn, carried);
+        observe(&mut bot, &start);
+        assert_eq!(
+            bot.condition.current().unwrap().poison_armed_at,
+            Some(0),
+            "{label}"
+        );
+        for tick in [queue, 300, window - 1] {
+            let later = snapshot_at(tick, 5000, RED, worn, carried);
+            observe(&mut bot, &later);
+            assert!(!clear(&bot, &later), "{label} at {tick}");
+        }
+        let later = snapshot_at(window, 5000, RED, worn, carried);
+        observe(&mut bot, &later);
+        assert!(clear(&bot, &later), "{label} at {window}");
+    }
+    // Carried only (not worn) at the first frame: the same session-start
+    // window, and it ends at tick `window` without a quiet demand beyond it.
+    let mut bot = new_bot();
+    observe(
+        &mut bot,
+        &snapshot_at(0, 5000, RED, Some(plain), Some(poisoned)),
+    );
+    assert_eq!(bot.condition.current().unwrap().poison_armed_at, Some(0));
+    let carried_early = snapshot_at(queue, 5000, RED, Some(plain), Some(poisoned));
+    observe(&mut bot, &carried_early);
+    assert!(!clear(&bot, &carried_early));
+    let carried_late = snapshot_at(window, 5000, RED, Some(plain), Some(poisoned));
+    observe(&mut bot, &carried_late);
+    assert!(clear(&bot, &carried_late));
+
+    // A weapon taken up later, without a hit: nothing is armed, but wearing
+    // it demands the whole quiet window.
+    let mut bot = new_bot();
+    observe(&mut bot, &snapshot_at(0, 5000, RED, Some(plain), None));
+    let wielded = snapshot_at(100, 5000, RED, Some(poisoned), None);
+    observe(&mut bot, &wielded);
+    assert_eq!(bot.condition.current().unwrap().poison_armed_at, None);
+    assert!(!clear(&bot, &wielded), "worn now: the 910 ticks apply");
+    let wielded_long = snapshot_at(window, 5000, RED, Some(poisoned), None);
+    observe(&mut bot, &wielded_long);
+    assert!(clear(&bot, &wielded_long), "quiet for the whole window");
+    // A hit with it arms the poison clock; putting it away leaves the
+    // window running from the hit, and its end clears the account.
+    let mut bot = new_bot();
+    observe(&mut bot, &snapshot_at(0, 5000, RED, Some(plain), None));
+    observe(&mut bot, &snapshot_at(100, 5000, RED, Some(poisoned), None));
+    let poisoning_hit = snapshot_at(120, 5040, RED, Some(poisoned), None);
+    observe(&mut bot, &poisoning_hit);
+    assert_eq!(bot.condition.current().unwrap().poison_armed_at, Some(120));
+    let away = snapshot_at(130, 5040, RED, Some(plain), None);
+    observe(&mut bot, &away);
+    assert!(!clear(&bot, &away), "poison from the hit can still run");
+    let almost = snapshot_at(120 + window - 1, 5040, RED, Some(plain), None);
+    observe(&mut bot, &almost);
+    assert!(!clear(&bot, &almost));
+    let over = snapshot_at(120 + window, 5040, RED, Some(plain), None);
+    observe(&mut bot, &over);
+    assert!(clear(&bot, &over));
+    // The weapon was worn in the frame before the hit frame and gone in it:
+    // the hit may have used it.
+    let mut bot = new_bot();
+    observe(&mut bot, &snapshot_at(0, 5000, RED, Some(plain), None));
+    observe(&mut bot, &snapshot_at(200, 5000, RED, Some(poisoned), None));
+    let swapped = snapshot_at(201, 5040, RED, Some(plain), None);
+    observe(&mut bot, &swapped);
+    assert_eq!(bot.condition.current().unwrap().poison_armed_at, Some(201));
+    assert!(!clear(&bot, &swapped));
+    // Unknown history stays unproved. A poisoned weapon is worn and the XP
+    // changes in a frame that cannot be read (no inventory); the complete
+    // frames after it show a plain set. The recovered frame must still arm
+    // the poison clock, so ten quiet ticks do not prove the account.
+    let incomplete_at = |tick: u32, xp: i32, worn: Option<i32>| {
+        let mut snapshot = snapshot_at(tick, xp, RED, worn, None);
+        snapshot.seed_inventory(Vec::new(), 0);
+        snapshot
+    };
+    let mut bot = new_bot();
+    observe(&mut bot, &snapshot_at(0, 5000, RED, Some(plain), None));
+    let hidden = incomplete_at(100, 5040, Some(poisoned));
+    observe(&mut bot, &hidden);
+    assert!(bot.condition.current().is_none(), "the frame is incomplete");
+    let recovered = snapshot_at(101, 5040, RED, Some(plain), None);
+    observe(&mut bot, &recovered);
+    assert_eq!(bot.condition.current().unwrap().quiet_since, Some(101));
+    assert_eq!(
+        bot.condition.current().unwrap().poison_armed_at,
+        Some(101),
+        "an XP change after an unobserved gap arms the poison clock"
+    );
+    let quiet = snapshot_at(111, 5040, RED, Some(plain), None);
+    observe(&mut bot, &quiet);
+    assert!(!clear(&bot, &quiet), "ten quiet ticks do not prove it");
+    let after_window = snapshot_at(101 + window - 1, 5040, RED, Some(plain), None);
+    observe(&mut bot, &after_window);
+    assert!(!clear(&bot, &after_window));
+    let window_over = snapshot_at(101 + window, 5040, RED, Some(plain), None);
+    observe(&mut bot, &window_over);
+    assert!(clear(&bot, &window_over));
+    // Unknown history across coalesced updates. Both frames are complete and
+    // plain, but the observed tick jumped by more than one (100 here): the
+    // client may have processed several packets before the observation, and
+    // the equipment in between is unknown. The XP change arms the poison clock.
+    let mut bot = new_bot();
+    observe(&mut bot, &snapshot_at(0, 5000, RED, Some(plain), None));
+    let coalesced = snapshot_at(101, 5040, RED, Some(plain), None);
+    observe(&mut bot, &coalesced);
+    assert_eq!(bot.condition.current().unwrap().quiet_since, Some(101));
+    assert_eq!(
+        bot.condition.current().unwrap().poison_armed_at,
+        Some(101),
+        "an XP change across a multi-tick gap arms the poison clock"
+    );
+    let coalesced_quiet = snapshot_at(111, 5040, RED, Some(plain), None);
+    observe(&mut bot, &coalesced_quiet);
+    assert!(
+        !clear(&bot, &coalesced_quiet),
+        "ten quiet ticks do not prove it"
+    );
+    let coalesced_before = snapshot_at(101 + window - 1, 5040, RED, Some(plain), None);
+    observe(&mut bot, &coalesced_before);
+    assert!(!clear(&bot, &coalesced_before));
+    let coalesced_over = snapshot_at(101 + window, 5040, RED, Some(plain), None);
+    observe(&mut bot, &coalesced_over);
+    assert!(clear(&bot, &coalesced_over));
+    // The smallest gap that counts: two ticks.
+    let mut bot = new_bot();
+    observe(&mut bot, &snapshot_at(100, 5000, RED, Some(plain), None));
+    observe(&mut bot, &snapshot_at(102, 5040, RED, Some(plain), None));
+    assert_eq!(bot.condition.current().unwrap().poison_armed_at, Some(102));
+    // The same change between consecutive observed ticks keeps the queued-hit
+    // rule: a plain weapon arms nothing, and ten quiet ticks clear.
+    let mut bot = new_bot();
+    observe(&mut bot, &snapshot_at(0, 5000, RED, Some(plain), None));
+    observe(&mut bot, &snapshot_at(100, 5000, RED, Some(plain), None));
+    let consecutive = snapshot_at(101, 5040, RED, Some(plain), None);
+    observe(&mut bot, &consecutive);
+    assert_eq!(bot.condition.current().unwrap().quiet_since, Some(101));
+    assert_eq!(bot.condition.current().unwrap().poison_armed_at, None);
+    let consecutive_quiet = snapshot_at(111, 5040, RED, Some(plain), None);
+    observe(&mut bot, &consecutive_quiet);
+    assert!(clear(&bot, &consecutive_quiet), "ten quiet ticks prove it");
+    // A multi-tick gap with no XP change arms nothing.
+    let mut bot = new_bot();
+    observe(&mut bot, &snapshot_at(0, 5000, RED, Some(plain), None));
+    let gap_only = snapshot_at(queue + 50, 5000, RED, Some(plain), None);
+    observe(&mut bot, &gap_only);
+    assert_eq!(bot.condition.current().unwrap().poison_armed_at, None);
+    assert!(clear(&bot, &gap_only));
+    // An incomplete frame with no XP change across it arms nothing.
+    let mut bot = new_bot();
+    observe(&mut bot, &snapshot_at(0, 5000, RED, Some(plain), None));
+    observe(&mut bot, &incomplete_at(100, 5000, Some(plain)));
+    let steady = snapshot_at(101, 5000, RED, Some(plain), None);
+    observe(&mut bot, &steady);
+    assert_eq!(bot.condition.current().unwrap().poison_armed_at, None);
+    let steady_late = snapshot_at(101 + queue, 5000, RED, Some(plain), None);
+    observe(&mut bot, &steady_late);
+    assert!(clear(&bot, &steady_late));
+    // A new session starts a new floor.
+    bot.condition.session_ended();
+    bot.condition
+        .session_started(1, 0, admission::condition_tables(&world));
+    bot.condition.observe_frame(
+        &snapshot_at(1, 90, RED, Some(plain), None),
+        &drain(false),
+        false,
+    );
+    let current = bot.condition.current().unwrap();
+    assert_eq!(
+        (current.quiet_since, current.poison_armed_at),
+        (Some(1), None)
+    );
 }

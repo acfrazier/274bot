@@ -10420,6 +10420,136 @@ p_telejump(movecoord(coord, 0, 1, 0));
     );
 }
 
+/// The Ape Atoll western rope at m43_143 local (12,13), with a scattered
+/// landing zone centred on m42_43 local (61,16).
+fn scatter_rope_fixture(script_body: &str, landing_rows: &str) -> (Fixture, LocDefs) {
+    let fx = Fixture::new();
+    fx.write("pack/loc.pack", "4889=rope_up\n9100=landing_blocker\n");
+    fx.write(
+        "maps/m43_143.jm2",
+        "==== MAP ====\n0 0 0: h1\n==== LOC ====\n0 12 13: 4889 10 0\n",
+    );
+    fx.write(
+        "maps/m42_43.jm2",
+        &format!("==== MAP ====\n0 0 0: h1\n==== LOC ====\n{landing_rows}"),
+    );
+    fx.write(
+        "scripts/quests/quest_mm/scripts/quest_mm.rs2",
+        &format!("[oploc1,rope_up]\n{script_body}\n"),
+    );
+    let defs = LocDefs::from_locs(&[
+        LocType {
+            id: 4889,
+            op: vec![Some("Climb".into())],
+            ..Default::default()
+        },
+        LocType {
+            id: 9100,
+            width: 1,
+            length: 1,
+            blockwalk: true,
+            ..Default::default()
+        },
+    ]);
+    (fx, defs)
+}
+
+const ROPE_SCRIPT: &str = "p_delay(0);\nanim(human_reachforladder, 0);\np_delay(1);\n\
+p_teleport(map_findsquare(0_42_43_61_16, 0, 2, ^map_findsquare_lineofwalk));\n\
+mes(\"You climb up the rope.\");";
+
+fn rope_edge(graph: &TransportGraph) -> Option<&TransportEdge> {
+    graph.edges.iter().find(|edge| edge.loc_id == 4889)
+}
+
+#[test]
+fn map_findsquare_rope_bakes_a_scattered_landing_on_its_centre() {
+    let (fx, defs) = scatter_rope_fixture(ROPE_SCRIPT, "");
+    let collision = bake_collision(&fx, &defs, &HashSet::new());
+    let graph = derive_transports(fx.path(), &defs, &collision);
+    let edge = rope_edge(&graph).expect("the rope climb is admitted");
+    assert_eq!(edge.kind, TransportKind::Ladder);
+    assert_eq!(edge.option, 1);
+    assert_eq!(
+        edge.at,
+        WorldTile {
+            x: 2764,
+            z: 9165,
+            level: 0
+        }
+    );
+    assert_eq!(
+        edge.to,
+        WorldTile {
+            x: 2749,
+            z: 2768,
+            level: 0
+        }
+    );
+    assert_eq!(edge.player_delta, None);
+    assert!(edge.quest_gates.is_none() && edge.varp_req.is_empty() && edge.quest_req.is_empty());
+    assert_eq!(
+        edge.far_landing_arrival_radius(),
+        Some(nav_planner::transport::SCATTER_ARRIVE_RADIUS)
+    );
+}
+
+#[test]
+fn map_findsquare_rope_lands_on_the_nearest_walkable_tile_of_its_ring() {
+    let (fx, defs) = scatter_rope_fixture(ROPE_SCRIPT, "0 61 16: 9100 10 0\n");
+    let collision = bake_collision(&fx, &defs, &HashSet::new());
+    let graph = derive_transports(fx.path(), &defs, &collision);
+    let to = rope_edge(&graph).expect("admitted").to;
+    assert_eq!(
+        to,
+        WorldTile {
+            x: 2748,
+            z: 2768,
+            level: 0
+        }
+    );
+
+    let ring_one = ROPE_SCRIPT.replace(", 0, 2,", ", 1, 2,");
+    let (fx, defs) = scatter_rope_fixture(&ring_one, "");
+    let collision = bake_collision(&fx, &defs, &HashSet::new());
+    let graph = derive_transports(fx.path(), &defs, &collision);
+    let to = rope_edge(&graph).expect("admitted").to;
+    assert_ne!((to.x, to.z), (2749, 2768));
+    assert_eq!((to.x - 2749).abs().max((to.z - 2768).abs()), 1);
+}
+
+#[test]
+fn map_findsquare_rope_is_refused_when_the_landing_cannot_be_certified() {
+    let wider = ROPE_SCRIPT.replace(", 0, 2,", ", 0, 3,");
+    let relative = ROPE_SCRIPT.replace("0_42_43_61_16", "movecoord(loc_coord, 0, 3, 0)");
+    let unknown_type = ROPE_SCRIPT.replace("^map_findsquare_lineofwalk", "^map_findsquare_other");
+    let gated = format!("if (%mm > 2) {{\n{ROPE_SCRIPT}\n}}");
+    for (name, body) in [
+        ("radius wider than the executor's zone", wider),
+        ("non-literal centre", relative),
+        ("unknown search type", unknown_type),
+        ("quest-gated script", gated),
+    ] {
+        let (fx, defs) = scatter_rope_fixture(&body, "");
+        let collision = bake_collision(&fx, &defs, &HashSet::new());
+        let graph = derive_transports(fx.path(), &defs, &collision);
+        assert!(rope_edge(&graph).is_none(), "{name} must stay unmodelled");
+    }
+}
+
+#[test]
+fn map_findsquare_rope_with_no_walkable_tile_in_its_ring_is_skipped() {
+    let body = ROPE_SCRIPT.replace(", 0, 2,", ", 0, 0,");
+    let (fx, defs) = scatter_rope_fixture(&body, "0 61 16: 9100 10 0\n");
+    let collision = bake_collision(&fx, &defs, &HashSet::new());
+    let (graph, skipped) = derive_transports_with_skips(fx.path(), &defs, &collision);
+    assert!(rope_edge(&graph).is_none());
+    assert_eq!(
+        skipped.get("scattered landing has no walkable tile in its ring"),
+        Some(&1)
+    );
+}
+
 #[test]
 fn direct_relative_climbs_scan_area_scripts_without_erasing_gates() {
     let fx = Fixture::new();

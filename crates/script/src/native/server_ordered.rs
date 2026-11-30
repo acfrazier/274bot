@@ -153,6 +153,7 @@ mod tests {
         fn with<R>(&mut self, f: impl FnOnce(&mut ActionContext<'_>) -> R) -> R {
             let mut cx = ActionContext {
                 stage_cross: None,
+                stage_progress: None,
                 protected_items: None,
                 bank_preferences: Default::default(),
                 walk_prereq: Default::default(),

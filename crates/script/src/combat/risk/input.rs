@@ -4,7 +4,7 @@ use super::super::request::{ActorKind, ActorRef};
 use super::super::tables::{CombatStat, CombatTables, PotionKind, StyleMask};
 use super::super::threats::{ProjectileFamily, StyleObs, ThreatSet};
 use api::condition::PoisonState;
-use api::snapshot::{StatView, VarpView, WorldTile};
+use api::snapshot::{ItemView, QuestListStatus, QuestStatusView, StatView, VarpView, WorldTile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
@@ -128,6 +128,11 @@ const MISSING_FACTS: u16 = 1 << 6;
 const UNATTRIBUTED: u16 = 1 << 7;
 const INPUT_LOCKED: u16 = 1 << 8;
 const OVERFLOW: u16 = 1 << 9;
+const WORN_RECOIL_RING: u16 = 1 << 10;
+/// No damage this account started earlier can still be pending (see
+/// [`OwnActivity`]). Unset means unproved: the single-way cluster bound is
+/// then not used.
+const OWN_DAMAGE_CLEAR: u16 = 1 << 11;
 
 impl Default for RiskInput {
     fn default() -> Self {
@@ -221,6 +226,29 @@ impl RiskInput {
     pub fn set_worn_shield(&mut self, value: bool) {
         self.set_flag(WORN_SHIELD, value);
     }
+    /// A ring of recoil is worn (or its item is unknown): content
+    /// `npc_combat.rs2:347-352` reflects damage to the attacking NPC, which
+    /// can kill it during a walk.
+    #[inline]
+    pub const fn worn_recoil_ring(&self) -> bool {
+        self.flags & WORN_RECOIL_RING != 0
+    }
+    #[inline]
+    pub fn set_worn_recoil_ring(&mut self, value: bool) {
+        self.set_flag(WORN_RECOIL_RING, value);
+    }
+    /// The enforced precondition of the single-way cluster bound: this
+    /// account has no placed cannon and started no hit that can still be
+    /// pending, from the observations in [`OwnActivity`]. Unset when any
+    /// part is unknown, so a default input never uses the cluster bound.
+    #[inline]
+    pub const fn own_damage_clear(&self) -> bool {
+        self.flags & OWN_DAMAGE_CLEAR != 0
+    }
+    #[inline]
+    pub fn set_own_damage_clear(&mut self, value: bool) {
+        self.set_flag(OWN_DAMAGE_CLEAR, value);
+    }
     #[inline]
     pub const fn more_food(&self) -> bool {
         self.flags & MORE_FOOD != 0
@@ -290,6 +318,28 @@ impl RiskInput {
         threats: &ThreatSet,
         poison: PoisonState,
         off_debt: bool,
+        protected_food: &[super::super::FoodReserve],
+    ) -> Self {
+        Self::capture_excluding_with_own(
+            frame,
+            tables,
+            threats,
+            poison,
+            off_debt,
+            OwnActivity::default(),
+            protected_food,
+        )
+    }
+
+    /// Capture the same frame and reserved food with the caller's observed
+    /// own-damage evidence.
+    pub fn capture_excluding_with_own(
+        frame: &Frame<'_>,
+        tables: &CombatTables,
+        threats: &ThreatSet,
+        poison: PoisonState,
+        off_debt: bool,
+        own: OwnActivity,
         protected_food: &[super::super::FoodReserve],
     ) -> Self {
         let mut input = Self {
@@ -372,8 +422,17 @@ impl RiskInput {
             ),
             None => input.set_missing_facts(true),
         }
+        // An unknown ring item counts as worn: the walk may then see deaths.
+        input.set_worn_recoil_ring(match tables.selected().item_by_alias("ring_of_recoil") {
+            Some(ring) => frame.equipment.iter().any(|item| item.def.id == ring.id),
+            None => true,
+        });
 
         capture_worn_defence(frame, tables, &mut input);
+        input.set_own_damage_clear(own.clear(
+            combat_xp_total(frame.stats),
+            holds_poison_item(tables, frame.equipment),
+        ));
         input.style_def = capture_style_def(frame, tables);
         input.active_protect = match super::super::select::active_protect(frame, tables) {
             Some(StyleObs::Melee) => Style::Melee,
@@ -417,6 +476,148 @@ impl RiskInput {
     pub fn live_iter(&self) -> impl Iterator<Item = &LiveRow> {
         self.live.iter().take(usize::from(self.live_len.min(4)))
     }
+}
+/// What the caller observed about damage this account may have started
+/// earlier. The single-way cluster bound assumes that no NPC dies from such
+/// damage during the walk: an NPC's death clears the aggressive player's
+/// `%lastcombat` (`npc_death.rs2:15-20`), which breaks the attack spacing the
+/// cluster relies on. The assumption holds only when all three parts are
+/// proved:
+///
+/// * No cannon is placed: `twpart1` refuses to set one up before the Dwarf
+///   Cannon quest is complete (`cannon_setup.rs2:55-58`, `%mcannon <
+///   ^mcannon_complete`) and nothing else writes `%ownedmcannon`
+///   (`cannon_setup.rs2:124`), so a quest-list row that is not complete
+///   proves it. A cannon fires on its own and may kill an NPC that holds the
+///   account as its aggressive player (`cannon_fire.rs2:107-124`).
+/// * No hit is queued. Every damaging hit raises the account's combat XP
+///   (`give_combat_experience`, `combat.rs2:88-166`; the cannon and chompy
+///   scripts use it too), and a queued hit lands, kills and runs the death
+///   script within [`super::consts::OWN_DAMAGE_QUEUE_TICKS`] (10) ticks
+///   (`projectile.rs2:7-11`, `player_ranged.rs2:68-70`, `npc_death.rs2:16`).
+///   So no hit is queued when combat XP has not changed for that many ticks
+///   of this session (the first observed frame is the floor), or attack,
+///   defence, strength, ranged and magic XP are all zero (the account never
+///   hit).
+/// * No poison runs. Equipment can prove this only when every NPC-poison
+///   source in the selected content has an item-parameter proof. A missing
+///   proof or non-item source (for example, a spell) prevents this clearance.
+///   Otherwise the selected call sites identify poison-capable weapons and
+///   ammunition ([`api::game_data::SelectedGameData::poison_item`]), and poison
+///   lasts at most `severity * 30` ticks (`npc_poison.rs2:3-40`, severity at most 30),
+///   plus queue ticks: [`super::consts::OWN_POISON_WINDOW`] (910). The slot's
+///   condition observer records the last combat XP change at which such an
+///   item was worn (`BotCondition::poison_armed_at`), and the session's first
+///   frame when one is worn or carried (poison from an earlier session).
+///   Poison is absent when no such event is inside the window and, if a
+///   poison-capable item is worn now, combat XP has not changed for the whole
+///   window. An account that never wore one is clear after the queue ticks.
+///
+/// The default value proves nothing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OwnActivity {
+    cannon_free: bool,
+    quiet_ticks: Option<u32>,
+    poison_ticks: Option<u32>,
+}
+
+impl OwnActivity {
+    /// The cannon quest's identity row in the selected quest facts.
+    const CANNON_QUEST: &'static str = "mcannon";
+
+    /// Read the quest list and observer clocks. `quiet_ticks` is the time
+    /// since the last combat XP change; `poison_ticks` is time since the
+    /// observer's last poison event, or `None` when this session had none.
+    pub fn observe(
+        tables: &CombatTables,
+        quests: &[QuestStatusView],
+        quiet_ticks: Option<u32>,
+        poison_ticks: Option<u32>,
+    ) -> Self {
+        Self {
+            cannon_free: cannon_free(tables, quests, Self::CANNON_QUEST),
+            quiet_ticks,
+            poison_ticks,
+        }
+    }
+
+    /// Whether all parts are proved, given total combat XP and whether the
+    /// current frame wears a poison-capable item (`None`: not known).
+    pub fn clear(self, combat_xp: Option<i32>, poison_worn: Option<bool>) -> bool {
+        if !self.cannon_free {
+            return false;
+        }
+        if combat_xp == Some(0) {
+            return true;
+        }
+        let Some(quiet) = self.quiet_ticks else {
+            return false;
+        };
+        let window = super::consts::OWN_POISON_WINDOW;
+        let poison_clear = match poison_worn {
+            Some(worn) => {
+                self.poison_ticks.is_none_or(|ticks| ticks >= window) && (!worn || quiet >= window)
+            }
+            None => false,
+        };
+        quiet >= super::consts::OWN_DAMAGE_QUEUE_TICKS && poison_clear
+    }
+}
+
+/// Whether any item is a weapon or ammunition whose use can poison an NPC in
+/// the selected content; `None` when the selected data carries no poison facts.
+/// Slots without an item (`count <= 0`) never count.
+pub fn holds_poison_item(tables: &CombatTables, items: &[ItemView]) -> Option<bool> {
+    let selected = tables.selected();
+    selected.poison_item_ids()?;
+    Some(
+        items
+            .iter()
+            .filter(|item| item.count > 0)
+            .any(|item| selected.poison_item(item.def.id) == Some(true)),
+    )
+}
+
+/// A unique, authoritative quest row for the cannon quest that is observed
+/// and not complete. Missing identity, row or colour is unproved.
+fn cannon_free(tables: &CombatTables, quests: &[QuestStatusView], id: &str) -> bool {
+    let Some(row) = tables
+        .selected()
+        .quest_identity()
+        .and_then(|facts| facts.rows.iter().find(|row| row.id == id))
+    else {
+        return false;
+    };
+    if !row.colour_authoritative {
+        return false;
+    }
+    let mut named = quests
+        .iter()
+        .filter(|quest| quest.name.eq_ignore_ascii_case(&row.display));
+    match (named.next(), named.next()) {
+        (Some(quest), None) => matches!(
+            quest.status(),
+            QuestListStatus::NotStarted | QuestListStatus::InProgress
+        ),
+        _ => false,
+    }
+}
+
+/// The summed raw XP of the five skills a damaging hit always raises
+/// (attack, defence, strength, ranged, magic), or `None` when a row is missing,
+/// repeated, or the sum does not fit.
+pub fn combat_xp_total(stats: &[StatView]) -> Option<i32> {
+    [
+        CombatStat::Attack,
+        CombatStat::Defence,
+        CombatStat::Strength,
+        CombatStat::Ranged,
+        CombatStat::Magic,
+    ]
+    .into_iter()
+    .try_fold(0i32, |sum, stat| {
+        unique_stat(stats, stat.index() as i32).and_then(|row| sum.checked_add(row.xp))
+    })
 }
 
 const _: () = assert!(std::mem::size_of::<RiskInput>() <= 128);
@@ -839,6 +1040,24 @@ mod tests {
         equipment: &[ItemView],
         prayers: [bool; 15],
     ) -> RiskInput {
+        capture_with(
+            tables,
+            stats,
+            varps,
+            equipment,
+            prayers,
+            OwnActivity::default(),
+        )
+    }
+
+    fn capture_with(
+        tables: &CombatTables,
+        stats: &[StatView],
+        varps: &[VarpView],
+        equipment: &[ItemView],
+        prayers: [bool; 15],
+        own: OwnActivity,
+    ) -> RiskInput {
         let local = local_player();
         let world = WorldStateView {
             members: true,
@@ -871,12 +1090,14 @@ mod tests {
             reach: None,
             wilderness: None,
         };
-        RiskInput::capture(
+        RiskInput::capture_excluding_with_own(
             &frame,
             tables,
             &ThreatSet::default(),
             PoisonState::Clear,
             false,
+            own,
+            &[],
         )
     }
 
@@ -892,7 +1113,7 @@ mod tests {
 
     #[test]
     fn packed_flags_round_trip_without_aliasing() {
-        let getters: [fn(&RiskInput) -> bool; 10] = [
+        let getters: [fn(&RiskInput) -> bool; 12] = [
             RiskInput::map_members,
             RiskInput::run,
             RiskInput::other_prayers_on,
@@ -903,8 +1124,10 @@ mod tests {
             RiskInput::unattributed,
             RiskInput::input_locked,
             RiskInput::overflow,
+            RiskInput::worn_recoil_ring,
+            RiskInput::own_damage_clear,
         ];
-        let setters: [fn(&mut RiskInput, bool); 10] = [
+        let setters: [fn(&mut RiskInput, bool); 12] = [
             RiskInput::set_map_members,
             RiskInput::set_run,
             RiskInput::set_other_prayers_on,
@@ -915,6 +1138,8 @@ mod tests {
             RiskInput::set_unattributed,
             RiskInput::set_input_locked,
             RiskInput::set_overflow,
+            RiskInput::set_worn_recoil_ring,
+            RiskInput::set_own_damage_clear,
         ];
         let mut input = RiskInput::default();
         for setter in &setters {
@@ -1103,6 +1328,209 @@ mod tests {
         assert!(matches!(input.poison, PoisonState::Unknown { .. }));
         assert!(std::mem::size_of::<RiskInput>() <= 128);
         assert!(std::mem::size_of::<PoisonState>() <= 8);
+    }
+
+    #[test]
+    fn capture_marks_a_worn_ring_of_recoil() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        // Content `npc_combat.rs2:347-352`: the ring can kill an attacking NPC.
+        let tables = combat_tables();
+        let stats = [
+            stat(CombatStat::Hitpoints.index(), 40, 40),
+            stat(CombatStat::Defence.index(), 40, 40),
+            stat(CombatStat::Prayer.index(), 10, 10),
+        ];
+        let varps = [VarpView {
+            index: 173,
+            value: 0,
+        }];
+        let ring = tables.selected().item_by_alias("ring_of_recoil").unwrap();
+        let worn = [equipment_item(ring.id, 12)];
+        let with = capture_input(&tables, &stats, &varps, &worn, [false; 15]);
+        assert!(with.worn_recoil_ring());
+        let without = capture_input(&tables, &stats, &varps, &[], [false; 15]);
+        assert!(!without.worn_recoil_ring());
+    }
+
+    fn quest_row(name: &str, colour: i32) -> QuestStatusView {
+        QuestStatusView {
+            component_id: 1,
+            name: name.to_owned(),
+            colour,
+        }
+    }
+
+    const RED: i32 = 0xF80000;
+    const YELLOW: i32 = 0xF8F800;
+    const GREEN: i32 = 0x00F800;
+
+    fn combat_stats(xp: i32) -> Vec<StatView> {
+        let mut stats = vec![
+            stat(CombatStat::Hitpoints.index(), 40, 40),
+            stat(CombatStat::Prayer.index(), 10, 10),
+        ];
+        for combat in [
+            CombatStat::Attack,
+            CombatStat::Defence,
+            CombatStat::Strength,
+            CombatStat::Ranged,
+            CombatStat::Magic,
+        ] {
+            let mut row = stat(combat.index(), 40, 40);
+            row.xp = xp;
+            stats.push(row);
+        }
+        stats
+    }
+
+    /// The enforced precondition of the single-way cluster bound: no cannon,
+    /// no queued hit and no running poison, each proved from observation.
+    #[test]
+    fn capture_proves_own_damage_clear_from_the_cannon_the_queue_and_the_poison() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let tables = combat_tables();
+        let varps = [VarpView {
+            index: 173,
+            value: 0,
+        }];
+        let window = super::super::consts::OWN_POISON_WINDOW;
+        let queue = super::super::consts::OWN_DAMAGE_QUEUE_TICKS;
+        let id = |alias: &str| tables.selected().item_by_alias(alias).expect(alias).id;
+        let plain = [equipment_item(id("bronze_dagger"), 3)];
+        let poisoned = [equipment_item(id("bronze_dagger_p"), 3)];
+        let poisoned_ammo = [equipment_item(id("iron_arrow_p"), 13)];
+        let capture = |xp: i32,
+                       quests: &[QuestStatusView],
+                       quiet: Option<u32>,
+                       poison: Option<u32>,
+                       worn: &[ItemView]| {
+            capture_with(
+                &tables,
+                &combat_stats(xp),
+                &varps,
+                worn,
+                [false; 15],
+                OwnActivity::observe(&tables, quests, quiet, poison),
+            )
+            .own_damage_clear()
+        };
+        let fresh = [quest_row("Dwarf Cannon", RED)];
+        let started = [quest_row("Dwarf Cannon", YELLOW)];
+        let done = [quest_row("Dwarf Cannon", GREEN)];
+        let odd = [quest_row("Dwarf Cannon", 0xFFFF00)];
+        let twice = [
+            quest_row("Dwarf Cannon", RED),
+            quest_row("Dwarf Cannon", RED),
+        ];
+
+        // An account that never hit and has no cannon: proved at once, with
+        // or without clocks, and whatever it wears.
+        assert!(capture(0, &fresh, None, None, &[]));
+        assert!(capture(0, &started, None, None, &poisoned));
+        // A cannon may be placed after the quest: unproved, and so is an
+        // unreadable, missing or repeated quest row. Never clear by default.
+        assert!(!capture(0, &done, Some(window), None, &[]));
+        assert!(!capture(0, &odd, Some(window), None, &[]));
+        assert!(!capture(0, &[], Some(window), None, &[]));
+        assert!(!capture(0, &twice, Some(window), None, &[]));
+        assert!(!capture(
+            0,
+            &[quest_row("Cook's Assistant", RED)],
+            Some(window),
+            None,
+            &[]
+        ));
+        // Queued hits: an account that has hit needs the XP to have been
+        // still for the queue ticks, and a quiet clock at all.
+        assert!(!capture(5000, &fresh, None, None, &[]));
+        assert!(!capture(5000, &fresh, Some(0), None, &[]));
+        assert!(!capture(5000, &fresh, Some(queue - 1), None, &[]));
+        assert!(capture(5000, &fresh, Some(queue), None, &[]));
+        assert!(capture(5000, &started, Some(queue), None, &plain));
+        // Poison, no poison-capable item worn: an event inside the window
+        // (a hit with such an item, or the session start with one carried)
+        // keeps it unproved; one outside the window does not.
+        assert!(!capture(5000, &fresh, Some(300), Some(300), &plain));
+        assert!(!capture(5000, &fresh, Some(300), Some(window - 1), &plain));
+        assert!(capture(5000, &fresh, Some(300), Some(window), &plain));
+        assert!(capture(5000, &fresh, Some(300), None, &plain));
+        // Poison-capable weapon or ammunition worn now: the whole window of
+        // the XP must be quiet.
+        for worn in [&poisoned, &poisoned_ammo] {
+            assert!(!capture(5000, &fresh, Some(300), None, worn));
+            assert!(!capture(5000, &fresh, Some(window - 1), None, worn));
+            assert!(capture(5000, &fresh, Some(window), None, worn));
+            assert!(!capture(
+                5000,
+                &fresh,
+                Some(window + 100),
+                Some(window - 1),
+                worn
+            ));
+            assert!(capture(
+                5000,
+                &fresh,
+                Some(window + 100),
+                Some(window),
+                worn
+            ));
+        }
+        // A skipped stat row cannot prove that the account never hit.
+        let mut stats = combat_stats(0);
+        stats.retain(|row| row.index != CombatStat::Magic.index() as i32);
+        let missing = capture_with(
+            &tables,
+            &stats,
+            &varps,
+            &[],
+            [false; 15],
+            OwnActivity::observe(&tables, &fresh, None, None),
+        );
+        assert!(!missing.own_damage_clear());
+        assert!(!RiskInput::default().own_damage_clear());
+    }
+
+    /// The poison-capable items come from the selected content: poisoned
+    /// weapons and ammunition, not their plain variants, and nothing else.
+    #[test]
+    fn poison_capable_items_come_from_the_selected_content() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let tables = combat_tables();
+        let id = |alias: &str| tables.selected().item_by_alias(alias).expect(alias).id;
+        let held = |aliases: &[&str]| {
+            let items: Vec<ItemView> = aliases
+                .iter()
+                .enumerate()
+                .map(|(slot, alias)| equipment_item(id(alias), slot as i32))
+                .collect();
+            holds_poison_item(&tables, &items)
+        };
+        assert_eq!(held(&[]), Some(false));
+        assert_eq!(
+            held(&["bronze_dagger", "rune_scimitar", "iron_arrow"]),
+            Some(false)
+        );
+        for alias in [
+            "dragon_dagger_p",
+            "rune_spear_p",
+            "bronze_dart_p",
+            "bronze_javelin_p",
+            "rune_knife_p",
+            "adamant_arrow_p",
+            "poison_bolt",
+        ] {
+            assert_eq!(held(&["bronze_dagger", alias]), Some(true), "{alias}");
+        }
+        // An emptied slot is not an item.
+        let mut empty = equipment_item(id("bronze_dagger_p"), 0);
+        empty.count = 0;
+        assert_eq!(holds_poison_item(&tables, &[empty]), Some(false));
     }
 
     #[test]

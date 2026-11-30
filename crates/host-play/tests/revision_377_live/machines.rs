@@ -374,6 +374,7 @@ impl Script for SurvivalScript {
                         food: true,
                         escape: false,
                     },
+                    dialogue_prefer: Default::default(),
                 };
                 if self.advisory {
                     let Some(id) = self.advisory_id else {

@@ -272,6 +272,9 @@ pub struct StageWindow {
 pub enum QuestGate {
     Complete(FactKey),
     Window(StageWindow),
+    /// A window whose baked completion domain lies wholly inside the window.
+    /// Either a window proof or a fresh completed quest-list row admits it.
+    WindowOrComplete(StageWindow),
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EntityId {

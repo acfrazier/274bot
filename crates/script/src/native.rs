@@ -843,6 +843,7 @@ pub fn with_test_tick<R>(
         actions: &mut actions,
         cx: ActionContext {
             stage_cross: None,
+            stage_progress: None,
             protected_items: None,
             walk_prereq: PrereqOptions::default(),
             condition: None,
@@ -942,6 +943,7 @@ pub struct ActionContext<'a> {
     pub(crate) bank_preferences: api::named_banks::BankPreferences,
     /// Frame-local stage consent. Every route keeps the existing named `cross` path.
     pub(crate) stage_cross: Option<Arc<[Arc<str>]>>,
+    pub(crate) stage_progress: Option<Arc<api::quest_progress::QuestProgress>>,
     pub(crate) condition: Option<api::condition::BotCondition>,
     pub(crate) poison_unknown_pulse: u8,
     pub(crate) cure_poison: crate::survival::CurePoison,
@@ -1222,6 +1224,8 @@ pub struct WalkRequest {
     /// Represented on the request so a protect walk can still be refused
     /// when the owner disallows prayer.
     pub allow: WalkAllow,
+    /// Preferred crossing-dialogue answer fragments for this walk.
+    pub dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WalkRefusal {

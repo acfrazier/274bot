@@ -1780,6 +1780,249 @@ fn resolve_journal_in_walk(
     snapshot
 }
 
+#[derive(Clone, Copy)]
+enum FreshJournalEnding {
+    Cross,
+    ExcludedWindow,
+    OverlappingWindow,
+    UnknownPage,
+    RepeatedUnknown,
+}
+
+fn stale_journal_walk(ending: FreshJournalEnding) {
+    use api::selected::StageWindow;
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let _ = &*CATALOG;
+    let state = state();
+    let from = WorldTile {
+        x: 3176,
+        z: 3482,
+        level: 0,
+    };
+    let to = WorldTile {
+        x: 3176,
+        z: 3479,
+        level: 0,
+    };
+    let gate = QuestGate::WindowOrComplete(StageWindow {
+        quest: FactKey::new("ikov"),
+        signal: FactKey::new("ikov"),
+        values: InclusiveRange {
+            min: Some(if matches!(ending, FreshJournalEnding::ExcludedWindow) {
+                0
+            } else {
+                10
+            }),
+            max: Some(match ending {
+                FreshJournalEnding::ExcludedWindow => 9,
+                FreshJournalEnding::OverlappingWindow => 20,
+                _ => 90,
+            }),
+        },
+    });
+    let mut snapshot = snapshot(from);
+    snapshot.seed_quest_statuses(
+        vec![api::snapshot::QuestStatusView {
+            name: "Temple of Ikov".into(),
+            component_id: 42,
+            colour: 0xffff00,
+        }],
+        true,
+    );
+    let mut ledger = None;
+    let mut walk = with_tick(&snapshot, &mut ledger, 10, |native| {
+        let old = EvidenceStamp {
+            tick: 1,
+            sequence: 1,
+            ..native.cx.evidence()
+        };
+        let facts = api::game_data::for_revision(ClientRevision::R289)
+            .unwrap()
+            .try_quests()
+            .unwrap();
+        let progress = refreshed_progress(
+            &facts,
+            &JournalRead {
+                quest: FactKey::new("ikov"),
+                root: crate::quest_journal::ROOT_289,
+                lines: Arc::from([Arc::from(
+                    "Lucien has asked me to retrieve the Staff of Armadyl",
+                )]),
+                colour: Some(0xffff00),
+                acquired: old,
+                closed: old,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            progress.test_gate(&gate, native.cx.evidence()),
+            Truth::Unknown
+        );
+        let mut request = reach::walk_request(to, 0, None, native.cx.evidence());
+        request.evidence = Some(Arc::new(progress));
+        super::super::walk::PrereqWalk::begin(request, native.actions, &mut native.cx).unwrap()
+    });
+    for tick in [11, 12] {
+        wrapper_terminal(
+            &mut ledger,
+            tick,
+            WalkEnd::NeedsEvidence(Arc::from([gate.clone()])),
+        );
+        assert!(wrapper_poll(&mut walk, &snapshot, &mut ledger, tick, &state).is_pending());
+    }
+    assert!(matches!(
+        last_interaction(&ledger),
+        InteractReq::IfButton { component_id: 42 }
+    ));
+    assert_eq!(
+        ledger
+            .as_ref()
+            .unwrap()
+            .outbox
+            .iter()
+            .filter(|action| {
+                matches!(
+                    &action.effect,
+                    HostEffect::Interaction(InteractReq::IfButton { component_id: 42 })
+                )
+            })
+            .count(),
+        1,
+        "one journal refresh per logical walk"
+    );
+    accept_last(&mut ledger, 12, 0);
+    let page = if matches!(ending, FreshJournalEnding::UnknownPage) {
+        "I can start this quest by speaking to Lucien"
+    } else {
+        "Lucien has asked me to retrieve the Staff of Armadyl"
+    };
+    snapshot.seed_main_modal(
+        crate::quest_journal::ROOT_289,
+        vec![
+            crate::quest_journal::test_widget(
+                crate::quest_journal::TITLE_289,
+                "@dre@Temple of Ikov",
+            ),
+            crate::quest_journal::test_widget(8145, page),
+        ],
+    );
+    assert!(wrapper_poll(&mut walk, &snapshot, &mut ledger, 13, &state).is_pending());
+    assert!(matches!(last_interaction(&ledger), InteractReq::CloseModal));
+    accept_last(&mut ledger, 13, 0);
+    snapshot.seed_main_modal(-1, vec![]);
+    let result = wrapper_poll(&mut walk, &snapshot, &mut ledger, 14, &state);
+    if matches!(
+        ending,
+        FreshJournalEnding::UnknownPage | FreshJournalEnding::OverlappingWindow
+    ) {
+        let Poll::Ready(Ok(receipt)) = result else {
+            panic!("an unknown fresh page must terminate the walk: {result:?}");
+        };
+        assert!(matches!(receipt.end, WalkEnd::NeedsEvidence(_)));
+        assert_eq!(
+            receipt.detail.as_deref(),
+            Some(if matches!(ending, FreshJournalEnding::UnknownPage) {
+                "journal refresh page has no content-proved stage bound"
+            } else {
+                "journal refresh stage bound does not decide the crossing window"
+            })
+        );
+    } else {
+        assert!(result.is_pending());
+        let HostEffect::Walk(request) = &ledger.as_ref().unwrap().outbox.last().unwrap().effect
+        else {
+            panic!("a fresh proved page must replan the original walk");
+        };
+        assert_eq!(request.target, to);
+        assert_eq!(request.required_after.tick, 14);
+        assert_eq!(
+            request
+                .evidence
+                .as_ref()
+                .unwrap()
+                .test_gate(&gate, request.required_after),
+            if matches!(ending, FreshJournalEnding::ExcludedWindow) {
+                Truth::False
+            } else {
+                Truth::True
+            },
+        );
+        if matches!(ending, FreshJournalEnding::RepeatedUnknown) {
+            wrapper_terminal(
+                &mut ledger,
+                15,
+                WalkEnd::NeedsEvidence(Arc::from([gate.clone()])),
+            );
+            assert!(wrapper_poll(&mut walk, &snapshot, &mut ledger, 15, &state).is_pending());
+            wrapper_terminal(
+                &mut ledger,
+                16,
+                WalkEnd::NeedsEvidence(Arc::from([gate.clone()])),
+            );
+            let result = wrapper_poll(&mut walk, &snapshot, &mut ledger, 16, &state);
+            let Poll::Ready(Ok(receipt)) = result else {
+                panic!("a second unknown must not start another journal read: {result:?}");
+            };
+            assert!(matches!(receipt.end, WalkEnd::NeedsEvidence(_)));
+            assert_eq!(
+                receipt.detail.as_deref(),
+                Some("quest evidence remains unknown after the walk's bounded journal refresh")
+            );
+        } else if matches!(ending, FreshJournalEnding::Cross) {
+            snapshot.seed_local_player(local_player(to));
+            arrive_at_goal(&mut ledger, 15, to);
+            assert!(matches!(
+                wrapper_poll(&mut walk, &snapshot, &mut ledger, 15, &state),
+                Poll::Ready(Ok(WalkReceipt {
+                    end: WalkEnd::Arrived,
+                    ..
+                })),
+            ));
+        }
+    }
+    assert!(state.prereq_snapshot().facts().is_empty());
+}
+
+#[test]
+fn stale_walk_journal_refreshes_and_crosses() {
+    stale_journal_walk(FreshJournalEnding::Cross);
+}
+
+#[test]
+fn a_fresh_excluded_journal_window_replans() {
+    stale_journal_walk(FreshJournalEnding::ExcludedWindow);
+}
+
+#[test]
+fn a_fresh_overlapping_journal_window_stays_unknown() {
+    stale_journal_walk(FreshJournalEnding::OverlappingWindow);
+}
+
+#[test]
+fn a_fresh_unproved_journal_ends_unknown_with_its_reason() {
+    stale_journal_walk(FreshJournalEnding::UnknownPage);
+}
+
+#[test]
+fn a_walk_never_refreshes_its_journal_twice() {
+    stale_journal_walk(FreshJournalEnding::RepeatedUnknown);
+}
+
+#[test]
+fn a_journal_refresh_spends_the_existing_reissue_budget() {
+    let mut budget = PrereqBudget::default();
+    assert!(budget.journal_refresh());
+    assert_eq!(budget.re_issues, 1);
+    assert!(!budget.journal_refresh());
+    let mut budget = PrereqBudget {
+        re_issues: PrereqBudget::MAX_RE_ISSUES,
+        ..Default::default()
+    };
+    assert!(!budget.journal_refresh());
+    assert_eq!(budget.re_issues, PrereqBudget::MAX_RE_ISSUES);
+}
 #[test]
 fn reissued_walks_keep_the_original_effective_prerequisite_grants() {
     if !api::test_support::game_data_available() {

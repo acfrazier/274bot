@@ -4111,6 +4111,7 @@ impl Combat {
         approach: bool,
     ) -> Result<(), ActionError> {
         let id = cx.walk(WalkRequest {
+            dialogue_prefer: None,
             target: tile,
             candidate_goals: None,
             loc_id: None,

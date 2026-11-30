@@ -458,6 +458,7 @@ fn with_tick_output_reach_selected<R>(
         actions: &mut actions,
         cx: crate::native::ActionContext {
             stage_cross: None,
+            stage_progress: None,
             protected_items: None,
             bank_preferences: Default::default(),
             walk_prereq: Default::default(),
@@ -653,6 +654,7 @@ fn with_tick_retained_reach_output<R>(
         actions: &mut actions,
         cx: crate::native::ActionContext {
             stage_cross: None,
+            stage_progress: None,
             walk_prereq: Default::default(),
             protected_items: None,
             bank_preferences: Default::default(),
@@ -8059,6 +8061,7 @@ fn walk_protection_warning_is_status_not_a_terminal_or_rewalk() {
         options: crate::native::WalkOptions::default(),
         cross: Arc::<[Arc<str>]>::from(Vec::new()),
         protect: true,
+        dialogue_prefer: None,
     };
     let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
         with_step(tick, |cx| plan.begin(cx).unwrap())
@@ -8412,6 +8415,27 @@ fn path_walk_radius_omitted_is_one_and_explicit_zero_is_the_exact_tile() {
     assert_eq!(radius(Some(3)), 3);
 }
 
+#[test]
+fn path_walk_dialogue_prefer_accepts_only_preference_fragments() {
+    let parse = |dialogue: serde_json::Value| {
+        let args = serde_json::json!({
+            "tile": [3224, 3200, 0],
+            "source": "crossing dialogue preference test",
+            "dialogue": dialogue,
+        });
+        super::parse_walk_plan(test_args::<WalkArgs>(args))
+    };
+    let plan = parse(serde_json::json!({"prefer": ["Saradomin"]})).unwrap();
+    assert_eq!(
+        plan.dialogue_prefer
+            .as_deref()
+            .map(|fragments| fragments.iter().map(AsRef::as_ref).collect::<Vec<_>>()),
+        Some(vec!["Saradomin"]),
+    );
+    assert!(parse(serde_json::json!({"prefer": [" "]})).is_err());
+    assert!(parse(serde_json::json!({"choose": 1})).is_err());
+    assert!(parse(serde_json::json!({"strict": true})).is_err());
+}
 #[test]
 fn path_walk_crossing_and_protection_are_independent() {
     if !api::test_support::game_data_available() {

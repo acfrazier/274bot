@@ -252,10 +252,18 @@ fn derive_transports_with_audit(
         &ids,
         &positions,
         loc_defs,
+        collision,
         &mut graph,
         &mut skipped,
     );
-    trapdoor_edges(content_root, &ids, &positions, &mut graph, &mut skipped);
+    trapdoor_edges(
+        content_root,
+        &ids,
+        &positions,
+        collision,
+        &mut graph,
+        &mut skipped,
+    );
     shortcut_edges(
         content_root,
         &ids,
@@ -357,6 +365,7 @@ fn derive_transports_with_audit(
         &ids,
         &positions,
         loc_defs,
+        collision,
         &mut graph,
         &mut skipped,
     );
@@ -366,6 +375,7 @@ fn derive_transports_with_audit(
             &ids,
             &positions,
             loc_defs,
+            collision,
             &mut graph,
             &mut skipped,
         );
@@ -470,6 +480,7 @@ const SKIP_HANDOFF: &str = "destination handed to another script";
 const SKIP_RANDOM: &str = "destination is randomised";
 const SKIP_UNPARSED: &str = "destination expression not understood";
 const SKIP_DEST_OUTSIDE: &str = "destination outside the grid box";
+const SKIP_SCATTER_NO_TILE: &str = "scattered landing has no walkable tile in its ring";
 const SKIP_UNPRICED: &str = "no measured tick cost for this loc name";
 const SKIP_NO_DOOR_CONFIGS: &str = "no door configs parsed under scripts/doors/configs";
 const SKIP_TELEPORT_BAD_DEST: &str = "teleport destination does not parse";

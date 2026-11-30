@@ -96,14 +96,47 @@ fn catalogue_charge_reserves_cold_initializer_for_all_supported_revisions() {
 }
 
 #[test]
+fn r274_source_bounds_match_local_game_data_when_available() {
+    assert_game_data_source_bounds(
+        274,
+        api::test_support::local_asset_path(
+            "",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../api/data/game-data/274.json"
+            ),
+            "revision-274 game data for map catalogue tests",
+        ),
+    );
+}
+
+#[test]
+fn r289_source_bounds_match_local_game_data_when_available() {
+    assert_game_data_source_bounds(
+        289,
+        api::test_support::local_asset_path(
+            "",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../api/data/game-data/289.json"
+            ),
+            "revision-289 game data for map catalogue tests",
+        ),
+    );
+}
+
+#[test]
 fn r377_source_bounds_match_local_game_data_when_available() {
-    let Some(path) = local_game_data_377() else {
+    assert_game_data_source_bounds(377, local_game_data_377());
+}
+
+fn assert_game_data_source_bounds(revision: u16, path: Option<PathBuf>) {
+    let Some(path) = path else {
         return;
     };
     let raw = std::fs::read(&path)
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
-    let document: serde_json::Value =
-        serde_json::from_slice(&raw).expect("revision-377 game data JSON");
+    let document: serde_json::Value = serde_json::from_slice(&raw).expect("game data JSON");
     let mut json_objects = 0;
     let mut array_items = 0;
     let mut string_bytes = 0;
@@ -140,7 +173,7 @@ fn r377_source_bounds_match_local_game_data_when_available() {
         &mut array_items,
         &mut string_bytes,
     );
-    let source = game_data_source_bounds(377).expect("revision-377 bounds");
+    let source = game_data_source_bounds(revision).expect("supported source bounds");
     assert_eq!(source.json_bytes, raw.len());
     assert_eq!(source.json_objects, json_objects);
     assert_eq!(source.array_items, array_items);

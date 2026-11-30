@@ -865,6 +865,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         }
     }
 

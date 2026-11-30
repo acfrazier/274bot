@@ -1156,8 +1156,7 @@ fn small_first_goal_diagnosis_keeps_record_allocations_proportional_to_visited_t
             &collision,
             &graph,
             tile(0, 0, 0),
-            &[tile(5, 5, 0)],
-            &[],
+            (&[tile(5, 5, 0)], &[]),
             FindOptions::default(),
             &state,
             &[],
@@ -2206,8 +2205,7 @@ fn first_goal_diagnosis_names_the_chosen_goals_missing_facts() {
             wc,
             graph,
             from,
-            targets,
-            fallback,
+            (targets, fallback),
             opts,
             &state,
             &[],
@@ -5722,6 +5720,7 @@ fn refusal_attribution_reports_the_selected_witness_and_multi_goal_frontiers() {
     else {
         panic!("single-target blocker diagnosis returned the wrong result shape")
     };
+    let cooperative_single = proven_keys(cooperative_single);
     assert_eq!(
         cooperative_single.as_deref(),
         single_target.as_deref(),
@@ -5732,6 +5731,7 @@ fn refusal_attribution_reports_the_selected_witness_and_multi_goal_frontiers() {
     else {
         panic!("first-goal blocker diagnosis returned the wrong result shape")
     };
+    let cooperative_first_goal = proven_keys(cooperative_first_goal);
     assert_eq!(
         cooperative_first_goal.as_deref(),
         Some(first_goal.as_slice()),
@@ -5747,9 +5747,235 @@ fn refusal_attribution_reports_the_selected_witness_and_multi_goal_frontiers() {
     else {
         panic!("reachable first-goal diagnosis returned the wrong result shape")
     };
+    let reachable = proven_keys(reachable);
     assert!(
         reachable.is_none(),
         "the frontier itself rejects a reachable strict goal without a preliminary strict search"
+    );
+}
+
+/// A 120 × 5 room cut by a wall at x = 100. The wall's only gap, at z = 2,
+/// lies inside one danger zone, or is closed when `gap` is false. A zone
+/// elsewhere in the room borders the reachable half either way.
+fn first_goal_zone_wall(gap: bool) -> (Arc<crate::world::NavWorld>, WorldTile, [WorldTile; 3]) {
+    let wall: Vec<_> = (0..5)
+        .filter(|&z| !(gap && z == 2))
+        .map(|z| (100, z, CollisionFlag::WALK_SCENERY as u32))
+        .collect();
+    let collision = bake(120, 5, &wall);
+    let mut graph = TransportGraph::default();
+    install_zones(
+        &collision,
+        &mut graph,
+        vec![rect_zone(99, 101, 2, 2), rect_zone(10, 10, 0, 4)],
+    );
+    let world = Arc::new(crate::world::NavWorld::from_parts(
+        collision,
+        graph,
+        Vec::new(),
+    ));
+    (
+        world,
+        tile(90, 2, 0),
+        [tile(110, 1, 0), tile(110, 2, 0), tile(110, 3, 0)],
+    )
+}
+
+/// A cause that must be proven, as a plain key list.
+fn proven_keys(cause: Option<crate::router::ZoneCause>) -> Option<Vec<ZoneKey>> {
+    match cause {
+        Some(crate::router::ZoneCause::Proven(keys)) => Some(keys.into_vec()),
+        Some(crate::router::ZoneCause::Witness(keys)) => {
+            panic!("a witness is not a proven cause: {keys:?}")
+        }
+        None => None,
+    }
+}
+
+/// Run the cooperative first-goal blocker diagnosis with `max_settles` of
+/// allowance, as the host does after a strict walk fails.
+fn first_goal_blockers_within(
+    world: &Arc<crate::world::NavWorld>,
+    from: WorldTile,
+    goals: &[WorldTile],
+    max_settles: usize,
+) -> Option<crate::router::ZoneCause> {
+    let lease = crate::producer::lease(world).expect("synthetic diagnosis lease");
+    let zone_count = world.graph.zones.as_ref().unwrap().zones().len();
+    let opts = FindOptions::default();
+    let zone_filter = ZoneFilterOwned::new(zone_count, None, &[from], opts.zones)
+        .expect("synthetic blocking filter");
+    let crate::router::SearchOutcome::BlockingZones(cause) = advance_real_route_cursor(
+        crate::router::SearchRequest::BlockingZones {
+            from,
+            targets: goals.to_vec().into_boxed_slice(),
+            diagnosis: crate::router::BlockerDiagnosis::FirstGoal,
+            options: opts,
+            avoid: Vec::new().into_boxed_slice(),
+            max_settles,
+            zone_filter,
+        },
+        &lease,
+        &WorldState::empty(),
+    ) else {
+        panic!("first-goal blocker diagnosis returned the wrong result shape")
+    };
+    cause
+}
+
+#[test]
+fn first_goal_flood_without_allowance_hints_the_zones_on_the_route_that_ignores_them() {
+    use crate::router::ZoneCause;
+    let (world, from, goals) = first_goal_zone_wall(true);
+    // With room to finish, the flood proves the zones that border the
+    // reachable half: the gap zone and the unrelated zone in the room.
+    assert_eq!(
+        first_goal_blockers_within(&world, from, &goals, crate::router::NODE_BUDGET),
+        Some(ZoneCause::Proven(
+            vec![ZoneKey::Zone(0), ZoneKey::Zone(1)].into_boxed_slice()
+        )),
+    );
+    // Too little allowance for the whole room still leaves enough for the
+    // route that ignores the zones. It crosses only the gap zone, and the cut
+    // flood proved nothing: that is a hint, never a proven cause.
+    let mut hinted = false;
+    for max_settles in (50..=700).step_by(25) {
+        match first_goal_blockers_within(&world, from, &goals, max_settles) {
+            None => {}
+            Some(ZoneCause::Proven(keys)) => assert_eq!(
+                &*keys,
+                [ZoneKey::Zone(0), ZoneKey::Zone(1)],
+                "a finished flood proves both zones ({max_settles})"
+            ),
+            Some(ZoneCause::Witness(keys)) => {
+                assert_eq!(&*keys, [ZoneKey::Zone(0)], "at {max_settles}");
+                hinted = true;
+            }
+        }
+    }
+    assert!(
+        hinted,
+        "some allowance finishes the route but not the flood"
+    );
+}
+
+#[test]
+fn first_goal_flood_without_allowance_names_no_zone_for_a_walled_off_goal() {
+    let (world, from, goals) = first_goal_zone_wall(false);
+    for max_settles in [100, 300, 600, crate::router::NODE_BUDGET] {
+        assert_eq!(
+            first_goal_blockers_within(&world, from, &goals, max_settles),
+            None,
+            "a goal no route reaches, even without zones, has no zone cause ({max_settles})"
+        );
+    }
+}
+
+/// A 120 × 60 room cut by a wall at x = 100 with two gaps. The gap at z = 2
+/// lies inside a danger zone; the gap at z = 58 is safe but far away. The
+/// origin sits next to the zone gap, so the shortcut is cheap and the safe
+/// detour needs most of the room.
+fn zone_shortcut_with_far_safe_detour() -> (Arc<crate::world::NavWorld>, WorldTile, WorldTile) {
+    let wall: Vec<_> = (0..60)
+        .filter(|&z| z != 2 && z != 58)
+        .map(|z| (100, z, CollisionFlag::WALK_SCENERY as u32))
+        .collect();
+    let collision = bake(120, 60, &wall);
+    let mut graph = TransportGraph::default();
+    install_zones(&collision, &mut graph, vec![rect_zone(99, 101, 2, 2)]);
+    let world = Arc::new(crate::world::NavWorld::from_parts(
+        collision,
+        graph,
+        Vec::new(),
+    ));
+    (world, tile(97, 2, 0), tile(103, 2, 0))
+}
+
+#[test]
+fn first_goal_hint_never_claims_a_zone_blocks_a_goal_a_safe_detour_reaches() {
+    use crate::router::ZoneCause;
+    let (world, from, goal) = zone_shortcut_with_far_safe_detour();
+    // The strict flood needs thousands of settles to walk round the wall.
+    // Under every allowance that cuts it, the short zone route is a hint.
+    let mut hinted = false;
+    for max_settles in [300, 600, 1_200] {
+        match first_goal_blockers_within(&world, from, &[goal], max_settles) {
+            Some(ZoneCause::Witness(keys)) => {
+                assert_eq!(&*keys, [ZoneKey::Zone(0)], "at {max_settles}");
+                hinted = true;
+            }
+            other => panic!("a cut flood proves no cause: {other:?} at {max_settles}"),
+        }
+    }
+    assert!(hinted);
+    // With room to finish, the flood reaches the goal strictly: no zone is
+    // the cause.
+    assert_eq!(
+        first_goal_blockers_within(&world, from, &[goal], crate::router::NODE_BUDGET),
+        None,
+    );
+}
+
+#[test]
+fn empty_first_goal_request_returns_at_once_without_expanding_nodes() {
+    let (world, from, _) = zone_shortcut_with_far_safe_detour();
+    let lease = crate::producer::lease(&world).expect("synthetic diagnosis lease");
+    let zone_count = world.graph.zones.as_ref().unwrap().zones().len();
+    let opts = FindOptions::default();
+    let zone_filter = ZoneFilterOwned::new(zone_count, None, &[from], opts.zones)
+        .expect("synthetic blocking filter");
+    let completion = advance_real_route_completion(
+        crate::router::SearchRequest::BlockingZones {
+            from,
+            targets: Box::new([]),
+            diagnosis: crate::router::BlockerDiagnosis::FirstGoal,
+            options: opts,
+            avoid: Vec::new().into_boxed_slice(),
+            max_settles: crate::router::NODE_BUDGET,
+            zone_filter,
+        },
+        &lease,
+        &WorldState::empty(),
+    );
+    assert_eq!(completion.forward_settled(), 0);
+    let crate::router::SearchOutcome::BlockingZones(cause) = completion.into_parts().0 else {
+        panic!("first-goal blocker diagnosis returned the wrong result shape")
+    };
+    assert_eq!(cause, None);
+}
+
+#[test]
+fn first_goal_witness_does_not_spend_the_allowance_on_an_unreachable_first_goal() {
+    use crate::router::ZoneCause;
+    let (world, from, reachable) = {
+        // The same room, with the far safe gap closed: the zone gap is the
+        // only way across.
+        let wall: Vec<_> = (0..60)
+            .filter(|&z| z != 2)
+            .map(|z| (100, z, CollisionFlag::WALK_SCENERY as u32))
+            .chain([(40, 30, CollisionFlag::WALK_SCENERY as u32)])
+            .collect();
+        let collision = bake(120, 60, &wall);
+        let mut graph = TransportGraph::default();
+        install_zones(&collision, &mut graph, vec![rect_zone(99, 101, 2, 2)]);
+        let world = Arc::new(crate::world::NavWorld::from_parts(
+            collision,
+            graph,
+            Vec::new(),
+        ));
+        (world, tile(97, 2, 0), tile(103, 2, 0))
+    };
+    // The first goal is a blocked tile in the origin's half: no route reaches
+    // it, and failing to reach it floods the whole half (about 5,400 tiles).
+    let unreachable = tile(40, 30, 0);
+    // The allowance is far below that flood, but covers the short route to the
+    // second goal. A first-goal-only witness search would end with nothing.
+    let cause = first_goal_blockers_within(&world, from, &[unreachable, reachable], 600);
+    assert_eq!(
+        cause,
+        Some(ZoneCause::Witness(
+            vec![ZoneKey::Zone(0)].into_boxed_slice()
+        )),
     );
 }
 
@@ -6061,7 +6287,7 @@ impl api::quest_progress::EvidenceProvider for ZonesQuestProfile {
         }
         let key = match gate {
             QuestGate::Complete(key) => key,
-            QuestGate::Window(window) => &window.quest,
+            QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => &window.quest,
         };
         let row = self
             .facts
@@ -6070,6 +6296,7 @@ impl api::quest_progress::EvidenceProvider for ZonesQuestProfile {
             .find(|row| row.id == key.0.as_ref())?;
         let complete = self.complete.contains(&row.display);
         let truth = match gate {
+            QuestGate::WindowOrComplete(_) if complete => api::selected::Truth::True,
             QuestGate::Complete(_) => {
                 if complete {
                     api::selected::Truth::True
@@ -6077,11 +6304,13 @@ impl api::quest_progress::EvidenceProvider for ZonesQuestProfile {
                     api::selected::Truth::False
                 }
             }
-            QuestGate::Window(window) if window.signal.0.as_ref() == row.varp => {
+            QuestGate::Window(window) | QuestGate::WindowOrComplete(window)
+                if window.signal.0.as_ref() == row.varp =>
+            {
                 let stage = if complete { row.complete } else { 0 };
                 window.values.test(&gate_range(Some(stage), Some(stage)))
             }
-            QuestGate::Window(_) => api::selected::Truth::Unknown,
+            QuestGate::Window(_) | QuestGate::WindowOrComplete(_) => api::selected::Truth::Unknown,
         };
         Some(api::prereq_knowledge::Observation {
             truth,
@@ -7721,8 +7950,7 @@ fn real_289_cooperative_request_shapes_match_legacy_serialization() {
         &world.collision,
         &world.graph,
         item_from,
-        &item_targets,
-        &[],
+        (&item_targets, &[]),
         item_options,
         &item_state,
         &[],
@@ -7996,6 +8224,7 @@ fn real_289_cooperative_request_shapes_match_legacy_serialization() {
     let crate::router::SearchOutcome::BlockingZones(new_blockers) = new_blockers else {
         panic!("blocking-zone cursor returned the wrong result shape")
     };
+    let new_blockers = proven_keys(new_blockers);
     assert!(
         old_blockers.as_ref().is_some_and(|keys| !keys.is_empty()),
         "real white-wolf-mountain content must provide a blocker witness"

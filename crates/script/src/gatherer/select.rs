@@ -487,6 +487,7 @@ impl SelectedTarget {
         Ok(needs_walk.then(|| {
             let restricted = safe_goals.is_some();
             crate::native::WalkRequest {
+                dialogue_prefer: None,
                 target: self.plan.tile,
                 candidate_goals: safe_goals.or_else(|| self.observation_goals.clone()),
                 loc_id: if restricted { None } else { loc_id },

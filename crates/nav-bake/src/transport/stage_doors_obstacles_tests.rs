@@ -11,7 +11,8 @@ use std::sync::Arc;
 // quest_upass/scripts/upass_obstacles.rs2:3-31;
 // area_ardougne_west/scripts/doors.rs2:15-16,24-54;
 // quest_itwatchtower/scripts/quest_itwatchtower.rs2:1-8,261-266;
-// quest_ball/scripts/quest_ball.rs2:33-58.
+// quest_ball/scripts/quest_ball.rs2:33-58;
+// skill_agility/scripts/shortcuts.rs2:49-99.
 const HANDLERS: &str = include_str!("obstacle_handlers.rs2");
 
 fn obstacle_fixture(script: &str) -> Fixture {
@@ -26,7 +27,7 @@ fn obstacle_fixture(script: &str) -> Fixture {
         "scripts/appearance.rs2",
         include_str!("engine_obstacle_procs.rs2"),
     );
-    fx.write("pack/loc.pack", "3730=death_fullstyle\n3748=troll_climbingrocks\n3790=troll_climbingrocks_top\n3791=troll_climbingrocks_bottom\n2048=ardougnewalldoor_left\n2049=ardougnewalldoor_right\n2299=loc_2299\n2796=watchladderup\n2865=shockgatel\n2866=shockgater\n1562=loc_1562\n1563=loc_1563\n83=inviswall\n");
+    fx.write("pack/loc.pack", "3730=death_fullstyle\n3748=troll_climbingrocks\n3790=troll_climbingrocks_top\n3791=troll_climbingrocks_bottom\n2048=ardougnewalldoor_left\n2049=ardougnewalldoor_right\n2299=loc_2299\n2796=watchladderup\n2865=shockgatel\n2866=shockgater\n1562=loc_1562\n1563=loc_1563\n83=inviswall\n2332=zq_logbalance\n");
     fx.write(
         "pack/obj.pack",
         "3105=death_climbingboots\n1059=leather_gloves\n",
@@ -40,7 +41,7 @@ fn obstacle_fixture(script: &str) -> Fixture {
         "scripts/obstacles.varp",
         "[troll_quest]\nscope=perm\n[itwatchtower]\nscope=perm\n[biohazard]\nscope=perm\n",
     );
-    fx.write("scripts/obstacles.loc", "[death_fullstyle]\nop1=Climb-over\n[troll_climbingrocks]\nop1=Climb\n[troll_climbingrocks_top]\nop1=Climb\n[troll_climbingrocks_bottom]\nop1=Climb\n[ardougnewalldoor_left]\nop1=Open\n[ardougnewalldoor_right]\nop1=Open\n[loc_2299]\nop1=Climb-up\n[watchladderup]\nop1=Climb-up\n[shockgatel]\nop1=Open\ncategory=ball_irongate\nparam=next_loc_stage,loc_1562\n[shockgater]\nop1=Open\ncategory=ball_irongate\nparam=next_loc_stage,loc_1563\n");
+    fx.write("scripts/obstacles.loc", "[death_fullstyle]\nop1=Climb-over\n[troll_climbingrocks]\nop1=Climb\n[troll_climbingrocks_top]\nop1=Climb\n[troll_climbingrocks_bottom]\nop1=Climb\n[ardougnewalldoor_left]\nop1=Open\n[ardougnewalldoor_right]\nop1=Open\n[loc_2299]\nop1=Climb-up\n[watchladderup]\nop1=Climb-up\n[shockgatel]\nop1=Open\ncategory=ball_irongate\nparam=next_loc_stage,loc_1562\n[shockgater]\nop1=Open\ncategory=ball_irongate\nparam=next_loc_stage,loc_1563\n[zq_logbalance]\nop1=Cross\n");
     fx.write("scripts/general/scripts/quests.rs2", &format!("{JOURNAL_GREEN_SOURCE}~send_quest_progress_colour(questlist:troll, %troll_quest, ^troll_complete);\n~send_quest_progress_colour(questlist:itwatchtower, %itwatchtower, ^itwatchtower_complete);\n~send_quest_progress_colour(questlist:biohazard, %biohazard, ^biohazard_complete);\n"));
     fx.write("scripts/player/interfaces/questlist.if", "[troll]\ntext=Troll Stronghold\n[itwatchtower]\ntext=Watch Tower\n[biohazard]\ntext=Biohazard\n");
     for (name, locs) in [
@@ -51,12 +52,18 @@ fn obstacle_fixture(script: &str) -> Fixture {
         ("m39_48", "0 52 47: 2299 4 3\n1 53 39: 2796 10\n"),
         ("m45_73", ""),
         ("m45_154", "0 22 17: 2866 0 2\n0 22 18: 2865 0 2\n"),
+        ("m45_47", "1 27 41: 2332 22 1\n1 29 41: 2332 22 1\n"),
     ] {
         let mut map = String::from("==== MAP ====\n");
         for level in 0..3 {
             for x in 0..64 {
                 for z in 0..64 {
-                    map.push_str(&format!("{level} {x} {z}: h1 u50\n"));
+                    let tile = match (name, level, x, z) {
+                        ("m45_47", 0, 27..=29, 41) => "h1 o6 f1 u50",
+                        ("m45_47", 1, 27..=29, 41) => "h1 f2 u50",
+                        _ => "h1 u50",
+                    };
+                    map.push_str(&format!("{level} {x} {z}: {tile}\n"));
                 }
             }
         }
@@ -86,6 +93,7 @@ fn obstacle_graph_with_facts(
         (2796, 1, 1),
         (2865, 1, 1),
         (2866, 1, 1),
+        (2332, 1, 1),
     ]);
     let collision = bake_collision(fx, &defs, &HashSet::new());
     let quests = QuestSource { facts };
@@ -192,6 +200,28 @@ fn obstacle_stile_has_exact_ungated_final_landings() {
             edge.skill_req.is_empty() && edge.varp_req.is_empty() && edge.quest_gates.is_none()
         );
         assert_eq!(edge.ticks, 5);
+    }
+}
+
+#[test]
+fn obstacle_tai_bwo_wannai_log_crosses_the_river_both_ways_without_gates() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    // shortcuts.rs2:49-99: success teleports two tiles across the log from
+    // either bank; the random failure branch is skipped by the source proof.
+    let graph = obstacle_graph(&obstacle_fixture(HANDLERS));
+    for (loc_x, from, to) in [
+        (2907, tile(2906, 3049), tile(2910, 3049)),
+        (2909, tile(2910, 3049), tile(2906, 3049)),
+    ] {
+        let edge = crossing(&graph, 2332, from, to);
+        assert_eq!(edge.at.x, loc_x);
+        assert_eq!(edge.kind, TransportKind::AgilityShortcut);
+        assert!(WorldState::empty().allows(edge));
+        assert!(
+            edge.skill_req.is_empty() && edge.varp_req.is_empty() && edge.quest_gates.is_none()
+        );
     }
 }
 

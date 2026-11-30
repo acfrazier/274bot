@@ -118,7 +118,7 @@ impl SessionMemory {
 
     /// Current-run facts answer authoritatively; facts from another run remain hints.
     pub fn observe(&self, gate: &QuestGate, floor: EvidenceStamp) -> Option<Observation> {
-        let QuestGate::Window(window) = gate else {
+        let (QuestGate::Window(window) | QuestGate::WindowOrComplete(window)) = gate else {
             return None;
         };
         let fact = self
@@ -345,6 +345,19 @@ mod tests {
         );
         assert_eq!(
             memory.observe(&gate(0, None), stamp(5, 1)).unwrap().truth,
+            Truth::True
+        );
+    }
+    #[test]
+    fn session_memory_accepts_a_window_or_complete_gate_from_fresh_page_evidence() {
+        let mut memory = SessionMemory::default();
+        assert!(memory.record(fact((5, 5), (5, 110), stamp(6, 1), false)));
+        let QuestGate::Window(window) = gate(1, Some(10)) else {
+            unreachable!();
+        };
+        let gate = QuestGate::WindowOrComplete(window);
+        assert_eq!(
+            memory.observe(&gate, stamp(6, 1)).unwrap().truth,
             Truth::True
         );
     }

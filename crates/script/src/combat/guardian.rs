@@ -301,6 +301,7 @@ fn escape_request(
     let goals = WalkGoals::new(goals).map_err(|_| FightReason::UnknownFacts)?;
     let target = goals.as_slice()[0];
     Ok(WalkRequest {
+        dialogue_prefer: None,
         target,
         candidate_goals: Some(goals),
         loc_id: None,

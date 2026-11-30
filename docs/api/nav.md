@@ -126,7 +126,7 @@ change.
 
 The pack serializes the whole-world `WorldCollision` (four planes, packed
 9-bit walk per tile: `u8` face + `SQ_BLOCKED`, row-major z-then-x) plus
-the derived `TransportGraph`. Magic `b"274V"`, version byte **19**. Each
+the derived `TransportGraph`. Magic `b"274V"`, version byte **20**. Each
 edge's reusable `item_req` remains a held-item gate; v15 added count-prefixed
 `(id, count)` `consumed_req` and `item_returns` vectors after it. Version 16
 added a count-prefixed `worn_all_req` ID vector after the existing any-of
@@ -354,6 +354,36 @@ jewellery teleports also carry a content-derived wilderness cap; `find`
 will not take them from a tile whose packed `wilderness_level` exceeds
 that cap. `find` also fail-closes on live `WorldState`.
 
+### Content-proved crossings and dialogue
+
+The producer retains directed Tree Gnome gate and Grand Tree door crossings,
+Troll Stronghold stairs, exit and arena doors, Trollheim rocks, the Tai Bwo
+Wannai log balance, and the one-way Underground Pass portcullis lever.
+Quest windows remain directional: Grand Tree stage 80 bars leaving and stage
+90 bars entering. The lever's ungated forced path must cross a real collision
+barrier; a condition that moves the player is never discarded as presentation.
+Safe searched gate paths retain their modal and tool-selector proofs.
+Biohazard gate alternatives preserve direct routes when chemicals are held.
+
+A direct climb may use a content-proved `map_findsquare` landing ring of at
+most two tiles. The baked walkable landing is nearest the centre; a far
+absolute ladder or stair accepts scattered arrival within four tiles.
+This includes the three Ape Atoll cavern ropes, not the monkey-only gate.
+
+Generated `api::crossing_dialogue` rows describe loc operations, conditions,
+pages, accepted answers and writes, and whether the same click crosses.
+`TravelOptions::crossing_dialogues` shares those rows with the follower.
+Every accepted callee path must move; opaque writes invalidate earlier facts.
+Unsupported conditions and unproved paths are refused, not guessed.
+`WalkRequest::dialogue_prefer` reaches `TravelOptions::crossing_dialogue_prefer`.
+One accepted answer needs no preference. Several require a matching preference
+fragment or end as `AmbiguousCrossingDialogue`, with answer and write details.
+A completed next-click dialogue rearms the loc operation once; no loc-specific
+dialogue executor is used.
+
+When a swung door leaf blocks departure, the follower closes that exact leaf
+once. Failure retains `DoorLeafCloseDidNotClear` and its detail through expiry.
+
 ### Content exclusions at entrances
 
 Some content gates an entrance on travelling light: every id in
@@ -563,10 +593,11 @@ builds do not automatically rebake.
 ### Quest-stage gates (`nav_planner::quest_gates`)
 
 An edge that a quest stage opens carries `quest_gates: Option<QuestGates>`:
-typed quest gates for a completed quest or a closed `StageWindow` over a
-progress signal (`[n,n]` for one stage, `[None,n]` for "up to n"). The pack
-does not bind gates to a source-family digest. Only resolved progress evidence
-decides a gate. The caller attaches an immutable `EvidenceProvider` snapshot
+typed quest gates for a completed quest, a closed `StageWindow` over a
+progress signal (`[n,n]` for one stage, `[None,n]` for "up to n"), or
+`WindowOrComplete` (either that window or proved completion). The pack
+uses quest-gate tags 0, 1 and 2 respectively, without a source-family digest.
+Only resolved progress evidence decides a gate. The caller attaches an immutable `EvidenceProvider` snapshot
 and its causal freshness floor to `WorldState`. An opaque snapshot varp or an
 unqualified green row is not stage evidence.
 
@@ -697,10 +728,14 @@ keeping the expired request stamp in every ordinary walk.
 The same catalog can declare a journal evidence source instead of a world
 interaction. The runner reads that page through the native journal owner:
 one quest-row click, a fresh title-checked page, one close, and an observed
-close. All configured exact text rules must match within that page. No match
-or multiple matches leave the gate closed. A failed journal read also leaves
-the gate closed and blocks the walk. The session remembers only the proved
-signal range and its verified preservation range.
+close. Journal rules require every exact `all` line and exclude every `none`
+line. No match or multiple matches leave the gate closed. A failed journal
+read also blocks the walk. The session remembers only the proved signal range
+and its verified preservation range. Content-derived Grand Tree and Biohazard
+rules can establish or disprove route windows, including `WindowOrComplete`.
+After either outcome, the walk replans against the refreshed page's evidence
+stamp. If the plan requests the same journal again, its refusal ends the walk
+instead of repeating a read that cannot establish the gate.
 
 Bank selection uses the same owner after a strict `NoPath`, with a narrower
 diagnostic policy. `GateRelaxation::UnknownOnly` keeps proven-false gates closed.
@@ -982,10 +1017,13 @@ only the active zones blocking transitions on that best all-zone-exempt route,
 using the original transition rules: one-way escape from active origin zones
 (re-entry is reported) and entry into the selected goal's active zones without
 allowing transit out of them. A sufficient witness on the best route is reported
-rather than every blocked alternative. Multi-goal
-`find_first_blocking_zones` retains reachable-frontier attribution per
-goal-zone partition. Neither diagnosis claims a minimal cut; incomplete or
-budget-limited searches return no diagnosis.
+rather than every blocked alternative. Multi-goal diagnosis searches every
+goal under a bounded shared allowance, reserving the zone-check share.
+A completed witness can name a blocking zone; a witness from a cut search is
+only a hint, not a proved cause. Reports identify checks that did not finish.
+Both quest-gate searches must finish before that cause is marked checked.
+Retained-byte accounting includes the continuation's witness hint, and an
+empty first-goal request returns immediately.
 Script bank-fetch refusal hints probe at most eight candidate goals, each
 through the existing bounded router searches, rather than running a separate
 bank/zone diagnosis for every Area tile. This optional hint budget does not
@@ -1059,17 +1097,35 @@ magic attack and refuse it while the player was in combat within 8 ticks and
 `%aggressive_npc` is another NPC. They do nothing on a multiway map cell
 (`maps/multiway.csv`, in the pack's multiway section) or for an NPC with
 `npc_forcemulti`. The timeline counts this when the pack carries a multiway
-table. Rows of one NPC kind (same maximum hit, hit chance and attack interval,
-interval of at most 8 ticks) whose intervals overlap become one cluster that
-attacks once per interval over the union of its intervals, if every route tile
-it can hit the player on, widened by the NPC's reach, lies on a cell outside the
-table. A cluster of an NPC that records combat variables only on a hit
-(`combat_vars_on_hit`, the Mort'ton shades) rolls its damage on every one of
-those slots, because a second NPC may attack after misses and hits stay at
-least one interval apart. Admission takes the smaller of this bound and the
-all-summed bound; both are upper bounds. A pack without a multiway table, a
-multiway cell near the route, a `forcemulti` NPC, a bespoke attack and a ninth
-overlapping kind keep their own schedules.
+table. Overlapping shared-attacker intervals of at most 8 ticks form one
+cluster, across NPC kinds, only where every relevant tile widened by reach
+is outside the multiway table. The cluster uses the smallest interval and
+strongest maximum hit and hit chance. V20 acquisition and attack exposure
+remain separate: `threat_contains` and `attack_first` still govern damage.
+For on-hit combat-variable writers such as shades, every slot rolls damage.
+An NPC death can clear the player's combat tick. A cluster of `k` NPCs adds
+up to `k - 1` immediate attacks for recoil deaths, plus one for each retained
+live attacker that queued damage or poison could kill.
+
+The cluster bound is used only when `RiskInput::own_damage_clear` is proved:
+the unique observed Dwarf Cannon quest row is not complete (no placed cannon),
+the five damaging-combat XP rows are zero or have stayed quiet for 10 ticks
+(no queued own hit), and no own poison can still run. Content-derived
+`poison_items` identifies poison-capable weapons and ammunition by parameter,
+not name. Its worst timer window is 910 ticks (30 pulses of at most severity
+30, plus the 10-tick damage queue). `BotCondition::poison_armed_at` records
+an XP change with a poison-capable item worn since the previous change, or
+one worn or carried at the first complete session frame. An unreadable worn
+set counts as worn. An XP change after an incomplete frame or across a
+multi-tick observation gap also arms that clock, because intervening equipment
+is unknown. A currently worn poison item additionally requires 910 quiet XP
+ticks. Missing facts prove none of these conditions.
+
+Admission uses the smaller of the cluster and all-summed bounds only with that
+precondition; otherwise it sums every attacker. A missing multiway table, a
+nearby multiway cell, `forcemulti`, a bespoke attack or an interval above 8
+keeps its independent schedule. Another player's damage to these NPCs remains
+an environmental premise, not an observed guarantee.
 
 Known poison retains its largest observed pulse until a confirmed cure or
 death and respawn. An onset line invalidates an older severity. The live

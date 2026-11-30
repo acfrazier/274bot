@@ -56,7 +56,7 @@ impl DiagnosticCase {
         Box::new(ScriptRouteRequest {
             candidate_goals: self.walk_goals(),
             admission: crate::admission::Admission::manual(
-                crate::WalkGlobals::default().manual_decision(self.opts.zones.is_all()),
+                crate::WalkGlobals::fail_closed().manual_decision(self.opts.zones.is_all()),
                 Default::default(),
                 1,
             ),
@@ -139,6 +139,7 @@ impl Script for NativeWalkScript {
                 food_guard: false,
                 cure_guard: false,
                 allow: script::native::WalkAllow::default(),
+                dialogue_prefer: Default::default(),
             };
             self.handle = Some(
                 tick.actions
@@ -1211,4 +1212,313 @@ fn measures_one_bounded_route_diagnosis_rss() {
     std::fs::write(output, serde_json::to_vec_pretty(&report).unwrap())
         .expect("write the one-diagnosis memory measurement");
     assert!(observation.diagnostic_settled <= DIAGNOSTIC_BUDGET.saturating_add(64));
+}
+struct ZoneWall {
+    cols: usize,
+    wall_x: i32,
+    start_x: i32,
+    goal_x: i32,
+    /// The row of a second gap no zone covers, if any.
+    safe_gap_z: Option<usize>,
+}
+
+/// Small ground, far start: every diagnosis search is about the same size.
+const SMALL_ZONE_WALL: ZoneWall = ZoneWall {
+    cols: 60,
+    wall_x: 30,
+    start_x: 5,
+    goal_x: 50,
+    safe_gap_z: None,
+};
+
+/// Wide ground, start beside the wall: the ground the zone leaves reachable
+/// dwarfs the route to the goals.
+const WIDE_ZONE_WALL: ZoneWall = ZoneWall {
+    cols: 200,
+    wall_x: 170,
+    start_x: 160,
+    goal_x: 180,
+    safe_gap_z: None,
+};
+
+/// A second, far gap in the wall that no danger zone covers: the safe detour.
+const DETOUR_ZONE_WALL: ZoneWall = ZoneWall {
+    cols: 200,
+    wall_x: 170,
+    start_x: 168,
+    goal_x: 175,
+    safe_gap_z: Some(58),
+};
+
+/// The wall has a one-tile gap at z = 30 when `gap` is true. A danger zone
+/// covers the gap, so the only way through lies inside the zone.
+fn zone_wall_world(gap: bool, wall: ZoneWall) -> Arc<NavWorld> {
+    const ROWS: usize = 60;
+    let mut blocked = vec![0u64; (wall.cols * ROWS * 4).div_ceil(64)];
+    for z in 0..ROWS {
+        if (gap && z == 30) || wall.safe_gap_z == Some(z) {
+            continue;
+        }
+        let cell = z * wall.cols + wall.wall_x as usize;
+        blocked[cell / 64] |= 1u64 << (cell % 64);
+    }
+    let origin = WorldTile {
+        x: 0,
+        z: 0,
+        level: 0,
+    };
+    let mut world = NavWorld::from_parts(
+        nav_planner::collision::WorldCollision {
+            origin,
+            width: wall.cols,
+            height: ROWS,
+            walk: vec![0; wall.cols * ROWS * 4],
+            blocked,
+            flags: None,
+        },
+        nav_planner::transport::TransportGraph::default(),
+        Vec::new(),
+    );
+    let gap_zone = nav_planner::zones::Zone::hazard(
+        nav_planner::router::AvoidRect {
+            min_x: wall.wall_x - 1,
+            max_x: wall.wall_x + 1,
+            min_z: 29,
+            max_z: 31,
+            level: Some(0),
+        },
+        0,
+        0,
+    );
+    let table = nav_planner::zones::ZoneTable::from_parts(
+        vec![gap_zone],
+        vec![nav_planner::zones::ZoneKind::new(
+            "test-giant",
+            "Test giant",
+            -1,
+            0,
+            false,
+            false,
+        )],
+        vec![],
+        vec![],
+        vec![],
+        origin,
+        wall.cols as u32,
+        ROWS as u32,
+        &world.graph.wilderness,
+    )
+    .expect("zone wall table is valid");
+    world.graph.zones = Some(table);
+    Arc::new(world)
+}
+
+/// An approach to a loc on the far side of the wall: several stand tiles, one
+/// shared diagnosis allowance, the account's own danger rules.
+fn zone_wall_case(gap: bool, wall: ZoneWall) -> DiagnosticCase {
+    let tile = |x, z| WorldTile { x, z, level: 0 };
+    DiagnosticCase {
+        name: "multi_goal_zone_wall",
+        provenance: "synthetic wall with one gap inside a danger zone; stand tiles around a loc",
+        world_kind: "synthetic_route_fixture",
+        from: tile(wall.start_x, 30),
+        to: tile(wall.goal_x, 30),
+        world: zone_wall_world(gap, wall),
+        radius: 1,
+        arrival: ArrivalKind::Reach,
+        candidate_goals: None,
+        opts: FindOptions::default(),
+        walk_options: script::native::WalkOptions::default(),
+        state_name: "empty",
+        state: WorldState::empty(),
+        expected_unbounded_native_end: None,
+    }
+}
+
+fn observe_zone_wall(
+    gap: bool,
+    wall: ZoneWall,
+    budget: usize,
+    serial: u64,
+) -> DiagnosticObservation {
+    let case = zone_wall_case(gap, wall);
+    let native = live_native_walk(&case, 50_000 + serial);
+    run_diagnostics(
+        &case,
+        Some(native.authority.clone()),
+        budget,
+        50_100 + serial,
+    )
+}
+
+/// The text a hint puts before its zones.
+const ZONE_HINT: &str = "a route exists if these zones are crossed: ";
+
+#[test]
+fn multi_goal_approach_blocked_only_by_a_zone_is_refused_only_when_the_search_proves_it() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let zone = vec![zone_key_json(ZoneKey::Zone(0))];
+    let full = observe_zone_wall(true, SMALL_ZONE_WALL, DIAGNOSTIC_BUDGET, 0);
+    assert_eq!(
+        full.native_end.as_deref(),
+        Some("Refused"),
+        "settled={} cutoff={} purpose={:?} detail={:?}",
+        full.diagnostic_settled,
+        full.cutoff,
+        full.cutoff_search_purpose,
+        full.detail,
+    );
+    assert_eq!(full.blocked_zone_ids, zone);
+    assert!(!full.cutoff);
+
+    // The last search lists every zone that borders the reachable ground, and
+    // it is the largest. Cut its allowance: the zone on the route that ignores
+    // zones is still named, but as a hint. The cut search proved nothing, so
+    // the native kind stays NoPath.
+    let short_budget = full.diagnostic_settled / 10 * 9;
+    let short = observe_zone_wall(true, SMALL_ZONE_WALL, short_budget, 1);
+    assert!(
+        short.diagnostic_settled < full.diagnostic_settled,
+        "the short allowance cannot finish the whole zone search"
+    );
+    assert_eq!(short.native_end.as_deref(), Some("NoPath"));
+    assert!(short.blocked_zone_ids.is_empty());
+    let detail = short.detail.as_deref().expect("a failure has a detail");
+    assert!(detail.contains(ZONE_HINT), "{detail}");
+    assert!(detail.contains("Test giant"), "{detail}");
+    assert!(!detail.contains("blocked by danger zones"), "{detail}");
+}
+
+#[test]
+fn walled_off_multi_goal_approach_names_no_zone() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    // The zone borders the ground the player can reach, but no route reaches
+    // the goals even if every zone is ignored, so no zone is the cause.
+    for (serial, budget) in [DIAGNOSTIC_BUDGET, 9_000].into_iter().enumerate() {
+        let observation = observe_zone_wall(false, SMALL_ZONE_WALL, budget, 10 + serial as u64);
+        assert_eq!(observation.native_end.as_deref(), Some("NoPath"));
+        assert!(observation.blocked_zone_ids.is_empty());
+        let detail = observation
+            .detail
+            .as_deref()
+            .expect("a failure has a detail");
+        assert!(!detail.contains("Test giant"), "{detail}");
+        assert!(!detail.contains("danger zones: "), "{detail}");
+    }
+}
+
+#[test]
+fn exhausted_allowance_says_which_checks_finished_and_which_did_not() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    // Enough allowance for the item, entrance and zone checks, not for the
+    // quest-gate check that follows them. No route reaches the goals even with
+    // zones lifted, so the zone check ends quickly with no cause, and the
+    // gate search runs out. Quest gates are not checked: the text must not
+    // list them as finished.
+    let observation = observe_zone_wall(false, SMALL_ZONE_WALL, 6_000, 20);
+    assert_eq!(observation.native_end.as_deref(), Some("NoPath"));
+    assert!(observation.cutoff);
+    assert!(observation.blocked_zone_ids.is_empty());
+    let detail = observation
+        .detail
+        .as_deref()
+        .expect("a cutoff has a detail");
+    assert!(
+        detail.contains(
+            "(checked: items the route needs, entrance rules, danger zones; not checked: quest gates)"
+        ),
+        "{detail}"
+    );
+}
+
+#[test]
+fn entrance_check_cannot_use_the_allowance_the_zone_check_needs() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    // The ground the zone leaves reachable is far larger than the route to the
+    // goals, as on the Waterfall approach to the gnome cellar. The item check
+    // and the entrance check each flood that ground. The entrance check stops
+    // at half of what is left, so the zone check still gets its share: the
+    // zone is named under every allowance. It is a proven cause (Refused)
+    // only when the zone check finishes; a cut check leaves the native
+    // NoPath and a hint.
+    let zone = vec![zone_key_json(ZoneKey::Zone(0))];
+    for (serial, budget) in [20_000, 30_000, DIAGNOSTIC_BUDGET].into_iter().enumerate() {
+        let observation = observe_zone_wall(true, WIDE_ZONE_WALL, budget, 30 + serial as u64);
+        let detail = observation
+            .detail
+            .as_deref()
+            .expect("a failure has a detail");
+        assert!(detail.contains("Test giant"), "{budget}: {detail}");
+        if observation.blocked_zone_ids.is_empty() {
+            assert_eq!(
+                observation.native_end.as_deref(),
+                Some("NoPath"),
+                "{budget}"
+            );
+            assert!(detail.contains(ZONE_HINT), "{budget}: {detail}");
+        } else {
+            assert_eq!(
+                observation.native_end.as_deref(),
+                Some("Refused"),
+                "{budget}"
+            );
+            assert_eq!(observation.blocked_zone_ids, zone, "{budget}");
+            assert!(!detail.contains(ZONE_HINT), "{budget}: {detail}");
+        }
+    }
+    let full = observe_zone_wall(true, WIDE_ZONE_WALL, DIAGNOSTIC_BUDGET, 40);
+    assert_eq!(full.native_end.as_deref(), Some("Refused"));
+    assert_eq!(full.blocked_zone_ids, zone);
+}
+
+#[test]
+fn a_cut_zone_check_with_a_safe_detour_keeps_the_native_no_path_and_hints_the_zone() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    // A short route crosses the zone, and a longer safe route round the wall
+    // lies beyond what the zone check may flood. The zone is not proved a
+    // cause: the native kind stays NoPath, so the walk keeps its retries, and
+    // the zone appears in the message as a route that exists if it is crossed.
+    let mut hinted = false;
+    for (serial, budget) in [6_000, 12_000, 20_000, 40_000, 80_000]
+        .into_iter()
+        .enumerate()
+    {
+        let observation = observe_zone_wall(true, DETOUR_ZONE_WALL, budget, 60 + serial as u64);
+        assert_eq!(
+            observation.native_end.as_deref(),
+            Some("NoPath"),
+            "{budget}: a safe route exists, so no zone is a proven cause"
+        );
+        assert!(observation.blocked_zone_ids.is_empty(), "{budget}");
+        let detail = observation
+            .detail
+            .as_deref()
+            .expect("a failure has a detail");
+        assert!(
+            !detail.contains("blocked by danger zones"),
+            "{budget}: {detail}"
+        );
+        assert!(
+            !detail.contains("search_result=Danger"),
+            "{budget}: {detail}"
+        );
+        if detail.contains(ZONE_HINT) {
+            assert!(detail.contains("Test giant"), "{budget}: {detail}");
+            hinted = true;
+        }
+    }
+    assert!(
+        hinted,
+        "some allowance cuts the zone check after its witness"
+    );
 }

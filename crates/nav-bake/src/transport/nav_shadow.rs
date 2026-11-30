@@ -2280,6 +2280,7 @@ mod tests {
                 colour_authoritative: false,
                 completion_range: None,
                 completion_range_after_login: None,
+                completion_domain: None,
                 stage_domain: Some(InclusiveRange {
                     min: Some(0),
                     max: Some(20),
@@ -2298,6 +2299,7 @@ mod tests {
                 kind: "quest".to_owned(),
                 journal_title: None,
                 journal_script: None,
+                journal_stage_keys: Vec::new(),
             }],
             coverage: Vec::new(),
         };

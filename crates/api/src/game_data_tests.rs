@@ -518,6 +518,101 @@ fn facts_negative_bonus_is_signed() {
     let halberd = data.item_combat_bonus(3190).expect("bronze halberd");
     assert_eq!((halberd.magicattack, halberd.stabdefence), (-4, -1));
 }
+#[test]
+fn poison_items_decode_and_answer_by_obj_id() {
+    let absent = SelectedGameData::decode(minimal_json("").as_bytes(), ClientRevision::R274)
+        .expect("data without poison facts decodes");
+    assert_eq!(
+        absent.poison_item(3),
+        None,
+        "no facts: the caller cannot tell"
+    );
+    assert_eq!(absent.poison_item_ids(), None);
+    let present = SelectedGameData::decode(
+        minimal_json(r#", "poison_items": {"obj_ids": [3, 7], "item_exclusive": true}"#).as_bytes(),
+        ClientRevision::R274,
+    )
+    .expect("poison facts decode");
+    assert_eq!(present.poison_item(3), Some(true));
+    assert_eq!(present.poison_item(7), Some(true));
+    assert_eq!(present.poison_item(4), Some(false));
+    assert_eq!(present.poison_item_ids(), Some(&[3, 7][..]));
+    assert!(
+        SelectedGameData::decode(
+            minimal_json(r#", "poison_items": []"#).as_bytes(),
+            ClientRevision::R274,
+        )
+        .is_err(),
+        "a bare list is not the family"
+    );
+}
+
+#[test]
+fn poison_item_clearance_requires_an_exclusive_item_source_proof() {
+    for fields in [
+        r#""obj_ids": [3]"#,
+        r#""obj_ids": [3], "item_exclusive": false"#,
+    ] {
+        let data = SelectedGameData::decode(
+            minimal_json(&format!(r#", "poison_items": {{{fields}}}"#)).as_bytes(),
+            ClientRevision::R274,
+        )
+        .expect("incomplete poison proofs decode");
+        assert_eq!(data.poison_item(3), None);
+        assert_eq!(
+            data.poison_item(4),
+            None,
+            "an empty worn set proves nothing"
+        );
+        assert_eq!(data.poison_item_ids(), None);
+    }
+}
+
+#[test]
+fn poison_items_of_the_selected_content_are_the_poisoned_weapons_and_ammunition() {
+    // generate.ts publishes the facts with the PvP V0 families (289 and 377).
+    let Some(unavailable) = crate::game_data::test_data(ClientRevision::R274) else {
+        return;
+    };
+    assert_eq!(unavailable.poison_item_ids(), None);
+    let Some(data) = crate::game_data::test_data(ClientRevision::R289) else {
+        return;
+    };
+    let ids = data.poison_item_ids().expect("289 carries poison facts");
+    for alias in [
+        "dragon_dagger_p",
+        "bronze_dagger_p",
+        "rune_spear_p",
+        "bronze_dart_p",
+        "rune_knife_p",
+        "bronze_javelin_p",
+        "iron_arrow_p",
+        "poison_bolt",
+    ] {
+        let item = data
+            .item_by_alias(alias)
+            .unwrap_or_else(|| panic!("{alias}"));
+        assert_eq!(data.poison_item(item.id), Some(true), "{alias}");
+    }
+    for alias in [
+        "dragon_dagger",
+        "bronze_dagger",
+        "rune_spear",
+        "iron_arrow",
+        "rune_scimitar",
+        "weapon_poison",
+    ] {
+        let item = data
+            .item_by_alias(alias)
+            .unwrap_or_else(|| panic!("{alias}"));
+        assert_eq!(data.poison_item(item.id), Some(false), "{alias}");
+    }
+    assert_eq!(
+        ids.len(),
+        49,
+        "the poisoned daggers, spears, darts, javelins, knives, arrows and bolts"
+    );
+}
 
 fn minimal_json(tail: &str) -> String {
     format!(

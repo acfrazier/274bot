@@ -145,9 +145,8 @@ impl TravelWaitReason {
     }
 }
 
-/// The latest refusal an agility crossing met before its hop ended, kept in
-/// the terminal outcome so a caller without an event subscriber still sees
-/// it ([`TravelOutcome::Stalled::last_refusal`]).
+/// The latest agility-crossing or swung-leaf refusal before a hop ended,
+/// kept in the terminal outcome so callers without an event subscriber see it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum TransportRefusal {
     /// Another player held the obstacle; the content refused with this line.
@@ -157,6 +156,9 @@ pub enum TransportRefusal {
     /// the content said nothing.
     #[error("the crossing never began within its baked time")]
     NotStarted,
+    /// Closing a live swing leaf did not make the departure step walkable.
+    #[error("closing door leaf {loc_id} at {tile:?} did not clear the departure step")]
+    DoorLeafCloseDidNotClear { loc_id: i32, tile: WorldTile },
 }
 
 /// Fresh refusal page evidence correlated with one transport send.
@@ -215,7 +217,7 @@ fn blocked_target_word(kind: &TransportKind) -> &'static str {
 ///
 /// Each variant preserves the human-readable detail emitted by the previous
 /// string-based blocked outcome.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum BlockedWhy {
     /// A carried teleport item never acquired a usable inventory control.
     #[error("charged teleport item {item_id} never acquired a usable inventory control")]
@@ -317,6 +319,9 @@ pub enum BlockedWhy {
     /// The active journey dialogue page had no recognized choice.
     #[error("unrecognized journey dialogue")]
     UnrecognizedJourneyDialogue,
+    /// A crossing dialogue has several answers that permit the crossing and the caller did not choose one.
+    #[error(transparent)]
+    AmbiguousCrossingDialogue(api::crossing_dialogue::AmbiguousAnswers),
     /// No standable tile was found adjacent to the expected troll door.
     #[error(
         "troll door loc {loc_id} has no standable tile within 1 of {tile:?} in the loaded scene"
@@ -345,10 +350,11 @@ pub enum BlockedWhy {
 pub enum TravelOutcome {
     /// Every leg completed; the player is at `at`.
     Arrived { at: WorldTile },
-    /// A hop exhausted its budget without arriving: `Expired` while
-    /// creeping, `Dropped` while stuck on the send tile. `tries` is the
-    /// number of interactions sent. `last_refusal` is the latest refusal
-    /// of an agility crossing that was retried or ended on one, else `None`.
+    /// A hop exhausted its budget without arriving: `Expired` while creeping,
+    /// `Dropped` while stuck on the send tile. `tries` is the number of
+    /// interactions sent. `last_refusal` is the latest agility-crossing
+    /// refusal, or a swung leaf that stayed blocking after its Close.
+    /// Otherwise it is `None`.
     Stalled {
         at: WorldTile,
         aiming: WorldTile,
@@ -537,6 +543,13 @@ pub struct TravelOptions<'a> {
     /// When present for a gated edge, both the fresh message and exact
     /// landing are required to settle the hop.
     pub crossing_passes: Arc<[CrossingPass]>,
+    /// Content-derived loc-op dialogues which run instead of crossing.
+    /// A matching loc and op row is answered; its `then` controls whether
+    /// the loc is clicked once more after the dialogue closes.
+    pub crossing_dialogues: Option<Arc<[api::crossing_dialogue::CrossingDialogue]>>,
+    /// Ordered option-text fragments selecting one answer when a row has
+    /// multiple crossing answers. Ambiguous rows fail closed without a match.
+    pub crossing_dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
     /// Last route-path index the follow may enter. `None` preserves the
     /// ordinary full-route behavior.
     pub route_index_limit: Option<u16>,
@@ -562,6 +575,8 @@ impl Default for TravelOptions<'_> {
             quest_evidence: None,
             refusal_texts: Arc::default(),
             crossing_passes: Arc::default(),
+            crossing_dialogues: None,
+            crossing_dialogue_prefer: None,
             route_index_limit: None,
             on_leg: None,
         }
@@ -1015,6 +1030,8 @@ struct FollowRun {
     settle_until: Option<u32>,
     walk: Option<WalkHop>,
     transport: Option<TransportHop>,
+    /// The active transport leg's content-derived crossing dialogue state.
+    dialogue: DialogueRun,
 }
 
 impl FollowRun {
@@ -1054,6 +1071,7 @@ impl FollowRun {
             settle_until: None,
             walk: None,
             transport: None,
+            dialogue: DialogueRun::default(),
         }
     }
 
@@ -1280,6 +1298,7 @@ impl FollowRun {
             aim_index: 0,
             sent: false,
             send_refusal: None,
+            closed_leaf: None,
             ticks_waited: TickCount::sent_at(snapshot.tick()),
             budget_ticks: self.budget,
             sent_tile: None,
@@ -1737,6 +1756,9 @@ struct WalkHop {
     /// re-armed with `sent: false` and sent on the same poll (click-ahead).
     sent: bool,
     send_refusal: Option<SendReason>,
+    /// An open leaf operated on this hop; never repeat its Close before a
+    /// walk succeeds or the original hop budget expires.
+    closed_leaf: Option<(i32, WorldTile)>,
     sent_tick: u32,
     /// Original send for this aim, retained across stall-recovery resends.
     start_tile: WorldTile,
@@ -2120,6 +2142,7 @@ mod wait_status_tests {
             aim_index: 1,
             sent: false,
             send_refusal: Some(SendReason::Unreachable),
+            closed_leaf: None,
             sent_tick: 0,
             start_tile: here,
             first_sent_tick: 0,

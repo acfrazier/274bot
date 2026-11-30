@@ -30,6 +30,7 @@ struct Walker {
     arrival: nav_planner::arrival::ArrivalKind,
     options: script::native::WalkOptions,
     candidate_goals: Option<script::native::WalkGoals>,
+    dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
     result: Option<Result<WalkReceipt, ActionError>>,
     results: Vec<Result<WalkReceipt, ActionError>>,
     events: Vec<WalkEvent>,
@@ -107,6 +108,7 @@ impl Script for WalkerScript {
                     food: !shared.disallow_food,
                     ..Default::default()
                 },
+                dialogue_prefer: shared.dialogue_prefer.clone(),
             };
             match tick.actions.begin::<Walk>(request, &mut tick.cx) {
                 Ok(handle) => self.handle = Some(handle),
@@ -1259,6 +1261,34 @@ fn route_published_after_an_unarmed_check_steps_the_same_player_key() {
     let navs = rig.navs.lock().unwrap();
     let bot = navs.get("alice").unwrap();
     assert_eq!((bot.route_generation, bot.walk_request_id), identity);
+}
+
+#[test]
+fn a_native_walks_dialogue_choice_is_the_bots_until_the_walk_ends() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    for choice in [None, Some("OK then.")] {
+        let mut rig = open_rig(false);
+        let prefer: Option<api::crossing_dialogue::AnswerPreference> =
+            choice.map(|fragment| Arc::new(Box::from([Arc::from(fragment)])));
+        rig.shared.lock().dialogue_prefer = prefer.clone();
+        rig.observe(1);
+        rig.wait_routed();
+        let held = |rig: &Rig| {
+            rig.navs.lock().unwrap()["alice"]
+                .route_dialogue_prefer
+                .clone()
+        };
+        assert_eq!(held(&rig), prefer, "{choice:?}");
+        rig.navs
+            .lock()
+            .unwrap()
+            .get_mut("alice")
+            .unwrap()
+            .end_native_walk(WalkEnd::Cancelled);
+        assert_eq!(held(&rig), None, "{choice:?}");
+    }
 }
 
 #[test]
@@ -3253,16 +3283,28 @@ fn an_unproven_crossing_reaches_the_native_owner_typed() {
         return;
     }
     use api::selected::{FactKey, QuestGate, Truth};
-    let gate = QuestGate::Complete(FactKey(Arc::from("tbwt")));
-    let undecided: Arc<[QuestGate]> = Arc::from([gate]);
+    let undecided: Arc<[QuestGate]> = Arc::from([QuestGate::Window(api::selected::StageWindow {
+        quest: FactKey::new("ikov"),
+        signal: FactKey::new("ikov"),
+        values: api::selected::InclusiveRange {
+            min: Some(10),
+            max: Some(90),
+        },
+    })]);
     for (verdict, unresolved, expected) in [
         (
             Truth::Unknown,
             Arc::clone(&undecided),
             WalkEnd::NeedsEvidence(Arc::clone(&undecided)),
         ),
+        (
+            Truth::Unknown,
+            Arc::from([]),
+            WalkEnd::NeedsEvidence(Arc::from([])),
+        ),
         (Truth::False, Arc::from([]), WalkEnd::Blocked),
     ] {
+        let needs_quest_list = matches!(&expected, WalkEnd::NeedsEvidence(_));
         let mut rig = open_rig(false);
         rig.observe(1);
         rig.wait_routed();
@@ -3282,7 +3324,7 @@ fn an_unproven_crossing_reaches_the_native_owner_typed() {
             false,
         );
         rig.observe(2);
-        if matches!(&expected, WalkEnd::NeedsEvidence(_)) {
+        if needs_quest_list {
             assert_eq!(
                 rig.end(),
                 None,
@@ -3296,6 +3338,23 @@ fn an_unproven_crossing_reaches_the_native_owner_typed() {
             rig.observe(tick);
         }
         assert_eq!(rig.end(), Some(Ok(expected)));
+        let shared = rig.shared.lock();
+        let receipt = shared.result.as_ref().unwrap().as_ref().unwrap();
+        let detail = receipt
+            .detail
+            .as_deref()
+            .expect("the gate verdict reaches the refusal");
+        if needs_quest_list {
+            assert!(
+                detail.contains("no usable quest-list status was observed after one game tick"),
+                "{detail}"
+            );
+        } else {
+            assert!(
+                detail.contains(&format!("verdict: {verdict:?}")),
+                "{detail}"
+            );
+        }
     }
 }
 
@@ -7078,15 +7137,16 @@ fn s2b_admission_per_bot_layouts() {
     );
     // Protected-food handles add 80 B to NavBot and 16 B to WalkGuard. The
     // slot's factory entry for the Luau surface adds 16 B to SlotScript.
-    // The composed 64-bit baseline is 4192/1616/560/280 B.
-    // Each ceiling leaves 64 B; memory-profile adds separate state.
+    // Crossing/dialogue requests, stage evidence and bounded diagnosis retain
+    // their state inline. The measured 64-bit baseline is 4296/1680/560/288 B;
+    // each ceiling leaves 64 B. Memory-profile adds separate state.
     #[cfg(all(target_pointer_width = "64", not(feature = "memory-profile")))]
     {
-        assert!(std::mem::size_of::<NavBot>() <= 4256);
-        assert!(std::mem::size_of::<script::SlotScript>() <= 1680);
+        assert!(std::mem::size_of::<NavBot>() <= 4360);
+        assert!(std::mem::size_of::<script::SlotScript>() <= 1744);
     }
     assert!(std::mem::size_of::<script::combat::Combat>() <= 624);
-    assert!(std::mem::size_of::<script::combat::WalkGuard>() <= 344);
+    assert!(std::mem::size_of::<script::combat::WalkGuard>() <= 352);
 }
 
 mod s2b_admission_contract {
@@ -7410,6 +7470,7 @@ mod s2b_admission_contract {
                 food_guard: false,
                 cure_guard: false,
                 allow: Default::default(),
+                dialogue_prefer: Default::default(),
             };
             while shared.requests.len() < shared.count {
                 let id = tick
@@ -7672,6 +7733,7 @@ mod s2b_admission_contract {
                 food_guard: false,
                 cure_guard: false,
                 allow: Default::default(),
+                dialogue_prefer: Default::default(),
             };
             let failure = |code: &str, error: ActionError| ScriptFailure {
                 code: code.into(),

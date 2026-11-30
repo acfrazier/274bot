@@ -64,16 +64,21 @@ mod keys;
 // whose `$entering` is false onto `loc_coord`, so the crossing is real
 // only when `$entering` equals "the player stands on the loc's own tile".
 
-/// One proc a crossing may end in: the index of its `$entering` argument,
-/// of its replacement-loc argument (single doors) or its `^left`/`^right`
-/// side (double doors, which swing `lc_param(loc_type, next_loc_stage)`),
-/// and the `(loc_type, shape, angle, loc_coord)` arguments a proc takes
-/// explicitly instead of reading the active loc. The proc (and every proc
-/// it calls) must be one of the [`MODELLED_PROCS`].
+/// The replacement leaf used by a certified crossing proc.
+#[derive(Clone, Copy)]
+enum OpenLeaf {
+    Argument(usize),
+    NextStage,
+    Fixed(&'static str),
+}
+
+/// One proc a crossing may end in: its `$entering` argument, replacement
+/// leaf, optional `^left`/`^right` side, and explicit active-loc arguments.
+/// Its body (and every proc it calls) must be one of the [`MODELLED_PROCS`].
 struct OpenProc {
     name: &'static str,
     entering: usize,
-    leaf: Option<usize>,
+    leaf: OpenLeaf,
     side: Option<usize>,
     loc_args: Option<[usize; 4]>,
 }
@@ -86,7 +91,7 @@ struct OpenProc {
 /// player (`NpcOps.ts:206-248`). The pack has no per-edge danger field, so
 /// that proc adds no metadata. A name is modelled when the content defines
 /// it exactly once and every proc its body calls is modelled too.
-const MODELLED_PROCS: [&str; 21] = [
+const MODELLED_PROCS: [&str; 22] = [
     "open_and_close_door",
     "open_and_close_door2",
     "open_and_close_door3",
@@ -108,6 +113,7 @@ const MODELLED_PROCS: [&str; 21] = [
     "open_double_doors_left2",
     "open_double_doors_right2",
     "black_knights_aggro",
+    "open_hideout_door",
 ];
 
 /// The 289 engine door and ladder procs, used as synthetic content by tests.
@@ -118,13 +124,13 @@ const fn single(name: &'static str) -> OpenProc {
     OpenProc {
         name,
         entering: 1,
-        leaf: Some(0),
+        leaf: OpenLeaf::Argument(0),
         side: None,
         loc_args: None,
     }
 }
 
-const OPEN_PROCS: [OpenProc; 10] = [
+const OPEN_PROCS: [OpenProc; 11] = [
     single("open_and_close_door"),
     single("open_and_close_door2"),
     single("open_and_close_door3"),
@@ -135,23 +141,30 @@ const OPEN_PROCS: [OpenProc; 10] = [
     OpenProc {
         name: "open_and_close_double_door",
         entering: 0,
-        leaf: None,
+        leaf: OpenLeaf::NextStage,
         side: Some(1),
         loc_args: None,
     },
     OpenProc {
         name: "open_and_close_double_door2",
         entering: 0,
-        leaf: None,
+        leaf: OpenLeaf::NextStage,
         side: Some(1),
         loc_args: None,
     },
     OpenProc {
         name: "open_and_close_double_door3",
         entering: 0,
-        leaf: None,
+        leaf: OpenLeaf::NextStage,
         side: Some(5),
         loc_args: Some([1, 2, 3, 4]),
+    },
+    OpenProc {
+        name: "open_hideout_door",
+        entering: 0,
+        leaf: OpenLeaf::Fixed("loc_1535"),
+        side: None,
+        loc_args: None,
     },
 ];
 
@@ -257,6 +270,8 @@ const NON_MOVING_COMMANDS: &[&str] = &[
     "npc_say",
     "npc_anim",
     "npc_getmode",
+    // LOC_FIND only looks up and activates a loc; it does not move the player.
+    "loc_find",
     // Dialog text paging, pause and interface text/tabs.
     "split_init",
     "split_pagecount",
@@ -1185,23 +1200,28 @@ impl Eval<'_> {
                 return Flow::Refused;
             }
         }
-        if let Some(side) = spec.side {
-            let left = self.src.constants.get("left").copied();
-            let right = self.src.constants.get("right").copied();
-            let sided = matches!(vals.get(side), Some(Val::Int(s)) if Some(*s) == left || Some(*s) == right);
-            return if sided {
-                Flow::Crossed(Arrival::Door(LocRef::NextStage), false)
-            } else {
-                Flow::Refused
-            };
-        }
-        match spec.leaf.and_then(|k| vals.get(k)) {
-            Some(Val::Loc(leaf)) => Flow::Crossed(Arrival::Door(*leaf), false),
-            Some(Val::Name(name)) => match loc_pack_id(name, &self.src.ids) {
-                Some(id) => Flow::Crossed(Arrival::Door(LocRef::Id(id)), false),
-                None => Flow::Refused,
+        let leaf = match spec.leaf {
+            OpenLeaf::NextStage => {
+                let left = self.src.constants.get("left").copied();
+                let right = self.src.constants.get("right").copied();
+                let sided = spec.side.and_then(|side| vals.get(side)).is_some_and(
+                    |value| matches!(value, Val::Int(s) if Some(*s) == left || Some(*s) == right),
+                );
+                if !sided {
+                    return Flow::Refused;
+                }
+                Some(LocRef::NextStage)
+            }
+            OpenLeaf::Argument(index) => match vals.get(index) {
+                Some(Val::Loc(leaf)) => Some(*leaf),
+                Some(Val::Name(name)) => loc_pack_id(name, &self.src.ids).map(LocRef::Id),
+                _ => None,
             },
-            _ => Flow::Refused,
+            OpenLeaf::Fixed(name) => loc_pack_id(name, &self.src.ids).map(LocRef::Id),
+        };
+        match leaf {
+            Some(leaf) => Flow::Crossed(Arrival::Door(leaf), false),
+            None => Flow::Refused,
         }
     }
 

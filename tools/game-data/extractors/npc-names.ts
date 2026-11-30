@@ -378,11 +378,11 @@ export function extractNpcNamesFacts(
                 && block.attackrate > 0
                 && !block.forcemulti
                 && poisonSeverityFact === 0;
-            // The shade attack is a shared melee roll with the NPC's resolved stats; it has no
-            // explicit-parameter requirement because the shade rows carry content defaults.
+            // A handler that builds the shared melee roll from its own routines (the Mort'ton shades) has no
+            // explicit-parameter requirement because those rows carry content defaults.
             const resolvedStrength = block?.strength ?? stats.strength;
             const resolvedAttackRate = block?.attackrate ?? combatDefaults.attackrate;
-            const shadeMelee = combat.shade_melee
+            const customMelee = combat.custom_melee
                 && resolvedStrength !== null
                 && resolvedStrength >= 0
                 && (block?.strengthbonus ?? combatDefaults.strengthbonus) !== null
@@ -436,9 +436,9 @@ export function extractNpcNamesFacts(
                 attackrate: block?.attackrate ?? combatDefaults.attackrate,
                 poison_severity: block?.poison_severity ?? combatDefaults.poison_severity,
                 forcemulti: block?.forcemulti ?? combatDefaults.forcemulti,
-                bespoke: combat.bespoke && !ordinaryMelee && !shadeMelee,
+                bespoke: combat.bespoke && !ordinaryMelee && !customMelee,
                 counter_protect: combat.counter_protect,
-                combat_vars_on_hit: shadeMelee,
+                combat_vars_on_hit: customMelee && combat.vars_on_hit_only,
             };
         });
     if (rows.length === 0) throw new Error('npc_names: no extracted rows');

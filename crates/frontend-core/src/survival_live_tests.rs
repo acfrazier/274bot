@@ -523,6 +523,7 @@ fn walk_request(required_after: api::quest_progress::EvidenceStamp) -> WalkReque
             food: true,
             escape: true,
         },
+        dialogue_prefer: Default::default(),
     }
 }
 

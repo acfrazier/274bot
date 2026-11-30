@@ -1018,7 +1018,7 @@ pub fn assess(
     let mut checkpoint = || std::future::ready(());
     super::drive_synchronously(assess_cooperative(route, context, input, &mut checkpoint))
 }
-fn timeline_bound(
+pub(super) fn timeline_bound(
     path: RoutePath<'_>,
     plan: &RoutePlan,
     input: &RiskInput,
@@ -1027,9 +1027,13 @@ fn timeline_bound(
 ) -> Result<(super::timeline::TimelineSummary, super::odds::DeathBound), UnknownWhy> {
     super::timeline::with_event_buffer(|events| {
         // Single-way combat (content `npc_combat.rs2:372-389`) lets one
-        // attacker at a time hit the player. The schedule that counts it is
-        // an upper bound of the real process, and so is the all-summed
-        // schedule; the smaller of the two bounds is still an upper bound.
+        // attacker at a time hit the player. The schedule that counts it allows
+        // one extra attack per NPC death that clears the combat timer
+        // (`npc_death.rs2:15-20`; see `build_single_way_timeline`), and it
+        // merges rows only when `input.own_damage_clear()` proves that no
+        // damage the account started earlier is pending; otherwise it is the
+        // all-summed schedule. Either is an upper bound of the real process,
+        // so the smaller of the two bounds is still an upper bound.
         let single = super::timeline::build_single_way_timeline(
             super::timeline::TimelineInputs::new(
                 path,

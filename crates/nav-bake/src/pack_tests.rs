@@ -2681,6 +2681,14 @@ fn pack_roundtrips_stage_gates() {
         gate_window("tbwt", "tbwt_main", Some(3), Some(3)),
         gate_window("heroes", "heroes_main", None, Some(4)),
         QuestGate::Complete(FactKey::new("arrav")),
+        QuestGate::WindowOrComplete(api::selected::StageWindow {
+            quest: FactKey::new("ikov"),
+            signal: FactKey::new("ikov"),
+            values: api::selected::InclusiveRange {
+                min: Some(10),
+                max: Some(90),
+            },
+        }),
     ])
     .unwrap();
     let mut graph = TransportGraph::default();
@@ -2812,7 +2820,7 @@ fn decode_rejects_malformed_quest_gate_payloads() {
     let min_at = max_at - 1 - 4;
 
     let mut bad_tag = bytes.clone();
-    bad_tag[gate_start + 4] = 2;
+    bad_tag[gate_start + 4] = 3;
     assert!(matches!(decode(&bad_tag), Err(PackError::BadLength(_))));
 
     let mut empty_window = bytes.clone();

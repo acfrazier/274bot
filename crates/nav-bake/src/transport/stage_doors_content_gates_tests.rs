@@ -111,7 +111,18 @@ sound_synth(door_open, 1, 0);
 p_delay(0);
 "#;
 
+const CHATNPC_DIALOGUE: &str =
+    "[proc,chatnpc](string $message)\nif_openchat(npcchat);\np_pausebutton;\n";
+
 fn content_gate_graph(script: &str, shipyard: bool) -> TransportGraph {
+    content_gate_graph_with_dialogue(script, shipyard, (!shipyard).then_some(CHATNPC_DIALOGUE))
+}
+
+fn content_gate_graph_with_dialogue(
+    script: &str,
+    shipyard: bool,
+    dialogue: Option<&str>,
+) -> TransportGraph {
     let fx = Fixture::new();
     write_stage_engine(&fx);
     fx.write(
@@ -119,6 +130,9 @@ fn content_gate_graph(script: &str, shipyard: bool) -> TransportGraph {
         include_str!("engine_forced_procs.rs2"),
     );
     fx.write("scripts/gates.rs2", script);
+    if let Some(dialogue) = dialogue {
+        fx.write("scripts/interface_chat/scripts/chat.rs2", dialogue);
+    }
     fx.write(
         "pack/loc.pack",
         "49=inacfishinggateclosedl\n50=inacfishinggateclosedr\n83=inviswall\n2050=guidorgatelclosed\n2051=guidorgaterclosed\n2052=guidorgatelopen\n2053=guidorgateropen\n2438=grandtree_fencegate_l\n2439=grandtree_fencegate_r\n",
@@ -143,11 +157,17 @@ fn content_gate_graph(script: &str, shipyard: bool) -> TransportGraph {
     if shipyard {
         write_open_square(&fx, &format!("0 5 46: {left} 0\n0 5 47: {right} 0\n"));
     } else {
-        fx.write("maps/m50_53.jm2", "==== MAP ====\n0 0 0: h1\n");
-        fx.write(
-            "maps/m51_53.jm2",
-            "==== MAP ====\n0 0 0: h1\n==== LOC ====\n0 0 13: 2050 0\n0 0 14: 2051 0\n",
-        );
+        for square_x in [50, 51] {
+            let locs = if square_x == 51 {
+                "0 0 13: 2050 0\n0 0 14: 2051 0\n"
+            } else {
+                ""
+            };
+            fx.write(
+                &format!("maps/m{square_x}_53.jm2"),
+                &format!("==== MAP ====\n0 0 0: h1\n==== LOC ====\n{locs}"),
+            );
+        }
     }
     let defs = loc_defs(&[(left, 1, 1), (right, 1, 1)]);
     let collision = bake_collision(&fx, &defs, &HashSet::new());
@@ -171,7 +191,7 @@ impl EvidenceProvider for ExactSignals {
     fn observe_gate(&self, gate: &QuestGate, required_after: EvidenceStamp) -> Option<Observation> {
         let truth = if !self.1.meets(required_after) {
             Truth::Unknown
-        } else if let QuestGate::Window(window) = gate {
+        } else if let QuestGate::Window(window) | QuestGate::WindowOrComplete(window) = gate {
             self.0
                 .iter()
                 .find(|(quest, signal, _)| {
@@ -189,6 +209,28 @@ impl EvidenceProvider for ExactSignals {
         Some(Observation {
             truth,
             observed: Some(self.1),
+        })
+    }
+}
+
+struct RangeSignals(&'static str, &'static str, InclusiveRange, EvidenceStamp);
+impl EvidenceProvider for RangeSignals {
+    fn observe_gate(&self, gate: &QuestGate, required_after: EvidenceStamp) -> Option<Observation> {
+        let truth = if !self.3.meets(required_after) {
+            Truth::Unknown
+        } else {
+            match gate {
+                QuestGate::Window(window) | QuestGate::WindowOrComplete(window)
+                    if window.quest.0.as_ref() == self.0 && window.signal.0.as_ref() == self.1 =>
+                {
+                    window.values.test(&self.2)
+                }
+                _ => Truth::Unknown,
+            }
+        };
+        Some(Observation {
+            truth,
+            observed: Some(self.3),
         })
     }
 }
@@ -220,6 +262,34 @@ fn content_state(grandtree: i32, mm: i32, biohazard: i32) -> WorldState {
     state
 }
 
+fn content_state_with_biohazard_range(min: i32, max: i32) -> WorldState {
+    let stamp = EvidenceStamp {
+        run: RunKey {
+            slot: 1,
+            run: 1,
+            session: 1,
+        },
+        tick: 1,
+        sequence: 1,
+    };
+    let mut state = WorldState::empty().with_quest_evidence(QuestEvidence::new(
+        Arc::new(RangeSignals(
+            "biohazard",
+            "biohazard",
+            InclusiveRange {
+                min: Some(min),
+                max: Some(max),
+            },
+            stamp,
+        )),
+        stamp,
+    ));
+    state.map_members = true;
+    state.inventory_ready = true;
+    state.equipment_ready = true;
+    state
+}
+
 fn content_crossing(
     graph: &TransportGraph,
     state: &WorldState,
@@ -228,12 +298,23 @@ fn content_crossing(
     east: bool,
 ) -> bool {
     let (from_x, to_x) = if east { (2820, 2821) } else { (2821, 2820) };
+    content_crossing_tiles(graph, state, id, tile(from_x, z), tile(to_x, z))
+}
+
+fn content_crossing_tiles(
+    graph: &TransportGraph,
+    state: &WorldState,
+    id: i32,
+    from: WorldTile,
+    to: WorldTile,
+) -> bool {
     graph.edges.iter().any(|edge| {
-        edge.loc_id == id
-            && edge.takeoff == Some(tile(from_x, z))
-            && edge.to == tile(to_x, z)
-            && state.allows(edge)
+        edge.loc_id == id && edge.takeoff == Some(from) && edge.to == to && state.allows(edge)
     })
+}
+
+fn carry_varrock_chemicals(state: &mut WorldState) {
+    state.inv.extend([(415, 1), (416, 1), (417, 1)]);
 }
 
 #[test]
@@ -260,37 +341,125 @@ fn actual_shipyard_handlers_preserve_direct_windows_and_refuse_the_password_arm(
 }
 
 #[test]
-fn actual_varrock_handler_admits_one_members_only_entry_without_a_quest_stage() {
+fn actual_varrock_search_is_safe_for_absent_chemicals_and_keeps_direct_crossings() {
     if !api::test_support::game_data_available() {
         return;
     }
     let graph = content_gate_graph(VARROCK, false);
-    let mut member = WorldState::empty().with_map_members(true);
-    member.inventory_ready = true;
-    member.equipment_ready = true;
-    let mut free = member.clone();
-    free.map_members = false;
-    let edges = graph
-        .edges
-        .iter()
-        .filter(|edge| matches!(edge.loc_id, 2050 | 2051));
-    for (id, from, to) in [
-        (2050, tile(3263, 3405), tile(3264, 3405)),
-        (2050, tile(3264, 3405), tile(3263, 3405)),
-        (2051, tile(3264, 3406), tile(3263, 3406)),
-    ] {
-        let edge = edges
-            .clone()
-            .find(|edge| edge.loc_id == id && edge.takeoff == Some(from) && edge.to == to)
-            .expect("verified gate crossing");
-        assert!(edge.members_req);
-        assert_eq!(edge.kind, TransportKind::Ladder);
-        assert_eq!(edge.option, 1);
-        assert!(edge.quest_gates.is_none());
-        assert!(member.allows(edge));
-        assert!(!free.allows(edge));
+    let position = |z| tile(3263, z);
+    let left_landing = tile(3264, 3405);
+    let search = content_state(80, 2, 12);
+    for stage in 10..=13 {
+        let state = content_state(80, 2, stage);
+        assert!(
+            content_crossing_tiles(&graph, &state, 2050, position(3405), left_landing),
+            "safe search stage {stage}"
+        );
     }
-    assert_eq!(edges.count(), 3);
+    let bounded = content_state_with_biohazard_range(12, 16);
+    assert!(content_crossing_tiles(
+        &graph,
+        &bounded,
+        2050,
+        position(3405),
+        left_landing
+    ));
+
+    let mut carrying_search = search.clone();
+    carry_varrock_chemicals(&mut carrying_search);
+    assert!(!content_crossing_tiles(
+        &graph,
+        &carrying_search,
+        2050,
+        position(3405),
+        left_landing
+    ));
+
+    let mut direct = content_state(80, 2, 14);
+    carry_varrock_chemicals(&mut direct);
+    for (id, z) in [(2050, 3405), (2051, 3406)] {
+        assert!(content_crossing_tiles(
+            &graph,
+            &direct,
+            id,
+            position(z),
+            tile(3264, z)
+        ));
+        assert!(content_crossing_tiles(
+            &graph,
+            &direct,
+            id,
+            tile(3264, z),
+            position(z)
+        ));
+    }
+    let mut free = direct;
+    free.map_members = false;
+    assert!(!content_crossing_tiles(
+        &graph,
+        &free,
+        2050,
+        position(3405),
+        left_landing
+    ));
+    assert!(!content_crossing_tiles(
+        &graph,
+        &free,
+        2051,
+        position(3406),
+        tile(3264, 3406)
+    ));
+
+    // The right leaf's forced landing is the left leaf's tile, so that
+    // universally quantified search outcome cannot prove the same crossing.
+    assert!(!content_crossing_tiles(
+        &graph,
+        &search,
+        2051,
+        position(3406),
+        left_landing
+    ));
+}
+
+#[test]
+fn varrock_search_requires_structural_dialogue_and_close_proofs() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let state = content_state(80, 2, 12);
+    let unknown = CHATNPC_DIALOGUE.replace("p_pausebutton;", "unknown_chat_command;");
+    let graph = content_gate_graph_with_dialogue(VARROCK, false, Some(&unknown));
+    assert!(!content_crossing_tiles(
+        &graph,
+        &state,
+        2050,
+        tile(3263, 3405),
+        tile(3264, 3405)
+    ));
+
+    let close_hook = format!("{CHATNPC_DIALOGUE}\n[if_close,npcchat]\nunknown_close_command;\n");
+    let graph = content_gate_graph_with_dialogue(VARROCK, false, Some(&close_hook));
+    assert!(!content_crossing_tiles(
+        &graph,
+        &state,
+        2050,
+        tile(3263, 3405),
+        tile(3264, 3405)
+    ));
+
+    let mutating_split = CHATNPC_DIALOGUE.replace(
+        "if_openchat(npcchat);",
+        "split_init(~mutating_split_arg(1), 380, 4, q8_full);\nif_openchat(npcchat);",
+    )
+        + "\n[proc,mutating_split_arg](int $unused)\ninv_del(inv, ethenea, 1);\n";
+    let graph = content_gate_graph_with_dialogue(VARROCK, false, Some(&mutating_split));
+    assert!(!content_crossing_tiles(
+        &graph,
+        &state,
+        2050,
+        tile(3263, 3405),
+        tile(3264, 3405)
+    ));
 }
 
 #[test]

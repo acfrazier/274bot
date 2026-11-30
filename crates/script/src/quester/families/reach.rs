@@ -1787,6 +1787,7 @@ pub fn walk_request(
     required_after: EvidenceStamp,
 ) -> WalkRequest {
     WalkRequest {
+        dialogue_prefer: None,
         target: tile,
         candidate_goals: None,
         loc_id,

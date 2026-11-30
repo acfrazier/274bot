@@ -438,6 +438,106 @@ pub fn resolve_colour(
         rule,
     }
 }
+/// A numeric journal key proves a lower bound only when generated content
+/// evidence matches its positive rule needles. The selected content supplies
+/// the upper bound. Colour and fixture/status varp hints do not prove a stage.
+pub(super) fn record_stage_bound(
+    path: &CompiledPath,
+    quests: &QuestCatalog,
+    progress: &mut QuestProgress,
+) {
+    let (Knowledge::Known(stage), Knowledge::Known(rule)) = (&progress.stage, &progress.rule)
+    else {
+        return;
+    };
+    if progress.quest != path.id
+        || progress.binding != path.progress.binding
+        || progress.role != path.role
+        || stage != rule
+        || path.kind != super::path::PathKind::Quest
+    {
+        return;
+    }
+    let mut stage_rules = path
+        .progress
+        .rules
+        .iter()
+        .filter(|candidate| &candidate.stage == stage);
+    let Some(matched_rule) = stage_rules.next() else {
+        return;
+    };
+    if stage_rules.any(|candidate| {
+        !same_compiled_needles(&candidate.all, &matched_rule.all)
+            || !same_compiled_needles(&candidate.any, &matched_rule.any)
+    }) {
+        return;
+    }
+    let Ok(facts) = quests.quest(path.id.0.as_ref()) else {
+        return;
+    };
+    if !matches!(&facts.progress_binding, Knowledge::Known(binding) if binding == &progress.binding)
+    {
+        return;
+    }
+    let Some((quest, value)) = stage.0.rsplit_once(':') else {
+        return;
+    };
+    let Some(domain) = facts.stage_domain else {
+        return;
+    };
+    let (Some(minimum), Some(maximum), Ok(value)) = (domain.min, domain.max, value.parse::<i32>())
+    else {
+        return;
+    };
+    if quest != path.id.0.as_ref()
+        || value < minimum
+        || value > maximum
+        || progress
+            .signals
+            .iter()
+            .any(|signal| signal.signal == facts.varp)
+        || !facts.journal_stage_keys.iter().any(|proof| {
+            proof.stage == stage.0.as_ref()
+                && proof.minimum >= value
+                && (minimum..=maximum).contains(&proof.minimum)
+                && same_needles(&proof.all, &matched_rule.all)
+                && same_needles(&proof.any, &matched_rule.any)
+        })
+    {
+        return;
+    }
+    let bound = api::selected::SignalRange {
+        signal: facts.varp.clone(),
+        values: api::selected::InclusiveRange {
+            min: Some(value),
+            max: Some(maximum),
+        },
+    };
+    progress.signals = if progress.signals.is_empty() {
+        Arc::from([bound])
+    } else {
+        Arc::from(
+            progress
+                .signals
+                .iter()
+                .cloned()
+                .chain(std::iter::once(bound))
+                .collect::<Vec<_>>(),
+        )
+    };
+}
+
+fn same_compiled_needles(left: &[Arc<str>], right: &[Arc<str>]) -> bool {
+    left.len() == right.len() && left.iter().zip(right).all(|(left, right)| left == right)
+}
+
+fn same_needles(proved: &[String], current: &[Arc<str>]) -> bool {
+    proved.len() == current.len()
+        && proved
+            .iter()
+            .zip(current)
+            .all(|(proved, current)| proved == current.as_ref())
+}
 
 pub fn resolve_journal(
     path: &CompiledPath,
@@ -470,7 +570,7 @@ pub fn resolve_journal(
             }
         })
         .unwrap_or(Truth::Unknown);
-    let mut rule = hit
+    let rule = hit
         .map(|(_, matched)| Knowledge::Known(matched.stage.clone()))
         .unwrap_or_else(|| unknown("journal-no-match"));
 
@@ -492,7 +592,8 @@ pub fn resolve_journal(
                     if current_index > previous_index {
                         stage = previous.stage.clone();
                         complete = previous.complete;
-                        rule = previous.rule.clone();
+                        // `rule` remains the rule matched by this journal read.
+                        // A carried stage must not receive a new numeric bound.
                     }
                 }
             }
@@ -774,6 +875,293 @@ mod tests {
         }
     }
 
+    #[test]
+    fn observed_numeric_stage_proves_only_its_conservative_own_quest_window() {
+        use api::quest_progress::EvidenceProvider;
+        use api::selected::{InclusiveRange, QuestGate, StageWindow};
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let selected = api::game_data::for_revision(ClientRevision::R289).unwrap();
+        let quests = QuestCatalog::from_identity(selected.quest_identity()).unwrap();
+        let mut path = path(
+            vec![rule(
+                "grail:3",
+                &["merlin suggested two things to help find the grail"],
+                &[],
+                &[],
+            )],
+            Vec::new(),
+            false,
+        );
+        path.id = FactKey::new("grail");
+        path.progress.binding = FactKey::new("journal:grail");
+        Arc::make_mut(&mut path.progress.rules)[0].varp = Some(999);
+        let read = read(
+            &path,
+            10,
+            "Merlin suggested two things to help find the Grail",
+        );
+        let mut progress = resolve_journal(&path, &read, None);
+        let retained = allocation_counter::measure(|| {
+            record_stage_bound(&path, &quests, &mut progress);
+        });
+        assert_eq!(retained.count_total, 1);
+        assert_eq!(retained.bytes_total, 48);
+        assert_eq!(retained.bytes_current, 32);
+        assert_eq!(progress.signals.len(), 1);
+        assert_eq!(
+            progress.signals[0].values,
+            InclusiveRange {
+                min: Some(3),
+                max: Some(10)
+            }
+        );
+        let gate = |quest: &str, signal: &str, min, max| {
+            QuestGate::Window(StageWindow {
+                quest: FactKey::new(quest),
+                signal: FactKey::new(signal),
+                values: InclusiveRange {
+                    min: Some(min),
+                    max,
+                },
+            })
+        };
+        let floor = stamp(10);
+        assert_eq!(
+            progress.test_gate(&gate("grail", "grail", 1, Some(10)), stamp(9)),
+            Truth::True
+        );
+        assert_eq!(
+            progress.test_gate(&gate("grail", "grail", 1, Some(10)), floor),
+            Truth::True
+        );
+        assert_eq!(
+            progress.test_gate(&gate("grail", "grail", 1, Some(10)), stamp(11)),
+            Truth::Unknown
+        );
+        assert_eq!(
+            progress.test_gate(&gate("grail", "grail", 3, Some(4)), floor),
+            Truth::Unknown
+        );
+        assert_eq!(
+            progress.test_gate(&gate("grail", "grail", 1, Some(2)), floor),
+            Truth::False
+        );
+        assert_eq!(
+            progress.test_gate(&gate("ikov", "grail", 1, None), floor),
+            Truth::Unknown
+        );
+        assert_eq!(
+            progress.test_gate(&gate("grail", "ikov", 1, None), floor),
+            Truth::Unknown
+        );
+        assert_eq!(
+            progress.test_gate(
+                &gate("grail", "grail", 1, None),
+                EvidenceStamp {
+                    run: floor.run.next_session().unwrap(),
+                    ..floor
+                }
+            ),
+            Truth::Unknown
+        );
+        assert_eq!(
+            progress
+                .observe_gate(&gate("grail", "grail", 1, None), floor)
+                .unwrap()
+                .observed,
+            Some(read.closed)
+        );
+        let colour = resolve_colour(&path, QuestListStatus::InProgress, floor);
+        assert!(colour.signals.is_empty());
+        assert_eq!(
+            colour.test_gate(&gate("grail", "grail", 1, None), floor),
+            Truth::Unknown
+        );
+    }
+
+    #[test]
+    fn unproved_or_mismatched_numeric_key_does_not_add_a_bound() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let selected = api::game_data::for_revision(ClientRevision::R289).unwrap();
+        let quests = QuestCatalog::from_identity(selected.quest_identity()).unwrap();
+        let priest_facts = quests.quest("priestperil").unwrap();
+        assert!(!priest_facts
+            .journal_stage_keys
+            .iter()
+            .any(|proof| proof.stage == "priestperil:60"));
+        let mut below_minimum = path(
+            vec![rule("priestperil:60", &["quest complete!"], &[], &[])],
+            Vec::new(),
+            false,
+        );
+        below_minimum.id = FactKey::new("priestperil");
+        below_minimum.progress.binding = FactKey::new("journal:priestperil");
+        let mut progress = resolve_journal(
+            &below_minimum,
+            &read(&below_minimum, 10, "Quest complete!"),
+            None,
+        );
+        record_stage_bound(&below_minimum, &quests, &mut progress);
+        assert!(progress.signals.is_empty());
+        let ikov_facts = quests.quest("ikov").unwrap();
+        assert!(ikov_facts
+            .journal_stage_keys
+            .iter()
+            .any(|proof| proof.stage == "ikov:40"));
+        let mut changed_rule = path(
+            vec![rule("ikov:40", &["different journal page"], &[], &[])],
+            Vec::new(),
+            false,
+        );
+        changed_rule.id = FactKey::new("ikov");
+        changed_rule.progress.binding = FactKey::new("journal:ikov");
+        let mut progress = resolve_journal(
+            &changed_rule,
+            &read(&changed_rule, 10, "Different journal page"),
+            None,
+        );
+        record_stage_bound(&changed_rule, &quests, &mut progress);
+        assert!(progress.signals.is_empty());
+    }
+
+    #[test]
+    fn duplicate_stage_rules_with_different_needles_do_not_reuse_first_key_proof() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let selected = api::game_data::for_revision(ClientRevision::R289).unwrap();
+        let quests = QuestCatalog::from_identity(selected.quest_identity()).unwrap();
+        let mut path = path(
+            vec![
+                rule(
+                    "grail:3",
+                    &["merlin suggested two things to help find the grail"],
+                    &[],
+                    &[],
+                ),
+                rule("grail:3", &["different journal page"], &[], &[]),
+            ],
+            Vec::new(),
+            false,
+        );
+        path.id = FactKey::new("grail");
+        path.progress.binding = FactKey::new("journal:grail");
+        let mut progress = resolve_journal(&path, &read(&path, 10, "Different journal page"), None);
+        assert!(matches!(
+            &progress.stage,
+            Knowledge::Known(stage) if stage.0.as_ref() == "grail:3"
+        ));
+        assert!(matches!(
+            &progress.rule,
+            Knowledge::Known(stage) if stage.0.as_ref() == "grail:3"
+        ));
+        record_stage_bound(&path, &quests, &mut progress);
+        assert!(progress.signals.is_empty());
+    }
+
+    #[test]
+    fn monotonic_older_rule_does_not_restamp_carried_numeric_bound() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let selected = api::game_data::for_revision(ClientRevision::R289).unwrap();
+        let quests = QuestCatalog::from_identity(selected.quest_identity()).unwrap();
+        let mut path = path(
+            vec![
+                rule(
+                    "ikov:40",
+                    &["i killed it using arrows made of ice"],
+                    &[],
+                    &[],
+                ),
+                rule(
+                    "ikov:10",
+                    &["lucien has asked me to retrieve the staff of armadyl"],
+                    &[],
+                    &[],
+                ),
+            ],
+            Vec::new(),
+            true,
+        );
+        path.id = FactKey::new("ikov");
+        path.progress.binding = FactKey::new("journal:ikov");
+        let mut previous = resolve_journal(
+            &path,
+            &read(&path, 10, "I killed it using arrows made of ice"),
+            None,
+        );
+        record_stage_bound(&path, &quests, &mut previous);
+        assert_eq!(previous.signals.len(), 1);
+        assert!(matches!(
+            &previous.rule,
+            Knowledge::Known(stage) if stage.0.as_ref() == "ikov:40"
+        ));
+        let read = read(
+            &path,
+            11,
+            "Lucien has asked me to retrieve the Staff of Armadyl",
+        );
+        let mut carried = resolve_journal(&path, &read, Some(&previous));
+        assert!(matches!(
+            &carried.stage,
+            Knowledge::Known(stage) if stage.0.as_ref() == "ikov:40"
+        ));
+        assert!(matches!(
+            &carried.rule,
+            Knowledge::Known(stage) if stage.0.as_ref() == "ikov:10"
+        ));
+        assert_eq!(carried.evidence, read.closed);
+        record_stage_bound(&path, &quests, &mut carried);
+        assert!(carried.signals.is_empty());
+    }
+
+    #[test]
+    fn ikov_numeric_journal_bound_works_without_colour_authority() {
+        use api::quest_progress::EvidenceProvider;
+        use api::selected::{InclusiveRange, QuestGate, StageWindow};
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let selected = api::game_data::for_revision(ClientRevision::R289).unwrap();
+        let quests = QuestCatalog::from_identity(selected.quest_identity()).unwrap();
+        assert!(!quests.quest("ikov").unwrap().colour_authoritative);
+        let mut path = path(
+            vec![rule(
+                "ikov:40",
+                &["i killed it using arrows made of ice"],
+                &[],
+                &[],
+            )],
+            Vec::new(),
+            false,
+        );
+        path.id = FactKey::new("ikov");
+        path.progress.binding = FactKey::new("journal:ikov");
+        let mut progress = resolve_journal(
+            &path,
+            &read(&path, 10, "I killed it using arrows made of ice"),
+            None,
+        );
+        record_stage_bound(&path, &quests, &mut progress);
+        let gate = |minimum| {
+            QuestGate::Window(StageWindow {
+                quest: FactKey::new("ikov"),
+                signal: FactKey::new("ikov"),
+                values: InclusiveRange {
+                    min: Some(minimum),
+                    max: Some(90),
+                },
+            })
+        };
+        assert_eq!(progress.test_gate(&gate(40), stamp(10)), Truth::True);
+        assert_eq!(progress.test_gate(&gate(50), stamp(10)), Truth::Unknown);
+        assert_eq!(progress.test_gate(&gate(40), stamp(20)), Truth::Unknown);
+    }
     #[test]
     fn normalization_joins_wrapped_lines_and_ignores_window_chrome() {
         assert_eq!(

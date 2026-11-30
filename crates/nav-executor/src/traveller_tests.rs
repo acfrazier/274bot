@@ -22,6 +22,8 @@ use nav_planner::transport::{DoorDir, TransportEdge, TransportKind};
 #[path = "traveller/npc_hop_tests.rs"]
 mod npc_hop_tests;
 
+#[path = "traveller/crossing_dialogue_tests.rs"]
+mod crossing_dialogue_tests;
 #[path = "traveller/n1_tests.rs"]
 mod n1_tests;
 
@@ -1637,6 +1639,95 @@ fn follow_trapdoor_already_open_climb_arrives_cellar_offset() {
         other => panic!("expected Arrived at cellar offset, got {other:?}"),
     }
     assert_eq!(rec.loc_ops, 1, "already-open must not re-click");
+}
+/// Ape Atoll rope: `map_findsquare` scatters the player around the baked landing.
+fn scattered_rope_edge() -> TransportEdge {
+    TransportEdge {
+        at: WorldTile {
+            x: 3202,
+            z: 3204,
+            level: 0,
+        },
+        to: WorldTile {
+            x: 3210,
+            z: 9609,
+            level: 0,
+        },
+        loc_id: 4889,
+        open_loc_id: None,
+        ..trapdoor_edge()
+    }
+}
+
+fn follow_scattered_rope_to(landing: WorldTile) -> (Option<TravelOutcome>, usize) {
+    let mut c = scene_client();
+    plant_loc(&mut c, 4889, "Climbing rope", "Climb", 2, 4);
+    let mut snap = snap_at(&mut c, 2, 3);
+    let mut rec = FollowRec {
+        route: Some((2, 3)),
+        ..FollowRec::default()
+    };
+    let mut t = Traveller::new();
+    let edge = scattered_rope_edge();
+    let route = Route {
+        legs: vec![Leg::Transport {
+            edge: Box::new(edge.clone()),
+        }],
+        dest: edge.to,
+        ticks: 3.0,
+    };
+    let mut options = TravelOptions {
+        close_enough: 0,
+        ..TravelOptions::default()
+    };
+    assert!(
+        t.follow(&mut rec, &snap, route.clone(), &mut options)
+            .is_none(),
+        "Climb on the rope"
+    );
+    assert_eq!(rec.loc_ops, 1);
+    plant_player(&mut c, landing.x - 3200, landing.z - 3200);
+    bump_rebuild(&mut c, &mut snap);
+    (t.follow(&mut rec, &snap, route, &mut options), rec.loc_ops)
+}
+
+#[test]
+fn follow_scattered_rope_arrives_anywhere_in_the_landing_zone() {
+    for (dx, dz) in [(0, 0), (2, -2), (-4, 4), (4, 0)] {
+        let landing = WorldTile {
+            x: 3210 + dx,
+            z: 9609 + dz,
+            level: 0,
+        };
+        let (outcome, loc_ops) = follow_scattered_rope_to(landing);
+        match outcome {
+            Some(TravelOutcome::Arrived { at }) => assert_eq!(at, landing),
+            other => panic!("expected Arrived at {landing:?}, got {other:?}"),
+        }
+        assert_eq!(loc_ops, 1, "no second climb after landing");
+    }
+}
+
+#[test]
+fn follow_scattered_rope_does_not_arrive_outside_the_zone_or_at_the_takeoff() {
+    for landing in [
+        WorldTile {
+            x: 3215,
+            z: 9609,
+            level: 0,
+        },
+        WorldTile {
+            x: 3202,
+            z: 3203,
+            level: 0,
+        },
+    ] {
+        let (outcome, _) = follow_scattered_rope_to(landing);
+        assert!(
+            outcome.is_none(),
+            "{landing:?} is not a completed rope climb: {outcome:?}"
+        );
+    }
 }
 
 #[test]
@@ -9302,8 +9393,9 @@ fn executor_state_size_pins() {
     // The walk-packet budget's +8 B reaches both through the active follow.
     // +8 B: the transport leg's loc wait counts server ticks (`TickCount`)
     // like every other follower clock, not polls.
-    assert_eq!(std::mem::size_of::<Traveller>(), 1120);
-    assert_eq!(std::mem::size_of::<FollowRun>(), 1080);
+    // +24 B: closed-leaf recovery and the active crossing-dialogue state.
+    assert_eq!(std::mem::size_of::<Traveller>(), 1144);
+    assert_eq!(std::mem::size_of::<FollowRun>(), 1104);
 }
 const BLOCKED_DISPLAY_TILE: WorldTile = WorldTile {
     x: 12,

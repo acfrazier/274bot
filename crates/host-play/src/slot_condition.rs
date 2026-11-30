@@ -150,11 +150,18 @@ pub(crate) struct SlotCondition {
     q_unknown: u8,
     complete: bool,
     warned: u8,
+    /// The combat XP total of the last complete frame (`combat_xp_total`).
+    combat_xp: Option<i32>,
+    /// A poison-capable item was worn in a complete frame since the last
+    /// combat XP change (a hit in between may have used it).
+    poison_worn: bool,
 }
 
 const _: () = {
-    assert!(std::mem::size_of::<SlotCondition>() <= 176);
-    assert!(std::mem::size_of::<SlotCondition>() == 112);
+    // The V20 112 B layout plus condition clocks and poison tracking measures
+    // 136 B; retain the default 64 B headroom.
+    assert!(std::mem::size_of::<SlotCondition>() <= 200);
+    assert!(std::mem::size_of::<SlotCondition>() == 136);
 };
 
 impl Default for SlotCondition {
@@ -176,6 +183,8 @@ impl Default for SlotCondition {
             q_unknown: u8::MAX,
             complete: false,
             warned: 0,
+            combat_xp: None,
+            poison_worn: false,
         }
     }
 }
@@ -666,6 +675,46 @@ impl SlotCondition {
             _ => None,
         };
         self.fact.tick = tick;
+        // A damaging hit always raises combat XP, so an unchanged total over
+        // a window proves that none of this account's hits started in it. Two
+        // clocks follow: the last XP change (queued hits), and the last one
+        // at which a poison-capable weapon or ammunition was worn, or the
+        // session's first frame when one is worn or carried (poison that an
+        // earlier session started). A frame that cannot read the total
+        // restarts both clocks, and the first complete frame of a session is
+        // their floor. An XP change first seen with no equipment observed in
+        // between arms the poison clock like an unreadable worn set, because
+        // the hit may have used a poison-capable item. That holds after an
+        // incomplete frame (`prev_complete` false) and across a gap of more
+        // than one observed game tick (`k > 1`: coalesced updates, the
+        // snapshot counts the player-info ticks and reads only the last
+        // equipment). Between two consecutive ticks both frames bound the
+        // equipment. `OwnActivity::clear` reads them.
+        let combat_xp = script::combat::risk::combat_xp_total(snapshot.stats());
+        let tables = self.tables.as_deref().expect("validated selected tables");
+        // A worn set or poison facts that cannot be read count as worn.
+        let worn = !snapshot.equipment_posted()
+            || script::combat::risk::holds_poison_item(tables, snapshot.equipment())
+                .unwrap_or(true);
+        if self.fact.quiet_since.is_none() {
+            let carried = script::combat::risk::holds_poison_item(tables, snapshot.inventory())
+                .unwrap_or(true);
+            if worn || carried {
+                self.fact.poison_armed_at = Some(tick);
+            }
+            self.fact.quiet_since = Some(tick);
+            self.poison_worn = worn;
+        } else if combat_xp.is_none() || combat_xp != self.combat_xp {
+            let equipment_unobserved = !prev_complete || k > 1;
+            if combat_xp.is_none() || worn || self.poison_worn || equipment_unobserved {
+                self.fact.poison_armed_at = Some(tick);
+            }
+            self.fact.quiet_since = Some(tick);
+            self.poison_worn = worn;
+        } else {
+            self.poison_worn |= worn;
+        }
+        self.combat_xp = combat_xp;
         self.complete = true;
         self.chat_visible = snapshot
             .chat_lines()

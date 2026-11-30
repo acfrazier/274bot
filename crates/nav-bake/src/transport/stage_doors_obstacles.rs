@@ -7,6 +7,7 @@ use super::*;
 pub(super) enum Class {
     Stile,
     Rocks,
+    Log,
     Wall,
     Window,
     Ladder,
@@ -20,6 +21,7 @@ fn class_of(name: &str) -> Option<Class> {
         "troll_climbingrocks" | "troll_climbingrocks_top" | "troll_climbingrocks_bottom" => {
             Some(Class::Rocks)
         }
+        "zq_logbalance" => Some(Class::Log),
         "ardougnewalldoor_left" | "ardougnewalldoor_right" => Some(Class::Wall),
         "loc_2299" => Some(Class::Window),
         "watchladderup" => Some(Class::Ladder),
@@ -64,7 +66,7 @@ pub(super) fn failure(stmt: &Stmt) -> bool {
 impl Class {
     pub(super) fn kind(self) -> TransportKind {
         match self {
-            Self::Stile | Self::Rocks | Self::Window => TransportKind::AgilityShortcut,
+            Self::Stile | Self::Rocks | Self::Log | Self::Window => TransportKind::AgilityShortcut,
             Self::Wall | Self::Ladder | Self::Gate => TransportKind::Ladder,
         }
     }

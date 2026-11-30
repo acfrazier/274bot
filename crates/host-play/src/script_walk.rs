@@ -2031,6 +2031,8 @@ fn follow_bot_route<D: Driver>(
                 edges: borrowed_world.map(|world| world.graph.edges.as_slice()),
                 quest_evidence: bot.route_quest_evidence.as_ref(),
                 route_index_limit,
+                crossing_dialogues: crate::walk_arm::crossing_dialogues(driver.revision()),
+                crossing_dialogue_prefer: bot.route_dialogue_prefer.clone(),
                 on_event,
                 ..TravelOptions::default()
             };

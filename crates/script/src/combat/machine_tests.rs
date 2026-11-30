@@ -113,6 +113,7 @@ impl Runtime {
         let mut actions = NativeActions { _private: () };
         let mut cx = ActionContext {
             stage_cross: None,
+            stage_progress: None,
             protected_items: self.protected_items.as_ref().map(Arc::clone),
             bank_preferences: Default::default(),
             walk_prereq: Default::default(),
@@ -921,6 +922,8 @@ fn combat_machine_cure_row_precedes_eat_row() {
                 antipoison: 1,
                 ..api::condition::CureDoses::default()
             },
+            quiet_since: None,
+            poison_armed_at: None,
         };
         harness.runtime.condition = Some(condition);
         harness.runtime.poison_unknown_pulse = scene.tables.unknown_poison_pulse();
@@ -1066,6 +1069,8 @@ fn combat_machine_cures_before_poison_adjusted_no_food_stopline() {
             antipoison: 1,
             ..api::condition::CureDoses::default()
         },
+        quiet_since: None,
+        poison_armed_at: None,
     };
     let poison_fire =
         crate::survival::math::poison_fire(Some(&condition), &threats, &scene.tables, 1);
@@ -1146,6 +1151,8 @@ fn combat_machine_drinks_antipoison_when_lethal() {
             antipoison: 1,
             ..api::condition::CureDoses::default()
         },
+        quiet_since: None,
+        poison_armed_at: None,
     });
     harness.runtime.poison_unknown_pulse = scene.tables.unknown_poison_pulse();
     assert!(matches!(harness.poll(&scene.snapshot, 1), Poll::Pending));
@@ -1192,6 +1199,8 @@ fn combat_machine_uses_strange_fruit_and_settles_by_count_drop() {
             strange_fruit: 1,
             ..api::condition::CureDoses::default()
         },
+        quiet_since: None,
+        poison_armed_at: None,
     });
     harness.runtime.poison_unknown_pulse = scene.tables.unknown_poison_pulse();
     assert!(matches!(harness.poll(&scene.snapshot, 1), Poll::Pending));
@@ -2088,6 +2097,7 @@ fn combat_and_guard_share_projectile_first_protect_policy() {
     let evidence = harness.runtime.evidence.expect("Combat frame evidence");
     let snapshot = SnapshotView::new(Some(&scene.snapshot), evidence);
     let request = crate::native::WalkRequest {
+        dialogue_prefer: None,
         target: scene.local.player.actor.tile,
         candidate_goals: None,
         loc_id: None,

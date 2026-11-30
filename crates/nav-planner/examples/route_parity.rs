@@ -1,5 +1,14 @@
 //! Deterministic full route witnesses for the retained 289 corpus.
 //! This is not a timing benchmark. It records costs and complete leg sequences.
+//! An optional GAME_DATA_JSON argument compares retained data with the embedded
+//! candidate data without changing the account evidence cases.
+//!
+//! `route_parity --sweep PACK OUTPUT_TSV [STRIDE] [ALLZONES] [ORIGINS]` is the
+//! whole-grid path comparison: for each origin it floods every walkable level-0
+//! target on a stride and writes one row per target with the cost, the ordered
+//! transport loc ids and a hash of the complete tile and transport sequence.
+//! Run it on two packs with the same binary and diff the files, so a changed
+//! path is visible even when its cost is equal.
 
 use api::prereq_knowledge::Observation;
 use api::quest_facts::QuestCatalog;
@@ -47,33 +56,28 @@ fn rich_state() -> WorldState {
     }
 }
 
-/// Corpus stage witnesses evaluate only explicitly supplied quest/signal pairs.
-/// Other windows stay unknown; completion still uses the selected quest resolver.
+/// Explicit stage ranges take precedence over ordinary quest-list evidence.
+/// An unlisted signal uses the same colour-range proof as a live account.
 struct CorpusEvidence {
     completion: QuestListEvidenceProvider,
-    signals: Vec<(&'static str, &'static str, i32)>,
+    signals: Vec<(&'static str, &'static str, InclusiveRange)>,
     stamp: EvidenceStamp,
 }
 
 impl EvidenceProvider for CorpusEvidence {
     fn observe_gate(&self, gate: &QuestGate, required_after: EvidenceStamp) -> Option<Observation> {
-        let QuestGate::Window(window) = gate else {
+        let (QuestGate::Window(window) | QuestGate::WindowOrComplete(window)) = gate else {
             return self.completion.observe_gate(gate, required_after);
         };
-        let truth = if !self.stamp.meets(required_after) {
-            Truth::Unknown
+        let Some((_, _, value)) = self.signals.iter().find(|(quest, signal, _)| {
+            window.quest.0.as_ref() == *quest && window.signal.0.as_ref() == *signal
+        }) else {
+            return self.completion.observe_gate(gate, required_after);
+        };
+        let truth = if self.stamp.meets(required_after) {
+            window.values.test(value)
         } else {
-            self.signals
-                .iter()
-                .find(|(quest, signal, _)| {
-                    window.quest.0.as_ref() == *quest && window.signal.0.as_ref() == *signal
-                })
-                .map_or(Truth::Unknown, |(_, _, value)| {
-                    window.values.test(&InclusiveRange {
-                        min: Some(*value),
-                        max: Some(*value),
-                    })
-                })
+            Truth::Unknown
         };
         Some(Observation {
             truth,
@@ -85,6 +89,37 @@ impl EvidenceProvider for CorpusEvidence {
 fn quest_state(
     data: &api::game_data::SelectedGameData,
     signals: &[(&'static str, &'static str, i32)],
+) -> Result<WorldState, String> {
+    quest_state_with_colours(data, signals, &[], true)
+}
+
+fn quest_state_with_colours(
+    data: &api::game_data::SelectedGameData,
+    signals: &[(&'static str, &'static str, i32)],
+    colours: &[(&str, i32)],
+    complete_others: bool,
+) -> Result<WorldState, String> {
+    let ranges: Vec<_> = signals
+        .iter()
+        .map(|(quest, signal, value)| {
+            (
+                *quest,
+                *signal,
+                InclusiveRange {
+                    min: Some(*value),
+                    max: Some(*value),
+                },
+            )
+        })
+        .collect();
+    quest_state_with_ranges(data, &ranges, colours, complete_others)
+}
+
+fn quest_state_with_ranges(
+    data: &api::game_data::SelectedGameData,
+    signals: &[(&'static str, &'static str, InclusiveRange)],
+    colours: &[(&str, i32)],
+    complete_others: bool,
 ) -> Result<WorldState, String> {
     let facts = data
         .quest_identity()
@@ -108,21 +143,30 @@ fn quest_state(
             .iter()
             // A stage witness asserts completion only at the selected terminal value.
             .filter(|quest| {
-                signals
-                    .iter()
-                    .find(|(id, _, _)| quest.id.0.as_ref() == *id)
-                    .is_none_or(|(_, _, value)| {
-                        facts
-                            .rows
+                colours.iter().any(|(id, _)| quest.id.0.as_ref() == *id)
+                    || (complete_others
+                        && signals
                             .iter()
-                            .any(|row| row.id == quest.id.0.as_ref() && row.complete == *value)
-                    })
+                            .find(|(id, _, _)| quest.id.0.as_ref() == *id)
+                            .is_none_or(|(_, _, value)| {
+                                facts.rows.iter().any(|row| {
+                                    row.id == quest.id.0.as_ref()
+                                        && value.min == Some(row.complete)
+                                        && value.max == Some(row.complete)
+                                })
+                            }))
             })
             .enumerate()
             .map(|(index, quest)| QuestStatusView {
                 component_id: index as i32,
                 name: quest.display.to_string(),
-                colour: nav_planner::world_state::QUEST_COMPLETE_COLOUR,
+                colour: colours
+                    .iter()
+                    .find(|(id, _)| quest.id.0.as_ref() == *id)
+                    .map_or(
+                        nav_planner::world_state::QUEST_COMPLETE_COLOUR,
+                        |(_, colour)| *colour,
+                    ),
             })
             .collect(),
         true,
@@ -144,9 +188,34 @@ fn quest_state(
             .map_err(|error| format!("quest {quest}: {error:?}"))?;
         state.quests.remove(facts.display.as_ref());
     }
+    for (quest, _) in colours {
+        let facts = catalog
+            .quest(quest)
+            .map_err(|error| format!("quest {quest}: {error:?}"))?;
+        state.quests.remove(facts.display.as_ref());
+    }
     state.inventory_ready = true;
     state.equipment_ready = true;
     state.quest_evidence = Some(QuestEvidence::new(Arc::new(provider), stamp));
+    Ok(state)
+}
+
+fn completed_quest_state(data: &api::game_data::SelectedGameData) -> Result<WorldState, String> {
+    let green = ["zombiequeen", "grandtree", "ikov", "priestperil", "death"];
+    let colours: Vec<_> = green
+        .iter()
+        .map(|quest| (*quest, nav_planner::world_state::QUEST_COMPLETE_COLOUR))
+        .collect();
+    let mut state = quest_state_with_colours(data, &[], &colours, false)?;
+    // Production retains every green row's name as well as quest-list evidence.
+    state.quests = data
+        .quest_identity()
+        .ok_or("quest facts unavailable")?
+        .rows
+        .iter()
+        .filter(|quest| green.contains(&quest.id.as_str()))
+        .map(|quest| quest.display.clone())
+        .collect();
     Ok(state)
 }
 
@@ -216,15 +285,157 @@ fn observed_item_state() -> WorldState {
     state
 }
 
+/// Whole-grid sweep origins: the Ape Atoll tiles, then mainland controls.
+const SWEEP_ORIGINS: &[(&str, i32, i32)] = &[
+    ("ape_landing", 2801, 2707),
+    ("ape_dungeon", 2764, 9103),
+    ("ape_village", 2805, 2761),
+    ("cavern_east", 2801, 9169),
+    ("cavern_temple", 2807, 9201),
+    ("cavern_west", 2765, 9164),
+    ("warehouse_west", 2749, 2768),
+    ("lumbridge", 3222, 3218),
+    ("falador", 2964, 3378),
+    ("ardougne", 2662, 3305),
+    ("brimhaven", 2772, 3178),
+    ("catherby", 2808, 3441),
+];
+
+fn fnv_step(hash: &mut u64, value: i32) {
+    for byte in value.to_le_bytes() {
+        *hash ^= u64::from(byte);
+        *hash = hash.wrapping_mul(0x100_0000_01b3);
+    }
+}
+
+/// One sweep row: cost, ordered transport loc ids, and a hash over every walk
+/// tile and transport (loc, takeoff, landing) in order.
+fn sweep_row(route: &nav_planner::router::Route) -> String {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    let mut locs = Vec::new();
+    for leg in &route.legs {
+        match leg {
+            nav_planner::router::Leg::Walk { tiles } => {
+                for tile in tiles {
+                    for value in [tile.x, tile.z, tile.level] {
+                        fnv_step(&mut hash, value);
+                    }
+                }
+            }
+            nav_planner::router::Leg::Transport { edge } => {
+                locs.push(edge.loc_id.to_string());
+                for value in [
+                    -1,
+                    edge.loc_id,
+                    edge.at.x,
+                    edge.at.z,
+                    edge.at.level,
+                    edge.to.x,
+                    edge.to.z,
+                    edge.to.level,
+                ] {
+                    fnv_step(&mut hash, value);
+                }
+            }
+        }
+    }
+    format!("{}\t{}\t{hash:016x}", route.ticks, locs.join(">"))
+}
+
+fn sweep(args: &[String]) -> Result<(), String> {
+    let [pack, out, rest @ ..] = args else {
+        return Err(
+            "usage: route_parity --sweep PACK OUTPUT_TSV [STRIDE] [ZONES|ALLZONES] [ORIGIN,..]"
+                .into(),
+        );
+    };
+    let stride: usize = rest
+        .first()
+        .map(|value| value.parse().map_err(|error| format!("stride: {error}")))
+        .transpose()?
+        .unwrap_or(3);
+    let zones = if rest.get(1).is_some_and(|value| value == "ALLZONES") {
+        ZoneExempt::all()
+    } else {
+        ZoneExempt::NONE
+    };
+    let only = rest.get(2);
+    let world = NavWorld::load_pack(Path::new(pack)).map_err(|error| format!("load: {error:?}"))?;
+    let state = WorldState {
+        map_members: true,
+        stats: (0..21).map(|skill| (skill, 99)).collect(),
+        ..WorldState::empty()
+    };
+    let collision = &world.collision;
+    let mut targets = Vec::new();
+    for z in (collision.origin.z..collision.origin.z + collision.height as i32).step_by(stride) {
+        for x in (collision.origin.x..collision.origin.x + collision.width as i32).step_by(stride) {
+            let target = tile(x, z, 0);
+            if collision.walkable(target) {
+                targets.push(target);
+            }
+        }
+    }
+    let origins: Vec<_> = SWEEP_ORIGINS
+        .iter()
+        .filter(|(name, _, _)| only.is_none_or(|list| list.split(',').any(|item| item == *name)))
+        .collect();
+    eprintln!("targets {} origins {}", targets.len(), origins.len());
+    let sections: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = origins
+            .iter()
+            .map(|&&(name, x, z)| {
+                let (world, state, targets) = (&world, &state, &targets);
+                scope.spawn(move || {
+                    let search = find_many_with(
+                        &world.collision,
+                        &world.graph,
+                        tile(x, z, 0),
+                        targets,
+                        FindOptions {
+                            zones,
+                            ..FindOptions::default()
+                        },
+                        state,
+                    );
+                    let mut section = String::new();
+                    for (index, target) in targets.iter().enumerate() {
+                        let row = match search.route(index) {
+                            Ok(route) => sweep_row(&route),
+                            Err(error) => format!("{error:?}"),
+                        };
+                        section.push_str(&format!("{name}\t{},{}\t{row}\n", target.x, target.z));
+                    }
+                    section
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("sweep origin"))
+            .collect()
+    });
+    std::fs::write(out, sections.concat()).map_err(|error| error.to_string())
+}
+
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.len() != 2 {
-        return Err("usage: route_parity PACK OUTPUT_JSON".into());
+    if args.first().is_some_and(|value| value == "--sweep") {
+        return sweep(&args[1..]);
+    }
+    if !(2..=3).contains(&args.len()) {
+        return Err("usage: route_parity PACK OUTPUT_JSON [GAME_DATA_JSON]".into());
     }
     let mut world =
         NavWorld::load_pack(Path::new(&args[0])).map_err(|error| format!("load: {error:?}"))?;
-    let data = api::game_data::for_revision(client::io::ClientRevision::R289)
-        .map_err(|error| format!("game data: {error}"))?;
+    let revision = client::io::ClientRevision::R289;
+    let data = if let Some(path) = args.get(2) {
+        let bytes = std::fs::read(path).map_err(|error| format!("read game data: {error}"))?;
+        api::game_data::decode_game_data(&bytes, revision, Path::new(path))
+    } else {
+        api::game_data::for_revision(revision)
+    }
+    .map_err(|error| format!("game data: {error}"))?;
     world
         .bind_named_bank_facts(&data)
         .map_err(|error| format!("banks: {error:?}"))?;
@@ -254,8 +465,23 @@ fn main() -> Result<(), String> {
         map_members: true,
         ..WorldState::empty()
     };
-    let rich = rich_state();
-    let mut low = rich_state();
+    let mut rich = rich_state();
+    let rich_colours: Vec<_> = data
+        .quest_identity()
+        .ok_or("quest facts unavailable")?
+        .rows
+        .iter()
+        .filter(|row| rich.quests.contains(row.display.as_str()))
+        .map(|row| {
+            (
+                row.id.as_str(),
+                nav_planner::world_state::QUEST_COMPLETE_COLOUR,
+            )
+        })
+        .collect();
+    rich.quest_evidence =
+        quest_state_with_colours(&data, &[], &rich_colours, false)?.quest_evidence;
+    let mut low = rich.clone();
     low.combat_level = Some(3);
     let mut live = WorldState::empty();
     live.map_members = true;
@@ -408,6 +634,83 @@ fn main() -> Result<(), String> {
                 options: legacy,
                 state: &carried_axe,
                 account: "bronze-axe-carried",
+            },
+        ),
+        many(
+            &world,
+            Case {
+                name: "ape_cavern_east_to_village",
+                from: tile(2801, 9169, 0),
+                goals: &[tile(2805, 2761, 0)],
+                options: legacy,
+                state: &rich,
+                account: "rich126",
+            },
+        ),
+        many(
+            &world,
+            Case {
+                name: "ape_cavern_temple_to_village",
+                from: tile(2807, 9201, 0),
+                goals: &[tile(2805, 2761, 0)],
+                options: legacy,
+                state: &rich,
+                account: "rich126",
+            },
+        ),
+        many(
+            &world,
+            Case {
+                name: "ape_cavern_west_to_warehouse",
+                from: tile(2765, 9164, 0),
+                goals: &[tile(2749, 2768, 0)],
+                options: legacy,
+                state: &rich,
+                account: "rich126",
+            },
+        ),
+        many(
+            &world,
+            Case {
+                name: "ape_landing_to_village_no_path",
+                from: tile(2801, 2707, 0),
+                goals: &[tile(2805, 2761, 0)],
+                options: legacy,
+                state: &rich,
+                account: "rich126",
+            },
+        ),
+        many(
+            &world,
+            Case {
+                name: "ape_landing_to_dungeon_ladder",
+                from: tile(2801, 2707, 0),
+                goals: &[tile(2764, 9103, 0)],
+                options: legacy,
+                state: &rich,
+                account: "rich126",
+            },
+        ),
+        many(
+            &world,
+            Case {
+                name: "ape_dungeon_to_village_no_path",
+                from: tile(2764, 9103, 0),
+                goals: &[tile(2805, 2761, 0)],
+                options: legacy,
+                state: &rich,
+                account: "rich126",
+            },
+        ),
+        many(
+            &world,
+            Case {
+                name: "ape_western_warehouse_to_village_no_path",
+                from: tile(2749, 2768, 0),
+                goals: &[tile(2805, 2761, 0)],
+                options: legacy,
+                state: &rich,
+                account: "rich126",
             },
         ),
     ]);
@@ -641,6 +944,256 @@ fn main() -> Result<(), String> {
     legends_ready.inv.insert(714, 1);
     legends_ready.inv.insert(975, 1);
     legends_ready.inv.insert(1349, 1);
+    for (account, colour) in [
+        ("yellow_colour_only", 0xF8F800),
+        ("red_colour_only", 0xF80000),
+    ] {
+        let mut state = observed.clone();
+        state.quest_evidence =
+            quest_state_with_colours(&data, &[], &[("legends", colour)], false)?.quest_evidence;
+        for (direction, from, to) in [
+            (
+                "inside_to_outside",
+                tile(2726, 3368, 0),
+                tile(2729, 3348, 0),
+            ),
+            (
+                "outside_to_inside",
+                tile(2729, 3348, 0),
+                tile(2726, 3368, 0),
+            ),
+        ] {
+            cases.push(first(
+                &world,
+                Case {
+                    name: &format!("legends_guild_{direction}_{account}"),
+                    from,
+                    goals: &[to],
+                    options: legacy,
+                    state: &state,
+                    account,
+                },
+            ));
+        }
+    }
+    // quest_ikov/scripts/quest_ikov.rs2:1-7 permits either direction from stage 10.
+    // Non-authoritative tab colours alone do not prove that varp window.
+    let mut ikov_accounts = Vec::new();
+    for stage in [0, 9, 10, 80, 90] {
+        let colours = if stage >= 80 {
+            vec![("ikov", nav_planner::world_state::QUEST_COMPLETE_COLOUR)]
+        } else {
+            Vec::new()
+        };
+        ikov_accounts.push((
+            format!("observed_stage{stage}"),
+            quest_state_with_colours(&data, &[("ikov", "ikov", stage)], &colours, false)?,
+        ));
+    }
+    for (account, colour) in [
+        ("yellow_colour_only", 0xF8F800),
+        (
+            "green_colour_only",
+            nav_planner::world_state::QUEST_COMPLETE_COLOUR,
+        ),
+    ] {
+        ikov_accounts.push((
+            account.to_string(),
+            quest_state_with_colours(&data, &[], &[("ikov", colour)], false)?,
+        ));
+    }
+    ikov_accounts.push(("no_evidence".into(), observed.clone()));
+    for (account, state) in &ikov_accounts {
+        for (direction, from, to) in [
+            (
+                "outside_to_inside",
+                tile(3176, 3482, 0),
+                tile(3176, 3479, 0),
+            ),
+            (
+                "inside_to_outside",
+                tile(3176, 3479, 0),
+                tile(3176, 3482, 0),
+            ),
+        ] {
+            cases.push(first(
+                &world,
+                Case {
+                    name: &format!("ikov_lucien_house_{direction}_{account}"),
+                    from,
+                    goals: &[to],
+                    options: legacy,
+                    state,
+                    account,
+                },
+            ));
+        }
+    }
+    let ikov_started = quest_state_with_colours(&data, &[("ikov", "ikov", 10)], &[], false)?;
+    cases.push(first(
+        &world,
+        Case {
+            name: "ikov_catherby_to_lucien_house_observed_stage10",
+            from: tile(2809, 3441, 0),
+            goals: &[tile(3176, 3476, 0)],
+            options: legacy,
+            state: &ikov_started,
+            account: "observed_stage10",
+        },
+    ));
+
+    // quest_blackarmgang.rs2:14-19: the northbound exit is always open;
+    // entering from the north requires this quest's phoenixgang 9..10.
+    let mut phoenix_accounts = Vec::new();
+    for stage in [0, 8, 9, 10] {
+        phoenix_accounts.push((
+            format!("observed_stage{stage}"),
+            quest_state_with_colours(&data, &[("blackarmgang", "phoenixgang", stage)], &[], false)?,
+        ));
+    }
+    phoenix_accounts.push((
+        "foreign_evidence".into(),
+        quest_state_with_colours(&data, &[("ikov", "ikov", 10)], &[], false)?,
+    ));
+    phoenix_accounts.push(("no_evidence".into(), observed.clone()));
+    for (account, state) in &phoenix_accounts {
+        for (direction, from, to) in [
+            (
+                "outside_to_inside",
+                tile(3247, 9780, 0),
+                tile(3247, 9779, 0),
+            ),
+            (
+                "inside_to_outside",
+                tile(3247, 9779, 0),
+                tile(3247, 9780, 0),
+            ),
+        ] {
+            cases.push(first(
+                &world,
+                Case {
+                    name: &format!("phoenix_hideout_{direction}_{account}"),
+                    from,
+                    goals: &[to],
+                    options: legacy,
+                    state,
+                    account,
+                },
+            ));
+        }
+    }
+
+    let green = completed_quest_state(&data)?;
+    for (name, from, to, loc) in [
+        (
+            "shanks_to_khazard",
+            tile(2763, 2961, 1),
+            tile(2680, 3150, 0),
+            518,
+        ),
+        (
+            "shanks_to_sarim",
+            tile(2763, 2961, 1),
+            tile(3047, 3235, 0),
+            518,
+        ),
+        (
+            "tree_to_village",
+            tile(2460, 3445, 0),
+            tile(2542, 3169, 0),
+            1293,
+        ),
+        (
+            "tree_to_battlefield",
+            tile(2460, 3445, 0),
+            tile(2555, 3259, 0),
+            1293,
+        ),
+        (
+            "tree_to_varrock",
+            tile(2460, 3445, 0),
+            tile(3179, 3507, 0),
+            1293,
+        ),
+        (
+            "lucien_inward",
+            tile(3176, 3482, 0),
+            tile(3176, 3479, 0),
+            102,
+        ),
+        (
+            "lucien_outward",
+            tile(3176, 3479, 0),
+            tile(3176, 3482, 0),
+            102,
+        ),
+        (
+            "ikov_trap_north",
+            tile(2648, 9857, 0),
+            tile(2648, 9858, 0),
+            92,
+        ),
+        (
+            "ikov_trap_south",
+            tile(2648, 9858, 0),
+            tile(2648, 9857, 0),
+            92,
+        ),
+        (
+            "ikov_fire_north",
+            tile(2646, 9870, 0),
+            tile(2646, 9871, 0),
+            93,
+        ),
+        (
+            "ikov_fire_south",
+            tile(2646, 9871, 0),
+            tile(2646, 9870, 0),
+            93,
+        ),
+        (
+            "drezel_east",
+            tile(3415, 3489, 2),
+            tile(3416, 3489, 2),
+            3463,
+        ),
+        (
+            "drezel_west",
+            tile(3416, 3489, 2),
+            tile(3415, 3489, 2),
+            3463,
+        ),
+        (
+            "death_castle_north",
+            tile(2894, 3566, 0),
+            tile(2894, 3567, 0),
+            3743,
+        ),
+        (
+            "death_castle_south",
+            tile(2894, 3567, 0),
+            tile(2894, 3566, 0),
+            3743,
+        ),
+    ] {
+        let mut row = first(
+            &world,
+            Case {
+                name: &format!("completed_tab_{name}"),
+                from,
+                goals: &[to],
+                options: legacy,
+                state: &green,
+                account: "green_rows_and_legacy_names",
+            },
+        );
+        row["required_loc"] = json!(loc);
+        row["uses_required_loc"] = json!(row["routes"][0]
+            .as_str()
+            .is_some_and(|route| route.contains(&format!("loc_id: {loc},"))));
+        cases.push(row);
+    }
+
     for (gate, west, east) in [
         ("fortress", tile(3025, 3511, 1), tile(3026, 3511, 1)),
         ("shipyard_left", tile(2944, 3041, 0), tile(2945, 3041, 0)),
@@ -668,6 +1221,54 @@ fn main() -> Result<(), String> {
                         goals: &[to],
                         options: legacy,
                         state,
+                        account,
+                    },
+                ));
+            }
+        }
+    }
+    for (account, min, max, held) in [
+        ("stage12", 12, 12, None),
+        ("stage13", 13, 13, None),
+        ("stage14", 14, 14, None),
+        ("journal12_to16", 12, 16, None),
+        ("stage12_ethenea", 12, 12, Some(415)),
+        ("stage12_liquid_honey", 12, 12, Some(416)),
+        ("stage12_sulphuric_broline", 12, 12, Some(417)),
+        ("stage14_ethenea", 14, 14, Some(415)),
+        ("stage14_liquid_honey", 14, 14, Some(416)),
+        ("stage14_sulphuric_broline", 14, 14, Some(417)),
+        ("journal12_to16_ethenea", 12, 16, Some(415)),
+    ] {
+        let mut state = quest_state_with_ranges(
+            &data,
+            &[(
+                "biohazard",
+                "biohazard",
+                InclusiveRange {
+                    min: Some(min),
+                    max: Some(max),
+                },
+            )],
+            &[],
+            true,
+        )?;
+        if let Some(item) = held {
+            state.inv.insert(item, 1);
+        }
+        for (leaf, west, east) in [
+            ("left", tile(3263, 3405, 0), tile(3264, 3405, 0)),
+            ("right", tile(3263, 3406, 0), tile(3264, 3406, 0)),
+        ] {
+            for (direction, from, to) in [("east", west, east), ("west", east, west)] {
+                cases.push(first(
+                    &world,
+                    Case {
+                        name: &format!("gate_guidor_{leaf}_{direction}_{account}"),
+                        from,
+                        goals: &[to],
+                        options: legacy,
+                        state: &state,
                         account,
                     },
                 ));
@@ -709,13 +1310,17 @@ fn main() -> Result<(), String> {
 
     let legends_exit = tile(2729, 3348, 0);
     let sindarpos = tile(2850, 3497, 0);
+    // Keep grant discovery independent of newly provable quest-window detours.
+    // The actual route cases below retain all observed account evidence.
+    let mut zone_witness_state = legends_started.clone();
+    zone_witness_state.quest_evidence = None;
     let blockers = find_blocking_zones(
         &world.collision,
         &world.graph,
         legends_exit,
         sindarpos,
         FindOptions::default(),
-        &legends_started,
+        &zone_witness_state,
         &[],
     )
     .ok_or("Legends exit to Sindarpos has no blocking-zone witness")?;
@@ -859,6 +1464,8 @@ fn main() -> Result<(), String> {
         ] {
             for (account, progress, agility, worn) in [
                 ("ready", 10, 15, true),
+                ("stage50", 50, 15, true),
+                ("complete_colour", 50, 15, true),
                 ("stage9", 9, 15, true),
                 ("agility14", 10, 14, true),
                 ("carried_boots", 10, 15, false),
@@ -866,6 +1473,8 @@ fn main() -> Result<(), String> {
             ] {
                 let mut state = if progress < 0 {
                     observed.clone()
+                } else if account == "complete_colour" {
+                    quest_state(&data, &[])?
                 } else {
                     quest_state(&data, &[("troll", "troll_quest", progress)])?
                 };

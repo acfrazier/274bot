@@ -644,6 +644,15 @@ fn finish_walk_arm_refusal(
     false
 }
 
+/// Content-derived loc crossing dialogues shared by every traveller.
+pub(crate) fn crossing_dialogues(
+    revision: api::selected::ClientRevision,
+) -> Option<Arc<[api::crossing_dialogue::CrossingDialogue]>> {
+    api::game_data::for_revision(revision)
+        .ok()?
+        .crossing_dialogues()
+}
+
 /// Panel/TUI WalkTo pump: advance BankBudget work first, then the manual
 /// route. The exact traveller outcome is logged before the route is cleared.
 /// A successful bank-stand sub-route is internal and therefore never emits a
@@ -754,6 +763,7 @@ pub fn step_walk_arm_follow<D: Driver>(
             .as_deref()
             .and_then(|basis| basis.quest_evidence.as_ref()),
         route_index_limit: arm.poison_hold.as_ref().map(|hold| hold.until_index),
+        crossing_dialogues: crossing_dialogues(driver.revision()),
         ..TravelOptions::default()
     };
     if let Some(context) = arm.manual_prereq.as_deref() {

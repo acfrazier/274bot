@@ -752,6 +752,7 @@ impl Gatherer {
     ) -> bool {
         let observation_walk = candidate_goals.is_some();
         let request = WalkRequest {
+            dialogue_prefer: None,
             target,
             candidate_goals,
             loc_id: None,
@@ -2770,6 +2771,7 @@ impl Gatherer {
             return;
         };
         let request = WalkRequest {
+            dialogue_prefer: None,
             target,
             candidate_goals: None,
             loc_id: None,
@@ -3308,6 +3310,8 @@ mod tests {
             poison_window: None,
             food,
             cures: api::condition::CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         }
     }
 
@@ -6205,6 +6209,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
 
         for tick in 1..=8 {
@@ -6260,6 +6266,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
 
         with_tick(&snapshot, &mut ledger, 1, |native| {
@@ -6325,6 +6333,8 @@ mod tests {
             poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
+            quiet_since: None,
+            poison_armed_at: None,
         };
         let set_hp = |snapshot: &mut api::snapshot::GameSnapshot, hp| {
             snapshot.seed_stats(vec![StatView {
@@ -6477,6 +6487,8 @@ mod tests {
                     more_kinds: false,
                 },
                 cures: CureDoses::default(),
+                quiet_since: None,
+                poison_armed_at: None,
             }
         }
 

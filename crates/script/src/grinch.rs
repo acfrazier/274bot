@@ -888,6 +888,7 @@ impl Grinch {
                     }
                 } else if tick.cx.may_continue_this_tick() {
                     let request = WalkRequest {
+                        dialogue_prefer: None,
                         target: anchor,
                         candidate_goals: None,
                         loc_id: None,

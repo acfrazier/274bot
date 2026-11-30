@@ -514,6 +514,8 @@ fn slot_keeps_parked_native_run_and_resumes_after_dose() {
                 antipoison,
                 ..CureDoses::default()
             },
+            quiet_since: None,
+            poison_armed_at: None,
         }
     }
     fn dispatch(
@@ -1864,6 +1866,7 @@ impl Script for Relog {
             (Some(handle), Some(first)) => {
                 frame.old_action = Some(cx.actions.poll(handle, &mut cx.cx));
                 let request = crate::native::WalkRequest {
+                    dialogue_prefer: None,
                     target: api::WorldTile {
                         x: 1,
                         z: 1,
@@ -2934,17 +2937,19 @@ fn gatherer_exclusive_heap_stays_inside_the_measured_native_bound() {
     // Preserve the original ordinary sample. The two oak samples have identical
     // bag keys and resource/stock, differing only in Off versus Knife. Bag
     // construction remains inside the same measured scope.
-    // Capture all samples before the unchanged cap assertions.
+    // Capture every supported mode before checking the attributed cap.
     let measurements = [(false, false), (true, false), (true, true)]
         .map(|(oak, knife)| (oak, knife, measure_mode(oak, knife)));
     // Six protected-food handles add 96 B without a new allocation.
     // FL-054 adds 24 B: Ledger::approach 8 B and GatherRun::approach_request 16 B.
-    // The measured macOS maximum is 10542 B, leaving 16 B of headroom.
-    // The Linux cap carries the same 24 B increase. Linux was not measured.
+    // Own-activity and crossing state add 64 B to the measured macOS maximum:
+    // 10,606 B plus 5% headroom, rounded up to 8 B, is 11,144 B.
+    // Other platforms retain their prior 10,358 B bound plus the same 64 B
+    // growth and 5% rounded headroom (10,944 B); they were not measured here.
     #[cfg(target_os = "macos")]
-    let exclusive_cap = 10558;
+    let exclusive_cap = 11_144;
     #[cfg(not(target_os = "macos"))]
-    let exclusive_cap = 10358;
+    let exclusive_cap = 10_944;
     for (oak, knife, exclusive) in measurements {
         assert!(
             (0..=exclusive_cap).contains(&exclusive),

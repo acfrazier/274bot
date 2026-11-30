@@ -409,6 +409,7 @@ impl AcquireRun {
                     };
                     let handle = match PrereqWalk::begin(
                         WalkRequest {
+                            dialogue_prefer: None,
                             target,
                             candidate_goals: None,
                             loc_id: None,

@@ -2,9 +2,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { integer, parsePack, requireGatherText, walkContentFiles } from './common.ts';
-import { parseRs2Blocks, stripComment, walkContent, type Rs2Block } from './gathering-content.ts';
+import { parseRs2Blocks, stripComment, stripComments, walkContent, type Rs2Block } from './gathering-content.ts';
 import { parseBody, walkStatements, type Node, type Stmt } from './gathering-rs2.ts';
 import { parseProgressStatements, postCompletionProgressWriters, questCompletionPrerequisites } from './prereq-preservation.ts';
+import { proveJournalStageKey, type JournalStageKeyProof } from './prereq-journal-proof.ts';
 const QUEST_IDENTITY_SEEDS = [
     { id: 'cook', component: 'cook' },
     { id: 'runemysteries', component: 'runemysteries' },
@@ -688,7 +689,11 @@ function stageDomain(
     return { min: 0, max: maximum };
 }
 
-export type ProgressWriterDomains = (variable: string) => { min: number; max: number } | null;
+export type ProgressWriterDomains = {
+    (variable: string): ProgressRange | null;
+    values(variable: string): ProgressRange[] | null;
+    completed(variable: string, complete: number): ProgressRange[] | null;
+};
 
 function counterIncrementBound(nodes: Node[], variable: string, line: number, constants: ReadonlyMap<string, number | null>): number | null {
     const compact = (text: string) => text.replace(/\s+/g, '');
@@ -782,7 +787,7 @@ function progressWriterDomainsFromCensus(
         // Only the raw control line may borrow its known AST assignments.
         for (const raw of block.body) accountWrites(raw.text, block, raw.line, true);
     }
-    return (variable: string) => {
+    const domain = (variable: string): ProgressRange | null => {
         const writers = census.byVariable.get(variable) ?? [];
         if (writers.length === 0 || unaccounted.has(variable)) return null;
         let maximum = 0;
@@ -799,6 +804,56 @@ function progressWriterDomainsFromCensus(
         }
         return { min: 0, max: maximum };
     };
+    const merge = (ranges: ProgressRange[]) => {
+        const result: ProgressRange[] = [];
+        for (const range of ranges.sort((a, b) => a.min - b.min || a.max - b.max)) {
+            const previous = result.at(-1);
+            if (previous && range.min <= previous.max + 1) previous.max = Math.max(previous.max, range.max);
+            else result.push({ ...range });
+        }
+        return result;
+    };
+    const resolvedConstants = new Map([...constants].filter((entry): entry is [string, number] => entry[1] !== null));
+    const value = (right: string) => /^-?\d+$/.test(right)
+        ? Number(right) : resolvedConstants.get(/^\^([A-Za-z0-9_]+)$/.exec(right)?.[1] ?? '');
+    const values = (variable: string): ProgressRange[] | null => {
+        const bounds = domain(variable);
+        if (bounds === null) return null;
+        return merge([{ min: 0, max: 0 }, ...(census.byVariable.get(variable) ?? []).map((writer) => {
+            const literal = value(writer.right);
+            return literal === undefined ? { min: 0, max: bounds.max } : { min: literal, max: literal };
+        })]);
+    };
+    const completed = (variable: string, complete: number): ProgressRange[] | null => {
+        const bounds = domain(variable);
+        if (bounds === null || !Number.isSafeInteger(complete) || complete <= 0) return null;
+        const writers = census.byVariable.get(variable)!;
+        let ranges: ProgressRange[] = [];
+        for (const writer of writers) {
+            const literal = value(writer.right);
+            if (literal !== undefined && literal >= complete) ranges.push({ min: literal, max: literal });
+            else if (literal === undefined && bounds.max >= complete) ranges.push({ min: complete, max: bounds.max });
+        }
+        ranges = merge(ranges);
+        if (ranges.length === 0) return null;
+        for (let pass = 0; pass <= writers.length; pass += 1) {
+            const additions: ProgressRange[] = [];
+            for (const range of ranges) {
+                for (const writer of postCompletionProgressWriters(
+                    census.blocks, variable, range, resolvedConstants, writers, undefined, undefined, true,
+                )) {
+                    const literal = value(writer.right);
+                    if (literal !== undefined) additions.push({ min: literal, max: literal });
+                    else additions.push({ min: Math.min(range.min + 1, bounds.max), max: bounds.max });
+                }
+            }
+            const next = merge([...ranges, ...additions]);
+            if (JSON.stringify(next) === JSON.stringify(ranges)) return ranges;
+            ranges = next;
+        }
+        return null;
+    };
+    return Object.assign(domain, { completed, values });
 }
 
 /** Capture every production writer once; an opaque or unbounded write leaves its domain unknown. */
@@ -900,6 +955,37 @@ function closePostCompletionRange(
         if (min === range.min && max === range.max) return { range, hasPossibleWriters };
         range = { min, max };
     }
+}
+
+function guideStageKeyProofs(
+    content: string,
+    revision: number,
+    row: { id: string; component: string; varp: string; journal_script: string | null; stage_domain: ProgressRange | null },
+    constants: ReadonlyMap<string, number>,
+    values: readonly ProgressRange[] | null,
+): JournalStageKeyProof[] {
+    const guide = new URL(`../../../crates/script/paths/${revision}/${row.id}.json`, import.meta.url);
+    if (!row.journal_script || !row.stage_domain || values === null || !fs.existsSync(guide)) return [];
+    const document = JSON.parse(fs.readFileSync(guide, 'utf8')) as {
+        roles?: { progress?: { rules?: { stage: string; all?: string[]; any?: string[] }[] } }[];
+    };
+    const text = stripComments(fs.readFileSync(path.join(content, row.journal_script), 'utf8'));
+    const blocks = parseRs2Blocks(row.journal_script, text)
+        .filter((block) => block.kind === 'if_button' && block.name === `questlist:${row.component}`);
+    if (blocks.length !== 1) return [];
+    let nodes: Node[];
+    try {
+        nodes = parseBody(blocks[0].body);
+    } catch {
+        return [];
+    }
+    const lines = new Set(blocks[0].body.map((line) => line.line));
+    return (document.roles ?? []).flatMap((role) => (role.progress?.rules ?? []).flatMap((rule) => {
+        const proof = proveJournalStageKey(
+            nodes, row.varp, constants, values, lines, row.id, rule.stage, rule.all ?? [], rule.any ?? [],
+        );
+        return proof ? [proof] : [];
+    }));
 }
 
 
@@ -1148,7 +1234,19 @@ export function extractQuestIdentityFacts(content: string, revision: number) {
             reason: '289-only quest, not copied onto 274',
         });
     }
-    const facts = { rows, coverage };
+    const facts = {
+        rows: rows.map((row) => ({
+            ...row,
+            completion_domain: helperIsExact
+                && calls.filter((call) => call.component === row.component).length === 1
+                && calls.some((call) => call.component === row.component && call.progress === `%${row.varp}`)
+                ? progressWriterDomains.completed(row.varp, row.complete) : null,
+            journal_stage_keys: guideStageKeyProofs(
+                content, revision, row, postWriterConstants, progressWriterDomains.values(row.varp),
+            ),
+        })),
+        coverage,
+    };
     if (JSON.stringify(facts).includes('family-unavailable')) throw new Error('quest_identity: must not emit family-unavailable');
     return facts;
 }
