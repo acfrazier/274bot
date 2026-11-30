@@ -1715,7 +1715,7 @@ mod tests {
             &current,
             ServicePickReceipt {
                 outcome: ServicePickOutcome::NotSettled,
-                ..receipt.clone()
+                ..receipt
             },
         );
         assert_eq!(ledger.pick, Some(PickReceipt::Service(receipt.clone())));

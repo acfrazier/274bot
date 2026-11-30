@@ -598,11 +598,12 @@ impl StepRun for BuyRun {
                 return Poll::Pending;
             }
         }
-        match cx
-            .tick
-            .actions
-            .poll(self.buy.as_ref().unwrap(), &mut cx.tick.cx)
-        {
+        match cx.tick.actions.poll(
+            self.buy
+                .as_ref()
+                .expect("purchase begins its handle before polling"),
+            &mut cx.tick.cx,
+        ) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
             Poll::Ready(Ok(receipt)) if receipt.refusal == Some(PurchaseRefusal::Space) => {

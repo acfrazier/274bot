@@ -49,7 +49,7 @@ fn document(max_attempts: Option<u32>) -> super::super::path::PathDocument {
             max_attempts: None,
             stop: None,
             failure_signal: None,
-            skip_if: not_in_combat.clone(),
+            skip_if: not_in_combat,
             settle: PredicateDocument::All(vec![]),
             hazard: None,
         },

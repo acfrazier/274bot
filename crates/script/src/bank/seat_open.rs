@@ -2855,7 +2855,7 @@ mod tests {
         let selected = BoothSelection {
             id: 12,
             tile: row.tile,
-            name: row.name.clone(),
+            name: row.name,
             action: Some("Use-quickly".into()),
         };
         assert!(BoothOpen::selected_booth_still_present(

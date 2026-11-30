@@ -2763,7 +2763,10 @@ mod tests {
         }
     }
 
-    #[allow(clippy::too_many_arguments)] // Explicit fixture inputs mirror the production poll context.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Explicit fixture inputs mirror the production poll context."
+    )]
     fn poll_once(
         provisioner: &mut Provisioner,
         snapshot: &GameSnapshot,
@@ -2789,7 +2792,10 @@ mod tests {
         })
     }
 
-    #[allow(clippy::too_many_arguments)] // Explicit fixture inputs mirror the production poll context.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Explicit fixture inputs mirror the production poll context."
+    )]
     pub(super) fn poll_once_at(
         provisioner: &mut Provisioner,
         snapshot: &GameSnapshot,
@@ -5918,7 +5924,10 @@ mod tests {
     /// Poll a provisioner bank trip to its receipt, completing the host side
     /// of the pick and the open the way `BankSkipFixture::drive` does and
     /// seeding `stock` as the opened bank table.
-    #[allow(clippy::too_many_arguments)] // Explicit fixture inputs mirror the production poll context.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Explicit fixture inputs mirror the production poll context."
+    )]
     fn drive_trip_to_receipt(
         provisioner: &mut Provisioner,
         snapshot: &mut GameSnapshot,
@@ -7081,7 +7090,6 @@ mod tests {
 
     /// A scan trip to the point where a frame shows the bank open and the
     /// kernel waits on a table that never arrives. Returns the tick reached.
-    #[allow(clippy::too_many_arguments)] // Explicit fixture inputs mirror the production poll context.
     fn open_the_bank_without_a_table(
         provisioner: &mut Provisioner,
         snapshot: &mut GameSnapshot,

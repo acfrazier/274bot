@@ -49,3 +49,6 @@ name = "slot"
 [[example]]
 name = "regen_path_schema"
 required-features = ["path-schema"]
+
+[lints]
+workspace = true

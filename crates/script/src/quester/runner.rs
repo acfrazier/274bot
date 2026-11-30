@@ -3753,7 +3753,7 @@ impl Quester {
                 self.path
                     .progress_reader
                     .as_ref()
-                    .unwrap()
+                    .expect("custom stage dispatch requires a progress reader")
                     .plan
                     .begin(&mut cx)
             };
@@ -3772,9 +3772,14 @@ impl Quester {
                 }
             }
         }
-        let mut reader = self.custom_reader.take().unwrap();
+        let mut reader = self
+            .custom_reader
+            .take()
+            .expect("custom reader begins before polling");
         let result = {
-            let after = self.custom_read_after.unwrap();
+            let after = self
+                .custom_read_after
+                .expect("custom reader has a captured evidence watermark");
             let mut cx = StepContext {
                 tick,
                 quests: &self.quests,
@@ -3796,7 +3801,10 @@ impl Quester {
                 false
             }
             Poll::Ready(Ok(outcome)) => {
-                let after = self.custom_read_after.take().unwrap();
+                let after = self
+                    .custom_read_after
+                    .take()
+                    .expect("completed custom reader has a captured evidence watermark");
                 let Some(progress) = outcome.progress else {
                     self.record_failure(ActionError::Blocked(Arc::from(
                         "progress reader returned no owned progress",
@@ -3917,7 +3925,10 @@ impl Quester {
             }
         }
 
-        let mut run = self.pair_admission.take().unwrap();
+        let mut run = self
+            .pair_admission
+            .take()
+            .expect("pair admission begins before polling");
         let result = {
             let after = tick.cx.evidence();
             let mut cx = StepContext {
@@ -6313,7 +6324,10 @@ impl Script for QueuedQuester {
             return Ok(ScriptFlow::Continue);
         }
         if let Some(index) = self.queue.next_candidate() {
-            let paired = super::pair::PairQuest::from_path(self.queue.id(index).unwrap()).is_some();
+            let paired = super::pair::PairQuest::from_path(
+                self.queue.id(index).expect("selected queue row"),
+            )
+            .is_some();
             let gang = if paired {
                 match self.prepare_pair_role(index, tick) {
                     Poll::Pending => {
@@ -10727,7 +10741,7 @@ mod tests {
             component_id: 0,
         };
         snapshot.seed_tick(21);
-        snapshot.seed_inventory(vec![dose_item.clone(), held_item.clone()], 28);
+        snapshot.seed_inventory(vec![dose_item, held_item.clone()], 28);
         snapshot.seed_bank_observation(10, 2, Some(Vec::new()), Vec::new());
         memory.observe(
             &[],

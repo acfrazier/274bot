@@ -640,7 +640,7 @@ mod tests {
         assert!(explicit.message.contains(ALLOW_UNQUALIFIED_LABEL));
 
         let prioritized = release_queue(QueueSettings {
-            order_override: vec![draft_id.clone()],
+            order_override: vec![draft_id],
             include_draft_guides: true,
             ..QueueSettings::default()
         })

@@ -569,9 +569,11 @@ fn unavailable_colour_waits_eight_active_seconds_and_hold_does_not_read() {
         ProgressSeat::Reading { since: None, .. }
     ));
     let now = Instant::now();
-    slot.native_runtime
-        .clock
-        .observe(now - Duration::from_secs(7), true);
+    slot.native_runtime.clock.observe(
+        now.checked_sub(Duration::from_secs(7))
+            .expect("fixture clock supports seven seconds of prior time"),
+        true,
+    );
     if let ProgressSeat::Reading { since, .. } = &mut slot.api.as_mut().unwrap().progress {
         *since = Some(Duration::ZERO);
     }

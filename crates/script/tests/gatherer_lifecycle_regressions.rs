@@ -218,10 +218,10 @@ fn fixture_catalog(
     api::gather_methods::cached(selected).unwrap_or_else(|| {
         let selected = Arc::clone(selected);
         api::selected::FamilyPreparation::run(move |worker| selected.prepare_gathering(worker))
-            .unwrap()
+            .expect("gathering fixture worker should start")
             .join()
-            .unwrap()
-            .unwrap()
+            .expect("gathering fixture worker should join")
+            .expect("fixture gathering catalog should prepare")
     })
 }
 
@@ -252,7 +252,10 @@ fn depleted_snapshot(selected: &Arc<api::game_data::SelectedGameData>) -> GameSn
         }) else {
             continue;
         };
-        for spot in catalog.spots(method, &region).unwrap() {
+        for spot in catalog
+            .spots(method, &region)
+            .expect("normal resource fixture should enumerate spots")
+        {
             locs.push(LocView {
                 typecode: 10,
                 info: 0,
@@ -292,7 +295,9 @@ fn mining_snapshot(
     use api::gather_methods::{known_rows, SceneRegionInput, TargetClass};
     use api::selected::{EntityId, Truth};
     let catalog = fixture_catalog(selected);
-    let method = catalog.method(method_id).unwrap();
+    let method = catalog
+        .method(method_id)
+        .expect("requested mining fixture method should exist");
     let region = SceneRegionInput {
         min_x: 0,
         min_z: 0,
@@ -302,11 +307,19 @@ fn mining_snapshot(
     };
     let spot = catalog
         .spots(method, &region)
-        .unwrap()
-        .find(|spot| catalog.access(method, spot).unwrap() == Truth::True)
-        .unwrap();
+        .expect("mining fixture method should enumerate spots")
+        .find(|spot| {
+            catalog
+                .access(method, spot)
+                .expect("mining fixture spot access should be known")
+                == Truth::True
+        })
+        .expect("mining fixture method should have an accessible spot");
     let mut frame = snapshot(&[]);
-    let mut player = frame.local_player().unwrap().clone();
+    let mut player = frame
+        .local_player()
+        .expect("mining snapshot fixture should include a local player")
+        .clone();
     // The arrival contract needs an observed scene, not only seeded loc rows.
     let mut client = client::client::Client::new(client::client::ClientConfig {
         host: "127.0.0.1".into(),
@@ -620,7 +633,9 @@ fn compiled_hold_at_idle_boundary_defers_dispatch_until_released() {
 }
 
 fn wait_until(slot: &SlotScript) -> u64 {
-    let status = slot.native_status().unwrap();
+    let status = slot
+        .native_status()
+        .expect("started gatherer fixture should expose native status");
     let area = status
         .fields
         .iter()
@@ -913,7 +928,14 @@ fn assert_npc_hazard_escape(slot: &mut SlotScript, frame: &GameSnapshot) {
                 |tile: WorldTile| tile.x.abs_diff(hazard.x).max(tile.z.abs_diff(hazard.z));
             assert!(
                 distance(request.target)
-                    > distance(frame.local_player().unwrap().player.actor.tile),
+                    > distance(
+                        frame
+                            .local_player()
+                            .expect("hazard escape fixture should include a local player")
+                            .player
+                            .actor
+                            .tile
+                    ),
                 "the escape must increase distance, not merely move sideways"
             );
             walked = true;
@@ -1112,7 +1134,7 @@ fn started_with_banks(
         banks,
         None,
     )
-    .unwrap();
+    .expect("Gatherer lifecycle fixture should start");
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         match slot.poll_start() {
@@ -1130,7 +1152,8 @@ fn started_with_banks(
 }
 
 fn selected() -> Arc<api::game_data::SelectedGameData> {
-    api::game_data::for_revision(api::selected::ClientRevision::R289).unwrap()
+    api::game_data::for_revision(api::selected::ClientRevision::R289)
+        .expect("R289 game-data fixture should be available")
 }
 
 fn chopping_snapshot(selected: &Arc<api::game_data::SelectedGameData>) -> GameSnapshot {
@@ -1139,11 +1162,14 @@ fn chopping_snapshot(selected: &Arc<api::game_data::SelectedGameData>) -> GameSn
 
     let mut frame = depleted_snapshot(selected);
     let catalog = fixture_catalog(selected);
-    let method = catalog.methods_for_resource("normal").next().unwrap();
+    let method = catalog
+        .methods_for_resource("normal")
+        .next()
+        .expect("fixture catalog should include normal woodcutting");
     let EntityId::Loc(id) = known_rows(&method.targets)
         .iter()
         .find(|row| row.class == TargetClass::Resource)
-        .unwrap()
+        .expect("normal woodcutting fixture should expose a resource target")
         .entity
     else {
         panic!("normal woodcutting has loc resources");
@@ -1152,7 +1178,10 @@ fn chopping_snapshot(selected: &Arc<api::game_data::SelectedGameData>) -> GameSn
     target.id = id;
     target.name = Some("Tree".into());
     target.actions = vec![Some("Chop down".into())];
-    let mut player = frame.local_player().unwrap().clone();
+    let mut player = frame
+        .local_player()
+        .expect("woodcutting snapshot fixture should include a local player")
+        .clone();
     player.player.actor.tile = WorldTile {
         x: target.tile.x + 1,
         ..target.tile
@@ -2012,7 +2041,9 @@ fn next_trip_effect(
             return (action.authority(), action.request_id.get(), action.effect);
         }
         assert_ne!(
-            slot.native_status().unwrap().phase,
+            slot.native_status()
+                .expect("supply-trip fixture should expose native status")
+                .phase,
             NativePhase::Blocked,
             "{:?}",
             slot.native_status()
@@ -2043,7 +2074,10 @@ fn accept_trip_operation(
 }
 
 fn trip_position(frame: &mut GameSnapshot, here: WorldTile) {
-    let mut player = frame.local_player().unwrap().clone();
+    let mut player = frame
+        .local_player()
+        .expect("trip position fixture should include a local player")
+        .clone();
     player.player.actor.tile = here;
     player.player.network = here;
     frame.seed_local_player(player);
@@ -2074,7 +2108,7 @@ fn assert_resource_return(
     assert!(
         catalog.methods_for_resource("normal").any(|method| catalog
             .spots(method, &region)
-            .unwrap()
+            .expect("retained resource fixture should enumerate spots")
             .any(|spot| spot.origin == request.target)),
         "Return must target a resource in the retained work area: {:?}",
         request.target
@@ -2098,7 +2132,12 @@ fn run_supply_trip_scenario(incarnation: u64, rune_stock: RuneStock) {
 
     let selected = selected();
     let mut frame = snapshot(&[]);
-    let anchor = frame.local_player().unwrap().player.actor.tile;
+    let anchor = frame
+        .local_player()
+        .expect("supply-trip fixture should include a local player")
+        .player
+        .actor
+        .tile;
     let bank_tile = WorldTile {
         x: anchor.x + 20,
         z: anchor.z,
@@ -2121,7 +2160,7 @@ fn run_supply_trip_scenario(incarnation: u64, rune_stock: RuneStock) {
                     .iter()
                     .all(|rune| rune.id >= 0 && rune.count > 0 && !rune.name.is_empty())
         })
-        .unwrap()
+        .expect("R289 fixture should contain a teleport matching the rune costs")
         .clone();
     let bank = NamedBank::new("fixture-bank", bank_tile);
     let facts = Arc::new(NamedBankFacts::from_banks(vec![bank]));
@@ -2266,7 +2305,12 @@ fn run_supply_trip_scenario(incarnation: u64, rune_stock: RuneStock) {
         now += 1;
         tick(&mut slot, &frame, now);
         assert!(!slot.has_native_actions(), "unread bank is not empty stock");
-        assert_ne!(slot.native_status().unwrap().phase, NativePhase::Blocked);
+        assert_ne!(
+            slot.native_status()
+                .expect("active supply-trip fixture should expose native status")
+                .phase,
+            NativePhase::Blocked
+        );
     }
     frame.seed_bank_observation(1, 1, Some(bank_stock.clone()), held.clone());
     let first = &spell.runes[0];
@@ -2285,7 +2329,9 @@ fn run_supply_trip_scenario(incarnation: u64, rune_stock: RuneStock) {
                 break;
             }
         }
-        let status = slot.native_status().unwrap();
+        let status = slot
+            .native_status()
+            .expect("blocked supply-trip fixture should expose native status");
         assert_eq!(status.phase, NativePhase::Blocked);
         assert!(status.failure.is_none(), "missing supplies park the run");
         assert_eq!(slot.state(), script::RunState::Running);
@@ -2324,7 +2370,7 @@ fn run_supply_trip_scenario(incarnation: u64, rune_stock: RuneStock) {
             .iter()
             .find(|(id, _)| *id == first.id)
             .map(|(_, count)| *count)
-            .unwrap(),
+            .expect("partial bank fixture should include the first rune"),
         RuneStock::Empty => unreachable!(),
     };
     let (old_authority, old_request, effect) = next_trip_effect(&mut slot, &frame, &mut now);
@@ -2337,7 +2383,7 @@ fn run_supply_trip_scenario(incarnation: u64, rune_stock: RuneStock) {
     let first_bank_row = bank_stock
         .iter_mut()
         .find(|item| item.def.id == first.id)
-        .unwrap();
+        .expect("bank stock fixture should include the first rune");
     first_bank_row.count -= first_withdrawal;
     held.push(ItemView {
         def: def(first.id, &first.name),
@@ -2363,11 +2409,15 @@ fn run_supply_trip_scenario(incarnation: u64, rune_stock: RuneStock) {
             )
         }
     })
-    .unwrap()
+    .expect("reconfiguration fixture worker should start")
     .join()
-    .unwrap()
-    .unwrap();
-    slot.configure_compiled(pending, slot.native_run().unwrap());
+    .expect("reconfiguration fixture worker should join")
+    .expect("reconfiguration fixture should compile");
+    slot.configure_compiled(
+        pending,
+        slot.native_run()
+            .expect("paused supply-trip fixture should retain its native run"),
+    );
     slot.resume();
     // The resumed trip is still in the session its own open started, which
     // nothing switched to Note, so it presses no Item (TICK-FIX #11).
@@ -2385,17 +2435,27 @@ fn run_supply_trip_scenario(incarnation: u64, rune_stock: RuneStock) {
             bank_item_id, lands_as_id, count, ..
         }) if bank_item_id == rune.id && lands_as_id == rune.id && count == expected_withdrawal)
         );
-        assert_eq!(slot.native_status().unwrap().active_settings, 1);
-        assert_eq!(slot.native_status().unwrap().pending_settings, Some(2));
+        assert_eq!(
+            slot.native_status()
+                .expect("active supply-trip fixture should expose native status")
+                .active_settings,
+            1
+        );
+        assert_eq!(
+            slot.native_status()
+                .expect("active supply-trip fixture should expose native status")
+                .pending_settings,
+            Some(2)
+        );
         accept_trip_operation(&mut slot, &authority, request_id, now);
         held.iter_mut()
             .find(|item| item.def.id == rune.id)
-            .unwrap()
+            .expect("held supply fixture should include each requested rune")
             .count += expected_withdrawal;
         bank_stock
             .iter_mut()
             .find(|item| item.def.id == rune.id)
-            .unwrap()
+            .expect("bank stock fixture should include each requested rune")
             .count -= expected_withdrawal;
         frame.seed_inventory(held.clone(), 28);
         frame.seed_bank_observation(1, 1, Some(bank_stock.clone()), held.clone());
@@ -2410,7 +2470,7 @@ fn run_supply_trip_scenario(incarnation: u64, rune_stock: RuneStock) {
         assert_eq!(
             held.iter()
                 .find(|item| item.def.id == rune.id)
-                .unwrap()
+                .expect("held supply fixture should include every spell rune")
                 .count,
             expected
         );
@@ -2585,7 +2645,12 @@ fn lifecycle_hitpoints(frame: &mut GameSnapshot, effective: i32, base: i32) {
 fn lifecycle_frame_copy(source: &GameSnapshot) -> GameSnapshot {
     let mut frame = snapshot(&[]);
     frame.seed_world(*source.world());
-    frame.seed_local_player(source.local_player().unwrap().clone());
+    frame.seed_local_player(
+        source
+            .local_player()
+            .expect("source lifecycle fixture should include a local player")
+            .clone(),
+    );
     frame.seed_inventory(source.inventory().to_vec(), source.inventory_size());
     frame.seed_equipment(source.equipment().to_vec());
     frame.seed_stats(source.stats().to_vec());
@@ -3895,11 +3960,18 @@ fn site_work_anchor(slot: &SlotScript) -> WorldTile {
     let area = lifecycle_status_text(slot, "area");
     let coordinates = area
         .strip_prefix("site (")
-        .unwrap()
+        .expect("site-area status should use the authored site coordinate format")
         .split_once(')')
-        .unwrap()
+        .expect("site-area status should close its coordinate tuple")
         .0;
-    let parts: Vec<i32> = coordinates.split(',').map(|v| v.parse().unwrap()).collect();
+    let parts: Vec<i32> = coordinates
+        .split(',')
+        .map(|value| {
+            value
+                .parse()
+                .expect("site-area fixture coordinates should be integers")
+        })
+        .collect();
     WorldTile {
         x: parts[0],
         z: parts[1],

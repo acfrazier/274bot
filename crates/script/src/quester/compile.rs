@@ -612,7 +612,11 @@ pub fn abi_set() -> u64 {
         hasher.update(version.to_le_bytes());
     }
     let out = hasher.finalize();
-    u64::from_le_bytes(out[..8].try_into().unwrap())
+    u64::from_le_bytes(
+        out[..8]
+            .try_into()
+            .expect("SHA-256 prefix contains eight bytes"),
+    )
 }
 
 pub fn digest_bytes(bytes: &[u8]) -> [u8; 32] {
@@ -2537,7 +2541,7 @@ pub fn path_bytes(id: &str) -> Option<&'static [u8]> {
 }
 
 pub fn cook_bytes() -> &'static [u8] {
-    path_bytes("cook").unwrap()
+    COOK_JSON.as_bytes()
 }
 
 pub fn decode_cook() -> Result<PathDocument, CompileError> {

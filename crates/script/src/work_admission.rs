@@ -1272,7 +1272,8 @@ fn run_entry(shared: &Arc<WorkerShared>, entry: &Arc<JobEntry>) {
         drop_queued_entry(shared, entry);
         return;
     }
-    let mut job = match entry.job.lock().take() {
+    let job = entry.job.lock().take();
+    let mut job = match job {
         Some(job) => job,
         None => {
             mark_returned(shared, entry);
@@ -1542,26 +1543,29 @@ fn drop_queued_entry(shared: &Arc<WorkerShared>, entry: &Arc<JobEntry>) {
         if entry.terminal.is_pending() {
             if let Some(reason) = control.stranded.cancellation() {
                 published = entry.publish_service_terminal(ServiceTerminal::Cancelled(reason));
-            } else if let Some(condition) = shared
-                .health
-                .lock()
-                .latched(ProcessServiceCode::WorkAdmissionUnavailable)
-                .map(|condition| condition.id())
-            {
-                let unavailable = api::process_condition::UnavailableTerminal::new(
-                    condition,
-                    entry.identity.job(),
-                    entry.identity.scope(),
-                );
-                published =
-                    entry
-                        .terminal
-                        .publish((entry.settlement)(ServiceTerminal::Unavailable(
-                            unavailable,
-                        )));
-            } else if control.abandoned {
-                published = entry
-                    .publish_service_terminal(ServiceTerminal::Cancelled(Cancellation::Shutdown));
+            } else {
+                let unavailable_condition = shared
+                    .health
+                    .lock()
+                    .latched(ProcessServiceCode::WorkAdmissionUnavailable)
+                    .map(|condition| condition.id());
+                if let Some(condition) = unavailable_condition {
+                    let unavailable = api::process_condition::UnavailableTerminal::new(
+                        condition,
+                        entry.identity.job(),
+                        entry.identity.scope(),
+                    );
+                    published =
+                        entry
+                            .terminal
+                            .publish((entry.settlement)(ServiceTerminal::Unavailable(
+                                unavailable,
+                            )));
+                } else if control.abandoned {
+                    published = entry.publish_service_terminal(ServiceTerminal::Cancelled(
+                        Cancellation::Shutdown,
+                    ));
+                }
             }
         }
     }
@@ -1860,12 +1864,12 @@ impl WorkService {
         if self.stopping || (background && queue.stopping) {
             return Err(api::work::Refused::new(SubmissionRefusal::Stopping, job));
         }
-        if let Err(refusal) =
-            self.shared
-                .capacity
-                .lock()
-                .reserve(self.bounds, charge, policy.bytes())
-        {
+        let reserved = self
+            .shared
+            .capacity
+            .lock()
+            .reserve(self.bounds, charge, policy.bytes());
+        if let Err(refusal) = reserved {
             return Err(api::work::Refused::new(refusal, job));
         }
         let entry = Arc::new(JobEntry {

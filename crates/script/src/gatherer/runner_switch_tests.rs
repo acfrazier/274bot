@@ -2229,7 +2229,7 @@ fn resource_approach_retries_then_shuns_and_fails_with_last_detail() {
         "resource approach retry submitted from the observed position"
     );
 
-    snapshot.seed_locs(vec![first_loc.clone(), alternate_loc.clone()]);
+    snapshot.seed_locs(vec![first_loc, alternate_loc]);
     ledger.as_mut().unwrap().outbox.clear();
     with_tick(&snapshot, &mut ledger, 5, |tick| {
         gatherer.active = Active::None;

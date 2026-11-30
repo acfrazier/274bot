@@ -344,7 +344,10 @@ pub(crate) fn with_tick_collision<R>(
 }
 
 // The world type, bank memory and same-tick observation updates use one builder.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit fixture inputs share one builder for same-tick world observations."
+)]
 fn with_tick_output_reach<R>(
     snapshot: &GameSnapshot,
     reach: Option<&api::query::ReachQueryView>,
@@ -2556,7 +2559,7 @@ fn door_fallback_walks_on_the_tick_the_opened_door_is_observed() {
     leaf.tile = tile(6, 6);
     leaf.distance = 1;
     leaf.layer = LocLayer::Wall;
-    s.seed_locs(vec![wheel.clone(), leaf]);
+    s.seed_locs(vec![wheel, leaf]);
     assert!(with_tick_reach(&s, &reach, &mut ledger, 4, |t| t
         .actions
         .poll(&handle, &mut t.cx))
@@ -4028,7 +4031,7 @@ fn buy_and_make_approach_from_the_network_tile() {
                 test_args::<s2::BuyArgs>(serde_json::json!({
                     "shop": {
                         "npc": "generalshopkeeper1",
-                        "anchor": anchor.clone()
+                        "anchor": anchor
                     },
                     "obj": "rope",
                     "qty": 1
@@ -5759,7 +5762,7 @@ fn use_on_until_continues_objbox_before_the_next_attempt() {
             ..shears.clone()
         };
         let mut snapshot = ready();
-        snapshot.seed_inventory(vec![shears.clone(), wool], 28);
+        snapshot.seed_inventory(vec![shears, wool], 28);
         snapshot.seed_chat_modal(2100, vec!["You get some wool.".into()]);
         snapshot.seed_chat_options(vec![], 2105);
         let plan = compile_use_on(
@@ -9849,7 +9852,7 @@ fn anchored_use_on_wall_walk_uses_network_side_then_falls_back_once() {
         wall.angle = 2;
         wall.distance = 3;
         snapshot.seed_local_player(local_player_with_network(rendered, network));
-        snapshot.seed_locs(vec![wall.clone()]);
+        snapshot.seed_locs(vec![wall]);
         let plan = compile_use_on(
             test_args::<UseOnArgs>(serde_json::json!({
                 "item": "grain",
@@ -11013,7 +11016,7 @@ fn anchored_use_on_retries_share_the_first_stand_arrival_settle_window() {
 
         snapshot.seed_local_player(local_player(tile(origin.x + 3, origin.z)));
         target.distance = 1;
-        snapshot.seed_locs(vec![target.clone()]);
+        snapshot.seed_locs(vec![target]);
         post_user_input_walk_receipt(&mut ledger, 7);
         ledger.as_mut().unwrap().walk.as_mut().unwrap().end = WalkEnd::Arrived;
         assert!(with_tick(&snapshot, &mut ledger, 7, |tick| {
@@ -11096,7 +11099,7 @@ fn exact_target_tile_interact_loc_ignores_nearer_same_id_decoys() {
         );
         snapshot.seed_local_player(local_player(tile(3170, 3308)));
         decoy.tile.x = 3171;
-        snapshot.seed_locs(vec![decoy, target.clone()]);
+        snapshot.seed_locs(vec![decoy, target]);
         assert!(with_tick(&snapshot, &mut ledger, 3, |tick| {
             with_step(tick, |cx| run.poll(cx))
         })

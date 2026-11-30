@@ -754,7 +754,8 @@ impl SurfaceRun for StubSurfaceRun {
                 expr: expr.to_owned(),
             },
         );
-        match lock(&self.state.probe_response).clone() {
+        let response = lock(&self.state.probe_response).clone();
+        match response {
             Ok(value) => Ok(value),
             Err(message) => Err(SurfaceError::Probe(message)),
         }
@@ -881,7 +882,8 @@ impl SurfaceFactory for StubSurfaceFactory {
         if start.card.kind() != self.kind() {
             return Err(SurfaceError::ForeignCard(self.kind()));
         }
-        if let Some(message) = lock(&self.next_spawn_errors).pop_front() {
+        let spawn_error = lock(&self.next_spawn_errors).pop_front();
+        if let Some(message) = spawn_error {
             return Err(SurfaceError::Spawn(message));
         }
         let run = StubSurfaceRun::new(start.clone(), execution, recovery_hints);

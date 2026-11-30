@@ -810,7 +810,7 @@ fn the_escape_is_priced_to_the_first_candidate_the_client_can_walk_to() {
     }
 
     let mut ground = Ground::around(here);
-    ground.blocked = ring.clone();
+    ground.blocked = ring;
     assert_eq!(fight.priced(&ground), None, "no candidate, no price");
 
     // The design's worked example: an open seven-step walk is priced at the

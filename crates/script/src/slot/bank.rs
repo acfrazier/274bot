@@ -501,7 +501,7 @@ impl BankRow {
                 }
                 purge.stage = PurgeStage::Depositing;
                 let mut request = BankSeatArgs::new(BankSeatOperation::DepositKeep);
-                request.keep_names = purge.keep.clone();
+                request.keep_names.clone_from(&purge.keep);
                 self.job = Job::Start(request);
                 return None;
             }

@@ -37,12 +37,14 @@ fn admitted(state: &mut State, parent: Option<u16>, class: Class, group: u8) -> 
     id
 }
 fn request(id: u16) -> RequestId {
-    RequestId::isolate(u64::from(id)).unwrap()
+    RequestId::isolate(u64::from(id))
+        .expect("nonzero u16 model request ids fit the isolate request range")
 }
 fn custody(id: u16) -> CallbackCustody<()> {
     CallbackCustody::new(
         request(id),
-        PendingPayload::new(Vec::new(), 0, None).unwrap(),
+        PendingPayload::new(Vec::new(), 0, None)
+            .expect("empty payload without handles fits the start charge limit"),
         None,
     )
 }
