@@ -69,6 +69,7 @@ fn args(id: i32, target: WorldTile, anchor: WorldTile) -> ReachArgs {
         wait_if_missing: false,
         target_tile: Some(target),
         reachable_only: true,
+        approach: Default::default(),
     }
 }
 
@@ -333,7 +334,8 @@ fn exact_target_is_required_at_emission_availability_and_door_approach() {
             "Take",
             16,
             Some(here),
-            Some(exact)
+            Some(exact),
+            Default::default(),
         ));
         let _owner = tick
             .actions

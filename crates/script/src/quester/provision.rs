@@ -3638,7 +3638,9 @@ mod tests {
                         item.count -= count;
                         complete_open_stand(&mut ledger, tick);
                     }
-                    HostEffect::Interaction(crate::interact::InteractReq::Wear { name }) => {
+                    HostEffect::Interaction(crate::interact::InteractReq::Wear {
+                        name, ..
+                    }) => {
                         let &(slot, id, _) = equipment
                             .iter()
                             .find(|&&(_, _, known)| known == name.as_str())

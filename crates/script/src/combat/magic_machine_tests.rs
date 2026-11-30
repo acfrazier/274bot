@@ -1101,6 +1101,7 @@ fn npc_cast_dispatch_requires_later_rune_or_exact_target_evidence() {
             level,
             index,
             target_id,
+            ..
         }) => {
             assert_eq!(*component_id, expected_component);
             assert_eq!(kind, "npc");
@@ -1236,5 +1237,86 @@ fn npc_cast_times_out_without_content_confirmation() {
     assert_eq!(
         poll_npc_cast(&mut runtime, &scene, &handle, 7),
         Poll::Ready(Ok(false))
+    );
+}
+
+/// Whether the spell is castable at the NPC target of `magic_scene`.
+fn castable_for(scene: &Scene, alias: &str) -> bool {
+    let frame = Frame::borrow(SnapshotView::new(
+        Some(&scene.snapshot),
+        EvidenceStamp {
+            run: RunKey {
+                slot: 1,
+                run: 1,
+                session: 1,
+            },
+            tick: 1,
+            sequence: 1,
+        },
+    ))
+    .unwrap();
+    let spell =
+        &scene.data.spells()[usize::from(magic::spell_index(&scene.tables, alias).unwrap())];
+    let target = Some(ActorRef {
+        kind: ActorKind::Npc,
+        index: 7,
+    });
+    magic::castable(spell, &frame, &scene.tables, target)
+}
+
+#[test]
+fn castable_needs_the_worn_staff_the_content_requires() {
+    // `magic.rs2:46-49`: Iban Blast without Iban's staff is refused by the server.
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let bare = magic_scene(None, 80);
+    assert!(!castable_for(&bare, "iban_blast"));
+    let armed = magic_scene(Some("ibanstaff"), 80);
+    assert!(castable_for(&armed, "iban_blast"));
+    // The god staff is another item: it does not stand in for Iban's.
+    let wrong = magic_scene(Some("saradomin_staff"), 80);
+    assert!(!castable_for(&wrong, "iban_blast"));
+    // A spell with no worn requirement does not care.
+    assert!(castable_for(&bare, "wind_strike"));
+}
+
+#[test]
+fn a_members_staff_supplies_runes_only_on_a_members_world() {
+    // `magic.rs2:63-65`, the same rule the Quester step and compat teleport follow.
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let probe = magic_scene(None, 80);
+    let air = probe.data.item_by_alias("airrune").unwrap().id;
+    let staff = probe
+        .data
+        .staves()
+        .iter()
+        .find(|staff| {
+            staff.runes.iter().any(|rune| rune.id == air)
+                && probe
+                    .data
+                    .item_by_id(staff.id)
+                    .is_some_and(|item| item.members)
+        })
+        .expect("a members staff supplies air runes");
+    let mut scene = magic_scene(Some(&staff.alias), 80);
+    // Wind Strike spends air and mind runes: keep the mind runes, drop the air.
+    scene.inventory.retain(|row| row.def.id != air);
+    scene.refresh();
+    assert!(
+        castable_for(&scene, "wind_strike"),
+        "on a members world the staff pays the air rune"
+    );
+    scene.snapshot.seed_world(api::snapshot::WorldStateView {
+        map_base_x: 2560,
+        map_base_z: 3160,
+        members: false,
+        ..api::snapshot::WorldStateView::default()
+    });
+    assert!(
+        !castable_for(&scene, "wind_strike"),
+        "on a free world the members staff supplies nothing"
     );
 }

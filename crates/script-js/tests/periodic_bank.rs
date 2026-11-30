@@ -428,6 +428,26 @@ fn open_reach_at(base_x: i32, base_z: i32) -> ReachViewInput<'static> {
     reach.base_z = base_z;
     reach
 }
+/// A 1x2 window flooded from its south tile, with the booth on the north tile
+/// wall-valid adjacent to it: the player stands beside the booth.
+fn reach_below_booth(base_x: i32, base_z: i32) -> ReachViewInput<'static> {
+    ReachViewInput {
+        available: true,
+        base_x,
+        base_z,
+        level: 0,
+        width: 1,
+        height: 2,
+        walkable: &[0b11],
+        reachable: &[0b01],
+        reachable_adj: &[0b11],
+        exact_rank: &[0, u16::MAX],
+        adjacent_rank: &[0, 0],
+        step: &[0, 0],
+        canlight: &[],
+        stamp: 1,
+    }
+}
 fn diagonal_approach_reach() -> ReachViewInput<'static> {
     ReachViewInput {
         available: true,
@@ -1533,7 +1553,7 @@ export default class T extends LoopingBot {{
                 level: 0,
             });
             snap.locs = &arrived_locs;
-            snap.reach = open_reach_at(3094, 3492);
+            snap.reach = reach_below_booth(3094, 3492);
             post_snapshot_input(&mut iso, &snap);
             tick(&mut iso, 2, &snap);
             let open = one_action(&mut iso, "the preset booth opens after arrival");

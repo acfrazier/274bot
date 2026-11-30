@@ -584,6 +584,8 @@ fn interaction_value(request: &InteractReq, snapshot: &GameSnapshot) -> Value {
             level,
             index,
             target_id,
+            target_item_id,
+            target_item_slot,
         } => json!({
             "op": "use-widget-on",
             "component_id": component_id,
@@ -594,8 +596,10 @@ fn interaction_value(request: &InteractReq, snapshot: &GameSnapshot) -> Value {
             "level": level,
             "index": index,
             "target_id": target_id,
+            "target_item_id": target_item_id,
+            "target_item_slot": target_item_slot,
         }),
-        InteractReq::Wear { name } => json!({"op": "wear", "name": name}),
+        InteractReq::Wear { name, .. } => json!({"op": "wear", "name": name}),
         InteractReq::SetRetaliate { on } => json!({"op": "set-retaliate", "on": on}),
         InteractReq::WalkTo { x, z, level } => {
             json!({"op": "walk-to", "x": x, "z": z, "level": level})

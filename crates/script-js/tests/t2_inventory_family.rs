@@ -634,7 +634,7 @@ fn equipment_waits_keep_queue_order_and_public_method_overrides() {
     post(&iso, &snapshot, None);
 
     assert!(
-        matches!(iso.drain_interacts().as_slice(), [InteractReq::Wear { name }] if name == "Apple")
+        matches!(iso.drain_interacts().as_slice(), [InteractReq::Wear { name, .. }] if name == "Apple")
     );
     assert_eq!(iso.probe("__equipResult").unwrap(), json!("pending"));
 

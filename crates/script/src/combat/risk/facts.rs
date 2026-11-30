@@ -524,6 +524,7 @@ mod tests {
             config: "risk_fixture".to_string(),
             display: None,
             ops: vec!["Attack".to_string()],
+            ap_triggers: None,
             size: 1,
             wanderrange: 5,
             maxrange: 7,

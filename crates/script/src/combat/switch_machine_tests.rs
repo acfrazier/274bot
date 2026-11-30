@@ -92,7 +92,7 @@ fn rows(batch: &DrainedBatch) -> Vec<String> {
 fn wear_names(batch: &DrainedBatch) -> Vec<String> {
     (0..batch.len())
         .filter_map(|index| match batch.get(index) {
-            Some(HostEffect::Interaction(InteractReq::Wear { name })) => Some(name.clone()),
+            Some(HostEffect::Interaction(InteractReq::Wear { name, .. })) => Some(name.clone()),
             _ => None,
         })
         .collect()
@@ -752,7 +752,11 @@ fn step_keeping(
         .collect();
     let mut filtered = DrainedBatch::default();
     for name in names {
-        filtered.effects[filtered.len] = Some(HostEffect::Interaction(InteractReq::Wear { name }));
+        filtered.effects[filtered.len] = Some(HostEffect::Interaction(InteractReq::Wear {
+            name,
+            id: None,
+            slot: None,
+        }));
         filtered.len += 1;
     }
     apply_wears(scene, &filtered);

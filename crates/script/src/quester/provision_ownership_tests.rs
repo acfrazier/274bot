@@ -161,7 +161,7 @@ fn prepare(
                     rows.push(bank_row(*id, row.def.name.as_deref().unwrap(), 1));
                     complete_open_stand(&mut ledger, tick);
                 }
-                HostEffect::Interaction(InteractReq::Wear { name }) => {
+                HostEffect::Interaction(InteractReq::Wear { name, .. }) => {
                     let index = pack
                         .iter()
                         .position(|row| row.def.name.as_deref() == Some(name.as_str()))

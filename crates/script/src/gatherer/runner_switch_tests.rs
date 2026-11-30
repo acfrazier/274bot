@@ -1879,6 +1879,159 @@ fn assert_route_ended_tree_reselection(observation: TargetObservation, loaded: b
         .all(|action| { !matches!(action.effect, crate::native::HostEffect::Interaction(_)) }));
 }
 
+fn idle_approach_receipt(end: WalkEnd, tick: &NativeTick<'_>) -> WalkReceipt {
+    WalkReceipt {
+        goal: None,
+        request_id: 7,
+        evidence: tick.cx.evidence(),
+        end,
+        blocked: None,
+        detail: None,
+        refusal: None,
+        assessment: None,
+        escape: None,
+        prereq_allow: None,
+    }
+}
+
+/// Ends the resource approach `ends.len()` times, each with a fresh target as
+/// the next observation would pick, and reports the gatherer after each end.
+fn end_idle_approaches(ends: &[WalkEnd]) -> Vec<(bool, bool, u8, String)> {
+    let (mut gatherer, snapshot) = fixture();
+    let mut ledger = None;
+    with_tick(&snapshot, &mut ledger, 1, |tick| {
+        gatherer.tick(tick).unwrap()
+    });
+    assert_eq!(gatherer.trip, TripStep::Idle);
+    let approached = gatherer.target.clone().unwrap();
+    let mut seen = Vec::new();
+    for (round, end) in ends.iter().enumerate() {
+        gatherer.cancel_active();
+        gatherer.target = Some(approached.clone());
+        with_tick(&snapshot, &mut ledger, 2 + round as u64, |tick| {
+            let receipt = idle_approach_receipt(end.clone(), tick);
+            gatherer.handle_walk(receipt, tick);
+        });
+        seen.push((
+            gatherer.failure.is_some(),
+            gatherer.target.is_none(),
+            gatherer.scratch.approach_replans,
+            gatherer
+                .failure
+                .as_ref()
+                .map(|failure| format!("{}: {}", failure.code, failure.message))
+                .unwrap_or_default(),
+        ));
+    }
+    seen
+}
+
+fn relocation_end(from: i32) -> WalkEnd {
+    let tile = |x| WorldTile {
+        x,
+        z: 2755,
+        level: 0,
+    };
+    WalkEnd::Relocated(Arc::new(crate::native::WalkRelocation {
+        from: tile(from),
+        at: tile(2773),
+    }))
+}
+
+#[test]
+fn a_relocated_resource_approach_observes_again_instead_of_stopping_the_run() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let seen = end_idle_approaches(&[relocation_end(2718)]);
+    let (failed, target_cleared, replans, _) = &seen[0];
+    assert!(!failed, "one relocation must not fail the run");
+    assert!(
+        target_cleared,
+        "the old target belonged to the old position"
+    );
+    assert_eq!(*replans, 1);
+}
+
+#[test]
+fn repeated_relocations_of_the_resource_approach_end_with_the_last_receipt() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let seen = end_idle_approaches(&[
+        relocation_end(2718),
+        relocation_end(2719),
+        relocation_end(2720),
+    ]);
+    assert!(!seen[0].0 && !seen[1].0, "the budget is two replans");
+    assert_eq!(seen[1].2, MAX_APPROACH_RECOVERY_ACTIONS);
+    let (failed, _, _, message) = &seen[2];
+    assert!(failed, "the third relocation in a row is terminal");
+    assert!(
+        message.starts_with("walk-failed:")
+            && message.contains("the server moved the player from (2720, 2755, 0)"),
+        "the last failure's detail is kept: {message}"
+    );
+}
+
+#[test]
+fn a_stalled_resource_approach_replans_within_the_same_bound() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let stall = |tries| {
+        WalkEnd::Stalled(Arc::new(crate::native::WalkStall {
+            at: WorldTile {
+                x: 2718,
+                z: 2755,
+                level: 0,
+            },
+            aiming: WorldTile {
+                x: 2721,
+                z: 2736,
+                level: 0,
+            },
+            why: WalkStallReason::Expired,
+            tries,
+        }))
+    };
+    let seen = end_idle_approaches(&[stall(60), stall(61), stall(62)]);
+    assert!(!seen[0].0 && !seen[1].0);
+    assert!(seen[2].0, "the third stall in a row is terminal");
+    assert!(seen[2].3.contains("Expired"), "{}", seen[2].3);
+}
+
+#[test]
+fn an_ordinary_resource_walk_failure_keeps_the_cross_target_retry_budget() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let seen = end_idle_approaches(&vec![WalkEnd::NoPath; MAX_FAILED_WALKS_PER_PHASE as usize]);
+    assert!(seen[..seen.len() - 1].iter().all(|row| !row.0));
+    assert!(
+        seen.last().unwrap().0,
+        "the cross-target walk budget is finite"
+    );
+    assert!(seen.iter().all(|row| row.2 == 0));
+}
+
+#[test]
+fn arriving_at_a_resource_restores_the_approach_budget() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let seen = end_idle_approaches(&[
+        relocation_end(2718),
+        WalkEnd::Arrived,
+        relocation_end(2719),
+        relocation_end(2720),
+    ]);
+    assert_eq!(seen[0].2, 1);
+    assert_eq!(seen[1].2, 0, "an arrival spends no budget and clears it");
+    assert!(!seen[2].0 && !seen[3].0, "{seen:?}");
+    assert_eq!(seen[3].2, 2);
+}
+
 #[test]
 fn route_ended_gone_tree_reselects_without_blocking() {
     if !api::test_support::game_data_available() {

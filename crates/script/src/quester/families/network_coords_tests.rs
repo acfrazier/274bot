@@ -204,7 +204,7 @@ fn network_coords_recorded_tick66_approaches_drezel_before_talk() {
     let mut ledger = None;
     let _handle = with_tick_scene_reach(&snapshot, &mut ledger, 66, |tick| {
         assert_eq!(
-            reach::npc_route_steps(&tick.cx, &snapshot.npcs()[0]),
+            crate::reach_rules::Target::npc(&snapshot.npcs()[0]).steps(tick.cx.snapshot()),
             Some(3)
         );
         let handle = tick
@@ -215,11 +215,11 @@ fn network_coords_recorded_tick66_approaches_drezel_before_talk() {
         handle
     });
     no_talk(&ledger);
-    assert_eq!(approach_target(&ledger), tile(3438, 9896));
+    assert_eq!(approach_target(&ledger), tile(3438, 9895));
 }
 
 #[test]
-fn network_coords_recorded_near_server_tuple_still_permits_talk() {
+fn network_coords_recorded_diagonal_tuple_requires_a_side_stand() {
     if !api::test_support::game_data_available() {
         return;
     }
@@ -240,18 +240,9 @@ fn network_coords_recorded_near_server_tuple_still_permits_talk() {
         assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending());
         handle
     });
-    assert!(ledger
-        .as_ref()
-        .unwrap()
-        .outbox
-        .iter()
-        .any(|action| matches!(
-            &action.effect,
-            HostEffect::Interaction(InteractReq::Npc {
-                index: Some(6271),
-                ..
-            })
-        )));
+    no_talk(&ledger);
+    let stand = approach_target(&ledger);
+    assert_eq!((stand.x - 3436).abs() + (stand.z - 9897).abs(), 1);
 }
 
 #[test]
@@ -314,7 +305,7 @@ fn network_coords_dialogue_replans_when_only_the_network_target_moves() {
         assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending());
         handle
     });
-    assert_eq!(approach_target(&ledger), tile(104, 100));
+    assert_eq!(approach_target(&ledger), tile(103, 100));
     post_walk_receipt(&mut ledger, 2, WalkEnd::Arrived, None);
     snapshot.seed_local_player(local_player_with_network(tile(100, 100), tile(103, 100)));
     let mut npc = snapshot.npcs()[0].clone();
@@ -324,7 +315,7 @@ fn network_coords_dialogue_replans_when_only_the_network_target_moves() {
         assert!(tick.actions.poll(&handle, &mut tick.cx).is_pending());
     });
     no_talk(&ledger);
-    assert_eq!(approach_target(&ledger), tile(107, 100));
+    assert_eq!(approach_target(&ledger), tile(106, 100));
 }
 
 #[test]
@@ -378,8 +369,11 @@ fn network_coords_chooser_route_depth_and_arrival_share_the_network_footprint() 
     );
     with_tick_scene_reach(&snapshot, &mut None, 1, |tick| {
         let npc = &snapshot.npcs()[0];
-        assert_eq!(reach::npc_route_steps(&tick.cx, npc), Some(0));
-        assert!(reach::npc_adjacent(&tick.cx, npc));
+        assert_eq!(
+            crate::reach_rules::Target::npc(npc).steps(tick.cx.snapshot()),
+            Some(0)
+        );
+        assert!(crate::reach_rules::Target::npc(npc).operable(tick.cx.snapshot()));
         let choice = reach::choose_npc(
             &tick.cx,
             758,
@@ -415,6 +409,7 @@ fn npc_reach_args() -> reach::ReachArgs {
         wait_if_missing: true,
         target_tile: None,
         reachable_only: false,
+        approach: Default::default(),
     }
 }
 

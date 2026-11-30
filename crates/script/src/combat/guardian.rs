@@ -23,7 +23,7 @@ use crate::native::{
     ActionContext, ActionError, ActionHandle, HostAction, NativeActions, PvpGlobals,
     RetainedMemory, WalkAllow, WalkGoals, WalkRequest,
 };
-use crate::reach_route;
+use crate::reach_rules::flood;
 use api::game_data::SelectedGameData;
 use api::random::{
     FightActor, FightCancel, FightEscape, FightEvent, FightOffer, FightOutcome, FightPhase,
@@ -224,13 +224,13 @@ pub(crate) struct EscapeWalk {
 /// The walking bound of the client's `route` to `target`. It covers the one
 /// walk a single movement packet sends: the client writes the first 25
 /// waypoints of its route (its corners, then its end) and the engine walks
-/// only those ([`reach_route::MOVE_PACKET_WAYPOINTS`]). A route with more
+/// only those ([`flood::MOVE_PACKET_WAYPOINTS`]). A route with more
 /// stops at its 25th corner, still inside the chase area, and the Guardian
 /// then picks a new tile and a new route from there: the walk out is several
 /// routes, and no bound of the first one covers it. The posted flood starts
 /// only on the player and knows no second route, so such a route has no
 /// bound: `None`, and the fight is Flee.
-fn price(target: api::WorldTile, route: reach_route::Route) -> Option<EscapeWalk> {
+fn price(target: api::WorldTile, route: flood::Route) -> Option<EscapeWalk> {
     if route.steps == 0 || !route.in_one_packet() {
         return None;
     }
@@ -256,12 +256,12 @@ fn price(target: api::WorldTile, route: reach_route::Route) -> Option<EscapeWalk
 /// escape.
 pub(crate) fn escape_walk(escape: &FightEscape, frame: &Frame<'_>) -> Option<EscapeWalk> {
     let here = frame.here;
-    let view = reach_route::live(frame.reach, Some(here))?;
+    let view = flood::live(frame.reach, Some(here))?;
     let player = (here.x, here.z);
     let distance = api::random::escape_distance(escape.anchor, escape.radius, player);
     let mut route = None;
     let (x, z) = api::random::first_escape_target(escape.anchor, player, distance, |(x, z)| {
-        route = reach_route::route_to(
+        route = flood::route_to(
             view,
             api::WorldTile {
                 x,
@@ -985,7 +985,7 @@ mod tests {
             z: 3000,
             level: 0,
         };
-        let route = |steps, waypoints| reach_route::Route { steps, waypoints };
+        let route = |steps, waypoints| flood::Route { steps, waypoints };
         let walk = price(target, route(60, 25)).expect("25 waypoints go out in one packet");
         assert_eq!((walk.steps, walk.ticks), (60, 90), "(3 * 60 + 1) / 2");
         assert_eq!(price(target, route(77, 26)), None, "26 do not");

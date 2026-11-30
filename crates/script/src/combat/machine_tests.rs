@@ -116,6 +116,7 @@ impl Runtime {
             stage_progress: None,
             protected_items: self.protected_items.as_ref().map(Arc::clone),
             bank_preferences: Default::default(),
+            quester_npc_scope: Default::default(),
             walk_prereq: Default::default(),
             condition: self.condition,
             poison_unknown_pulse: self.poison_unknown_pulse,
@@ -649,7 +650,7 @@ fn row_names(batch: &DrainedBatch) -> String {
     let mut rows = Vec::new();
     for index in 0..batch.len() {
         rows.push(match batch.get(index) {
-            Some(HostEffect::Interaction(InteractReq::Wear { name })) => format!("wear {name}"),
+            Some(HostEffect::Interaction(InteractReq::Wear { name, .. })) => format!("wear {name}"),
             Some(HostEffect::Interaction(InteractReq::Held { name, action, .. })) => {
                 format!("{action} {name}")
             }
@@ -3103,7 +3104,7 @@ fn prep_wears_and_drinks_before_the_first_attack_when_the_target_starts_out_of_r
         // range, so the opening batch wears the weapon and then drinks.
         let prep = harness.pending_batch(&scene, 1);
         assert!(
-            matches!(prep.get(0), Some(HostEffect::Interaction(InteractReq::Wear { name })) if Some(name.as_str()) == weapon_name.as_deref()),
+            matches!(prep.get(0), Some(HostEffect::Interaction(InteractReq::Wear { name, .. })) if Some(name.as_str()) == weapon_name.as_deref()),
             "out_of_range={out_of_range}: the first prep row must wear the weapon, got {}",
             row_names(&prep)
         );
@@ -3163,7 +3164,7 @@ fn late_durable_target_reruns_prep_before_the_first_attack() {
     let prep = harness.pending_batch(&scene, 1);
     assert_len(&prep, 1);
     assert!(
-        matches!(prep.get(0), Some(HostEffect::Interaction(InteractReq::Wear { name })) if Some(name.as_str()) == weapon_name.as_deref()),
+        matches!(prep.get(0), Some(HostEffect::Interaction(InteractReq::Wear { name, .. })) if Some(name.as_str()) == weapon_name.as_deref()),
         "first prep row: {}",
         row_names(&prep)
     );
@@ -3263,10 +3264,10 @@ fn case13_dragon_shield_overrides_kit_and_rejects_two_handed_weapon() {
             let prep = harness.pending_batch(&scene, 1);
             assert_len(&prep, 3);
             assert!(
-                matches!(prep.get(0), Some(HostEffect::Interaction(InteractReq::Wear { name })) if Some(name.as_str()) == weapon.def.name.as_deref())
+                matches!(prep.get(0), Some(HostEffect::Interaction(InteractReq::Wear { name, .. })) if Some(name.as_str()) == weapon.def.name.as_deref())
             );
             assert!(
-                matches!(prep.get(1), Some(HostEffect::Interaction(InteractReq::Wear { name })) if name == &shield_name)
+                matches!(prep.get(1), Some(HostEffect::Interaction(InteractReq::Wear { name, .. })) if name == &shield_name)
             );
             attack_row(&prep, 2);
             let mut worn = weapon;
@@ -3909,7 +3910,7 @@ fn case45_wear_style_waits_for_the_exact_observed_combat_tab() {
     let same = same_harness.pending_batch(&same_tab, 1);
     assert_len(&same, 3);
     assert!(
-        matches!(same.get(0), Some(HostEffect::Interaction(InteractReq::Wear { name })) if Some(name.as_str()) == rune.def.name.as_deref())
+        matches!(same.get(0), Some(HostEffect::Interaction(InteractReq::Wear { name, .. })) if Some(name.as_str()) == rune.def.name.as_deref())
     );
     prayer_row(&same, 1, style_button(&same_tab, bronze_id, 0));
     attack_row(&same, 2);
@@ -3965,7 +3966,7 @@ fn case45_wear_style_waits_for_the_exact_observed_combat_tab() {
     let first = changed_harness.pending_batch(&changed_tab, 1);
     assert_len(&first, 2);
     assert!(
-        matches!(first.get(0), Some(HostEffect::Interaction(InteractReq::Wear { name })) if Some(name.as_str()) == twohand.def.name.as_deref())
+        matches!(first.get(0), Some(HostEffect::Interaction(InteractReq::Wear { name, .. })) if Some(name.as_str()) == twohand.def.name.as_deref())
     );
     attack_row(&first, 1);
     assert_eq!(changed_harness.machine.plan.rows[1].aux, 7);
@@ -4009,7 +4010,7 @@ fn case45_wear_style_waits_for_the_exact_observed_combat_tab() {
     let first = stale_harness.pending_batch(&stale_tab, 1);
     assert_len(&first, 2);
     assert!(
-        matches!(first.get(0), Some(HostEffect::Interaction(InteractReq::Wear { name })) if Some(name.as_str()) == rune.def.name.as_deref())
+        matches!(first.get(0), Some(HostEffect::Interaction(InteractReq::Wear { name, .. })) if Some(name.as_str()) == rune.def.name.as_deref())
     );
     attack_row(&first, 1);
     settle_weapon(&mut stale_tab, rune_id);
@@ -6045,7 +6046,7 @@ fn contains_wear(batch: &DrainedBatch, wanted: &str) -> bool {
     (0..batch.len()).any(|index| {
         matches!(
             batch.get(index),
-            Some(HostEffect::Interaction(InteractReq::Wear { name })) if name.as_str() == wanted
+            Some(HostEffect::Interaction(InteractReq::Wear { name, .. })) if name.as_str() == wanted
         )
     })
 }

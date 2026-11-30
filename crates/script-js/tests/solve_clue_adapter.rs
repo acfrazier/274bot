@@ -2720,6 +2720,8 @@ export default class T extends TaskBot {
         iso.drain_interacts(),
         vec![InteractReq::Wear {
             name: "Dragon dagger(p)".to_string(),
+            id: None,
+            slot: None,
         }],
         "the collect's exit wears the listed name back on"
     );
@@ -2757,6 +2759,8 @@ export default class T extends TaskBot {
         iso.drain_interacts(),
         vec![InteractReq::Wear {
             name: "Rune full helm".to_string(),
+            id: None,
+            slot: None,
         }]
     );
     assert_eq!(

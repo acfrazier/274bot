@@ -754,7 +754,13 @@ pub fn step_walk_arm_follow<D: Driver>(
     };
     let destination = walk_destination(arm).unwrap_or(route.dest);
     let walking_stand = bank_stand_route_active(arm);
+    // The selected revision's staff table, so a spell teleport hop's rune check
+    // counts a wielded staff as the content does.
+    let spell_data = api::game_data::for_revision(driver.revision()).ok();
     let mut options = TravelOptions {
+        staves: spell_data
+            .as_deref()
+            .map(|data| data as &dyn api::spell_requirements::StaffSupply),
         close_enough: 0,
         teleports: world.map(|world| world.graph.teleports.as_slice()),
         edges: world.map(|world| world.graph.edges.as_slice()),

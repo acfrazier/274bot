@@ -432,6 +432,9 @@
           "$ref": "#/$defs/step.use_on.v1"
         },
         {
+          "$ref": "#/$defs/step.cast.v1"
+        },
+        {
           "$ref": "#/$defs/step.acquire.v1"
         },
         {
@@ -2714,7 +2717,7 @@
           },
           "minItems": 3,
           "maxItems": 3,
-          "description": "Exact ground-item tile. The source field is required with this tile.",
+          "description": "Exact tile of the target: a ground item (`ground`) or one specific loc\n(`loc`), as `interact`'s loc target. Without it a loc is the nearest\nmatch within `radius` (or the anchor's area). It is refused with an NPC\nor inventory target. The source field is required with this tile.",
           "default": null
         },
         "source": {
@@ -2722,7 +2725,7 @@
             "string",
             "null"
           ],
-          "description": "Provenance for an explicit ground-item tile.",
+          "description": "Provenance for an explicit target tile.",
           "default": null
         }
       },
@@ -2757,6 +2760,148 @@
         },
         "args": {
           "$ref": "#/$defs/UseOnArgs"
+        },
+        "comment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "advances": {
+          "type": "boolean"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "stop": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "failure_signal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredicateDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skip_if": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "settle": {
+          "$ref": "#/$defs/PredicateDocument"
+        },
+        "hazard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HazardDocument"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "version",
+        "args",
+        "skip_if",
+        "settle",
+        "advances"
+      ],
+      "dependentRequired": {
+        "max_attempts": [
+          "stop"
+        ],
+        "stop": [
+          "max_attempts"
+        ],
+        "failure_signal": [
+          "max_attempts"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "CastArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "spell": {
+          "type": "string",
+          "description": "The spell: its display name (`Charge water orb`, `Varrock Teleport`,\n`Wind Strike`), its content spell constant (`water_orb`,\n`varrock_teleport`) or its dbrow name. It is resolved against the\nselected spellbook at compile time."
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UseOnTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the spell is cast onto. Omit it for a spell cast on the player\n(teleports, Bones to Bananas, Charge); a spell that aims at something\nneeds exactly one selector that its button accepts: `npc` (combat\nspells), `loc` (orb charging), `item` (enchant, alchemy, Superheat\nItem) or `ground` (Telekinetic Grab). A `loc` or `ground` target may\npin one tile with `tile` and `source`."
+        },
+        "anchor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnchorArg"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional approach anchor, as for `use_on`. Only with a target."
+        },
+        "radius": {
+          "type": "integer",
+          "default": 0,
+          "description": "Maximum interaction distance, as for `use_on`; 0 or omitted means 1\ntile. Only with a target."
+        },
+        "dialogue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DialogueDocument"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Dialogue policy after the cast, as for `use_on`: omission drains chat\nand Scroll/Book pages without answering menus. Only with a target."
+        },
+        "source": {
+          "type": "string",
+          "description": "Content citation for the spell and the script that handles the cast.",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "spell",
+        "source"
+      ],
+      "description": "Cast one spellbook spell, on the player or onto one target."
+    },
+    "step.cast.v1": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "const": "cast"
+        },
+        "version": {
+          "const": 1
+        },
+        "args": {
+          "$ref": "#/$defs/CastArgs"
         },
         "comment": {
           "type": [
@@ -3351,7 +3496,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional loc trigger. With `op`, click that operation; without `op`,\nuse the menu item on the loc. When omitted, the menu must already be open."
+          "description": "Optional loc trigger. With `op`, click that operation; without `op`,\nuse `use_item`, or the menu item, on the loc. When omitted, the menu must already be open."
         },
         "anchor": {
           "anyOf": [
@@ -3378,6 +3523,17 @@
             }
           ],
           "description": "Optional production-menu row, when it differs from the product."
+        },
+        "use_item": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MakeUseItem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional item used on the loc, when it differs from the menu row.\nNeeds `loc` without `op`. When omitted, the menu row item is used."
         },
         "qty": {
           "$ref": "#/$defs/QuantityDocument",
@@ -3407,7 +3563,7 @@
             "string",
             "null"
           ],
-          "description": "Optional loc operation. Omit it to use the menu item on this loc.",
+          "description": "Optional loc operation. Omit it to use `use_item`, or the menu item, on this loc.",
           "default": null
         }
       },
@@ -3426,6 +3582,25 @@
         "source": {
           "type": "string",
           "description": "Source citation for the menu option.",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "obj",
+        "source"
+      ]
+    },
+    "MakeUseItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "obj": {
+          "type": "string",
+          "description": "Symbolic item config name used on the loc to open the production menu."
+        },
+        "source": {
+          "type": "string",
+          "description": "Source citation for the item that opens the menu.",
           "pattern": "\\S"
         }
       },

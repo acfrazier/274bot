@@ -477,6 +477,10 @@ fn generated_schema_rejects_blank_make_source_and_until_drop_stop() {
         json!("\\S")
     );
     assert_eq!(
+        schema["$defs"]["MakeUseItem"]["properties"]["source"]["pattern"],
+        json!("\\S")
+    );
+    assert_eq!(
         schema["$defs"]["UntilDropArgs"]["properties"]["stop"]["pattern"],
         json!("\\S")
     );

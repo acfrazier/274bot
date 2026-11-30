@@ -14223,6 +14223,109 @@ fn dispatch_held_revalidates_exact_id_and_slot_without_name_fallback() {
     assert!(incomplete.menus.is_empty());
 }
 
+/// The Wear action carries the obj id: two pack slots hold "Priest gown"
+/// under different obj ids (426 at slot 0, 428 at slot 1). A request for 426
+/// wears the top's own row; a name-only request that shares a display name
+/// sends nothing, while a unique name still resolves.
+#[test]
+fn dispatch_wear_selects_the_pack_row_by_obj_id() {
+    use client::client::MiniMenuAction;
+
+    let mut c = bank_fetch_client();
+    {
+        let cache = Arc::get_mut(&mut c.cache).expect("sole cache owner");
+        cache.objs.resize(429, client::config::ObjType::default());
+        for id in [426, 428] {
+            cache.objs[id as usize] = client::config::ObjType {
+                id,
+                name: "Priest gown".into(),
+                iop: [Some("Wear".into()), None, None, None, None],
+                ..Default::default()
+            };
+        }
+        cache.objs[2].iop = [Some("Wear".into()), None, None, None, None];
+    }
+    c.set_iface_mut(
+        500,
+        IfTypeMut {
+            // Stored id + 1: 426 in slot 0, 428 in slot 1, Knife (2) in slot 2.
+            link_obj_type: Some(vec![427, 429, 3]),
+            link_obj_number: Some(vec![1, 1, 1]),
+            ..Default::default()
+        },
+    );
+    c.bump_gens(ServerProt::UPDATE_INV_FULL);
+    let mut snap = GameSnapshot::new();
+    snap.rebuild(&c);
+    let names = api::obj_names::ObjNames::from_objs(&c.cache.objs);
+    let (navs, world) = empty_nav();
+    assert_eq!(
+        snap.inventory()
+            .iter()
+            .map(|it| (it.def.id, it.slot))
+            .collect::<Vec<_>>(),
+        vec![(426, 0), (428, 1), (2, 2)],
+        "both Priest gown rows and the Knife are held"
+    );
+    let dispatch = |rec: &mut GuardRec, req| {
+        dispatch_script_interact(
+            rec,
+            &snap,
+            Some(&names),
+            Some((3205, 3205, 0)),
+            &navs,
+            &world,
+            None,
+            "alice",
+            vec![req],
+        )
+    };
+
+    let mut exact = GuardRec::default();
+    assert!(dispatch(
+        &mut exact,
+        script::interact::InteractReq::Wear {
+            name: "Priest gown".into(),
+            id: Some(426),
+            slot: Some(0),
+        },
+    ));
+    assert_eq!(
+        exact.menus,
+        vec![(0, MiniMenuAction::OP_HELD1, 426, 0, 500)],
+        "the top's own row, never the first same-name slot"
+    );
+    assert_eq!(exact.actions, vec![0]);
+
+    // A name-only request cannot pick either Priest gown row.
+    let mut ambiguous = GuardRec::default();
+    assert!(!dispatch(
+        &mut ambiguous,
+        script::interact::InteractReq::Wear {
+            name: "Priest gown".into(),
+            id: None,
+            slot: None,
+        },
+    ));
+    assert!(ambiguous.menus.is_empty() && ambiguous.actions.is_empty());
+
+    // A name only one held obj has still resolves, from the name alone.
+    let mut unique = GuardRec::default();
+    assert!(dispatch(
+        &mut unique,
+        script::interact::InteractReq::Wear {
+            name: "Knife".into(),
+            id: None,
+            slot: None,
+        },
+    ));
+    assert_eq!(
+        unique.menus,
+        vec![(0, MiniMenuAction::OP_HELD1, 2, 2, 500)],
+        "the unique name selects its own pack row"
+    );
+}
+
 #[test]
 fn native_slot_exact_drops_write_five_distinct_held_packets_and_refuse_changed_slot() {
     let mut c = bank_fetch_client();

@@ -6,9 +6,9 @@ use crate::ground_take::FailureLedger;
 use crate::interact::InteractReq;
 use crate::native::{
     defer_budget, walk::Walk, ActionContext, ActionError, HoldResume, InteractionDispatch,
-    NativeMachine, WalkEnd, WalkReceipt, WalkRefusal, WalkRequest,
+    NativeMachine, WalkRequest,
 };
-use crate::reach_route as route;
+use crate::reach_rules::{flood, loc_walk_id, Serve, Target};
 use api::ground_take::{GroundKey, GroundRefusal, TakeOutcome, TakeSettlement};
 use api::quest_progress::EvidenceStamp;
 use api::WorldTile;
@@ -20,19 +20,6 @@ pub const DOOR_ATTEMPTS: u32 = 8;
 pub const PROBE_RADIUS: i32 = 10;
 pub const DOOR_WAIT_MS: u64 = 5_000;
 pub const CANT_REACH: &str = "i can't reach that";
-
-fn door_wall_reachable(
-    here: WorldTile,
-    door: &api::snapshot::LocView,
-    reach: Option<&api::query::ReachQueryView>,
-) -> bool {
-    let (Ok(shape), Ok(angle)) = (u8::try_from(door.shape), u8::try_from(door.angle)) else {
-        return false;
-    };
-    api::query::straight_wall_reachable(here, door.tile, shape, angle, |from, to| {
-        reach.is_some_and(|view| view.can_step(from, to))
-    })
-}
 
 /// A door or gate on `tile` that still offers Open. An unobserved scene
 /// counts as shut.
@@ -66,6 +53,12 @@ pub struct ReachArgs {
     pub target_tile: Option<WorldTile>,
     /// Only click a candidate the live reach flood proves reachable.
     pub reachable_only: bool,
+    /// The operation has an approach trigger (`[aploc…]`, `[apnpc…]`): the engine runs
+    /// it from inside the approach range with line of sight, so the chooser needs no
+    /// reachable stand ([`ApproachMode::applies`] says when) and the click is in range
+    /// at [`crate::reach_rules::APPROACH_RANGE`], not beside the target. See
+    /// [`Target::range_ready`].
+    pub approach: ApproachMode,
 }
 
 #[derive(Clone)]
@@ -195,11 +188,10 @@ impl GroundTake {
 enum Choice {
     /// Request, avoid key, held count before, target within interaction range.
     Click(InteractReq, Option<AvoidKey>, i32, bool),
-    /// No NPC or ground match in the area is reachable from here: nav-walk
-    /// to the best in-area match instead of a raw click.
-    Approach(WorldTile),
-    /// Exact ground pickup walks to the chooser's legal stand at radius zero.
-    ApproachStand(WorldTile),
+    /// No NPC or ground match in the area is reachable from here, or the
+    /// target is served from a tile it must first be walked to: the nav walk
+    /// instead of a raw click. A reach rule ([`Target::walk`]) chose the request.
+    Walk(WalkRequest),
     Missing,
 }
 
@@ -359,7 +351,7 @@ impl NativeMachine for Reach {
                         return Poll::Pending;
                     }
                     let retry = match door {
-                        Some((id, tile)) => self.walk_to(tile, None, Some((id, tile)), cx),
+                        Some((id, tile)) => self.approach_door(id, tile, cx),
                         None => self.walk_to_target(cx),
                     };
                     match defer_budget(retry) {
@@ -609,21 +601,28 @@ impl Reach {
         }
         let avoid = self.avoid.at(cx.evidence().tick);
         let op = self.args.op.as_ref();
-        let loc_choice = |pick: Pick<&api::snapshot::LocView>| match decide(pick, strict, approach)
-        {
-            Some((loc, _)) => Choice::Click(
-                InteractReq::Loc {
-                    x: loc.tile.x,
-                    z: loc.tile.z,
-                    level: loc.tile.level,
-                    action: op.to_string(),
-                    id: Some(loc.id),
-                },
-                Some(AvoidKey::Tile(loc.tile)),
-                0,
-                loc.distance <= 1,
-            ),
-            None => Choice::Missing,
+        let ap = self.args.approach;
+        let snapshot = cx.snapshot();
+        // An approach-trigger target needs no reachable stand: the engine serves its
+        // click from range, so `strict` (a proven reachable stand) does not apply.
+        let loc_choice = |pick: Pick<&api::snapshot::LocView>| {
+            let serve = Serve::of(ap, !matches!(pick, Pick::Unreachable(_)));
+            let ap_on = matches!(serve, Serve::Range(_));
+            match decide(pick, strict && !ap_on, approach) {
+                Some((loc, _)) => Choice::Click(
+                    InteractReq::Loc {
+                        x: loc.tile.x,
+                        z: loc.tile.z,
+                        level: loc.tile.level,
+                        action: op.to_string(),
+                        id: Some(loc.id),
+                    },
+                    Some(AvoidKey::Tile(loc.tile)),
+                    0,
+                    Target::loc(loc).ready(snapshot, serve),
+                ),
+                None => Choice::Missing,
+            }
         };
         Ok(match &self.args.kind {
             ReachKind::Npc { id, name } => {
@@ -634,8 +633,9 @@ impl Reach {
                     Area::new(self.args.anchor, self.args.radius),
                     &avoid,
                 );
-                match decide(pick, strict, approach) {
-                    Some((npc, true)) => Choice::Click(
+                let serve = Serve::of(ap, !matches!(pick, Pick::Unreachable(_)));
+                let click = |npc: &api::snapshot::NpcView, in_range: bool| {
+                    Choice::Click(
                         InteractReq::Npc {
                             name: name.to_string(),
                             action: op.to_string(),
@@ -643,9 +643,23 @@ impl Reach {
                         },
                         Some(AvoidKey::Npc(npc.index)),
                         0,
-                        npc_adjacent(cx, npc),
-                    ),
-                    Some((npc, false)) => Choice::Approach(npc.network),
+                        in_range,
+                    )
+                };
+                if let (Some(npc), Serve::Range(_)) = (pick.any(), serve) {
+                    // Served from range: click inside it with sight of the NPC, else
+                    // walk to a tile with sight (or, with none known, toward the NPC).
+                    let target = Target::npc(npc);
+                    return Ok(match target.walk(snapshot, serve, cx.evidence()) {
+                        None => click(npc, target.ready(snapshot, serve)),
+                        Some(approach) => Choice::Walk(approach.request),
+                    });
+                }
+                match decide(pick, strict, approach) {
+                    Some((npc, true)) => click(npc, Target::npc(npc).operable(snapshot)),
+                    Some((npc, false)) => Target::npc(npc)
+                        .walk(snapshot, Serve::Stand { reachable: false }, cx.evidence())
+                        .map_or(Choice::Missing, |approach| Choice::Walk(approach.request)),
                     None => Choice::Missing,
                 }
             }
@@ -654,7 +668,7 @@ impl Reach {
                 *id,
                 name.as_deref(),
                 Some(op),
-                Area::new(self.args.anchor, PROBE_RADIUS),
+                loc_area(self.args.anchor, PROBE_RADIUS, self.args.target_tile, ap),
                 self.args.target_tile,
                 &avoid,
             )),
@@ -663,7 +677,12 @@ impl Reach {
                 None,
                 Some(name),
                 Some(op),
-                Area::new(self.args.anchor, self.args.radius),
+                loc_area(
+                    self.args.anchor,
+                    self.args.radius,
+                    self.args.target_tile,
+                    ap,
+                ),
                 self.args.target_tile,
                 &avoid,
             )),
@@ -680,7 +699,9 @@ impl Reach {
                 match decide(pick, strict, approach) {
                     Some((item, true)) => {
                         if self.exact_ground() && item.steps != Some(0) {
-                            return Ok(item.stand.map_or(Choice::Missing, Choice::ApproachStand));
+                            return Ok(item.stand.map_or(Choice::Missing, |stand| {
+                                Choice::Walk(walk_request(stand, 0, None, cx.evidence()))
+                            }));
                         }
                         let Some(before) = held_count(cx, *id) else {
                             return Ok(Choice::Missing);
@@ -702,7 +723,13 @@ impl Reach {
                             item.steps == Some(0),
                         )
                     }
-                    Some((item, false)) => Choice::Approach(item.tile),
+                    Some((item, false)) => Target::ground(item.tile)
+                        .walk(
+                            cx.snapshot(),
+                            Serve::Stand { reachable: false },
+                            cx.evidence(),
+                        )
+                        .map_or(Choice::Missing, |approach| Choice::Walk(approach.request)),
                     None => Choice::Missing,
                 }
             }
@@ -752,16 +779,9 @@ impl Reach {
     fn act(&mut self, choice: Choice, cx: &mut ActionContext<'_>) -> Result<bool, ActionError> {
         let (request, key, before, in_range) = match choice {
             Choice::Click(request, key, before, in_range) => (request, key, before, in_range),
-            Choice::ApproachStand(tile) => {
-                self.walk_to_stand(tile, cx)?;
+            Choice::Walk(request) => {
+                self.walk_with(request, cx)?;
                 self.ground_attempt = None;
-                self.attempts += 1;
-                self.clicked_loc = None;
-                self.clicked = None;
-                return Ok(true);
-            }
-            Choice::Approach(tile) => {
-                self.walk_to(tile, None, None, cx)?;
                 // Count admitted approaches, not same-tick budget deferrals.
                 self.attempts += 1;
                 self.clicked_loc = None;
@@ -813,7 +833,16 @@ impl Reach {
         } else {
             None
         };
+        let npc_index = match &request {
+            InteractReq::Npc {
+                index: Some(index), ..
+            } => usize::try_from(*index).ok(),
+            _ => None,
+        };
         self.request_id = cx.emit(request)?;
+        if let Some(index) = npc_index {
+            cx.set_quester_npc_pin(index);
+        }
         self.ground_attempt = ground_attempt;
         self.ground_outcome = None;
         self.before_count = before;
@@ -851,17 +880,39 @@ impl Reach {
         if api::query::door_is_open(door.actions.iter().flatten().map(String::as_str)) {
             return self.walk_to_target(cx);
         }
+        let (id, tile) = (door.id, door.tile);
+        self.approach_door(id, tile, cx)
+    }
+
+    /// Open door `id` on `tile` from here when the reach capability says it is
+    /// operable, else walk to the tile its wall rule names ([`Target::walk`]:
+    /// the facing tile, or the wall's own tile from another side). A door that
+    /// is gone is not in the way: walk on to the target.
+    fn approach_door(
+        &mut self,
+        id: i32,
+        tile: WorldTile,
+        cx: &mut ActionContext<'_>,
+    ) -> Result<(), ActionError> {
         let snapshot = cx.snapshot();
-        if let Some(here) = snapshot
-            .local_player()
-            .map(|player| player.value.player.network)
-        {
-            let reach = snapshot.reach().map(|observed| observed.value);
-            if door_wall_reachable(here, door, reach) {
-                return self.open_door(door.id, door.tile, cx);
-            }
-        }
-        self.walk_to(door.tile, None, Some((door.id, door.tile)), cx)
+        let Some(door) = snapshot.locs().and_then(|locs| {
+            locs.value
+                .iter()
+                .find(|loc| loc.id == id && loc.tile == tile)
+        }) else {
+            return self.walk_to_target(cx);
+        };
+        let approach =
+            Target::loc(door).walk(snapshot, Serve::Stand { reachable: true }, cx.evidence());
+        let Some(approach) = approach else {
+            return self.open_door(id, tile, cx);
+        };
+        self.walk = Some(Walk::begin(approach.request, cx)?);
+        self.walk_retry.action_submitted();
+        self.phase = Phase::WaitWalk {
+            door: Some((id, tile)),
+        };
+        Ok(())
     }
 
     fn open_door(
@@ -884,15 +935,10 @@ impl Reach {
         if api::query::door_is_open(door.actions.iter().flatten().map(String::as_str)) {
             return self.walk_to_target(cx);
         }
-        let here = snapshot
-            .local_player()
-            .map(|player| player.value.player.network)
-            .ok_or_else(|| ActionError::Failed(Arc::from("no player tile")))?;
-        let reach = snapshot.reach().map(|observed| observed.value);
-        let unavailable = api::query::ReachQueryView::unavailable();
-        if !api::query::is_arrived(here, tile, 1, || reach.unwrap_or(&unavailable))
-            && !door_wall_reachable(here, door, reach)
-        {
+        // The capability's verdict decides (`Target::operable`): a straight wall
+        // the engine models is operated only from the sides its wall rule
+        // accepts, so a tile on the refused side stays refused however near.
+        if !Target::loc(door).operable(snapshot) {
             return Err(ActionError::Failed(Arc::from(
                 "door approach not reachable",
             )));
@@ -940,7 +986,7 @@ impl Reach {
             .ok_or_else(|| {
                 ActionError::Unavailable("exact ground target has no legal stand".into())
             })?;
-            return self.walk_to_stand(stand, cx);
+            return self.walk_with(walk_request(stand, 0, None, cx.evidence()), cx);
         }
         let clicked = self.clicked_loc;
         let target = clicked.map(|(_, tile)| tile).or_else(|| {
@@ -982,20 +1028,17 @@ impl Reach {
                 .value
                 .iter()
                 .find(|loc| loc.id == id && loc.tile == tile)?;
-            api::query::loc_approach::distance_from(loc, tile).map(|_| id)
+            loc_walk_id(loc)
         });
-        self.walk_to(target, loc_id, None, cx)
+        self.walk_to(target, loc_id, cx)
     }
 
-    fn walk_to_stand(
+    fn walk_with(
         &mut self,
-        target: WorldTile,
+        request: WalkRequest,
         cx: &mut ActionContext<'_>,
     ) -> Result<(), ActionError> {
-        self.walk = Some(Walk::begin(
-            walk_request(target, 0, None, cx.evidence()),
-            cx,
-        )?);
+        self.walk = Some(Walk::begin(request, cx)?);
         self.walk_retry.action_submitted();
         self.phase = Phase::WaitWalk { door: None };
         Ok(())
@@ -1005,7 +1048,6 @@ impl Reach {
         &mut self,
         target: WorldTile,
         loc_id: Option<i32>,
-        door: Option<(i32, WorldTile)>,
         cx: &mut ActionContext<'_>,
     ) -> Result<(), ActionError> {
         self.walk = Some(Walk::begin(
@@ -1013,13 +1055,15 @@ impl Reach {
             cx,
         )?);
         self.walk_retry.action_submitted();
-        self.phase = Phase::WaitWalk { door };
+        self.phase = Phase::WaitWalk { door: None };
         Ok(())
     }
 }
 
 /// Whether a scene target has a reachable candidate in its area. Held items
-/// are available while the pack offers the authored operation.
+/// are available while the pack offers the authored operation. A loc or NPC
+/// with an approach trigger needs only to be in the area: its click is served
+/// from range, so a target across water or behind a railing counts.
 pub fn target_available(
     cx: &ActionContext<'_>,
     kind: &ReachKind,
@@ -1027,6 +1071,7 @@ pub fn target_available(
     radius: i32,
     anchor: Option<WorldTile>,
     target_tile: Option<WorldTile>,
+    approach: ApproachMode,
 ) -> bool {
     let none = Avoid::default();
     match kind {
@@ -1046,36 +1091,62 @@ pub fn target_available(
                         .any(|action| action.eq_ignore_ascii_case(op))
             })
         }),
-        ReachKind::Loc { id, name } => choose_loc(
-            cx,
-            *id,
-            name.as_deref(),
-            Some(op),
-            Area::new(anchor, PROBE_RADIUS),
-            target_tile,
-            &none,
-        )
-        .usable()
-        .is_some(),
+        ReachKind::Loc { id, name } => {
+            let pick = choose_loc(
+                cx,
+                *id,
+                name.as_deref(),
+                Some(op),
+                loc_area(anchor, PROBE_RADIUS, target_tile, approach),
+                target_tile,
+                &none,
+            );
+            if approach != ApproachMode::Never {
+                pick.any().is_some()
+            } else {
+                pick.usable().is_some()
+            }
+        }
         ReachKind::Name { name } => choose_loc(
             cx,
             None,
             Some(name),
             Some(op),
-            Area::new(anchor, radius),
+            loc_area(anchor, radius, target_tile, approach),
             target_tile,
             &none,
         )
         .usable()
         .is_some(),
         ReachKind::Npc { id, .. } => {
-            choose_npc(cx, *id, Some(op), Area::new(anchor, radius), &none)
-                .usable()
-                .is_some()
+            let pick = choose_npc(cx, *id, Some(op), Area::new(anchor, radius), &none);
+            if approach != ApproachMode::Never {
+                pick.any().is_some()
+            } else {
+                pick.usable().is_some()
+            }
         }
     }
 }
 
+/// The chooser area for a loc. An approach loc pinned to an exact tile with no
+/// anchor may lie anywhere in the scene: the tile names it, and the server
+/// serves the click from [`APPROACH_RANGE`], which can exceed the player probe.
+pub fn loc_area(
+    anchor: Option<WorldTile>,
+    radius: i32,
+    target_tile: Option<WorldTile>,
+    approach: ApproachMode,
+) -> Area {
+    if approach != ApproachMode::Never && anchor.is_none() && target_tile.is_some() {
+        Area::new(None, 0)
+    } else {
+        Area::new(anchor, radius)
+    }
+}
+
+pub use crate::reach_rules::APPROACH_RANGE;
+pub use api::game_data::ApproachMode;
 /// Ground items keep their historical twelve-tile player probe without an
 /// anchor; an anchor owns the area otherwise.
 pub fn ground_area(anchor: Option<WorldTile>, radius: i32) -> Area {
@@ -1221,24 +1292,6 @@ impl Avoid {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Footprint {
-    tile: WorldTile,
-    width: i32,
-    length: i32,
-    distance: i32,
-}
-
-impl Footprint {
-    fn shape(self) -> route::Footprint {
-        route::Footprint {
-            tile: self.tile,
-            width: self.width,
-            length: self.length,
-        }
-    }
-}
-
 /// Distance between the player's and NPC's server path-head tiles.
 /// An absent player or a different level cannot establish proximity.
 pub(crate) fn npc_distance(cx: &ActionContext<'_>, npc: &api::snapshot::NpcView) -> i32 {
@@ -1247,35 +1300,19 @@ pub(crate) fn npc_distance(cx: &ActionContext<'_>, npc: &api::snapshot::NpcView)
     })
 }
 
-fn npc_footprint(npc: &api::snapshot::NpcView) -> route::Footprint {
-    route::Footprint {
-        tile: npc.network,
-        width: npc.size.max(1),
-        length: npc.size.max(1),
-    }
-}
-
-fn loc_footprint(loc: &api::snapshot::LocView) -> Footprint {
-    Footprint {
-        tile: loc.tile,
-        width: loc.footprint_width.max(1),
-        length: loc.footprint_length.max(1),
-        distance: loc.distance,
-    }
-}
-
 /// Shared Quester target chooser. In-area matches that the player can reach
 /// (footprint adjacency through wall-valid edges) rank by walking distance,
 /// then by anchor distance (player distance without an anchor). Unknown
 /// reachability keeps straight-line player distance as the walking estimate.
+/// `target` names each row's rectangle and its observed distance from the player.
 fn choose<'a, T>(
     cx: &ActionContext<'_>,
     area: Area,
     rows: impl IntoIterator<Item = &'a T>,
-    footprint: impl Fn(&T) -> Footprint,
+    target: impl for<'r> Fn(&'r T) -> (Target<'r>, i32),
 ) -> Pick<&'a T> {
     let snapshot = cx.snapshot();
-    let view = route::live(
+    let view = flood::live(
         snapshot.reach().map(|reach| reach.value),
         snapshot
             .local_player()
@@ -1284,14 +1321,17 @@ fn choose<'a, T>(
     let mut reachable: Option<((u32, i32, u16), &'a T)> = None;
     let mut unreachable: Option<((i32, i32), &'a T)> = None;
     for row in rows {
-        let fp = footprint(row);
-        if !area.contains(fp.tile, fp.distance) {
+        let (target, distance) = target(row);
+        let tile = target.origin();
+        if !area.contains(tile, distance) {
             continue;
         }
-        let tie = area.tie_break(fp.tile, fp.distance);
+        let tie = area.tie_break(tile, distance);
         let steps = match view {
-            Some(view) => route::route_steps(view, fp.shape()),
-            None => Some((u32::try_from(fp.distance).unwrap_or(u32::MAX), 0)),
+            Some(view) => target
+                .route_stand_in(view)
+                .map(|stand| (stand.steps, stand.rank)),
+            None => Some((u32::try_from(distance).unwrap_or(u32::MAX), 0)),
         };
         match steps {
             Some((walk, rank)) => {
@@ -1301,7 +1341,7 @@ fn choose<'a, T>(
                 }
             }
             None => {
-                let key = (tie, fp.distance);
+                let key = (tie, distance);
                 if unreachable.is_none_or(|(best, _)| key < best) {
                     unreachable = Some((key, row));
                 }
@@ -1331,16 +1371,32 @@ pub fn choose_npc_matching<'a>(
         npcs.value
             .iter()
             .filter(|npc| matches(npc) && !avoid.contains(AvoidKey::Npc(npc.index))),
-        |npc| {
-            let footprint = npc_footprint(npc);
-            Footprint {
-                tile: footprint.tile,
-                width: footprint.width,
-                length: footprint.length,
-                distance: npc_distance(cx, npc),
-            }
-        },
+        |npc| (Target::npc(npc), npc_distance(cx, npc)),
     )
+}
+
+/// The Quester's NPC chooser for `interact` and `use_on`: the NPC the last
+/// click chose (`QuesterRetained::npc_pin`) while it is still that instance
+/// ([`NpcSighting::admits`](crate::quester::npc_pin::NpcSighting::admits): a
+/// reused slot index does not count), matches, lies in `area`, is not avoided
+/// and is reachable, else the nearest match. A Prod moves its sheep one tile
+/// (`diseased_sheep.rs2:88`) and three sheep of a kind stand together
+/// (`m40_52.jm2:7334-7345`), so the nearest match changes from one operation
+/// to the next. An unreachable pin yields to a reachable match, and a gone
+/// pin to the nearest.
+pub fn choose_npc_sticky<'a>(
+    cx: &'a ActionContext<'_>,
+    area: Area,
+    avoid: &Avoid,
+    matches: impl Fn(&api::snapshot::NpcView) -> bool,
+) -> Pick<&'a api::snapshot::NpcView> {
+    if let Some(pin) = cx.quester_npc_pin() {
+        let pinned = choose_npc_matching(cx, area, avoid, |npc| pin.admits(npc) && matches(npc));
+        if matches!(pinned, Pick::Reachable(_) | Pick::Unverified(_)) {
+            return pinned;
+        }
+    }
+    choose_npc_matching(cx, area, avoid, matches)
 }
 
 pub fn choose_npc<'a>(
@@ -1350,7 +1406,7 @@ pub fn choose_npc<'a>(
     area: Area,
     avoid: &Avoid,
 ) -> Pick<&'a api::snapshot::NpcView> {
-    choose_npc_matching(cx, area, avoid, |npc| {
+    choose_npc_sticky(cx, area, avoid, |npc| {
         npc.r#type == Some(id as usize)
             && op.is_none_or(|op| {
                 npc.actions
@@ -1463,7 +1519,7 @@ pub fn choose_ground<'a, 'ids>(
     let here = snapshot
         .local_player()
         .map(|player| player.value.player.network);
-    let view = route::live(snapshot.reach().map(|reach| reach.value), here);
+    let view = flood::live(snapshot.reach().map(|reach| reach.value), here);
     let exact = matches!(area, GroundArea::Exact(_));
     let world = snapshot.world();
     if exact && (view.is_none() || world.is_none()) {
@@ -1503,7 +1559,7 @@ pub fn choose_ground<'a, 'ids>(
         if !contains {
             continue;
         }
-        let stand = view.and_then(|view| route::route_stand(view, ground_footprint(item).shape()));
+        let stand = view.and_then(|view| Target::ground(item.tile).route_stand_in(view));
         let choice = GroundChoice {
             item,
             stand: stand.map(|stand| stand.tile),
@@ -1534,15 +1590,6 @@ pub fn choose_ground<'a, 'ids>(
         (Some((_, choice)), _) => Pick::Unverified(choice),
         (None, Some((_, choice))) => Pick::Unreachable(choice),
         (None, None) => Pick::None,
-    }
-}
-
-fn ground_footprint(item: &api::snapshot::GroundItemView) -> Footprint {
-    Footprint {
-        tile: item.tile,
-        width: 1,
-        length: 1,
-        distance: item.distance,
     }
 }
 
@@ -1581,68 +1628,8 @@ pub fn choose_loc<'a>(
             }) && target_tile.is_none_or(|tile| loc.tile == tile)
                 && !avoid.contains(AvoidKey::Tile(loc.tile))
         }),
-        loc_footprint,
+        |loc| (Target::loc(loc), loc.distance),
     )
-}
-
-/// Route steps from the player to a loc's best footprint stand, when known.
-pub fn loc_route_steps(cx: &ActionContext<'_>, loc: &api::snapshot::LocView) -> Option<u32> {
-    footprint_route_steps(cx, loc_footprint(loc).shape())
-}
-
-/// Route steps from the player's network origin to the NPC's network footprint.
-pub fn npc_route_steps(cx: &ActionContext<'_>, npc: &api::snapshot::NpcView) -> Option<u32> {
-    footprint_route_steps(cx, npc_footprint(npc))
-}
-
-/// Whether a live reach flood from the player's tile is posted.
-pub fn reach_known(cx: &ActionContext<'_>) -> bool {
-    let snapshot = cx.snapshot();
-    route::live(
-        snapshot.reach().map(|reach| reach.value),
-        snapshot
-            .local_player()
-            .map(|player| player.value.player.network),
-    )
-    .is_some()
-}
-
-fn footprint_route_steps(cx: &ActionContext<'_>, fp: route::Footprint) -> Option<u32> {
-    let snapshot = cx.snapshot();
-    let view = route::live(
-        snapshot.reach().map(|reach| reach.value),
-        snapshot
-            .local_player()
-            .map(|player| player.value.player.network),
-    )?;
-    route::route_steps(view, fp).map(|(steps, _)| steps)
-}
-
-/// Whether the player can operate on the NPC's network footprint now:
-/// orthogonally beside it across a wall-valid edge, not inside it. Without a
-/// posted reach view, use network distance; a stale-origin view proves nothing.
-pub fn npc_adjacent(cx: &ActionContext<'_>, npc: &api::snapshot::NpcView) -> bool {
-    let snapshot = cx.snapshot();
-    let Some(here) = snapshot
-        .local_player()
-        .map(|player| player.value.player.network)
-    else {
-        return false;
-    };
-    let Some(reach) = snapshot.reach() else {
-        return chebyshev(here, npc.network) <= 1;
-    };
-    let Some(view) = route::live(Some(reach.value), Some(here)) else {
-        return false;
-    };
-    let fp = npc_footprint(npc);
-    if fp.tiles().any(|tile| tile == here) {
-        return false;
-    }
-    fp.tiles().any(|tile| {
-        route::reach_bit(view, &view.reachable_adj, tile)
-            && route::local_index(view, tile).and_then(|i| view.adjacent_rank.get(i)) == Some(&0)
-    })
 }
 
 fn held_count(cx: &ActionContext<'_>, id: i32) -> Option<i32> {
@@ -1655,79 +1642,6 @@ fn held_count(cx: &ActionContext<'_>, id: i32) -> Option<i32> {
             .map(|item| item.count)
             .sum(),
     )
-}
-
-/// The same server-position stand predicate used by native walks, including
-/// footprint approach masks and straight-wall operations without a footprint.
-pub fn loc_arrived(cx: &ActionContext<'_>, loc: &api::snapshot::LocView) -> bool {
-    let snapshot = cx.snapshot();
-    snapshot.local_player().is_some_and(|player| {
-        let here = player.value.player.network;
-        if loc_walk_id(loc).is_some() {
-            snapshot.walk_loc_arrived(here, loc.tile, 1, loc.id)
-        } else {
-            (loc.layer == api::snapshot::LocLayer::Wall
-                && door_wall_reachable(here, loc, snapshot.reach().map(|reach| reach.value)))
-                || snapshot.walk_arrived(here, loc.tile, 1)
-        }
-    })
-}
-
-pub fn loc_walk_id(loc: &api::snapshot::LocView) -> Option<i32> {
-    api::query::loc_approach::distance_from(loc, loc.tile).map(|_| loc.id)
-}
-
-/// The approach walk for a chosen loc. A footprint loc keeps its own arrival
-/// rule. From the facing side of a straight wall (a door or gate), the walk
-/// goes to the facing tile at radius 0: the loc's own tile is across the
-/// wall, and nav's tile arrival drops the doorstep the wall separates from
-/// it. From the loc's own side (or the wall line) its tile at radius 1 is on
-/// the player's side. An unobserved player takes the facing tile.
-pub fn loc_walk_request(
-    loc: &api::snapshot::LocView,
-    here: Option<WorldTile>,
-    required_after: EvidenceStamp,
-) -> WalkRequest {
-    if let Some(id) = loc_walk_id(loc) {
-        return walk_request(loc.tile, 1, Some(id), required_after);
-    }
-    let facing = (loc.layer == api::snapshot::LocLayer::Wall)
-        .then(|| {
-            let (shape, angle) = (u8::try_from(loc.shape).ok()?, u8::try_from(loc.angle).ok()?);
-            api::query::straight_wall_facing(loc.tile, shape, angle)
-        })
-        .flatten();
-    let on_facing_side = |stand: WorldTile| {
-        here.is_none_or(|here| {
-            let normal = (stand.x - loc.tile.x, stand.z - loc.tile.z);
-            here.level != loc.tile.level
-                || (here.x - loc.tile.x) * normal.0 + (here.z - loc.tile.z) * normal.1 > 0
-        })
-    };
-    match facing {
-        Some(stand) if on_facing_side(stand) => walk_request(stand, 0, None, required_after),
-        _ => walk_request(loc.tile, 1, None, required_after),
-    }
-}
-
-/// A straight-wall approach that targets its facing tile may retry from the
-/// wall tile, once, when routing reports no path or an incomplete search.
-pub(super) fn loc_wall_fallback_tile(
-    loc: &api::snapshot::LocView,
-    initial: &WalkRequest,
-) -> Option<WorldTile> {
-    (loc.layer == api::snapshot::LocLayer::Wall
-        && loc_walk_id(loc).is_none()
-        && initial.radius == 0
-        && initial.loc_id.is_none()
-        && initial.target != loc.tile)
-        .then_some(loc.tile)
-}
-
-pub(super) fn loc_wall_route_failed(receipt: &WalkReceipt) -> bool {
-    receipt.end == WalkEnd::NoPath
-        || (receipt.end == WalkEnd::Refused
-            && matches!(receipt.refusal, Some(WalkRefusal::SearchIncomplete { .. })))
 }
 
 pub fn last_chat_seq(cx: &ActionContext<'_>) -> i32 {
@@ -1820,7 +1734,7 @@ pub fn duration_ms(ms: u64) -> Duration {
 mod tests {
     use super::*;
     use crate::native::ledger::{self, TickBudget};
-    use crate::native::{ActionHandle, HostEffect};
+    use crate::native::{ActionHandle, HostEffect, WalkEnd};
     use crate::quester::families::tests::{
         def, host_accepts, host_drops_queued_work, host_takes_queued_work, local_player,
         post_walk_receipt, with_tick, with_tick_budget_reach, with_tick_snapshots,
@@ -1846,6 +1760,7 @@ mod tests {
             wait_if_missing: true,
             target_tile: None,
             reachable_only: false,
+            approach: Default::default(),
         }
     }
 
@@ -1861,6 +1776,7 @@ mod tests {
             wait_if_missing: true,
             target_tile: Some(wheel),
             reachable_only: false,
+            approach: Default::default(),
         }
     }
 
@@ -2005,6 +1921,7 @@ mod tests {
             wait_if_missing: false,
             target_tile: None,
             reachable_only: false,
+            approach: Default::default(),
         }
     }
 
@@ -2387,6 +2304,92 @@ mod tests {
                 HostEffect::Interaction(InteractReq::Loc { id: Some(1530), .. })
             ));
         });
+    }
+
+    /// A west-facing straight wall (shape 0, angle 0) is operated from its own
+    /// tile or from the west, never from the east (`ReachStrategy.ts:98-128`).
+    /// East of it the flood reaches the wall's tile, so the generic radius-one
+    /// arrival holds there, but the door recovery takes the capability's wall
+    /// verdict: its Open stays refused, and a fresh recovery walks onto the
+    /// wall's own tile at radius 0 instead of clicking.
+    #[test]
+    fn door_recovery_keeps_the_wall_side_refusal_final() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let door = tile(6, 5);
+        let east = tile(7, 5);
+        let mut snapshot = scene(
+            (3200, 3200),
+            east,
+            vec![loc(1530, "Door", "Open", door, LocLayer::Wall)],
+        );
+        let mut flags = vec![0; 144];
+        let at = |t: WorldTile| (t.x * 12 + t.z) as usize;
+        flags[at(door)] = client::dash3d::CollisionFlag::W_W;
+        flags[at(tile(5, 5))] = client::dash3d::CollisionFlag::W_E;
+        snapshot.seed_scene(api::snapshot::SceneView {
+            available: true,
+            base_x: 0,
+            base_z: 0,
+            level: 0,
+            width: 12,
+            height: 12,
+            collision_flags: flags,
+        });
+        let flood = crate::quester::families::tests::scene_reach(&snapshot);
+        assert!(
+            api::query::is_arrived(east, door, 1, || &flood),
+            "the generic radius-one arrival holds east of the wall"
+        );
+        let mut ledger = None;
+        let (_owner, action_id) = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            let owner = tick
+                .actions
+                .begin::<Reach>(seek_args(), &mut tick.cx)
+                .unwrap();
+            (owner, tick.cx.action_id)
+        });
+        crate::quester::families::tests::with_tick_reach(
+            &snapshot,
+            &flood,
+            &mut ledger,
+            2,
+            |tick| {
+                tick.cx.action_id = action_id;
+                let mut reach = reach_in_phase(
+                    wheel_args(door),
+                    Phase::OpenDoor {
+                        id: 1530,
+                        tile: door,
+                    },
+                    None,
+                );
+                assert!(matches!(
+                    reach.open_door(1530, door, &mut tick.cx),
+                    Err(ActionError::Failed(reason))
+                        if reason.as_ref() == "door approach not reachable"
+                ));
+                let outbox = || &tick.cx.ledger.as_ref().unwrap().outbox;
+                assert!(
+                    !outbox()
+                        .iter()
+                        .any(|entry| matches!(entry.effect, HostEffect::Interaction(_))),
+                    "no Open from the refused side"
+                );
+                reach.clear_door(&mut tick.cx).unwrap();
+                assert!(matches!(
+                    &tick.cx.ledger.as_ref().unwrap().outbox.last().unwrap().effect,
+                    HostEffect::Walk(request) if request.target == door && request.radius == 0
+                ));
+                assert!(matches!(
+                    reach.phase,
+                    Phase::WaitWalk {
+                        door: Some((1530, at_door))
+                    } if at_door == door
+                ));
+            },
+        );
     }
     #[test]
     fn retry_replanning_failure_keeps_the_walk_receipt_detail() {

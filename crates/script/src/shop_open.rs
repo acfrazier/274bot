@@ -3,7 +3,7 @@
 //! facts and carry out its decisions with their own walk and emit paths.
 //!
 //! - The keeper is a visible NPC with a Trade op. Its route is the walk to a
-//!   stand beside it, from [`crate::reach_route::bounded_steps`] inside the
+//!   stand beside it, from [`crate::reach_rules::flood::bounded_steps`] inside the
 //!   engine's NPC view box.
 //! - A reachable keeper gets one Trade. That attempt runs until a tick
 //!   deadline. With a measured route it is the route at walk speed plus
@@ -18,7 +18,7 @@
 //! - The shop is open only when a usable stock page shows on a tick after
 //!   the Trade.
 
-use crate::reach_route;
+use crate::reach_rules::flood;
 use api::query::ReachQueryView;
 use api::WorldTile;
 use std::sync::Arc;
@@ -192,7 +192,7 @@ pub(crate) fn is_trade_op(op: &str) -> bool {
 
 /// The candidate with a Trade op to trade with: the reachable one with the
 /// shortest walk first; without a live reach view, the nearest. `view` is
-/// the live reach view and the player's tile ([`reach_route::live`]).
+/// the live reach view and the player's tile ([`flood::live`]).
 pub fn choose_keeper<'a>(
     candidates: impl IntoIterator<Item = Candidate<'a>>,
     view: Option<(&ReachQueryView, WorldTile)>,
@@ -205,12 +205,12 @@ pub fn choose_keeper<'a>(
             let distance = u32::try_from(row.distance).unwrap_or(0);
             let route = match view {
                 Some((view, here)) => {
-                    let fp = reach_route::Footprint {
+                    let fp = flood::Footprint {
                         tile: row.tile,
                         width: size,
                         length: size,
                     };
-                    reach_route::bounded_steps(view, here, fp, reach_route::NPC_VIEW_DISTANCE)
+                    flood::bounded_steps(view, here, fp, flood::NPC_VIEW_DISTANCE)
                         .steps
                         .map_or(KeeperRoute::Unreachable, KeeperRoute::Steps)
                 }

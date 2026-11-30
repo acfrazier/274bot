@@ -510,21 +510,6 @@ pub fn stand_pending(request: &CombatRequest, frame: &Frame<'_>) -> bool {
         .is_some_and(|stand| !stand_reached(stand, frame.local))
 }
 
-/// Walking steps from the player's tile to a wall-valid stand beside
-/// `npc`, from the posted live reach flood. `None` when no stand beside
-/// the NPC is reachable in that flood.
-fn npc_route_steps(view: &api::query::ReachQueryView, npc: &NpcView) -> Option<u32> {
-    crate::reach_route::route_steps(
-        view,
-        crate::reach_route::Footprint {
-            tile: npc.network,
-            width: npc.size.max(1),
-            length: npc.size.max(1),
-        },
-    )
-    .map(|(steps, _)| steps)
-}
-
 /// Pick an attackable target without allocating or weakening actor identity.
 /// The parent machine retains a selected actor/type while it remains valid.
 /// Reach filtering follows the executable style, not the authored opening style.
@@ -637,7 +622,7 @@ fn pick_npc(
     // Only a missing flood keeps straight-line picks.
     let reach = if executable_style == Style::Melee && !attackers_only {
         match frame.reach {
-            Some(view) => Some(crate::reach_route::live(
+            Some(view) => Some(crate::reach_rules::flood::live(
                 Some(view),
                 Some(frame.local.player.network),
             )?),
@@ -673,7 +658,8 @@ fn pick_npc(
         {
             return None;
         }
-        let route_steps = reach.and_then(|view| npc_route_steps(view, npc));
+        let route_steps =
+            reach.and_then(|view| crate::reach_rules::Target::npc(npc).steps_in(view));
         if reach.is_some() && route_steps.is_none() {
             return None;
         }
@@ -960,6 +946,7 @@ mod tests {
             config: String::new(),
             display: None,
             ops: Vec::new(),
+            ap_triggers: None,
             size: 1,
             wanderrange: 0,
             maxrange: 0,

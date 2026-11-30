@@ -216,6 +216,7 @@ fn synthetic_bright_catalog_cards_start_without_not_impl() {
                 &start,
                 execution,
                 Arc::new(script::native::recovery_hints::RecoveryHintsCell::new()),
+                api::selected::Truth::Unknown,
             ) {
                 Ok(run) => run,
                 Err(error) => {

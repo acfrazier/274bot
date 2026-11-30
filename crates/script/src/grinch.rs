@@ -296,7 +296,7 @@ impl Watch {
             free_slots: snapshot.stock().free_slots()?,
             here,
             map_base: (world.map_base_x, world.map_base_z),
-            reach_ready: crate::reach_route::live(
+            reach_ready: crate::reach_rules::flood::live(
                 snapshot.reach().map(|view| view.value),
                 Some(player.player.network),
             )
@@ -721,6 +721,7 @@ impl Grinch {
                 wait_if_missing: false,
                 target_tile: Some(key.tile),
                 reachable_only: true,
+                approach: Default::default(),
             };
             let handle = match PrereqGroundTake::begin(args, tick.actions, &mut tick.cx) {
                 Ok(handle) => handle,

@@ -56,9 +56,9 @@ use crate::compat::walk::{
 };
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::{observed, supply_v2};
-use api::query::SceneReachOptions;
 use api::snapshot::WorldTile;
 use script::interact::{InspectAvoidWire, InteractReq};
+use script::reach_rules::StandSearch;
 use serde::Deserialize;
 use serde_json::json;
 use std::cell::Cell;
@@ -73,8 +73,6 @@ const LEG_ATTEMPTS: u32 = 3;
 const LEG_MS: u64 = 180_000;
 /// The frozen three-approach limit. Staging failures use the same budget.
 const TALK_ATTEMPTS: u32 = LEG_ATTEMPTS;
-/// Orthogonal candidates for talk stands beside the posted Luthas tile.
-const TALK_STAND_OFFSETS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 /// Frozen `settleScene` (`prompts.ts:30–32`).
 const SETTLE_TICKS: u32 = 2;
 /// Frozen `searchBananaCrate` message wait (`crate.ts:52`).
@@ -1194,58 +1192,18 @@ fn next_talk_stand(npc: &str, tried: &TriedStands) -> Result<WorldTile, &'static
     let Some(row) = talk_row(npc) else {
         return Err("no posted talkable Luthas row");
     };
-    if !row.reachable_adj {
-        return Err("the posted Luthas row has no reachable adjacent tile");
-    }
-    next_orthogonal_stand(
-        row.world_tile(),
-        tried,
-        "no untried reachable orthogonal Luthas stand is available",
-    )
-}
-
-fn next_orthogonal_stand(
-    target: WorldTile,
-    tried: &TriedStands,
-    no_stand: &'static str,
-) -> Result<WorldTile, &'static str> {
     let Some(from) = here() else {
         return Err("the observed player tile is unavailable");
     };
-    let options = SceneReachOptions {
-        max_steps: Some(crate::compat::reach_entity::BFS_STEPS),
-        adjacent_ok: false,
-    };
-    crate::materialize::reach_query::with_view(|view| {
-        if !view.available {
-            return Err("the posted reach view is unavailable");
-        }
-        let mut nearest: Option<(u16, u64, WorldTile)> = None;
-        for (dx, dz) in TALK_STAND_OFFSETS {
-            let (Some(x), Some(z)) = (target.x.checked_add(dx), target.z.checked_add(dz)) else {
-                continue;
-            };
-            let stand = WorldTile {
-                x,
-                z,
-                level: target.level,
-            };
-            if tried.contains(stand) || !view.walkable(stand) || !view.can_reach(stand, &options) {
-                continue;
-            }
-            let lx = (stand.x - view.base_x) as usize;
-            let lz = (stand.z - view.base_z) as usize;
-            let rank = view.exact_rank[lx * view.height as usize + lz];
-            let distance =
-                u64::from(from.x.abs_diff(stand.x)) + u64::from(from.z.abs_diff(stand.z));
-            match nearest {
-                Some((best_rank, best_distance, _))
-                    if (rank, distance) >= (best_rank, best_distance) => {}
-                _ => nearest = Some((rank, distance, stand)),
-            }
-        }
-        nearest.map(|(_, _, stand)| stand).ok_or(no_stand)
-    })
+    let search = crate::materialize::reach_query::with_view(|view| {
+        row.target()
+            .next_stand_in(Some(view), from, |stand| tried.contains(stand))
+    });
+    match search {
+        StandSearch::Found(stand) => Ok(stand),
+        StandSearch::Unknown => Err("the posted reach flood does not start on the player"),
+        StandSearch::Exhausted => Err("no untried reachable stand beside Luthas is available"),
+    }
 }
 
 fn record_recovery_log(logs: &mut VecDeque<String>, line: String) {

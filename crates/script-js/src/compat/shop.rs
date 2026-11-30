@@ -17,7 +17,7 @@ use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::observed::{self, ItemRow, Scene, Text};
 use api::WorldTile;
 use script::interact::InteractReq;
-use script::reach_route;
+use script::reach_rules::flood;
 use script::shop_open::{self, Decision, Facts, Keeper, OpenCore, Session};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -186,7 +186,7 @@ impl KeeperFact<'_> {
                 let rows = session.npcs().map_or(&[][..], Vec::as_slice);
                 crate::materialize::reach_query::with_view(|view| {
                     let live = here.and_then(|here| {
-                        reach_route::live(Some(view), Some(here)).map(|view| (view, here))
+                        flood::live(Some(view), Some(here)).map(|view| (view, here))
                     });
                     choose_keeper(rows, name, live)
                 })

@@ -401,6 +401,17 @@ pub enum TravelOutcome {
     },
     /// The hop budget (`max_hops`) was exhausted before arrival.
     GaveUp { at: WorldTile, hops: u32 },
+    /// The server moved the player while the follow was walking, with no
+    /// hop of this follow in flight: the player stood at `from` on the
+    /// previous observed tick and stands at `at` now, farther than walking
+    /// covers ([`api::query::is_teleport`]). Content does this with a
+    /// `p_teleport` of its own, for example the Monkey Madness knock-outs
+    /// that wake a human in the jail (`mm_archer.rs2:66-91`,
+    /// `aa_monkey_guard.rs2:58-76`). The route belongs to the old position,
+    /// so the follow ends and its owner decides what the new position means.
+    /// A transport hop of this follow never ends this way: its landing is
+    /// the hop's own arrival.
+    Relocated { from: WorldTile, at: WorldTile },
 }
 
 /// One measured state-aware door crossing. A record is available only when
@@ -556,6 +567,10 @@ pub struct TravelOptions<'a> {
     /// Per-leg phase callback; fired during the poll that crosses the
     /// transition. May borrow the caller (like `Evidence<'a>` in settle).
     pub on_leg: Option<TravelLegCallback<'a>>,
+    /// The selected revision's staff table, for a spell teleport's rune check
+    /// (a wielded staff stands in for its rune,
+    /// [`api::spell_requirements`]). `None` counts no staff.
+    pub staves: Option<&'a dyn api::spell_requirements::StaffSupply>,
 }
 
 // Preserve dev's fixed default walk bound when a custom short hop scales
@@ -579,6 +594,7 @@ impl Default for TravelOptions<'_> {
             crossing_dialogue_prefer: None,
             route_index_limit: None,
             on_leg: None,
+            staves: None,
         }
     }
 }
@@ -1028,6 +1044,13 @@ struct FollowRun {
     settle_left: u32,
     /// The tick a sat-out refusal is retried at (frozen `delayTicks(2)`).
     settle_until: Option<u32>,
+    /// The player's packed tile ([`api::query::pack_fix`]; zero is none) and
+    /// the observed tick of the previous poll, kept only while a walk of this
+    /// follow is in flight (a walk hop, or a transport hop's approach walk).
+    /// Cleared while a transport hop works, so its landing is never read as a
+    /// relocation ([`TravelOutcome::Relocated`]).
+    seen_fix: u32,
+    seen_tick: u32,
     walk: Option<WalkHop>,
     transport: Option<TransportHop>,
     /// The active transport leg's content-derived crossing dialogue state.
@@ -1069,6 +1092,8 @@ impl FollowRun {
             loc_wait: TickCount::default(),
             settle_left: SCENE_SETTLE_TRIES,
             settle_until: None,
+            seen_fix: 0,
+            seen_tick: 0,
             walk: None,
             transport: None,
             dialogue: DialogueRun::default(),
@@ -1142,6 +1167,9 @@ impl FollowRun {
         options: &mut TravelOptions<'_>,
         essence: &mut Option<EssenceSession>,
     ) -> Option<TravelOutcome> {
+        if let Some(outcome) = self.observe_relocation(snapshot, options) {
+            return Some(outcome);
+        }
         if self.step_stun_recovery(snapshot, options) {
             return None;
         }
@@ -1393,7 +1421,7 @@ impl FollowRun {
             Leg::Transport { edge } => edge,
             Leg::Walk { .. } => unreachable!("teleport arm holds a transport leg"),
         };
-        match teleport_send(snapshot, d, edge) {
+        match teleport_send(snapshot, d, edge, options.staves) {
             TeleportSend::Sent => {
                 let to = edge.to;
                 let pass_watch = gate_pass_watch(snapshot, edge, options);

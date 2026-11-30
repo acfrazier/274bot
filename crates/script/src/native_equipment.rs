@@ -72,18 +72,21 @@ impl NativeMachine for EquipmentMachine {
                 // 289 accepts inventory OPHELD with the bank open: OpHeldHandler.ts:54-56
                 // runs content/scripts/interface_bank/scripts/bank.rs2:16, then
                 // content/scripts/player/scripts/equip.rs2:1 equips on that same packet.
-                let held = cx.snapshot().inventory().is_some_and(|rows| {
+                let held_slot = cx.snapshot().inventory().and_then(|rows| {
                     rows.value
                         .iter()
-                        .any(|row| row.def.id == *id && row.count > 0)
+                        .find(|row| row.def.id == *id && row.count > 0)
+                        .map(|row| row.slot)
                 });
-                if !held {
+                let Some(held_slot) = held_slot else {
                     return Poll::Ready(Err(ActionError::Failed(Arc::from(
                         "equipment item is not held",
                     ))));
-                }
+                };
                 std::task::ready!(defer_budget(cx.emit(InteractReq::Wear {
                     name: name.to_string(),
+                    id: Some(*id),
+                    slot: Some(held_slot),
                 })))?;
                 self.pending_id = Some(*id);
             }
@@ -266,9 +269,16 @@ mod tests {
             1,
             "Wear must be the first and only interaction"
         );
-        assert!(matches!(
-            &outbox[0].effect,
-            HostEffect::Interaction(InteractReq::Wear { name }) if name == "Equipment"
-        ));
+        assert!(
+            matches!(
+                &outbox[0].effect,
+                HostEffect::Interaction(InteractReq::Wear {
+                    name,
+                    id: Some(1),
+                    slot: Some(1),
+                }) if name == "Equipment"
+            ),
+            "the Wear carries the obj id and pack slot it observed"
+        );
     }
 }

@@ -2135,11 +2135,14 @@ fn spend_tick_interaction(tick: &mut crate::native::NativeTick<'_>) {
         .unwrap();
 }
 
+/// An NPC on the tile east of the test player at (5, 5): beside it, so the
+/// Talk-to click goes out now. `distance` is the row's observed distance field,
+/// which only orders candidates.
 fn dialogue_npc(distance: i32) -> api::snapshot::NpcView {
     dialogue_npc_at(
         distance,
         api::WorldTile {
-            x: 7,
+            x: 6,
             z: 5,
             level: 0,
         },
@@ -2270,7 +2273,7 @@ fn dialogue_open_accepts_first_page_within_tick_budget() {
     before.seed_npcs(vec![dialogue_npc_at(
         1,
         api::WorldTile {
-            x: 7,
+            x: 6,
             z: 5,
             level: 0,
         },
@@ -3068,8 +3071,13 @@ fn dialogue_stationary_cook_refusal_retries_once_at_fixed_ticks() {
     );
     assert_eq!(walks_requested(&ledger), 0);
     super::tests::post_assess_receipt(&mut ledger, 2, 3, None);
+    // The player is still three tiles short of the cook while the walk runs.
     let mut walking = snapshot();
-    walking.seed_local_player(super::tests::local_player(player_tile));
+    walking.seed_local_player(super::tests::local_player(api::WorldTile {
+        x: 3,
+        z: 5,
+        level: 0,
+    }));
     let mut cook_ahead = cook.clone();
     cook_ahead.distance = 4;
     cook_ahead.network = api::WorldTile {
@@ -3353,9 +3361,9 @@ fn refused_cook_before_recovery() -> (
     let cook = content_dialogue_npc(
         cook_id,
         "Cook",
-        2,
+        1,
         api::WorldTile {
-            x: 7,
+            x: 6,
             z: 5,
             level: 0,
         },
@@ -3405,7 +3413,7 @@ fn dialogue_refusal_recovery_walk_budget_is_the_routers_route_length() {
         })
     };
     // The recovery walk is requested at tick 3: 15 route ticks plus 2 slack
-    // ticks, not the 2 + 2 of the straight-line distance.
+    // ticks, not the slack alone that a flood-less click gets.
     for observed in [3, 6, 19] {
         let result = poll_at(observed);
         assert!(result.is_pending(), "tick {observed}: {result:?}");
@@ -3505,7 +3513,7 @@ fn dialogue_viking_refusal_replans_and_retries_talk_for_visible_npc() {
         level: 0,
     };
     let initial_npc_tile = api::WorldTile {
-        x: 7,
+        x: 6,
         z: 5,
         level: 0,
     };

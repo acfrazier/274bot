@@ -20,6 +20,7 @@ use crate::scene::walk_wait;
 use crate::wire::Snapshot;
 use api::snapshot::WorldTile;
 use script::interact::InteractReq;
+use script::reach_rules::Target;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::Cell;
@@ -433,6 +434,9 @@ impl NpcDialog {
     }
 }
 
+/// Whether the player operates the named NPC that owns the open dialogue right
+/// now: beside its whole rectangle across a wall-valid edge, never inside it
+/// (the engine's NPC operate rule, `script::reach_rules`).
 fn owned_adjacent(obs: &Observation, name: &str) -> bool {
     let Some(here) = obs.here else {
         return false;
@@ -440,7 +444,11 @@ fn owned_adjacent(obs: &Observation, name: &str) -> bool {
     let Some(npc) = nearest_named(&obs.npcs, name) else {
         return false;
     };
-    crate::compat::reach_entity::npc_network_adjacent(here.world(), npc.tile.world(), npc.size)
+    npc.tile.level == here.level
+        && crate::materialize::reach_query::with_view(|view| {
+            Target::npc_at(npc.tile.world(), npc.size)
+                .npc_operable_in(view.available.then_some(view), here.world())
+        })
 }
 
 fn nearest_named<'a>(npcs: &'a [Npc], wanted: &str) -> Option<&'a Npc> {
@@ -879,6 +887,23 @@ mod tests {
         assert_eq!(step["status"], "done");
         assert_ne!(step["kind"], "walk-near");
         assert_ne!(step["kind"], "npc");
+    }
+
+    /// The engine operates an NPC from a side tile, never from a diagonal and
+    /// never from under it (`reachedEntity`, shape `-2`).
+    #[test]
+    fn open_chat_npc_on_a_diagonal_or_underfoot_is_not_the_owner_in_reach() {
+        for (x, z) in [(6, 6), (5, 5)] {
+            reset();
+            let actions = ["Talk-to".to_string()];
+            let npcs = [npc("Traiborn", &actions, 3, x, z, 1, true)];
+            let mut snap = base();
+            snap.npcs = &npcs;
+            snap.chat_modal_id = 968;
+            observe(&snap, &NativeFactsInput::default());
+            let step = begin_named("Traiborn", 10, 10, None);
+            assert_eq!(step["status"], "retry", "NPC at ({x},{z})");
+        }
     }
 
     #[test]

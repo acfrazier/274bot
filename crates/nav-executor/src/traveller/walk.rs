@@ -145,6 +145,60 @@ fn max_walk_index(hop: &WalkHop, limit: Option<u16>) -> Option<usize> {
 }
 
 impl FollowRun {
+    /// End the follow when the server moves the player while this follow is
+    /// walking ([`TravelOutcome::Relocated`]). Only a walk of this follow
+    /// counts: a walk hop, or the approach walk of a transport hop. A
+    /// transport hop that has sent its interaction clears the record, so the
+    /// jump to its landing (a ladder, a teleport, a gate) is the hop's own
+    /// arrival and its settle decides it. The jump test is
+    /// [`api::query::is_teleport`] over the observed ticks between two polls,
+    /// so a poll gap widens what walking may cover.
+    pub(super) fn observe_relocation(
+        &mut self,
+        snapshot: &GameSnapshot,
+        options: &mut TravelOptions<'_>,
+    ) -> Option<TravelOutcome> {
+        let walking = self.walk.is_some()
+            || self
+                .transport
+                .as_ref()
+                .is_some_and(|hop| hop.approach.is_some());
+        if !walking {
+            self.seen_fix = 0;
+            return None;
+        }
+        if !(snapshot.ingame() && snapshot.attached()) {
+            return None;
+        }
+        let (x, z, level) = snapshot.tile()?;
+        let at = WorldTile { x, z, level };
+        let tick = snapshot.tick();
+        // A tile outside the packed range is not observed.
+        let previous = std::mem::replace(&mut self.seen_fix, api::query::pack_fix(at).unwrap_or(0));
+        let seen_tick = std::mem::replace(&mut self.seen_tick, tick);
+        if previous == 0 {
+            return None;
+        }
+        let from = api::query::unpack_fix(previous);
+        let elapsed = tick.wrapping_sub(seen_tick);
+        // A wrapped (negative) elapsed count is a restarted tick clock, not
+        // time that passed.
+        if elapsed >= u32::MAX / 2 || !api::query::is_teleport(from, at, elapsed) {
+            return None;
+        }
+        api::host_log!(
+            Category::NavTrace,
+            Level::Debug,
+            "follow relocated tick={tick} from={from:?} at={at:?} elapsed_ticks={elapsed}"
+        );
+        if let Some(hop) = &self.walk {
+            fire_leg(options, &hop.leg(), LegPhase::Failed);
+        } else if let Some(hop) = &self.transport {
+            fire_leg(options, &hop.leg, LegPhase::Failed);
+        }
+        Some(TravelOutcome::Relocated { from, at })
+    }
+
     /// One walk-hop step: send an armed (unsent) hop, or settle the sent
     /// one against the `arrived` arm and the hop budget. A still-watching
     /// settle ends the call; a matched mid-leg hop click-aheads the next
@@ -279,12 +333,13 @@ impl FollowRun {
         api::host_log!(
             Category::NavEvent,
             Level::Info,
-            "walk-stall why={why:?} start={:?} end={end:?} aim={:?} first_send_tick={} last_send_tick={} tries={} waited_ticks={} budget_ticks={} idle_ticks={} last_scene_rebuild_tick={:?} run_energy={} run_mode={} last_server_movement_tick={:?} closed_leaf={:?}",
+            "walk-stall why={why:?} sent={} start={:?} end={end:?} aim={:?} first_send_tick={} last_send_tick={} tries={} waited_ticks={} budget_ticks={} idle_ticks={} last_scene_rebuild_tick={:?} run_energy={} run_mode={} last_server_movement_tick={:?} closed_leaf={:?}",
+            hop.tries > 0,
             hop.start_tile,
             hop.aim,
             hop.first_sent_tick,
             hop.sent_tick,
-            hop.tries.max(1),
+            hop.tries,
             hop.ticks_waited.get(),
             hop.budget_ticks,
             hop.stall_idle_ticks,

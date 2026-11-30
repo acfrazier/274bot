@@ -5922,6 +5922,8 @@ fn decode_interact_rows<'a>(
                 level: row.level(),
                 index: row.index(),
                 target_id: row.target_id(),
+                target_item_id: row.target_item_id(),
+                target_item_slot: row.target_item_slot(),
             }),
             "continue" => out.push(script::interact::InteractReq::ContinueDialog {
                 component_id: row.component_id(),
@@ -5961,6 +5963,8 @@ fn decode_interact_rows<'a>(
                     .name()
                     .ok_or_else(|| "wear has no name".to_string())?
                     .to_string(),
+                id: row.target_item_id(),
+                slot: row.target_item_slot(),
             }),
             "unequip" => out.push(script::interact::InteractReq::Unequip {
                 name: row
@@ -6808,7 +6812,7 @@ fn interact_off<'b>(
         | InteractReq::Player { name, .. }
         | InteractReq::UseOn { name, .. }
         | InteractReq::ShopButton { name, .. }
-        | InteractReq::Wear { name }
+        | InteractReq::Wear { name, .. }
         | InteractReq::Unequip { name }
         | InteractReq::ChannelOpen { name, .. }
         | InteractReq::ChannelPost { name, .. }
@@ -7323,6 +7327,8 @@ fn interact_off<'b>(
             level,
             index,
             target_id,
+            target_item_id,
+            target_item_slot,
             ..
         } => {
             table.add_component_id(*component_id);
@@ -7338,6 +7344,12 @@ fn interact_off<'b>(
             }
             if let Some(target_id) = target_id {
                 table.add_target_id(*target_id);
+            }
+            if let Some(id) = target_item_id {
+                table.add_target_item_id(*id);
+            }
+            if let Some(slot) = target_item_slot {
+                table.add_target_item_slot(*slot);
             }
         }
         InteractReq::ContinueDialog { component_id } => {
@@ -7366,8 +7378,17 @@ fn interact_off<'b>(
         InteractReq::SideTab { tab } => {
             table.add_stand_op(*tab);
         }
-        InteractReq::Wear { .. } | InteractReq::Unequip { .. } => {
-            table.add_name(name_off.expect("wear or unequip item name encoded"));
+        InteractReq::Wear { id, slot, .. } => {
+            table.add_name(name_off.expect("wear item name encoded"));
+            if let Some(id) = id {
+                table.add_target_item_id(*id);
+            }
+            if let Some(slot) = slot {
+                table.add_target_item_slot(*slot);
+            }
+        }
+        InteractReq::Unequip { .. } => {
+            table.add_name(name_off.expect("unequip item name encoded"));
         }
         InteractReq::SetRun { .. }
         | InteractReq::SetRetaliate { .. }
@@ -8624,6 +8645,8 @@ pub(crate) mod tests {
             level: 0,
             index: Some(7),
             target_id: Some(81),
+            target_item_id: None,
+            target_item_slot: None,
         };
         let bytes = encode_interact_batch(std::slice::from_ref(&request));
         assert_eq!(
@@ -8707,9 +8730,46 @@ pub(crate) mod tests {
         let reqs = vec![
             InteractReq::Wear {
                 name: "Iron chainbody".into(),
+                id: Some(1101),
+                slot: Some(0),
             },
             InteractReq::Unequip {
                 name: "Iron chainbody".into(),
+            },
+        ];
+        let bytes = encode_interact_batch(&reqs);
+        let got = decode_interact_batch(&bytes).expect("interact batch decodes");
+        assert_eq!(got, reqs);
+    }
+
+    /// A spell cast onto a pack, ground or loc target carries the exact row
+    /// (item ID and slot) across the wire; an absent identity stays absent.
+    #[test]
+    fn encode_decode_interact_use_widget_on_keeps_the_exact_target_row() {
+        let reqs = vec![
+            InteractReq::UseWidgetOn {
+                component_id: 1176,
+                kind: "held".into(),
+                target_name: Some("Sapphire ring".into()),
+                x: 0,
+                z: 0,
+                level: 0,
+                index: None,
+                target_item_id: Some(1637),
+                target_item_slot: Some(9),
+                target_id: None,
+            },
+            InteractReq::UseWidgetOn {
+                component_id: 1176,
+                kind: "held".into(),
+                target_name: Some("Sapphire ring".into()),
+                x: 0,
+                z: 0,
+                level: 0,
+                index: None,
+                target_item_id: None,
+                target_item_slot: None,
+                target_id: None,
             },
         ];
         let bytes = encode_interact_batch(&reqs);

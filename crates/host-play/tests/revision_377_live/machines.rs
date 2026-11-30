@@ -652,6 +652,7 @@ fn run(case: Case) -> Result<(), String> {
         wait_if_missing: true,
         target_tile: None,
         reachable_only: true,
+        approach: Default::default(),
     };
     let state = Arc::new(Mutex::new(LiveState {
         case,

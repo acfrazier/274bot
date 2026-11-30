@@ -136,6 +136,13 @@ pub enum PrereqRefusal {
         step: PrereqStepIdentity,
         observation: Arc<RefusalObservation>,
     },
+    /// The server moved the player while the run's own approach walk was in
+    /// flight ([`WalkEnd::Relocated`]). Not a refusal of the prerequisite: the
+    /// approach goal belonged to the old position, so it is neither a missing
+    /// route nor a failed step. Owners plan again from where the player now
+    /// stands.
+    #[error("{0}")]
+    Relocated(Arc<super::WalkRelocation>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

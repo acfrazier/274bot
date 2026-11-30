@@ -222,8 +222,9 @@ impl SurfaceFactory for LuauSurfaceFactory {
         start: &SurfaceStart,
         execution: ExecutionId,
         _recovery_hints: Arc<RecoveryHintsCell>,
+        world_members: api::selected::Truth,
     ) -> Result<Box<dyn SurfaceRun>, SurfaceError> {
-        self.spawn_with_state(start, execution, _recovery_hints, None)
+        self.spawn_with_state(start, execution, _recovery_hints, None, world_members)
     }
 
     fn spawn_with_state(
@@ -232,6 +233,7 @@ impl SurfaceFactory for LuauSurfaceFactory {
         execution: ExecutionId,
         _recovery_hints: Arc<RecoveryHintsCell>,
         _local_state: Option<Arc<script::local_state::SlotState>>,
+        _world_members: api::selected::Truth,
     ) -> Result<Box<dyn SurfaceRun>, SurfaceError> {
         match catch_unwind(AssertUnwindSafe(|| self.spawn_inner(start, execution))) {
             Ok(result) => result,

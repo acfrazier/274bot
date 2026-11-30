@@ -411,18 +411,17 @@ pub(super) fn resource_arrived(
     target: WorldTile,
 ) -> bool {
     snapshot.is_some_and(|snapshot| {
-        snapshot.local_player().is_some_and(|player| match entity {
-            EntityId::Loc(id) => snapshot.walk_loc_arrived(
+        snapshot.local_player().is_some_and(|player| {
+            crate::reach_rules::arrived(
+                snapshot,
                 player.value.player.network,
                 target,
                 i32::from(RESOURCE_APPROACH_RADIUS),
-                id,
-            ),
-            _ => snapshot.walk_arrived(
-                player.value.player.network,
-                target,
-                i32::from(RESOURCE_APPROACH_RADIUS),
-            ),
+                match entity {
+                    EntityId::Loc(id) => Some(id),
+                    _ => None,
+                },
+            )
         })
     })
 }
@@ -2032,8 +2031,9 @@ pub(crate) mod tests {
         );
         let mut ledger = None;
         crate::quester::families::tests::with_tick(&snapshot, &mut ledger, 1, |tick| {
+            let rock = loc(1, tile);
             assert!(
-                crate::quester::families::reach::loc_arrived(&tick.cx, &loc(1, tile)),
+                crate::reach_rules::Target::loc(&rock).operable(tick.cx.snapshot()),
                 "quest loc arrival must use the same server position as native Walk"
             );
         });

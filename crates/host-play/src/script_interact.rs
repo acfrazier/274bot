@@ -851,7 +851,7 @@ fn dispatch_single_interact_req(
         ),
         InteractReq::ShopButton {
             kind,
-            name,
+            name: _,
             id,
             slot: item_slot,
             component,
@@ -861,7 +861,6 @@ fn dispatch_single_interact_req(
             context.snapshot,
             ShopButtonArgs {
                 kind: &kind,
-                name: &name,
                 id,
                 item_slot,
                 component,
@@ -943,6 +942,8 @@ fn dispatch_single_interact_req(
             level,
             index,
             target_id,
+            target_item_id,
+            target_item_slot,
         } => dispatch_use_widget_on(
             ix,
             context,
@@ -950,8 +951,8 @@ fn dispatch_single_interact_req(
             OpTargetQuery {
                 kind: &kind,
                 target_name: target_name.as_deref(),
-                target_item_id: None,
-                target_item_slot: None,
+                target_item_id,
+                target_item_slot,
                 tile: WorldTile { x, z, level },
                 index,
                 target_id,
@@ -979,7 +980,9 @@ fn dispatch_single_interact_req(
             finish_bank_send(ix.answer_count(value), format_args!("count {value}"))
         }
         InteractReq::SideTab { tab } => matches!(ix.click_side_tab(tab), SendResult::Sent { .. }),
-        InteractReq::Wear { name } => dispatch_wear(ix, context.snapshot, context.obj_names, &name),
+        InteractReq::Wear { name, id, slot } => {
+            dispatch_wear(ix, context.snapshot, &name, id, slot)
+        }
         InteractReq::Unequip { name } => {
             dispatch_unequip(ix, context.snapshot, context.obj_names, &name)
         }
@@ -1035,7 +1038,6 @@ struct BankDragArgs {
 /// Parameters for one shop buy/sell button click.
 struct ShopButtonArgs<'a> {
     kind: &'a str,
-    name: &'a str,
     id: i32,
     item_slot: i32,
     component: i32,
@@ -1219,9 +1221,23 @@ fn dispatch_shop_button(
         return false;
     }
     let sent = if args.kind == "sell" {
-        ix.shop_sell(args.name, args.chunk)
+        ix.shop_sell(
+            api::interact::ShopRow {
+                id: args.id,
+                slot: args.item_slot,
+                component: args.component,
+            },
+            args.chunk,
+        )
     } else {
-        ix.shop_buy(args.name, args.chunk)
+        ix.shop_buy(
+            api::interact::ShopRow {
+                id: args.id,
+                slot: args.item_slot,
+                component: args.component,
+            },
+            args.chunk,
+        )
     };
     matches!(sent, api::interact::SendResult::Sent { .. })
 }
@@ -2040,41 +2056,29 @@ fn dispatch_duel_accept(
 fn dispatch_wear(
     ix: &mut api::interact::Interactions<'_>,
     snapshot: &GameSnapshot,
-    obj_names: Option<&api::obj_names::ObjNames>,
     name: &str,
+    id: Option<i32>,
+    slot: Option<i32>,
 ) -> bool {
-    use api::interact::SendResult;
-    let wanted = name.to_lowercase();
-    let Some(id) = snapshot.inventory().iter().find_map(|it| {
-        obj_names
-            .and_then(|n| n.name(it.def.id))
-            .filter(|n| n.eq_ignore_ascii_case(&wanted))
-            .map(|_| it.def.id)
-    }) else {
-        host_log!(
-            Category::InteractTrace,
-            Level::Debug,
-            "wear {name}: no inventory() row inv={} zip={:?}",
-            snapshot.inventory().len(),
-            snapshot.inv()
-        );
-        return false;
+    let row = if let Some(id) = id {
+        api::interact::pack_row_by_id(snapshot, id, slot)
+    } else {
+        api::interact::pack_row_by_name(snapshot, name)
     };
-    let res = ix.wear(id);
-    if api::hostlog::enabled(Category::InteractTrace) {
-        let outcome = match &res {
-            SendResult::Sent { .. } => "sent".to_string(),
-            SendResult::Refused { reason, .. } => format!("refused {reason:?}"),
-        };
-        host_log!(
-            Category::InteractTrace,
-            Level::Debug,
-            "wear {name} id={id} inv={} zip={} -> {outcome}",
-            snapshot.inventory().len(),
-            snapshot.inv().len()
-        );
+    match row {
+        Ok(row) => matches!(
+            ix.wear_at(row.id, Some(row.slot)),
+            api::interact::SendResult::Sent { .. }
+        ),
+        Err(error) => {
+            host_log!(
+                Category::InteractTrace,
+                Level::Debug,
+                "wear {name} id={id:?} slot={slot:?}: {error}"
+            );
+            false
+        }
     }
-    matches!(res, SendResult::Sent { .. })
 }
 
 fn dispatch_unequip(
@@ -2383,5 +2387,79 @@ mod ground_use_target_tests {
             .is_none(),
             "a missing exact id must not select the same-name decoy"
         );
+    }
+}
+
+#[cfg(test)]
+mod widget_cast_target_tests {
+    use super::*;
+    use api::interact::OpTarget;
+    use api::snapshot::{ItemActionFamily, ItemContainer, ItemView};
+
+    /// A pack row of `id` named "Sapphire ring" at `slot`.
+    fn ring(id: i32, slot: i32) -> ItemView {
+        ItemView {
+            def: api::obj_names::ItemDefView {
+                id,
+                name: Some("Sapphire ring".into()),
+                stackable: false,
+                members: false,
+                base_value: 1,
+                noted: false,
+                certificate_link: -1,
+                certificate_template: -1,
+            },
+            container: ItemContainer::Inventory,
+            action_family: ItemActionFamily::Held,
+            slot,
+            count: 1,
+            actions: Vec::new(),
+            component_id: 3214,
+        }
+    }
+
+    fn pack_with_three_sapphire_rings() -> GameSnapshot {
+        let mut snapshot = GameSnapshot::new();
+        // The ordinary ring, its certificate and the invisibility variant share the
+        // display name: a name match would take the first row.
+        snapshot.seed_inventory(vec![ring(1637, 0), ring(1638, 1), ring(2550, 2)], 28);
+        snapshot
+    }
+
+    fn held_target<'a>(
+        snapshot: &'a GameSnapshot,
+        id: Option<i32>,
+        slot: Option<i32>,
+    ) -> Option<OpTarget<'a>> {
+        resolve_op_target(
+            snapshot,
+            None,
+            OpTargetQuery {
+                kind: "held",
+                target_name: Some("Sapphire ring"),
+                target_item_id: id,
+                target_item_slot: slot,
+                tile: WorldTile {
+                    x: 0,
+                    z: 0,
+                    level: 0,
+                },
+                index: None,
+                target_id: None,
+            },
+        )
+    }
+
+    #[test]
+    fn a_cast_on_a_held_item_resolves_its_exact_id_and_slot() {
+        let snapshot = pack_with_three_sapphire_rings();
+        // The Quester names the ring it chose: the third row, not the first name match.
+        let target = held_target(&snapshot, Some(2550), Some(2));
+        assert!(
+            matches!(target, Some(OpTarget::Item(item)) if item.def.id == 2550 && item.slot == 2)
+        );
+        // An exact row that is not in the pack is refused, never replaced by a same-name row.
+        assert!(held_target(&snapshot, Some(2550), Some(1)).is_none());
+        assert!(held_target(&snapshot, Some(9999), Some(0)).is_none());
     }
 }

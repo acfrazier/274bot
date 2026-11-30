@@ -1,3 +1,4 @@
+use api::selected::Truth;
 use script::interact::InteractReq;
 use script::native::snapshot_source::{
     ItemRowInput, ReachViewInput, SnapshotInput, StatInput, TileInput,
@@ -219,6 +220,330 @@ fn low_magic_level_refuses_without_pressing() {
 }
 
 #[test]
+fn missing_runes_refuse_without_pressing() {
+    // Main's ruling: a requirement the shared spell core proves unmet answers
+    // false at once, with no click for the server to refuse. The pack is posted
+    // (it holds fire and air runes) and holds no law rune.
+    if !crate::local_game_data::local_game_data_available(274) {
+        return;
+    }
+    let iso = spawn(TELEPORT);
+    let inv = [rune("Air rune", 30, 556), rune("Fire rune", 10, 554)];
+    let stats = [magic(1000, 50)];
+    let mut snap = base_snapshot();
+    snap.inv = &inv;
+    snap.stats = &stats;
+    post_snapshot_input(&iso, &snap);
+    tick(&iso, 1);
+    assert_eq!(iso.probe("__ok").unwrap(), false);
+    assert!(iso.drain_interacts().is_empty());
+    iso.join();
+}
+
+#[test]
+fn a_wielded_staff_pays_its_rune_so_the_button_is_pressed() {
+    if !crate::local_game_data::local_game_data_available(274) {
+        return;
+    }
+    let data = data();
+    let air = data
+        .teleport("Varrock")
+        .unwrap()
+        .runes
+        .iter()
+        .find(|rune| rune.alias == "airrune")
+        .unwrap()
+        .id;
+    // A free staff that supplies air runes, wielded in the right-hand slot.
+    let staff = data
+        .staves()
+        .iter()
+        .find(|staff| {
+            staff.runes.iter().any(|rune| rune.id == air)
+                && data.item_by_id(staff.id).is_some_and(|item| !item.members)
+        })
+        .unwrap();
+    let iso = spawn(TELEPORT);
+    // No air runes in the pack: only the staff can pay them.
+    let inv = [rune("Law rune", 10, 563), rune("Fire rune", 10, 554)];
+    let worn = [ItemRowInput {
+        name: Some(&staff.name),
+        count: 1,
+        id: staff.id,
+        ops: &[],
+        noted: false,
+        cert: -1,
+        component_id: -1,
+        slot: 3,
+    }];
+    let stats = [magic(1000, 50)];
+    let mut snap = base_snapshot();
+    snap.inv = &inv;
+    snap.equipment = &worn;
+    snap.stats = &stats;
+    post_snapshot_input(&iso, &snap);
+    tick(&iso, 1);
+    assert_eq!(iso.drain_interacts(), vec![if_button(1164)]);
+    iso.join();
+}
+
+const CAST_ON_ITEM: &str = r#"
+import { Game } from '../../api/game/Game.js';
+export default class T extends LoopingBot {
+    async loop() {
+        globalThis.__ok = await Game.castOnItem('Superheat Item', { name: 'Copper ore' });
+    }
+}
+"#;
+
+const CAST_ON_MEMBERS_SPELL: &str = r#"
+import { Game } from '../../api/game/Game.js';
+export default class T extends LoopingBot {
+    async loop() {
+        globalThis.__ok = await Game.castOnItem('Enchant Lvl-5 Jewelry', { name: 'Copper ore' });
+    }
+}
+"#;
+
+/// Post the pack and the magic tab's row for `label` on `iso`.
+fn post_spell_row(
+    iso: &LoadIsolate,
+    label: &str,
+    runes: &[ItemRowInput<'_>],
+    magic_level: i32,
+    component: i32,
+) {
+    post_spell_row_wielding(iso, label, runes, magic_level, component, &[]);
+}
+
+/// [`post_spell_row`] with `worn` posted as the worn items.
+fn post_spell_row_wielding(
+    iso: &LoadIsolate,
+    label: &str,
+    runes: &[ItemRowInput<'_>],
+    magic_level: i32,
+    component: i32,
+    worn: &[ItemRowInput<'_>],
+) {
+    let mut inv = vec![ItemRowInput::nc(Some("Copper ore"), 1)];
+    inv.extend_from_slice(runes);
+    let spells = [script::native::snapshot_source::CombatStyleInput {
+        mode: 0,
+        label,
+        component_id: component,
+    }];
+    let stats = [magic(1000, magic_level)];
+    let mut snap = base_snapshot();
+    snap.inv = &inv;
+    snap.spell_buttons = &spells;
+    snap.stats = &stats;
+    snap.equipment = worn;
+    post_snapshot_input(iso, &snap);
+    tick(iso, 1);
+}
+
+#[test]
+fn cast_on_item_answers_false_at_once_when_the_core_proves_a_requirement_unmet() {
+    if !crate::local_game_data::local_game_data_available(274) {
+        return;
+    }
+    let data = data();
+    let spell = data.cast_spell("Superheat Item").unwrap();
+    let paid: Vec<ItemRowInput<'_>> = spell
+        .runes
+        .iter()
+        .map(|row| rune_row(&row.name, row.count, row.id))
+        .collect();
+    // Runes and level met: the cast is queued, as before.
+    let iso = spawn(CAST_ON_ITEM);
+    post_spell_row(
+        &iso,
+        "Superheat Item",
+        &paid,
+        spell.level,
+        spell.component_id,
+    );
+    assert_eq!(iso.probe("__ok").unwrap(), true);
+    assert!(
+        matches!(
+            iso.drain_interacts().as_slice(),
+            [InteractReq::UseWidgetOn { component_id, kind, target_item_id: None, .. }]
+                if *component_id == spell.component_id && kind == "held"
+        ),
+        "the posted-name cast keeps its name match"
+    );
+    iso.join();
+    // One rune short: false, nothing queued.
+    let short: Vec<ItemRowInput<'_>> = spell
+        .runes
+        .iter()
+        .map(|row| rune_row(&row.name, row.count - 1, row.id))
+        .collect();
+    let iso = spawn(CAST_ON_ITEM);
+    post_spell_row(
+        &iso,
+        "Superheat Item",
+        &short,
+        spell.level,
+        spell.component_id,
+    );
+    assert_eq!(iso.probe("__ok").unwrap(), false);
+    assert!(iso.drain_interacts().is_empty());
+    iso.join();
+    // One level short: false, nothing queued.
+    let iso = spawn(CAST_ON_ITEM);
+    post_spell_row(
+        &iso,
+        "Superheat Item",
+        &paid,
+        spell.level - 1,
+        spell.component_id,
+    );
+    assert_eq!(iso.probe("__ok").unwrap(), false);
+    assert!(iso.drain_interacts().is_empty());
+    iso.join();
+}
+
+/// The members spell `Enchant Lvl-5 Jewelry` on a world of each type: the world type
+/// is the slot's bound profile fact (`IsolateCmd::WorldMembers`), the one the
+/// native cast step reads.
+#[test]
+fn a_members_spell_follows_the_worlds_membership_in_compat() {
+    if !crate::local_game_data::local_game_data_available(274) {
+        return;
+    }
+    let data = data();
+    let spell = data.cast_spell("Enchant Lvl-5 Jewelry").unwrap();
+    assert!(spell.members, "the fixture needs a members spell");
+    let paid: Vec<ItemRowInput<'_>> = spell
+        .runes
+        .iter()
+        .map(|row| rune_row(&row.name, row.count, row.id))
+        .collect();
+    let short: Vec<ItemRowInput<'_>> = spell
+        .runes
+        .iter()
+        .map(|row| rune_row(&row.name, row.count - 1, row.id))
+        .collect();
+    let cast = |world: Truth, runes: &[ItemRowInput<'_>], level: i32| {
+        let iso = spawn(CAST_ON_MEMBERS_SPELL);
+        iso.post_world_members(world);
+        post_spell_row(
+            &iso,
+            "Enchant Lvl-5 Jewelry",
+            runes,
+            level,
+            spell.component_id,
+        );
+        let ok = iso.probe("__ok").unwrap();
+        let queued = iso.drain_interacts().len();
+        iso.join();
+        (ok, queued)
+    };
+    let yes = serde_json::Value::Bool(true);
+    let no = serde_json::Value::Bool(false);
+    // A known free world refuses a members spell with nothing else wrong.
+    assert_eq!(cast(Truth::False, &paid, spell.level), (no.clone(), 0));
+    // A known members world applies the full check.
+    assert_eq!(cast(Truth::True, &paid, spell.level), (yes.clone(), 1));
+    assert_eq!(cast(Truth::True, &short, spell.level), (no.clone(), 0));
+    // An unknown world refuses on a proved unmet requirement (a short rune, a
+    // low level) and not on its own.
+    assert_eq!(cast(Truth::Unknown, &short, spell.level), (no.clone(), 0));
+    assert_eq!(cast(Truth::Unknown, &paid, spell.level - 1), (no, 0));
+    assert_eq!(cast(Truth::Unknown, &paid, spell.level), (yes, 1));
+}
+
+/// A members staff in the right hand on a world of unknown type may pay a rune,
+/// so a missing rune it could pay is not proof: compat dispatches. A rune the
+/// staff cannot pay is proof: compat refuses.
+#[test]
+fn a_members_staff_on_an_unknown_world_does_not_refuse_a_cast_in_compat() {
+    if !crate::local_game_data::local_game_data_available(274) {
+        return;
+    }
+    let data = data();
+    let spell = data.cast_spell("Enchant Lvl-5 Jewelry").unwrap();
+    let supplied_by = |staff: &api::game_data::StaffFact, rune: i32| {
+        staff.runes.iter().any(|provided| provided.id == rune)
+    };
+    // A members staff that pays some, and not all, of the spell's runes.
+    let staff = data
+        .staves()
+        .iter()
+        .find(|staff| {
+            data.item_by_id(staff.id).is_some_and(|item| item.members)
+                && spell.runes.iter().any(|row| supplied_by(staff, row.id))
+                && spell.runes.iter().any(|row| !supplied_by(staff, row.id))
+        })
+        .expect("the fixture needs a members staff that pays part of the spell");
+    let worn = [ItemRowInput {
+        name: Some(&staff.name),
+        count: 1,
+        id: staff.id,
+        ops: &[],
+        noted: false,
+        cert: -1,
+        component_id: -1,
+        slot: 3,
+    }];
+    let unpaid_id = spell
+        .runes
+        .iter()
+        .find(|row| !supplied_by(staff, row.id))
+        .map(|row| row.id)
+        .unwrap();
+    // The pack holds every rune the staff cannot pay and none it can, except
+    // for the rune `without` names.
+    let pack = |without: Option<i32>| -> Vec<ItemRowInput<'_>> {
+        spell
+            .runes
+            .iter()
+            .filter(|row| !supplied_by(staff, row.id) && Some(row.id) != without)
+            .map(|row| rune_row(&row.name, row.count, row.id))
+            .collect()
+    };
+    let cast = |world: Truth, runes: &[ItemRowInput<'_>]| {
+        let iso = spawn(CAST_ON_MEMBERS_SPELL);
+        iso.post_world_members(world);
+        post_spell_row_wielding(
+            &iso,
+            "Enchant Lvl-5 Jewelry",
+            runes,
+            spell.level,
+            spell.component_id,
+            &worn,
+        );
+        let ok = iso.probe("__ok").unwrap();
+        let queued = iso.drain_interacts().len();
+        iso.join();
+        (ok, queued)
+    };
+    let yes = serde_json::Value::Bool(true);
+    let no = serde_json::Value::Bool(false);
+    // The runes are met only when the staff counts: an unknown world dispatches,
+    // as a known members world does. A known free world refuses the members spell.
+    assert_eq!(cast(Truth::Unknown, &pack(None)), (yes.clone(), 1));
+    assert_eq!(cast(Truth::True, &pack(None)), (yes, 1));
+    assert_eq!(cast(Truth::False, &pack(None)), (no.clone(), 0));
+    // A rune the staff cannot pay is short: refused even when the staff counts.
+    assert_eq!(cast(Truth::Unknown, &pack(Some(unpaid_id))), (no, 0));
+}
+
+fn rune_row<'a>(name: &'a str, count: i32, id: i32) -> ItemRowInput<'a> {
+    ItemRowInput {
+        name: Some(name),
+        count,
+        id,
+        ops: &[],
+        noted: false,
+        cert: -1,
+        component_id: -1,
+        slot: 0,
+    }
+}
+
+#[test]
 fn queued_button_is_not_arrival_until_xp_and_tile() {
     if !crate::local_game_data::local_game_data_available(274) {
         return;
@@ -290,11 +615,20 @@ export default class T extends LoopingBot {
             src.to_string(),
             LoadShape::CompatClass,
             vec![],
-            selected,
+            selected.clone(),
         )
         .unwrap();
         let stats = [magic(2000, 50)];
+        // The pack pays Falador's runes: a cast the shared core proves unmet answers
+        // false before any click.
+        let falador = selected.teleport("Falador").unwrap();
+        let packed: Vec<ItemRowInput<'_>> = falador
+            .runes
+            .iter()
+            .map(|row| rune_row(&row.name, row.count, row.id))
+            .collect();
         let mut snap = base_snapshot();
+        snap.inv = &packed;
         snap.stats = &stats;
         post_snapshot_input(&iso, &snap);
         tick(&iso, 1);
@@ -321,7 +655,13 @@ fn timeout_without_xp_and_tile_returns_false() {
     }
     let iso = spawn(TELEPORT);
     let stats = [magic(1000, 50)];
+    let inv = [
+        rune("Law rune", 10, 563),
+        rune("Air rune", 30, 556),
+        rune("Fire rune", 10, 554),
+    ];
     let mut snap = base_snapshot();
+    snap.inv = &inv;
     snap.stats = &stats;
     post_snapshot_input(&iso, &snap);
     tick(&iso, 1);
@@ -358,7 +698,13 @@ export default class T extends LoopingBot {
     }
     let iso = spawn(src);
     let stats = [magic(1000, 50)];
+    let inv = [
+        rune("Law rune", 10, 563),
+        rune("Air rune", 30, 556),
+        rune("Fire rune", 10, 554),
+    ];
     let mut snap = base_snapshot();
+    snap.inv = &inv;
     snap.stats = &stats;
     post_snapshot_input(&iso, &snap);
     tick(&iso, 1);

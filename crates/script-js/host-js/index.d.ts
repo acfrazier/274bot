@@ -360,7 +360,7 @@ export type InteractReq =
   | { op: 'if-button'; component_id: number}
   | { op: 'close-modal'}
   | { op: 'side-tab'; tab: number}
-  | { op: 'wear'; name: string}
+  | { op: 'wear'; name: string; id?: number; slot?: number}
   | { op: 'unequip'; name: string}
   | { op: 'set-run'; on: boolean}
   | { op: 'set-retaliate'; on: boolean}

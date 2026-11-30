@@ -216,6 +216,18 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 
 ### Quester
 
+- Quest steps can cast spells on objects and inventory items, checking levels,
+  runes, equipment and world membership before casting. Interactions respect
+  each object's approach rules and can require the exact tile selected.
+- A quest keeps its chosen NPC while that NPC remains nearby. Unexpected
+  movement rebuilds the current step without losing the walk's failure reason.
+  Steps that send nothing no longer count as productive attempts.
+- Buying and equipping keep the selected item's identity when names overlap.
+  Quest purchases wait for sold-out stock only when the game content says it
+  restocks, and stop with a clear reason if the stock does not return in time.
+- Quest crafting supports silver items, including the mould and menu choice
+  required by the selected recipe.
+
 - Quester walks no longer treat walls or cages as open ground for pursuing NPCs.
   Navigation packs now bake each mobile NPC's reachable attack area in format `274V20`.
   If a mobile NPC has no baked attack area, walks keep the old conservative square.

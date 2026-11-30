@@ -20,6 +20,7 @@ use crate::native_bank::{
     nearest_eligible_bank as select_nearest_eligible_bank, BankPickOutcome, BankSelector, PickKind,
     Select, SelectArgs, SelectedBank,
 };
+use crate::reach_rules::Target;
 use api::named_banks::{BankPreferences, NamedBank, NamedBankFacts};
 use api::snapshot::{LocView, WorldTile};
 use nav_planner::contract::ArrivalKind;
@@ -648,7 +649,6 @@ impl npc::Context for NativeNpcContext<'_, '_> {
 struct AccessLoc {
     id: i32,
     tile: WorldTile,
-    distance: i32,
     actions: Vec<String>,
 }
 
@@ -657,7 +657,6 @@ impl AccessLoc {
         Self {
             id: row.id,
             tile: row.tile,
-            distance: row.distance,
             actions: row
                 .actions
                 .iter()
@@ -702,7 +701,8 @@ fn loc_with_action(cx: &ActionContext<'_>, name: &str, op: &str) -> Option<Acces
 }
 
 fn usable_loc(cx: &ActionContext<'_>, name: &str, adjacent: bool) -> Option<AccessLoc> {
-    cx.snapshot()
+    let snapshot = cx.snapshot();
+    snapshot
         .locs()?
         .value
         .iter()
@@ -715,10 +715,19 @@ fn usable_loc(cx: &ActionContext<'_>, name: &str, adjacent: bool) -> Option<Acce
                         .as_deref()
                         .is_some_and(|action| !action.is_empty() && action != "hidden")
                 })
-                && (!adjacent || row.distance <= 1)
+                && (!adjacent || Target::loc(row).operable(snapshot))
         })
         .min_by_key(|row| row.distance)
         .map(AccessLoc::from_row)
+}
+
+/// The posted row of a located booth or object, when it is still there.
+fn live_loc<'a>(cx: &'a ActionContext<'_>, loc: &AccessLoc) -> Option<&'a LocView> {
+    cx.snapshot()
+        .locs()?
+        .value
+        .iter()
+        .find(|row| row.id == loc.id && row.tile == loc.tile)
 }
 
 fn pick_action(actions: &[String], wanted: &str) -> Option<String> {
@@ -1097,11 +1106,15 @@ impl ObjectOpen {
                     }
                 }
                 ObjectPhase::NearApproach { attempt, loc } => {
-                    if loc.distance <= 1 {
+                    if live_loc(cx, &loc)
+                        .is_some_and(|row| Target::loc(row).operable(cx.snapshot()))
+                    {
                         self.retry_beside(attempt, Some(loc), cx);
                         continue;
                     }
-                    let (line, target) = match bank_stand(cx, loc.tile) {
+                    let (line, target) = match live_loc(cx, &loc)
+                        .and_then(|row| Target::loc(row).stand(cx.snapshot()))
+                    {
                         Some(stand) => (
                             format!(
                                 "booth didn't open — stepping to the bank counter at ({}, {})",
@@ -1376,42 +1389,6 @@ impl DialogPress {
         }
         self.deadline.reached(cx).then_some(false)
     }
-}
-
-fn bank_stand(cx: &ActionContext<'_>, loc: WorldTile) -> Option<WorldTile> {
-    let here = current_tile(cx);
-    let snapshot = cx.snapshot();
-    let reach = snapshot.reach()?;
-    let options = api::query::SceneReachOptions {
-        max_steps: Some(400),
-        adjacent_ok: false,
-    };
-    nearest_reachable_stand(loc, here, |tile| reach.value.can_reach(tile, &options))
-}
-
-fn nearest_reachable_stand(
-    loc: WorldTile,
-    here: Option<WorldTile>,
-    mut can_reach: impl FnMut(WorldTile) -> bool,
-) -> Option<WorldTile> {
-    let mut best: Option<(u32, usize, WorldTile)> = None;
-    for (index, (dx, dz)) in [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().enumerate() {
-        let tile = WorldTile {
-            x: loc.x + dx,
-            z: loc.z + dz,
-            level: loc.level,
-        };
-        if !can_reach(tile) {
-            continue;
-        }
-        let distance = here.map_or(0, |here| {
-            here.x.abs_diff(tile.x).max(here.z.abs_diff(tile.z))
-        });
-        if best.is_none_or(|current| (distance, index) < (current.0, current.1)) {
-            best = Some((distance, index, tile));
-        }
-    }
-    best.map(|(_, _, tile)| tile)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1705,8 +1682,11 @@ impl BoothOpen {
             .value
             .iter()
             .find(|row| row.id == selected.id && row.tile == selected.tile)?;
-        let approach = snapshot.booth_approach(loc)?.value;
-        Some(booth_approach(approach.can_operate, approach.dest))
+        let target = Target::loc(loc);
+        Some(booth_approach(
+            target.operable(snapshot),
+            target.stand(snapshot),
+        ))
     }
 
     fn approach_or_open(
@@ -2575,23 +2555,29 @@ mod tests {
         }
     }
 
-    /// A 3x3 reach window in which only its centre, `stand`, is reachable.
-    fn lone_stand_reach(stand: WorldTile) -> api::query::ReachQueryView {
-        let centre = 4; // lx 1, lz 1: lx * height + lz
+    /// A 3x3 reach window. The player stands on its west edge; the tile beside
+    /// it, the counter stand, is reachable; the chest tile east of the stand is
+    /// wall-valid adjacent to the stand only. The stand is inside the radius of
+    /// the walk to it, so that walk arrives at once.
+    fn counter_reach(here: WorldTile) -> api::query::ReachQueryView {
+        let (west, centre, east) = (1, 4, 7); // lx * height + lz, lz 1
         let mut exact_rank = vec![u16::MAX; 9];
-        exact_rank[centre] = 0;
+        exact_rank[west] = 0;
+        exact_rank[centre] = 1;
+        let mut adjacent_rank = exact_rank.clone();
+        adjacent_rank[east] = 1;
         api::query::ReachQueryView {
             available: true,
-            base_x: stand.x - 1,
-            base_z: stand.z - 1,
-            level: stand.level,
+            base_x: here.x,
+            base_z: here.z - 1,
+            level: here.level,
             width: 3,
             height: 3,
             walkable: vec![0],
-            reachable: vec![1 << centre],
-            reachable_adj: vec![1 << centre],
-            exact_rank: exact_rank.clone(),
-            adjacent_rank: exact_rank,
+            reachable: vec![(1 << west) | (1 << centre)],
+            reachable_adj: vec![(1 << west) | (1 << centre) | (1 << east)],
+            exact_rank,
+            adjacent_rank,
             step: vec![0; 9],
             canlight: Vec::new(),
         }
@@ -2623,7 +2609,7 @@ mod tests {
 
     /// Hang of `tui.live-jive-kq` (EVENT-RUNTIME-WAKE-HANG): the Shantay chest
     /// did not open, so the opening walked to its counter stand. The bot
-    /// already stood on that tile, so the walk had arrived at once. The
+    /// stood within the walk's radius of that tile, so the walk had arrived at once. The
     /// walk spent the tick's only action. The log line that announces the
     /// walk is a script callback, and its answer wakes the seat in the same
     /// observed tick. The retry click then found the budget spent and parked
@@ -2637,12 +2623,12 @@ mod tests {
         // The poll runs on its own thread so that a loop fails the test
         // instead of hanging it. A looping thread spins until the process exits.
         std::thread::spawn(move || {
-            let stand = tile(3308, 3120);
+            let (here, chest) = (tile(3307, 3120), tile(3309, 3120));
             let mut snapshot = GameSnapshot::new();
             snapshot.seed_ingame(2);
-            snapshot.seed_local_player(local_player(stand));
-            snapshot.seed_locs(vec![shantay_chest(tile(3309, 3120), 2)]);
-            let reach = lone_stand_reach(stand);
+            snapshot.seed_local_player(local_player(here));
+            snapshot.seed_locs(vec![shantay_chest(chest, 2)]);
+            let reach = counter_reach(here);
             let hooks = Arc::new(Mutex::new(TransferHooks::default()));
             let mut request = BankSeatArgs::new(BankSeatOperation::OpenObject);
             request.object_access = Some(BankSeatObjectAccess {
@@ -2670,7 +2656,7 @@ mod tests {
             assert_eq!(take_chest_action(&mut ledger), (2693, "Open".into()));
 
             // Tick 15: the click's 8 s bound has passed. The poll walks to the
-            // stand, which is the bot's own tile, and announces it. The log
+            // stand one tile away, inside the walk's radius, and announces it. The log
             // call posts on the next poll and the script answers it, all
             // inside this one observed tick.
             let wake_pending = with_tick_reach(&snapshot, &reach, &mut ledger, 15, |tick| {
@@ -2894,13 +2880,8 @@ mod tests {
         .is_none());
     }
     #[test]
-    fn approach_uses_reachable_counter_tile_and_preserves_route_arrival() {
-        let loc = tile(10, 10);
-        let here = Some(tile(9, 9));
-        let stand = nearest_reachable_stand(loc, here, |candidate| {
-            candidate == tile(9, 10) || candidate == tile(10, 9)
-        });
-        assert_eq!(stand, Some(tile(9, 10)));
+    fn approach_walks_to_the_capability_stand_and_preserves_route_arrival() {
+        let stand = tile(9, 10);
 
         let evidence = api::quest_progress::EvidenceStamp {
             run: api::selected::RunKey {
@@ -2911,7 +2892,7 @@ mod tests {
             tick: 7,
             sequence: 3,
         };
-        let request = build_walk_request(evidence, stand.unwrap(), 1, access_walk_options());
+        let request = build_walk_request(evidence, stand, 1, access_walk_options());
         assert_eq!(request.target, tile(9, 10));
         assert_eq!(request.radius, 1);
         assert_eq!(request.arrival, ArrivalKind::Reach);
