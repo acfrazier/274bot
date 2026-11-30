@@ -905,3 +905,66 @@ fn generated_trio_giver_facts_pin_the_closed_giver_set() {
         );
     }
 }
+
+/// The generated lock facts are read from the content scripts, for both
+/// revisions. No answer is typed here: the test checks that the facts hold
+/// together (every riddle page names its own riddle and no other, every dial
+/// value is a letter of the wheel) and that the two door shapes are present.
+#[test]
+fn generated_combination_lock_facts_hold_together_on_both_revisions() {
+    if !assets_available() {
+        return;
+    }
+    for revision in [ClientRevision::R274, ClientRevision::R289] {
+        let data = for_revision(revision).expect("selected data");
+        let facts = data.combination_locks().expect("combination lock facts");
+        facts.validate().expect("the generated facts validate");
+
+        let totem = facts.lock("tribal_door2").expect("the totem door's lock");
+        assert!(totem.read_option.is_none() && totem.intro_page.is_none());
+        assert_eq!(totem.answers.len(), 1);
+        assert!(totem.answers[0].riddle.is_none());
+
+        let seer = facts.lock("combolockdoor").expect("the Seer's door lock");
+        assert!(seer.read_option.is_some() && seer.intro_page.is_some());
+        assert!(seer.answers.len() > 1, "{revision:?}: more than one riddle");
+        for lock in [totem, seer] {
+            assert_eq!(lock.alphabet.len(), 26, "{revision:?}: {}", lock.interface);
+            for answer in &lock.answers {
+                // The word the dials spell is four letters of the wheel.
+                let word: Option<Vec<&str>> =
+                    answer.dials.iter().map(|v| lock.letter(*v)).collect();
+                assert_eq!(word.expect("dial values are letters").len(), 4);
+            }
+        }
+        let mut words = Vec::new();
+        for answer in &seer.answers {
+            let riddle = answer.riddle.expect("a riddle number");
+            // Each page of a riddle, as the client shows it, names exactly that riddle.
+            for page in &answer.pages {
+                // The client shows the page's lines, then the pause button's label.
+                let mut lines: Vec<String> = page.split('|').map(str::to_string).collect();
+                lines.push(seer.continue_label.clone());
+                assert_eq!(
+                    seer.riddles_showing(&lines),
+                    vec![riddle],
+                    "{revision:?}: riddle {riddle} page {page:?}"
+                );
+            }
+            words.push(answer.dials);
+        }
+        words.sort_unstable();
+        words.dedup();
+        assert_eq!(
+            words.len(),
+            seer.answers.len(),
+            "{revision:?}: each riddle has its own combination"
+        );
+        // The page the door shows before its menu is not a riddle page.
+        let intro = seer.intro_page.as_deref().unwrap();
+        let shown = [intro.to_string(), seer.continue_label.clone()];
+        assert!(seer.is_intro_page(&shown));
+        assert!(seer.riddles_showing(&shown).is_empty());
+        assert!(!seer.continue_label.is_empty());
+    }
+}

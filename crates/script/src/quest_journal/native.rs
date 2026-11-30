@@ -1,5 +1,6 @@
-//! One click, selected title/root validation, capture, one close, observed close.
-use crate::interact::InteractReq;
+//! One click, selected title/root validation, capture, permitted modal close,
+//! observed close.
+use crate::interact::{InteractReq, ModalCloseCapability};
 use crate::native::{ActionContext, ActionError, NativeMachine, QuietReadLease, WaitDeadline};
 use api::quest_facts::QuestCatalog;
 use api::quest_progress::{EvidenceStamp, JournalRead};
@@ -72,9 +73,12 @@ const OVERALL: Duration = Duration::from_secs(8);
 pub struct JournalRequest {
     pub quest: FactKey,
     pub facts: Arc<QuestCatalog>,
+    pub modal_close: ModalCloseCapability,
 }
 
 enum Phase {
+    CloseAllowedModal,
+    ClosingAllowedModal { request: u64, target_root: i32 },
     Click,
     Acquire { request: u64 },
     Adopt { before: EvidenceStamp },
@@ -88,6 +92,7 @@ pub struct JournalMachine {
     component: i32,
     colour: i32,
     layout: Layout,
+    modal_close: ModalCloseCapability,
     lease: Option<QuietReadLease>,
     phase: Phase,
     deadline_tick: u64,
@@ -155,17 +160,21 @@ impl NativeMachine for JournalMachine {
         } else {
             None
         };
+        let modal_close = args.modal_close;
+
         let snapshot = cx.snapshot();
         let pair = snapshot.main_modal().ok_or(ActionError::Busy)?;
         let chat = snapshot.chat_modal().ok_or(ActionError::Busy)?;
-        let adopted_before = if chat.value.root != -1
+        let phase = if chat.value.root != -1
             || !chat.value.texts.is_empty()
             || chat.value.continue_component_id >= 0
         {
             return Err(ActionError::Busy);
         } else if pair.value.root == layout.root() {
             match snapshot.journal_widgets(layout.root(), layout.title()) {
-                Some(page) if title_matches(page.value.title, title) => Some(page.stamp),
+                Some(page) if title_matches(page.value.title, title) => {
+                    Phase::Adopt { before: page.stamp }
+                }
                 Some(page) => {
                     return Err(ActionError::Failed(Arc::from(format!(
                         "journal blocked by quest journal '{}'",
@@ -174,11 +183,19 @@ impl NativeMachine for JournalMachine {
                 }
                 None => return Err(ActionError::Busy),
             }
+        } else if modal_close.allows(pair.value.root) {
+            if snapshot
+                .count_dialog_open()
+                .is_none_or(|dialog| dialog.value)
+            {
+                return Err(ActionError::Busy);
+            }
+            Phase::CloseAllowedModal
         } else if pair.value.root != -1 || !pair.value.texts.is_empty() {
             return Err(foreign_modal_failure(pair.value.root, pair.value.texts)
                 .unwrap_or(ActionError::Busy));
         } else {
-            None
+            Phase::Click
         };
         let rows = snapshot
             .quest_statuses()
@@ -205,10 +222,9 @@ impl NativeMachine for JournalMachine {
             component,
             colour,
             layout,
+            modal_close,
             lease: Some(lease),
-            phase: adopted_before
-                .map(|before| Phase::Adopt { before })
-                .unwrap_or(Phase::Click),
+            phase,
             deadline_tick,
             overall_deadline: cx.active_now() + OVERALL,
             acquired: None,
@@ -235,6 +251,83 @@ impl NativeMachine for JournalMachine {
         // CloseModal goes out on the capture tick (TICK-FIX #6, E-Q6).
         loop {
             match self.phase {
+                Phase::CloseAllowedModal => {
+                    if snapshot.chat_modal().is_none_or(|chat| {
+                        chat.value.root != -1
+                            || !chat.value.texts.is_empty()
+                            || chat.value.continue_component_id >= 0
+                    }) || snapshot
+                        .count_dialog_open()
+                        .is_none_or(|dialog| dialog.value)
+                    {
+                        return Poll::Ready(Err(ActionError::Busy));
+                    }
+                    if pair.value.root == -1 && pair.value.texts.is_empty() {
+                        self.phase = Phase::Click;
+                        self.arm_window(cx);
+                        continue;
+                    }
+                    if !self.modal_close.allows(pair.value.root) {
+                        return Poll::Ready(Err(foreign_modal_failure(
+                            pair.value.root,
+                            pair.value.texts,
+                        )
+                        .unwrap_or(ActionError::Busy)));
+                    }
+                    match cx.emit(InteractReq::CloseModal) {
+                        Ok(request) => {
+                            self.phase = Phase::ClosingAllowedModal {
+                                request,
+                                target_root: pair.value.root,
+                            };
+                            self.arm_window(cx);
+                        }
+                        Err(ActionError::BudgetExhausted) => return Poll::Pending,
+                        Err(error) => return Poll::Ready(Err(error)),
+                    }
+                }
+                Phase::ClosingAllowedModal {
+                    request,
+                    target_root,
+                } => {
+                    let Some(receipt) = cx.interaction_receipt(request) else {
+                        return Poll::Pending;
+                    };
+                    if !receipt.accepted {
+                        return Poll::Ready(Err(failure("path modal close refused")));
+                    }
+                    if !pair.stamp.meets(receipt.evidence) || pair.stamp == receipt.evidence {
+                        return Poll::Pending;
+                    }
+                    if snapshot.chat_modal().is_none_or(|chat| {
+                        chat.value.root != -1
+                            || !chat.value.texts.is_empty()
+                            || chat.value.continue_component_id >= 0
+                    }) || snapshot
+                        .count_dialog_open()
+                        .is_none_or(|dialog| dialog.value)
+                    {
+                        return Poll::Ready(Err(ActionError::Busy));
+                    }
+                    if self.modal_close.target_closed(target_root, pair.value.root) {
+                        if pair.value.root == -1 && pair.value.texts.is_empty() {
+                            self.phase = Phase::Click;
+                            self.arm_window(cx);
+                            continue;
+                        }
+                        if self.modal_close.allows(pair.value.root) {
+                            self.phase = Phase::CloseAllowedModal;
+                            self.arm_window(cx);
+                            continue;
+                        }
+                        return Poll::Ready(Err(foreign_modal_failure(
+                            pair.value.root,
+                            pair.value.texts,
+                        )
+                        .unwrap_or(ActionError::Busy)));
+                    }
+                    return Poll::Pending;
+                }
                 Phase::Click => {
                     if pair.value.root != -1
                         || !pair.value.texts.is_empty()
@@ -265,11 +358,20 @@ impl NativeMachine for JournalMachine {
                     if !pair.stamp.meets(receipt.evidence) || pair.stamp == receipt.evidence {
                         return Poll::Pending;
                     }
-                    if pair.value.root == -1 {
+                    if pair.value.root == -1 && pair.value.texts.is_empty() {
                         return Poll::Pending;
                     }
+                    if self.modal_close.allows(pair.value.root) {
+                        self.phase = Phase::CloseAllowedModal;
+                        self.arm_window(cx);
+                        continue;
+                    }
                     if pair.value.root != self.layout.root() {
-                        return Poll::Ready(Err(failure("journal root changed")));
+                        return Poll::Ready(Err(foreign_modal_failure(
+                            pair.value.root,
+                            pair.value.texts,
+                        )
+                        .unwrap_or(failure("journal root changed"))));
                     }
                     let Some(page) =
                         snapshot.journal_widgets(self.layout.root(), self.layout.title())

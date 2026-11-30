@@ -19,12 +19,14 @@ import { extractKaramjaFacts } from './extractors/karamja.ts';
 import { extractDebugCatalog, engineHandlerRelative } from './extractors/debug.ts';
 import { extractDialogueUiFacts } from './extractors/dialogue-ui.ts';
 import { extractCrossingDialogues } from './extractors/crossing-dialogues.ts';
+import { extractCombinationLocks } from './extractors/combination-locks.ts';
 import { loadServerOrderedFacts } from './extractors/server-ordered.ts';
 import { gatherCatalogFiles } from './extractors/gather-catalog.ts';
 import { requireEnvPath } from './extractors/rs2b0t-literals.ts';
 import { extractNpcTransformClosure, type NpcTransformClosureEvidence } from './extractors/npc-transforms.ts';
 import { parseRs2Blocks, stripComments, walkContent } from './extractors/gathering-content.ts';
 import { extractNpcBankAccesses, type NpcBankAccess } from './extractors/banks.ts';
+import { extractDirectionSeek } from './extractors/direction-seek.ts';
 
 type ObjType = { id: number; debugname: string | null; name: string | null; cost: number; stackable: boolean; members: boolean; certlink: number; certtemplate: number; wearpos: number; wearpos2: number; wearpos3: number; manwear: number; tradeable?: boolean; countobj?: ArrayLike<number> | null; category?: number; params?: Map<number, number | string> };
 type NpcType = { id: number; debugname?: string | null; name: string | null; respawnrate?: number };
@@ -2718,7 +2720,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
     const questIdentity = extractQuestIdentityFacts(spec.content, spec.revision);
     const questStarts = extractQuestStartFacts(spec.content, questIdentity.rows, spec.revision);
     Object.assign(facts, { quest_starts: questStarts });
-    if (spec.revision !== 377) Object.assign(facts, { dialogue_ui: extractDialogueUiFacts(spec.content) });
+    if (spec.revision !== 377) Object.assign(facts, { dialogue_ui: extractDialogueUiFacts(spec.content), combination_locks: extractCombinationLocks(spec.content) });
     if (spec.revision === 289) Object.assign(facts, { crossing_dialogues: extractCrossingDialogues(spec.content) });
     const npcEvidence = spec.revision === 289 ? extractNpcTransformClosure(spec.engine, spec.content) : undefined;
     const serverOrdered = spec.revision === 289 ? {
@@ -2795,6 +2797,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
         fs.writeFileSync(prereqStepsFile, familyBytes(prereqFamily, 'prereq_steps'));
     }
 
+    const directionSeek = extractDirectionSeek(spec.content);
     const trails = extractTrailFacts(spec.content, objModule.default.configs, spec.revision);
     const talkKey = extractTalkKeyFacts(spec.content, objModule.default.configs);
     const trioGivers = extractTrioGiversFacts(spec.content, spec.revision);
@@ -2857,6 +2860,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
         obj_spawns: { rows: objSpawns.rows },
         trails,
         talk_key: talkKey,
+        ...(directionSeek ? { direction_seek: directionSeek } : {}),
         trio_givers: trioGivers,
         autocast,
         duel,
@@ -2883,6 +2887,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
         { family: 'spells.runtime_maxhit', status: 'UNKNOWN', reason: 'maxhit records the selected spell DB value, not a full runtime damage proof; Magic Dart uses stat(magic) / 10 + 10 and equipment/target modifiers are not encoded by that scalar' },
         { family: 'equipment_names.ambiguous_queries', status: 'UNKNOWN', reason: 'same-name eligible variants retain candidate identities with disposition ambiguous and no selected id; the frozen display-name query does not establish a preferred 377 variant' },
         { family: 'dialogue_ui', status: 'UNKNOWN', reason: '377 opens questscroll for Seaslug/Watchtower and questscroll_death for the default completion branch; the legacy single common quest_scroll_root contract does not represent both' },
+        { family: 'combination_locks', status: 'UNKNOWN', reason: 'the four-dial lock scripts are read for 274 and 289 only; 377 has not been read' },
         { family: 'server_ordered', status: 'UNKNOWN', reason: 'existing route and NPC-transform proof is owned by revision 289' },
     ] });
     const debugArtifact = buildDebugArtifact(spec.revision, debugCatalog);

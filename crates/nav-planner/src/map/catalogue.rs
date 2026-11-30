@@ -58,10 +58,10 @@ struct GameDataSourceBounds {
 }
 
 const GAME_DATA_274_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 6_031_049,
-    json_objects: 25_719,
-    array_items: 31_409,
-    string_bytes: 2_135_148,
+    json_bytes: 6_038_060,
+    json_objects: 25_738,
+    array_items: 31_562,
+    string_bytes: 2_138_078,
     item_index_len: 3_894,
     consumption_rows: 262,
     quest_start_rows: 43,
@@ -69,10 +69,10 @@ const GAME_DATA_274_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
 };
 
 const GAME_DATA_289_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 7_080_626,
-    json_objects: 29_364,
-    array_items: 35_975,
-    string_bytes: 2_530_753,
+    json_bytes: 7_087_637,
+    json_objects: 29_383,
+    array_items: 36_128,
+    string_bytes: 2_533_683,
     item_index_len: 4_089,
     consumption_rows: 262,
     quest_start_rows: 44,
@@ -80,10 +80,10 @@ const GAME_DATA_289_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
 };
 
 const GAME_DATA_377_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 13_327_832,
-    json_objects: 48_045,
-    array_items: 63_218,
-    string_bytes: 4_911_874,
+    json_bytes: 13_329_389,
+    json_objects: 48_055,
+    array_items: 63_243,
+    string_bytes: 4_912_526,
     item_index_len: 7_956,
     consumption_rows: 265,
     quest_start_rows: 50,
@@ -160,6 +160,12 @@ const GAME_DATA_TYPED_OBJECT_ROW_BYTES: usize = {
         size_of::<data::TalkKeyCoverageRecord>(),
         size_of::<data::TrioGiverRow>(),
         size_of::<data::TrioGiverCoverageRecord>(),
+        size_of::<data::SeekDirection>(),
+        size_of::<data::DirectionSeekFacts>(),
+        size_of::<api::combination_lock::CombinationLockFacts>(),
+        size_of::<api::combination_lock::CombinationLock>(),
+        size_of::<api::combination_lock::CombinationAnswer>(),
+        size_of::<api::combination_lock::RiddleReading>(),
         size_of::<data::GatherResourceOption>(),
         size_of::<data::GatherSiteOption>(),
         size_of::<data::GatherSiteRequirement>(),

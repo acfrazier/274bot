@@ -9,7 +9,7 @@ use client::config::{Cache, ObjType};
 use client::dash3d::client_entity::ClientEntity;
 use serde::Serialize;
 mod attack_marks;
-pub use attack_marks::AttackMarks;
+pub use attack_marks::{AttackActor, AttackMarks};
 mod views;
 pub use views::*;
 mod client_adapter_cache;

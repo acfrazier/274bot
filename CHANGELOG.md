@@ -5,6 +5,19 @@ All notable public changes to 274bot. Host workspace crate versions are `0.2.9` 
 
 ## [Unreleased]
 
+### Quest execution and navigation
+
+- Added bounded sheep-herding and direction-seeking quest steps, with live
+  obstacle handling and content-derived hints.
+- Conversations distinguish combat interruptions from slow dialogue and retry
+  from the current position without discarding an open page.
+- Combat keeps the selected opponent while handling an intervening attacker,
+  then resumes the original fight.
+- Combination locks use their observed dial layout and content-defined answers.
+  Quest-owned books and scrolls close only through selected interface controls.
+- Gathering honors its declared danger-zone crossings. Route refusals identify
+  alternative tools that can be carried or worn.
+
 ### Upgrade warning: one-way conversion
 
 This upgrade converts saved state one way. Version 0.2.9 reports a converted vault as corrupt (`unsupported format version`). Do not use Reset or forgotten-passphrase recovery in 0.2.9 on a converted vault. Before upgrading, stop 274bot and make a private paired backup of the vault and its saved state.

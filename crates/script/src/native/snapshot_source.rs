@@ -111,6 +111,9 @@ pub struct SceneEntityInput<'a> {
     pub max_health: i32,
     pub in_combat: bool,
     pub animating: bool,
+    /// The primary animation id; `-1` for none and for rows without one. Unlike
+    /// `animating` walking does not raise it (`api::snapshot::AttackActor`).
+    pub animation: i32,
     pub actions: &'a [String],
     pub reachable: bool,
     pub reachable_adj: bool,

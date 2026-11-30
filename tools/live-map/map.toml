@@ -1223,6 +1223,20 @@ cells = [
   "api.crossing-dialogue-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p api --lib crossing_dialogue::tests:: -- --nocapture --test-threads=1|--locked -p api --lib crossing_dialogue::tests:: --",
 ]
 
+# Controlled lock-fact decoding and policy-lease lifecycle proofs, not complete
+# quest gameplay witnesses. Both cells require the staged selected game data.
+[[cover]]
+globs = ["crates/api/src/combination_lock.rs"]
+cells = [
+  "api.combination-lock-facts-headless|${ISOHOME:?} env -u GITHUB_ACTIONS nice -n 10 cargo test --locked -p api --test game_data generated_combination_lock_facts_hold_together_on_both_revisions -- --exact --nocapture --test-threads=1",
+]
+
+[[cover]]
+globs = ["crates/script/src/native/run_policy.rs"]
+cells = [
+  "script.native-policy-lease-headless|${ISOHOME:?} env -u GITHUB_ACTIONS nice -n 10 cargo test --locked -p script --lib slot::compiled::tests:: -- --nocapture --test-threads=1",
+]
+
 # Both typed catalogue consumers execute their real option-resolution code.
 # These deterministic catalogue proofs do not stand in for bank gameplay.
 [[cover]]

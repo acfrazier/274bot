@@ -339,11 +339,11 @@
           "steps": [
             {
               "id": "solve-combination",
-              "kind": "x:totem:solve_combination",
+              "kind": "x:lock:combination",
               "version": 1,
               "advances": true,
               "args": {
-                "combination": "KURT",
+                "lock": "tribal_door2",
                 "door": "combodoor",
                 "anchor": { "tile": [2635, 3323, 0], "source": "A defs/tribaltotem.ts:63" },
                 "radius": 6

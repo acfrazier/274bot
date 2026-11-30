@@ -1,0 +1,407 @@
+//! Direction seeking composes the existing held Reach and multi-goal walk.
+//! The selected content owns the messages, vectors, reveal range and bounds.
+use super::super::compile::{
+    CompileContext, CompileError, StepContext, StepOutcome, StepPlan, StepRun,
+};
+use super::reach::{self, Reach, ReachArgs, ReachKind};
+use crate::native::{ActionError, ActionHandle, NativeActions, WalkGoals, WalkRetryState};
+use crate::quester::prereq::walk::PrereqWalk;
+use api::game_data::DirectionSeekFacts;
+use api::WorldTile;
+use serde::Deserialize;
+use std::sync::Arc;
+use std::task::Poll;
+
+#[derive(Deserialize)]
+#[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub(super) struct Args {
+    /// Held tracking item. Its selected content supplies the operation and signals.
+    held: String,
+}
+
+pub(super) fn compile(
+    args: Args,
+    cx: &CompileContext<'_>,
+) -> Result<Arc<dyn StepPlan>, CompileError> {
+    let facts = cx.selected.direction_seek(&args.held).ok_or_else(|| {
+        CompileError::code("seek-content-unavailable").with_detail(args.held.as_str())
+    })?;
+    if !(2..=32).contains(&facts.reveal_distance)
+        || facts.placement_radius == 0
+        || facts.spawn_centres.is_empty()
+        || facts.directions.len() != 8
+        || facts.lifetime_ticks == 0
+        || facts.directions.iter().any(|direction| {
+            !(-1..=1).contains(&direction.dx)
+                || !(-1..=1).contains(&direction.dz)
+                || (direction.dx == 0 && direction.dz == 0)
+        })
+    {
+        return Err(CompileError::code("invalid-seek-content"));
+    }
+    let item = cx
+        .selected
+        .item_by_alias(&args.held)
+        .ok_or_else(|| CompileError::code("unresolved-obj").with_detail(args.held.as_str()))?;
+    let npc_type = cx
+        .selected
+        .npc_by_config(&facts.npc)
+        .ok_or_else(|| CompileError::code("unresolved-npc").with_detail(facts.npc.as_str()))?
+        .id as usize;
+    Ok(Arc::new(Plan {
+        facts: Arc::new(facts.clone()),
+        npc_type,
+        held: ReachKind::Held {
+            id: item.id,
+            obj: Arc::from(item.name.as_deref().unwrap_or(&args.held)),
+        },
+    }))
+}
+
+struct Plan {
+    facts: Arc<DirectionSeekFacts>,
+    npc_type: usize,
+    held: ReachKind,
+}
+
+/// A two-way allowance across the expanded placement envelope. This also
+/// bounds repeated guidance if the content moves the hidden target.
+/// `viking_sigil.rs2:241-249` places it within the extracted radius and lifetime.
+#[derive(Clone, Copy, Debug)]
+struct Bound {
+    legs: u64,
+    ticks: u64,
+}
+impl Bound {
+    fn new(facts: &DirectionSeekFacts, here: WorldTile) -> Option<Self> {
+        let distance = facts
+            .spawn_centres
+            .iter()
+            .try_fold(0u64, |distance, centre| {
+                if centre[2] != here.level {
+                    return None;
+                }
+                Some(distance.max(
+                    u64::from(here.x.abs_diff(centre[0]).max(here.z.abs_diff(centre[1])))
+                        + u64::from(facts.placement_radius),
+                ))
+            })?;
+        let legs = 2 * distance.max(u64::from(facts.placement_radius));
+        let ticks = (legs * (u64::from(facts.reveal_distance - 1) + 2))
+            .min(u64::from(facts.lifetime_ticks));
+        Some(Self { legs, ticks })
+    }
+    fn expired(self, elapsed: u64, legs: u64) -> bool {
+        elapsed >= self.ticks || legs >= self.legs
+    }
+}
+
+impl StepPlan for Plan {
+    fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
+        let here = cx
+            .tick
+            .cx
+            .snapshot()
+            .here()
+            .ok_or(ActionError::Stale)?
+            .value;
+        let bound = Bound::new(&self.facts, here).ok_or_else(|| {
+            ActionError::Unavailable(Arc::from("seek placement is on another level"))
+        })?;
+        Ok(Box::new(Run {
+            facts: Arc::clone(&self.facts),
+            npc_type: self.npc_type,
+            held: self.held.clone(),
+            bound,
+            started: cx.tick.cx.evidence().tick,
+            legs: 0,
+            reach: None,
+            response_since: None,
+            direction: None,
+            walk: None,
+            retry: WalkRetryState::default(),
+            last_failure: None,
+        }))
+    }
+}
+
+struct Run {
+    facts: Arc<DirectionSeekFacts>,
+    npc_type: usize,
+    held: ReachKind,
+    bound: Bound,
+    started: u64,
+    legs: u64,
+    reach: Option<ActionHandle<Reach>>,
+    response_since: Option<(i32, u64)>,
+    direction: Option<(i32, i32)>,
+    walk: Option<PrereqWalk>,
+    retry: WalkRetryState,
+    last_failure: Option<Arc<str>>,
+}
+
+/// Only messages emitted after this held operation's dispatch belong to it.
+fn signal<'a>(
+    facts: &DirectionSeekFacts,
+    lines: impl IntoIterator<Item = &'a api::snapshot::ChatLineView>,
+    since: i32,
+) -> Option<Option<(i32, i32)>> {
+    lines
+        .into_iter()
+        .filter(|line| line.sequence > since && line.type_ == 0 && line.username.is_none())
+        .filter_map(|line| {
+            if line.text.eq_ignore_ascii_case(&facts.found_message) {
+                Some((line.sequence, None))
+            } else {
+                facts
+                    .directions
+                    .iter()
+                    .find(|direction| line.text.eq_ignore_ascii_case(&direction.message))
+                    .map(|direction| (line.sequence, Some((direction.dx, direction.dz))))
+            }
+        })
+        .max_by_key(|(sequence, _)| *sequence)
+        .map(|(_, value)| value)
+}
+
+/// `viking_sigil.rs2:221-236` defines strict quadrants and cardinal axes.
+/// The normal planner filters standability and proves a route to an exact goal.
+/// A retry extends the sector to the content's placement radius (:248), while
+/// keeping the near edge preferred. The route may leave the sector to detour.
+fn goals(
+    here: WorldTile,
+    vector: (i32, i32),
+    near_span: u16,
+    span: u16,
+) -> Result<WalkGoals, ActionError> {
+    let span = i32::from(span);
+    let (x_min, x_max) = if vector.0 == 0 { (0, 0) } else { (1, span) };
+    let (z_min, z_max) = if vector.1 == 0 { (0, 0) } else { (1, span) };
+    let count = ((x_max - x_min + 1) as usize) * ((z_max - z_min + 1) as usize);
+    if count > WalkGoals::MAX {
+        return Err(ActionError::WalkGoals(
+            crate::native::WalkGoalsError::TooMany {
+                count,
+                limit: WalkGoals::MAX,
+            },
+        ));
+    }
+    let mut all = Vec::with_capacity(count);
+    let mut preferred = [here; 64];
+    let mut count = 0;
+    for x in x_min..=x_max {
+        for z in z_min..=z_max {
+            let tile = WorldTile {
+                x: here.x + vector.0 * x,
+                z: here.z + vector.1 * z,
+                level: here.level,
+            };
+            all.push(tile);
+            if x.max(z) == i32::from(near_span) {
+                preferred[count] = tile;
+                count += 1;
+            }
+        }
+    }
+    WalkGoals::with_preferred(all, &preferred[..count]).map_err(ActionError::WalkGoals)
+}
+
+impl Run {
+    fn begin_walk(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<(), ActionError>> {
+        let here = cx
+            .tick
+            .cx
+            .snapshot()
+            .here()
+            .ok_or(ActionError::Stale)?
+            .value;
+        let near_span = self.facts.reveal_distance - 1;
+        let span = if self.retry.pending() {
+            near_span.max(self.facts.placement_radius)
+        } else {
+            near_span
+        };
+        let goals = goals(
+            here,
+            self.direction.ok_or(ActionError::Stale)?,
+            near_span,
+            span,
+        )?;
+        let mut request = reach::walk_request(goals.as_slice()[0], 0, None, cx.required_after);
+        request.arrival = nav_planner::contract::ArrivalKind::Area;
+        request.candidate_goals = Some(goals);
+        self.walk = Some(std::task::ready!(super::begin_approach_walk(
+            &mut self.retry,
+            request,
+            cx
+        ))?);
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl StepRun for Run {
+    fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
+        let tick = cx.tick.cx.evidence().tick;
+        if cx.tick.cx.snapshot().npcs().is_some_and(|npcs| {
+            npcs.value
+                .iter()
+                .any(|npc| npc.r#type == Some(self.npc_type))
+        }) {
+            api::host_log!(
+                api::hostlog::Category::ScriptLifecycle,
+                api::hostlog::Level::Info,
+                "seek target {} is in view at tick={tick}; normal combat owns the fight",
+                self.facts.npc
+            );
+            self.cancel(cx.tick.actions);
+            return Poll::Ready(Ok(StepOutcome {
+                progress: None,
+                evidence: cx.tick.cx.evidence(),
+                receipt: None,
+            }));
+        }
+        if self
+            .bound
+            .expired(tick.saturating_sub(self.started), self.legs)
+        {
+            self.cancel(cx.tick.actions);
+            let detail = match &self.last_failure {
+                Some(last) => Arc::from(format!(
+                    "seek exceeded its content-derived leg or game-tick bound; last failed leg: {last}"
+                )),
+                None => Arc::from("seek exceeded its content-derived leg or game-tick bound"),
+            };
+            return Poll::Ready(Err(ActionError::Blocked(detail)));
+        }
+        if self.direction.is_some() {
+            if self.retry.waiting_for_next_tick(tick) {
+                return Poll::Pending;
+            }
+            if self.walk.is_none() {
+                std::task::ready!(self.begin_walk(cx))?;
+            }
+            let receipt = std::task::ready!(self.walk.as_mut().ok_or(ActionError::Stale)?.poll(
+                cx.tick.actions,
+                &mut cx.tick.cx,
+                cx.tick.state
+            ))?;
+            self.walk = None;
+            let retryable = WalkRetryState::retryable_receipt(&receipt);
+            if retryable {
+                self.last_failure = Some(receipt.failure_detail_or_fallback());
+            }
+            if self.retry.observe_approach_failure(&receipt, tick) {
+                return Poll::Pending;
+            }
+            if !retryable {
+                receipt.into_arrival()?;
+            }
+            self.legs += 1;
+            self.direction = None;
+            self.retry = WalkRetryState::default();
+            return Poll::Pending;
+        }
+        if self.response_since.is_none() {
+            if self.reach.is_none() {
+                self.reach = Some(std::task::ready!(crate::native::defer_budget(
+                    cx.tick.actions.begin::<Reach>(
+                        ReachArgs {
+                            kind: self.held.clone(),
+                            op: Arc::from(self.facts.op.as_str()),
+                            anchor: None,
+                            radius: 1,
+                            wait_if_missing: false,
+                            target_tile: None,
+                            reachable_only: false,
+                            approach: Default::default(),
+                        },
+                        &mut cx.tick.cx
+                    )
+                ))?);
+            }
+            let handle = self.reach.as_ref().ok_or(ActionError::Stale)?;
+            let receipt = handle
+                .inspect_in(&mut cx.tick.cx, |reach, cx| {
+                    cx.interaction_receipt(reach.request_id())
+                        .map(|receipt| (receipt.accepted, receipt.chat_since))
+                })
+                .flatten();
+            if let Some((accepted, chat_since)) = receipt {
+                if !accepted {
+                    return Poll::Ready(Err(ActionError::Failed(Arc::from(
+                        "seek held operation was rejected",
+                    ))));
+                }
+                self.response_since = Some((chat_since, tick));
+            } else {
+                match cx.tick.actions.poll(handle, &mut cx.tick.cx) {
+                    Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                    Poll::Ready(Ok(false)) => {
+                        return Poll::Ready(Err(ActionError::Failed(Arc::from(
+                            "seek held item is missing",
+                        ))))
+                    }
+                    _ => return Poll::Pending,
+                }
+            }
+        }
+        let Some((since, observed)) = self.response_since else {
+            return Poll::Pending;
+        };
+        let Some(lines) = cx.tick.cx.snapshot().chat_lines(since) else {
+            return Poll::Pending;
+        };
+        match signal(&self.facts, lines.value.iter(), since) {
+            Some(None) => {
+                api::host_log!(
+                    api::hostlog::Category::ScriptLifecycle,
+                    api::hostlog::Level::Info,
+                    "seek appearance signal for {} at tick={tick}; normal combat owns the fight",
+                    self.facts.npc
+                );
+                self.reach = None;
+                Poll::Ready(Ok(StepOutcome {
+                    progress: None,
+                    evidence: cx.tick.cx.evidence(),
+                    receipt: None,
+                }))
+            }
+            Some(Some(vector)) => {
+                self.reach = None;
+                self.response_since = None;
+                self.direction = Some(vector);
+                Poll::Pending
+            }
+            None if tick > observed => {
+                // `draugen_locate` computes its deltas before NPC_HUNTALL
+                // changes the active NPC. With zero deltas and the last
+                // hunted NPC outside the reveal range, it emits no message
+                // (`viking_sigil.rs2:196-236`; NpcOps.ts NPC_FINDNEXT).
+                api::host_log!(
+                    api::hostlog::Category::ScriptLifecycle,
+                    api::hostlog::Level::Info,
+                    "seek silent response for {} at tick={tick}, here={:?}; the target may be under the player or the active NPC changed; re-Locate within the same seek bound",
+                    self.facts.npc,
+                    cx.tick.cx.snapshot().here().map(|here| here.value)
+                );
+                self.reach = None;
+                self.response_since = None;
+                self.legs += 1;
+                Poll::Pending
+            }
+            None => Poll::Pending,
+        }
+    }
+    fn cancel(&mut self, _: &mut NativeActions) {
+        self.reach = None;
+        if let Some(walk) = self.walk.as_mut() {
+            walk.cancel();
+        }
+        self.walk = None;
+    }
+}
+
+#[cfg(test)]
+#[path = "seek_tests.rs"]
+mod tests;

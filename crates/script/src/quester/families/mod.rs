@@ -4,12 +4,15 @@ pub mod cast;
 pub mod combat;
 pub mod dialogue;
 pub mod gather;
+mod herd;
 pub mod item_arg;
+mod npc_area;
 pub mod partner;
 pub mod progress_predicates;
 pub mod prompt;
 pub mod reach;
 pub mod s2;
+mod seek;
 pub mod setting;
 pub mod thieve;
 pub mod timed_ground;
@@ -114,8 +117,10 @@ pub fn handlers() -> &'static [super::compile::StepHandler] {
             args_schema: super::schema::args_schema::<WalkArgs>(),
             compile: compile_walk,
         },
+        super::compile::step!("seek", 1, Default, seek::Args, seek::compile),
         super::compile::step!("talk", 1, Explicit, TalkArgs, compile_talk),
         super::compile::step!("interact", 1, Explicit, InteractArgs, compile_interact),
+        super::compile::step!("herd", 1, Explicit, herd::Args, herd::compile),
         super::compile::step!("use_on", 1, Explicit, UseOnArgs, compile_use_on),
         super::compile::step!("cast", 1, Explicit, cast::CastArgs, cast::compile_cast),
         super::compile::step!("acquire", 1, Default, AcquireArgs, compile_acquire),
@@ -212,6 +217,13 @@ pub fn predicate_handlers() -> &'static [super::compile::PredicateHandler] {
             super::compile::ProgressRead::None,
             NpcNearArg,
             compile_npc_near
+        ),
+        super::compile::fact!(
+            "npc_in_area",
+            1,
+            super::compile::ProgressRead::None,
+            npc_area::Args,
+            npc_area::compile
         ),
         super::compile::fact!(
             "loc_present",
@@ -1657,7 +1669,7 @@ struct ExpectedCombatArgs {
 /// A dialogue deliberately ceded control to its authored combat opponent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TalkReceipt {
-    HandedToCombat { npc_type: i32, npc_index: usize },
+    HandedToCombat { npc_type: i32 },
 }
 
 impl super::compile::FamilyReceipt for TalkReceipt {
@@ -1775,11 +1787,9 @@ struct TalkRun {
     /// The retry of a step that failed with its dialogue page open: no anchor walk.
     open_page: bool,
 }
-// Linux measures 912 B: the pre-lease 856 B +40 B nested Dialogue lease state
-// +8 B own first-page Options +8 B nested Dialogue Options. The 520 B
-// Dialogue is contained, not another allocation. Keep 8 B headroom below 920 B.
-// NAV-PREREQ-RUNNER retains PrereqWalk plus Dialogue's last-send receipt.
-const _: [(); 1] = [(); (std::mem::size_of::<TalkRun>() <= 920) as usize];
+// Dialogue, its last-send receipt and PrereqWalk remain inline. Measured 920 B
+// with combat interruption and retry state, plus 64 B headroom.
+const _: [(); 1] = [(); (std::mem::size_of::<TalkRun>() <= 984) as usize];
 impl StepRun for TalkRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
         let now_tick = cx.tick.cx.evidence().tick;
@@ -1856,17 +1866,14 @@ impl StepRun for TalkRun {
                     Poll::Ready(Err(ActionError::Failed(Arc::from("dialogue failed"))))
                 }
                 Poll::Ready(Err(error @ ActionError::CombatInterrupted)) => {
-                    if let Some((npc_type, npc_index)) = self
+                    if let Some(npc_type) = self
                         .expect_combat
                         .and_then(|npc_type| expected_combat_target(&cx.tick.cx, npc_type))
                     {
                         return Poll::Ready(Ok(StepOutcome {
                             progress: None,
                             evidence: cx.tick.cx.evidence(),
-                            receipt: Some(Arc::new(TalkReceipt::HandedToCombat {
-                                npc_type,
-                                npc_index,
-                            })),
+                            receipt: Some(Arc::new(TalkReceipt::HandedToCombat { npc_type })),
                         }));
                     }
                     Poll::Ready(Err(error))
@@ -1892,27 +1899,49 @@ impl StepRun for TalkRun {
     }
 }
 
-fn expected_combat_target(
-    cx: &crate::native::ActionContext<'_>,
-    npc_type: i32,
-) -> Option<(i32, usize)> {
+/// The authored opponent of an expected combat handoff, when the interrupted
+/// talk really hands over to it: an NPC of the expected type that attacks the
+/// local player (`api::snapshot::AttackActor::attacks`, the actor rule of the
+/// attack that closed the chat), while the player does not target another
+/// player. An NPC of that type that only faces the player from afar (a
+/// bystander, or a hunter on its way) is not the opponent, whatever closed the
+/// chat. The talk has already been interrupted by an attack
+/// (`DialogueOutcome::combat_interrupted`), so the player's own target need not
+/// be the opponent. A fight can start in the cycle that closes the chat,
+/// before the player has retaliated: the next Nazastarool form attacks in the
+/// cycle that the last form's defeat closes the chat
+/// (`quest_zombiequeen.rs2:1541-1572`, `nazastarool.rs2:36-46`), and a Rowdy
+/// Guard attacks while the player still faces the slave it talks to
+/// (`desertrescue.npc:364-400`). The handoff names no NPC: the combat step that
+/// follows selects its own target. The conversation partner is not excluded
+/// here, so a partner of the expected type that stands beside the player is
+/// the opponent, as it is when the talk partner itself turns on the player.
+fn expected_combat_target(cx: &crate::native::ActionContext<'_>, npc_type: i32) -> Option<i32> {
     let snapshot = cx.snapshot();
     let local = snapshot.local_player()?.value;
     let combat = snapshot.in_combat()?.value;
-    let target = combat.target?;
-    if !combat.in_combat || target.kind != api::snapshot::ActorKind::Npc {
+    if !combat.in_combat {
         return None;
     }
-    snapshot.npcs()?.value.iter().find_map(|npc| {
-        (npc.index == target.index
-            && npc.r#type == Some(npc_type as usize)
-            && npc.target
-                == Some(api::snapshot::ActorTargetView {
-                    kind: api::snapshot::ActorKind::Player,
-                    index: local.player.index,
-                }))
-        .then_some((npc_type, npc.index))
-    })
+    if combat
+        .target
+        .is_some_and(|target| target.kind != api::snapshot::ActorKind::Npc)
+    {
+        return None;
+    }
+    let local_target = api::snapshot::ActorTargetView {
+        kind: api::snapshot::ActorKind::Player,
+        index: local.player.index,
+    };
+    snapshot
+        .npcs()?
+        .value
+        .iter()
+        .any(|npc| {
+            npc.r#type == Some(npc_type as usize)
+                && dialogue::npc_actor(npc, local_target, -1).attacks()
+        })
+        .then_some(npc_type)
 }
 
 /// Exactly one selected entity plus optional source-pinned loc coordinates.
@@ -2119,9 +2148,19 @@ pub(crate) fn compile_interact(
     {
         return Err(CompileError::code("invalid-args"));
     }
+    // The selected cache supplies the book interface root; R289's value is
+    // recorded at content/pack/interface.pack:838.
+    // Its close handler is content/scripts/general/scripts/book.rs2:1-2.
+    let modal_root =
+        if matches!(&kind, reach::ReachKind::Held { .. }) && arg.op.eq_ignore_ascii_case("Read") {
+            cx.selected.dialogue_ui().map(|ids| ids.book_root)
+        } else {
+            None
+        };
     Ok(Arc::new(InteractPlan {
         kind,
         op: Arc::from(arg.op),
+        modal_root,
         tile,
         radius: arg.radius.max(1),
         wait_if_missing: arg.wait_if_missing,
@@ -2144,6 +2183,7 @@ pub(crate) fn compile_interact(
 struct InteractPlan {
     kind: reach::ReachKind,
     op: Arc<str>,
+    modal_root: Option<i32>,
     tile: Option<WorldTile>,
     radius: i32,
     wait_if_missing: bool,
@@ -2173,6 +2213,11 @@ impl InteractPlan {
 impl StepPlan for InteractPlan {
     fn anchor(&self) -> Option<WorldTile> {
         self.tile
+    }
+    fn append_modal_roots(&self, roots: &mut Vec<i32>) {
+        if let Some(root) = self.modal_root {
+            roots.push(root);
+        }
     }
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
         self.run(cx, false)
@@ -2300,6 +2345,7 @@ impl InteractRun {
                     name: None,
                 },
                 op,
+                modal_root: None,
                 tile: Some(crossing.at),
                 radius: 1,
                 wait_if_missing: false,

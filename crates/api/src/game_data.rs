@@ -1908,6 +1908,40 @@ pub struct TrioGiverFacts {
     pub coverage: Vec<TrioGiverCoverageRecord>,
 }
 
+/// One content-defined delta-sign branch of a held-item seek.
+#[derive(Debug, Deserialize, Clone)]
+pub struct SeekDirection {
+    /// The exact message emitted for this delta sign.
+    pub message: String,
+    /// The signed direction on the world x axis (`-1`, `0`, or `1`).
+    pub dx: i32,
+    /// The signed direction on the world z axis (`-1`, `0`, or `1`).
+    pub dz: i32,
+}
+
+/// Content-derived direction-seeking facts for one held item.
+#[derive(Debug, Deserialize, Clone)]
+pub struct DirectionSeekFacts {
+    /// The held-item object config alias whose handler locates the target.
+    pub held: String,
+    /// The selected content's operation label for the held item.
+    pub op: String,
+    /// The NPC config alias spawned when the player is within reveal distance.
+    pub npc: String,
+    /// The eight exact messages and their delta-sign vectors.
+    pub directions: Vec<SeekDirection>,
+    /// The exact message emitted when the target is found nearby.
+    pub found_message: String,
+    /// World-space `[x, z, plane]` centres selected by the random spawn cases.
+    pub spawn_centres: Vec<[i32; 3]>,
+    /// Maximum radius passed to the spawn procedure's `map_findsquare`.
+    pub placement_radius: u16,
+    /// Strict NPC appearance threshold from `distance(coord, npc_coord) < N`.
+    pub reveal_distance: u16,
+    /// Target lifetime passed to the near-branch `npc_add`, in game ticks.
+    pub lifetime_ticks: u32,
+}
+
 /// A row either publishes a spawn or omits the key. `null` is neither, so it is
 /// refused instead of silently decoding as an absent spawn.
 fn deserialize_present_spawn<'de, D>(deserializer: D) -> Result<Option<TalkKeySpawn>, D::Error>
@@ -2251,6 +2285,12 @@ pub struct SelectedGameData {
     talk_key: Option<TalkKeyFacts>,
     #[serde(default)]
     trio_givers: Option<TrioGiverFacts>,
+    /// Four-dial combination locks read from the content scripts. `None` is
+    /// family absence (a revision whose locks were not read), not an empty list.
+    #[serde(default)]
+    combination_locks: Option<crate::combination_lock::CombinationLockFacts>,
+    #[serde(default)]
+    direction_seek: Option<DirectionSeekFacts>,
     #[serde(default)]
     bank_placements: Option<crate::named_banks::BankPlacementFacts>,
     #[serde(default)]
@@ -2605,6 +2645,9 @@ impl SelectedGameData {
                         .to_string(),
                 );
             }
+        }
+        if let Some(facts) = &data.combination_locks {
+            facts.validate()?;
         }
         data.revision = selected_revision.as_i32();
         data.selected_revision = Some(selected_revision);
@@ -3074,6 +3117,19 @@ impl SelectedGameData {
 
     pub fn trio_givers(&self) -> Option<&TrioGiverFacts> {
         self.trio_givers.as_ref()
+    }
+
+    /// The selected held-item alias's content-derived direction-seeking facts.
+    pub fn direction_seek(&self, held: &str) -> Option<&DirectionSeekFacts> {
+        self.direction_seek
+            .as_ref()
+            .filter(|facts| facts.held == held)
+    }
+
+    /// The four-dial combination locks (Tribal Totem door, Seer's door). `None`
+    /// is family absence, not an empty extract.
+    pub fn combination_locks(&self) -> Option<&crate::combination_lock::CombinationLockFacts> {
+        self.combination_locks.as_ref()
     }
 
     /// Resolved equipment family row by frozen display name, when present.

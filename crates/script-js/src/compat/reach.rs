@@ -538,6 +538,7 @@ mod tests {
             max_health: 100,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions,
             reachable: reachable_adj,
             reachable_adj,

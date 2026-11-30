@@ -31,6 +31,7 @@ fn generated_bindings_round_trip_domain_payload_and_presence() {
         max_health: 7,
         in_combat: true,
         animating: false,
+        animation: 390,
         actions: &npc_actions,
         reachable: true,
         reachable_adj: true,
@@ -154,6 +155,7 @@ fn generated_bindings_round_trip_domain_payload_and_presence() {
         vec!["Talk-to", "Attack"]
     );
     assert_eq!((npc.target_kind(), npc.target_index()), (2, 4));
+    assert_eq!(npc.animation(), 390, "the primary animation id round-trips");
     let projectile = snapshot.projectiles().expect("posted projectiles").get(0);
     assert_eq!(projectile.spotanim(), 2_737);
     assert_eq!(projectile.target_player_index(), Some(4));

@@ -8,7 +8,8 @@
 //! completion without seeding the target Path's stage.
 //! Path-terminal mode checks that the runner completes without completing the
 //! quest.
-//! The cell runs under a fixed deadline.
+//! The cell runs under a fixed deadline: 45 minutes, or `QUESTER_PATH_DEADLINE_S`
+//! seconds when the runner passes one (long guides).
 //!
 //! Run from the repository root against an explicitly selected local 289
 //! engine, with a throwaway HOME containing the `local-289q` profile:
@@ -79,11 +80,16 @@ use script::quester::{pair::Gang, registry};
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// Fixed whole-cell deadline (fixture seed plus quest). Not env-configurable:
-/// a smoke that cannot Start and settle inside it fails instead of burning
-/// the shared engine. 45 minutes covers the long Paths (Prince Ali Rescue
-/// ran about 31 minutes overnight).
-const DEADLINE: Duration = Duration::from_secs(2700);
+/// Whole-cell deadline (fixture seed plus quest): 45 minutes unless
+/// `QUESTER_PATH_DEADLINE_S` names another positive number of seconds. A
+/// smoke that cannot Start and settle inside it fails instead of burning the
+/// shared engine, so every cell still runs under one fixed bound. Long
+/// guides (Legends needs more than 45 minutes) get theirs from the runner,
+/// which passes the value in. Zero, non-numeric and non-UTF-8 values are
+/// refused. The reader is the one the headed `quester_path` scenario uses.
+fn cell_deadline() -> Result<Duration, String> {
+    scenario::quester::quester_path_deadline()
+}
 
 /// Resolve the harness row and use the qualification profile it declares.
 /// This also allows Base60 Paths such as Elemental Workshop.
@@ -137,7 +143,7 @@ fn smoke_cell(
     } else {
         quester_live::path_cell(spec)?
     };
-    cell.scenario.settings.deadline = DEADLINE;
+    cell.scenario.settings.deadline = cell_deadline()?;
     Ok(cell)
 }
 
@@ -231,7 +237,7 @@ fn arrav_smoke_pair(
         },
         Gang::BlackArm,
     )?;
-    blackarm.scenario.settings.deadline = DEADLINE;
+    blackarm.scenario.settings.deadline = cell_deadline()?;
     Ok(PairCell {
         roles: [phoenix, blackarm],
         mode: PairMode::Stage {
@@ -520,7 +526,7 @@ fn campaign_cells(manifest_path: &std::path::Path) -> Result<Vec<CampaignEntry>,
         }
         let gap = campaign_gap(&plan)?;
         let mut scenario = scenario::quest_watch::quest_campaign_scenario(&text)?;
-        scenario.settings.deadline = DEADLINE;
+        scenario.settings.deadline = cell_deadline()?;
         let mut settings = serde_json::Map::from_iter([
             ("quests".into(), serde_json::json!([quest])),
             ("allow_teleports".into(), true.into()),
@@ -1679,7 +1685,7 @@ mod smoke_tests {
         assert_eq!(seeds.stage, "cook:0");
         let cell = cook_cell(&seeds);
         assert_eq!(cell.quest, "cook");
-        assert_eq!(cell.scenario.settings.deadline, DEADLINE);
+        assert_eq!(cell.scenario.settings.deadline, cell_deadline().unwrap());
         assert!(cell.scenario.settings.start_script == Some("Quester"));
         let names: Vec<&str> = cell.scenario.steps.iter().map(|step| step.name).collect();
         let relog = cell
@@ -1782,7 +1788,7 @@ mod smoke_tests {
         ]) {
             assert_eq!(cell.quest, "blackarmgang");
             assert_eq!(cell.scenario.settings.start_script, Some("Quester"));
-            assert_eq!(cell.scenario.settings.deadline, DEADLINE);
+            assert_eq!(cell.scenario.settings.deadline, cell_deadline().unwrap());
             let mut snapshot = api::snapshot::GameSnapshot::new();
             snapshot.seed_ingame(2);
             snapshot.seed_tile(stand);
@@ -1879,7 +1885,7 @@ mod smoke_tests {
                 Mode::Stage { expect } => assert_eq!(expect, &seeds.expect),
                 other => panic!("expected fresh stage mode, found {other:?}"),
             }
-            assert_eq!(cell.scenario.settings.deadline, DEADLINE);
+            assert_eq!(cell.scenario.settings.deadline, cell_deadline().unwrap());
             assert_eq!(cell.scenario.settings.start_script, Some("Quester"));
             let stage_seed = cell
                 .scenario

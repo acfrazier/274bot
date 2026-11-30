@@ -200,6 +200,8 @@ pub struct EntityRow {
     pub max_health: i32,
     pub in_combat: bool,
     pub animating: bool,
+    /// The primary animation id, -1 for none (an omitted slot reads -1).
+    pub animation: i32,
     pub actions: Ops,
     pub reachable: bool,
     pub reachable_adj: bool,
@@ -226,6 +228,7 @@ impl Default for EntityRow {
             max_health: -1,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions: Ops::default(),
             reachable: false,
             reachable_adj: false,
@@ -253,6 +256,7 @@ impl EntityRow {
             max_health: row.max_health(),
             in_combat: row.in_combat(),
             animating: row.animating(),
+            animation: row.animation(),
             actions: strings.ops(row.actions()),
             reachable: row.reachable(),
             reachable_adj: row.reachable_adj(),
@@ -341,6 +345,8 @@ pub struct PlayerRow {
     pub network_size: i32,
     pub network_x: i32,
     pub network_z: i32,
+    /// The primary animation id, -1 for none (an omitted slot reads -1).
+    pub animation: i32,
 }
 
 impl std::ops::Deref for PlayerRow {
@@ -361,6 +367,7 @@ impl PlayerRow {
             network_size: row.size(),
             network_x: row.nx(),
             network_z: row.nz(),
+            animation: row.animation(),
         }
     }
 
@@ -1903,6 +1910,7 @@ mod tests {
             max_health: -1,
             in_combat: false,
             animating: false,
+            animation: -1,
             actions: &[],
             reachable: false,
             reachable_adj: false,

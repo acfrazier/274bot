@@ -235,6 +235,12 @@ pub enum IntruderRule {
     Ignore,
     FightBack,
 }
+/// What an uninvited attacker becomes. `player: FightBack` engages a player
+/// that hits the bot during an NPC fight. `npc: FightBack` acts only when
+/// single-way combat refuses an attack on the listed target because an NPC
+/// the request does not list is hitting the bot: that NPC is fought first and
+/// the listed target comes back when it dies or leaves. `Ignore` never leaves
+/// the listed target for an NPC that is not in the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IntruderPolicy {
     pub player: IntruderRule,
@@ -423,9 +429,11 @@ pub enum AbortReason {
     /// Single-way combat refused the attack on an NPC in three 8-tick windows
     /// in a row with no confirmed attack in between (refusals inside one
     /// window count once). After each refusal the machine attacked an NPC that
-    /// was hitting the bot and that the request may fight, or held the attack
-    /// for the rest of the window; the content allows the bot to attack only
-    /// the NPC that last attacked it (`player_combat.rs2:115`).
+    /// was hitting the bot and that the request may fight (a listed NPC, or
+    /// with `IntruderPolicy::npc` set to `FightBack` any NPC with an Attack
+    /// option), or held the attack for the rest of the window; the content
+    /// allows the bot to attack only the NPC that last attacked it
+    /// (`player_combat.rs2:115`).
     SingleWayBlocked,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -61,7 +61,11 @@ impl MissingRequirementsView for [MissingReq] {
                 id: *id,
                 count: *count,
             }),
-            MissingReq::WearAny { ids } => Some(MissingReqView::WearAny { ids }),
+            // Planning fetches and wears; carrying the tool also meets a
+            // `CarryOrWearAny`, which the planner does not need to tell apart.
+            MissingReq::WearAny { ids } | MissingReq::CarryOrWearAny { ids } => {
+                Some(MissingReqView::WearAny { ids })
+            }
         }
     }
 }

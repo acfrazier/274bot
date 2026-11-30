@@ -1642,14 +1642,23 @@ pub enum SearchOutcome {
 pub enum MissingReqView<'a> {
     /// The edge needs this carried stack.
     Carry { id: i32, count: i32 },
-    /// The edge needs any one of these worn alternatives.
+    /// The edge needs any one of these worn alternatives. A crossing that
+    /// content also opens with one of them carried reports through
+    /// [`MissingRequirements::carried_also_satisfies`].
     WearAny { ids: &'a [i32] },
 }
 
 #[derive(Clone, Copy)]
 enum MissingReqEntry {
-    Carry { id: i32, count: i32 },
-    WearAny { packed_edge: u32, order: u32 },
+    Carry {
+        id: i32,
+        count: i32,
+    },
+    WearAny {
+        packed_edge: u32,
+        order: u32,
+        carried_too: bool,
+    },
 }
 
 /// Missing route requirements backed by their immutable source edges.
@@ -1689,6 +1698,21 @@ impl MissingRequirements {
             }
         }
     }
+
+    /// Whether the `WearAny` requirement at `index` is also met by carrying
+    /// one of its ids: the crossing has a carried form of the same worn
+    /// alternatives ([`MissingReq::CarryOrWearAny`]). `false` for a carry
+    /// row, an index past the end, and a worn-only requirement.
+    pub fn carried_also_satisfies(&self, index: usize) -> bool {
+        matches!(
+            self.entries.get(index),
+            Some(MissingReqEntry::WearAny {
+                carried_too: true,
+                ..
+            })
+        )
+    }
+
     /// Checked bytes in the owned requirement-entry allocation.
     ///
     /// The immutable source graph held by the lease is charged separately.
@@ -6402,6 +6426,12 @@ pub enum MissingReq {
     /// The edge needs any one of `ids` worn (`worn_req` is any-of): the
     /// session fetches whichever alternative the player can obtain.
     WearAny { ids: Vec<i32> },
+    /// The crossing needs any one of `ids`, carried or worn: content accepts
+    /// the tool in the inventory or in the hand (the Legends jungle axe),
+    /// and the pack holds a carried variant beside the worn-any one. Carry
+    /// is not a separate row: no single id is needed, any one of `ids`
+    /// meets it.
+    CarryOrWearAny { ids: Vec<i32> },
 }
 
 /// Diagnose a strict [`find_with`] `NoPath`: run the same search with
@@ -6491,7 +6521,12 @@ pub fn find_missing_item_reqs_with_avoid_bounded(
         .ok()
     };
     if let Some(route) = search(Relax::CarryWorn) {
-        return Some(missing_item_reqs(&route, state));
+        return Some(missing_item_reqs_relaxed(
+            &route,
+            graph,
+            state,
+            Relax::CarryWorn,
+        ));
     }
     // Only an `Unknown` stage gate can make the combined search differ.
     if !graph
@@ -6502,7 +6537,8 @@ pub fn find_missing_item_reqs_with_avoid_bounded(
     {
         return None;
     }
-    let missing = missing_item_reqs(&search(Relax::CarryWornUnknownQuest)?, state);
+    let route = search(Relax::CarryWornUnknownQuest)?;
+    let missing = missing_item_reqs_relaxed(&route, graph, state, Relax::CarryWornUnknownQuest);
     (!missing.is_empty()).then_some(missing)
 }
 
@@ -6550,7 +6586,12 @@ pub fn find_first_missing_item_reqs_with_avoid(
         }
     };
     if let Some(route) = search(Relax::CarryWorn) {
-        return Some(missing_item_reqs(&route, state));
+        return Some(missing_item_reqs_relaxed(
+            &route,
+            graph,
+            state,
+            Relax::CarryWorn,
+        ));
     }
     if !graph
         .edges
@@ -6560,7 +6601,8 @@ pub fn find_first_missing_item_reqs_with_avoid(
     {
         return None;
     }
-    let missing = missing_item_reqs(&search(Relax::CarryWornUnknownQuest)?, state);
+    let route = search(Relax::CarryWornUnknownQuest)?;
+    let missing = missing_item_reqs_relaxed(&route, graph, state, Relax::CarryWornUnknownQuest);
     (!missing.is_empty()).then_some(missing)
 }
 
@@ -6571,12 +6613,167 @@ pub fn find_first_missing_item_reqs_with_avoid(
 /// bank planner can reserve a carried copy when choosing a worn alternative.
 /// Counts are total initial supply; BankBudget withdraws only the shortage.
 pub fn missing_item_reqs(route: &Route, state: &WorldState) -> Vec<MissingReq> {
+    missing_item_reqs_over(
+        route_transport_edges_rev(route).map(|edge| (edge, false)),
+        state,
+    )
+}
+
+fn route_transport_edges_rev(route: &Route) -> impl Iterator<Item = &TransportEdge> {
+    route.legs.iter().rev().filter_map(|leg| match leg {
+        Leg::Transport { edge } => Some(&**edge),
+        Leg::Walk { .. } => None,
+    })
+}
+
+/// [`missing_item_reqs`] for a route found under `relax`: each crossing is
+/// reported through the variant of it that needs the fewest facts the state
+/// lacks ([`diagnostic_variant`]), not whichever variant the relaxed search
+/// happened to meet first.
+fn missing_item_reqs_relaxed(
+    route: &Route,
+    graph: &TransportGraph,
+    state: &WorldState,
+    relax: Relax,
+) -> Vec<MissingReq> {
+    missing_item_reqs_over(
+        route_transport_edges_rev(route).map(|edge| {
+            match drive_to_completion(diagnostic_variant(graph, state, relax, edge)) {
+                Some(variant) => (
+                    graph.edges.get(variant.index).unwrap_or(edge),
+                    variant.carried_too,
+                ),
+                None => (edge, false),
+            }
+        }),
+        state,
+    )
+}
+
+/// The variant of a crossing a relaxed diagnosis reports, and whether that
+/// variant's worn alternatives can also be carried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DiagnosticVariant {
+    /// Index into `graph.edges`.
+    index: usize,
+    /// The crossing also has a carried form of the worn-any requirement, and
+    /// the state lacks that form as much as it lacks the worn one.
+    carried_too: bool,
+}
+
+/// Whether `candidate` is another way across the crossing of `edge` that
+/// `relax` allows.
+fn is_crossing_variant(
+    state: &WorldState,
+    relax: Relax,
+    edge: &TransportEdge,
+    candidate: &TransportEdge,
+) -> bool {
+    candidate.loc_id == edge.loc_id
+        && candidate.at == edge.at
+        && edge.same_crossing_other_requirements(candidate)
+        && edge_allowed(state, candidate, relax)
+}
+
+/// The variant of `edge`'s crossing a relaxed diagnosis reports. A relaxed
+/// search ignores carry and wear gates, so every variant of a crossing
+/// costs the same and the search keeps whichever it met first. Content
+/// opens some crossings several ways (a Legends jungle tree accepts either
+/// Radimus notes item, any axe carried or worn, a machete carried or
+/// wielded); reporting an arbitrary one names items the player does not
+/// need and hides the ones the player lacks. Among the variants `relax`
+/// allows, this picks the one with the fewest unmet carry and wear facts
+/// (lowest graph index on a tie, so every crossing of one family picks
+/// alike). `None` when no variant is found, for example for a teleport.
+///
+/// When the best variant ties with the carried form of its worn-any
+/// requirement (or is that carried form and ties with the worn one), the
+/// worn-any variant is reported with `carried_too`: the player may carry or
+/// wear a tool, and the text must say so, not only "wear".
+///
+/// Variants are found by loc and anchor over the edge table, not through
+/// `graph.at`: that index is keyed by takeoff stand, which the route edge
+/// does not carry, and hand-built graphs key it differently. The scan is
+/// cooperative: one work unit per table edge, so a slice deadline or a
+/// cancellation takes effect between edges however large the pack is. The
+/// scan allocates nothing and shares the pack's existing edge table, so it
+/// adds no per-process or per-bot memory.
+async fn diagnostic_variant(
+    graph: &TransportGraph,
+    state: &WorldState,
+    relax: Relax,
+    edge: &TransportEdge,
+) -> Option<DiagnosticVariant> {
+    let mut best: Option<(usize, usize)> = None;
+    for (index, candidate) in graph.edges.iter().enumerate() {
+        work_unit().await;
+        if !is_crossing_variant(state, relax, edge, candidate) {
+            continue;
+        }
+        let key = (unmet_item_facts(state, candidate), index);
+        if best.is_none_or(|current| key < current) {
+            best = Some(key);
+        }
+    }
+    let (unmet, index) = best?;
+    let chosen = graph.edges.get(index)?;
+    let chosen_is_worn = !chosen.worn_req.is_empty();
+    let mut lowest_worn = chosen_is_worn.then_some(index);
+    let mut carried_too = false;
+    for (other, candidate) in graph.edges.iter().enumerate() {
+        work_unit().await;
+        if other == index
+            || !is_crossing_variant(state, relax, edge, candidate)
+            || unmet_item_facts(state, candidate) != unmet
+        {
+            continue;
+        }
+        let (worn_index, worn, carried) = if chosen_is_worn {
+            (index, chosen, candidate)
+        } else {
+            (other, candidate, chosen)
+        };
+        if worn.has_carried_form(carried) {
+            carried_too = true;
+            if lowest_worn.is_none_or(|current| worn_index < current) {
+                lowest_worn = Some(worn_index);
+            }
+            if chosen_is_worn {
+                break;
+            }
+        }
+    }
+    Some(DiagnosticVariant {
+        index: if carried_too {
+            lowest_worn.unwrap_or(index)
+        } else {
+            index
+        },
+        carried_too,
+    })
+}
+
+/// Carry and wear facts of `edge` that `state` lacks: each `item_req` row
+/// whose stack is short, plus one for an unmet any-of `worn_req`.
+fn unmet_item_facts(state: &WorldState, edge: &TransportEdge) -> usize {
+    edge.item_req
+        .iter()
+        .filter(|&&(id, count)| state.inv.get(&id).copied().unwrap_or(0) < count)
+        .count()
+        + usize::from(!state.worn_req_allows(edge))
+}
+
+/// One crossing of the route for [`missing_item_reqs_over`]: the edge, and
+/// whether its worn-any requirement may also be met by carrying.
+type DiagnosedEdge<'a> = (&'a TransportEdge, bool);
+
+fn missing_item_reqs_over<'a>(
+    edges_last_to_first: impl Iterator<Item = DiagnosedEdge<'a>>,
+    state: &WorldState,
+) -> Vec<MissingReq> {
     let mut required = HashMap::<i32, i32>::new();
     let mut missing = Vec::new();
-    for leg in route.legs.iter().rev() {
-        let Leg::Transport { edge } = leg else {
-            continue;
-        };
+    for (edge, carried_too) in edges_last_to_first {
         // Work backwards so a balance-dependent debit has one exact
         // inverse and earlier charge returns reduce only later demand.
         for &(id, count) in &edge.item_returns {
@@ -6592,8 +6789,11 @@ pub fn missing_item_reqs(route: &Route, state: &WorldState) -> Vec<MissingReq> {
             *demand = (*demand).max(count);
         }
         if !edge.worn_req.is_empty() && !edge.worn_req.iter().any(|id| state.worn.contains(id)) {
-            missing.push(MissingReq::WearAny {
-                ids: edge.worn_req.clone(),
+            let ids = edge.worn_req.clone();
+            missing.push(if carried_too {
+                MissingReq::CarryOrWearAny { ids }
+            } else {
+                MissingReq::WearAny { ids }
             });
         }
     }
@@ -6613,6 +6813,7 @@ pub fn missing_item_reqs(route: &Route, state: &WorldState) -> Vec<MissingReq> {
     missing.sort_by_key(|r| match r {
         MissingReq::Carry { id, .. } => (*id, 0),
         MissingReq::WearAny { ids } => (ids.first().copied().unwrap_or(0), 1),
+        MissingReq::CarryOrWearAny { ids } => (ids.first().copied().unwrap_or(0), 2),
     });
     missing.dedup();
     missing
@@ -6663,11 +6864,15 @@ async fn sort_missing_stably(
     sort_unstable_by_cooperative(&mut order, |left, right| {
         let key = |request: MissingReqEntry| match request {
             MissingReqEntry::Carry { id, .. } => (id, 0),
-            MissingReqEntry::WearAny { packed_edge, .. } => (
+            MissingReqEntry::WearAny {
+                packed_edge,
+                carried_too,
+                ..
+            } => (
                 diagnostic_edge(graph, packed_edge)
                     .and_then(|edge| edge.worn_req.first().copied())
                     .unwrap_or(0),
-                1,
+                1 + i32::from(carried_too),
             ),
         };
         key(missing[*left])
@@ -6739,13 +6944,15 @@ async fn missing_entries_equal(
         (
             MissingReqEntry::WearAny {
                 packed_edge: left_edge,
+                carried_too: left_carried,
                 ..
             },
             MissingReqEntry::WearAny {
                 packed_edge: right_edge,
+                carried_too: right_carried,
                 ..
             },
-        ) => {
+        ) if left_carried == right_carried => {
             let left = &diagnostic_edge(graph, left_edge)
                 .ok_or(SearchCursorError::ResultNotRepresentable)?
                 .worn_req;
@@ -6896,6 +7103,7 @@ impl MissingReqAccumulator {
         &mut self,
         edge: &TransportEdge,
         packed_edge: u32,
+        carried_too: bool,
         state: &WorldState,
     ) -> Result<(), SearchCursorError> {
         let order = self.next_order;
@@ -6946,7 +7154,11 @@ impl MissingReqAccumulator {
                 }
                 push_missing_req(
                     &mut self.missing,
-                    MissingReqEntry::WearAny { packed_edge, order },
+                    MissingReqEntry::WearAny {
+                        packed_edge,
+                        order,
+                        carried_too,
+                    },
                     self.max_requests,
                 )?;
             }
@@ -6988,10 +7200,13 @@ impl MissingReqAccumulator {
     }
 }
 
+/// The cooperative twin of [`missing_item_reqs_relaxed`]: each crossing of
+/// the relaxed route is reported through [`diagnostic_variant`].
 async fn missing_item_reqs_edges(
     route_edges: &[u32],
     graph: &TransportGraph,
     state: &WorldState,
+    relax: Relax,
     max_requests: usize,
     max_carry_ids: usize,
     max_worn_ids: usize,
@@ -7002,7 +7217,28 @@ async fn missing_item_reqs_edges(
         work_unit().await;
         let edge =
             diagnostic_edge(graph, packed_edge).ok_or(SearchCursorError::ResultNotRepresentable)?;
-        accumulator.include_edge(edge, packed_edge, state).await?;
+        let variant = if packed_edge & DIAGNOSTIC_TELEPORT_BIT == 0 {
+            diagnostic_variant(graph, state, relax, edge).await
+        } else {
+            None
+        };
+        let (edge, packed_edge, carried_too) = match variant {
+            Some(variant) => {
+                let packed = u32::try_from(variant.index)
+                    .ok()
+                    .filter(|packed| packed & DIAGNOSTIC_TELEPORT_BIT == 0)
+                    .ok_or(SearchCursorError::ResultNotRepresentable)?;
+                let edge = graph
+                    .edges
+                    .get(variant.index)
+                    .ok_or(SearchCursorError::ResultNotRepresentable)?;
+                (edge, packed, variant.carried_too)
+            }
+            None => (edge, packed_edge, false),
+        };
+        accumulator
+            .include_edge(edge, packed_edge, carried_too, state)
+            .await?;
     }
     accumulator.finish(state, graph).await
 }
@@ -7059,7 +7295,9 @@ async fn missing_item_reqs_compact_route(
             }
             _ => return Err(SearchCursorError::ResultNotRepresentable),
         };
-        accumulator.include_edge(edge, packed_edge, state).await?;
+        accumulator
+            .include_edge(edge, packed_edge, false, state)
+            .await?;
     }
     if edge_position != 0 {
         return Err(SearchCursorError::ResultNotRepresentable);
@@ -7180,6 +7418,7 @@ async fn missing_cursor_search(
             &route_edges,
             graph,
             state,
+            Relax::CarryWorn,
             max_missing_requests,
             max_missing_carry_ids,
             max_missing_worn_ids,
@@ -7214,6 +7453,7 @@ async fn missing_cursor_search(
                 &route_edges,
                 graph,
                 state,
+                Relax::CarryWornUnknownQuest,
                 max_missing_requests,
                 max_missing_carry_ids,
                 max_missing_worn_ids,

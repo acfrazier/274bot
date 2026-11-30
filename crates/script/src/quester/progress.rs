@@ -796,6 +796,7 @@ mod tests {
             kind: crate::quester::path::PathKind::Quest,
             partner: None,
             prereq: Default::default(),
+            modal_close: crate::interact::ModalCloseCapability::none(),
             progress_reader: None,
             display_name: Arc::from("Synthetic"),
             tested_stats: None,

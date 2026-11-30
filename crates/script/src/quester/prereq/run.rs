@@ -293,6 +293,7 @@ impl JournalRefresh {
             request: JournalRequest {
                 quest: window.quest.clone(),
                 facts,
+                modal_close: crate::interact::ModalCloseCapability::none(),
             },
             floor,
             previous: Arc::clone(previous),
@@ -320,6 +321,7 @@ impl JournalRefresh {
             let request = JournalRequest {
                 quest: self.request.quest.clone(),
                 facts: Arc::clone(&self.request.facts),
+                modal_close: self.request.modal_close.clone(),
             };
             match actions.begin::<JournalMachine>(request, cx) {
                 Ok(handle) => self.handle = Some(handle),
@@ -781,6 +783,7 @@ impl PrereqRun {
                 JournalRequest {
                     quest: journal.quest.clone(),
                     facts,
+                    modal_close: crate::interact::ModalCloseCapability::none(),
                 },
                 cx,
             ) {

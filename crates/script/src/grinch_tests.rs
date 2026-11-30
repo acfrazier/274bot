@@ -188,6 +188,7 @@ impl Driver {
                 eligible_ticks: tick,
                 wall_now: Instant::now(),
                 ledger: &mut self.ledger,
+                run_policy: &mut None,
                 pending_note_progress: Some(&mut self.pending_note_progress),
                 budget: &mut budget,
                 eligible: true,

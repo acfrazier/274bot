@@ -181,6 +181,9 @@ struct MagicState {
     rune_seen: bool,
     /// Initial arm adoption is allowed once per fresh combat machine only.
     initial_arm_checked: bool,
+    /// The listed target's place in the spell order while a blocker is
+    /// fought: the order goes on from there when the target comes back.
+    parked_cursor: Option<u8>,
 }
 
 impl Default for MagicState {
@@ -201,6 +204,7 @@ impl Default for MagicState {
             armed: false,
             rune_seen: false,
             initial_arm_checked: false,
+            parked_cursor: None,
         }
     }
 }
@@ -218,6 +222,16 @@ impl MagicState {
         self.armed = false;
         self.rune_seen = false;
         // Keep the initial observation one-shot across target changes in this machine.
+    }
+    /// Keep the order's place across the engagement of a blocker.
+    fn park_cursor(&mut self) {
+        self.parked_cursor = Some(self.cursor);
+    }
+    /// Take the order's place back when the listed target is engaged again.
+    fn restore_cursor(&mut self) {
+        if let Some(cursor) = self.parked_cursor.take() {
+            self.cursor = cursor;
+        }
     }
 }
 /// One shared planner and one host owner. Observation commits are independent
@@ -366,13 +380,21 @@ const SINGLE_WAY_NPC_LINES: [&str; 2] = ["I'm already under attack!", "I'm alrea
 const DUEL_WAIT_END: u8 = 3;
 const POTION_PREP_SHIFT: u32 = 42;
 const POTION_SKIP_SHIFT: u32 = 49;
-// Linux and macOS measure 552 B, versus 520 B before PvP; Main allows 560 B.
+// Size guards. `Combat` measures 560 B on arm64 macOS (552 B before the
+// single-way blocker fight, 520 B before PvP); the ceiling is measured + 64 B =
+// 624 B (AGENTS.md "Memory per bot"). The blocker fight added `suspended`
+// and `suspended_type` to the inline struct. It also added `parked_cursor` to
+// the boxed `MagicState`, which the inline size does not show: `MagicState`
+// measures 292 B and its ceiling is 356 B (measured + 64 B). Tests check the
+// same two ceilings (`machine_tests.rs`, `switch_machine_tests.rs`).
 // V1 +8: pvp_source 1, pvp_hold_until 2, oos_retries 1, single_way_lines 1,
 // duel_wait_lines 1, flags2 2. V2 +24: rhand_pick 4 to 12 (+8), active 1,
 // switch 8, and switches/switch_failed/failed_styles/opp_protect/
 // opp_protect_prev/last_switch_mask/reach_ticks 1 each. Compiler field records:
-// BATCH-029-INT/r2-pvp-v2-{linux,mac}-layout-1. The ceiling leaves 8 B.
-const _: usize = 560 - std::mem::size_of::<Combat>();
+// BATCH-029-INT/r2-pvp-v2-{linux,mac}-layout-1 (the PvP notes above date from
+// the 552 B state).
+const _: usize = 624 - std::mem::size_of::<Combat>();
+const _: usize = 356 - std::mem::size_of::<MagicState>();
 const BASELINE_READY: u16 = 1 << api::prayer::PRAYER_COUNT;
 
 impl NativeMachine for Combat {
@@ -969,6 +991,15 @@ impl Combat {
             _ => None,
         }
     }
+    /// An NPC that the request does not list is the engaged target: it
+    /// holds the bot in single-way combat and the listed target is suspended
+    /// behind it.
+    fn blocker_engaged(&self) -> bool {
+        self.suspended.is_some()
+            && self
+                .engaged
+                .is_some_and(|actor| actor.kind == ActorKind::Npc)
+    }
     fn engaged_type(&self) -> i32 {
         match self.identity_kind {
             EngagementKind::Npc => self.identity,
@@ -1191,8 +1222,12 @@ impl Combat {
     /// less than 8 ticks old (`player_combat.rs2:115`; `npc_combat.rs2:367-370`
     /// sets it on every NPC attack), and that NPC changes from tick to tick
     /// when several NPCs hit the bot. So the reaction follows the content:
-    /// attack an NPC that is hitting the bot and that the request may fight,
-    /// or hold the attack for the window and send it again.
+    /// attack an NPC that is hitting the bot and that the request may fight;
+    /// else, when the request fights back NPC intruders, attack the NPC that
+    /// holds the bot although the request does not list it (the listed target
+    /// is suspended and comes back when the blocker dies, the way a player
+    /// intruder is fought); else hold the attack for the window and send it
+    /// again.
     ///
     /// The budget measures the engine's window, not raw refusals. The first
     /// refusal opens a window of `SINGLE_WAY_WINDOW` observed ticks and counts
@@ -1211,25 +1246,105 @@ impl Combat {
             self.single_way_until = tick.wrapping_add(SINGLE_WAY_WINDOW);
             self.flags2 |= SW_WINDOW;
         }
-        let attacker = select::single_way_attacker(
+        let mut attacker = select::single_way_attacker(
             &self.request,
             self.switch.pending().unwrap_or(self.active),
             frame,
             &self.threats,
             self.engaged,
         );
+        let mut blocker = if self.request.intruder.npc == IntruderRule::FightBack {
+            select::single_way_blocker(
+                &self.request,
+                self.switch.pending().unwrap_or(self.active),
+                frame,
+                &self.threats,
+                self.engaged,
+            )
+        } else {
+            None
+        };
+        // The NPC that attacked last holds the lock: every other NPC is
+        // refused while it attacks. Fight that one, listed or not.
+        if let (Some(listed), Some(other)) = (attacker, blocker) {
+            if select::evidence_age(&self.threats, frame.tick, other)
+                < select::evidence_age(&self.threats, frame.tick, listed)
+            {
+                attacker = None;
+            } else {
+                blocker = None;
+            }
+        }
+        api::host_log!(
+            api::hostlog::Category::ScriptTrace,
+            api::hostlog::Level::Debug,
+            "combat single-way refusal tick={tick} windows={} engaged={:?} suspended={:?} listed_attacker={attacker:?} blocker={blocker:?} threats={:?} hitting_bot={:?}",
+            self.single_way_lines,
+            self.engaged,
+            self.suspended,
+            // Formatted lazily, straight from the iterators: no vectors.
+            std::fmt::from_fn(|out| out
+                .debug_list()
+                .entries(
+                    self.threats
+                        .iter(tick)
+                        .map(|threat| (threat.actor.index, threat.ident))
+                )
+                .finish()),
+            std::fmt::from_fn(|out| out
+                .debug_list()
+                .entries(
+                    frame
+                        .npcs
+                        .iter()
+                        .filter(|row| row.target.is_some_and(|target| {
+                            target.kind == ActorKind::Player && target.index == frame.me()
+                        }))
+                        .map(|row| (row.index, row.r#type, row.in_combat, row.health))
+                )
+                .finish()),
+        );
         if let Some(actor) = attacker {
+            // A listed NPC is the fight again: nothing stays suspended behind it.
+            self.suspended = None;
             self.engage(actor, frame);
-            // The refused click began no attack cycle, and the new target is a
-            // fresh engagement: its attack goes out now under the Engage rules.
-            self.schedule.refused(OpKind::Attack);
-            self.phase = Phase::Engage;
-            self.flags &= !ENGAGEMENT_ATTACK;
+            self.restore_spell_cursor();
+            self.begin_refused_engagement();
+        } else if let Some(actor) = blocker {
+            if self.suspended.is_none() {
+                self.suspended = self.engaged;
+                self.suspended_type = self.engaged_type();
+                self.park_spell_cursor();
+            }
+            if self.engage(actor, frame) {
+                self.counters.intruders = self.counters.intruders.saturating_add(1);
+            }
+            self.begin_refused_engagement();
         } else {
             // Hold to the end of the window, never past it.
             self.pvp_hold_until = self.single_way_until;
             self.flags2 |= PVP_HOLD;
         }
+    }
+    /// Keep the listed target's place in the spell order while a blocker is
+    /// fought, so interruptions do not restart the order at its first spell
+    /// (each blast must hit Chronozon once).
+    fn park_spell_cursor(&mut self) {
+        if let StyleState::Magic(state) = &mut self.style_state {
+            state.park_cursor();
+        }
+    }
+    fn restore_spell_cursor(&mut self) {
+        if let StyleState::Magic(state) = &mut self.style_state {
+            state.restore_cursor();
+        }
+    }
+    /// The refused click began no attack cycle, and the new target is a fresh
+    /// engagement: its attack goes out now under the Engage rules.
+    fn begin_refused_engagement(&mut self) {
+        self.schedule.refused(OpKind::Attack);
+        self.phase = Phase::Engage;
+        self.flags &= !ENGAGEMENT_ATTACK;
     }
     /// Close the refusal window once its ticks have passed. The fight ends as
     /// `SingleWayBlocked` when this was the third window in a row with a
@@ -1241,6 +1356,13 @@ impl Combat {
         }
         self.flags2 &= !SW_WINDOW;
         if self.single_way_lines >= SINGLE_WAY_END {
+            api::host_log!(
+                api::hostlog::Category::ScriptTrace,
+                api::hostlog::Level::Debug,
+                "combat single-way blocked tick={tick} engaged={:?} suspended={:?}",
+                self.engaged,
+                self.suspended,
+            );
             self.finish(CombatEnd::Aborted(AbortReason::SingleWayBlocked), tick);
         }
     }
@@ -1295,7 +1417,12 @@ impl Combat {
                 self.schedule.interaction = Interaction::Installed;
             }
             if self.magic().mode == Some(CastMode::Manual) {
-                self.magic_mut().cursor = self.magic().cursor.wrapping_add(1);
+                // The order is the listed target's (Chronozon needs each blast
+                // once). A blocker is fought with the first castable spell, so
+                // its runes are not spent on blasts the listed target still needs.
+                if !self.blocker_engaged() {
+                    self.magic_mut().cursor = self.magic().cursor.wrapping_add(1);
+                }
                 self.clear_pending_cast();
             }
         }
@@ -1606,6 +1733,7 @@ impl Combat {
         ) && self
             .engaged
             .is_none_or(|actor| actor.kind == ActorKind::Npc)
+            && self.suspended.is_none()
         {
             self.observe_target(frame, tick, true);
         }
@@ -1709,8 +1837,15 @@ impl Combat {
                         let ty = row.r#type.map_or(-1, |id| id as i32);
                         let same = ty == self.engaged_type();
                         let listed = match &self.request.target {
-                            Target::Npc { types, .. } => types.contains(&ty),
-                            Target::ExactNpc { npc_type, .. } => ty == *npc_type,
+                            // An NPC fought as an intruder is not listed, and it
+                            // stays the engaged target while the listed one is
+                            // suspended behind it.
+                            Target::Npc { types, .. } => {
+                                types.contains(&ty) || self.suspended.is_some()
+                            }
+                            Target::ExactNpc { npc_type, .. } => {
+                                ty == *npc_type || self.suspended.is_some()
+                            }
                             _ => same,
                         };
                         present = listed
@@ -1802,6 +1937,7 @@ impl Combat {
         }
         if matches!(self.request.target, Target::Npc { .. })
             && self.request.intruder.player == IntruderRule::FightBack
+            && self.suspended.is_none()
             && self
                 .engaged
                 .is_some_and(|actor| actor.kind == ActorKind::Npc)
@@ -1836,7 +1972,18 @@ impl Combat {
                     .flatten()
                     .any(|action| action == "Attack")
         }) {
+            api::host_log!(
+                api::hostlog::Category::ScriptTrace,
+                api::hostlog::Level::Debug,
+                "combat resumes the suspended target {actor:?} after {:?}",
+                self.engaged,
+            );
+            // The intruder is dead or gone: the refusals it caused ended with
+            // it, so the run of unanswered windows starts again.
+            self.single_way_lines = 0;
+            self.flags2 &= !SW_WINDOW;
             self.engage(actor, frame);
+            self.restore_spell_cursor();
             self.phase = Phase::Fight;
             true
         } else {

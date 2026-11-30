@@ -717,6 +717,7 @@ const SNAPSHOT_NPCS: [SceneEntityInput<'static>; 1] = [SceneEntityInput {
     max_health: 12,
     in_combat: true,
     animating: false,
+    animation: -1,
     actions: &[],
     reachable: true,
     reachable_adj: false,

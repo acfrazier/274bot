@@ -2064,6 +2064,10 @@ pub(crate) mod tests {
         ) -> Result<Option<WalkGoals>, WalkGoalsError> {
             Err(WalkGoalsError::Empty)
         }
+
+        fn crossing(&self) -> &dyn WalkDangerQuery {
+            self
+        }
     }
 
     fn danger_tree_selection(
@@ -2380,6 +2384,10 @@ pub(crate) mod tests {
             self.calls.set(self.calls.get() + 1);
             self.result.clone()
         }
+
+        fn crossing(&self) -> &dyn WalkDangerQuery {
+            self
+        }
     }
 
     fn safe_access_fixture(
@@ -2628,6 +2636,10 @@ pub(crate) mod tests {
             ) -> Result<Option<WalkGoals>, WalkGoalsError> {
                 Err(WalkGoalsError::Empty)
             }
+
+            fn crossing(&self) -> &dyn WalkDangerQuery {
+                self
+            }
         }
 
         for arrived in [false, true] {
@@ -2690,6 +2702,10 @@ pub(crate) mod tests {
             } else {
                 Ok(None)
             }
+        }
+
+        fn crossing(&self) -> &dyn WalkDangerQuery {
+            self
         }
     }
 

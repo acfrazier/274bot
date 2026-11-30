@@ -7,11 +7,11 @@
 
 use crate::machine::{Begin, Cx, Family, Step};
 use crate::scene::observed::{self, Scene};
-use script::interact::InteractReq;
+use script::interact::{InteractReq, ModalCloseCapability};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Frozen `Modals.close` wait for `main !== before`.
+/// Frozen `Modals.close` wait for the captured main root to change.
 pub const CLOSE_TIMEOUT_MS: u64 = 3_000;
 
 /// The posted facts this module decides from, read from the isolate scene.
@@ -64,10 +64,11 @@ impl From<ModalsDone> for Value {
     }
 }
 
-/// One close: the verb went out at begin; each step watches the root.
+/// One close: the verb went out at begin; each step asks the shared capability.
 pub(crate) struct Modals {
     kind: Kind,
-    before: i32,
+    modal_close: ModalCloseCapability,
+    target_root: i32,
 }
 
 impl Family for Modals {
@@ -83,14 +84,16 @@ impl Family for Modals {
         if !obs.ingame {
             return Begin::Done(ModalsDone::settled(args.kind, false));
         }
-        if obs.main_modal_id == -1 {
+        let modal_close = ModalCloseCapability::any_open_root();
+        if !modal_close.allows(obs.main_modal_id) {
             return Begin::Done(ModalsDone::settled(args.kind, true));
         }
         cx.clock().arm(CLOSE_TIMEOUT_MS);
         cx.emit(InteractReq::CloseModal);
         Begin::Run(Self {
             kind: args.kind,
-            before: obs.main_modal_id,
+            modal_close,
+            target_root: obs.main_modal_id,
         })
     }
 
@@ -99,7 +102,10 @@ impl Family for Modals {
         if !obs.ingame {
             return Step::Done(ModalsDone::settled(self.kind, false));
         }
-        if obs.main_modal_id != self.before {
+        if self
+            .modal_close
+            .target_closed(self.target_root, obs.main_modal_id)
+        {
             return Step::Done(ModalsDone::settled(self.kind, true));
         }
         if cx.clock().bound_reached() {

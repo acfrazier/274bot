@@ -509,6 +509,7 @@ fn with_tick_output_reach_selected<R>(
             eligible_ticks: tick,
             wall_now: Instant::now(),
             ledger,
+            run_policy: &mut None,
             pending_note_progress: None,
             budget: &mut budget,
             eligible: true,
@@ -703,6 +704,7 @@ fn with_tick_retained_reach_output<R>(
             eligible_ticks: tick,
             wall_now: Instant::now(),
             ledger,
+            run_policy: &mut None,
             pending_note_progress: None,
             budget,
             eligible: true,
@@ -1978,6 +1980,7 @@ fn reach_held_transports_exact_item_identity() {
         } if name == "IOU" && action == "Read"
     ));
 }
+
 #[test]
 fn missing_drop_waits_without_clicking_then_takes_a_spawn() {
     if !api::test_support::game_data_available() {
@@ -2683,6 +2686,7 @@ fn talk_and_interact_near_checks_use_network_position() {
     let plan = InteractPlan {
         kind: egg(true).kind,
         op: Arc::from("Take"),
+        modal_root: None,
         tile: Some(target),
         radius: 2,
         wait_if_missing: true,
@@ -3518,6 +3522,7 @@ fn interact_spawn_wait_is_bounded_independently_of_the_click_deadline() {
     let plan = InteractPlan {
         kind: egg(true).kind,
         op: Arc::from("Take"),
+        modal_root: None,
         tile: None,
         radius: 2,
         wait_if_missing: true,
@@ -3554,6 +3559,7 @@ fn missing_spawn_recovers_when_the_observed_stack_respawns() {
     let plan = InteractPlan {
         kind: egg(true).kind,
         op: Arc::from("Take"),
+        modal_root: None,
         tile: None,
         radius: 2,
         wait_if_missing: true,
@@ -7059,6 +7065,19 @@ pub(crate) fn seed_dialogue_combat(snapshot: &mut GameSnapshot, in_combat: bool)
 }
 
 pub(crate) fn seed_dialogue_attacker(snapshot: &mut GameSnapshot, kind: api::snapshot::ActorKind) {
+    seed_dialogue_attacker_playing(snapshot, kind, -1, 1);
+}
+
+/// Like `seed_dialogue_attacker`, with the actor playing animation `animation`
+/// (-1 for none) at `distance` tiles from the player: an attack plays its
+/// attack animation in the cycle of its hit, and an actor that only faces the
+/// player plays none.
+pub(crate) fn seed_dialogue_attacker_playing(
+    snapshot: &mut GameSnapshot,
+    kind: api::snapshot::ActorKind,
+    animation: i32,
+    distance: i32,
+) {
     let target = api::snapshot::ActorTargetView {
         kind: api::snapshot::ActorKind::Player,
         index: 0,
@@ -7069,9 +7088,9 @@ pub(crate) fn seed_dialogue_attacker(snapshot: &mut GameSnapshot, kind: api::sna
             r#type: None,
             name: Some("Attacker".into()),
             actions: Vec::new(),
-            tile: tile(3254, 3401),
-            distance: 1,
-            animation: -1,
+            tile: tile(3253 + distance, 3401),
+            distance,
+            animation,
             animation_frame: 0,
             pose_animation: -1,
             orientation: 0,
@@ -7094,9 +7113,11 @@ pub(crate) fn seed_dialogue_attacker(snapshot: &mut GameSnapshot, kind: api::sna
             yaw: 0,
         }]),
         api::snapshot::ActorKind::Player => {
-            let mut attacker = local_player(tile(3254, 3401)).player;
+            let mut attacker = local_player(tile(3253 + distance, 3401)).player;
+            attacker.actor.distance = distance;
             attacker.index = 42;
             attacker.actor.target = Some(target);
+            attacker.actor.animation = animation;
             attacker.actor.in_combat = true;
             snapshot.seed_players(vec![attacker]);
         }
@@ -8719,12 +8740,14 @@ fn talk_expected_combat_only_hands_off_to_the_authored_opponent() {
                 true,
                 true,
             ),
+            // The player's target (43) left the scene, as the form that just
+            // died does, and the expected opponent attacks: it hands over.
             (
                 api::snapshot::ActorKind::Npc,
                 43,
                 Some(expected.id as usize),
                 true,
-                false,
+                true,
             ),
             (
                 api::snapshot::ActorKind::Player,
@@ -8811,7 +8834,7 @@ fn talk_expected_combat_only_hands_off_to_the_authored_opponent() {
                 };
                 assert!(matches!(
                     outcome.receipt.as_ref().unwrap().as_any().downcast_ref::<TalkReceipt>(),
-                    Some(TalkReceipt::HandedToCombat { npc_type, npc_index: 42 })
+                    Some(TalkReceipt::HandedToCombat { npc_type })
                         if *npc_type == expected.id
                 ));
             } else {
@@ -8844,6 +8867,246 @@ fn talk_expected_combat_rejects_unknown_npc_config() {
 
 #[path = "cast_tests.rs"]
 mod cast_tests;
+/// One NPC row for the expected-combat tests: `index`, config `r#type`, and
+/// whether it targets the local player (index 0).
+fn expected_combat_npc(
+    index: usize,
+    r#type: Option<usize>,
+    attacking_local: bool,
+) -> api::snapshot::NpcView {
+    expected_combat_npc_at(index, r#type, attacking_local, 1, -1)
+}
+
+/// `expected_combat_npc` at `distance` tiles from the player, playing
+/// `animation` (-1: none).
+fn expected_combat_npc_at(
+    index: usize,
+    r#type: Option<usize>,
+    attacking_local: bool,
+    distance: i32,
+    animation: i32,
+) -> api::snapshot::NpcView {
+    api::snapshot::NpcView {
+        index,
+        r#type,
+        name: None,
+        actions: vec![],
+        tile: tile(3270 + distance, 3029),
+        distance,
+        animation,
+        animation_frame: 0,
+        pose_animation: -1,
+        orientation: 0,
+        target_orientation: 0,
+        overhead_text: None,
+        spot_animation: -1,
+        spot_animation_stamp: 0,
+        health: 40,
+        total_health: 40,
+        face_entity: -1,
+        target: attacking_local.then_some(api::snapshot::ActorTargetView {
+            kind: api::snapshot::ActorKind::Player,
+            index: 0,
+        }),
+        moving: false,
+        running: false,
+        in_combat: false,
+        level: 40,
+        size: 1,
+        network: tile(3270 + distance, 3029),
+        x: 0,
+        z: 0,
+        yaw: 0,
+    }
+}
+
+/// What the talk step does when the chat closes in an expected-combat case.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Handoff {
+    /// The step hands over to the combat step (`HandedToCombat`).
+    HandsOver,
+    /// The dialogue stops with `CombatInterrupted`.
+    Interrupted,
+    /// Nothing attacks: the dialogue goes on.
+    NotInterrupted,
+}
+
+/// The player's target, the NPC rows in the scene, the expected outcome and
+/// why.
+type HandoffCase = (
+    Option<usize>,
+    Vec<api::snapshot::NpcView>,
+    Handoff,
+    &'static str,
+);
+
+#[test]
+fn talk_expected_combat_matches_the_opponent_that_attacks_before_the_player_retaliates() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    compile_context_test(|compile| {
+        let expected = compile
+            .selected
+            .npc_by_config("desertminingcaptain")
+            .unwrap();
+        let other = compile.selected.npc_by_config("rowdymineguard").unwrap();
+        let (expected_type, other_type) = (expected.id as usize, other.id as usize);
+        // The player's target, the NPC rows in the scene, and whether the
+        // handoff to the expected opponent succeeds. The chat closes
+        // in the cycle that the opponent attacks: the player's target is the
+        // dead form (gone from the scene, or still there), the talk partner, or
+        // nothing yet.
+        let cases: [HandoffCase; 11] = [
+            (
+                None,
+                vec![expected_combat_npc(42, Some(expected_type), true)],
+                Handoff::HandsOver,
+                "no target yet",
+            ),
+            (
+                Some(7),
+                vec![expected_combat_npc(42, Some(expected_type), true)],
+                Handoff::HandsOver,
+                "the dead form is gone from the scene",
+            ),
+            (
+                Some(7),
+                vec![
+                    expected_combat_npc(7, Some(other_type), false),
+                    expected_combat_npc(42, Some(expected_type), true),
+                ],
+                Handoff::HandsOver,
+                "the dead form is still shown and no longer attacks",
+            ),
+            (
+                Some(7),
+                vec![
+                    expected_combat_npc(7, Some(other_type), true),
+                    expected_combat_npc(42, Some(expected_type), true),
+                ],
+                Handoff::HandsOver,
+                "the player still faces the talk partner, which faces it back, and the expected guard attacks",
+            ),
+            (
+                Some(42),
+                vec![expected_combat_npc(42, Some(expected_type), false)],
+                Handoff::Interrupted,
+                "the expected NPC does not target the player",
+            ),
+            (
+                Some(42),
+                vec![expected_combat_npc(42, Some(other_type), true)],
+                Handoff::Interrupted,
+                "an NPC of another type attacks",
+            ),
+            (
+                Some(42),
+                vec![],
+                Handoff::NotInterrupted,
+                "the player's target left the scene and nothing attacks: its face entity is stale",
+            ),
+            // Two NPCs of the expected type face the player. The handoff
+            // names the attack, not the facing: a same-type bystander that
+            // only faces the player from afar is not the opponent.
+            (
+                Some(43),
+                vec![
+                    expected_combat_npc_at(42, Some(expected_type), true, 3, -1),
+                    expected_combat_npc_at(43, Some(expected_type), true, 3, 390),
+                ],
+                Handoff::HandsOver,
+                "two guards face the player and the one that the player faces animates",
+            ),
+            (
+                None,
+                vec![
+                    expected_combat_npc_at(42, Some(expected_type), true, 3, -1),
+                    expected_combat_npc_at(43, Some(expected_type), true, 3, 390),
+                ],
+                Handoff::HandsOver,
+                "two guards face the player and the other one animates",
+            ),
+            (
+                Some(42),
+                vec![
+                    expected_combat_npc_at(42, Some(expected_type), true, 3, -1),
+                    expected_combat_npc_at(7, Some(other_type), true, 3, 390),
+                ],
+                Handoff::Interrupted,
+                "a bystander of the expected type faces the player and a different NPC attacks",
+            ),
+            (
+                None,
+                vec![
+                    expected_combat_npc_at(42, Some(expected_type), true, 3, -1),
+                    expected_combat_npc_at(7, Some(other_type), true, 1, -1),
+                ],
+                Handoff::Interrupted,
+                "a bystander of the expected type faces the player from afar and another type stands beside it",
+            ),
+        ];
+        for (target_index, npcs, expectation, why) in cases {
+            let plan = compile_talk(
+                test_args::<TalkArgs>(serde_json::json!({
+                    "npc":"desertminingcaptain",
+                    "expect_combat":{"npc":"desertminingcaptain"}
+                })),
+                compile,
+            )
+            .unwrap();
+            let mut snapshot = ready();
+            snapshot.seed_chat_modal(4882, vec!["The skeleton collapses.".into()]);
+            let mut player = local_player(tile(3270, 3029));
+            snapshot.seed_local_player(player.clone());
+            let mut ledger = None;
+            let mut run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+                with_step(tick, |cx| plan.begin(cx).unwrap())
+            });
+            assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
+                with_step(tick, |cx| run.poll(cx))
+            })
+            .is_pending());
+            snapshot.seed_chat_modal(-1, vec![]);
+            player.player.actor.in_combat = true;
+            player.player.actor.target = target_index.map(|index| api::snapshot::ActorTargetView {
+                kind: api::snapshot::ActorKind::Npc,
+                index,
+            });
+            snapshot.seed_local_player(player);
+            snapshot.seed_npcs(npcs);
+            let result = with_tick(&snapshot, &mut ledger, 3, |tick| {
+                with_step(tick, |cx| run.poll(cx))
+            });
+            if expectation == Handoff::NotInterrupted {
+                // A face entity that names an actor that is gone from the
+                // scene is no attacker: the chat is closed by content.
+                assert!(
+                    result.is_pending(),
+                    "{why}: the dialogue is not interrupted"
+                );
+            } else if expectation == Handoff::HandsOver {
+                let Poll::Ready(Ok(outcome)) = result else {
+                    panic!("{why}: expected the combat handoff");
+                };
+                assert!(
+                    matches!(
+                        outcome.receipt.as_ref().unwrap().as_any().downcast_ref::<TalkReceipt>(),
+                        Some(TalkReceipt::HandedToCombat { npc_type })
+                            if *npc_type == expected.id
+                    ),
+                    "{why}"
+                );
+            } else {
+                assert!(
+                    matches!(result, Poll::Ready(Err(ActionError::CombatInterrupted))),
+                    "{why}: expected a combat interruption"
+                );
+            }
+        }
+    });
+}
+
 #[path = "chooser_tests.rs"]
 mod chooser_tests;
 #[path = "extension_tests.rs"]
@@ -10801,6 +11064,7 @@ fn exact_target_tile_interact_loc_ignores_nearer_same_id_decoys() {
                 name: None,
             },
             op: Arc::from("Use"),
+            modal_root: None,
             tile: Some(tile(3166, 3308)),
             radius: 3,
             wait_if_missing: false,
@@ -11080,6 +11344,7 @@ fn anchored_interact_wall_door_on_the_east_edge_walks_to_the_doorstep() {
                 name: None,
             },
             op: Arc::from("Open"),
+            modal_root: None,
             tile: Some(door_tile),
             radius: 2,
             wait_if_missing: false,
@@ -11161,6 +11426,7 @@ fn anchored_interact_wall_gate_approaches_from_the_players_side() {
                     name: None,
                 },
                 op: Arc::from("Open"),
+                modal_root: None,
                 tile: Some(gate_tile),
                 radius: 2,
                 wait_if_missing: false,
@@ -11224,6 +11490,7 @@ fn temple_door_exit_prewalks_to_the_inside_stand_and_opens_once() {
                 name: None,
             },
             op: Arc::from("Open"),
+            modal_root: None,
             tile: Some(anchor),
             radius,
             wait_if_missing: false,

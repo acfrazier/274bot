@@ -8,7 +8,7 @@ mod routes;
 
 pub(crate) use actions::{
     emit_walk_aborted, emit_walk_cancelled, emit_walk_terminal, route_supply_shortfall_detail,
-    LEGACY_ZONES_DETAIL,
+    RouteSupplyNeed, LEGACY_ZONES_DETAIL,
 };
 pub use actions::{
     ActionError, ActionKind, BlockedZones, FocusToken, GroupWalkReport, Layers, MapCommand,

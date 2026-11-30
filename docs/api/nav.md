@@ -667,6 +667,22 @@ gates. Each still reports only its own kind, so a door that needs a carried
 rope and an undecided stage names the rope in one and the stage window in the
 other; neither hides behind the other's gate. A `False` gate closes both.
 
+A relaxed diagnosis ignores carry and wear gates, so every variant of one
+crossing costs the same. The baker emits variants when content opens a
+crossing several ways. For a Legends jungle tree, variants cover either
+Radimus notes item, an axe carried or worn, and a machete carried or wielded.
+The diagnosis chooses the variant with the fewest unmet carry and wear facts.
+The lowest edge index breaks a tie.
+
+Two cooperative scans inspect each crossing's edge table: first the best
+variant, then its carried or worn twin. Each edge costs one work unit without
+allocation. The slice deadline and cancellation apply between edges.
+When a chosen worn-any requirement ties with its carried form, the diagnosis
+reports `MissingReq::CarryOrWearAny`: "carry or wear one of ...".
+The borrowed form uses `MissingRequirements::carried_also_satisfies`, while its
+view remains `WearAny`. A requirement accepted only worn stays `WearAny`:
+"wear one of ...".
+
 The generated quest family retains its schema and fact rows. API decoders
 report unsupported schemas and malformed structure as ordinary data errors.
 The pack contains typed quest gates, not a quest-family digest. The standard

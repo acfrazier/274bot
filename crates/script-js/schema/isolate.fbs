@@ -88,6 +88,9 @@ table SceneEntity {
   shape: int; // loc-only placed shape
   angle: int; // loc-only placed rotation
   ground_count: int = null; // ground-item stack quantity
+  // NPC/player primary animation id, -1 when none. Unlike `animating` it is
+  // not raised by walking, so the attack rule reads it (api AttackActor).
+  animation: int = -1;
 }
 
 // One chat modal BUTTON_OK choice. The component id is the exact button

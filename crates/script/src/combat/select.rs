@@ -536,6 +536,8 @@ pub fn pick_target(
                 pick,
                 not_targeting_others: *not_targeting_others,
                 attackers_only: false,
+                unlisted: false,
+                evidence: None,
                 except: None,
             },
         ),
@@ -588,6 +590,17 @@ struct NpcPick<'a> {
     /// retarget ([`single_way_attacker`]) chooses among the NPCs that are
     /// hitting the bot.
     attackers_only: bool,
+    /// With `attackers_only`: the pick of [`single_way_blocker`]. The NPC is
+    /// not the target, so the request's engage radius does not apply, and it
+    /// is not listed: a type in `types` is skipped, because a listed NPC is
+    /// never a blocker ([`single_way_attacker`] takes it). A posted reach flood
+    /// rooted at the bot drops an NPC that has no route to it (it only faces
+    /// the bot, as a skeleton behind a closed gate does, and cannot be the one
+    /// that hits it).
+    unlisted: bool,
+    /// With `attackers_only`: the NPCs with attack evidence. The one that
+    /// attacked last comes first, because it holds the single-way lock.
+    evidence: Option<&'a ThreatSet>,
     /// With `attackers_only`: the actor the server just refused, which the
     /// retarget never picks again.
     except: Option<ActorRef>,
@@ -606,6 +619,8 @@ fn pick_npc(
         pick,
         not_targeting_others,
         attackers_only,
+        unlisted,
+        evidence,
         except,
     } = filter;
     // Walk to the stand first: a target near the stand is not
@@ -620,7 +635,9 @@ fn pick_npc(
     // Melee uses the posted reach flood when it starts at the
     // network tile. A stale posted flood gives no pick this poll.
     // Only a missing flood keeps straight-line picks.
-    let reach = if executable_style == Style::Melee && !attackers_only {
+    let reach = if unlisted {
+        crate::reach_rules::flood::live(frame.reach, Some(frame.local.player.network))
+    } else if executable_style == Style::Melee && !attackers_only {
         match frame.reach {
             Some(view) => Some(crate::reach_rules::flood::live(
                 Some(view),
@@ -642,13 +659,13 @@ fn pick_npc(
     let mut seen = 0u64;
     let candidates = frame.npcs.iter().filter_map(|npc| {
         if corpse(npc)
-            || !npc.r#type.is_some_and(|id| {
+            || npc.r#type.is_some_and(|id| {
                 types
                     .iter()
                     .any(|wanted| usize::try_from(*wanted).ok() == Some(id))
-            })
+            }) == unlisted
             || !within_search_bounds(npc.network, request.search_bounds.as_deref())
-            || tile_distance(npc.network, origin) > u32::from(request.engage_radius)
+            || (!unlisted && tile_distance(npc.network, origin) > u32::from(request.engage_radius))
         {
             return None;
         }
@@ -672,9 +689,13 @@ fn pick_npc(
     for (npc, actor, route_steps) in candidates {
         seen = seen.saturating_add(1);
         let distance = if attackers_only {
-            // The NPC that is in combat with the bot comes first, then the
-            // nearest to the bot.
-            (u64::from(!npc.in_combat) << 32) | u64::from(tile_distance(npc.network, frame.here))
+            // The NPC that attacked last comes first: it holds the single-way
+            // lock, because every other NPC is refused while it attacks. Then
+            // the NPC in combat with the bot, then the nearest to the bot.
+            let age = evidence.map_or(0, |set| evidence_age(set, frame.tick, actor));
+            (u64::from(age) << 40)
+                | (u64::from(!npc.in_combat) << 32)
+                | u64::from(tile_distance(npc.network, frame.here))
         } else {
             let near = route_steps
                 .map_or_else(|| u64::from(tile_distance(npc.network, origin)), u64::from);
@@ -703,6 +724,15 @@ fn pick_npc(
     best.map(|(actor, _, _)| actor)
 }
 
+/// Ticks since `actor` last showed attack evidence in `threats`; `u16::MAX`
+/// when it shows none.
+pub fn evidence_age(threats: &ThreatSet, tick: u16, actor: ActorRef) -> u16 {
+    threats
+        .iter(tick)
+        .find(|threat| threat.actor == actor)
+        .map_or(u16::MAX, |threat| tick.wrapping_sub(threat.last_seen))
+}
+
 /// True when the NPC row's target is the local player.
 fn targets_player(npc: &NpcView, local_slot: usize) -> bool {
     npc.target
@@ -716,8 +746,9 @@ fn targets_player(npc: &NpcView, local_slot: usize) -> bool {
 /// attacked the player (`player_combat.rs2:115`, `npc_combat.rs2:367-370`),
 /// so after a refusal this is the target the content allows. The pick keeps
 /// the authored NPC filters (types, search bounds, engage radius) and takes
-/// the NPC in combat with the bot first, then the nearest. `None` when no
-/// such NPC is observed.
+/// the NPC that attacked last first (it holds the lock, listed or not), then
+/// the NPC in combat with the bot, then the nearest. `None` when no such NPC
+/// is observed.
 pub fn single_way_attacker(
     request: &CombatRequest,
     executable_style: Style,
@@ -736,6 +767,8 @@ pub fn single_way_attacker(
                 pick: &Pick::Nearest,
                 not_targeting_others: false,
                 attackers_only: true,
+                unlisted: false,
+                evidence: Some(threats),
                 except: refused,
             },
         ),
@@ -766,6 +799,46 @@ pub fn single_way_attacker(
             None
         }
     }
+}
+
+/// The NPC that holds the bot in single-way combat although the request does
+/// not list it: an attackable NPC whose target is the local player, other than
+/// `refused`. An NPC the request lists is never a blocker; it is a target, and
+/// [`single_way_attacker`] takes it. Only an authored NPC request has such a blocker (an attacker
+/// request fights every NPC that hits it). While this NPC hits the bot, the
+/// content refuses every attack on the listed target
+/// (`player_combat.rs2:115`) and the listed target cannot attack the bot
+/// either (`npc_combat.rs2:63`, `372-381`), so the fight can go on only by fighting
+/// this NPC or leaving. The NPC that attacked last (the newest attack
+/// evidence in `threats`) comes first,
+/// then the NPC in combat with the bot, then the nearest, like
+/// [`single_way_attacker`]. An NPC with no route to the bot in the posted
+/// reach flood is never taken: it faces the bot but cannot hit it.
+pub fn single_way_blocker(
+    request: &CombatRequest,
+    executable_style: Style,
+    frame: &Frame<'_>,
+    threats: &ThreatSet,
+    refused: Option<ActorRef>,
+) -> Option<ActorRef> {
+    let Target::Npc { types, .. } = &request.target else {
+        return None;
+    };
+    pick_npc(
+        request,
+        executable_style,
+        frame,
+        0,
+        NpcPick {
+            types,
+            pick: &Pick::Nearest,
+            not_targeting_others: false,
+            attackers_only: true,
+            unlisted: true,
+            evidence: Some(threats),
+            except: refused,
+        },
+    )
 }
 #[inline]
 fn actor_in_search_bounds(

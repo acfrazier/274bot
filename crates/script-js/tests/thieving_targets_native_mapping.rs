@@ -570,6 +570,7 @@ fn npc_row<'a>(id: i32, name: &'a str, actions: &'a [String]) -> SceneEntityInpu
         max_health: 1,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions,
         reachable: true,
         reachable_adj: true,

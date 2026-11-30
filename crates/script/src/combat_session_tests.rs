@@ -364,6 +364,7 @@ fn with_tick<R>(
             eligible_ticks: tick,
             wall_now: Instant::now(),
             ledger,
+            run_policy: &mut None,
             pending_note_progress: None,
             budget: &mut budget,
             eligible: !world.held,

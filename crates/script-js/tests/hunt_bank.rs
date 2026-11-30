@@ -689,6 +689,7 @@ export async function tick(api) {
         max_health: -1,
         in_combat: false,
         animating: false,
+        animation: -1,
         actions: &actions,
         reachable: true,
         reachable_adj: true,
