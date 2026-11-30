@@ -217,7 +217,7 @@ fn compat_v1_bank__bank_backpackready__contract() {
 
     // The same expectation matches slot, id and count.
     let mut request = with_log(BankSeatArgs::new(BankSeatOperation::BackpackReady));
-    request.expected_pack = Some(expected.clone());
+    request.expected_pack = Some(expected);
     let mut matching = row(request.clone());
     assert!(matches!(
         poll_row(&mut matching, &ready, &mut ledger, 3),
@@ -226,7 +226,7 @@ fn compat_v1_bank__bank_backpackready__contract() {
 
     // An open bank modal whose side pack has not been transmitted for this
     // session stays pending; the matching transmission then completes true.
-    let stale = open(before.clone(), Vec::new(), posted.clone(), false);
+    let stale = open(before.clone(), Vec::new(), posted, false);
     let mut waiting = row(request.clone());
     assert!(poll_row(&mut waiting, &stale, &mut ledger, 3).is_pending());
     assert!(poll_row(&mut waiting, &stale, &mut ledger, 4).is_pending());

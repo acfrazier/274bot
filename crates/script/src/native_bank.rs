@@ -5677,7 +5677,7 @@ mod tests {
             ],
             28,
         );
-        snapshot.seed_bank_observation(10, 1, Some(Vec::new()), side.clone());
+        snapshot.seed_bank_observation(10, 1, Some(Vec::new()), side);
         let mut ledger = None;
         let request = bank_request(
             BankAction::Deposit {

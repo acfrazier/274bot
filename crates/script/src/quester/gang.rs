@@ -184,10 +184,12 @@ impl GangRead {
                 Err(error) => return Poll::Ready(Err(error)),
             }
         }
-        match tick
-            .actions
-            .poll(self.handle.as_ref().unwrap(), &mut tick.cx)
-        {
+        match tick.actions.poll(
+            self.handle
+                .as_ref()
+                .expect("gang read begins its journal handle before polling"),
+            &mut tick.cx,
+        ) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Err(error)) => {
                 self.cancel();

@@ -1687,8 +1687,11 @@ pub(crate) fn compile_talk(
     }
     let tile = anchor_tile(arg.anchor.as_ref())?;
     let target = if let Some(npc) = arg.npc {
-        let id = resolve_npc(cx, &npc)?;
-        let row = cx.selected.npc_by_config(&npc).unwrap();
+        let row = cx
+            .selected
+            .npc_by_config(&npc)
+            .ok_or_else(|| CompileError::code("unresolved-npc").with_detail(npc.as_str()))?;
+        let id = row.id;
         // 377 multinpc roots have no static name; some, such as Reldo,
         // still declare operations. Require Talk-to when operations are
         // declared, and always observe the current form in nearest_talk.
@@ -2088,8 +2091,11 @@ pub(crate) fn compile_interact(
             obj: Arc::from(item.name.as_deref().unwrap_or(&held)),
         }
     } else if let Some(loc) = arg.target.loc {
-        let id = Some(resolve_loc(cx, &loc)?);
-        let row = cx.selected.loc_by_config(&loc).unwrap();
+        let row = cx
+            .selected
+            .loc_by_config(&loc)
+            .ok_or_else(|| CompileError::code("unresolved-loc").with_detail(loc.as_str()))?;
+        let id = Some(row.id);
         offered(&row.ops, &arg.op)?;
         // A slot with an `[aploc…]` script is served from the engine's approach
         // range (`Player.ts:1185-1186`): the click needs no stand (always without an
@@ -2100,14 +2106,16 @@ pub(crate) fn compile_interact(
             name: Some(Arc::from(loc)),
         }
     } else if let Some(npc) = arg.target.npc {
-        let id = resolve_npc(cx, &npc)?;
-        let row = cx.selected.npc_by_config(&npc).unwrap();
-        offered(&row.ops, &arg.op)?;
-        approach = row.approach_op(&arg.op);
-        let display = cx
+        let row = cx
             .selected
             .npc_by_config(&npc)
-            .and_then(|row| row.display.as_deref())
+            .ok_or_else(|| CompileError::code("unresolved-npc").with_detail(npc.as_str()))?;
+        let id = row.id;
+        offered(&row.ops, &arg.op)?;
+        approach = row.approach_op(&arg.op);
+        let display = row
+            .display
+            .as_deref()
             .ok_or_else(|| CompileError::code("unresolved-npc").with_detail(npc.as_str()))?;
         reach::ReachKind::Npc {
             id,
@@ -2622,11 +2630,11 @@ impl InteractRun {
                     if self.until.is_none() {
                         return Poll::Ready(Ok(outcome));
                     }
-                    let elapsed = cx
-                        .tick
-                        .cx
-                        .active_now()
-                        .saturating_sub(self.dialogue_started.take().unwrap());
+                    let elapsed = cx.tick.cx.active_now().saturating_sub(
+                        self.dialogue_started
+                            .take()
+                            .expect("active dialogue records its start time when begun"),
+                    );
                     self.round_deadline = self
                         .round_deadline
                         .map(|deadline| deadline.saturating_add(elapsed));
@@ -2719,7 +2727,9 @@ impl InteractRun {
         ) && (!matches!(self.kind, reach::ReachKind::Ground { .. })
             || cx.tick.cx.snapshot().inventory().is_some());
         if self.round_accepted {
-            let (id, _) = self.until.unwrap();
+            let (id, _) = self
+                .until
+                .expect("accepted round without an until condition returns above");
             let Some(count) = inventory_count(&cx.tick.cx, id) else {
                 return Poll::Pending;
             };
@@ -3946,11 +3956,11 @@ impl UseOnRun {
                 Poll::Pending => return Some(Poll::Pending),
                 Poll::Ready(Err(error)) => return Some(Poll::Ready(Err(error))),
                 Poll::Ready(Ok(_)) => {
-                    let elapsed = cx
-                        .tick
-                        .cx
-                        .active_now()
-                        .saturating_sub(self.dialogue_started.take().unwrap());
+                    let elapsed = cx.tick.cx.active_now().saturating_sub(
+                        self.dialogue_started
+                            .take()
+                            .expect("active dialogue records its start time when begun"),
+                    );
                     self.round_deadline = self
                         .round_deadline
                         .map(|deadline| deadline.saturating_add(elapsed));
@@ -5194,8 +5204,12 @@ impl AcquireRun {
                 }
             }
         }
-        let child_poll = self.current.as_mut().unwrap().poll(cx);
-        while let Some(event) = self.current.as_mut().and_then(|run| run.take_trace_event()) {
+        let current = self
+            .current
+            .as_mut()
+            .expect("acquire selects and begins a child before polling");
+        let child_poll = current.poll(cx);
+        while let Some(event) = current.take_trace_event() {
             self.trace_events.push_back(event);
         }
         match child_poll {
@@ -5205,8 +5219,7 @@ impl AcquireRun {
                 Poll::Ready(Err(error))
             }
             Poll::Ready(Ok(outcome)) => {
-                self.prayer_cleanup_owned
-                    .merge(self.current.as_ref().unwrap().prayer_cleanup());
+                self.prayer_cleanup_owned.merge(current.prayer_cleanup());
                 self.current = None;
                 self.child_outcome = Some(outcome);
                 self.settling = true;

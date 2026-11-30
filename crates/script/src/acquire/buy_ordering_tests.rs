@@ -1509,7 +1509,7 @@ fn a_late_page_after_an_open_retry_reconciles_before_buying_more() {
     assert!(poll_machine(&full_pack, &handle, &mut ledger, deadline + 4).is_pending());
     close_with_api(&mut client, &mut ledger, &mut log, deadline + 4);
     client.apply_if_close();
-    let final_close = snapshot(&client, vec![item(4, "Pot", 15)], npcs.clone());
+    let final_close = snapshot(&client, vec![item(4, "Pot", 15)], npcs);
     let Poll::Ready(Ok(receipt)) = poll_machine(&final_close, &handle, &mut ledger, deadline + 5)
     else {
         panic!("the final close barrier should produce a receipt");
@@ -1569,7 +1569,7 @@ fn foreign_close_case(remaining: Option<RemainingModal>) {
             "a remaining local modal must close before Trade"
         );
 
-        let no_modal = snapshot(&client, Vec::new(), npcs.clone());
+        let no_modal = snapshot(&client, Vec::new(), npcs);
         assert_eq!(no_modal.modals().main, -1);
         assert_eq!(no_modal.modals().side, -1);
         assert_eq!(no_modal.modals().chat, -1);
@@ -1660,7 +1660,7 @@ fn close_and_open_in_one_observation_cannot_bypass_a_new_trade_page() {
     assert_eq!(log.trades, [7]);
     assert_eq!(log.buttons, [1]);
 
-    let absent_page = snapshot(&client, Vec::new(), npcs.clone());
+    let absent_page = snapshot(&client, Vec::new(), npcs);
     assert!(poll_machine(&absent_page, &handle, &mut ledger, 5).is_pending());
     drain_trade(&mut ledger, &mut log, 5, 7);
     assert_eq!(log.trades, [7, 7]);
@@ -1704,7 +1704,7 @@ fn partial_refusal_case(refusal_first: bool) {
         assert_no_queued_action(&ledger);
 
         client.apply_if_close();
-        let mut closed = snapshot(&client, Vec::new(), npcs.clone());
+        let mut closed = snapshot(&client, Vec::new(), npcs);
         closed.seed_chat_lines(vec![coins_refusal()]);
         assert!(poll_machine(&closed, &handle, &mut ledger, 5).is_pending());
         drain_trade(&mut ledger, &mut log, 5, 7);
@@ -1714,7 +1714,7 @@ fn partial_refusal_case(refusal_first: bool) {
         assert_no_queued_action(&ledger);
 
         client.apply_if_close();
-        let mut closed = snapshot(&client, vec![item(4, "Pot", 3)], npcs.clone());
+        let mut closed = snapshot(&client, vec![item(4, "Pot", 3)], npcs);
         closed.seed_chat_lines(vec![coins_refusal()]);
         assert!(poll_machine(&closed, &handle, &mut ledger, 5).is_pending());
         drain_trade(&mut ledger, &mut log, 5, 7);
@@ -1776,7 +1776,7 @@ fn full_pack_evidence_before_split_roundtrip_page_is_counted_once() {
 
     // Observe IF_CLOSE first. The recovery Trade follows while no page is open.
     client.apply_if_close();
-    let closed = snapshot(&client, Vec::new(), npcs.clone());
+    let closed = snapshot(&client, Vec::new(), npcs);
     assert!(poll_machine(&closed, &handle, &mut ledger, 4).is_pending());
     drain_trade(&mut ledger, &mut log, 4, 7);
 
@@ -1872,7 +1872,7 @@ fn two_unanswered_dispatches_need_fresh_pages_and_the_last_close_barrier() {
     );
 
     client.apply_if_close();
-    let closed = snapshot(&client, Vec::new(), npcs.clone());
+    let closed = snapshot(&client, Vec::new(), npcs);
     assert!(poll_machine(&closed, &handle, &mut ledger, 8).is_pending());
     drain_trade(&mut ledger, &mut log, 8, 7);
 

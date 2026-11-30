@@ -1029,18 +1029,9 @@ mod tests {
         w.on_wait_settled(t + Duration::from_secs(5));
         w.on_wait_enqueued(t + Duration::from_secs(5));
         assert!(w.wait_active());
-        stamp_packets(
-            &mut w,
-            t,
-            t + Duration::from_secs(5) + SCHEDULER_WARN - Duration::from_secs(1),
-        );
-        assert_eq!(
-            w.observe(
-                t + Duration::from_secs(5) + SCHEDULER_WARN - Duration::from_secs(1),
-                true
-            ),
-            WatchdogAction::None
-        );
+        let before_warning = t + Duration::from_secs(4) + SCHEDULER_WARN;
+        stamp_packets(&mut w, t, before_warning);
+        assert_eq!(w.observe(before_warning, true), WatchdogAction::None);
     }
 
     #[test]

@@ -680,7 +680,6 @@ fn input_problem(input: &RiskInput, tables: &CombatTables) -> Option<UnknownWhy>
 /// [`assess`] (the 1 % `timeline_bound` with the `guarded_bound` supply
 /// planner), so this replay's failure rule (HP at or below the route floor
 /// `estimated_floor`) is not a production gate.
-#[allow(clippy::too_many_arguments)]
 pub fn replay(
     path: RoutePath<'_>,
     plan: &RoutePlan,
@@ -704,7 +703,10 @@ pub fn replay(
 }
 
 /// Replays the public, complete route plan and never skips crossing physics.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "The replay borrows its independent route, combat inputs, observer and checkpoint."
+)]
 async fn replay_cooperative<F, U>(
     path: RoutePath<'_>,
     plan: &RoutePlan,

@@ -1240,7 +1240,7 @@ impl<'a> RegistryPreparation<'a> {
                     .and_then(|document| {
                         if document.id.0.as_ref() != pending.id {
                             Err(CompileError::code("path-id-mismatch")
-                                .with_path(document.id.clone())
+                                .with_path(document.id)
                                 .with_detail(format!(
                                     "Filename id {:?} differs from document id",
                                     pending.id

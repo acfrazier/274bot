@@ -2873,7 +2873,7 @@ impl SlotScript {
     /// pages, then deliver while the local page arrays are still alive.
     fn with_native_page<T>(
         sources: SlotPageSources<'_>,
-        native: crate::native::snapshot_source::NativeFactsInput<'_>,
+        native: &crate::native::snapshot_source::NativeFactsInput<'_>,
         deliver: impl FnOnce(crate::native::snapshot_source::NativeFactsInput<'_>) -> T,
     ) -> T {
         let SlotPageSources {
@@ -2886,7 +2886,7 @@ impl SlotScript {
         } = sources;
         // Reborrow the copied facts at this call's scope, which also owns
         // the seat detail and result arrays appended below.
-        let mut native = crate::native::snapshot_source::NativeFactsInput { ..native };
+        let mut native = crate::native::snapshot_source::NativeFactsInput { ..*native };
         native.api_gather = api.and_then(|seat| seat.page.as_deref());
         native.api_gather_outcome = api.and_then(|seat| seat.terminal.as_ref());
         native.api_combat = api.and_then(|seat| seat.combat_page.as_deref());
@@ -2929,7 +2929,7 @@ impl SlotScript {
         wake: SurfaceWake,
         ctx: &mut ScriptCtx<'_>,
         input: &crate::native::snapshot_source::SnapshotInput<'_>,
-        native: crate::native::snapshot_source::NativeFactsInput<'_>,
+        native: &crate::native::snapshot_source::NativeFactsInput<'_>,
     ) -> LentOutcome {
         self.sync_runtime_state();
         let Some(surface) = self.surface.as_mut() else {
@@ -2975,7 +2975,7 @@ impl SlotScript {
             compiled: self.compiled.as_deref(),
             seat_compiled_owner: self.seat_compiled_owner,
         };
-        Self::with_native_page(sources, native, |native| {
+        Self::with_native_page(sources, &native, |native| {
             surface.post_snapshot_delta(input, native, force_banks)
         })
     }
@@ -2999,7 +2999,7 @@ impl SlotScript {
             compiled: self.compiled.as_deref(),
             seat_compiled_owner: self.seat_compiled_owner,
         };
-        Self::with_native_page(sources, native, |native| {
+        Self::with_native_page(sources, &native, |native| {
             surface.post_snapshot_wake(input, native, force_banks, preserve_inv)
         })
     }
@@ -5090,7 +5090,7 @@ impl SlotScript {
         input: &crate::native::snapshot_source::SnapshotInput<'_>,
         native: crate::native::snapshot_source::NativeFactsInput<'_>,
     ) -> LentOutcome {
-        self.on_snapshot_change_with_input(ctx, Some((input, native)))
+        self.on_snapshot_change_with_input(ctx, Some((input, &native)))
     }
 
     fn on_snapshot_change_with_input(
@@ -5098,7 +5098,7 @@ impl SlotScript {
         ctx: &mut ScriptCtx<'_>,
         lent: Option<(
             &crate::native::snapshot_source::SnapshotInput<'_>,
-            crate::native::snapshot_source::NativeFactsInput<'_>,
+            &crate::native::snapshot_source::NativeFactsInput<'_>,
         )>,
     ) -> LentOutcome {
         self.observe_lifecycle();
@@ -5212,7 +5212,7 @@ impl SlotScript {
         {
             return LentOutcome::Refused;
         }
-        self.dispatch_lent(SurfaceWake::SeatPage { release_floor }, ctx, input, native)
+        self.dispatch_lent(SurfaceWake::SeatPage { release_floor }, ctx, input, &native)
     }
 
     /// The seat's answer-page change counter, for the capture before a post.
@@ -5277,7 +5277,7 @@ impl SlotScript {
         native: crate::native::snapshot_source::NativeFactsInput<'_>,
     ) -> LentOutcome {
         let held = held || ctx.compiled.hold;
-        self.on_game_tick_with_input(ctx, held, Some((input, native)))
+        self.on_game_tick_with_input(ctx, held, Some((input, &native)))
     }
 
     fn on_game_tick_with_input(
@@ -5286,7 +5286,7 @@ impl SlotScript {
         held: bool,
         lent: Option<(
             &crate::native::snapshot_source::SnapshotInput<'_>,
-            crate::native::snapshot_source::NativeFactsInput<'_>,
+            &crate::native::snapshot_source::NativeFactsInput<'_>,
         )>,
     ) -> LentOutcome {
         self.observe_lifecycle();

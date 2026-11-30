@@ -3162,9 +3162,12 @@ impl Script for Gatherer {
         }
         let recovering = matches!(self.retained.recovery, RecoveryState::Pending { .. });
         let survival_wanted = !recovering && self.poll_survival(tick);
-        if self.failure.is_some() && !survival_wanted && self.survival.parked().is_none() {
-            self.publish(tick);
-            return Ok(ScriptFlow::Blocked(self.failure.clone().unwrap()));
+        if let Some(failure) = &self.failure {
+            if !survival_wanted && self.survival.parked().is_none() {
+                let failure = failure.clone();
+                self.publish(tick);
+                return Ok(ScriptFlow::Blocked(failure));
+            }
         }
         let recoveries = self.retained.recoveries;
         self.observe_progress(tick);

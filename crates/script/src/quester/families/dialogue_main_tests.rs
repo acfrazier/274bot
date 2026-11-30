@@ -3504,7 +3504,7 @@ fn dialogue_stationary_cook_refusal_retries_once_at_fixed_ticks() {
         z: 5,
         level: 0,
     }));
-    let mut cook_ahead = cook.clone();
+    let mut cook_ahead = cook;
     cook_ahead.distance = 4;
     cook_ahead.network = api::WorldTile {
         x: player_tile.x + 4,

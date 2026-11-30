@@ -205,7 +205,10 @@ pub struct ZoneInterval {
     flags: u8,
 }
 impl ZoneInterval {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Explicit compact fields preserve the complete engaged-zone geometry."
+    )]
     pub fn new(
         zone: BoundZoneKey,
         ident: i32,

@@ -19,7 +19,8 @@ impl Folder {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&path).unwrap();
+        std::fs::create_dir_all(&path)
+            .expect("paired registry fixture directory should be created");
         Self(path)
     }
     fn source(&self) -> FolderSource {
@@ -31,9 +32,10 @@ impl Folder {
     fn write(&self, document: &serde_json::Value) {
         std::fs::write(
             self.0.join(format!("{PATH_ID}.json")),
-            serde_json::to_vec(document).unwrap(),
+            serde_json::to_vec(document)
+                .expect("paired registry fixture document should serialize"),
         )
-        .unwrap();
+        .expect("paired registry fixture document should be written");
     }
 }
 impl Drop for Folder {
@@ -44,7 +46,8 @@ impl Drop for Folder {
 
 fn paired_document() -> serde_json::Value {
     let mut document: serde_json::Value =
-        serde_json::from_str(include_str!("../paths/289/cook.json")).unwrap();
+        serde_json::from_str(include_str!("../paths/289/cook.json"))
+            .expect("bundled Cook Path fixture should decode");
     document["id"] = serde_json::json!(PATH_ID);
     document["partner"] = serde_json::json!({
         "protocol": "arrav",
@@ -65,13 +68,15 @@ fn with_data(
     test: impl FnOnce(Arc<SelectedGameData>, QuestCatalog, &mut FamilyPreparation) + Send + 'static,
 ) {
     FamilyPreparation::run(move |worker| {
-        let selected = api::game_data::for_revision(ClientRevision::R289).unwrap();
-        let quests = QuestCatalog::from_identity(selected.quest_identity()).unwrap();
+        let selected = api::game_data::for_revision(ClientRevision::R289)
+            .expect("R289 paired registry fixture game data should be available");
+        let quests = QuestCatalog::from_identity(selected.quest_identity())
+            .expect("paired registry fixture catalog should match selected identity");
         test(selected, quests, worker);
     })
-    .unwrap()
+    .expect("paired registry fixture worker should start")
     .join()
-    .unwrap();
+    .expect("paired registry fixture worker should join");
 }
 
 #[test]

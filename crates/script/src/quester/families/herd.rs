@@ -631,7 +631,9 @@ impl NativeMachine for Push {
             self.push_tile,
             PushOccupants { snapshot: cx.snapshot(), tile: self.push_tile },
         );
-        if self.dispatch_tick.is_none() {
+        let dispatch_tick = if let Some(dispatch_tick) = self.dispatch_tick {
+            dispatch_tick
+        } else {
             let Some(receipt) = cx.interaction_receipt(self.request) else {
                 return Poll::Pending;
             };
@@ -640,8 +642,10 @@ impl NativeMachine for Push {
                     "herd operation dispatch rejected".into(),
                 )));
             }
-            self.dispatch_tick = Some(receipt.evidence.tick);
-        }
+            let dispatch_tick = receipt.evidence.tick;
+            self.dispatch_tick = Some(dispatch_tick);
+            dispatch_tick
+        };
         // The engine ended this interaction: the target was out of reach and
         // the player could not step (Player.ts:1290-1296). No script will run.
         if reach::saw_cant_reach(cx, self.chat_since) {
@@ -659,7 +663,7 @@ impl NativeMachine for Push {
                 refused: true,
             }));
         }
-        if now > self.dispatch_tick.unwrap() {
+        if now > dispatch_tick {
             // Exact goalward motion, not persistent overhead text, proves a push.
             self.push_motion_seen |= tile == self.push_tile;
             let timer_return = !self.push_motion_seen
@@ -700,7 +704,7 @@ impl NativeMachine for Push {
             api::hostlog::Level::Debug,
             "herd-prod-complete tick={now} request={} dispatch_latency_ticks={} from={:?} to={:?}",
             self.request,
-            self.dispatch_tick.unwrap().saturating_sub(self.submitted),
+            dispatch_tick.saturating_sub(self.submitted),
             self.from,
             tile,
         );

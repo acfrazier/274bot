@@ -121,11 +121,12 @@ impl StepRun for TimedGroundRun {
                     .begin::<Reach>(self.args.clone(), &mut cx.tick.cx),
             ))?);
         }
-        match cx
-            .tick
-            .actions
-            .poll(self.reach.as_ref().unwrap(), &mut cx.tick.cx)
-        {
+        match cx.tick.actions.poll(
+            self.reach
+                .as_ref()
+                .expect("timed pickup begins its reach handle before polling"),
+            &mut cx.tick.cx,
+        ) {
             Poll::Pending | Poll::Ready(Ok(true)) => Poll::Pending,
             Poll::Ready(Ok(false)) => {
                 self.reach = None;

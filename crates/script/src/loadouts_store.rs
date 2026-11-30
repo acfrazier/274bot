@@ -288,7 +288,7 @@ impl LoadoutsStore {
 
     fn adopt(&mut self, baseline: LoadoutsBaseline) {
         self.origins = origins_of(&baseline.rows);
-        self.base = baseline.rows.clone();
+        self.base.clone_from(&baseline.rows);
         self.loadouts = baseline.rows;
         self.version = baseline.version;
         self.dirty = false;

@@ -1066,10 +1066,6 @@ enum Phase {
     FinishDialogue,
 }
 
-#[allow(
-    clippy::large_enum_variant,
-    reason = "Keep native machines inline instead of allocating on every combat/loot transition."
-)]
 enum Action {
     Combat(ActionHandle<Combat>),
     Walk(ActionHandle<Walk>),

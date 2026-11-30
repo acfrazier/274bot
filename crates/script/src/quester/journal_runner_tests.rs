@@ -3359,7 +3359,7 @@ fn custom_progress_requires_fresh_correlated_declared_owned_evidence() {
             !script.valid_progress(tick, &bad, after),
             "completion must name the terminal stage"
         );
-        bad = progress.clone();
+        bad = progress;
         bad.flags = Arc::from([api::quest_progress::ProgressFlag {
             flag: FactKey::new("undeclared"),
             truth: Truth::True,
