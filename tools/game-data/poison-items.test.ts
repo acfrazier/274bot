@@ -42,6 +42,33 @@ if ($severity > %npc_poison) {
     %npc_poison = $severity;
 }
 `;
+const applyAndWrapper = `[ai_timer,_] ~npc_poison_timer;
+
+[proc,npc_poison_timer]
+%npc_poison = sub(%npc_poison, 1);
+if (%npc_poison > 0) {
+    npc_damage(^hitmark_poison, divide(add(%npc_poison, 4), 5));
+} else {
+    ~npc_poison_clear;
+    return;
+}
+
+[proc,npc_poison_clear]
+%npc_poison = 0;
+npc_settimer(0);
+
+[proc,npc_poison_start](int $severity)
+if (~npc_is_attackable() = false) {
+    return;
+}
+~npc_poison_apply($severity);
+
+[proc,npc_poison_apply](int $severity)
+if ($severity > %npc_poison) {
+    npc_settimer(30);
+    %npc_poison = $severity;
+}
+`;
 
 const melee = `[label,player_melee_attack]
 def_obj $weapon = inv_getobj(worn, ^wearpos_rhand);
@@ -142,6 +169,62 @@ for (const body of [
         const facts = extractPoisonItems(root, objects);
         assert.deepEqual(facts.obj_ids, [1, 3], 'known item facts remain available');
         assert.equal(facts.item_exclusive, body === null, 'every poison writer must prove an item source');
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+}
+// Revision 377 separates the item-facing wrapper from the procedure that stores the severity.
+const applyItemSites = { ...base, 'scripts/skill_combat/scripts/npc/npc_poison.rs2': applyAndWrapper };
+{
+    const root = fixture(applyItemSites);
+    try {
+        const facts = extractPoisonItems(root, objects);
+        assert.deepEqual(facts.obj_ids, [1, 3], 'item callers of the forwarding wrapper still identify poisoned objs');
+        assert.equal(facts.item_exclusive, true, 'a forwarding wrapper does not weaken item-only proof');
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+}
+
+// Smoke uses the core apply procedure directly; its database severity is not an item source.
+{
+    const root = fixture({
+        ...applyItemSites,
+        'scripts/skill_combat/scripts/ancient_magic.rs2': `[ai_queue9,_]
+switch_int(db_getfield($spell_data, magic_spell_table:ancient_effect, 0)) {
+    case 1 :
+        if (npc_type ! mudskipper_ogre) ~npc_poison_apply(db_getfield($spell_data, magic_spell_table:poison_severity, 0));
+    case 2 :
+        npc_statsub(attack, 1, 0);
+}
+`,
+    });
+    try {
+        const facts = extractPoisonItems(root, objects);
+        assert.deepEqual(facts.obj_ids, [1, 3], 'mixed item and spell sources retain their item-derived obj ids');
+        assert.equal(facts.item_exclusive, false, 'a database-backed spell source prevents item-exclusive proof');
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+}
+
+// A forwarded severity, such as reapplying an NPC's stored poison, has no item-only source proof.
+for (const reassignment of ['', '$severity = 100;']) {
+    const root = fixture({
+        ...applyItemSites,
+        'scripts/poison-reapply.rs2': `[proc,npc_reapply_poison](int $severity)
+${reassignment}
+~npc_poison_start($severity);
+`,
+    });
+    try {
+        if (reassignment) {
+            assert.throws(() => extractPoisonItems(root, objects), /must be defined once and never reassigned/);
+        } else {
+            const facts = extractPoisonItems(root, objects);
+            assert.deepEqual(facts.obj_ids, [1, 3], 'forwarded severity does not discard the known item sources');
+            assert.equal(facts.item_exclusive, false, 'an unproved parameter source cannot certify item exclusivity');
+        }
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }

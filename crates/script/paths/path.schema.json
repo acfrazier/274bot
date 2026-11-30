@@ -564,14 +564,89 @@
           "default": null
         },
         "dialogue": {
-          "$ref": "#/$defs/DialogueOptionsDocument",
-          "description": "Preferred option-text fragments for crossing dialogue. Only `prefer` applies to a walk; unsupported dialogue options are rejected.",
-          "default": null
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DialogueOptionsDocument"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Choice among the answers of a crossing dialogue on the route.\nOnly `prefer` applies to a walk."
         }
       },
       "required": [
         "tile"
       ]
+    },
+    "DialogueOptionsDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prefer": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Answer text fragments, checked in this order.",
+          "default": []
+        },
+        "choose": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "description": "A fixed, one-based answer index."
+        },
+        "line_rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LineRuleDocument"
+          },
+          "description": "Page text rules, checked before the general answer preferences."
+        },
+        "strict": {
+          "type": "boolean",
+          "description": "Refuse missing or ambiguous answer text instead of choosing a fallback.",
+          "default": false
+        },
+        "answer_once": {
+          "type": "boolean",
+          "description": "Skip a `prefer` entry that already answered a page in this\nconversation, so a repeated menu can be answered once and left.\n`line_rules` and `choose` are unaffected. With this option on,\n`prefer` holds at most 32 entries; a longer list fails compilation.",
+          "default": false
+        },
+        "gap_ticks": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "Quiet ticks after the chat closes before the conversation counts as\nover (default 1). Author it only where the NPC's script closes the chat\nand delays before its next page, citing the content lines: the client\nsees the same close at a script's end."
+        }
+      },
+      "description": "Answer selection rules shared by talk and operation-started dialogues."
+    },
+    "LineRuleDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "when_line": {
+          "type": "string",
+          "description": "Text fragment that identifies the current dialogue page."
+        },
+        "choose": {
+          "type": "string",
+          "description": "Text fragment that identifies the required answer."
+        }
+      },
+      "required": [
+        "when_line",
+        "choose"
+      ],
+      "description": "Select an answer when the current dialogue page contains a text fragment."
     },
     "PredicateDocument": {
       "oneOf": [
@@ -2111,25 +2186,6 @@
         "tile"
       ]
     },
-    "LineRuleDocument": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "when_line": {
-          "type": "string",
-          "description": "Text fragment that identifies the current dialogue page."
-        },
-        "choose": {
-          "type": "string",
-          "description": "Text fragment that identifies the required answer."
-        }
-      },
-      "required": [
-        "when_line",
-        "choose"
-      ],
-      "description": "Select an answer when the current dialogue page contains a text fragment."
-    },
     "ExpectedCombatArgs": {
       "type": "object",
       "additionalProperties": false,
@@ -2419,56 +2475,6 @@
         }
       ],
       "description": "Unconfigured continuation policy for an operation-started dialogue."
-    },
-    "DialogueOptionsDocument": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "prefer": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Answer text fragments, checked in this order.",
-          "default": []
-        },
-        "choose": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "default": null,
-          "description": "A fixed, one-based answer index."
-        },
-        "line_rules": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/LineRuleDocument"
-          },
-          "description": "Page text rules, checked before the general answer preferences."
-        },
-        "strict": {
-          "type": "boolean",
-          "description": "Refuse missing or ambiguous answer text instead of choosing a fallback.",
-          "default": false
-        },
-        "answer_once": {
-          "type": "boolean",
-          "description": "Skip a `prefer` entry that already answered a page in this\nconversation, so a repeated menu can be answered once and left.\n`line_rules` and `choose` are unaffected. With this option on,\n`prefer` holds at most 32 entries; a longer list fails compilation.",
-          "default": false
-        },
-        "gap_ticks": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "default": null,
-          "minimum": 0,
-          "maximum": 65535,
-          "description": "Quiet ticks after the chat closes before the conversation counts as\nover (default 1). Author it only where the NPC's script closes the chat\nand delays before its next page, citing the content lines: the client\nsees the same close at a script's end."
-        }
-      },
-      "description": "Answer selection rules shared by talk and operation-started dialogues."
     },
     "UseOnUntil": {
       "type": "object",

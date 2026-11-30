@@ -498,3 +498,215 @@ fn shipyard_interface_close_proof_is_lost_after_a_command_or_yield() {
         assert!(content_crossing(&graph, &direct, 2438, 3438, false));
     }
 }
+// area_gnome/scripts/gnome_gate.rs2:2-60 and quest_grandtree/scripts/femi.rs2:75-113
+// are pinned verbatim in obstacle_handlers.rs2; the gate loc is placed as in
+// m38_52.jm2:4801 (loc 190, shape 10, angle 2 at (2459,3383), 5 wide, 2 long).
+fn gnome_gate_graph() -> TransportGraph {
+    gnome_gate_graph_with(
+        include_str!("obstacle_handlers.rs2"),
+        include_str!("engine_obstacle_procs.rs2"),
+    )
+}
+
+fn gnome_gate_graph_with(handlers: &str, appearance: &str) -> TransportGraph {
+    let fx = Fixture::new();
+    write_stage_engine(&fx);
+    fx.write(
+        "scripts/agility.rs2",
+        include_str!("engine_forced_procs.rs2"),
+    );
+    fx.write("scripts/appearance.rs2", appearance);
+    fx.write("scripts/gate.rs2", handlers);
+    fx.write(
+        "pack/loc.pack",
+        "190=gnome_areagate\n191=gnome_areagate_open_left\n192=gnome_areagate_open_right\n83=inviswall\n1967=treedoorl\n1968=treedoorr\n1969=treedoorl_open\n1970=treedoorr_open\n",
+    );
+    fx.write("pack/varp.pack", "149=femi_help\n150=grandtree\n");
+    fx.write(
+        "scripts/gate.constant",
+        "^grandtree_released_prison = 80\n^grandtree_obtained_lumber_order = 90\n",
+    );
+    fx.write(
+        "scripts/gate.varp",
+        "[grandtree]\nscope=perm\n[femi_help]\nscope=perm\n",
+    );
+    fx.write(
+        "scripts/gate.loc",
+        "[gnome_areagate]\nop1=Open\n[gnome_areagate_open_left]\n[gnome_areagate_open_right]\n[treedoorl]\nop1=Open\n[treedoorr]\nop1=Open\n[treedoorl_open]\n[treedoorr_open]\n",
+    );
+    let mut map = String::from("==== MAP ====\n");
+    for x in 0..64 {
+        for z in 0..64 {
+            map.push_str(&format!("0 {x} {z}: h1 u50\n"));
+        }
+    }
+    fx.write(
+        "maps/m38_52.jm2",
+        &(map.clone() + "==== LOC ====\n0 27 55: 190 10 2\n"),
+    );
+    // m38_54.jm2: the Grand Tree doors (2464,3492) and (2466,3492, angle 2).
+    fx.write(
+        "maps/m38_54.jm2",
+        &(map + "==== LOC ====\n0 32 36: 1967 10\n0 34 36: 1968 10 2\n"),
+    );
+    let defs = loc_defs(&[
+        (190, 5, 2),
+        (191, 2, 2),
+        (192, 2, 2),
+        (83, 1, 1),
+        (1967, 2, 1),
+        (1968, 2, 1),
+        (1969, 2, 1),
+        (1970, 2, 1),
+    ]);
+    let collision = bake_collision(&fx, &defs, &HashSet::new());
+    let selected = api::game_data::for_revision(client::io::ClientRevision::R289).unwrap();
+    let facts = selected.quest_identity().expect("selected quest facts");
+    let quests = QuestSource { facts };
+    derive_transports_with_audit(
+        fx.path(),
+        &defs,
+        &collision,
+        None,
+        Some(&quests),
+        None,
+        None,
+    )
+    .0
+}
+
+fn gnome_crossing(
+    graph: &TransportGraph,
+    state: &WorldState,
+    from: WorldTile,
+    to: WorldTile,
+) -> bool {
+    graph.edges.iter().any(|edge| {
+        edge.loc_id == 190 && edge.takeoff == Some(from) && edge.to == to && state.allows(edge)
+    })
+}
+
+#[test]
+fn gnome_gate_keeps_its_stage_guards_and_skips_only_the_dialogue_guard() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let graph = gnome_gate_graph();
+    let outside = tile(2461, 3382);
+    let inside = tile(2461, 3385);
+    let gate_edges: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.loc_id == 190)
+        .collect();
+    assert!(!gate_edges.is_empty());
+    assert!(gate_edges.iter().all(|edge| edge.quest_req.is_empty()
+        && edge.varp_req.is_empty()
+        && edge.item_req.is_empty()
+        && edge.skill_req.is_empty()
+        && edge.kind == TransportKind::Ladder));
+    assert!(gate_edges
+        .iter()
+        .filter(|edge| edge.takeoff.is_some_and(|stand| stand.z != 3383))
+        .all(|edge| edge.quest_gates.is_some()));
+    let stage_80 = content_state(80, 2, 14);
+    assert!(gnome_crossing(&graph, &stage_80, outside, inside));
+    assert!(!gnome_crossing(&graph, &stage_80, inside, outside));
+    let stage_90 = content_state(90, 2, 14);
+    assert!(!gnome_crossing(&graph, &stage_90, outside, inside));
+    assert!(gnome_crossing(&graph, &stage_90, inside, outside));
+    for stage in [0, 10, 79, 81, 89, 91, 150, 160] {
+        let state = content_state(stage, 2, 14);
+        assert!(
+            gnome_crossing(&graph, &state, outside, inside),
+            "in {stage}"
+        );
+        assert!(
+            gnome_crossing(&graph, &state, inside, outside),
+            "out {stage}"
+        );
+    }
+}
+
+#[test]
+fn grand_tree_doors_cross_both_ways_without_conditions() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let graph = gnome_gate_graph();
+    let state = WorldState::empty();
+    for (id, x) in [(1967, 2465), (1968, 2466)] {
+        assert!(
+            gnome_door_crossing(&graph, &state, id, tile(x, 3491), tile(x, 3493)),
+            "in {id}"
+        );
+        assert!(
+            gnome_door_crossing(&graph, &state, id, tile(x, 3493), tile(x, 3491)),
+            "out {id}"
+        );
+    }
+    assert!(graph
+        .edges
+        .iter()
+        .filter(|edge| matches!(edge.loc_id, 1967 | 1968))
+        .all(|edge| edge.quest_gates.is_none()
+            && edge.skill_req.is_empty()
+            && edge.item_req.is_empty()));
+}
+
+fn gnome_door_crossing(
+    graph: &TransportGraph,
+    state: &WorldState,
+    id: i32,
+    from: WorldTile,
+    to: WorldTile,
+) -> bool {
+    graph.edges.iter().any(|edge| {
+        edge.loc_id == id && edge.takeoff == Some(from) && edge.to == to && state.allows(edge)
+    })
+}
+
+#[test]
+fn gnome_gate_rejects_unreviewed_movement_missing_labels_and_unproved_walks() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let handlers = include_str!("obstacle_handlers.rs2");
+    let appearance = include_str!("engine_obstacle_procs.rs2");
+    let has = |graph: &TransportGraph, id: i32| graph.edges.iter().any(|edge| edge.loc_id == id);
+    for (changed, id) in [
+        (
+            handlers.replace("loc_del(5);", "loc_del(5); ~unreviewed_movement();"),
+            190,
+        ),
+        (
+            handlers.replace("@grandtree_femi_boxes;", "@missing_dialogue_label;"),
+            190,
+        ),
+        (
+            handlers.replace("~forcemove($end_pos);", "~unreviewed_movement($end_pos);"),
+            1967,
+        ),
+    ] {
+        assert!(
+            !has(&gnome_gate_graph_with(&changed, appearance), id),
+            "loc {id}"
+        );
+    }
+    let from = |graph: &TransportGraph, stand: WorldTile| {
+        graph
+            .edges
+            .iter()
+            .any(|edge| edge.loc_id == 190 && edge.takeoff == Some(stand))
+    };
+    let proven = gnome_gate_graph();
+    assert!(from(&proven, tile(2460, 3382)) && from(&proven, tile(2461, 3382)));
+    let walk = appearance.replace("p_walk($coord);", "unreviewed_walk($coord);");
+    let unproven = gnome_gate_graph_with(handlers, &walk);
+    assert!(
+        !from(&unproven, tile(2460, 3382)) && from(&unproven, tile(2461, 3382)),
+        "unproved walk: off-anchor={} on-anchor={}",
+        from(&unproven, tile(2460, 3382)),
+        from(&unproven, tile(2461, 3382)),
+    );
+}

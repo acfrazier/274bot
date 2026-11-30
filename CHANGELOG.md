@@ -314,12 +314,11 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 - Bounded no-path diagnosis considers all goals, distinguishes zone hints from
   proved causes, and names checks it could not finish. Scenario startup reports
   a rejected folder Path's compile diagnostic instead of claiming it is absent.
-- Survival admission retains V20 attack geometry and timing while accounting
-  for single-way combat resets after NPC deaths. The reduced cluster bound
-  requires observed proof against queued own damage, cannon fire and lingering
-  own poison; equipment gaps at an XP change cannot prove poison absent.
-  Equipment also cannot clear poison when content includes a non-item source,
-  such as a spell, or lacks an exclusive item-source proof.
+- Danger checks keep the existing attack ranges and now account for a monster
+  attacking immediately after another dies. They lower estimated danger only
+  when the bot has ruled out pending hits, cannon fire and poison from its earlier
+  actions. Missing equipment observations, poison from spells or incomplete
+  poison information keep the more cautious estimate.
 - Danger routing now defaults to **Always**, matching compat v1. Walks may
   cross dangerous monsters without a survival check. Existing saved choices,
   including **Never**, stay unchanged.

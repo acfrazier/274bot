@@ -8,7 +8,7 @@ use api::query::loc_approach::LocApproach;
 #[path = "stage_doors_entrances.rs"]
 mod entrances;
 #[path = "stage_doors_obstacles.rs"]
-mod obstacles;
+pub(super) mod obstacles;
 
 const SKIP_FORCED_CONFLICT: &str =
     "forced-move loc handler or configuration is ambiguous or unparsed";
@@ -227,7 +227,16 @@ fn tool_selector(block: &Block, src: &Sources, facts: &Facts) -> Option<Vec<Tool
 
 /// Movement primitives the interpreter models by name. A primitive is used
 /// when the content defines it, and the helpers it relies on, exactly once.
+/// The gate's `playerwalk` also matches its reviewed body, which proves its
+/// destination and distance-based wait.
 fn movement_proofs(src: &Sources) -> HashSet<String> {
+    static PLAYERWALK_BODY: std::sync::LazyLock<Vec<Stmt>> = std::sync::LazyLock::new(|| {
+        let (_, _, _, body) = header_blocks(include_str!("engine_obstacle_procs.rs2"))
+            .into_iter()
+            .find(|(kind, name, _, _)| kind == "proc" && name == "playerwalk")
+            .expect("reviewed playerwalk procedure");
+        parse_body(&body).expect("reviewed playerwalk syntax")
+    });
     let matches = |name: &str| matches!(src.procs.get(name).map(Vec::as_slice), Some([_]));
     let mut proofs = HashSet::new();
     if matches("forcemove") && matches("agility_walk") {
@@ -241,6 +250,12 @@ fn movement_proofs(src: &Sources) -> HashSet<String> {
     }
     if matches("agility_climb_up") {
         proofs.insert("agility_climb_up".to_owned());
+    }
+    if proc_block(src, "playerwalk").is_some_and(|block| {
+        matches!(block.params.as_slice(), [param] if param == "$coord")
+            && block.body.as_slice() == PLAYERWALK_BODY.as_slice()
+    }) {
+        proofs.insert("playerwalk".to_owned());
     }
     if [
         "set_forcemove_bas",
@@ -865,6 +880,7 @@ impl Motion<'_> {
             if self.entrance.is_some()
                 && self.moved
                 && !self.value_query
+                && self.obstacle != Some(obstacles::Class::Gate)
                 && matches!(stmt, Stmt::If(..) | Stmt::Assign(..))
                 && body[index..]
                     .iter()
@@ -890,6 +906,9 @@ impl Motion<'_> {
         }
         if let Some(end) = self.obstacle_assignment(stmt, env) {
             return end;
+        }
+        if self.obstacle == Some(obstacles::Class::Gate) && obstacles::dialogue_guard(stmt) {
+            return End::Continue;
         }
         match stmt {
             Stmt::Block(body) => self.run(body, env),
@@ -958,6 +977,23 @@ impl Motion<'_> {
                 other
                     .as_deref()
                     .map_or(End::Continue, |body| self.run(body, env))
+            }
+            Stmt::Switch(on, arms) if self.obstacle == Some(obstacles::Class::Ladder) => {
+                let Some(Val::Int(value)) = self.value(on, env) else {
+                    return End::Refused;
+                };
+                let mut default = None;
+                for (keys, body) in arms {
+                    for key in keys {
+                        if matches!(key, Expr::Word(word) if word == "default") {
+                            default = Some(body);
+                        } else if matches!(self.value(key, env), Some(Val::Int(case)) if case == value)
+                        {
+                            return self.run(body, env);
+                        }
+                    }
+                }
+                default.map_or(End::Refused, |body| self.run(body, env))
             }
             Stmt::Jump(name, args) => {
                 let Lookup::Found(block) = Sources::one(&self.base.src.labels, name) else {
@@ -1144,6 +1180,20 @@ impl Motion<'_> {
                 _ => None,
             },
             "~forcemove" | "~agility_exactmove" | "~agility_force_move" => None,
+            // The reviewed gate follows `playerwalk` with a same-target
+            // teleport if the walk did not settle at its destination.
+            "~playerwalk"
+                if self.proofs.contains("playerwalk")
+                    && self.obstacle == Some(obstacles::Class::Gate) =>
+            {
+                match args {
+                    [dest] => self.value(dest, env).and_then(|value| match value {
+                        Val::Coord(to) => self.price_and_relocate_chebyshev(to),
+                        _ => None,
+                    }),
+                    _ => None,
+                }
+            }
             "p_exactmove" => match args {
                 [start, end, cycle0, cycle1, direction] => {
                     let values = (

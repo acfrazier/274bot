@@ -790,10 +790,9 @@ impl NavShadow {
                 continue;
             }
             let same = |rival: &PathResult| {
-                matches!(rival.end, End::Finished | End::AwaitingInput)
+                candidate_landing(rival, role_name, at, stand)
+                    .is_some_and(|(other, _)| other == landing)
                     && path_effects_admitted(rival)
-                    && candidate_landing(rival, role_name, at, stand)
-                        .is_some_and(|(other, _)| other == landing)
             };
             row.covered = run.covered(index, same);
             if !row.covered {
@@ -1257,7 +1256,12 @@ fn candidate_landing(
     at: WorldTile,
     stand: Option<WorldTile>,
 ) -> Option<(WorldTile, Option<WorldTile>)> {
-    if !matches!(path.end, End::Finished | End::AwaitingInput) {
+    // Engine faults terminate without rolling back an earlier move. Unsupported or
+    // bounded execution cannot prove that the remaining script leaves it in place.
+    if !matches!(
+        path.end,
+        End::Finished | End::AwaitingInput | End::EngineError(_)
+    ) {
         return None;
     }
     let movement = path.effects.iter().rev().find_map(|record| {

@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 // Verbatim handlers, with comments removed:
 // quest_death/scripts/quest_death.rs2:103-118;
-// quest_troll/scripts/quest_troll.rs2:1-72;
+// quest_troll/scripts/quest_troll.rs2:1-72,136-195,201-220;
+// area_gnome/scripts/gnome_gate.rs2:2-76; quest_grandtree/scripts/femi.rs2:75-113;
 // quest_upass/scripts/upass_obstacles.rs2:3-31;
 // area_ardougne_west/scripts/doors.rs2:15-16,24-54;
 // quest_itwatchtower/scripts/quest_itwatchtower.rs2:1-8,261-266;
@@ -27,7 +28,7 @@ fn obstacle_fixture(script: &str) -> Fixture {
         "scripts/appearance.rs2",
         include_str!("engine_obstacle_procs.rs2"),
     );
-    fx.write("pack/loc.pack", "3730=death_fullstyle\n3748=troll_climbingrocks\n3790=troll_climbingrocks_top\n3791=troll_climbingrocks_bottom\n2048=ardougnewalldoor_left\n2049=ardougnewalldoor_right\n2299=loc_2299\n2796=watchladderup\n2865=shockgatel\n2866=shockgater\n1562=loc_1562\n1563=loc_1563\n83=inviswall\n2332=zq_logbalance\n");
+    fx.write("pack/loc.pack", "3730=death_fullstyle\n3748=troll_climbingrocks\n3790=troll_climbingrocks_top\n3791=troll_climbingrocks_bottom\n3803=troll_mountain_shortcut_climbingrocks1\n3804=troll_mountain_shortcut_climbingrocks2\n3772=troll_stronghold_top_exit_left\n3773=troll_stronghold_top_exit_right\n3774=troll_stronghold_top_exit_mid\n3788=troll_stronghold_stairs\n3789=troll_stronghold_stairstop\n2048=ardougnewalldoor_left\n2049=ardougnewalldoor_right\n2299=loc_2299\n2796=watchladderup\n2865=shockgatel\n2866=shockgater\n1562=loc_1562\n1563=loc_1563\n83=inviswall\n2332=zq_logbalance\n");
     fx.write(
         "pack/obj.pack",
         "3105=death_climbingboots\n1059=leather_gloves\n",
@@ -36,12 +37,12 @@ fn obstacle_fixture(script: &str) -> Fixture {
         "pack/varp.pack",
         "317=troll_quest\n212=itwatchtower\n68=biohazard\n",
     );
-    fx.write("scripts/obstacles.constant", "^exact_north = 0\n^exact_east = 1\n^exact_south = 2\n^exact_west = 3\n^troll_started = 10\n^troll_complete = 50\n^itwatchtower_complete = 13\n^biohazard_complete = 16\n");
+    fx.write("scripts/obstacles.constant", "^exact_north = 0\n^exact_east = 1\n^exact_south = 2\n^exact_west = 3\n^loc_west = 0\n^loc_north = 1\n^loc_east = 2\n^loc_south = 3\n^troll_started = 10\n^troll_complete = 50\n^itwatchtower_complete = 13\n^biohazard_complete = 16\n");
     fx.write(
         "scripts/obstacles.varp",
         "[troll_quest]\nscope=perm\n[itwatchtower]\nscope=perm\n[biohazard]\nscope=perm\n",
     );
-    fx.write("scripts/obstacles.loc", "[death_fullstyle]\nop1=Climb-over\n[troll_climbingrocks]\nop1=Climb\n[troll_climbingrocks_top]\nop1=Climb\n[troll_climbingrocks_bottom]\nop1=Climb\n[ardougnewalldoor_left]\nop1=Open\n[ardougnewalldoor_right]\nop1=Open\n[loc_2299]\nop1=Climb-up\n[watchladderup]\nop1=Climb-up\n[shockgatel]\nop1=Open\ncategory=ball_irongate\nparam=next_loc_stage,loc_1562\n[shockgater]\nop1=Open\ncategory=ball_irongate\nparam=next_loc_stage,loc_1563\n[zq_logbalance]\nop1=Cross\n");
+    fx.write("scripts/obstacles.loc", "[death_fullstyle]\nop1=Climb-over\n[troll_climbingrocks]\nop1=Climb\n[troll_climbingrocks_top]\nop1=Climb\n[troll_climbingrocks_bottom]\nop1=Climb\n[troll_mountain_shortcut_climbingrocks1]\nop1=Climb\n[troll_mountain_shortcut_climbingrocks2]\nop1=Climb\n[troll_stronghold_stairs]\nop1=Climb-up\n[troll_stronghold_stairstop]\nop1=Climb-down\n[troll_stronghold_top_exit_left]\nop1=Use\ncategory=troll_stronghold_top_exit\n[troll_stronghold_top_exit_right]\nop1=Leave\ncategory=troll_stronghold_top_exit\n[troll_stronghold_top_exit_mid]\nop1=Leave\ncategory=troll_stronghold_top_exit\n[ardougnewalldoor_left]\nop1=Open\n[ardougnewalldoor_right]\nop1=Open\n[loc_2299]\nop1=Climb-up\n[watchladderup]\nop1=Climb-up\n[shockgatel]\nop1=Open\ncategory=ball_irongate\nparam=next_loc_stage,loc_1562\n[shockgater]\nop1=Open\ncategory=ball_irongate\nparam=next_loc_stage,loc_1563\n[zq_logbalance]\nop1=Cross\n");
     fx.write("scripts/general/scripts/quests.rs2", &format!("{JOURNAL_GREEN_SOURCE}~send_quest_progress_colour(questlist:troll, %troll_quest, ^troll_complete);\n~send_quest_progress_colour(questlist:itwatchtower, %itwatchtower, ^itwatchtower_complete);\n~send_quest_progress_colour(questlist:biohazard, %biohazard, ^biohazard_complete);\n"));
     fx.write("scripts/player/interfaces/questlist.if", "[troll]\ntext=Troll Stronghold\n[itwatchtower]\ntext=Watch Tower\n[biohazard]\ntext=Biohazard\n");
     for (name, locs) in [
@@ -51,6 +52,13 @@ fn obstacle_fixture(script: &str) -> Fixture {
         ("m39_51", "0 61 35: 2049 10 1\n0 61 36: 2048 10 3\n0 62 35: 2048 10 1\n0 62 36: 2049 10 3\n"),
         ("m39_48", "0 52 47: 2299 4 3\n1 53 39: 2796 10\n"),
         ("m45_73", ""),
+        // quest_troll Stronghold and Trollheim regions, with the selected loc angles and levels.
+        (
+            "m44_157",
+            "0 36 13: 3788 10 2\n1 26 3: 3788 10 1\n1 36 13: 3789 10 2\n2 27 3: 3789 10 1\n2 22 41: 3773 10\n2 22 42: 3774 10\n2 22 43: 3772 10\n",
+        ),
+        ("m44_57", ""),
+        ("m45_57", "0 5 35: 3803 22\n0 5 36: 3804 22 1\n0 7 13: 3804 22 2\n0 8 13: 3803 22 3\n"),
         ("m45_154", "0 22 17: 2866 0 2\n0 22 18: 2865 0 2\n"),
         ("m45_47", "1 27 41: 2332 22 1\n1 29 41: 2332 22 1\n"),
     ] {
@@ -87,6 +95,13 @@ fn obstacle_graph_with_facts(
         (3748, 1, 1),
         (3790, 1, 1),
         (3791, 1, 1),
+        (3803, 1, 1),
+        (3804, 1, 1),
+        (3772, 1, 1),
+        (3773, 1, 1),
+        (3774, 1, 1),
+        (3788, 2, 3),
+        (3789, 2, 2),
         (2048, 1, 1),
         (2049, 1, 1),
         (2299, 1, 1),
@@ -325,6 +340,71 @@ fn obstacle_upper_rocks_preserve_each_placement_and_skill_gate() {
                 assert!(state.allows(edge));
             }
         }
+    }
+}
+
+#[test]
+fn obstacle_mountain_shortcut_rocks_cross_both_ways_on_the_skill_alone() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let graph = obstacle_graph(&obstacle_fixture(HANDLERS));
+    for (id, from, to) in [
+        (3803, tile(2884, 3683), tile(2886, 3683)),
+        (3803, tile(2886, 3683), tile(2884, 3683)),
+        (3804, tile(2884, 3684), tile(2886, 3684)),
+        (3804, tile(2886, 3684), tile(2884, 3684)),
+        (3804, tile(2887, 3660), tile(2887, 3662)),
+        (3804, tile(2887, 3662), tile(2887, 3660)),
+        (3803, tile(2888, 3660), tile(2888, 3662)),
+        (3803, tile(2888, 3662), tile(2888, 3660)),
+    ] {
+        let edge = crossing(&graph, id, from, to);
+        assert_eq!(edge.kind, TransportKind::AgilityShortcut);
+        assert_eq!(edge.skill_req, [(16, 15)]);
+        assert!(
+            edge.quest_req.is_empty()
+                && edge.varp_req.is_empty()
+                && edge.quest_gates.is_none()
+                && edge.worn_all_req.is_empty()
+        );
+        let mut state = WorldState::empty();
+        state.stats.insert(16, 14);
+        assert!(!state.allows(edge));
+        state.stats.insert(16, 15);
+        assert!(state.allows(edge));
+    }
+}
+
+#[test]
+fn obstacle_troll_stronghold_stairs_and_top_exit_land_where_the_handlers_teleport() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let graph = obstacle_graph(&obstacle_fixture(HANDLERS));
+    let lands = |id: i32, at: WorldTile, to: WorldTile| {
+        graph.edges.iter().any(|edge| {
+            edge.loc_id == id
+                && edge.at == at
+                && edge.to == to
+                && edge.kind == TransportKind::Ladder
+                && edge.quest_gates.is_none()
+                && edge.skill_req.is_empty()
+                && edge.item_req.is_empty()
+        })
+    };
+    let at = |x, z, level| WorldTile { x, z, level };
+    assert!(lands(3788, at(2852, 10061, 0), at(2852, 10060, 1)));
+    assert!(lands(3789, at(2852, 10061, 1), at(2852, 10064, 0)));
+    assert!(lands(3788, at(2842, 10051, 1), at(2845, 10051, 2)));
+    assert!(lands(3789, at(2843, 10051, 2), at(2841, 10051, 1)));
+    for z in [10089, 10090, 10091] {
+        let id = match z {
+            10089 => 3773,
+            10090 => 3774,
+            _ => 3772,
+        };
+        assert!(lands(id, at(2838, z, 2), at(2840, 3690, 0)), "exit {id}");
     }
 }
 

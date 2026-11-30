@@ -18,16 +18,82 @@ pub(super) enum Class {
 fn class_of(name: &str) -> Option<Class> {
     match name {
         "death_fullstyle" => Some(Class::Stile),
-        "troll_climbingrocks" | "troll_climbingrocks_top" | "troll_climbingrocks_bottom" => {
-            Some(Class::Rocks)
-        }
+        "troll_climbingrocks"
+        | "troll_climbingrocks_top"
+        | "troll_climbingrocks_bottom"
+        | "troll_mountain_shortcut_climbingrocks1"
+        | "troll_mountain_shortcut_climbingrocks2" => Some(Class::Rocks),
         "zq_logbalance" => Some(Class::Log),
         "ardougnewalldoor_left" | "ardougnewalldoor_right" => Some(Class::Wall),
         "loc_2299" => Some(Class::Window),
-        "watchladderup" => Some(Class::Ladder),
-        "_ball_irongate" => Some(Class::Gate),
+        "watchladderup"
+        | "_troll_stronghold_top_exit"
+        | "troll_stronghold_stairs"
+        | "troll_stronghold_stairstop" => Some(Class::Ladder),
+        "_ball_irongate" | "gnome_areagate" | "treedoorl" | "treedoorr" => Some(Class::Gate),
         _ => None,
     }
+}
+
+struct Templates {
+    failures: Vec<Stmt>,
+    rolls: Vec<Stmt>,
+    dialogue_guards: Vec<Stmt>,
+    tails: Vec<Stmt>,
+}
+
+fn templates() -> &'static Templates {
+    static TEMPLATES: std::sync::LazyLock<Templates> = std::sync::LazyLock::new(|| {
+        let mut templates = Templates {
+            failures: Vec::new(),
+            rolls: Vec::new(),
+            dialogue_guards: Vec::new(),
+            tails: Vec::new(),
+        };
+        for (_, name, _, body) in header_blocks(include_str!("obstacle_handlers.rs2")) {
+            let body = parse_body(&body).expect("reviewed obstacle syntax");
+            let mut roll_vars: Vec<&String> = Vec::new();
+            for stmt in &body {
+                if let Stmt::Def(var, Some(Expr::Call(roll, _))) = stmt {
+                    if roll == "stat_random" {
+                        templates.rolls.push(stmt.clone());
+                        roll_vars.push(var);
+                    }
+                }
+                if let Stmt::If(arms, None) = stmt {
+                    if matches!(arms.as_slice(), [(Expr::Cmp(CmpOp::Eq, variable, failed), _)]
+                        if matches!(variable.as_ref(), Expr::Word(var) if roll_vars.contains(&var))
+                            && matches!(failed.as_ref(), Expr::Word(failed) if failed == "false"))
+                    {
+                        templates.failures.push(stmt.clone());
+                    }
+                    if name == "gnome_areagate"
+                        && arms.iter().any(|(test, _)| mentions_server_only_help(test))
+                    {
+                        templates.dialogue_guards.push(stmt.clone());
+                    }
+                }
+                if let Stmt::If(arms, _) = stmt {
+                    if arms.iter().any(|(test, _)| {
+                        let mut calls = Vec::new();
+                        Stmt::ReturnValue(test.clone()).calls(&mut calls);
+                        calls.iter().any(|call| call == "stat_random")
+                    }) {
+                        templates.failures.push(stmt.clone());
+                    }
+                }
+            }
+            if name == "open_troll_stronghold_arena_entrance" {
+                for stmt in [body.first(), body.last()].into_iter().flatten() {
+                    if matches!(stmt, Stmt::If(..)) {
+                        templates.tails.push(stmt.clone());
+                    }
+                }
+            }
+        }
+        templates
+    });
+    &TEMPLATES
 }
 
 /// The class of the obstacle handler `name`. Every label the handler can
@@ -51,16 +117,35 @@ pub(super) fn classify(name: &str, handler: &Block, src: &Sources) -> Option<Cla
     Some(class)
 }
 
-/// A failure roll of a Rocks handler: an `if` whose test calls `stat_random`.
+/// An agility failure arm and the stored result of a reviewed agility roll.
 pub(super) fn failure(stmt: &Stmt) -> bool {
-    let Stmt::If(arms, _) = stmt else {
-        return false;
-    };
-    arms.iter().any(|(test, _)| {
-        let mut calls = Vec::new();
-        Stmt::ReturnValue(test.clone()).calls(&mut calls);
-        calls.iter().any(|call| call == "stat_random")
-    })
+    templates().failures.contains(stmt)
+}
+
+/// The Tree Gnome gate's server-only Femi dialogue guard (`gnome_gate.rs2:21-23`).
+pub(super) fn dialogue_guard(stmt: &Stmt) -> bool {
+    templates().dialogue_guards.contains(stmt)
+}
+
+fn mentions_server_only_help(expr: &Expr) -> bool {
+    match expr {
+        Expr::Word(word) => word == "%femi_help",
+        Expr::Cmp(_, a, b) | Expr::And(a, b) | Expr::Or(a, b) | Expr::Arithmetic(_, a, b) => {
+            mentions_server_only_help(a) || mentions_server_only_help(b)
+        }
+        Expr::Call(_, args) => args.iter().any(mentions_server_only_help),
+        Expr::Num(_) | Expr::Str(_) | Expr::Other(_) => false,
+    }
+}
+
+/// A reviewed `def_boolean $x = stat_random(...)` roll stored for later arms.
+pub(super) fn roll(stmt: &Stmt) -> bool {
+    templates().rolls.contains(stmt)
+}
+
+/// The arena entrance's exact pre-door hint stop and post-door first-pass tail.
+pub(in super::super) fn pinned_inert(stmt: &Stmt) -> bool {
+    templates().tails.contains(stmt)
 }
 
 impl Class {
@@ -74,6 +159,15 @@ impl Class {
 
 impl Motion<'_> {
     pub(super) fn obstacle_assignment(&mut self, stmt: &Stmt, env: &mut Env) -> Option<End> {
+        if self.obstacle == Some(Class::Rocks) {
+            if let Stmt::Def(name, Some(_)) = stmt {
+                if roll(stmt) {
+                    env.insert(name.clone(), Val::Bool(true));
+                    return Some(End::Continue);
+                }
+            }
+            return None;
+        }
         if self.obstacle != Some(Class::Gate) {
             return None;
         }
@@ -140,8 +234,7 @@ impl Motion<'_> {
                 Some(())
             }
             "loc_add"
-                if self.obstacle == Some(Class::Wall)
-                    || self.obstacle == Some(Class::Gate) && self.moved =>
+                if self.obstacle == Some(Class::Wall) || self.obstacle == Some(Class::Gate) =>
             {
                 match args {
                     [coord, loc, angle, shape, duration] => {
@@ -172,6 +265,12 @@ impl Motion<'_> {
                     _ => None,
                 }
             }
+            "loc_del" if self.obstacle == Some(Class::Gate) => match args {
+                [duration] => {
+                    matches!(self.value(duration, env), Some(Val::Int(n)) if n >= 0).then_some(())
+                }
+                _ => None,
+            },
             "~agility_climb_up" | "~climb_ladder" | "~set_forcemove_bas" | "~update_bas" => None,
             _ => return None,
         };

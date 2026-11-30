@@ -1017,7 +1017,7 @@ impl Eval<'_> {
                 // makes have run.
                 Flow::Crossed(leaf, false) => {
                     for rest in &stmts[k + 1..] {
-                        if !self.src.certified(rest) {
+                        if !self.src.certified(rest) && !forced::obstacles::pinned_inert(rest) {
                             return Flow::Refused;
                         }
                         self.relative_landing_safe &= !relative_landing_side_effect(rest);
@@ -1034,6 +1034,9 @@ impl Eval<'_> {
     }
 
     fn stmt(&mut self, stmt: &Stmt, env: &mut Env) -> Flow {
+        if forced::obstacles::pinned_inert(stmt) {
+            return Flow::Next;
+        }
         match stmt {
             Stmt::Block(body) => self.run(body, env),
             // A returned value computed by a call is not modelled.

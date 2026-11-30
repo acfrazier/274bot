@@ -80,9 +80,9 @@ const GAME_DATA_289_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
 };
 
 const GAME_DATA_377_BOUNDS: GameDataSourceBounds = GameDataSourceBounds {
-    json_bytes: 13_292_670,
+    json_bytes: 13_293_236,
     json_objects: 47_775,
-    array_items: 62_880,
+    array_items: 62_929,
     string_bytes: 4_901_987,
     item_index_len: 7_956,
     consumption_rows: 265,

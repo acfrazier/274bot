@@ -2789,3 +2789,84 @@ fn fortress_aggro_door_refuses_missing_duplicate_and_unknown_procs() {
         );
     }
 }
+
+/// `quest_troll.rs2:74-88`: the arena entrance's first-pass tail (varp write,
+/// champion spawn, speech) follows the actual door crossing.
+const ARENA_ENTRANCE_LABEL: &str = include_str!("obstacle_handlers.rs2");
+
+fn arena_entrance_fixture(handlers: &str) -> Fixture {
+    let fx = Fixture::new();
+    write_stage_engine(&fx);
+    fx.write(
+        "pack/loc.pack",
+        "3782=troll_stronghold_arena_entrance_left\n3784=troll_stronghold_arena_entrance_inactive\n",
+    );
+    fx.write(
+        "scripts/quests/quest_troll/configs/troll.loc",
+        "[troll_stronghold_arena_entrance_left]\nop1=Open\n[troll_stronghold_arena_entrance_inactive]\n",
+    );
+    fx.write("pack/varp.pack", "1=troll_told\n");
+    fx.write("scripts/troll.varp", "[troll_told]\nscope=perm\n");
+    fx.write("scripts/dir.constant", "^loc_south = 3\n");
+    fx.write(
+        "scripts/quests/quest_troll/scripts/quest_troll.rs2",
+        &format!(
+            "[oploc1,troll_stronghold_arena_entrance_left] @open_troll_stronghold_arena_entrance(^loc_south);\n{handlers}"
+        ),
+    );
+    write_open_square(&fx, "0 5 46: 3782 0 2\n");
+    fx
+}
+
+fn arena_entrance_label() -> String {
+    let start = ARENA_ENTRANCE_LABEL
+        .find("[label,open_troll_stronghold_arena_entrance]")
+        .expect("pinned label");
+    ARENA_ENTRANCE_LABEL[start..].to_owned()
+}
+
+#[test]
+fn arena_entrance_crosses_both_directions_past_its_pinned_first_pass_tail() {
+    let fx = arena_entrance_fixture(&arena_entrance_label());
+    let defs = loc_defs(&[(3782, 1, 1)]);
+    let wc = bake_collision(&fx, &defs, &[3782].into_iter().collect());
+    let (graph, skipped) = derive_transports_with_skips(fx.path(), &defs, &wc);
+    let crossings = door_crossings(&graph, 3782);
+    assert_eq!(
+        crossings.as_slice(),
+        &[
+            ((2821, 3438), 'E', (2822, 3438)),
+            ((2821, 3438), 'W', (2821, 3438)),
+        ],
+        "{skipped:?}",
+    );
+    for edge in graph
+        .edges
+        .iter()
+        .filter(|edge| edge.kind == TransportKind::Door && edge.loc_id == 3782)
+    {
+        assert!(edge.quest_gates.is_none() && edge.varp_req.is_empty());
+        assert!(edge.item_req.is_empty() && edge.skill_req.is_empty());
+    }
+}
+
+/// Only the exact non-moving statements are read past: changes before or after
+/// the door crossing leave the handler without a certified crossing.
+#[test]
+fn arena_entrance_refuses_changed_pinned_statements() {
+    for (from, to) in [
+        ("hint_stop();", "p_teleport(loc_coord);"),
+        (
+            "%troll_told = ^true;",
+            "%troll_told = ^true; p_teleport(loc_coord);",
+        ),
+        ("%troll_told = ^true;", "%other = ^true;"),
+        ("npc_add(0_45_56_32_29,", "npc_add(0_45_56_32_30,"),
+    ] {
+        let label = arena_entrance_label();
+        assert!(label.contains(from), "{from}");
+        let fx = arena_entrance_fixture(&label.replace(from, to));
+        let (graph, _) = derive_stage(&fx, &[3782]);
+        assert!(door_crossings(&graph, 3782).is_empty(), "{to}");
+    }
+}

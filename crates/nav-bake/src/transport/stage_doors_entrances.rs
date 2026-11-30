@@ -158,6 +158,8 @@ struct Reads {
     quests: HashSet<String>,
     stage_thresholds: HashMap<String, HashSet<i32>>,
     stage_partitionable: bool,
+    skip_rolls: bool,
+    skip_dialogue_guards: bool,
     seen: HashSet<String>,
     valid: bool,
 }
@@ -254,6 +256,8 @@ impl Reads {
     fn body(&mut self, body: &[Stmt], src: &Sources) {
         for stmt in body {
             match stmt {
+                Stmt::If(..) if self.skip_rolls && obstacles::failure(stmt) => {}
+                Stmt::If(..) if self.skip_dialogue_guards && obstacles::dialogue_guard(stmt) => {}
                 Stmt::If(arms, other) => {
                     for (test, body) in arms {
                         self.expression(test, src);
@@ -1398,6 +1402,11 @@ pub(super) fn edges(input: EntranceInputs<'_>) {
             }
             let mut reads = Reads {
                 stage_partitionable: true,
+                skip_rolls: matches!(
+                    obstacle,
+                    Some(obstacles::Class::Rocks | obstacles::Class::Log)
+                ),
+                skip_dialogue_guards: obstacle == Some(obstacles::Class::Gate),
                 valid: true,
                 ..Reads::default()
             };
