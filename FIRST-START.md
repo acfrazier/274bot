@@ -3,6 +3,33 @@
 > **Who this is for:** you downloaded a 274bot package and want to see it run.
 > At the end you have a bot logged in to the public server, ready for a script.
 
+## Upgrading from 0.2.9
+
+> **Read this before you unlock your vault in 0.3.0.** The change to your
+> vault and saved data is one-way.
+
+The first unlock in 0.3.0 converts your 0.2.9 vault and saved state. You cannot
+undo it.
+
+- **0.2.9 cannot read a converted vault.** It reports the vault as corrupt
+  (`unsupported format version`). Do **not** click **Reset vault** and do not use
+  forgotten-passphrase recovery in 0.2.9 on a converted vault: that deletes your
+  saved accounts.
+- **Stop every 274bot process first** (the panel, the terminal app and any
+  `host-play`). Do not copy files while 274bot runs.
+- **Make a private paired backup before you start 0.3.0 on an existing home.**
+  Copy the vault file (`vault-prod`, and any other `vault-*` file you use)
+  **and** the local-state database `state/state.sqlite3` together with its `-wal`
+  and `-shm` files, both from the `.274bot` folder (see
+  [Where 274bot keeps its files](#where-274bot-keeps-its-files)). Keep the copies
+  private: the vault is encrypted, but the database holds your profile settings.
+- **Restore the two together.** Each profile's settings now live in the database,
+  not in the vault, so restoring the vault alone cannot bring your profile
+  settings back.
+
+The full list of changes is under "Upgrade warning: one-way conversion" and
+"Vault split" in `CHANGELOG.md`.
+
 ## What you need
 
 - The package for your system: macOS on Apple Silicon, Windows (64-bit) or
@@ -110,10 +137,10 @@ Next time, open the app, type your passphrase, click **Unlock vault** and click
 
 | File or folder | What it is |
 | --- | --- |
-| `vault-prod` | Your vault, with your accounts |
+| `vault-prod` | Your vault, with the username and password of each account |
 | `unpack-289` | The game files that the first start downloaded |
-| `servers.json` | The list of game servers |
-| `state/state.sqlite3` | Your window layout and choices (the preferences database, with its `-wal` and `-shm` files) |
+| `state/state.sqlite3` | The local-state database, with its `-wal` and `-shm` files. It holds your server list, each profile's settings, your window layout and choices, and other saved data |
+| `servers.json` | The old server list. Only older versions wrote it. After the first start of this version imported it, a change to this file does not change the server list. Edit servers in the app (**Servers**) instead |
 | `panel-ui.json.migrated` | The old preferences file, kept after this version imported it |
 
 ## Troubleshooting
@@ -126,7 +153,7 @@ Next time, open the app, type your passphrase, click **Unlock vault** and click
 | The app says a local profile "needs an engine directory" | You started `panel-play` without `--profile`. | Start it with `--profile rs2b2t`. |
 | An error appears instead of the loading bar, or the bar never finishes | The app cannot download the game files. | Check your internet connection and firewall, then start the app again. |
 | "wrong passphrase" | The passphrase differs from the one you created. | Type it exactly as you created it. If you forgot it, click **Reset vault** and confirm. This deletes every saved account. |
-| **Profiles** shows "vault is empty — New profile then Save", or `tui-play` stops with "vault has no profiles" | You have not saved an account yet. | In `panel-play`, click **Profiles**, then **New profile**. `tui-play` uses the same vault. |
+| **Profiles** shows "vault is empty — New profile then Save", or `tui-play` opens its **New profile** form on an empty vault | You have not saved an account yet. | In `panel-play`, click **Profiles**, then **New profile**. In `tui-play`, fill in the **New profile** form that opens. Both use the same vault. |
 | The status line stays on "waiting in login queue" | Bots log in one at a time, with a pause between logins. | Wait. A status such as "waiting in login queue (1/3): next in line, login rate cooldown (29 attempts), next try in 41 s" tells you how long. |
 | The bot cannot log in and the log says "world full" | The world has no room. | A profile set to **auto** world tries the next world by itself. A profile set to one world stays there; set its world to **auto** in **Profiles**. |
 | WalkTo asks "Bake WalkTo map terrain?" | Your game files differ from the ones the package was built with. | Click **Bake now**. It runs once, takes about 15 seconds, and later starts reuse it. **Not now** keeps a map without terrain. |
@@ -143,10 +170,13 @@ screen. Run `./tui-play --profile rs2b2t`. It asks for the vault passphrase in
 the terminal. See the
 [terminal app guide](https://github.com/acfrazier/274bot/blob/main/docs/api/tui.md).
 
-## Upgrading from 0.1.9.1
+## Upgrading from earlier versions
 
-Read "Upgrading from 0.1.9.1" in the release notes. The same text is in
-`CHANGELOG.md` and in the
+To upgrade from 0.2.9 to 0.3.0, read [Upgrading from 0.2.9](#upgrading-from-029)
+at the top of this page first.
+
+To upgrade from 0.1.9.1 to 0.2.0, read "Upgrading from 0.1.9.1" in the release
+notes. The same text is in `CHANGELOG.md` and in the
 [upgrade guide](https://github.com/acfrazier/274bot/blob/main/docs/upgrade-0.2.0.md).
 Server profiles, the vault passphrase prompt, local engine paths, self-baked
 navigation packs and the graphics defaults changed.

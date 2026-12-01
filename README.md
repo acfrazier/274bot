@@ -29,6 +29,12 @@ Get the package for your computer from the
 
 You do not need Rust, a game server of your own or any other tool.
 
+> **Upgrading from 0.2.9?** Version 0.3.0 converts your vault and saved state
+> one way, on the first unlock, and 0.2.9 then reports the vault as corrupt.
+> Stop all 274bot processes and make a private paired backup of the vault and
+> the local-state database before you start. Read
+> [Upgrading from 0.2.9](FIRST-START.md#upgrading-from-029) first.
+
 ## Your first run
 
 These steps use the public server, **rs2b2t**. You need your own account on it.
@@ -68,6 +74,7 @@ save a profile.
 | Run live navigation checks | [Navigation API](docs/api/nav.md) |
 | Look up a word | [Glossary](docs/manual/glossary.md) |
 | See what changed | [CHANGELOG.md](CHANGELOG.md) |
+| Upgrade from 0.2.9 to 0.3.0 (one-way) | [Upgrading from 0.2.9](FIRST-START.md#upgrading-from-029) |
 | Upgrade from 0.1.9.1 | [Upgrade guide](docs/upgrade-0.2.0.md) |
 | Write a script | [Scripts](docs/api/script.md) and [JS API v2](docs/api/js-api-v2.md) |
 | Build 274bot from source | [CONTRIBUTING.md](CONTRIBUTING.md) and [build notes](docs/dev/build-from-source.md) |

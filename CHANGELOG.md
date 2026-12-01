@@ -1,9 +1,9 @@
 # Changelog
 
-All notable public changes to 274bot. Host workspace crate versions are `0.2.9` and
+All notable public changes to 274bot. Host workspace crate versions are `0.3.0` and
 `publish = false` (not on crates.io). Git tags are `0.1.0`, `0.1.1`, …
 
-## [Unreleased]
+## [0.3.0] — 2026-12-01 — Beta 3
 
 ### Quest execution and navigation
 
@@ -20,14 +20,14 @@ All notable public changes to 274bot. Host workspace crate versions are `0.2.9` 
 
 ### Upgrade warning: one-way conversion
 
-This upgrade converts saved state one way. Version 0.2.9 reports a converted vault as corrupt (`unsupported format version`). Do not use Reset or forgotten-passphrase recovery in 0.2.9 on a converted vault. Before upgrading, stop 274bot and make a private paired backup of the vault and its saved state.
+This upgrade converts saved state one way. Version 0.2.9 reports a converted vault as corrupt (`unsupported format version`). Do not use Reset or forgotten-passphrase recovery in 0.2.9 on a converted vault. Before upgrading, stop 274bot and make a private paired backup of the vault and its saved state. `FIRST-START.md` repeats this under "Upgrading from 0.2.9".
 
 ### Vault split
 
 - The vault now holds only each account's exact username and password, in a
   new credential-only format bound to its server profile and vault
   component. The `uid` and every profile setting move into the local-state
-  database (schema 7), keyed by server profile and canonical account. The
+  database (schema 8), keyed by server profile and canonical account. The
   first unlock converts a 0.2.9 vault; a stop at any step is completed by the
   next unlock without losing a setting. A wrong passphrase changes nothing.
 - The conversion keeps every 0.2.9 default and value, including a saved
@@ -118,9 +118,6 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   If startup reports mode `0664`, run `chmod 600 ~/.274bot/servers.json`
   and restart. The source remains unchanged until the private read succeeds.
 
-- Windows now completes same-root preferences export instead of failing while
-  flushing an already-synced read-only staging handle.
-
 ### Interactions
 
 - NPC Talk-to, dialogue choices and Continue use current client-built menu
@@ -199,6 +196,71 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   Gatherer sessions (`api.gather.run`), and read quest-tab statuses, released
   quest Paths and owned quest progress (`api.questStatus`, `api.questPaths`,
   `api.questProgress`).
+- Script tick budgets now count every received server tick in a batched drain.
+  Shared tick-health receipts distinguish incomplete sampled-state coverage,
+  long receive intervals, and host scheduling delay. Wall watchdogs remain separate.
+
+- Scripts can use the Zanaris bank after the account completes Lost City.
+  Eligibility for the Mage Arena bank follows the account's wilderness
+  permission. Neither bank needs a separate setting. Native, JS v2, and
+  Luau bank selection avoids wilderness routes by default except for Mage
+  Arena when the account permits it. The rs2b0t-compatible `Banking.open`
+  allows wilderness both when choosing an eligible bank and when walking to
+  it, even when the account's wilderness setting is off.
+
+- The catalog script AccountLeveler now loads. It imports four rs2b0t modules
+  that 274bot did not provide, so its card showed **failed import**.
+  - The Dragon Slayer journal reader returns the quest stage, which the host
+    reads from the Dragon Slayer quest journal the same way it reads other quest
+    journals. Stages are the game's own: not started 0, spoke to the
+    Guildmaster 1, spoke to Oziach 2, bought the ship 3, repaired the ship 7,
+    Ned has the map 8, sailed to Crandor 9, complete 10. It does not return the
+    journal flags that rs2b0t's reader returns, because no catalog script reads
+    them. If the ship is bought before Oziach has given all three hints, the
+    journal shows the same line as stage 2, so the reader returns 2 instead of 3.
+  - The quest records are built from the game's quests: name, quest points, and
+    the quest's start requirements (quest points, skill levels, earlier quests)
+    from the quest guides. Only quests that have a guide list requirements. The
+    records have no item lists, because no catalog script reads them. The Knight's
+    Sword lists Cooking 10 but not Mining 10, because its guide marks Mining 10
+    as a materials requirement, not a start requirement.
+  - The desktop storage that AccountLeveler saves its progress in is kept in the
+    script settings store, so AccountLeveler's progress survives a restart. Only
+    reading and writing one value work. Removing, listing, comparing and
+    subscribing refuse, and one saved value is at most 64 KiB.
+  - The script-stopped error class is provided.
+  - The quest list of rs2b0t scripts (`Quests.all()` and `Quests.status()`) no
+    longer fails with `not impl: Quests` while the quest tab has not posted its
+    quests. As in rs2b0t, the list is then empty and every status is `unknown`.
+    A new account on Tutorial Island is in that state, and AccountLeveler reads
+    the list when it paints and when it chooses what to train.
+  - AccountLeveler, unchanged, ran ten game ticks without a script error on a
+    test server, once on a new Tutorial Island account and once on a mainland
+    account. That was a start-and-run check, not a full training session.
+
+- `Bank.depositAllMatching` sets `error.kind` to `refused` when the operation is
+  refused. The message says `cannot do that now` and keeps the member name and
+  reason. A missing member sets `error.kind` to `not-implemented` and keeps its
+  `not impl` message.
+
+- A native script's manifest supplies its description, category, tags and
+  settings. The picker shows them for a loaded file. The card keeps the
+  file name as its name, so its saved settings and assignments still apply.
+- Native modules without a default export treat a `manifest` export as host
+  metadata, and every script file reserves the `hostCapabilities` export. An
+  invalid declaration refuses Load with its line and a reason. A JavaScript
+  file with a syntax error now reports it at Load instead of at Start.
+- Eight native example scripts and the compat boat-fare script replace the
+  larger collection of API probe examples. Automated tests now cover each
+  member of the script API.
+- A native script can read `api.snapshot.bank_selection`, the latest
+  select-only bank result. It was declared but always read as `undefined`.
+
+- Starting a built-in script (a Gatherer, for example) while a random-event
+  guardian was handling an event on the same bot, such as a maze or a
+  trapped box, could stop the bot's script thread with a panic. The script now
+  installs and waits, and it starts working on the first frame after the
+  guardian releases the bot. Stop during the wait works as usual.
 
 ### Banking
 
@@ -226,6 +288,18 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 - With Knife selected for mining on a members world, the Gatherer buys a
   lower-tier pickaxe before trying rune, which gives Knife no speed gain.
   Owned rune pickaxes remain usable.
+- Gatherer tick cells wear the oak fixture's axe, cover fishing-spot moves
+  with spare logs, and judge cycles without a chance XP requirement. Startup
+  counts player-tile movement on native and replacement routes.
+- Power mode now drops empty antipoison vials instead of carrying them.
+- Gatherer bank trips deposit duplicate copies of the active gathering tool
+  while retaining one; alternate tools remain protected. If a full bank refuses
+  the spare-tool deposit, the spare stays in the pack and the trip continues.
+- Gatherer bank trips for a full pack and supplies-due trips that need a bank
+  keep one Strange fruit for poison cures and withdraw one when the pack has
+  none and the bank has one. A supplies-due trip that only needs a shop does
+  not start a bank trip for fruit. If a full bank refuses an extra fruit
+  deposit, it stays in the pack and the trip continues.
 
 ### Quester
 
@@ -277,6 +351,9 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   running is observed. Missing route measurements retain the walking bound.
   Measured routes without exposure request no extra food. An unavailable
   optional bank reports its shortfall instead of repeating the same trip.
+- Quester checks the way back to the quest stage before optional supply or gear
+  bank trips, and skips trips it cannot return from. Bank-selection timeouts
+  respect the caller's fallback policy.
 
 ### Revision 377 login
 
@@ -491,21 +568,6 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 
 - On revisions 289 and 377, Report abuse asks you to close an open interface first. On revision 274, the welcome screen now appears after login.
 
-### Gatherer
-
-- Gatherer tick cells wear the oak fixture's axe, cover fishing-spot moves
-  with spare logs, and judge cycles without a chance XP requirement. Startup
-  counts player-tile movement on native and replacement routes.
-- Power mode now drops empty antipoison vials instead of carrying them.
-- Gatherer bank trips deposit duplicate copies of the active gathering tool
-  while retaining one; alternate tools remain protected. If a full bank refuses
-  the spare-tool deposit, the spare stays in the pack and the trip continues.
-- Gatherer bank trips for a full pack and supplies-due trips that need a bank
-  keep one Strange fruit for poison cures and withdraw one when the pack has
-  none and the bank has one. A supplies-due trip that only needs a shop does
-  not start a bank trip for fruit. If a full bank refuses an extra fruit
-  deposit, it stays in the pack and the trip continues.
-
 ### Native acquisition
 
 - Native shop acquisition walks an initially blocked route, then retries a
@@ -713,17 +775,6 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   shows the refusal in a window with an Exit button. Different state roots
   can run concurrently. Each save is one database commit at a new version,
   and the log keeps one line per save that names what changed.
-- Before running 0.2.9 in the same home, stop all 274bot processes, then run
-  `panel-play state preferences export --same-root` or
-  `tui-play state preferences export --same-root`. Without the export, 0.2.9
-  shows default preferences, because the import renamed `panel-ui.json`. Stop
-  0.2.9 before you start this version again: it imports a changed exported file
-  once; an unchanged one does not replace the saved preferences. If a stop or
-  crash interrupted the export, the next start of this version completes it
-  from its staged file, or refuses with the command to run again. A
-  `panel-ui.json` that changed without an export (an older version or another
-  program wrote it) is refused with the file untouched and both ways out named:
-  move it away, or recover from it.
 - A `panel-ui.json` that is not valid JSON is kept as
   `panel-ui.json.corrupt-<time>` and preferences start from defaults, once. A
   file that is too large (as written, or once stored: a compact file with very
@@ -731,9 +782,7 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   cannot hold, or that
   other users can write is not imported: the panel, the terminal app and the
   headless result say why and what to do, and nothing is saved over it, also
-  when the unreadable file is a changed export or the `--source` of a
-  recovery. A changed export that is not valid JSON is kept as a copy and
-  preferences start from defaults, once. A
+  when the unreadable file is the `--source` of a recovery. A
   damaged database is never replaced by a JSON file. Two new commands recover
   from one, after you stop all 274bot processes:
   `panel-play state preferences recover --source "/absolute/path/private.json"`
@@ -792,74 +841,6 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   again, with the same reason beside it. The panel banner keeps the refusal
   when a profile loads.
 
-### Scripts
-
-- Script tick budgets now count every received server tick in a batched drain.
-  Shared tick-health receipts distinguish incomplete sampled-state coverage,
-  long receive intervals, and host scheduling delay. Wall watchdogs remain separate.
-
-- Scripts can use the Zanaris bank after the account completes Lost City.
-  Eligibility for the Mage Arena bank follows the account's wilderness
-  permission. Neither bank needs a separate setting. Native, JS v2, and
-  Luau bank selection avoids wilderness routes by default except for Mage
-  Arena when the account permits it. The rs2b0t-compatible `Banking.open`
-  allows wilderness both when choosing an eligible bank and when walking to
-  it, even when the account's wilderness setting is off.
-
-- The catalog script AccountLeveler now loads. It imports four rs2b0t modules
-  that 274bot did not provide, so its card showed **failed import**.
-  - The Dragon Slayer journal reader returns the quest stage, which the host
-    reads from the Dragon Slayer quest journal the same way it reads other quest
-    journals. Stages are the game's own: not started 0, spoke to the
-    Guildmaster 1, spoke to Oziach 2, bought the ship 3, repaired the ship 7,
-    Ned has the map 8, sailed to Crandor 9, complete 10. It does not return the
-    journal flags that rs2b0t's reader returns, because no catalog script reads
-    them. If the ship is bought before Oziach has given all three hints, the
-    journal shows the same line as stage 2, so the reader returns 2 instead of 3.
-  - The quest records are built from the game's quests: name, quest points, and
-    the quest's start requirements (quest points, skill levels, earlier quests)
-    from the quest guides. Only quests that have a guide list requirements. The
-    records have no item lists, because no catalog script reads them. The Knight's
-    Sword lists Cooking 10 but not Mining 10, because its guide marks Mining 10
-    as a materials requirement, not a start requirement.
-  - The desktop storage that AccountLeveler saves its progress in is kept in the
-    script settings store, so AccountLeveler's progress survives a restart. Only
-    reading and writing one value work. Removing, listing, comparing and
-    subscribing refuse, and one saved value is at most 64 KiB.
-  - The script-stopped error class is provided.
-  - The quest list of rs2b0t scripts (`Quests.all()` and `Quests.status()`) no
-    longer fails with `not impl: Quests` while the quest tab has not posted its
-    quests. As in rs2b0t, the list is then empty and every status is `unknown`.
-    A new account on Tutorial Island is in that state, and AccountLeveler reads
-    the list when it paints and when it chooses what to train.
-  - AccountLeveler, unchanged, ran ten game ticks without a script error on a
-    test server, once on a new Tutorial Island account and once on a mainland
-    account. That was a start-and-run check, not a full training session.
-
-- `Bank.depositAllMatching` sets `error.kind` to `refused` when the operation is
-  refused. The message says `cannot do that now` and keeps the member name and
-  reason. A missing member sets `error.kind` to `not-implemented` and keeps its
-  `not impl` message.
-
-- A native script's manifest supplies its description, category, tags and
-  settings. The picker shows them for a loaded file. The card keeps the
-  file name as its name, so its saved settings and assignments still apply.
-- Native modules without a default export treat a `manifest` export as host
-  metadata, and every script file reserves the `hostCapabilities` export. An
-  invalid declaration refuses Load with its line and a reason. A JavaScript
-  file with a syntax error now reports it at Load instead of at Start.
-- Eight native example scripts and the compat boat-fare script replace the
-  larger collection of API probe examples. Automated tests now cover each
-  member of the script API.
-- A native script can read `api.snapshot.bank_selection`, the latest
-  select-only bank result. It was declared but always read as `undefined`.
-
-- Starting a built-in script (a Gatherer, for example) while a random-event
-  guardian was handling an event on the same bot, such as a maze or a
-  trapped box, could stop the bot's script thread with a panic. The script now
-  installs and waits, and it starts working on the first frame after the
-  guardian releases the bot. Stop during the wait works as usual.
-
 ### Scenario receipts
 
 - Scenario receipts retain ordered step intentions, dispatch results, observed
@@ -894,12 +875,6 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 
 - During a walk or fight, the status row shows the actual drink or bite.
 
-### Quester
-
-- Quester checks the way back to the quest stage before optional supply or gear
-  bank trips, and skips trips it cannot return from. Bank-selection timeouts
-  respect the caller's fallback policy.
-
 ### Fixed
 
 #### Banking
@@ -923,7 +898,7 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   login key has the full length. Complete responses that end cleanly are read
   as before.
 
-### Fixed during development
+#### Rendering
 
 - GPU frames with an out-of-range vertex now report a resource fault in release
   builds instead of wrapping the coordinate. The renderer keeps the last good

@@ -23,7 +23,8 @@ it, or work on its code.
 | Look up what each Fleet button does | [Fleet actions](reference/fleet-actions.md) |
 | Change the app, walking and script options | [Change the settings](manual/settings.md) |
 | Send bots across the map | [Navigation](api/nav.md) |
-| Upgrade to 0.2.9 or read earlier release changes | [Upgrade guide](upgrade-0.2.0.md) |
+| Upgrade from 0.2.9 to 0.3.0 (one-way; make a paired backup first) | [Upgrading from 0.2.9](../FIRST-START.md#upgrading-from-029) and [CHANGELOG](../CHANGELOG.md) |
+| Upgrade from 0.1.9.1 or read earlier release changes | [Upgrade guide](upgrade-0.2.0.md) |
 | See what changed in each release | [CHANGELOG](../CHANGELOG.md) |
 | Look up a word | [Glossary](manual/glossary.md) |
 
@@ -57,7 +58,7 @@ headings to jump to the part you need.
 | Learn the terms the code uses | [CONTEXT.md](../CONTEXT.md) |
 | Read the Rust API for reading and acting | [Reference pages in `docs/api`](api/README.md) |
 | Run the end-to-end suite | [e2e suite](dev/e2e-suite.md) |
-| Check which saved formats load | [Saved data in 0.2.9](upgrade-0.2.0.md#saved-data-in-029) |
+| Check which saved formats load | [Saved data in 0.3.0](../FIRST-START.md#upgrading-from-029) and [CHANGELOG](../CHANGELOG.md); earlier rules: [Saved data in 0.2.9](upgrade-0.2.0.md#saved-data-in-029) |
 | See open known issues and not-in-release items | [GitHub issues](https://github.com/acfrazier/274bot/issues?q=label%3Aknown-issue) |
 | Write or edit a doc | [Writing docs](dev/writing-docs.md) |
 
