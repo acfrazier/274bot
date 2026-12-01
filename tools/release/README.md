@@ -381,7 +381,7 @@ The controller intentionally has no tag, push, upload, or GitHub-release
 operation. Those remain explicit operator actions after native verification.
 
 The package version comes from `[workspace.package]` in `Cargo.toml`; the public
-name comes from `crates/panel/src/build_info.rs` `RELEASE` (`beta 2`). Release targets:
+name comes from `crates/panel/src/build_info.rs` `RELEASE` (`beta 3`). Release targets:
 
 - macOS ARM64: Developer ID signed `274bot.app`, `panel-play`, `tui-play`.
 - Windows x64: `panel-play.exe`, `tui-play.exe`.
