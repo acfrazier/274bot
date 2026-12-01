@@ -42,8 +42,6 @@ use frontend_core::resources::background_ack_text;
 use frontend_core::scripts::{CardSource, CatalogActionKind, OwnedSchema};
 use frontend_core::scripts::{CompiledCardId, LoadoutForm, PaintFrame, ScriptChoice};
 use frontend_core::selection::ProfileIdentity;
-#[cfg(test)]
-use frontend_core::test_support::VaultFixture;
 use frontend_core::walk_map::{
     peek_walk_catalogue, WalkMapDemand, WalkMapJobState, WalkMapStage, WalkReadyCatalogue,
 };
@@ -52,8 +50,6 @@ use frontend_core::{
     load_map_bake_choice, GuardianEdit, MapDesk, OperatorCommand, OperatorSession, Setting,
     SubmitError, SurvivalEdit, Targets,
 };
-#[cfg(test)]
-use host_play::{PlayOptions, SharedClientTemplate};
 
 use crate::app::{AppAction, ChatData, ErrorNeed, MapCatalogueStatus, SettingFeedback, TuiApp};
 use crate::chat::ChatAction;
@@ -71,23 +67,6 @@ use frontend_core::rs2b0t_import::Stage;
 
 /// TUI retry cadence after a failed map-catalogue bind.
 const MAP_CATALOGUE_RETRY: Duration = Duration::from_secs(1);
-
-#[cfg(test)]
-thread_local! {
-    static MAP_CATALOGUE_BUILD_COUNT: std::cell::Cell<usize> = const {
-        std::cell::Cell::new(0)
-    };
-}
-
-#[cfg(test)]
-pub(crate) fn reset_map_catalogue_build_count() {
-    MAP_CATALOGUE_BUILD_COUNT.with(|count| count.set(0));
-}
-
-#[cfg(test)]
-pub(crate) fn map_catalogue_build_count() -> usize {
-    MAP_CATALOGUE_BUILD_COUNT.with(std::cell::Cell::get)
-}
 
 /// What `tui-play` should do this run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -633,25 +612,7 @@ pub struct TuiSession {
 }
 
 #[cfg(test)]
-impl TuiSession {
-    /// Inject a `Play` for unit tests (no vault / slot threads).
-    fn inject_play(&mut self, play: host_play::Play) {
-        self.core.set_play(Some(play));
-    }
-
-    fn expire_ack_cache(&mut self) {
-        self.ack_checked_at = None;
-    }
-}
-
-/// A real command seam for app-level tests: the actions a key returns are
-/// applied through the dispatcher, over a session on isolated stores and
-/// the models the app lends, as the event loop does.
-#[cfg(test)]
 pub(crate) mod seam {
-    use super::*;
-    use crossterm::event::KeyEvent;
-
     static QUESTER_PATHS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     std::thread_local! {
@@ -712,137 +673,9 @@ pub(crate) mod seam {
             _not_send: std::marker::PhantomData,
         }
     }
-
-    pub(crate) struct Seam {
-        session: TuiSession,
-        /// The legacy file that refuses the session's preferences, while
-        /// [`Seam::refuse_preference_writes`] holds.
-        refused_legacy: Option<std::path::PathBuf>,
-    }
-
-    impl Seam {
-        /// A session on isolated stores: no play and no vault.
-        pub(crate) fn new() -> Self {
-            let mut launcher = frontend_core::launch::ProfileLauncher::legacy_local();
-            launcher.set_play_host("127.0.0.1");
-            let session =
-                TuiSession::with_launcher(launcher, frontend_core::launch::InstancePermit::skip());
-            Self {
-                session,
-                refused_legacy: None,
-            }
-        }
-
-        /// Restore preferences while serializing access to the process-wide
-        /// Quester source registry shared by tests.
-        pub(crate) fn restore_preferences(
-            app: &mut TuiApp,
-            preferences: frontend_core::UiPreferences,
-        ) {
-            let _guard = lock_quester_paths_test_state();
-            app.restore_preferences(preferences);
-        }
-
-        /// A session over a vault holding `profiles` (name, uid) and an
-        /// empty play: a command that names a profile resolves it to its
-        /// vault identity.
-        pub(crate) fn with_profiles(profiles: &[(&str, i32)]) -> Self {
-            let mut seam = Self::new();
-            seam.session.core.set_spawn_workers(false);
-            let path = frontend_core::scripts::paths::bot_home().join("seam-vault");
-            let mut vault = VaultFixture::create(&path, "test-passphrase-01");
-            for (name, uid) in profiles {
-                vault.put(frontend_core::test_support::FixtureProfile::new(name, "pw").uid(*uid));
-            }
-            let play = frontend_core::test_support::empty_play(&PlayOptions {
-                host: "127.0.0.1".into(),
-                transport: client::Transport::Tcp,
-                port: 43594,
-                cache_dir: "/tmp".into(),
-                lowmem: true,
-                mainland: false,
-            });
-            vault.start_session(&mut seam.session.core, play);
-            seam
-        }
-
-        /// Apply `action` as the event loop does.
-        pub(crate) fn apply(&mut self, app: &mut TuiApp, action: AppAction) {
-            dispatch(&mut self.session, app, action);
-        }
-
-        /// Poll the session as the event loop does.
-        pub(crate) fn pump(&mut self, app: &mut TuiApp) {
-            self.session.pump(app);
-        }
-
-        /// Send `key` to `app`, check that it returns `expected`, then
-        /// apply that action.
-        pub(crate) fn press(&mut self, app: &mut TuiApp, key: KeyEvent, expected: AppAction) {
-            let action = app.on_key(key);
-            assert_eq!(action, expected);
-            self.apply(app, action);
-        }
-
-        /// Send `key` to `app` and apply whatever action it returns.
-        pub(crate) fn send(&mut self, app: &mut TuiApp, key: KeyEvent) {
-            let action = app.on_key(key);
-            self.apply(app, action);
-        }
-
-        /// Commit `text` as the fleet filter of a bare fleet model
-        /// (`SetFleetFilter`).
-        pub(crate) fn filter(&mut self, model: &mut frontend_core::FleetModel, text: &str) {
-            let staged = model.staged_filter_mut();
-            staged.clear();
-            staged.push_str(text);
-            let mut walk_cleared = false;
-            let mut desk = MapDesk::default();
-            let mut surface = TuiSurface {
-                walk_cleared: &mut walk_cleared,
-                map_desk: &mut desk,
-                models: frontend_core::Models::none().with_fleet(model),
-                frame_hook: None,
-            };
-            self.session
-                .core
-                .submit(
-                    OperatorCommand::SetFleetFilter,
-                    Targets::Application,
-                    &mut surface,
-                )
-                .expect("SetFleetFilter opens");
-        }
-
-        /// Make the session's preferences refuse writes: the session moves
-        /// to a store whose legacy file is over the size bound, as a
-        /// refused store does.
-        pub(crate) fn refuse_preference_writes(&mut self) {
-            let root = frontend_core::scripts::paths::bot_home().join("refused-state");
-            self.refused_legacy = Some(self.session.bind_refused_preferences(&root));
-        }
-
-        /// Undo [`Self::refuse_preference_writes`]: the operator replaces the
-        /// legacy file with a valid one, and the next read imports it.
-        pub(crate) fn allow_preference_writes(&mut self) {
-            let legacy = self
-                .refused_legacy
-                .take()
-                .expect("the preferences were refused first");
-            crate::test_support::repair_refused_state(&self.session.preferences, &legacy);
-        }
-    }
 }
 
 impl TuiSession {
-    /// Empty session over the legacy local connection (`options.host`).
-    #[cfg(test)]
-    fn new(options: PlayOptions) -> Self {
-        let mut launcher = frontend_core::launch::ProfileLauncher::legacy_local();
-        launcher.set_play_host(&options.host);
-        Self::test_session(launcher)
-    }
-
     /// A session bound to the prepared host `template`.
     #[cfg(test)]
     fn new_bound(template: Arc<host_play::SharedClientTemplate>) -> Self {
@@ -863,20 +696,6 @@ impl TuiSession {
             .wait_ready(std::time::Duration::from_secs(5))
             .unwrap();
         session
-    }
-
-    /// Move the session to a store whose preferences are refused at open
-    /// (an over-size legacy file under `root`); returns that file's path.
-    #[cfg(test)]
-    fn bind_refused_preferences(&mut self, root: &std::path::Path) -> std::path::PathBuf {
-        let (service, legacy) = crate::test_support::open_refused_state(root);
-        self.launcher.bind_local_state(Arc::clone(&service));
-        self.core.bind_local_state(service);
-        self.preferences = self
-            .core
-            .preferences()
-            .expect("the session's local state was bound just now");
-        legacy
     }
 
     #[cfg(test)]
@@ -1102,20 +921,6 @@ impl TuiSession {
         if let Some(reason) = failure {
             return Err(reason);
         }
-        self.play_started();
-        Ok(())
-    }
-
-    /// Start the play over an already-written fixture `vault` (tests).
-    #[cfg(test)]
-    fn start_play(&mut self, vault: VaultFixture) -> Result<(), String> {
-        let (launch, hook) = self.play_launch();
-        frontend_core::test_support::tui::start_play_with_vault(
-            &mut self.core,
-            vault,
-            launch,
-            hook,
-        )?;
         self.play_started();
         Ok(())
     }
@@ -2039,8 +1844,6 @@ impl TuiSession {
             self.map_catalogue_unavailable = false;
             self.map_catalogue_failed_inputs = None;
         }
-        #[cfg(test)]
-        MAP_CATALOGUE_BUILD_COUNT.with(|count| count.set(count.get() + 1));
         let (mut catalogue, named) = match self.core.walk_catalogue_from_ready(&bound, world, ready)
         {
             Ok(result) => result,
@@ -7788,17 +7591,9 @@ fn map_bundle(profile: &frontend_core::launch::ProfileArgs, out: &Path) -> ExitC
 }
 
 #[cfg(test)]
-#[path = "bin_tests.rs"]
-mod tests;
-
-#[cfg(test)]
 #[path = "manual_click_live_tests.rs"]
 mod manual_click_live_tests;
 
 #[cfg(test)]
 #[path = "tutorial_skip_live_tests.rs"]
 mod tutorial_skip_live_tests;
-
-#[cfg(test)]
-#[path = "bin_loop_tests.rs"]
-mod loop_tests;

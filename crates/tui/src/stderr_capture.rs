@@ -78,11 +78,6 @@ pub fn capture() {
     }
 }
 
-#[cfg(test)]
-pub fn is_active() -> bool {
-    ACTIVE.load(Ordering::SeqCst)
-}
-
 /// Put the original stderr fd back. Idempotent. Safe to call from a panic hook.
 pub fn restore() {
     if !ACTIVE.swap(false, Ordering::SeqCst) {

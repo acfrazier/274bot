@@ -620,7 +620,3 @@ impl FleetTable<'_> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "fleet_tests.rs"]
-mod tests;

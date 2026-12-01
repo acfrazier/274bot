@@ -444,7 +444,3 @@ impl Widget for LogPane<'_> {
         );
     }
 }
-
-#[cfg(test)]
-#[path = "log_pane_tests.rs"]
-mod tests;

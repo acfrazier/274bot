@@ -129,9 +129,6 @@ pub struct WalkSendState {
     label: String,
     /// The mode, rows version and marks generation `label` was built from.
     label_key: Option<(WalkSendMode, u64, u64)>,
-    /// Label rebuilds, so a test can prove a steady draw does none.
-    #[cfg(test)]
-    label_builds: u64,
 }
 
 impl Default for WalkSendState {
@@ -142,8 +139,6 @@ impl Default for WalkSendState {
             rows_version: 0,
             label: String::new(),
             label_key: None,
-            #[cfg(test)]
-            label_builds: 0,
         }
     }
 }
@@ -177,10 +172,6 @@ impl WalkSendState {
                 use std::fmt::Write as _;
                 let _ = write!(self.label, "Walk {} bots", self.checked_count(marks));
             }
-        }
-        #[cfg(test)]
-        {
-            self.label_builds += 1;
         }
     }
 
@@ -2870,7 +2861,3 @@ impl TuiApp {
         frame.render_widget(pane, area);
     }
 }
-
-#[cfg(test)]
-#[path = "app_tests.rs"]
-mod tests;

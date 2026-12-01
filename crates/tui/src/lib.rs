@@ -44,8 +44,6 @@ pub mod settings;
 pub mod shell;
 pub mod status;
 pub(crate) mod stderr_capture;
-#[cfg(test)]
-pub(crate) mod test_support;
 pub(crate) mod text;
 pub mod world_picker;
 

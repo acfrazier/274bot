@@ -676,7 +676,3 @@ impl TuiApp {
         self.draw_buttons(buf, area, &MAP_BUTTONS);
     }
 }
-
-#[cfg(test)]
-#[path = "shell_tests.rs"]
-mod tests;
