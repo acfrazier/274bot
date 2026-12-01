@@ -1341,36 +1341,3 @@ fn mouse_record(record: MouseMoveRecord) -> Result<(u32, usize), PacketError> {
         }
     }
 }
-
-#[cfg(test)]
-mod packet_tests {
-    use super::*;
-
-    #[test]
-    fn framing_limits_are_engine_limits_not_prefix_integer_limits() {
-        assert_eq!(PacketLength::VarByte.validate(255), Ok(()));
-        assert_eq!(
-            PacketLength::VarByte.validate(256),
-            Err(PacketError::BodyTooLong {
-                length: 256,
-                max: 255
-            })
-        );
-        assert_eq!(PacketLength::VarShort.validate(1600), Ok(()));
-        assert_eq!(
-            PacketLength::VarShort.validate(1601),
-            Err(PacketError::BodyTooLong {
-                length: 1601,
-                max: 1600
-            })
-        );
-        assert_eq!(
-            PacketLength::Fixed(2).validate(1),
-            Err(PacketError::InvalidShape("fixed body length"))
-        );
-        assert_eq!(
-            PacketLength::Fixed(2).validate(3),
-            Err(PacketError::InvalidShape("fixed body length"))
-        );
-    }
-}

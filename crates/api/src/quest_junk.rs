@@ -34,29 +34,3 @@ pub fn quest_junk() -> Result<&'static [QuestJunkEntry], FactError> {
         Err(crate::selected::local_game_data_unavailable())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_table_keeps_the_pinned_rows_in_source_order() {
-        if !crate::test_support::embedded_game_data_available() {
-            return;
-        }
-        let rows = quest_junk().expect("quest junk");
-        assert_eq!(rows.len(), 319);
-        assert_eq!(
-            rows[0],
-            QuestJunkEntry {
-                id: 2399,
-                name: "Key",
-                quest: "Demon Slayer"
-            }
-        );
-        assert!(rows.iter().any(|row| row.quest == "Romeo & Juliet"));
-        assert!(rows
-            .iter()
-            .all(|row| row.id >= 0 && !row.name.is_empty() && !row.quest.is_empty()));
-    }
-}

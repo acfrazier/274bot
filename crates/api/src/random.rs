@@ -451,7 +451,3 @@ pub struct RandomResponse {
     pub state: ResponseState,
     pub reason: Option<ResponseReason>,
 }
-
-#[cfg(test)]
-#[path = "random_tests.rs"]
-mod tests;

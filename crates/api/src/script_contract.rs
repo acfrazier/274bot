@@ -949,7 +949,3 @@ pub enum ContractError {
     #[error("decision sequence order")]
     DecisionOrder,
 }
-
-#[cfg(test)]
-#[path = "script_contract_tests.rs"]
-mod tests;

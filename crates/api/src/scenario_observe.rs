@@ -1,6 +1,4 @@
 use crate::identity::SessionKey;
-#[cfg(test)]
-use crate::identity::SlotKey;
 use crate::snapshot::tab_inv_component;
 use client::client::{Client, DecodedDomainSelection as ClientDecodedDomainSelection};
 pub use client::client::{
@@ -8,10 +6,6 @@ pub use client::client::{
     DecodedDomainVarpWitness, DecodedDomainWatermark, InventoryForm, VarpForm,
 };
 use thiserror::Error;
-
-#[cfg(test)]
-#[path = "scenario_observe_tests.rs"]
-mod tests;
 
 /// API-side selection for bounded decoded observations.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

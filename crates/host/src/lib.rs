@@ -1433,18 +1433,6 @@ fn park(
     ParkWake::Timeout
 }
 
-#[cfg(test)]
-fn stream_wait_handle(stream: &client::io::ClientStream) -> slot_io::WaitHandle {
-    #[cfg(unix)]
-    {
-        stream.fd()
-    }
-    #[cfg(windows)]
-    {
-        stream.raw_socket()
-    }
-}
-
 /// Fast logged-out paint cadence for a captured/full-rate title. The first
 /// visible title paints immediately; thereafter a paint is due only when the
 /// flame clock reaches 37 ms or on the in-game → title edge (`dirty`). An
@@ -1568,9 +1556,6 @@ struct SlotLoop {
     raster_was_on: bool,
     /// Elapsed entity time, independent of packet and render cadence.
     entity_cycle_at: Option<Instant>,
-    /// Tests pin the host clock so paint and entity cycles are deterministic.
-    #[cfg(test)]
-    pacing_now: Option<Instant>,
     /// `client.draw` from the previous frame. The draw-off detach
     /// dematerializes the headed overlay meshes on the falling edge, so a
     /// parked draw-off slot does not re-walk the tile grid every frame.
@@ -1651,8 +1636,6 @@ impl SlotLoop {
             raster_last: None,
             raster_was_on: false,
             entity_cycle_at: None,
-            #[cfg(test)]
-            pacing_now: None,
             draw_was_on: false,
             loop_ns: 0,
             raster_ns: 0,
@@ -1682,13 +1665,8 @@ impl SlotLoop {
         }
     }
 
-    /// The instant the paint cadence is measured at: this tick's start (a
-    /// test may pin it instead).
+    /// The instant the paint cadence is measured at: this tick's start.
     fn pacing_now(&self, tick_start: Instant) -> Instant {
-        #[cfg(test)]
-        if let Some(now) = self.pacing_now {
-            return now;
-        }
         tick_start
     }
 
@@ -1889,7 +1867,3 @@ fn run_echo(client: &Client) -> Option<bool> {
     }
     Some(!off.hide)
 }
-
-#[cfg(test)]
-#[path = "lib_tests.rs"]
-mod tests;

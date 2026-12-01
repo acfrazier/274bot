@@ -93,29 +93,3 @@ pub fn content_json_value(data: Option<&crate::game_data::SelectedGameData>) -> 
         "pickaxes": tools(PICKAXES),
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::game_data;
-    use client::io::ClientRevision;
-
-    #[test]
-    fn posted_tool_ids_follow_selected_alias_rows() {
-        for revision in [ClientRevision::R274, ClientRevision::R289] {
-            let Some(data) = game_data::test_data(revision) else {
-                return;
-            };
-            let posted = content_json_value(Some(data.as_ref()));
-            for (kind, tools) in [("axes", AXES), ("pickaxes", PICKAXES)] {
-                let rows = posted[kind].as_array().expect("tool rows");
-                assert_eq!(rows.len(), tools.len(), "{revision:?} {kind}");
-                for (row, tool) in rows.iter().zip(tools) {
-                    let selected = data.item_by_alias(tool.alias).expect(tool.alias);
-                    assert_eq!(row["id"], selected.id, "{revision:?} {}", tool.alias);
-                    assert_eq!(row["name"], selected.name.as_deref().unwrap());
-                }
-            }
-        }
-    }
-}

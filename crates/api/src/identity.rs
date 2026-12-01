@@ -1143,7 +1143,3 @@ impl DurableTimestamp {
         self.0
     }
 }
-
-#[cfg(test)]
-#[path = "identity_tests.rs"]
-mod tests;

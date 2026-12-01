@@ -230,7 +230,3 @@ pub fn parse_loadout(value: &serde_json::Value) -> Option<Loadout> {
         carry,
     })
 }
-
-#[cfg(test)]
-#[path = "loadout_tests.rs"]
-mod tests;

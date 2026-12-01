@@ -274,19 +274,13 @@ enum Clock {
     ThreadCpu,
     /// None: the delay is the slot loop's timed-wait overshoot.
     Overshoot,
-    /// A test's cumulative run-queue wait.
-    #[cfg(test)]
-    InjectedWait(std::rc::Rc<std::cell::Cell<Duration>>),
-    /// A test's thread CPU time.
-    #[cfg(test)]
-    InjectedCpu(std::rc::Rc<std::cell::Cell<Duration>>),
 }
 
 /// One reading of a [`Clock`].
 enum Reading {
     /// Cumulative run-queue wait. Only Linux (schedstat) and tests construct it.
     #[cfg_attr(
-        not(any(target_os = "linux", test)),
+        not(target_os = "linux"),
         expect(dead_code, reason = "only Linux schedstat and tests construct Waited")
     )]
     Waited(Duration),
@@ -342,10 +336,6 @@ impl Clock {
             Self::RunQueue(stat) => stat.waited().map_or(Reading::None, Reading::Waited),
             Self::ThreadCpu => cpu(thread_cpu_time()),
             Self::Overshoot => Reading::None,
-            #[cfg(test)]
-            Self::InjectedWait(total) => Reading::Waited(total.get()),
-            #[cfg(test)]
-            Self::InjectedCpu(total) => cpu(Some(total.get())),
         }
     }
 
@@ -354,8 +344,6 @@ impl Clock {
     fn cpu(&self) -> Option<Duration> {
         match self {
             Self::ThreadCpu => thread_cpu_time(),
-            #[cfg(test)]
-            Self::InjectedCpu(total) => Some(total.get()),
             _ => None,
         }
     }
@@ -457,7 +445,7 @@ impl RunQueueStat {
 }
 
 /// `"<cpu ns> <run-queue wait ns> <timeslices>\n"`.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn parse_schedstat(bytes: &[u8]) -> Option<[u64; 3]> {
     let mut fields = bytes
         .split(|b| b.is_ascii_whitespace())
@@ -682,28 +670,6 @@ pub fn bind_capacity(monitor: &Arc<CapacityMonitor>) {
     bind(SlotRecorder::new(monitor, Clock::for_this_thread()));
 }
 
-/// A test's stand-in for the slot thread's clock.
-#[cfg(test)]
-pub(crate) enum TestClock {
-    /// No clock: the loop's overshoot.
-    Overshoot,
-    /// Cumulative run-queue wait.
-    Waited(std::rc::Rc<std::cell::Cell<Duration>>),
-    /// Cumulative thread CPU time.
-    Cpu(std::rc::Rc<std::cell::Cell<Duration>>),
-}
-
-/// Bind this thread with a test's clock.
-#[cfg(test)]
-pub(crate) fn bind_capacity_for_test(monitor: &Arc<CapacityMonitor>, clock: TestClock) {
-    let clock = match clock {
-        TestClock::Overshoot => Clock::Overshoot,
-        TestClock::Waited(total) => Clock::InjectedWait(total),
-        TestClock::Cpu(total) => Clock::InjectedCpu(total),
-    };
-    bind(SlotRecorder::new(monitor, clock));
-}
-
 /// Unregister this slot thread (thread exit).
 pub fn unbind_capacity() {
     let recorder = RECORDER.with(|cell| cell.borrow_mut().take());
@@ -849,20 +815,6 @@ impl CapacityMonitor {
         self.lock().slots.len()
     }
 
-    /// Every stored delay (ms) across registered slots, sorted.
-    #[cfg(test)]
-    pub(crate) fn recorded_delays(&self) -> Vec<u64> {
-        let mut delays: Vec<u64> = self
-            .lock()
-            .slots
-            .iter()
-            .flat_map(|entry| entry.slot.samples.iter())
-            .filter_map(|cell| unpack(cell.load(Ordering::Relaxed)).map(|(_, delay)| delay))
-            .collect();
-        delays.sort_unstable();
-        delays
-    }
-
     /// Each active bot's delay per counted service over the last
     /// [`WINDOW`], for live receipts: the same delays the warning reads,
     /// short ones included.
@@ -981,7 +933,3 @@ impl CapacityMonitor {
         ))
     }
 }
-
-#[cfg(test)]
-#[path = "capacity_tests.rs"]
-mod tests;

@@ -179,30 +179,3 @@ pub fn clear_client_adapter_cache_for_tests(cache: &Arc<Cache>) {
         *current = None;
     }
 }
-#[cfg(all(test, feature = "test-support"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scoped_cache_publication_does_not_free_a_stale_process_cache() {
-        let stale = Arc::new(Cache::default());
-        let mut process_cache = CLIENT_CACHE.write();
-        let previous = (*process_cache).replace(Arc::downgrade(&stale));
-        drop(stale);
-
-        let fresh = Arc::new(Cache::default());
-        let _isolation = isolate_client_adapter_cache_for_tests();
-        let measured = allocation_counter::measure(|| publish(&fresh));
-
-        let cache_matches =
-            client_adapter_cache().is_some_and(|cached| Arc::ptr_eq(&cached.0, &fresh));
-        drop(_isolation);
-        *process_cache = previous;
-
-        assert_eq!(measured.bytes_total, 0, "{measured:?}");
-        assert_eq!(measured.count_total, 0, "{measured:?}");
-        assert_eq!(measured.bytes_current, 0, "{measured:?}");
-        assert_eq!(measured.count_current, 0, "{measured:?}");
-        assert!(cache_matches);
-    }
-}

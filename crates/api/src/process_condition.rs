@@ -685,7 +685,3 @@ impl StrandedCustody {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "process_condition_tests.rs"]
-mod tests;

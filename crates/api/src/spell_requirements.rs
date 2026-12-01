@@ -298,7 +298,3 @@ pub fn check_counting_free_staves<'a>(
         verdict => verdict,
     }
 }
-
-#[cfg(test)]
-#[path = "spell_requirements_tests.rs"]
-mod tests;

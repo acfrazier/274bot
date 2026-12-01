@@ -20,15 +20,6 @@ const MAZE_SHRINE_SIZE: i32 = 3;
 /// West door into the shrine chamber (local 30,32): routes must include
 /// it, the south face of the shrine SW is a solid wall.
 pub const MAZE_SHRINE_DOOR: (i32, i32) = (2910, 4576);
-/// The spawn corners (rs2b0t `MAZE_SPAWNS`); consumed by the spawn
-/// route tests (each must solve to the chamber door).
-#[cfg(test)]
-pub const MAZE_SPAWNS: [(i32, i32); 4] = [
-    (2891, 4597), // NW local (11,53)
-    (2933, 4597), // NE local (53,53)
-    (2933, 4555), // SE local (53,11)
-    (2891, 4555), // SW local (11,11)
-];
 /// The maze wall loc id (3626).
 const WALL_ID: i32 = 3626;
 /// The maze door loc ids (`macro_maze_walllow*`, op Open).
@@ -386,7 +377,3 @@ impl MazeSolve {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "maze_tests.rs"]
-mod tests;

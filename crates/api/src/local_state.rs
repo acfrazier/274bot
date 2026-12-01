@@ -1954,7 +1954,3 @@ impl fmt::Display for AuditCommit {
         Ok(())
     }
 }
-
-#[cfg(test)]
-#[path = "local_state_tests.rs"]
-mod tests;

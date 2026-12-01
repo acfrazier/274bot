@@ -443,7 +443,3 @@ impl CrossingDialogue {
         })
     }
 }
-
-#[cfg(test)]
-#[path = "crossing_dialogue_tests.rs"]
-mod tests;

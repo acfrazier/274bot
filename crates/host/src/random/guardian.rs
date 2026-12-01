@@ -3666,5 +3666,5 @@ fn chat_is_open(snap: &GameSnapshot) -> bool {
         || snap.modals().chat != -1
 }
 #[cfg(test)]
-#[path = "../random_tests.rs"]
+#[path = "../random_owner_tests.rs"]
 mod tests;

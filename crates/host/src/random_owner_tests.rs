@@ -13,12 +13,496 @@
 // seat. Host cannot reach the seat (it lives in `script`), so that replay is
 // host-play's `guardian_seat_conformance_tests.rs`, which drives this Guardian
 // through the real claim adapter and slot.
+use super::*;
+use api::prot::Out;
+use api::random::FightRead;
+use client::client::{Client, ClientConfig, ClientPlayer, MiniMenuAction};
+use client::config::if_type::{ButtonType, ComponentType, IfType, IfTypeMut};
+use client::config::{Cache, LocType, NpcType, ObjType};
+use client::dash3d::{ClientNpc, ClientObj};
+use client::datastruct::LinkList;
 use seat_model::guardian::{
     derive as model_derive, Family, FightResult, GuardianBounds, GuardianMutation, GuardianState,
     GuardianStep, PublicationInputs as ModelInputs, ScriptExit,
 };
 use std::cell::Cell;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::sync::Arc;
+
+fn cfg() -> ClientConfig {
+    ClientConfig {
+        host: "127.0.0.1".into(),
+        port: 43594,
+        cache_dir: "/tmp".into(),
+        members: true,
+        lowmem: true,
+    }
+}
+
+fn new_client() -> Client {
+    let mut c = crate::prepare_client(
+        cfg(),
+        1,
+        Arc::new(Cache::default()),
+        Arc::new(vec![]),
+        Vec::new(),
+    );
+    c.map_build_base_x = 0;
+    c.map_build_base_z = 0;
+    c.self_slot = 0;
+    c
+}
+
+fn plant_player(c: &mut Client, name: &str, x: i32, z: i32) {
+    let mut lp = ClientPlayer::at(x, z);
+    lp.entity.x = x * 128 + 64;
+    lp.entity.z = z * 128 + 64;
+    lp.name = Some(name.to_string());
+    c.local_player = Some(lp);
+    c.ingame = true;
+}
+
+fn plant_npc(c: &mut Client, slot: usize, name: &str, face_entity: i32, overhead: Option<&str>) {
+    plant_npc_with_op(c, slot, name, face_entity, overhead, "Talk-to");
+}
+
+fn plant_npc_typed_with_op(
+    c: &mut Client,
+    slot: usize,
+    type_id: usize,
+    name: &str,
+    face_entity: i32,
+    overhead: Option<&str>,
+    op: &str,
+) {
+    {
+        api::snapshot::clear_client_adapter_cache_for_tests(&c.cache);
+        let cache = Arc::get_mut(&mut c.cache).expect("sole cache owner");
+        while cache.npcs.len() <= type_id {
+            cache.npcs.push(NpcType::default());
+        }
+        cache.npcs[type_id] = NpcType {
+            id: type_id as i32,
+            name: name.to_string(),
+            op: vec![Some(op.to_string())],
+            ..Default::default()
+        };
+    }
+    let mut npc = ClientNpc::at(0, 0);
+    npc.r#type = Some(type_id);
+    npc.entity.face_entity = face_entity;
+    npc.entity.chat_message = overhead.map(str::to_string);
+    while c.npc.len() <= slot {
+        c.npc.push(None);
+    }
+    c.npc[slot] = Some(Box::new(npc));
+    c.npc_ids[c.npc_count as usize] = slot as i32;
+    c.npc_count += 1;
+}
+
+fn clear_npcs(c: &mut Client) {
+    c.npc_count = 0;
+    c.npc.fill(None);
+}
+
+fn plant_npc_with_op(
+    c: &mut Client,
+    slot: usize,
+    name: &str,
+    face_entity: i32,
+    overhead: Option<&str>,
+    op: &str,
+) {
+    let type_id = match name.to_ascii_lowercase().as_str() {
+        "river troll" => 391,
+        "swarm" => 411,
+        "rock golem" => 413,
+        "zombie" => 419,
+        "shade" => 425,
+        "watchman" => 431,
+        "tree spirit" => 438,
+        "strange plant" if op == "Attack" => 408,
+        _ => 500 + slot,
+    };
+    {
+        api::snapshot::clear_client_adapter_cache_for_tests(&c.cache);
+        let cache = Arc::get_mut(&mut c.cache).expect("sole cache owner");
+        while cache.npcs.len() <= type_id {
+            cache.npcs.push(NpcType::default());
+        }
+        cache.npcs[type_id] = NpcType {
+            id: type_id as i32,
+            name: name.to_string(),
+            op: vec![Some(op.to_string())],
+            ..Default::default()
+        };
+    }
+    let mut npc = ClientNpc::at(0, 0);
+    npc.r#type = Some(type_id);
+    npc.entity.face_entity = face_entity;
+    npc.entity.chat_message = overhead.map(str::to_string);
+    while c.npc.len() <= slot {
+        c.npc.push(None);
+    }
+    c.npc[slot] = Some(Box::new(npc));
+    c.npc_ids[c.npc_count as usize] = slot as i32;
+    c.npc_count += 1;
+}
+
+fn plant_ground_obj(c: &mut Client, x: i32, z: i32, obj_id: i32, name: Option<&str>) {
+    {
+        api::snapshot::clear_client_adapter_cache_for_tests(&c.cache);
+        let cache = Arc::get_mut(&mut c.cache).expect("sole cache owner");
+        while cache.objs.len() <= obj_id as usize {
+            cache.objs.push(ObjType::default());
+        }
+        if let Some(name) = name {
+            cache.objs[obj_id as usize] = ObjType {
+                id: obj_id,
+                name: name.to_string(),
+                ..Default::default()
+            };
+        }
+    }
+    let mut list = LinkList::new();
+    list.push_front(ClientObj::new(obj_id, 1));
+    c.ground_obj[0][x as usize][z as usize] = Some(Box::new(list));
+}
+
+fn tick_at(c: &mut Client, snap: &mut GameSnapshot) {
+    c.gens.npc = c.gens.npc.wrapping_add(1);
+    c.gens.player = c.gens.player.wrapping_add(1);
+    c.gens.player_info = c.gens.player_info.wrapping_add(1);
+    c.gens.scene = c.gens.scene.wrapping_add(1);
+    c.gens.iface = c.gens.iface.wrapping_add(1);
+    c.gens.chat = c.gens.chat.wrapping_add(1);
+    snap.rebuild(c);
+}
+
+struct NoopOut;
+impl Out for NoopOut {
+    fn p1_enc(&mut self, _opcode: i32) {}
+    fn p1(&mut self, _value: i32) {}
+    fn p2(&mut self, _value: i32) {}
+    fn p4(&mut self, _value: i32) {}
+    fn pjstr(&mut self, _s: &str) {}
+}
+
+struct FakeDriver {
+    menus: Vec<(i32, i32, i32, i32, i32)>,
+    actions: Vec<i32>,
+    walks: Vec<(i32, i32)>,
+    walk_nearest: Vec<bool>,
+    walk_ok: bool,
+    walk_nearest_ok: bool,
+    route_origin: Option<(i32, i32)>,
+    reach: Option<((i32, i32), i32)>,
+    sent_walks: Vec<(i32, i32)>,
+    refuse_first: usize,
+    out: NoopOut,
+}
+
+impl Default for FakeDriver {
+    fn default() -> Self {
+        Self {
+            menus: Vec::new(),
+            actions: Vec::new(),
+            walks: Vec::new(),
+            walk_nearest: Vec::new(),
+            walk_ok: true,
+            walk_nearest_ok: true,
+            route_origin: Some((0, 0)),
+            reach: None,
+            sent_walks: Vec::new(),
+            refuse_first: 0,
+            out: NoopOut,
+        }
+    }
+}
+
+impl Driver for FakeDriver {
+    fn set_menu(&mut self, slot: i32, action: i32, a: i32, b: i32, c: i32) {
+        self.menus.push((slot, action, a, b, c));
+    }
+    fn do_action(&mut self, slot: i32) -> bool {
+        self.actions.push(slot);
+        true
+    }
+    fn dispatch_native_menu(
+        &mut self,
+        _snapshot: &GameSnapshot,
+        target: api::interact::NativeMenuTarget<'_>,
+    ) -> Result<(), api::interact::SendReason> {
+        let (action, a, c) = match target {
+            api::interact::NativeMenuTarget::NpcTalk(npc) => {
+                (MiniMenuAction::OP_NPC1, npc.index as i32, 0)
+            }
+            api::interact::NativeMenuTarget::Component { widget, action } => {
+                (action, 0, widget.component_id)
+            }
+        };
+        self.set_menu(0, action, a, 0, c);
+        self.do_action(0);
+        Ok(())
+    }
+    fn try_move(
+        &mut self,
+        _src_x: i32,
+        _src_z: i32,
+        dx: i32,
+        dz: i32,
+        try_nearest: bool,
+        _loc_width: i32,
+        _loc_length: i32,
+        _loc_angle: i32,
+        _loc_shape: i32,
+        _forceapproach: i32,
+        _t: i32,
+    ) -> bool {
+        self.walks.push((dx, dz));
+        self.walk_nearest.push(try_nearest);
+        let allowed = if try_nearest {
+            self.walk_nearest_ok
+        } else {
+            self.walk_ok && self.walks.len() > self.refuse_first
+        } && self.reach.is_none_or(|(origin, radius)| {
+            cheb((dx, dz), origin) <= radius + i32::from(try_nearest)
+        });
+        if allowed {
+            self.sent_walks.push((dx, dz));
+        }
+        allowed
+    }
+    fn local_route(&self) -> Option<(i32, i32)> {
+        self.route_origin
+    }
+    fn build_base(&self) -> (i32, i32) {
+        (0, 0)
+    }
+    fn loc_typecode(&self, _scene_x: i32, _scene_z: i32) -> Option<i32> {
+        None
+    }
+    fn send_packet(&mut self, packet: &api::prot::Send) -> Result<(), api::prot::PacketError> {
+        packet.write_for_revision(self.revision(), &mut self.out)
+    }
+    fn login(&mut self, _username: &str, _password: &str, _reconnect: bool) -> bool {
+        false
+    }
+}
+
+fn ingame_scene(c: &mut Client) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("local addr");
+    let stream =
+        client::io::ClientStream::connect(&addr.ip().to_string(), addr.port()).expect("connect");
+    std::mem::forget(listener);
+    c.stream = Some(stream);
+    c.ingame = true;
+    c.scene_state = 2;
+}
+
+const CHAT_ROOT: i32 = 500;
+const CHAT_CONTINUE: i32 = 501;
+
+fn open_chat(c: &mut Client) {
+    c.set_iface(
+        CHAT_ROOT as usize,
+        IfType {
+            id: CHAT_ROOT,
+            children: Some(vec![CHAT_CONTINUE]),
+            ..Default::default()
+        },
+    );
+    c.set_iface(
+        CHAT_CONTINUE as usize,
+        IfType {
+            id: CHAT_CONTINUE,
+            r#type: ComponentType::TYPE_TEXT,
+            ..Default::default()
+        },
+    );
+    c.set_iface_mut(
+        CHAT_CONTINUE as usize,
+        IfTypeMut {
+            button_type: ButtonType::BUTTON_CONTINUE,
+            ..Default::default()
+        },
+    );
+    c.chat_modal_id = CHAT_ROOT;
+    c.gens.iface += 1;
+}
+
+fn plant_inv_lamp(c: &mut Client) {
+    plant_inv_ops(
+        c,
+        LAMP_OBJ,
+        Some("Lamp"),
+        [Some("Rub"), None, None, None, None],
+    );
+}
+
+fn plant_inv_named(c: &mut Client, obj_id: i32, name: Option<&str>) {
+    plant_inv_ops(c, obj_id, name, [None, None, None, None, None]);
+}
+
+fn plant_inv_ops(c: &mut Client, obj_id: i32, name: Option<&str>, iop: [Option<&str>; 5]) {
+    {
+        api::snapshot::clear_client_adapter_cache_for_tests(&c.cache);
+        let cache = Arc::get_mut(&mut c.cache).expect("sole cache owner");
+        while cache.objs.len() <= obj_id as usize {
+            cache.objs.push(client::config::ObjType::default());
+        }
+        cache.objs[obj_id as usize] = client::config::ObjType {
+            id: obj_id,
+            name: name.map(str::to_string).unwrap_or_default(),
+            iop: iop.map(|op| op.map(str::to_string)),
+            ..Default::default()
+        };
+    }
+    c.side_icon[3] = 300;
+    c.set_iface(
+        300,
+        IfType {
+            id: 300,
+            layer_id: 300,
+            children: Some(vec![301]),
+            ..Default::default()
+        },
+    );
+    c.set_iface(
+        301,
+        IfType {
+            id: 301,
+            layer_id: 300,
+            r#type: ComponentType::TYPE_INV,
+            obj_ops: true,
+            ..Default::default()
+        },
+    );
+    c.set_iface_mut(
+        301,
+        IfTypeMut {
+            link_obj_type: Some(vec![obj_id + 1, 0]),
+            link_obj_number: Some(vec![1, 0]),
+            ..Default::default()
+        },
+    );
+    c.bump_gens(client::io::ServerProt::UPDATE_INV_FULL);
+}
+
+fn clear_inv(c: &mut Client) {
+    c.set_iface_mut(
+        301,
+        IfTypeMut {
+            link_obj_type: Some(vec![0, 0]),
+            link_obj_number: Some(vec![0, 0]),
+            ..Default::default()
+        },
+    );
+    c.bump_gens(client::io::ServerProt::UPDATE_INV_FULL);
+}
+
+fn set_lamps(c: &mut Client, n: i32) {
+    c.set_iface_mut(
+        301,
+        IfTypeMut {
+            link_obj_type: Some(vec![if n > 0 { LAMP_OBJ + 1 } else { 0 }, 0]),
+            link_obj_number: Some(vec![n, 0]),
+            ..Default::default()
+        },
+    );
+    c.bump_gens(client::io::ServerProt::UPDATE_INV_FULL);
+}
+
+fn plant_loc(c: &mut Client, id: i32, name: &str, scene_x: i32, scene_z: i32) {
+    plant_loc_with_op(c, id, name, scene_x, scene_z, None);
+}
+
+fn plant_loc_with_op(
+    c: &mut Client,
+    id: i32,
+    name: &str,
+    scene_x: i32,
+    scene_z: i32,
+    op: Option<&str>,
+) {
+    {
+        api::snapshot::clear_client_adapter_cache_for_tests(&c.cache);
+        let cache = Arc::get_mut(&mut c.cache).expect("sole cache owner");
+        while cache.locs.len() <= id as usize {
+            cache.locs.push(LocType::default());
+        }
+        cache.locs[id as usize] = LocType {
+            id,
+            name: name.to_string(),
+            op: op.map(|o| vec![Some(o.to_string())]).unwrap_or_default(),
+            ..Default::default()
+        };
+    }
+    let typecode = 0x4000_0000 + (id << 14) + scene_x + (scene_z << 7);
+    c.world
+        .set_wall(0, scene_x, scene_z, 0, 0, 0, typecode, 1 << 6, 0, 0, 0, 0);
+}
+
+fn close_chat(c: &mut Client) {
+    c.chat_modal_id = -1;
+    c.gens.iface += 1;
+}
+
+fn event_game_data() -> Arc<api::game_data::SelectedGameData> {
+    api::game_data::for_revision(client::io::ClientRevision::R289)
+        .expect("revision 289 selected content is embedded")
+}
+
+fn drop_harpoon_to_ground(c: &mut Client) {
+    clear_inv(c);
+    plant_ground_obj(c, 3, 0, 311, Some("Harpoon"));
+}
+
+fn plant_inv_box(c: &mut Client, qty: i32) {
+    {
+        api::snapshot::clear_client_adapter_cache_for_tests(&c.cache);
+        let cache = Arc::get_mut(&mut c.cache).expect("sole cache owner");
+        while cache.objs.len() <= STRANGE_BOX_OBJ as usize {
+            cache.objs.push(client::config::ObjType::default());
+        }
+        cache.objs[STRANGE_BOX_OBJ as usize] = client::config::ObjType {
+            id: STRANGE_BOX_OBJ,
+            name: "Strange box".to_string(),
+            iop: [Some("Open".into()), None, None, None, None],
+            ..Default::default()
+        };
+    }
+    c.side_icon[3] = 300;
+    c.set_iface(
+        300,
+        IfType {
+            id: 300,
+            layer_id: 300,
+            children: Some(vec![301]),
+            ..Default::default()
+        },
+    );
+    c.set_iface(
+        301,
+        IfType {
+            id: 301,
+            layer_id: 300,
+            r#type: ComponentType::TYPE_INV,
+            obj_ops: true,
+            ..Default::default()
+        },
+    );
+    c.set_iface_mut(
+        301,
+        IfTypeMut {
+            link_obj_type: Some(vec![STRANGE_BOX_OBJ + 1, 0]),
+            link_obj_number: Some(vec![qty, 0]),
+            ..Default::default()
+        },
+    );
+    c.bump_gens(client::io::ServerProt::UPDATE_INV_FULL);
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Run {
@@ -1254,8 +1738,7 @@ fn assert_same(model: &GuardianState, rig: &Rig, step: &GuardianStep, trace: &[G
         model.describe()
     );
     // The host solver sends nothing beside the child (design V11D 3.4).
-    if model.child_id().is_some()
-        && matches!(step, GuardianStep::Tick { .. } | GuardianStep::Frame)
+    if model.child_id().is_some() && matches!(step, GuardianStep::Tick { .. } | GuardianStep::Frame)
     {
         assert_eq!(
             rig.emissions, 0,
@@ -3154,9 +3637,27 @@ fn the_saved_policy_gives_a_hostile_event_its_owner_as_the_model_says() {
     // offered for it. A policy that flips to Flee before the Guardian first
     // sees the actor binds the episode the same way.
     for steps in [
-        vec![GuardianStep::PolicyFlee, claiming.clone(), excluded.clone(), tick(), tick()],
-        vec![GuardianStep::PolicyFlee, claiming.clone(), fight(), tick(), tick()],
-        vec![claiming.clone(), fight(), GuardianStep::PolicyFlee, tick(), tick()],
+        vec![
+            GuardianStep::PolicyFlee,
+            claiming.clone(),
+            excluded.clone(),
+            tick(),
+            tick(),
+        ],
+        vec![
+            GuardianStep::PolicyFlee,
+            claiming.clone(),
+            fight(),
+            tick(),
+            tick(),
+        ],
+        vec![
+            claiming.clone(),
+            fight(),
+            GuardianStep::PolicyFlee,
+            tick(),
+            tick(),
+        ],
     ] {
         rig.reset_pair(&FightFx, &FightFx);
         replay_mixed(&mut rig, &FightFx, &FightFx, &steps, true);
@@ -3213,7 +3714,11 @@ fn a_model_that_gets_the_fight_wrong_fails_the_replay() {
     let mut clock = vec![fight()];
     clock.extend(std::iter::repeat_n(tick(), bound + 2));
     let cases: [(GuardianMutation, &[GuardianStep], &str); 4] = [
-        (GuardianMutation::FightSurvivesExit, &exit, "fight-revoked-runs"),
+        (
+            GuardianMutation::FightSurvivesExit,
+            &exit,
+            "fight-revoked-runs",
+        ),
         (GuardianMutation::FightOrphanKept, &orphan, "orphan-child"),
         (GuardianMutation::FightRestarts, &restart, "fight-restart"),
         (GuardianMutation::FightTimeCounts, &clock, "fight-clock"),

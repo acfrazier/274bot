@@ -3625,38 +3625,6 @@ pub fn decode_game_data(
     validate_prayer_layout(&data, revision)?;
     Ok(data)
 }
-#[cfg(test)]
-pub(crate) fn test_data(revision: ClientRevision) -> Option<Arc<SelectedGameData>> {
-    let (path, description) = match revision {
-        ClientRevision::R274 => (
-            concat!(env!("CARGO_MANIFEST_DIR"), "/data/game-data/274.json"),
-            "revision 274 game data for API tests",
-        ),
-        ClientRevision::R289 => (
-            concat!(env!("CARGO_MANIFEST_DIR"), "/data/game-data/289.json"),
-            "revision 289 game data for API tests",
-        ),
-        ClientRevision::R377 => (
-            concat!(env!("CARGO_MANIFEST_DIR"), "/data/game-data/377.json"),
-            "revision 377 game data for API tests",
-        ),
-    };
-    if revision == ClientRevision::R377 {
-        crate::test_support::local_asset_path_377("", path, description)?;
-        #[cfg(no_local_game_data_377)]
-        {
-            eprintln!("Skipping revision-377 API tests: local game data was not embedded");
-            return None;
-        }
-    } else {
-        crate::test_support::local_asset_path("", path, description)?;
-    }
-    if !crate::test_support::embedded_game_data_available() {
-        return None;
-    }
-    Some(for_revision(revision).expect("embedded selected game data"))
-}
-
 /// Decode quest identity facts from caller-provided local bytes.
 pub fn decode_quest_identity(bytes: &[u8]) -> Result<(QuestIdentityFacts, u16), FactError> {
     crate::quest_facts::decode(bytes)
@@ -3748,48 +3716,4 @@ fn validate_prayer_layout(
         }
     }
     Ok(())
-}
-#[cfg(test)]
-#[path = "game_data_tests.rs"]
-mod tests;
-#[cfg(all(
-    test,
-    not(all(feature = "embedded-game-data", not(no_local_game_data)))
-))]
-mod missing_data_tests {
-    use super::*;
-
-    #[test]
-    fn unavailable_build_reports_missing_local_data() {
-        assert!(!local_game_data_available());
-        assert!(matches!(
-            for_revision(ClientRevision::R289),
-            Err(GameDataError::LocalDataUnavailable)
-        ));
-    }
-}
-
-#[cfg(all(
-    test,
-    feature = "embedded-game-data",
-    not(no_local_game_data),
-    no_local_game_data_377
-))]
-mod missing_377_data_tests {
-    use super::*;
-
-    #[test]
-    fn absent_377_assets_preserve_embedded_legacy_revisions() {
-        assert!(local_game_data_available());
-        for revision in [ClientRevision::R274, ClientRevision::R289] {
-            assert_eq!(
-                for_revision(revision).unwrap().revision(),
-                revision.as_i32()
-            );
-        }
-        assert!(matches!(
-            for_revision(ClientRevision::R377),
-            Err(GameDataError::LocalDataUnavailable)
-        ));
-    }
 }

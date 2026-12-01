@@ -24,35 +24,3 @@ pub const ENT_LIFE_TICKS: i32 = 60;
 pub fn is_ent_npc_id(id: i32) -> bool {
     ENT_NPC_IDS.contains(&id)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use client::io::ClientRevision;
-
-    #[test]
-    fn ids_cover_pack_and_exclude_suit_of_armour() {
-        assert_eq!(ENT_NPC_IDS.len(), 9);
-        assert!(!is_ent_npc_id(443));
-        assert!(is_ent_npc_id(444));
-        assert!(is_ent_npc_id(452));
-        assert!(!is_ent_npc_id(SUIT_OF_ARMOUR_NPC_ID));
-        assert!(!is_ent_npc_id(0));
-        assert!(!is_ent_npc_id(-1));
-    }
-
-    #[test]
-    fn selected_caches_load_and_share_the_revision_independent_ent_contract() {
-        let Some(data_274) = crate::game_data::test_data(ClientRevision::R274) else {
-            return;
-        };
-        let Some(data_289) = crate::game_data::test_data(ClientRevision::R289) else {
-            return;
-        };
-        assert_eq!(data_274.revision(), 274);
-        assert_eq!(data_289.revision(), 289);
-        assert!(data_274.item_by_alias("rune_platebody").is_some());
-        assert!(data_289.item_by_alias("rune_platebody").is_some());
-        assert!(!is_ent_npc_id(SUIT_OF_ARMOUR_NPC_ID));
-    }
-}

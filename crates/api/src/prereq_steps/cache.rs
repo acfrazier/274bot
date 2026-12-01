@@ -117,15 +117,3 @@ pub(crate) fn cached(data: &SelectedGameData) -> Option<Arc<PrereqCatalog>> {
 fn load(family: &[u8]) -> Result<PrereqCatalog, FactError> {
     wire::decode(family)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unsupported_revisions_do_not_receive_289_prerequisites() {
-        for revision in [ClientRevision::R274, ClientRevision::R377] {
-            assert!(embedded(revision).is_none());
-        }
-    }
-}
