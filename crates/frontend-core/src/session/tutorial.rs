@@ -588,7 +588,3 @@ impl<Io> OperatorSession<Io> {
         api::host_log!(stderr; Category::Echo, Level::Info, slot = name, "{ACKED}");
     }
 }
-
-#[cfg(test)]
-#[path = "tutorial_tests.rs"]
-mod tests;

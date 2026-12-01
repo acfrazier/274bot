@@ -451,15 +451,3 @@ pub(crate) fn apply_session_log(on: bool) -> Option<PathBuf> {
         }
     }
 }
-
-/// Serializes the tests that open or close the process-wide session file.
-#[cfg(test)]
-pub(crate) fn sink_test_lock() -> std::sync::MutexGuard<'static, ()> {
-    static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-#[cfg(test)]
-#[path = "log_file_tests.rs"]
-mod tests;

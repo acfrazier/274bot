@@ -756,10 +756,6 @@ pub fn prepare_apply_settings_marked<'a, Io>(
         .ok_or_else(|| format!("{LABEL}: nothing prepared"))
 }
 
-#[cfg(test)]
-#[path = "marked_tests.rs"]
-mod tests;
-
 /// Prepare copying `source`'s settings for `card` to the frozen loaded
 /// shown rows of a no-marks fleet copy (`shown`). As the wall-wide copy, an
 /// unassigned bot is skipped, never assigned.

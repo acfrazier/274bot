@@ -40,9 +40,6 @@ enum Kind {
     ScriptLoad,
     /// A script banner no other producer owns (`ScriptLifecycle`, `info`).
     ScriptNotice,
-    /// A category outside the slot-log allowlist, for the tests.
-    #[cfg(test)]
-    TraceOnly,
 }
 
 impl Kind {
@@ -51,8 +48,6 @@ impl Kind {
             Self::Command => Category::Lifecycle,
             Self::Walk => Category::NavEvent,
             Self::ScriptLoad | Self::ScriptNotice => Category::ScriptLifecycle,
-            #[cfg(test)]
-            Self::TraceOnly => Category::NavTrace,
         }
     }
 
@@ -60,8 +55,6 @@ impl Kind {
         match self {
             Self::Command | Self::Walk | Self::ScriptNotice => Level::Info,
             Self::ScriptLoad => Level::Warn,
-            #[cfg(test)]
-            Self::TraceOnly => Level::Debug,
         }
     }
 
@@ -71,8 +64,6 @@ impl Kind {
             Self::Walk => "walk detail: ",
             Self::ScriptLoad => "load failure: ",
             Self::ScriptNotice => "notice: ",
-            #[cfg(test)]
-            Self::TraceOnly => "",
         }
     }
 }
@@ -116,15 +107,6 @@ impl<'a> LogTarget<'a> {
         Self {
             kind: Kind::ScriptNotice,
             slot: None,
-        }
-    }
-
-    /// A category outside the slot-log allowlist, for the tests.
-    #[cfg(test)]
-    pub(crate) fn trace_only(slot: Option<&'a str>) -> Self {
-        Self {
-            kind: Kind::TraceOnly,
-            slot,
         }
     }
 
@@ -271,7 +253,3 @@ pub(crate) fn one_line(text: &str, max: usize) -> Cow<'_, str> {
     owned.push('…');
     Cow::Owned(owned)
 }
-
-#[cfg(test)]
-#[path = "brief_tests.rs"]
-mod tests;

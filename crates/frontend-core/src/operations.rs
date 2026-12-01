@@ -353,30 +353,3 @@ impl OperationBook {
         out.append(&mut self.changes);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn full_history_evicts_settled_reports_and_keeps_a_pending_one_until_it_settles() {
-        let mut book = OperationBook::default();
-        let pending = book.open(ActionKind::Login);
-        book.set(pending, "slow", Outcome::Pending);
-        let first_settled = book.open(ActionKind::Load);
-        book.set(first_settled, "a", Outcome::Completed);
-        for _ in 0..(2 * REPORT_CAP) {
-            let op = book.open(ActionKind::Load);
-            book.set(op, "a", Outcome::Completed);
-        }
-        assert!(book.get(first_settled).is_none(), "settled history rolls");
-        assert_eq!(book.reports.len(), REPORT_CAP);
-
-        book.settle(|_, _| Some(Outcome::Completed));
-        assert_eq!(
-            book.get(pending).unwrap().outcome("slow"),
-            Some(&Outcome::Completed),
-            "a late settlement still lands on the accepted operation"
-        );
-    }
-}

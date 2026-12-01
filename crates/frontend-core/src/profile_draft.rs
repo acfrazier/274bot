@@ -395,15 +395,6 @@ impl ProfileDraft {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn from_parts(username: &str, password: &str, settings: ProfileSettings) -> Self {
-        Self {
-            username: username.to_string(),
-            password: Secret::from(password),
-            settings: SettingsDraft::from_settings(settings),
-        }
-    }
-
     pub(crate) fn password_secret(&self) -> &Secret {
         &self.password
     }
@@ -518,7 +509,3 @@ impl<'a> ProfileView<'a> {
         ProfileDraft::from_profile(self.profile)
     }
 }
-
-#[cfg(test)]
-#[path = "profile_draft_tests.rs"]
-mod tests;

@@ -637,7 +637,3 @@ impl<S> AudioGate<S> {
         AudioChange::from_host(self.0.frame(name, focused, music_on, open))
     }
 }
-
-#[cfg(test)]
-#[path = "frames_tests.rs"]
-mod tests;

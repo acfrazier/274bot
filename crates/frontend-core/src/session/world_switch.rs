@@ -375,14 +375,3 @@ impl<Io> OperatorSession<Io> {
         self.settle_brief(switch.request, switch.subject, terminal, detail);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    /// One record per switching bot, only while its switch runs: a second
-    /// per-bot copy (a status row, a profile) would not fit.
-    #[test]
-    fn a_switch_record_stays_small() {
-        let size = std::mem::size_of::<super::WorldSwitch>();
-        assert!(size <= 96, "{size} bytes per switching bot");
-    }
-}

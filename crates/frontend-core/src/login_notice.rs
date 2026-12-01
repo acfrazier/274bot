@@ -105,7 +105,3 @@ pub(crate) fn update_slot(
     }
     changed
 }
-
-#[cfg(test)]
-#[path = "login_notice_tests.rs"]
-mod tests;

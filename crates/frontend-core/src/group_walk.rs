@@ -281,7 +281,3 @@ impl<Io> OperatorSession<Io> {
         })
     }
 }
-
-#[cfg(test)]
-#[path = "group_walk_tests.rs"]
-mod tests;

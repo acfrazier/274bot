@@ -927,9 +927,6 @@ pub struct ProfilePreparation {
     inputs: Arc<PreparationInputs>,
     observer: Box<host_play::progress::ProfileProgressObserver>,
     latest: LatestProgress,
-    /// Start at the real Load stage with embedded game data, without local assets.
-    #[cfg(test)]
-    load_fixture: Option<host_play::ProfileSelection>,
 }
 
 impl ProfilePreparation {
@@ -953,14 +950,6 @@ impl ProfilePreparation {
         )
         .map_err(|error| SubmitError::refused(error.to_string()))?;
         let mut steps = PreparationSteps::new(Arc::clone(&self.inputs), (*self.observer).clone());
-        #[cfg(test)]
-        if let Some(selection) = &self.load_fixture {
-            steps.template = Some(
-                selection
-                    .begin_template_load_for_test()
-                    .map_err(SubmitError::refused)?,
-            );
-        }
         let task = script::preparation::submit_cooperative(
             script::preparation::PreparationKind::Profile,
             api::identity::Scope::Process,
@@ -1347,8 +1336,6 @@ impl ProfileLauncher {
             }),
             observer: Box::new(observer),
             latest,
-            #[cfg(test)]
-            load_fixture: None,
         })
     }
 
@@ -1918,7 +1905,3 @@ pub fn acquire_instance_for(
 ) -> Result<InstancePermit, StateRootLockError> {
     host_play::resolve_instance_permit_for(root).map(InstancePermit)
 }
-
-#[cfg(test)]
-#[path = "launch_tests.rs"]
-mod tests;

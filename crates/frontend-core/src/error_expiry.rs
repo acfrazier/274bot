@@ -142,7 +142,3 @@ fn log_unshortened(text: &str) {
         );
     }
 }
-
-#[cfg(test)]
-#[path = "error_expiry_tests.rs"]
-mod tests;

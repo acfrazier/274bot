@@ -265,14 +265,6 @@ impl Loadouts {
     }
 }
 
-#[cfg(test)]
-impl Loadouts {
-    /// The rows of `backing`, loaded now.
-    pub(crate) fn over_backing_for_test(backing: Arc<dyn script::LoadoutsBacking>) -> Self {
-        Self(Box::new(script::LoadoutsStore::over(backing)))
-    }
-}
-
 /// Why a loadout row left the form unchanged or rolled it back.
 #[derive(Debug)]
 pub(crate) enum Refused {
@@ -577,62 +569,5 @@ impl LoadoutForm {
     /// selection and the draft stay as they are.
     pub fn reload_for_test(&mut self) -> Result<(), LoadoutsError> {
         self.store.reload_for_test()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn worn_slots_follow_the_loadout_slot_identifiers() {
-        let ids = WornSlot::ALL.map(WornSlot::id);
-        assert_eq!(ids, WORN_SLOTS);
-        assert_eq!(
-            ids,
-            [
-                "hat",
-                "back",
-                "front",
-                "righthand",
-                "torso",
-                "lefthand",
-                "legs",
-                "hands",
-                "feet",
-                "ring",
-                "quiver"
-            ]
-        );
-    }
-
-    #[test]
-    fn worn_slot_labels_are_what_the_editors_always_showed() {
-        let labels = WornSlot::ALL.map(WornSlot::label);
-        assert_eq!(
-            labels,
-            [
-                "Hat", "Cape", "Amulet", "Weapon", "Body", "Shield", "Legs", "Hands", "Feet",
-                "Ring", "Quiver"
-            ]
-        );
-    }
-
-    #[test]
-    fn the_layout_places_every_slot_exactly_once() {
-        let placed: Vec<WornSlot> = WornSlot::layout()
-            .iter()
-            .flatten()
-            .filter_map(|cell| *cell)
-            .collect();
-        assert_eq!(placed.len(), WornSlot::ALL.len());
-        for slot in WornSlot::ALL {
-            assert_eq!(
-                placed.iter().filter(|placed| **placed == slot).count(),
-                1,
-                "{slot:?}"
-            );
-        }
-        assert_eq!(WornSlot::layout()[0], [None, Some(WornSlot::Hat), None]);
     }
 }

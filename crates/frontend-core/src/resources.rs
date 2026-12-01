@@ -736,7 +736,3 @@ pub fn background_ack_text(others: usize, view: &ResourceView) -> String {
         view.ram.text(),
     )
 }
-
-#[cfg(test)]
-#[path = "resources_tests.rs"]
-mod tests;

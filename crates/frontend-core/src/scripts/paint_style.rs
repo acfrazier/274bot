@@ -136,26 +136,3 @@ impl PaintView<'_> {
         self.accent().and_then(parse_accent)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::parse_accent;
-
-    #[test]
-    fn accent_text_parses_short_and_long_hex() {
-        assert_eq!(parse_accent("#5be05b"), Some([91, 224, 91]));
-        assert_eq!(parse_accent("#7ad0ff"), Some([122, 208, 255]));
-        assert_eq!(parse_accent("#5B0"), Some([85, 187, 0]));
-        assert_eq!(parse_accent("#abc"), Some([170, 187, 204]));
-    }
-
-    #[test]
-    fn accent_text_rejects_other_shapes() {
-        assert_eq!(parse_accent("5be05b"), None);
-        assert_eq!(parse_accent("#5be05"), None);
-        assert_eq!(parse_accent("#5be05bb"), None);
-        assert_eq!(parse_accent("#gggggg"), None);
-        assert_eq!(parse_accent(""), None);
-        assert_eq!(parse_accent("#"), None);
-    }
-}

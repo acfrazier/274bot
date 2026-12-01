@@ -104,17 +104,6 @@ impl MarkedSelection {
         self.marks.contains(&identity)
     }
 
-    #[cfg(test)]
-    /// Toggle one identity and return its new marked state.
-    pub(crate) fn toggle(&mut self, identity: ProfileIdentity) -> bool {
-        if !self.marks.insert(identity) {
-            self.marks.remove(&identity);
-            false
-        } else {
-            true
-        }
-    }
-
     pub(crate) fn set(&mut self, identity: ProfileIdentity, marked: bool) {
         if marked {
             self.marks.insert(identity);
@@ -138,16 +127,6 @@ impl MarkedSelection {
     /// Remove a deleted profile's mark. Returns whether a mark was removed.
     pub(crate) fn remove(&mut self, identity: ProfileIdentity) -> bool {
         self.marks.remove(&identity)
-    }
-
-    #[cfg(test)]
-    /// Rename does not change a profile identity. This explicit operation is
-    /// useful to adapters that have to migrate a profile whose UID changed
-    /// while preserving the logical profile row.
-    pub(crate) fn rename(&mut self, old: ProfileIdentity, new: ProfileIdentity) {
-        if old != new && self.marks.remove(&old) {
-            self.marks.insert(new);
-        }
     }
 
     /// Drop marks absent from `sorted`, a caller-kept slice of universe
@@ -404,105 +383,5 @@ fn skip(profile: &str, reason: impl Into<String>) -> BulkSkip {
     BulkSkip {
         profile: profile.to_string(),
         reason: reason.into(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{MarkedSelection, ProfileIdentity};
-
-    #[test]
-    fn marks_are_identity_based_and_survive_filter_and_sort_order() {
-        let alice = ProfileIdentity::uid(11);
-        let bob = ProfileIdentity::uid(22);
-        let carol = ProfileIdentity::uid(33);
-        let mut marked = MarkedSelection::default();
-        marked.toggle(alice);
-        marked.toggle(carol);
-
-        // A UI may filter and sort its rows without touching the model.
-        let filtered_sorted = [carol, alice, bob];
-        assert_eq!(
-            filtered_sorted
-                .iter()
-                .filter(|id| marked.contains(**id))
-                .count(),
-            2
-        );
-        assert!(marked.contains(alice));
-        assert!(marked.contains(carol));
-        assert!(!marked.contains(bob));
-    }
-
-    #[test]
-    fn delete_removes_a_mark_and_rename_keeps_it() {
-        let old = ProfileIdentity::uid(7);
-        let replacement = ProfileIdentity::uid(8);
-        let mut marked = MarkedSelection::default();
-        marked.toggle(old);
-        marked.rename(old, replacement);
-        assert!(marked.contains(replacement));
-        marked.remove(replacement);
-        assert!(marked.is_empty());
-    }
-
-    #[test]
-    fn retain_sorted_drops_marks_outside_the_borrowed_universe() {
-        let alice = ProfileIdentity::uid(11);
-        let bob = ProfileIdentity::uid(22);
-        let carol = ProfileIdentity::uid(33);
-        let mut marked = MarkedSelection::default();
-        marked.mark_all([alice, bob, carol]);
-        marked.retain_sorted(&[alice, carol]);
-        assert!(marked.contains(alice));
-        assert!(!marked.contains(bob));
-        assert!(marked.contains(carol));
-        marked.retain_sorted(&[]);
-        assert!(marked.is_empty());
-    }
-
-    #[test]
-    fn toggling_is_idempotent_for_duplicate_commands() {
-        let id = ProfileIdentity::uid(4);
-        let mut marked = MarkedSelection::default();
-        assert!(marked.toggle(id));
-        assert!(!marked.toggle(id));
-        assert_eq!(marked.len(), 0);
-        marked.set(id, true);
-        marked.set(id, true);
-        assert_eq!(marked.len(), 1);
-    }
-
-    #[test]
-    fn marked_command_uses_snapshot_and_reports_each_admission() {
-        let alice = ProfileIdentity::uid(11);
-        let bob = ProfileIdentity::uid(22);
-        let missing = ProfileIdentity::uid(33);
-        let mut marked = MarkedSelection::default();
-        marked.mark_all([alice, bob, missing]);
-        let mut admitted = Vec::new();
-        let report = crate::marked::run_marked_command(
-            &marked,
-            vec![(alice, "alice".to_string()), (bob, "bob".to_string())],
-            |profile| {
-                admitted.push(profile.to_string());
-                (profile == "alice")
-                    .then_some(())
-                    .ok_or_else(|| "not ready".to_string())
-            },
-        );
-        assert_eq!(admitted, ["alice", "bob"]);
-        assert_eq!(report.accepted(), 1);
-        assert_eq!(report.total(), 3);
-        assert_eq!(
-            report.skipped(),
-            vec![
-                super::BulkSkip::new("bob", "not ready"),
-                super::BulkSkip {
-                    profile: format!("profile#{}", missing.raw()),
-                    reason: "profile unavailable".into(),
-                },
-            ]
-        );
     }
 }

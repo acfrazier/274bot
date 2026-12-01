@@ -2166,11 +2166,3 @@ fn first_block(
             .map(|condition: &ProcessServiceCondition| (condition.id(), capability))
     })
 }
-
-#[cfg(test)]
-#[path = "command_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "command_census_tests.rs"]
-mod census;

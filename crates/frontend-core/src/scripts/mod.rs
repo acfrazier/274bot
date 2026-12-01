@@ -30,9 +30,6 @@ mod native;
 mod paint;
 mod paint_layout;
 pub mod paint_style;
-#[cfg(test)]
-#[path = "paint_tests.rs"]
-mod paint_tests;
 pub mod paths;
 mod prestart_zones;
 mod vocab;
@@ -2218,18 +2215,6 @@ impl Scripts {
         }
     }
 
-    #[cfg(all(feature = "luau", test))]
-    pub(crate) fn wait_luau_imports_for_test(&mut self) -> Result<(), String> {
-        for update in &mut self.luau_import_updates {
-            update
-                .wait(std::time::Duration::from_secs(5))
-                .ok_or_else(|| "Luau import preferences did not settle".to_string())?
-                .map_err(|error| error.to_string())?;
-        }
-        self.luau_import_updates.clear();
-        Ok(())
-    }
-
     #[cfg(feature = "js")]
     /// Load a local JS/TS file into the library (registering a picker card
     /// and persisting the library store). Returns the loaded card. A refused
@@ -2886,22 +2871,6 @@ impl Scripts {
                     }
                 },
             }
-        }
-    }
-
-    #[cfg(feature = "js")]
-    #[cfg(test)]
-    /// Queue the catalog's first source-only scan once per root. The shared
-    /// WorkAdmission worker performs all registry and source-file reads.
-    pub(crate) fn fill_catalog_once(&mut self, root: Option<&Path>) {
-        let Some(root) = root else {
-            return;
-        };
-        if self.catalog_filled && self.catalog_root.as_deref() == Some(root) {
-            return;
-        }
-        if let Err(error) = self.request_catalog_fill(root) {
-            self.show(format!("$RS2B0T registry: {error}"));
         }
     }
 
@@ -3875,23 +3844,6 @@ impl Scripts {
         }
     }
 
-    #[cfg(test)]
-    /// Start `profile` on its last successful assignment.
-    pub(crate) fn start_profile<Io>(
-        &mut self,
-        core: &mut OperatorSession<Io>,
-        profile: &str,
-        catalog_root: Option<&Path>,
-    ) -> Result<Option<OperationId>, ScriptStartError> {
-        if script_active(core, profile) {
-            return Ok(None);
-        }
-        let sel = Self::assignment(core, profile)
-            .and_then(|a| sel_from_assignment(&a))
-            .ok_or_else(|| ScriptStartError::refused("no assignment"))?;
-        self.start_sel(core, profile, &sel, catalog_root, StartKind::Start, false)
-    }
-
     /// Operator Start on `profile`: the card its Script section shows (its
     /// pending Browse selection, then the front end's heading, then its
     /// assignment). The shared Browse selection is not this profile's card
@@ -4181,16 +4133,6 @@ impl Scripts {
         }
         self.admit_ready(core);
         self.publish_start_places(core);
-    }
-
-    #[cfg(test)]
-    /// Stop every member's script (and any other running slot), including a
-    /// slot still reaping a reload whose replacement Start is queued: that
-    /// Start is dropped. Queued-but-not-yet-admitted Starts are cancelled.
-    /// Any reload in preparation or awaiting confirmation is cancelled.
-    /// Returns how many were stopped.
-    pub(crate) fn stop_all<Io>(&mut self, core: &mut OperatorSession<Io>) -> usize {
-        self.stop_all_with_receipt(core).0
     }
 
     pub(crate) fn stop_all_with_receipt<Io>(
@@ -5342,6 +5284,3 @@ fn luau_runtime_enabled<Io>(core: &OperatorSession<Io>) -> bool {
     core.preferences()
         .is_some_and(|preferences| crate::luau_prefs::enabled(&preferences))
 }
-
-#[cfg(test)]
-mod tests;

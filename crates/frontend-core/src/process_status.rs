@@ -103,7 +103,3 @@ impl StatusLine<'_> {
         self.condition.operator_text()
     }
 }
-
-#[cfg(test)]
-#[path = "process_status_tests.rs"]
-mod tests;

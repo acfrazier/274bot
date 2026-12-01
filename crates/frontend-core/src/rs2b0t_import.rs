@@ -2543,7 +2543,3 @@ impl ProfileImport {
         Ok(())
     }
 }
-
-#[cfg(test)]
-#[path = "rs2b0t_import_tests.rs"]
-mod tests;

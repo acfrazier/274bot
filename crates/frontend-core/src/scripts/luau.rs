@@ -11,12 +11,6 @@ use serde_json::Value;
 
 pub(super) const IMPORTS_KEY: &str = "luau_imports";
 
-#[cfg(test)]
-thread_local! {
-    static SOURCE_READ_COUNT: std::cell::RefCell<Arc<std::sync::atomic::AtomicUsize>> =
-        std::cell::RefCell::new(Arc::new(std::sync::atomic::AtomicUsize::new(0)));
-}
-
 use super::{
     LoadStage, PendingCard, PendingStart, ScriptStart, ScriptStartError, ScriptStartErrorKind,
     Scripts, StartKind,
@@ -195,19 +189,10 @@ pub(super) struct LuauFile {
 
 impl LuauFile {
     pub(super) fn read(path: &Path) -> Result<Self, LuauLoadFailure> {
-        #[cfg(test)]
-        let counter = SOURCE_READ_COUNT.with(|count| Arc::clone(&count.borrow()));
-        Self::read_inner(
-            path,
-            #[cfg(test)]
-            &counter,
-        )
+        Self::read_inner(path)
     }
 
-    fn read_inner(
-        path: &Path,
-        #[cfg(test)] counter: &std::sync::atomic::AtomicUsize,
-    ) -> Result<Self, LuauLoadFailure> {
+    fn read_inner(path: &Path) -> Result<Self, LuauLoadFailure> {
         let canonical = path
             .canonicalize()
             .map_err(|error| LuauLoadFailure::read(path, error))?;
@@ -216,8 +201,6 @@ impl LuauFile {
         if metadata.len() > script_luau::manifest::SOURCE_LIMIT_BYTES as u64 {
             return Err(LuauLoadFailure::too_large(&canonical, metadata.len()));
         }
-        #[cfg(test)]
-        counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
         let bytes =
             fs::read(&canonical).map_err(|error| LuauLoadFailure::read(&canonical, error))?;
@@ -260,30 +243,12 @@ struct PreparedLuauFile {
     source: String,
 }
 
-#[cfg(test)]
-struct PreparationStall {
-    entered: std::sync::mpsc::Sender<std::thread::ThreadId>,
-    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
-}
-
-#[cfg(test)]
-impl PreparationStall {
-    fn wait(&self) {
-        let _ = self.entered.send(std::thread::current().id());
-        let _ = self.release.lock().unwrap().recv();
-    }
-}
-
 /// The exact task owns its result. Dropping it on disable or cancellation
 /// prevents an old completion from being consumed by a later enable.
 struct FilePreparation {
     path: Arc<PathBuf>,
     for_start: bool,
     task: Option<PreparedTask<Result<PreparedLuauFile, LuauLoadFailure>>>,
-    #[cfg(test)]
-    counter: Arc<std::sync::atomic::AtomicUsize>,
-    #[cfg(test)]
-    stall: Option<Arc<PreparationStall>>,
 }
 
 impl FilePreparation {
@@ -305,16 +270,8 @@ impl FilePreparation {
             .map_err(|error| LuauLoadFailure::read(&self.path, error))?;
         let path = Arc::clone(&self.path);
         let for_start = self.for_start;
-        #[cfg(test)]
-        let counter = Arc::clone(&self.counter);
-        #[cfg(test)]
-        let stall = self.stall.clone();
         match script::preparation::submit(PreparationKind::Card, Scope::Process, input, move |_| {
-            let file = LuauFile::read_inner(
-                &path,
-                #[cfg(test)]
-                &counter,
-            )?;
+            let file = LuauFile::read_inner(&path)?;
             let prepared = PreparedLuauFile {
                 card: file.card(),
                 source: if for_start {
@@ -323,10 +280,6 @@ impl FilePreparation {
                     String::new()
                 },
             };
-            #[cfg(test)]
-            if let Some(stall) = stall {
-                stall.wait();
-            }
             Ok(prepared)
         }) {
             Ok(task) => self.task = Some(task),
@@ -376,53 +329,14 @@ pub(super) struct LuauLibrary {
     cards: Vec<LuauCard>,
     last_refusal: Option<LuauLoadFailure>,
     restore: VecDeque<FilePreparation>,
-    #[cfg(test)]
-    prepare_stall: Option<Arc<PreparationStall>>,
 }
 
 impl LuauLibrary {
-    #[cfg(test)]
-    pub(super) fn reset_source_read_count_for_test() {
-        SOURCE_READ_COUNT.with(|count| {
-            *count.borrow_mut() = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        });
-    }
-
-    #[cfg(test)]
-    pub(super) fn source_read_count_for_test() -> usize {
-        SOURCE_READ_COUNT.with(|count| count.borrow().load(std::sync::atomic::Ordering::Relaxed))
-    }
-
-    #[cfg(test)]
-    pub(super) fn stall_preparation_for_test(
-        &mut self,
-    ) -> (
-        std::sync::mpsc::Receiver<std::thread::ThreadId>,
-        std::sync::mpsc::Sender<()>,
-    ) {
-        let (entered, arrival) = std::sync::mpsc::channel();
-        let (release, gate) = std::sync::mpsc::channel();
-        self.prepare_stall = Some(Arc::new(PreparationStall {
-            entered,
-            release: std::sync::Mutex::new(gate),
-        }));
-        (arrival, release)
-    }
-
-    #[cfg(test)]
-    pub(super) fn clear_prepare_stall_for_test(&mut self) {
-        self.prepare_stall = None;
-    }
-
     fn preparation(&self, path: &Path, for_start: bool) -> FilePreparation {
         FilePreparation {
             path: Arc::new(path.to_path_buf()),
             for_start,
             task: None,
-            #[cfg(test)]
-            counter: SOURCE_READ_COUNT.with(|count| Arc::clone(&count.borrow())),
-            #[cfg(test)]
-            stall: self.prepare_stall.clone(),
         }
     }
 

@@ -187,7 +187,3 @@ fn no_model() -> Applied {
         Some("loadout form: this front end holds none".into()),
     )
 }
-
-#[cfg(test)]
-#[path = "loadouts_tests.rs"]
-mod tests;

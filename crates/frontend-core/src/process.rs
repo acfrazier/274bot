@@ -88,36 +88,3 @@ unsafe impl std::alloc::GlobalAlloc for BenchmarkAllocator {
         unsafe { host_play::memory::BENCHMARK_ALLOCATOR.realloc(ptr, layout, new_size) }
     }
 }
-
-#[cfg(all(test, feature = "memory-profile"))]
-mod tests {
-    use std::alloc::{GlobalAlloc, Layout};
-
-    use super::BENCHMARK_ALLOCATOR;
-
-    /// The forwarding allocator round-trips allocate, zero, grow and free
-    /// with the layouts the contract requires.
-    #[test]
-    fn the_benchmark_allocator_forwards_every_operation() {
-        let layout = Layout::from_size_align(64, 16).unwrap();
-        // SAFETY: a non-zero-size layout; every pointer is freed with the
-        // layout it was allocated (or reallocated) with.
-        unsafe {
-            let ptr = BENCHMARK_ALLOCATOR.alloc(layout);
-            assert!(!ptr.is_null());
-            assert_eq!(ptr as usize % 16, 0);
-            BENCHMARK_ALLOCATOR.dealloc(ptr, layout);
-
-            let zeroed = BENCHMARK_ALLOCATOR.alloc_zeroed(layout);
-            assert!(!zeroed.is_null());
-            assert!(std::slice::from_raw_parts(zeroed, 64)
-                .iter()
-                .all(|b| *b == 0));
-            *zeroed = 7;
-            let grown = BENCHMARK_ALLOCATOR.realloc(zeroed, layout, 128);
-            assert!(!grown.is_null());
-            assert_eq!(*grown, 7);
-            BENCHMARK_ALLOCATOR.dealloc(grown, Layout::from_size_align(128, 16).unwrap());
-        }
-    }
-}

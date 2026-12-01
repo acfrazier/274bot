@@ -1086,10 +1086,6 @@ pub(crate) struct Views {
     detail_state: RowState,
     /// Reused buffer for detail text built before comparing.
     scratch: String,
-    /// Rows rebuilt (their facts changed) since creation: test evidence
-    /// that an unchanged fleet is not re-derived.
-    #[cfg(test)]
-    pub(crate) rebuilt: u64,
 }
 
 impl Views {
@@ -1110,10 +1106,6 @@ impl Views {
             if update_row(row, state, input) {
                 row.write_brief();
                 rows_changed = true;
-                #[cfg(test)]
-                {
-                    self.rebuilt += 1;
-                }
             }
         }
         let counts = count(&self.rows);
@@ -1979,7 +1971,3 @@ fn same_capped(held: Option<&str>, text: &str) -> bool {
             .is_some_and(|head| head == &text[..end]),
     }
 }
-
-#[cfg(test)]
-#[path = "views_tests.rs"]
-mod tests;

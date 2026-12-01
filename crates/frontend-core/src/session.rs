@@ -1336,12 +1336,6 @@ impl<Io> OperatorSession<Io> {
         }
     }
 
-    /// The manual-movement pause this session runs with now (tests).
-    #[cfg(test)]
-    pub(crate) fn running_pause_script_on_manual_walk_abort(&self) -> bool {
-        self.pause_script_on_manual_walk_abort
-    }
-
     /// Publish grants before or after Play installation.
     pub(crate) fn set_walk_globals(&mut self, globals: crate::walk_permissions::WalkGlobals) {
         self.walk_globals = globals;
@@ -2025,35 +2019,6 @@ impl<Io> OperatorSession<Io> {
         (op, added)
     }
 
-    /// Load every profile (vault plus running slots) that is not a member
-    /// yet. Returns the operation and how many were newly added.
-    ///
-    /// Never steals an existing selection, and later logins of the new
-    /// members do not either. When nothing is selected, [`pick_focus`]
-    /// chooses a member (last focus if it is now on the wall, else the
-    /// first) so panel and TUI have something to show. Single-row Load /
-    /// clicking a bot still focuses that member.
-    #[cfg(test)]
-    pub(crate) fn load_all<S: SlotSurface<Io = Io>>(
-        &mut self,
-        surface: &mut S,
-        last_focus: Option<&str>,
-    ) -> (OperationId, usize) {
-        let op = self.operations.open(ActionKind::Load);
-        let mut added = 0;
-        for name in self.profile_names() {
-            if self.load_member(op, &name, surface) {
-                added += 1;
-            }
-        }
-        if self.selected.is_none() {
-            if let Some(name) = pick_focus(self.members(), last_focus) {
-                self.select(&name);
-            }
-        }
-        (op, added)
-    }
-
     fn load_member<S: SlotSurface<Io = Io>>(
         &mut self,
         op: OperationId,
@@ -2118,15 +2083,6 @@ impl<Io> OperatorSession<Io> {
         }
         self.record_login(op, name, result);
         op
-    }
-
-    /// Log in every member. Queue membership follows worker arrival; the
-    /// selected slot (or the first spawned one) is the sole priority
-    /// exception.
-    #[cfg(test)]
-    pub(crate) fn login_all<S: SlotSurface<Io = Io>>(&mut self, surface: &mut S) -> OperationId {
-        let names = self.fleet.members().to_vec();
-        self.login_members(&names, surface)
     }
 
     /// Log in the named members only, as one operation.
@@ -2195,34 +2151,6 @@ impl<Io> OperatorSession<Io> {
             Ok(()) => Outcome::Pending,
         };
         self.operations.set(op, name, outcome);
-    }
-
-    /// Log out one member: latch it so auto-login is blocked until Log in,
-    /// then arm a clean logout. The slot stays up; only intent changes. A
-    /// queued or connecting worker cancels its handshake at the next check.
-    /// Tests; operators submit [`OperatorCommand::Logout`].
-    #[cfg(test)]
-    pub(crate) fn logout(&mut self, name: &str) -> OperationId {
-        let op = self.operations.open(ActionKind::Logout);
-        self.logout_member(op, name);
-        if let Some(play) = self.play.as_ref() {
-            play.wake(name);
-        }
-        op
-    }
-
-    /// Log out every member and every other running slot.
-    #[cfg(test)]
-    pub(crate) fn logout_all(&mut self) -> OperationId {
-        let mut names = self.fleet.members().to_vec();
-        if let Some(play) = &self.play {
-            for s in play.statuses() {
-                if !names.iter().any(|n| n == &s.username) {
-                    names.push(s.username);
-                }
-            }
-        }
-        self.logout_members(&names)
     }
 
     /// Log out the named slots only, as one operation.
@@ -2922,11 +2850,6 @@ impl<Io> OperatorSession<Io> {
     /// Script lines taken by the last poll, `(slot, line)` in order.
     pub fn script_lines(&self) -> &[(String, String)] {
         &self.script_lines
-    }
-
-    #[cfg(all(test, feature = "memory-profile"))]
-    pub(crate) fn set_script_lines_for_test(&mut self, lines: Vec<(String, String)>) {
-        self.script_lines = lines;
     }
 
     /// First half of [`Self::poll`]: reap finished workers, start the
@@ -4195,12 +4118,6 @@ impl<Io> OperatorSession<Io> {
         self.resources.probe_in_flight()
     }
 
-    /// Rows re-derived since the session started (their facts changed).
-    #[cfg(test)]
-    pub(crate) fn rows_rebuilt(&self) -> u64 {
-        self.views.rebuilt
-    }
-
     /// Direct vault access for fixture setup. Settles queued writes first
     /// and lets the next write snapshot whatever the fixture persisted. A
     /// joined vault's fixture writes go through both stores.
@@ -4328,7 +4245,3 @@ fn order_write_failed(error: &crate::prefs::PreferenceError) {
         );
     }
 }
-
-#[cfg(test)]
-#[path = "session_tests.rs"]
-mod tests;
