@@ -6964,25 +6964,25 @@ fn prompt_vault_questions(
 fn resolve_saved_data_refusal(
     startup: frontend_core::saved_data::SavedDataStartup,
     interactive: bool,
+    root: &frontend_core::saved_data::StateRoot,
+    permit: &frontend_core::launch::InstancePermit,
 ) -> Result<(), String> {
     let Some(message) = startup.refusal().map(ToString::to_string) else {
         return Ok(());
     };
     if !interactive || !prompt_saved_data(&message) {
         let error = startup
-            .resolve(frontend_core::saved_data::SavedDataChoice::Keep)
+            .keep()
             .expect_err("the preflight found refused saved data");
         let message = error.to_string();
         api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "tui-play startup: {message}");
         return Err(message);
     }
-    startup
-        .resolve(frontend_core::saved_data::SavedDataChoice::Rename)
-        .map_err(|error| {
-            let message = error.to_string();
-            api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "tui-play startup: {message}");
-            message
-        })
+    permit.rename_saved_data(root, startup).map_err(|error| {
+        let message = error.to_string();
+        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "tui-play startup: {message}");
+        message
+    })
 }
 
 /// Run the interactive (or `--live`) TUI: unlock, load + log in, event loop.
@@ -7077,14 +7077,14 @@ fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
         api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "tui-play startup: {message}");
         message
     })?;
-    resolve_saved_data_refusal(startup, interactive_saved_data)?;
+    resolve_saved_data_refusal(startup, interactive_saved_data, &root, &permit)?;
     let service = permit.open_local_state(&root, frontend_core::prefs::StateFrontend::Tui);
     match wait_for_server_roster(&service) {
         Ok(_) => {}
         Err(error @ frontend_core::launch::ServerRosterError::UnsupportedSavedFormat { .. }) => {
             let mut startup = frontend_core::saved_data::SavedDataStartup::default();
             startup.include_server_roster_error(&error);
-            resolve_saved_data_refusal(startup, interactive_saved_data)?;
+            resolve_saved_data_refusal(startup, interactive_saved_data, &root, &permit)?;
             match service.retry_server_roster() {
                 Ok(_) => {}
                 Err(frontend_core::launch::ServerRosterError::NotReady) => {

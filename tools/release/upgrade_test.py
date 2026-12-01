@@ -89,11 +89,12 @@ def control(args, work):
             thread.join()
 
 
+SAVED_STORES = ('vault-289', 'panel-ui.json', 'loadouts.json', 'servers.json', 'script-settings.json',
+                'js-scripts.json', 'rs2b0t-import', 'rs2b0t-path', 'bank-hints', 'script-runtime-settings')
+
+
 def copy_stores(source, target):
     # Copy only saved user data, never caches, logs, locks or links.
-    names = ('vault-289', 'panel-ui.json', 'loadouts.json', 'servers.json', 'script-settings.json',
-             'js-scripts.json', 'rs2b0t-import', 'rs2b0t-path', 'bank-hints', 'script-runtime-settings')
-
     def copy(path, dest):
         require(not path.is_symlink(), f'{path.name}: snapshot contains a link')
         if path.is_dir():
@@ -104,10 +105,37 @@ def copy_stores(source, target):
             require(path.is_file(), f'{path.name}: not a regular file')
             shutil.copyfile(path, dest)
 
-    for name in names:
+    for name in SAVED_STORES:
         path = source / name
         if path.exists() or path.is_symlink():
             copy(path, target / name)
+
+
+def pre_upgrade_sources(state):
+    def originals(path):
+        require(not path.is_symlink(), f'{path.name}: pre-upgrade source is a link')
+        if path.is_dir():
+            for child in path.iterdir():
+                yield from originals(child)
+        else:
+            require(path.is_file(), f'{path.name}: not a regular file')
+            yield path.relative_to(state), path.read_bytes()
+
+    sources = dict(item for name in SAVED_STORES
+                   if (state / name).exists() or (state / name).is_symlink()
+                   for item in originals(state / name))
+    require(sources.get(Path('vault-289'), b'').startswith(b'274VAULT\x01'),
+            'the shipped writer did not leave a v1 vault')
+    return sources
+
+
+def check_pre030_backup(state, before):
+    backup = state.with_name(state.name + '-pre030')
+    require(backup.is_dir() and not backup.is_symlink(), f'{backup}: no backup directory')
+    for relative, expected in before.items():
+        copy = backup / relative
+        require(copy.is_file() and not copy.is_symlink() and copy.read_bytes() == expected,
+                f'{copy}: backup does not retain the original bytes')
 
 
 def startup_result(code, out, missing, lane):
@@ -431,6 +459,7 @@ def live(args, work):
             deferred_dir.mkdir()
             deferred = fresh_home(deferred_dir)
             copy_stores(state, deferred)
+            deferred_sources = pre_upgrade_sources(deferred)
             before = Pane(sock, deferred, args.candidate, PROFILE, args.shared_account, password,
                           work, 'deferred', args.cache)
             before.script_pane()
@@ -440,11 +469,13 @@ def live(args, work):
             before.until(lambda s: 'script — browse' not in s, 'deferred picker did not close')
             before.probe('shared', 'undefined')
             before.quit()
+            check_pre030_backup(deferred, deferred_sources)
             require(not any('.pre-0.' in p.name for p in deferred.rglob('*')), 'candidate moved deferred data aside')
             print(f'In the shipped panel import catalog {CATALOG}, then quit.', flush=True)
             panel(PROFILE)
             require((state/'rs2b0t-path').read_text().strip() == str(CATALOG)
                     and not (state/'rs2b0t-import').exists(), 'writer did not import the fixture catalog')
+            upgrade_sources = pre_upgrade_sources(state)
             reader = Pane(sock, state, args.candidate, PROFILE, args.account, password, work, 'candidate', args.cache)
             reader.until(lambda s: label in s, 'custom server name and endpoint not restored')
             reader.logged(hint)
@@ -453,6 +484,7 @@ def live(args, work):
             reader.probe('default', json.dumps(RAW), catalog=True)
             reader.cards()
             reader.quit()
+            check_pre030_backup(state, upgrade_sources)
             require(not any('.pre-0.' in p.name for p in state.rglob('*')), 'candidate moved data aside')
             print(f'writer_sha256={shipped}\ncandidate_sha256={candidate}')
         finally:

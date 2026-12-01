@@ -119,7 +119,7 @@ fn main() -> ExitCode {
         }
     };
     if startup.refusal().is_some() {
-        if let Err(error) = startup.resolve(SavedDataChoice::Keep) {
+        if let Err(error) = startup.keep() {
             api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
         }
         return ExitCode::FAILURE;
@@ -134,7 +134,7 @@ fn main() -> ExitCode {
         Err(error) => {
             startup.include_server_roster_error(&error);
             if startup.refusal().is_some() {
-                if let Err(error) = startup.resolve(SavedDataChoice::Keep) {
+                if let Err(error) = startup.keep() {
                     api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
                     return ExitCode::FAILURE;
                 }
@@ -143,7 +143,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Err(error) = startup.resolve(SavedDataChoice::Keep) {
+    if let Err(error) = startup.keep() {
         api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
         return ExitCode::FAILURE;
     }

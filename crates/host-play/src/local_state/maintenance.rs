@@ -582,13 +582,7 @@ pub fn run_maintenance(
         | MaintenanceAction::ServersAddCustom(_)
         | MaintenanceAction::ServersEdit { .. }
         | MaintenanceAction::ServersRemove(_) => run_servers_mutation(root, frontend, action),
-        _ => run(
-            root,
-            frontend,
-            action,
-            sql::Db::new(root.clone(), frontend, None),
-            confirm,
-        ),
+        _ => run(root, frontend, action, confirm),
     }
 }
 
@@ -608,7 +602,19 @@ fn run_servers_show(
     frontend: Frontend,
     as_json: bool,
 ) -> Result<String, MaintenanceError> {
-    let Some(lease) = RootUse::shared(root).map_err(|error| {
+    // The roster service can create the database when this query is the
+    // first open. Take the upgrade lease for that case only.
+    let acquire = match fs::symlink_metadata(root.database_file()) {
+        Ok(_) => RootUse::shared,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => RootUse::exclusive,
+        Err(error) => {
+            return Err(MaintenanceError(format!(
+                "Cannot inspect the state database at {}: {error}",
+                root.database_file().display()
+            )));
+        }
+    };
+    let Some(lease) = acquire(root).map_err(|error| {
         MaintenanceError(format!(
             "Cannot read the server roster at {:?}: the root-use lock could not be taken ({error}).",
             root.path().display()
@@ -621,8 +627,7 @@ fn run_servers_show(
             root.path().display()
         )));
     };
-    let service =
-        super::LocalStateService::open_process_with(root.clone(), frontend, Some(lease.clone()));
+    let service = super::LocalStateService::open_process_with(root.clone(), frontend, Some(lease));
     let roster = service
         .wait_server_roster(std::time::Duration::from_secs(30))
         .map_err(|error| MaintenanceError(error.to_string()))?;
@@ -679,8 +684,6 @@ fn run_servers_show(
         }
         out.trim_end_matches('\n').to_string()
     };
-    drop(service);
-    drop(lease);
     Ok(output)
 }
 
@@ -769,7 +772,6 @@ fn run(
     root: &StateRoot,
     frontend: Frontend,
     action: &MaintenanceAction,
-    mut db: sql::Db,
     confirm: &dyn Fn(&str) -> bool,
 ) -> Result<String, MaintenanceError> {
     let display = root.path().display().to_string();
@@ -782,6 +784,15 @@ fn run(
     else {
         return Err(MaintenanceError(lease_conflict(&display, frontend, action)));
     };
+    let mut db = sql::Db::new(root.clone(), frontend, Some(lease));
+    // Recovery can create the first database, or replace an existing one.
+    // Check before the recovery touches either the database set or its guard.
+    if matches!(
+        action,
+        MaintenanceAction::RecoverSource(_) | MaintenanceAction::RecoverDefaults
+    ) {
+        db.ensure_pre_030_backup().map_err(refusal)?;
+    }
     let guard = files::try_lock_for_write(&root.preferences_file()).map_err(|error| {
         MaintenanceError(format!(
             "Cannot export or recover preferences at {display:?}: the preferences guard could \
@@ -813,7 +824,6 @@ fn run(
     };
     db.close();
     drop(guard);
-    drop(lease);
     result
 }
 

@@ -92,6 +92,29 @@ class WriterEvidence(unittest.TestCase):
                 upgrade.copy_stores(self.state, target)
 
 
+class BackupEvidence(unittest.TestCase):
+    def test_requires_the_original_v1_vault_and_configuration_bytes(self):
+        with tempfile.TemporaryDirectory() as work:
+            state = upgrade.fresh_home(Path(work))
+            (state / 'vault-289').write_bytes(b'274VAULT\x01old ciphertext')
+            (state / 'panel-ui.json').write_bytes(b'{  "capture": false }\n')
+            before = upgrade.pre_upgrade_sources(state)
+
+            with self.assertRaisesRegex(upgrade.Failure, 'backup directory'):
+                upgrade.check_pre030_backup(state, before)
+
+            backup = state.with_name('.274bot-pre030')
+            backup.mkdir()
+            upgrade.copy_stores(state, backup)
+            (state / 'vault-289').write_bytes(b'274VAULT\x02new ciphertext')
+            (state / 'panel-ui.json').unlink()
+            upgrade.check_pre030_backup(state, before)
+
+            (backup / 'vault-289').write_bytes(b'274VAULT\x01different ciphertext')
+            with self.assertRaisesRegex(upgrade.Failure, 'vault-289.*original bytes'):
+                upgrade.check_pre030_backup(state, before)
+
+
 class HistoricalExit(unittest.TestCase):
     def test_only_product_refusal_returns_negative_control_status(self):
         refusal = 'a format from before 0.2.8'

@@ -9406,7 +9406,7 @@ fn saved_data_refusal(
     };
     if non_interactive {
         let error = startup
-            .resolve(frontend_core::saved_data::SavedDataChoice::Keep)
+            .keep()
             .expect_err("the preflight found refused saved data");
         let message = error.to_string();
         api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup: {message}");
@@ -9592,7 +9592,7 @@ fn run_panel_inner(
                             .take()
                             .expect("the refusal prompt is open");
                         let error = startup
-                            .resolve(frontend_core::saved_data::SavedDataChoice::Keep)
+                            .keep()
                             .expect_err("keeping refused files declines startup");
                         let message = error.to_string();
                         api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup: {message}");
@@ -9604,8 +9604,10 @@ fn run_panel_inner(
                         let (startup, _) = saved_data_prompt
                             .take()
                             .expect("the refusal prompt is open");
-                        if let Err(error) =
-                            startup.resolve(frontend_core::saved_data::SavedDataChoice::Rename)
+                        if let Err(error) = startup_permit
+                            .as_ref()
+                            .expect("the refusal retains the instance lock")
+                            .rename_saved_data(&root, startup)
                         {
                             let message = error.to_string();
                             api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup: {message}");

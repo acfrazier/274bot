@@ -458,8 +458,7 @@ impl Db {
     /// against the WAL bound: a full WAL answers [`WaitCause::Wal`] and the
     /// open is retried after the idle reset.
     pub(super) fn hydrate(&mut self, clock: Option<StoreVersion>) -> Result<Hydrated, SqlFailure> {
-        self.ensure_root_use()?;
-        let guard = self.guard()?;
+        let guard = self.startup_guard()?;
         let mut result = (|| {
             self.open_shared(&guard)?;
             let mut notices = Vec::new();
@@ -506,8 +505,7 @@ impl Db {
         if self.conn.is_some() && self.epoch.is_some() {
             return Ok(());
         }
-        self.ensure_root_use()?;
-        let guard = self.guard()?;
+        let guard = self.startup_guard()?;
         let mut result = self.open_shared(&guard);
         self.after_failure(&mut result);
         result
@@ -988,6 +986,23 @@ impl Db {
                 ),
             )),
         }
+    }
+
+    fn startup_guard(&mut self) -> Result<files::WriteLock, SqlFailure> {
+        self.ensure_root_use()?;
+        if self.conn.is_none() {
+            self.ensure_pre_030_backup()?;
+        }
+        self.guard()
+    }
+
+    pub(super) fn ensure_pre_030_backup(&self) -> Result<(), SqlFailure> {
+        if let Some(lease) = self.root_use.as_ref().filter(|lease| lease.is_exclusive()) {
+            lease
+                .ensure_pre_030_backup(&self.root)
+                .map_err(|error| SqlFailure::refused(FailureReason::Io, error.to_string()))?;
+        }
+        Ok(())
     }
 
     pub(super) fn guard(&self) -> Result<files::WriteLock, SqlFailure> {

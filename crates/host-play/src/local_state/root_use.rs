@@ -9,6 +9,8 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 use std::sync::Arc;
 
+use parking_lot::Mutex;
+
 use super::files::StateRoot;
 
 /// A state root cannot be opened by this process.
@@ -29,7 +31,15 @@ pub enum StateRootLockError {
 /// drops.
 #[derive(Clone, Debug)]
 pub struct RootUse {
-    file: Arc<File>,
+    lease: Arc<Lease>,
+}
+
+#[derive(Debug)]
+struct Lease {
+    file: File,
+    // Shared leases cannot make the upgrade copy. The exclusive holder
+    // remembers a successful check across old-format Rename and SQL startup.
+    backup_checked: Option<Mutex<bool>>,
 }
 
 impl RootUse {
@@ -51,7 +61,10 @@ impl RootUse {
         let file = open(root)?;
         match file.try_lock_shared() {
             Ok(()) => Ok(Some(Self {
-                file: Arc::new(file),
+                lease: Arc::new(Lease {
+                    file,
+                    backup_checked: None,
+                }),
             })),
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(error)) => Err(error),
@@ -64,21 +77,50 @@ impl RootUse {
         let file = open(root)?;
         match file.try_lock() {
             Ok(()) => Ok(Some(Self {
-                file: Arc::new(file),
+                lease: Arc::new(Lease {
+                    file,
+                    backup_checked: Some(Mutex::new(false)),
+                }),
             })),
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(error)) => Err(error),
         }
     }
+
+    pub(super) fn is_exclusive(&self) -> bool {
+        self.lease.backup_checked.is_some()
+    }
+
+    /// Check before either old-format Rename or the first database write.
+    pub(crate) fn ensure_pre_030_backup(&self, root: &StateRoot) -> io::Result<()> {
+        let checked = self.lease.backup_checked.as_ref().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the root lease is not exclusive",
+            )
+        })?;
+        let mut checked = checked.lock();
+        if !*checked {
+            super::pre030::backup_if_legacy(root).map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!(
+                        "Cannot create the pre-0.3.0 backup for {}: {error}",
+                        root.path().display()
+                    ),
+                )
+            })?;
+            *checked = true;
+        }
+        Ok(())
+    }
 }
 
-impl Drop for RootUse {
+impl Drop for Lease {
     fn drop(&mut self) {
         // The last holder releases the lock explicitly: a child that
         // briefly inherited the descriptor must not keep the root in use.
-        if Arc::strong_count(&self.file) == 1 {
-            let _ = self.file.unlock();
-        }
+        let _ = self.file.unlock();
     }
 }
 

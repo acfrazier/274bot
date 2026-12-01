@@ -1892,6 +1892,18 @@ impl InstancePermit {
             self.root_use(),
         )
     }
+
+    /// Resolve a startup refusal while this permit still protects the root.
+    pub fn rename_saved_data(
+        &self,
+        root: &crate::saved_data::StateRoot,
+        startup: crate::saved_data::SavedDataStartup,
+    ) -> Result<(), crate::saved_data::SavedDataResolveError> {
+        let lease = self
+            .root_use()
+            .expect("saved-data Rename needs a startup permit");
+        startup.rename(root, &lease)
+    }
 }
 
 pub use host_play::local_state::StateRootLockError;
