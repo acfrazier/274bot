@@ -619,6 +619,7 @@ fn sealed_join(
         ));
     };
     if binding.absent_ok {
+        vault::sync_directory(target.path()).map_err(VaultError::Io)?;
         service
             .mark_vault_present(target.server())
             .map_err(|error| JoinError::sql(JoinPhase::Join, error))?;

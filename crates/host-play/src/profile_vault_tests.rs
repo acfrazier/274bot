@@ -1645,6 +1645,27 @@ fn fail_recovery_sync(root: &Root, target: &VaultTarget) {
 }
 
 #[test]
+fn an_interrupted_create_keeps_absence_allowed_until_recovery_syncs_the_directory() {
+    let _lease = crate::test_process::state();
+    let mut root = Root::new("s8-interrupted-create");
+    let target = root.target("local-274", "vault");
+    root.service()
+        .bind_created(target.server(), target.component())
+        .unwrap()
+        .unwrap();
+    let key = VaultKey::create(PASS).unwrap();
+    let blob = vault::seal(&key, target.binding(), &BTreeMap::new()).unwrap();
+    // Creation stopped after publishing the file, before syncing its directory.
+    vault::create_private_file(target.path(), &blob).unwrap();
+    root.restart();
+
+    fail_recovery_sync(&root, &target);
+    assert!(root.state(&target).binding.unwrap().absent_ok);
+    assert_eq!(root.unlock(&target, PASS).unwrap().profiles().count(), 0);
+    assert!(!root.state(&target).binding.unwrap().absent_ok);
+}
+
+#[test]
 fn an_unsynced_seal_stays_pending_until_recovery_syncs_the_directory() {
     let _lease = crate::test_process::state();
     let mut root = Root::new("s8-unsynced-seal");

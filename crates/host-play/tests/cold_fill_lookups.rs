@@ -517,10 +517,10 @@ fn an_unreachable_asset_server_moves_the_fill_to_the_next_world_as_a_whole() {
     let body = crc_body(&packs);
     let closed = TcpListener::bind("127.0.0.1:0").unwrap();
     let closed_port = closed.local_addr().unwrap().port();
-    drop(closed);
     let world_one_game = UpdateServer::start(&body, true);
     let world_two_assets = UpdateServer::start(&body, true);
     let world_two_game = UpdateServer::start(&body, true);
+    drop(closed);
     let root = TempRoot::new("asset-fallback");
     let selection = wss_selection(
         &root,
