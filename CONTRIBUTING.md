@@ -79,10 +79,10 @@ Commands that use `--workspace`, including CI, include `xtask`.
 
 - Install Rust 1.98.1 through rustup. Include the `rustfmt` and `clippy`
   components. Clone the repository with its client submodule.
-- Run the full checks on Linux x86_64. The current pinned `rust-analyzer` and
-  `flatc` builds support that platform. `xtask` downloads them with `curl` and
-  checks their hashes in `~/.cache/274bot-ci`.
-- Install Python 3, `git`, `curl`, `sha256sum`, `gzip`, `unzip` and `diff`.
+- Run the full checks on Linux x86_64. The current pinned `flatc` build
+  supports that platform. `xtask` downloads it with `curl` and checks its hash
+  in `~/.cache/274bot-ci`.
+- Install Python 3.11 or later, `git`, `curl`, `sha256sum`, `unzip` and `diff`.
   Linux test lanes also need the ALSA and window headers used by CI. The panel
   memory lane needs `xvfb`.
 - Install a C++17 compiler. The default build compiles the Luau VM from
@@ -94,9 +94,9 @@ Commands that use `--workspace`, including CI, include `xtask`.
   other local test assets that the tests name. Set `NAV_PACK`,
   `WORLD_NAV_PACK`, `NAV_ARRIVAL_PACK`, `BOT_NAV_SNAPSHOT_ROOT`, `ENGINE_DIR`
   or `T5W_INSPECT_CAPTURE_BASELINE` when the test error names them.
-- The architecture check uses the `main` branch of `274bot-arch`. Set
-  `ARCH_REF` to check another branch or commit. Set `ARCH_REPO` to use a local
-  checkout. `ARCH_RUST_ANALYZER_URL` can point to a mirror of the pinned tool.
+- The architecture check reads `tools/architecture/crate-edges.toml` from this
+  repository. A new crate or dependency edge needs a matching entry in that
+  file in the same change.
 
 On GitHub, tests skip a missing local asset only when
 `GITHUB_ACTIONS=true`. A local run fails and names the missing asset.

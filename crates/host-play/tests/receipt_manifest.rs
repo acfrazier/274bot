@@ -95,12 +95,4 @@ fn terminal_manifest_accepts_durable_writer_artifact() {
         receipt["manifest"]["artifacts"],
         serde_json::json!([expected])
     );
-    let sources = &receipt["manifest"]["sources"];
-    for (name, identity) in [("host", build_stamp::HOST), ("client", build_stamp::CLIENT)] {
-        assert_eq!(
-            sources[name],
-            serde_json::to_value(identity).expect("build identity serializes"),
-            "{name} identity",
-        );
-    }
 }

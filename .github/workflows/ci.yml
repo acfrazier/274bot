@@ -128,8 +128,6 @@ jobs:
   architecture:
     name: architecture
     runs-on: ubuntu-24.04
-    env:
-      ARCH_RUST_ANALYZER_URL: ${{ vars.ARCH_RUST_ANALYZER_URL }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -152,10 +150,10 @@ jobs:
         with:
           python-version: "3.14.8"
           check-latest: false
-      - name: Run operator-owned architecture check
-        run: cargo run --locked -p xtask -- ci arch-selftest
-      - name: Run operator-owned architecture check
-        run: cargo run --locked -p xtask -- ci arch
+      - name: Crate-edge DAG self-test
+        run: cargo run --locked -p xtask -- ci crate-edges-selftest
+      - name: Crate-edge DAG check
+        run: cargo run --locked -p xtask -- ci crate-edges
       - name: Check FlatBuffer bindings
         run: cargo run --locked -p xtask -- ci flatbuffers
 

@@ -1911,12 +1911,10 @@ fn captured_evidence(capture: &Arc<StdMutex<CombatCapture>>) -> Value {
 
 fn write_receipt(evidence: &Path, receipt: &Value) -> PathBuf {
     std::fs::create_dir_all(evidence).expect("create cell evidence directory");
-    let mut receipt = receipt.clone();
-    crate::evidence_writer::record_source_identity(&mut receipt);
     let path = evidence.join("receipt.json");
     std::fs::write(
         &path,
-        serde_json::to_vec_pretty(&receipt).expect("serialize receipt"),
+        serde_json::to_vec_pretty(receipt).expect("serialize receipt"),
     )
     .unwrap_or_else(|error| panic!("write receipt {}: {error}", path.display()));
     println!("survival-eat-receipt={}", path.display());
@@ -2844,7 +2842,6 @@ mod oracle_tests {
             .as_str()
             .unwrap()
             .contains("immediately"));
-        assert!(recorded["worktree_dirty"].is_boolean());
     }
 
     #[test]

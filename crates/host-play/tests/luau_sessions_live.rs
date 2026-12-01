@@ -583,8 +583,6 @@ return {
             "ticks": ticks,
             "swings": swings,
             "logs": logs,
-            "host_commit": build_stamp::COMMIT,
-            "host_dirty": build_stamp::DIRTY,
             "receipt": receipt,
         }),
     );
@@ -682,8 +680,6 @@ return {
             "woodcutting_xp_before": wc_xp_before,
             "woodcutting_xp_after": wc_xp_after,
             "logs": logs,
-            "host_commit": build_stamp::COMMIT,
-            "host_dirty": build_stamp::DIRTY,
         }),
     );
 }
@@ -829,8 +825,6 @@ return {
             "progress_rj": progress_rj,
             "progress_unknown": progress_unknown,
             "logs": logs,
-            "host_commit": build_stamp::COMMIT,
-            "host_dirty": build_stamp::DIRTY,
             "receipt": receipt,
         }),
     );

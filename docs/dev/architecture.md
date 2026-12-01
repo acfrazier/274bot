@@ -11,133 +11,78 @@ lint stack.
 built, tested and claimed for it. Revision 274 is best-effort: it may run,
 but it is neither tested nor claimed.
 
-The allowed crate edges are defined in the operator-owned
-[`274bot-arch` policy](https://github.com/acfrazier/274bot-arch/blob/main/policy.toml)
-and checked by its `check.py`. Runtime semantics that a manifest
-cannot prove stay **review requirements**. Changing a crate edge is a
-deliberate rule change in `274bot-arch` (proposed as a patch or branch bundle
-for the operator to review and push) plus documentation and review here; do
-not sneak a reverse or convenience dependency through an alias, target table,
-or optional rename.
+The allowed crate edges are listed in
+[`tools/architecture/crate-edges.toml`](../../tools/architecture/crate-edges.toml)
+and checked by `tools/architecture/check_crate_edges.py`. Runtime semantics
+that a manifest cannot prove stay **review requirements**. Changing a crate
+edge is a deliberate edit to `crate-edges.toml` in the same change, plus
+documentation and review here; do not sneak a reverse or convenience
+dependency through an alias, target table, or optional rename.
 
 ## Local command
 
-Python **3.11+** (stdlib `tomllib`). No Rust rebuild. The checker, its
-tests, and the graph-creating policy live only in [`acfrazier/274bot-arch`](https://github.com/acfrazier/274bot-arch)
-`main`, as decided in ADR 0010. See the
-[checker README](https://github.com/acfrazier/274bot-arch/blob/main/README.md)
-for its runtime pins and rule-change process. This repo holds the
-local-convenience-only runner `tools/architecture/run.sh`, which fetches
-`274bot-arch` `main` into a local cache and runs it against a tree. CI
-does not use the runner and never executes a candidate-tree script. The
-only candidate-side rule input is semantic foreign-type classification in
-`tools/architecture/foreign_types.json`, reviewed like code. The checker derives
-seam ownership classes from syntax. Exact existing seam/import exceptions live
-in protected `seam-exceptions.json`; candidate code cannot add an exception.
-There is no file-owner ledger, exhaustive type/test registry, `thread_local!`
-inventory or graph-provenance baseline. Workspace members, edges, kinds,
-per-kind feature limits and supported feature configurations stay protected.
-Agents and Main use the same runner locally.
+Python **3.11+** (stdlib `tomllib`) and `cargo`. The checker runs
+`cargo metadata --no-deps --format-version 1`, so it needs no lockfile, no
+network and no build. It reads `crate-edges.toml` from the product root it
+lives in. The checker's own tests run offline against synthetic metadata.
 
 ```bash
-tools/architecture/run.sh
-tools/architecture/run.sh --root /path/to/tree
+python3 -B tools/architecture/check_crate_edges.py --self-test
+python3 -B tools/architecture/check_crate_edges.py
+python3 -B tools/architecture/check_crate_edges.py --root /path/to/tree
 ```
 
-With no `--root`, the runner checks the product root it lives in.
-`ARCH_REPO` is a local-only override of where the rules come from: a URL
-(the default remote is always `main`) or a local clone, whose selected
-local `HEAD` is used as pre-push proof of an unpushed rule change. CI has
-no `ARCH_REPO` override. `ARCH_CACHE_DIR` overrides the local fetch cache,
-a bare Git cache defaulting to
-`${XDG_CACHE_HOME:-$HOME/.cache}/274bot-arch`.
+A pass prints `crate-edges: OK (<members> workspace members, <edges> allow
+edges)`. Every failure is listed with the offending crates.
 
-The runner checks the rust-analyzer executable on `PATH`: SHA-256
-`fd89304c85f6c1996b036ea8f2c9ad9d3e25a197dbd713661c7fe51ec9dc8e49`,
-`rust-analyzer 0.3.3081-standalone`. The checker reads
-workspace, member, and protected path-package `Cargo.toml` files. It scans
-`[dependencies]`, `[dev-dependencies]` / `[dev_dependencies]`, and
-`[build-dependencies]` / `[build_dependencies]`, including target tables.
-It resolves `optional`, `workspace = true` aliases, `path`, and `package`
-renames, plus path `[patch]` and `[replace]` entries. It does not compile
-candidate code or parse `.rs` with regex.
+The checker enforces these rules:
 
-Product membership uses explicit `workspace.members` paths plus a root `[package]`
-when present (Cargo's implicit root member). Product workspace `members`,
-`default-members`, and `exclude` entries must resolve to protected manifests.
-Product member globs fail closed.
-Every non-member path
-package must have a canonical manifest binding in protected
-`policy.toml` `[workspace.path_packages]`. Unlisted path packages and symlink
-substitutions are refused. Every listed manifest is scanned, even when unused.
-Edges from listed packages need ordinary protected allowances.
-The checker refuses a `git` key in any dependency table, target table,
-`[workspace.dependencies]`, `[patch.*]`, or `[replace]` entry.
-The refusal names the manifest file and the entry.
-The checker never reads a git crate's manifest.
-A git crate could carry a crate edge or a feature request into a local package.
-Only root `[patch.*]` and `[replace]` entries listed by name and path in
-protected `policy.toml` `[root_patches]` may appear in the product root.
-The list now holds only `dear-imgui-wgpu` at `vendor/dear-imgui-wgpu-0.15.1`.
-A root patch makes a local package reachable from every external crate.
-Any other root patch or replacement needs an operator commit that adds it.
-Registry dependencies stay allowed. A crates.io crate cannot name a local path package without a root patch, and the root patch list covers that route.
+- **Members.** The workspace members that `cargo metadata` reports must equal
+  `[workspace].members` exactly. An unlisted or missing member fails. `client`
+  is a workspace *alias* to `vendor/fr-client-rust/crates/client` that Cargo
+  reports as a member; it is listed like any other member.
+- **Edges.** Every dependency between two local crates (workspace members and
+  the `[workspace.path_packages]` list) needs an `[[allow]]` row with the
+  dependency kind: `normal`, `optional`, `dev` or `build`. Target-specific
+  tables count. An unlisted edge, an unlisted kind, and an `[[allow]]` row or
+  kind that no manifest uses (a stale row) all fail.
+- **Features.** A row may list `no_default_features_for` kinds, which must
+  disable dependency defaults, and `allowed_features` per kind, which limit
+  the features that edge may request. The tooling-only bake and planner
+  normal API edges request no embedding; their test-only API edges may enable
+  `embedded-game-data`, not raw packet recorders.
+- **Acyclic.** The `normal`, `optional` and `build` edges form a DAG. A cycle
+  fails and names its path.
+- **No git sources.** A dependency from a `git+` source, and a `git` key in a
+  root `[patch.*]` entry, fail. `[replace]` is refused.
+- **Root patches.** Root `[patch.*]` entries must match `[root_patches]` by
+  name and path. The list holds only `dear-imgui-wgpu` at
+  `vendor/dear-imgui-wgpu-0.15.1`. A root patch makes a local package
+  reachable from every external crate, so a new one needs a reviewed
+  `crate-edges.toml` change.
+- **No Cargo config overrides.** `.cargo/config` and `.cargo/config.toml` at
+  the root fail, because they can rewrite the graph.
+- **Local paths stay inside the tree.** A path dependency that resolves
+  outside the product root fails.
 
-Every `Cargo.toml` below `vendor/fr-client-rust/` is pinned in protected
-`274bot-arch/vendor-manifests.json`. One digest covers the sorted path and exact-byte pairs.
-The digest is identity data for a protected input, like policy data, not bookkeeping.
-The checker names every added, removed, or changed manifest and requires an operator commit to update the pin.
-It does not interpret the client workspace's members, exclusions, globs, or inheritance.
-The pinned set has no `workspace = true` dependencies, and such dependencies are refused.
-A fork pointer change with byte-identical manifests needs no pin update.
-Print the digest with `python3 -B vendor_manifests.py /path/to/274bot` from the arch repository.
-Generate a reviewed replacement with
-`python3 -B vendor_manifests.py --emit-pin /path/to/274bot > vendor-manifests.json`.
+Registry (crates.io) dependencies are ignored here. The surface-isolation of
+third-party runtime crates (`script-js`, `script-luau`, `v8`, `mlua`) per
+feature composition is checked by `tools/architecture/native_dependencies.py`.
+The `nav-planner` and `nav-bake` limits on `api` and `client` calls are
+enforced by Clippy rules that `tools/architecture/nav_clippy.py` generates.
+The pinned client submodule commit in this repository pins the client's own
+manifests.
 
-The checker refuses `.cargo/config` and `.cargo/config.toml` anywhere in the
-candidate tree, including vendored trees and symlinks. Directory and file names
-are matched without ASCII case distinctions. These files can override the graph.
-The checker also refuses an ASCII case variant of `Cargo.toml` anywhere in the tree, because it replaces the scanned manifest on a case-insensitive file system.
-Unicode look-alike names are outside this refusal because Cargo on Linux does not read them.
-One limit stays with review. A product build script can rewrite a vendored
-manifest on disk during a CI job, between steps.
-The checker reads committed manifests only. It does not run build scripts.
-Build-script behavior remains a review requirement; no file-owner row is required.
-Dependency aliases are tracked by package name, not by alias or version.
-Default-feature and dev-dependency activation is checked for every protected
-member and listed path package, even when no named configuration reaches it.
-
-GitHub Actions pins Python **3.14.8** and runs the operator-owned check
-inline in one `architecture` job on pushes and pull requests: it keeps the
-pinned rust-analyzer and `flatc` installation steps, then the check step
-itself runs `git clone --depth 1 --branch main
-https://github.com/acfrazier/274bot-arch.git "$RUNNER_TEMP/274bot-arch"`,
-verifies the rust-analyzer binary (SHA-256
-`fd89304c85f6c1996b036ea8f2c9ad9d3e25a197dbd713661c7fe51ec9dc8e49`,
-`rust-analyzer 0.3.3081-standalone`), then runs `python3 -B
-"$checker_root/check.py" --self-test` and `python3 -B
-"$checker_root/check.py" --root "$GITHUB_WORKSPACE"`. CI never executes a
-candidate-tree script (including `tools/architecture/run.sh`) and has no
- `ARCH_REPO` override. It also installs the pinned `flatc` and diffs
- `crates/script-js/schema/generated` against a fresh `flatc --rust` of
- `crates/script-js/schema/isolate.fbs`. That job does **not** replace `fmt`,
+GitHub Actions pins Python **3.14.8** and runs the checker in the
+`architecture` job on pushes and pull requests, through
+`cargo run --locked -p xtask -- ci crate-edges-selftest` and
+`... ci crate-edges`. The job also installs the pinned `flatc` and diffs
+`crates/script-js/schema/generated` against a fresh `flatc --rust` of
+`crates/script-js/schema/isolate.fbs`. That job does **not** replace `fmt`,
 `clippy`, or `test`. Those gates stay as they are.
 
-The explicit allowlist is [`policy.toml` in `274bot-arch`](https://github.com/acfrazier/274bot-arch/blob/main/policy.toml):
-workspace members, edges with their kinds and migrations, dependency feature
-limits and supported feature configurations are protected. A feature-limited
-edge must disable dependency defaults and may request only its listed features.
-The tooling-only bake and planner normal API edges request no embedding; their
-test-only API edges may enable `embedded-game-data`, not raw packet recorders.
-Semantic foreign-type classification stays in
-[`tools/architecture/foreign_types.json`](../../tools/architecture/foreign_types.json).
-No candidate ownership, seam-type or test-exception inventory is loaded.
-Every workspace member must appear in protected `policy.toml`. Every edge
-the manifests declare needs an `[[allow]]` or migration with its kind.
-Unknown members and unlisted edges fail closed. crates.io and other
-non-path crates are ignored. `client`
-is a workspace *alias* to `vendor/fr-client-rust/crates/client`, not a 274bot
-workspace member; it is listed as an architecture external.
+Lifecycle, FlatBuffer isolate/host wire, last-FBO and JS-shim policy are
+review requirements, not this checker.
 
 ## Production crate ownership
 
@@ -1386,7 +1331,7 @@ and TUI submit non-blockingly through `frontend-core` and settle in `poll`.
 
 ## Runtime ownership
 
-These are product boundaries. The crate checker (in `274bot-arch`, run via `tools/architecture/run.sh`) does not prove them.
+These are product boundaries. The crate-edge checker (`tools/architecture/check_crate_edges.py`) does not prove them.
 
 | Boundary | Owner | Not the owner |
 | --- | --- | --- |
@@ -1433,7 +1378,7 @@ until actual return, even if shutdown must detach their handles.
 
 ## Behavioral invariants (review unless noted)
 
-The checker in `274bot-arch` does **not** pretend to prove the following. They remain
+The crate-edge checker does **not** pretend to prove the following. They remain
 independent-review and test requirements unless a later, robust check exists.
 
 - **Isolate ↔ host and game-action wire:** FlatBuffers only. No extra JS↔Rust
@@ -1523,9 +1468,7 @@ macro-emitted suppression is real, and over-counting hides nothing. The
  explicitly exempt (regenerating it rewrites its own allows). The
 `lint-ratchet` lane in the admissions matrix runs the check plus
 `lint_ratchet.py --self-test` (the permanent parser tests in
-`tools/lint-ratchet/test_lint_ratchet.py`), and
-`tools/lint-ratchet/ci-snippet.yml` is the step to fold into the single
-`architecture`/lint CI job.
+`tools/lint-ratchet/test_lint_ratchet.py`).
 
 Limit: the parser is a text tool, not the compiler. Exotic spellings beyond
 the normalization above are covered by clippy's `allow_attributes` lint in
@@ -1542,26 +1485,15 @@ python3 -B tools/lint-ratchet/lint_ratchet.py --update
 
 ## Changing a boundary
 
-An operator commit in protected `274bot-arch` is required for a new crate
-edge (including a new target cfg or cross-crate feature request), an edge kind,
-a migration, an optional-dependency activation, a vendored path package, a client manifest change, a root patch or replacement entry, or a checker change.
-The operator edits `policy.toml` where the rule change needs it.
-First merge current `dev` into the branch being merged.
-Review the protected policy against that merged branch.
-The checker derives crate identities and ownership from the checked tree.
-It does not emit or refresh a graph-provenance baseline.
-
-The operator publishes first; the product change lands after. Only the
-operator can push `274bot-arch`; agents cannot. Propose the policy edit as
-a patch or branch bundle for the operator to review and push.
-Outside the pinned client manifests, purely local features with no optional dependency or cross-crate edge need no operator commit.
-Semantic foreign-type classification in `tools/architecture/foreign_types.json`
-remains ordinary reviewed product data. Ownership classes come from syntax,
-not candidate-side ownership or inventory rows.
-Existing seam and import exceptions stay protected. Candidate changes cannot
-add or widen an exception.
+A new crate, a new crate edge (including a new target cfg or cross-crate
+feature request), an edge kind, an optional-dependency activation, a path
+package or a root patch needs a matching edit to
+`tools/architecture/crate-edges.toml` in the same change; the checker fails
+until it matches. Give every `[[allow]]` row a `reason` that says what the
+edge is for. First merge current `dev` into the branch being merged, then
+rerun the checker. Purely local features with no optional dependency or
+cross-crate edge need no policy edit.
 
 1. Update the tables on this page so the public description matches.
-2. Run the local command above (point local-only `ARCH_REPO` at a local
-   `274bot-arch` clone to prove an unpushed policy change before review).
+2. Run the local command above.
 3. Get review. Do not land a graph change as a drive-by import.

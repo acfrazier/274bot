@@ -1531,7 +1531,6 @@ fn luau_lifecycle_cell() {
                 "wait_enqueued_drained":wait_enqueued_drained,
                 "wait_settled_drained":wait_settled_drained,
                 "wait_lifecycle_path":"Luau SeatClient lifecycle -> seat batch -> SlotScript.seat_lifecycle -> drain_lifecycle",
-                "host_commit":build_stamp::COMMIT,"host_dirty":build_stamp::DIRTY,
                 "receipt":receipt}),
     );
 }
@@ -1916,7 +1915,6 @@ fn luau_interactions_cell() {
                 "content/scripts/interface_bank/scripts/banker.rs2:7-12,21-25",
                 "content/scripts/interface_bank/configs/banker.npc:1-29",
             ],
-            "host_commit": build_stamp::COMMIT, "host_dirty": build_stamp::DIRTY,
         }),
     );
 }
@@ -1991,7 +1989,6 @@ fn luau_walk_cell() {
                 "observed_tile":observed.map(|tile| [tile.x, tile.z, tile.level]),
                 "walk_mid":mid,"walk_dest":dest,
                 "walk_path":"api.walk.to -> SeatClient::queue_walk -> seat batch -> SlotScript seat admission -> host route job -> lent walk outcome -> coroutine resume",
-                "host_commit":build_stamp::COMMIT,"host_dirty":build_stamp::DIRTY,
                 "receipt":receipt}),
     );
 }
@@ -2214,8 +2211,6 @@ return {{
                 "bank_open_close": "content/scripts/interface_bank/scripts/bank.rs2:16-28",
                 "deposit_effect": "content/scripts/interface_bank/scripts/bank.rs2:87-107",
             },
-            "host_commit": build_stamp::COMMIT,
-            "host_dirty": build_stamp::DIRTY,
             "receipt": receipt,
         }),
     );

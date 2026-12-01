@@ -428,7 +428,7 @@ fn trade_duel_loc_menu_377() -> Result<(), String> {
             .map_err(|error| error.to_string())?,
     )
     .map_err(|error| error.to_string())?;
-    let identity = json!({"host":build_stamp::HOST,"client":build_stamp::CLIENT,"served":served,"game_data":api::build_info::game_data_pack(377),"runtime_cache":bound.profile.prepared_cache().map(|cache|cache.identity.content_id_hex())});
+    let identity = json!({"served":served,"game_data":api::build_info::game_data_pack(377),"runtime_cache":bound.profile.prepared_cache().map(|cache|cache.identity.content_id_hex())});
     let names = host_play::mint_live_names(2);
     let mut log = fs::File::create(directory.join(format!("{}-menu.jsonl", names[0])))
         .map_err(|error| error.to_string())?;

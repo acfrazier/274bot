@@ -6,14 +6,9 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 
-const RA_URL: &str = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-10-12/rust-analyzer-x86_64-unknown-linux-gnu.gz";
-const RA_ARCHIVE_SHA256: &str = "040cab4e2abc490fadd95c3f6cbc60b941a78761dbc3acf0ec66fd7a97f31db3";
-const RA_BINARY_SHA256: &str = "fd89304c85f6c1996b036ea8f2c9ad9d3e25a197dbd713661c7fe51ec9dc8e49";
-const RA_VERSION: &str = "rust-analyzer 0.3.3081-standalone";
 const FLATC_URL: &str = "https://github.com/google/flatbuffers/releases/download/v25.12.19/Linux.flatc.binary.g%2B%2B-13.zip";
 const FLATC_ARCHIVE_SHA256: &str =
     "9f87066dc5dfa7fe02090b55bab5f3e55df03e32c9b0cdf229004ade7d091039";
-const ARCH_BRANCH: &str = "main";
 
 const CLIPPY_COMMANDS: &[(&str, &str)] = &[
     (
@@ -154,8 +149,6 @@ const TEST_LANES: &[(&str, &str)] = &[
 #[derive(Clone, Copy)]
 enum StepKind {
     Shell(&'static str),
-    ArchitectureSelfTest,
-    ArchitectureCheck,
     FlatBuffers,
     SelfCheck,
 }
@@ -168,8 +161,6 @@ struct Step {
 struct Options {
     log_dir: PathBuf,
     cache_dir: PathBuf,
-    arch_ref: Option<String>,
-    arch_repo: Option<PathBuf>,
     list: bool,
     all: bool,
     selected: Vec<String>,
@@ -312,12 +303,6 @@ fn parse_options(args: Vec<String>, root: &Path) -> Result<Options, String> {
     let mut selected = Vec::new();
     let mut log_dir = None;
     let mut cache_dir = None;
-    let mut arch_ref = env::var("ARCH_REF")
-        .ok()
-        .filter(|value| !value.trim().is_empty());
-    let mut arch_repo = env::var_os("ARCH_REPO")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from);
     let mut index = 0;
 
     while index < args.len() {
@@ -325,7 +310,7 @@ fn parse_options(args: Vec<String>, root: &Path) -> Result<Options, String> {
         match arg.as_str() {
             "--list" => list = true,
             "--all" => all = true,
-            "--log-dir" | "--cache-dir" | "--arch-ref" | "--arch-repo" => {
+            "--log-dir" | "--cache-dir" => {
                 index += 1;
                 let value = args
                     .get(index)
@@ -333,12 +318,6 @@ fn parse_options(args: Vec<String>, root: &Path) -> Result<Options, String> {
                 match arg.as_str() {
                     "--log-dir" => log_dir = Some(PathBuf::from(value)),
                     "--cache-dir" => cache_dir = Some(PathBuf::from(value)),
-                    "--arch-ref" => {
-                        arch_ref = (!value.trim().is_empty()).then(|| value.clone());
-                    }
-                    "--arch-repo" => {
-                        arch_repo = (!value.is_empty()).then(|| PathBuf::from(value));
-                    }
                     _ => return Err(format!("unexpected option `{arg}`")),
                 }
             }
@@ -347,14 +326,6 @@ fn parse_options(args: Vec<String>, root: &Path) -> Result<Options, String> {
             }
             _ if arg.starts_with("--cache-dir=") => {
                 cache_dir = Some(PathBuf::from(&arg["--cache-dir=".len()..]));
-            }
-            _ if arg.starts_with("--arch-ref=") => {
-                let value = &arg["--arch-ref=".len()..];
-                arch_ref = (!value.trim().is_empty()).then(|| value.to_owned());
-            }
-            _ if arg.starts_with("--arch-repo=") => {
-                let value = &arg["--arch-repo=".len()..];
-                arch_repo = (!value.is_empty()).then(|| PathBuf::from(value));
             }
             _ if arg.starts_with('-') => return Err(format!("unknown option `{arg}`")),
             _ => selected.push(arg.clone()),
@@ -386,8 +357,6 @@ fn parse_options(args: Vec<String>, root: &Path) -> Result<Options, String> {
     Ok(Options {
         log_dir,
         cache_dir,
-        arch_ref,
-        arch_repo: arch_repo.map(|path| resolve_path(root, path)),
         list,
         all,
         selected,
@@ -435,14 +404,14 @@ fn steps() -> Vec<Step> {
             "release-tool-tests",
             "python3 -B -m unittest discover -s tools/release/tests",
         ),
-        Step {
-            name: "arch-selftest".to_owned(),
-            kind: StepKind::ArchitectureSelfTest,
-        },
-        Step {
-            name: "arch".to_owned(),
-            kind: StepKind::ArchitectureCheck,
-        },
+        shell(
+            "crate-edges-selftest",
+            "python3 -B tools/architecture/check_crate_edges.py --self-test",
+        ),
+        shell(
+            "crate-edges",
+            "python3 -B tools/architecture/check_crate_edges.py",
+        ),
         Step {
             name: "flatbuffers".to_owned(),
             kind: StepKind::FlatBuffers,
@@ -481,8 +450,6 @@ fn execute_step(
 ) -> Result<i32, String> {
     match step.kind {
         StepKind::Shell(command) => run_shell_step(step, command, root, log),
-        StepKind::ArchitectureSelfTest => architecture_step(step, root, options, log, true),
-        StepKind::ArchitectureCheck => architecture_step(step, root, options, log, false),
         StepKind::FlatBuffers => flatbuffers_step(step, root, options, log),
         StepKind::SelfCheck => self_check_step(root, log),
     }
@@ -686,122 +653,6 @@ fn run_logged(mut process: Command, log: &mut File) -> Result<i32, String> {
 
 fn exit_code(status: ExitStatus) -> i32 {
     status.code().unwrap_or(1)
-}
-
-fn architecture_step(
-    step: &Step,
-    root: &Path,
-    options: &Options,
-    log: &mut File,
-    self_test: bool,
-) -> Result<i32, String> {
-    writeln!(
-        log,
-        "== {}: python3 -B 274bot-arch/check.py {}",
-        step.name,
-        if self_test {
-            "--self-test"
-        } else {
-            "--root <workspace>"
-        }
-    )
-    .map_err(io_error)?;
-    let ra = ensure_rust_analyzer(&options.cache_dir, log)?;
-    let version = command_output(&ra, &["--version"], root, log)?;
-    if version.trim() != RA_VERSION {
-        return Err(format!(
-            "pinned rust-analyzer version mismatch: expected `{RA_VERSION}`, found `{}`",
-            version.trim()
-        ));
-    }
-    writeln!(log, "rust-analyzer: {}", version.trim()).map_err(io_error)?;
-    let checker = if let Some(path) = &options.arch_repo {
-        path.clone()
-    } else {
-        clone_arch_checker(root, options, step, log)?
-    };
-    let check_path = checker.join("check.py");
-    let mut command = Command::new("python3");
-    command
-        .arg("-B")
-        .arg(check_path)
-        .current_dir(root)
-        .env("PATH", prepend_path(&options.cache_dir.join("bin"))?);
-    if self_test {
-        command.arg("--self-test");
-    } else {
-        command.arg("--root").arg(root);
-    }
-    let result = run_logged(command, log);
-    if options.arch_repo.is_none() {
-        let _ = fs::remove_dir_all(&checker);
-    }
-    result
-}
-
-fn clone_arch_checker(
-    root: &Path,
-    options: &Options,
-    step: &Step,
-    log: &mut File,
-) -> Result<PathBuf, String> {
-    let branch = options.arch_ref.as_deref().unwrap_or(ARCH_BRANCH);
-    let check_root =
-        root.join("target/xtask-ci/checkers")
-            .join(format!("{}-{}", std::process::id(), step.name));
-    fs::create_dir_all(
-        check_root
-            .parent()
-            .ok_or_else(|| "invalid checker path".to_owned())?,
-    )
-    .map_err(io_error)?;
-    let _ = fs::remove_dir_all(&check_root);
-    writeln!(
-        log,
-        "git clone --depth 1 --branch {branch} https://github.com/acfrazier/274bot-arch.git {}",
-        check_root.display()
-    )
-    .map_err(io_error)?;
-    let shallow = Command::new("git")
-        .arg("clone")
-        .arg("--depth")
-        .arg("1")
-        .arg("--branch")
-        .arg(branch)
-        .arg("https://github.com/acfrazier/274bot-arch.git")
-        .arg(&check_root)
-        .current_dir(root)
-        .stdout(log.try_clone().map_err(io_error)?)
-        .stderr(log.try_clone().map_err(io_error)?)
-        .status()
-        .map_err(|error| format!("cannot start git clone for 274bot-arch: {error}"))?;
-    if !shallow.success() {
-        let _ = fs::remove_dir_all(&check_root);
-        let full = Command::new("git")
-            .arg("clone")
-            .arg("https://github.com/acfrazier/274bot-arch.git")
-            .arg(&check_root)
-            .current_dir(root)
-            .stdout(log.try_clone().map_err(io_error)?)
-            .stderr(log.try_clone().map_err(io_error)?)
-            .status()
-            .map_err(|error| format!("cannot start full git clone for 274bot-arch: {error}"))?;
-        if !full.success() {
-            return Err(format!("git clone of 274bot-arch branch `{branch}` failed"));
-        }
-        let checkout = Command::new("git")
-            .args(["checkout", "--quiet", "--detach", branch])
-            .current_dir(&check_root)
-            .stdout(log.try_clone().map_err(io_error)?)
-            .stderr(log.try_clone().map_err(io_error)?)
-            .status()
-            .map_err(|error| format!("cannot check out 274bot-arch ref `{branch}`: {error}"))?;
-        if !checkout.success() {
-            return Err(format!("git checkout of 274bot-arch ref `{branch}` failed"));
-        }
-    }
-    writeln!(log, "arch checker ref: {branch}").map_err(io_error)?;
-    Ok(check_root)
 }
 
 fn flatbuffers_step(
@@ -1048,52 +899,6 @@ fn is_setup_only(name: &str) -> bool {
     )
 }
 
-fn ensure_rust_analyzer(cache: &Path, log: &mut File) -> Result<PathBuf, String> {
-    ensure_linux_x86_64("rust-analyzer")?;
-    let bin_dir = cache.join("bin");
-    let download_dir = cache.join("downloads");
-    fs::create_dir_all(&bin_dir).map_err(io_error)?;
-    fs::create_dir_all(&download_dir).map_err(io_error)?;
-    let binary = bin_dir.join("rust-analyzer");
-    if binary.is_file() && file_sha256(&binary, log)? == RA_BINARY_SHA256 {
-        return Ok(binary);
-    }
-    if binary.exists() {
-        writeln!(
-            log,
-            "cached rust-analyzer digest did not match; replacing it"
-        )
-        .map_err(io_error)?;
-        fs::remove_file(&binary).map_err(io_error)?;
-    }
-
-    let archive = download_dir.join("rust-analyzer.gz");
-    if !archive.is_file() || file_sha256(&archive, log)? != RA_ARCHIVE_SHA256 {
-        let url = env::var("ARCH_RUST_ANALYZER_URL")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| RA_URL.to_owned());
-        download(&url, &archive, log)?;
-        require_digest(&archive, RA_ARCHIVE_SHA256, "rust-analyzer archive", log)?;
-    }
-    let decoded = bin_dir.join(format!("rust-analyzer-{}.tmp", std::process::id()));
-    let status = Command::new("gzip")
-        .arg("-dc")
-        .arg(&archive)
-        .stdout(File::create(&decoded).map_err(io_error)?)
-        .stderr(log.try_clone().map_err(io_error)?)
-        .status()
-        .map_err(|error| format!("cannot start gzip to unpack pinned rust-analyzer: {error}"))?;
-    if !status.success() {
-        let _ = fs::remove_file(&decoded);
-        return Err("gzip could not unpack the pinned rust-analyzer archive".to_owned());
-    }
-    require_digest(&decoded, RA_BINARY_SHA256, "rust-analyzer binary", log)?;
-    set_executable(&decoded)?;
-    fs::rename(&decoded, &binary).map_err(io_error)?;
-    Ok(binary)
-}
-
 fn flatc_expected_version(root: &Path) -> Result<String, String> {
     let manifest_path = root.join("crates/script-js/Cargo.toml");
     let manifest = fs::read_to_string(&manifest_path)
@@ -1318,15 +1123,6 @@ fn set_executable(path: &Path) -> Result<(), String> {
 #[cfg(not(unix))]
 fn set_executable(_path: &Path) -> Result<(), String> {
     Ok(())
-}
-
-fn prepend_path(bin_dir: &Path) -> Result<String, String> {
-    let current = env::var_os("PATH").ok_or_else(|| "PATH is not set".to_owned())?;
-    let mut entries = vec![bin_dir.to_path_buf()];
-    entries.extend(env::split_paths(&current));
-    let joined =
-        env::join_paths(entries).map_err(|error| format!("cannot build tool PATH: {error}"))?;
-    Ok(joined.to_string_lossy().into_owned())
 }
 
 fn io_error(error: io::Error) -> String {

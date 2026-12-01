@@ -1,78 +1,40 @@
-//! Deploy fingerprint: static release label plus rs2b0t git stamp.
+//! Deploy fingerprint: static release label plus the crate version.
 //!
-//! Visible line is `beta 3 · e978193` (same ` · ` as the old 4.5c line).
-//! Hover is the crate version (`0.1.7`), then full commit + `builtAt`.
+//! Visible line is `beta 3 · 0.3.0`. Hover is the crate version alone.
 //! Bump [`RELEASE`] by hand when the public name changes.
 
 /// Public name on the dim line. Not derived from git or Cargo.toml.
 pub const RELEASE: &str = "beta 3";
-/// Crate version (`Cargo.toml`), shown on hover.
+/// Crate version (`Cargo.toml`), shown on the dim line and on hover.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Full 40-char SHA when known, else `"unknown"`.
-pub const COMMIT: &str = build_stamp::COMMIT;
-/// First 7 chars of the SHA (or `"unknown"`).
-pub const SHORT: &str = build_stamp::SHORT;
-/// Tree was dirty at `cargo build`.
-pub const DIRTY: bool = build_stamp::DIRTY;
-/// ISO-8601 UTC timestamp of the build, possibly empty.
-pub const BUILT_AT: &str = build_stamp::BUILT_AT;
 
-/// Git stamp, e.g. `e978193` or `e978193-dirty`.
-pub fn git_stamp(short: &str, dirty: bool) -> String {
-    if dirty {
-        format!("{short}-dirty")
-    } else {
-        short.to_string()
-    }
-}
-
-/// `beta 3 · e978193`
-pub fn line(release: &str, stamp: &str) -> String {
-    format!("{release} · {stamp}")
+/// `beta 3 · 0.3.0`
+pub fn line(release: &str, version: &str) -> String {
+    format!("{release} · {version}")
 }
 
 /// Panel dim-line text.
 pub fn build_line() -> String {
-    line(RELEASE, &git_stamp(SHORT, DIRTY))
+    line(RELEASE, VERSION)
 }
 
-/// Hover: crate version, then rs2b0t commit / built.
-pub fn tooltip(version: &str, commit: &str, dirty: bool, built_at: &str) -> String {
-    let dirty_note = if dirty { " (dirty tree)" } else { "" };
-    let when = if built_at.is_empty() { "—" } else { built_at };
-    format!("{version}\ncommit {commit}{dirty_note}\nbuilt {when}")
-}
-
+/// Hover: the crate version.
 pub fn build_tooltip() -> String {
-    tooltip(VERSION, COMMIT, DIRTY, BUILT_AT)
+    VERSION.to_string()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{git_stamp, line, tooltip};
+    use super::{build_line, build_tooltip, line, RELEASE, VERSION};
 
     #[test]
-    fn git_stamp_is_short_or_short_dirty() {
-        assert_eq!(git_stamp("e978193", false), "e978193");
-        assert_eq!(git_stamp("e978193", true), "e978193-dirty");
-        assert_eq!(git_stamp("unknown", false), "unknown");
+    fn line_joins_release_and_version_with_a_middle_dot() {
+        assert_eq!(line("alpha 2", "0.1.7"), "alpha 2 · 0.1.7");
     }
 
     #[test]
-    fn line_matches_the_old_dot_format() {
-        assert_eq!(line("alpha 2", "e978193"), "alpha 2 · e978193");
-        assert_eq!(line("alpha 3", "e978193-dirty"), "alpha 3 · e978193-dirty");
-    }
-
-    #[test]
-    fn tooltip_leads_with_crate_version() {
-        assert_eq!(
-            tooltip("0.1.7", "abcdef0123456789", false, "2026-08-29T12:00:00Z"),
-            "0.1.7\ncommit abcdef0123456789\nbuilt 2026-08-29T12:00:00Z"
-        );
-        assert_eq!(
-            tooltip("0.1.7", "abcdef0123456789", true, ""),
-            "0.1.7\ncommit abcdef0123456789 (dirty tree)\nbuilt —"
-        );
+    fn panel_texts_carry_the_crate_version_without_git_state() {
+        assert_eq!(build_line(), format!("{RELEASE} · {VERSION}"));
+        assert_eq!(build_tooltip(), VERSION);
     }
 }

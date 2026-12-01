@@ -158,7 +158,7 @@ impl Trace {
 
     fn receipt(&self, scenario: &str, failure: Option<&str>) -> Value {
         let projected = self.projected_first_mark_bite();
-        let mut receipt = json!({
+        let receipt = json!({
             "scenario": scenario,
             "account": self.account,
             "outcome": if failure.is_none() { "PASS" } else { "FAIL" },
@@ -265,7 +265,6 @@ impl Trace {
             },
             "events": self.events,
         });
-        host_play::evidence_writer::record_source_identity(&mut receipt);
         receipt
     }
 

@@ -1455,8 +1455,7 @@ cure. The combat cell also requires decoded wire actions from the same fight.
 
 The harness reads captured actions on every sample, including repeated ticks.
 A late policy change produces a classified fixture failure. The receipt is
-written before the final assertion. Receipts include `commit` and
-`worktree_dirty`, so an uncommitted mutation is not reported as clean source.
+written before the final assertion.
 
 ## Level-up page Eat cell
 

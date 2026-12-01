@@ -304,7 +304,6 @@ class ParameterTests(unittest.TestCase):
         self.assertEqual([row["platform"] for row in plan["platforms"]],
                          ["macos", "linux", "windows"])
         self.assertIn("BOT_NAV_BUILD=require", encoded)
-        self.assertIn("GIT_DIRTY=0", encoded)
         self.assertIn("-p panel --bin panel-play -p tui --bin tui-play", encoded)
         self.assertIn("windows-ssh.py", encoded)
         self.assertIn("${RELEASE_WINDOWS_HOST}", encoded)
@@ -507,7 +506,7 @@ class MacosBuildEnvironmentTests(unittest.TestCase):
     }
     # Keys native_build_environment itself pins for every platform.
     WORKER_KEYS = {
-        "GIT_COMMIT", "CLIENT_COMMIT", "GIT_DIRTY", "BOT_NAV_REVISION",
+        "BOT_NAV_REVISION",
         "BOT_NAV_BUILD", "BOT_NAV_SNAPSHOT_ROOT", "RS2B0T",
         "BOT_VERIFIED_CATALOG",
         "GAME_DATA_274_ENGINE", "GAME_DATA_274_CONTENT",
@@ -596,7 +595,6 @@ class MacosBuildEnvironmentTests(unittest.TestCase):
         self.assertEqual(mac["RUSTUP_HOME"], "/Users/builder/.rustup")
         self.assertEqual(mac["DEVELOPER_DIR"], "/Library/Developer/CommandLineTools")
         self.assertEqual(mac["CARGO_TARGET_DIR"], "/target")
-        self.assertEqual(mac["GIT_DIRTY"], "0")
 
         for revision in ("274", "289"):
             self.assertEqual(

@@ -1,0 +1,584 @@
+# In-repo workspace crate-edge policy for 274bot.
+#
+# Checked by tools/architecture/check_crate_edges.py using
+# `cargo metadata --no-deps --format-version 1` plus root Cargo.toml patch inspection.
+# Replaces external 274bot-arch file-ownership, provenance baselines, and
+# vendored-manifest SHA pins with a strict workspace DAG + boundary allowlist.
+
+schema_version = 1
+
+[workspace]
+# Exact set of workspace members reported by `cargo metadata --no-deps`.
+# `client` appears via root [workspace.dependencies] path resolution.
+members = [
+    "api",
+    "client",
+    "e2e",
+    "frontend-core",
+    "hold-model",
+    "host",
+    "host-play",
+    "hostlog-model",
+    "js-teardown-model",
+    "luau-model",
+    "nav-bake",
+    "nav-executor",
+    "nav-planner",
+    "panel",
+    "rs2vm",
+    "scenario",
+    "script",
+    "script-js",
+    "script-luau",
+    "seat-model",
+    "seed-calc",
+    "tui",
+    "vault",
+    "xtask",
+]
+
+# Non-workspace local path / patched packages permitted as dependency targets.
+[workspace.path_packages]
+dear-imgui-wgpu = "vendor/dear-imgui-wgpu-0.15.1"
+
+# Permitted [patch.*] / [replace] entries in root Cargo.toml (name -> tree-relative path).
+[root_patches]
+dear-imgui-wgpu = "vendor/dear-imgui-wgpu-0.15.1"
+
+# --- Leaves (api, host) ---
+
+[[allow]]
+from = "api"
+to = "client"
+kinds = ["normal"]
+reason = "api is the host-facing facade over the vendored client library."
+
+[[allow]]
+from = "api"
+to = "hostlog-model"
+kinds = ["dev"]
+reason = "api stderr-queue conformance tests drive hostlog-model traces."
+
+[[allow]]
+from = "host"
+to = "api"
+kinds = ["normal", "dev"]
+reason = "host consumes api snapshot/interact types; dev enables api/test-support."
+
+[[allow]]
+from = "host"
+to = "client"
+kinds = ["normal", "dev"]
+reason = "host pumps Client instances; dev enables client/test-support."
+
+[[allow]]
+from = "host"
+to = "vault"
+kinds = ["normal"]
+reason = "host reads vaulted credentials and assignments."
+
+[[allow]]
+from = "host"
+to = "seat-model"
+kinds = ["dev"]
+reason = "host guardian conformance tests drive seat-model traces."
+
+# --- Navigation (keeps nav-executor & nav-bake out of script and products) ---
+
+[[allow]]
+from = "nav-planner"
+to = "api"
+kinds = ["normal", "dev"]
+no_default_features_for = ["normal", "dev"]
+allowed_features = { normal = [], dev = ["embedded-game-data"] }
+reason = "nav-planner reads host-facing types with default-features = false; dev allows embedded-game-data."
+
+[[allow]]
+from = "nav-planner"
+to = "client"
+kinds = ["normal"]
+reason = "nav-planner reads client cache/collision types."
+
+[[allow]]
+from = "nav-executor"
+to = "api"
+kinds = ["normal", "dev"]
+reason = "nav-executor executes steps over api interact types; dev enables api/test-support."
+
+[[allow]]
+from = "nav-executor"
+to = "client"
+kinds = ["normal"]
+reason = "nav-executor observes client state during walk execution."
+
+[[allow]]
+from = "nav-executor"
+to = "nav-planner"
+kinds = ["normal", "dev"]
+reason = "nav-executor follows nav-planner routes."
+
+[[allow]]
+from = "nav-bake"
+to = "api"
+kinds = ["normal", "dev"]
+no_default_features_for = ["normal", "dev"]
+allowed_features = { normal = [], dev = ["embedded-game-data", "test-support"] }
+reason = "nav-bake uses api stage-1 types without default features; dev allows embedded-game-data and test-support."
+
+[[allow]]
+from = "nav-bake"
+to = "client"
+kinds = ["normal"]
+reason = "nav-bake decodes client cache data for baking."
+
+[[allow]]
+from = "nav-bake"
+to = "nav-planner"
+kinds = ["normal"]
+reason = "nav-bake shares nav-planner pack schemas and movement rules."
+
+[[allow]]
+from = "nav-bake"
+to = "rs2vm"
+kinds = ["normal"]
+reason = "nav-bake evaluates RuneScript transport/reach rules offline."
+
+# --- Scripting (keeps nav-executor, nav-bake, scenario, e2e, and cross-runtime edges out) ---
+
+[[allow]]
+from = "script"
+to = "api"
+kinds = ["normal", "dev"]
+reason = "script binds host-facing api types; dev enables api/test-support."
+
+[[allow]]
+from = "script"
+to = "vault"
+kinds = ["normal"]
+reason = "script reads vaulted script/profile settings."
+
+[[allow]]
+from = "script"
+to = "nav-planner"
+kinds = ["normal"]
+reason = "script uses nav-planner::contract queries; nav-executor and nav-bake stay forbidden."
+
+[[allow]]
+from = "script"
+to = "client"
+kinds = ["dev"]
+reason = "dev-only unit tests construct client fixtures; compiled script stays client-free."
+
+[[allow]]
+from = "script"
+to = "seat-model"
+kinds = ["dev"]
+reason = "script seat conformance tests drive seat-model traces."
+
+[[allow]]
+from = "script-js"
+to = "script"
+kinds = ["normal", "dev"]
+reason = "script-js implements the JS runtime over the script core."
+
+[[allow]]
+from = "script-js"
+to = "api"
+kinds = ["normal", "dev"]
+reason = "script-js binds api types to JS; dev enables test-support/test-hooks."
+
+[[allow]]
+from = "script-js"
+to = "vault"
+kinds = ["normal"]
+reason = "script-js resolves bounded script paths via vault."
+
+[[allow]]
+from = "script-js"
+to = "client"
+kinds = ["dev"]
+reason = "dev-only tests inspect client fixture types."
+
+[[allow]]
+from = "script-js"
+to = "nav-planner"
+kinds = ["dev"]
+reason = "dev-only bank-location tests compare against nav-planner."
+
+[[allow]]
+from = "script-js"
+to = "hold-model"
+kinds = ["dev"]
+reason = "script-js hold conformance tests drive hold-model traces."
+
+[[allow]]
+from = "script-js"
+to = "js-teardown-model"
+kinds = ["dev"]
+reason = "script-js isolate teardown tests drive js-teardown-model traces."
+
+[[allow]]
+from = "script-luau"
+to = "script"
+kinds = ["normal"]
+reason = "script-luau implements the Luau runtime over the script core."
+
+[[allow]]
+from = "script-luau"
+to = "api"
+kinds = ["normal"]
+reason = "script-luau binds api types to Luau."
+
+[[allow]]
+from = "script-luau"
+to = "vault"
+kinds = ["normal"]
+reason = "script-luau resolves bounded script files via vault."
+
+# --- Orchestration & Scenario (scenario optional/dev in products; e2e never a dep) ---
+
+[[allow]]
+from = "scenario"
+to = "api"
+kinds = ["normal"]
+reason = "scenario drives host-facing api types."
+
+[[allow]]
+from = "scenario"
+to = "client"
+kinds = ["normal"]
+reason = "scenario observes client state for live/offline gates."
+
+[[allow]]
+from = "scenario"
+to = "nav-planner"
+kinds = ["normal"]
+reason = "scenario plans routes for nav scenarios."
+
+[[allow]]
+from = "scenario"
+to = "nav-executor"
+kinds = ["normal"]
+reason = "scenario drives Traveller::follow over real clients."
+
+[[allow]]
+from = "scenario"
+to = "script"
+kinds = ["normal"]
+no_default_features_for = ["normal"]
+allowed_features = { normal = [] }
+reason = "scenario reuses script Path schema with default-features = false."
+
+[[allow]]
+from = "host-play"
+to = "api"
+kinds = ["normal", "dev"]
+reason = "host-play exposes api snapshot/interact types; dev enables api/test-support."
+
+[[allow]]
+from = "host-play"
+to = "client"
+kinds = ["normal"]
+reason = "host-play owns and pumps Client slots."
+
+[[allow]]
+from = "host-play"
+to = "host"
+kinds = ["normal"]
+reason = "host-play orchestrates host slot lifecycle."
+
+[[allow]]
+from = "host-play"
+to = "nav-planner"
+kinds = ["normal"]
+reason = "host-play plans routes over the packed world."
+
+[[allow]]
+from = "host-play"
+to = "nav-executor"
+kinds = ["normal"]
+reason = "host-play polls per-slot Traveller::follow."
+
+[[allow]]
+from = "host-play"
+to = "nav-bake"
+kinds = ["dev"]
+reason = "dev-only fixture tests bake or validate packs; never production."
+
+[[allow]]
+from = "host-play"
+to = "script"
+kinds = ["normal", "dev"]
+reason = "host-play runs per-slot script core transactions; dev enables test-hooks."
+
+[[allow]]
+from = "host-play"
+to = "script-js"
+kinds = ["optional", "dev"]
+reason = "script-js is optional (feature js) so native-only and luau-only builds exclude V8."
+
+[[allow]]
+from = "host-play"
+to = "script-luau"
+kinds = ["optional", "dev"]
+reason = "script-luau is optional (feature luau) so native-only and js-only builds exclude mlua."
+
+[[allow]]
+from = "host-play"
+to = "scenario"
+kinds = ["optional", "dev"]
+reason = "scenario stays optional (live-harness / memory-profile) in product builds."
+
+[[allow]]
+from = "host-play"
+to = "vault"
+kinds = ["normal", "dev"]
+reason = "host-play unlocks vault profiles; dev enables vault/test-support."
+
+[[allow]]
+from = "host-play"
+to = "hold-model"
+kinds = ["dev"]
+reason = "host-play conformance tests drive hold-model traces."
+
+[[allow]]
+from = "host-play"
+to = "seat-model"
+kinds = ["dev"]
+reason = "host-play guardian/seat conformance tests drive seat-model traces."
+
+# --- Shared frontend & product UIs ---
+
+[[allow]]
+from = "frontend-core"
+to = "api"
+kinds = ["normal"]
+reason = "frontend-core uses api::hostlog and host-facing snapshot vocabulary."
+
+[[allow]]
+from = "frontend-core"
+to = "host"
+kinds = ["normal"]
+reason = "frontend-core hands host SlotInput/FrameBuf handles to host-play."
+
+[[allow]]
+from = "frontend-core"
+to = "host-play"
+kinds = ["normal", "dev"]
+reason = "frontend-core coordinates operator fleet lifecycle over host-play."
+
+[[allow]]
+from = "frontend-core"
+to = "nav-planner"
+kinds = ["normal"]
+reason = "frontend-core shares walk/map vocabulary."
+
+[[allow]]
+from = "frontend-core"
+to = "script"
+kinds = ["normal"]
+reason = "frontend-core uses script run-state and start-outcome types."
+
+[[allow]]
+from = "frontend-core"
+to = "script-js"
+kinds = ["optional"]
+reason = "script-js is optional (feature js) so native-only and luau-only builds exclude V8."
+
+[[allow]]
+from = "frontend-core"
+to = "script-luau"
+kinds = ["optional"]
+reason = "script-luau is optional (feature luau) so native-only and js-only builds exclude mlua."
+
+[[allow]]
+from = "frontend-core"
+to = "scenario"
+kinds = ["optional", "dev"]
+reason = "scenario stays optional (live-harness) in product builds."
+
+[[allow]]
+from = "frontend-core"
+to = "vault"
+kinds = ["normal"]
+reason = "frontend-core manages unlocked vault profiles."
+
+[[allow]]
+from = "frontend-core"
+to = "client"
+kinds = ["dev"]
+reason = "dev-only lifecycle tests drive Client fixtures; production stays client-free."
+
+[[allow]]
+from = "frontend-core"
+to = "nav-bake"
+kinds = ["dev"]
+reason = "dev-only shared map/upgrade fixtures."
+
+[[allow]]
+from = "panel"
+to = "api"
+kinds = ["normal"]
+reason = "panel UI binds host-facing api types."
+
+[[allow]]
+from = "panel"
+to = "client"
+kinds = ["normal"]
+reason = "panel blits client framebuffers and feeds input."
+
+[[allow]]
+from = "panel"
+to = "dear-imgui-wgpu"
+kinds = ["normal"]
+reason = "panel renders UI with the vendored dear-imgui-wgpu path patch."
+
+[[allow]]
+from = "panel"
+to = "frontend-core"
+kinds = ["normal", "dev"]
+reason = "panel is the GUI adapter over frontend-core."
+
+[[allow]]
+from = "panel"
+to = "nav-planner"
+kinds = ["normal"]
+reason = "panel renders WalkTo picker and nav paints."
+
+[[allow]]
+from = "panel"
+to = "host"
+kinds = ["dev"]
+reason = "dev-only render-test-hooks fixtures; production panel uses frontend-core."
+
+[[allow]]
+from = "panel"
+to = "host-play"
+kinds = ["dev"]
+reason = "dev-only live-probe fixtures; production panel uses frontend-core."
+
+[[allow]]
+from = "panel"
+to = "nav-bake"
+kinds = ["dev"]
+reason = "dev-only producer fixtures."
+
+[[allow]]
+from = "tui"
+to = "api"
+kinds = ["normal", "dev"]
+reason = "tui binds host-facing api types; dev enables api/test-support."
+
+[[allow]]
+from = "tui"
+to = "client"
+kinds = ["normal"]
+reason = "tui observes client facts headless."
+
+[[allow]]
+from = "tui"
+to = "frontend-core"
+kinds = ["normal", "dev"]
+reason = "tui is the headless adapter over frontend-core."
+
+[[allow]]
+from = "tui"
+to = "nav-planner"
+kinds = ["normal"]
+reason = "tui map pane reads packed collision and pins."
+
+[[allow]]
+from = "tui"
+to = "host"
+kinds = ["dev"]
+reason = "dev-only tests construct host types; production tui goes through host-play."
+
+[[allow]]
+from = "tui"
+to = "host-play"
+kinds = ["dev"]
+reason = "dev-only test-support/live-probe fixtures."
+
+[[allow]]
+from = "tui"
+to = "nav-bake"
+kinds = ["dev"]
+reason = "dev-only producer fixtures."
+
+# --- Tools & E2E (leaf sinks; nothing may depend on them) ---
+
+[[allow]]
+from = "seed-calc"
+to = "api"
+kinds = ["normal"]
+reason = "seed-calc offline tool reads api facts."
+
+[[allow]]
+from = "seed-calc"
+to = "client"
+kinds = ["normal"]
+reason = "seed-calc offline tool reads client facts."
+
+[[allow]]
+from = "seed-calc"
+to = "host-play"
+kinds = ["normal"]
+no_default_features_for = ["normal"]
+allowed_features = { normal = [] }
+reason = "seed-calc reads host-play risk rules without pulling optional script runtimes."
+
+[[allow]]
+from = "seed-calc"
+to = "nav-planner"
+kinds = ["normal"]
+reason = "seed-calc reads packed world/router data."
+
+[[allow]]
+from = "seed-calc"
+to = "script"
+kinds = ["normal"]
+reason = "seed-calc inspects quest path schemas."
+
+[[allow]]
+from = "e2e"
+to = "api"
+kinds = ["normal"]
+reason = "e2e test suite drives api types."
+
+[[allow]]
+from = "e2e"
+to = "client"
+kinds = ["normal"]
+reason = "e2e headless twins observe client state."
+
+[[allow]]
+from = "e2e"
+to = "host"
+kinds = ["normal"]
+reason = "e2e polls host slot state."
+
+[[allow]]
+from = "e2e"
+to = "host-play"
+kinds = ["normal", "dev"]
+no_default_features_for = ["normal", "dev"]
+allowed_features = { normal = [], dev = ["test-support"] }
+reason = "e2e runs Play twins without default script runtimes in normal; dev enables test-support."
+
+[[allow]]
+from = "e2e"
+to = "nav-planner"
+kinds = ["normal"]
+reason = "e2e nav twins share packed world/router."
+
+[[allow]]
+from = "e2e"
+to = "scenario"
+kinds = ["normal"]
+reason = "e2e runs shared scenario twins."
+
+[[allow]]
+from = "e2e"
+to = "vault"
+kinds = ["normal"]
+reason = "e2e live twins unlock vaulted profiles."

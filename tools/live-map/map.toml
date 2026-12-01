@@ -276,7 +276,6 @@ globs = [
   "**/Cargo.toml",
   "**/build.rs",
   "crates/api/src/**",
-  "crates/build-stamp/src/lib.rs",
   "crates/api/build_support/catalog_codegen.rs",
   "crates/api/data/**",
   "crates/host/src/**",
@@ -331,14 +330,12 @@ globs = [
   "crates/script/src/work_admission_bench.rs",
   "crates/script/src/t_track_bench_support.rs",
   "crates/host-play/src/t_track_bench.rs",
-  # Compile-time identity producers and declarations. Runtime stamp consumers
-  # remain live and are covered by the receipt and panel-label cells below.
+  # Deleted build-stamp crate; kept so a diff across its removal still
+  # classifies the removed paths.
   "crates/build-stamp/Cargo.toml",
   "crates/build-stamp/build.rs",
   "crates/build-stamp/build_support/source_identity.rs",
-  # Deleted locations of the same compile-time identity producer.
-  "crates/build-stamp/source_identity.rs",
-  "crates/panel/build.rs",
+  "crates/build-stamp/src/lib.rs",
   # Release-time check program, not a live path. It reads staged package data.
   "crates/host-play/examples/release_map_catalogue.rs",
   # Profile and map-cache diagnostics do not start gameplay slots.
@@ -2561,11 +2558,10 @@ cells = [
 ]
 
 # Receipt metadata runs inside real sessions. The client cell checks baked
-# identities; the raster Cook cell crosses durable PNG and sidecar publication.
+# pack identities; the raster Cook cell crosses durable PNG and sidecar publication.
 [[cover]]
 globs = [
   "crates/api/src/build_info.rs",
-  "crates/build-stamp/src/lib.rs",
   "crates/host-play/src/evidence_writer.rs",
   "crates/scenario/src/evidence.rs",
 ]

@@ -1190,7 +1190,7 @@ def render_build_plan(args, commit, client_commit, version):
                 "against the exact catalog source",
                 "embed one verified-catalog.txt list into inputs.tar.gz for every worker",
                 "run python tools/local-data/build.py before the product build",
-                "set GIT_DIRTY=0 and BOT_NAV_BUILD=require",
+                "set BOT_NAV_BUILD=require",
                 "set CARGO_HOME to the request-local worker cache at cache/cargo",
                 "clean the API target to force fresh compiled-cfg evidence",
                 cargo + " --message-format=json-render-diagnostics",
@@ -1553,9 +1553,6 @@ def native_build_environment(expect, root, target, platform, rusty_v8_archive=No
         environment["GAME_DATA_377_CONTENT"] = str(content_377)
     selected = str(expect["revision"])
     environment.update({
-        "GIT_COMMIT": expect["host_commit"],
-        "CLIENT_COMMIT": expect["client_commit"],
-        "GIT_DIRTY": "0",
         "BOT_NAV_REVISION": selected,
         "BOT_NAV_BUILD": "require",
         "BOT_NAV_SNAPSHOT_ROOT": str(

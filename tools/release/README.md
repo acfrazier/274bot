@@ -138,7 +138,7 @@ tool for both revisions, exports the real schema-3 crossings projection, and
 runs generator stage 2. It stages local navigation under
 `target/local-data/nav/<revision>/`; stage 2 adds the actual prerequisite facts
 derived from the exported projection. Product building follows only after the
-wrapper succeeds. Release builds set `GIT_DIRTY=0` and `BOT_NAV_BUILD=require`,
+wrapper succeeds. Release builds set `BOT_NAV_BUILD=require`,
 then require Cargo evidence that the API used `embedded-game-data` and was not
 compiled with `no_local_game_data`.
 

@@ -2902,7 +2902,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod manifest_tests;
-
-#[cfg(test)]
 mod pump_tests;

@@ -448,11 +448,10 @@ impl LiveState {
         let client::render::backend::FrameOutput::PixMap(pixels) = output else {
             return Err("377 machine frame was not a CPU PixMap".into());
         };
-        let mut receipt = json!({"case":self.case.name(), "phase":phase, "revision":377,
+        let receipt = json!({"case":self.case.name(), "phase":phase, "revision":377,
             "sample":sample, "baseline":self.baseline, "witness":self.witness,
             "renderer":"real Client CpuPix3D framebuffer", "fixture_commands":self.commands,
             "fixture_commands_after_start":0, "scene_entities_seeded":0, "proof_products_seeded":0});
-        host_play::evidence_writer::record_source_identity(&mut receipt);
         println!("{receipt}");
         self.jobs.push(self.writer.submit(EvidenceRequest {
             png_path: self.directory.join(format!("{phase}.png")),

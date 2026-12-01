@@ -30,48 +30,7 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
-/// Add the build's source commit and worktree state to a live-test receipt.
-#[cfg(any(test, feature = "test-support"))]
-pub fn record_source_identity(receipt: &mut serde_json::Value) {
-    let build_stamp::SourceIdentity {
-        commit: host_commit,
-        worktree_dirty: host_dirty,
-    } = build_stamp::HOST;
-    let build_stamp::SourceIdentity {
-        commit: client_commit,
-        worktree_dirty: client_dirty,
-    } = build_stamp::CLIENT;
-    if !receipt.is_object() {
-        *receipt = serde_json::json!({});
-    }
-    receipt["commit"] = serde_json::json!(host_commit);
-    receipt["worktree_dirty"] = serde_json::json!(host_dirty);
-    let object = receipt.as_object_mut().expect("receipt object");
-    let manifest = object
-        .entry("manifest")
-        .or_insert_with(|| serde_json::json!({}));
-    if !manifest.is_object() {
-        *manifest = serde_json::json!({});
-    }
-    let sources = manifest
-        .as_object_mut()
-        .expect("manifest object")
-        .entry("sources")
-        .or_insert_with(|| serde_json::json!({}));
-    if !sources.is_object() {
-        *sources = serde_json::json!({});
-    }
-    sources["host"] = serde_json::json!({
-        "commit": host_commit,
-        "worktree_dirty": host_dirty,
-    });
-    sources["client"] = serde_json::json!({
-        "commit": client_commit,
-        "worktree_dirty": client_dirty,
-    });
-}
-
-/// Insert build identities once, when the host creates its scenario runner.
+/// Insert the selected game-data pack identity once, when the host creates its scenario runner.
 #[cfg(any(
     test,
     feature = "live-harness",
@@ -82,12 +41,6 @@ pub fn record_scenario_sources(runner: &mut scenario::ScenarioRunner, revision: 
     let Some(manifest) = runner.receipt_manifest_mut() else {
         return;
     };
-    for (name, identity) in [("host", build_stamp::HOST), ("client", build_stamp::CLIENT)] {
-        manifest.sources.insert(
-            name.into(),
-            serde_json::to_value(identity).expect("build identity serializes"),
-        );
-    }
     if let Some(identity) = revision.and_then(api::build_info::game_data_pack) {
         manifest.sources.insert(
             "game_data".into(),
@@ -1356,10 +1309,6 @@ mod tests {
         );
         record_scenario_sources(&mut runner, Some(377));
         let manifest = runner.receipt_manifest_mut().unwrap();
-        for name in ["host", "client"] {
-            assert!(manifest.sources[name]["commit"].is_string());
-            assert!(manifest.sources[name]["worktree_dirty"].is_boolean());
-        }
         if let Some(pack) = api::build_info::game_data_pack(377) {
             assert_eq!(manifest.sources["game_data"]["revision"], 377);
             assert_eq!(manifest.sources["game_data"]["sha256"], pack.sha256);
@@ -1570,27 +1519,6 @@ mod tests {
         );
         assert!(receipt["png_error"].is_string());
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn source_identity_records_host_and_client_in_manifest() {
-        let mut receipt = serde_json::json!({
-            "manifest": {"sources": {"existing": {"keep": true}}},
-            "commit": "old",
-            "worktree_dirty": false
-        });
-        record_source_identity(&mut receipt);
-        let sources = &receipt["manifest"]["sources"];
-        for name in ["host", "client"] {
-            assert!(sources[name]["commit"].is_string(), "{name}: {sources}");
-            assert!(
-                sources[name]["worktree_dirty"].is_boolean(),
-                "{name}: {sources}"
-            );
-        }
-        assert_eq!(receipt["commit"], sources["host"]["commit"]);
-        assert_eq!(receipt["worktree_dirty"], sources["host"]["worktree_dirty"]);
-        assert_eq!(sources["existing"], serde_json::json!({"keep": true}));
     }
 
     #[test]

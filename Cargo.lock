@@ -480,13 +480,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "build-stamp"
-version = "0.3.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2102,7 +2095,6 @@ version = "0.3.0"
 dependencies = [
  "allocation-counter",
  "api",
- "build-stamp",
  "bzip2",
  "client",
  "crossterm",
@@ -3536,7 +3528,6 @@ version = "0.3.0"
 dependencies = [
  "api",
  "arboard",
- "build-stamp",
  "bytemuck",
  "client",
  "dear-imgui-rs",

@@ -268,7 +268,7 @@ nav-coverage; it does not authenticate bake inputs.
 
 ### Payload decoding and lazy paint
 
-The host build stages local payloads. It does not use build stamps or re-bake
+The host build stages local payloads. It does not re-bake
 them when source files change. Runtime loading does not compare game-data,
 content, or cache identities. The pack decoder keeps its bounded input buffer
 and fills final collision storage directly. Sidecar decoders keep format,

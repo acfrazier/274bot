@@ -56,7 +56,7 @@ fn public_chat_style_and_lifetime_377() -> Result<(), String> {
         &fs::read(required_path("PARITY_2A_SERVED_IDENTITY")?).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
-    let identity = json!({"host":build_stamp::HOST,"client":build_stamp::CLIENT,"served":served,
+    let identity = json!({"served":served,
         "game_data":api::build_info::game_data_pack(377),
         "runtime_cache":bound.profile.prepared_cache().map(|cache|cache.identity.content_id_hex())});
     let names = host_play::mint_live_names(2);
