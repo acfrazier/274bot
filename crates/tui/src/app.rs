@@ -2431,9 +2431,7 @@ impl TuiApp {
         if !self.loadouts_state.open {
             return;
         }
-        if self.loadouts_state.name_scratch.is_empty() && !form.loadouts().is_empty() {
-            self.loadouts_state.fill(form);
-        }
+        self.loadouts_state.initialize_if_needed(form);
         frame.render_widget(
             LoadoutsPane {
                 form,

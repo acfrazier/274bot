@@ -805,6 +805,13 @@ cells = [
   "tui.servers-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p tui --lib servers::tests::",
 ]
 
+# The TUI Loadouts editor's state machine is exercised headlessly.
+[[cover]]
+globs = ["crates/tui/src/loadouts.rs"]
+cells = [
+  "tui.loadouts-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p tui --lib loadouts::tests::",
+]
+
 # Slot stderr output uses its own bounded process queue. One live cell fills
 # an owned child stderr pipe; another checks that an idle writer does not hold
 # the process stderr lock. The queue's reservation counter, producers, writer

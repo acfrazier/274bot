@@ -4720,6 +4720,67 @@ fn loadouts_popup_adds_a_preset_and_lists_names() {
     assert_eq!(app.loadouts_state.name_scratch, session.loadouts.names()[1]);
 }
 
+/// An open editor without the reopen marker still fills every text row once.
+#[test]
+fn loadouts_key_lazily_fills_an_open_editor_without_reopen_flag() {
+    let _iso = IsolatedStores::enter("tui-loadouts-lazy-fill");
+    let mut session = TuiSession::new(dummy_options());
+    let (store, _service) = seeded_loadouts(
+        "lazy-fill",
+        vec![api::loadout::Loadout::new("loadout")
+            .with_slot("righthand", "Rune kiteshield")
+            .with_carry("Jug of wine", 2)],
+    );
+    session.loadouts = frontend_core::scripts::LoadoutForm::over(store);
+    let mut app = TuiApp::new("tui");
+    app.loadouts_state = crate::loadouts::LoadoutsState {
+        open: true,
+        row: 1,
+        ..Default::default()
+    };
+    assert!(!app.loadouts_state.reopened);
+    assert!(session.loadouts_key(&mut app, settings_key(crossterm::event::KeyCode::Backspace)));
+    assert_eq!(app.loadouts_state.name_scratch, "loadou");
+    assert_eq!(app.loadouts_state.worn_scratch, "righthand=Rune kiteshield");
+    assert_eq!(app.loadouts_state.carry_scratch, "Jug of wine:2");
+}
+
+/// Clearing a name through the session and then typing does not restore the
+/// old name, and Enter saves the replacement.
+#[test]
+fn loadouts_key_keeps_a_cleared_name_empty_until_retyped_and_saved() {
+    let _iso = IsolatedStores::enter("tui-loadouts-clear-name");
+    let mut session = TuiSession::new(dummy_options());
+    let (store, service) = seeded_loadouts(
+        "clear-name",
+        vec![api::loadout::Loadout::new("loadout").with_carry("Lobster", 1)],
+    );
+    session.loadouts = frontend_core::scripts::LoadoutForm::over(store);
+    let mut app = TuiApp::new("tui");
+    app.loadouts_state.reopen();
+    app.loadouts_state.row = 1;
+
+    for _ in "loadout".chars() {
+        assert!(session.loadouts_key(&mut app, settings_key(crossterm::event::KeyCode::Backspace)));
+    }
+    assert_eq!(app.loadouts_state.name_scratch, "");
+
+    for character in "upgrade".chars() {
+        assert!(session.loadouts_key(
+            &mut app,
+            settings_key(crossterm::event::KeyCode::Char(character))
+        ));
+    }
+    assert_eq!(app.loadouts_state.name_scratch, "upgrade");
+    assert!(session.loadouts_key(&mut app, settings_key(crossterm::event::KeyCode::Enter)));
+    assert_eq!(session.loadouts.names(), ["upgrade"]);
+    assert_eq!(session.loadouts.status(), "Saved.");
+
+    let mut persisted = Loadouts::operator(&service);
+    persisted.reload_for_test().unwrap();
+    assert_eq!(persisted.names(), ["upgrade"]);
+}
+
 /// A text row committed with Enter replaces the selected loadout where it
 /// stands.
 #[test]

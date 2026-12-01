@@ -3293,9 +3293,7 @@ impl TuiSession {
             return false;
         }
         self.loadouts_opened(app);
-        if app.loadouts_state.name_scratch.is_empty() && !self.loadouts.loadouts().is_empty() {
-            app.loadouts_state.fill(&self.loadouts);
-        }
+        app.loadouts_state.initialize_if_needed(&self.loadouts);
         let generation = self.loadouts.generation();
         let count = self.loadouts.loadouts().len();
         match app.loadouts_state.on_key(key, count) {

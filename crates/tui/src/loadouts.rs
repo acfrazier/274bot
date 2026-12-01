@@ -31,6 +31,9 @@ pub struct LoadoutsState {
     /// The popup was just opened: the session's next look selects its first
     /// row and fills the text from it.
     pub reopened: bool,
+    /// Whether the text rows have been synchronized with the selected form.
+    /// An empty name after this point is an intentional edit.
+    pub scratch_initialized: bool,
 }
 
 /// What one loadouts key asks of the session.
@@ -62,11 +65,13 @@ impl LoadoutsState {
         self.worn_scratch.clear();
         self.unassigned_scratch.clear();
         self.carry_scratch.clear();
+        self.scratch_initialized = false;
     }
 
     /// Read the text rows again from the loadout `form` has selected (blank
     /// when it selects none).
     pub fn fill(&mut self, form: &LoadoutForm) {
+        self.scratch_initialized = true;
         if let Some(loadout) = form.selected_row() {
             self.name_scratch.clone_from(&loadout.name);
             self.worn_scratch = format_worn(loadout);
@@ -77,6 +82,22 @@ impl LoadoutsState {
             self.worn_scratch.clear();
             self.unassigned_scratch.clear();
             self.carry_scratch.clear();
+        }
+    }
+
+    /// Fill blank scratch rows once, or preserve text supplied by a caller.
+    pub fn initialize_if_needed(&mut self, form: &LoadoutForm) {
+        if self.scratch_initialized {
+            return;
+        }
+        if self.name_scratch.is_empty()
+            && self.worn_scratch.is_empty()
+            && self.unassigned_scratch.is_empty()
+            && self.carry_scratch.is_empty()
+        {
+            self.fill(form);
+        } else {
+            self.scratch_initialized = true;
         }
     }
 
@@ -97,6 +118,15 @@ impl LoadoutsState {
         match key.code {
             KeyCode::Esc => {
                 self.open = false;
+                LoadoutsIntent::None
+            }
+            KeyCode::Char(c) if (1..=4).contains(&self.row) => {
+                match self.row {
+                    1 => self.name_scratch.push(c),
+                    2 => self.worn_scratch.push(c),
+                    3 => self.unassigned_scratch.push(c),
+                    _ => self.carry_scratch.push(c),
+                }
                 LoadoutsIntent::None
             }
             KeyCode::Up | KeyCode::Char('k') => {
@@ -123,15 +153,6 @@ impl LoadoutsState {
                 7 => LoadoutsIntent::Delete,
                 _ => LoadoutsIntent::None,
             },
-            KeyCode::Char(c) if (1..=4).contains(&self.row) => {
-                match self.row {
-                    1 => self.name_scratch.push(c),
-                    2 => self.worn_scratch.push(c),
-                    3 => self.unassigned_scratch.push(c),
-                    _ => self.carry_scratch.push(c),
-                }
-                LoadoutsIntent::None
-            }
             KeyCode::Backspace if (1..=4).contains(&self.row) => {
                 match self.row {
                     1 => {
@@ -445,5 +466,83 @@ mod tests {
         // Esc closes the popup and asks for nothing.
         assert_eq!(state.on_key(key(KeyCode::Esc), 2), LoadoutsIntent::None);
         assert!(!state.open);
+    }
+    #[test]
+    fn text_keys_append_on_every_text_row_and_actions_stay_available_elsewhere() {
+        for row in 1..=4 {
+            let mut state = LoadoutsState {
+                open: true,
+                row,
+                ..Default::default()
+            };
+            let mut text = String::from("j k ");
+            match row {
+                3 => text.push_str("Jug of wine"),
+                4 => text.push_str("Rune kiteshield"),
+                _ => {}
+            }
+            for character in text.chars() {
+                assert_eq!(
+                    state.on_key(key(KeyCode::Char(character)), 2),
+                    LoadoutsIntent::None,
+                    "typing {character:?} on row {row} must not activate an action"
+                );
+                assert_eq!(state.row, row, "typing on a text row must not navigate");
+            }
+            let scratch = match row {
+                1 => &state.name_scratch,
+                2 => &state.worn_scratch,
+                3 => &state.unassigned_scratch,
+                _ => &state.carry_scratch,
+            };
+            assert_eq!(scratch, &text, "text is appended on row {row}");
+            assert_eq!(
+                state.on_key(key(KeyCode::Enter), 2),
+                LoadoutsIntent::Save,
+                "Enter still saves on text row {row}"
+            );
+        }
+
+        let mut state = LoadoutsState {
+            open: true,
+            row: 3,
+            ..Default::default()
+        };
+        assert_eq!(state.on_key(key(KeyCode::Up), 2), LoadoutsIntent::None);
+        assert_eq!(state.row, 2);
+        assert_eq!(state.on_key(key(KeyCode::Tab), 2), LoadoutsIntent::None);
+        assert_eq!(state.row, 3);
+        assert_eq!(state.on_key(key(KeyCode::BackTab), 2), LoadoutsIntent::None);
+        assert_eq!(state.row, 2);
+
+        for (row, j_row, k_row) in [(0, 1, 0), (5, 6, 4), (6, 7, 5), (7, 8, 6), (8, 8, 7)] {
+            state.row = row;
+            assert_eq!(
+                state.on_key(key(KeyCode::Char('j')), 2),
+                LoadoutsIntent::None
+            );
+            assert_eq!(state.row, j_row, "j navigates from non-text row {row}");
+            state.row = row;
+            assert_eq!(
+                state.on_key(key(KeyCode::Char('k')), 2),
+                LoadoutsIntent::None
+            );
+            assert_eq!(state.row, k_row, "k navigates from non-text row {row}");
+        }
+
+        for (row, intent) in [
+            (0, LoadoutsIntent::SelectNext),
+            (5, LoadoutsIntent::Create),
+            (6, LoadoutsIntent::Duplicate),
+            (7, LoadoutsIntent::Delete),
+            (8, LoadoutsIntent::Save),
+        ] {
+            state.row = row;
+            assert_eq!(
+                state.on_key(key(KeyCode::Char(' ')), 2),
+                intent,
+                "Space activates non-text row {row}"
+            );
+        }
     }
 }
