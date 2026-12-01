@@ -311,35 +311,3 @@ pub fn apply_amber_current(chrome: &ChromeColors) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{apply_amber, rgba_to_hex, ChromeColors};
-
-    #[test]
-    fn rgba_to_hex_maps_channels_to_hex() {
-        for (channels, hex) in [
-            ([0.0, 0.0, 0.0, 1.0], "#000000"),
-            ([1.0, 1.0, 1.0, 1.0], "#FFFFFF"),
-            ([1.0, 0.0, 0.0, 1.0], "#FF0000"),
-            ([0.0, 0.5, 1.0, 1.0], "#0080FF"),
-            ([1.0, 1.0, 1.0, 0.0], "#FFFFFF"),
-        ] {
-            assert_eq!(rgba_to_hex(channels), hex);
-        }
-    }
-
-    #[test]
-    fn apply_amber_honours_chrome_accent() {
-        let _guard = crate::test_support::imgui_context_guard();
-        let mut ctx = crate::test_support::imgui_context();
-        let chrome = ChromeColors {
-            accent: "#00FF00".into(),
-            ..Default::default()
-        };
-        apply_amber(ctx.style_mut(), &chrome);
-        let check = ctx.style().color(dear_imgui_rs::StyleColor::CheckMark);
-        assert!((check[1] - 1.0).abs() < 0.01, "custom accent is checkmark");
-        assert!(check[0] < 0.05 && check[2] < 0.05);
-    }
-}

@@ -35,20 +35,27 @@ pub(super) fn clear_window(window: &Arc<Window>) {
 
 #[cfg(test)]
 thread_local! {
-    static TEST_SUBMISSIONS: std::cell::RefCell<Vec<(winit::dpi::Position, winit::dpi::Size)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static TEST_SUBMISSIONS: RefCell<Vec<(winit::dpi::Position, winit::dpi::Size)>> = const { RefCell::new(Vec::new()) };
     static TEST_CALLBACK_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
+#[allow(
+    dead_code,
+    reason = "used by tests/ime_frame.rs which includes this module"
+)]
 pub(super) fn take_test_submissions() -> Vec<(winit::dpi::Position, winit::dpi::Size)> {
     TEST_SUBMISSIONS.with(|submissions| std::mem::take(&mut *submissions.borrow_mut()))
 }
 
 #[cfg(test)]
+#[allow(
+    dead_code,
+    reason = "used by tests/ime_frame.rs which includes this module"
+)]
 pub(super) fn take_test_callback_count() -> usize {
     TEST_CALLBACK_COUNT.with(|count| count.replace(0))
 }
-
 /// Submit ImGui's platform IME area to the window. ImGui coordinates and the
 /// line height are physical pixels under `HiDpiMode::Locked(1.0)`. Winit's
 /// physical `Position` and `Size` use integer pixels, so round when adapting.

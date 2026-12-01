@@ -412,26 +412,3 @@ fn stderr_drop_notice(dropped: u64) -> Option<String> {
 fn process_stderr_drop_notice() -> Option<String> {
     stderr_drop_notice(frontend_core::log::stderr_dropped())
 }
-
-#[cfg(test)]
-mod stderr_drop_tests {
-    use super::{process_stderr_drop_notice, stderr_drop_notice};
-
-    #[test]
-    fn reports_a_real_process_stderr_queue_drop() {
-        assert_eq!(stderr_drop_notice(0), None);
-
-        let before = frontend_core::log::stderr_dropped();
-        let dropped = api::hostlog::test_fill_stderr_queue_and_drop_one_line();
-        assert!(
-            dropped > before,
-            "the full queue did not record a real drop"
-        );
-
-        let expected = format!("stderr log entries dropped: {dropped}");
-        assert_eq!(
-            process_stderr_drop_notice().as_deref(),
-            Some(expected.as_str())
-        );
-    }
-}

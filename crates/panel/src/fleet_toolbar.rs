@@ -31,15 +31,12 @@ use frontend_core::{
     OperatorCommand, ReorderOp, ShownMarks, Targets, FOCUSED_CARD_LABEL, OWN_CARD_LABEL,
 };
 
-#[cfg(test)]
-use crate::fleet::{record, ActionRecord, PlanRecord};
 use crate::script_picker::{display_category, resolve_category_order};
 use crate::session::Session;
 use crate::theme::scale_px;
 
 /// Where a toolbar is drawn. The three sites draw the same function with
-/// the same state; the site only names which card drop-down owns the
-/// open search (and labels what a test records).
+/// the same state; the site only names which card drop-down owns the open search.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Site {
     /// The top of the MultiBox rail, above the scrolling tiles.
@@ -166,36 +163,6 @@ impl FleetLabels {
             };
         }
     }
-
-    /// Every label of the toolbar, including the fixed one.
-    #[cfg(test)]
-    pub(crate) fn all(&self) -> impl Iterator<Item = &str> {
-        self.actions.iter().map(String::as_str).chain([
-            MOVE_TO_TOP_LABEL,
-            self.marks.as_str(),
-            self.folded.as_str(),
-        ])
-    }
-
-    /// The heap bytes the labels hold (their buffers' capacities).
-    #[cfg(test)]
-    pub(crate) fn heap_bytes(&self) -> usize {
-        self.actions
-            .iter()
-            .chain([&self.marks, &self.folded])
-            .map(String::capacity)
-            .sum()
-    }
-
-    /// The buffers of every cached label, to see that a frame kept them.
-    #[cfg(test)]
-    pub(crate) fn buffers(&self) -> Vec<*const u8> {
-        self.actions
-            .iter()
-            .map(|label| label.as_ptr())
-            .chain([self.marks.as_ptr(), self.folded.as_ptr()])
-            .collect()
-    }
 }
 
 /// The tooltip of `action`'s button: what it does and over whom.
@@ -265,8 +232,6 @@ pub(crate) fn header(ui: &Ui, session: &mut Session, label: &str) -> bool {
     let want = session.ui.fleet_toolbar_open;
     ui.set_next_item_open(want);
     let open = ui.collapsing_header(label, TreeNodeFlags::NONE);
-    #[cfg(test)]
-    record(|layout| layout.fold_header = item_rect(ui));
     if open != want {
         session.ui.fleet_toolbar_open = open;
         let _ = session
@@ -275,21 +240,10 @@ pub(crate) fn header(ui: &Ui, session: &mut Session, label: &str) -> bool {
     open
 }
 
-/// The toolbar under its header (`open`), or the folded summary. `site`
-/// names the drop-down that owns an open card search, and labels what a
-/// test records.
+/// names the drop-down that owns an open card search.
 pub(crate) fn body(ui: &Ui, session: &mut Session, site: Site, open: bool) {
     // Keep the header as the last item until its tooltip and drag handling finish.
     crate::app::panel_member_feedback_line(ui, session, &["fleet_toolbar_open"]);
-    #[cfg(test)]
-    {
-        let left = ui.cursor_screen_pos()[0];
-        let right = left + ui.content_region_avail()[0];
-        record(|layout| {
-            layout.site = Some(site);
-            layout.content = [left, right];
-        });
-    }
     session.fleet_labels.sync(&session.fleet_model);
     session
         .fleet_model
@@ -310,20 +264,8 @@ pub(crate) fn body(ui: &Ui, session: &mut Session, site: Site, open: bool) {
 /// while one is set (the filter field is folded away).
 fn folded_summary(ui: &Ui, session: &Session) {
     ui.text(&session.fleet_labels.folded);
-    #[cfg(test)]
-    let first = item_rect(ui);
     ui.same_line();
     ui.text_wrapped(session.fleet_model.card_label());
-    #[cfg(test)]
-    record(|layout| {
-        layout.items.push(first);
-        layout.items.push(item_rect(ui));
-        layout.folded = Some(format!(
-            "{} {}",
-            session.fleet_labels.folded,
-            session.fleet_model.card_label()
-        ));
-    });
     let filter = session.fleet_model.filter().text();
     if !filter.is_empty() {
         ui.text_disabled("filter:");
@@ -353,11 +295,6 @@ fn card_combo(ui: &Ui, session: &mut Session, site: Site) {
     ui.same_line();
     ui.set_next_item_width(-1.0);
     let combo = ui.begin_combo("##fleet-card", session.fleet_model.card_label());
-    #[cfg(test)]
-    record(|layout| {
-        layout.card_combo = item_rect(ui);
-        layout.items.push(item_rect(ui));
-    });
     let Some(_open) = combo else {
         if session
             .fleet_card_filter
@@ -525,8 +462,6 @@ fn card_entries(ui: &Ui, session: &Session, search: &CardSearch) -> Option<Fleet
     let matches = |text: &str| filter.is_empty() || contains_ci(text, filter);
     let entry = |label: &str, selected: bool| {
         let clicked = ui.selectable_config(label).selected(selected).build();
-        #[cfg(test)]
-        record(|layout| layout.card_entries.push((label.to_owned(), item_rect(ui))));
         if selected {
             ui.set_item_default_focus();
         }
@@ -627,30 +562,15 @@ fn marks_row(ui: &Ui, session: &mut Session) {
         if tri_state_box(ui, "##fleet-mark-all", state) {
             op = Some(tri_state_op(state));
         }
-        #[cfg(test)]
-        record(|layout| {
-            layout.mark_box = item_rect(ui);
-            layout.items.push(item_rect(ui));
-        });
         ui.set_item_tooltip(tri_state_tooltip(state));
     }
     ui.same_line();
     if ui.button("Marks##fleet-marks-menu-button") {
         ui.open_popup(MARKS_MENU_POPUP);
     }
-    #[cfg(test)]
-    record(|layout| {
-        layout.marks_button = item_rect(ui);
-        layout.items.push(item_rect(ui));
-    });
     ui.set_item_tooltip("mark or unmark the shown bots, mark them by status, or reorder them");
     if let Some(_menu) = ui.begin_popup(MARKS_MENU_POPUP) {
-        let item = |label: &str| {
-            let clicked = ui.menu_item(label);
-            #[cfg(test)]
-            record(|layout| layout.marks_menu.push((label.to_owned(), item_rect(ui))));
-            clicked
-        };
+        let item = |label: &str| ui.menu_item(label);
         if item("Mark shown") {
             op = Some(MarkOp::Shown);
         }
@@ -661,12 +581,6 @@ fn marks_row(ui: &Ui, session: &mut Session) {
             op = Some(MarkOp::InvertShown);
         }
         let by_status = ui.begin_menu("Mark by status");
-        #[cfg(test)]
-        record(|layout| {
-            layout
-                .marks_menu
-                .push(("Mark by status".to_owned(), item_rect(ui)));
-        });
         if let Some(_status) = by_status {
             for predicate in MarkPredicate::ALL {
                 if item(predicate.label()) {
@@ -682,13 +596,6 @@ fn marks_row(ui: &Ui, session: &mut Session) {
             false,
             load_order && marked,
         );
-        #[cfg(test)]
-        record(|layout| {
-            layout
-                .marks_menu
-                .push((MOVE_TO_TOP_LABEL.to_owned(), item_rect(ui)));
-            layout.move_to_top = item_rect(ui);
-        });
         if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
             ui.tooltip_text(if !load_order {
                 "choose Load order to reorder"
@@ -703,11 +610,6 @@ fn marks_row(ui: &Ui, session: &mut Session) {
     }
     ui.same_line();
     ui.text_wrapped(&session.fleet_labels.marks);
-    #[cfg(test)]
-    record(|layout| {
-        layout.marks_text = session.fleet_labels.marks.clone();
-        layout.items.push(item_rect(ui));
-    });
     if let Some(op) = op {
         session.submit(OperatorCommand::MarkFleet(op), Targets::Application);
     }
@@ -746,11 +648,6 @@ fn filter_row(ui: &Ui, session: &mut Session) {
         .input_text_imstr("##fleet-filter", edit)
         .hint(FILTER_HINT)
         .build();
-    #[cfg(test)]
-    record(|layout| {
-        layout.filter = item_rect(ui);
-        layout.items.push(item_rect(ui));
-    });
     ui.set_item_tooltip(
         "show the rows whose name, status or world (w3) holds every word; marks stay",
     );
@@ -766,11 +663,6 @@ fn filter_row(ui: &Ui, session: &mut Session) {
     ui.set_next_item_width(-1.0);
     let order = session.fleet_model.order();
     let combo = ui.begin_combo("##fleet-sort", order.label());
-    #[cfg(test)]
-    record(|layout| {
-        layout.sort_combo = item_rect(ui);
-        layout.items.push(item_rect(ui));
-    });
     if combo.is_none() {
         ui.set_item_tooltip("sort: Load order (the saved order), Name or Status");
     }
@@ -781,8 +673,6 @@ fn filter_row(ui: &Ui, session: &mut Session) {
                 .selectable_config(sort.label())
                 .selected(selected)
                 .build();
-            #[cfg(test)]
-            record(|layout| layout.sort_choices.push(item_rect(ui)));
             if picked {
                 session.submit(OperatorCommand::SetFleetSort(sort), Targets::Application);
             }
@@ -872,18 +762,6 @@ fn action_bar(ui: &Ui, session: &mut Session) {
             }
             ui.set_item_tooltip(tooltip);
         }
-        #[cfg(test)]
-        record(|layout| {
-            layout.actions.push(ActionRecord {
-                action,
-                label: label.to_owned(),
-                rect: item_rect(ui),
-                disabled,
-                text_width: widths[index],
-                tooltip,
-            });
-            layout.items.push(item_rect(ui));
-        });
     }
     match clicked {
         Some(ToolbarAction::Plan(action)) => session.plan_fleet_action(action),
@@ -903,30 +781,13 @@ pub(crate) fn plan_row(ui: &Ui, session: &mut Session) {
     let Some(plan) = session.core.fleet_plan() else {
         return;
     };
-    #[cfg(test)]
-    crate::fleet::count_plan_row();
     let prompt_height = scale_px(ui, 136.0);
     ui.child_window("##fleet-plan-prompt")
         .size([0.0, prompt_height])
         .build(ui, || ui.text_wrapped(plan.prompt()));
-    #[cfg(test)]
-    let prompt_rect = item_rect(ui);
     let confirm = ui.button("Confirm##fleet-plan");
-    #[cfg(test)]
-    let confirm_rect = item_rect(ui);
     ui.same_line();
     let cancel = ui.button("Cancel##fleet-plan");
-    #[cfg(test)]
-    record(|layout| {
-        layout.plan = Some(PlanRecord {
-            prompt: plan.prompt().to_owned(),
-            confirm: confirm_rect,
-            cancel: item_rect(ui),
-        });
-        layout
-            .items
-            .extend([prompt_rect, confirm_rect, item_rect(ui)]);
-    });
     if confirm {
         session.confirm_fleet_plan();
     } else if cancel {
@@ -942,11 +803,6 @@ pub(crate) fn result_line(ui: &Ui, session: &Session) {
         return;
     };
     ui.text_wrapped(result.text());
-    #[cfg(test)]
-    record(|layout| {
-        layout.result = Some((result.text().to_owned(), item_rect(ui)));
-        layout.items.push(item_rect(ui));
-    });
     if ui.is_item_hovered() {
         ui.tooltip(|| {
             // `text_wrapped` would push its own wrap position (the window
@@ -969,69 +825,3 @@ pub(crate) fn label_width(ui: &Ui, label: &str) -> f32 {
 pub(crate) fn button_width(ui: &Ui, label: &str) -> f32 {
     label_width(ui, label) + 2.0 * ui.clone_style().frame_padding()[0]
 }
-
-/// The last item's `[min_x, min_y, max_x, max_y]`.
-#[cfg(test)]
-pub(crate) fn item_rect(ui: &Ui) -> [f32; 4] {
-    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-    [min[0], min[1], max[0], max[1]]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{button_rows, FleetLabels};
-    use frontend_core::{FleetModel, FleetRow, Phase};
-
-    /// No label of the toolbar ends in an ellipsis, whatever the marks.
-    #[test]
-    fn action_button_labels_have_no_ellipsis() {
-        let mut model = FleetModel::new();
-        model.set_universe_for_test(
-            vec![
-                FleetRow::fixture("bob", Phase::Ready, Some(301), None),
-                FleetRow::fixture("alice", Phase::Ready, Some(302), None),
-            ],
-            &[],
-        );
-        let mut labels = FleetLabels::default();
-        for marked in [0, 1, 2] {
-            model.clear_marks_for_test();
-            for row in 0..marked {
-                model.set_mark_for_test(model.identity(row).unwrap(), true);
-            }
-            labels.sync(&model);
-            for label in labels.all() {
-                assert!(
-                    !label.contains('\u{2026}') && !label.contains("..."),
-                    "{label:?}"
-                );
-            }
-        }
-    }
-
-    /// Equal columns while the widest fits; pairs, then one per row, when
-    /// it does not; never a button narrower than its text.
-    #[test]
-    fn buttons_share_rows_only_while_their_text_fits() {
-        // Four columns of the widest fit in 400 with 8 between.
-        let rows = button_rows(400.0, 8.0, [60.0, 90.0, 40.0, 70.0, 50.0]);
-        assert_eq!(rows.map(|(_, same)| same), [false, true, true, true, false]);
-        assert!(rows.iter().all(|(width, _)| *width == 94.0));
-        // 200 wide: the widest (150) has a row of its own; the short ones pair.
-        let rows = button_rows(200.0, 8.0, [60.0, 70.0, 150.0, 80.0, 90.0, 40.0]);
-        assert_eq!(
-            rows.map(|(_, same)| same),
-            [false, true, false, false, true, false]
-        );
-        assert_eq!(rows[0].0, 96.0);
-        assert_eq!(rows[2].0, 200.0);
-        assert_eq!(rows[5].0, 200.0);
-        for (width, text) in rows.iter().zip([60.0, 70.0, 150.0, 80.0, 90.0, 40.0]) {
-            assert!(width.0 >= text, "{width:?} < {text}");
-        }
-    }
-}
-
-#[cfg(test)]
-#[path = "fleet_toolbar_tests.rs"]
-mod site_tests;

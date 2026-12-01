@@ -48,8 +48,3 @@ unsafe impl GlobalAlloc for Counting {
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
-
-/// Allocation calls made on this thread so far.
-pub(crate) fn alloc_calls() -> usize {
-    CALLS.with(Cell::get)
-}

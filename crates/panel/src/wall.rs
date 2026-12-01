@@ -37,30 +37,3 @@ impl Wall {
         self.render_all_confirming = false;
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Wall;
-
-    #[test]
-    fn first_multibox_opens_chooser_later_does_not() {
-        let mut w = Wall::default();
-        w.on_multibox_on();
-        assert!(w.chooser_open);
-        w.chooser_open = false;
-        w.on_multibox_on();
-        assert!(!w.chooser_open);
-    }
-
-    #[test]
-    fn multibox_off_clears_grid_and_chooser() {
-        let mut w = Wall::default();
-        w.on_multibox_on();
-        w.grid = true;
-        w.render_all_warn_open = true;
-        w.on_multibox_off();
-        assert!(!w.grid);
-        assert!(!w.chooser_open);
-        assert!(!w.render_all_warn_open);
-    }
-}

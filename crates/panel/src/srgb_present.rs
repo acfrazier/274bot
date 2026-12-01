@@ -1,9 +1,62 @@
 use dear_imgui_rs::render::DrawData;
 use dear_imgui_wgpu::{GammaMode, WgpuInitInfo, WgpuRenderer};
-use std::sync::mpsc;
+use std::path::PathBuf;
+use std::sync::{mpsc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
-use crate::test_support::headless_gpu_with_info;
+static IMGUI_CONTEXT_GUARD: Mutex<()> = Mutex::new(());
+
+pub(crate) fn imgui_context_guard() -> MutexGuard<'static, ()> {
+    IMGUI_CONTEXT_GUARD
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub(crate) fn imgui_context() -> dear_imgui_rs::Context {
+    let mut context = crate::window::create_panel_imgui_context();
+    context
+        .set_ini_filename::<PathBuf>(None)
+        .expect("clearing the ini file name cannot fail");
+    context
+}
+
+/// A headless device on this machine's adapter, `None` when there is none.
+fn headless_gpu_with_info() -> Option<(wgpu::Device, wgpu::Queue, wgpu::AdapterInfo)> {
+    if std::env::var("SKIP_GPU").as_deref() == Ok("1") {
+        return None;
+    }
+    static ADAPTER: LazyLock<Option<(wgpu::Instance, wgpu::Adapter)>> = LazyLock::new(|| {
+        crate::window::backend_attempts()
+            .into_iter()
+            .find_map(|backends| {
+                let instance = crate::window::instance_for(backends);
+                let adapter =
+                    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                        power_preference: wgpu::PowerPreference::HighPerformance,
+                        compatible_surface: None,
+                        force_fallback_adapter: false,
+                    }))
+                    .ok()?;
+                request_test_device(&adapter)?;
+                Some((instance, adapter))
+            })
+    });
+    let (_instance, adapter) = ADAPTER.as_ref()?;
+    let (device, queue) = request_test_device(adapter)?;
+    Some((device, queue, adapter.get_info()))
+}
+
+fn request_test_device(adapter: &wgpu::Adapter) -> Option<(wgpu::Device, wgpu::Queue)> {
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("274 panel test"),
+        required_features: wgpu::Features::empty(),
+        required_limits: wgpu::Limits::default(),
+        experimental_features: wgpu::ExperimentalFeatures::default(),
+        memory_hints: wgpu::MemoryHints::default(),
+        trace: wgpu::Trace::default(),
+    }))
+    .ok()
+}
 
 const CELL: u32 = 8;
 const SWATCHES: [[u8; 4]; 5] = [
@@ -21,7 +74,7 @@ fn render_swatches(
     format: wgpu::TextureFormat,
     gamma_mode: GammaMode,
 ) -> Vec<[u8; 4]> {
-    let mut context = crate::test_support::imgui_context();
+    let mut context = imgui_context();
     context
         .io_mut()
         .set_display_size([WIDTH as f32, CELL as f32]);
@@ -231,7 +284,7 @@ fn auto_srgb_roundtrip_palette_and_gold() {
         adapter.name, adapter.backend, adapter.device_type
     );
 
-    let _guard = crate::test_support::imgui_context_guard();
+    let _guard = imgui_context_guard();
 
     let auto_srgb = render_swatches(
         &device,

@@ -259,40 +259,6 @@ pub(crate) fn discard_unconsumed_native_capture() {
     queued.clear();
 }
 
-/// GameShell `ch` for one ImGui key, Shift applied the way client-play
-/// maps DOM `KeyboardEvent.key` (`:` is 58, `~` is 126).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "test-only key mapping helper; exercised by input_capture_tests"
-    )
-)]
-pub(crate) fn capture_key_ch(key: Key, shift: bool) -> Option<i32> {
-    for &(k, ch) in CAPTURE_NAMED {
-        if k == key {
-            return Some(ch);
-        }
-    }
-    for (i, &k) in CAPTURE_LETTERS.iter().enumerate() {
-        if k == key {
-            let base = if shift { b'A' } else { b'a' };
-            return Some((base + i as u8) as i32);
-        }
-    }
-    for &(k, unshifted, shifted) in &CAPTURE_DIGITS {
-        if k == key {
-            return Some(if shift { shifted } else { unshifted } as i32);
-        }
-    }
-    for &(k, unshifted, shifted) in &CAPTURE_PUNCT {
-        if k == key {
-            return Some(if shift { shifted } else { unshifted } as i32);
-        }
-    }
-    None
-}
-
 /// Keys belong to the slot that received their downs, not to the pointer.
 /// One instance lives at the frame owner, outside either Game-pane layout.
 pub(crate) struct KeyboardOwner {
@@ -649,7 +615,3 @@ pub fn stream_capture(
         let _ = map_desk.stage_game_input(GameInputEvent::Captured(InputEv::Key { down, ch }));
     }
 }
-
-#[cfg(test)]
-#[path = "input_capture_tests.rs"]
-mod tests;

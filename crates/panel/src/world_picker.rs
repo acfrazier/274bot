@@ -51,58 +51,6 @@ pub(crate) struct WorldPicker {
     open: Option<Open>,
 }
 
-impl WorldPicker {
-    /// Whether the picker is open.
-    #[cfg(test)]
-    pub(crate) fn is_open(&self) -> bool {
-        self.open.is_some()
-    }
-
-    /// The bot the open picker moves (`None` while closed, or for the marks).
-    #[cfg(test)]
-    pub(crate) fn target(&self) -> Option<&str> {
-        self.open.as_ref()?.target.as_deref()
-    }
-
-    /// The buffers of the open picker's labels, to see that a frame kept
-    /// them (nothing is rebuilt per frame).
-    #[cfg(test)]
-    pub(crate) fn buffers(&self) -> Vec<*const u8> {
-        self.open
-            .iter()
-            .flat_map(|open| {
-                open.entries
-                    .iter()
-                    .map(|entry| entry.label.as_ptr())
-                    .chain([open.heading.as_ptr()])
-            })
-            .collect()
-    }
-}
-
-/// One picker row as a test sees it.
-#[cfg(test)]
-#[derive(Debug, Clone)]
-pub(crate) struct EntryRecord {
-    pub world: u16,
-    pub label: String,
-    pub ticked: bool,
-    pub rect: [f32; 4],
-}
-
-#[cfg(test)]
-std::thread_local! {
-    /// The rows the last [`popup`] call drew.
-    static ENTRIES: std::cell::RefCell<Vec<EntryRecord>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// The rows drawn by the last [`popup`] call, in order.
-#[cfg(test)]
-pub(crate) fn take_entries() -> Vec<EntryRecord> {
-    ENTRIES.with_borrow_mut(std::mem::take)
-}
-
 impl Session {
     /// Whether the bound server has public worlds to switch to. A local
     /// server has one world: no marker, cell or entry offers a switch.
@@ -180,8 +128,6 @@ impl Session {
 /// other than the bot's own plans the switch. A click away or Esc closes it
 /// and changes nothing.
 pub(crate) fn popup(ui: &Ui, session: &mut Session) {
-    #[cfg(test)]
-    ENTRIES.with_borrow_mut(Vec::clear);
     let Some(open) = session.world_picker.open.as_mut() else {
         return;
     };
@@ -201,18 +147,6 @@ pub(crate) fn popup(ui: &Ui, session: &mut Session) {
             let ticked = open.current == Some(entry.world);
             if ui.menu_item_enabled_selected_no_shortcut(&entry.label, ticked, true) {
                 picked = Some(entry.world);
-            }
-            #[cfg(test)]
-            {
-                let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-                ENTRIES.with_borrow_mut(|entries| {
-                    entries.push(EntryRecord {
-                        world: entry.world,
-                        label: entry.label.clone(),
-                        ticked,
-                        rect: [min[0], min[1], max[0], max[1]],
-                    });
-                });
             }
         }
     }

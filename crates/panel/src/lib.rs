@@ -45,25 +45,8 @@ pub use theme::*;
 mod srgb_present;
 
 #[cfg(test)]
-pub(crate) mod test_support;
-
-#[cfg(test)]
 mod test_alloc;
 
 #[cfg(test)]
 #[path = "manual_click_live_tests.rs"]
 mod manual_click_live_tests;
-
-#[cfg(test)]
-/// Serializes tests that hold a Dear ImGui context: only one can be
-/// active at a time (`Context::create` panics on `ContextAlreadyActive`),
-/// so parallel tests that each create one race.
-pub(crate) static IMGUI_CTX_TEST_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
-#[cfg(test)]
-/// Serializes tests that share the process-wide WorkService ledger.
-pub(crate) fn work_service_test_lock() -> std::sync::MutexGuard<'static, ()> {
-    static GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    GUARD
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}

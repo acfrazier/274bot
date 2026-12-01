@@ -5,16 +5,12 @@
 //! Assignment, parameters, Start / Start all / Stop all, reload, catalog
 //! refresh and Apply to all are the coordinator's.
 
+#[cfg(feature = "js")]
+use frontend_core::scripts::SchemaRef;
 use std::path::Path;
 #[cfg(feature = "js")]
 use std::path::PathBuf;
 
-#[cfg(all(test, feature = "js"))]
-use frontend_core::scripts::ReloadOutcome;
-#[cfg(feature = "js")]
-use frontend_core::scripts::SchemaRef;
-#[cfg(test)]
-use frontend_core::test_support::scripts::Assignment;
 use frontend_core::{
     command::{CardKind, OperatorCommand},
     scripts::{CardSource, CompiledCardId, ScriptChoice},
@@ -58,21 +54,9 @@ impl Session {
         }
     }
 
-    #[cfg(test)]
-    pub fn profile_assignment(&self, profile: &str) -> Option<Assignment> {
-        frontend_core::Scripts::test_assignment(&self.core, profile)
-    }
-
     pub fn heading_is_pending(&self) -> bool {
         self.focused_name()
             .is_some_and(|name| self.scripts.heading_is_pending(&self.core, &name))
-    }
-
-    #[cfg(test)]
-    pub fn persist_successful_assignment(&mut self, profile: &str, assignment: Assignment) {
-        self.scripts
-            .persist_test_assignment(&mut self.core, profile, assignment);
-        self.apply_script_notice();
     }
 
     #[cfg(feature = "js")]
@@ -215,12 +199,6 @@ impl Session {
     }
 
     #[cfg(feature = "js")]
-    #[cfg(test)]
-    pub(crate) fn take_reload_outcome(&mut self) -> Option<ReloadOutcome> {
-        self.scripts.take_reload_outcome()
-    }
-
-    #[cfg(feature = "js")]
     fn current_reload_target(&self) -> Option<(CardSource, String)> {
         let focused = self.focused_name();
         self.scripts
@@ -297,7 +275,3 @@ impl Session {
         self.apply_script_notice();
     }
 }
-
-#[cfg(test)]
-#[path = "profile_script_tests.rs"]
-mod tests;

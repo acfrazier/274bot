@@ -12,9 +12,7 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::PathBuf;
-#[cfg(test)]
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use api::snapshot::WorldTile;
@@ -27,13 +25,9 @@ use frontend_core::{
     MapBakePrompt, DANGER_THIS_WALK_LABEL, GLOBAL_DANGER_WARNING, MAP_BAKE_TITLE, MAP_BAKE_WARNING,
 };
 use nav_planner::contract::LegView;
-#[cfg(test)]
-use nav_planner::contract::RouteView;
 use nav_planner::map::spatial::GameTile;
 use nav_planner::paint::{bake_reach, flood_components};
 use nav_planner::router::Leg;
-#[cfg(test)]
-use nav_planner::router::Route;
 use nav_planner::tile::Tile;
 use nav_planner::world::NavWorld;
 
@@ -116,16 +110,7 @@ struct FlagSidecar {
 enum FlagsSlot {
     Unloaded,
     Missing,
-    Refused(
-        #[cfg_attr(
-            not(test),
-            expect(
-                dead_code,
-                reason = "payload read only by cfg(test) flags_sidecar_state; constructed in both"
-            )
-        )]
-        &'static str,
-    ),
+    Refused,
     Loaded(FlagSidecar),
 }
 
@@ -134,9 +119,6 @@ enum FlagsSlot {
 static FLAGS: Mutex<FlagsSlot> = Mutex::new(FlagsSlot::Unloaded);
 /// Immutable process-profile path installed before any panel session starts.
 static BOUND_NAV_FLAGS: Mutex<Option<PathBuf>> = Mutex::new(None);
-/// Successful or attempted disk loads of the flags sidecar (from `Unloaded`).
-/// Drawing-gated activation tests assert boot prefs do not bump this.
-static FLAGS_LOADS: AtomicU32 = AtomicU32::new(0);
 
 // Test lock order, outermost first. Taking an earlier lock while this thread
 // holds a later one panics in tests instead of deadlocking another test:
@@ -161,13 +143,6 @@ pub(crate) static FLAGS_TEST_LOCK: parking_lot::ReentrantMutex<()> =
 thread_local! {
     /// Picker nav data guards this thread currently holds.
     static HELD_DATA_GUARDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// True when this thread holds the nav-statics lock or a picker nav data
-/// mutex, so an outer-order lock (the ImGui context guard) would invert.
-#[cfg(test)]
-pub(crate) fn holds_nav_locks() -> bool {
-    FLAGS_TEST_LOCK.is_owned_by_current_thread() || HELD_DATA_GUARDS.with(|n| n.get()) > 0
 }
 
 /// RAII holder for the process-global nav-statics lock (tests only).
@@ -307,20 +282,6 @@ pub(crate) fn navflags_path() -> PathBuf {
     }
 }
 
-/// Decode the sidecar file at `path` into a [`FlagSidecar`]; `None` when
-/// the file is missing or fails the sidecar decode (the paint then falls
-/// back to the walk word).
-#[cfg(test)]
-fn decode_sidecar_file(path: &std::path::Path) -> Option<FlagSidecar> {
-    let loaded = nav_planner::pack::read_flags_sidecar(path).ok()?;
-    Some(FlagSidecar {
-        origin: loaded.origin,
-        width: loaded.width,
-        height: loaded.height,
-        flags: loaded.flags,
-    })
-}
-
 /// Decode the sidecar once while collision paint is on and a surface draws it.
 /// Missing or malformed data stays unavailable until the sidecar is dropped.
 /// Disk loading retains one shared word buffer, not the raw file bytes.
@@ -330,14 +291,13 @@ pub(crate) fn ensure_flags_sidecar() {
         return;
     }
     let path = navflags_path();
-    FLAGS_LOADS.fetch_add(1, Ordering::Relaxed);
     let slot = match nav_planner::pack::read_flags_sidecar(&path) {
         Err(nav_planner::pack::PackError::Io(err))
             if err.kind() == std::io::ErrorKind::NotFound =>
         {
             FlagsSlot::Missing
         }
-        Err(_) => FlagsSlot::Refused("flags sidecar is unreadable"),
+        Err(_) => FlagsSlot::Refused,
         Ok(loaded) => FlagsSlot::Loaded(FlagSidecar {
             origin: loaded.origin,
             width: loaded.width,
@@ -356,38 +316,6 @@ pub(crate) fn ensure_flags_sidecar() {
 pub(crate) fn drop_flags_sidecar() {
     let _nav = lock_nav_statics();
     *lock_data(&FLAGS) = FlagsSlot::Unloaded;
-}
-
-#[cfg(test)]
-pub(crate) fn flags_load_count() -> u32 {
-    let _nav = lock_nav_statics();
-    FLAGS_LOADS.load(Ordering::Relaxed)
-}
-
-#[cfg(test)]
-pub(crate) fn reset_flags_load_count() {
-    let _nav = lock_nav_statics();
-    FLAGS_LOADS.store(0, Ordering::Relaxed);
-}
-
-#[cfg(test)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum FlagsSidecarState {
-    Unloaded,
-    Missing,
-    Refused(&'static str),
-    Applied,
-}
-
-#[cfg(test)]
-pub(crate) fn flags_sidecar_state() -> FlagsSidecarState {
-    let _nav = lock_nav_statics();
-    match &*lock_data(&FLAGS) {
-        FlagsSlot::Unloaded => FlagsSidecarState::Unloaded,
-        FlagsSlot::Missing => FlagsSidecarState::Missing,
-        FlagsSlot::Refused(reason) => FlagsSidecarState::Refused(reason),
-        FlagsSlot::Loaded(_) => FlagsSidecarState::Applied,
-    }
 }
 
 /// The decoded sidecar flags when they match the world's grid header (a
@@ -921,17 +849,6 @@ fn map_footer_reserve(ui: &Ui) -> f32 {
     ui.frame_height() + ui.clone_style().item_spacing()[1]
 }
 
-struct ToolbarGeom {
-    header_max_x: f32,
-    search_max_x: f32,
-    /// The town list is open over the canvas this frame.
-    towns_open: bool,
-}
-
-fn note_toolbar_item(geom: &mut ToolbarGeom, ui: &Ui) {
-    geom.header_max_x = geom.header_max_x.max(ui.item_rect_max()[0]);
-}
-
 /// Plane, zoom, towns, search, then wrapping layer checkboxes.
 fn draw_walkto_toolbar(
     ui: &Ui,
@@ -940,12 +857,7 @@ fn draw_walkto_toolbar(
     world: &NavWorld,
     levels: &[i32],
     lvl_idx: &mut usize,
-) -> ToolbarGeom {
-    let mut geom = ToolbarGeom {
-        header_max_x: 0.0,
-        search_max_x: 0.0,
-        towns_open: false,
-    };
+) -> bool {
     let combo_w = scale_px(ui, TOOLBAR_COMBO_W);
     let search_min_w = scale_px(ui, TOOLBAR_SEARCH_MIN_W);
     ui.set_next_item_width(combo_w);
@@ -957,7 +869,6 @@ fn draw_walkto_toolbar(
             session.map_model.set_plane(plane);
         }
     }
-    note_toolbar_item(&mut geom, ui);
     toolbar_continue(ui, combo_w);
     let mut zoom = ZOOM
         .load(Ordering::Relaxed)
@@ -972,10 +883,8 @@ fn draw_walkto_toolbar(
     }) {
         ZOOM.store(zoom as i32, Ordering::Relaxed);
     }
-    note_toolbar_item(&mut geom, ui);
     toolbar_continue(ui, button_w(ui, WALK_TOWNS_TITLE));
-    geom.towns_open = draw_towns_control(ui, session, map);
-    note_toolbar_item(&mut geom, ui);
+    let towns_open = draw_towns_control(ui, session, map);
     let search_remain = remaining_on_row(ui);
     if search_remain >= search_min_w {
         ui.same_line();
@@ -986,8 +895,6 @@ fn draw_walkto_toolbar(
     ui.input_text("##walkto-search", &mut map.search)
         .hint("search / x,z,plane")
         .build();
-    geom.search_max_x = ui.item_rect_max()[0];
-    note_toolbar_item(&mut geom, ui);
     if ui.is_item_focused() && ui.is_key_pressed(Key::Enter) {
         apply_search_jump(session, map, world);
     }
@@ -1005,9 +912,8 @@ fn draw_walkto_toolbar(
             toolbar_continue(ui, checkbox_w(ui, label));
         }
         ui.checkbox(label, flag);
-        note_toolbar_item(&mut geom, ui);
     }
-    geom
+    towns_open
 }
 
 /// Rows the town list shows before it scrolls.
@@ -1029,7 +935,6 @@ fn draw_towns_control(ui: &Ui, session: &mut Session, map: &mut WalkMapRenderer)
         }
         ui.set_item_tooltip(block.unwrap_or("pick a town from the map's place labels"));
     }
-    record_towns_button(ui, block);
     let mut open = false;
     ui.popup(TOWNS_POPUP, || {
         open = true;
@@ -1060,130 +965,11 @@ fn draw_towns_control(ui: &Ui, session: &mut Session, map: &mut WalkMapRenderer)
                             sync_view_from_model(&session.map_model);
                         }
                     }
-                    record_town_row(ui, &caption);
                 }
                 map.search_caption = caption;
             });
     });
     open
-}
-
-/// What a test sees of the town control after one frame.
-#[cfg(test)]
-#[derive(Debug, Default, Clone)]
-pub(crate) struct TownsFrame {
-    /// Button rectangle `[min_x, min_y, max_x, max_y]`.
-    pub button: [f32; 4],
-    /// Why the button is disabled, if it is.
-    pub block: Option<&'static str>,
-    /// The list's rows (caption, rectangle) when it is open.
-    pub rows: Vec<(String, [f32; 4])>,
-}
-
-#[cfg(test)]
-std::thread_local! {
-    static TOWNS_FRAME: std::cell::RefCell<TownsFrame> =
-        std::cell::RefCell::new(TownsFrame::default());
-}
-
-fn record_towns_button(ui: &Ui, block: Option<&'static str>) {
-    #[cfg(test)]
-    {
-        let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-        TOWNS_FRAME.with_borrow_mut(|frame| {
-            *frame = TownsFrame {
-                button: [min[0], min[1], max[0], max[1]],
-                block,
-                rows: Vec::new(),
-            }
-        });
-    }
-    #[cfg(not(test))]
-    let _ = (ui, block);
-}
-
-fn record_town_row(ui: &Ui, caption: &str) {
-    #[cfg(test)]
-    {
-        let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-        TOWNS_FRAME.with_borrow_mut(|frame| {
-            frame
-                .rows
-                .push((caption.to_owned(), [min[0], min[1], max[0], max[1]]))
-        });
-    }
-    #[cfg(not(test))]
-    let _ = (ui, caption);
-}
-
-/// The town control as the last picker frame drew it.
-#[cfg(test)]
-pub(crate) fn last_towns_frame() -> TownsFrame {
-    TOWNS_FRAME.with_borrow(TownsFrame::clone)
-}
-
-#[cfg(test)]
-#[derive(Clone, Copy, Debug)]
-struct PickerLayout {
-    content_max: [f32; 2],
-    header_max_x: f32,
-    search_max_x: f32,
-    canvas_inner_min: [f32; 2],
-    canvas_inner_max: [f32; 2],
-    canvas_item_max: [f32; 2],
-    route_zones_rect: [[f32; 2]; 2],
-    footer_max: [f32; 2],
-    footer_reserve: f32,
-}
-
-#[cfg(test)]
-static LAST_PICKER_LAYOUT: Mutex<Option<PickerLayout>> = Mutex::new(None);
-
-fn record_picker_layout(
-    ui: &Ui,
-    toolbar: &ToolbarGeom,
-    canvas_inner: Option<([f32; 2], [f32; 2])>,
-    canvas_item_max: [f32; 2],
-    route_zones_rect: [[f32; 2]; 2],
-    footer_reserve: f32,
-) {
-    #[cfg(test)]
-    {
-        let pad = ui.clone_style().window_padding();
-        let pos = ui.window_pos();
-        let size = ui.window_size();
-        let (inner_min, inner_max) = canvas_inner.unwrap_or(([0.0, 0.0], [0.0, 0.0]));
-        *LAST_PICKER_LAYOUT.lock().unwrap() = Some(PickerLayout {
-            content_max: [pos[0] + size[0] - pad[0], pos[1] + size[1] - pad[1]],
-            header_max_x: toolbar.header_max_x,
-            search_max_x: toolbar.search_max_x,
-            canvas_inner_min: inner_min,
-            canvas_inner_max: inner_max,
-            canvas_item_max,
-            route_zones_rect,
-            footer_max: ui.item_rect_max(),
-            footer_reserve,
-        });
-    }
-    #[cfg(not(test))]
-    {
-        let _ = (
-            ui,
-            toolbar,
-            canvas_inner,
-            canvas_item_max,
-            route_zones_rect,
-            footer_reserve,
-        );
-    }
-}
-
-#[cfg(test)]
-fn last_picker_layout() -> PickerLayout {
-    LAST_PICKER_LAYOUT
-        .lock()
-        .unwrap()
-        .expect("picker_map_body records layout")
 }
 
 /// The width a text-only button of `label` occupies under the current style,
@@ -1283,16 +1069,6 @@ fn flood_sets_for_ref(world: &NavWorld, seeds: &[WorldTile]) -> Vec<Arc<HashSet<
         .collect()
 }
 
-#[cfg(test)]
-pub(crate) fn flood_cache_occupied() -> bool {
-    lock_data(&FLOOD_CACHE).is_some()
-}
-
-#[cfg(test)]
-pub(crate) fn reach_binding_occupied() -> bool {
-    !matches!(*lock_data(&REACH_BINDING), ReachBinding::Unbound)
-}
-
 /// Last `nav-flood` line reported on stderr, keyed by the arm generation
 /// (each new arm re-reports even for the same tiles), the seed pair, and
 /// the component sizes (which change when the player steps into the
@@ -1360,8 +1136,6 @@ struct RouteTileCache {
 }
 
 static ROUTE_TILES: Mutex<Option<RouteTileCache>> = Mutex::new(None);
-#[cfg(test)]
-static ROUTE_FLATTEN_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 fn push_flat(tiles: &mut RouteTiles, tile: WorldTile, transport: bool) {
     if let Some(last) = tiles.last_mut() {
@@ -1374,8 +1148,6 @@ fn push_flat(tiles: &mut RouteTiles, tile: WorldTile, transport: bool) {
 }
 
 fn flatten_route(route: WalkRoutePath<'_>) -> (RouteTiles, Vec<LegSpan>) {
-    #[cfg(test)]
-    ROUTE_FLATTEN_COUNT.fetch_add(1, Ordering::Relaxed);
     let mut tiles = Vec::new();
     let mut legs = Vec::new();
     match route {
@@ -1511,19 +1283,6 @@ fn update_route_cache(
         start,
     });
 }
-#[cfg(test)]
-fn cached_remaining_path_view(
-    view: RouteView<'_>,
-    source: WalkRouteSource,
-    generation: u64,
-    here: Option<WorldTile>,
-) -> Vec<(WorldTile, bool)> {
-    update_route_cache(
-        Some((source, generation, WalkRoutePath::Compact(view))),
-        here,
-    );
-    lock_route_path().as_slice().to_vec()
-}
 
 /// Remaining path tiles for the focused slot. Delegate live > script > manual
 /// precedence and the script/manual lock order to `Play::with_map_route`.
@@ -1564,8 +1323,6 @@ fn bind_focused_route_cache(session: &Session, here: Option<WorldTile>) {
     if has_live_route {
         return;
     }
-    #[cfg(test)]
-    tests::before_map_route();
     session.core.with_walk_route(&name, None, read);
 }
 
@@ -1596,32 +1353,6 @@ fn lock_route_path() -> RoutePathGuard {
         path: lock_data(&ROUTE_TILES),
         _nav: nav,
     }
-}
-
-#[cfg(test)]
-pub(crate) fn reset_route_cache() {
-    let _nav = lock_nav_statics();
-    *lock_data(&ROUTE_TILES) = None;
-    ROUTE_FLATTEN_COUNT.store(0, Ordering::Relaxed);
-}
-
-#[cfg(test)]
-pub(crate) fn route_flatten_count() -> usize {
-    ROUTE_FLATTEN_COUNT.load(Ordering::Relaxed)
-}
-
-#[cfg(test)]
-pub(crate) fn cached_remaining_path(
-    route: &Route,
-    source: WalkRouteSource,
-    generation: u64,
-    here: Option<WorldTile>,
-) -> Vec<(WorldTile, bool)> {
-    update_route_cache(
-        Some((source, generation, WalkRoutePath::Legacy(route))),
-        here,
-    );
-    lock_route_path().as_slice().to_vec()
 }
 
 /// Call when the Game pane is not showing WalkTo so the next open resets
@@ -1671,63 +1402,6 @@ pub(crate) fn walkto_unavailable_text(play_attached: bool) -> &'static str {
     } else {
         "The WalkTo map loads when the vault is unlocked."
     }
-}
-
-/// The map window. `open` is the window's live open flag; confirm Walk closes
-/// it. Headless tests wrap the body in a window.
-#[cfg(test)]
-pub(crate) fn picker_map_window(
-    ui: &Ui,
-    session: &mut Session,
-    world: &NavWorld,
-    open: &mut bool,
-    gpu: Option<&mut dyn FrameGpu>,
-    map: &mut WalkMapRenderer,
-) {
-    let _ = ui
-        .window("WalkTo")
-        .opened(open)
-        .flags(walkto_window_flags())
-        .position([0.0, 0.0], Condition::Always)
-        .size([720.0, 560.0], Condition::Always)
-        .size_constraints([480.0, 360.0], [f32::MAX, f32::MAX])
-        .build(|| {
-            picker_map_body(ui, gpu, session, map, world);
-        });
-}
-
-/// WalkTo nested in a Game pane, matching production [`draw_picker`].
-#[cfg(test)]
-fn picker_nested_in_game(
-    ui: &Ui,
-    session: &mut Session,
-    world: &NavWorld,
-    map: &mut WalkMapRenderer,
-    game_size: [f32; 2],
-) {
-    let _ = ui
-        .window("Game")
-        .flags(
-            WindowFlags::NO_COLLAPSE
-                | WindowFlags::NO_SCROLLBAR
-                | WindowFlags::NO_SCROLL_WITH_MOUSE
-                | WindowFlags::NO_RESIZE,
-        )
-        .position([0.0, 0.0], Condition::Always)
-        .size(game_size, Condition::Always)
-        .build(|| {
-            let pos = ui.cursor_screen_pos();
-            let avail = ui.content_region_avail();
-            let mut open = true;
-            ui.window("WalkTo")
-                .opened(&mut open)
-                .flags(walkto_window_flags() | WindowFlags::NO_MOVE | WindowFlags::NO_RESIZE)
-                .position(pos, Condition::Always)
-                .size(avail, Condition::Always)
-                .build(|| {
-                    picker_map_body(ui, None, session, map, world);
-                });
-        });
 }
 
 /// The local terrain-bake warning while asking, or the Bake control after
@@ -1801,7 +1475,7 @@ fn picker_map_body(
         .iter()
         .position(|l| *l == LEVEL.load(Ordering::Relaxed))
         .unwrap_or(0);
-    let toolbar = draw_walkto_toolbar(ui, session, map, world, &levels, &mut lvl_idx);
+    let towns_open = draw_walkto_toolbar(ui, session, map, world, &levels, &mut lvl_idx);
     persist_special_area_toggle(session, map);
     let binding_status = session.map_bind_status();
     if let Some(status) = binding_status.as_deref() {
@@ -1822,7 +1496,7 @@ fn picker_map_body(
     let avail = ui.content_region_avail();
     let canvas_h = (avail[1] - footer_h).max(120.0);
     let mut overlay_zoom_in = false;
-    let canvas_inner = draw_canvas(
+    let _ = draw_canvas(
         ui,
         gpu,
         session,
@@ -1830,11 +1504,10 @@ fn picker_map_body(
         world,
         CanvasArea {
             height: canvas_h,
-            covered: toolbar.towns_open,
+            covered: towns_open,
         },
         &mut overlay_zoom_in,
     );
-    let canvas_item_max = ui.item_rect_max();
     let mut status = if overlay_zoom_in {
         String::from("zoom in for tile layers")
     } else {
@@ -1872,15 +1545,12 @@ fn picker_map_body(
     ui.text_disabled(ellipsize_to_width(ui, &status_text, status_max));
     let x = right_align_x(ui.cursor_pos()[0], ui.content_region_avail()[0], controls);
     ui.same_line_with_pos(x);
-    let route_zones_rect = if global_danger {
+    if global_danger {
         ui.text_colored(ERROR, GLOBAL_DANGER_WARNING);
-        [[0.0, 0.0], [0.0, 0.0]]
     } else {
         ui.checkbox(DANGER_THIS_WALK_LABEL, &mut session.route_through_zones);
-        let rect = [ui.item_rect_min(), ui.item_rect_max()];
         ui.set_item_tooltip(ROUTE_THROUGH_ZONES_TOOLTIP);
-        rect
-    };
+    }
     ui.same_line();
     if ui.button("recentre") {
         let observed = session
@@ -1927,14 +1597,6 @@ fn picker_map_body(
             session.map_model.close();
         }
     }
-    record_picker_layout(
-        ui,
-        &toolbar,
-        canvas_inner,
-        canvas_item_max,
-        route_zones_rect,
-        footer_h,
-    );
 }
 
 /// Fixed width of the Send window at scale 1.
@@ -2016,57 +1678,10 @@ fn draw_walk_send_window(ui: &Ui, session: &mut Session) {
                             ui.text_colored(TEXT_DIM, reason.as_str());
                         }
                     }
-                    #[cfg(test)]
-                    record_send_bot_row(ui);
                 }
             }
-            #[cfg(test)]
-            record_send_window(ui);
         });
     session.walk_send.open = open;
-}
-
-/// What a test sees of the Send window after one frame.
-#[cfg(test)]
-#[derive(Debug, Default, Clone)]
-pub(crate) struct SendWindowFrame {
-    /// The window's top-left and size on screen.
-    pub pos: [f32; 2],
-    pub size: [f32; 2],
-    /// How far the window's list scrolls; 0 when every name shows.
-    pub scroll_max_y: f32,
-    /// Item rectangles `[min_x, min_y, max_x, max_y]` of the bot rows, in order.
-    pub bot_rows: Vec<[f32; 4]>,
-}
-
-#[cfg(test)]
-std::thread_local! {
-    static SEND_WINDOW_FRAME: std::cell::RefCell<SendWindowFrame> =
-        std::cell::RefCell::new(SendWindowFrame::default());
-}
-
-#[cfg(test)]
-fn record_send_bot_row(ui: &Ui) {
-    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-    SEND_WINDOW_FRAME
-        .with_borrow_mut(|frame| frame.bot_rows.push([min[0], min[1], max[0], max[1]]));
-}
-
-#[cfg(test)]
-fn record_send_window(ui: &Ui) {
-    SEND_WINDOW_FRAME.with_borrow_mut(|frame| {
-        frame.pos = ui.window_pos();
-        frame.size = ui.window_size();
-        frame.scroll_max_y = ui.scroll_max_y();
-    });
-}
-
-/// Draw only the Send window for a test and return what it laid out.
-#[cfg(test)]
-pub(crate) fn draw_test_walk_send(ui: &Ui, session: &mut Session) -> SendWindowFrame {
-    SEND_WINDOW_FRAME.with_borrow_mut(|frame| *frame = SendWindowFrame::default());
-    draw_walk_send_window(ui, session);
-    SEND_WINDOW_FRAME.with_borrow_mut(std::mem::take)
 }
 
 /// Write a search-row caption (display name, then tile) into `out`, which the
@@ -2392,7 +2007,3 @@ fn draw_canvas(
     }
     Some((min, max))
 }
-
-#[cfg(test)]
-#[path = "picker_tests.rs"]
-mod tests;

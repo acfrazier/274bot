@@ -367,25 +367,6 @@ fn with_bounded_pair_labels<T>(
     Ok(use_labels(labels))
 }
 
-#[cfg(test)]
-std::thread_local! {
-    pub(super) static ACTOR_SNAPSHOT_SERIALIZATIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// Reference serializer used by tests to compare the bounded output.
-#[cfg(test)]
-pub(super) fn actor_snapshot_json(
-    actor: &str,
-    snapshot: &api::snapshot::GameSnapshot,
-) -> Result<String, String> {
-    ACTOR_SNAPSHOT_SERIALIZATIONS.with(|count| count.set(count.get() + 1));
-    let mut value = serde_json::to_value(snapshot).map_err(|error| error.to_string())?;
-    if let Some(object) = value.as_object_mut() {
-        object.insert("actor".into(), serde_json::Value::String(actor.to_string()));
-    }
-    serde_json::to_string_pretty(&value).map_err(|error| error.to_string())
-}
-
 struct CaptureJsonWriter {
     bytes: Vec<u8>,
     length: usize,
@@ -432,8 +413,6 @@ pub(super) fn bounded_actor_snapshot_json(
         actor: &'a str,
     }
     let snapshot = ActorSnapshot { snapshot, actor };
-    #[cfg(test)]
-    ACTOR_SNAPSHOT_SERIALIZATIONS.with(|count| count.set(count.get() + 1));
     bounded_snapshot_json(&snapshot, maximum)
 }
 
@@ -890,16 +869,6 @@ pub(super) fn soak_capture_tick(
         }
         SoakCapture::NotNeeded | SoakCapture::Complete => Ok(false),
     }
-}
-
-#[cfg(test)]
-pub(super) fn script_failure_scenario(live_name: &str, evidence_scenario: Option<&str>) -> String {
-    evidence_scenario.map(str::to_owned).unwrap_or_else(|| {
-        live_name
-            .strip_prefix("script_")
-            .unwrap_or(live_name)
-            .to_string()
-    })
 }
 
 /// Headed script watch: mirror the shared frontend-core runner each frame.

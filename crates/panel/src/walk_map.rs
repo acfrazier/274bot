@@ -2014,7 +2014,3 @@ pub fn phys_footprint_bytes() -> Option<u64> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "walk_map_tests.rs"]
-mod tests;

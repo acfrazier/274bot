@@ -49,8 +49,6 @@ use frontend_core::{CurePoison, SurvivalEdit};
 #[cfg(test)]
 use host_play::SlotStatus;
 use nav_planner::contract::{LegView, RouteView};
-#[cfg(test)]
-use nav_planner::paint::select_draw_indices;
 use nav_planner::paint::{collision_at_with, reached, MAX_DRAW_TILES, NEAR_FULL_DENSITY};
 use nav_planner::router::{FindOptions, Route};
 use nav_planner::tile::Tile;
@@ -246,23 +244,6 @@ fn probe_published_catalogue<T>(
     } else {
         None
     }
-}
-
-#[cfg(test)]
-thread_local! {
-    static MAP_CATALOGUE_BUILD_COUNT: std::cell::Cell<usize> = const {
-        std::cell::Cell::new(0)
-    };
-}
-
-#[cfg(test)]
-pub(crate) fn reset_map_catalogue_build_count() {
-    MAP_CATALOGUE_BUILD_COUNT.with(|count| count.set(0));
-}
-
-#[cfg(test)]
-pub(crate) fn map_catalogue_build_count() -> usize {
-    MAP_CATALOGUE_BUILD_COUNT.with(std::cell::Cell::get)
 }
 
 /// Legacy local vault path used before a profile has been resolved.
@@ -2178,31 +2159,6 @@ fn apply_pending_nav_members(nav: &mut NavSettings, pending: &HashMap<&'static s
     }
 }
 
-#[cfg(test)]
-std::thread_local! {
-    /// `ReorderProfiles` submits made on this test thread.
-    static REORDERS_SUBMITTED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
-
-/// How many reorders this test thread has submitted.
-#[cfg(test)]
-pub(crate) fn reorders_submitted() -> u32 {
-    REORDERS_SUBMITTED.get()
-}
-
-#[cfg(test)]
-std::thread_local! {
-    /// Every command `Session::submit` was given on this test thread.
-    static SUBMITTED_COMMANDS: std::cell::RefCell<Vec<OperatorCommand>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Take the commands submitted on this test thread since the last call.
-#[cfg(test)]
-pub(crate) fn take_submitted_commands() -> Vec<OperatorCommand> {
-    SUBMITTED_COMMANDS.with_borrow_mut(std::mem::take)
-}
-
 enum VaultSavedData {
     Pending(frontend_core::saved_data::SavedDataRefusal),
     Failed(frontend_core::saved_data::SavedDataResolveError),
@@ -2816,31 +2772,6 @@ impl Session {
         self.core.preference_error()
     }
 
-    #[cfg(test)]
-    pub(crate) fn panel_preference_writes_pending(&self) -> usize {
-        self.panel_preference_writes.len()
-    }
-
-    /// Test seam: move the session to `service`, whose preferences are
-    /// refused at open, as a panel started on a refused store is: nothing
-    /// adopted, and the view is what startup shows for an unreadable store.
-    #[cfg(test)]
-    pub(crate) fn bind_refused_preferences_for_test(
-        &mut self,
-        service: Arc<frontend_core::launch::LocalStateService>,
-    ) {
-        self.launcher.bind_local_state(Arc::clone(&service));
-        self.core.bind_local_state(service);
-        self.preferences = self
-            .core
-            .preferences()
-            .expect("the session's local state was bound just now");
-        assert!(!self.preferences.ready(), "the preferences are refused");
-        self.preferences_ready = false;
-        self.ui = crate::ui_state::load(&self.preferences).expect("an unreadable store loads");
-        self.refresh_walk_permissions();
-    }
-
     /// Whether a core-owned or panel-owned preference write is still pending.
     pub(crate) fn preferences_pending(&self) -> bool {
         self.core.preferences_pending() || !self.panel_preference_writes.is_empty()
@@ -3242,8 +3173,6 @@ impl Session {
             self.launch_previews.settle(member.request);
             self.pending_panel_members
                 .retain(|pending| pending.request != member.request);
-            #[cfg(test)]
-            crate::ui_state::commit_test_member(&member.path, &member.value);
             let mut cleared = false;
             self.preference_write_errors.retain(|error| {
                 let keep = error.path != member.path
@@ -3483,17 +3412,6 @@ impl Session {
     }
 
     #[cfg(all(test, feature = "js"))]
-    pub(crate) fn install_external_core_watch(
-        &self,
-        watch: Option<host_play::external_loader::ExternalWatch>,
-    ) {
-        *self.external_core_watch.lock().unwrap() = watch.clone();
-        self.core
-            .live_runner()
-            .install_external_watch_for_test(watch);
-    }
-
-    #[cfg(all(test, feature = "js"))]
     pub fn pump_external_loader(&mut self) {
         self.core.pump_live_external_loader(
             &mut self.scripts,
@@ -3564,13 +3482,6 @@ impl Session {
         if self.error.as_deref() != self.core.startup_error() {
             self.error = None;
         }
-    }
-
-    /// Bind `template` as a finished preparation would (tests).
-    #[cfg(test)]
-    pub(crate) fn install_prepared_template(&mut self, template: ProfileTemplate) {
-        self.launcher.install_template(template);
-        self.on_profile_installed();
     }
 
     pub(crate) fn template_for_validation(&self) -> Result<ProfileTemplate, ProfileError> {
@@ -4676,23 +4587,6 @@ impl Session {
         self.core.selected().map(str::to_owned)
     }
 
-    /// Focused bot and each member's [`draw_for_slot`]. Tests and headless
-    /// Load-all checks; not a per-frame path.
-    #[cfg(test)]
-    pub(crate) fn focus_draw_state(&self) -> (Option<String>, Vec<(String, bool)>) {
-        let members = self.core.members().to_vec();
-        let focus = self.focus.lock().unwrap();
-        let focused = focus.focused.clone();
-        let draws = members
-            .into_iter()
-            .map(|name| {
-                let draw = draw_for_slot(&focus, &name);
-                (name, draw)
-            })
-            .collect();
-        (focused, draws)
-    }
-
     /// Queue a host-owned rail cheat on the focused slot through the
     /// `DebugCommand` row; these controls are not Debug-tab reply probes. The
     /// rail draws every cheat button disabled while
@@ -4841,11 +4735,6 @@ impl Session {
                 self.launcher.play_config().host(),
             )
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_map_host(&mut self, host: &str) {
-        self.launcher.set_play_host(host);
     }
 
     /// Cached tutorial state of the focused profile: `None` unknown,
@@ -5279,17 +5168,6 @@ impl Session {
         self.map_desk.set_input_sender(None);
     }
 
-    /// Test fixture: select `name` in the core and mirror it onto the render
-    /// focus, without spawn, persistence or capture effects.
-    #[cfg(test)]
-    pub(crate) fn set_focus_for_test(&mut self, name: &str) {
-        self.submit(OperatorCommand::Select, Targets::Profile(name));
-        {
-            self.focus.lock().unwrap().focused = Some(name.to_string());
-        }
-        self.sync_render_focus();
-    }
-
     /// A profile whose first save is still being written cannot be focused
     /// or started yet; say so instead of acting on staged credentials.
     fn refuse_saving(&mut self, command: OperatorCommand, name: &str) -> bool {
@@ -5341,8 +5219,6 @@ impl Session {
         command: OperatorCommand,
         targets: Targets<'_>,
     ) -> Option<frontend_core::Submitted> {
-        #[cfg(test)]
-        SUBMITTED_COMMANDS.with_borrow_mut(|commands| commands.push(command));
         let (core, mut surface) = self.core_and_surface();
         match core.submit(command, targets, &mut surface) {
             Ok(submitted) => Some(submitted),
@@ -5383,8 +5259,6 @@ impl Session {
         op: frontend_core::ReorderOp,
         surface: frontend_core::ReorderSurface,
     ) {
-        #[cfg(test)]
-        REORDERS_SUBMITTED.set(REORDERS_SUBMITTED.get() + 1);
         self.core.stage_reorder(op, surface);
         let Some(submitted) = self.submit(OperatorCommand::ReorderProfiles, Targets::Application)
         else {
@@ -6204,8 +6078,6 @@ impl Session {
             self.map_catalogue_unavailable = false;
             self.map_catalogue_failed_inputs = None;
         }
-        #[cfg(test)]
-        MAP_CATALOGUE_BUILD_COUNT.with(|count| count.set(count.get() + 1));
         let (catalogue, profile_named) =
             match self.core.walk_catalogue_from_ready(&profile, world, ready) {
                 Ok(result) => result,
@@ -6843,43 +6715,6 @@ impl Session {
     }
 }
 
-/// `(username, password)` pairs for live `null_raster` (`test`/`test2`).
-#[cfg(test)]
-fn null_raster_live_entries() -> Vec<(String, String)> {
-    frontend_core::live::null_raster_entries()
-}
-
-/// `(username, password)` pairs for live stress walls (`s00`…`s{n-1}`).
-#[cfg(test)]
-fn stress_live_entries(n: usize) -> Vec<(String, String)> {
-    frontend_core::live::stress_entries(n)
-}
-
-/// Create a throwaway encrypted vault for a headed live boot in `session`'s
-/// state root, for the server its next launch binds.
-#[cfg(test)]
-fn temp_live_vault_from<S: AsRef<str>>(
-    session: &Session,
-    entries: &[(S, S)],
-    uid_base: i32,
-    vault_pass: &str,
-    auto_login: bool,
-) -> PathBuf {
-    let owned = entries
-        .iter()
-        .map(|(username, password)| (username.as_ref().to_owned(), password.as_ref().to_owned()))
-        .collect::<Vec<_>>();
-    frontend_core::live::panel_live_vault(
-        &session.core,
-        &session.launcher.launch_vault_server(),
-        &owned,
-        uid_base,
-        vault_pass,
-        auto_login,
-    )
-    .expect("live vault")
-}
-
 /// 50-head watches are a release RAM/GPU check. Debug cargo run looks
 /// frozen and spikes RSS; do not FAIL unit tests that call the shared
 /// helper at N=2/3.
@@ -6919,229 +6754,3 @@ mod chooser;
 mod windows;
 pub use frontend_core::{FormLeave, LeavePrompt};
 pub use windows::PanelWindow;
-
-#[cfg(test)]
-#[path = "session_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "silent_exit_tests.rs"]
-mod silent_exit_tests;
-
-#[cfg(all(test, feature = "js"))]
-mod fleet_hold_tests {
-    use super::*;
-    use host_play::external_loader::{
-        default_frozen_source, ExternalWatch, ExternalWatchStatus, Operation, BONES_COUNT,
-        FROZEN_SHA256,
-    };
-
-    #[test]
-    fn fleet_copy_hold_keeps_external_loader_start_pending_without_failure() {
-        let iso =
-            frontend_core::test_support::IsolatedStores::enter("panel-external-loader-copy-hold");
-        let path = iso.dir().join("BoneBurier.ts");
-        std::fs::copy(default_frozen_source(), &path).unwrap();
-        let mut session = Session::with_instance(frontend_core::launch::InstancePermit::skip())
-            .expect("isolated script settings are readable");
-        session.persist_ui = false;
-        session.draw.set_persist(false);
-        session.scripts.use_library_at(
-            frontend_core::test_support::scripts::catalogue_references_at(&iso.dir().join("state")),
-            iso.dir().join("js-cache"),
-        );
-        let mut play = frontend_core::test_support::empty_play(&host_play::PlayOptions {
-            host: "127.0.0.1".into(),
-            transport: client::Transport::Tcp,
-            port: 43594,
-            cache_dir: "/tmp".into(),
-            lowmem: true,
-            mainland: false,
-        });
-        play.attach_arm("alice", host_play::SlotArm::new(1, false));
-        session.core.set_play(Some(play));
-        session.core.fleet_mut().add("alice");
-        session.set_focus_for_test("alice");
-        session.load_script_file(&path);
-        assert_eq!(session.error, None);
-        let card = session
-            .scripts
-            .card(CardSource::File, &path.display().to_string())
-            .unwrap();
-        let watch = ExternalWatch::default();
-        watch.configure("alice", path.clone(), FROZEN_SHA256.into());
-        watch.note_scene(true, 2);
-        watch.note_inventory(Instant::now(), "alice", BONES_COUNT, 0);
-        watch.note_prereq_passed();
-        watch.note_load(
-            1,
-            card.name(),
-            card.path(),
-            &card.identity_key(),
-            card.sha256(),
-            true,
-            false,
-        );
-        assert_eq!(watch.dispatch_operation(), Some(Operation::Start));
-        session.install_external_core_watch(Some(watch.clone()));
-        let hold = session
-            .core
-            .play_for_test()
-            .unwrap()
-            .hold_script_starts("waiting for settings copy confirmation".into());
-        for _ in 0..3 {
-            session.pump_external_loader();
-            assert_eq!(watch.failure(), None);
-            assert_eq!(watch.status(), ExternalWatchStatus::Ready);
-            assert_eq!(watch.dispatch_operation(), Some(Operation::Start));
-            assert_eq!(session.focused_script_state(), ScriptRunState::Idle);
-        }
-        drop(hold);
-        session.pump_external_loader();
-        assert_eq!(session.error, None);
-        assert_eq!(watch.failure(), None);
-        assert_eq!(watch.dispatch_operation(), Some(Operation::ObserveBurials));
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while session.focused_script_state() != ScriptRunState::Running {
-            assert!(
-                Instant::now() < deadline,
-                "external loader Start did not resume"
-            );
-            session.core.poll_host();
-            session.poll_scripts();
-            std::thread::yield_now();
-        }
-        assert_eq!(watch.failure(), None);
-    }
-}
-
-#[cfg(test)]
-mod nav_paint_input_tests {
-    use super::*;
-    use nav_planner::collision::WorldCollision;
-    use nav_planner::router::Leg;
-    use nav_planner::transport::{TransportEdge, TransportGraph};
-
-    fn off_scene_ladder_route() -> Route {
-        let at = WorldTile {
-            x: 3_401,
-            z: 3_400,
-            level: 0,
-        };
-        let to = WorldTile {
-            x: 3_402,
-            z: 3_400,
-            level: 0,
-        };
-        Route {
-            legs: vec![
-                Leg::Walk {
-                    tiles: vec![WorldTile {
-                        x: 3_400,
-                        z: 3_400,
-                        level: 0,
-                    }],
-                },
-                Leg::Transport {
-                    edge: Box::new(TransportEdge {
-                        kind: TransportKind::Ladder,
-                        at,
-                        to,
-                        takeoff: None,
-                        player_delta: None,
-                        loc_id: 1,
-                        option: 1,
-                        ticks: 1,
-                        dir: None,
-                        open_loc_id: None,
-                        skill_req: vec![],
-                        item_req: vec![],
-                        consumed_req: vec![],
-                        item_returns: vec![],
-                        quest_req: vec![],
-                        varp_req: vec![],
-                        worn_req: vec![],
-                        worn_all_req: vec![],
-                        forbidden_held: vec![],
-                        forbidden_worn: vec![],
-                        members_req: false,
-                        wildy_cap: None,
-                        quest_gates: None,
-                    }),
-                },
-            ],
-            dest: to,
-            ticks: 1.0,
-        }
-    }
-
-    fn empty_world() -> NavWorld {
-        NavWorld::from_parts(
-            WorldCollision {
-                origin: WorldTile {
-                    x: 3_200,
-                    z: 3_200,
-                    level: 0,
-                },
-                width: 1,
-                height: 1,
-                walk: vec![0],
-                blocked: vec![0],
-                flags: None,
-            },
-            TransportGraph::default(),
-            Vec::new(),
-        )
-    }
-
-    #[test]
-    fn off_scene_route_hulls_labels_and_trail_allocate_no_paint_storage() {
-        let world = empty_world();
-        let route = off_scene_ladder_route();
-        let settings = NavSettings {
-            show_nav_path: true,
-            hop_labels: true,
-            client_trail: true,
-            ..NavSettings::default()
-        };
-        let (paint, charge) = try_build_nav_debug_paint(
-            &world,
-            Some(WalkRoutePath::Legacy(&route)),
-            None,
-            &[(200, 200)],
-            false,
-            Some(WorldTile {
-                x: 3_400,
-                z: 3_400,
-                level: 0,
-            }),
-            &settings,
-            3_200,
-            3_200,
-        )
-        .unwrap();
-
-        assert!(paint.path.is_empty());
-        assert!(paint.hulls.is_empty());
-        assert!(paint.labels.is_empty());
-        assert!(paint.trail.is_empty());
-        assert_eq!(paint.click, None);
-        assert_eq!(paint.retained_bytes(), 0);
-        assert!(charge.is_none());
-    }
-
-    #[test]
-    fn streaming_path_selection_matches_selector_without_index_storage() {
-        let forced = [48usize, 73, 511, 999];
-        let path_len = 1_000;
-        let expected = select_draw_indices(0, path_len, &forced);
-        for index in 0..path_len {
-            let selected = selected_path_index(index, path_len, forced.contains(&index));
-            assert_eq!(
-                selected,
-                expected.binary_search(&index).is_ok(),
-                "index {index}"
-            );
-        }
-    }
-}

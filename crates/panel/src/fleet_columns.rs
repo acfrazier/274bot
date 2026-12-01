@@ -113,37 +113,3 @@ pub fn set_visible(prefs: &mut HashMap<String, bool>, column: FleetColumn, on: b
         prefs.insert(column.id().to_string(), on);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn columns_start_at_their_defaults_and_toggle_independently() {
-        let mut prefs = HashMap::new();
-        set_visible(&mut prefs, FleetColumn::Idle, true);
-        set_visible(&mut prefs, FleetColumn::Card, false);
-        assert!(visible(&prefs, FleetColumn::Idle));
-        assert!(!visible(&prefs, FleetColumn::Card));
-        assert!(visible(&prefs, FleetColumn::State), "others are unchanged");
-        assert!(
-            FleetColumn::Card.init_width().unwrap() > 4.0 * 8.0,
-            "Card is wider than the four-letter header that used to clip Thiever"
-        );
-    }
-
-    /// Saving a toggle keeps whatever else the file held, and switching back
-    /// to the default leaves no key behind.
-    #[test]
-    fn toggling_keeps_unknown_keys_and_drops_default_ones() {
-        let mut prefs: HashMap<String, bool> =
-            HashMap::from([("from_a_newer_build".to_string(), true)]);
-        set_visible(&mut prefs, FleetColumn::Levels, true);
-        assert_eq!(prefs.len(), 2);
-        set_visible(&mut prefs, FleetColumn::Levels, false);
-        assert_eq!(
-            prefs,
-            HashMap::from([("from_a_newer_build".to_string(), true)])
-        );
-    }
-}

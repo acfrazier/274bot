@@ -721,7 +721,3 @@ pub fn fail(reason: &str) {
         eprintln!("[panel] qualify: {error}");
     }
 }
-
-#[cfg(test)]
-#[path = "qualify_tests.rs"]
-mod tests;

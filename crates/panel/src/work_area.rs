@@ -111,13 +111,7 @@ pub fn cocoa_visible_frame_to_physical(
 
 /// Convert a Win32 `RECT` (`rcWork`) into winit physical pixels. Win32
 /// screen coordinates are already top-left physical.
-#[cfg_attr(
-    not(any(test, windows)),
-    expect(
-        dead_code,
-        reason = "Windows-only coordinate conversion; tests exercise it elsewhere"
-    )
-)]
+#[cfg(windows)]
 pub fn win32_work_rect_to_physical(left: i32, top: i32, right: i32, bottom: i32) -> WorkArea {
     WorkArea {
         origin: (f64::from(left), f64::from(top)),

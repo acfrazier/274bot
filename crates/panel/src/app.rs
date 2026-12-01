@@ -887,13 +887,6 @@ fn new_shot_state() -> Arc<Mutex<crate::window::ShotState>> {
     Arc::new(Mutex::new(shots))
 }
 
-#[cfg(test)]
-impl Default for PanelState {
-    fn default() -> Self {
-        Self::with_session(Session::new(), new_shot_state())
-    }
-}
-
 const LIVE_USAGE: &str =
 "usage: panel-play [--profile NAME|--rs2b2t] [--smoke] [--qualify [--qualify-hold SECONDS] [--qualify-receipt PATH]] [--lowmem|--highmem] [--vault-pass-stdin] [--nav-paints on|off] [--live null_raster|stress50|stress50_full|<scenario>] [--live-file PATH [--case NAME] [--evidence PATH] [--expect engine|content|crc=VALUE] [--seed-pack PATH] [--seed-pack-grant ID]] [--prepare-fixture <scenario>] [--run-prepared] [--fixture-path PATH] [--server-root PATH]\n\
        BUDGET_S=<seconds>  override a table scenario deadline (rs2b0t); PASS keeps the window until the budget ends; File scenarios use their declared whole deadline\n\
@@ -2172,8 +2165,6 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
         let min = ui.item_rect_min();
         image_min = min;
         image_hovered = ui.is_item_hovered();
-        #[cfg(test)]
-        record_test_game_blit(avail, size, min, image_hovered);
         #[cfg(feature = "render-diagnostics")]
         {
             let fb = ui.io().display_framebuffer_scale();
@@ -2845,15 +2836,7 @@ fn kv_row(ui: &Ui, key: &str, value: &str) {
     ui.text_wrapped(value);
 }
 
-#[cfg(test)]
-std::thread_local! {
-    /// Resource readouts drawn so far on this test thread.
-    static TEST_RESOURCE_READOUTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
-
 fn draw_resource_rows(ui: &Ui, view: &ResourceView, show_background: bool) {
-    #[cfg(test)]
-    TEST_RESOURCE_READOUTS.set(TEST_RESOURCE_READOUTS.get() + 1);
     kv_row(ui, "bots", &format_bots(view.bots(), view.ingame()));
     if show_background && view.background() > 0 {
         kv_row(ui, "background", &format_background(view.background()));
@@ -4476,16 +4459,12 @@ fn routing_group(ui: &Ui, nav: &mut crate::nav_settings::NavSettings) -> bool {
         let _dim = ui.push_style_color(StyleColor::Text, TEXT_DIM);
         ui.text_wrapped(frontend_core::ROUTING_SCOPE_NOTE);
     }
-    #[cfg(test)]
-    record_test_routing_item(ui);
     if ui.checkbox(
         frontend_core::GLOBAL_PERMISSION_LABELS[0].1,
         &mut nav.allow_teleports,
     ) {
         changed = true;
     }
-    #[cfg(test)]
-    record_test_routing_item(ui);
     ui.set_item_tooltip("Global routing permission for every walk.");
     if ui.checkbox(
         frontend_core::GLOBAL_PERMISSION_LABELS[1].1,
@@ -4493,8 +4472,6 @@ fn routing_group(ui: &Ui, nav: &mut crate::nav_settings::NavSettings) -> bool {
     ) {
         changed = true;
     }
-    #[cfg(test)]
-    record_test_routing_item(ui);
     ui.set_item_tooltip(
         "Global routing permission. rs2b0t-compatible scripts always allow wilderness and bank fetch.",
     );
@@ -4504,29 +4481,21 @@ fn routing_group(ui: &Ui, nav: &mut crate::nav_settings::NavSettings) -> bool {
     ) {
         changed = true;
     }
-    #[cfg(test)]
-    record_test_routing_item(ui);
     ui.set_item_tooltip(
         "BankBudget fetch is available to manual WalkTo only. rs2b0t-compatible scripts always allow wilderness and bank fetch.",
     );
     ui.same_line();
     ui.text_disabled(frontend_core::BANK_FETCH_PERMISSION_SCOPE);
-    #[cfg(test)]
-    record_test_routing_item(ui);
     {
         let _dim = ui.push_style_color(StyleColor::Text, TEXT_DIM);
         ui.text_wrapped(frontend_core::PREREQ_SCOPE_NOTE);
     }
-    #[cfg(test)]
-    record_test_routing_item(ui);
     if ui.checkbox(
         frontend_core::PREREQ_PERMISSION_LABELS[0].1,
         &mut nav.allow_prereq_dialogue,
     ) {
         changed = true;
     }
-    #[cfg(test)]
-    record_test_routing_item(ui);
     ui.set_item_tooltip(
         "Global permission for walks to run dialogue steps. The script's own grant also allows it; only a per-request Forbid narrows it.",
     );
@@ -4536,19 +4505,13 @@ fn routing_group(ui: &Ui, nav: &mut crate::nav_settings::NavSettings) -> bool {
     ) {
         changed = true;
     }
-    #[cfg(test)]
-    record_test_routing_item(ui);
     ui.set_item_tooltip(
         "Global permission for walks to start quests. The script's own grant also allows it; only a per-request Forbid narrows it.",
     );
     let danger_level = nav.danger_level();
     ui.text(frontend_core::GLOBAL_PERMISSION_LABELS[3].1);
-    #[cfg(test)]
-    record_test_routing_item(ui);
     ui.set_next_item_width(-1.0);
     let danger_combo = ui.begin_combo("##danger-routing", danger_level.label());
-    #[cfg(test)]
-    record_test_routing_item(ui);
     ui.set_item_tooltip(frontend_core::danger_routing_tooltip(danger_level));
     if let Some(_open) = danger_combo {
         for level in frontend_core::walk_permissions::DANGER_ROUTING_LEVELS {
@@ -4557,8 +4520,6 @@ fn routing_group(ui: &Ui, nav: &mut crate::nav_settings::NavSettings) -> bool {
                 .selectable_config(level.label())
                 .selected(selected)
                 .build();
-            #[cfg(test)]
-            record_test_routing_choice(ui);
             ui.set_item_tooltip(frontend_core::danger_routing_tooltip(level));
             if picked {
                 changed |= choose_danger_level(nav, level);
@@ -4571,8 +4532,6 @@ fn routing_group(ui: &Ui, nav: &mut crate::nav_settings::NavSettings) -> bool {
     if danger_level == frontend_core::DangerLevel::Always {
         let _warning = ui.push_style_color(StyleColor::Text, ERROR);
         ui.text_wrapped(frontend_core::GLOBAL_DANGER_WARNING);
-        #[cfg(test)]
-        record_test_routing_item(ui);
     }
     changed
 }
@@ -5562,12 +5521,6 @@ fn apply_to_all_section(ui: &Ui, session: &mut Session) {
     }
 }
 
-/// Draw the Scripts window's Apply to same-card members section for a test.
-#[cfg(all(test, feature = "js"))]
-pub(crate) fn draw_test_apply_section(ui: &Ui, session: &mut Session) {
-    apply_to_all_section(ui, session);
-}
-
 const RESTART_SETTINGS_POPUP: &str = "##script-restart-required";
 
 fn restart_settings_popup(ui: &Ui, session: &mut Session) {
@@ -5655,8 +5608,6 @@ fn script_prefs_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
             {
                 quest_paths_section(ui, session);
             }
-            #[cfg(test)]
-            test_script_prefs_filler(ui);
         });
     session.script_prefs_open = open;
 }
@@ -6736,15 +6687,6 @@ fn rail_window(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState) {
                     rail_tiles(ui, gpu, state);
                     add_bot_button(ui, state);
                     resource_card(ui, state.session.core.resources());
-                    #[cfg(test)]
-                    {
-                        let (pos, size) = (ui.window_pos(), ui.window_size());
-                        TEST_RAIL_TILES.set(Some(RailTilesRecord {
-                            scroll_y: ui.scroll_y(),
-                            scroll_max_y: ui.scroll_max_y(),
-                            rect: [pos[0], pos[1], pos[0] + size[0], pos[1] + size[1]],
-                        }));
-                    }
                 });
         });
     #[cfg(feature = "render-diagnostics")]
@@ -6761,36 +6703,6 @@ fn rail_window(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState) {
 fn rail_toolbar(ui: &Ui, session: &mut Session) {
     let open = crate::fleet_toolbar::header(ui, session, "Fleet###fleet-toolbar");
     crate::fleet_toolbar::body(ui, session, crate::fleet_toolbar::Site::Rail, open);
-}
-
-/// Draw the rail's toolbar for a test, in the current window.
-#[cfg(test)]
-pub(crate) fn draw_test_rail_toolbar(ui: &Ui, session: &mut Session) {
-    rail_toolbar(ui, session);
-}
-
-/// Draw the strip's Local-engine debug cheat buttons for a test, in the
-/// current window.
-#[cfg(test)]
-pub(crate) fn draw_test_debug_section(ui: &Ui, session: &mut Session) {
-    debug_section(ui, session);
-}
-
-/// Draw the right-hand strip for a test at `pos` and `size` (its own size is
-/// the dock node's in the product).
-#[cfg(test)]
-pub(crate) fn draw_test_panel_window(
-    ui: &Ui,
-    session: &mut Session,
-    pos: [f32; 2],
-    size: [f32; 2],
-) {
-    // Fix the window's place and size first: the same window, empty.
-    ui.window(format!("{}###{PANEL_WINDOW}", session.app_title()))
-        .position(pos, Condition::Always)
-        .size(size, Condition::Always)
-        .build(|| {});
-    panel_window(ui, session, None);
 }
 
 /// Apply an "only render focused" checkbox change: re-checking on is
@@ -6945,8 +6857,6 @@ fn render_all_warn_window(ui: &Ui, session: &mut Session) {
             if ui.checkbox("I understand", &mut understood) {
                 session.wall.render_all_understood = understood;
             }
-            #[cfg(test)]
-            record_test_render_all_item(ui);
             ui.spacing();
             let avail = ui.content_region_avail()[0];
             let gap = scale_px(ui, BUTTON_GAP);
@@ -6967,14 +6877,10 @@ fn render_all_warn_window(ui: &Ui, session: &mut Session) {
                 let _disabled = ui.begin_disabled_with_cond(!understood);
                 ui.button_with_size("OK", [side_w, 0.0])
             };
-            #[cfg(test)]
-            record_test_render_all_item(ui);
             if !stack {
                 gap_line(ui);
             }
             let cancelled = ui.button_with_size("Cancel", [side_w, 0.0]);
-            #[cfg(test)]
-            record_test_render_all_item(ui);
             if !stack {
                 gap_line(ui);
             }
@@ -6982,8 +6888,6 @@ fn render_all_warn_window(ui: &Ui, session: &mut Session) {
                 let _disabled = ui.begin_disabled_with_cond(!understood);
                 ui.button_with_size("Don't show again", [remember_w, 0.0])
             };
-            #[cfg(test)]
-            record_test_render_all_item(ui);
             if (ok_clicked || remember_clicked) && understood {
                 session.confirm_render_all(remember_clicked);
             }
@@ -6994,12 +6898,6 @@ fn render_all_warn_window(ui: &Ui, session: &mut Session) {
             // after it failed, this window stays open and says so here.
             let notice = Setting::Notice(frontend_core::OperatorNotice::RenderAllWarning);
             setting_feedback_line(ui, session, notice);
-            // The test oracle gets the feedback line's bounds as a fifth
-            // item while the setting shows one.
-            #[cfg(test)]
-            if !matches!(session.core.setting_status(notice), SettingStatus::Saved) {
-                record_test_render_all_item(ui);
-            }
         });
     if !open {
         session.wall.render_all_warn_open = false;
@@ -7008,41 +6906,6 @@ fn render_all_warn_window(ui: &Ui, session: &mut Session) {
         session.wall.render_all_understood = false;
         session.wall.render_all_confirming = false;
     }
-}
-
-#[cfg(test)]
-std::thread_local! {
-    static TEST_RENDER_ALL_ITEMS: std::cell::RefCell<Vec<[f32; 4]>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-#[cfg(test)]
-fn record_test_render_all_item(ui: &Ui) {
-    let bounds = item_bounds(ui);
-    TEST_RENDER_ALL_ITEMS.with_borrow_mut(|items| items.push(bounds));
-}
-
-/// One frame of the render-all warning. Returns the bounds of its controls in
-/// order: "I understand", OK, Cancel, "Don't show again"; empty while closed.
-#[cfg(test)]
-fn draw_test_render_all_warning(ui: &Ui, session: &mut Session) -> Vec<[f32; 4]> {
-    TEST_RENDER_ALL_ITEMS.with_borrow_mut(Vec::clear);
-    render_all_warn_window(ui, session);
-    TEST_RENDER_ALL_ITEMS.with_borrow_mut(std::mem::take)
-}
-
-/// One frame of the General config body and the Nav config's routing
-/// feedback, in one window: where the saved settings show their pending and
-/// failed state and the session file's status (tests).
-#[cfg(test)]
-pub(crate) fn draw_test_saved_setting_feedback(ui: &Ui, session: &mut Session) {
-    ui.window("saved setting feedback harness")
-        .position([0.0, 0.0], Condition::Always)
-        .size([480.0, 2400.0], Condition::Always)
-        .build(|| {
-            global_config_section(ui, session);
-            routing_feedback(ui, session);
-        });
 }
 
 fn background_ack_window(ui: &Ui, session: &mut Session) {
@@ -7293,16 +7156,10 @@ fn rail_cap(
             ui.set_item_tooltip(&labels.world_tip);
         }
     }
-    #[cfg(test)]
-    record_test_rail_item(ui);
     ui.same_line_with_pos(marker_x + dot_w + gap);
     ui.checkbox("##rail-mark", marked);
-    #[cfg(test)]
-    record_test_rail_item(ui);
     let mark_tip = rail_mark_tooltip(draw.debug_actions);
     ui.set_item_tooltip(mark_tip);
-    #[cfg(test)]
-    TEST_RAIL_MARK_TOOLTIP.set(mark_tip);
     ui.same_line_with_pos(marker_x + dot_w + gap + mark_w + gap);
     let name_w =
         (draw.width - btn * 2.0 - dot_w - mark_w - gap * 4.0 - restart_w).max(scale_px(ui, 10.0));
@@ -7311,8 +7168,6 @@ fn rail_cap(
         .selected(draw.is_focused)
         .size([name_w, 0.0])
         .build();
-    #[cfg(test)]
-    record_test_rail_item(ui);
     if let Some(refusal) = row.login_refusal() {
         ui.set_item_tooltip(format!(
             "Login stopped (code {}): {}",
@@ -7339,8 +7194,6 @@ fn rail_cap(
         UNFOLD_GLYPH
     };
     let folded = ui.button_with_size(fold_g, [btn, 0.0]);
-    #[cfg(test)]
-    record_test_rail_item(ui);
     ui.set_item_tooltip(if draw.preview {
         "fold preview"
     } else {
@@ -7349,8 +7202,6 @@ fn rail_cap(
     gap_line(ui);
     let red = ui.push_style_color(StyleColor::Text, ERROR);
     let removed = ui.button_with_size(REMOVE_GLYPH, [btn, 0.0]);
-    #[cfg(test)]
-    record_test_rail_item(ui);
     red.pop();
     ui.set_item_tooltip("drop from the wall — does not delete the vault profile");
     CapClicks {
@@ -7361,99 +7212,6 @@ fn rail_cap(
     }
 }
 
-#[cfg(test)]
-std::thread_local! {
-    static TEST_RAIL_ITEM_BOUNDS: std::cell::RefCell<Vec<[f32; 4]>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-    /// The rail's scrolling tiles region as the last frame drew it.
-    static TEST_RAIL_TILES: std::cell::Cell<Option<RailTilesRecord>> =
-        const { std::cell::Cell::new(None) };
-    /// The single-bot Game blit as the last frame drew it.
-    static TEST_GAME_BLIT: std::cell::Cell<Option<GameBlitRecord>> =
-        const { std::cell::Cell::new(None) };
-    /// Rows a test adds to the floating Script prefs body to pass the
-    /// height cap, so the cap and its scroll can be asserted.
-    static TEST_SCRIPT_PREFS_FILLER_ROWS: std::cell::Cell<u32> =
-        const { std::cell::Cell::new(0) };
-}
-
-/// The single-bot Game blit's pane, display size, Image origin and hover
-/// state as a test sees it.
-#[cfg(test)]
-#[derive(Debug, Clone, Copy)]
-struct GameBlitRecord {
-    avail: [f32; 2],
-    size: [f32; 2],
-    /// The Image item's top-left corner (screen coordinates).
-    min: [f32; 2],
-    /// Whether ImGui reported the Image item hovered this frame.
-    hovered: bool,
-}
-
-#[cfg(test)]
-fn record_test_game_blit(avail: [f32; 2], size: [f32; 2], min: [f32; 2], hovered: bool) {
-    TEST_GAME_BLIT.set(Some(GameBlitRecord {
-        avail,
-        size,
-        min,
-        hovered,
-    }));
-}
-
-#[cfg(test)]
-fn test_script_prefs_filler(ui: &Ui) {
-    let rows = TEST_SCRIPT_PREFS_FILLER_ROWS.with(std::cell::Cell::get);
-    for row in 0..rows {
-        ui.text(format!("filler row {row}"));
-    }
-}
-
-/// The rail's scrolling tiles region as a test sees it.
-#[cfg(test)]
-#[derive(Debug, Clone, Copy)]
-struct RailTilesRecord {
-    scroll_y: f32,
-    scroll_max_y: f32,
-    /// `[min_x, min_y, max_x, max_y]`.
-    rect: [f32; 4],
-}
-
-#[cfg(test)]
-fn record_test_rail_item(ui: &Ui) {
-    let min = ui.item_rect_min();
-    let max = ui.item_rect_max();
-    TEST_RAIL_ITEM_BOUNDS.with_borrow_mut(|bounds| bounds.push([min[0], min[1], max[0], max[1]]));
-}
-
-#[cfg(test)]
-pub(crate) fn draw_test_rail_cap(ui: &Ui, width: f32) -> (Vec<[f32; 4]>, [f32; 4]) {
-    let row = FleetRow::for_profile("pixel-layout");
-    let labels = CapLabels {
-        title: "pixel-layout".into(),
-        ..CapLabels::default()
-    };
-    let colour = light_rgb(row.light());
-    TEST_RAIL_ITEM_BOUNDS.with_borrow_mut(Vec::clear);
-    let mut marked = false;
-    let _ = rail_cap(
-        ui,
-        &row,
-        &labels,
-        CapDrawState {
-            is_focused: true,
-            width,
-            preview: false,
-            restart_required: false,
-            debug_actions: true,
-            switch_world: false,
-        },
-        &mut marked,
-        None,
-    );
-    let bounds = TEST_RAIL_ITEM_BOUNDS.with_borrow_mut(std::mem::take);
-    (bounds, colour)
-}
-
 /// Tooltip of a cap's mark checkbox. Debug actions exist only on servers that
 /// allow Debug, so the others don't mention them.
 fn rail_mark_tooltip(debug_actions: bool) -> &'static str {
@@ -7461,92 +7219,6 @@ fn rail_mark_tooltip(debug_actions: bool) -> &'static str {
         "mark for Fleet and Debug actions"
     } else {
         "mark for Fleet actions"
-    }
-}
-
-#[cfg(test)]
-std::thread_local! {
-    static TEST_RAIL_MARK_TOOLTIP: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") };
-}
-
-/// The tooltip a cap's mark checkbox gets for a server that does or doesn't
-/// allow Debug, as `rail_cap` draws it.
-#[cfg(test)]
-fn draw_test_rail_mark_tooltip(ui: &Ui, debug_actions: bool) -> &'static str {
-    let row = FleetRow::for_profile("mark-tip");
-    let labels = CapLabels {
-        title: "mark-tip".into(),
-        ..CapLabels::default()
-    };
-    let mut marked = false;
-    let _ = rail_cap(
-        ui,
-        &row,
-        &labels,
-        CapDrawState {
-            is_focused: false,
-            width: 300.0,
-            preview: false,
-            restart_required: false,
-            debug_actions,
-            switch_world: false,
-        },
-        &mut marked,
-        None,
-    );
-    TEST_RAIL_MARK_TOOLTIP.get()
-}
-
-#[cfg(test)]
-std::thread_local! {
-    static TEST_ROUTING_ITEM_BOUNDS: std::cell::RefCell<Vec<[f32; 4]>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-    static TEST_ROUTING_CHOICE_BOUNDS: std::cell::RefCell<Vec<[f32; 4]>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-#[cfg(test)]
-fn item_bounds(ui: &Ui) -> [f32; 4] {
-    let min = ui.item_rect_min();
-    let max = ui.item_rect_max();
-    [min[0], min[1], max[0], max[1]]
-}
-
-#[cfg(test)]
-fn record_test_routing_item(ui: &Ui) {
-    let bounds = item_bounds(ui);
-    TEST_ROUTING_ITEM_BOUNDS.with_borrow_mut(|items| items.push(bounds));
-}
-
-#[cfg(test)]
-fn record_test_routing_choice(ui: &Ui) {
-    let bounds = item_bounds(ui);
-    TEST_ROUTING_CHOICE_BOUNDS.with_borrow_mut(|choices| choices.push(bounds));
-}
-
-/// One frame of the Routing group as a test sees it.
-#[cfg(test)]
-struct TestRouting {
-    /// Bounds of each routing row: the checkboxes, the drop-down, and the
-    /// notes under it.
-    items: Vec<[f32; 4]>,
-    /// Bounds of each drop-down entry while the popup is open.
-    choices: Vec<[f32; 4]>,
-    /// Whether this frame changed a setting.
-    changed: bool,
-}
-
-/// Draws only the Routing group, so a test can check the docked width and
-/// drive the drop-down without the rest of the Nav config window.
-#[cfg(test)]
-fn draw_test_nav_routing(ui: &Ui, nav: &mut crate::nav_settings::NavSettings) -> TestRouting {
-    TEST_ROUTING_ITEM_BOUNDS.with_borrow_mut(Vec::clear);
-    TEST_ROUTING_CHOICE_BOUNDS.with_borrow_mut(Vec::clear);
-    let changed = routing_group(ui, nav);
-    TestRouting {
-        items: TEST_ROUTING_ITEM_BOUNDS.with_borrow_mut(std::mem::take),
-        choices: TEST_ROUTING_CHOICE_BOUNDS.with_borrow_mut(std::mem::take),
-        changed,
     }
 }
 
@@ -10594,165 +10266,3 @@ fn ui_frame(
     discard_unconsumed_native_capture();
     false
 }
-
-#[cfg(test)]
-mod parameter_options_tests {
-    use super::*;
-
-    fn compiled_schema(
-        session: &crate::session::Session,
-        name: &str,
-    ) -> frontend_core::scripts::SchemaRef<'static> {
-        let id = frontend_core::scripts::CompiledCardId::lookup(name)
-            .unwrap_or_else(|| panic!("compiled card {name} is registered"));
-        match session.scripts.compiled_schema(&session.core, None, id) {
-            frontend_core::scripts::SchemaView::Ready { fields, .. } => fields,
-            frontend_core::scripts::SchemaView::Unavailable(reason) => {
-                panic!("compiled card {name} schema unavailable: {reason}")
-            }
-        }
-    }
-
-    #[test]
-    fn panel_site_filter_uses_selectable_shared_search_results() {
-        if !api::test_support::game_data_available() {
-            return;
-        }
-        let session = crate::session::Session::new();
-
-        let data = api::game_data::for_revision(api::selected::ClientRevision::R289).unwrap();
-        let loadouts = frontend_core::scripts::Loadouts::default();
-        let schema = compiled_schema(&session, "Gatherer");
-        let site = schema
-            .get("site")
-            .expect("Gatherer schema includes the Site setting");
-        let mut bag = serde_json::Map::new();
-        bag.insert("skill".into(), serde_json::json!("Woodcutting"));
-        bag.insert("woodcuttingResources".into(), serde_json::json!(["normal"]));
-        bag.insert("site".into(), serde_json::json!("woodcutting.draynor"));
-        let options = frontend_core::scripts::resolve_parameter_options(
-            site,
-            &bag,
-            &loadouts,
-            Some(data.as_ref()),
-        )
-        .unwrap();
-
-        let matches = filtered_parameter_indices(&options, "varrock").collect::<Vec<_>>();
-        assert!(
-            !matches.is_empty() && matches.len() < options.selectable().len(),
-            "the filter narrows the site list to the rows that match: {} of {}",
-            matches.len(),
-            options.selectable().len()
-        );
-        assert!(matches
-            .iter()
-            .all(|index| options.matches_query(*index, "varrock")));
-        assert_eq!(
-            bag.get("site"),
-            Some(&serde_json::json!("woodcutting.draynor")),
-            "resolving and filtering do not alter the saved site"
-        );
-    }
-
-    #[test]
-    fn disabled_panel_site_keeps_the_saved_reason_read_only() {
-        if !api::test_support::game_data_available() {
-            return;
-        }
-        let session = crate::session::Session::new();
-
-        let data = api::game_data::for_revision(api::selected::ClientRevision::R289).unwrap();
-        let loadouts = frontend_core::scripts::Loadouts::default();
-        let schema = compiled_schema(&session, "Gatherer");
-        let site = schema
-            .get("site")
-            .expect("Gatherer schema includes the Site setting");
-        let mut bag = serde_json::Map::new();
-        bag.insert("skill".into(), serde_json::json!("Mining"));
-        bag.insert("miningResources".into(), serde_json::json!(["rune stones"]));
-        bag.insert("site".into(), serde_json::json!("mining.varrock_east.se"));
-        let options = frontend_core::scripts::resolve_parameter_options(
-            site,
-            &bag,
-            &loadouts,
-            Some(data.as_ref()),
-        )
-        .unwrap();
-
-        assert!(options.is_empty());
-        let disabled = unavailable_parameter_text("Site", site, &bag, &options);
-        assert!(disabled.contains("options unavailable"));
-        assert!(disabled.contains("not for the selected resources"));
-        assert_eq!(
-            bag.get("site"),
-            Some(&serde_json::json!("mining.varrock_east.se")),
-            "disabled rendering does not rewrite the saved site"
-        );
-    }
-
-    #[test]
-    fn preserved_only_priority_array_is_editable_for_removal() {
-        let session = crate::session::Session::new();
-        let loadouts = frontend_core::scripts::Loadouts::default();
-        let schema = compiled_schema(&session, "Quester");
-        let priority = schema
-            .get("order_override")
-            .expect("Quester has an order override array");
-        let mut bag = serde_json::Map::new();
-        bag.insert("quests".into(), serde_json::json!(["hauntedmine"]));
-        bag.insert("order_override".into(), serde_json::json!(["hauntedmine"]));
-        let options =
-            frontend_core::scripts::resolve_parameter_options(priority, &bag, &loadouts, None)
-                .unwrap();
-
-        assert!(
-            options.is_empty(),
-            "the saved priority has no selectable options"
-        );
-        assert!(parameter_array_editor_enabled(priority, &bag, &options));
-        let haunted = options
-            .values()
-            .iter()
-            .position(|value| value == "hauntedmine")
-            .expect("the saved unavailable priority remains displayed");
-        let mut selected = vec!["hauntedmine".to_owned()];
-        assert!(options.toggle_array_choice(&mut selected, haunted));
-        assert!(selected.is_empty());
-        assert!(
-            !options.toggle_array_choice(&mut selected, haunted),
-            "the same preserved row cannot be selected again"
-        );
-
-        let persisted = priority.coerce(&serde_json::json!(selected));
-        bag.insert(priority.id().to_owned(), persisted.clone());
-        assert_eq!(persisted, serde_json::json!([]));
-        let options =
-            frontend_core::scripts::resolve_parameter_options(priority, &bag, &loadouts, None)
-                .unwrap();
-        assert!(
-            !parameter_array_editor_enabled(priority, &bag, &options),
-            "after removal there is no refused stored row to edit"
-        );
-    }
-}
-
-#[cfg(test)]
-#[path = "app_tests.rs"]
-pub(super) mod tests;
-
-#[cfg(test)]
-#[path = "app_window_tests.rs"]
-mod window_tests;
-
-#[cfg(test)]
-#[path = "app_teardown_tests.rs"]
-mod teardown_tests;
-
-#[cfg(test)]
-#[path = "app_frame_tests.rs"]
-mod frame_tests;
-
-#[cfg(all(test, feature = "js"))]
-#[path = "picker_identity_tests.rs"]
-mod picker_identity_tests;

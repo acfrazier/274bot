@@ -44,8 +44,6 @@ use client::render::backend::{
 #[path = "work_area.rs"]
 mod work_area;
 pub(crate) use work_area::fit_window_to_work_area;
-#[cfg(test)]
-pub(crate) use work_area::{fit_window_in, FitTarget, WorkArea};
 
 #[path = "ime.rs"]
 mod ime;
@@ -1901,10 +1899,7 @@ impl<'a> Gpu<'a> {
         texture: &wgpu::Texture,
         view: &wgpu::TextureView,
     ) -> TextureId {
-        let tex_id = self.renderer.register_external_texture(texture, view);
-        #[cfg(test)]
-        TEXTURE_LEDGER.with_borrow_mut(|ledger| ledger.registered.push(tex_id.id()));
-        tex_id
+        self.renderer.register_external_texture(texture, view)
     }
 
     /// Update the view for an existing registered texture
@@ -1914,30 +1909,8 @@ impl<'a> Gpu<'a> {
 
     /// Unregister a previously registered texture
     pub fn unregister_texture(&mut self, tex_id: TextureId) {
-        #[cfg(test)]
-        TEXTURE_LEDGER.with_borrow_mut(|ledger| ledger.unregistered.push(tex_id.id()));
         self.renderer.unregister_texture(tex_id)
     }
-}
-
-/// Texture ids that [`Gpu`] registered and unregistered on this thread.
-#[cfg(test)]
-#[derive(Debug, Clone, Default)]
-pub(crate) struct TextureLedger {
-    pub(crate) registered: Vec<u64>,
-    pub(crate) unregistered: Vec<u64>,
-}
-
-#[cfg(test)]
-thread_local! {
-    static TEXTURE_LEDGER: std::cell::RefCell<TextureLedger> =
-        std::cell::RefCell::new(TextureLedger::default());
-}
-
-/// A copy of this thread's [`TextureLedger`].
-#[cfg(test)]
-pub(crate) fn texture_ledger() -> TextureLedger {
-    TEXTURE_LEDGER.with_borrow(TextureLedger::clone)
 }
 
 struct ImguiState {
@@ -1949,12 +1922,9 @@ struct ImguiState {
 
 struct AppWindow {
     // Kept alive to ensure the surface outlives its instance on all backends.
-    #[cfg_attr(
-        any(not(test), feature = "render-diagnostics"),
-        expect(
-            dead_code,
-            reason = "kept alive so the surface outlives its instance on all backends"
-        )
+    #[expect(
+        dead_code,
+        reason = "kept alive so the surface outlives its instance on all backends"
     )]
     instance: wgpu::Instance,
     device: wgpu::Device,
@@ -2265,6 +2235,13 @@ fn create_panel_window<W, E>(
     }
     Ok(window)
 }
+pub(crate) fn create_panel_imgui_context() -> imgui::Context {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the panel applies its ini policy after context creation"
+    )]
+    imgui::Context::create()
+}
 
 impl AppWindow {
     fn apply_dpi_scale(&mut self, dpi: f32) {
@@ -2419,11 +2396,7 @@ impl AppWindow {
 
         // ImGui setup: ini before fonts; `restore_previous_geometry: false`
         // disables the ini file entirely.
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the product sets its own ini policy just below"
-        )]
-        let mut context = imgui::Context::create();
+        let mut context = create_panel_imgui_context();
         // dear-imgui-sys disables OS clipboard funcs; DefaultImpl is a local
         // buffer only. Install arboard so password-manager paste reaches
         // InputText (##cred-pass still allows paste). Cmd/Ctrl-V mapping stays
@@ -3473,7 +3446,3 @@ fn apply_theme(ctx: &mut imgui::Context, theme: Theme) {
     };
     t.apply_to_context(ctx);
 }
-
-#[cfg(test)]
-#[path = "window_tests.rs"]
-mod tests;
