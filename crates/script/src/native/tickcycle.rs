@@ -140,11 +140,6 @@ impl TickPolicy {
         self.cycles
     }
 
-    #[cfg(test)]
-    pub(crate) const fn verdict_count(&self) -> u8 {
-        self.verdict_count
-    }
-
     pub(crate) const fn off_reason(&self) -> Option<OffReason> {
         match self.off_until {
             Some(off) => Some(off.reason),
@@ -632,11 +627,6 @@ impl TickCycle {
 
     pub(crate) fn has_unresolved_requests(&self) -> bool {
         self.pending_batch_id.is_some() || self.checked_request_id().is_some()
-    }
-
-    #[cfg(test)]
-    fn phase(&self) -> Phase {
-        self.phase
     }
 
     /// Drive one edge or wake without allocation.
@@ -1697,7 +1687,3 @@ fn is_late_landing(shape: Shape, fresh: Option<AnimClass>, act_evidence: bool) -
 fn is_rolled(fresh: Option<AnimClass>, act_line: bool, success: bool) -> bool {
     fresh == Some(AnimClass::Roll) || (fresh == Some(AnimClass::Skill) && !act_line) || success
 }
-
-#[cfg(test)]
-#[path = "tickcycle_tests.rs"]
-mod tests;

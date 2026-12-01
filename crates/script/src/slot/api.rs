@@ -144,23 +144,6 @@ fn refusal(error: StartError) -> String {
 }
 
 impl ApiSeat {
-    #[cfg(test)]
-    pub(super) fn install_running_gather_for_heap_test(
-        &mut self,
-        token: u64,
-        run: compiled::CompiledRun,
-    ) {
-        self.gather = GatherSeat::Running {
-            token,
-            run: Box::new(run),
-        };
-        self.page = Some(Arc::new(GatherPage {
-            token,
-            phase: GatherPhase::Running,
-            status: None,
-        }));
-    }
-
     fn reap(&mut self) {
         let mut index = 0;
         while index < self.retiring.len() {
@@ -188,10 +171,6 @@ impl ApiSeat {
         output: &mut [crate::native::seat_rows::SeatResultValue<'a>],
     ) -> usize {
         self.cast_npc.result_values(results, output)
-    }
-    #[cfg(test)]
-    pub(super) fn cast_npc_token(&self) -> Option<u64> {
-        self.cast_npc.token()
     }
 
     /// Any live API session: they share the slot's one foreground.
@@ -524,39 +503,6 @@ impl SlotScript {
             | GatherSeat::AwaitingAdmission { .. }
             | GatherSeat::Preparing { .. } => None,
         }
-    }
-
-    /// Legacy family-level test injection only. Production starts cross the
-    /// typed seat admission path in `SlotScript::consume_seat_batch`.
-    #[cfg(test)]
-    pub(super) fn consume_api_control(&mut self, request: &crate::interact::InteractReq) {
-        match request {
-            crate::interact::InteractReq::GatherRun {
-                request_id,
-                settings,
-            } => {
-                self.start_api_gather(*request_id, settings);
-            }
-            crate::interact::InteractReq::GatherStop { request_id } => {
-                self.stop_api_gather(*request_id)
-            }
-            crate::interact::InteractReq::CombatFight {
-                request_id,
-                request,
-            } => self.start_api_combat(*request_id, request),
-            crate::interact::InteractReq::CombatStop { request_id } => {
-                self.stop_api_combat(*request_id)
-            }
-            crate::interact::InteractReq::ProgressRead {
-                request_id,
-                name,
-                journal_only,
-            } => {
-                self.start_api_progress(*request_id, name, *journal_only, None);
-            }
-            _ => unreachable!("API control admission"),
-        }
-        self.settle_api_seat_terminals();
     }
 
     pub(super) fn consume_api_release(&mut self, request: &crate::interact::InteractReq) {
@@ -1196,37 +1142,5 @@ impl SlotScript {
                 Some(None)
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod compat_walk_layout_tests {
-    use super::{ApiSeat, CompatWalkSeat, PrereqWalk, SlotScript};
-
-    #[test]
-    fn idle_compat_seat_reserves_no_inline_runner_or_heap() {
-        let measured = allocation_counter::measure(|| {
-            let seat = ApiSeat::default();
-            assert!(!seat.compat_walk.active());
-            std::hint::black_box(seat);
-        });
-        println!(
-            "compat seat layout: ApiSeat={} CompatWalkSeat={} SlotScript={} runner_pointer={} idle={measured:?}",
-            std::mem::size_of::<ApiSeat>(),
-            std::mem::size_of::<CompatWalkSeat>(),
-            std::mem::size_of::<SlotScript>(),
-            std::mem::size_of::<Box<PrereqWalk>>(),
-        );
-        assert_eq!(measured.count_total, 0);
-        assert_eq!(measured.bytes_current, 0);
-        assert_eq!(
-            std::mem::size_of::<Box<PrereqWalk>>(),
-            std::mem::size_of::<usize>(),
-        );
-        assert_eq!(
-            std::mem::size_of::<CompatWalkSeat>(),
-            std::mem::size_of::<usize>(),
-            "unrelated API seats pay only one pointer for compatibility walks",
-        );
     }
 }

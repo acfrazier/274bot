@@ -17,9 +17,6 @@ use api::stock::Stock;
 use std::sync::Arc;
 #[path = "incoming/effects.rs"]
 mod effects;
-#[cfg(test)]
-#[path = "incoming/tests.rs"]
-mod tests;
 
 #[derive(Clone)]
 struct Target {

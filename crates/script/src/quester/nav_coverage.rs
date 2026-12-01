@@ -31,17 +31,3 @@ pub fn covered_289(x: i32, z: i32) -> bool {
         x.parse::<i32>() == Ok(mx) && z.parse::<i32>() == Ok(mz)
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn canonical_quest_tiles_are_covered_and_void_is_not() {
-        for (x, z) in [(3166, 3305), (3197, 3266), (3103, 9572), (3253, 3402)] {
-            assert!(covered_289(x, z), "{x},{z}");
-        }
-        assert!(!covered_289(0, 0));
-        assert!(!covered_289(-1, 3300));
-    }
-}

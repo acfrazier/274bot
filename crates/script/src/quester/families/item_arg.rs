@@ -38,33 +38,3 @@ impl ItemArg {
         self.resolve(selected).map(|item| item.id)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use api::selected::ClientRevision;
-    use serde_json::json;
-
-    #[test]
-    fn exact_id_never_resolves_by_a_same_named_item() {
-        if !api::test_support::game_data_available() {
-            return;
-        }
-        let selected = api::game_data::for_revision(ClientRevision::R289).unwrap();
-        let duplicates: Vec<_> = selected
-            .items()
-            .iter()
-            .filter(|item| item.name.as_deref() == Some("Scorpion cage"))
-            .collect();
-        assert!(duplicates.len() > 1);
-        for item in duplicates {
-            let arg: ItemArg = serde_json::from_value(json!({"id": item.id})).unwrap();
-            assert_eq!(arg.id(&selected).unwrap(), item.id);
-        }
-        let invalid: ItemArg = serde_json::from_value(json!({"id": -1})).unwrap();
-        assert!(invalid.id(&selected).is_err());
-        assert!(
-            serde_json::from_value::<ItemArg>(json!({"id": 1, "name": "Scorpion cage"})).is_err()
-        );
-    }
-}

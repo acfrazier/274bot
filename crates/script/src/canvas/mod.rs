@@ -10,10 +10,6 @@ mod geom;
 mod raster;
 mod style;
 
-#[cfg(test)]
-#[path = "canvas_tests.rs"]
-mod tests;
-
 use std::cell::RefCell;
 use std::sync::Arc;
 

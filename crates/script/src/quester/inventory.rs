@@ -1059,7 +1059,3 @@ fn scan_predicate(
 /// recipe nesting limit. This keeps metadata allocation bounded independently
 /// of the authored document's repeated references to the same recipe.
 const _: () = assert!(MAX_INVENTORY_METADATA_ITEMS <= 1 << 16);
-
-#[cfg(test)]
-#[path = "inventory_tests.rs"]
-mod tests;

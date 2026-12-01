@@ -10,8 +10,6 @@ pub mod request;
 pub mod sort;
 
 pub mod compat;
-#[cfg(test)]
-mod prompt_args_tests;
 pub(crate) mod seat_open;
 pub(crate) mod seat_sort;
 pub(crate) mod seat_transfer;

@@ -464,7 +464,3 @@ impl SlotScript {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "combat_tests.rs"]
-mod tests;

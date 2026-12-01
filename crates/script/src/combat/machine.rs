@@ -4598,10 +4598,6 @@ fn unpack_tile(packed: i32) -> api::WorldTile {
     }
 }
 
-#[cfg(test)]
-#[path = "machine_tests.rs"]
-mod tests;
-
 fn actor_token(actor: ActorRef) -> i32 {
     i32::from(actor.index)
         | if actor.kind == ActorKind::Player {

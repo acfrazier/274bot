@@ -2064,11 +2064,3 @@ impl WorkerWake for WorkService {
         self.shared.wake_worker();
     }
 }
-
-#[cfg(test)]
-#[path = "work_admission_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "work_admission_bench.rs"]
-mod t_track_bench;

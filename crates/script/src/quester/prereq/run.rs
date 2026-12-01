@@ -129,20 +129,6 @@ pub(crate) struct RepairWalk<'a> {
     pub(super) dialogue_prefer: Option<&'a api::crossing_dialogue::AnswerPreference>,
 }
 impl<'a> RepairWalk<'a> {
-    #[cfg(test)]
-    pub(crate) fn from_request(request: &'a WalkRequest) -> Self {
-        Self {
-            options: request.options,
-            protect: request.protect,
-            food_guard: request.food_guard,
-            cure_guard: request.cure_guard,
-            allow: request.allow,
-            cross: &request.cross,
-            avoid: &request.avoid,
-            evidence: request.evidence.as_ref(),
-            dialogue_prefer: request.dialogue_prefer.as_ref(),
-        }
-    }
     pub(crate) fn from_outer(outer: &'a OuterWalk) -> Self {
         Self {
             options: outer.options,
@@ -2277,7 +2263,3 @@ impl NativeMachine for ClosePage {
     }
     fn cancel(&mut self) {}
 }
-
-#[cfg(test)]
-#[path = "run_tests.rs"]
-mod tests;

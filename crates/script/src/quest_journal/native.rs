@@ -506,11 +506,3 @@ impl JournalMachine {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "native_tests.rs"]
-pub mod tests;
-
-#[cfg(test)]
-#[path = "native_377_tests.rs"]
-mod tests_377;

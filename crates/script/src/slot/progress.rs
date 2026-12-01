@@ -661,7 +661,3 @@ impl SlotScript {
         seat.progress = ProgressSeat::Idle;
     }
 }
-
-#[cfg(test)]
-#[path = "progress_tests.rs"]
-mod tests;

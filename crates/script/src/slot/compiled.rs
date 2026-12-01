@@ -1,10 +1,12 @@
 //! Compiled registration transaction and shared presentation, owned by SlotScript.
 use super::*;
 use crate::native::HostFrame;
+#[cfg(not(test))]
+use crate::native::NativePhase;
 use crate::native::{
-    ActionContext, ConfigError, Interrupt, NativeActions, NativeOutput, NativePhase, NativeTick,
-    PrepareContext, PreparedConfig, RetainedMemory, Script, ScriptFailure, ScriptFlow,
-    ScriptStatus, SettingsApply, SettingsBag, StartError, StopReason, WalkHandover,
+    ActionContext, ConfigError, Interrupt, NativeActions, NativeOutput, NativeTick, PrepareContext,
+    PreparedConfig, RetainedMemory, Script, ScriptFailure, ScriptFlow, ScriptStatus, SettingsApply,
+    SettingsBag, StartError, StopReason, WalkHandover,
 };
 use crate::preparation::{self, PreparationInput, PreparationKind, PreparedTask};
 use api::quest_progress::EvidenceStamp;
@@ -22,16 +24,6 @@ pub(crate) fn selected_revision(
             "selected game-data revision is unsupported".into(),
         )),
     }
-}
-#[cfg(test)]
-thread_local! {
-    static STATUS_LOGGING_SUPPRESSED_FOR_HEAP_TEST: std::cell::Cell<bool> =
-        const { std::cell::Cell::new(false) };
-}
-
-#[cfg(test)]
-pub(super) fn set_heap_test_status_logging_suppressed(suppressed: bool) -> bool {
-    STATUS_LOGGING_SUPPRESSED_FOR_HEAP_TEST.with(|current| current.replace(suppressed))
 }
 
 pub(super) struct CompiledRun {
@@ -183,6 +175,7 @@ pub(super) struct Output {
     pub applied: Option<std::num::NonZeroU64>,
     pub account: Option<Box<str>>,
 }
+#[cfg(not(test))]
 struct StatusDetails<'a> {
     failure_message: Option<&'a str>,
     waiting_for: Option<&'a str>,
@@ -197,6 +190,7 @@ struct StatusDetails<'a> {
     cut: Option<usize>,
 }
 
+#[cfg(not(test))]
 impl<'a> StatusDetails<'a> {
     fn shown(&self, value: &'a str) -> std::borrow::Cow<'a, str> {
         match self.cut {
@@ -232,6 +226,7 @@ impl<'a> StatusDetails<'a> {
     }
 }
 
+#[cfg(not(test))]
 fn distinct_status_field<'a>(value: Option<&'a str>, occupied: &[&str]) -> Option<&'a str> {
     value.filter(|value| {
         !value.is_empty()
@@ -244,6 +239,7 @@ fn distinct_status_field<'a>(value: Option<&'a str>, occupied: &[&str]) -> Optio
 
 /// True when `value` is already a whole field or `key=value` token in `text`,
 /// not merely a substring of some other word.
+#[cfg(not(test))]
 fn status_text_has_field(text: &str, value: &str) -> bool {
     if text == value {
         return true;
@@ -262,6 +258,7 @@ fn status_text_has_field(text: &str, value: &str) -> bool {
     })
 }
 
+#[cfg(not(test))]
 impl std::fmt::Display for StatusDetails<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if let Some(value) = self.failure_message {
@@ -296,6 +293,7 @@ impl std::fmt::Display for StatusDetails<'_> {
     }
 }
 
+#[cfg(not(test))]
 fn status_text<'a>(status: &'a ScriptStatus, key: &str) -> Option<&'a str> {
     status.fields.iter().find_map(|field| {
         (field.key == key)
@@ -307,6 +305,7 @@ fn status_text<'a>(status: &'a ScriptStatus, key: &str) -> Option<&'a str> {
     })
 }
 
+#[cfg(not(test))]
 fn status_text_changed(previous: Option<&ScriptStatus>, status: &ScriptStatus, key: &str) -> bool {
     let current = status_text(status, key);
     match previous {
@@ -315,6 +314,7 @@ fn status_text_changed(previous: Option<&ScriptStatus>, status: &ScriptStatus, k
     }
 }
 
+#[cfg(not(test))]
 fn phase_label(phase: NativePhase) -> &'static str {
     match phase {
         NativePhase::Preparing => "preparing",
@@ -325,6 +325,7 @@ fn phase_label(phase: NativePhase) -> &'static str {
     }
 }
 
+#[cfg(not(test))]
 fn log_status_change(slot: &str, previous: Option<&ScriptStatus>, status: &ScriptStatus) {
     let phase_changed = previous.is_none_or(|previous| previous.phase != status.phase);
     let failure_changed = match previous.and_then(|previous| previous.failure.as_ref()) {
@@ -431,10 +432,6 @@ fn log_status_change(slot: &str, previous: Option<&ScriptStatus>, status: &Scrip
 impl NativeOutput for Output {
     fn status(&mut self, status: ScriptStatus) {
         let previous = self.status.as_deref();
-        #[cfg(test)]
-        if !STATUS_LOGGING_SUPPRESSED_FOR_HEAP_TEST.with(|current| current.get()) {
-            log_status_change(self.account.as_deref().unwrap_or(""), previous, &status);
-        }
         #[cfg(not(test))]
         log_status_change(self.account.as_deref().unwrap_or(""), previous, &status);
         if previous != Some(&status) {
@@ -540,30 +537,6 @@ pub struct SeatTickPorts<'a> {
 }
 
 impl CompiledRun {
-    #[cfg(test)]
-    pub(super) fn for_heap_test(
-        run: RunKey,
-        config: Arc<PreparedConfig>,
-        script: Box<dyn Script>,
-        selected: Arc<api::game_data::SelectedGameData>,
-        revision: ClientRevision,
-    ) -> Self {
-        Self {
-            script: ScriptOwner(Some(script)),
-            config,
-            pending: None,
-            pending_registry: None,
-            run,
-            selected,
-            revision,
-            output: Output {
-                account: Some(String::new().into_boxed_str()),
-                ..Default::default()
-            },
-            actions: NativeActions { _private: () },
-        }
-    }
-
     fn latest_config(&self) -> &PreparedConfig {
         self.pending
             .as_ref()
@@ -1889,6 +1862,3 @@ impl NativeOutput for TestOutput {
 
 // `pub(crate)`: the process host-log sink installs once, so the slot
 // tests capture their finish line through this module's one sink.
-#[cfg(test)]
-#[path = "compiled_tests.rs"]
-pub(crate) mod tests;

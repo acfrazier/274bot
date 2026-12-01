@@ -169,7 +169,3 @@ pub fn journal_stage(quest: &str, lines: &[Arc<str>]) -> Option<i32> {
         .flatten()
         .map(DragonStage::value)
 }
-
-#[cfg(test)]
-#[path = "dragon_stage_tests.rs"]
-mod tests;

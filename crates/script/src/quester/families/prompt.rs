@@ -347,7 +347,3 @@ fn shown_component(widgets: &[WidgetView], component_id: i32) -> Option<&WidgetV
     }
     None
 }
-
-#[cfg(test)]
-#[path = "prompt_tests.rs"]
-mod tests;

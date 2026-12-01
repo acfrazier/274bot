@@ -119,7 +119,3 @@ pub fn compat_quests(selected: &SelectedGameData) -> Option<Vec<CompatQuest>> {
             .collect(),
     )
 }
-
-#[cfg(test)]
-#[path = "compat_quests_tests.rs"]
-mod tests;

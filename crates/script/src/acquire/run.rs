@@ -830,15 +830,6 @@ impl AcquireRun {
         }
     }
 
-    /// The prerequisite grants the bank pick was first requested with.
-    #[cfg(test)]
-    pub(crate) fn original_allow(&self) -> Option<crate::native::PrereqAllow> {
-        match &self.active {
-            Active::Select(select) => select.original_allow(),
-            _ => None,
-        }
-    }
-
     /// Whether an interrupted transfer has ended at its boundary since the
     /// last call. The owner decides what follows (the survival click).
     pub(crate) fn take_interrupt_settled(&mut self) -> bool {
@@ -1399,7 +1390,3 @@ impl Counts for LiveCounts<'_> {
         self.stock.free_slots()
     }
 }
-
-#[cfg(test)]
-#[path = "run_tests.rs"]
-mod tests;

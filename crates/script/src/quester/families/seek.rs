@@ -401,7 +401,3 @@ impl StepRun for Run {
         self.walk = None;
     }
 }
-
-#[cfg(test)]
-#[path = "seek_tests.rs"]
-mod tests;

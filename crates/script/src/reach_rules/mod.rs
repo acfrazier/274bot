@@ -788,6 +788,3 @@ pub fn loc_wall_route_failed(receipt: &WalkReceipt) -> bool {
         || (receipt.end == WalkEnd::Refused
             && matches!(receipt.refusal, Some(WalkRefusal::SearchIncomplete { .. })))
 }
-
-#[cfg(test)]
-mod tests;

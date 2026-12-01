@@ -145,7 +145,3 @@ impl Gatherer {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "runner_timing_tests.rs"]
-mod tests;

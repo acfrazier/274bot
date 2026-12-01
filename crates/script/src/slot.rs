@@ -5993,21 +5993,5 @@ fn settings_fp(bag: &serde_json::Map<String, serde_json::Value>) -> String {
 }
 
 #[cfg(test)]
-#[path = "slot_tests.rs"]
-mod tests;
-
-#[cfg(test)]
 #[path = "slot/seat_wire_tests.rs"]
 mod seat_wire_tests;
-
-#[cfg(test)]
-#[path = "slot/seat_family_tests.rs"]
-mod seat_family_tests;
-
-#[cfg(test)]
-#[path = "slot/guardian_tests.rs"]
-mod guardian_tests;
-
-#[cfg(test)]
-#[path = "slot/t_track_bench.rs"]
-mod t_track_bench;

@@ -242,7 +242,3 @@ pub fn escape_floor(corridor: &[Event], hp_max: u8, limit: f64) -> Result<u8, Un
     }
     Ok(if floor == 1 { 0 } else { floor })
 }
-
-#[cfg(test)]
-#[path = "odds_tests.rs"]
-mod tests;

@@ -118,11 +118,6 @@ impl<M: PrereqMachine> PrereqAction<M> {
         self.args
     }
 
-    #[cfg(test)]
-    pub(crate) fn original_allow(&self) -> Option<PrereqAllow> {
-        self.allow
-    }
-
     /// The prerequisite runner already owns the shared resolution budget.
     pub(crate) fn begin_unresolved(
         args: M::Args,

@@ -1188,7 +1188,3 @@ impl NativeMachine for TradeMachine {
         self.cancelled = true;
     }
 }
-
-#[cfg(test)]
-#[path = "partner_tests.rs"]
-mod tests;

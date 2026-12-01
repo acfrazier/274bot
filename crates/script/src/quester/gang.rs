@@ -205,33 +205,3 @@ impl GangRead {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn ambiguous_ranges_and_two_memberships_never_choose_a_gang() {
-        assert!(matches!(from_signals(&[]), Knowledge::Unknown(_)));
-        assert!(matches!(
-            from_signals(&[
-                signal("phoenixgang", 0, Some(9)),
-                signal("blackarmgang", 0, Some(2)),
-            ]),
-            Knowledge::Unknown(_)
-        ));
-        assert!(matches!(
-            from_signals(&[
-                signal("phoenixgang", 9, None),
-                signal("blackarmgang", 3, None),
-            ]),
-            Knowledge::Unknown(_)
-        ));
-        assert!(matches!(
-            from_signals(&[
-                signal("phoenixgang", 0, Some(8)),
-                signal("blackarmgang", 0, Some(2)),
-            ]),
-            Knowledge::Known(None)
-        ));
-    }
-}

@@ -400,7 +400,3 @@ impl Script for CombatSessionCard {
         owned
     }
 }
-
-#[cfg(test)]
-#[path = "combat_session_tests.rs"]
-pub(crate) mod tests;

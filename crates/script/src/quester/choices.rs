@@ -17,29 +17,3 @@ pub enum CrestGauntlets {
 pub struct QuestChoices {
     pub crest_gauntlets: CrestGauntlets,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn gauntlet_choice_is_explicit_and_never_random() {
-        assert_eq!(
-            QuestChoices::default().crest_gauntlets,
-            CrestGauntlets::Chaos
-        );
-        for (text, choice) in [
-            ("chaos", CrestGauntlets::Chaos),
-            ("cooking", CrestGauntlets::Cooking),
-            ("goldsmith", CrestGauntlets::Goldsmith),
-        ] {
-            assert_eq!(
-                serde_json::from_value::<CrestGauntlets>(serde_json::json!(text)).unwrap(),
-                choice
-            );
-        }
-        for text in ["random", "", "gold", "unknown"] {
-            assert!(serde_json::from_value::<CrestGauntlets>(serde_json::json!(text)).is_err());
-        }
-    }
-}

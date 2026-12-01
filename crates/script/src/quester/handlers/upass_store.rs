@@ -203,21 +203,6 @@ impl RouteStore {
         }
     }
 
-    /// A step that learns for this run only.
-    #[cfg(test)]
-    pub(super) const fn memory_only() -> Self {
-        Self {
-            mode: Mode::MemoryOnly,
-            ..Self::loading()
-        }
-    }
-
-    /// The version the next write replaces.
-    #[cfg(test)]
-    pub(super) fn expected_for_test(&self) -> StoreVersion {
-        self.expected
-    }
-
     pub(super) fn is_loading(&self) -> bool {
         self.mode == Mode::Loading
     }

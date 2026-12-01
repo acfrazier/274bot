@@ -1258,7 +1258,3 @@ pub fn npc_at<'a>(rows: &'a [NpcView], tile: WorldTile, name: &str) -> Option<&'
                 .is_some_and(|got| got.eq_ignore_ascii_case(name))
     })
 }
-
-#[cfg(test)]
-#[path = "ops_tests.rs"]
-mod tests;

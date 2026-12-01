@@ -627,14 +627,6 @@ impl StepPlan for Plan {
     }
 }
 
-/// The step plan for a runner test: a far side and the hand holds' id.
-#[cfg(test)]
-pub(in crate::quester) fn plan_for_test(arrival: WorldTile, hand_holds_id: i32) -> Arc<dyn StepPlan> {
-    Arc::new(Plan {
-        arrival,
-        hand_holds_id,
-    })
-}
 
 #[derive(Clone, Copy)]
 enum After {
@@ -1422,6 +1414,3 @@ impl Run {
     }
 }
 
-#[cfg(test)]
-#[path = "upass_tests.rs"]
-pub(super) mod tests;

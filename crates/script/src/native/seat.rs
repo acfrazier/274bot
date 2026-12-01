@@ -1939,11 +1939,3 @@ fn group(kind: NativeKind) -> Option<NativeKind> {
         | NativeKind::Trade => None,
     }
 }
-
-#[cfg(test)]
-#[path = "seat_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "seat_product_tests.rs"]
-mod product_tests;

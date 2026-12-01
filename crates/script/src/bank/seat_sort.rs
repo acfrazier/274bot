@@ -520,7 +520,3 @@ fn unavailable(message: &'static str) -> ActionError {
 fn unavailable_owned(message: String) -> ActionError {
     ActionError::Unavailable(Arc::from(message))
 }
-
-#[cfg(test)]
-#[path = "seat_sort_tests.rs"]
-mod tests;

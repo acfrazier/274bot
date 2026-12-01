@@ -1615,12 +1615,6 @@ impl Dialogue {
         )))
     }
 
-    /// The conversation's used-`prefer` mask, for the acceptance tests.
-    #[cfg(test)]
-    pub(super) fn answers_used(&self) -> u32 {
-        self.answers_used
-    }
-
     fn open(&mut self, cx: &mut ActionContext<'_>) -> Result<(), ActionError> {
         let chat = observe(cx);
         let main = observe_main(cx, self.main_ui);

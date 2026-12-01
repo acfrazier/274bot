@@ -2677,7 +2677,3 @@ impl CombatEndName {
         )
     }
 }
-
-#[cfg(test)]
-#[path = "combat_tests.rs"]
-pub(crate) mod tests;

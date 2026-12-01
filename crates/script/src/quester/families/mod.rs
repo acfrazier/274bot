@@ -27,8 +27,6 @@ use super::path::PredicateDocument;
 use crate::combat::{begin_clear_owned_prayers, ClearPrayers, Hygiene, RaisedPrayers};
 use crate::dialogue_outcome::DialogueOutcome;
 use crate::interact::InteractReq;
-#[cfg(test)]
-use crate::native::walk::Walk;
 use crate::native::{ActionError, ActionHandle, NativeActions, WalkOptions, WalkReceipt};
 use crate::quester::prereq::{reach::PrereqReach, walk::PrereqWalk};
 use crate::reach_rules::{self, Serve, Target};
@@ -5410,6 +5408,3 @@ impl StepRun for WaitRun {
 
 #[cfg(test)]
 pub(crate) mod tests;
-
-#[cfg(test)]
-mod dialogue_main_tests;

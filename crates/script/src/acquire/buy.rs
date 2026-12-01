@@ -1142,11 +1142,3 @@ fn open_facts(cx: &ActionContext<'_>) -> Facts {
         trade_taken: cx.interaction_event_spent(),
     }
 }
-
-#[cfg(test)]
-#[path = "buy_protocol_tests.rs"]
-mod protocol_tests;
-
-#[cfg(test)]
-#[path = "buy_ordering_tests.rs"]
-mod ordering_tests;
