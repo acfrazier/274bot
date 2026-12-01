@@ -19,7 +19,7 @@
 
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{BufWriter, Write as _};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -44,6 +44,8 @@ pub const RECORD_FFMPEG_ENV: &str = "HEADED_RECORD_FFMPEG";
 pub const RECORD_FFMPEG_HOMEBREW: &str = "/opt/homebrew/bin/ffmpeg";
 /// Default capture cadence.
 pub const DEFAULT_FPS: f64 = 2.0;
+const DEFAULT_READBACK_TIMEOUT: Duration = Duration::from_secs(10);
+const DEFAULT_FINISH_TIMEOUT: Duration = Duration::from_secs(30);
 /// Fastest allowed cadence: bounds GPU readback cost and file size.
 pub const MAX_FPS: f64 = 10.0;
 /// Slowest allowed cadence; smaller positive values clamp here.
@@ -73,71 +75,59 @@ pub(crate) fn log_diagnostic(level: api::hostlog::Level, message: impl std::fmt:
     api::host_log!(api::hostlog::Category::Lifecycle, level, "{message}");
 }
 
-/// Enabled switch + cadence, read once from the environment.
+/// Enabled switch, cadence, and bounded deadlines, read once from the environment.
 #[derive(Debug, Clone)]
 pub struct HeadedRecordConfig {
     /// Recording requested by the existing environment switch.
     pub enabled: bool,
     /// Captures per second (`HEADED_RECORD_FPS`, default 2).
     pub fps: f64,
-    /// Optional caller-supplied readback deadline; production has no implicit
-    /// readback timeout before slice 5 measures one.
-    readback_timeout: Option<Duration>,
-    /// Optional caller-supplied finalization deadline; no default is chosen
-    /// before slice 5 measures one.
-    finish_timeout: Option<Duration>,
+    readback_timeout: Duration,
+    finish_timeout: Duration,
 }
 
 impl HeadedRecordConfig {
-    /// Read the switch and cadence from the process environment.
+    /// Read the switch, cadence, and optional deadline overrides from the environment.
     pub fn from_env() -> Self {
-        let (readback_timeout, finish_timeout) = if crate::window::render_fair_capture_enabled() {
-            (
-                fixture_timeout(
-                    std::env::var("T44_CAPTURE_READBACK_TIMEOUT_MS")
-                        .ok()
-                        .as_deref(),
-                ),
-                fixture_timeout(
-                    std::env::var("T44_RECORD_FINISH_TIMEOUT_MS")
-                        .ok()
-                        .as_deref(),
-                ),
-            )
-        } else {
-            (None, None)
-        };
         Self {
             enabled: parse_enabled(std::env::var(RECORD_ENV).ok().as_deref()),
             fps: parse_fps(std::env::var(RECORD_FPS_ENV).ok().as_deref()),
-            readback_timeout,
-            finish_timeout,
+            readback_timeout: configured_timeout(
+                std::env::var("T44_CAPTURE_READBACK_TIMEOUT_MS")
+                    .ok()
+                    .as_deref(),
+                DEFAULT_READBACK_TIMEOUT,
+            ),
+            finish_timeout: configured_timeout(
+                std::env::var("T44_RECORD_FINISH_TIMEOUT_MS")
+                    .ok()
+                    .as_deref(),
+                DEFAULT_FINISH_TIMEOUT,
+            ),
         }
     }
 
-    /// Explicit fixture deadline; production has no implicit timeout yet.
+    /// Explicit fixture deadline override.
     #[cfg(any(test, feature = "render-test-hooks"))]
     pub fn with_finish_timeout(mut self, timeout: Duration) -> Self {
-        self.finish_timeout = Some(timeout);
+        self.finish_timeout = timeout;
         self
     }
 
-    /// Explicit fixture timeout; production has no implicit readback deadline.
+    /// Explicit fixture readback timeout override.
     #[cfg(any(test, feature = "render-test-hooks"))]
     pub fn with_readback_timeout(mut self, timeout: Duration) -> Self {
-        self.readback_timeout = Some(timeout);
+        self.readback_timeout = timeout;
         self
     }
 
-    /// Compute a fixture-configured deadline without substituting a default.
+    /// Compute the readback deadline, returning `None` if it overflows.
     pub fn readback_deadline(&self, now: Instant) -> Option<Instant> {
-        self.readback_timeout
-            .and_then(|timeout| now.checked_add(timeout))
+        now.checked_add(self.readback_timeout)
     }
 
-    fn validate_fixture_policy(&self, now: Instant) -> Result<(), RecordError> {
+    fn validate_policy(&self, now: Instant) -> Result<(), RecordError> {
         for timeout in [self.readback_timeout, self.finish_timeout] {
-            let timeout = timeout.ok_or(RecordError::PolicyMissing)?;
             if timeout.is_zero() || now.checked_add(timeout).is_none() {
                 return Err(RecordError::InvalidPolicy);
             }
@@ -151,12 +141,15 @@ impl HeadedRecordConfig {
     }
 }
 
-fn fixture_timeout(raw: Option<&str>) -> Option<Duration> {
-    raw?.trim()
-        .parse::<u64>()
-        .ok()
-        .filter(|milliseconds| *milliseconds > 0)
-        .map(Duration::from_millis)
+fn configured_timeout(raw: Option<&str>, default: Duration) -> Duration {
+    match raw {
+        None => default,
+        Some(raw) => raw
+            .trim()
+            .parse::<u64>()
+            .map(Duration::from_millis)
+            .unwrap_or(Duration::ZERO),
+    }
 }
 
 /// `None` (unset) is off. Whitespace-tolerant; only explicit truthy words
@@ -375,9 +368,7 @@ pub enum RecordError {
     EncoderUnavailable,
     /// A recorder worker could not be created.
     WorkerStart,
-    /// An experimental run supplied no capture or finalization policy.
-    PolicyMissing,
-    /// An explicit capture duration is zero or cannot form an Instant.
+    /// A capture duration is zero or cannot form an `Instant`.
     InvalidPolicy,
 }
 
@@ -389,7 +380,6 @@ impl std::fmt::Display for RecordError {
             Self::RecorderBusy => "another recording is still active",
             Self::EncoderUnavailable => "the recording encoder is unavailable",
             Self::WorkerStart => "a recording worker could not start",
-            Self::PolicyMissing => "the capture policy is missing",
             Self::InvalidPolicy => "the capture duration is invalid",
         })
     }
@@ -456,7 +446,17 @@ pub fn format_sidecar_line(
     tick: u32,
     name: &str,
 ) -> String {
-    legacy_sidecar_line(t_secs, frame, step, total, tick, name)
+    let mut line = String::with_capacity(name.len().saturating_add(128));
+    write!(
+        &mut line,
+        "t={t_secs:.3} frame={frame} step={step}/{total} tick={tick} name=\""
+    )
+    .expect("writing a sidecar line to String cannot fail");
+    for character in name.chars() {
+        line.push(if character == '"' { '\'' } else { character });
+    }
+    line.push('"');
+    line
 }
 
 /// Sidecar header: names the scenario and cadence, documents the columns.
@@ -521,12 +521,12 @@ fn bounded_settings_line(
     Ok(line)
 }
 
-/// Keep legacy setting text parseable by replacing quotes and line breaks.
+/// Keep settings text parseable by replacing quotes and line breaks.
 pub fn sanitize_settings_text(text: &str) -> String {
     text.replace('"', "'").replace(['\n', '\r'], " ")
 }
 
-/// One settings sidecar line with legacy-compatible escaped metadata.
+/// One human-readable settings sidecar line with escaped metadata.
 pub fn format_settings_line(
     t_secs: f64,
     setting: &str,
@@ -1093,7 +1093,7 @@ impl EncoderMessage {
 }
 
 enum EncoderControl {
-    Finish { deadline: Option<Instant> },
+    Finish { deadline: Instant },
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum WriterReady {
@@ -1125,41 +1125,6 @@ enum RecordFailure {
     WriterPanicked,
 }
 
-struct LegacyActiveRecording {
-    sender: SyncSender<Vec<u8>>,
-    pending_receiver: Option<Receiver<Vec<u8>>>,
-    thread: Option<JoinHandle<LegacyEncoderOutcome>>,
-    mp4_path: PathBuf,
-    txt_path: PathBuf,
-    fps: f64,
-    width: u32,
-    height: u32,
-    lines: Vec<String>,
-    started: Instant,
-    settings_file: Option<BufWriter<File>>,
-    settings: SettingsTracker,
-    settings_incomplete: bool,
-    queued: u64,
-    dropped: u64,
-    size_mismatch: u64,
-}
-
-impl LegacyActiveRecording {
-    fn push(&mut self, bytes: Vec<u8>) -> bool {
-        if self.sender.try_send(bytes).is_ok() {
-            self.queued = self.queued.saturating_add(1);
-            true
-        } else {
-            self.dropped = self.dropped.saturating_add(1);
-            false
-        }
-    }
-}
-
-struct LegacyEncoderOutcome {
-    frames_written: u64,
-    error: Option<String>,
-}
 
 struct RecorderPermit {
     occupied: &'static AtomicBool,
@@ -1197,7 +1162,7 @@ struct ActiveRecording {
     settings: SettingsTracker,
     settings_incomplete: Arc<AtomicBool>,
     failure: Arc<AtomicBool>,
-    finish_timeout: Option<Duration>,
+    finish_timeout: Duration,
     queued: u64,
     dropped: u64,
     size_mismatch: u64,
@@ -1409,7 +1374,7 @@ impl ActiveRecording {
             settings: SettingsTracker::default(),
             settings_incomplete: Arc::new(AtomicBool::new(false)),
             failure: Arc::new(AtomicBool::new(false)),
-            finish_timeout: None,
+            finish_timeout: DEFAULT_FINISH_TIMEOUT,
             queued: 0,
             dropped: 0,
             size_mismatch: 0,
@@ -1443,41 +1408,26 @@ fn ffmpeg_candidate() -> String {
     "ffmpeg".to_string()
 }
 
-fn render_fair_capture_enabled() -> bool {
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    {
-        frontend_core::surface::render_calibration_configured()
-    }
-    #[cfg(not(any(feature = "render-diagnostics", feature = "render-test-hooks")))]
-    {
-        false
-    }
-}
 
-/// Opt-in headed recorder. Its bounded capture path requires explicit render
-/// calibration; Drop requests termination without joining.
+/// Opt-in headed recorder with bounded asynchronous capture and finalization.
+/// Drop requests termination without joining.
 pub struct HeadedRecord {
     config: HeadedRecordConfig,
     pacer: RecordPacer,
-    gated: bool,
     active: Option<ActiveRecording>,
-    legacy_active: Option<LegacyActiveRecording>,
     finalizing: Option<FinalizingRecording>,
     done: bool,
 }
 
 impl HeadedRecord {
-    /// Read the switch/cadence from the environment. Explicitly enabled fair
-    /// rendering selects the bounded asynchronous recording pipeline.
+    /// Read the switch, cadence, and deadline overrides from the environment.
     pub fn from_env() -> Self {
         let config = HeadedRecordConfig::from_env();
         let interval = config.interval();
         Self {
             config,
             pacer: RecordPacer::new(interval),
-            gated: render_fair_capture_enabled(),
             active: None,
-            legacy_active: None,
             finalizing: None,
             done: false,
         }
@@ -1485,16 +1435,12 @@ impl HeadedRecord {
 
     /// Recording requested and neither armed nor finished.
     pub fn needs_arm(&self) -> bool {
-        self.config.enabled
-            && self.active.is_none()
-            && self.legacy_active.is_none()
-            && self.finalizing.is_none()
-            && !self.done
+        self.config.enabled && self.active.is_none() && self.finalizing.is_none() && !self.done
     }
 
     /// True while accepting frames.
     pub fn is_active(&self) -> bool {
-        self.active.is_some() || self.legacy_active.is_some()
+        self.active.is_some()
     }
 
     /// Whether recording was requested and passed process activation.
@@ -1509,11 +1455,8 @@ impl HeadedRecord {
 
     /// Keep a sleeping UI on the configured capture cadence. Finalization
     /// polls at that same cadence without waiting for the supervisor.
-    /// Gate-off recording keeps its existing event-loop behavior.
     pub fn next_ui_deadline(&self, now: Instant) -> Option<Instant> {
-        if !self.gated {
-            None
-        } else if self.is_active() {
+        if self.is_active() {
             Some(self.pacer.next.unwrap_or(now))
         } else if self.is_finalizing() {
             now.checked_add(self.pacer.interval)
@@ -1530,45 +1473,19 @@ impl HeadedRecord {
 
     /// Queue one saved-setting transition without performing file I/O.
     pub fn note_setting(&mut self, setting: &str, state: SettingState, error: &str) {
-        if self.gated {
-            let Some(active) = self.active.as_mut() else {
-                return;
-            };
-            let t_secs = active.started.elapsed().as_secs_f64();
-            let lines = match active.settings.lines_for(t_secs, setting, state, error) {
-                Ok(lines) => lines,
-                Err(_) => {
-                    active.settings_incomplete.store(true, Ordering::Release);
-                    return;
-                }
-            };
-            for line in lines.into_iter().flatten() {
-                active.push_setting(line);
-            }
-            return;
-        }
-        let Some(active) = self.legacy_active.as_mut() else {
+        let Some(active) = self.active.as_mut() else {
             return;
         };
         let t_secs = active.started.elapsed().as_secs_f64();
         let lines = match active.settings.lines_for(t_secs, setting, state, error) {
             Ok(lines) => lines,
             Err(_) => {
-                active.settings_incomplete = true;
+                active.settings_incomplete.store(true, Ordering::Release);
                 return;
             }
-        };
-        let Some(writer) = active.settings_file.as_mut() else {
-            return;
         };
         for line in lines.into_iter().flatten() {
-            if writeln!(writer, "{}", line.as_str()).is_err() {
-                active.settings_file = None;
-                return;
-            }
-        }
-        if writer.flush().is_err() {
-            active.settings_file = None;
+            active.push_setting(line);
         }
     }
 
@@ -1590,36 +1507,15 @@ impl HeadedRecord {
 
     /// Mark the settings sidecar incomplete after an event queue overflow.
     pub fn note_settings_incomplete(&mut self) {
-        if self.gated {
-            if let Some(active) = self.active.as_ref() {
-                active.settings_incomplete.store(true, Ordering::Release);
-            }
-            return;
-        }
-        let Some(active) = self.legacy_active.as_mut() else {
-            return;
-        };
-        if active.settings_incomplete {
-            return;
-        }
-        active.settings_incomplete = true;
-        if active.settings_file.as_mut().is_some_and(|writer| {
-            writeln!(writer, "{SETTINGS_INCOMPLETE_MARKER}")
-                .and_then(|_| writer.flush())
-                .is_err()
-        }) {
-            active.settings_file = None;
+        if let Some(active) = self.active.as_ref() {
+            active.settings_incomplete.store(true, Ordering::Release);
         }
     }
 
-    /// Stage the writer/supervisor pair after validating bounded metadata.
+    /// Start the bounded writer/supervisor pair after validating metadata.
     /// No encoder or file work is performed on the UI thread.
     pub fn arm(&mut self, shot_dir: &Path, scenario: &str) -> Result<(), RecordError> {
         if !self.needs_arm() {
-            return Ok(());
-        }
-        if !self.gated {
-            self.arm_legacy(shot_dir, scenario);
             return Ok(());
         }
         let result = self.arm_inner(shot_dir, scenario);
@@ -1630,81 +1526,8 @@ impl HeadedRecord {
         result
     }
 
-    fn arm_legacy(&mut self, shot_dir: &Path, scenario: &str) {
-        let mp4_path = shot_dir.join(RECORD_MP4_NAME);
-        let txt_path = shot_dir.join(RECORD_SIDECAR_NAME);
-        let fps = self.config.fps;
-        let binary = ffmpeg_candidate();
-        if which_ffmpeg(&binary).is_none() {
-            log_diagnostic(
-                api::hostlog::Level::Warn,
-                format_args!(
-                    "headed record: ffmpeg not found ({binary}); continuing without recording"
-                ),
-            );
-            self.config.enabled = false;
-            return;
-        }
-        log_diagnostic(
-            api::hostlog::Level::Info,
-            format_args!(
-                "headed record: {scenario} -> {} @ {fps} fps",
-                mp4_path.display()
-            ),
-        );
-        let settings_path = shot_dir.join(RECORD_SETTINGS_NAME);
-        let settings_file = match File::create(&settings_path) {
-            Ok(file) => {
-                let mut writer = BufWriter::new(file);
-                let header = format_settings_header(scenario);
-                match writeln!(writer, "{header}").and_then(|_| writer.flush()) {
-                    Ok(()) => Some(writer),
-                    Err(error) => {
-                        log_diagnostic(
-                            api::hostlog::Level::Warn,
-                            format_args!(
-                                "headed record: settings sidecar {}: {error}",
-                                settings_path.display()
-                            ),
-                        );
-                        None
-                    }
-                }
-            }
-            Err(error) => {
-                log_diagnostic(
-                    api::hostlog::Level::Warn,
-                    format_args!(
-                        "headed record: settings sidecar {}: {error}",
-                        settings_path.display()
-                    ),
-                );
-                None
-            }
-        };
-        let (sender, receiver) = sync_channel::<Vec<u8>>(RECORD_QUEUE);
-        self.legacy_active = Some(LegacyActiveRecording {
-            sender,
-            pending_receiver: Some(receiver),
-            thread: None,
-            mp4_path,
-            txt_path,
-            fps,
-            width: 0,
-            height: 0,
-            lines: vec![format_sidecar_header(scenario, fps)],
-            started: Instant::now(),
-            settings_file,
-            settings: SettingsTracker::default(),
-            settings_incomplete: false,
-            queued: 0,
-            dropped: 0,
-            size_mismatch: 0,
-        });
-    }
-
     fn arm_inner(&mut self, shot_dir: &Path, scenario: &str) -> Result<(), RecordError> {
-        self.config.validate_fixture_policy(Instant::now())?;
+        self.config.validate_policy(Instant::now())?;
         let fps = self.config.fps;
         let header = bounded_sidecar_header(scenario, self.config.fps)?;
         let settings_header = bounded_settings_header(scenario)?;
@@ -1802,21 +1625,16 @@ impl HeadedRecord {
         self.is_active() && self.pacer.poll(now)
     }
 
-    /// Move readback frames into the selected pipeline.
+    /// Move readback frames into the bounded writer queue.
     pub fn pump_frames(
         &mut self,
         frames: Vec<RecordFrame>,
         step: &StepInfo,
     ) -> Result<(), RecordError> {
-        if self.gated {
-            self.pump_gated_frames(frames, step)
-        } else {
-            self.pump_legacy_frames(frames, step);
-            Ok(())
-        }
+        self.pump_frames_inner(frames, step)
     }
 
-    fn pump_gated_frames(
+    fn pump_frames_inner(
         &mut self,
         frames: Vec<RecordFrame>,
         step: &StepInfo,
@@ -1871,66 +1689,9 @@ impl HeadedRecord {
         Ok(())
     }
 
-    fn pump_legacy_frames(&mut self, frames: Vec<RecordFrame>, step: &StepInfo) {
-        let mut spawn_failed = false;
-        if let Some(active) = self.legacy_active.as_mut() {
-            for frame in frames {
-                if active.width == 0 {
-                    active.width = frame.width;
-                    active.height = frame.height;
-                    let receiver = active.pending_receiver.take();
-                    spawn_legacy_encoder(active, receiver);
-                    if active.thread.is_none() {
-                        spawn_failed = true;
-                        break;
-                    }
-                }
-                if frame.width != active.width || frame.height != active.height {
-                    active.size_mismatch = active.size_mismatch.saturating_add(1);
-                    continue;
-                }
-                let expected = 4 * active.width as usize * active.height as usize;
-                let bytes = match frame.pixels {
-                    EncoderPixels::GpuRgba(bytes) => bytes,
-                    EncoderPixels::CpuRgba(_) => {
-                        active.size_mismatch = active.size_mismatch.saturating_add(1);
-                        continue;
-                    }
-                };
-                if bytes.len() != expected {
-                    active.size_mismatch = active.size_mismatch.saturating_add(1);
-                    continue;
-                }
-                let frame_index = active.queued;
-                let t_secs = frame_index as f64 / active.fps;
-                if active.push(bytes) {
-                    active.lines.push(legacy_sidecar_line(
-                        t_secs,
-                        frame_index,
-                        step.step,
-                        step.total,
-                        step.tick,
-                        &step.name,
-                    ));
-                }
-            }
-        }
-        if spawn_failed {
-            self.config.enabled = false;
-            self.legacy_active = None;
-        }
-    }
 
     /// Request finalization without waiting on a writer, process, or disk.
     pub fn request_finish(&mut self, now: Instant) {
-        if !self.gated {
-            if self.done {
-                return;
-            }
-            self.done = true;
-            self.finish_legacy();
-            return;
-        }
         if self.done {
             return;
         }
@@ -1938,14 +1699,8 @@ impl HeadedRecord {
         let Some(mut active) = self.active.take() else {
             return;
         };
-        // A missing/unrepresentable policy is an immediate closed failure,
-        // never an unbounded supervisor lifetime or an inferred timeout.
-        let deadline = Some(
-            active
-                .finish_timeout
-                .and_then(|timeout| now.checked_add(timeout))
-                .unwrap_or(now),
-        );
+        // Overflow is conservatively immediate so finalization remains bounded.
+        let deadline = now.checked_add(active.finish_timeout).unwrap_or(now);
         {
             let mut outcome = active
                 .outcome
@@ -1981,60 +1736,8 @@ impl HeadedRecord {
         });
     }
 
-    fn finish_legacy(&mut self) {
-        let Some(mut active) = self.legacy_active.take() else {
-            return;
-        };
-        if let Some(writer) = active.settings_file.as_mut() {
-            let _ = writer.flush();
-        }
-        let Some(thread) = active.thread.take() else {
-            return;
-        };
-        drop(active.pending_receiver.take());
-        drop(active.sender);
-        let outcome = thread.join().unwrap_or_else(|_| LegacyEncoderOutcome {
-            frames_written: 0,
-            error: Some("encoder thread panicked".to_string()),
-        });
-        let mut trailer = format!(
-            "# end frames={} dropped={} size_mismatch={} encoder_wrote={}",
-            active.queued, active.dropped, active.size_mismatch, outcome.frames_written
-        );
-        if let Some(error) = outcome.error.as_deref() {
-            trailer.push_str(&format!(" encode_error={error}"));
-        }
-        active.lines.push(trailer);
-        let sidecar = active.lines.join("\n") + "\n";
-        if let Err(error) = std::fs::write(&active.txt_path, sidecar) {
-            log_diagnostic(
-                api::hostlog::Level::Warn,
-                format_args!(
-                    "headed record: sidecar {}: {error}",
-                    active.txt_path.display()
-                ),
-            );
-        }
-        if let Some(error) = outcome.error.as_deref() {
-            log_diagnostic(
-                api::hostlog::Level::Error,
-                format_args!("headed record: encode error: {error}"),
-            );
-        }
-        log_diagnostic(
-            api::hostlog::Level::Info,
-            format_args!(
-                "headed record: {} ({} frames, {} dropped, {} resized)",
-                active.mp4_path.display(),
-                active.queued,
-                active.dropped,
-                active.size_mismatch
-            ),
-        );
-    }
 
-    /// Legacy compatibility: the gate-off pipeline keeps synchronous
-    /// finalization; the fair-render pipeline only requests supervisor shutdown.
+    /// Request supervisor shutdown; completion remains asynchronous.
     pub fn finish(&mut self) {
         self.request_finish(Instant::now());
     }
@@ -2042,11 +1745,7 @@ impl HeadedRecord {
     /// Read completion state and join only after the supervisor has exited.
     pub fn poll_finish(&mut self, _now: Instant) -> RecordFinish {
         let Some(finalizing) = self.finalizing.as_mut() else {
-            return if !self.gated && self.done {
-                RecordFinish::Complete
-            } else {
-                RecordFinish::Idle
-            };
+            return RecordFinish::Idle;
         };
         let mut status = *finalizing
             .outcome
@@ -2117,120 +1816,6 @@ fn which_ffmpeg(binary: &str) -> Option<PathBuf> {
     })
 }
 
-fn legacy_sidecar_line(
-    t_secs: f64,
-    frame: u64,
-    step: usize,
-    total: usize,
-    tick: u32,
-    name: &str,
-) -> String {
-    format!(
-        "t={t_secs:.3} frame={frame} step={step}/{total} tick={tick} name=\"{}\"",
-        sanitize_record_name(name)
-    )
-}
-
-/// Preserve the original gate-off sidecar escaping behavior.
-pub fn sanitize_record_name(name: &str) -> String {
-    name.replace('"', "'")
-}
-
-fn spawn_legacy_encoder(active: &mut LegacyActiveRecording, receiver: Option<Receiver<Vec<u8>>>) {
-    let Some(receiver) = receiver else {
-        log_diagnostic(
-            api::hostlog::Level::Error,
-            "headed record: encoder queue missing; stopping",
-        );
-        return;
-    };
-    let binary = ffmpeg_candidate();
-    let size = format!("{}x{}", active.width, active.height);
-    let fps = format!("{}", active.fps);
-    let scale = format!("scale='min({},iw)':-2", RECORD_MAX_WIDTH);
-    let mut child = match Command::new(&binary)
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "warning",
-            "-y",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgba",
-            "-s",
-            &size,
-            "-framerate",
-            &fps,
-            "-i",
-            "pipe:0",
-            "-vf",
-            &scale,
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "23",
-            "-pix_fmt",
-            "yuv420p",
-            "-movflags",
-            "+faststart",
-        ])
-        .arg(&active.mp4_path)
-        .stdin(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(error) => {
-            log_diagnostic(
-                api::hostlog::Level::Error,
-                format_args!("headed record: ffmpeg spawn failed: {error}; stopping"),
-            );
-            return;
-        }
-    };
-    let stdin = match child.stdin.take() {
-        Some(stdin) => stdin,
-        None => {
-            log_diagnostic(
-                api::hostlog::Level::Error,
-                "headed record: ffmpeg stdin unavailable; stopping",
-            );
-            return;
-        }
-    };
-    active.thread = Some(thread::spawn(move || {
-        run_legacy_encoder(stdin, receiver, child)
-    }));
-}
-
-fn run_legacy_encoder(
-    mut stdin: ChildStdin,
-    receiver: Receiver<Vec<u8>>,
-    mut child: Child,
-) -> LegacyEncoderOutcome {
-    let mut frames_written = 0u64;
-    let mut error = None;
-    while let Ok(bytes) = receiver.recv() {
-        if let Err(io) = stdin.write_all(&bytes) {
-            error = Some(format!("stdin write: {io}"));
-            break;
-        }
-        frames_written = frames_written.saturating_add(1);
-    }
-    drop(stdin);
-    match child.wait() {
-        Ok(status) if status.success() => {}
-        Ok(status) => error = error.or(Some(format!("ffmpeg exit {status}"))),
-        Err(io) => error = Some(format!("ffmpeg wait: {io}")),
-    }
-    LegacyEncoderOutcome {
-        frames_written,
-        error,
-    }
-}
 
 fn checked_child_path(directory: &Path, file: &str) -> Result<PathBuf, RecordError> {
     frontend_core::live::record_output_path(directory, file)
@@ -2548,7 +2133,7 @@ fn run_supervisor(
                 Ok(EncoderControl::Finish {
                     deadline: finish_deadline,
                 }) => {
-                    deadline = finish_deadline;
+                    deadline = Some(finish_deadline);
                     finish_received = true;
                     // Include disconnect work and supervisor poll granularity.
                     #[cfg(feature = "render-diagnostics")]
@@ -2821,7 +2406,7 @@ mod tests {
         settings: SettingsTracker,
         settings_incomplete: Arc<AtomicBool>,
         failure: Arc<AtomicBool>,
-        finish_timeout: Option<Duration>,
+        finish_timeout: Duration,
         queued: u64,
         dropped: u64,
         size_mismatch: u64,
@@ -2831,9 +2416,7 @@ mod tests {
     struct NonDiagnosticHeadedRecordLayout {
         config: HeadedRecordConfig,
         pacer: RecordPacer,
-        gated: bool,
         active: Option<ActiveRecording>,
-        legacy_active: Option<LegacyActiveRecording>,
         finalizing: Option<FinalizingRecording>,
         done: bool,
     }
@@ -2896,18 +2479,14 @@ mod tests {
             [
                 std::mem::offset_of!(HeadedRecord, config),
                 std::mem::offset_of!(HeadedRecord, pacer),
-                std::mem::offset_of!(HeadedRecord, gated),
                 std::mem::offset_of!(HeadedRecord, active),
-                std::mem::offset_of!(HeadedRecord, legacy_active),
                 std::mem::offset_of!(HeadedRecord, finalizing),
                 std::mem::offset_of!(HeadedRecord, done),
             ],
             [
                 std::mem::offset_of!(NonDiagnosticHeadedRecordLayout, config),
                 std::mem::offset_of!(NonDiagnosticHeadedRecordLayout, pacer),
-                std::mem::offset_of!(NonDiagnosticHeadedRecordLayout, gated),
                 std::mem::offset_of!(NonDiagnosticHeadedRecordLayout, active),
-                std::mem::offset_of!(NonDiagnosticHeadedRecordLayout, legacy_active),
                 std::mem::offset_of!(NonDiagnosticHeadedRecordLayout, finalizing),
                 std::mem::offset_of!(NonDiagnosticHeadedRecordLayout, done),
             ]
@@ -3238,24 +2817,27 @@ mod tests {
     }
 
     #[test]
-    fn fixture_readback_deadline_is_explicit_and_overflow_checked() {
+    fn readback_deadline_defaults_and_explicit_overrides_are_checked() {
         let now = Instant::now();
-        let unset = HeadedRecordConfig {
+        let defaults = HeadedRecordConfig {
             enabled: true,
             fps: DEFAULT_FPS,
-            readback_timeout: None,
-            finish_timeout: None,
+            readback_timeout: Duration::from_secs(10),
+            finish_timeout: Duration::from_secs(30),
         };
-        assert_eq!(unset.readback_deadline(now), None);
         assert_eq!(
-            unset
+            defaults.readback_deadline(now),
+            Some(now + Duration::from_secs(10))
+        );
+        assert_eq!(
+            defaults
                 .clone()
                 .with_readback_timeout(Duration::from_secs(3))
                 .readback_deadline(now),
             Some(now + Duration::from_secs(3))
         );
         assert_eq!(
-            unset
+            defaults
                 .with_readback_timeout(Duration::MAX)
                 .readback_deadline(now),
             None
@@ -3263,42 +2845,58 @@ mod tests {
     }
 
     #[test]
-    fn fixture_record_policy_requires_both_finite_positive_deadlines() {
+    fn record_policy_rejects_zero_or_unrepresentable_deadlines() {
         let now = Instant::now();
-        assert_eq!(fixture_timeout(None), None);
-        assert_eq!(fixture_timeout(Some("0")), None);
-        assert_eq!(fixture_timeout(Some("bad")), None);
         assert_eq!(
-            fixture_timeout(Some(" 17 ")),
-            Some(Duration::from_millis(17))
+            configured_timeout(None, Duration::from_secs(10)),
+            Duration::from_secs(10)
         );
-        let mut config = HeadedRecordConfig {
+        assert_eq!(
+            configured_timeout(Some(" 17 "), Duration::from_secs(10)),
+            Duration::from_millis(17)
+        );
+        assert_eq!(
+            configured_timeout(Some("0"), Duration::from_secs(10)),
+            Duration::ZERO
+        );
+        assert_eq!(
+            configured_timeout(Some("bad"), Duration::from_secs(10)),
+            Duration::ZERO
+        );
+        let config = HeadedRecordConfig {
             enabled: true,
             fps: DEFAULT_FPS,
-            readback_timeout: None,
-            finish_timeout: None,
+            readback_timeout: Duration::from_secs(10),
+            finish_timeout: Duration::from_secs(30),
         };
+        assert_eq!(config.validate_policy(now), Ok(()));
         assert_eq!(
-            config.validate_fixture_policy(now),
-            Err(RecordError::PolicyMissing)
-        );
-        config.readback_timeout = Some(Duration::from_secs(2));
-        assert_eq!(
-            config.validate_fixture_policy(now),
-            Err(RecordError::PolicyMissing)
-        );
-        config.finish_timeout = Some(Duration::MAX);
-        assert_eq!(
-            config.validate_fixture_policy(now),
+            config
+                .clone()
+                .with_readback_timeout(Duration::ZERO)
+                .validate_policy(now),
             Err(RecordError::InvalidPolicy)
         );
-        config.finish_timeout = Some(Duration::ZERO);
         assert_eq!(
-            config.validate_fixture_policy(now),
+            config
+                .clone()
+                .with_finish_timeout(Duration::ZERO)
+                .validate_policy(now),
             Err(RecordError::InvalidPolicy)
         );
-        config.finish_timeout = Some(Duration::from_secs(3));
-        assert_eq!(config.validate_fixture_policy(now), Ok(()));
+        assert_eq!(
+            config
+                .clone()
+                .with_readback_timeout(Duration::MAX)
+                .validate_policy(now),
+            Err(RecordError::InvalidPolicy)
+        );
+        assert_eq!(
+            config
+                .with_finish_timeout(Duration::MAX)
+                .validate_policy(now),
+            Err(RecordError::InvalidPolicy)
+        );
     }
 
     #[test]
@@ -3343,25 +2941,21 @@ mod tests {
     }
 
     #[test]
-    fn gated_recording_deadline_tracks_pacer_and_finalization() {
+    fn recording_deadline_tracks_pacer_and_finalization() {
         let (sender, _receiver) = sync_channel::<EncoderMessage>(RECORD_QUEUE);
         let mut record = HeadedRecord {
             config: HeadedRecordConfig {
                 enabled: true,
                 fps: 2.0,
-                readback_timeout: None,
-                finish_timeout: None,
+                readback_timeout: Duration::from_secs(10),
+                finish_timeout: Duration::from_secs(30),
             },
             pacer: RecordPacer::new(Duration::from_millis(500)),
-            gated: false,
             active: Some(ActiveRecording::for_test(sender, 2.0, RECORD_QUEUE)),
-            legacy_active: None,
             finalizing: None,
             done: false,
         };
         let now = Instant::now();
-        assert_eq!(record.next_ui_deadline(now), None);
-        record.gated = true;
         assert_eq!(record.next_ui_deadline(now), Some(now));
         assert!(record.is_due(now));
         let due = now + Duration::from_millis(500);
@@ -3403,7 +2997,6 @@ mod tests {
 
     #[test]
     fn sidecar_name_keeps_the_quoted_column_parseable() {
-        assert_eq!(sanitize_record_name("take \"the\" pot"), "take 'the' pot");
         assert_eq!(
             format_sidecar_line(0.0, 0, 1, 2, 3, "say \"hi\""),
             "t=0.000 frame=0 step=1/2 tick=3 name=\"say 'hi'\""
@@ -3746,13 +3339,11 @@ mod tests {
             config: HeadedRecordConfig {
                 enabled: true,
                 fps: 2.0,
-                readback_timeout: None,
-                finish_timeout: None,
+                readback_timeout: Duration::from_secs(10),
+                finish_timeout: Duration::from_secs(30),
             },
             pacer: RecordPacer::new(Duration::from_millis(500)),
-            gated: true,
             active: Some(ActiveRecording::for_test(sender, 2.0, RECORD_QUEUE)),
-            legacy_active: None,
             finalizing: None,
             done: false,
         };
@@ -3809,13 +3400,11 @@ mod tests {
             config: HeadedRecordConfig {
                 enabled: true,
                 fps: 2.0,
-                readback_timeout: Some(Duration::from_secs(60)),
-                finish_timeout: Some(Duration::from_secs(60)),
+                readback_timeout: Duration::from_secs(60),
+                finish_timeout: Duration::from_secs(60),
             },
             pacer: RecordPacer::new(Duration::from_millis(500)),
-            gated: true,
             active: Some(ActiveRecording::for_test(sender, 2.0, 1)),
-            legacy_active: None,
             finalizing: None,
             done: false,
         };
@@ -4056,48 +3645,53 @@ mod tests {
     #[test]
     fn overflow_writes_an_incomplete_settings_sidecar_marker_once() {
         let dir = crate::test_support::TestDir::new("record-settings-incomplete");
-        let path = dir.join(RECORD_SETTINGS_NAME);
-        let file = File::create(&path).expect("settings sidecar");
-        let (sender, receiver) = sync_channel::<Vec<u8>>(RECORD_QUEUE);
+        let (sender, receiver) = sync_channel::<EncoderMessage>(RECORD_QUEUE);
         let mut record = HeadedRecord {
             config: HeadedRecordConfig {
                 enabled: true,
                 fps: DEFAULT_FPS,
-                readback_timeout: None,
-                finish_timeout: None,
+                readback_timeout: Duration::from_secs(10),
+                finish_timeout: Duration::from_secs(30),
             },
             pacer: RecordPacer::new(Duration::from_millis(500)),
-            gated: false,
-            active: None,
-            legacy_active: Some(LegacyActiveRecording {
-                sender,
-                pending_receiver: Some(receiver),
-                thread: None,
-                mp4_path: PathBuf::new(),
-                txt_path: PathBuf::new(),
-                fps: DEFAULT_FPS,
-                width: 0,
-                height: 0,
-                lines: Vec::new(),
-                started: Instant::now(),
-                settings_file: Some(BufWriter::new(file)),
-                settings: SettingsTracker::default(),
-                settings_incomplete: false,
-                queued: 0,
-                dropped: 0,
-                size_mismatch: 0,
-            }),
+            active: Some(ActiveRecording::for_test(sender, DEFAULT_FPS, RECORD_QUEUE)),
             finalizing: None,
             done: false,
         };
-
         record.note_settings_incomplete();
         record.note_settings_incomplete();
+        let active = record.active.take().expect("recording is active");
+        let settings_incomplete = Arc::clone(&active.settings_incomplete);
+        drop(active);
 
-        assert_eq!(
-            std::fs::read_to_string(path).expect("read settings sidecar"),
-            format!("{SETTINGS_INCOMPLETE_MARKER}\n")
+        let sidecar_path = dir.join(RECORD_SIDECAR_NAME);
+        let settings_path = dir.join(RECORD_SETTINGS_NAME);
+        let (_stdin_sender, stdin_receiver) = sync_channel::<ChildStdin>(1);
+        let (first_frame_sender, _first_frame_receiver) = sync_channel(1);
+        let (ready_sender, _ready_receiver) = sync_channel(1);
+        let header = bounded_sidecar_header("settings incomplete", DEFAULT_FPS).unwrap();
+        let settings_header = bounded_settings_header("settings incomplete").unwrap();
+        let expected = format!(
+            "{}\n{SETTINGS_INCOMPLETE_MARKER}\n",
+            settings_header.as_str()
         );
+
+        let result = run_writer(
+            stdin_receiver,
+            receiver,
+            first_frame_sender,
+            ready_sender,
+            &sidecar_path,
+            &settings_path,
+            header,
+            settings_header,
+            &settings_incomplete,
+            #[cfg(feature = "render-diagnostics")]
+            Arc::new(RecorderDiagnostics::new(RECORD_QUEUE)),
+        );
+
+        assert!(result.is_ok());
+        assert_eq!(std::fs::read_to_string(settings_path).unwrap(), expected);
     }
 
     #[cfg(all(feature = "render-test-hooks", unix))]
@@ -4121,20 +3715,27 @@ mod tests {
         permissions.set_mode(0o700);
         std::fs::set_permissions(&encoder, permissions).expect("make fake encoder executable");
 
-        let mut child =
-            Command::new(std::env::current_exe().expect("current recorder test executable"))
-                .args([
-                    "--ignored",
-                    "--exact",
-                    "--nocapture",
-                    "headed_record::tests::recorder_fixture_child",
-                ])
-                .env("RECORDER_CHILD_MODE", mode)
-                .env("RECORDER_FIXTURE_DIR", directory.as_os_str())
-                .env("RECORDER_FIXTURE_MARKER", marker.as_os_str())
-                .env(RECORD_ENV, "1")
-                .env(RECORD_FPS_ENV, "2")
-                .env(RECORD_FFMPEG_ENV, encoder.as_os_str())
+        let mut command =
+            Command::new(std::env::current_exe().expect("current recorder test executable"));
+        command
+            .args([
+                "--ignored",
+                "--exact",
+                "--nocapture",
+                "headed_record::tests::recorder_fixture_child",
+            ])
+            .env("RECORDER_CHILD_MODE", mode)
+            .env("RECORDER_FIXTURE_DIR", directory.as_os_str())
+            .env("RECORDER_FIXTURE_MARKER", marker.as_os_str())
+            .env(RECORD_ENV, "1")
+            .env(RECORD_FPS_ENV, "2")
+            .env(RECORD_FFMPEG_ENV, encoder.as_os_str());
+        if mode == "defaults" {
+            command
+                .env_remove("T44_CAPTURE_READBACK_TIMEOUT_MS")
+                .env_remove("T44_RECORD_FINISH_TIMEOUT_MS");
+        } else {
+            command
                 .env("T44_CAPTURE_READBACK_TIMEOUT_MS", "5000")
                 .env(
                     "T44_RECORD_FINISH_TIMEOUT_MS",
@@ -4143,11 +3744,13 @@ mod tests {
                     } else {
                         "5000"
                     },
-                )
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .expect("spawn isolated recorder fixture process");
+                );
+        }
+        let mut child = command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn isolated recorder fixture process");
         let child_deadline = Instant::now() + Duration::from_secs(15);
         let mut timed_out = false;
         loop {
@@ -4186,7 +3789,6 @@ mod tests {
     #[cfg(all(feature = "render-test-hooks", unix))]
     fn configured_fixture_record() -> HeadedRecord {
         let record = HeadedRecord::from_env();
-        assert!(record.gated, "the child configured the render fixture gate");
         assert!(record.enabled(), "the explicit recorder fixture is enabled");
         record
     }
@@ -4330,8 +3932,8 @@ mod tests {
 
     #[cfg(all(feature = "render-test-hooks", unix))]
     #[test]
-    fn legacy_render_fixture_gate_off_keeps_all_three_outputs() {
-        run_isolated_recorder_fixture("legacy");
+    fn defaults_need_no_render_calibration_or_timeout_environment() {
+        run_isolated_recorder_fixture("defaults");
     }
 
     #[cfg(all(feature = "render-test-hooks", unix))]
@@ -4348,7 +3950,7 @@ mod tests {
         #[cfg(feature = "render-diagnostics")]
         let _ = frontend_core::log::global();
         let mode = std::env::var("RECORDER_CHILD_MODE").expect("recorder fixture mode");
-        if mode != "legacy" {
+        if mode != "defaults" {
             host::render_head::test_hooks::configure_process(
                 host::render_head::test_hooks::ProcessFixture {
                     grant_ttl: Duration::from_millis(20),
@@ -4446,7 +4048,7 @@ mod tests {
                 let mut record = configured_fixture_record();
                 record
                     .arm(&output_dir, "retired play")
-                    .expect("arm through the gated recorder path");
+                    .expect("arm through the bounded recorder pipeline");
                 assert!(offer_fixture_frame(
                     &mut record,
                     &StepInfo {
@@ -4481,7 +4083,7 @@ mod tests {
                 let mut record = configured_fixture_record();
                 record
                     .arm(&output_dir, "sidecar memory")
-                    .expect("arm through the gated recorder path");
+                    .expect("arm through the bounded recorder pipeline");
                 let step = StepInfo {
                     step: 3,
                     total: 9,
@@ -4787,47 +4389,59 @@ mod tests {
                     "pathological dimensions refuse before allocation"
                 );
             }
-            "legacy" => {
-                let output_dir = fixture_dir.join("legacy output");
-                std::fs::create_dir_all(&output_dir).expect("create legacy output directory");
+            "defaults" => {
+                let output_dir = fixture_dir.join("default output");
+                assert!(!output_dir.exists());
                 let mut record = HeadedRecord::from_env();
-                assert!(
-                    !record.gated,
-                    "no fixture gate was configured in this child"
+                assert!(record.enabled(), "the recording environment switch is set");
+                assert_eq!(
+                    record.config.readback_timeout,
+                    Duration::from_secs(10)
                 );
-                assert_eq!(record.config.readback_timeout, None);
-                assert_eq!(record.config.finish_timeout, None);
+                assert_eq!(
+                    record.config.finish_timeout,
+                    Duration::from_secs(30)
+                );
+                let now = Instant::now();
+                assert_eq!(
+                    record.readback_deadline(now),
+                    Some(now + Duration::from_secs(10))
+                );
                 record
-                    .arm(&output_dir, "legacy scenario")
-                    .expect("legacy gate-off path remains unchanged");
+                    .arm(&output_dir, "default scenario")
+                    .expect("built-in bounded deadlines admit recording");
+                assert!(offer_fixture_frame(
+                    &mut record,
+                    &StepInfo {
+                        step: 2,
+                        total: 3,
+                        name: "default step".to_string(),
+                        tick: 9,
+                    },
+                    2,
+                    2,
+                    9,
+                ));
                 record.note_setting("capture", SettingState::Pending, "");
-                let step = StepInfo {
-                    step: 2,
-                    total: 3,
-                    name: "legacy step".to_string(),
-                    tick: 9,
-                };
-                record
-                    .pump_frames(
-                        vec![RecordFrame::window_rgba(2, 2, vec![0x2a; 16], 9, None)],
-                        &step,
-                    )
-                    .expect("legacy frame path");
-                record.finish();
+                record.request_finish(Instant::now());
+                assert_eq!(
+                    wait_for_finalized(&mut record, Duration::from_secs(5)),
+                    RecordFinish::Complete
+                );
                 for filename in [RECORD_MP4_NAME, RECORD_SIDECAR_NAME, RECORD_SETTINGS_NAME] {
                     assert!(
                         output_dir.join(filename).is_file(),
-                        "gate-off legacy recording retains {filename}"
+                        "bounded recording retains {filename}"
                     );
                 }
                 assert!(
                     std::fs::read_to_string(output_dir.join(RECORD_SIDECAR_NAME))
-                        .expect("legacy sidecar")
-                        .contains("legacy step")
+                        .expect("recording sidecar")
+                        .contains("default step")
                 );
                 assert!(
                     std::fs::read_to_string(output_dir.join(RECORD_SETTINGS_NAME))
-                        .expect("legacy settings sidecar")
+                        .expect("settings sidecar")
                         .contains("state=pending")
                 );
             }
