@@ -572,38 +572,39 @@ pub fn seal(
 /// a failed directory sync after it is [`VaultError::Unsynced`].
 pub fn replace_checked(path: &Path, blob: &[u8], expected: &FileDigest) -> Result<(), VaultError> {
     let mut changed = false;
-    let result = write_private_file_checked(path, blob, || match current_digest(path) {
-        Ok(Some(found)) if found == *expected => Ok(()),
-        Ok(_) => {
-            changed = true;
-            Err(std::io::Error::other("the vault file changed"))
+    let result = write_private_file_checked(path, blob, || {
+        #[cfg(any(test, feature = "test-support"))]
+        if test_hooks::FAIL_NEXT_BEFORE_RENAME.with(|fail| fail.replace(false)) {
+            return Err(std::io::Error::other("injected pre-rename failure"));
         }
-        Err(VaultError::Io(error)) => Err(error),
-        Err(error) => Err(std::io::Error::other(error.to_string())),
+        match current_digest(path) {
+            Ok(Some(found)) if found == *expected => Ok(()),
+            Ok(_) => {
+                changed = true;
+                Err(std::io::Error::other("the vault file changed"))
+            }
+            Err(VaultError::Io(error)) => Err(error),
+            Err(error) => Err(std::io::Error::other(error.to_string())),
+        }
     });
     match result {
-        Ok(()) => sync_published(path),
+        Ok(()) => sync_directory(path).map_err(|source| VaultError::Unsynced {
+            path: path.to_path_buf(),
+            source,
+        }),
         Err(_) if changed => Err(VaultError::Changed(path.to_path_buf())),
         Err(error) => Err(VaultError::Io(error)),
     }
 }
 
-/// Sync the directory of a replacement that is already in place.
-fn sync_published(path: &Path) -> Result<(), VaultError> {
+/// Make a visible vault replacement or removal durable before settling its
+/// recovery record. `path` is the vault path; it need not still exist.
+pub fn sync_directory(path: &Path) -> std::io::Result<()> {
     #[cfg(any(test, feature = "test-support"))]
     if test_hooks::FAIL_NEXT_SYNC.with(|fail| fail.replace(false)) {
-        return Err(VaultError::Unsynced {
-            path: path.to_path_buf(),
-            source: std::io::Error::other("injected directory sync failure"),
-        });
+        return Err(std::io::Error::other("injected directory sync failure"));
     }
-    sync_parent(path).map_err(|error| VaultError::Unsynced {
-        path: path.to_path_buf(),
-        source: match error {
-            VaultError::Io(source) => source,
-            other => std::io::Error::other(other.to_string()),
-        },
-    })
+    sync_parent(path)
 }
 
 /// Fault injection for the two-store recovery tests.
@@ -613,12 +614,17 @@ pub mod test_hooks {
 
     thread_local! {
         pub(crate) static FAIL_NEXT_SYNC: Cell<bool> = const { Cell::new(false) };
+        pub(crate) static FAIL_NEXT_BEFORE_RENAME: Cell<bool> = const { Cell::new(false) };
     }
 
-    /// Make this thread's next checked replacement fail its directory sync
-    /// after the new image is in place.
+    /// Fail this thread's next vault directory sync, including recovery.
     pub fn fail_next_replace_sync() {
         FAIL_NEXT_SYNC.with(|fail| fail.set(true));
+    }
+
+    /// Fail this thread's next checked replacement after staging, before rename.
+    pub fn fail_next_replace_before_rename() {
+        FAIL_NEXT_BEFORE_RENAME.with(|fail| fail.set(true));
     }
 }
 
@@ -629,7 +635,7 @@ pub fn create_new(path: &Path, blob: &[u8]) -> Result<(), VaultError> {
         std::io::ErrorKind::AlreadyExists => VaultError::AlreadyExists(path.to_path_buf()),
         _ => VaultError::Io(e),
     })?;
-    sync_parent(path)
+    sync_parent(path).map_err(VaultError::Io)
 }
 
 /// Delete the vault file at `path` only while it has the digest `expected`
@@ -642,11 +648,11 @@ pub fn remove_checked(path: &Path, expected: &FileDigest) -> Result<(), VaultErr
         None => return Err(VaultError::NotFound(path.to_path_buf())),
     }
     std::fs::remove_file(path)?;
-    sync_parent(path)
+    sync_directory(path).map_err(VaultError::Io)
 }
 
 /// Make a rename or removal in `path`'s directory durable.
-fn sync_parent(path: &Path) -> Result<(), VaultError> {
+fn sync_parent(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         let dir = path

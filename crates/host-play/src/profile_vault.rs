@@ -22,6 +22,9 @@
 //!   prepared with both vault digests, the vault is replaced once, and one
 //!   transaction finalizes. The writer holds the vault from the snapshot to
 //!   the finalization.
+//! - **Mixed save** ([`ProfileStore::commit`]): edited settings rows stay
+//!   hidden until the replacement vault is durable. The same row-change
+//!   journal commits or discards the entire staged settings batch at unlock.
 //! - **Reset** ([`reset`]): a reset record with the confirmed file digest
 //!   blocks joins, the confirmed file is deleted, and one transaction
 //!   retires the rows and cancels pending writes while the binding stays.
@@ -316,19 +319,22 @@ fn read_state(
     Ok(state)
 }
 
-/// Settle a pending reset found at unlock or create: finish it when the file
-/// is gone, cancel it when the confirmed file is intact, refuse a different
-/// file. `true` when the reset finished (the vault is now absent).
-fn settle_reset(
+/// Finish a pending reset if its file is gone, leave an intact file pending
+/// until authenticated unlock or reconfirmed reset, and refuse a different file.
+fn settle_absent_reset(
     service: &LocalStateService,
     target: &VaultTarget,
     state: &ProfileState,
+    digest: Option<FileDigest>,
 ) -> Result<bool, JoinError> {
     let Some(record) = state.pending(PendingKind::Reset) else {
         return Ok(false);
     };
-    match (vault::current_digest(target.path())?, record.old_digest) {
-        (None, _) => {
+    match (digest, record.old_digest) {
+        (None, previous) => {
+            if previous.is_some() {
+                vault::sync_directory(target.path()).map_err(VaultError::Io)?;
+            }
             service
                 .finish_reset(target.server(), target.component())
                 .map_err(|error| JoinError::sql(JoinPhase::Reset, error))?;
@@ -339,17 +345,7 @@ fn settle_reset(
             );
             Ok(true)
         }
-        (Some(found), Some(confirmed)) if found == confirmed => {
-            service
-                .cancel_reset(target.server())
-                .map_err(|error| JoinError::sql(JoinPhase::Reset, error))?;
-            audit(
-                target.server(),
-                "vault-reset-cancelled",
-                format_args!("file=intact"),
-            );
-            Ok(false)
-        }
+        (Some(found), Some(confirmed)) if found == confirmed => Ok(false),
         (Some(_), _) => Err(JoinError::refused(
             JoinPhase::Reset,
             format!(
@@ -376,16 +372,29 @@ pub fn unlock(
     interactive: bool,
 ) -> Result<Vault, JoinError> {
     let mut state = read_state(service, target)?;
-    if state.pending(PendingKind::Reset).is_some() {
-        if settle_reset(service, target, &state)? {
-            return Err(VaultError::NotFound(target.path().to_path_buf()).into());
+    let (bytes, digest) = match vault::read_file(target.path()) {
+        Ok(image) => image,
+        Err(error @ VaultError::NotFound(_)) => {
+            settle_absent_reset(service, target, &state, None)?;
+            return Err(error.into());
         }
-        state = read_state(service, target)?;
-    }
-    let (bytes, digest) = vault::read_file(target.path())?;
-    // A wrong passphrase stops here, before any write.
+        Err(error) => return Err(error.into()),
+    };
+    // A present file must authenticate before unlock makes any write.
     let (key, opened) = vault::authenticate(&bytes, passphrase)?;
     drop(bytes);
+    if state.pending(PendingKind::Reset).is_some() {
+        settle_absent_reset(service, target, &state, Some(digest))?;
+        service
+            .cancel_reset(target.server())
+            .map_err(|error| JoinError::sql(JoinPhase::Reset, error))?;
+        audit(
+            target.server(),
+            "vault-reset-cancelled",
+            format_args!("file=intact"),
+        );
+        state = read_state(service, target)?;
+    }
     match opened {
         Opened::Legacy(profiles) => match &state.binding {
             None => first_conversion(
@@ -456,7 +465,14 @@ pub fn create(
 ) -> Result<Vault, JoinError> {
     vault::check_new_passphrase(passphrase)?;
     let state = read_state(service, target)?;
-    settle_reset(service, target, &state)?;
+    if state.pending(PendingKind::Reset).is_some() {
+        settle_absent_reset(
+            service,
+            target,
+            &state,
+            vault::current_digest(target.path())?,
+        )?;
+    }
     if target.path().exists() {
         return Err(VaultError::AlreadyExists(target.path().to_path_buf()).into());
     }
@@ -504,10 +520,10 @@ pub enum ResetOutcome {
 /// first import stay: a later legacy vault is not imported.
 pub fn reset(service: &LocalStateService, target: &VaultTarget) -> Result<ResetOutcome, JoinError> {
     let state = read_state(service, target)?;
-    if state.pending(PendingKind::Reset).is_some() && settle_reset(service, target, &state)? {
+    let digest = vault::current_digest(target.path())?;
+    if settle_absent_reset(service, target, &state, digest)? {
         return Ok(ResetOutcome::AlreadyAbsent);
     }
-    let digest = vault::current_digest(target.path())?;
     service
         .prepare_reset(target.server(), target.component(), digest)
         .map_err(|error| JoinError::sql(JoinPhase::Reset, error))?
@@ -515,7 +531,10 @@ pub fn reset(service: &LocalStateService, target: &VaultTarget) -> Result<ResetO
     crash_point("reset-after-prepare");
     if let Some(digest) = digest {
         match vault::remove_checked(target.path(), &digest) {
-            Ok(()) | Err(VaultError::NotFound(_)) => {}
+            Ok(()) => {}
+            Err(VaultError::NotFound(_)) => {
+                vault::sync_directory(target.path()).map_err(VaultError::Io)?;
+            }
             Err(VaultError::Changed(_)) => {
                 return Err(JoinError::refused(
                     JoinPhase::Reset,
@@ -618,6 +637,7 @@ fn sealed_join(
                 ),
             ));
         }
+        vault::sync_directory(target.path()).map_err(VaultError::Io)?;
         service
             .settle_seal(target.server())
             .map_err(|error| JoinError::sql(JoinPhase::Commit, error))?;
@@ -639,6 +659,7 @@ fn sealed_join(
                 format_args!("rows=1"),
             );
         } else if rename.new_digest == Some(digest) {
+            vault::sync_directory(target.path()).map_err(VaultError::Io)?;
             service
                 .finalize_rename(target.server())
                 .map_err(|error| JoinError::sql(JoinPhase::Commit, error))?;
@@ -659,6 +680,34 @@ fn sealed_join(
                 ),
             ));
         }
+        settled = true;
+    }
+    if let Some(save) = state.pending(PendingKind::Save) {
+        let published_copies = if save.old_digest == Some(digest) {
+            None
+        } else if save.new_digest == Some(digest) {
+            vault::sync_directory(target.path()).map_err(VaultError::Io)?;
+            Some(state.prepared.len())
+        } else {
+            return Err(JoinError::refused(
+                JoinPhase::Join,
+                format!(
+                    "A profile save of {} is pending, and the vault at {} is neither the image \
+                     before it nor after it. Restore the matching vault or a paired backup. \
+                     Nothing was changed.",
+                    target.server(),
+                    target.path().display()
+                ),
+            ));
+        };
+        service
+            .settle_profile_save(target.server(), published_copies)
+            .map_err(|error| JoinError::sql(JoinPhase::Commit, error))?;
+        audit(
+            target.server(),
+            "profile-save-settled",
+            format_args!("published={}", published_copies.is_some()),
+        );
         settled = true;
     }
     if settled {
@@ -694,6 +743,8 @@ fn sealed_join(
         .map(|row| row.id)
         .collect();
     if !orphans.is_empty() {
+        // A missing credential may be visible after an unsynced replacement.
+        vault::sync_directory(target.path()).map_err(VaultError::Io)?;
         let count = orphans.len();
         service
             .retire_profiles(target.server(), orphans)
@@ -1422,11 +1473,11 @@ impl ProfileStore {
         self.vault.get(username)
     }
 
-    /// Apply `changes` (no rename among them) to both stores: settings-only
-    /// edits commit in SQL; credential-only edits replace the vault and keep
-    /// its binding; a create prepares its row before its credential; a
-    /// delete hides its credential before retiring its row. On error the
-    /// durable copy is unchanged.
+    /// Apply `changes` (no rename among them) to both stores. Mixed settings
+    /// and credential edits stage hidden copies before replacing the vault.
+    /// A create prepares its row before its credential; a delete hides its
+    /// credential before retiring its row. An uncertain write needs a new
+    /// unlock before this store can save again.
     pub fn commit(&mut self, changes: &[VaultChange]) -> Result<(), String> {
         #[cfg(any(test, feature = "test-support"))]
         if matches!(self.backend, Backend::Legacy) {
@@ -1503,17 +1554,28 @@ impl ProfileStore {
                     if old.uid != new.uid {
                         return Err(format!("profile {name}: a uid never changes"));
                     }
-                    let parts = diff_parts(&old.settings, &new.settings)?;
-                    if !parts.is_empty() {
+                    if old.settings != new.settings {
                         let id = *ids
                             .get(name)
                             .ok_or_else(|| format!("profile {name} has no saved row"))?;
-                        updates.push((name.to_string(), id, parts, new));
+                        updates.push(SettingsEdit {
+                            id,
+                            previous: &old.settings,
+                            profile: new,
+                        });
                     }
                 }
                 (None, None) => {}
             }
         }
+        let replacement = if credentials_changed {
+            let blob = vault::seal(vault.key(), &binding, &vault::credentials_of(&next))
+                .map_err(|error| error.to_string())?;
+            let new_digest = vault::file_digest(&blob);
+            Some((blob, digest.expect("loaded"), new_digest))
+        } else {
+            None
+        };
         let mut created_ids = Vec::new();
         if !creates.is_empty() {
             let count = creates.len();
@@ -1539,37 +1601,42 @@ impl ProfileStore {
             crash_point("create-after-row");
         }
         let mut obsolete = false;
+        let mut staged = None;
         if !updates.is_empty() {
             let count = updates.len();
-            match save_settings(service, &server, ids, updates) {
-                Ok(copied) => obsolete = copied,
-                Err(error) => {
-                    // Nothing of the settings batch was saved; the rows this
-                    // commit created have no credential and retire now (or
-                    // with the next write; the next unlock settles them too).
-                    let rows: Vec<i64> = created_ids.iter().map(|(_, id)| *id).collect();
-                    for (name, _) in &created_ids {
-                        ids.remove(name);
-                    }
-                    if !rows.is_empty() {
-                        if service.retire_profiles(&server, rows.clone()).is_err() {
-                            retire.extend(rows);
-                        } else {
-                            collect_obsolete(service, &server);
-                        }
-                    }
-                    return Err(error);
-                }
+            let saved = if let Some((_, expected, new_digest)) = &replacement {
+                let prepared = stage_settings(service, &server, &updates).and_then(|pairs| {
+                    service
+                        .prepare_profile_save(&server, pairs, *expected, *new_digest)
+                        .map_err(|error| {
+                            if matches!(error, ProfileSqlError::Unavailable(_)) {
+                                *blocked = Some(format!(
+                                    "a save of {server} may be pending; unlock again to settle it"
+                                ));
+                            }
+                            error.to_string()
+                        })
+                });
+                prepared.map(|pairs| {
+                    staged = Some((updates, pairs));
+                    crash_point("save-after-prepare");
+                })
+            } else {
+                save_settings(service, &server, ids, updates).map(|copied| {
+                    obsolete = copied;
+                    audit(&server, "profile-settings", format_args!("rows={count}"));
+                })
+            };
+            if let Err(error) = saved {
+                abandon_created(service, &server, ids, retire, created_ids);
+                collect_obsolete(service, &server);
+                return Err(error);
             }
-            audit(&server, "profile-settings", format_args!("rows={count}"));
         }
-        if credentials_changed {
-            let blob = vault::seal(vault.key(), &binding, &vault::credentials_of(&next))
-                .map_err(|error| error.to_string())?;
-            let expected = digest.expect("loaded");
+        if let Some((blob, expected, new_digest)) = replacement {
             match vault::replace_checked(vault.path(), &blob, &expected) {
                 Ok(()) => {
-                    *digest = Some(vault::file_digest(&blob));
+                    *digest = Some(new_digest);
                     audit(
                         &server,
                         "vault-credentials",
@@ -1594,21 +1661,30 @@ impl ProfileStore {
                              again"
                         ));
                     }
-                    // The created rows have no credential: retire them now,
-                    // or with the next write (the next unlock settles them too).
-                    let rows: Vec<i64> = created_ids.iter().map(|(_, id)| *id).collect();
-                    for (name, _) in &created_ids {
-                        ids.remove(name);
+                    if staged.is_some() && service.settle_profile_save(&server, None).is_err() {
+                        *blocked = Some(format!(
+                            "a save of {server} is pending; unlock again to settle it"
+                        ));
                     }
-                    if !rows.is_empty() {
-                        if service.retire_profiles(&server, rows.clone()).is_err() {
-                            retire.extend(rows);
-                        } else {
-                            collect_obsolete(service, &server);
-                        }
+                    if staged.is_some() || !created_ids.is_empty() {
+                        abandon_created(service, &server, ids, retire, created_ids);
+                        collect_obsolete(service, &server);
                     }
                     return Err(error.to_string());
                 }
+            }
+            if let Some((edits, pairs)) = staged {
+                crash_point("save-after-vault");
+                let count = pairs.len();
+                if let Err(error) = service.settle_profile_save(&server, Some(count)) {
+                    *blocked = Some(format!(
+                        "a save of {server} is pending; unlock again to settle it ({error})"
+                    ));
+                    return Err(error.to_string());
+                }
+                adopt_copies(ids, edits, pairs);
+                audit(&server, "profile-settings", format_args!("rows={count}"));
+                obsolete = true;
             }
         }
         crash_point("delete-after-vault");
@@ -1814,9 +1890,13 @@ fn load_joined(
     Ok(())
 }
 
-/// One settings edit of a live row: its username, row id, part changes and
-/// the edited profile.
-type SettingsEdit<'a> = (String, i64, Vec<PartChange>, &'a Profile);
+/// One settings edit of a live row. The part diff is needed only for the
+/// in-place path, not when the settings must stage alongside credentials.
+struct SettingsEdit<'a> {
+    id: i64,
+    previous: &'a ProfileSettings,
+    profile: &'a Profile,
+}
 
 /// Save one commit's settings edits atomically, within the SQL transaction
 /// bound. A batch of at most [`STAGE_BATCH_BYTES`] written and removed
@@ -1833,26 +1913,39 @@ fn save_settings(
     ids: &mut HashMap<String, i64>,
     edits: Vec<SettingsEdit<'_>>,
 ) -> Result<bool, String> {
-    let dirty: usize = edits
+    let changes = edits
         .iter()
-        .flat_map(|(_, _, parts, _)| parts.iter())
+        .map(|edit| Ok((edit.id, diff_parts(edit.previous, &edit.profile.settings)?)))
+        .collect::<Result<Vec<_>, String>>()?;
+    let dirty: usize = changes
+        .iter()
+        .flat_map(|(_, parts)| parts.iter())
         .map(PartChange::dirty_bytes)
         .sum();
     if dirty <= STAGE_BATCH_BYTES {
         service
-            .update_profiles(
-                server,
-                edits
-                    .into_iter()
-                    .map(|(_, id, parts, _)| (id, parts))
-                    .collect(),
-            )
+            .update_profiles(server, changes)
             .map_err(|error| error.to_string())?;
         return Ok(false);
     }
+    drop(changes);
+    let pairs = service
+        .replace_profile_rows(server, stage_settings(service, server, &edits)?)
+        .map_err(|error| error.to_string())?;
+    adopt_copies(ids, edits, pairs);
+    Ok(true)
+}
+
+/// Stage hidden copies without changing the live rows. The caller either
+/// activates them in SQL or protects them with the mixed-save journal.
+fn stage_settings(
+    service: &LocalStateService,
+    server: &str,
+    edits: &[SettingsEdit<'_>],
+) -> Result<Vec<(i64, i64)>, String> {
     let mut items = Vec::new();
-    let mut replaced = Vec::with_capacity(edits.len());
-    for (key, (name, id, _, profile)) in edits.into_iter().enumerate() {
+    for (key, edit) in edits.iter().enumerate() {
+        let profile = edit.profile;
         let account = account_of(server, &profile.username)
             .map_err(|reason| format!("profile {}: {reason}", profile.username))?;
         stage_items(
@@ -1865,37 +1958,57 @@ fn save_settings(
             },
             &mut items,
         )?;
-        replaced.push((name, id));
     }
-    let mut staged = HashMap::with_capacity(replaced.len());
+    let mut staged = HashMap::with_capacity(edits.len());
     for batch in stage_batches(items) {
-        match service.stage_bound_profiles(server, batch, staged) {
-            Ok(next) => staged = next,
-            Err(error) => {
-                collect_obsolete(service, server);
-                return Err(error.to_string());
-            }
-        }
+        staged = service
+            .stage_bound_profiles(server, batch, staged)
+            .map_err(|error| error.to_string())?;
     }
     crash_point("copy-after-stage");
-    let pairs: Vec<(i64, i64)> = replaced
+    edits
         .iter()
         .enumerate()
-        .map(|(key, (_, old))| {
+        .map(|(key, edit)| {
             staged
                 .get(&key)
-                .map(|copy| (*old, *copy))
-                .ok_or("a staged profile copy is missing")
+                .map(|copy| (edit.id, *copy))
+                .ok_or_else(|| "a staged profile copy is missing".to_string())
         })
-        .collect::<Result<_, _>>()?;
-    if let Err(error) = service.replace_profile_rows(server, pairs.clone()) {
-        collect_obsolete(service, server);
-        return Err(error.to_string());
+        .collect()
+}
+
+fn adopt_copies(
+    ids: &mut HashMap<String, i64>,
+    edits: Vec<SettingsEdit<'_>>,
+    pairs: Vec<(i64, i64)>,
+) {
+    for (edit, (_, copy)) in edits.into_iter().zip(pairs) {
+        *ids.get_mut(&edit.profile.username).expect("loaded row id") = copy;
     }
-    for ((name, _), (_, copy)) in replaced.into_iter().zip(pairs) {
-        ids.insert(name, copy);
+}
+
+/// A rejected write never published these profiles' credentials.
+fn abandon_created(
+    service: &LocalStateService,
+    server: &str,
+    ids: &mut HashMap<String, i64>,
+    retire: &mut Vec<i64>,
+    created: Vec<(String, i64)>,
+) {
+    if created.is_empty() {
+        return;
     }
-    Ok(true)
+    let rows: Vec<_> = created
+        .into_iter()
+        .map(|(name, id)| {
+            ids.remove(&name);
+            id
+        })
+        .collect();
+    if service.retire_profiles(server, rows.clone()).is_err() {
+        retire.extend(rows);
+    }
 }
 
 /// Delete `server`'s retired rows and unnamed staged copies now, in bounded

@@ -885,6 +885,12 @@ fn s8_crash_child() {
             let mut store = ProfileStore::joined(vault.store(), Arc::clone(&service));
             let _ = store.commit(&[VaultChange::Upsert(large_edit(&vault))]);
         }
+        Ok("mixed-save") => {
+            let vault =
+                unlock(&service, &target, PASS, &UnlockDecisions::default(), false).unwrap();
+            let mut store = ProfileStore::joined(vault.store(), Arc::clone(&service));
+            store.commit(&mixed_save(&vault)).unwrap();
+        }
         Ok("create") => {
             let vault =
                 unlock(&service, &target, PASS, &UnlockDecisions::default(), false).unwrap();
@@ -1073,6 +1079,109 @@ fn joined_writes_keep_both_stores_in_step() {
     assert_eq!(root.state(&target).rows.len(), 2, "bob's row is retired");
 }
 
+#[test]
+fn a_failed_mixed_save_leaves_the_old_world_and_password_after_restart() {
+    let _lease = crate::test_process::state();
+    let mut root = Root::new("s8-mixed-save-refused");
+    let target = root.target("local-274", "vault");
+    let before = profile(
+        "alice",
+        "old-password",
+        1,
+        ProfileSettings {
+            world: Some(301),
+            ..ProfileSettings::default()
+        },
+    );
+    legacy_vault(target.path(), PASS, std::slice::from_ref(&before));
+    let vault = root.unlock(&target, PASS).unwrap();
+    let mut store = ProfileStore::joined(vault.store(), Arc::clone(root.service()));
+    let mut edited = before.clone();
+    edited.password = "new-password".into();
+    edited.settings.world = Some(399);
+
+    vault::test_hooks::fail_next_replace_before_rename();
+    let error = store
+        .commit(&[VaultChange::Upsert(edited.clone())])
+        .unwrap_err();
+    assert!(error.contains("injected pre-rename failure"), "{error}");
+    drop(store);
+    root.restart();
+    let reopened = root.unlock(&target, PASS).unwrap();
+    assert_eq!(reopened.get("alice"), Some(&before));
+    let state = root.state(&target);
+    assert!(state.pending.is_empty() && state.prepared.is_empty());
+
+    let mut store = ProfileStore::joined(reopened.store(), Arc::clone(root.service()));
+    store
+        .commit(&[VaultChange::Upsert(edited.clone())])
+        .unwrap();
+    drop(store);
+    root.restart();
+    assert_eq!(
+        root.unlock(&target, PASS).unwrap().get("alice"),
+        Some(&edited)
+    );
+}
+
+fn mixed_save(vault: &Vault) -> [VaultChange; 2] {
+    let mut first = large_edit(vault);
+    first.password = "new-password".into();
+    first.settings.world = Some(399);
+    [
+        VaultChange::Upsert(first),
+        VaultChange::Upsert(bag_edit(vault, "user1", "B")),
+    ]
+}
+
+#[test]
+fn an_interrupted_mixed_save_joins_one_whole_batch_after_restart() {
+    let _lease = crate::test_process::state();
+    for (at, published) in [("save-after-prepare", false), ("save-after-vault", true)] {
+        let mut root = Root::new(&format!("s8-{at}"));
+        let (target, before) = staged_fixture(&root);
+        let vault = root.unlock(&target, PASS).unwrap();
+        let mut expected = before.clone();
+        if published {
+            for change in mixed_save(&vault) {
+                let VaultChange::Upsert(profile) = change else {
+                    unreachable!()
+                };
+                expected.insert(profile.username.clone(), profile);
+            }
+        }
+        root.service = None;
+        crash(&root, "mixed-save", at, &[]);
+        root.service = Some(LocalStateService::open_process(StateRoot::new(
+            root.root.clone(),
+        )));
+        let state = root.state(&target);
+        assert!(state.pending(PendingKind::Save).is_some(), "{at}");
+        assert_eq!(state.prepared.len(), 2, "{at}");
+        assert_eq!(
+            sealed(&target, PASS).1["user0"].password,
+            expected["user0"].password
+        );
+        if published {
+            fail_recovery_sync(&root, &target);
+            let unchanged = root.state(&target);
+            assert_eq!(unchanged.pending, state.pending);
+            assert_eq!(unchanged.rows, state.rows);
+            assert_eq!(unchanged.prepared, state.prepared);
+        }
+        assert_eq!(
+            joined(&root.unlock(&target, PASS).unwrap()),
+            expected,
+            "{at}"
+        );
+        let state = root.state(&target);
+        assert!(
+            state.pending.is_empty() && state.prepared.is_empty(),
+            "{at}"
+        );
+    }
+}
+
 /// A stop before, during and after each rename step leaves exactly one
 /// credential that joins with all the old or all the new settings, for a
 /// rename that changes the canonical key and for a spelling-only rename.
@@ -1221,14 +1330,27 @@ fn an_interrupted_reset_settles_and_a_reset_cancels_a_pending_seal() {
         root.service = Some(LocalStateService::open_process(StateRoot::new(
             root.root.clone(),
         )));
-        match at {
-            "reset-after-prepare" => {
-                assert_eq!(joined(&root.unlock(&target, PASS).unwrap()), expected)
-            }
-            _ => assert!(matches!(
+        let before = root.state(&target);
+        assert!(before.pending(PendingKind::Reset).is_some(), "{at}");
+        if at == "reset-after-prepare" {
+            assert!(matches!(
+                root.unlock(&target, "wrong passphrase"),
+                Err(JoinError::Vault(VaultError::WrongPassphrase))
+            ));
+            let state = root.state(&target);
+            assert_eq!(state.pending, before.pending);
+            assert_eq!(state.rows, before.rows);
+            assert_eq!(joined(&root.unlock(&target, PASS).unwrap()), expected);
+        } else {
+            fail_recovery_sync(&root, &target);
+            let state = root.state(&target);
+            assert_eq!(state.pending, before.pending);
+            assert_eq!(state.rows, before.rows);
+            assert!(matches!(
                 root.unlock(&target, PASS),
                 Err(JoinError::Vault(VaultError::NotFound(_)))
-            )),
+            ));
+            assert!(root.state(&target).rows.is_empty());
         }
         assert!(root.state(&target).pending.is_empty(), "{at}");
     }
@@ -1509,6 +1631,41 @@ fn a_refused_create_batch_commits_no_row() {
     assert_eq!(root.state(&target).rows.len(), 2);
 }
 
+fn fail_recovery_sync(root: &Root, target: &VaultTarget) {
+    vault::test_hooks::fail_next_replace_sync();
+    match root.unlock(target, PASS) {
+        Err(JoinError::Vault(VaultError::Io(error))) => {
+            assert!(error
+                .to_string()
+                .contains("injected directory sync failure"));
+        }
+        Err(error) => panic!("expected a directory sync failure, got {error}"),
+        Ok(_) => panic!("recovery succeeded without a durable vault directory"),
+    }
+}
+
+#[test]
+fn an_unsynced_seal_stays_pending_until_recovery_syncs_the_directory() {
+    let _lease = crate::test_process::state();
+    let mut root = Root::new("s8-unsynced-seal");
+    let (target, expected) = staged_fixture(&root);
+    vault::test_hooks::fail_next_replace_sync();
+    assert!(matches!(
+        root.unlock(&target, PASS),
+        Err(JoinError::Refused {
+            phase: JoinPhase::Publish,
+            detail,
+        }) if detail.contains("injected directory sync failure")
+    ));
+    root.restart();
+    let before = root.state(&target);
+    assert!(before.pending(PendingKind::Seal).is_some());
+    fail_recovery_sync(&root, &target);
+    assert_eq!(root.state(&target).pending, before.pending);
+    assert_eq!(joined(&root.unlock(&target, PASS).unwrap()), expected);
+    assert!(root.state(&target).pending.is_empty());
+}
+
 /// A vault replacement that lands but whose directory sync fails is an
 /// uncertain publication: the rename keeps its pending record and the
 /// created row stays, the store refuses further writes, and the next
@@ -1539,6 +1696,12 @@ fn an_unsynced_vault_replacement_settles_to_the_published_side() {
     drop(store);
     drop(vault);
     root.restart();
+    let before = root.state(&target);
+    fail_recovery_sync(&root, &target);
+    let state = root.state(&target);
+    assert_eq!(state.pending, before.pending);
+    assert_eq!(state.rows, before.rows);
+    assert_eq!(state.prepared, before.prepared);
     let mut vault = root.unlock(&target, PASS).unwrap();
     assert!(root.state(&target).pending.is_empty());
     let new = vault.get("newname").expect("the published rename");
@@ -1556,6 +1719,7 @@ fn an_unsynced_vault_replacement_settles_to_the_published_side() {
         VaultChange::Upsert(large_create()),
         VaultChange::Remove("user1".into()),
     ] {
+        let removal = matches!(&change, VaultChange::Remove(_));
         let mut store = ProfileStore::joined(vault.store(), Arc::clone(root.service()));
         vault::test_hooks::fail_next_replace_sync();
         let error = store.commit(&[change]).unwrap_err();
@@ -1563,6 +1727,11 @@ fn an_unsynced_vault_replacement_settles_to_the_published_side() {
         drop(store);
         drop(vault);
         root.restart();
+        if removal {
+            let before = root.state(&target);
+            fail_recovery_sync(&root, &target);
+            assert_eq!(root.state(&target).rows, before.rows);
+        }
         vault = root.unlock(&target, PASS).unwrap();
     }
     assert_eq!(
