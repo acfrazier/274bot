@@ -653,6 +653,8 @@ impl Play {
             #[cfg(feature = "js")]
             wilderness_rules,
             wakes: HashMap::new(),
+            #[cfg(feature = "render-test-hooks")]
+            render_test_controls: HashMap::new(),
             capacity: Arc::new(host::CapacityMonitor::new()),
             local_state,
         }

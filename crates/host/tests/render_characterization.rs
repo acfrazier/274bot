@@ -2,12 +2,11 @@
 //!
 //! These tests drive the real `client::render::Renderer` (`mainredraw`, the
 //! production frame entry) with the CPU (`CpuBackend`) and, where an adapter
-//! exists, the GPU (`GpuBackend`) backend. They pin what the backend does now
-//! so T4.2 (wrap) can prove it preserved it and T4.4 (fair) can see exactly
-//! what it changes. The renderer-level tests construct heads directly; the
-//! slot-level tests drive the production slot loop, whose heads attach
-//! through the process render service since T4.2. The seam's names are the
-//! vocabulary:
+//! exists, the GPU (`GpuBackend`) backend. Renderer-level tests construct heads
+//! directly; slot-level tests drive the production fair renderer through the
+//! process render service and pump its admission owner like a frontend does.
+//! They cover retained frames, scene-workspace leases, and head lifecycle.
+//! Vocabulary:
 //!
 //! - **head** (`HeadLease`): one `Renderer` attached to one slot `Client`.
 //!   Today a head is created by the first paint and dropped on detach.
@@ -51,8 +50,28 @@ const SPLASH_Y: std::ops::Range<usize> = 135..165;
 /// binary runs them one at a time.
 fn serial() -> MutexGuard<'static, ()> {
     static SERIAL: Mutex<()> = Mutex::new(());
-    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+    let guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    #[cfg(feature = "render-test-hooks")]
+    {
+        static CONFIGURE: std::sync::Once = std::sync::Once::new();
+        CONFIGURE.call_once(|| {
+            render_head::test_hooks::configure_process(render_head::test_hooks::ProcessFixture {
+                grant_ttl: Duration::from_millis(20),
+                quantum: Duration::from_millis(40),
+            })
+            .expect("the characterization binary configures before its first head");
+        });
+    }
+    guard
 }
+
+#[cfg(feature = "render-test-hooks")]
+#[path = "render_characterization/fair_tests.rs"]
+mod fair_tests;
+
+#[cfg(feature = "render-test-hooks")]
+#[path = "render_characterization/content_census.rs"]
+mod content_census;
 
 fn required(var: &str) -> bool {
     std::env::var(var).as_deref() == Ok("1")
@@ -65,7 +84,9 @@ enum Head {
 }
 
 /// Whether this machine has a GPU adapter (probed once per process).
-static GPU_AVAILABLE: LazyLock<bool> = LazyLock::new(|| GpuBackend::try_new().is_ok());
+/// Its shared context must use the same budget owner as later slot heads.
+static GPU_AVAILABLE: LazyLock<bool> =
+    LazyLock::new(|| render_head::with_process_render_budget(|| GpuBackend::try_new().is_ok()));
 
 /// CPU always; GPU when this machine has an adapter and the process is not
 /// latched to the CPU path (`BOT_CPU=1`, which the slot honours).
@@ -189,6 +210,7 @@ fn pixels(output: &FrameOutput) -> Vec<i32> {
     let px = match output {
         FrameOutput::PixMap(map) => map.pixels.clone(),
         FrameOutput::Texture(handle) => handle.read_back(),
+        FrameOutput::Refused(fault) => panic!("characterization paint refused: {fault:?}"),
     };
     assert_eq!(px.len(), FRAME_W * FRAME_H);
     px.into_iter().map(|p| p & 0xff_ffff).collect()
@@ -766,6 +788,7 @@ fn with_slot_setup<R>(
             }
             client.last_response = Some(Instant::now());
             let bytes_out_start = client.stream.as_ref().map_or(0, ClientStream::bytes_out);
+            let (wake, park) = host::wake_channel();
             Host::run_client(
                 &mut client,
                 "t4slot",
@@ -774,8 +797,12 @@ fn with_slot_setup<R>(
                 Arc::new(AtomicBool::new(false)),
                 Arc::new(host::lock_order::Mutex::new(String::new())),
                 Some(Arc::clone(input)),
-                Some(SlotRender::new(slot_key(), Arc::clone(mailbox))),
-                None,
+                Some(SlotRender::new(
+                    slot_key(),
+                    Arc::clone(mailbox),
+                    Arc::new(wake),
+                )),
+                Some(Arc::new(park)),
                 ScriptRunPolicy::default(),
                 |client, _, _, _, _| {
                     client.set_draw(control.draw.load(Ordering::SeqCst));
@@ -811,7 +838,16 @@ fn wait_for(what: &str, timeout: Duration, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + timeout;
     while !done() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        render_head::pump(Instant::now());
         std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn pump_for(span: Duration) {
+    let deadline = Instant::now() + span;
+    while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+        render_head::pump(Instant::now());
+        std::thread::park_timeout(remaining.min(Duration::from_millis(2)));
     }
 }
 
@@ -997,19 +1033,19 @@ fn slot_cadence_focused_full_rate_versus_background_one_fps() {
 /// Paints and slot frames over `span`.
 fn window(mailbox: &FrameBuf, control: &SlotControl, span: Duration) -> (u64, u64) {
     let (g0, f0) = (mailbox.generation(), control.frames.load(Ordering::SeqCst));
-    std::thread::sleep(span);
+    pump_for(span);
     (
         mailbox.generation() - g0,
         control.frames.load(Ordering::SeqCst) - f0,
     )
 }
 
-/// T4.2 wrap, family **head**: a slot's head attaches to the process render
-/// service with its `(SlotKey, head_generation)`, and reattach is a new
-/// generation of the same slot. A GPU head runs each 3D scene submission
-/// under a frame lease; a CPU head takes no scene-workspace reservation.
+/// A slot's head attaches to the process render service with its
+/// `(SlotKey, head_generation)`, and reattach creates a new generation of the
+/// same slot. GPU scene rebuilds use frame leases; retained overlay paints do
+/// not. CPU heads take no scene-workspace reservation.
 #[test]
-fn wrap_heads_carry_slot_and_generation_and_only_gpu_scenes_lease_the_workspace() {
+fn heads_carry_slot_and_generation_and_only_gpu_scenes_lease_the_workspace() {
     let _serial = serial();
     for head in heads() {
         let input = SlotInput::new();
@@ -1025,12 +1061,13 @@ fn wrap_heads_carry_slot_and_generation_and_only_gpu_scenes_lease_the_workspace(
             let after = render_head::workspace_stats();
             let leased = after.leased() - before.leased();
             match head {
-                Head::Gpu => assert!(
-                    leased >= 5,
-                    "GPU: every scene submission leases the workspace ({leased} for 5 paints)"
-                ),
+                Head::Gpu => assert!(leased > 0, "GPU: a real scene rebuild leases the workspace"),
                 Head::Cpu => assert_eq!(leased, 0, "CPU: no scene-workspace reservation"),
             }
+            assert!(
+                lit_scene(&take_pixels(&mailbox, head)) > SCENE_PIXELS / 4,
+                "{head:?}: each head completed a real scene"
+            );
             assert_eq!(
                 after.unleased(),
                 before.unleased(),
@@ -1057,11 +1094,11 @@ fn wrap_heads_carry_slot_and_generation_and_only_gpu_scenes_lease_the_workspace(
     }
 }
 
-/// T4.2 wrap: two GPU heads painting at full rate share the one scene
-/// workspace. Both keep painting, every scene runs under a lease, and a head
-/// that finds the workspace held waits for its own grant (the retained wait).
+/// Two GPU heads share one scene workspace and both keep painting. A busy
+/// head presents retained overlays without consuming a scene or waiting for
+/// its grant.
 #[test]
-fn wrap_gpu_heads_share_the_scene_workspace_and_both_paint() {
+fn gpu_heads_share_the_scene_workspace_and_both_paint() {
     let _serial = serial();
     if !heads().contains(&Head::Gpu) {
         return;
@@ -1082,18 +1119,30 @@ fn wrap_gpu_heads_share_the_scene_workspace_and_both_paint() {
                 wait_paints(mailbox, 1);
             }
             let before = render_head::workspace_stats();
+            #[cfg(feature = "render-test-hooks")]
+            let start_samples = mailboxes.each_ref().map(|mailbox| {
+                mailbox
+                    .fair_stats()
+                    .expect("a painted fair head publishes its sample")
+            });
             let starts = mailboxes.each_ref().map(|mailbox| mailbox.generation());
-            std::thread::sleep(Duration::from_millis(1500));
-            let after = render_head::workspace_stats();
+            pump_for(Duration::from_millis(1500));
             let paints: Vec<u64> = mailboxes
                 .iter()
                 .zip(starts)
                 .map(|(mailbox, start)| mailbox.generation() - start)
                 .collect();
+            #[cfg(feature = "render-test-hooks")]
+            let end_samples = mailboxes.each_ref().map(|mailbox| {
+                mailbox
+                    .fair_stats()
+                    .expect("a painted fair head retains its sample")
+            });
+            let after = render_head::workspace_stats();
             let leased = after.leased() - before.leased();
             let waited = after.waited() - before.waited();
             println!(
-                "wrap shared workspace: paints {paints:?}, leased {leased}, waited {waited}, wait {:?}, max wait {:?}",
+                "fair shared workspace: paints {paints:?}, leased {leased}, waited {waited}, wait {:?}, max wait {:?}",
                 after.wait() - before.wait(),
                 after.max_wait()
             );
@@ -1101,16 +1150,46 @@ fn wrap_gpu_heads_share_the_scene_workspace_and_both_paint() {
                 paints.iter().all(|&paints| paints >= 20),
                 "both GPU heads keep painting: {paints:?}"
             );
-            // The two counters are read at slightly different instants while
-            // both heads paint, so a paint in flight at either window edge
-            // can be leased on one side of the edge and published on the
-            // other: at most one paint per head per edge. Every other
-            // painted scene ran under a lease.
+            // Global lease snapshots enclose both the mailbox and per-head
+            // sample intervals. Keep the two-per-head boundary allowance.
+            #[cfg(feature = "render-test-hooks")]
             let edges = 2 * paints.len() as u64;
             assert!(
-                leased + edges >= paints.iter().sum::<u64>(),
-                "every painted scene ran under a lease ({leased} for {paints:?})"
+                leased > 0,
+                "the shared workspace must complete real scene rebuilds"
             );
+            assert_eq!(waited, 0, "fair paints never wait for their own grant");
+            for mailbox in &mailboxes {
+                assert!(
+                    lit_scene(&take_pixels(mailbox, Head::Gpu)) > SCENE_PIXELS / 4,
+                    "both GPU heads must complete a real scene"
+                );
+            }
+            #[cfg(feature = "render-test-hooks")]
+            {
+                let consumes: Vec<_> = end_samples
+                    .iter()
+                    .zip(start_samples)
+                    .map(|(after, before)| {
+                        assert_eq!(after.backend(), BackendKind::Gpu);
+                        assert!(
+                            after.has_valid_scene(),
+                            "each head must complete a real scene"
+                        );
+                        assert_eq!(after.identity(), before.identity());
+                        after.scene_consumes() - before.scene_consumes()
+                    })
+                    .collect();
+                println!("fair scene consumes {consumes:?}; composite paints {paints:?}");
+                assert!(
+                    consumes.iter().all(|&count| count > 0),
+                    "both GPU heads must rebuild scenes: {consumes:?}"
+                );
+                assert!(
+                    leased + edges >= consumes.iter().sum::<u64>(),
+                    "every consumed scene ran under a lease ({leased} for {consumes:?})"
+                );
+            }
             assert_eq!(after.unleased(), before.unleased());
             let (first, second) = (mailboxes[0].head().unwrap(), mailboxes[1].head().unwrap());
             assert_ne!(first.slot(), second.slot(), "two slot workers, two heads");

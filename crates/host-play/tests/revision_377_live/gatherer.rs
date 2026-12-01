@@ -547,7 +547,7 @@ fn run(case: Case) -> Result<(), String> {
         let outcome = writer
             .wait(&job, Duration::from_secs(30))
             .ok_or("377 capture timed out")?;
-        if let Some(error) = outcome.error {
+        if let Some(error) = outcome.into_error() {
             return Err(error);
         }
     }

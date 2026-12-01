@@ -547,6 +547,78 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 
 ### Panel and terminal app
 
+- Fair rendering is active by default in 0.3.0, including release builds and
+  the memory-only drawing case. GPU views keep simulation and overlays running
+  while another view builds 3D. CPU loading overlays reuse one clean retained
+  scene image instead of allocating a new copy each paint.
+- The render launch ceiling is `RENDER_HEAD_CAP = 128`; the M3-qualified
+  supported head count is `q = 10`, not 128. An unconsumed grant expires after
+  `RENDER_GRANT_TTL = 100 ms`. The pump reports a consumed overrun after
+  `RENDER_SCENE_QUANTUM = 1000 ms` without reclaiming the active renderer.
+  The retained-present cap defaults to `RETAINED_PRESENT_CAP = 50`. All thirteen
+  render byte budgets are active with the
+  [production ceilings](docs/dev/architecture.md#production-render-limits-030).
+  Diagnostic and test harnesses can override these limits before initialization;
+  normal builds include neither render test controls nor diagnostic sidecars.
+- The panel can show persistent render fault notices and clear a selected
+  notice after its scene pass releases the renderer. A notice cannot hide a
+  scene pass that still owns the renderer. Scene and capture budgets refuse
+  work before oversized allocations. Actor-tagged screenshots keep the selected
+  image and its snapshot together across later paints.
+- Capture, journal proofs and headed recording each use one bounded production
+  path without calibration.
+  Capture metadata defaults to 64 MiB; capture, journal and recorder readbacks
+  default to 10 seconds. Journal queues hold up to 256 records, and recorder
+  finalization defaults to 30 seconds. Harnesses can override these default limits.
+- Diagnostic and test-hook builds request an initial redraw on the first frame.
+  This lets deferred startup advance without user input. Diagnostic builds
+  also use the redraw to advance benchmark samples. The headed GPU context
+  shares its process budget with its views, so configured GPU views do not
+  fall back to CPU because the context started before the first view. Completed
+  diagnostic benchmarks keep polling recorder shutdown after their Play
+  workers retire. A finished video can then close the panel normally.
+- GPU scene vertices use one third less memory without changing their image.
+  The renderer keeps the existing CPU clipping and drawing order. GPU views
+  share one scene vertex buffer, capped at 128 MiB per process. The last GPU
+  view releases that buffer and its budget charge. A larger frame reports a
+  resource fault and keeps the last completed image. Navigation debug paint
+  follows the focused GPU view and releases its storage on focus loss.
+- Diagnostic render builds can measure grant delivery, skipped due
+  opportunities and retained GPU copies without deterministic test controls.
+  The panel benchmark uses the same explicit inputs before workers start.
+  Its receipts include actual mailbox, applied-focus and wake-channel samples.
+  Readback and recorder completion observations remain separate from CPU
+  command submission timings.
+  Explicit byte-budget owners use the same real, thread-bound scope in all
+  builds. Production configuration now installs that scope unconditionally.
+  The content census records source hashes, compiled alignments and byte ceilings.
+  It separates the shared vertex cap from its replacement charge.
+  The diagnostic mailbox accounts for its added latency, skip and focus scalars.
+- Diagnostic render builds now identify the one native pump, separate main
+  view and docked-rail paints, exact recorder queue and drain transitions,
+  retained-frame lifetimes, and real byte-budget refusals. Byte-budget logging
+  preserves refusal-before-allocation behavior. Head samples also count actual
+  CPU scene rebuilds. These observations do not add a window, change normal
+  rendering policy, or add diagnostic sidecars to normal builds.
+- Memory-only render diagnostics report native allocator statistics separately
+  from requested Rust bytes, V8 heaps and logical GPU storage. Native allocator
+  values can overlap those domains and are not an RSS total.
+  Linux samples accept complete `malloc_info` output with or without the
+  removed fastbin totals; an absent fastbin total is JSON null.
+  Partial or mixed schemas still return no sample. A common
+  drawing-memory case selector records the same owner fields on both comparison
+  sources without replacing either renderer or changing the timing binaries.
+  Its full and focus1 memory phases use the shared cadence input.
+  Architecture ownership now includes the memory case and process budget
+  regression sources. The memory sample fixture includes the optional fastbin field.
+- Render budget metadata no longer enlarges empty model and tile-cache slots.
+  Standalone unscoped rendering also keeps the original sprite-cache capacity.
+  Budgeted geometry reserves memory before allocation and releases it with its
+  owner, including under the default production configuration.
+- Full-rate workers drain control wakes without changing their frame cadence.
+  CPU render heads apply Game-pane focus independently of GPU scene scheduling;
+  the live focus proof measures actual CPU scene rebuilds.
+
 - The terminal app can skip the tutorial: on a Local profile, the Overview
   shows **[Skip tutorial k]** for a focused bot that is still in the
   tutorial, as the panel shows **TutSkip**. Both send `setvar tutorial 1000`
@@ -852,6 +924,11 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   as before.
 
 ### Fixed during development
+
+- GPU frames with an out-of-range vertex now report a resource fault in release
+  builds instead of wrapping the coordinate. The renderer keeps the last good
+  image. Resource faults log once per view until a successful scene clears the
+  fault. A later fault logs again in every build.
 
 #### Survival
 

@@ -22,9 +22,10 @@ use std::time::{Duration, Instant};
 use api::hostlog::{Level, Source};
 use api::snapshot::WorldTile;
 use client::client::Client;
+use client::render::budget::{BudgetCharge, RenderLimit};
 use client::render::nav_debug::{
-    NavDebugCell, NavDebugColors, NavDebugHull, NavDebugPaint, CORNER_NE, CORNER_NW, CORNER_SE,
-    CORNER_SW, FACE_E, FACE_N, FACE_S, FACE_W,
+    NavDebugCell, NavDebugColors, NavDebugHull, NavDebugPaint, NavDebugPaintBuilder, CORNER_NE,
+    CORNER_NW, CORNER_SE, CORNER_SW, FACE_E, FACE_N, FACE_S, FACE_W,
 };
 use client::sound::output::AudioOut;
 use frontend_core::command::{DrawSwitch, RasterMode};
@@ -47,15 +48,16 @@ use frontend_core::MapBakeChoice;
 use frontend_core::{CurePoison, SurvivalEdit};
 #[cfg(test)]
 use host_play::SlotStatus;
-use nav_planner::paint::{
-    collision_at_with, hop_captions, hull_targets, reached, remaining_path_tiles, remaining_trail,
-    select_draw_indices, trail_tones, HopCaption, HullTarget, PathTile, TrailTone,
-};
+use nav_planner::contract::{LegView, RouteView};
+#[cfg(test)]
+use nav_planner::paint::select_draw_indices;
+use nav_planner::paint::{collision_at_with, reached, MAX_DRAW_TILES, NEAR_FULL_DENSITY};
 use nav_planner::router::{FindOptions, Route};
 use nav_planner::tile::Tile;
+use nav_planner::transport::TransportKind;
 use nav_planner::world::NavWorld;
 
-use crate::focus::{draw_for_slot, full_rate_for};
+use crate::focus::{draw_for_slot, full_rate_for, render_focused_for};
 use crate::nav_settings::{from_scenario, parse_html_color, NavSettings};
 use crate::wall::Wall;
 use frontend_core::{
@@ -320,11 +322,14 @@ impl SlotSurface for PanelSurface<'_> {
             profile.set_lowmem(lowmem);
         }
         input.set_prefer_cpu(raster == RasterMode::Cpu);
-        self.focus
-            .lock()
-            .unwrap()
-            .renderer_by
-            .insert(name.to_string(), raster != RasterMode::Off);
+        let render_focused = {
+            let mut focus = self.focus.lock().unwrap();
+            focus
+                .renderer_by
+                .insert(name.to_string(), raster != RasterMode::Off);
+            render_focused_for(&focus, name)
+        };
+        input.set_render_focused(render_focused);
         SlotAttach::new(
             SlotIo {
                 input: Arc::clone(&input),
@@ -482,53 +487,6 @@ fn scene_route_fingerprint(route: Option<&ScenePaintRoute<'_>>) -> u64 {
     }
 }
 
-/// Route-only outputs. No route borrow or owner lock reaches the scene painter
-/// or the camera update.
-#[derive(Default)]
-struct SceneRoutePaint {
-    path: Vec<PathTile>,
-    captions: Vec<HopCaption>,
-    hulls: Vec<HullTarget>,
-}
-
-impl SceneRoutePaint {
-    fn build(
-        world: &NavWorld,
-        route: Option<WalkRoutePath<'_>>,
-        here: Option<WorldTile>,
-        path: bool,
-        hops: bool,
-    ) -> Self {
-        let route = match route {
-            Some(WalkRoutePath::Legacy(route)) => {
-                nav_planner::producer::route_view(world, route).ok()
-            }
-            Some(WalkRoutePath::Compact(route)) => Some(route),
-            None => None,
-        };
-        let Some(route) = route else {
-            return Self::default();
-        };
-        Self {
-            path: if path {
-                remaining_path_tiles(route, here)
-            } else {
-                Vec::new()
-            },
-            captions: if hops {
-                hop_captions(route, here)
-            } else {
-                Vec::new()
-            },
-            hulls: if hops {
-                hull_targets(route, here, HULL_WINDOW)
-            } else {
-                Vec::new()
-            },
-        }
-    }
-}
-
 /// Shared nav-paint settings and their content generation. Slot threads
 /// clone the `Arc` cheaply; UI pumping advances the generation only when a
 /// setting actually changes.
@@ -538,8 +496,8 @@ struct NavPublishCfg {
     generation: u64,
 }
 
-/// Retire the debug-only producer on arrival or after leaving its route,
-/// even while the slot is unfocused and no paint is being materialized.
+/// Retire the client trail after arrival or after leaving its route, even
+/// while the slot is unfocused and no paint is being materialized.
 fn retire_client_trail(client: &mut Client, here: Option<WorldTile>) {
     let Some(here) = here else {
         return;
@@ -555,249 +513,578 @@ fn retire_client_trail(client: &mut Client, here: Option<WorldTile>) {
     }
 }
 
-/// Map the client's last tryMove BFS into world tiles and trim it for
-/// paint. The producer (`try_move_path`) is debug-only; retirement runs
-/// independently every frame so an inactive slot cannot retain a stale
-/// trail. `here == None` keeps a pending trail during startup/network wait.
-fn live_client_trail(client: &mut Client, here: Option<WorldTile>) -> Vec<WorldTile> {
-    let base_x = client.map_build_base_x;
-    let base_z = client.map_build_base_z;
-    let trail_all: Vec<WorldTile> = client
-        .try_move_path
-        .iter()
-        .map(|&(sx, sz)| WorldTile {
-            x: base_x + sx,
-            z: base_z + sz,
-            level: 0,
-        })
-        .collect();
-    let trail_world = remaining_trail(&trail_all, here);
-    if here.is_some() && trail_world.is_empty() {
-        client.try_move_path.clear();
+fn update_nav_debug_flags(flags_owner: bool, drawing: bool, settings: &NavSettings) {
+    if !flags_owner {
+        return;
     }
-    trail_world
+    if drawing && (settings.collision_fill || settings.nsew_labels) {
+        crate::picker::ensure_flags_sidecar();
+    } else {
+        crate::picker::drop_flags_sidecar();
+    }
 }
 
-/// Publish nav-debug scene facts for the focused GPU drawing slot. The
-/// caller demand-gates this function by settings and visible nav facts, so
-/// collision traversal and paint allocation occur only when the retained
-/// view changes. Non-GPU, unfocused, skip-paint and renderer-off slots
-/// publish `None` once when demand drops, preventing stale paint.
-///
-/// `world` is the baked pack, `route` contains the projected route buffers,
-/// `trail_world` is the local player's last `tryMove` route buffer,
-/// `run_on` its two-tone state, and `click` the
-/// traveller's current walk aim. World-to-scene is
-/// `(x - map_build_base_x, z - map_build_base_z)`.
+/// Build one complete, scene-local nav paint candidate without copying
+/// route facts that the client cannot draw.
 #[expect(
     clippy::too_many_arguments,
-    reason = "the scene painter consumes these facts at one call site"
+    reason = "one frame owns the source facts and the scene bounds"
 )]
-fn publish_nav_debug(
-    client: &mut Client,
+fn try_build_nav_debug_paint(
     world: &NavWorld,
-    route: Option<SceneRoutePaint>,
-    trail_world: &[WorldTile],
+    route: Option<WalkRoutePath<'_>>,
+    here: Option<WorldTile>,
+    trail: &[(i32, i32)],
     run_on: bool,
     click: Option<WorldTile>,
     settings: &NavSettings,
-    drawing: bool,
-    // True when this call may ensure/drop the shared sidecar: the focused
-    // drawer owns demand so a non-drawing peer cannot drop under it; when
-    // focus is None any remaining slot (or the remove path) may release.
-    flags_owner: bool,
-) {
-    // Flags sidecar lifecycle: decoded once while a collision paint toggle
-    // is on **and** a surface actually draws it (the paint prefers the raw
-    // flags — visibility bits the packed walk word drops — when the sidecar
-    // is mapped). Saved prefs alone never load. The owner drops the sidecar
-    // when it stops drawing or both toggles go off so the last drawer
-    // releases ownership — including when focus is cleared and no slot
-    // draws. Never opened for a pack the session only walks.
-    if flags_owner {
-        if drawing && (settings.collision_fill || settings.nsew_labels) {
-            crate::picker::ensure_flags_sidecar();
-        } else {
-            crate::picker::drop_flags_sidecar();
-        }
-    }
-    if !drawing {
-        client.set_nav_debug_paint(None);
-        return;
-    }
-    let base_x = client.map_build_base_x;
-    let base_z = client.map_build_base_z;
-    let mut colors = NavDebugColors::default();
-    colors.collision = parse_html_color(&settings.color_collision, colors.collision);
-    colors.nsew = parse_html_color(&settings.color_text, colors.nsew);
-    colors.path = parse_html_color(&settings.color_path, colors.path);
-    colors.path_hop = parse_html_color(&settings.color_transport, colors.path_hop);
-    colors.trail = parse_html_color(&settings.color_client, colors.trail);
-    colors.trail_run = parse_html_color(&settings.color_client_run_alt, colors.trail_run);
-    colors.hull = parse_html_color(&settings.color_transport, colors.hull);
-    colors.click = parse_html_color(&settings.color_click, colors.click);
-    let mut paint = NavDebugPaint {
-        colors,
-        show_collision: settings.collision_fill,
-        show_nsew: settings.nsew_labels,
-        show_path: settings.show_nav_path,
-        // `show_nav_path` is the master for the path / hull / trail paints
-        // (spec Display row); the layer toggles opt each one in.
-        show_trail: settings.show_nav_path && settings.client_trail,
-        show_hulls: settings.show_nav_path && settings.hop_labels,
-        ..NavDebugPaint::default()
+    base_x: i32,
+    base_z: i32,
+) -> Result<(NavDebugPaint, Option<BudgetCharge>), RenderLimit> {
+    let route = route.and_then(|route| route_view_for_paint(world, route));
+    let first_leg = route.map_or(0, |route| first_remaining_leg(route, here));
+    let show_collision = settings.collision_fill;
+    let show_nsew = settings.nsew_labels;
+    let show_path = settings.show_nav_path;
+    let show_trail = show_path && settings.client_trail;
+    let show_hulls = show_path && settings.hop_labels;
+    let show_labels = show_hulls;
+
+    let defaults = NavDebugColors::default();
+    let colors = NavDebugColors {
+        collision: parse_html_color(&settings.color_collision, defaults.collision),
+        nsew: parse_html_color(&settings.color_text, defaults.nsew),
+        path: parse_html_color(&settings.color_path, defaults.path),
+        path_hop: parse_html_color(&settings.color_transport, defaults.path_hop),
+        trail: parse_html_color(&settings.color_client, defaults.trail),
+        trail_run: parse_html_color(&settings.color_client_run_alt, defaults.trail_run),
+        hull: parse_html_color(&settings.color_transport, defaults.hull),
+        click: parse_html_color(&settings.color_click, defaults.click),
+        ..defaults
     };
-    // Collision: every tile of the loaded scene region whose
-    // `collision_fill` (blocked ground) or `nsew_labels` (face letters)
-    // toggle paints it, in scene coords. Tiles outside the pack grid read
-    // as open — no phantom wall at the bake's edge.
-    if settings.collision_fill || settings.nsew_labels {
-        let level = world.collision.origin.level;
-        let ox = world.collision.origin.x;
-        let oz = world.collision.origin.z;
-        let (ow, oh) = (world.collision.width as i32, world.collision.height as i32);
-        // Prefer the decoded flags sidecar when it matches this world's
-        // grid; otherwise the walk word answers (the shared world's
-        // `flags` field stays `None` — no walk-grid clone).
-        let side = crate::picker::flags_sidecar_for(
+
+    let sidecar = if show_collision || show_nsew {
+        crate::picker::flags_sidecar_for(
             world.collision.origin,
             world.collision.width,
             world.collision.height,
-        );
-        let side = side.as_ref().map(|v| v.as_slice());
-        // The paint-only reach bitset, baked once per world. A missing
-        // bitset defaults every cell to reached — no unreached tint.
-        let reach_bits = crate::picker::reach_bitset(world);
-        for lz in 0..SCENE_TILES {
-            for lx in 0..SCENE_TILES {
-                let x = base_x + lx;
-                let z = base_z + lz;
-                if x < ox || z < oz || x - ox >= ow || z - oz >= oh {
-                    continue;
-                }
-                let wt = WorldTile { x, z, level };
-                let fb = collision_at_with(&world.collision, wt, side);
-                let mut bits = 0u8;
-                if fb.n {
-                    bits |= FACE_N;
-                }
-                if fb.s {
-                    bits |= FACE_S;
-                }
-                if fb.e {
-                    bits |= FACE_E;
-                }
-                if fb.w {
-                    bits |= FACE_W;
-                }
-                if fb.ne {
-                    bits |= CORNER_NE;
-                }
-                if fb.se {
-                    bits |= CORNER_SE;
-                }
-                if fb.nw {
-                    bits |= CORNER_NW;
-                }
-                if fb.sw {
-                    bits |= CORNER_SW;
-                }
-                if (settings.collision_fill && (fb.blocked || bits != 0))
-                    || (settings.nsew_labels && bits != 0)
+        )
+    } else {
+        None
+    };
+    let side = sidecar.as_deref().map(Vec::as_slice);
+    let reach_bits = if show_collision || show_nsew {
+        crate::picker::reach_bitset(world)
+    } else {
+        None
+    };
+
+    let mut collision_count = 0usize;
+    visit_collision_facts(
+        world,
+        base_x,
+        base_z,
+        settings,
+        side,
+        reach_bits.as_deref(),
+        |_| {
+            collision_count = collision_count.saturating_add(1);
+            Ok(())
+        },
+    )?;
+
+    let path_len = if show_path {
+        route.map_or(Ok(0), |route| {
+            visit_remaining_path_tiles(route, here, first_leg, |_, _, _| Ok(()))
+        })?
+    } else {
+        0
+    };
+    let mut path_count = 0usize;
+    if show_path {
+        if let Some(route) = route {
+            visit_remaining_path_tiles(route, here, first_leg, |index, tile, transport| {
+                if selected_path_index(index, path_len, transport)
+                    && scene_coordinates(tile, base_x, base_z).is_some()
                 {
-                    paint.collision.push(NavDebugCell {
-                        lx,
-                        lz,
-                        bits,
-                        // The client fills only blocked ground; a face-only
-                        // cell keeps its NSEW letters without a fill quad.
-                        blocked: fb.blocked,
-                        // True when the transport network reaches the tile
-                        // (or the bitset is missing): the client's reach
-                        // fill draws only `show_collision && !reach`.
-                        reach: reach_bits
-                            .as_deref()
-                            .is_none_or(|bits| reached(bits, &world.collision, wt)),
-                    });
+                    path_count = path_count.saturating_add(1);
                 }
+                Ok(())
+            })?;
+        }
+    }
+
+    let mut hull_count = 0usize;
+    if show_hulls {
+        if let Some(route) = route {
+            visit_hull_targets(route, here, first_leg, base_x, base_z, |_| {
+                hull_count = hull_count.saturating_add(1);
+                Ok(())
+            })?;
+        }
+    }
+    let mut label_count = 0usize;
+    let mut label_bytes = 0usize;
+    if show_labels {
+        if let Some(route) = route {
+            visit_hop_labels(route, first_leg, base_x, base_z, |_, _, text| {
+                label_count = label_count.saturating_add(1);
+                label_bytes = label_bytes.saturating_add(text.len());
+                Ok(())
+            })?;
+        }
+    }
+
+    let (trail_start, trail_end) = if show_trail {
+        trail_bounds(trail, here, base_x, base_z)
+    } else {
+        (0, 0)
+    };
+    let mut trail_count = 0usize;
+    for &(sx, sz) in &trail[trail_start..trail_end] {
+        let Some(tile) = trail_world_tile(sx, sz, base_x, base_z) else {
+            continue;
+        };
+        if scene_coordinates(tile, base_x, base_z).is_some() {
+            trail_count = trail_count.saturating_add(1);
+        }
+    }
+
+    let mut builder = NavDebugPaintBuilder::with_capacity(
+        collision_count,
+        path_count,
+        trail_count,
+        hull_count,
+        label_count,
+        label_bytes,
+    )?;
+    builder.set_colors(colors);
+    builder.set_visibility(show_collision, show_nsew, show_path, show_trail, show_hulls);
+    builder.set_click(if show_path {
+        click.and_then(|tile| scene_coordinates(tile, base_x, base_z))
+    } else {
+        None
+    });
+
+    visit_collision_facts(
+        world,
+        base_x,
+        base_z,
+        settings,
+        side,
+        reach_bits.as_deref(),
+        |cell| builder.push_collision(cell),
+    )?;
+    if show_path {
+        if let Some(route) = route {
+            visit_remaining_path_tiles(route, here, first_leg, |index, tile, transport| {
+                if selected_path_index(index, path_len, transport) {
+                    if let Some((lx, lz)) = scene_coordinates(tile, base_x, base_z) {
+                        builder.push_path((lx, lz, transport))?;
+                    }
+                }
+                Ok(())
+            })?;
+        }
+    }
+    if show_hulls {
+        if let Some(route) = route {
+            visit_hull_targets(route, here, first_leg, base_x, base_z, |hull| {
+                if !builder.contains_hull(hull) {
+                    builder.push_hull(hull)?;
+                }
+                Ok(())
+            })?;
+        }
+    }
+    if show_labels {
+        if let Some(route) = route {
+            visit_hop_labels(route, first_leg, base_x, base_z, |lx, lz, text| {
+                builder.push_label(lx, lz, text)
+            })?;
+        }
+    }
+    for &(sx, sz) in &trail[trail_start..trail_end] {
+        let Some(tile) = trail_world_tile(sx, sz, base_x, base_z) else {
+            continue;
+        };
+        if let Some((lx, lz)) = scene_coordinates(tile, base_x, base_z) {
+            let run_alt = run_on && ((tile.x as i64 + tile.z as i64) & 1) != 0;
+            builder.push_trail((lx, lz, run_alt))?;
+        }
+    }
+    builder.finish()
+}
+
+fn route_view_for_paint<'a>(world: &NavWorld, route: WalkRoutePath<'a>) -> Option<RouteView<'a>> {
+    match route {
+        WalkRoutePath::Legacy(route) => nav_planner::producer::route_view(world, route).ok(),
+        WalkRoutePath::Compact(route) => Some(route),
+    }
+}
+
+fn scene_coordinates(tile: WorldTile, base_x: i32, base_z: i32) -> Option<(i32, i32)> {
+    let lx = tile.x.checked_sub(base_x)?;
+    let lz = tile.z.checked_sub(base_z)?;
+    ((0..SCENE_TILES).contains(&lx) && (0..SCENE_TILES).contains(&lz)).then_some((lx, lz))
+}
+
+fn trail_world_tile(sx: i32, sz: i32, base_x: i32, base_z: i32) -> Option<WorldTile> {
+    Some(WorldTile {
+        x: base_x.checked_add(sx)?,
+        z: base_z.checked_add(sz)?,
+        level: 0,
+    })
+}
+
+fn first_remaining_leg(route: RouteView<'_>, here: Option<WorldTile>) -> usize {
+    let Some(here) = here else {
+        return 0;
+    };
+    route
+        .legs()
+        .take_while(|leg| match *leg {
+            LegView::Walk(tiles) => tiles.last().is_some_and(|last| *last == here),
+            LegView::Transport(hop) => hop.landing() == here,
+        })
+        .count()
+}
+
+fn visit_remaining_path_tiles(
+    route: RouteView<'_>,
+    here: Option<WorldTile>,
+    first_leg: usize,
+    mut visit: impl FnMut(usize, WorldTile, bool) -> Result<(), RenderLimit>,
+) -> Result<usize, RenderLimit> {
+    let mut pending = None;
+    let mut count = 0usize;
+    for (index, leg) in route.legs().enumerate().skip(first_leg) {
+        match leg {
+            LegView::Walk(tiles) => {
+                let tiles = if index == first_leg {
+                    if let Some(here) = here {
+                        if let Some(position) = tiles.iter().position(|tile| *tile == here) {
+                            &tiles[position..]
+                        } else {
+                            tiles
+                        }
+                    } else {
+                        tiles
+                    }
+                } else {
+                    tiles
+                };
+                for &tile in tiles {
+                    queue_path_tile(&mut pending, tile, false, &mut count, &mut visit)?;
+                }
+            }
+            LegView::Transport(hop) => {
+                queue_path_tile(&mut pending, hop.anchor(), true, &mut count, &mut visit)?;
+                queue_path_tile(&mut pending, hop.landing(), true, &mut count, &mut visit)?;
             }
         }
     }
-    if let Some(route) = route {
-        // Path: the remaining route subsampled to the 3D draw budget.
-        // Full density near, stride after, always keeping the transport
-        // hops and the terminal (the pack map keeps the full path).
-        if settings.show_nav_path {
-            let tiles = &route.path;
-            let force: Vec<usize> = tiles
-                .iter()
-                .enumerate()
-                .filter_map(|(i, p)| p.transport.then_some(i))
-                .collect();
-            paint.path = select_draw_indices(0, tiles.len(), &force)
-                .into_iter()
-                .map(|i| {
-                    let p = tiles[i];
-                    (p.tile.x - base_x, p.tile.z - base_z, p.transport)
-                })
-                .collect();
-        }
-        // Hulls: the loc-backed transport hops ahead, scene coords.
-        // `show_nav_path` masters them; the hop-labels toggle also
-        // strokes the transport loc hulls (the client's transport colour
-        // family covers both).
-        if settings.show_nav_path && settings.hop_labels {
-            paint.hulls = route
-                .hulls
-                .into_iter()
-                .map(|h| NavDebugHull {
-                    loc_id: h.loc_id,
-                    scene_x: h.at.x - base_x,
-                    scene_z: h.at.z - base_z,
-                })
-                .collect();
-            paint.labels = route
-                .captions
-                .into_iter()
-                .map(|c| (c.at.x - base_x, c.at.z - base_z, c.text))
-                .collect();
+    flush_path_tile(&mut pending, &mut count, &mut visit)?;
+    Ok(count)
+}
+
+fn queue_path_tile(
+    pending: &mut Option<(WorldTile, bool)>,
+    tile: WorldTile,
+    transport: bool,
+    count: &mut usize,
+    visit: &mut impl FnMut(usize, WorldTile, bool) -> Result<(), RenderLimit>,
+) -> Result<(), RenderLimit> {
+    if let Some((previous, previous_transport)) = pending.as_mut() {
+        if *previous == tile {
+            *previous_transport |= transport;
+            return Ok(());
         }
     }
-    // Trail: client trail tones (two-tone while running). `show_nav_path`
-    // is the master (spec Display row); `client_trail` opts the layer in.
-    if settings.show_nav_path && settings.client_trail {
-        paint.trail = trail_tones(trail_world, run_on)
-            .into_iter()
-            .map(|(t, tone)| (t.x - base_x, t.z - base_z, tone == TrailTone::RunAlt))
-            .collect();
+    flush_path_tile(pending, count, visit)?;
+    *pending = Some((tile, transport));
+    Ok(())
+}
+
+fn flush_path_tile(
+    pending: &mut Option<(WorldTile, bool)>,
+    count: &mut usize,
+    visit: &mut impl FnMut(usize, WorldTile, bool) -> Result<(), RenderLimit>,
+) -> Result<(), RenderLimit> {
+    if let Some((tile, transport)) = pending.take() {
+        visit(*count, tile, transport)?;
+        *count = count.saturating_add(1);
     }
-    // Click: the traveller's current walk aim, scene coords. `show_nav_path`
-    // masters it like the hulls (no nav path, no walk-target paint).
-    if settings.show_nav_path {
-        if let Some(aim) = click {
-            paint.click = Some((aim.x - base_x, aim.z - base_z));
+    Ok(())
+}
+
+fn selected_path_index(index: usize, path_len: usize, transport: bool) -> bool {
+    if path_len == 0 || index >= path_len {
+        return false;
+    }
+    let near_end = path_len.min(NEAR_FULL_DENSITY);
+    if index < near_end || index == path_len - 1 || transport {
+        return true;
+    }
+    let remaining = path_len - near_end;
+    let sample_budget = MAX_DRAW_TILES.saturating_sub(near_end);
+    if remaining == 0 || sample_budget == 0 {
+        return false;
+    }
+    let stride = remaining.div_ceil(sample_budget).max(1);
+    (index - near_end).is_multiple_of(stride)
+}
+
+fn visit_hull_targets(
+    route: RouteView<'_>,
+    here: Option<WorldTile>,
+    first_leg: usize,
+    base_x: i32,
+    base_z: i32,
+    mut visit: impl FnMut(NavDebugHull) -> Result<(), RenderLimit>,
+) -> Result<(), RenderLimit> {
+    let mut tile_index = 0usize;
+    let mut seen_loc_hop = false;
+    for (index, leg) in route.legs().enumerate().skip(first_leg) {
+        match leg {
+            LegView::Walk(tiles) => {
+                let mut length = tiles.len();
+                if index == first_leg {
+                    if let Some(here) = here {
+                        if let Some(position) = tiles.iter().position(|tile| *tile == here) {
+                            length = tiles.len() - position;
+                        }
+                    }
+                }
+                tile_index = tile_index.saturating_add(length);
+            }
+            LegView::Transport(hop) => {
+                let kind = hop.kind();
+                if is_loc_backed_hop(kind) {
+                    let next = !seen_loc_hop;
+                    seen_loc_hop = true;
+                    if next || tile_index <= HULL_WINDOW {
+                        if let Some((scene_x, scene_z)) =
+                            scene_coordinates(hop.anchor(), base_x, base_z)
+                        {
+                            visit(NavDebugHull {
+                                loc_id: hop.loc_id(),
+                                scene_x,
+                                scene_z,
+                            })?;
+                        }
+                    }
+                }
+                tile_index = tile_index.saturating_add(2);
+            }
         }
     }
-    client.set_nav_debug_paint(Some(paint));
+    Ok(())
+}
+
+fn is_loc_backed_hop(kind: TransportKind) -> bool {
+    matches!(
+        kind,
+        TransportKind::Door
+            | TransportKind::Ladder
+            | TransportKind::Stairs
+            | TransportKind::AgilityShortcut
+    )
+}
+
+fn hop_caption_text(loc_id: i32, kind: TransportKind) -> Option<&'static str> {
+    if loc_id == 733 {
+        return Some("Web");
+    }
+    match kind {
+        TransportKind::Door => Some("Door"),
+        TransportKind::Ladder => Some("Ladder"),
+        TransportKind::Stairs => Some("Stairs"),
+        TransportKind::Boat => Some("Boat"),
+        TransportKind::AgilityShortcut => Some("Shortcut"),
+        TransportKind::Glider => Some("Glider"),
+        TransportKind::SpiritTree => Some("Spirit tree"),
+        TransportKind::Npc => Some("Npc"),
+        TransportKind::Teleport | TransportKind::EssenceExit => None,
+    }
+}
+
+fn visit_hop_labels(
+    route: RouteView<'_>,
+    first_leg: usize,
+    base_x: i32,
+    base_z: i32,
+    mut visit: impl FnMut(i32, i32, &'static str) -> Result<(), RenderLimit>,
+) -> Result<(), RenderLimit> {
+    let mut last_caption_at = None;
+    for leg in route.legs().skip(first_leg) {
+        let LegView::Transport(hop) = leg else {
+            continue;
+        };
+        let Some(text) = hop_caption_text(hop.loc_id(), hop.kind()) else {
+            continue;
+        };
+        let at = hop.anchor();
+        if last_caption_at == Some(at) {
+            continue;
+        }
+        last_caption_at = Some(at);
+        if let Some((lx, lz)) = scene_coordinates(at, base_x, base_z) {
+            visit(lx, lz, text)?;
+        }
+    }
+    Ok(())
+}
+
+fn trail_bounds(
+    trail: &[(i32, i32)],
+    here: Option<WorldTile>,
+    base_x: i32,
+    base_z: i32,
+) -> (usize, usize) {
+    let Some(here) = here else {
+        return (0, trail.len());
+    };
+    match trail.iter().position(|&(sx, sz)| {
+        base_x.checked_add(sx) == Some(here.x) && base_z.checked_add(sz) == Some(here.z)
+    }) {
+        Some(index) if index + 1 < trail.len() => (index, trail.len()),
+        _ => (trail.len(), trail.len()),
+    }
+}
+
+fn visit_collision_facts(
+    world: &NavWorld,
+    base_x: i32,
+    base_z: i32,
+    settings: &NavSettings,
+    side: Option<&[u32]>,
+    reach_bits: Option<&[u64]>,
+    mut visit: impl FnMut(NavDebugCell) -> Result<(), RenderLimit>,
+) -> Result<(), RenderLimit> {
+    if !settings.collision_fill && !settings.nsew_labels {
+        return Ok(());
+    }
+    let (Ok(width), Ok(height)) = (
+        i32::try_from(world.collision.width),
+        i32::try_from(world.collision.height),
+    ) else {
+        return Ok(());
+    };
+    let origin = world.collision.origin;
+    for lz in 0..SCENE_TILES {
+        for lx in 0..SCENE_TILES {
+            let Some(x) = base_x.checked_add(lx) else {
+                continue;
+            };
+            let Some(z) = base_z.checked_add(lz) else {
+                continue;
+            };
+            if !x
+                .checked_sub(origin.x)
+                .is_some_and(|delta| delta >= 0 && delta < width)
+                || !z
+                    .checked_sub(origin.z)
+                    .is_some_and(|delta| delta >= 0 && delta < height)
+            {
+                continue;
+            }
+            let tile = WorldTile {
+                x,
+                z,
+                level: origin.level,
+            };
+            let facts = collision_at_with(&world.collision, tile, side);
+            let mut bits = 0u8;
+            if facts.n {
+                bits |= FACE_N;
+            }
+            if facts.s {
+                bits |= FACE_S;
+            }
+            if facts.e {
+                bits |= FACE_E;
+            }
+            if facts.w {
+                bits |= FACE_W;
+            }
+            if facts.ne {
+                bits |= CORNER_NE;
+            }
+            if facts.se {
+                bits |= CORNER_SE;
+            }
+            if facts.nw {
+                bits |= CORNER_NW;
+            }
+            if facts.sw {
+                bits |= CORNER_SW;
+            }
+            if (settings.collision_fill && (facts.blocked || bits != 0))
+                || (settings.nsew_labels && bits != 0)
+            {
+                visit(NavDebugCell {
+                    lx,
+                    lz,
+                    bits,
+                    blocked: facts.blocked,
+                    reach: reach_bits.is_none_or(|bits| reached(bits, &world.collision, tile)),
+                })?;
+            }
+            // The checked offsets above bound this tile to the baked grid.
+        }
+    }
+    Ok(())
+}
+
+fn camera_path_yaw(
+    world: &NavWorld,
+    route: Option<WalkRoutePath<'_>>,
+    here: Option<WorldTile>,
+) -> Option<i32> {
+    const LOOK_AHEAD: usize = 12;
+    let here = here?;
+    let route = route.and_then(|route| route_view_for_paint(world, route))?;
+    let first_leg = first_remaining_leg(route, Some(here));
+    let mut tiles = [here; LOOK_AHEAD + 1];
+    let mut transport = [false; LOOK_AHEAD + 1];
+    let mut length = 0usize;
+    let mut found_here = false;
+    visit_remaining_path_tiles(route, Some(here), first_leg, |_, tile, hop| {
+        if !found_here {
+            if tile == here {
+                found_here = true;
+                tiles[0] = tile;
+                transport[0] = hop;
+                length = 1;
+            }
+        } else if length < tiles.len() {
+            tiles[length] = tile;
+            transport[length] = hop;
+            length += 1;
+        }
+        Ok(())
+    })
+    .ok()?;
+    found_here.then(|| {
+        nav_planner::camera::path_facing_yaw(
+            here,
+            &tiles[..length],
+            &transport[..length],
+            LOOK_AHEAD,
+        )
+    })?
 }
 
 /// Ease orbit yaw toward the remaining path (host-write, no client opcode).
 /// Desired heading is held until it moves ≥ `TARGET_RETARGET_MIN` so a
 /// corridor does not twitch; ease velocity is ours, not the keycam field
 /// (`follow_camera` would double-integrate it).
-fn apply_path_camera(client: &mut Client, tiles: &[PathTile], here: Option<WorldTile>) {
+fn apply_path_camera(client: &mut Client, sampled: Option<i32>) {
     if client.shell.key_held[1] == 1 || client.shell.key_held[2] == 1 {
         return;
     }
-    let Some(here) = here else {
-        return;
-    };
-    if tiles.is_empty() {
-        return;
-    }
-    let world: Vec<_> = tiles.iter().map(|p| p.tile).collect();
-    let hops: Vec<_> = tiles.iter().map(|p| p.transport).collect();
-    let Some(sampled) = nav_planner::camera::path_facing_yaw(here, &world, &hops, 12) else {
+    let Some(sampled) = sampled else {
         return;
     };
     let mut hold = PATH_CAM.lock().unwrap();
@@ -1311,9 +1598,9 @@ pub struct Session {
     nav_paints_override: Option<bool>,
     /// Optional headed/live memory override; never persisted with operator UI.
     memory_override: Option<bool>,
-    /// Per-frame nav-paint mirror the slot threads publish from each
-    /// observe (see [`publish_nav_debug`]); `pump_status` re-copies it
-    /// from `ui.nav` / [`Session::nav_overlay`] every UI frame.
+    /// Per-frame nav-paint mirror the slot threads publish from each frame;
+    /// `pump_status` re-copies it from `ui.nav` / [`Session::nav_overlay`]
+    /// every UI frame.
     nav_publish: Arc<Mutex<NavPublishCfg>>,
     /// Overlay generation: bumped whenever the focused traveller's route
     /// can change (a new arm, or the focused profile switching). The path
@@ -1596,7 +1883,11 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
                     trail: crate::nav_paint_cache::trail_fingerprint(&c.try_move_path),
                     run_on,
                 };
-                let (facts, changed, outputs, script_drawn) =
+                let base_x = c.map_build_base_x;
+                let base_z = c.map_build_base_z;
+                let flags_owner = is_focused || focused.is_none();
+                update_nav_debug_flags(flags_owner, active, &layers);
+                let (facts, camera_yaw, candidate, script_drawn) =
                     live_runner.with_route_for(name, |driven, live_route, live_aim| {
                         frame.with_script_route(|script_route| {
                             let (route, click) = live_or_walk_paint(
@@ -1611,71 +1902,57 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
                                 ..base_facts
                             };
                             let changed = previous != Some(facts);
-                            let path = camera || (changed && active && layers.show_nav_path);
-                            let hops =
-                                changed && active && layers.show_nav_path && layers.hop_labels;
-                            let outputs = if path || hops {
-                                SceneRoutePaint::build(
-                                    &world,
-                                    route.as_ref().map(ScenePaintRoute::projection),
-                                    here,
-                                    path,
-                                    hops,
-                                )
+                            let route_path = route.as_ref().map(ScenePaintRoute::projection);
+                            let camera_yaw = if camera {
+                                camera_path_yaw(&world, route_path, here)
                             } else {
-                                SceneRoutePaint::default()
+                                None
                             };
-                            // The published paint draws the script route itself.
+                            let candidate = if changed {
+                                active.then(|| {
+                                    try_build_nav_debug_paint(
+                                        &world,
+                                        route_path,
+                                        here,
+                                        &c.try_move_path,
+                                        run_on,
+                                        click,
+                                        &layers,
+                                        base_x,
+                                        base_z,
+                                    )
+                                })
+                            } else {
+                                None
+                            };
                             let script_drawn = matches!(route, Some(ScenePaintRoute::Script(_)))
-                                && active
-                                && layers.show_nav_path
-                                && !outputs.path.is_empty();
-                            (facts, changed, outputs, script_drawn)
+                                && candidate.as_ref().is_some_and(|result| {
+                                    result
+                                        .as_ref()
+                                        .is_ok_and(|(paint, _)| !paint.path.is_empty())
+                                });
+                            (facts, camera_yaw, candidate, script_drawn)
                         })
                     });
                 // The route borrow and the process-wide navs lock end above.
                 if camera {
-                    apply_path_camera(c, &outputs.path, here);
+                    apply_path_camera(c, camera_yaw);
                 }
-                if changed {
-                    // Materialize the full tryMove trail only for an active
-                    // GPU consumer, after releasing the route owner.
-                    let trail_world = if active {
-                        live_client_trail(c, here)
-                    } else {
-                        Vec::new()
-                    };
-                    let flags_owner = is_focused || focused.is_none();
-                    publish_nav_debug(
-                        c,
-                        &world,
-                        Some(outputs),
-                        &trail_world,
-                        run_on,
-                        facts.click,
-                        &layers,
-                        active,
-                        flags_owner,
+                let installed =
+                    publish_nav_debug_paint(c, name, focus, nav_paint_cache, facts, candidate);
+                #[cfg(feature = "scenario-luau")]
+                if installed {
+                    let route = frame_generation
+                        .filter(|_| script_drawn)
+                        .and_then(|_| frame.script_route_request());
+                    script_paint.lock().unwrap().installed(
+                        name,
+                        route,
+                        frame_generation.unwrap_or_default(),
                     );
-                    #[cfg(feature = "scenario-luau")]
-                    {
-                        let route = frame_generation
-                            .filter(|_| script_drawn)
-                            .and_then(|_| frame.script_route_request());
-                        script_paint.lock().unwrap().installed(
-                            name,
-                            route,
-                            frame_generation.unwrap_or_default(),
-                        );
-                    }
-                    #[cfg(not(feature = "scenario-luau"))]
-                    let _ = script_drawn;
-                    let recorded = crate::nav_paint_cache::Facts {
-                        trail: crate::nav_paint_cache::trail_fingerprint(&c.try_move_path),
-                        ..facts
-                    };
-                    nav_paint_cache.lock().unwrap().record(name, recorded);
                 }
+                #[cfg(not(feature = "scenario-luau"))]
+                let _ = (installed, script_drawn);
             }
             None => {
                 nav_paint_cache.lock().unwrap().invalidate(name);
@@ -1734,6 +2011,60 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
                 slot_log(name, Level::Info, "mainland hop queued");
             }
         }
+    }
+}
+
+/// Commit a candidate only if this slot still owns focused GPU nav paint.
+///
+/// Candidate construction does not hold the focus lock. Recheck the owner
+/// while publishing so an old frame cannot restore paint after focus moves.
+fn publish_nav_debug_paint(
+    client: &mut Client,
+    name: &str,
+    focus: &Mutex<crate::focus::Focus>,
+    nav_paint_cache: &Mutex<crate::nav_paint_cache::Cache>,
+    facts: crate::nav_paint_cache::Facts,
+    candidate: Option<Result<(NavDebugPaint, Option<BudgetCharge>), RenderLimit>>,
+) -> bool {
+    let focus = focus.lock().unwrap();
+    let active = focus.focused.as_deref() == Some(name)
+        && draw_for_slot(&focus, name)
+        && client.nav_debug_drawable();
+    let facts = crate::nav_paint_cache::Facts { active, ..facts };
+    let changed = nav_paint_cache.lock().unwrap().last_frame(name) != Some(facts);
+
+    if !active {
+        if changed || client.nav_debug_paint().is_some() {
+            client.set_nav_debug_paint(None);
+        }
+        nav_paint_cache.lock().unwrap().record(
+            name,
+            crate::nav_paint_cache::Facts {
+                trail: crate::nav_paint_cache::trail_fingerprint(&client.try_move_path),
+                ..facts
+            },
+        );
+        return false;
+    }
+    if !changed {
+        return false;
+    }
+    let Some(candidate) = candidate else {
+        client.set_nav_debug_paint(None);
+        nav_paint_cache.lock().unwrap().invalidate(name);
+        return false;
+    };
+    if client.set_budgeted_nav_debug_paint(candidate).is_ok() {
+        nav_paint_cache.lock().unwrap().record(
+            name,
+            crate::nav_paint_cache::Facts {
+                trail: crate::nav_paint_cache::trail_fingerprint(&client.try_move_path),
+                ..facts
+            },
+        );
+        true
+    } else {
+        false
     }
 }
 
@@ -4254,9 +4585,10 @@ impl Session {
             self.background_ack_open = false;
         }
         // Per-frame mirrors that must not lag a focus/renderer/wall change:
-        // the sidecar-50 cadence latch, and the speaker teardown when the
-        // owning slot is no longer running.
+        // sidecar-50 cadence, focused-render ownership, and speaker teardown
+        // when the owning slot is no longer running.
         self.sync_sidecar_cadence();
+        self.sync_render_focus();
         self.sync_nav_publish();
         if let Some(owner) = self.audio.owner() {
             if !self.core.slots().contains_key(&owner) {
@@ -4692,10 +5024,9 @@ impl Session {
             let _ =
                 self.persist_panel_member(&["last_focus"], Some(serde_json::Value::String(focus)));
         }
-        // The core owns the selection (and mirrors it onto the play, waking
-        // the outgoing and incoming slots); `focus.focused` is the render
-        // mirror the slot threads read. Destination is not a bot: switching
-        // focus keeps the pending tile.
+        // The core owns selection and mirrors it onto the play;
+        // `focus.focused` is the render mirror the slot threads read.
+        // Destination is not a bot: switching focus keeps the pending tile.
         let (old, capture) = {
             let focus = self.focus.lock().unwrap();
             if focus.focused.as_deref() == Some(name) {
@@ -4709,6 +5040,13 @@ impl Session {
         let mut focus = self.focus.lock().unwrap();
         focus.focused = Some(name.to_string());
         drop(focus);
+        // Wake the outgoing slot first even when its render-focus bit was
+        // already off. Its frame hook must clear nav input without a paint.
+        if let Some(old) = old.as_deref() {
+            self.core.wake_slot(old);
+        }
+        self.core.wake_slot(name);
+        self.sync_render_focus();
         // The overlay follows the focused traveller: switching focus may
         // show a different (or no) route, so force a rebuild.
         self.route_gen += 1;
@@ -4848,6 +5186,19 @@ impl Session {
         }
     }
 
+    /// Mirror the Game-pane owner independently of either frame-cadence
+    /// latch. Only changed bits wake their corresponding slot.
+    fn sync_render_focus(&self) {
+        let focus = self.focus.lock().unwrap();
+        for (name, slot) in self.core.slots() {
+            let render_focused = render_focused_for(&focus, name);
+            if slot.input.render_focused() != render_focused {
+                slot.input.set_render_focused(render_focused);
+                self.core.wake_slot(name);
+            }
+        }
+    }
+
     /// Mirror effective nav settings onto slot threads. Repeated UI frames
     /// retain the same Arc and generation so they do not invalidate the
     /// focused slot's materialized nav view.
@@ -4933,7 +5284,10 @@ impl Session {
     #[cfg(test)]
     pub(crate) fn set_focus_for_test(&mut self, name: &str) {
         self.submit(OperatorCommand::Select, Targets::Profile(name));
-        self.focus.lock().unwrap().focused = Some(name.to_string());
+        {
+            self.focus.lock().unwrap().focused = Some(name.to_string());
+        }
+        self.sync_render_focus();
     }
 
     /// A profile whose first save is still being written cannot be focused
@@ -5613,7 +5967,11 @@ impl Session {
         if let Some(next) = reselected.as_deref() {
             self.select(next);
         } else if cleared {
-            self.focus.lock().unwrap().focused = None;
+            {
+                self.focus.lock().unwrap().focused = None;
+            }
+            self.core.wake_slot(name);
+            self.sync_render_focus();
             self.map_desk.set_input_sender(None);
             // Last focused slot gone and no neighbour: no remaining drawer
             // will publish, so release the flags sidecar here.
@@ -6654,5 +7012,136 @@ mod fleet_hold_tests {
             std::thread::yield_now();
         }
         assert_eq!(watch.failure(), None);
+    }
+}
+
+#[cfg(test)]
+mod nav_paint_input_tests {
+    use super::*;
+    use nav_planner::collision::WorldCollision;
+    use nav_planner::router::Leg;
+    use nav_planner::transport::{TransportEdge, TransportGraph};
+
+    fn off_scene_ladder_route() -> Route {
+        let at = WorldTile {
+            x: 3_401,
+            z: 3_400,
+            level: 0,
+        };
+        let to = WorldTile {
+            x: 3_402,
+            z: 3_400,
+            level: 0,
+        };
+        Route {
+            legs: vec![
+                Leg::Walk {
+                    tiles: vec![WorldTile {
+                        x: 3_400,
+                        z: 3_400,
+                        level: 0,
+                    }],
+                },
+                Leg::Transport {
+                    edge: Box::new(TransportEdge {
+                        kind: TransportKind::Ladder,
+                        at,
+                        to,
+                        takeoff: None,
+                        player_delta: None,
+                        loc_id: 1,
+                        option: 1,
+                        ticks: 1,
+                        dir: None,
+                        open_loc_id: None,
+                        skill_req: vec![],
+                        item_req: vec![],
+                        consumed_req: vec![],
+                        item_returns: vec![],
+                        quest_req: vec![],
+                        varp_req: vec![],
+                        worn_req: vec![],
+                        worn_all_req: vec![],
+                        forbidden_held: vec![],
+                        forbidden_worn: vec![],
+                        members_req: false,
+                        wildy_cap: None,
+                        quest_gates: None,
+                    }),
+                },
+            ],
+            dest: to,
+            ticks: 1.0,
+        }
+    }
+
+    fn empty_world() -> NavWorld {
+        NavWorld::from_parts(
+            WorldCollision {
+                origin: WorldTile {
+                    x: 3_200,
+                    z: 3_200,
+                    level: 0,
+                },
+                width: 1,
+                height: 1,
+                walk: vec![0],
+                blocked: vec![0],
+                flags: None,
+            },
+            TransportGraph::default(),
+            Vec::new(),
+        )
+    }
+
+    #[test]
+    fn off_scene_route_hulls_labels_and_trail_allocate_no_paint_storage() {
+        let world = empty_world();
+        let route = off_scene_ladder_route();
+        let settings = NavSettings {
+            show_nav_path: true,
+            hop_labels: true,
+            client_trail: true,
+            ..NavSettings::default()
+        };
+        let (paint, charge) = try_build_nav_debug_paint(
+            &world,
+            Some(WalkRoutePath::Legacy(&route)),
+            None,
+            &[(200, 200)],
+            false,
+            Some(WorldTile {
+                x: 3_400,
+                z: 3_400,
+                level: 0,
+            }),
+            &settings,
+            3_200,
+            3_200,
+        )
+        .unwrap();
+
+        assert!(paint.path.is_empty());
+        assert!(paint.hulls.is_empty());
+        assert!(paint.labels.is_empty());
+        assert!(paint.trail.is_empty());
+        assert_eq!(paint.click, None);
+        assert_eq!(paint.retained_bytes(), 0);
+        assert!(charge.is_none());
+    }
+
+    #[test]
+    fn streaming_path_selection_matches_selector_without_index_storage() {
+        let forced = [48usize, 73, 511, 999];
+        let path_len = 1_000;
+        let expected = select_draw_indices(0, path_len, &forced);
+        for index in 0..path_len {
+            let selected = selected_path_index(index, path_len, forced.contains(&index));
+            assert_eq!(
+                selected,
+                expected.binary_search(&index).is_ok(),
+                "index {index}"
+            );
+        }
     }
 }

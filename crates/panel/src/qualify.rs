@@ -76,10 +76,11 @@ impl GameBackend {
         }
     }
 
-    pub fn of(frame: &client::render::backend::FrameOutput) -> Self {
+    pub fn of(frame: &client::render::backend::FrameOutput) -> Option<Self> {
         match frame {
-            client::render::backend::FrameOutput::Texture(_) => Self::Gpu,
-            client::render::backend::FrameOutput::PixMap(_) => Self::Cpu,
+            client::render::backend::FrameOutput::Texture(_) => Some(Self::Gpu),
+            client::render::backend::FrameOutput::PixMap(_) => Some(Self::Cpu),
+            client::render::backend::FrameOutput::Refused(_) => None,
         }
     }
 }

@@ -78,7 +78,7 @@ fn terminal_manifest_accepts_durable_writer_artifact() {
         sidecar: None,
     });
     assert!(writer.flush(Duration::from_secs(30)));
-    assert!(writer.poll(&job).unwrap().error.is_none());
+    assert!(writer.poll(&job).unwrap().error().is_none());
     let bytes = std::fs::read(&path).unwrap();
     let expected = serde_json::json!({
         "path": "terminal.png",

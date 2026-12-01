@@ -341,6 +341,9 @@ pub struct Play {
     /// thread (focus/draw/stop/spawn), which re-reads the shared state on
     /// its next tick. Inserted at spawn, removed after `stop_slot` joins.
     wakes: HashMap<String, SlotWake>,
+    #[cfg(feature = "render-test-hooks")]
+    render_test_controls:
+        HashMap<String, Arc<dyn host::render_head::test_hooks::RenderTestControl>>,
     /// Host-capacity registry: each slot thread registers its own record
     /// once and writes only that record per service.
     capacity: Arc<host::CapacityMonitor>,
@@ -494,6 +497,27 @@ impl Play {
         }
     }
 
+    /// Observe the real worker's control wake pair without creating or
+    /// replacing a channel. Unknown and retired names have no snapshot.
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+    pub fn slot_wake_snapshot(&self, name: &str) -> Option<host::SlotWakeSnapshot> {
+        self.wakes.get(name).map(host::SlotWake::snapshot)
+    }
+
+    /// Bind explicit render inputs before the named slot starts.
+    #[cfg(feature = "render-test-hooks")]
+    pub fn set_render_test_control(
+        &mut self,
+        name: &str,
+        control: Arc<dyn host::render_head::test_hooks::RenderTestControl>,
+    ) -> Result<(), host::render::RenderError> {
+        if self.spawned.contains(name) || self.retiring.contains_key(name) {
+            return Err(host::render::RenderError::ConfigurationLocked);
+        }
+        self.render_test_controls.insert(name.to_owned(), control);
+        Ok(())
+    }
+
     /// Kick every running slot (wall-policy changes like
     /// `only_render_selected` affect every member's draw state).
     pub fn wake_all(&self) {
@@ -614,6 +638,9 @@ impl Drop for Play {
         }
     }
 }
+
+#[cfg(feature = "render-diagnostics")]
+pub mod render_calibration;
 
 #[cfg(feature = "memory-profile")]
 pub mod memory;

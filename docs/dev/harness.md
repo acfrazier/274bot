@@ -1554,7 +1554,7 @@ load another copy.
 
 | Setting | Meaning |
 |---|---|
-| `BOT_MEMORY_N` | Exactly 1, 10, 16, 32, 50 or 128. The two Luau Gatherer scenarios also accept the pilot N=2. Accepting a count is not a capacity guarantee. |
+| `BOT_MEMORY_N` | Exactly 1, 10 through 16, 32, 50 or 128. The two Luau Gatherer scenarios also accept the pilot N=2. Accepting a count is not a capacity guarantee. |
 | `BOT_MEMORY_WORKLOAD` | `idle`, `seeded-idle`, `active` or `lifecycle`; default `idle`. |
 | `BOT_MEMORY_SCENARIO` | Scenario for `active`/`lifecycle`; default `thiever`. `gatherer` uses the Draynor tree fixture; its multi-slot cells start the native Gatherer. Catalog cells include `moss_giant_bank_start` and `duel_arena`. `luau_gatherer` and `luau_gatherer_feature_off` (active, N >= 2) run the `gatherer` fleet: the first starts each bot as a Luau script over the native Gatherer session (`crates/host-play/src/memory_luau_gatherer.luau`), the second starts the native card. Their samples carry the `feature_*` fields and `luau_used_bytes`. |
 | `BOT_MEMORY_WARMUP_S` / `BOT_MEMORY_OBSERVE_S` | Positive seconds, defaults 120 / 600. |
@@ -1562,6 +1562,7 @@ load another copy.
 | `BOT_MEMORY_SUSTAIN=1` | Active/lifecycle Thiever only: four food initially, stock in the bank, target 22 food and restocking at three. Other scenarios reject this setting. |
 | `BOT_MEMORY_DIAGNOSTICS=1` | Optional bounded frames, logs, requests and per-script progress sidecar. |
 | `BOT_MEMORY_RENDER_POLICY` | Panel `rotating-all`, `fixed-one`, `focused-one`, `focused-plus-background`, `stress50` or `stress50-full`. `stress50` draws one of 50 slots; `stress50-full` draws all 50 at full rate. |
+| `BOT_MEMORY_RASTER_PLAN` | Optional comma-separated `cpu`/`gpu` entry for each slot, in minted-name order. Applied to generated profiles before workers start. No whitespace or omitted entries. Available only in `memory-profile` builds. |
 | `BOT_MEMORY_SINGLE_RENDERER=1` | Legacy fixed slot-zero rendering. |
 | `BOT_CPU=1` | CPU fallback for the panel's client renderer. |
 
@@ -1570,6 +1571,27 @@ without starting the catalog script. `active` starts the scenario's native or
 catalog script. `lifecycle` additionally alternates Stop and restart every 60
 observation seconds. After observation, scripts Stop and the harness remains
 open for `BOT_MEMORY_TEARDOWN_S`.
+
+With an explicit raster plan, every sample records `requested_raster_plan`.
+That request is not proof of the active backend. A `render-diagnostics` panel
+also samples the owner's real heads in `render_heads`; qualification must compare
+each observed backend with the corresponding requested entry. A missing head
+does not inherit its requested backend. For a fixed slot-zero focus, put the
+required focused backend first and distribute the other entries to retain the
+required CPU/GPU counts.
+
+The separate ignored `render_budget_content_census` test requires `ENGINE_DIR`
+to name the staged engine and `T44_CENSUS_RUNTIME_INPUT_MANIFEST` to name its
+frozen runtime-input manifest. It verifies engine/content hashes before it
+derives legal population bounds. Missing emitter, lifetime or static-map
+premises keep the census incomplete; a measured scene peak is not a legal
+content upper. The affected `Capture`, `HeadModels` and `Vertex` rows keep
+their proposed budgets null and preserve conservative calculations only as
+diagnostic measurements until those premises are established.
+The location-change preflight parses the pinned Rust source and checks each
+call's enclosing tile/shape guard. Unrelated guarded paths cannot hide an
+unguarded location-change call. The NPC-list capacity comes from its actual
+declaration in the verified `EntityList.ts` file.
 
 ### Diagnostic logging
 
@@ -1767,6 +1789,44 @@ interval. A receipt must label overflow percentiles as censored and report
 overflow count, observation-window mean and the maximum of the interval maxima
 rather than presenting 250 ms as an exact slow-frame duration. Requested
 rendering metadata does not prove the observed backend or cadence.
+
+Fair-render qualification uses one native panel window and one shared native
+pump. The sidecar is its docked ImGui rail, not a second operating-system
+window. Record main-view and rail paint surfaces separately. A policy name
+does not prove that the rail was visible or painted.
+
+In 0.3.0, default/release and `draw-memory-case` builds use fair admission,
+CPU retained-scene overlays, consumed-lease monitoring and all thirteen
+`RenderBudgetLimits` without render test hooks or diagnostic logging/sidecars.
+The launch ceiling is `RENDER_HEAD_CAP = 128`; `q = 10` is the M3-qualified
+supported head count. `RENDER_GRANT_TTL = 100 ms`,
+`RENDER_SCENE_QUANTUM = 1000 ms` and `RETAINED_PRESENT_CAP = 50` are production
+defaults. The exact thirteen byte ceilings are in
+[Production render limits](architecture.md#production-render-limits-030).
+Diagnostic/calibration/test harnesses may supply their existing explicit
+`M3_*`/`T44_*` overrides before initialization.
+
+Capture, journal proofs and headed recording each use one bounded production
+path without calibration inputs.
+Capture metadata defaults to 64 MiB; all three readback timeouts default to
+10 seconds. Journal queues hold up to 256 records, and recorder finalization
+defaults to 30 seconds. Direct setters and optional environment inputs may
+override these default limits. `render_calibration_configured()` is only for explicit
+pre-init harness overrides such as `run_panel_calibrated`, not feature gating.
+The `t44_memory_case` samples come from the fair paint path and record the
+observed budget scope, CPU retained-3D storage and budget peaks separately
+from the common owner census.
+
+
+In `render-diagnostics` builds, `render_heads` entries identify the actual
+slot incarnation and head generation. GPU `scene_consumes` and CPU
+`rebuilt_scenes` count real scene work; mailbox generation counts published
+frames. Busy and granted paint counters do not form a total overlay-paint
+count. Join the original memory and diagnostic sidecar rows by their shared
+run clock. Use the existing process epoch and run-start offset to compare
+them with native-window events. Bind every original log to one source-bound
+execution receipt and retain its complete hash.
+
 
 Every sample row also carries run metadata, each field a JSON `null` when it does
 not apply (a headless `tui-play` has no adapter or panel frames):

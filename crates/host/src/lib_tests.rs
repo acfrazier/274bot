@@ -57,7 +57,12 @@ fn cfg() -> ClientConfig {
 /// service through it; one key per envelope, as Play mints one per worker.
 fn slot_render(buf: &Arc<FrameBuf>) -> SlotRender {
     static SLOTS: SlotKeyMinter = SlotKeyMinter::new();
-    SlotRender::new(SLOTS.mint().expect("test slot key"), Arc::clone(buf))
+    let (wake, _park) = wake_channel();
+    SlotRender::new(
+        SLOTS.mint().expect("test slot key"),
+        Arc::clone(buf),
+        Arc::new(wake),
+    )
 }
 
 #[test]
@@ -3176,6 +3181,40 @@ fn raster_this_tick_watch_is_wall_clock_one_fps_capture_is_every_tick() {
         raster_this_tick(true, false, t0 + Duration::from_secs(1), &mut last, &mut on),
         "draw rising after off paints immediately"
     );
+}
+
+#[test]
+fn clearing_gpu_nav_input_forces_one_head_paint_without_changing_cpu_cadence() {
+    assert!(nav_overlay_refresh_due(
+        true,
+        true,
+        false,
+        Some(BackendKind::Gpu),
+    ));
+    assert!(!nav_overlay_refresh_due(
+        false,
+        true,
+        false,
+        Some(BackendKind::Gpu),
+    ));
+    assert!(!nav_overlay_refresh_due(
+        true,
+        true,
+        false,
+        Some(BackendKind::Cpu),
+    ));
+    assert!(!nav_overlay_refresh_due(
+        true,
+        false,
+        false,
+        Some(BackendKind::Gpu),
+    ));
+    assert!(!nav_overlay_refresh_due(
+        true,
+        true,
+        true,
+        Some(BackendKind::Gpu),
+    ));
 }
 
 #[test]
