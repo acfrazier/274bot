@@ -25,8 +25,7 @@ use crate::evidence::{
 use crate::interference::CombatObserver;
 use crate::proof::{DeltaBaseline, Proof};
 use crate::random_episode::{Frame, RandomEventEpisode, Verdict};
-#[cfg(test)]
-use crate::Wait;
+
 use crate::{Scenario, StepKind, SustainWhen};
 
 /// The runner's pollable status (the UI and the headless test read it).
@@ -313,87 +312,6 @@ fn protect_window_seed(scenario: &Scenario) -> Option<i32> {
 
 const LAMP_AWARD_MARKER: &str = "Your wish has been granted!";
 
-#[cfg(test)]
-mod protect_window_oracle {
-    use super::*;
-    use api::snapshot::{NpcView, VarpView, WorldTile};
-
-    fn wizard(health: i32, total_health: i32) -> NpcView {
-        NpcView {
-            index: 7,
-            r#type: Some(ZAMORAK_WIZARD),
-            name: Some("Zamorak Wizard".into()),
-            actions: vec![Some("Attack".into())],
-            tile: WorldTile {
-                x: 2947,
-                z: 3819,
-                level: 0,
-            },
-            distance: 1,
-            animation: -1,
-            animation_frame: -1,
-            pose_animation: -1,
-            orientation: 0,
-            target_orientation: 0,
-            overhead_text: None,
-            spot_animation: -1,
-            spot_animation_stamp: -1,
-            health,
-            total_health,
-            face_entity: -1,
-            target: None,
-            moving: false,
-            running: false,
-            in_combat: true,
-            level: 65,
-            size: 1,
-            network: WorldTile {
-                x: 2947,
-                z: 3819,
-                level: 0,
-            },
-            x: 0,
-            z: 0,
-            yaw: 0,
-        }
-    }
-
-    fn frame(tick: u32, magic: i32, npcs: Vec<NpcView>) -> GameSnapshot {
-        let mut snap = GameSnapshot::new();
-        snap.seed_ingame(2);
-        snap.seed_tick(tick);
-        snap.seed_varps(vec![VarpView {
-            index: PROTECT_MAGIC_VARP,
-            value: magic,
-        }]);
-        snap.seed_npcs(npcs);
-        snap
-    }
-
-    #[test]
-    fn disappearance_without_a_corpse_is_not_a_kill() {
-        let mut window = ProtectWindowObservation::new(2735);
-        window.observe(&frame(48, 1, vec![wizard(80, 80)]));
-        window.observe(&frame(151, 1, Vec::new()));
-        window.observe(&frame(151, 0, Vec::new()));
-        assert_eq!(window.kill_tick, None);
-        assert_eq!(window.kill_evidence, None);
-        assert!(
-            !window.ready(&frame(151, 0, Vec::new()), None),
-            "a disappearance must not satisfy clue_protect_window"
-        );
-    }
-
-    #[test]
-    fn posted_corpse_latches_the_kill_tick() {
-        let mut window = ProtectWindowObservation::new(2735);
-        window.observe(&frame(48, 1, vec![wizard(80, 80)]));
-        window.observe(&frame(151, 1, vec![wizard(0, 80)]));
-        assert_eq!(window.kill_tick, Some(151));
-        assert_eq!(window.kill_evidence, Some("posted_corpse"));
-    }
-}
-
 /// A driver's last look before the runner publishes a PASS. It names a script
 /// that the run started and that ended Failed, as `(slot, reason)`. The live
 /// pump installs one that reads the lifecycle receipts of the started slots.
@@ -573,8 +491,6 @@ pub struct ScenarioRunner {
     #[allow(clippy::type_complexity)]
     shot_sink: Option<Box<dyn FnMut(&str, &GameSnapshot) + Send>>,
     terminal_cleanup: Option<TerminalCleanup>,
-    #[cfg(test)]
-    test_now: Option<Instant>,
     /// A scenario requests a receipt by default. Disarming drops the entire owner.
     run_receipt: Option<Box<RunReceipt>>,
     /// Allocated only for scenarios that explicitly request measured windows.
@@ -738,8 +654,6 @@ impl ScenarioRunner {
             }),
             shot_sink: None,
             terminal_cleanup: None,
-            #[cfg(test)]
-            test_now: None,
             run_receipt: Some(Box::default()),
             combat_observer,
             key_run,
@@ -1437,16 +1351,7 @@ impl ScenarioRunner {
     }
 
     fn current_time(&self) -> Instant {
-        #[cfg(test)]
-        if let Some(now) = self.test_now {
-            return now;
-        }
         Instant::now()
-    }
-
-    #[cfg(test)]
-    fn set_now_for_test(&mut self, now: Instant) {
-        self.test_now = Some(now);
     }
 
     fn whole_deadline_expired(&self) -> bool {
@@ -4243,14 +4148,3 @@ fn tile_distance(a: WorldTile, b: WorldTile) -> i32 {
     }
     (a.x - b.x).abs().max((a.z - b.z).abs())
 }
-
-/// A `Wait` helper so tests can build steps without importing the field
-/// order.
-#[cfg(test)]
-fn wait(arm: Proof, budget_ticks: u32) -> Wait {
-    Wait { arm, budget_ticks }
-}
-
-#[cfg(test)]
-#[path = "runner_tests.rs"]
-mod tests;

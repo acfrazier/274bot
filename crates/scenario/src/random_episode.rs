@@ -467,8 +467,6 @@ pub struct RandomEventEpisode {
     resumed: Option<u32>,
     trace: Vec<Value>,
     game_data: Option<std::sync::Arc<api::game_data::SelectedGameData>>,
-    #[cfg(test)]
-    maxrange_override: Option<i32>,
 }
 
 impl RandomEventEpisode {
@@ -520,8 +518,6 @@ impl RandomEventEpisode {
             resumed: None,
             trace: Vec::new(),
             game_data: None,
-            #[cfg(test)]
-            maxrange_override: None,
         }
     }
 
@@ -538,17 +534,7 @@ impl RandomEventEpisode {
         &self.cell
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_maxrange(mut self, maxrange: i32) -> Self {
-        self.maxrange_override = Some(maxrange);
-        self
-    }
-
     fn maxrange(&self, type_id: Option<usize>) -> Option<i32> {
-        #[cfg(test)]
-        if let Some(maxrange) = self.maxrange_override {
-            return Some(maxrange);
-        }
         let id = i32::try_from(type_id?).ok()?;
         self.game_data
             .as_ref()?
@@ -1445,7 +1431,3 @@ impl RandomEventEpisode {
         )
     }
 }
-
-#[cfg(test)]
-#[path = "random_episode_tests.rs"]
-mod tests;

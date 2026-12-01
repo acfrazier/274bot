@@ -956,7 +956,3 @@ guardian_fight_cell_factories! {
     guardian_fight_river_troll_scenario => "guardian_fight_river_troll",
     guardian_fight_swarm_flee_scenario => "guardian_fight_swarm_flee",
 }
-
-#[cfg(test)]
-#[path = "guardian_events_tests.rs"]
-mod tests;

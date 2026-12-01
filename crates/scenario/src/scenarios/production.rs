@@ -279,12 +279,7 @@ pub(super) const CATHERBY_BANK: WorldTile = WorldTile {
     z: 3441,
     level: 0,
 };
-#[cfg(test)]
-pub(crate) const DRAYNOR_BANK: WorldTile = WorldTile {
-    x: 3093,
-    z: 3243,
-    level: 0,
-};
+
 /// Stock-facing walkable adjacent for `DRAYNOR_BANK_BOOTH`. Capture
 /// `2026-09-18T06-11-18` booth 2213@3091,3243 is shape 10 angle 1 force 0
 /// 1×1; collision at 3092,3243 is open (0). Canonical `DRAYNOR_BANK`

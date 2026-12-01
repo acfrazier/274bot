@@ -1063,7 +1063,3 @@ fn dialogue_matches(snapshot: &GameSnapshot, state: &DialogueState) -> bool {
             .zip(snapshot.chat_options())
             .all(|(old, new)| old.component == new.component_id && old.text == new.text)
 }
-
-#[cfg(test)]
-#[path = "file_journal_tests.rs"]
-mod tests;

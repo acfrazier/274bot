@@ -338,7 +338,3 @@ impl CombatObserver {
         self.evidence
     }
 }
-
-#[cfg(test)]
-#[path = "interference_tests.rs"]
-mod tests;

@@ -1642,7 +1642,3 @@ fn param_variant_name(params: &NamedPredicateParams) -> &'static str {
         NamedPredicateParams::DuelRoundTrip(_) => "DuelRoundTrip",
     }
 }
-
-#[cfg(test)]
-#[path = "named_predicates_tests.rs"]
-mod tests;

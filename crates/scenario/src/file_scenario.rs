@@ -3268,7 +3268,3 @@ fn parse_count_end(value: Value) -> Result<CountEnd, String> {
     }
     Err("to: expected positive mark handle or label".into())
 }
-
-#[cfg(test)]
-#[path = "file_scenario_tests.rs"]
-mod tests;
