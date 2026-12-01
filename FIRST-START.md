@@ -5,41 +5,34 @@
 
 ## Upgrading from 0.2.9
 
-> **Read this before you start 0.3.0 on an existing 274bot home.** The change
-> to your saved data and vault is one-way.
+> **Stop any running 274bot before you start 0.3.0 on an existing home.** The
+> change to your saved data and vault is one-way.
 
-0.3.0 changes your saved data in two steps. On its first launch, before it asks
-for your passphrase, it moves your saved preferences and server list (from
-`servers.json`) into a new local-state database, `state/state.sqlite3`. When you
-first unlock, it converts the vault you unlock to the new credential-only
-format and moves each profile's settings out of it into the database. You
-cannot undo either step.
-
+- **0.3.0 backs up your 0.2.9 data first.** On its first launch against a
+  0.2.9 home, before it creates `state/state.sqlite3` or migrates any file, it
+  copies your vaults and saved data to a private folder next to your home
+  folder: `~/.274bot-pre030` (`<folder>-pre030` if your 274bot folder has
+  another name). It never overwrites an existing backup. The copy skips
+  caches that 274bot rebuilds (the game files, logs and navigation packs). If
+  the copy cannot finish, 274bot stops before it changes anything.
+- **The conversion is one-way.** 0.3.0 moves your preferences and server list
+  into the new database, `state/state.sqlite3`, on that first launch. It
+  converts a vault, and moves each profile's settings into the database, at
+  that vault's first unlock. Nothing syncs back to 0.2.9.
 - **0.2.9 cannot read a converted vault.** It reports the vault as corrupt
   (`unsupported format version`). Do **not** click **Reset vault** and do not use
   forgotten-passphrase recovery in 0.2.9 on a converted vault: that deletes your
   saved accounts.
-- **Stop every 274bot process first** (the panel, the terminal app and any
-  `host-play`). Do not copy files while 274bot runs.
-- **Before you start 0.3.0, make a private backup of your whole 0.2.9 `.274bot`
-  folder** (see [Where 274bot keeps its files](#where-274bot-keeps-its-files)).
-  If you started 0.2.9 with `--vault` and the vault file is outside that folder,
-  copy that file too. 0.2.9 has no `state/state.sqlite3`: it keeps its settings
-  in separate files, so a copy of the vault alone does not save them. Keep the
-  copies private.
-- **To go back to 0.2.9, restore the whole old folder** from that snapshot, with
-  every 274bot process stopped. Do not copy an old vault over a converted
-  database: 0.3.0 refuses an old-format vault after the conversion.
+- **To go back to 0.2.9,** stop 274bot and replace `~/.274bot` with
+  `~/.274bot-pre030`. Changes you made after upgrading to 0.3.0 do not carry
+  back.
 
 ### Backing up after you upgrade
 
-Once 0.3.0 has converted your home, a backup or restore must pair the files.
-Stop every 274bot process, then copy or restore together every vault file you
-use (`vault`, `vault-*` or a custom vault name) **and** `state/state.sqlite3`
-with its `-wal` and `-shm` files. Each profile's settings now live in the
-database, not in the vault, so restoring a vault alone cannot bring your
-profile settings back, and 0.3.0 refuses an old vault restored against the
-converted database.
+To back up a 0.3.0 home, stop 274bot and copy the vaults together with
+`state/state.sqlite3` and any `-wal` and `-shm` files next to it. Restore them
+together. Each profile's settings now live in the database, not in the vault,
+so restoring a vault alone cannot bring your profile settings back.
 
 See `CHANGELOG.md` in the repository or the 0.3.0 release notes for full
 migration details.

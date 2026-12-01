@@ -20,7 +20,7 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.0` 
 
 ### Upgrade warning: one-way conversion
 
-This upgrade converts saved state one way. Version 0.2.9 reports a converted vault as corrupt (`unsupported format version`). Do not use Reset or forgotten-passphrase recovery in 0.2.9 on a converted vault. Before you start 0.3.0, stop all 274bot processes and make a private backup of the whole 0.2.9 `.274bot` folder (and any vault file outside it). To return to 0.2.9, restore that complete old folder. A backup of a converted home must pair every vault file with `state/state.sqlite3` and its `-wal` and `-shm` files. `FIRST-START.md` repeats this under "Upgrading from 0.2.9".
+This upgrade converts saved state one way. On the first launch against a 0.2.9 home (stop any running 0.2.9 processes first), 0.3.0 copies your 0.2.9 vaults and saved data to a private `~/.274bot-pre030` (`<root>-pre030` for another root) before it creates `state/state.sqlite3` or migrates any file. It never overwrites an existing backup, skips regenerable caches (unpacked game files, logs, navigation packs), and stops before changing anything if the copy cannot finish. Version 0.2.9 reports a converted vault as corrupt (`unsupported format version`). Do not use Reset or forgotten-passphrase recovery in 0.2.9 on a converted vault. To return to 0.2.9, stop 274bot and replace `~/.274bot` with `~/.274bot-pre030`; changes made after upgrading do not carry back. A backup of a 0.3.0 home must stop 274bot and pair every vault with `state/state.sqlite3` and its `-wal` and `-shm` files. `FIRST-START.md` repeats this under "Upgrading from 0.2.9".
 
 ### Vault split
 
@@ -105,10 +105,6 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   presets, refused served-key fetch failures for non-`rs2b2t` hosts instead of
   falling back to the `rs2b2t` modulus, and added revision-377 game-data
   (`377.json`) and navpack bundling in `tools/release/`.
-- For the removed `--vault` override in shipping builds, move or copy the legacy
-  vault to `<state-root>/<vault-component>` before the first unlock (check
-  `state servers show`, the built-in mapping, or `servers.json`/`.migrated`),
-  stopping 274bot first and never overwriting another vault.
 - Panel and TUI startup refuse unsupported saved files before opening LocalState.
   Declining startup leaves import sources unchanged and preserves the first
   server-roster import.
@@ -702,17 +698,6 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
 - The per-event Guardian policy is now Flee or Fight in both apps; the
   Ignore choice is gone. A policy saved as Ignore by 0.2.9 loads as Flee,
   and the next settings save writes Flee. A saved Fight stays Fight.
-- `--vault` is not available in this build. Before the first
-  0.3.0 unlock for this server, move or copy the legacy vault to
-  `<state-root>/<vault-component>` (default root: `~/.274bot`). Do not
-  overwrite another vault.
-  Find the component in the built-in mapping or the `vault` field in the
-  original `servers.json` or its private `.migrated` copy. Confirm the
-  mapping with `state servers show`. Stop 274bot before moving the file.
-  If the destination exists, back up both vaults privately and choose which
-  one to import. This remedy applies only before the first import. Do not replace
-  or reopen a completed vault binding.
-  Test-support builds retain the override only for disposable e2e/live fixtures.
 - The TUI keeps every Quester start-zone row reachable with PageUp and
   PageDown. The unqualified-guide warning stays visible while the list scrolls.
 - Fixed unbounded memory growth when a CPU-rendered panel is minimized or occluded.
