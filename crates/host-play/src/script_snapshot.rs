@@ -8,75 +8,6 @@ use super::route_inspect;
 #[cfg(any(feature = "js", feature = "luau"))]
 use super::PostedWalkOutcome;
 use super::{script_slot, ScriptWall};
-/// The FlatBuffer snapshot blob posted into a Load isolate each
-/// PLAYER_INFO (schema: `crates/script/schema/isolate.fbs`) carries the
-/// shim-readable fields (`tick, here, ingame, inv, stats, booths, banks,
-/// bank, bank_side, bank_open, bank_loaded, hold, ours`) plus compact native
-/// fact pages such as projectiles and prayer varps. It is not a `World` clone.
-/// `here` is the local player's tile `{x, z, level}`
-/// (absent when the body decoded none); `inv` rows carry the obj's
-/// resolved name (`None` when the shared table has none — a name a script
-/// queries never matches); `stats` rows carry the snapshot's stat
-/// index/name/xp; `booths` are the scene locs whose actions include
-/// `Use-quickly` (a name/action a script interacts with never appears
-/// otherwise); `banks` are packed booth stands (`{name, x, z, level,
-/// kind: booth, op}`) Load walks to — teller rows stay on the shared
-/// pack; `bank`/`bank_side`
-/// are the open bank's withdraw/deposit rows with the obj's resolved
-/// name (`None` when the table has none — a deposit/withdraw by that name
-/// never matches); `hold`/`ours` are the guardian's published status that
-/// `EventSignal.pending()` reads.
-///
-/// Posts are DELTAS: `tick` is always carried; every other field only
-/// when it changed vs `last` (the per-slot last-post fingerprint, `None`
-/// right after Start — the first post is then the full keyframe). A 50+
-/// isolate wall never resends unchanged inv/bank/stats/booths/packed
-/// banks. Packed `banks` are additionally re-posted when `force_banks`
-/// (the `NavWorld` identity changed) even though the stand list is
-/// byte-identical. Returns the blob and the fingerprint to store as the
-/// new last-post baseline.
-/// Tests encode through a one-shot builder; the live observe path uses
-/// [`with_script_snapshot_input`] + the JS surface's [`script_js::wire::IsolateBuf`].
-#[cfg(all(test, feature = "js"))]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn script_snapshot_fb(
-    last: Option<&script_js::wire::SnapshotFingerprint>,
-    force_banks: bool,
-    tick: u64,
-    here: Option<(i32, i32, i32)>,
-    ingame: bool,
-    inv: Option<&[(i32, i32)]>,
-    snapshot: Option<&GameSnapshot>,
-    obj_names: Option<&api::obj_names::ObjNames>,
-    world: Option<&NavWorld>,
-    hold: bool,
-    ours: bool,
-    teleports_enabled: bool,
-) -> (Vec<u8>, script_js::wire::SnapshotFingerprint) {
-    with_script_snapshot_input(
-        tick,
-        here,
-        ingame,
-        inv,
-        snapshot,
-        obj_names,
-        world,
-        None,
-        hold,
-        ours,
-        teleports_enabled,
-        0,
-        false,
-        0,
-        false,
-        None,
-        PostedWalkOutcome::default(),
-        route_inspect::PostedInspect::default(),
-        |input, native| {
-            script_js::wire::encode_snapshot_delta_with_native(last, input, native, force_banks)
-        },
-    )
-}
 
 /// Note-mode landing id for an unnoted obj (`ObjNames` reverse cert), else
 /// the snapshot def's raw `certlink`.
@@ -211,7 +142,7 @@ pub(crate) fn slot_arrival_reach(
     .view
 }
 
-#[cfg(all(test, feature = "js"))]
+#[cfg(all(test, feature = "js", feature = "memory-profile"))]
 #[allow(clippy::too_many_arguments)] // test wrapper over shorts packer
 pub(crate) fn with_script_snapshot_input<R>(
     tick: u64,

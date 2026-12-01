@@ -9,7 +9,7 @@
 
 use std::io;
 use std::path::PathBuf;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Command};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 #[path = "../tests/support/test_executable.rs"]
@@ -37,12 +37,6 @@ pub(crate) fn spawn_window() -> MutexGuard<'static, ()> {
 pub(crate) fn spawn(command: &mut Command) -> io::Result<Child> {
     let _window = spawn_window();
     command.spawn()
-}
-
-/// Capture a child without holding the spawn gate while the child executes.
-pub(crate) fn output(command: &mut Command) -> io::Result<Output> {
-    command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    spawn(command)?.wait_with_output()
 }
 
 const ISOLATED_TEST: &str = "HOST_PLAY_ISOLATED_STATE_TEST";

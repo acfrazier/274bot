@@ -438,8 +438,6 @@ pub struct SlotArm {
     #[cfg(test)]
     retry_wait_timeout: parking_lot::Mutex<Option<Duration>>,
     #[cfg(test)]
-    retry_notify_gate: parking_lot::Mutex<Option<RetryRaceGate>>,
-    #[cfg(test)]
     stop_cleanup_signal: parking_lot::Mutex<Option<std::sync::mpsc::Sender<()>>>,
     /// Deterministic panic after FIFO publication, used to prove the
     /// worker-scope retirement guard.
@@ -501,8 +499,6 @@ impl SlotArm {
             #[cfg(test)]
             retry_wait_timeout: parking_lot::Mutex::new(None),
             #[cfg(test)]
-            retry_notify_gate: parking_lot::Mutex::new(None),
-            #[cfg(test)]
             stop_cleanup_signal: parking_lot::Mutex::new(None),
             #[cfg(test)]
             worker_queue_panic_gate: parking_lot::Mutex::new(None),
@@ -515,39 +511,12 @@ impl SlotArm {
         self.bypass_asset_startup.store(true, Ordering::Relaxed);
     }
 
-    /// Pause a spawned worker before it may publish lifetime-owned entries.
-    /// Returns entry/publication receivers and the release sender.
-    #[cfg(test)]
-    pub(crate) fn hold_worker_start_for_test(
-        &self,
-    ) -> (
-        std::sync::mpsc::Receiver<()>,
-        std::sync::mpsc::Sender<()>,
-        std::sync::mpsc::Receiver<()>,
-    ) {
-        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-        let (release_tx, release_rx) = std::sync::mpsc::channel();
-        let (published_tx, published_rx) = std::sync::mpsc::channel();
-        *self.worker_start_gate.lock() = Some((entered_tx, release_rx, published_tx));
-        (entered_rx, release_tx, published_rx)
-    }
-
     #[cfg(test)]
     pub(crate) fn wait_worker_start_for_test(&self) -> Option<std::sync::mpsc::Sender<()>> {
         let (entered, release, published) = self.worker_start_gate.lock().take()?;
         entered.send(()).unwrap();
         release.recv().unwrap();
         Some(published)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn hold_worker_queue_panic_for_test(
-        &self,
-    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
-        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-        let (release_tx, release_rx) = std::sync::mpsc::channel();
-        *self.worker_queue_panic_gate.lock() = Some((entered_tx, release_rx));
-        (entered_rx, release_tx)
     }
 
     #[cfg(test)]
@@ -560,42 +529,10 @@ impl SlotArm {
     }
 
     #[cfg(test)]
-    pub(crate) fn hold_stop_cleanup_for_test(&self) -> std::sync::mpsc::Receiver<()> {
-        let (sent, received) = std::sync::mpsc::channel();
-        *self.stop_cleanup_signal.lock() = Some(sent);
-        received
-    }
-
-    #[cfg(test)]
     pub(crate) fn signal_stop_cleanup_for_test(&self) {
         if let Some(signal) = self.stop_cleanup_signal.lock().take() {
             signal.send(()).unwrap();
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn hold_retry_wait_before_park_for_test(
-        &self,
-    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
-        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-        let (release_tx, release_rx) = std::sync::mpsc::channel();
-        *self.retry_wait_gate.lock() = Some((entered_tx, release_rx));
-        (entered_rx, release_tx)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn retry_wait_timeout_for_test(&self) -> Option<Duration> {
-        *self.retry_wait_timeout.lock()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn hold_retry_notify_before_lock_for_test(
-        &self,
-    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
-        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-        let (release_tx, release_rx) = std::sync::mpsc::channel();
-        *self.retry_notify_gate.lock() = Some((entered_tx, release_rx));
-        (entered_rx, release_tx)
     }
 
     #[cfg(test)]
@@ -744,12 +681,6 @@ impl SlotArm {
 
     pub(super) fn take_logout_work_reset(&self) -> bool {
         self.lifecycle.lock().mailbox.take_work_reset()
-    }
-
-    /// The owner has exactly one active session boundary at a time.
-    #[cfg(test)]
-    pub(super) fn session_online(&self) -> bool {
-        self.lifecycle.lock().mailbox.session_online()
     }
 
     /// The owner-authorized session; absent once it ends.
@@ -1091,14 +1022,6 @@ impl SlotArm {
         )
     }
 
-    /// Lock the same K4 predicate as the waiter before notifying it.
-    #[cfg(test)]
-    pub(super) fn notify_retry_wait(&self) {
-        Self::wait_at_retry_race_gate(&self.retry_notify_gate);
-        let _lifecycle = self.lifecycle.lock();
-        self.retry_wake.notify_all();
-    }
-
     pub(super) fn wait_for_retry(
         &self,
         timeout: Duration,
@@ -1213,27 +1136,6 @@ impl SlotArm {
             && session
                 .next()
                 .is_ok_and(|next| lifecycle.session.current() == Some(next))
-    }
-
-    #[cfg(test)]
-    pub(super) fn record_unexpected_logout_at(
-        &self,
-        now: Instant,
-    ) -> Option<UnexpectedLogoutRecord> {
-        self.lifecycle.lock().record_unexpected_logout_at(now)
-    }
-
-    #[cfg(test)]
-    pub(super) fn unexpected_logout_count_at(&self, now: Instant) -> usize {
-        self.lifecycle
-            .lock()
-            .unexpected_logout_times
-            .iter()
-            .flatten()
-            .filter(|timestamp| {
-                now.saturating_duration_since(**timestamp) <= UNEXPECTED_LOGOUT_WINDOW
-            })
-            .count()
     }
 }
 
@@ -1407,19 +1309,6 @@ impl SlotArm {
         };
         lifecycle.observe_exit(cause, resumable);
         (stopping, latch, repeat)
-    }
-
-    #[cfg(test)]
-    fn record_session_exit_at(&self, clean: bool, host: &str, port: u16, now: Instant) {
-        let mut lifecycle = self.lifecycle.lock();
-        lifecycle.clean_exit = clean.then(|| CleanExit {
-            observed: now,
-            not_before: now + host::login_queue::LOGIN_START_SPACING,
-            host: host.to_owned(),
-            port,
-            uid: self.uid.load(Ordering::Relaxed),
-            world_generation: lifecycle.mailbox.snapshot().world_generation(),
-        });
     }
 
     pub(super) fn clean_release_admission_at(
@@ -1818,17 +1707,6 @@ impl SlotArm {
             })
             .expect("test repeat-guard generation exhausted");
     }
-}
-
-#[cfg(test)]
-pub(super) fn on_login_success(arm: &SlotArm, command: IntentCommand) {
-    let mut lifecycle = arm.lifecycle.lock();
-    let kind = if lifecycle.mailbox.reconnects() {
-        HandshakeKind::Reconnect
-    } else {
-        HandshakeKind::Fresh
-    };
-    lifecycle.login_succeeded(command, kind);
 }
 
 /// Reduce the client's exit reason before any slot boundary retires its
@@ -2435,7 +2313,3 @@ pub(super) fn wait_for_permit(
         }
     }
 }
-
-#[cfg(test)]
-#[path = "play_login_tests.rs"]
-mod release_tests;

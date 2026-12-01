@@ -183,15 +183,6 @@ impl LocalStateService {
         .is_some()
     }
 
-    #[cfg(test)]
-    pub(crate) fn retire_idle_bank_for_test(&self, binding: &BankHintBinding) {
-        self.shared
-            .state
-            .lock()
-            .evict_idle_bounded_store(&binding.key, 1)
-            .unwrap();
-    }
-
     /// Called under the bank memory's write guard, at observation rather
     /// than at save. Relog and retry keep this stamp with the same rows.
     pub(crate) fn stamp_bank_observation(&self, binding: &BankHintBinding) -> u64 {

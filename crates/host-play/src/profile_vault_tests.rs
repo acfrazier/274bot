@@ -8,9 +8,6 @@ use crate::local_state::{LocalStateService, StateRoot};
 use script::IsolatedEnv;
 use serde_json::json;
 
-#[path = "profile_vault_budget.rs"]
-mod budget;
-
 const PASS: &str = "s8-test-passphrase";
 
 /// The 0.1.9 writer's own output (passphrase `bot`).

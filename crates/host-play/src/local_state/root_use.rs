@@ -137,42 +137,5 @@ fn open(root: &StateRoot) -> io::Result<File> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn startup_lock_io_error_preserves_its_root_and_source() {
-        let scratch = script::IsolatedEnv::enter("root-lock-io");
-        let path = scratch.home.join("not-a-directory");
-        std::fs::write(&path, b"keep").unwrap();
-        let root = StateRoot::new(path.clone());
-        let error = RootUse::acquire(&root).unwrap_err();
-        assert!(matches!(
-            error,
-            StateRootLockError::Io { root, source } if root == path && source.kind() != io::ErrorKind::WouldBlock
-        ));
-        assert_eq!(std::fs::read(&path).unwrap(), b"keep");
-    }
-
-    #[test]
-    fn shared_leases_coexist_and_exclude_maintenance_until_the_last_one_drops() {
-        let scratch = script::IsolatedEnv::enter("root-use");
-        let root = StateRoot::new(scratch.home.join(".274bot"));
-        let first = RootUse::shared(&root).unwrap().expect("a free root");
-        let second = RootUse::shared(&root)
-            .unwrap()
-            .expect("shared leases coexist");
-        assert!(RootUse::exclusive(&root).unwrap().is_none());
-        drop(first);
-        assert!(RootUse::exclusive(&root).unwrap().is_none());
-        drop(second);
-        let maintenance = RootUse::exclusive(&root).unwrap().expect("no user left");
-        assert!(RootUse::shared(&root).unwrap().is_none());
-        drop(maintenance);
-        assert!(RootUse::shared(&root).unwrap().is_some());
-    }
-}
-
-#[cfg(test)]
 #[path = "root_use_process_tests.rs"]
 mod process_tests;

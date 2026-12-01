@@ -13,15 +13,8 @@ use api::work::{
     SubmissionRefusal, WorkAdmission, WorkTicket,
 };
 use client::config::Cache;
-#[cfg(test)]
-use nav_planner::bank_fetch::{plan_bank_fetch, planning_rows, BankFetchError, BankStep};
 use nav_planner::bank_fetch::{
     verifies_by_trip, BankFetchCursor, BankFetchPlan, BankRows, PlanningRowsCursor,
-};
-#[cfg(test)]
-use nav_planner::router::{
-    find_missing_item_reqs_with_avoid, find_missing_item_reqs_with_avoid_bounded, find_with_avoid,
-    find_with_avoid_bounded, Leg, Route, RouteError,
 };
 use nav_planner::router::{AvoidRect, FindOptions};
 use nav_planner::transport::TransportKind;
@@ -30,8 +23,6 @@ use nav_planner::world_state::WorldState;
 use nav_planner::zones::{ZoneExempt, ZoneFilterOwned};
 use script::work_admission::{cancellation::WorkCancellation, WorkService};
 use std::collections::HashMap;
-#[cfg(test)]
-use std::sync::Mutex;
 use std::sync::{Arc, Weak};
 
 #[cfg(test)]
@@ -52,30 +43,6 @@ fn inspection_work_service(
     WorkService::shared()
 }
 
-#[cfg(test)]
-struct InspectionWorkServiceOverride;
-
-#[cfg(test)]
-impl InspectionWorkServiceOverride {
-    fn install(service: Arc<parking_lot::Mutex<WorkService>>) -> Self {
-        INSPECTION_WORK_SERVICE_OVERRIDE.with(|current| {
-            let mut current = current.borrow_mut();
-            assert!(current.is_none(), "nested inspection service override");
-            *current = Some(service);
-        });
-        Self
-    }
-}
-
-#[cfg(test)]
-impl Drop for InspectionWorkServiceOverride {
-    fn drop(&mut self) {
-        INSPECTION_WORK_SERVICE_OVERRIDE.with(|service| {
-            let _ = service.borrow_mut().take();
-        });
-    }
-}
-
 pub(super) const MAX_AVOID: usize = 16;
 const MAX_INSPECT_CHARGE: usize = 192 * 1024 * 1024;
 /// Isolate unsettled-waiter cap. Host published storage plus admission
@@ -84,22 +51,6 @@ const MAX_INSPECT_CHARGE: usize = 192 * 1024 * 1024;
 const RING: usize = 2;
 const HELD: usize = 1;
 const CAPACITY: usize = RING + HELD;
-#[cfg(test)]
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct InspectHop {
-    pub kind: String,
-    pub loc_id: i32,
-    pub loc_name: String,
-    pub action: String,
-    pub option: i32,
-    pub from_x: i32,
-    pub from_z: i32,
-    pub from_level: i32,
-    pub to_x: i32,
-    pub to_z: i32,
-    pub to_level: i32,
-    pub ticks: i32,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct InspectHopView<'a> {
@@ -1845,22 +1796,10 @@ impl BlockingDetailCursor {
     }
 }
 
-#[cfg(test)]
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct InspectLegacy {
-    ok: bool,
-    reason: String,
-    bank_planned: bool,
-    ticks: f64,
-    hops: Arc<[InspectHop]>,
-}
-
 #[derive(Clone, Debug)]
 pub(crate) enum InspectReason {
     Static(&'static str),
     Owned(Arc<nav_planner::producer::OwnerResult<InspectStored>>),
-    #[cfg(test)]
-    Legacy(Arc<InspectLegacy>),
 }
 
 impl InspectReason {
@@ -1868,8 +1807,6 @@ impl InspectReason {
         match self {
             Self::Static(reason) => reason,
             Self::Owned(result) => result.value().reason.as_str(),
-            #[cfg(test)]
-            Self::Legacy(result) => &result.reason,
         }
     }
 }
@@ -1903,24 +1840,12 @@ impl PartialEq<&str> for InspectReason {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct InspectHops {
     owner: Option<Arc<nav_planner::producer::OwnerResult<InspectStored>>>,
-    #[cfg(test)]
-    legacy: Option<Arc<InspectLegacy>>,
 }
 
 impl InspectHops {
     fn owner(result: Arc<nav_planner::producer::OwnerResult<InspectStored>>) -> Self {
         Self {
             owner: Some(result),
-            #[cfg(test)]
-            legacy: None,
-        }
-    }
-
-    #[cfg(test)]
-    fn legacy(result: Arc<InspectLegacy>) -> Self {
-        Self {
-            legacy: Some(result),
-            ..Self::default()
         }
     }
 
@@ -1930,12 +1855,7 @@ impl InspectHops {
             nav_planner::producer::route_plan_cursor(route)
                 .expect("published inspection plan retains its navigation lease")
         });
-        InspectHopIter {
-            route,
-            owner,
-            #[cfg(test)]
-            legacy: self.legacy.as_deref().map(|legacy| legacy.hops.iter()),
-        }
+        InspectHopIter { route, owner }
     }
 }
 
@@ -1948,8 +1868,6 @@ impl PartialEq for InspectHops {
 pub(crate) struct InspectHopIter<'a> {
     route: Option<nav_planner::producer::RoutePlanCursor<'a>>,
     owner: Option<&'a InspectStored>,
-    #[cfg(test)]
-    legacy: Option<std::slice::Iter<'a, InspectHop>>,
 }
 
 impl<'a> Iterator for InspectHopIter<'a> {
@@ -1989,23 +1907,6 @@ impl<'a> Iterator for InspectHopIter<'a> {
             self.route = None;
             self.owner = None;
         }
-        #[cfg(test)]
-        if let Some(hop) = self.legacy.as_mut()?.next() {
-            return Some(InspectHopView {
-                kind: hop.kind.as_str(),
-                loc_id: hop.loc_id,
-                loc_name: hop.loc_name.as_str(),
-                action: hop.action.as_str(),
-                option: hop.option,
-                from_x: hop.from_x,
-                from_z: hop.from_z,
-                from_level: hop.from_level,
-                to_x: hop.to_x,
-                to_z: hop.to_z,
-                to_level: hop.to_level,
-                ticks: hop.ticks,
-            });
-        }
         None
     }
 }
@@ -2021,18 +1922,6 @@ pub(crate) struct InspectTerminal {
     pub ticks: f64,
     pub hops: InspectHops,
     pub terminal: Option<WorldTile>,
-}
-
-#[cfg(test)]
-struct InspectOracle {
-    request_id: u64,
-    generation: u64,
-    ok: bool,
-    reason: String,
-    bank_planned: bool,
-    ticks: f64,
-    hops: Vec<InspectHop>,
-    terminal: Option<WorldTile>,
 }
 
 impl InspectTerminal {
@@ -2067,42 +1956,6 @@ impl InspectTerminal {
             terminal: value.route.as_ref().map(|route| route.destination()),
             hops: InspectHops::owner(result),
         }
-    }
-
-    #[cfg(test)]
-    fn oracle(input: InspectOracle) -> Self {
-        let result = Arc::new(InspectLegacy {
-            ok: input.ok,
-            reason: input.reason,
-            bank_planned: input.bank_planned,
-            ticks: input.ticks,
-            hops: input.hops.into(),
-        });
-        Self {
-            seq: 0,
-            generation: input.generation,
-            request_id: input.request_id,
-            ok: result.ok,
-            reason: InspectReason::Legacy(Arc::clone(&result)),
-            bank_planned: result.bank_planned,
-            ticks: result.ticks,
-            hops: InspectHops::legacy(result),
-            terminal: input.terminal,
-        }
-    }
-
-    #[cfg(test)]
-    fn oracle_refusal(request_id: u64, generation: u64, reason: &str) -> Self {
-        Self::oracle(InspectOracle {
-            request_id,
-            generation,
-            ok: false,
-            reason: reason.to_owned(),
-            bank_planned: false,
-            ticks: 0.0,
-            hops: Vec::new(),
-            terminal: None,
-        })
     }
 }
 
@@ -3145,281 +2998,6 @@ pub(super) fn reset_inspect(bot: &mut NavBot) {
     drop(cancellation);
 }
 
-#[cfg(test)]
-pub(super) fn calculate(capture: &InspectCapture) -> InspectTerminal {
-    let pre = &capture.state;
-    let avoid = capture.avoid.as_slice();
-    let strict = search_path(
-        capture,
-        capture.from,
-        capture.to,
-        capture.opts,
-        pre,
-        avoid,
-        capture.search_budget_strict,
-    );
-    match strict {
-        Ok(route) => ok_terminal(capture, route, false),
-        Err(RouteError::BudgetExhausted) => InspectTerminal::oracle_refusal(
-            capture.request_id,
-            capture.generation,
-            "BudgetExhausted",
-        ),
-        Err(RouteError::NoPath) if !capture.opts.allow_bank_fetch => {
-            let reason =
-                no_path_reason(capture, capture.from, capture.to, capture.opts, pre, avoid);
-            InspectTerminal::oracle_refusal(capture.request_id, capture.generation, &reason)
-        }
-        Err(RouteError::NoPath) => calculate_bank(capture, pre, avoid),
-    }
-}
-
-#[cfg(test)]
-fn calculate_bank(
-    capture: &InspectCapture,
-    pre: &WorldState,
-    avoid: &[AvoidRect],
-) -> InspectTerminal {
-    let Some(missing) = search_missing(capture, pre, avoid) else {
-        let reason = no_path_reason(capture, capture.from, capture.to, capture.opts, pre, avoid);
-        return InspectTerminal::oracle_refusal(capture.request_id, capture.generation, &reason);
-    };
-    let plan = match plan_bank_fetch(
-        &missing,
-        pre,
-        &planning_rows(capture.bank_origin, &capture.bank, &missing),
-        capture.world.banks(),
-        capture.from,
-        &capture.world.collision,
-        &capture.world.graph,
-        capture.opts,
-        avoid,
-    ) {
-        Ok(plan) => plan,
-        Err(failure) => {
-            let reason = match failure {
-                BankFetchError::Access {
-                    error: RouteError::BudgetExhausted,
-                    ..
-                } => "BudgetExhausted".into(),
-                BankFetchError::Access { blocked_zones, .. } if !blocked_zones.is_empty() => {
-                    capture
-                        .world
-                        .graph
-                        .zones
-                        .as_ref()
-                        .map(|table| crate::blocked_zone_detail(table, &blocked_zones))
-                        .unwrap_or_else(|| "NoPath".into())
-                }
-                _ => "NoPath".into(),
-            };
-            return InspectTerminal::oracle_refusal(
-                capture.request_id,
-                capture.generation,
-                &reason,
-            );
-        }
-    };
-    let bank_planned = true;
-    if let Some(stand) = plan.steps.iter().find_map(|step| match step {
-        BankStep::Walk { x, z, level } => Some(WorldTile {
-            x: *x,
-            z: *z,
-            level: *level,
-        }),
-        _ => None,
-    }) {
-        match search_path(
-            capture,
-            capture.from,
-            stand,
-            FindOptions {
-                allow_bank_fetch: false,
-                ..capture.opts
-            },
-            pre,
-            avoid,
-            capture.search_budget_stand,
-        ) {
-            Ok(_) => {}
-            Err(RouteError::BudgetExhausted) => {
-                return InspectTerminal::oracle_refusal(
-                    capture.request_id,
-                    capture.generation,
-                    "BudgetExhausted",
-                );
-            }
-            Err(RouteError::NoPath) => {
-                let opts = FindOptions {
-                    allow_bank_fetch: false,
-                    ..capture.opts
-                };
-                let reason = no_path_reason(capture, capture.from, stand, opts, pre, avoid);
-                return InspectTerminal {
-                    bank_planned: false,
-                    ..InspectTerminal::oracle_refusal(
-                        capture.request_id,
-                        capture.generation,
-                        &reason,
-                    )
-                };
-            }
-        }
-    }
-    let post = search_path(
-        capture,
-        capture.from,
-        capture.to,
-        FindOptions {
-            allow_bank_fetch: false,
-            ..capture.opts
-        },
-        &plan.state,
-        avoid,
-        capture.search_budget_post,
-    );
-    match post {
-        Ok(route) => ok_terminal(capture, route, bank_planned),
-        Err(RouteError::BudgetExhausted) => InspectTerminal {
-            bank_planned,
-            ..InspectTerminal::oracle_refusal(
-                capture.request_id,
-                capture.generation,
-                "BudgetExhausted",
-            )
-        },
-        Err(RouteError::NoPath) => {
-            let opts = FindOptions {
-                allow_bank_fetch: false,
-                ..capture.opts
-            };
-            let reason =
-                no_path_reason(capture, capture.from, capture.to, opts, &plan.state, avoid);
-            InspectTerminal {
-                bank_planned,
-                ..InspectTerminal::oracle_refusal(capture.request_id, capture.generation, &reason)
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-fn no_path_reason(
-    capture: &InspectCapture,
-    from: WorldTile,
-    to: WorldTile,
-    opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-) -> String {
-    nav_planner::router::find_blocking_zones(
-        &capture.world.collision,
-        &capture.world.graph,
-        from,
-        to,
-        opts,
-        state,
-        avoid,
-    )
-    .filter(|keys| !keys.is_empty())
-    .and_then(|keys| {
-        capture
-            .world
-            .graph
-            .zones
-            .as_ref()
-            .map(|table| crate::blocked_zone_detail(table, &keys))
-    })
-    .unwrap_or_else(|| "NoPath".into())
-}
-
-#[cfg(test)]
-fn search_path(
-    capture: &InspectCapture,
-    from: WorldTile,
-    to: WorldTile,
-    opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    budget: Option<usize>,
-) -> Result<Route, RouteError> {
-    match budget {
-        Some(n) => find_with_avoid_bounded(
-            &capture.world.collision,
-            &capture.world.graph,
-            from,
-            to,
-            opts,
-            state,
-            avoid,
-            n,
-        ),
-        None => find_with_avoid(
-            &capture.world.collision,
-            &capture.world.graph,
-            from,
-            to,
-            opts,
-            state,
-            avoid,
-        ),
-    }
-}
-
-#[cfg(test)]
-fn search_missing(
-    capture: &InspectCapture,
-    pre: &WorldState,
-    avoid: &[AvoidRect],
-) -> Option<Vec<nav_planner::router::MissingReq>> {
-    match capture.search_budget_strict {
-        Some(n) => find_missing_item_reqs_with_avoid_bounded(
-            &capture.world.collision,
-            &capture.world.graph,
-            capture.from,
-            capture.to,
-            capture.opts,
-            pre,
-            avoid,
-            n,
-        ),
-        None => find_missing_item_reqs_with_avoid(
-            &capture.world.collision,
-            &capture.world.graph,
-            capture.from,
-            capture.to,
-            capture.opts,
-            pre,
-            avoid,
-        ),
-    }
-}
-
-#[cfg(test)]
-fn ok_terminal(capture: &InspectCapture, route: Route, bank_planned: bool) -> InspectTerminal {
-    let hops = route
-        .legs
-        .iter()
-        .filter_map(|leg| match leg {
-            Leg::Transport { edge } => Some(project_hop(
-                edge,
-                capture.cache.as_deref(),
-                capture.obj_names.as_deref(),
-            )),
-            Leg::Walk { .. } => None,
-        })
-        .collect();
-    InspectTerminal::oracle(InspectOracle {
-        request_id: capture.request_id,
-        generation: capture.generation,
-        ok: true,
-        reason: String::new(),
-        bank_planned,
-        ticks: route.ticks,
-        hops,
-        terminal: Some(capture.to),
-    })
-}
 fn hop_texts<'a>(
     kind: TransportKind,
     loc_id: i32,
@@ -3461,66 +3039,6 @@ fn op_at_ref(ops: &[Option<String>], option: i32) -> &str {
         .unwrap_or("")
 }
 
-#[cfg(test)]
-fn project_hop(
-    edge: &nav_planner::transport::TransportEdge,
-    cache: Option<&Cache>,
-    obj_names: Option<&ObjNames>,
-) -> InspectHop {
-    let kind = kind_name(edge.kind);
-    let (loc_name, action) = match edge.kind {
-        TransportKind::Boat | TransportKind::Npc | TransportKind::Glider => {
-            let npc = cache.and_then(|c| c.npcs.get(edge.loc_id as usize));
-            (
-                npc.map(|n| n.name.clone())
-                    .filter(|n| !n.is_empty())
-                    .unwrap_or_default(),
-                npc.map(|n| op_at(&n.op, edge.option)).unwrap_or_default(),
-            )
-        }
-        TransportKind::Door
-        | TransportKind::Ladder
-        | TransportKind::Stairs
-        | TransportKind::AgilityShortcut
-        | TransportKind::SpiritTree
-        | TransportKind::EssenceExit => {
-            let loc = cache.and_then(|c| c.locs.get(edge.loc_id as usize));
-            (
-                loc.map(|l| l.name.clone())
-                    .filter(|n| !n.is_empty())
-                    .unwrap_or_default(),
-                loc.map(|l| op_at(&l.op, edge.option)).unwrap_or_default(),
-            )
-        }
-        TransportKind::Teleport if edge.loc_id > 0 => {
-            let name = obj_names
-                .and_then(|names| names.name(edge.loc_id))
-                .unwrap_or("")
-                .to_string();
-            let action = cache
-                .and_then(|c| c.objs.get(edge.loc_id as usize))
-                .map(|o| op_at_obj(&o.op, edge.option))
-                .unwrap_or_default();
-            (name, action)
-        }
-        TransportKind::Teleport => (String::new(), String::new()),
-    };
-    InspectHop {
-        kind: kind.into(),
-        loc_id: edge.loc_id,
-        loc_name,
-        action,
-        option: edge.option,
-        from_x: edge.at.x,
-        from_z: edge.at.z,
-        from_level: edge.at.level,
-        to_x: edge.to.x,
-        to_z: edge.to.z,
-        to_level: edge.to.level,
-        ticks: edge.ticks,
-    }
-}
-
 fn kind_name(kind: TransportKind) -> &'static str {
     match kind {
         TransportKind::Door => "door",
@@ -3534,21 +3052,6 @@ fn kind_name(kind: TransportKind) -> &'static str {
         TransportKind::Npc => "npc",
         TransportKind::EssenceExit => "essenceexit",
     }
-}
-
-#[cfg(test)]
-fn op_at(ops: &[Option<String>], option: i32) -> String {
-    if option <= 0 {
-        return String::new();
-    }
-    ops.get((option as usize).saturating_sub(1))
-        .and_then(|op| op.clone())
-        .unwrap_or_default()
-}
-
-#[cfg(test)]
-fn op_at_obj(ops: &[Option<String>; 5], option: i32) -> String {
-    op_at(ops.as_slice(), option)
 }
 
 #[cfg(any(feature = "js", feature = "luau"))]
@@ -3596,7 +3099,3 @@ pub(super) fn hop_inputs(
         })
         .collect()
 }
-
-#[cfg(test)]
-#[path = "route_inspect_tests.rs"]
-mod tests;

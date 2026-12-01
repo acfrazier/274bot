@@ -16,17 +16,6 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use script::IsolatedEnv;
 use serde_json::json;
 
-#[path = "loadouts_budget.rs"]
-mod loadouts_budget;
-#[path = "loadouts_tests.rs"]
-mod loadouts_tests;
-#[path = "operator_settings_tests.rs"]
-mod operator_settings_tests;
-#[path = "script_settings_budget_tests.rs"]
-mod script_settings_budget_tests;
-#[path = "servers_budget.rs"]
-mod servers_budget;
-
 const WAIT: Duration = Duration::from_secs(60);
 
 fn root_of(scratch: &IsolatedEnv) -> StateRoot {

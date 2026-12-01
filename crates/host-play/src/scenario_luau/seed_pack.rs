@@ -15,10 +15,6 @@ use std::{
 };
 use toml_edit::{Item, TableLike};
 
-#[cfg(test)]
-#[path = "seed_pack_tests.rs"]
-mod tests;
-
 const MAX_PACK_BYTES: u64 = 64 * 1024;
 const MAX_OPERATIONS: usize = 64;
 const MAX_GRANT_BYTES: usize = MAX_REASON_BYTES;

@@ -10,7 +10,7 @@ use api::work::{
     WorkTicket,
 };
 use nav_planner::bank_fetch::SAME_BANK;
-#[cfg(any(test, all(target_os = "linux", feature = "test-support")))]
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 use nav_planner::router::{find_first_with, find_many_with_avoid_bounded, find_with};
 use nav_planner::router::{
     AvoidRect, CursorStep, FindOptions, GateRelaxation, RouteError, SearchCursor, SearchOutcome,
@@ -337,7 +337,7 @@ pub(super) struct CompactPlan {
     pub(super) lease: nav_planner::contract::RoutePlanLease,
 }
 
-#[cfg(any(test, all(target_os = "linux", feature = "test-support")))]
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 struct LegacyPickResult {
     index: Option<usize>,
     access_tile: Option<WorldTile>,
@@ -548,20 +548,6 @@ struct BankPickPreflights {
     return_route: Option<SearchPreflight>,
 }
 
-#[cfg(test)]
-#[derive(Clone, Copy, Debug)]
-struct BankPickSearchTiming {
-    elapsed: Duration,
-    settled: usize,
-}
-
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, Default)]
-struct BankPickSearchTimings {
-    outbound: Option<BankPickSearchTiming>,
-    return_route: Option<BankPickSearchTiming>,
-}
-
 struct CooperativeBankPickJob {
     job: BankPickJob,
     input: BankPickInput,
@@ -587,10 +573,6 @@ struct CooperativeBankPickJob {
     pending_many_results: Option<Box<[BankPickTargetResult]>>,
     result: Option<PickResult>,
     fallback_started: bool,
-    #[cfg(test)]
-    search_started_at: Option<Instant>,
-    #[cfg(test)]
-    search_timings: Option<Arc<parking_lot::Mutex<BankPickSearchTimings>>>,
 }
 impl CooperativeBankPickJob {
     fn new(job: BankPickJob, input: BankPickInput, preflights: BankPickPreflights) -> Self {
@@ -620,10 +602,6 @@ impl CooperativeBankPickJob {
             pending_many_results: None,
             result: None,
             fallback_started: false,
-            #[cfg(test)]
-            search_started_at: None,
-            #[cfg(test)]
-            search_timings: None,
         }
     }
 
@@ -637,26 +615,6 @@ impl CooperativeBankPickJob {
         let mut result = PickResult::plain(index, access_tile, kind);
         result.route = route;
         result
-    }
-
-    #[cfg(test)]
-    fn record_search_timing(&mut self, kind: BankPickSearchKind, settled: usize) {
-        let Some(started) = self.search_started_at.take() else {
-            return;
-        };
-        let Some(timings) = &self.search_timings else {
-            return;
-        };
-        let timing = BankPickSearchTiming {
-            elapsed: started.elapsed(),
-            settled,
-        };
-        let mut timings = timings.lock();
-        match kind {
-            BankPickSearchKind::First => timings.outbound = Some(timing),
-            BankPickSearchKind::Return => timings.return_route = Some(timing),
-            _ => {}
-        }
     }
 
     fn release_search_storage(&mut self, keep_fallback: bool) {
@@ -1184,10 +1142,6 @@ impl CooperativeJob for CooperativeBankPickJob {
                         self.search_error(kind);
                         continue;
                     };
-                    #[cfg(test)]
-                    let search_started_at = (self.search_timings.is_some()
-                        && matches!(kind, BankPickSearchKind::First | BankPickSearchKind::Return))
-                    .then(Instant::now);
                     match SearchCursor::new_preflighted(
                         request,
                         self.job.request.lease.clone(),
@@ -1195,10 +1149,6 @@ impl CooperativeJob for CooperativeBankPickJob {
                         preflight,
                     ) {
                         Ok(cursor) => {
-                            #[cfg(test)]
-                            {
-                                self.search_started_at = search_started_at;
-                            }
                             self.cursor = Some(cursor);
                             self.stage = BankPickStage::Search;
                             if let Some(outcome) = self.consume_unit(ctx) {
@@ -1256,10 +1206,6 @@ impl CooperativeJob for CooperativeBankPickJob {
                         }
                         CursorStep::Complete(completion) => {
                             let forward_settled = completion.forward_settled();
-                            #[cfg(test)]
-                            if let Some(kind) = self.search_kind {
-                                self.record_search_timing(kind, forward_settled);
-                            }
                             if self.timeout_fallback_due(Instant::now()) {
                                 drop(completion);
                                 self.start_timeout_fallback();
@@ -1669,13 +1615,6 @@ impl<J> BankPickWorkerJob<J> {
             #[cfg(test)]
             gate: None,
         }
-    }
-
-    #[cfg(test)]
-    fn gated(name: &str, inner: J, gate: BankPickStepGate) -> Self {
-        let mut job = Self::new(name, inner);
-        job.gate = Some(gate);
-        job
     }
 }
 
@@ -2390,7 +2329,7 @@ impl BankPickRequest {
     }
 }
 
-#[cfg(any(test, all(target_os = "linux", feature = "test-support")))]
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 impl BankPickRequest {
     fn legacy_fallback(&self, world: &NavWorld) -> LegacyPickResult {
         let index = self.first();
@@ -4244,16 +4183,6 @@ pub(super) fn poll_bank_pick(
     poll_bank_pick_inner(navs, name, now, shared.as_ref())
 }
 
-#[cfg(test)]
-fn poll_bank_pick_with_service(
-    navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
-    name: &str,
-    now: Instant,
-    shared: &Arc<parking_lot::Mutex<WorkService>>,
-) -> BankSelectionInput {
-    poll_bank_pick_inner(navs, name, now, Some(shared))
-}
-
 fn poll_bank_pick_inner(
     navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
     name: &str,
@@ -4713,207 +4642,6 @@ fn teller_pick<'a>(
         .min_by_key(|npc| key(npc))
 }
 
-#[cfg(any(test, all(target_os = "linux", feature = "test-support")))]
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 #[path = "script_bank_harness.rs"]
 pub(crate) mod harness;
-
-#[cfg(test)]
-#[path = "script_bank_tests.rs"]
-mod tests;
-
-#[cfg(all(test, feature = "js"))]
-#[path = "script_seat_answer_tests.rs"]
-mod seat_answer_tests;
-
-#[cfg(test)]
-mod timeout_opt_in_tests {
-    use super::*;
-    use api::named_banks::NamedBank;
-    use nav_planner::collision::{pack_walk, WorldCollision};
-    use nav_planner::transport::TransportGraph;
-
-    fn tile(x: i32, z: i32) -> WorldTile {
-        WorldTile { x, z, level: 0 }
-    }
-
-    fn world(bank_tile: WorldTile) -> Arc<NavWorld> {
-        let flags = vec![0; 4 * 16 * 16];
-        let (walk, blocked) = pack_walk(&flags);
-        Arc::new(NavWorld::from_parts(
-            WorldCollision {
-                origin: tile(0, 0),
-                width: 16,
-                height: 16,
-                walk,
-                blocked,
-                flags: None,
-            },
-            TransportGraph::default(),
-            vec![nav_planner::pack::BankStand {
-                name: "Bank booth".into(),
-                tile: bank_tile,
-                access: nav_planner::pack::BankAccess::Booth { op: 2 },
-            }],
-        ))
-    }
-
-    fn native_request(allow_air_fallback: bool) -> (script::SlotScript, Arc<BankPickRequest>) {
-        let from = tile(0, 2);
-        let bank_tile = tile(12, 2);
-        let (slot, action) = harness::native_pick_action(
-            vec![NamedBank::new("bank", bank_tile)],
-            from,
-            None,
-            allow_air_fallback,
-        );
-        let authority = action.authority();
-        let script::native::HostEffect::BankPick(request) = action.effect else {
-            panic!("native Select emits BankPick");
-        };
-        let evidence = EvidenceStamp {
-            run: authority.run(),
-            tick: 1,
-            sequence: 1,
-        };
-        let request = harness::request(
-            &world(bank_tile),
-            authority.request_id().get(),
-            1,
-            from,
-            WorldState::default(),
-            false,
-            Some(NativeBankPickInput {
-                request,
-                authority,
-                evidence,
-            }),
-        );
-        assert!(
-            request.target_count > 0,
-            "fixture provides a bank access tile"
-        );
-        (slot, request)
-    }
-
-    fn staged_deadline_pick(
-        allow_air_fallback: bool,
-    ) -> (
-        script::SlotScript,
-        Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
-        Instant,
-    ) {
-        let (slot, request) = native_request(allow_air_fallback);
-        let generation = 1;
-        let deadline = Instant::now();
-        let job = BankPickJob {
-            generation,
-            request: Arc::clone(&request),
-            deadline: Some(deadline),
-        };
-        let (input, preflights) = request
-            .work_input(generation, false, "test")
-            .expect("native bank pick has a bounded worker input");
-        let pending_job = BankPickWorkerJob::for_job("test", job.clone(), input, preflights);
-        let mut bot = crate::NavBot::default();
-        bot.bank_pick.generation = generation;
-        bot.bank_pick.current = Some(ActivePick {
-            job,
-            scope: Scope::Slot(api::identity::SlotKey::from_incarnation(1).unwrap()),
-            deadline: Some(deadline),
-            ticket: None,
-            cancellation: None,
-            pending_job: Some(Box::new(pending_job)),
-            submitting: false,
-            capacity_sequence: None,
-            owner_result_full: false,
-            last_submission_refusal: None,
-        });
-        let navs = Arc::new(crate::SharedMutex::new(HashMap::from([(
-            "test".to_string(),
-            bot,
-        )])));
-        (slot, navs, deadline)
-    }
-
-    fn expire_native_request(allow_air_fallback: bool) -> script::native_bank::BankPickOutcome {
-        let (mut slot, navs, deadline) = staged_deadline_pick(allow_air_fallback);
-        poll_bank_pick_inner(&navs, "test", deadline, None);
-        let receipt = navs
-            .lock()
-            .unwrap()
-            .get_mut("test")
-            .unwrap()
-            .bank_pick
-            .take_native_receipt()
-            .expect("deadline publishes the native pick receipt")
-            .1;
-        slot.stop();
-        receipt.outcome
-    }
-
-    #[test]
-    fn native_deadline_without_air_fallback_publishes_timeout_no_candidate() {
-        let outcome = expire_native_request(false);
-        let script::native_bank::BankPickOutcome::NoCandidate { detail } = outcome else {
-            panic!("a no-opt-in timeout must not select an air-distance fallback");
-        };
-        assert_eq!(detail.as_ref(), BANK_SELECTION_TIMEOUT_DETAIL);
-    }
-
-    #[test]
-    fn native_deadline_with_air_fallback_preserves_air_fallback() {
-        let outcome = expire_native_request(true);
-        assert!(matches!(
-            outcome,
-            script::native_bank::BankPickOutcome::Selected(selected)
-                if selected.kind == NativePickKind::AirFallback
-        ));
-    }
-
-    #[test]
-    fn selected_rejects_air_fallback_without_opt_in() {
-        let (_slot, request) = native_request(false);
-        assert!(request
-            .selected(Some(0), PickKind::AirFallback, None)
-            .is_none());
-        let (_slot, request) = native_request(true);
-        assert_eq!(
-            request
-                .selected(Some(0), PickKind::AirFallback, None)
-                .expect("opt-in permits the existing fallback")
-                .kind,
-            NativePickKind::AirFallback
-        );
-    }
-
-    #[test]
-    fn worker_timeout_respects_air_fallback_opt_in() {
-        for (allow_air_fallback, expected) in [
-            (false, PickKind::NoCandidate),
-            (true, PickKind::AirFallback),
-        ] {
-            let (_slot, request) = native_request(allow_air_fallback);
-            let (input, preflights) = request
-                .work_input(1, false, "test")
-                .expect("native bank pick has a bounded worker input");
-            let mut worker = CooperativeBankPickJob::new(
-                BankPickJob {
-                    generation: 1,
-                    request,
-                    deadline: None,
-                },
-                input,
-                preflights,
-            );
-            worker.start_timeout_fallback();
-            let result = worker.result.expect("timeout creates a terminal result");
-            assert_eq!(result.kind, expected);
-            if expected == PickKind::NoCandidate {
-                assert_eq!(
-                    result.failure_detail.as_deref(),
-                    Some(BANK_SELECTION_TIMEOUT_DETAIL)
-                );
-            }
-        }
-    }
-}

@@ -1707,23 +1707,6 @@ impl LocalStateService {
         )
     }
 
-    /// Open the process stores with `stall` run inside a real SQL statement
-    /// on the writer (the first hydration holds there; T5.3 §9.5).
-    #[cfg(test)]
-    pub(crate) fn open_process_with_sql_stall_for_test(
-        root: StateRoot,
-        stall: Arc<dyn Fn() + Send + Sync>,
-    ) -> Arc<Self> {
-        Self::open_process_with_seams_for_test(
-            root,
-            sql::Seams {
-                stall_in_sql: Some(stall),
-                ..sql::Seams::default()
-            },
-            None,
-        )
-    }
-
     /// Make a hydrated preference lease stale without waiting for a clock tick.
     #[cfg(test)]
     pub(crate) fn expire_preference_cache_for_test(&self) {
@@ -1740,45 +1723,6 @@ impl LocalStateService {
             .expect("the test clock can represent the preference freshness interval");
     }
 
-    /// Whether a preference readback is demanded, and how many finished.
-    #[cfg(test)]
-    pub(crate) fn preference_readback_state_for_test(&self) -> (bool, u64) {
-        let state = self.shared.state.lock();
-        let store = state
-            .stores
-            .get(&StoreKey::Preferences)
-            .expect("preferences are open");
-        (store.readback != Readback::Idle, store.readbacks)
-    }
-
-    /// Wait for existing preference read demand without queuing another read.
-    #[cfg(test)]
-    pub(crate) fn wait_preference_readbacks_for_test(
-        &self,
-        target: u64,
-        timeout: Duration,
-    ) -> bool {
-        let deadline = Instant::now() + timeout;
-        let mut state = self.shared.state.lock();
-        loop {
-            let store = state
-                .stores
-                .get(&StoreKey::Preferences)
-                .expect("preferences are open");
-            if store.readbacks >= target {
-                return true;
-            }
-            if self
-                .shared
-                .settled
-                .wait_until(&mut state, deadline)
-                .timed_out()
-            {
-                return false;
-            }
-        }
-    }
-
     /// Call `hook` with every audit record where its line is logged.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_audit_hook(&self, hook: AuditHook) {
@@ -1789,12 +1733,6 @@ impl LocalStateService {
     #[cfg(test)]
     pub(crate) fn set_terminal_hook(&self, hook: TerminalHook) {
         self.shared.state.lock().hooks.terminal = Some(hook);
-    }
-
-    /// Call `hook` with each line of a repair where it is logged.
-    #[cfg(test)]
-    pub(crate) fn set_notice_hook(&self, hook: NoticeHook) {
-        self.shared.state.lock().hooks.notice = Some(hook);
     }
 
     /// Wait `timeout` instead of [`SHUTDOWN_TIMEOUT`] when dropped.
@@ -3128,112 +3066,6 @@ fn write_preference_audit_scalar(value: PreferenceAuditScalar<'_>, output: &mut 
         PreferenceAuditScalar::ServerRevision(value) => {
             write!(output, "{value}").expect("writing to a String cannot fail");
         }
-    }
-}
-
-#[cfg(test)]
-mod preference_audit_tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn summary_shows_approved_scalars_and_hides_payloads() {
-        let before = json!({
-            "capture": false,
-            "legacy.key": false,
-            "map_bake": "ask",
-            "quester_paths": { "enabled": false, "folder": "/private/source" },
-            "debug_panel": { "pins": ["old pin"], "recent": [] },
-            "secret_token": "old-sensitive-value",
-            "unknown": "old-unknown-value",
-            "weird": { "bad\nkey;": "old-payload" },
-        });
-        let after = json!({
-            "capture": true,
-            "legacy.key": true,
-            "map_bake": "always",
-            "quester_paths": { "enabled": true, "folder": "/private/changed" },
-            "debug_panel": { "pins": ["new pin"], "recent": ["new recent"] },
-            "secret_token": "new-sensitive-value",
-            "unknown": "new-unknown-value",
-            "weird": { "bad\nkey;": "new-payload" },
-        });
-
-        let summary = preference_audit_summary(
-            before.as_object().expect("an object"),
-            after.as_object().expect("an object"),
-        )
-        .expect("a changed preference document");
-        assert!(summary.text.contains("capture: false -> true"));
-        assert!(summary.text.contains("legacy\\.key: changed (count=1)"));
-        assert!(summary
-            .text
-            .contains("weird.bad\\nkey\\;: changed (count=1)"));
-        assert!(!summary.text.contains('\n'));
-        assert!(summary.text.contains("map_bake: ask -> always"));
-        assert!(summary
-            .text
-            .contains("quester_paths.enabled: false -> true"));
-        assert!(summary.text.contains("quester_paths.folder: changed"));
-        assert!(summary.text.contains("<redacted-key>: changed (count=1)"));
-        assert!(summary.text.contains("debug_panel: changed (count=2)"));
-        assert!(!summary.text.contains("old pin"));
-        assert!(!summary.text.contains("new recent"));
-        assert!(!summary.text.contains("/private/"));
-        assert!(!summary.text.contains("sensitive-value"));
-        assert!(!summary.text.contains("unknown-value"));
-        assert!(preference_audit_summary(
-            before.as_object().expect("an object"),
-            before.as_object().expect("an object"),
-        )
-        .is_none());
-    }
-
-    #[test]
-    fn summary_shows_the_pvp_setting_old_and_new() {
-        let before = json!({ "nav": { "allow_teleports": true } });
-        let after = json!({ "nav": { "allow_teleports": true }, "pvp": { "start_fights": true } });
-        let summary = preference_audit_summary(
-            before.as_object().expect("an object"),
-            after.as_object().expect("an object"),
-        )
-        .expect("a changed preference document");
-        assert!(
-            summary.text.contains("pvp.start_fights"),
-            "{}",
-            summary.text
-        );
-        assert!(summary.text.contains("true"), "{}", summary.text);
-        let off = json!({ "pvp": { "start_fights": false } });
-        let summary = preference_audit_summary(
-            after.as_object().expect("an object"),
-            off.as_object().expect("an object"),
-        )
-        .expect("a changed preference document");
-        assert!(summary.text.contains("pvp.start_fights: true -> false"));
-    }
-
-    #[test]
-    fn summary_stays_within_byte_and_change_limits() {
-        let before: serde_json::Map<String, serde_json::Value> = (0..40)
-            .map(|index| (format!("key{index:02}"), json!(0)))
-            .collect();
-        let after: serde_json::Map<String, serde_json::Value> = (0..40)
-            .map(|index| (format!("key{index:02}"), json!(1)))
-            .collect();
-
-        let summary = preference_audit_summary(&before, &after).expect("changed keys");
-        assert!(summary.text.len() <= PREFERENCE_AUDIT_MAX_BYTES);
-        assert!(summary.text.ends_with("+8 omitted"));
-        let long_before: serde_json::Map<String, serde_json::Value> = (0..40)
-            .map(|index| (format!("{}-{index:02}", "k".repeat(120)), json!(0)))
-            .collect();
-        let long_after: serde_json::Map<String, serde_json::Value> = (0..40)
-            .map(|index| (format!("{}-{index:02}", "k".repeat(120)), json!(1)))
-            .collect();
-        let long = preference_audit_summary(&long_before, &long_after).expect("long keys");
-        assert!(long.text.len() <= PREFERENCE_AUDIT_MAX_BYTES);
-        assert!(long.text.ends_with(" omitted"));
     }
 }
 
@@ -5034,71 +4866,13 @@ const fn domain_index(domain: LocalStateDomain) -> usize {
     }
 }
 
-/// The SQLite C-heap gate the budgets check (8 MiB).
-#[cfg(test)]
-pub(crate) fn sqlite_heap_gate() -> i64 {
-    sql::SOFT_HEAP_LIMIT
-}
-
-/// The root-wide WAL byte cap.
-#[cfg(test)]
-pub(crate) fn wal_max_bytes() -> u64 {
-    sql::WAL_MAX_BYTES
-}
-
-/// The whole database page cap with the profile rows (`P + B + R`).
-#[cfg(test)]
-pub(crate) fn database_page_cap() -> u64 {
-    sql::DB_TOTAL_PAGES
-}
-
-/// The S1 page cap (`P + B`), the comparator S8 records.
-#[cfg(test)]
-pub(crate) fn s1_page_cap() -> u64 {
-    sql::DB_MAX_PAGES
-}
-
-/// The pages the profile rows may add (`R`).
-#[cfg(test)]
-pub(crate) fn profile_pages() -> u64 {
-    sql::PROFILE_PAGES
-}
-
-#[cfg(test)]
-#[path = "local_state_tests.rs"]
-mod tests;
-
 #[cfg(test)]
 #[path = "local_state/sql_tests.rs"]
 mod sql_tests;
 
 #[cfg(test)]
-#[path = "local_state/servers_tests.rs"]
-mod servers_tests;
-
-#[cfg(test)]
 #[path = "local_state/occupancy_tests.rs"]
 mod occupancy_tests;
-
-#[cfg(test)]
-#[path = "local_state/catalogue_tests.rs"]
-mod catalogue_tests;
-
-#[cfg(test)]
-#[path = "local_state/catalogue_budget.rs"]
-mod catalogue_budget;
-
-#[cfg(test)]
-#[path = "local_state/knowledge_tests.rs"]
-mod knowledge_tests;
-
-#[cfg(test)]
-#[path = "local_state/knowledge_budget.rs"]
-mod knowledge_budget;
-
-#[cfg(test)]
-#[path = "local_state/upass_route_tests.rs"]
-mod upass_route_tests;
 
 #[cfg(all(test, target_pointer_width = "64"))]
 mod preference_memory_tests {

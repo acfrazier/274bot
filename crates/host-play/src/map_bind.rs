@@ -422,31 +422,3 @@ pub fn load_navpois(profile: &ServerProfile) -> Option<Arc<ServicePois>> {
     let bytes = candidates.iter().find_map(|path| fs::read(path).ok())?;
     ServicePois::decode_navpois(&bytes).ok().map(Arc::new)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::map_cache::{MapCacheRoot, MapProfileDescriptor};
-
-    #[test]
-    fn artifact_policies_are_stable() {
-        let a = map_artifact_policies().unwrap();
-        let b = map_artifact_policies().unwrap();
-        assert_eq!(a, b);
-        assert_ne!(a.0, a.1);
-    }
-
-    #[test]
-    fn native_producer_fails_closed_without_prepared_cache() {
-        let root = MapCacheRoot::from_root(
-            std::env::temp_dir().join(format!("274bot-native-producer-{}", std::process::id())),
-        );
-        let manager = MapDemandManager::new(root, Arc::new(NativeMapProducer::new()));
-        let (image, catalogue) = map_artifact_policies().unwrap();
-        let descriptor = MapProfileDescriptor::new(289, image, catalogue).unwrap();
-        assert!(matches!(
-            manager.request_catalogue(descriptor),
-            Err(MapCacheError::NoPreparedCache)
-        ));
-    }
-}

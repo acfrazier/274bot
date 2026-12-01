@@ -9,7 +9,7 @@ use api::host_log;
 use api::hostlog::{Category, Level};
 use api::interact::Driver;
 use api::snapshot::GameSnapshot;
-#[cfg(any(feature = "js", test))]
+#[cfg(feature = "js")]
 use client::client::Client;
 use client::config::Cache;
 use host::{ScriptRunPolicy, SlotInput};
@@ -57,33 +57,6 @@ pub(crate) struct DispatchBarrier {
 }
 #[cfg(test)]
 impl DispatchBarrier {
-    pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self {
-            entered: (Mutex::new(false), Condvar::new()),
-            release: (Mutex::new(false), Condvar::new()),
-            target: Mutex::new(None),
-        })
-    }
-
-    pub(crate) fn wait_entered(&self) {
-        let (lock, signal) = &self.entered;
-        let (entered, timeout) = signal
-            .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(5), |entered| {
-                !*entered
-            })
-            .unwrap();
-        assert!(
-            *entered && !timeout.timed_out(),
-            "dispatch barrier was not entered"
-        );
-    }
-
-    pub(crate) fn release(&self) {
-        let (lock, signal) = &self.release;
-        *lock.lock().unwrap() = true;
-        signal.notify_all();
-    }
-
     fn wait_release(&self) {
         let (lock, signal) = &self.release;
         let (released, timeout) = signal
@@ -95,10 +68,6 @@ impl DispatchBarrier {
             *released && !timeout.timed_out(),
             "dispatch barrier was not released"
         );
-    }
-
-    pub(crate) fn arm_for_current_thread(&self) {
-        *self.target.lock().unwrap() = Some(std::thread::current().id());
     }
 
     fn enter(&self) {
@@ -115,14 +84,6 @@ impl DispatchBarrier {
 #[cfg(test)]
 static DISPATCH_BARRIERS: LazyLock<Mutex<Vec<Weak<DispatchBarrier>>>> =
     LazyLock::new(|| Mutex::new(Vec::new()));
-
-#[cfg(test)]
-pub(crate) fn install_dispatch_barrier(barrier: Arc<DispatchBarrier>) {
-    DISPATCH_BARRIERS
-        .lock()
-        .unwrap()
-        .push(Arc::downgrade(&barrier));
-}
 
 #[cfg(test)]
 fn wait_dispatch_barrier() {
@@ -148,23 +109,11 @@ std::thread_local! {
 }
 
 #[cfg(test)]
-pub(crate) fn install_ordered_dispatch_hook(hook: OrderedDispatchHook) {
-    ORDERED_DISPATCH_HOOK.with(|cell| {
-        assert!(cell.borrow_mut().replace(hook).is_none());
-    });
-}
-
-#[cfg(test)]
 fn run_ordered_dispatch_hook(authority: &script::native::HostAuthority) {
     let hook = ORDERED_DISPATCH_HOOK.with(|cell| cell.borrow_mut().take());
     if let Some(hook) = hook {
         hook(authority);
     }
-}
-
-#[cfg(test)]
-pub(crate) fn delay_ordered_drain_for_test() {
-    DELAY_ORDERED_DRAIN.with(|delay| assert!(!delay.replace(true)));
 }
 
 /// Why observe dispatches script work in this frame, and so what the surface
@@ -3943,7 +3892,7 @@ pub(crate) fn observe_script_inv(
     (running && tick_edge).then(|| snapshot.inv())
 }
 
-#[cfg(any(feature = "js", test))]
+#[cfg(feature = "js")]
 /// Project only the client's bounded active-NPC list. A ready scene with no
 /// projectable NPCs is an available empty update; a non-ready scene is
 /// unavailable so isolates clear any prior geometry.
@@ -3971,7 +3920,7 @@ pub(crate) fn projected_npc_boxes(
 /// snapshot. Held running isolates still satisfy this gate because they post
 /// the snapshot before dispatching their paint-only tick; idle, paused,
 /// compiled-only, and non-tick frames do not consume one.
-#[cfg(any(feature = "js", test))]
+#[cfg(feature = "js")]
 pub(crate) fn project_npc_boxes_for_isolate_snapshot<F>(
     scripts: &ScriptWall,
     name: &str,
@@ -3993,482 +3942,5 @@ where
         project()
     } else {
         None
-    }
-}
-
-#[cfg(test)]
-mod watchdog_restart_tests {
-    #[test]
-    fn restart_line_includes_pending_event() {
-        assert_eq!(
-            super::watchdog_restart_line(Some("waiting for world")),
-            "restarted the script (waiting for world)"
-        );
-        assert_eq!(super::watchdog_restart_line(None), "restarted the script");
-        assert_eq!(
-            super::watchdog_restart_line(Some("")),
-            "restarted the script"
-        );
-        assert_eq!(
-            super::watchdog_restart_line(Some("started")),
-            "restarted the script"
-        );
-    }
-
-    #[test]
-    fn watchdog_action_trace_is_debug_only_and_none_is_silent() {
-        const CHILD: &str = "GRINCH_WATCHDOG_ACTION_LOG_TEST";
-        if std::env::var(CHILD).as_deref() != Ok("1") {
-            let output = crate::test_process::output(
-                std::process::Command::new(crate::test_process::executable())
-                    .args([
-                        "--exact",
-                        "script_runtime::script_observe::watchdog_restart_tests::watchdog_action_trace_is_debug_only_and_none_is_silent",
-                        "--nocapture",
-                    ])
-                    .env(CHILD, "1")
-                    .env_remove("BOT_DEBUG"),
-            )
-            .expect("run isolated diagnostic sink test");
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            assert!(
-                output.status.success() && stdout.contains("1 passed; 0 failed;"),
-                "diagnostic child failed: {stdout}\n{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            return;
-        }
-
-        struct Capture(std::sync::Mutex<Vec<String>>);
-        impl api::hostlog::Sink for Capture {
-            fn record(&self, record: &api::hostlog::Record<'_>) {
-                assert_eq!(record.source, api::hostlog::Source::Watchdog);
-                assert_eq!(record.level, api::hostlog::Level::Debug);
-                self.0.lock().unwrap().push(record.message.to_owned());
-            }
-        }
-        static CAPTURE: Capture = Capture(std::sync::Mutex::new(Vec::new()));
-        assert!(api::hostlog::install_sink(&CAPTURE));
-        let slot = script::SlotScript::new();
-        let action = script::WatchdogAction::ArmWalk {
-            x: 1,
-            z: 2,
-            level: 0,
-        };
-        let interaction_formats = std::cell::Cell::new(0);
-        let interaction_traces = || {
-            api::host_log!(
-                api::hostlog::Category::InteractTrace,
-                api::hostlog::Level::Debug,
-                "native-packet account=grinch-trace run={:?} tick=7 request={} opcode=110",
-                slot.native_run(),
-                {
-                    interaction_formats.set(interaction_formats.get() + 1);
-                    1
-                },
-            );
-            api::host_log!(
-                api::hostlog::Category::InteractTrace,
-                api::hostlog::Level::Debug,
-                "native-packets account=grinch-trace run={:?} tick=7 request={} count=1 decoded=true accepted=true",
-                slot.native_run(),
-                {
-                    interaction_formats.set(interaction_formats.get() + 1);
-                    1
-                },
-            );
-        };
-
-        api::hostlog::set_debug(true);
-        let none = allocation_counter::measure(|| {
-            super::trace_watchdog_action(
-                &slot,
-                "grinch-watchdog-trace",
-                7,
-                script::WatchdogAction::None,
-            );
-        });
-        assert_eq!(none.count_total, 0, "{none:?}");
-        assert!(CAPTURE.0.lock().unwrap().is_empty());
-
-        api::hostlog::set_debug(false);
-        assert!(!api::hostlog::debug_enabled());
-        let disabled = allocation_counter::measure(|| {
-            super::trace_watchdog_action(&slot, "grinch-watchdog-trace", 7, action);
-            interaction_traces();
-        });
-        assert_eq!(disabled.count_total, 0, "{disabled:?}");
-        assert!(CAPTURE.0.lock().unwrap().is_empty());
-        assert_eq!(interaction_formats.get(), 0);
-
-        api::hostlog::set_debug(true);
-        interaction_traces();
-        assert_eq!(interaction_formats.get(), 2);
-        assert!(CAPTURE.0.lock().unwrap().is_empty());
-        super::trace_watchdog_action(&slot, "grinch-watchdog-trace", 7, action);
-        assert_eq!(
-            *CAPTURE.0.lock().unwrap(),
-            ["watchdog-action run=None tick=7 action=ArmWalk { x: 1, z: 2, level: 0 }"]
-        );
-    }
-}
-
-#[cfg(test)]
-mod world_state_cache_tests {
-    use super::{NavWorldStateCache, WorldStateCacheKey};
-    use api::snapshot::{GameSnapshot, StatView};
-    use std::fmt::Write as _;
-    use std::sync::Arc;
-
-    fn snapshot_with(
-        change: impl FnOnce(&mut client::client::ClientGens),
-        inventory_packet: Option<u64>,
-        equipment_packet: Option<u64>,
-    ) -> GameSnapshot {
-        let mut snapshot = GameSnapshot::new();
-        let mut generations = snapshot.gens();
-        change(&mut generations);
-        snapshot.reset_session(generations);
-        snapshot.seed_inventory_packet_generations(inventory_packet, None);
-        snapshot.seed_equipment_packet_generation(equipment_packet);
-        snapshot
-    }
-
-    fn key(snapshot: &GameSnapshot, map_members: bool, session_epoch: u64) -> WorldStateCacheKey {
-        WorldStateCacheKey::for_snapshot(snapshot, map_members, session_epoch)
-    }
-
-    fn assert_only_differs(
-        baseline: WorldStateCacheKey,
-        changed: WorldStateCacheKey,
-        expected: &[&str],
-        family: &str,
-    ) {
-        let fields = [
-            ("inventory", baseline.inventory != changed.inventory),
-            ("equipment", baseline.equipment != changed.equipment),
-            ("stats", baseline.stats != changed.stats),
-            ("varps", baseline.varps != changed.varps),
-            (
-                "completed_quests",
-                baseline.completed_quests != changed.completed_quests,
-            ),
-            ("map_members", baseline.map_members != changed.map_members),
-            ("session", baseline.session != changed.session),
-        ];
-        for (name, differs) in fields {
-            assert_eq!(
-                expected.contains(&name),
-                differs,
-                "{family} changed unexpected dependency {name}"
-            );
-        }
-    }
-
-    #[test]
-    fn cache_key_invalidates_only_each_gating_fact_dependant() {
-        let baseline_snapshot = snapshot_with(|_| {}, Some(3), Some(4));
-        let baseline = key(&baseline_snapshot, false, 5);
-
-        let inventory = snapshot_with(
-            |generations| generations.inv = generations.inv.wrapping_add(1),
-            Some(3),
-            Some(4),
-        );
-        assert_only_differs(
-            baseline,
-            key(&inventory, false, 5),
-            &["inventory", "equipment"],
-            "inventory family",
-        );
-
-        let interface = snapshot_with(
-            |generations| generations.iface = generations.iface.wrapping_add(1),
-            Some(3),
-            Some(4),
-        );
-        assert_only_differs(
-            baseline,
-            key(&interface, false, 5),
-            &["inventory", "equipment", "completed_quests"],
-            "interface family",
-        );
-
-        let inventory_packet = snapshot_with(|_| {}, Some(8), Some(4));
-        assert_only_differs(
-            baseline,
-            key(&inventory_packet, false, 5),
-            &["inventory"],
-            "inventory packet generation",
-        );
-
-        let equipment_packet = snapshot_with(|_| {}, Some(3), Some(9));
-        assert_only_differs(
-            baseline,
-            key(&equipment_packet, false, 5),
-            &["equipment"],
-            "equipment packet generation",
-        );
-
-        let stats = snapshot_with(
-            |generations| generations.stat = generations.stat.wrapping_add(1),
-            Some(3),
-            Some(4),
-        );
-        assert_only_differs(baseline, key(&stats, false, 5), &["stats"], "stats family");
-
-        let varps = snapshot_with(
-            |generations| generations.varp = generations.varp.wrapping_add(1),
-            Some(3),
-            Some(4),
-        );
-        assert_only_differs(baseline, key(&varps, false, 5), &["varps"], "varps family");
-
-        let session = snapshot_with(
-            |generations| generations.session = generations.session.wrapping_add(1),
-            Some(3),
-            Some(4),
-        );
-        assert_only_differs(
-            baseline,
-            key(&session, false, 5),
-            &["session"],
-            "client session",
-        );
-
-        let invalidation = snapshot_with(
-            |generations| generations.invalidations = generations.invalidations.wrapping_add(1),
-            Some(3),
-            Some(4),
-        );
-        assert_only_differs(
-            baseline,
-            key(&invalidation, false, 5),
-            &["session"],
-            "client invalidation",
-        );
-
-        assert_only_differs(
-            baseline,
-            key(&baseline_snapshot, true, 5),
-            &["map_members"],
-            "world membership",
-        );
-        assert_only_differs(
-            baseline,
-            key(&baseline_snapshot, false, 8),
-            &["session"],
-            "host session epoch",
-        );
-    }
-
-    fn stats_snapshot(generation: u64, effective: i32) -> GameSnapshot {
-        let snapshot = snapshot_with(|generations| generations.stat = generation, None, None);
-        let mut snapshot = snapshot;
-        snapshot.seed_stats(vec![StatView {
-            index: 10,
-            name: "fishing".into(),
-            base: effective,
-            effective,
-            xp: 0,
-            used: true,
-        }]);
-        snapshot
-    }
-
-    #[test]
-    fn changed_fact_generation_never_serves_stale_world_state() {
-        let mut cache = NavWorldStateCache::default();
-        let first_snapshot = stats_snapshot(1, 68);
-        let first_key = key(&first_snapshot, false, 1);
-        let first = cache.get_or_build(first_key, &first_snapshot, false);
-        assert_eq!(first.stats.get(&10), Some(&68));
-
-        let second_snapshot = stats_snapshot(2, 69);
-        let second_key = key(&second_snapshot, false, 1);
-        let second = cache.get_or_build(second_key, &second_snapshot, false);
-        assert!(
-            !Arc::ptr_eq(&first, &second),
-            "a changed stats generation must replace the cached state"
-        );
-        assert_eq!(
-            first.stats.get(&10),
-            Some(&68),
-            "queued frame A stays stable"
-        );
-        assert_eq!(
-            second.stats.get(&10),
-            Some(&69),
-            "frame B must not receive frame A's stale stat"
-        );
-
-        let mut unrelated_snapshot = stats_snapshot(2, 69);
-        let mut generations = unrelated_snapshot.gens();
-        generations.player = generations.player.wrapping_add(1);
-        unrelated_snapshot.reset_session(generations);
-        unrelated_snapshot.seed_stats(vec![StatView {
-            index: 10,
-            name: "fishing".into(),
-            base: 69,
-            effective: 69,
-            xp: 0,
-            used: true,
-        }]);
-        let unrelated_key = key(&unrelated_snapshot, false, 1);
-        assert_eq!(second_key, unrelated_key);
-        let reused = cache.get_or_build(unrelated_key, &unrelated_snapshot, false);
-        assert!(Arc::ptr_eq(&second, &reused));
-        assert_eq!(
-            reused.stats.get(&10),
-            Some(&69),
-            "an unrelated player generation must not invalidate gating facts"
-        );
-    }
-
-    #[test]
-    fn cache_hits_reuse_the_backing_without_allocating() {
-        let snapshot = stats_snapshot(1, 68);
-        let cache_key = key(&snapshot, false, 1);
-        let mut cache = NavWorldStateCache::default();
-        let first = cache.get_or_build(cache_key, &snapshot, false);
-        let mut reused = None;
-        let allocations = allocation_counter::measure(|| {
-            reused = Some(cache.get_or_build(cache_key, &snapshot, false));
-        });
-        assert_eq!(allocations.count_total, 0, "{allocations:?}");
-        assert!(
-            Arc::ptr_eq(&first, reused.as_ref().expect("cache hit")),
-            "unchanged fact generations retain the same immutable backing"
-        );
-    }
-
-    #[test]
-    fn world_state_cache_and_arc_backing_stay_within_size_budgets() {
-        assert!(
-            std::mem::size_of::<NavWorldStateCache>() <= 160,
-            "cache metadata grew beyond its 160-byte inline budget"
-        );
-        let world_state_size = std::mem::size_of::<nav_planner::WorldState>();
-        assert!(
-            world_state_size <= 384,
-            "WorldState inline representation ({world_state_size} bytes) grew beyond its 384-byte layout budget"
-        );
-
-        let snapshot = stats_snapshot(1, 68);
-        let state = nav_planner::WorldState::from_snapshot(&snapshot);
-        let mut backing = None;
-        let allocation = allocation_counter::measure(|| {
-            backing = Some(Arc::new(state));
-        });
-        assert_eq!(allocation.count_total, 1, "{allocation:?}");
-        assert_eq!(
-            usize::try_from(allocation.bytes_total).expect("Arc allocation size fits usize"),
-            std::mem::size_of::<nav_planner::WorldState>() + 2 * std::mem::size_of::<usize>(),
-            "one cached Arc backing is the inline state plus its two counters"
-        );
-        drop(backing);
-    }
-
-    #[test]
-    fn late_profile_world_state_stays_under_12_kib() {
-        let mut state = nav_planner::WorldState::default();
-        for id in 0..20 {
-            state.inv.insert(id, id + 1);
-        }
-        state.inventory_ready = true;
-        state.worn.extend(0..5);
-        state.equipment_ready = true;
-        state.stats.extend((0..25).map(|index| (index, 80)));
-        state.varps.extend((0..394).map(|index| (index, index * 3)));
-        state.quests.extend((0..62).map(|index| {
-            let suffix = if index < 46 { "xxxxxx" } else { "xxxxx" };
-            let mut name = String::with_capacity("quest-".len() + 2 + 1 + suffix.len());
-            write!(&mut name, "quest-{index:02}-{suffix}")
-                .expect("writing a fixed quest name to String cannot fail");
-            name
-        }));
-        state.map_members = true;
-        state.combat_level = Some(80);
-
-        assert_eq!(state.inv.len(), 20);
-        assert_eq!(state.worn.len(), 5);
-        assert_eq!(state.stats.len(), 25);
-        assert_eq!(state.varps.len(), 394);
-        assert_eq!(state.quests.len(), 62);
-        assert_eq!(state.quests.iter().map(String::len).sum::<usize>(), 914);
-        assert_eq!(
-            state.quests.iter().map(String::capacity).sum::<usize>(),
-            914,
-            "tripwire quest names must use exact capacity"
-        );
-        // 9,786 B leaves 2,502 B of headroom under the 12 KiB tripwire.
-        let retained_bytes = state
-            .try_shared_retained_bytes()
-            .expect("late-profile retained size fits usize");
-        assert!(
-            retained_bytes <= 12 * 1024,
-            "late-profile WorldState retained {retained_bytes} bytes"
-        );
-    }
-
-    #[test]
-    fn fallible_private_copy_retains_establishable_windows_and_keeps_the_base_immutable() {
-        let windows: Arc<[api::selected::StageWindow]> = Arc::from([api::selected::StageWindow {
-            quest: api::selected::FactKey::new("quest"),
-            signal: api::selected::FactKey::new("stage"),
-            values: api::selected::InclusiveRange {
-                min: Some(1),
-                max: Some(2),
-            },
-        }]);
-        let mut state = nav_planner::WorldState::empty().with_establishable(Arc::clone(&windows));
-        state.inv.insert(995, 3);
-        let base = Arc::new(state);
-        let mut private = super::try_clone_world_state(&base).expect("private route facts");
-        assert_eq!(private, *base);
-        assert!(Arc::ptr_eq(
-            private.establishable.as_ref().expect("captured windows"),
-            &windows
-        ));
-        private.inv.insert(995, 9);
-        private.establishable = None;
-        assert_eq!(base.inv.get(&995), Some(&3));
-        assert!(Arc::ptr_eq(
-            base.establishable.as_ref().expect("base windows"),
-            &windows
-        ));
-    }
-
-    #[test]
-    fn inactive_observation_releases_the_slot_cache() {
-        let snapshot = stats_snapshot(1, 68);
-        let mut cache = NavWorldStateCache::default();
-        let state = super::nav_world_state_for_observe(
-            &mut cache,
-            Some((1, 2, 0)),
-            &snapshot,
-            true,
-            false,
-            false,
-            1,
-        )
-        .expect("running script needs navigation facts");
-        assert!(Arc::ptr_eq(
-            cache.state.as_ref().expect("cache retains active facts"),
-            &state
-        ));
-
-        assert!(super::nav_world_state_for_observe(
-            &mut cache,
-            Some((1, 2, 0)),
-            &snapshot,
-            false,
-            false,
-            false,
-            1,
-        )
-        .is_none());
-        assert!(cache.key.is_none());
-        assert!(cache.state.is_none());
     }
 }

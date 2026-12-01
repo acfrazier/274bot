@@ -592,6 +592,7 @@ fn leg_lines(route: nav_planner::contract::RouteView<'_>) -> Vec<String> {
 /// legs and a compact plan resolves them through its lease. A route whose view
 /// cannot be produced is traced as unreadable instead of aborting the cell;
 /// the walk itself reports that failure.
+#[cfg(feature = "js")]
 pub(crate) fn final_route_lines(
     route: &crate::walk_plan::RoutePath,
     world: &NavWorld,

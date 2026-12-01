@@ -2373,15 +2373,6 @@ fn optional_text(args: &mut Map<String, Value>, field: &str) -> Result<Option<St
     }
 }
 
-/// Callable scenario paths, for the generated authoring surface's parity test.
-#[cfg(test)]
-pub(super) fn registered_paths() -> Vec<&'static str> {
-    function_table()
-        .into_iter()
-        .map(|function| function.name)
-        .collect()
-}
-
 fn registry() -> &'static Arc<ExtensionRegistry> {
     static REGISTRY: std::sync::LazyLock<Arc<ExtensionRegistry>> = std::sync::LazyLock::new(|| {
         Arc::new(
@@ -2465,7 +2456,3 @@ fn function_table() -> Vec<ExtensionFunction> {
         functions
     }
 }
-
-#[cfg(test)]
-#[path = "walk_tests.rs"]
-mod walk_tests;

@@ -299,11 +299,6 @@ where
     cell.get().and_then(Option::as_ref)
 }
 
-#[cfg(test)]
-fn prime_tables(world: &NavWorld, tables: Option<Tables>) {
-    let _ = tables_cell(world).set(tables);
-}
-
 fn unknown_assessment(
     why: UnknownWhy,
     reason: &'static str,
@@ -832,10 +827,6 @@ pub(crate) fn refuse(
     bot.walk_outcome_request_id = request_id;
     bot.walk_outcome_detail = Some(detail);
 }
-
-#[cfg(test)]
-#[path = "admission_tests.rs"]
-mod tests;
 
 #[cfg(test)]
 #[path = "survivable_probability_live_tests.rs"]

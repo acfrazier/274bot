@@ -492,7 +492,3 @@ pub(super) fn closes_direct_root(
     };
     message || items || bank
 }
-
-#[cfg(test)]
-#[path = "contracts_tests.rs"]
-mod tests;

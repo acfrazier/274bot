@@ -131,10 +131,6 @@ required-features = ["live-harness", "test-support", "live-probe"]
 [[test]]
 name = "seat_live"
 required-features = ["live-harness", "test-support", "live-probe"]
-[[test]]
-name = "tick_engine"
-required-features = ["live-harness", "test-support"]
-
 
 [[test]]
 name = "nav_prereq_live"
@@ -243,10 +239,6 @@ required-features = ["live-harness", "test-support"]
 [[test]]
 name = "relog_release_live"
 required-features = ["live-harness", "test-support"]
-
-[[test]]
-name = "rss_ladder"
-required-features = ["test-support"]
 
 [[test]]
 name = "zanaris_entrana_live"

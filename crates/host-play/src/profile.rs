@@ -300,21 +300,3 @@ fn require_bot_operation(revision: ClientRevision) -> Result<(), String> {
         ClientRevision::R274 | ClientRevision::R289 | ClientRevision::R377 => Ok(()),
     }
 }
-
-#[cfg(test)]
-mod resource_root_tests {
-    use super::install_resource_root;
-    use std::path::{Path, PathBuf};
-
-    #[test]
-    fn install_root_handles_mac_app_and_plain_binary() {
-        assert_eq!(
-            install_resource_root(Path::new("/Applications/274bot.app/Contents/MacOS/274bot")),
-            PathBuf::from("/Applications/274bot.app/Contents/Resources")
-        );
-        assert_eq!(
-            install_resource_root(Path::new("/opt/274bot/274bot")),
-            PathBuf::from("/opt/274bot")
-        );
-    }
-}

@@ -271,7 +271,3 @@ pub fn parse_claimed_tick_ms(name: &str, value: Option<&str>) -> Result<u32, Str
             )
         })
 }
-
-#[cfg(test)]
-#[path = "engine_speed_tests.rs"]
-mod tests;

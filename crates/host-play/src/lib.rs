@@ -44,10 +44,6 @@ pub use servers::{
 };
 
 use std::collections::{HashMap, HashSet, VecDeque};
-#[cfg(test)]
-use std::panic::AssertUnwindSafe;
-#[cfg(test)]
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub use host::lock_order::{Mutex as SharedMutex, MutexGuard as SharedMutexGuard};
@@ -61,12 +57,8 @@ use std::time::Instant;
 use api::interact::Driver;
 #[cfg(test)]
 use client::client::Client;
-#[cfg(test)]
-use client::client::LoginError;
 use client::config::{Cache, IfType, IfTypeMut};
 pub use host::debug_enabled;
-#[cfg(test)]
-use host::login_queue::{LoginBackoff, LoginQueue, Permit};
 #[cfg(test)]
 use host::prepare_client;
 pub use host::set_debug;
@@ -74,8 +66,6 @@ pub use host::Host;
 /// The random-event guardian's published status (see [`SlotStatus::random`]
 /// — the chrome contract both the panel and the TUI bind).
 pub use host::{RandomClaim, RandomStatus};
-#[cfg(test)]
-use parking_lot::Mutex as QueueMutex;
 mod debug_replies;
 #[cfg(test)]
 mod gatherer_recovery_live;
@@ -98,8 +88,6 @@ mod script_channels;
 mod script_runtime;
 mod slot_bank_memory;
 mod slot_condition;
-#[cfg(test)]
-pub(crate) mod test_support;
 mod walk_arm;
 mod walk_permissions;
 mod walk_plan;
@@ -138,22 +126,16 @@ pub mod scenario_luau;
 mod test_process;
 #[cfg(test)]
 use api::snapshot::{GameSnapshot, WorldTile};
-#[cfg(test)]
-use host::{wake_channel, DetectedRandom, Pump};
+#[cfg(all(test, feature = "live-harness"))]
+use host::Pump;
 use host::{FrameBuf, SlotInput, SlotWake};
 pub use host::{ManualMoveIntent, MouseOwner};
 pub use instance_lock::{resolve_instance_permit, resolve_instance_permit_for, InstancePermit};
 #[cfg(test)]
-use nav_executor::Traveller;
-#[cfg(test)]
-use nav_planner::bank_fetch::BankStep;
-#[cfg(test)]
-use nav_planner::router::{find_with, FindOptions, Route};
+use nav_planner::router::{find_with, FindOptions};
 use nav_planner::world::NavWorld;
 #[cfg(test)]
 use nav_planner::WorldState;
-#[cfg(test)]
-use play_bootstrap::bot_client_config;
 use play_bootstrap::PlayConnection;
 pub use play_bootstrap::{
     default_pack_path, is_loopback_host, live_vault_passphrase, mint_game_password,
@@ -162,36 +144,15 @@ pub use play_bootstrap::{
     run_with_template, run_with_template_and_state, validate_play_host, PlayOptions,
     ProfilePlayOptions, SharedClientTemplate, ValidatedTemplate,
 };
-#[cfg(test)]
-use play_login::{
-    apply_queue_wait, capture_login_authorization, configure_slot_world, drop_queue_place,
-    enqueue_queue_place, granted_permit_world_is_current, login_retry_wait, on_login_success,
-    permit_wait_cancelled, plan_login_retry, publish_login_latched_from_arm,
-    refresh_slot_world_preference, server_hold, should_handshake, tick_flags, wait_for_permit,
-    wait_for_transfer_response, GrantedReservation, PermitWait, WorldChoice,
-    UNEXPECTED_LOGOUT_THRESHOLD, UNEXPECTED_LOGOUT_WINDOW,
-};
 use play_login::{publish_queue_place, sync_profile_arm, SharedLoginQueue};
 pub use play_login::{LoginLatchReason, SlotArm};
 use play_slots::SlotFrame;
 pub use play_slots::SlotFrameInput;
-#[cfg(all(test, feature = "js"))]
-use play_slots::{end_slot_session, sync_script_login};
-#[cfg(test)]
-use play_slots::{observe_slot_catalog_and_paired, reset_slot_session_work};
-#[cfg(test)]
-use play_status::{
-    apply_startup_phase, mark_login_started, publish_session_boundary_status,
-    publish_startup_phase, publish_startup_progress, record_login_error, set_startup_phase,
-    startup_phase_after_observation,
-};
 use play_status::{clear_startup_progress, lock_statuses};
 pub use play_status::{
     copy_stream_bytes, owned_terminal_startup_error, player_here_tile, player_world_tile,
     SlotStatus, StartupPhase, WorkerTerminal,
 };
-#[cfg(test)]
-use play_wires::dispatch_wires;
 pub use play_wires::{CheatRefusal, WireCmd};
 pub use resource_view::{
     background_bot_count, background_bots_ack_error, background_bots_acked,
@@ -207,35 +168,8 @@ use script_runtime::*;
 use walk_plan::{BankFetchFlight, FlightTarget, RouteOutcome};
 pub use walk_plan::{PendingBankFetch, StepProgress};
 
-#[cfg(test)]
-use script::ScriptCtx;
 use script::SlotScript;
 use vault::Profile;
-
-/// The fat Client's inventory `(obj_id, count)` slots, zipped from the
-/// TYPE_INV iface's linked obj ids/numbers (the server's `UPDATE_INV_FULL`
-/// fills them each frame). The iface stores `obj_id + 1` (0 = empty), so
-/// the view carries the real 0-based ids scripts resolve `has_item`
-/// against — the same convention as `api::snapshot`'s inv view.
-/// Short-lived: rebuilt per observe while the slot script is Running;
-/// `None` when the inv tab is not bound yet. Reads the **side-tab-3**
-/// inventory (the same lookup the snapshot's inv view uses) — a bare
-/// first-TYPE_INV scan grabs whatever inventory component sorts first
-/// (a bank/trade widget), which stays empty while the backpack is full.
-#[cfg(test)]
-fn inventory_from_ifaces(client: &Client) -> Option<Vec<(i32, i32)>> {
-    let inv = api::snapshot::tab_inv_component(client, 3).and_then(|id| client.if_(id as usize))?;
-    let (Some(ids), Some(counts)) = (&inv.link_obj_type, &inv.link_obj_number) else {
-        return None;
-    };
-    Some(
-        ids.iter()
-            .zip(counts)
-            .filter(|(id, _)| **id > 0)
-            .map(|(id, n)| (*id - 1, *n))
-            .collect(),
-    )
-}
 
 /// Running slots and their shared status. Slots drive `mainloop` until the
 /// process exits; callers poll [`Play::statuses`] and then exit.
@@ -681,8 +615,6 @@ mod tests;
 mod api_combat_live_tests;
 #[cfg(test)]
 mod api_gather_live_tests;
-#[cfg(all(test, feature = "js"))]
-mod api_gather_tests;
 #[cfg(test)]
 mod bank_core_live;
 #[cfg(test)]
@@ -739,6 +671,3 @@ mod nav_door_toggle_live_settlement_tests;
 #[cfg(all(test, feature = "lock-order"))]
 #[path = "lock_order_tests.rs"]
 mod lock_order_tests;
-
-#[cfg(test)]
-mod t_track_bench;

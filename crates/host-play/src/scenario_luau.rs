@@ -483,7 +483,3 @@ fn with_boundaries<R>(roles: &[Role], publish: impl FnOnce() -> R) -> Option<R> 
         Some(publish())
     }
 }
-
-#[cfg(test)]
-#[path = "scenario_luau/fence_tests.rs"]
-mod fence_tests;

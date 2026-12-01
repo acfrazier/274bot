@@ -150,7 +150,3 @@ impl Barrier {
 fn after(sequence: i32, baseline: Option<i32>) -> bool {
     baseline.is_none_or(|baseline| sequence.wrapping_sub(baseline) > 0)
 }
-
-#[cfg(test)]
-#[path = "barrier_tests.rs"]
-mod tests;

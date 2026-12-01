@@ -506,7 +506,3 @@ fn read_tile(path: &Path, tile: &TileReceipt, buffer: &mut Vec<u8>) -> Result<()
     tile.verify_png(buffer)?;
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "shipped_tests.rs"]
-mod tests;

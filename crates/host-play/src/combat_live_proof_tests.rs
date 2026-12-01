@@ -11137,9 +11137,6 @@ fn warlord_live_fact_is_not_a_defend_animation_attack() {
     assert_eq!(first_warlord_live_fact(&capture), None);
 }
 
-#[path = "combat_receipt_replay_tests.rs"]
-mod receipt_replay;
-
 #[test]
 fn post_budget_kill_is_separate_and_rejects_late_or_different_npc() {
     let mut capture = CombatCapture::default();

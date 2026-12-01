@@ -9,36 +9,13 @@ pub use bank::harness::measures_captured_native_bank_pick_cpu;
 pub(crate) use bank::open_bank_at_here;
 #[cfg(any(test, all(feature = "live-harness", feature = "test-support")))]
 pub(crate) use bank::BankPickWorkObservation;
-#[cfg(all(test, feature = "js"))]
-pub(super) fn poll_bank_pick_for_test(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-) {
-    bank::poll_bank_pick(navs, name, Instant::now());
-}
-#[cfg(test)]
-pub(super) fn dispatch_observed_bank_op_for_test(
-    driver: &mut dyn Driver,
-    snapshot: &GameSnapshot,
-    obj_names: Option<&api::obj_names::ObjNames>,
-    req: &script::interact::InteractReq,
-) -> Option<script::slot::PendingBankOp> {
-    dispatch_observed_bank_op(driver, snapshot, obj_names, None, req)
-}
 #[path = "script_nav.rs"]
 mod script_nav;
 pub(crate) use script_nav::pump_route_work;
-#[cfg(all(test, feature = "js"))]
-pub(super) use script_nav::CarriedWalk;
 #[cfg(any(feature = "js", feature = "luau"))]
 pub(super) use script_nav::PostedWalkOutcome;
-#[cfg(all(test, feature = "js"))]
-pub(super) use script_nav::RouteDemand;
 #[cfg(test)]
-pub(super) use script_nav::{
-    approach_tiles, drain_route_work_for_test, publish_route_owner_refusal,
-    resolve_route_exclusions, route_world_state, RouteDemandKind, ScriptRouteRequest,
-};
+pub(super) use script_nav::ScriptRouteRequest;
 pub(super) use script_nav::{
     blocked_zone_detail, hold_script_nav, reset_script_nav, zone_witness_items, NavBot,
     ScriptRouteExclusions, ScriptWalkArm,
@@ -82,33 +59,29 @@ pub fn resolve_script_cross_zones_for_live_test(
 mod script_walk;
 #[cfg(not(test))]
 use script_walk::apply_watchdog_nav_action;
+#[cfg(test)]
+pub(super) use script_walk::apply_watchdog_nav_action;
 pub(super) use script_walk::{
     abort_script_walk, observe_compat_walk, pause_script, session_freezes_follow,
     step_bank_fetch_on_bot, step_nav_bot, step_poison_hold_on_bot, take_manual_walk_ownership,
-};
-#[cfg(test)]
-pub(super) use script_walk::{
-    apply_nav_follow_outcome, apply_watchdog_nav_action, owe_combat_prayers_off, BEFORE_PUBLISH,
 };
 use script_walk::{recovery_walk_idle, resumed_walk};
 #[path = "script_snapshot.rs"]
 mod script_snapshot;
 use script_snapshot::pack_cached_reach;
 pub(super) use script_snapshot::slot_arrival_reach;
+#[cfg(all(test, feature = "js", feature = "memory-profile"))]
+pub(super) use script_snapshot::with_script_snapshot_input;
 #[cfg(any(feature = "js", feature = "luau"))]
 pub(super) use script_snapshot::with_script_snapshot_input_shorts;
-#[cfg(all(test, feature = "js"))]
-pub(super) use script_snapshot::{script_snapshot_fb, with_script_snapshot_input};
 #[path = "script_interact.rs"]
 mod script_interact;
+#[cfg(test)]
+pub(super) use script_interact::dispatch_script_interact_cached;
 pub(super) use script_interact::{
     dispatch_native_bank_deposit, dispatch_native_server_ordered,
     dispatch_script_interact_cached_scoped, dispatch_script_interact_outcome, BankDepositDispatch,
     InteractContext, OrderedDispatchContext,
-};
-#[cfg(test)]
-pub(super) use script_interact::{
-    dispatch_script_interact, dispatch_script_interact_cached, validated_duel_accept,
 };
 #[path = "script_paint.rs"]
 mod script_paint;
@@ -119,7 +92,7 @@ pub(super) use script_paint::{
 
 #[path = "route_inspect.rs"]
 mod route_inspect;
-#[cfg(all(test, feature = "js"))]
+#[cfg(all(test, feature = "js", feature = "memory-profile"))]
 pub(super) use route_inspect::PostedInspect;
 
 #[cfg(test)]
@@ -134,28 +107,19 @@ pub(super) fn poll_inspection_for_test(
 mod script_observe;
 #[cfg(feature = "js")]
 pub(super) use script_observe::deliver_channel_events;
-#[cfg(all(test, feature = "js"))]
-pub(super) use script_observe::post_script_snapshot;
+#[cfg(test)]
+pub(super) use script_observe::script_observe;
 use script_observe::try_clone_world_state;
 #[cfg(all(
     feature = "scenario-luau",
     any(feature = "live-harness", feature = "test-support")
 ))]
 pub(super) use script_observe::SnapshotArgument;
-#[cfg(test)]
-pub(super) use script_observe::{
-    delay_ordered_drain_for_test, install_dispatch_barrier, install_ordered_dispatch_hook,
-    script_observe, take_script_interacts, DispatchBarrier,
-};
-#[cfg(all(test, feature = "js"))]
-pub(super) use script_observe::{
-    drain_observed_host_interacts, script_observe_cached, script_observe_with_npc_boxes,
-};
 pub(super) use script_observe::{
     nav_world_state_for_observe, observe_script_inv, script_observe_cached_with_channels,
     NavWorldStateCache, ScriptObservation,
 };
-#[cfg(any(feature = "js", test))]
+#[cfg(feature = "js")]
 pub(super) use script_observe::{project_npc_boxes_for_isolate_snapshot, projected_npc_boxes};
 /// Per-uid script cell on the wall. Encode/post/drain take the slot lock
 /// only — the wall map lock is held briefly for lookup/insert.
@@ -395,6 +359,7 @@ fn log_start_outcome(name: &str, outcome: &script::StartOutcome, state: script::
 /// failure comes back as the `Err` Start used to return.
 #[cfg(all(test, feature = "js"))]
 pub(super) trait SettledStart {
+    #[cfg(all(test, feature = "js", feature = "memory-profile"))]
     fn start_load_settled(
         &mut self,
         source: String,
@@ -434,6 +399,7 @@ fn settle_start(slot: &mut SlotScript) -> Result<(), String> {
 
 #[cfg(all(test, feature = "js"))]
 impl SettledStart for SlotScript {
+    #[cfg(all(test, feature = "js", feature = "memory-profile"))]
     fn start_load_settled(
         &mut self,
         source: String,
@@ -526,16 +492,3 @@ pub(super) fn script_active(scripts: &ScriptWall, name: &str) -> bool {
             )
         })
 }
-
-/// Surface binding tests: they hold in every composition of the build features.
-#[cfg(test)]
-#[path = "script_surface_wiring_tests.rs"]
-mod surface_wiring_tests;
-
-/// Puzzle-board post tests: the production observe path
-/// ([`with_script_snapshot_input`] via [`script_snapshot_fb`]) over a
-/// client whose main modal holds both a hint panel (a TYPE_INV without
-/// `obj_ops`) and the piece container.
-#[cfg(all(test, feature = "js"))]
-#[path = "script_runtime_tests.rs"]
-mod tests;

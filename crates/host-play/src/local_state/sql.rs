@@ -2083,17 +2083,6 @@ fn note_connection(root: &StateRoot) {
     }
 }
 
-/// How many connections `root` has had opened in this process.
-#[cfg(test)]
-pub(super) fn connections_opened_for_test(root: &StateRoot) -> u64 {
-    CONNECTIONS
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|(path, _)| path == root.path())
-        .map_or(0, |(_, count)| *count)
-}
-
 /// The database, `-wal` and `-shm` paths.
 pub(super) fn database_set(root: &StateRoot) -> [PathBuf; 3] {
     let path = root.database_file();

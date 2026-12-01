@@ -884,24 +884,6 @@ impl Play {
         self.spawned.contains(name) || self.arms.contains_key(name)
     }
 
-    #[cfg(test)]
-    pub(crate) fn mark_script_running_for_walk(&self, name: &str) {
-        struct Dummy;
-        impl script::native::Script for Dummy {
-            fn tick(
-                &mut self,
-                _ctx: &mut script::native::NativeTick<'_>,
-            ) -> Result<script::native::ScriptFlow, script::native::ScriptFailure> {
-                Ok(script::native::ScriptFlow::Continue)
-            }
-        }
-        let slot = crate::script_runtime::script_slot_or_insert(&self.scripts, name);
-        slot.lock()
-            .unwrap()
-            .start_test_script(Box::new(Dummy), None)
-            .unwrap();
-    }
-
     /// A stopped script run's published rows end with it: its paint and its
     /// script-walk destination. Lifecycle commands retire them directly
     /// because a disconnected or idle slot has no observe pass and no nav

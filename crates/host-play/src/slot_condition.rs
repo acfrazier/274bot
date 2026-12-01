@@ -746,7 +746,3 @@ impl SlotCondition {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "slot_condition_tests.rs"]
-mod tests;

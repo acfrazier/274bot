@@ -173,14 +173,6 @@ impl Entry {
         self.error = None;
         true
     }
-
-    /// Whether `snapshot` views this entry's current generation.
-    #[cfg(test)]
-    fn is_current(&self, snapshot: &KnowledgeSnapshot) -> bool {
-        self.rows
-            .as_ref()
-            .is_some_and(|rows| Arc::ptr_eq(rows, &snapshot.rows))
-    }
 }
 
 #[derive(Default)]
@@ -747,18 +739,6 @@ impl LocalStateService {
         .expect("validated identity and typed key")
         .invalidated_with(expected, stamp, revocation);
         self.publish_knowledge(record)
-    }
-
-    /// Whether `snapshot` is the current cached generation of its identity.
-    #[cfg(test)]
-    pub(crate) fn knowledge_is_current(&self, snapshot: &KnowledgeSnapshot) -> bool {
-        self.shared
-            .state
-            .lock()
-            .knowledge
-            .entries
-            .iter()
-            .any(|entry| entry.identity == *snapshot.identity() && entry.is_current(snapshot))
     }
 }
 

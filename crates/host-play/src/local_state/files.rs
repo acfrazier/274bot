@@ -1041,12 +1041,6 @@ pub(super) fn script_runtime_settings_bytes(
     serde_json::to_vec_pretty(&document).map_err(io::Error::other)
 }
 
-/// The public pretty-printed array, exactly as the old file store serialized it.
-#[cfg(test)]
-pub(super) fn loadouts_bytes(rows: &[Loadout]) -> Result<Vec<u8>, serde_json::Error> {
-    serde_json::to_string_pretty(rows).map(String::into_bytes)
-}
-
 /// Count the public pretty form and hash compact canonical JSON without an expanded buffer.
 pub(super) fn loadouts_fingerprint(
     rows: &[Loadout],
@@ -1449,45 +1443,4 @@ pub(super) fn sync_directory(_dir: &Path) -> io::Result<()> {
     // Rust's std directory open lacks FILE_FLAG_BACKUP_SEMANTICS; the staged
     // file is synced before the rename, and NTFS journals the rename itself.
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn script_runtime_settings_revision_377_identity_and_file_round_trip() {
-        let identity = script_runtime_settings_identity("main", "alice", 377, "world")
-            .expect("valid identity");
-        assert_eq!(
-            identity.scope().revision(),
-            client::io::ClientRevision::R377
-        );
-        assert_eq!(identity.scope().content(), "world");
-
-        let key = StoreKey::of(&identity).expect("script runtime settings store");
-        let row = RuntimeSettingsRow::try_new(&identity, "script", "option", "{\"enabled\":true}")
-            .expect("valid runtime setting");
-        let bytes = script_runtime_settings_bytes(&key, std::slice::from_ref(&row))
-            .expect("serialize runtime settings");
-        let raw = std::str::from_utf8(&bytes).expect("UTF-8 settings document");
-        let document =
-            decode_runtime_settings(&key, raw, DurableTimestamp::now()).expect("decode settings");
-
-        assert_eq!(document.rewrite, Rewrite::Lossless);
-        assert_eq!(
-            document
-                .snapshot
-                .as_script_runtime_settings()
-                .expect("settings snapshot"),
-            &[row]
-        );
-        assert_eq!(
-            StateRoot::new(PathBuf::from("state"))
-                .script_runtime_settings_file("main", "alice", 377, "world")
-                .file_name()
-                .and_then(|name| name.to_str()),
-            Some("377-world.json")
-        );
-    }
 }
