@@ -16,7 +16,7 @@
 //! a 48-hour sender ban. These remain relevant when describing the engine handler,
 //! although validated `Send` values cannot encode those malformed inputs.
 //!
-//! Citations use paths below `/Users/acfrazier/experiments/lostcity-289/engine/src`.
+//! Citations use paths below `engine/src`.
 //! Handler files are in `network/game/client/handler`. The registry is
 //! `network/game/client/ClientGameProtRepository.ts`. `Player.ts` and
 //! `NetworkPlayer.ts` are in `engine/entity`, `InputTracking.ts` is in

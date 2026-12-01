@@ -15,14 +15,13 @@
 //! bounded collection deletes retired rows and their settings.
 //!
 //! **Transaction bound.** No transaction writes or removes more than
-//! [`STAGE_BATCH_BYTES`] of settings. A bound server's create, rename and
-//! large settings edit stage their rows as `pending` (invisible to every
-//! join and never decoded) in bounded batches, then one small transaction
-//! makes them live: a create activates its whole set or none of it, a
-//! rename finalizes after its vault replacement, and a settings batch's
-//! copies replace all their live rows at once. A staged row no pending
-//! record names (an interrupted create or copy) is collected like a retired
-//! one, by the running session's writer after each write and at unlock.
+//! [`STAGE_BATCH_BYTES`] of settings. A bound server's create, rename, large
+//! settings edit and mixed settings/credential save stage their rows as
+//! `pending` (invisible to every join and never decoded) in bounded batches.
+//! One small transaction activates each staged set as a whole, after the
+//! vault replacement for a rename or mixed save. A staged row no pending
+//! record protects is collected like a retired one, by the running
+//! session's writer after each write and at unlock.
 //! Every WAL reservation counts the removed bytes as well as the written
 //! ones.
 //!
@@ -173,6 +172,7 @@ pub struct BindingRow {
 pub enum PendingKind {
     Seal,
     Rename,
+    Save,
     Reset,
 }
 
@@ -180,16 +180,19 @@ impl PendingKind {
     fn code(self) -> &'static str {
         match self {
             Self::Seal => "seal",
-            Self::Rename => "rename",
+            // Both replace existing rows after publishing a vault image.
+            // A rename names its pair; a mixed save protects the staged set.
+            Self::Rename | Self::Save => "rename",
             Self::Reset => "reset",
         }
     }
 
-    fn parse(code: &str) -> Option<Self> {
-        match code {
-            "seal" => Some(Self::Seal),
-            "rename" => Some(Self::Rename),
-            "reset" => Some(Self::Reset),
+    fn parse(code: &str, old_row: Option<i64>, new_row: Option<i64>) -> Option<Self> {
+        match (code, old_row, new_row) {
+            ("seal", None, None) => Some(Self::Seal),
+            ("rename", Some(_), Some(_)) => Some(Self::Rename),
+            ("rename", None, None) => Some(Self::Save),
+            ("reset", None, None) => Some(Self::Reset),
             _ => None,
         }
     }
@@ -243,10 +246,9 @@ pub struct ProfileState {
     pub pending: Vec<PendingRecord>,
     /// Live rows of the bound generation.
     pub rows: Vec<StoredProfile>,
-    /// Staged (`pending`) rows of the bound generation, by id: a pending
-    /// rename's prepared row, or an interrupted create or copy the next
-    /// collection deletes. Their settings may be incomplete and are never
-    /// read.
+    /// Staged (`pending`) rows of the bound generation, by id: prepared rows
+    /// for a vault write, or interrupted staging the next collection removes.
+    /// Their settings may be incomplete and are never read.
     pub prepared: Vec<i64>,
     /// Rows exist for an unbound server: an interrupted staging.
     pub unbound_rows: bool,
@@ -880,6 +882,9 @@ impl LocalStateService {
                         "This server has no vault binding. Nothing was saved.",
                     ));
                 };
+                if has_pending_save(tx, &server)? {
+                    return Err(staged_changed());
+                }
                 stage(
                     tx,
                     &server,
@@ -1016,13 +1021,16 @@ impl LocalStateService {
     /// and uid, the edited settings), all in one transaction: either every
     /// copy goes live and every replaced row is retired (collected later in
     /// bounded batches), or nothing changes.
+    /// Returns the pairs so the writer can update its live id cache.
     pub fn replace_profile_rows(
         &self,
         server: &str,
         pairs: Vec<(i64, i64)>,
-    ) -> Result<(), ProfileSqlError> {
+    ) -> Result<Vec<(i64, i64)>, ProfileSqlError> {
         let server = server.to_string();
+        let mut job = Some(pairs);
         self.profile_sql("saving profile copies", move |db| {
+            let pairs = job.as_deref().ok_or_else(staged_changed)?;
             write(
                 db,
                 "saving profile copies",
@@ -1038,7 +1046,7 @@ impl LocalStateService {
                         .optional()
                         .map_err(|error| db_error(error, "reading a profile row"))
                     };
-                    for (old, new) in &pairs {
+                    for (old, new) in pairs {
                         match (row(*old)?, row(*new)?) {
                             (
                                 Some((old_account, old_state, old_uid)),
@@ -1056,14 +1064,80 @@ impl LocalStateService {
                             }
                         }
                     }
-                    let mut flip = tx
-                        .prepare("UPDATE profile_row SET state = ?3 WHERE id = ?1 AND server = ?2")
-                        .map_err(|error| db_error(error, "saving profile copies"))?;
-                    for (old, new) in &pairs {
-                        flip.execute(params![old, server, "retired"])
-                            .map_err(|error| db_error(error, "retiring an edited row"))?;
-                        flip.execute(params![new, server, "active"])
-                            .map_err(|error| db_error(error, "activating an edited row"))?;
+                    activate_profile_copies(tx, &server, pairs)
+                },
+            )?;
+            job.take().ok_or_else(staged_changed)
+        })
+    }
+
+    /// Protect exactly the completed staged copies before replacing the vault.
+    /// The existing row-replacement record uses NULL row ids for this form:
+    /// all pending rows in the bound generation belong to this save.
+    /// Returns the pairs so the writer can update its cache after settlement.
+    pub fn prepare_profile_save(
+        &self,
+        server: &str,
+        pairs: Vec<(i64, i64)>,
+        old_digest: FileDigest,
+        new_digest: FileDigest,
+    ) -> Result<Vec<(i64, i64)>, ProfileSqlError> {
+        let server = server.to_string();
+        let mut job = Some(pairs);
+        self.profile_sql("preparing a mixed profile save", move |db| {
+            let pairs = job.as_deref().ok_or_else(staged_changed)?;
+            write(db, "preparing a mixed profile save", 16, |tx| {
+                if !read_pending(tx, &server)?.is_empty()
+                    || pairs.is_empty()
+                    || pending_copy_pairs(tx, &server)? != pairs
+                {
+                    return Err(staged_changed());
+                }
+                insert_pending(
+                    tx,
+                    &server,
+                    PendingKind::Save,
+                    Some(&old_digest),
+                    Some(&new_digest),
+                    None,
+                    None,
+                )
+            })?;
+            job.take().ok_or_else(staged_changed)
+        })
+    }
+
+    /// Settle a mixed save and drop its record atomically. The caller supplies
+    /// the copy count only for a durably published replacement. Otherwise the
+    /// copies become unprotected and the bounded collector reclaims them.
+    pub fn settle_profile_save(
+        &self,
+        server: &str,
+        published_copies: Option<usize>,
+    ) -> Result<(), ProfileSqlError> {
+        let server = server.to_string();
+        self.profile_sql("settling a mixed profile save", move |db| {
+            write(
+                db,
+                "settling a mixed profile save",
+                64 + 2 * published_copies.unwrap_or_default() as u64,
+                |tx| {
+                    if let Some(count) = published_copies {
+                        let pairs = pending_copy_pairs(tx, &server)?;
+                        if pairs.is_empty() || pairs.len() != count {
+                            return Err(staged_changed());
+                        }
+                        activate_profile_copies(tx, &server, &pairs)?;
+                    }
+                    let removed = tx
+                        .execute(
+                            "DELETE FROM vault_pending WHERE server = ?1 AND kind = 'rename' \
+                             AND old_row IS NULL AND new_row IS NULL",
+                            params![server],
+                        )
+                        .map_err(|error| db_error(error, "settling a mixed profile save"))?;
+                    if removed != 1 {
+                        return Err(staged_changed());
                     }
                     Ok(())
                 },
@@ -1227,8 +1301,8 @@ impl LocalStateService {
 
     /// Settle a reset whose file is absent, in one transaction: the binding
     /// moves to a new generation (every earlier row is retired), any pending
-    /// seal or rename is cancelled, and the file may now be created. A
-    /// server with no binding gets one, so the first import stays closed.
+    /// vault write is cancelled, and the file may now be created. A server
+    /// with no binding gets one, so the first import stays closed.
     pub fn finish_reset(&self, server: &str, component: &str) -> Result<(), ProfileSqlError> {
         let (server, component) = (server.to_string(), component.to_string());
         self.profile_sql("settling a vault reset", move |db| {
@@ -1255,7 +1329,7 @@ impl LocalStateService {
                     "UPDATE profile_row SET state = 'retired' WHERE server = ?1 AND state = 'pending'",
                     params![server],
                 )
-                .map_err(|error| db_error(error, "cancelling a prepared rename"))?;
+                .map_err(|error| db_error(error, "cancelling staged profile rows"))?;
                 tx.execute("DELETE FROM vault_pending WHERE server = ?1", params![server])
                     .map_err(|error| db_error(error, "cancelling pending vault writes"))?;
                 Ok(())
@@ -1339,12 +1413,14 @@ impl LocalStateService {
                     let Some(binding) = binding_of(tx, &server)? else {
                         return Ok(false);
                     };
+                    let save_pending = has_pending_save(tx, &server)?;
                     delete_rows_bounded(
                         tx,
                         "r.server = ?1 AND (r.state <> 'active' OR r.generation <> ?2) \
+                         AND NOT (?3 AND r.state = 'pending' AND r.generation = ?2) \
                          AND r.id NOT IN (SELECT p.new_row FROM vault_pending p \
                                           WHERE p.server = ?1 AND p.new_row IS NOT NULL)",
-                        &[&server, &binding.generation],
+                        &[&server, &binding.generation, &save_pending],
                     )
                 },
             )
@@ -1651,7 +1727,7 @@ fn read_pending(tx: &Connection, server: &str) -> Result<Vec<PendingRecord>, Sql
     rows.into_iter()
         .map(|(kind, old, new, old_row, new_row)| {
             Ok(PendingRecord {
-                kind: PendingKind::parse(&kind).ok_or_else(damaged)?,
+                kind: PendingKind::parse(&kind, old_row, new_row).ok_or_else(damaged)?,
                 old_digest: digest(old)?,
                 new_digest: digest(new)?,
                 old_row,
@@ -1659,6 +1735,63 @@ fn read_pending(tx: &Connection, server: &str) -> Result<Vec<PendingRecord>, Sql
             })
         })
         .collect()
+}
+
+fn has_pending_save(tx: &Connection, server: &str) -> Result<bool, SqlFailure> {
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM vault_pending WHERE server = ?1 AND kind = 'rename' \
+         AND old_row IS NULL AND new_row IS NULL)",
+        params![server],
+        |row| row.get(0),
+    )
+    .map_err(|error| db_error(error, "reading a pending mixed profile save"))
+}
+
+/// Match every staged copy to its unchanged identity in the live set.
+/// An unmatched row refuses settlement instead of activating a partial set.
+fn pending_copy_pairs(tx: &Connection, server: &str) -> Result<Vec<(i64, i64)>, SqlFailure> {
+    let mut pairs = tx
+        .prepare(
+            "SELECT old.id, new.id FROM vault_binding b \
+             JOIN profile_row new ON new.server = b.server AND new.generation = b.generation \
+             LEFT JOIN profile_row old ON old.server = new.server \
+              AND old.generation = new.generation AND old.account = new.account \
+              AND old.username = new.username AND old.uid = new.uid AND old.state = 'active' \
+             WHERE b.server = ?1 AND new.state = 'pending' ORDER BY new.id",
+        )
+        .map_err(|error| db_error(error, "matching staged profile copies"))?;
+    let mut rows = pairs
+        .query(params![server])
+        .map_err(|error| db_error(error, "matching staged profile copies"))?;
+    let mut matched = Vec::new();
+    while let Some(row) = rows
+        .next()
+        .map_err(|error| db_error(error, "matching staged profile copies"))?
+    {
+        let old = row.get::<_, Option<i64>>(0).map_err(|_| damaged())?;
+        matched.push((
+            old.ok_or_else(staged_changed)?,
+            row.get(1).map_err(|_| damaged())?,
+        ));
+    }
+    Ok(matched)
+}
+
+fn activate_profile_copies(
+    tx: &Transaction<'_>,
+    server: &str,
+    pairs: &[(i64, i64)],
+) -> Result<(), SqlFailure> {
+    let mut flip = tx
+        .prepare("UPDATE profile_row SET state = ?3 WHERE id = ?1 AND server = ?2")
+        .map_err(|error| db_error(error, "saving profile copies"))?;
+    for (old, new) in pairs {
+        flip.execute(params![old, server, "retired"])
+            .map_err(|error| db_error(error, "retiring an edited row"))?;
+        flip.execute(params![new, server, "active"])
+            .map_err(|error| db_error(error, "activating an edited row"))?;
+    }
+    Ok(())
 }
 
 fn next_generation(tx: &Connection, server: &str) -> Result<i64, SqlFailure> {
