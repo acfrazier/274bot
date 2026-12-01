@@ -20,7 +20,7 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.0` 
 
 ### Upgrade warning: one-way conversion
 
-This upgrade converts saved state one way. Version 0.2.9 reports a converted vault as corrupt (`unsupported format version`). Do not use Reset or forgotten-passphrase recovery in 0.2.9 on a converted vault. Before upgrading, stop 274bot and make a private paired backup of the vault and its saved state. `FIRST-START.md` repeats this under "Upgrading from 0.2.9".
+This upgrade converts saved state one way. Version 0.2.9 reports a converted vault as corrupt (`unsupported format version`). Do not use Reset or forgotten-passphrase recovery in 0.2.9 on a converted vault. Before you start 0.3.0, stop all 274bot processes and make a private backup of the whole 0.2.9 `.274bot` folder (and any vault file outside it). To return to 0.2.9, restore that complete old folder. A backup of a converted home must pair every vault file with `state/state.sqlite3` and its `-wal` and `-shm` files. `FIRST-START.md` repeats this under "Upgrading from 0.2.9".
 
 ### Vault split
 

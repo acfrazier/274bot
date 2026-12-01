@@ -29,10 +29,12 @@ Get the package for your computer from the
 
 You do not need Rust, a game server of your own or any other tool.
 
-> **Upgrading from 0.2.9?** Version 0.3.0 converts your vault and saved state
-> one way, on the first unlock, and 0.2.9 then reports the vault as corrupt.
-> Stop all 274bot processes and make a private paired backup of the vault and
-> the local-state database before you start. Read
+> **Upgrading from 0.2.9?** Before you start 0.3.0, stop all 274bot processes
+> and make a private backup of your whole 0.2.9 `.274bot` folder (and any vault
+> file outside it). 0.3.0 converts your saved state and vault one way: it moves
+> your saved state on first launch and converts the vault at the first unlock.
+> 0.2.9 then reports that vault as corrupt, and you must not use Reset or
+> forgotten-passphrase recovery on it. Read
 > [Upgrading from 0.2.9](FIRST-START.md#upgrading-from-029) first.
 
 ## Your first run

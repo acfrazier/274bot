@@ -23,7 +23,7 @@ it, or work on its code.
 | Look up what each Fleet button does | [Fleet actions](reference/fleet-actions.md) |
 | Change the app, walking and script options | [Change the settings](manual/settings.md) |
 | Send bots across the map | [Navigation](api/nav.md) |
-| Upgrade from 0.2.9 to 0.3.0 (one-way; make a paired backup first) | [Upgrading from 0.2.9](../FIRST-START.md#upgrading-from-029) and [CHANGELOG](../CHANGELOG.md) |
+| Upgrade from 0.2.9 to 0.3.0 (one-way; stop all processes and back up your whole 0.2.9 `.274bot` folder before you start 0.3.0) | [Upgrading from 0.2.9](../FIRST-START.md#upgrading-from-029) and [CHANGELOG](../CHANGELOG.md) |
 | Upgrade from 0.1.9.1 or read earlier release changes | [Upgrade guide](upgrade-0.2.0.md) |
 | See what changed in each release | [CHANGELOG](../CHANGELOG.md) |
 | Look up a word | [Glossary](manual/glossary.md) |

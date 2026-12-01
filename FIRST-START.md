@@ -5,11 +5,15 @@
 
 ## Upgrading from 0.2.9
 
-> **Read this before you unlock your vault in 0.3.0.** The change to your
-> vault and saved data is one-way.
+> **Read this before you start 0.3.0 on an existing 274bot home.** The change
+> to your saved data and vault is one-way.
 
-The first unlock in 0.3.0 converts your 0.2.9 vault and saved state. You cannot
-undo it.
+0.3.0 changes your saved data in two steps. On its first launch, before it asks
+for your passphrase, it moves your saved preferences and server list (from
+`servers.json`) into a new local-state database, `state/state.sqlite3`. When you
+first unlock, it converts the vault you unlock to the new credential-only
+format and moves each profile's settings out of it into the database. You
+cannot undo either step.
 
 - **0.2.9 cannot read a converted vault.** It reports the vault as corrupt
   (`unsupported format version`). Do **not** click **Reset vault** and do not use
@@ -17,18 +21,28 @@ undo it.
   saved accounts.
 - **Stop every 274bot process first** (the panel, the terminal app and any
   `host-play`). Do not copy files while 274bot runs.
-- **Make a private paired backup before you start 0.3.0 on an existing home.**
-  Copy the vault file (`vault-prod`, and any other `vault-*` file you use)
-  **and** the local-state database `state/state.sqlite3` together with its `-wal`
-  and `-shm` files, both from the `.274bot` folder (see
-  [Where 274bot keeps its files](#where-274bot-keeps-its-files)). Keep the copies
-  private: the vault is encrypted, but the database holds your profile settings.
-- **Restore the two together.** Each profile's settings now live in the database,
-  not in the vault, so restoring the vault alone cannot bring your profile
-  settings back.
+- **Before you start 0.3.0, make a private backup of your whole 0.2.9 `.274bot`
+  folder** (see [Where 274bot keeps its files](#where-274bot-keeps-its-files)).
+  If you started 0.2.9 with `--vault` and the vault file is outside that folder,
+  copy that file too. 0.2.9 has no `state/state.sqlite3`: it keeps its settings
+  in separate files, so a copy of the vault alone does not save them. Keep the
+  copies private.
+- **To go back to 0.2.9, restore the whole old folder** from that snapshot, with
+  every 274bot process stopped. Do not copy an old vault over a converted
+  database: 0.3.0 refuses an old-format vault after the conversion.
 
-The full list of changes is under "Upgrade warning: one-way conversion" and
-"Vault split" in `CHANGELOG.md`.
+### Backing up after you upgrade
+
+Once 0.3.0 has converted your home, a backup or restore must pair the files.
+Stop every 274bot process, then copy or restore together every vault file you
+use (`vault`, `vault-*` or a custom vault name) **and** `state/state.sqlite3`
+with its `-wal` and `-shm` files. Each profile's settings now live in the
+database, not in the vault, so restoring a vault alone cannot bring your
+profile settings back, and 0.3.0 refuses an old vault restored against the
+converted database.
+
+See `CHANGELOG.md` in the repository or the 0.3.0 release notes for full
+migration details.
 
 ## What you need
 
@@ -137,7 +151,7 @@ Next time, open the app, type your passphrase, click **Unlock vault** and click
 
 | File or folder | What it is |
 | --- | --- |
-| `vault-prod` | Your vault, with the username and password of each account |
+| `vault-prod` (other servers use `vault`, `vault-*` or a custom name) | Your vault, with the username and password of each account |
 | `unpack-289` | The game files that the first start downloaded |
 | `state/state.sqlite3` | The local-state database, with its `-wal` and `-shm` files. It holds your server list, each profile's settings, your window layout and choices, and other saved data |
 | `servers.json` | The old server list. Only older versions wrote it. After the first start of this version imported it, a change to this file does not change the server list. Edit servers in the app (**Servers**) instead |
@@ -176,7 +190,7 @@ To upgrade from 0.2.9 to 0.3.0, read [Upgrading from 0.2.9](#upgrading-from-029)
 at the top of this page first.
 
 To upgrade from 0.1.9.1 to 0.2.0, read "Upgrading from 0.1.9.1" in the release
-notes. The same text is in `CHANGELOG.md` and in the
+notes. The same text is in `CHANGELOG.md` in the repository and in the
 [upgrade guide](https://github.com/acfrazier/274bot/blob/main/docs/upgrade-0.2.0.md).
 Server profiles, the vault passphrase prompt, local engine paths, self-baked
 navigation packs and the graphics defaults changed.
