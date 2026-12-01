@@ -10,7 +10,6 @@ use frontend_core::lock_order::Mutex;
 use crate::session::Session;
 use crate::window::{CaptureError, ShotState, ShotStatus};
 
-
 /// Headed live harnesses: legacy capacity probes, shared table scenarios, or
 /// a whole-deadline Luau File scenario.
 pub(super) enum LiveHarness {
@@ -1235,8 +1234,8 @@ pub(super) fn arm_scenario_shots(
             eprintln!("[panel] scenario capture requested: {label}");
         }
         let mut shots = shots.lock().unwrap();
-        if let Err(error) = shots
-            .enqueue_bounded_snapshot(label, |maximum| bounded_snapshot_json(snap, maximum))
+        if let Err(error) =
+            shots.enqueue_bounded_snapshot(label, |maximum| bounded_snapshot_json(snap, maximum))
         {
             let _ = shots.mark_failed_capture(label, error);
             api::host_log!(

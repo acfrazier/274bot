@@ -16,7 +16,6 @@ use std::fmt;
 use std::mem;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, TryRecvError};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
@@ -337,7 +336,7 @@ pub enum CaptureError {
     MissingActorRequest,
     #[error("capture belongs to a stale head")]
     StaleHead,
-    #[error("capture requires a valid scene")]
+    #[error("capture requires a valid scene-2 frame")]
     InvalidScene,
     #[error("retained consumer refused capture: {0:?}")]
     Readback(ReadbackError),
@@ -652,12 +651,6 @@ impl ShotState {
     /// Promote untagged jobs. Actor-tagged jobs require an accepted stamped
     /// frame through [`Self::accept_actor_frame`].
     pub fn promote_requests(&mut self) -> usize {
-        self.promote_ready(None, None)
-    }
-
-    /// Promote untagged jobs. Actor-tagged requests only move after an
-    /// accepted frame fence.
-    pub fn promote_ready(&mut self, _focused: Option<&str>, _presented: Option<&str>) -> usize {
         if self.actor_capture.is_some() {
             return 0;
         }
@@ -1231,7 +1224,8 @@ impl ShotState {
             .saturating_add(capture.label.capacity())
             .saturating_add(pending_label.capacity());
         if self.metadata_bytes().saturating_add(writer_charge)
-            > self.capture_policy.metadata_limit.get() {
+            > self.capture_policy.metadata_limit.get()
+        {
             drop(pending_label);
             let mut label = discard_capture_for_failure(capture);
             let _ = self.record_capture_failure_owned(&mut label, CaptureError::TooLarge);
@@ -1429,6 +1423,7 @@ impl ShotState {
         Ok(Some(permit))
     }
 
+    fn attach_capture_stamp(&mut self, stamp: CaptureStamp) -> Result<(), CaptureError> {
         let policy = self.capture_policy;
         let active = self
             .active_capture
@@ -1608,7 +1603,6 @@ impl ShotState {
             .saturating_add(self.write_pending_bytes)
             .saturating_add(self.output_directory_bytes)
     }
-
 }
 
 impl ShotRequest {
@@ -2539,34 +2533,6 @@ impl AppWindow {
         }
     }
 
-    fn poll_pending_capture(&mut self, shots: &Mutex<ShotState>) -> bool {
-        let result = match self.pending_capture.as_mut() {
-            Some(capture) => capture.pending.poll(Instant::now()),
-            None => return false,
-        };
-        match result {
-            Ok(None) => false,
-            Ok(Some(completed)) => {
-                let Some(_capture) = self.pending_capture.take() else {
-                    return false;
-                };
-                let (rgba, geometry, permit) = completed.into_parts();
-                let mut shots = shots.lock().unwrap();
-                let completion =
-                    shots.complete_active(geometry.width(), geometry.height(), rgba, permit);
-                if let Err(error) = completion {
-                    shots.fail_active(error);
-                }
-                true
-            }
-            Err(error) => {
-                self.pending_capture.take();
-                shots.lock().unwrap().fail_active(map_readback_error(error));
-                true
-            }
-        }
-    }
-
     fn render<F>(
         &mut self,
         gui: &mut F,
@@ -2694,6 +2660,47 @@ impl AppWindow {
 /// the bytes land after submit + poll.
 struct PendingCapture {
     pending: PendingWindowReadback,
+    format: wgpu::TextureFormat,
+}
+
+fn poll_pending_capture(pending: &mut Option<PendingCapture>, shots: &Mutex<ShotState>) -> bool {
+    let result = match pending.as_mut() {
+        Some(capture) => capture.pending.poll(Instant::now()),
+        None => return false,
+    };
+    match result {
+        Ok(None) => false,
+        Ok(Some(completed)) => {
+            let Some(capture) = pending.take() else {
+                return false;
+            };
+            let (mut rgba, geometry, permit) = completed.into_parts();
+            normalize_rgba(&mut rgba, capture.format);
+            let mut shots = shots.lock().unwrap();
+            let completion =
+                shots.complete_active(geometry.width(), geometry.height(), rgba, permit);
+            if let Err(error) = completion {
+                shots.fail_active(error);
+            }
+            true
+        }
+        Err(error) => {
+            pending.take();
+            shots.lock().unwrap().fail_active(map_readback_error(error));
+            true
+        }
+    }
+}
+
+fn normalize_rgba(rgba: &mut [u8], format: wgpu::TextureFormat) {
+    if matches!(
+        format,
+        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+    ) {
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
+    }
 }
 
 /// One frame's acquired surface state, normalized from
@@ -2747,10 +2754,10 @@ enum FrameSubmission {
 }
 
 /// Production draw/capture path for one acquired frame: rasterizes the
-/// current UI draw data (this frame's composition, never a copy of a
-/// previous one) into `target`, stages the promoted shots from that same
-/// texture, and blits onto the presentable image when the frame has one —
-/// all in a single submission.
+/// current UI draw data into `target` and blits onto the presentable image
+/// when the frame has one. Draw and blit share one submission; a promoted
+/// capture orders its bounded staging copy from the same target afterward
+/// on the same queue.
 ///
 /// Target selection: the persistent offscreen when the backend keeps one
 /// (the blit then carries the frame to the surface); otherwise the acquired
@@ -2761,8 +2768,8 @@ enum FrameSubmission {
 /// The pending readback is polled after presentation so a slow map never
 /// holds the drawable. An occluded frame passes no present image, never
 /// blits, and never presents; with nothing promoted it returns
-/// [`FrameSubmission::Skipped`] before any allocation, draw, or readback.
-
+/// [`FrameSubmission::Skipped`] before any allocation, draw, or readback,
+/// while still flushing queued CPU uploads.
 #[allow(clippy::too_many_arguments)] // frame submit packs render and capture owners
 fn submit_acquired_frame(
     device: &wgpu::Device,
@@ -2782,6 +2789,7 @@ fn submit_acquired_frame(
         AcquiredFrame::Occluded => None,
     };
     if present_dest.is_none() && !shots.lock().unwrap().capture_pending() {
+        queue.submit([]);
         return Ok(FrameSubmission::Skipped);
     }
     let one_off;
@@ -2838,7 +2846,10 @@ fn submit_acquired_frame(
                                     drop(readback);
                                     shots.lock().unwrap().fail_active(error);
                                 } else {
-                                    *pending = Some(PendingCapture { pending: readback });
+                                    *pending = Some(PendingCapture {
+                                        pending: readback,
+                                        format: target.format(),
+                                    });
                                 }
                             }
                             Err((error, permit)) => {
@@ -2915,7 +2926,6 @@ fn blit_texture(encoder: &mut wgpu::CommandEncoder, src: &wgpu::Texture, dest: &
     );
 }
 
-
 /// The offscreen capture target for backends whose surface textures
 /// cannot be copied, and for a one-off occluded capture when the surface
 /// itself is COPY_SRC. Same format as the surface so a present blit
@@ -2936,7 +2946,6 @@ fn make_offscreen(device: &wgpu::Device, desc: &wgpu::SurfaceConfiguration) -> w
         view_formats: &[],
     })
 }
-
 
 /// Subset of 3270 Nerd Font Regular: panel text, rail controls and Nerd
 /// Fonts' Font Awesome icons. Recreate the asset with this exact command:
@@ -3301,17 +3310,15 @@ where
             return;
         }
         let mut readback_pending = false;
-        let mut capture_queued = false;
-        let mut ui_due = None;
         if let Some(window) = self.window.as_mut() {
-            if window.poll_pending_capture(self.shots.as_ref()) {
+            if poll_pending_capture(&mut window.pending_capture, self.shots.as_ref()) {
                 window.window.request_redraw();
             }
             readback_pending = window.pending_capture.is_some();
         }
         let shots = self.shots.lock().unwrap();
-        capture_queued = shots.capture_pending();
-        ui_due = shots.ui_work_deadline;
+        let capture_queued = shots.capture_pending();
+        let ui_due = shots.ui_work_deadline;
         drop(shots);
         if ui_due.is_some_and(|due| due <= pump_now) {
             if let Some(window) = &self.window {

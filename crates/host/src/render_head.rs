@@ -41,13 +41,15 @@ use crate::slot_io::FramePaintStatus;
 use crate::FrameBuf;
 
 mod fair;
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+pub use fair::calibration_configured;
 #[cfg(feature = "render-test-hooks")]
 pub use fair::test_hooks;
 pub use fair::with_process_render_budget;
 #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 pub use fair::{
-    calibration_configured, configure_calibration, configure_calibration_limits, CalibrationConfig,
-    DueOpportunity, GrantLatency, HeadFairStats,
+    configure_calibration, configure_calibration_limits, CalibrationConfig, DueOpportunity,
+    GrantLatency, HeadFairStats,
 };
 
 pub(crate) fn slot_budget_scope(
@@ -130,11 +132,6 @@ pub fn workspace_stats() -> WorkspaceStats {
 /// Acknowledge an incident without clearing its totals or live ownership.
 pub fn acknowledge_fault(sequence: u64) -> Result<(), RenderError> {
     PROCESS.service.acknowledge_fault(sequence)
-}
-
-/// Fair rendering is active in every host build. Does not initialize the service.
-pub const fn fair_enabled() -> bool {
-    true
 }
 
 /// A snapshot of the process's GPU scene-workspace counters.
@@ -674,6 +671,8 @@ fn scene_workspace(submit: &mut dyn FnMut()) {
                     submit();
                     client::render::backend::gpu::current_scene_submit_result()
                 });
+                #[cfg(not(test))]
+                unreachable!("a production GPU frame always holds fair admission");
             }
         }
         None => submit(),
@@ -995,7 +994,6 @@ mod tests {
     #[test]
     fn production_defaults_expire_grants_and_report_consumed_overruns() {
         let process = build_process_render();
-        assert!(fair_enabled());
         let head = gpu_frame(&process.service, &process.pump, 29);
         let now = Instant::now();
         let RequestOutcome::Granted(reservation) = process

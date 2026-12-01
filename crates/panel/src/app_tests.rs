@@ -3479,10 +3479,10 @@ fn clean_stop_missing_scene_cannot_reuse_prior_written_capture() {
         .expect_err("missing scene-2 must fail closed");
     assert!(error.contains("scene-2"), "{error}");
     assert!(live.clean_stop_capture_requested);
-    assert!(matches!(
+    assert_eq!(
         shots.lock().unwrap().status("bone-stop"),
-        ShotStatus::Failed(ref failed) if failed.contains("scene-2")
-    ));
+        ShotStatus::FailedCapture(crate::window::CaptureError::InvalidScene)
+    );
     assert!(shots.lock().unwrap().requests.is_empty());
 }
 
@@ -4015,10 +4015,10 @@ fn native_failure_missing_scene_cannot_reuse_prior_written_capture() {
     let shots = Mutex::new(crate::window::ShotState::default());
     shots.lock().unwrap().mark_written("thiever");
     super::enqueue_current_terminal_shot(&session, &shots, "thiever");
-    assert!(matches!(
+    assert_eq!(
         shots.lock().unwrap().status("thiever"),
-        ShotStatus::Failed(error) if error.contains("scene-2")
-    ));
+        ShotStatus::FailedCapture(crate::window::CaptureError::InvalidScene)
+    );
     assert!(shots.lock().unwrap().requests.is_empty());
 }
 
@@ -4094,18 +4094,25 @@ fn pair_terminal_decision_requests_scene2_snapshots_for_both_actors() {
     let mut payloads = HashSet::new();
     for request in &guard.requests {
         let label = &request.label;
-        let json = &request.snapshot_json;
-        let value: serde_json::Value = serde_json::from_str(json).expect("snapshot json");
+        let actor = request.actor.as_deref().expect("queued actor identity");
+        assert!(
+            request.snapshot_json.is_empty(),
+            "enqueue must defer the scene sidecar until frame acceptance"
+        );
+        let json = s
+            .core
+            .with_slot_snapshot(actor, |snapshot| {
+                super::bounded_actor_snapshot_json(actor, snapshot, 64 * 1024 * 1024)
+            })
+            .expect("the actor retains its current snapshot")
+            .expect("the accepted sidecar fits the default metadata bound");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("snapshot json");
         assert_eq!(value.get("ingame"), Some(&serde_json::Value::Bool(true)));
         assert_eq!(value.get("scene_state"), Some(&serde_json::json!(2)));
-        let actor = value
-            .get("actor")
-            .and_then(|v| v.as_str())
-            .expect("actor label metadata is the profile identity");
         assert_eq!(
-            request.actor.as_deref(),
+            value.get("actor").and_then(|value| value.as_str()),
             Some(actor),
-            "queued capture must be bound to the selected actor, not a label clone"
+            "accepted sidecar metadata must retain the queued actor identity"
         );
         assert!(
             label.contains(actor),
@@ -4136,7 +4143,7 @@ fn pair_terminal_decision_requests_scene2_snapshots_for_both_actors() {
             other => panic!("unexpected actor {other}"),
         }
         actors.insert(actor.to_string());
-        payloads.insert(json.clone());
+        payloads.insert(json);
     }
     assert_eq!(
         actors.len(),
@@ -4199,23 +4206,8 @@ fn accepted_actor_snapshot_json_refuses_before_copy_and_preserves_fields() {
     );
 }
 
-fn sidecar_actor_and_scene(json: &str) -> (String, i64) {
-    let value: serde_json::Value = serde_json::from_str(json).expect("sidecar json");
-    (
-        value
-            .get("actor")
-            .and_then(|v| v.as_str())
-            .expect("actor")
-            .to_string(),
-        value
-            .get("scene_state")
-            .and_then(|v| v.as_i64())
-            .expect("scene_state"),
-    )
-}
-
 #[test]
-fn pump_shots_does_not_promote_two_pair_actors_from_an_unready_buffer() {
+fn pump_shots_requires_a_stamped_frame_for_each_pair_actor() {
     let mut state = PanelState::default();
     state.session.core.insert_slot_io("alice", dummy_slot());
     state.session.core.insert_slot_io("bob", dummy_slot());
@@ -4225,70 +4217,38 @@ fn pump_shots_does_not_promote_two_pair_actors_from_an_unready_buffer() {
     {
         let mut shots = state.shot_state.lock().unwrap();
         shots
-            .enqueue_for_actor(
-                "air-alice".into(),
-                "{\"actor\":\"alice\"}".into(),
-                "alice".into(),
-            )
+            .enqueue_bounded_actor_request("air-alice", "alice")
             .expect("first actor request is accepted");
         shots
-            .enqueue_for_actor("air-bob".into(), "{\"actor\":\"bob\"}".into(), "bob".into())
+            .enqueue_bounded_actor_request("air-bob", "bob")
             .expect("second actor request is accepted");
     }
 
-    assert_eq!(super::pump_shots(&mut state), 0);
-    {
+    let serializations = actor_snapshot_serialization_count();
+    for upload in [None, Some(("alice".into(), 1)), Some(("bob".into(), 2))] {
+        state.last_upload = upload;
+        assert_eq!(super::pump_shots(&mut state), 0);
         let shots = state.shot_state.lock().unwrap();
         assert!(
             shots.wanted.is_empty(),
-            "unready selected buffer must not capture"
+            "a matching legacy upload counter cannot replace a genuine accepted frame"
         );
         assert_eq!(shots.requests.len(), 2);
+        assert_eq!(shots.requests[0].actor.as_deref(), Some("alice"));
+        assert_eq!(shots.requests[1].actor.as_deref(), Some("bob"));
         assert_eq!(shots.status("air-alice"), ShotStatus::Requested);
         assert_eq!(shots.status("air-bob"), ShotStatus::Requested);
-    }
-
-    state.last_upload = Some(("alice".into(), 1));
-    assert_eq!(super::pump_shots(&mut state), 0);
-    {
-        let shots = state.shot_state.lock().unwrap();
-        assert_eq!(shots.wanted.len(), 1);
-        assert_eq!(shots.wanted[0].0, "air-alice");
         assert_eq!(
-            sidecar_actor_and_scene(&shots.wanted[0].1),
-            ("alice".into(), 2),
-            "promoted sidecar must be the current scene2 snapshot, not the enqueue-time clone"
+            actor_snapshot_serialization_count(),
+            serializations,
+            "sidecars cannot be serialized before frame acceptance"
         );
-        assert_eq!(shots.requests.len(), 1);
-        assert_eq!(shots.requests[0].actor.as_deref(), Some("bob"));
     }
-
-    state.shot_state.lock().unwrap().wanted.clear();
-    state.shot_state.lock().unwrap().mark_written("air-alice");
-    state.last_upload = Some(("alice".into(), 1));
-    super::pump_shots(&mut state);
     assert_eq!(
         state.session.focused_name().as_deref(),
-        Some("bob"),
-        "next queued actor is selected only after the previous capture writes"
+        Some("alice"),
+        "the second actor cannot overtake the first queued capture"
     );
-    assert!(
-        state.shot_state.lock().unwrap().wanted.is_empty(),
-        "bob is focused but not yet presented"
-    );
-
-    state.last_upload = Some(("bob".into(), 2));
-    super::pump_shots(&mut state);
-    {
-        let shots = state.shot_state.lock().unwrap();
-        assert_eq!(shots.wanted.len(), 1);
-        assert_eq!(shots.wanted[0].0, "air-bob");
-        assert_eq!(
-            sidecar_actor_and_scene(&shots.wanted[0].1),
-            ("bob".into(), 2)
-        );
-        assert!(shots.requests.is_empty());
-    }
 }
 
 #[test]
@@ -4653,6 +4613,14 @@ fn missing_external_terminal_shot_fails_after_drain() {
 
 #[test]
 fn pump_shots_marks_completion_only_after_the_png_and_snapshot_pair_write() {
+    let _guard = crate::test_support::imgui_context_guard();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let permit = client::render::backend::ReadbackBudget::process()
+        .try_acquire(
+            client::render::backend::CaptureGeometry::new(1, 1),
+            deadline,
+        )
+        .expect("the writer fixture owns the actual bounded readback permit");
     let dir = TestDir::new("shot-pump");
 
     let mut state = PanelState {
@@ -4669,7 +4637,7 @@ fn pump_shots_marks_completion_only_after_the_png_and_snapshot_pair_write() {
             snapshot_json: "{\"scene\":2}".into(),
             paint_sequence: 0,
             actor_stamp: None,
-            readback_permit: None,
+            readback_permit: Some(permit),
             width: 1,
             height: 1,
             rgba: vec![0, 0, 0, 255],
@@ -4677,7 +4645,19 @@ fn pump_shots_marks_completion_only_after_the_png_and_snapshot_pair_write() {
             pixel_roi: None,
         });
 
-    assert_eq!(super::pump_shots(&mut state), 1);
+    assert_eq!(super::pump_shots(&mut state), 0);
+    assert_eq!(
+        state.shot_state.lock().unwrap().status("gnome_chop"),
+        ShotStatus::WritePending,
+        "queued output must not be reported as written"
+    );
+    let mut written = 0;
+    while state.shot_write.is_some() {
+        assert!(Instant::now() < deadline, "bounded output must complete");
+        written += super::pump_shots(&mut state);
+        std::thread::yield_now();
+    }
+    assert_eq!(written, 1);
     assert_eq!(
         state.shot_state.lock().unwrap().status("gnome_chop"),
         ShotStatus::Written

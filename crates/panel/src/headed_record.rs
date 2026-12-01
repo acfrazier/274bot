@@ -1125,7 +1125,6 @@ enum RecordFailure {
     WriterPanicked,
 }
 
-
 struct RecorderPermit {
     occupied: &'static AtomicBool,
 }
@@ -1408,7 +1407,6 @@ fn ffmpeg_candidate() -> String {
     "ffmpeg".to_string()
 }
 
-
 /// Opt-in headed recorder with bounded asynchronous capture and finalization.
 /// Drop requests termination without joining.
 pub struct HeadedRecord {
@@ -1689,7 +1687,6 @@ impl HeadedRecord {
         Ok(())
     }
 
-
     /// Request finalization without waiting on a writer, process, or disk.
     pub fn request_finish(&mut self, now: Instant) {
         if self.done {
@@ -1735,7 +1732,6 @@ impl HeadedRecord {
             reported: None,
         });
     }
-
 
     /// Request supervisor shutdown; completion remains asynchronous.
     pub fn finish(&mut self) {
@@ -1815,7 +1811,6 @@ fn which_ffmpeg(binary: &str) -> Option<PathBuf> {
             .find(|candidate| candidate.is_file())
     })
 }
-
 
 fn checked_child_path(directory: &Path, file: &str) -> Result<PathBuf, RecordError> {
     frontend_core::live::record_output_path(directory, file)
@@ -3735,16 +3730,14 @@ mod tests {
                 .env_remove("T44_CAPTURE_READBACK_TIMEOUT_MS")
                 .env_remove("T44_RECORD_FINISH_TIMEOUT_MS");
         } else {
-            command
-                .env("T44_CAPTURE_READBACK_TIMEOUT_MS", "5000")
-                .env(
-                    "T44_RECORD_FINISH_TIMEOUT_MS",
-                    if matches!(mode, "encoder-block" | "sidecar-block" | "queue") {
-                        "100"
-                    } else {
-                        "5000"
-                    },
-                );
+            command.env("T44_CAPTURE_READBACK_TIMEOUT_MS", "5000").env(
+                "T44_RECORD_FINISH_TIMEOUT_MS",
+                if matches!(mode, "encoder-block" | "sidecar-block" | "queue") {
+                    "100"
+                } else {
+                    "5000"
+                },
+            );
         }
         let mut child = command
             .stdout(Stdio::piped())
@@ -4394,14 +4387,8 @@ mod tests {
                 assert!(!output_dir.exists());
                 let mut record = HeadedRecord::from_env();
                 assert!(record.enabled(), "the recording environment switch is set");
-                assert_eq!(
-                    record.config.readback_timeout,
-                    Duration::from_secs(10)
-                );
-                assert_eq!(
-                    record.config.finish_timeout,
-                    Duration::from_secs(30)
-                );
+                assert_eq!(record.config.readback_timeout, Duration::from_secs(10));
+                assert_eq!(record.config.finish_timeout, Duration::from_secs(30));
                 let now = Instant::now();
                 assert_eq!(
                     record.readback_deadline(now),

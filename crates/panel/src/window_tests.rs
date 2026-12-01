@@ -216,9 +216,13 @@ fn recording_arm_uses_the_default_capture_deadline() {
     );
     shots.set_ui_work_deadline(Some(now));
     assert_eq!(shots.ui_work_deadline, Some(now));
-    shots.arm_record().expect("default recording arm is available");
+    shots
+        .arm_record()
+        .expect("default recording arm is available");
     assert!(shots.capture_pending());
-    assert!(shots.record_deadline.is_some_and(|deadline| deadline > Instant::now()));
+    assert!(shots
+        .record_deadline
+        .is_some_and(|deadline| deadline > Instant::now()));
     assert!(shots.wanted.is_empty());
 }
 
@@ -335,20 +339,19 @@ fn docking_config_defaults_passthru_no_chrome() {
 /// The shot readback normalizes `Bgra8*` captures to RGBA (the PNG
 /// color order); `Rgba8*` bytes pass through untouched.
 #[test]
-fn to_rgba_swaps_bgra_rows_and_leaves_rgba() {
+fn normalize_rgba_swaps_bgra_rows_and_leaves_rgba() {
     let bgra = [0u8, 1, 2, 3, 10, 11, 12, 13];
-    assert_eq!(
-        to_rgba(&bgra, wgpu::TextureFormat::Bgra8Unorm),
-        vec![2, 1, 0, 3, 12, 11, 10, 13]
-    );
-    assert_eq!(
-        to_rgba(&bgra, wgpu::TextureFormat::Bgra8UnormSrgb),
-        vec![2, 1, 0, 3, 12, 11, 10, 13]
-    );
-    assert_eq!(
-        to_rgba(&bgra, wgpu::TextureFormat::Rgba8UnormSrgb),
-        bgra.to_vec()
-    );
+    for format in [
+        wgpu::TextureFormat::Bgra8Unorm,
+        wgpu::TextureFormat::Bgra8UnormSrgb,
+    ] {
+        let mut rgba = bgra;
+        normalize_rgba(&mut rgba, format);
+        assert_eq!(rgba, [2, 1, 0, 3, 12, 11, 10, 13]);
+    }
+    let mut rgba = bgra;
+    normalize_rgba(&mut rgba, wgpu::TextureFormat::Rgba8UnormSrgb);
+    assert_eq!(rgba, bgra);
 }
 
 #[test]
@@ -404,11 +407,20 @@ fn physical_ime_callback_ignores_null_imgui_arguments() {
 
 /// Staging rows must be padded to the wgpu copy alignment.
 #[test]
-fn align_up_pads_to_copy_bytes_per_row() {
-    assert_eq!(align_up(4, 256), 256);
-    assert_eq!(align_up(256, 256), 256);
-    assert_eq!(align_up(257, 256), 512);
-    assert_eq!(align_up(0, 256), 0);
+fn readback_permit_pads_rows_to_copy_alignment() {
+    let _guard = crate::test_support::imgui_context_guard();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    for (width, padded_bytes) in [(1, 256), (64, 256), (65, 512)] {
+        let permit = ReadbackBudget::process()
+            .try_acquire(CaptureGeometry::new(width, 1), deadline)
+            .unwrap();
+        assert_eq!(permit.raw_bytes(), width as usize * 4);
+        assert_eq!(permit.stage_bytes(), padded_bytes);
+    }
+    assert!(matches!(
+        ReadbackBudget::process().try_acquire(CaptureGeometry::new(0, 1), deadline),
+        Err(ReadbackError::Limit)
+    ));
 }
 
 #[test]
@@ -451,7 +463,7 @@ fn shot_state_reports_each_owned_capture_stage() {
 }
 
 #[test]
-fn promote_ready_keeps_unready_and_second_actor_queued() {
+fn untagged_promotion_cannot_bypass_actor_frame_acceptance() {
     let mut shots = ShotState::default();
     shots
         .enqueue_for_actor(
@@ -464,35 +476,23 @@ fn promote_ready_keeps_unready_and_second_actor_queued() {
         .enqueue_for_actor("air-bob".into(), "{\"actor\":\"bob\"}".into(), "bob".into())
         .expect("actor shot is accepted");
 
-    assert_eq!(shots.promote_ready(Some("alice"), None), 0);
-    assert_eq!(
-        shots.requests.len(),
-        2,
-        "unready selected buffer is not captured"
-    );
+    assert_eq!(shots.promote_requests(), 0);
     assert!(shots.wanted.is_empty());
-
-    assert_eq!(shots.promote_ready(Some("alice"), Some("bob")), 0);
-    assert_eq!(
-        shots.requests.len(),
-        2,
-        "a presented buffer that is not the focused actor is not associated"
-    );
-
-    assert_eq!(shots.promote_ready(Some("alice"), Some("alice")), 1);
-    assert_eq!(shots.wanted.len(), 1);
-    assert_eq!(shots.wanted[0].0, "air-alice");
-    assert_eq!(shots.wanted[0].1, "{\"actor\":\"alice\"}");
-    assert_eq!(shots.requests.len(), 1);
-    assert_eq!(shots.requests[0].actor.as_deref(), Some("bob"));
-    assert_eq!(shots.status("air-alice"), ShotStatus::ReadbackPending);
+    assert_eq!(shots.requests.len(), 2);
+    assert_eq!(shots.requests[0].actor.as_deref(), Some("alice"));
+    assert_eq!(shots.requests[1].actor.as_deref(), Some("bob"));
+    assert_eq!(shots.status("air-alice"), ShotStatus::Requested);
     assert_eq!(shots.status("air-bob"), ShotStatus::Requested);
 
-    shots.wanted.clear();
-    shots.mark_written("air-alice");
-    assert_eq!(shots.promote_ready(Some("bob"), Some("bob")), 1);
-    assert_eq!(shots.wanted[0].0, "air-bob");
-    assert!(shots.requests.is_empty());
+    shots.enqueue("manual".into(), "{}".into()).unwrap();
+    assert_eq!(
+        shots.promote_requests(),
+        0,
+        "untagged work must not capture either actor without its accepted frame"
+    );
+    assert!(shots.wanted.is_empty());
+    assert_eq!(shots.requests.len(), 3);
+    assert_eq!(shots.requests[2].label, "manual");
 }
 
 #[test]
@@ -504,7 +504,7 @@ fn fail_labels_drops_queued_actors_and_keeps_the_error() {
     shots
         .enqueue_for_actor("air-bob".into(), "{}".into(), "bob".into())
         .expect("actor shot is accepted");
-    shots.promote_ready(Some("alice"), Some("alice"));
+    shots.promote_requests();
     shots.fail_labels(
         &["air-alice", "air-bob"],
         "terminal shot was not written within 10s",
@@ -523,11 +523,19 @@ fn fail_labels_drops_queued_actors_and_keeps_the_error() {
 
 #[test]
 fn missing_mapped_readback_is_retained_as_a_capture_failure() {
+    let _guard = crate::test_support::imgui_context_guard();
     let mut shots = ShotState::default();
-    record_readback_outcomes(&mut shots, &["gnome_chop".into()], Vec::new());
+    shots.enqueue("gnome_chop".into(), "{}".into()).unwrap();
+    shots.promote_requests();
+    let permit = shots
+        .reserve_next_readback(CaptureGeometry::new(2, 2), Instant::now(), 1)
+        .unwrap()
+        .unwrap();
+    shots.fail_active(CaptureError::Device);
+    drop(permit);
     assert_eq!(
         shots.status("gnome_chop"),
-        ShotStatus::Failed("readback did not complete".into())
+        ShotStatus::FailedCapture(CaptureError::Device)
     );
 }
 
@@ -1467,21 +1475,39 @@ fn read_texture_rgba(
     texture: &wgpu::Texture,
     format: wgpu::TextureFormat,
 ) -> Vec<u8> {
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("274 panel occluded capture probe"),
-    });
-    let copies = readback(
-        device,
-        texture,
-        &mut encoder,
-        &[("probe".into(), String::new())],
-    );
-    queue.submit(Some(encoder.finish()));
-    map_readbacks(device, format, copies)
-        .into_iter()
-        .next()
-        .expect("probe readback")
-        .rgba
+    let permit = ReadbackBudget::process()
+        .try_acquire(
+            CaptureGeometry::new(texture.width(), texture.height()),
+            Instant::now() + Duration::from_secs(10),
+        )
+        .expect("admit the probe readback");
+    let mut pending = begin_window_readback(device, queue, texture, permit)
+        .map_err(|(error, _)| error)
+        .expect("submit the probe readback");
+    loop {
+        if let Some(completed) = pending
+            .poll(Instant::now())
+            .expect("map the probe readback")
+        {
+            let (mut rgba, _, permit) = completed.into_parts();
+            normalize_rgba(&mut rgba, format);
+            drop(permit);
+            return rgba;
+        }
+        std::thread::yield_now();
+    }
+}
+
+fn finish_pending_capture(pending: &mut Option<PendingCapture>, shots: &Mutex<ShotState>) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while pending.is_some() {
+        assert!(
+            Instant::now() < deadline,
+            "the bounded capture must complete"
+        );
+        poll_pending_capture(pending, shots);
+        std::thread::yield_now();
+    }
 }
 
 /// A real imgui renderer on the headless adapter. Only a missing
@@ -1862,6 +1888,7 @@ fn occluded_acquisition_captures_composed_frame_without_present() {
         draw_data.total_vtx_count() > 0,
         "the regression needs a nonempty imgui draw primitive"
     );
+    let mut pending = None;
     let submission = submit_acquired_frame(
         &device,
         &queue,
@@ -1872,17 +1899,19 @@ fn occluded_acquisition_captures_composed_frame_without_present() {
         None,
         AcquiredFrame::Occluded,
         &shots,
+        &mut pending,
+        Some(1),
     )
     .expect("occluded acquisition submit");
-    let FrameSubmission::Submitted(readbacks) = submission else {
+    let FrameSubmission::Submitted = submission else {
         panic!("a promoted occluded capture must submit, not skip");
     };
-    assert_eq!(readbacks.len(), 1, "one staging readback per promoted shot");
+    assert!(pending.is_some(), "one staging readback per promoted shot");
     assert!(
         shots.lock().unwrap().done.is_empty(),
         "the capture completes after submission, not inside it"
     );
-    complete_readbacks(&device, format, readbacks, &shots);
+    finish_pending_capture(&mut pending, &shots);
 
     {
         let shots = shots.lock().unwrap();
@@ -1907,6 +1936,7 @@ fn occluded_acquisition_captures_composed_frame_without_present() {
             "outside the primitive the clear color still shows"
         );
     }
+    drop(shots);
 
     // Persistent offscreen: the same occluded call reuses that target
     // (no second framebuffer) and its stale prefill is gone. Occluded
@@ -1932,12 +1962,14 @@ fn occluded_acquisition_captures_composed_frame_without_present() {
         Some(&persistent),
         AcquiredFrame::Occluded,
         &shots,
+        &mut pending,
+        Some(2),
     )
     .expect("occluded acquisition submit onto the persistent offscreen");
-    let FrameSubmission::Submitted(readbacks) = submission else {
+    let FrameSubmission::Submitted = submission else {
         panic!("a promoted occluded capture must submit, not skip");
     };
-    complete_readbacks(&device, format, readbacks, &shots);
+    finish_pending_capture(&mut pending, &shots);
 
     {
         let shots = shots.lock().unwrap();
@@ -1951,6 +1983,7 @@ fn occluded_acquisition_captures_composed_frame_without_present() {
             GREEN
         );
     }
+    drop(shots);
     let reused = read_texture_rgba(&device, &queue, &persistent, format);
     assert!(
         !reused.as_chunks::<4>().0.iter().any(|px| px == &MAGENTA),
@@ -1998,6 +2031,7 @@ fn occluded_acquisition_without_promoted_wanted_records_no_gpu_work() {
 
     let draw_data = draw_known_rect(&mut context);
     let allocation_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut pending = None;
     let submission = submit_acquired_frame(
         &device,
         &queue,
@@ -2008,6 +2042,8 @@ fn occluded_acquisition_without_promoted_wanted_records_no_gpu_work() {
         None,
         AcquiredFrame::Occluded,
         &shots,
+        &mut pending,
+        Some(1),
     )
     .expect("an occluded frame with nothing promoted is not an error");
     let allocation_error = block_on(allocation_scope.pop());
@@ -2031,6 +2067,8 @@ fn occluded_acquisition_without_promoted_wanted_records_no_gpu_work() {
         Some(&target),
         AcquiredFrame::Occluded,
         &shots,
+        &mut pending,
+        Some(2),
     )
     .expect("an occluded frame with nothing promoted is not an error");
     assert!(matches!(submission, FrameSubmission::Skipped));
@@ -2095,6 +2133,7 @@ fn assert_cpu_frames_release_upload_staging_and_restore_current_pixels(
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     let baseline_buffers = device.get_internal_counters().hal.buffers.read();
 
+    let mut pending = None;
     for frame in 0..64 {
         let color = if frame == 63 {
             0x0000_ff00
@@ -2124,6 +2163,8 @@ fn assert_cpu_frames_release_upload_staging_and_restore_current_pixels(
                 None,
                 acquired,
                 &shots,
+                &mut pending,
+                Some(1),
             )
             .unwrap();
             assert!(matches!(submission, FrameSubmission::Skipped));
@@ -2160,6 +2201,8 @@ fn assert_cpu_frames_release_upload_staging_and_restore_current_pixels(
         None,
         AcquiredFrame::Presentable(&image),
         &shots,
+        &mut pending,
+        Some(1),
     )
     .unwrap();
     let restored = read_texture_rgba(&device, &queue, &image, format);
@@ -2205,6 +2248,7 @@ fn visible_acquisition_captures_composed_frame_and_writes_the_image() {
 
     let shots = promoted_flax_shots();
     let draw_data = draw_known_rect(&mut context);
+    let mut pending = None;
     let submission = submit_acquired_frame(
         &device,
         &queue,
@@ -2215,16 +2259,18 @@ fn visible_acquisition_captures_composed_frame_and_writes_the_image() {
         Some(&offscreen),
         AcquiredFrame::Presentable(&image),
         &shots,
+        &mut pending,
+        Some(1),
     )
     .expect("visible acquisition submit");
-    let FrameSubmission::Submitted(readbacks) = submission else {
+    let FrameSubmission::Submitted = submission else {
         panic!("a visible frame always submits");
     };
     assert!(
         shots.lock().unwrap().done.is_empty(),
         "the caller completes the readbacks after presenting"
     );
-    complete_readbacks(&device, format, readbacks, &shots);
+    finish_pending_capture(&mut pending, &shots);
 
     {
         let shots = shots.lock().unwrap();
@@ -2239,6 +2285,7 @@ fn visible_acquisition_captures_composed_frame_and_writes_the_image() {
             GREEN
         );
     }
+    drop(shots);
 
     let presented = read_texture_rgba(&device, &queue, &image, format);
     assert_eq!(
@@ -2270,13 +2317,16 @@ fn visible_acquisition_captures_composed_frame_and_writes_the_image() {
         None,
         AcquiredFrame::Presentable(&direct),
         &shots,
+        &mut pending,
+        Some(2),
     )
     .expect("visible acquisition submit onto the image");
-    let FrameSubmission::Submitted(readbacks) = submission else {
+    let FrameSubmission::Submitted = submission else {
         panic!("a visible frame always submits");
     };
-    complete_readbacks(&device, format, readbacks, &shots);
+    finish_pending_capture(&mut pending, &shots);
 
+    drop(shots);
     let drawn = read_texture_rgba(&device, &queue, &direct, format);
     assert_eq!(pixel(&drawn, OCCLUDED_TEST_PX, x0 + 4, y0 + 4), RED);
     assert_eq!(pixel(&drawn, OCCLUDED_TEST_PX, x1 + 8, y1 + 8), GREEN);
@@ -2830,34 +2880,49 @@ fn record_arm_flags_a_capture_without_touching_shot_wanted() {
 }
 
 #[test]
-fn record_readback_outcomes_route_to_record_done_not_the_png_ledger() {
+fn completed_readbacks_route_to_record_done_not_the_png_ledger() {
     use crate::headed_record::RECORD_LABEL;
 
-    fn capture(label: &str) -> ShotCapture {
-        ShotCapture {
-            label: label.into(),
-            snapshot_json: String::new(),
-            paint_sequence: 0,
-            width: 2,
-            height: 2,
-            rgba: vec![0; 16],
-            actor_stamp: None,
-            readback_permit: None,
+    let _guard = crate::test_support::imgui_context_guard();
+    let mut shots = ShotState::default();
+    shots.arm_record().unwrap();
+    let permit = shots
+        .reserve_next_readback(CaptureGeometry::new(2, 2), Instant::now(), 1)
+        .unwrap()
+        .unwrap();
+    shots
+        .attach_capture_stamp(CaptureStamp {
+            paint_sequence: 1,
             #[cfg(feature = "render-diagnostics")]
             pixel_roi: None,
-        }
-    }
-
-    let mut shots = ShotState::default();
-    record_readback_outcomes(
-        &mut shots,
-        &[RECORD_LABEL.to_string(), "quester_path".to_string()],
-        vec![capture(RECORD_LABEL), capture("quester_path")],
-    );
-    assert_eq!(shots.done.len(), 1);
-    assert_eq!(shots.done[0].label, "quester_path");
+        })
+        .unwrap();
+    shots.complete_active(2, 2, vec![0; 16], permit).unwrap();
+    assert!(shots.done.is_empty());
     assert_eq!(shots.record_done.len(), 1);
     assert_eq!(shots.record_done[0].label, RECORD_LABEL);
+    assert_eq!(shots.status(RECORD_LABEL), ShotStatus::Missing);
+    let recorded = shots.take_record();
+    assert_eq!(recorded.len(), 1);
+    assert!(shots.take_record().is_empty());
+    drop(recorded);
+
+    shots.enqueue("quester_path".into(), "{}".into()).unwrap();
+    shots.promote_requests();
+    let permit = shots
+        .reserve_next_readback(CaptureGeometry::new(2, 2), Instant::now(), 2)
+        .unwrap()
+        .unwrap();
+    shots
+        .attach_capture_stamp(CaptureStamp {
+            paint_sequence: 2,
+            #[cfg(feature = "render-diagnostics")]
+            pixel_roi: None,
+        })
+        .unwrap();
+    shots.complete_active(2, 2, vec![0; 16], permit).unwrap();
+    assert_eq!(shots.done.len(), 1);
+    assert_eq!(shots.done[0].label, "quester_path");
     assert_eq!(
         shots.status("quester_path"),
         ShotStatus::WritePending,
@@ -2868,18 +2933,21 @@ fn record_readback_outcomes_route_to_record_done_not_the_png_ledger() {
         ShotStatus::Missing,
         "recording frames never enter the PNG ledger"
     );
-    assert_eq!(shots.take_record().len(), 1);
-    assert!(shots.take_record().is_empty());
 }
 
 #[test]
 fn lost_record_frame_leaves_no_png_failure_behind() {
     use crate::headed_record::RECORD_LABEL;
 
+    let _guard = crate::test_support::imgui_context_guard();
     let mut shots = ShotState::default();
-    // The staged copy mapped nothing (device lost): the frame is simply
-    // absent from the video and the pacer stages the next one.
-    record_readback_outcomes(&mut shots, &[RECORD_LABEL.to_string()], vec![]);
+    shots.arm_record().unwrap();
+    let permit = shots
+        .reserve_next_readback(CaptureGeometry::new(2, 2), Instant::now(), 1)
+        .unwrap()
+        .unwrap();
+    shots.fail_active(CaptureError::Device);
+    drop(permit);
     assert!(shots.done.is_empty());
     assert!(shots.record_done.is_empty());
     assert_eq!(shots.status(RECORD_LABEL), ShotStatus::Missing);

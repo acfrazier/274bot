@@ -57,7 +57,6 @@ pub struct Observation {
 /// Actual production owners observed inside the fair paint scope, without diagnostics.
 #[derive(Clone, Copy, Debug)]
 pub struct RenderPath {
-    pub fair: bool,
     pub cpu_host_overlay: bool,
     pub budget_scope: bool,
     pub retained_3d_bytes: usize,
@@ -103,9 +102,8 @@ pub(crate) fn record_render_path(cpu_host_overlay: bool, retained_3d_bytes: usiz
             }
         });
         control.state.lock().unwrap().path = Some(RenderPath {
-            fair: true,
             cpu_host_overlay,
-            budget_scope: true,
+            budget_scope: RenderBudget::is_scoped(),
             retained_3d_bytes,
             budgets,
         });

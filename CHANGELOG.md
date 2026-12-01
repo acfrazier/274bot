@@ -564,8 +564,12 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   notice after its scene pass releases the renderer. A notice cannot hide a
   scene pass that still owns the renderer. Scene and capture budgets refuse
   work before oversized allocations. Actor-tagged screenshots keep the selected
-  image and its snapshot together across later paints. The bounded capture,
-  evidence-writer and recorder calibration paths remain diagnostic/test-only.
+  image and its snapshot together across later paints.
+- Capture, journal proofs and headed recording each use one bounded production
+  path without calibration.
+  Capture metadata defaults to 64 MiB; capture, journal and recorder readbacks
+  default to 10 seconds. Journal queues hold up to 256 records, and recorder
+  finalization defaults to 30 seconds. Harnesses can override tighter limits.
 - Diagnostic and test-hook builds request an initial redraw on the first frame.
   This lets deferred startup advance without user input. Diagnostic builds
   also use the redraw to advance benchmark samples. The headed GPU context

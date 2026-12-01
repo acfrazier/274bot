@@ -905,7 +905,6 @@ const SURFACE: &[(&str, Decision)] = &[
     ),
     ("panel/headed_record.rs::HeadedRecord::finish", Excluded(HARNESS)),
     ("panel/qualify.rs::write_receipt_atomic", Excluded(HARNESS)),
-    ("panel/headed_record.rs::HeadedRecord::finish_legacy", Excluded(HARNESS)),
     ("panel/session.rs::Session::live_prepare_stress", Excluded(HARNESS)),
     ("panel/session.rs::Session::with_instance", Excluded(STARTUP)),
     (

@@ -220,19 +220,29 @@ mod headed {
             input.set_full_rate(false);
             input.set_enabled(false);
             let mailbox = FrameBuf::new_for_journal_proof();
-            #[cfg(feature = "render-test-hooks")]
-            if host::render_head::fair_enabled() {
-                let required_count = |name| {
-                    std::env::var(name)
-                        .unwrap_or_else(|_| panic!("fair journal proof requires {name}"))
+            let optional_count = |name| {
+                std::env::var(name).ok().map(|value| {
+                    value
                         .parse::<std::num::NonZeroUsize>()
                         .unwrap_or_else(|_| panic!("{name} must be a positive integer"))
-                };
-                let record_ceiling = required_count("T44_JOURNAL_RECORD_CEILING");
-                let timeout_ms =
-                    u64::try_from(required_count("T44_JOURNAL_READBACK_TIMEOUT_MS").get())
-                        .expect("journal readback timeout fits u64 milliseconds");
-                let retained_cap = required_count("T44_RETAINED_PRESENT_CAP");
+                })
+            };
+            let record_ceiling = optional_count("T44_JOURNAL_RECORD_CEILING");
+            let readback_timeout = optional_count("T44_JOURNAL_READBACK_TIMEOUT_MS").map(|count| {
+                Duration::from_millis(
+                    u64::try_from(count.get())
+                        .expect("journal readback timeout fits u64 milliseconds"),
+                )
+            });
+            if record_ceiling.is_some() || readback_timeout.is_some() {
+                mailbox
+                    .configure_journal_proof_policy(
+                        record_ceiling.unwrap_or(FrameBuf::DEFAULT_JOURNAL_RECORD_CEILING),
+                        readback_timeout.unwrap_or(FrameBuf::DEFAULT_JOURNAL_READBACK_TIMEOUT),
+                    )
+                    .expect("configure the journal fixture before its first paint");
+            }
+            if let Some(retained_cap) = optional_count("T44_RETAINED_PRESENT_CAP") {
                 static RETAINED_CAP: std::sync::OnceLock<std::num::NonZeroUsize> =
                     std::sync::OnceLock::new();
                 assert_eq!(
@@ -246,12 +256,6 @@ mod headed {
                     retained_cap,
                     "one process uses one explicit retained-present cap"
                 );
-                mailbox
-                    .configure_journal_proof_policy(
-                        record_ceiling,
-                        Duration::from_millis(timeout_ms),
-                    )
-                    .expect("configure the journal fixture before its first paint");
             }
             let (input_tx, input_rx) = mpsc::channel();
             input.connect_rx(input_rx);

@@ -2012,7 +2012,8 @@ fn stop_slot_wakes_a_parked_thread_before_joining() {
 #[test]
 fn spawned_slot_render_uses_its_control_wake() {
     use host::render_head::test_hooks::{
-        configure_process, ProcessFixture, RenderTestControl, RenderTestEvent, RenderTestPoint,
+        configure_process, with_process_render_budget, ProcessFixture, RenderTestControl,
+        RenderTestEvent, RenderTestPoint,
     };
 
     const CHILD: &str = "T44_SPAWN_WAKE_CHILD";
@@ -2028,16 +2029,6 @@ fn spawned_slot_render_uses_its_control_wake() {
         assert!(status.success(), "the isolated spawn-wake test failed");
         return;
     }
-    if std::env::var("BOT_CPU").as_deref() == Ok("1")
-        || client::render::backend::gpu::GpuBackend::try_new().is_err()
-    {
-        assert_ne!(
-            std::env::var("T4_REQUIRE_GPU").as_deref(),
-            Ok("1"),
-            "the spawn-wake proof requires a GPU adapter"
-        );
-        return;
-    }
     configure_process(ProcessFixture {
         grant_ttl: Duration::from_secs(5),
         quantum: Duration::from_secs(10),
@@ -2048,6 +2039,16 @@ fn spawned_slot_render_uses_its_control_wake() {
     // first due timestamp and admission request share the controlled clock.
     host::render_head::pump(Instant::now())
         .expect("the configured fair pump is live before the first slot frame");
+    if std::env::var("BOT_CPU").as_deref() == Ok("1")
+        || with_process_render_budget(client::render::backend::gpu::GpuBackend::try_new).is_err()
+    {
+        assert_ne!(
+            std::env::var("T4_REQUIRE_GPU").as_deref(),
+            Ok("1"),
+            "the spawn-wake proof requires a GPU adapter"
+        );
+        return;
+    }
 
     struct Control {
         now: Instant,

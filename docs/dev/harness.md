@@ -1804,10 +1804,18 @@ supported head count. `RENDER_GRANT_TTL = 100 ms`,
 defaults. The exact thirteen byte ceilings are in
 [Production render limits](architecture.md#production-render-limits-030).
 Diagnostic/calibration/test harnesses may supply their existing explicit
-`M3_*`/`T44_*` overrides before initialization. Capture timeout and metadata
-calibration paths remain gated; renderer activation does not enable them.
-The `t44_memory_case` samples record actual fair/budget scope entry, CPU
-retained-3D storage and budget peaks separately from the common owner census.
+`M3_*`/`T44_*` overrides before initialization.
+
+Capture, journal proofs and headed recording each use one bounded production
+path without calibration inputs.
+Capture metadata defaults to 64 MiB; all three readback timeouts default to
+10 seconds. Journal queues hold up to 256 records, and recorder finalization
+defaults to 30 seconds. Direct setters and optional environment overrides may
+tighten these limits. `render_calibration_configured()` is only for explicit
+pre-init harness overrides such as `run_panel_calibrated`, not feature gating.
+The `t44_memory_case` samples come from the fair paint path and record the
+observed budget scope, CPU retained-3D storage and budget peaks separately
+from the common owner census.
 
 
 In `render-diagnostics` builds, `render_heads` entries identify the actual

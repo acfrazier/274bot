@@ -240,8 +240,26 @@ fn sample(
                 head.name
             );
             if let Some(observation) = observation {
-                assert!(observation.path.fair, "paint did not enter fair admission");
                 assert!(observation.path.budget_scope, "paint had no active budget");
+                assert_eq!(
+                    observation.path.budgets.map(|budget| budget.maximum),
+                    [
+                        76_300_612_864,
+                        20_792_847_043_780_096,
+                        1_347_661_312,
+                        2_076_672,
+                        536_523_776,
+                        3_373_670_400,
+                        513_295_872,
+                        3_866_880,
+                        423_304_448,
+                        17_781_248,
+                        201_326_592,
+                        2_284_924_672,
+                        306_359_040,
+                    ],
+                    "paint did not observe production budget ceilings"
+                );
                 if head.cpu {
                     assert!(
                         observation.path.cpu_host_overlay,
@@ -264,7 +282,6 @@ fn sample(
                 "paint_scene_state": observation.map(|value| value.paint_scene_state),
                 "owner_census": observation.map(|value| census_json(value.census)),
                 "production_path": observation.map(|value| json!({
-                    "fair": value.path.fair,
                     "cpu_host_overlay": value.path.cpu_host_overlay,
                     "budget_scope": value.path.budget_scope,
                     "retained_3d_bytes": value.path.retained_3d_bytes,

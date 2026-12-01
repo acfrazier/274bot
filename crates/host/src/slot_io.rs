@@ -148,6 +148,16 @@ struct JournalProofPolicy {
 }
 
 #[cfg(feature = "journal-paint-proof")]
+impl Default for JournalProofPolicy {
+    fn default() -> Self {
+        Self {
+            record_ceiling: FrameBuf::DEFAULT_JOURNAL_RECORD_CEILING,
+            readback_timeout: FrameBuf::DEFAULT_JOURNAL_READBACK_TIMEOUT,
+        }
+    }
+}
+
+#[cfg(feature = "journal-paint-proof")]
 struct JournalConsumerRegistration {
     head: HeadIdentity,
     registration: client::render::backend::ConsumerRegistration,
@@ -165,7 +175,7 @@ struct PendingJournalProof {
 #[cfg(feature = "journal-paint-proof")]
 struct JournalProofQueue {
     frames: VecDeque<JournalProofFrame>,
-    policy: Option<JournalProofPolicy>,
+    policy: JournalProofPolicy,
     registration: Option<JournalConsumerRegistration>,
     pending: Option<PendingJournalProof>,
     resolving_head: Option<HeadIdentity>,
@@ -175,19 +185,16 @@ struct JournalProofQueue {
 #[cfg(feature = "journal-paint-proof")]
 impl JournalProofQueue {
     fn new() -> Self {
+        let policy = JournalProofPolicy::default();
         Self {
-            frames: VecDeque::new(),
-            policy: None,
+            frames: VecDeque::with_capacity(policy.record_ceiling.get()),
+            policy,
             registration: None,
             pending: None,
             resolving_head: None,
             last_error: None,
         }
     }
-}
-#[cfg(feature = "journal-paint-proof")]
-fn fair_render_enabled() -> bool {
-    crate::render_head::fair_enabled()
 }
 
 /// Per-slot frame mailbox: the slot's attached render head publishes each
@@ -328,6 +335,14 @@ impl FramePaintStatus {
 }
 
 impl FrameBuf {
+    /// Maximum queued journal witnesses before publication refuses more work.
+    #[cfg(feature = "journal-paint-proof")]
+    pub const DEFAULT_JOURNAL_RECORD_CEILING: NonZeroUsize = NonZeroUsize::new(256).unwrap();
+
+    /// Non-blocking journal readback deadline without an explicit override.
+    #[cfg(feature = "journal-paint-proof")]
+    pub const DEFAULT_JOURNAL_READBACK_TIMEOUT: Duration = Duration::from_secs(10);
+
     /// Exact fixed Arc allocation for this feature configuration. Hook builds
     /// include instrumentation. The no-hook test measures production separately.
     #[cfg(any(test, feature = "render-test-hooks"))]
@@ -356,8 +371,7 @@ impl FrameBuf {
             proof_frames: None,
         })
     }
-    /// Create a fixture mailbox that retains every legacy paint when fair
-    /// render is off. Fair render requires explicit bounded policy setup.
+    /// Create a bounded fixture mailbox that retains every accepted journal paint.
     #[cfg(feature = "journal-paint-proof")]
     pub fn new_for_journal_proof() -> std::sync::Arc<Self> {
         let mut mailbox = Self::new();
@@ -367,8 +381,8 @@ impl FrameBuf {
         mailbox
     }
 
-    /// Configure finite fair-gate journal capture before the first proof.
-    /// The caller supplies both the proof-record ceiling and readback timeout.
+    /// Override journal capture limits while no proof or readback is owned.
+    /// Existing queue storage is reused and grows only when needed.
     #[cfg(feature = "journal-paint-proof")]
     pub fn configure_journal_proof_policy(
         &self,
@@ -380,28 +394,26 @@ impl FrameBuf {
             .as_ref()
             .ok_or(client::render::backend::ReadbackError::Ungated)?;
         let mut queue = queue.lock();
-        if queue.policy.is_some()
-            || !queue.frames.is_empty()
+        if !queue.frames.is_empty()
             || queue.registration.is_some()
             || queue.pending.is_some()
             || queue.resolving_head.is_some()
         {
             return Err(client::render::backend::ReadbackError::Limit);
         }
-        let mut frames = VecDeque::new();
-        frames
+        queue
+            .frames
             .try_reserve_exact(record_ceiling.get())
             .map_err(|_| client::render::backend::ReadbackError::Limit)?;
-        queue.frames = frames;
-        queue.policy = Some(JournalProofPolicy {
+        queue.policy = JournalProofPolicy {
             record_ceiling,
             readback_timeout,
-        });
+        };
         queue.last_error = None;
         Ok(())
     }
 
-    /// Return the last typed fair-gate capture refusal, if any.
+    /// Return the last typed bounded-capture refusal, if any.
     #[cfg(feature = "journal-paint-proof")]
     pub fn journal_proof_error(&self) -> Option<client::render::backend::ReadbackError> {
         self.proof_frames.as_ref()?.lock().last_error
@@ -414,11 +426,7 @@ impl FrameBuf {
         let Some(queue) = &self.proof_frames else {
             return Ok(None);
         };
-        let progress = if fair_render_enabled() {
-            self.poll_journal_readback(queue)
-        } else {
-            Ok(())
-        };
+        let progress = self.poll_journal_readback(queue);
         let mut queue = queue.lock();
         if let Some(frame) = queue.frames.pop_front() {
             return Ok(Some(frame));
@@ -463,11 +471,7 @@ impl FrameBuf {
             self.update_render_fault(head, frame.render_fault());
             return false;
         }
-        if fair_render_enabled() {
-            self.publish_bounded_proof(queue, head, frame, stamp, status)
-        } else {
-            self.publish_legacy_proof(queue, head, frame, stamp, status)
-        }
+        self.publish_bounded_proof(queue, head, frame, stamp, status)
     }
 
     #[cfg(feature = "journal-paint-proof")]
@@ -480,68 +484,6 @@ impl FrameBuf {
         if inner.head == Some(head) {
             inner.render_fault = fault;
         }
-    }
-
-    #[cfg(feature = "journal-paint-proof")]
-    fn publish_legacy_proof(
-        &self,
-        queue: &parking_lot::Mutex<JournalProofQueue>,
-        head: HeadIdentity,
-        frame: FrameOutput,
-        stamp: Option<JournalPaintStamp>,
-        status: FramePaintStatus,
-    ) -> bool {
-        let (present_token, has_valid_scene) = match &frame {
-            FrameOutput::PixMap(_) => (None, status.cpu_has_valid_scene),
-            FrameOutput::Texture(handle) => (handle.present_token(), handle.has_valid_scene()),
-            FrameOutput::Refused(fault) => {
-                self.update_render_fault(head, Some(*fault));
-                return false;
-            }
-        };
-        let (pixmap, gpu) = match frame {
-            FrameOutput::PixMap(pixmap) => (pixmap, false),
-            FrameOutput::Texture(handle) => (
-                client::graphics::PixMap {
-                    width: handle.width() as i32,
-                    height: handle.height() as i32,
-                    pixels: handle.read_back(),
-                },
-                true,
-            ),
-            FrameOutput::Refused(fault) => {
-                self.update_render_fault(head, Some(fault));
-                return false;
-            }
-        };
-        let mut inner = self.inner.lock().unwrap();
-        if inner.head != Some(head) {
-            return false;
-        }
-        #[cfg(test)]
-        tests::pause_in_publication_gap();
-        let mut queue = queue.lock();
-        let Some(generation) = self.frame_generation.load(Ordering::Relaxed).checked_add(1) else {
-            queue.last_error = Some(client::render::backend::ReadbackError::IdentityExhausted);
-            return false;
-        };
-        inner.render_fault = status.recovered_fault;
-        queue.frames.push_back(JournalProofFrame {
-            generation,
-            pixmap,
-            stamp,
-            gpu,
-            frame_stamp: FrameStamp {
-                head,
-                mailbox_sequence: generation,
-                present_token,
-                has_valid_scene,
-            },
-            _readback_permit: None,
-        });
-        queue.last_error = None;
-        self.frame_generation.store(generation, Ordering::Relaxed);
-        true
     }
 
     #[cfg(feature = "journal-paint-proof")]
@@ -601,10 +543,7 @@ impl FrameBuf {
             );
         }
         let mut queue = queue.lock();
-        let Some(policy) = queue.policy.as_ref() else {
-            queue.last_error = Some(client::render::backend::ReadbackError::Ungated);
-            return false;
-        };
+        let policy = &queue.policy;
         let occupied = queue
             .frames
             .len()
@@ -653,10 +592,7 @@ impl FrameBuf {
     ) -> bool {
         let (timeout, needs_registration, old_registration) = {
             let mut queue = queue.lock();
-            let Some(policy) = queue.policy.as_ref() else {
-                queue.last_error = Some(client::render::backend::ReadbackError::Ungated);
-                return false;
-            };
+            let policy = &queue.policy;
             let occupied = queue
                 .frames
                 .len()
@@ -804,13 +740,7 @@ impl FrameBuf {
             );
         }
         let mut queue_state = queue.lock();
-        let Some(policy) = queue_state.policy.as_ref() else {
-            queue_state.last_error = Some(client::render::backend::ReadbackError::Ungated);
-            drop(queue_state);
-            drop(inner);
-            drop(pending);
-            return false;
-        };
+        let policy = &queue_state.policy;
         let occupied = queue_state
             .frames
             .len()
@@ -944,22 +874,8 @@ impl FrameBuf {
             || queue_state.resolving_head != Some(pending.head)
         {
             Some(client::render::backend::ReadbackError::Retired)
-        } else if queue_state.policy.is_none() {
-            Some(client::render::backend::ReadbackError::Ungated)
-        } else if queue_state.frames.len()
-            >= queue_state
-                .policy
-                .as_ref()
-                .expect("policy checked above")
-                .record_ceiling
-                .get()
-            || queue_state.frames.capacity()
-                < queue_state
-                    .policy
-                    .as_ref()
-                    .expect("policy checked above")
-                    .record_ceiling
-                    .get()
+        } else if queue_state.frames.len() >= queue_state.policy.record_ceiling.get()
+            || queue_state.frames.capacity() < queue_state.policy.record_ceiling.get()
         {
             Some(client::render::backend::ReadbackError::Limit)
         } else {
@@ -2923,7 +2839,6 @@ mod tests {
             configure_retained_present_budget, BackendKind, CaptureGeometry, FrameOutput,
             ReadbackBudget, ReadbackError, RenderFault,
         };
-        use client::render::Renderer;
 
         use crate::render_head::test_hooks::{ProcessFixture, RenderTestControl, RenderTestEvent};
         use crate::render_head::{Head, SlotRender};
@@ -3015,7 +2930,7 @@ mod tests {
         })
         .unwrap();
         crate::render_head::pump(Instant::now());
-        assert!(crate::render_head::fair_enabled());
+        assert!(crate::render_head::calibration_configured());
 
         let mailbox = FrameBuf::new();
         let (wake, _park) = crate::wake_channel();
@@ -3065,25 +2980,6 @@ mod tests {
 
         let proofs = FrameBuf::new_for_journal_proof();
         proofs.attach_head(identity);
-        control.advance(Duration::from_millis(41));
-        head.note_due(control.now()).unwrap();
-        let unconfigured = head.paint(&mut client);
-        assert!(unconfigured.is_fresh());
-        assert!(!proofs.publish_journal_paint(
-            identity,
-            unconfigured,
-            stamp(),
-            FramePaintStatus::default()
-        ));
-        assert_eq!(proofs.generation(), 0);
-        assert_eq!(
-            client::render::backend::present::process_retained_present_resource_count(),
-            0
-        );
-        assert!(matches!(
-            proofs.take_journal_proof_result(),
-            Err(ReadbackError::Ungated)
-        ));
 
         proofs
             .configure_journal_proof_policy(NonZeroUsize::new(1).unwrap(), Duration::from_secs(10))
@@ -3452,7 +3348,7 @@ mod tests {
 
     #[cfg(feature = "journal-paint-proof")]
     #[test]
-    fn bounded_journal_policy_requires_setup_and_refuses_overflow() {
+    fn journal_policy_defaults_accept_proofs_and_explicit_limits_refuse_overflow() {
         use std::num::NonZeroUsize;
 
         let buf = FrameBuf::new_for_journal_proof();
@@ -3467,18 +3363,12 @@ mod tests {
             })
         };
 
-        assert!(!buf.publish_bounded_proof(
-            queue,
-            head,
-            paint(),
-            None,
-            FramePaintStatus::default()
-        ));
-        assert_eq!(
-            buf.journal_proof_error(),
-            Some(client::render::backend::ReadbackError::Ungated)
-        );
-        assert_eq!(buf.generation(), 0);
+        assert!(buf.publish_bounded_proof(queue, head, paint(), None, FramePaintStatus::default()));
+        assert_eq!(buf.generation(), 1);
+        assert_eq!(buf.journal_proof_error(), None);
+        let proof = buf.take_journal_proof_result().unwrap().unwrap();
+        assert_eq!(proof.pixmap.pixels, [9]);
+        assert_eq!(proof.generation, 1);
 
         buf.configure_journal_proof_policy(
             NonZeroUsize::new(1).unwrap(),
@@ -3494,7 +3384,7 @@ mod tests {
             None,
             FramePaintStatus::default()
         ));
-        assert_eq!(buf.generation(), 1);
+        assert_eq!(buf.generation(), 2);
         assert_eq!(
             buf.journal_proof_error(),
             Some(client::render::backend::ReadbackError::Limit)
@@ -3504,7 +3394,7 @@ mod tests {
 
         let proof = buf.take_journal_proof_result().unwrap().unwrap();
         assert_eq!(proof.pixmap.pixels, [9]);
-        assert_eq!(proof.generation, 1);
+        assert_eq!(proof.generation, 2);
         assert!(matches!(
             buf.take_journal_proof_result(),
             Err(client::render::backend::ReadbackError::Limit)

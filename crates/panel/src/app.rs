@@ -2086,8 +2086,7 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
             .is_some_and(|(request, _)| request.account == name);
         #[cfg(not(feature = "scenario-luau"))]
         let file_held = false;
-        let held = file_held
-            || state.shot_state.lock().unwrap().holds_actor_frame(&name);
+        let held = file_held || state.shot_state.lock().unwrap().holds_actor_frame(&name);
         if dirty && !held {
             if let (Some(mailbox), Some(view)) = (buf.as_ref(), state.game_view.as_mut()) {
                 if let Some(frame) = mailbox.take_presented() {
@@ -2147,10 +2146,7 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
                         state.file_presented = file_frame;
                         if state.shot_state.lock().unwrap().holds_actor_frame(&name) {
                             state.file_promoted = pending_file.and_then(|request| {
-                                state
-                                    .file_presented
-                                    .as_ref()
-                                    .map(|frame| (request, *frame))
+                                state.file_presented.as_ref().map(|frame| (request, *frame))
                             });
                         }
                     }
@@ -2169,6 +2165,7 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
                 );
             }
         }
+        drop(shots);
         // The capture gate and anchor belong to the Image item. Read
         // them now: after the overlays the last submitted item is no
         // longer guaranteed to be the Image.
@@ -7730,10 +7727,7 @@ fn cell_body(
                     state.file_presented = file_frame.filter(|frame| frame.generation == sequence);
                     if state.shot_state.lock().unwrap().holds_actor_frame(name) {
                         state.file_promoted = pending_file.and_then(|request| {
-                            state
-                                .file_presented
-                                .as_ref()
-                                .map(|frame| (request, *frame))
+                            state.file_presented.as_ref().map(|frame| (request, *frame))
                         });
                     }
                 }
@@ -10247,6 +10241,7 @@ fn drive_pair_capture_focus(state: &mut PanelState) {
     }
 }
 
+#[cfg(feature = "scenario-luau")]
 fn presented_capture_actor(state: &PanelState) -> Option<String> {
     let focused = state.session.focused_name()?;
     match state.last_upload.as_ref() {
@@ -10254,7 +10249,6 @@ fn presented_capture_actor(state: &PanelState) -> Option<String> {
         _ => None,
     }
 }
-
 
 #[cfg(feature = "scenario-luau")]
 fn file_frame_for_upload_parts(
