@@ -38,6 +38,7 @@ class AllowRule:
     kinds: frozenset[str]
     no_default_features_for: frozenset[str] = field(default_factory=frozenset)
     allowed_features: dict[str, frozenset[str]] = field(default_factory=dict)
+    allowed_forwarded_features: dict[str, frozenset[str]] = field(default_factory=dict)
     default_activated: bool = False
 
 
@@ -98,6 +99,7 @@ def load_policy(path: Path) -> Policy:
             "kinds",
             "no_default_features_for",
             "allowed_features",
+            "allowed_forwarded_features",
             "default_activated",
             "reason",
         }
@@ -133,6 +135,20 @@ def load_policy(path: Path) -> Policy:
             feat_map[kind_key] = _nonempty_str_set(
                 feat_list, f"allow({src}->{dst}).allowed_features.{kind_key}"
             )
+        raw_fwd_feats = row.get("allowed_forwarded_features", {})
+        if not isinstance(raw_fwd_feats, dict):
+            raise ValueError(
+                f"{path}: allow({src}->{dst}).allowed_forwarded_features must be a table"
+            )
+        fwd_feat_map: dict[str, frozenset[str]] = {}
+        for kind_key, feat_list in raw_fwd_feats.items():
+            if kind_key not in kinds or kind_key == "dev":
+                raise ValueError(
+                    f"{path}: allow({src}->{dst}).allowed_forwarded_features key {kind_key!r} must be a non-dev kind in kinds"
+                )
+            fwd_feat_map[kind_key] = _nonempty_str_set(
+                feat_list, f"allow({src}->{dst}).allowed_forwarded_features.{kind_key}"
+            )
         default_activated = row.get("default_activated", False)
         if not isinstance(default_activated, bool):
             raise ValueError(f"{path}: allow({src}->{dst}).default_activated must be a boolean")
@@ -148,6 +164,7 @@ def load_policy(path: Path) -> Policy:
             kinds=kinds,
             no_default_features_for=no_def,
             allowed_features=feat_map,
+            allowed_forwarded_features=fwd_feat_map,
             default_activated=default_activated,
         )
 
@@ -464,14 +481,19 @@ def check_tree(
                         f"disallowed feature(s) on {src} -> {dst} ({kind}): "
                         + ", ".join(forbidden_feats)
                     )
+            if kind != "dev" and (
+                kind in rule.allowed_features or kind in rule.allowed_forwarded_features
+            ):
                 alias = dep.get("rename") or dst
-                if kind != "dev":
-                    forbidden_fwd = sorted(forwarded.get(alias, set()) - allowed_feats)
-                    if forbidden_fwd:
-                        errors.append(
-                            f"disallowed feature(s) forwarded by {src} features to {dst} "
-                            f"({kind}): " + ", ".join(forbidden_fwd)
-                        )
+                allowed_fwd = rule.allowed_features.get(kind, frozenset()) | rule.allowed_forwarded_features.get(
+                    kind, frozenset()
+                )
+                forbidden_fwd = sorted(forwarded.get(alias, set()) - allowed_fwd)
+                if forbidden_fwd:
+                    errors.append(
+                        f"disallowed feature(s) forwarded by {src} features to {dst} "
+                        f"({kind}): " + ", ".join(forbidden_fwd)
+                    )
             if kind == "optional":
                 alias = dep.get("rename") or dst
                 if alias in default_aliases:
@@ -741,6 +763,30 @@ class CrateEdgeSelfTests(unittest.TestCase):
             features={"a": {"default": ["b/ok"]}},
         )
         self.assertEqual(ok, [])
+        fwd_only = (
+            '[[allow]]\nfrom = "a"\nto = "b"\nkinds = ["normal"]\n'
+            'no_default_features_for = ["normal"]\n'
+            'allowed_features = { normal = [] }\n'
+            'allowed_forwarded_features = { normal = ["test-support"] }\n'
+            'reason = "forward only"'
+        )
+        fwd_ok = self._fixture(
+            members=["a", "b"],
+            edges=[("a", "b", "normal", False, [], False, None)],
+            allows=[fwd_only],
+            features={"a": {"test-support": ["b/test-support"]}},
+        )
+        self.assertEqual(fwd_ok, [])
+        inline_bad = self._fixture(
+            members=["a", "b"],
+            edges=[("a", "b", "normal", False, ["test-support"], False, None)],
+            allows=[fwd_only],
+            features={"a": {"test-support": ["b/test-support"]}},
+        )
+        self.assertTrue(
+            any("disallowed feature(s) on a -> b (normal): test-support" in e for e in inline_bad),
+            inline_bad,
+        )
 
     def test_nested_cargo_config_and_path_package_git_dep_fail(self) -> None:
         nested = self._fixture(

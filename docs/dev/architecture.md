@@ -1500,9 +1500,9 @@ python3 -B tools/lint-ratchet/lint_ratchet.py --update
 
 ## Changing a boundary
 
-A new crate, a new crate edge (including a new target cfg or cross-crate
-feature request), an edge kind, an optional-dependency activation, a path
-package or a root patch needs a matching edit to
+A new crate, a new crate edge (or cross-crate feature request on a guarded
+edge), an edge kind, an optional-dependency activation, a path package or a
+root patch needs a matching edit to
 `tools/architecture/crate-edges.toml` in the same change; the checker fails
 until it matches. Give every `[[allow]]` row a `reason` that says what the
 edge is for. First merge current `dev` into the branch being merged, then
