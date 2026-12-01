@@ -941,6 +941,11 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   when there are no saved loadouts; otherwise, it uses the first saved
   loadout. A named loadout must match exactly one saved entry.
 
+#### TUI
+
+- The Loadouts editor now lets you clear a name before retyping it and type
+  item names containing `j`, `k` or spaces without moving rows or saving.
+
 ## [0.2.9.1] — 2026-11-14 — Beta 2 patch
 
 ### Navigation
