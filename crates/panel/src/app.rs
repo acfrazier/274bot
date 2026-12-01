@@ -173,14 +173,12 @@ enum DockLayout {
 }
 
 #[cfg(feature = "scenario-luau")]
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct FilePresentedFrame {
     request_id: u64,
-    account: String,
     generation: u64,
     session: u64,
     tick: u64,
-    snapshot_json: String,
 }
 
 struct PendingShotWrite {
@@ -869,23 +867,21 @@ impl PanelState {
 
 fn new_shot_state() -> Arc<Mutex<crate::window::ShotState>> {
     let mut shots = crate::window::ShotState::default();
-    if crate::window::render_fair_capture_enabled() {
-        let metadata = std::env::var("T44_CAPTURE_METADATA_BYTES")
-            .ok()
-            .and_then(|value| value.parse::<std::num::NonZeroUsize>().ok());
-        let timeout_ms = std::env::var("T44_CAPTURE_READBACK_TIMEOUT_MS")
-            .ok()
-            .and_then(|value| value.parse::<std::num::NonZeroU64>().ok());
-        if let (Some(metadata), Some(timeout_ms)) = (metadata, timeout_ms) {
-            if let Err(error) =
-                shots.configure_capture_policy(metadata, Duration::from_millis(timeout_ms.get()))
-            {
-                api::host_log!(
-                    api::hostlog::Category::Lifecycle,
-                    api::hostlog::Level::Warn,
-                    "capture policy configuration refused: {error}"
-                );
-            }
+    let metadata = std::env::var("T44_CAPTURE_METADATA_BYTES")
+        .ok()
+        .and_then(|value| value.parse::<std::num::NonZeroUsize>().ok());
+    let timeout_ms = std::env::var("T44_CAPTURE_READBACK_TIMEOUT_MS")
+        .ok()
+        .and_then(|value| value.parse::<std::num::NonZeroU64>().ok());
+    if let (Some(metadata), Some(timeout_ms)) = (metadata, timeout_ms) {
+        if let Err(error) =
+            shots.configure_capture_policy(metadata, Duration::from_millis(timeout_ms.get()))
+        {
+            api::host_log!(
+                api::hostlog::Category::Lifecycle,
+                api::hostlog::Level::Warn,
+                "capture policy configuration refused: {error}"
+            );
         }
     }
     Arc::new(Mutex::new(shots))
@@ -1425,58 +1421,23 @@ fn enqueue_manual_shot(state: &mut PanelState) {
         eprintln!("[panel] F12: no focused slot has a live snapshot");
         return;
     };
-    if crate::window::render_fair_capture_enabled() {
-        let mut shots = state.shot_state.lock().unwrap();
-        let result = state
-            .session
-            .core
-            .with_slot_snapshot(&focused, |snapshot| {
-                if !snapshot.ingame() || snapshot.tile().is_none() {
-                    return Err(crate::window::CaptureError::InvalidScene);
-                }
-                shots.enqueue_bounded_snapshot(&label, |maximum| {
-                    live_harness::bounded_snapshot_json(snapshot, maximum)
-                })
-            })
-            .unwrap_or(Err(crate::window::CaptureError::StaleHead));
-        match result {
-            Ok(()) => println!("[panel] F12: shot {label} queued"),
-            Err(error) => {
-                let _ = shots.mark_failed_capture(&label, error);
-                api::host_log!(
-                    api::hostlog::Category::Lifecycle,
-                    api::hostlog::Level::Warn,
-                    "F12 capture refused: {error}"
-                );
-            }
-        }
-        return;
-    }
-    let json = state.session.core.with_slot_snapshot(&focused, |snapshot| {
-        if !snapshot.ingame() || snapshot.tile().is_none() {
-            return Err(format!(
-                "focused slot {focused} has no live player snapshot"
-            ));
-        }
-        serde_json::to_string_pretty(snapshot)
-            .map_err(|error| format!("snapshot serialization failed: {error}"))
-    });
-    let json = match json {
-        None => {
-            eprintln!("[panel] F12: focused slot {focused} has no live snapshot");
-            return;
-        }
-        Some(Err(error)) => {
-            eprintln!("[panel] F12: {error}");
-            return;
-        }
-        Some(Ok(json)) => json,
-    };
     let mut shots = state.shot_state.lock().unwrap();
-    match live_harness::enqueue_capture(&mut shots, &label, json, None) {
+    let result = state
+        .session
+        .core
+        .with_slot_snapshot(&focused, |snapshot| {
+            if !snapshot.ingame() || snapshot.tile().is_none() {
+                return Err(crate::window::CaptureError::InvalidScene);
+            }
+            shots.enqueue_bounded_snapshot(&label, |maximum| {
+                live_harness::bounded_snapshot_json(snapshot, maximum)
+            })
+        })
+        .unwrap_or(Err(crate::window::CaptureError::StaleHead));
+    match result {
         Ok(()) => println!("[panel] F12: shot {label} queued"),
         Err(error) => {
-            shots.mark_failed(&label, &error.to_string());
+            let _ = shots.mark_failed_capture(&label, error);
             api::host_log!(
                 api::hostlog::Category::Lifecycle,
                 api::hostlog::Level::Warn,
@@ -2008,13 +1969,12 @@ fn present_actor_frame(
             client::render::backend::FrameOutput::Refused(_) => {}
         }
     }
-    let pending = crate::window::render_fair_capture_enabled()
-        && shots
-            .lock()
-            .unwrap()
-            .pending_actor_request()
-            .and_then(|request| request.actor.as_deref())
-            == Some(actor);
+    let pending = shots
+        .lock()
+        .unwrap()
+        .pending_actor_request()
+        .and_then(|request| request.actor.as_deref())
+        == Some(actor);
     let retained = pending.then(|| view.try_capture_frame(&frame));
     view.present_stamped(
         gpu,
@@ -2127,8 +2087,7 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
         #[cfg(not(feature = "scenario-luau"))]
         let file_held = false;
         let held = file_held
-            || (crate::window::render_fair_capture_enabled()
-                && state.shot_state.lock().unwrap().holds_actor_frame(&name));
+            || state.shot_state.lock().unwrap().holds_actor_frame(&name);
         if dirty && !held {
             if let (Some(mailbox), Some(view)) = (buf.as_ref(), state.game_view.as_mut()) {
                 if let Some(frame) = mailbox.take_presented() {
@@ -2172,7 +2131,12 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
                                             && frame.tick > request.tick
                                     })
                                     .ok_or(crate::window::CaptureError::InvalidScene)?;
-                                return copy_capture_sidecar(&file_frame.snapshot_json, maximum);
+                                return bounded_file_actor_sidecar(
+                                    &state.session,
+                                    request,
+                                    file_frame,
+                                    maximum,
+                                );
                             }
                             bounded_pair_actor_sidecar(&state.session, &name, maximum)
                         },
@@ -2181,14 +2145,12 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
                     #[cfg(feature = "scenario-luau")]
                     {
                         state.file_presented = file_frame;
-                        if crate::window::render_fair_capture_enabled()
-                            && state.shot_state.lock().unwrap().holds_actor_frame(&name)
-                        {
+                        if state.shot_state.lock().unwrap().holds_actor_frame(&name) {
                             state.file_promoted = pending_file.and_then(|request| {
                                 state
                                     .file_presented
                                     .as_ref()
-                                    .map(|frame| (request, frame.clone()))
+                                    .map(|frame| (request, *frame))
                             });
                         }
                     }
@@ -2197,16 +2159,14 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
         }
         let view = state.game_view.as_ref().expect("game view initialized");
         ui.image(view.tex_id, size);
-        if crate::window::render_fair_capture_enabled() {
-            let mut shots = state.shot_state.lock().unwrap();
-            if shots.holds_actor_frame(&name) {
-                if let Err(error) = shots.confirm_actor_display(&name, view.presented_stamp()) {
-                    api::host_log!(
-                        api::hostlog::Category::Lifecycle,
-                        api::hostlog::Level::Warn,
-                        "capture {name} display refused: {error}"
-                    );
-                }
+        let mut shots = state.shot_state.lock().unwrap();
+        if shots.holds_actor_frame(&name) {
+            if let Err(error) = shots.confirm_actor_display(&name, view.presented_stamp()) {
+                api::host_log!(
+                    api::hostlog::Category::Lifecycle,
+                    api::hostlog::Level::Warn,
+                    "capture {name} display refused: {error}"
+                );
             }
         }
         // The capture gate and anchor belong to the Image item. Read
@@ -7708,9 +7668,7 @@ fn cell_body(
         .is_some_and(|(request, _)| request.account == name);
     #[cfg(not(feature = "scenario-luau"))]
     let file_held = false;
-    let held = file_held
-        || (crate::window::render_fair_capture_enabled()
-            && state.shot_state.lock().unwrap().holds_actor_frame(name));
+    let held = file_held || state.shot_state.lock().unwrap().holds_actor_frame(name);
     if !game_pane_owns && !held {
         if let Some(slot) = state.session.core.slot_io(name) {
             if let Some(frame) = slot.pixels.take_presented() {
@@ -7755,7 +7713,12 @@ fn cell_body(
                                         && frame.tick > request.tick
                                 })
                                 .ok_or(crate::window::CaptureError::InvalidScene)?;
-                            return copy_capture_sidecar(&file_frame.snapshot_json, maximum);
+                            return bounded_file_actor_sidecar(
+                                &state.session,
+                                request,
+                                file_frame,
+                                maximum,
+                            );
                         }
                         bounded_pair_actor_sidecar(&state.session, name, maximum)
                     },
@@ -7765,14 +7728,12 @@ fn cell_body(
                 #[cfg(feature = "scenario-luau")]
                 if sequence > 0 {
                     state.file_presented = file_frame.filter(|frame| frame.generation == sequence);
-                    if crate::window::render_fair_capture_enabled()
-                        && state.shot_state.lock().unwrap().holds_actor_frame(name)
-                    {
+                    if state.shot_state.lock().unwrap().holds_actor_frame(name) {
                         state.file_promoted = pending_file.and_then(|request| {
                             state
                                 .file_presented
                                 .as_ref()
-                                .map(|frame| (request, frame.clone()))
+                                .map(|frame| (request, *frame))
                         });
                     }
                 }
@@ -7780,10 +7741,7 @@ fn cell_body(
         }
     }
     ui.image(tv.view.tex_id, size);
-    if crate::window::render_fair_capture_enabled()
-        && state.session.wall.grid
-        && state.session.focused_name().as_deref() == Some(name)
-    {
+    if state.session.wall.grid && state.session.focused_name().as_deref() == Some(name) {
         let mut shots = state.shot_state.lock().unwrap();
         if shots.holds_actor_frame(name) {
             if let Err(error) = shots.confirm_actor_display(name, tv.view.presented_stamp()) {
@@ -9870,9 +9828,7 @@ fn pump_async_shot_output(state: &mut PanelState) -> usize {
     let file_shot = promoted_file_shot(state, &capture.label);
     #[cfg(feature = "scenario-luau")]
     if let Some((request, frame)) = file_shot.as_ref() {
-        if capture.snapshot_json != frame.snapshot_json
-            || !file_capture_is_current(state, request, frame)
-        {
+        if !file_capture_is_current(state, request, frame) {
             fail_shot_output(
                 state,
                 &capture.label,
@@ -10023,31 +9979,6 @@ fn queue_file_shot_requests(state: &mut PanelState) {
     }
 }
 
-fn write_shot_capture(
-    state: &mut PanelState,
-    cap: &crate::window::ShotCapture,
-    label: &str,
-) -> Result<PathBuf, String> {
-    if state.shot_dir.is_none() {
-        state.shot_dir = Some(
-            frontend_core::live::create_shot_run_dir()
-                .map_err(|error| format!("shot directory unavailable: {error}"))?,
-        );
-    }
-    frontend_core::live::write_shot(
-        state
-            .shot_dir
-            .as_deref()
-            .expect("shot directory was created"),
-        label,
-        &cap.rgba,
-        cap.width,
-        cap.height,
-        &cap.snapshot_json,
-    )
-    .map_err(|error| error.to_string())
-}
-
 #[cfg(feature = "scenario-luau")]
 fn promoted_file_shot(
     state: &PanelState,
@@ -10083,106 +10014,26 @@ fn pump_shots(state: &mut PanelState) -> usize {
     #[cfg(feature = "scenario-luau")]
     queue_file_shot_requests(state);
 
-    let fair = crate::window::render_fair_capture_enabled();
-    let done = if fair {
-        Vec::new()
-    } else {
-        let mut shots = state.shot_state.lock().unwrap();
-        std::mem::take(&mut shots.done)
-    };
-    let mut written = if fair {
-        pump_async_shot_output(state)
-    } else {
-        0
-    };
+    let written = pump_async_shot_output(state);
     #[cfg(feature = "scenario-luau")]
-    if fair {
-        loop {
-            let failed = {
-                let shots = state.shot_state.lock().unwrap();
-                state.file_shots.iter().find_map(|request| {
-                    let error = match shots.status(&request.label) {
-                        ShotStatus::Failed(error) => error,
-                        ShotStatus::FailedCapture(error) => error.to_string(),
-                        _ => return None,
-                    };
-                    Some((request.clone(), error))
-                })
-            };
-            let Some((request, error)) = failed else {
-                break;
-            };
-            let tick = request.tick;
-            complete_file_shot(state, request, tick, Err(error));
-        }
-    }
-    for cap in done {
-        #[cfg(feature = "scenario-luau")]
-        let file_shot = promoted_file_shot(state, &cap.label);
-        #[cfg(feature = "scenario-luau")]
-        let output = match file_shot.as_ref() {
-            Some((_, frame)) if cap.snapshot_json != frame.snapshot_json => {
-                Err("readback snapshot does not match the freshly presented file-run frame".into())
-            }
-            Some((request, frame)) if !file_capture_is_current(state, request, frame) => {
-                Err("presented account frame changed before file-run readback completed".into())
-            }
-            Some((request, _)) => {
-                let label = format!("{}-{}-{}", request.account, request.id, cap.label);
-                write_shot_capture(state, &cap, &label)
-            }
-            None => write_shot_capture(state, &cap, &cap.label),
+    loop {
+        let failed = {
+            let shots = state.shot_state.lock().unwrap();
+            state.file_shots.iter().find_map(|request| {
+                let error = match shots.status(&request.label) {
+                    ShotStatus::Failed(error) => error,
+                    ShotStatus::FailedCapture(error) => error.to_string(),
+                    _ => return None,
+                };
+                Some((request.clone(), error))
+            })
         };
-        #[cfg(not(feature = "scenario-luau"))]
-        let output = write_shot_capture(state, &cap, &cap.label);
-
-        match &output {
-            Ok(path) => {
-                println!("[panel] shot {} -> {}", cap.label, path.display());
-                #[cfg(feature = "scenario-luau")]
-                if cap.label == crate::qualify::SCENE2_LABEL
-                    && state.live.as_ref().is_some_and(|live| {
-                        matches!(
-                            live,
-                            LiveHarness::File(file)
-                                if file.purpose == FilePurpose::Qualify
-                        )
-                    })
-                {
-                    crate::qualify::note_scene2_png(path);
-                }
-                #[cfg(feature = "render-diagnostics")]
-                client::render::diagnostics::dump_png_slot(
-                    &cap.rgba,
-                    cap.width as i32,
-                    cap.height as i32,
-                    &cap.label,
-                    true,
-                    cap.pixel_roi.as_ref(),
-                );
-                state.shot_state.lock().unwrap().mark_written(&cap.label);
-                written += 1;
-            }
-            Err(error) => {
-                eprintln!("[panel] shot {}: {error}", cap.label);
-                state
-                    .shot_state
-                    .lock()
-                    .unwrap()
-                    .mark_failed(&cap.label, error);
-            }
-        }
-        #[cfg(feature = "scenario-luau")]
-        if let Some((request, frame)) = file_shot {
-            complete_file_shot(state, request, frame.tick, output);
-        }
+        let Some((request, error)) = failed else {
+            break;
+        };
+        let tick = request.tick;
+        complete_file_shot(state, request, tick, Err(error));
     }
-
-    // `--smoke` render-settle gate: hold the scene2 request until the
-    // focused slot has held scene 2 for [`SMOKE_SETTLE`] and is still
-    // ingame — the slot's 1 fps renderer needs wall-clock time to
-    // rasterize the world, and an early readback captures the title
-    // screen. `script_*` and interactive shots drain as before.
     #[cfg(feature = "scenario-luau")]
     let file_capture_in_flight = state.live.as_ref().is_some_and(|live| live.is_file())
         && (state.file_promoted.is_some() || state.shot_state.lock().unwrap().capture_in_flight());
@@ -10195,84 +10046,7 @@ fn pump_shots(state: &mut PanelState) -> usize {
             .is_some_and(|h| h.holds_shot_promotion(&state.session, Instant::now()));
     if !hold {
         drive_pair_capture_focus(state);
-        let focused = state.session.focused_name();
-        if crate::window::render_fair_capture_enabled() {
-            // Actor promotion happens only with the exact accepted mailbox
-            // envelope in present_actor_frame, never a later name/JSON pair.
-            state.shot_state.lock().unwrap().promote_requests();
-            return written;
-        }
-        let pending_actor = state
-            .shot_state
-            .lock()
-            .unwrap()
-            .pending_actor_request()
-            .cloned();
-        #[cfg(feature = "scenario-luau")]
-        let pending_file = pending_actor.as_ref().and_then(|shot| {
-            let actor = shot.actor.as_deref()?;
-            state
-                .file_shots
-                .iter()
-                .find(|request| request.label == shot.label && request.account == actor)
-                .cloned()
-        });
-        #[cfg(feature = "scenario-luau")]
-        let file_ready = pending_file.as_ref().and_then(|request| {
-            file_capture_ready(state, request).map(|frame| (request.clone(), frame))
-        });
-        let pair_ready = pending_actor
-            .as_ref()
-            .and_then(|request| request.actor.as_deref())
-            .filter(|_| {
-                #[cfg(feature = "scenario-luau")]
-                {
-                    pending_file.is_none()
-                }
-                #[cfg(not(feature = "scenario-luau"))]
-                {
-                    true
-                }
-            })
-            .and_then(|actor| pair_actor_capture_ready(state, actor));
-        #[cfg(feature = "scenario-luau")]
-        let ready_json = file_ready
-            .as_ref()
-            .map(|(_, frame)| frame.snapshot_json.clone())
-            .or(pair_ready);
-        #[cfg(not(feature = "scenario-luau"))]
-        let ready_json = pair_ready;
-        let presented = ready_json.is_some().then(|| focused.clone()).flatten();
-        let mut shots = state.shot_state.lock().unwrap();
-        if std::env::var("BOT_DEBUG").as_deref() == Ok("1") && !shots.requests.is_empty() {
-            let labels = shots
-                .requests
-                .iter()
-                .map(|request| request.label.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            eprintln!("[panel] capture queued for readback: {labels}");
-        }
-        if let (Some(actor), Some(json)) = (presented.as_deref(), ready_json) {
-            if let Err(error) = shots.refresh_actor_sidecar(actor, json) {
-                if let Some(label) = shots
-                    .pending_actor_request()
-                    .map(|request| request.label.clone())
-                {
-                    shots.mark_failed(&label, &error.to_string());
-                }
-            }
-        }
-        let promoted = shots.promote_ready(focused.as_deref(), presented.as_deref());
-        drop(shots);
-        #[cfg(feature = "scenario-luau")]
-        if promoted > 0 {
-            if let Some(file_ready) = file_ready {
-                state.file_promoted = Some(file_ready);
-            }
-        }
-        #[cfg(not(feature = "scenario-luau"))]
-        let _ = promoted;
+        state.shot_state.lock().unwrap().promote_requests();
     }
     written
 }
@@ -10297,54 +10071,29 @@ fn arm_record_output(record: &mut HeadedRecord, directory: &std::path::Path, sce
 fn pump_record(state: &mut PanelState) {
     if state.record.needs_arm() {
         let scenario = state.session.core.live_runner().scenario_name();
-        if crate::window::render_fair_capture_enabled() {
-            if state.live.is_none() || scenario.is_some() {
-                if state.shot_dir.is_none() {
-                    let result = state.shot_state.lock().unwrap().replace_output_directory(
-                        &mut state.shot_dir,
-                        |maximum| {
-                            frontend_core::live::shot_run_dir_path(maximum)
-                                .map_err(|_| crate::window::CaptureError::TooLarge)
-                        },
-                    );
-                    if let Err(error) = result {
-                        crate::headed_record::log_diagnostic(
-                            api::hostlog::Level::Warn,
-                            format_args!("headed record: directory refused: {error}"),
-                        );
-                        state.record.abandon();
-                    }
-                }
-                if let Some(directory) = state.shot_dir.as_deref() {
-                    arm_record_output(
-                        &mut state.record,
-                        directory,
-                        scenario.unwrap_or("interactive"),
-                    );
-                }
-            }
-        } else if state.live.is_some() {
-            if let (Some(dir), Some(scenario)) = (state.shot_dir.clone(), scenario) {
-                arm_record_output(&mut state.record, &dir, scenario);
-            }
-        } else {
+        if state.live.is_none() || scenario.is_some() {
             if state.shot_dir.is_none() {
-                match frontend_core::live::create_shot_run_dir() {
-                    Ok(dir) => state.shot_dir = Some(dir),
-                    Err(error) => {
-                        crate::headed_record::log_diagnostic(
-                            api::hostlog::Level::Warn,
-                            format_args!(
-                                "headed record: shot directory unavailable: {error}; \
-                                 continuing without recording"
-                            ),
-                        );
-                        state.record.abandon();
-                    }
+                let result = state.shot_state.lock().unwrap().replace_output_directory(
+                    &mut state.shot_dir,
+                    |maximum| {
+                        frontend_core::live::shot_run_dir_path(maximum)
+                            .map_err(|_| crate::window::CaptureError::TooLarge)
+                    },
+                );
+                if let Err(error) = result {
+                    crate::headed_record::log_diagnostic(
+                        api::hostlog::Level::Warn,
+                        format_args!("headed record: directory refused: {error}"),
+                    );
+                    state.record.abandon();
                 }
             }
-            if let Some(dir) = state.shot_dir.clone() {
-                arm_record_output(&mut state.record, &dir, scenario.unwrap_or("interactive"));
+            if let Some(directory) = state.shot_dir.as_deref() {
+                arm_record_output(
+                    &mut state.record,
+                    directory,
+                    scenario.unwrap_or("interactive"),
+                );
             }
         }
     }
@@ -10354,23 +10103,15 @@ fn pump_record(state: &mut PanelState) {
     pump_record_settings(state);
     let now = Instant::now();
     if state.record.is_due(now) {
-        if crate::window::render_fair_capture_enabled() {
-            let arm_result = match state.record.readback_deadline(now) {
-                Some(deadline) => state
-                    .shot_state
-                    .lock()
-                    .unwrap()
-                    .arm_record_with_deadline(deadline),
-                None => Err(window::CaptureError::DeadlineMissing),
-            };
-            if let Err(error) = arm_result {
-                state.record.note_capture_drop();
-                crate::headed_record::log_diagnostic(
-                    api::hostlog::Level::Warn,
-                    format_args!("headed record capture refused: {error}"),
-                );
-            }
-        } else if let Err(error) = state.shot_state.lock().unwrap().arm_record() {
+        let arm_result = match state.record.readback_deadline(now) {
+            Some(deadline) => state
+                .shot_state
+                .lock()
+                .unwrap()
+                .arm_record_with_deadline(deadline),
+            None => state.shot_state.lock().unwrap().arm_record(),
+        };
+        if let Err(error) = arm_result {
             state.record.note_capture_drop();
             crate::headed_record::log_diagnostic(
                 api::hostlog::Level::Warn,
@@ -10514,28 +10255,6 @@ fn presented_capture_actor(state: &PanelState) -> Option<String> {
     }
 }
 
-/// Current scene2 sidecar for an actor whose selected frame is already in
-/// the game view. A previously presented matching frame plus a stale
-/// enqueue-time sidecar does not prove a now-offworld actor.
-fn pair_actor_capture_ready(state: &PanelState, actor: &str) -> Option<String> {
-    let presented = presented_capture_actor(state)?;
-    if presented != actor {
-        return None;
-    }
-    current_pair_actor_sidecar(&state.session, actor)
-}
-
-fn current_pair_actor_sidecar(session: &Session, actor: &str) -> Option<String> {
-    session
-        .core
-        .with_slot_snapshot(actor, |snapshot| {
-            if !snapshot.ingame() || snapshot.scene_state() != 2 {
-                return None;
-            }
-            actor_snapshot_json(actor, snapshot).ok()
-        })
-        .flatten()
-}
 
 #[cfg(feature = "scenario-luau")]
 fn file_frame_for_upload_parts(
@@ -10550,16 +10269,18 @@ fn file_frame_for_upload_parts(
         .with_slot_snapshot(account, |snapshot| {
             let session = snapshot.gens().session;
             let tick = u64::from(snapshot.tick());
-            if session != request.session || tick <= request.tick {
+            if session != request.session
+                || tick <= request.tick
+                || !snapshot.ingame()
+                || snapshot.scene_state() != 2
+            {
                 return None;
             }
             Some(FilePresentedFrame {
                 request_id: request.id,
-                account: account.to_owned(),
                 generation,
                 session,
                 tick,
-                snapshot_json: actor_snapshot_json(account, snapshot).ok()?,
             })
         })
         .flatten()
@@ -10576,12 +10297,11 @@ fn file_capture_ready(
     let frame = state.file_presented.as_ref()?;
     let (uploaded_account, generation) = state.last_upload.as_ref()?;
     (frame.request_id == request.id
-        && frame.account == request.account
         && frame.session == request.session
         && frame.tick > request.tick
         && uploaded_account == &request.account
         && *generation == frame.generation)
-        .then(|| frame.clone())
+        .then(|| *frame)
 }
 
 #[cfg(feature = "scenario-luau")]
@@ -10603,24 +10323,40 @@ fn file_capture_is_current(
             .core
             .with_slot_snapshot(&request.account, |snapshot| {
                 snapshot.gens().session == expected.session
+                    && u64::from(snapshot.tick()) == expected.tick
+                    && snapshot.ingame()
+                    && snapshot.scene_state() == 2
             })
             .unwrap_or(false)
 }
 
 #[cfg(feature = "scenario-luau")]
-fn copy_capture_sidecar(text: &str, maximum: usize) -> Result<String, crate::window::CaptureError> {
-    if text.len() > maximum {
-        return Err(crate::window::CaptureError::TooLarge);
+fn bounded_file_actor_sidecar(
+    session: &Session,
+    request: &frontend_core::launch::FileShotRequest,
+    expected: &FilePresentedFrame,
+    maximum: usize,
+) -> Result<String, crate::window::CaptureError> {
+    if expected.request_id != request.id
+        || expected.session != request.session
+        || expected.tick <= request.tick
+    {
+        return Err(crate::window::CaptureError::StaleHead);
     }
-    let mut copied = String::new();
-    copied
-        .try_reserve_exact(text.len())
-        .map_err(|_| crate::window::CaptureError::TooLarge)?;
-    if copied.capacity() > maximum {
-        return Err(crate::window::CaptureError::TooLarge);
-    }
-    copied.push_str(text);
-    Ok(copied)
+    session
+        .core
+        .with_slot_snapshot(&request.account, |snapshot| {
+            if snapshot.gens().session != expected.session
+                || u64::from(snapshot.tick()) != expected.tick
+            {
+                return Err(crate::window::CaptureError::StaleHead);
+            }
+            if !snapshot.ingame() || snapshot.scene_state() != 2 {
+                return Err(crate::window::CaptureError::InvalidScene);
+            }
+            bounded_actor_snapshot_json(&request.account, snapshot, maximum)
+        })
+        .unwrap_or(Err(crate::window::CaptureError::StaleHead))
 }
 
 fn bounded_pair_actor_sidecar(
@@ -10657,9 +10393,6 @@ pub(super) fn finish_recording_for_exit(
     terminal_failure: &Mutex<Option<window::PanelError>>,
 ) -> bool {
     record.finish();
-    if !crate::window::render_fair_capture_enabled() {
-        return true;
-    }
     match record.poll_finish(Instant::now()) {
         RecordFinish::Finalizing => false,
         RecordFinish::Idle | RecordFinish::Complete => true,
@@ -10685,20 +10418,18 @@ fn frame_pumps(
     terminal_failure: &Mutex<Option<window::PanelError>>,
 ) -> bool {
     let exit = frame_pumps_inner(state, terminal_failure);
-    if crate::window::render_fair_capture_enabled() {
-        let now = Instant::now();
-        let deadline = state.record.next_ui_deadline(now);
-        #[cfg(feature = "memory-profile")]
-        let deadline = state.memory.as_ref().map_or(deadline, |run| {
-            let benchmark_due = run.next_poll_deadline(now);
-            Some(deadline.map_or(benchmark_due, |due| due.min(benchmark_due)))
-        });
-        state
-            .shot_state
-            .lock()
-            .unwrap()
-            .set_ui_work_deadline(deadline);
-    }
+    let now = Instant::now();
+    let deadline = state.record.next_ui_deadline(now);
+    #[cfg(feature = "memory-profile")]
+    let deadline = state.memory.as_ref().map_or(deadline, |run| {
+        let benchmark_due = run.next_poll_deadline(now);
+        Some(deadline.map_or(benchmark_due, |due| due.min(benchmark_due)))
+    });
+    state
+        .shot_state
+        .lock()
+        .unwrap()
+        .set_ui_work_deadline(deadline);
     exit
 }
 
@@ -10713,23 +10444,19 @@ fn frame_pumps_inner(
     state.session.pump_status();
     // Memory completion retires Play before the asynchronous encoder finishes.
     // Keep polling that owner even when no benchmark or live runner can tick.
-    if crate::window::render_fair_capture_enabled()
-        && (state.record.is_finalizing() || terminal_failure.lock().unwrap().is_some())
-    {
+    if state.record.is_finalizing() || terminal_failure.lock().unwrap().is_some() {
         return finish_recording_for_exit(&mut state.record, terminal_failure);
     }
     #[cfg(feature = "memory-profile")]
     if let Some(run) = state.memory.as_mut() {
         state.session.memory_focus(run);
         #[cfg(feature = "render-diagnostics")]
-        let result = if frontend_core::surface::render_calibration_configured() {
+        let result = {
             let core = &state.session.core;
             run.poll_with_render_samples(core, |name| {
                 let slot = core.slot_io(name)?;
                 frontend_core::bench::sample_render_head(core, name, &slot.input, &slot.pixels)
             })
-        } else {
-            run.poll(&state.session.core)
         };
         #[cfg(not(feature = "render-diagnostics"))]
         let result = run.poll(&state.session.core);
@@ -10737,14 +10464,10 @@ fn frame_pumps_inner(
             Ok(true) => {
                 // Quit joins workers before the GPU window and driver close.
                 state.session.retire_play();
-                if crate::window::render_fair_capture_enabled() {
-                    if !state.record.is_finalizing() {
-                        eprintln!("PASS: memory panel observation complete");
-                    }
-                    return finish_recording_for_exit(&mut state.record, terminal_failure);
+                if !state.record.is_finalizing() {
+                    eprintln!("PASS: memory panel observation complete");
                 }
-                eprintln!("PASS: memory panel observation complete");
-                return true;
+                return finish_recording_for_exit(&mut state.record, terminal_failure);
             }
             Ok(false) => {}
             Err(error) => {
@@ -10772,8 +10495,7 @@ fn frame_pumps_inner(
             wrote_shots,
         );
         if let Some(code) = live_exit_code(live, failure.as_deref()) {
-            // Gate-off finalization remains synchronous. The gated path
-            // keeps submitting UI frames until the supervisor reports its
+            // Keep submitting UI frames until the supervisor reports its
             // terminal outcome, without waiting for a writer on this thread.
             if code == 1 {
                 if let Some(msg) = failure.as_deref().or_else(|| live.failure()) {

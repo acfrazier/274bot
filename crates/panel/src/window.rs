@@ -16,7 +16,7 @@ use std::fmt;
 use std::mem;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, TryRecvError};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
@@ -345,20 +345,27 @@ pub enum CaptureError {
     Io,
     #[error("capture device operation failed")]
     Device,
-    #[error("capture is not available in this build")]
-    Inactive,
-    #[error("capture policy is not configured")]
-    PolicyMissing,
     #[error("window paint sequence exhausted")]
     SequenceExhausted,
-    #[error("capture request has no explicit deadline")]
-    DeadlineMissing,
 }
 
 #[derive(Clone, Copy)]
 struct CapturePolicy {
     metadata_limit: NonZeroUsize,
     readback_timeout: Duration,
+}
+
+const DEFAULT_CAPTURE_METADATA_LIMIT: usize = 64 * 1024 * 1024;
+const DEFAULT_CAPTURE_READBACK_TIMEOUT: Duration = Duration::from_secs(10);
+
+impl Default for CapturePolicy {
+    fn default() -> Self {
+        Self {
+            metadata_limit: NonZeroUsize::new(DEFAULT_CAPTURE_METADATA_LIMIT)
+                .expect("default capture metadata limit is nonzero"),
+            readback_timeout: DEFAULT_CAPTURE_READBACK_TIMEOUT,
+        }
+    }
 }
 
 struct ActiveCapture {
@@ -386,7 +393,7 @@ pub struct ShotRequest {
 /// and the panel frame (file write).
 #[derive(Default)]
 pub struct ShotState {
-    capture_policy: Option<CapturePolicy>,
+    capture_policy: CapturePolicy,
     wanted_deadlines: Vec<Option<Instant>>,
     active_capture: Option<ActiveCapture>,
     actor_capture: Option<AcceptedActorCapture>,
@@ -403,7 +410,7 @@ pub struct ShotState {
     pub wanted: Vec<(String, String)>,
     /// Captures completed by the render pass, consumed by the UI body.
     pub done: Vec<ShotCapture>,
-    /// Most recent terminal outcomes (unbounded in legacy mode).
+    /// Most recent terminal outcomes.
     terminal: Vec<TerminalStatus>,
     /// Active asynchronous write text, charged until a terminal outcome.
     write_pending_label: Option<String>,
@@ -433,21 +440,17 @@ enum TerminalOutcome {
 }
 
 impl ShotState {
-    /// Enable bounded capture only after fair rendering has been explicitly
-    /// enabled and a capture policy has been configured.
+    /// Set an explicit capture policy, typically to tighten the built-in
+    /// defaults.
     pub fn configure_capture_policy(
         &mut self,
         metadata_limit: NonZeroUsize,
         readback_timeout: Duration,
     ) -> Result<(), CaptureError> {
-        if !render_fair_capture_enabled() {
-            return Err(CaptureError::Inactive);
-        }
         if readback_timeout.is_zero() {
             return Err(CaptureError::InvalidPolicy);
         }
-        if self.capture_policy.is_some()
-            || !self.requests.is_empty()
+        if !self.requests.is_empty()
             || !self.wanted.is_empty()
             || self.active_capture.is_some()
             || self.actor_capture.is_some()
@@ -460,22 +463,18 @@ impl ShotState {
         {
             return Err(CaptureError::Busy);
         }
-        self.capture_policy = Some(CapturePolicy {
+        self.capture_policy = CapturePolicy {
             metadata_limit,
             readback_timeout,
-        });
+        };
         Ok(())
     }
 
     pub fn capture_deadline(&self, now: Instant) -> Result<Instant, CaptureError> {
-        if !render_fair_capture_enabled() {
-            return Err(CaptureError::Inactive);
-        }
-        let policy = self.capture_policy.ok_or(CaptureError::PolicyMissing)?;
-        if policy.readback_timeout.is_zero() {
+        if self.capture_policy.readback_timeout.is_zero() {
             return Err(CaptureError::InvalidPolicy);
         }
-        now.checked_add(policy.readback_timeout)
+        now.checked_add(self.capture_policy.readback_timeout)
             .ok_or(CaptureError::DeadlineOverflow)
     }
 
@@ -513,8 +512,8 @@ impl ShotState {
         {
             return Err(CaptureError::TooLarge);
         }
-        let policy = self.capture_policy.ok_or(CaptureError::PolicyMissing)?;
-        let remaining = policy
+        let remaining = self
+            .capture_policy
             .metadata_limit
             .get()
             .checked_sub(self.metadata_bytes())
@@ -549,11 +548,8 @@ impl ShotState {
         directory: &mut Option<std::path::PathBuf>,
         build: impl FnOnce(usize) -> Result<std::path::PathBuf, CaptureError>,
     ) -> Result<(), CaptureError> {
-        if !render_fair_capture_enabled() {
-            return Err(CaptureError::Inactive);
-        }
-        let policy = self.capture_policy.ok_or(CaptureError::PolicyMissing)?;
-        let maximum = policy
+        let maximum = self
+            .capture_policy
             .metadata_limit
             .get()
             .checked_sub(self.metadata_bytes())
@@ -620,37 +616,34 @@ impl ShotState {
         })
     }
 
-    fn enqueue_request(&mut self, request: ShotRequest) -> Result<(), CaptureError> {
-        if render_fair_capture_enabled() {
-            let policy = self.capture_policy.ok_or(CaptureError::PolicyMissing)?;
-            if request.deadline.is_none() {
-                return Err(CaptureError::DeadlineMissing);
-            }
-            if request
-                .deadline
-                .is_some_and(|deadline| deadline <= Instant::now())
-            {
-                return Err(CaptureError::Expired);
-            }
-            if self.requests.len() >= CAPTURE_QUEUE {
-                return Err(CaptureError::QueueFull);
-            }
-            if request.label.len() > CAPTURE_NAME_BYTES
-                || request
-                    .actor
-                    .as_ref()
-                    .is_some_and(|actor| actor.len() > CAPTURE_NAME_BYTES)
-                || self
-                    .metadata_bytes()
-                    .checked_add(request.metadata_bytes())
-                    .is_none_or(|bytes| bytes > policy.metadata_limit.get())
-            {
-                return Err(CaptureError::TooLarge);
-            }
-            self.requests
-                .try_reserve_exact(1)
-                .map_err(|_| CaptureError::QueueFull)?;
+    fn enqueue_request(&mut self, mut request: ShotRequest) -> Result<(), CaptureError> {
+        let now = Instant::now();
+        let deadline = match request.deadline {
+            Some(deadline) => deadline,
+            None => self.capture_deadline(now)?,
+        };
+        if deadline <= now {
+            return Err(CaptureError::Expired);
         }
+        request.deadline = Some(deadline);
+        if self.requests.len() >= CAPTURE_QUEUE {
+            return Err(CaptureError::QueueFull);
+        }
+        if request.label.len() > CAPTURE_NAME_BYTES
+            || request
+                .actor
+                .as_ref()
+                .is_some_and(|actor| actor.len() > CAPTURE_NAME_BYTES)
+            || self
+                .metadata_bytes()
+                .checked_add(request.metadata_bytes())
+                .is_none_or(|bytes| bytes > self.capture_policy.metadata_limit.get())
+        {
+            return Err(CaptureError::TooLarge);
+        }
+        self.requests
+            .try_reserve_exact(1)
+            .map_err(|_| CaptureError::QueueFull)?;
         self.terminal.retain(|status| status.label != request.label);
         self.requests.push(request);
         Ok(())
@@ -662,56 +655,30 @@ impl ShotState {
         self.promote_ready(None, None)
     }
 
-    /// Promote untagged jobs. The legacy path retains its actor-name
-    /// readiness behavior; the gated path requires an accepted frame fence.
-    pub fn promote_ready(&mut self, focused: Option<&str>, presented: Option<&str>) -> usize {
-        if render_fair_capture_enabled() {
-            if self.actor_capture.is_some() {
-                return 0;
-            }
-            let has_actor = self.requests.iter().any(|request| request.actor.is_some());
-            let mut count = 0;
-            let mut index = 0;
-            while index < self.requests.len() {
-                let promote = self.requests[index].actor.is_none() && !has_actor;
-                if !promote
-                    || self.wanted.len() >= CAPTURE_QUEUE
-                    || self.wanted.try_reserve_exact(1).is_err()
-                    || self.wanted_deadlines.try_reserve_exact(1).is_err()
-                {
-                    index += 1;
-                    continue;
-                }
-                let request = self.requests.remove(index);
-                self.wanted.push((request.label, request.snapshot_json));
-                self.wanted_deadlines.push(request.deadline);
-                count += 1;
-            }
-            return count;
+    /// Promote untagged jobs. Actor-tagged requests only move after an
+    /// accepted frame fence.
+    pub fn promote_ready(&mut self, _focused: Option<&str>, _presented: Option<&str>) -> usize {
+        if self.actor_capture.is_some() {
+            return 0;
         }
-        let requests = mem::take(&mut self.requests);
-        let has_actor = requests.iter().any(|request| request.actor.is_some());
+        let has_actor = self.requests.iter().any(|request| request.actor.is_some());
         let mut count = 0;
-        let mut kept = Vec::new();
-        let mut promoted_actor = false;
-        for request in requests {
-            match request.actor.as_deref() {
-                None if !has_actor => {
-                    self.wanted.push((request.label, request.snapshot_json));
-                    count += 1;
-                }
-                None => kept.push(request),
-                Some(actor)
-                    if !promoted_actor && focused == Some(actor) && presented == Some(actor) =>
-                {
-                    self.wanted.push((request.label, request.snapshot_json));
-                    count += 1;
-                    promoted_actor = true;
-                }
-                Some(_) => kept.push(request),
+        let mut index = 0;
+        while index < self.requests.len() {
+            let promote = self.requests[index].actor.is_none() && !has_actor;
+            if !promote
+                || self.wanted.len() >= CAPTURE_QUEUE
+                || self.wanted.try_reserve_exact(1).is_err()
+                || self.wanted_deadlines.try_reserve_exact(1).is_err()
+            {
+                index += 1;
+                continue;
             }
+            let request = self.requests.remove(index);
+            self.wanted.push((request.label, request.snapshot_json));
+            self.wanted_deadlines.push(request.deadline);
+            count += 1;
         }
-        self.requests = kept;
         count
     }
 
@@ -730,10 +697,7 @@ impl ShotState {
         build_snapshot: impl FnOnce(usize) -> Result<String, CaptureError>,
         fence: ActorCaptureFence,
     ) -> Result<(), CaptureError> {
-        if !render_fair_capture_enabled() {
-            return Err(CaptureError::Inactive);
-        }
-        let policy = self.capture_policy.ok_or(CaptureError::PolicyMissing)?;
+        let policy = self.capture_policy;
         if actor.len() > CAPTURE_NAME_BYTES {
             return Err(CaptureError::TooLarge);
         }
@@ -753,8 +717,12 @@ impl ShotState {
         }
         fence.validate_before_staging()?;
         let request = &self.requests[index];
-        let deadline = request.deadline.ok_or(CaptureError::DeadlineMissing)?;
-        if deadline <= Instant::now() {
+        let now = Instant::now();
+        let deadline = match request.deadline {
+            Some(deadline) => deadline,
+            None => self.capture_deadline(now)?,
+        };
+        if deadline <= now {
             return Err(CaptureError::Expired);
         }
         if self.wanted.len() >= CAPTURE_QUEUE
@@ -788,7 +756,7 @@ impl ShotState {
         let request = self.requests.remove(index);
         let actor = request.actor.ok_or(CaptureError::MissingActorRequest)?;
         self.wanted.push((request.label, snapshot_json));
-        self.wanted_deadlines.push(request.deadline);
+        self.wanted_deadlines.push(Some(deadline));
         self.actor_capture = Some(AcceptedActorCapture { actor, fence });
         self.actor_display_confirmed = false;
         self.actor_display_error = None;
@@ -890,34 +858,16 @@ impl ShotState {
     }
 
     pub fn set_ui_work_deadline(&mut self, deadline: Option<Instant>) {
-        self.ui_work_deadline = if render_fair_capture_enabled() {
-            deadline
-        } else {
-            None
-        };
+        self.ui_work_deadline = deadline;
     }
 
-    /// Arm a legacy recording frame. Gated capture requires an explicit
-    /// caller-owned deadline through `arm_record_with_deadline`.
+    /// Arm a recording frame with the configured readback deadline.
     pub fn arm_record(&mut self) -> Result<(), CaptureError> {
-        if render_fair_capture_enabled() {
-            return Err(if self.capture_policy.is_some() {
-                CaptureError::DeadlineMissing
-            } else {
-                CaptureError::PolicyMissing
-            });
-        }
-        self.record_armed = true;
-        Ok(())
+        let deadline = self.capture_deadline(Instant::now())?;
+        self.arm_record_with_deadline(deadline)
     }
 
     pub fn arm_record_with_deadline(&mut self, deadline: Instant) -> Result<(), CaptureError> {
-        if !render_fair_capture_enabled() {
-            return Err(CaptureError::Inactive);
-        }
-        if self.capture_policy.is_none() {
-            return Err(CaptureError::PolicyMissing);
-        }
         if deadline <= Instant::now() {
             return Err(CaptureError::Expired);
         }
@@ -956,19 +906,16 @@ impl ShotState {
         else {
             return Ok(());
         };
-        if render_fair_capture_enabled() {
-            let policy = self.capture_policy.ok_or(CaptureError::PolicyMissing)?;
-            let old_bytes = self.requests[index].snapshot_json.capacity();
-            let new_total = self
-                .metadata_bytes()
-                .saturating_sub(old_bytes)
-                .checked_add(snapshot_json.capacity())
-                .ok_or(CaptureError::TooLarge)?;
-            if snapshot_json.capacity() > policy.metadata_limit.get()
-                || new_total > policy.metadata_limit.get()
-            {
-                return Err(CaptureError::TooLarge);
-            }
+        let old_bytes = self.requests[index].snapshot_json.capacity();
+        let new_total = self
+            .metadata_bytes()
+            .saturating_sub(old_bytes)
+            .checked_add(snapshot_json.capacity())
+            .ok_or(CaptureError::TooLarge)?;
+        if snapshot_json.capacity() > self.capture_policy.metadata_limit.get()
+            || new_total > self.capture_policy.metadata_limit.get()
+        {
+            return Err(CaptureError::TooLarge);
         }
         self.requests[index].snapshot_json = snapshot_json;
         Ok(())
@@ -1030,20 +977,6 @@ impl ShotState {
     }
 
     pub fn mark_written(&mut self, label: &str) {
-        if !render_fair_capture_enabled() {
-            self.clear_write_pending(label);
-            self.terminal.retain(|status| status.label != label);
-            self.terminal.push(TerminalStatus {
-                label: label.to_string(),
-                outcome: TerminalOutcome::Written,
-            });
-            self.trim_terminal_metadata();
-            return;
-        }
-        let Some(_) = self.capture_policy else {
-            self.clear_write_pending(label);
-            return;
-        };
         let pending_label = self.take_write_pending_label(label);
         let bytes = pending_label.as_ref().map_or(label.len(), String::capacity);
         let Ok(available) = self.admit_terminal_label(label, bytes) else {
@@ -1063,20 +996,6 @@ impl ShotState {
     }
 
     pub fn mark_failed(&mut self, label: &str, error: &str) {
-        if !render_fair_capture_enabled() {
-            self.clear_write_pending(label);
-            self.terminal.retain(|status| status.label != label);
-            self.terminal.push(TerminalStatus {
-                label: label.to_string(),
-                outcome: TerminalOutcome::Failed(error.to_string()),
-            });
-            self.trim_terminal_metadata();
-            return;
-        }
-        let Some(policy) = self.capture_policy else {
-            self.clear_write_pending(label);
-            return;
-        };
         let pending_label = self.take_write_pending_label(label);
         let bytes = pending_label.as_ref().map_or(label.len(), String::capacity);
         let Ok(available) = self.admit_terminal_label(label, bytes) else {
@@ -1089,7 +1008,8 @@ impl ShotState {
                 Err(_) => return,
             },
         };
-        let available = policy
+        let available = self
+            .capture_policy
             .metadata_limit
             .get()
             .saturating_sub(self.metadata_bytes().saturating_add(owned_label.capacity()));
@@ -1108,12 +1028,6 @@ impl ShotState {
         actor: &str,
         error: CaptureError,
     ) -> Result<(), CaptureError> {
-        if !render_fair_capture_enabled() {
-            return Err(CaptureError::Inactive);
-        }
-        if self.capture_policy.is_none() {
-            return Err(CaptureError::PolicyMissing);
-        }
         let index = self
             .requests
             .iter()
@@ -1132,7 +1046,6 @@ impl ShotState {
         label: &str,
         error: CaptureError,
     ) -> Result<(), CaptureError> {
-        self.capture_policy.ok_or(CaptureError::PolicyMissing)?;
         let pending_label = self.take_write_pending_label(label);
         let bytes = pending_label.as_ref().map_or(label.len(), String::capacity);
         let available = self.admit_terminal_label(label, bytes)?;
@@ -1150,7 +1063,7 @@ impl ShotState {
     /// Evict old terminal owners before allocating their replacement. Reserving
     /// after the queue check also keeps the terminal vector at eight entries.
     fn admit_terminal_label(&mut self, label: &str, bytes: usize) -> Result<usize, CaptureError> {
-        let policy = self.capture_policy.ok_or(CaptureError::PolicyMissing)?;
+        let policy = self.capture_policy;
         if label.len() > CAPTURE_NAME_BYTES || bytes > policy.metadata_limit.get() {
             return Err(CaptureError::TooLarge);
         }
@@ -1222,17 +1135,6 @@ impl ShotState {
         ShotStatus::Missing
     }
 
-    fn clear_write_pending(&mut self, label: &str) {
-        if self.write_pending_label.as_deref() == Some(label) {
-            self.write_pending_label = None;
-            self.write_pending_bytes = 0;
-            #[cfg(feature = "render-diagnostics")]
-            {
-                self.write_pending_diagnostic_charged = false;
-            }
-        }
-    }
-
     fn take_write_pending_label(&mut self, label: &str) -> Option<String> {
         if self.write_pending_label.as_deref() == Some(label) {
             self.write_pending_bytes = 0;
@@ -1253,10 +1155,7 @@ impl ShotState {
         &mut self,
         label: &str,
     ) -> Result<String, CaptureError> {
-        if !render_fair_capture_enabled() {
-            return Err(CaptureError::Inactive);
-        }
-        let policy = self.capture_policy.ok_or(CaptureError::PolicyMissing)?;
+        let policy = self.capture_policy;
         if self.write_pending_label.as_deref() != Some(label) {
             return Err(CaptureError::StaleHead);
         }
@@ -1331,9 +1230,8 @@ impl ShotState {
             .metadata_bytes()
             .saturating_add(capture.label.capacity())
             .saturating_add(pending_label.capacity());
-        if self.capture_policy.is_some_and(|policy| {
-            self.metadata_bytes().saturating_add(writer_charge) > policy.metadata_limit.get()
-        }) {
+        if self.metadata_bytes().saturating_add(writer_charge)
+            > self.capture_policy.metadata_limit.get() {
             drop(pending_label);
             let mut label = discard_capture_for_failure(capture);
             let _ = self.record_capture_failure_owned(&mut label, CaptureError::TooLarge);
@@ -1356,10 +1254,7 @@ impl ShotState {
         label: &str,
         build: impl FnOnce(usize) -> Result<(T, usize, usize), CaptureError>,
     ) -> Result<T, CaptureError> {
-        if !render_fair_capture_enabled() {
-            return Err(CaptureError::Inactive);
-        }
-        let policy = self.capture_policy.ok_or(CaptureError::PolicyMissing)?;
+        let policy = self.capture_policy;
         if self.write_pending_label.as_deref() != Some(label) {
             return Err(CaptureError::StaleHead);
         }
@@ -1394,12 +1289,6 @@ impl ShotState {
         now: Instant,
         paint_sequence: u64,
     ) -> Result<Option<ReadbackPermit>, CaptureError> {
-        if !render_fair_capture_enabled() {
-            return Err(CaptureError::Inactive);
-        }
-        if self.capture_policy.is_none() {
-            return Err(CaptureError::PolicyMissing);
-        }
         if self.active_capture.is_some() {
             return Ok(None);
         }
@@ -1419,10 +1308,32 @@ impl ShotState {
             }
         }
         let deadline = if recording {
-            self.record_deadline.ok_or(CaptureError::DeadlineMissing)?
+            self.record_deadline
         } else {
             self.wanted_deadlines.resize(self.wanted.len(), None);
-            self.wanted_deadlines[0].ok_or(CaptureError::DeadlineMissing)?
+            self.wanted_deadlines[0]
+        };
+        let deadline = match deadline {
+            Some(deadline) => deadline,
+            None => match self.capture_deadline(now) {
+                Ok(deadline) => deadline,
+                Err(error) => {
+                    if recording {
+                        self.record_armed = false;
+                        self.record_deadline = None;
+                        self.record_drops = self.record_drops.saturating_add(1);
+                    } else {
+                        let (mut label, _) = self.wanted.remove(0);
+                        self.wanted_deadlines.remove(0);
+                        if actor_capture {
+                            self.actor_capture = None;
+                            self.reset_actor_display_confirmation();
+                        }
+                        self.record_capture_failure_owned(&mut label, error)?;
+                    }
+                    return Err(error);
+                }
+            },
         };
         if deadline <= now {
             if recording {
@@ -1518,11 +1429,7 @@ impl ShotState {
         Ok(Some(permit))
     }
 
-    fn attach_capture_stamp(&mut self, stamp: CaptureStamp) -> Result<(), CaptureError> {
-        if !render_fair_capture_enabled() {
-            return Err(CaptureError::Inactive);
-        }
-        let policy = self.capture_policy.ok_or(CaptureError::PolicyMissing)?;
+        let policy = self.capture_policy;
         let active = self
             .active_capture
             .as_ref()
@@ -1651,9 +1558,7 @@ impl ShotState {
         if active.recording {
             self.record_drops = self.record_drops.saturating_add(1);
         } else if let Some(mut label) = active.label {
-            if render_fair_capture_enabled()
-                && self.record_capture_failure_owned(&mut label, error).is_ok()
-            {
+            if self.record_capture_failure_owned(&mut label, error).is_ok() {
                 return;
             }
             self.mark_failed(&label, capture_error_message(error));
@@ -1704,18 +1609,6 @@ impl ShotState {
             .saturating_add(self.output_directory_bytes)
     }
 
-    fn trim_terminal_metadata(&mut self) {
-        let Some(policy) = self.capture_policy else {
-            return;
-        };
-        while self.metadata_bytes() > policy.metadata_limit.get() {
-            if !self.terminal.is_empty() {
-                self.terminal.remove(0);
-            } else {
-                break;
-            }
-        }
-    }
 }
 
 impl ShotRequest {
@@ -1734,17 +1627,6 @@ impl ActiveCapture {
             .map_or(0, String::capacity)
             .saturating_add(self.snapshot_json.capacity())
             .saturating_add(self.stamp.as_ref().map_or(0, CaptureStamp::metadata_bytes))
-    }
-}
-
-pub(crate) fn render_fair_capture_enabled() -> bool {
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    {
-        frontend_core::surface::render_calibration_configured()
-    }
-    #[cfg(not(any(feature = "render-diagnostics", feature = "render-test-hooks")))]
-    {
-        false
     }
 }
 
@@ -1775,10 +1657,7 @@ fn capture_error_message(error: CaptureError) -> &'static str {
         CaptureError::Readback(_) => "retained consumer refused capture",
         CaptureError::Io => "capture output failed",
         CaptureError::Device => "capture device operation failed",
-        CaptureError::Inactive => "capture is not available in this build",
-        CaptureError::PolicyMissing => "capture policy is not configured",
         CaptureError::SequenceExhausted => "window paint sequence exhausted",
-        CaptureError::DeadlineMissing => "capture request has no explicit deadline",
     }
 }
 
@@ -2733,9 +2612,7 @@ impl AppWindow {
 
         let mut gpu = Gpu::new(&self.device, &self.queue, &mut self.imgui.renderer);
 
-        if render_fair_capture_enabled() {
-            shots.lock().unwrap().reset_actor_display_confirmation();
-        }
+        shots.lock().unwrap().reset_actor_display_confirmation();
         let exit_requested = gui(ui, &mut gpu);
         #[cfg(feature = "render-diagnostics")]
         diagnostics.record_ui_frame(gpu.window_paint_observation(), Instant::now());
@@ -2746,11 +2623,7 @@ impl AppWindow {
             return Ok(true);
         }
 
-        let next_paint_sequence = if render_fair_capture_enabled() {
-            self.paint_sequence.checked_add(1)
-        } else {
-            None
-        };
+        let next_paint_sequence = self.paint_sequence.checked_add(1);
 
         // Acquire the swapchain image as late as possible to reduce time holding it.
         let surface_frame = self.surface.get_current_texture();
@@ -2774,7 +2647,7 @@ impl AppWindow {
         let reconfigure_after_present =
             matches!(surface_frame, wgpu::CurrentSurfaceTexture::Suboptimal(_));
 
-        let submission = submit_acquired_frame_current(
+        let submission = submit_acquired_frame(
             &self.device,
             &self.queue,
             &mut self.imgui.renderer,
@@ -2798,20 +2671,8 @@ impl AppWindow {
                 #[cfg(feature = "memory-profile")]
                 memory_profile_frame.presented();
             }
-            wgpu::CurrentSurfaceTexture::Occluded => {
-                if let FrameSubmission::Submitted(readbacks) = &submission {
-                    if !readbacks.is_empty() && std::env::var("BOT_DEBUG").as_deref() == Ok("1") {
-                        eprintln!(
-                            "[panel] capture offscreen readback submitted on occluded surface: {}",
-                            readbacks.len()
-                        );
-                    }
-                }
-            }
+            wgpu::CurrentSurfaceTexture::Occluded => {}
             _ => {}
-        }
-        if let FrameSubmission::Submitted(readbacks) = submission {
-            complete_readbacks(&self.device, self.surface_desc.format, readbacks, shots);
         }
         if submitted {
             if let Some(sequence) = next_paint_sequence {
@@ -2835,43 +2696,9 @@ struct PendingCapture {
     pending: PendingWindowReadback,
 }
 
-/// One pending staging readback; the copy is recorded in the encoder and
-/// the bytes land after submit + poll.
-struct ShotReadback {
-    label: String,
-    snapshot_json: String,
-    buffer: wgpu::Buffer,
-    width: u32,
-    height: u32,
-    #[cfg(feature = "render-diagnostics")]
-    pixel_roi: Option<client::render::diagnostics::PixelRoiShotBind>,
-}
-
-fn record_readback_outcomes(
-    shots: &mut ShotState,
-    attempted: &[String],
-    captures: Vec<ShotCapture>,
-) {
-    for label in attempted {
-        if label == RECORD_LABEL {
-            // Recording frames have no PNG ledger entry: a lost frame is
-            // simply absent from the video, and the pacer stages the next.
-            continue;
-        }
-        if !captures.iter().any(|capture| &capture.label == label) {
-            shots.mark_failed(label, "readback did not complete");
-        }
-    }
-    let (record, shots_done): (Vec<ShotCapture>, Vec<ShotCapture>) = captures
-        .into_iter()
-        .partition(|capture| capture.label == RECORD_LABEL);
-    shots.done.extend(shots_done);
-    shots.record_done.extend(record);
-}
-
 /// One frame's acquired surface state, normalized from
-/// [`wgpu::CurrentSurfaceTexture`] so both draw paths share one production
-/// entry point: [`AcquiredFrame::Presentable`] for `Success`/`Suboptimal`,
+/// [`wgpu::CurrentSurfaceTexture`] for the production draw path:
+/// [`AcquiredFrame::Presentable`] for `Success`/`Suboptimal`, and
 /// [`AcquiredFrame::Occluded`] for a surface that cannot present.
 enum AcquiredFrame<'a> {
     /// A presentable swapchain image: the UI blits onto it, and the caller
@@ -2912,13 +2739,11 @@ fn submit_queued_uploads(queue: &wgpu::Queue) {
 
 /// What one acquired frame recorded. `Skipped` is the occluded no-draw path
 /// (no promoted capture): no target allocated, no draw, no readback, and no
-/// present. Queued uploads still submit. `Submitted` carries staged readbacks
-/// that [`complete_readbacks`] maps after present, or immediately when there
-/// is no image to present.
+/// present. Queued uploads still submit. `Submitted` records capture state
+/// for polling after the surface frame is presented.
 enum FrameSubmission {
     Skipped,
-    Submitted(Vec<ShotReadback>),
-    BoundedSubmitted,
+    Submitted,
 }
 
 /// Production draw/capture path for one acquired frame: rasterizes the
@@ -2933,66 +2758,13 @@ enum FrameSubmission {
 /// offscreen allocated here and dropped with this frame, so `COPY_SRC`
 /// backends never keep a second always-on framebuffer.
 ///
-/// Mapping the staged bytes is deliberately not part of this function: the
-/// caller presents first and then calls [`complete_readbacks`], so a slow
-/// capture map never holds the drawable. An occluded frame passes no
-/// present image, never blits, and never presents; with nothing promoted it
-/// returns [`FrameSubmission::Skipped`] before any allocation, draw, or
-/// readback.
-#[allow(clippy::too_many_arguments)] // frame submit packs device/queue/renderer/shot handles
+/// The pending readback is polled after presentation so a slow map never
+/// holds the drawable. An occluded frame passes no present image, never
+/// blits, and never presents; with nothing promoted it returns
+/// [`FrameSubmission::Skipped`] before any allocation, draw, or readback.
+
+#[allow(clippy::too_many_arguments)] // frame submit packs render and capture owners
 fn submit_acquired_frame(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    renderer: &mut imgui_wgpu::WgpuRenderer,
-    draw_data: &mut imgui::DrawData,
-    clear_color: wgpu::Color,
-    desc: &wgpu::SurfaceConfiguration,
-    offscreen: Option<&wgpu::Texture>,
-    acquired: AcquiredFrame<'_>,
-    shots: &Mutex<ShotState>,
-) -> Result<FrameSubmission, PanelError> {
-    let present_dest = match acquired {
-        AcquiredFrame::Presentable(image) => Some(image),
-        AcquiredFrame::Occluded => None,
-    };
-
-    // An occluded frame without a promoted capture needs no draw target.
-    // Unpromoted jobs and an armed recording frame wait for a visible frame.
-    if present_dest.is_none() && !shots.lock().unwrap().capture_pending() {
-        submit_queued_uploads(queue);
-        return Ok(FrameSubmission::Skipped);
-    }
-
-    let one_off;
-    let target: &wgpu::Texture = match offscreen {
-        Some(existing) => existing,
-        None => match present_dest {
-            Some(image) => image,
-            None => {
-                one_off = make_offscreen(device, desc);
-                &one_off
-            }
-        },
-    };
-    // An offscreen target reaches the surface only through the blit; a
-    // surface that is its own target needs none.
-    let blit_dest = present_dest.filter(|_| offscreen.is_some());
-
-    let readbacks = submit_ui_frame(
-        device,
-        queue,
-        renderer,
-        draw_data,
-        clear_color,
-        target,
-        blit_dest,
-        shots,
-    )?;
-    Ok(FrameSubmission::Submitted(readbacks))
-}
-
-#[allow(clippy::too_many_arguments)] // bounded frame submit packs render and capture owners
-fn submit_acquired_frame_bounded(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     renderer: &mut imgui_wgpu::WgpuRenderer,
@@ -3081,88 +2853,7 @@ fn submit_acquired_frame_bounded(
             shots.lock().unwrap().refuse_capture_sequence();
         }
     }
-    Ok(FrameSubmission::BoundedSubmitted)
-}
-
-#[allow(clippy::too_many_arguments)] // dispatches current panel draw/capture mode
-fn submit_acquired_frame_current(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    renderer: &mut imgui_wgpu::WgpuRenderer,
-    draw_data: &mut imgui::DrawData,
-    clear_color: wgpu::Color,
-    desc: &wgpu::SurfaceConfiguration,
-    offscreen: Option<&wgpu::Texture>,
-    acquired: AcquiredFrame<'_>,
-    shots: &Mutex<ShotState>,
-    pending: &mut Option<PendingCapture>,
-    paint_sequence: Option<u64>,
-) -> Result<FrameSubmission, PanelError> {
-    if render_fair_capture_enabled() {
-        submit_acquired_frame_bounded(
-            device,
-            queue,
-            renderer,
-            draw_data,
-            clear_color,
-            desc,
-            offscreen,
-            acquired,
-            shots,
-            pending,
-            paint_sequence,
-        )
-    } else {
-        submit_acquired_frame(
-            device,
-            queue,
-            renderer,
-            draw_data,
-            clear_color,
-            desc,
-            offscreen,
-            acquired,
-            shots,
-        )
-    }
-}
-
-/// Rasterize `draw_data` into `target`, drain the promoted `wanted` shots
-/// into `copy_texture_to_buffer` staging buffers recorded in that same
-/// encoder, optionally blit `target` onto a presentable destination, and
-/// submit. Returns the staged readbacks for [`complete_readbacks`] and
-/// never blocks on the mapped bytes.
-#[allow(clippy::too_many_arguments)] // ui frame submit packs device/queue/renderer/shot handles
-fn submit_ui_frame(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    renderer: &mut imgui_wgpu::WgpuRenderer,
-    draw_data: &mut imgui::DrawData,
-    clear_color: wgpu::Color,
-    target: &wgpu::Texture,
-    present_dest: Option<&wgpu::Texture>,
-    shots: &Mutex<ShotState>,
-) -> Result<Vec<ShotReadback>, PanelError> {
-    let mut encoder = encode_ui_frame(device, renderer, draw_data, clear_color, target)?;
-    let mut readbacks = Vec::new();
-    {
-        let mut guard = shots.lock().unwrap();
-        let mut wanted = mem::take(&mut guard.wanted);
-        if mem::replace(&mut guard.record_armed, false) {
-            wanted.push((RECORD_LABEL.to_string(), String::new()));
-        }
-        if !wanted.is_empty() {
-            if std::env::var("BOT_DEBUG").as_deref() == Ok("1") {
-                eprintln!("[panel] capture readback requested: {}", wanted.len());
-            }
-            readbacks = readback(device, target, &mut encoder, &wanted);
-        }
-    }
-    if let Some(dest) = present_dest {
-        blit_texture(&mut encoder, target, dest);
-    }
-    queue.submit(Some(encoder.finish()));
-    Ok(readbacks)
+    Ok(FrameSubmission::Submitted)
 }
 
 #[allow(clippy::too_many_arguments)] // renderer draw packs frame state and target
@@ -3202,27 +2893,6 @@ fn encode_ui_frame(
     Ok(encoder)
 }
 
-/// Map the staged readbacks and record their outcomes (a failed map still
-/// lands in the ledger as a capture failure). Runs after the caller
-/// presented the frame, so the blocking map and write-back never hold the
-/// drawable; device errors stay fail-closed at the render call site.
-fn complete_readbacks(
-    device: &wgpu::Device,
-    format: wgpu::TextureFormat,
-    readbacks: Vec<ShotReadback>,
-    shots: &Mutex<ShotState>,
-) {
-    if readbacks.is_empty() {
-        return;
-    }
-    let attempted = readbacks
-        .iter()
-        .map(|readback| readback.label.clone())
-        .collect::<Vec<_>>();
-    let captures = map_readbacks(device, format, readbacks);
-    record_readback_outcomes(&mut shots.lock().unwrap(), &attempted, captures);
-}
-
 fn blit_texture(encoder: &mut wgpu::CommandEncoder, src: &wgpu::Texture, dest: &wgpu::Texture) {
     encoder.copy_texture_to_texture(
         wgpu::TexelCopyTextureInfo {
@@ -3245,124 +2915,11 @@ fn blit_texture(encoder: &mut wgpu::CommandEncoder, src: &wgpu::Texture, dest: &
     );
 }
 
-/// Record a `copy_texture_to_buffer` per requested shot into a
-/// `MAP_READ | COPY_DST` staging buffer. The copies share this encoder's
-/// submission; the bytes land in [`map_readbacks`].
-fn readback(
-    device: &wgpu::Device,
-    source: &wgpu::Texture,
-    encoder: &mut wgpu::CommandEncoder,
-    jobs: &[(String, String)],
-) -> Vec<ShotReadback> {
-    let width = source.width();
-    let height = source.height();
-    let bytes_per_row = 4 * width;
-    let padded = align_up(bytes_per_row, wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-    #[cfg(feature = "render-diagnostics")]
-    let pixel_roi = client::render::diagnostics::snapshot_shot_bind();
-    jobs.iter()
-        .map(|(label, snapshot_json)| {
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("274 panel shot staging"),
-                size: padded as u64 * height as u64,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            encoder.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo {
-                    texture: source,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &buffer,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(padded),
-                        rows_per_image: Some(height),
-                    },
-                },
-                wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-            );
-            ShotReadback {
-                label: label.clone(),
-                snapshot_json: snapshot_json.clone(),
-                buffer,
-                width,
-                height,
-                #[cfg(feature = "render-diagnostics")]
-                pixel_roi: pixel_roi.clone(),
-            }
-        })
-        .collect()
-}
-
-/// Block on the staging copies (poll) and pack the padded rows into
-/// RGBA8, normalized from the surface/offscreen format.
-fn map_readbacks(
-    device: &wgpu::Device,
-    format: wgpu::TextureFormat,
-    readbacks: Vec<ShotReadback>,
-) -> Vec<ShotCapture> {
-    readbacks
-        .into_iter()
-        .filter_map(|rb| {
-            let padded = align_up(4 * rb.width, wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-            let slice = rb.buffer.slice(..);
-            let mapped = Arc::new(AtomicBool::new(false));
-            let flag = Arc::clone(&mapped);
-            let label = rb.label.clone();
-            slice.map_async(wgpu::MapMode::Read, move |res| match res {
-                Ok(()) => flag.store(true, Ordering::Release),
-                Err(error) => eprintln!("[panel] shot {label}: map failed: {error}"),
-            });
-            if let Err(error) = device.poll(wgpu::PollType::Wait {
-                submission_index: None,
-                timeout: None,
-            }) {
-                eprintln!("[panel] shot {}: poll failed: {error}", rb.label);
-            }
-            // A failed map (device lost) drops the shot instead of
-            // panicking the loop, which recovers GPU state on render
-            // errors — the shot is a smoke artifact, not the run.
-            if !mapped.load(Ordering::Acquire) {
-                eprintln!("[panel] shot {}: readback did not complete", rb.label);
-                return None;
-            }
-            let data = slice.get_mapped_range();
-            let mut rgba = Vec::with_capacity((4 * rb.width * rb.height) as usize);
-            for row in 0..rb.height as usize {
-                let start = row * padded as usize;
-                rgba.extend_from_slice(&data[start..start + (4 * rb.width) as usize]);
-            }
-            drop(data);
-            rb.buffer.unmap();
-            Some(ShotCapture {
-                label: rb.label,
-                snapshot_json: rb.snapshot_json,
-                width: rb.width,
-                height: rb.height,
-                rgba: to_rgba(&rgba, format),
-                paint_sequence: 0,
-                actor_stamp: None,
-                readback_permit: None,
-                #[cfg(feature = "render-diagnostics")]
-                pixel_roi: rb.pixel_roi,
-            })
-        })
-        .collect()
-}
 
 /// The offscreen capture target for backends whose surface textures
 /// cannot be copied, and for a one-off occluded capture when the surface
 /// itself is COPY_SRC. Same format as the surface so a present blit
-/// (`copy_texture_to_texture`) is a legal copy. Captured bytes are
-/// normalized to RGBA in [`to_rgba`].
+/// (`copy_texture_to_texture`) is a legal copy.
 fn make_offscreen(device: &wgpu::Device, desc: &wgpu::SurfaceConfiguration) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("274 panel shot offscreen"),
@@ -3380,25 +2937,6 @@ fn make_offscreen(device: &wgpu::Device, desc: &wgpu::SurfaceConfiguration) -> w
     })
 }
 
-/// The PNG wants RGBA; `Bgra8*` textures store their R/B bytes swapped.
-fn to_rgba(bytes: &[u8], format: wgpu::TextureFormat) -> Vec<u8> {
-    if matches!(
-        format,
-        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
-    ) {
-        let mut rgba = bytes.to_vec();
-        for px in rgba.as_chunks_mut::<4>().0 {
-            px.swap(0, 2);
-        }
-        rgba
-    } else {
-        bytes.to_vec()
-    }
-}
-
-fn align_up(n: u32, align: u32) -> u32 {
-    n.div_ceil(align) * align
-}
 
 /// Subset of 3270 Nerd Font Regular: panel text, rail controls and Nerd
 /// Fonts' Font Awesome icons. Recreate the asset with this exact command:
@@ -3765,21 +3303,19 @@ where
         let mut readback_pending = false;
         let mut capture_queued = false;
         let mut ui_due = None;
-        if render_fair_capture_enabled() {
-            if let Some(window) = self.window.as_mut() {
-                if window.poll_pending_capture(self.shots.as_ref()) {
-                    window.window.request_redraw();
-                }
-                readback_pending = window.pending_capture.is_some();
+        if let Some(window) = self.window.as_mut() {
+            if window.poll_pending_capture(self.shots.as_ref()) {
+                window.window.request_redraw();
             }
-            let shots = self.shots.lock().unwrap();
-            capture_queued = shots.capture_pending();
-            ui_due = shots.ui_work_deadline;
-            drop(shots);
-            if ui_due.is_some_and(|due| due <= pump_now) {
-                if let Some(window) = &self.window {
-                    window.window.request_redraw();
-                }
+            readback_pending = window.pending_capture.is_some();
+        }
+        let shots = self.shots.lock().unwrap();
+        capture_queued = shots.capture_pending();
+        ui_due = shots.ui_work_deadline;
+        drop(shots);
+        if ui_due.is_some_and(|due| due <= pump_now) {
+            if let Some(window) = &self.window {
+                window.window.request_redraw();
             }
         }
         match self.cfg.redraw {

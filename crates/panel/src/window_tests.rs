@@ -207,20 +207,28 @@ fn recorder_deadline_wakes_wait_without_capture_or_render_work() {
 }
 
 #[test]
-fn legacy_recording_does_not_add_a_window_deadline() {
+fn recording_arm_uses_the_default_capture_deadline() {
     let mut shots = ShotState::default();
-    shots.set_ui_work_deadline(Some(Instant::now()));
-    assert_eq!(shots.ui_work_deadline, None);
-    assert!(!shots.capture_pending());
+    let now = Instant::now();
+    assert_eq!(
+        shots.capture_deadline(now).unwrap(),
+        now + Duration::from_secs(10)
+    );
+    shots.set_ui_work_deadline(Some(now));
+    assert_eq!(shots.ui_work_deadline, Some(now));
+    shots.arm_record().expect("default recording arm is available");
+    assert!(shots.capture_pending());
+    assert!(shots.record_deadline.is_some_and(|deadline| deadline > Instant::now()));
+    assert!(shots.wanted.is_empty());
 }
 
 #[cfg(feature = "render-test-hooks")]
 #[test]
-fn gated_ui_work_deadline_is_scalar_and_does_not_arm_readback() {
+fn ui_work_deadline_is_scalar_and_does_not_arm_readback() {
     const CHILD: &str = "PANEL_CAPTURE_FIXTURE_CHILD";
     if std::env::var_os(CHILD).is_none() {
         run_capture_fixture_child(
-            "window::tests::gated_ui_work_deadline_is_scalar_and_does_not_arm_readback",
+            "window::tests::ui_work_deadline_is_scalar_and_does_not_arm_readback",
             false,
         );
         return;
@@ -560,15 +568,9 @@ fn many_untagged_shots_cannot_multiply_staging() {
 
     let _fixture = capture_process_fixture(true, false);
     let mut shots = ShotState::default();
-    shots
-        .configure_capture_policy(
-            std::num::NonZeroUsize::new(16_384).unwrap(),
-            std::time::Duration::from_secs(30),
-        )
-        .expect("the explicit process fixture enables bounded capture");
     let deadline = shots
         .capture_deadline(std::time::Instant::now())
-        .expect("the fixture supplies an explicit capture deadline");
+        .expect("the default policy supplies a finite readback deadline");
     for index in 0..CAPTURE_QUEUE {
         shots
             .enqueue_with_deadline(format!("shot-{index}"), "{\"scene\":2}".into(), deadline)
@@ -671,7 +673,7 @@ fn writer_diagnostic_label_capacity_is_admitted_before_copy() {
             std::num::NonZeroUsize::new(16_384).unwrap(),
             std::time::Duration::from_secs(30),
         )
-        .expect("the explicit process fixture enables bounded capture");
+        .expect("the direct tight policy overrides the default");
     let mut snapshot_json = String::with_capacity(256);
     snapshot_json.push_str("{}");
     let snapshot_capacity = snapshot_json.capacity();
@@ -692,15 +694,15 @@ fn writer_diagnostic_label_capacity_is_admitted_before_copy() {
         .expect("the completed capture transfers to the writer");
     assert_eq!(capture.snapshot_json.capacity(), snapshot_capacity);
     let writer_charge = shots.write_pending_bytes;
-    let policy = shots.capture_policy.unwrap();
+    let policy = shots.capture_policy;
     let before_diagnostic = shots.metadata_bytes();
     let denied_limit = before_diagnostic
         .checked_add("writer-label".len() - 1)
         .expect("the fixture's diagnostic limit does not overflow");
-    shots.capture_policy = Some(CapturePolicy {
+    shots.capture_policy = CapturePolicy {
         metadata_limit: std::num::NonZeroUsize::new(denied_limit).unwrap(),
         readback_timeout: policy.readback_timeout,
-    });
+    };
     assert_eq!(
         shots.try_clone_pending_diagnostic_label("writer-label"),
         Err(CaptureError::TooLarge),
@@ -708,7 +710,7 @@ fn writer_diagnostic_label_capacity_is_admitted_before_copy() {
     );
     assert_eq!(shots.metadata_bytes(), before_diagnostic);
     assert!(!shots.write_pending_diagnostic_charged);
-    shots.capture_policy = Some(policy);
+    shots.capture_policy = policy;
     let diagnostic_label = shots
         .try_clone_pending_diagnostic_label("writer-label")
         .expect("diagnostic text is admitted before cloning");
@@ -764,12 +766,12 @@ fn writer_output_paths_share_the_explicit_metadata_allowance() {
     });
     let capture = shots.take_done_for_write().expect("pending writer");
     let writer_bytes = shots.write_pending_bytes;
-    let policy = shots.capture_policy.unwrap();
+    let policy = shots.capture_policy;
     let before_paths = shots.metadata_bytes();
-    shots.capture_policy = Some(CapturePolicy {
+    shots.capture_policy = CapturePolicy {
         metadata_limit: std::num::NonZeroUsize::new(before_paths + 2).unwrap(),
         readback_timeout: policy.readback_timeout,
-    });
+    };
     assert_eq!(
         shots.with_pending_output_paths::<()>("writer-paths", |_| {
             panic!("path construction must not start without byte admission")
@@ -777,7 +779,7 @@ fn writer_output_paths_share_the_explicit_metadata_allowance() {
         Err(CaptureError::TooLarge)
     );
     assert_eq!(shots.metadata_bytes(), before_paths);
-    shots.capture_policy = Some(policy);
+    shots.capture_policy = policy;
 
     let directory = std::path::PathBuf::from("shots");
     let directory_bytes = directory.capacity();
@@ -821,49 +823,28 @@ fn writer_output_paths_share_the_explicit_metadata_allowance() {
     println!("render fixture child completed");
 }
 
-#[cfg(feature = "render-test-hooks")]
 #[test]
-fn borrowed_capture_requests_admit_before_copy_and_defer_actor_json() {
-    const CHILD: &str = "PANEL_CAPTURE_FIXTURE_CHILD";
-    if std::env::var_os(CHILD).is_none() {
-        run_capture_fixture_child(
-            "window::tests::borrowed_capture_requests_admit_before_copy_and_defer_actor_json",
-            false,
-        );
-        return;
-    }
-    let _fixture = capture_process_fixture(true, false);
+fn default_policy_bounds_capture_requests_without_calibration() {
     let mut shots = ShotState::default();
+    assert_eq!(shots.capture_policy.metadata_limit.get(), 64 * 1024 * 1024);
     assert_eq!(
-        shots.enqueue_bounded_snapshot("absent-policy", |_| {
-            panic!("missing policy must refuse before serialization")
-        }),
-        Err(CaptureError::PolicyMissing)
+        shots.capture_policy.readback_timeout,
+        std::time::Duration::from_secs(10)
     );
-    shots
-        .configure_capture_policy(
-            std::num::NonZeroUsize::new(16_384).unwrap(),
-            std::time::Duration::from_secs(30),
-        )
-        .unwrap();
-    let oversized = "x".repeat(CAPTURE_NAME_BYTES + 1);
+    let now = std::time::Instant::now();
     assert_eq!(
-        shots.enqueue_bounded_snapshot(&oversized, |_| {
-            panic!("oversized label must refuse before serialization")
-        }),
-        Err(CaptureError::TooLarge)
+        shots.capture_deadline(now).unwrap(),
+        now + std::time::Duration::from_secs(10)
     );
-    assert_eq!(
-        shots.enqueue_bounded_actor_request("actor", &oversized),
-        Err(CaptureError::TooLarge)
-    );
-    assert!(shots.requests.is_empty());
+
+    let mut allowance = 0;
     shots
         .enqueue_bounded_snapshot("plain", |maximum| {
-            assert!(maximum >= 2);
+            allowance = maximum;
             Ok("{}".into())
         })
         .unwrap();
+    assert!(allowance > 0);
     shots
         .enqueue_bounded_actor_request("actor", "alice")
         .unwrap();
@@ -884,8 +865,7 @@ fn borrowed_capture_requests_admit_before_copy_and_defer_actor_json() {
         Err(CaptureError::QueueFull)
     );
     assert_eq!(shots.metadata_bytes(), before);
-    assert!(before <= 16_384);
-    println!("render fixture child completed");
+    assert!(before <= shots.capture_policy.metadata_limit.get());
 }
 
 #[cfg(feature = "render-test-hooks")]
@@ -918,11 +898,11 @@ fn directory_replacement_and_typed_cancellation_keep_actual_metadata_charges() {
     let initial_bytes = directory.as_ref().unwrap().capacity();
     assert_eq!(shots.output_directory_bytes, initial_bytes);
     assert_eq!(shots.metadata_bytes(), initial_bytes);
-    let policy = shots.capture_policy.unwrap();
-    shots.capture_policy = Some(CapturePolicy {
+    let policy = shots.capture_policy;
+    shots.capture_policy = CapturePolicy {
         metadata_limit: std::num::NonZeroUsize::new(initial_bytes).unwrap(),
         readback_timeout: policy.readback_timeout,
-    });
+    };
     assert_eq!(
         shots.replace_output_directory(&mut directory, |maximum| {
             assert_eq!(maximum, 0, "the old directory is still charged");
@@ -932,7 +912,7 @@ fn directory_replacement_and_typed_cancellation_keep_actual_metadata_charges() {
     );
     assert_eq!(directory.as_deref(), Some(std::path::Path::new("shots")));
     assert_eq!(shots.metadata_bytes(), initial_bytes);
-    shots.capture_policy = Some(policy);
+    shots.capture_policy = policy;
     let expected_allowance = policy.metadata_limit.get() - shots.metadata_bytes();
     shots
         .replace_output_directory(&mut directory, |maximum| {
@@ -1013,11 +993,11 @@ fn terminal_capture_admission_precedes_label_and_queue_growth() {
     );
     assert_eq!(shots.terminal.capacity(), 0);
     assert_eq!(shots.metadata_bytes(), 0);
-    let policy = shots.capture_policy.unwrap();
-    shots.capture_policy = Some(CapturePolicy {
+    let policy = shots.capture_policy;
+    shots.capture_policy = CapturePolicy {
         metadata_limit: std::num::NonZeroUsize::new(16_384).unwrap(),
         readback_timeout: policy.readback_timeout,
-    });
+    };
     for index in 0..CAPTURE_QUEUE {
         shots
             .mark_failed_capture(&format!("label-{index:02}"), CaptureError::Io)
@@ -1033,7 +1013,7 @@ fn terminal_capture_admission_precedes_label_and_queue_growth() {
         assert_eq!(shots.terminal.len(), CAPTURE_QUEUE);
         assert_eq!(shots.terminal.capacity(), CAPTURE_QUEUE);
         assert_eq!(shots.terminal.as_ptr(), storage);
-        assert!(shots.metadata_bytes() <= shots.capture_policy.unwrap().metadata_limit.get());
+        assert!(shots.metadata_bytes() <= shots.capture_policy.metadata_limit.get());
     }
     assert_eq!(
         shots.status("label-31"),
@@ -1062,7 +1042,7 @@ fn diagnostic_roi_and_capture_stamp_are_atomic() {
             std::num::NonZeroUsize::new(16_384).unwrap(),
             std::time::Duration::from_secs(30),
         )
-        .expect("the explicit process fixture enables bounded capture");
+        .expect("the direct tight policy overrides the default");
     let deadline = shots
         .capture_deadline(std::time::Instant::now())
         .expect("the fixture supplies an explicit capture deadline");
@@ -1124,15 +1104,15 @@ fn diagnostic_roi_and_capture_stamp_are_atomic() {
         stamp.metadata_bytes(),
         std::mem::size_of::<CaptureStamp>() + slot_capacity
     );
-    let policy = shots.capture_policy.unwrap();
+    let policy = shots.capture_policy;
     let text_only_limit = current_bytes
         .checked_add(std::mem::size_of::<CaptureStamp>())
         .and_then(|bytes| bytes.checked_add(slot_len))
         .unwrap();
-    shots.capture_policy = Some(CapturePolicy {
+    shots.capture_policy = CapturePolicy {
         metadata_limit: std::num::NonZeroUsize::new(text_only_limit).unwrap(),
         readback_timeout: policy.readback_timeout,
-    });
+    };
     assert_eq!(
         shots.attach_capture_stamp(stamp),
         Err(CaptureError::TooLarge),
@@ -1222,7 +1202,7 @@ fn actor_window_copy_fences_the_stamped_head() {
             std::num::NonZeroUsize::new(16_384).unwrap(),
             std::time::Duration::from_secs(30),
         )
-        .expect("the explicit process fixture enables bounded capture");
+        .expect("the direct tight policy overrides the default");
     let deadline = shots
         .capture_deadline(std::time::Instant::now())
         .expect("the fixture supplies an explicit capture deadline");
@@ -1240,7 +1220,6 @@ fn actor_window_copy_fences_the_stamped_head() {
     const SNAPSHOT_JSON: &str = "{\"scene\":2,\"accepted\":true}";
     let expected_allowance = shots
         .capture_policy
-        .unwrap()
         .metadata_limit
         .get()
         .checked_sub(
@@ -2837,7 +2816,7 @@ fn record_arm_flags_a_capture_without_touching_shot_wanted() {
     assert!(!shots.capture_pending());
     shots
         .arm_record()
-        .expect("legacy recording arm remains available");
+        .expect("default recording arm remains available");
     assert!(shots.capture_pending());
     assert!(
         shots.wanted.is_empty(),
@@ -2846,7 +2825,7 @@ fn record_arm_flags_a_capture_without_touching_shot_wanted() {
     // Idempotent: repeated pacer ticks arm one readback, not one per tick.
     shots
         .arm_record()
-        .expect("repeated legacy recording arm remains available");
+        .expect("repeated default recording arm remains available");
     assert!(shots.capture_pending());
 }
 

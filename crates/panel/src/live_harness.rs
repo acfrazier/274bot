@@ -10,32 +10,6 @@ use frontend_core::lock_order::Mutex;
 use crate::session::Session;
 use crate::window::{CaptureError, ShotState, ShotStatus};
 
-/// Preserve the legacy request path unless the explicit process fixture is
-/// active. A gated request uses that fixture's finite readback deadline.
-pub(super) fn enqueue_capture(
-    shots: &mut ShotState,
-    label: &str,
-    snapshot_json: String,
-    actor: Option<String>,
-) -> Result<(), CaptureError> {
-    if crate::window::render_fair_capture_enabled() {
-        let deadline = shots.capture_deadline(Instant::now())?;
-        match actor {
-            Some(actor) => shots.enqueue_for_actor_with_deadline(
-                label.to_string(),
-                snapshot_json,
-                actor,
-                deadline,
-            ),
-            None => shots.enqueue_with_deadline(label.to_string(), snapshot_json, deadline),
-        }
-    } else {
-        match actor {
-            Some(actor) => shots.enqueue_for_actor(label.to_string(), snapshot_json, actor),
-            None => shots.enqueue(label.to_string(), snapshot_json),
-        }
-    }
-}
 
 /// Headed live harnesses: legacy capacity probes, shared table scenarios, or
 /// a whole-deadline Luau File scenario.
@@ -369,10 +343,6 @@ pub(super) fn pair_terminal_actor_names(session: &Session) -> Option<(String, St
     }
 }
 
-pub(super) fn pair_shot_labels(base: &str, a: &str, b: &str) -> [String; 2] {
-    [format!("{base}-{a}"), format!("{base}-{b}")]
-}
-
 fn with_bounded_pair_labels<T>(
     base: &str,
     actors: [&str; 2],
@@ -403,11 +373,12 @@ std::thread_local! {
     pub(super) static ACTOR_SNAPSHOT_SERIALIZATIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+/// Reference serializer used by tests to compare the bounded output.
+#[cfg(test)]
 pub(super) fn actor_snapshot_json(
     actor: &str,
     snapshot: &api::snapshot::GameSnapshot,
 ) -> Result<String, String> {
-    #[cfg(test)]
     ACTOR_SNAPSHOT_SERIALIZATIONS.with(|count| count.set(count.get() + 1));
     let mut value = serde_json::to_value(snapshot).map_err(|error| error.to_string())?;
     if let Some(object) = value.as_object_mut() {
@@ -536,57 +507,27 @@ pub(super) fn enqueue_pair_terminal_shots(
     let Some((a, b)) = pair_terminal_actor_names(session) else {
         return;
     };
-    if crate::window::render_fair_capture_enabled() {
-        let result = with_bounded_pair_labels(base_label, [&a, &b], |labels| {
-            for (actor, label) in [&a, &b].into_iter().zip(labels) {
-                let ready = session
-                    .core
-                    .with_slot_snapshot(actor, |snapshot| {
-                        snapshot.ingame() && snapshot.scene_state() == 2
-                    })
-                    .unwrap_or(false);
-                if !ready {
-                    continue;
-                }
-                let mut shots = shots.lock().unwrap();
-                if matches!(shots.status(label), ShotStatus::Missing) {
-                    if let Err(error) = shots.enqueue_bounded_actor_request(label, actor) {
-                        let _ = shots.mark_failed_capture(label, error);
-                    }
+    let result = with_bounded_pair_labels(base_label, [&a, &b], |labels| {
+        for (actor, label) in [&a, &b].into_iter().zip(labels) {
+            let ready = session
+                .core
+                .with_slot_snapshot(actor, |snapshot| {
+                    snapshot.ingame() && snapshot.scene_state() == 2
+                })
+                .unwrap_or(false);
+            if !ready {
+                continue;
+            }
+            let mut shots = shots.lock().unwrap();
+            if matches!(shots.status(label), ShotStatus::Missing) {
+                if let Err(error) = shots.enqueue_bounded_actor_request(label, actor) {
+                    let _ = shots.mark_failed_capture(label, error);
                 }
             }
-        });
-        if let Err(error) = result {
-            let _ = shots.lock().unwrap().mark_failed_capture(base_label, error);
         }
-        return;
-    }
-    let labels = pair_shot_labels(base_label, &a, &b);
-    let requests = {
-        [&a, &b]
-            .into_iter()
-            .zip(labels.iter())
-            .filter_map(|(name, label)| {
-                let json = session
-                    .core
-                    .with_slot_snapshot(name, |snapshot| {
-                        if !snapshot.ingame() || snapshot.scene_state() != 2 {
-                            return None;
-                        }
-                        actor_snapshot_json(name, snapshot).ok()
-                    })
-                    .flatten()?;
-                Some((label.as_str(), name.to_string(), json))
-            })
-            .collect::<Vec<_>>()
-    };
-    let mut shots = shots.lock().unwrap();
-    for (label, actor, json) in requests {
-        if matches!(shots.status(label), ShotStatus::Missing) {
-            if let Err(error) = enqueue_capture(&mut shots, label, json, Some(actor)) {
-                shots.mark_failed(label, &error.to_string());
-            }
-        }
+    });
+    if let Err(error) = result {
+        let _ = shots.lock().unwrap().mark_failed_capture(base_label, error);
     }
 }
 
@@ -601,39 +542,19 @@ pub(super) fn enqueue_external_terminal_shot(
     let Some(name) = session.core.live_runner().external_loader_account() else {
         return;
     };
-    if crate::window::render_fair_capture_enabled() {
-        let ready = session
-            .core
-            .with_slot_snapshot(&name, |snapshot| {
-                snapshot.ingame() && snapshot.scene_state() == 2
-            })
-            .unwrap_or(false);
-        if ready {
-            let mut shots = shots.lock().unwrap();
-            if matches!(shots.status(label), ShotStatus::Missing) {
-                if let Err(error) = shots.enqueue_bounded_actor_request(label, &name) {
-                    let _ = shots.mark_failed_capture(label, error);
-                }
-            }
-        }
-        return;
-    }
-    let json = session
+    let ready = session
         .core
         .with_slot_snapshot(&name, |snapshot| {
-            if !snapshot.ingame() || snapshot.scene_state() != 2 {
-                return None;
-            }
-            actor_snapshot_json(&name, snapshot).ok()
+            snapshot.ingame() && snapshot.scene_state() == 2
         })
-        .flatten();
-    let Some(json) = json else {
+        .unwrap_or(false);
+    if !ready {
         return;
-    };
+    }
     let mut shots = shots.lock().unwrap();
     if matches!(shots.status(label), ShotStatus::Missing) {
-        if let Err(error) = enqueue_capture(&mut shots, label, json, None) {
-            shots.mark_failed(label, &error.to_string());
+        if let Err(error) = shots.enqueue_bounded_actor_request(label, &name) {
+            let _ = shots.mark_failed_capture(label, error);
         }
     }
 }
@@ -649,59 +570,30 @@ pub(super) fn enqueue_fresh_terminal_shot(
     shots: &Mutex<ShotState>,
     label: &str,
 ) -> Result<(), String> {
-    if crate::window::render_fair_capture_enabled() {
-        let result = match session.focused_name() {
-            Some(actor) => {
-                let ready = session
-                    .core
-                    .with_slot_snapshot(&actor, |snapshot| {
-                        snapshot.ingame() && snapshot.scene_state() == 2
-                    })
-                    .unwrap_or(false);
-                if ready {
-                    shots
-                        .lock()
-                        .unwrap()
-                        .enqueue_bounded_actor_request(label, &actor)
-                } else {
-                    Err(CaptureError::InvalidScene)
-                }
+    let result = match session.focused_name() {
+        Some(actor) => {
+            let ready = session
+                .core
+                .with_slot_snapshot(&actor, |snapshot| {
+                    snapshot.ingame() && snapshot.scene_state() == 2
+                })
+                .unwrap_or(false);
+            if ready {
+                shots
+                    .lock()
+                    .unwrap()
+                    .enqueue_bounded_actor_request(label, &actor)
+            } else {
+                Err(CaptureError::InvalidScene)
             }
-            None => Err(CaptureError::StaleHead),
-        };
-        if let Err(error) = result {
-            let _ = shots.lock().unwrap().fail_capture_label(label, error);
         }
-        return result.map_err(|error| error.to_string());
+        None => Err(CaptureError::StaleHead),
+    };
+    if let Err(error) = result {
+        let _ = shots.lock().unwrap().fail_capture_label(label, error);
+        return Err(error.to_string());
     }
-    let current = (|| {
-        let actor = session
-            .focused_name()
-            .ok_or_else(|| "fresh terminal capture has no focused actor".to_string())?;
-        session
-            .core
-            .with_slot_snapshot(&actor, |snapshot| {
-                if !snapshot.ingame() || snapshot.scene_state() != 2 {
-                    return Err(
-                        "fresh terminal capture requires a current ingame scene-2 snapshot".into(),
-                    );
-                }
-                actor_snapshot_json(&actor, snapshot)
-            })
-            .ok_or_else(|| "fresh terminal capture has no current snapshot".to_string())?
-    })();
-    let mut shots = shots.lock().unwrap();
-    match current {
-        Ok(json) => enqueue_capture(&mut shots, label, json, None).map_err(|error| {
-            let message = error.to_string();
-            shots.mark_failed(label, &message);
-            message
-        }),
-        Err(error) => {
-            shots.fail_labels(&[label.to_string()], &error);
-            Err(error)
-        }
-    }
+    Ok(())
 }
 
 /// One-shot post-Idle recapture. Wait for the original labeled shot to
@@ -732,60 +624,27 @@ pub(super) fn enqueue_current_terminal_shot(
     shots: &Mutex<ShotState>,
     label: &str,
 ) {
-    if crate::window::render_fair_capture_enabled() {
-        let result = match session.focused_name() {
-            Some(actor) => {
-                let ready = session
-                    .core
-                    .with_slot_snapshot(&actor, |snapshot| {
-                        snapshot.ingame() && snapshot.scene_state() == 2
-                    })
-                    .unwrap_or(false);
-                let mut shots = shots.lock().unwrap();
-                if !ready {
-                    Err(CaptureError::InvalidScene)
-                } else if matches!(shots.status(label), ShotStatus::Written) {
-                    shots.enqueue_bounded_actor_request(label, &actor)
-                } else {
-                    Ok(())
-                }
-            }
-            None => Err(CaptureError::StaleHead),
-        };
-        if let Err(error) = result {
-            let _ = shots.lock().unwrap().fail_capture_label(label, error);
-        }
-        return;
-    }
-    let current = (|| {
-        let actor = session
-            .focused_name()
-            .ok_or_else(|| "native failure capture has no focused actor".to_string())?;
-        session
-            .core
-            .with_slot_snapshot(&actor, |snapshot| {
-                if !snapshot.ingame() || snapshot.scene_state() != 2 {
-                    return Err(
-                        "native failure capture requires a current ingame scene-2 snapshot".into(),
-                    );
-                }
-                actor_snapshot_json(&actor, snapshot)
-            })
-            .ok_or_else(|| "native failure capture has no current snapshot".to_string())?
-    })();
-    let mut shots = shots.lock().unwrap();
-    match current {
-        Ok(json) if matches!(shots.status(label), ShotStatus::Written) => {
-            if let Err(error) = enqueue_capture(&mut shots, label, json, None) {
-                shots.mark_failed(label, &error.to_string());
+    let result = match session.focused_name() {
+        Some(actor) => {
+            let ready = session
+                .core
+                .with_slot_snapshot(&actor, |snapshot| {
+                    snapshot.ingame() && snapshot.scene_state() == 2
+                })
+                .unwrap_or(false);
+            let mut shots = shots.lock().unwrap();
+            if !ready {
+                Err(CaptureError::InvalidScene)
+            } else if matches!(shots.status(label), ShotStatus::Written) {
+                shots.enqueue_bounded_actor_request(label, &actor)
+            } else {
+                Ok(())
             }
         }
-        Ok(_) => {}
-        Err(error) => {
-            // The earlier image remains historical evidence on disk, but may
-            // not discharge the current failure capture when its scene is gone.
-            shots.fail_labels(&[label.to_string()], &error);
-        }
+        None => Err(CaptureError::StaleHead),
+    };
+    if let Err(error) = result {
+        let _ = shots.lock().unwrap().fail_capture_label(label, error);
     }
 }
 
@@ -809,34 +668,16 @@ pub(super) fn enqueue_soak_capture(session: &Session, shots: &Mutex<ShotState>, 
     let Some(actor) = session.focused_name() else {
         return;
     };
-    if crate::window::render_fair_capture_enabled() {
-        let ready = session
-            .core
-            .with_slot_snapshot(&actor, |snapshot| {
-                snapshot.ingame() && snapshot.scene_state() == 2
-            })
-            .unwrap_or(false);
-        if ready {
-            let mut shots = shots.lock().unwrap();
-            if let Err(error) = shots.enqueue_bounded_actor_request(label, &actor) {
-                let _ = shots.mark_failed_capture(label, error);
-            }
-        }
-        return;
-    }
-    let json = session
+    let ready = session
         .core
         .with_slot_snapshot(&actor, |snapshot| {
-            if !snapshot.ingame() || snapshot.scene_state() != 2 {
-                return None;
-            }
-            actor_snapshot_json(&actor, snapshot).ok()
+            snapshot.ingame() && snapshot.scene_state() == 2
         })
-        .flatten();
-    if let Some(json) = json {
+        .unwrap_or(false);
+    if ready {
         let mut shots = shots.lock().unwrap();
-        if let Err(error) = enqueue_capture(&mut shots, label, json, None) {
-            shots.mark_failed(label, &error.to_string());
+        if let Err(error) = shots.enqueue_bounded_actor_request(label, &actor) {
+            let _ = shots.mark_failed_capture(label, error);
         }
     }
 }
@@ -844,13 +685,10 @@ pub(super) fn enqueue_soak_capture(session: &Session, shots: &Mutex<ShotState>, 
 pub(super) fn soak_capture_status(session: &Session, shots: &ShotState, label: &str) -> ShotStatus {
     if session.core.live_runner().pair_core_configured() {
         if let Some((a, b)) = pair_terminal_actor_names(session) {
-            if crate::window::render_fair_capture_enabled() {
-                return with_bounded_pair_labels(label, [&a, &b], |labels| {
-                    pair_terminal_shot_status(shots, &labels)
-                })
-                .unwrap_or_else(ShotStatus::FailedCapture);
-            }
-            return pair_terminal_shot_status(shots, &pair_shot_labels(label, &a, &b));
+            return with_bounded_pair_labels(label, [&a, &b], |labels| {
+                pair_terminal_shot_status(shots, &labels)
+            })
+            .unwrap_or_else(ShotStatus::FailedCapture);
         }
     }
     shots.status(label)
@@ -883,9 +721,8 @@ pub(super) fn hold_script_terminal_shot(
     shots: Option<&Mutex<ShotState>>,
 ) -> Result<bool, String> {
     let owned;
-    let mut pair_labels: Option<[String; 2]> = None;
     let runner = session.core.live_runner();
-    if crate::window::render_fair_capture_enabled() && runner.pair_core_configured() {
+    if runner.pair_core_configured() {
         if let (Some(shots), Some(label)) = (shots, terminal_shot) {
             enqueue_pair_terminal_shots(session, shots, label);
             if let Some((a, b)) = pair_terminal_actor_names(session) {
@@ -905,15 +742,7 @@ pub(super) fn hold_script_terminal_shot(
     let status = match (shots, terminal_shot, runner.pair_core_configured()) {
         (Some(shots), Some(label), true) => {
             enqueue_pair_terminal_shots(session, shots, label);
-            match pair_terminal_actor_names(session) {
-                Some((a, b)) => {
-                    let labels = pair_shot_labels(label, &a, &b);
-                    owned = pair_terminal_shot_status(&shots.lock().unwrap(), &labels);
-                    pair_labels = Some(labels);
-                    &owned
-                }
-                None => fallback,
-            }
+            fallback
         }
         #[cfg(feature = "js")]
         (Some(shots), _, false)
@@ -929,20 +758,14 @@ pub(super) fn hold_script_terminal_shot(
             return hold_terminal_shot(live, Some(label), &owned);
         }
         (Some(shots), Some(label), _) => {
-            // `ui_frame` snapshots the status before `live_script_tick`. A
-            // native-core failure may re-arm a previously Written shot above,
-            // so the caller's fallback can describe the old capture. Re-read
-            // the ledger after the request to hold for the new capture.
+            // The UI snapshots status before the live tick. Re-read after a
+            // native-core failure may have re-armed a previously written shot.
             owned = shots.lock().unwrap().status(label);
             &owned
         }
         _ => fallback,
     };
-    let result = hold_terminal_shot(live, terminal_shot, status);
-    if let (Err(error), Some(shots), Some(labels)) = (&result, shots, pair_labels) {
-        shots.lock().unwrap().fail_labels(&labels, error);
-    }
-    result
+    hold_terminal_shot(live, terminal_shot, status)
 }
 
 /// Hold a terminal-shot exit until `pump_shots` writes. The drain remains
@@ -1387,27 +1210,18 @@ pub(super) fn arm_scenario_shots(
     shots: Arc<Mutex<ShotState>>,
     shot_dir: &mut Option<PathBuf>,
 ) {
-    if crate::window::render_fair_capture_enabled() {
-        let result = shots
-            .lock()
-            .unwrap()
-            .replace_output_directory(shot_dir, |maximum| {
-                frontend_core::live::shot_run_dir_path(maximum).map_err(|_| CaptureError::TooLarge)
-            });
-        if let Err(error) = result {
-            api::host_log!(
-                api::hostlog::Category::Lifecycle,
-                api::hostlog::Level::Error,
-                "scenario capture directory refused: {error}"
-            );
-        }
-    } else {
-        *shot_dir = frontend_core::live::create_shot_run_dir()
-            .map(Some)
-            .unwrap_or_else(|error| {
-                eprintln!("[panel] shot dir: {error}; shots will be skipped");
-                None
-            });
+    let result = shots
+        .lock()
+        .unwrap()
+        .replace_output_directory(shot_dir, |maximum| {
+            frontend_core::live::shot_run_dir_path(maximum).map_err(|_| CaptureError::TooLarge)
+        });
+    if let Err(error) = result {
+        api::host_log!(
+            api::hostlog::Category::Lifecycle,
+            api::hostlog::Level::Error,
+            "scenario capture directory refused: {error}"
+        );
     }
     let runner = session.core.live_runner();
     if std::env::var("BOT_DEBUG").as_deref() == Ok("1") {
@@ -1420,34 +1234,16 @@ pub(super) fn arm_scenario_shots(
         if std::env::var("BOT_DEBUG").as_deref() == Ok("1") {
             eprintln!("[panel] scenario capture requested: {label}");
         }
-        if crate::window::render_fair_capture_enabled() {
-            let mut shots = shots.lock().unwrap();
-            if let Err(error) = shots
-                .enqueue_bounded_snapshot(label, |maximum| bounded_snapshot_json(snap, maximum))
-            {
-                let _ = shots.mark_failed_capture(label, error);
-                api::host_log!(
-                    api::hostlog::Category::Lifecycle,
-                    api::hostlog::Level::Error,
-                    "scenario capture refused: {error}"
-                );
-            }
-            return;
-        }
-        match serde_json::to_string_pretty(snap) {
-            Ok(json) => {
-                let mut shots = shots.lock().unwrap();
-                if let Err(error) = enqueue_capture(&mut shots, label, json, None) {
-                    shots.mark_failed(label, &error.to_string());
-                }
-            }
-            Err(error) => {
-                eprintln!("[panel] shot {label}: snapshot serialization failed: {error}");
-                shots
-                    .lock()
-                    .unwrap()
-                    .mark_failed(label, &format!("snapshot serialization failed: {error}"));
-            }
+        let mut shots = shots.lock().unwrap();
+        if let Err(error) = shots
+            .enqueue_bounded_snapshot(label, |maximum| bounded_snapshot_json(snap, maximum))
+        {
+            let _ = shots.mark_failed_capture(label, error);
+            api::host_log!(
+                api::hostlog::Category::Lifecycle,
+                api::hostlog::Level::Error,
+                "scenario capture refused: {error}"
+            );
         }
     });
 }
