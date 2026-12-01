@@ -149,6 +149,7 @@ const TEST_LANES: &[(&str, &str)] = &[
 #[derive(Clone, Copy)]
 enum StepKind {
     Shell(&'static str),
+    CrateEdges { self_test: bool },
     FlatBuffers,
     SelfCheck,
 }
@@ -404,14 +405,14 @@ fn steps() -> Vec<Step> {
             "release-tool-tests",
             "python3 -B -m unittest discover -s tools/release/tests",
         ),
-        shell(
-            "crate-edges-selftest",
-            "python3 -B tools/architecture/check_crate_edges.py --self-test",
-        ),
-        shell(
-            "crate-edges",
-            "python3 -B tools/architecture/check_crate_edges.py",
-        ),
+        Step {
+            name: "crate-edges-selftest".to_owned(),
+            kind: StepKind::CrateEdges { self_test: true },
+        },
+        Step {
+            name: "crate-edges".to_owned(),
+            kind: StepKind::CrateEdges { self_test: false },
+        },
         Step {
             name: "flatbuffers".to_owned(),
             kind: StepKind::FlatBuffers,
@@ -450,6 +451,7 @@ fn execute_step(
 ) -> Result<i32, String> {
     match step.kind {
         StepKind::Shell(command) => run_shell_step(step, command, root, log),
+        StepKind::CrateEdges { self_test } => crate_edges_step(step, root, log, self_test),
         StepKind::FlatBuffers => flatbuffers_step(step, root, options, log),
         StepKind::SelfCheck => self_check_step(root, log),
     }
@@ -653,6 +655,85 @@ fn run_logged(mut process: Command, log: &mut File) -> Result<i32, String> {
 
 fn exit_code(status: ExitStatus) -> i32 {
     status.code().unwrap_or(1)
+}
+
+/// Interpreters probed, in order, for a Python 3.11 or later (`tomllib`).
+const PYTHON_CANDIDATES: &[&str] = &[
+    "python3",
+    "python3.15",
+    "python3.14",
+    "python3.13",
+    "python3.12",
+    "python3.11",
+    "/opt/homebrew/bin/python3",
+    "/usr/local/bin/python3",
+];
+
+fn is_python_311_or_later(interpreter: &OsStr) -> bool {
+    Command::new(interpreter)
+        .args([
+            "-c",
+            "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn first_python_311_or_later(candidates: &[OsString]) -> Option<OsString> {
+    candidates
+        .iter()
+        .find(|candidate| is_python_311_or_later(candidate))
+        .cloned()
+}
+
+fn select_python() -> Result<OsString, String> {
+    if let Some(chosen) = env::var_os("PYTHON3").filter(|value| !value.is_empty()) {
+        return if is_python_311_or_later(&chosen) {
+            Ok(chosen)
+        } else {
+            Err(format!(
+                "PYTHON3={} is not a Python 3.11 or later interpreter",
+                chosen.to_string_lossy()
+            ))
+        };
+    }
+    let candidates: Vec<OsString> = PYTHON_CANDIDATES.iter().map(OsString::from).collect();
+    first_python_311_or_later(&candidates).ok_or_else(|| {
+        format!(
+            "no Python 3.11 or later found (tried {}); set PYTHON3 to one",
+            PYTHON_CANDIDATES.join(", ")
+        )
+    })
+}
+
+fn crate_edges_step(
+    step: &Step,
+    root: &Path,
+    log: &mut File,
+    self_test: bool,
+) -> Result<i32, String> {
+    let python = select_python()?;
+    let argument = if self_test { " --self-test" } else { "" };
+    writeln!(
+        log,
+        "== {}: {} -B tools/architecture/check_crate_edges.py{argument}",
+        step.name,
+        python.to_string_lossy()
+    )
+    .map_err(io_error)?;
+    let mut process = Command::new(&python);
+    process
+        .arg("-B")
+        .arg("tools/architecture/check_crate_edges.py")
+        .current_dir(root);
+    if self_test {
+        process.arg("--self-test");
+    }
+    configure_common_environment(&mut process, root);
+    run_logged(process, log)
 }
 
 fn flatbuffers_step(
@@ -1132,6 +1213,15 @@ fn io_error(error: io::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn python_selection_skips_missing_interpreters() {
+        let candidates = [
+            OsString::from("274bot-no-such-python"),
+            OsString::from("274bot-no-such-python3.11"),
+        ];
+        assert_eq!(first_python_311_or_later(&candidates), None);
+    }
 
     #[test]
     fn failed_log_tail_preserves_short_and_non_utf8_logs() {

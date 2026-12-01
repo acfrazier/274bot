@@ -44,24 +44,39 @@ The checker enforces these rules:
 - **Edges.** Every dependency between two local crates (workspace members and
   the `[workspace.path_packages]` list) needs an `[[allow]]` row with the
   dependency kind: `normal`, `optional`, `dev` or `build`. Target-specific
-  tables count. An unlisted edge, an unlisted kind, and an `[[allow]]` row or
-  kind that no manifest uses (a stale row) all fail.
+  tables are checked uniformly: the checker reads every dependency of every
+  member, whatever its `cfg(...)` target string, and does not pin individual
+  target selectors. An unlisted edge, an unlisted kind, and an `[[allow]]` row
+  or kind that no manifest uses (a stale row) all fail.
 - **Features.** A row may list `no_default_features_for` kinds, which must
   disable dependency defaults, and `allowed_features` per kind, which limit
-  the features that edge may request. The tooling-only bake and planner
+  the features that edge may request. The limit covers both the dependency's
+  own `features` list and any `dep/feature` or `dep?/feature` entry in the
+  source crate's `[features]` table. An edge allowed only as `optional` must not
+  be enabled by the source crate's `default` feature, directly or through
+  other features (`dep:x`, `x`, `x/feature`), unless the row sets
+  `default_activated = true`; `host-play` and `frontend-core` set it for the
+  default `js` and `luau` runtimes. The tooling-only bake and planner
   normal API edges request no embedding; their test-only API edges may enable
   `embedded-game-data`, not raw packet recorders.
 - **Acyclic.** The `normal`, `optional` and `build` edges form a DAG. A cycle
   fails and names its path.
-- **No git sources.** A dependency from a `git+` source, and a `git` key in a
-  root `[patch.*]` entry, fail. `[replace]` is refused.
-- **Root patches.** Root `[patch.*]` entries must match `[root_patches]` by
-  name and path. The list holds only `dear-imgui-wgpu` at
-  `vendor/dear-imgui-wgpu-0.15.1`. A root patch makes a local package
-  reachable from every external crate, so a new one needs a reviewed
-  `crate-edges.toml` change.
-- **No Cargo config overrides.** `.cargo/config` and `.cargo/config.toml` at
-  the root fail, because they can rewrite the graph.
+- **No git sources.** A dependency from a `git+` source fails, and so does a
+  `git` dependency (in `[dependencies]`, `[dev-dependencies]`,
+  `[build-dependencies]`, `[workspace.dependencies]` or a `[target.*]` table)
+  in the manifest of an approved non-member path package or patched package.
+  `[replace]` is refused.
+- **Root patches.** Only `[patch.crates-io]` is allowed, and each entry must
+  be a table with only a `path` key that matches `[root_patches]` by name and
+  path, with none missing and none extra. A version-only entry, a `git` key,
+  extra keys, or any other patch source fail. The list holds only
+  `dear-imgui-wgpu` at `vendor/dear-imgui-wgpu-0.15.1`. A root patch makes a
+  local package reachable from every external crate, so a new one needs a
+  reviewed `crate-edges.toml` change.
+- **No Cargo config overrides.** `.cargo/config` and `.cargo/config.toml` fail
+  in the root, in every workspace member directory, in every approved local
+  path package directory, and in each directory between those and the root,
+  because Cargo reads them from where it runs, and they can rewrite the graph.
 - **Local paths stay inside the tree.** A path dependency that resolves
   outside the product root fails.
 

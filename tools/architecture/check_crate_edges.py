@@ -38,6 +38,7 @@ class AllowRule:
     kinds: frozenset[str]
     no_default_features_for: frozenset[str] = field(default_factory=frozenset)
     allowed_features: dict[str, frozenset[str]] = field(default_factory=dict)
+    default_activated: bool = False
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,7 @@ def load_policy(path: Path) -> Policy:
             "kinds",
             "no_default_features_for",
             "allowed_features",
+            "default_activated",
             "reason",
         }
         if unknown_keys:
@@ -131,6 +133,13 @@ def load_policy(path: Path) -> Policy:
             feat_map[kind_key] = _nonempty_str_set(
                 feat_list, f"allow({src}->{dst}).allowed_features.{kind_key}"
             )
+        default_activated = row.get("default_activated", False)
+        if not isinstance(default_activated, bool):
+            raise ValueError(f"{path}: allow({src}->{dst}).default_activated must be a boolean")
+        if default_activated and "optional" not in kinds:
+            raise ValueError(
+                f"{path}: allow({src}->{dst}).default_activated requires the optional kind"
+            )
         if (src, dst) in allowed:
             raise ValueError(f"{path}: duplicate [[allow]] rule for {src} -> {dst}")
         allowed[(src, dst)] = AllowRule(
@@ -139,6 +148,7 @@ def load_policy(path: Path) -> Policy:
             kinds=kinds,
             no_default_features_for=no_def,
             allowed_features=feat_map,
+            default_activated=default_activated,
         )
 
     return Policy(
@@ -165,14 +175,89 @@ def run_cargo_metadata(root: Path) -> dict:
     return json.loads(proc.stdout)
 
 
+CONFIG_NAMES = (".cargo/config", ".cargo/config.toml")
+DEPENDENCY_TABLES = (
+    "dependencies",
+    "dev-dependencies",
+    "dev_dependencies",
+    "build-dependencies",
+    "build_dependencies",
+)
+APPROVED_PATCH_SOURCE = "crates-io"
+
+
+def _within(path: Path, root: Path) -> bool:
+    try:
+        return path.resolve().is_relative_to(root)
+    except OSError:
+        return False
+
+
+def check_config_overrides(root: Path, dirs: set[Path]) -> list[str]:
+    """Refuse Cargo config files in every directory Cargo reads when run from a
+    checked directory: the directory itself and each ancestor up to the root."""
+    root = root.resolve()
+    visited: set[Path] = set()
+    errors: list[str] = []
+    for start in sorted(dirs | {root}):
+        current = start.resolve()
+        while _within(current, root) and current not in visited:
+            visited.add(current)
+            for cfg_name in CONFIG_NAMES:
+                if (current / cfg_name).exists():
+                    rel = (current / cfg_name).relative_to(root)
+                    errors.append(f"forbidden Cargo config override: {rel.as_posix()}")
+            if current == root:
+                break
+            current = current.parent
+    return errors
+
+
+def _dependency_tables(doc: dict) -> list[tuple[str, dict]]:
+    tables: list[tuple[str, dict]] = []
+    for name in DEPENDENCY_TABLES:
+        if isinstance(doc.get(name), dict):
+            tables.append((name, doc[name]))
+    workspace = doc.get("workspace")
+    if isinstance(workspace, dict) and isinstance(workspace.get("dependencies"), dict):
+        tables.append(("workspace.dependencies", workspace["dependencies"]))
+    targets = doc.get("target")
+    if isinstance(targets, dict):
+        for target, body in targets.items():
+            if not isinstance(body, dict):
+                continue
+            for name in DEPENDENCY_TABLES:
+                if isinstance(body.get(name), dict):
+                    tables.append((f"target.{target}.{name}", body[name]))
+    return tables
+
+
+def check_path_package_manifests(root: Path, policy: Policy) -> list[str]:
+    """Refuse git sources declared by approved non-member local packages."""
+    errors: list[str] = []
+    rel_dirs = {**policy.path_packages, **policy.root_patches}
+    for label, rel in sorted(rel_dirs.items()):
+        manifest = root / rel / "Cargo.toml"
+        if not manifest.is_file():
+            errors.append(f"missing manifest for path package {label}: {rel}/Cargo.toml")
+            continue
+        with manifest.open("rb") as fh:
+            doc = tomllib.load(fh)
+        for table_name, table in _dependency_tables(doc):
+            for dep, spec in sorted(table.items()):
+                if isinstance(spec, dict) and "git" in spec:
+                    errors.append(
+                        f"git dependency forbidden in path package {label}: "
+                        f"{dep} ([{table_name}])"
+                    )
+    return errors
+
+
 def check_root_manifest(root: Path, policy: Policy) -> list[str]:
     errors: list[str] = []
-    for cfg_name in (".cargo/config", ".cargo/config.toml"):
-        if (root / cfg_name).exists():
-            errors.append(f"forbidden Cargo config override: {cfg_name}")
     manifest_path = root / "Cargo.toml"
     if not manifest_path.is_file():
-        return errors + [f"missing root Cargo.toml at {manifest_path}"]
+        return [f"missing root Cargo.toml at {manifest_path}"]
     with manifest_path.open("rb") as fh:
         doc = tomllib.load(fh)
 
@@ -183,12 +268,21 @@ def check_root_manifest(root: Path, policy: Policy) -> list[str]:
             if not isinstance(table, dict):
                 errors.append(f"Cargo.toml: [patch.{source}] must be a table")
                 continue
+            if source != APPROVED_PATCH_SOURCE:
+                errors.append(
+                    f"Cargo.toml: [patch.{source}] is forbidden; only "
+                    f"[patch.{APPROVED_PATCH_SOURCE}] may carry path patches"
+                )
+                continue
             for name, spec in table.items():
-                if not isinstance(spec, dict) or "git" in spec:
-                    errors.append(f"Cargo.toml: [patch.{source}].{name} must use path, not git")
+                if not isinstance(spec, dict) or set(spec) != {"path"} or not isinstance(
+                    spec["path"], str
+                ):
+                    errors.append(
+                        f"Cargo.toml: [patch.{source}].{name} must be a table with only `path`"
+                    )
                     continue
-                if "path" in spec:
-                    actual_patches[name] = str(spec["path"])
+                actual_patches[name] = spec["path"]
     if "replace" in doc and doc["replace"]:
         errors.append("Cargo.toml: [replace] overrides are forbidden")
 
@@ -203,6 +297,41 @@ def check_root_manifest(root: Path, policy: Policy) -> list[str]:
     for name in sorted(set(policy.root_patches) - set(actual_patches)):
         errors.append(f"stale root_patches entry in policy: {name}")
     return errors
+
+
+def default_activated_aliases(features: dict[str, list[str]]) -> set[str]:
+    """Dependency aliases that the `default` feature enables, transitively."""
+    activated: set[str] = set()
+    seen: set[str] = set()
+    stack = ["default"] if "default" in features else []
+    while stack:
+        name = stack.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        for item in features.get(name, ()):
+            if item.startswith("dep:"):
+                activated.add(item[4:])
+            elif "/" in item:
+                alias = item.split("/", 1)[0]
+                if not alias.endswith("?"):
+                    activated.add(alias)
+            elif item in features:
+                stack.append(item)
+            else:
+                activated.add(item)
+    return activated
+
+
+def forwarded_features(features: dict[str, list[str]]) -> dict[str, set[str]]:
+    """Map dependency alias -> features that any feature of this package forwards."""
+    forwarded: dict[str, set[str]] = {}
+    for items in features.values():
+        for item in items:
+            if "/" in item and not item.startswith("dep:"):
+                alias, feat = item.split("/", 1)
+                forwarded.setdefault(alias.rstrip("?"), set()).add(feat)
+    return forwarded
 
 
 def find_cycles(edges: set[tuple[str, str]]) -> list[list[str]]:
@@ -238,6 +367,7 @@ def check_tree(
     metadata: dict | None = None,
 ) -> list[str]:
     errors = check_root_manifest(root, policy)
+    errors += check_path_package_manifests(root, policy)
     if metadata is None:
         metadata = run_cargo_metadata(root)
 
@@ -259,11 +389,22 @@ def check_tree(
         )
 
     root_resolved = root.resolve()
+    config_dirs = {root_resolved / rel for rel in policy.path_packages.values()}
+    config_dirs |= {root_resolved / rel for rel in policy.root_patches.values()}
+    for pkg in ws_pkgs:
+        manifest = pkg.get("manifest_path")
+        if manifest:
+            config_dirs.add(Path(manifest).parent)
+    errors += check_config_overrides(root, config_dirs)
     seen_triples: set[tuple[str, str, str]] = set()
+    default_hits: set[tuple[str, str]] = set()
     non_dev_edges: set[tuple[str, str]] = set()
 
     for pkg in sorted(ws_pkgs, key=lambda p: p["name"]):
         src = pkg["name"]
+        pkg_features = pkg.get("features") or {}
+        default_aliases = default_activated_aliases(pkg_features)
+        forwarded = forwarded_features(pkg_features)
         for dep in pkg.get("dependencies", ()):
             dst = dep["name"]
             source = dep.get("source")
@@ -323,6 +464,30 @@ def check_tree(
                         f"disallowed feature(s) on {src} -> {dst} ({kind}): "
                         + ", ".join(forbidden_feats)
                     )
+                alias = dep.get("rename") or dst
+                if kind != "dev":
+                    forbidden_fwd = sorted(forwarded.get(alias, set()) - allowed_feats)
+                    if forbidden_fwd:
+                        errors.append(
+                            f"disallowed feature(s) forwarded by {src} features to {dst} "
+                            f"({kind}): " + ", ".join(forbidden_fwd)
+                        )
+            if kind == "optional":
+                alias = dep.get("rename") or dst
+                if alias in default_aliases:
+                    default_hits.add((src, dst))
+                    if not rule.default_activated:
+                        errors.append(
+                            f"default feature of {src} activates optional edge {src} -> {dst}; "
+                            "set default_activated = true in crate-edges.toml if intended"
+                        )
+
+    for (src, dst), rule in sorted(policy.allowed.items()):
+        if rule.default_activated and (src, dst) not in default_hits:
+            errors.append(
+                f"stale default_activated in crate-edges.toml: {src} -> {dst} "
+                "is not enabled by the default feature"
+            )
 
     for cycle in find_cycles(non_dev_edges):
         errors.append("non-dev dependency cycle: " + " -> ".join(cycle))
@@ -347,6 +512,8 @@ class CrateEdgeSelfTests(unittest.TestCase):
         allows: list[str],
         root_toml: str = "[workspace]\nmembers = []\n",
         extra_files: dict[str, str] | None = None,
+        path_packages: dict[str, str] | None = None,
+        features: dict[str, dict[str, list[str]]] | None = None,
     ) -> list[str]:
         with tempfile.TemporaryDirectory(prefix="crate-edges-test-") as tmp:
             root = Path(tmp)
@@ -359,7 +526,9 @@ class CrateEdgeSelfTests(unittest.TestCase):
                 "schema_version = 1\n"
                 "[workspace]\n"
                 f"members = {json.dumps(members)}\n"
-                "[root_patches]\n"
+                "[workspace.path_packages]\n"
+                + "".join(f"{k} = {json.dumps(v)}\n" for k, v in (path_packages or {}).items())
+                + "[root_patches]\n"
                 + "\n".join(allows)
                 + "\n"
             )
@@ -370,14 +539,15 @@ class CrateEdgeSelfTests(unittest.TestCase):
             packages = []
             ws_ids = []
             by_name: dict[str, list[dict]] = {m: [] for m in members}
-            for src, dst, kind, optional, features, default_feats, source in edges:
+            for src, dst, kind, optional, feats, default_feats, source in edges:
                 dep_path = str(root / "crates" / dst) if source is None else None
                 by_name[src].append(
                     {
                         "name": dst,
                         "kind": None if kind in ("normal", "optional") else kind,
+                        "rename": None,
                         "optional": optional,
-                        "features": features,
+                        "features": feats,
                         "uses_default_features": default_feats,
                         "path": dep_path,
                         "source": source,
@@ -386,7 +556,15 @@ class CrateEdgeSelfTests(unittest.TestCase):
             for name in members:
                 pid = f"path+file://{root}/crates/{name}#0.1.0"
                 ws_ids.append(pid)
-                packages.append({"id": pid, "name": name, "dependencies": by_name[name]})
+                packages.append(
+                    {
+                        "id": pid,
+                        "name": name,
+                        "manifest_path": str(root / "crates" / name / "Cargo.toml"),
+                        "features": (features or {}).get(name, {}),
+                        "dependencies": by_name[name],
+                    }
+                )
             meta = {"workspace_members": ws_ids, "packages": packages}
             return check_tree(root, policy, metadata=meta)
 
@@ -460,6 +638,151 @@ class CrateEdgeSelfTests(unittest.TestCase):
         )
         self.assertTrue(any("default-features must be false" in e for e in errors), errors)
         self.assertTrue(any("disallowed feature(s) on nav-planner -> api (normal): embedded-game-data" in e for e in errors), errors)
+
+    def test_patch_source_and_spec_are_verified_in_full(self) -> None:
+        listed = 'foo = "vendor/foo"'
+        version_only = self._fixture(
+            members=["api"],
+            edges=[],
+            allows=[listed],
+            root_toml='[workspace]\nmembers = []\n[patch.crates-io]\nfoo = { path = "vendor/foo" }\nbar = { version = "1" }\n',
+            path_packages={"foo": "vendor/foo"},
+            extra_files={"vendor/foo/Cargo.toml": "[package]\nname = \"foo\"\n"},
+        )
+        self.assertTrue(any("[patch.crates-io].bar must be a table with only `path`" in e for e in version_only), version_only)
+        same_key = self._fixture(
+            members=["api"],
+            edges=[],
+            allows=[listed],
+            root_toml=(
+                '[workspace]\nmembers = []\n[patch.crates-io]\nfoo = { path = "vendor/foo" }\n'
+                '[patch."https://example.com/index"]\nfoo = { path = "vendor/foo" }\n'
+            ),
+            path_packages={"foo": "vendor/foo"},
+            extra_files={"vendor/foo/Cargo.toml": "[package]\nname = \"foo\"\n"},
+        )
+        self.assertTrue(any("[patch.https://example.com/index] is forbidden" in e for e in same_key), same_key)
+        shadowed = self._fixture(
+            members=["api"],
+            edges=[],
+            allows=[listed],
+            root_toml=(
+                '[workspace]\nmembers = []\n[patch."https://example.com/index"]\nfoo = { path = "vendor/evil" }\n'
+                '[patch.crates-io]\nfoo = { path = "vendor/foo" }\n'
+            ),
+            path_packages={"foo": "vendor/foo"},
+            extra_files={"vendor/foo/Cargo.toml": "[package]\nname = \"foo\"\n"},
+        )
+        self.assertTrue(any("[patch.https://example.com/index] is forbidden" in e for e in shadowed), shadowed)
+        git_spec = self._fixture(
+            members=["api"],
+            edges=[],
+            allows=[],
+            root_toml='[workspace]\nmembers = []\n[patch.crates-io]\nfoo = { path = "vendor/foo", git = "https://example.com/foo" }\n',
+        )
+        self.assertTrue(any("[patch.crates-io].foo must be a table with only `path`" in e for e in git_spec), git_spec)
+
+    def test_default_feature_cannot_enable_an_optional_only_edge(self) -> None:
+        allow = '[[allow]]\nfrom = "host-play"\nto = "scenario"\nkinds = ["optional"]\nreason = "optional only"'
+        for default in (["dep:scenario"], ["scenario"], ["live"]):
+            features = {"default": default, "scenario": ["dep:scenario"], "live": ["dep:scenario"]}
+            errors = self._fixture(
+                members=["host-play", "scenario"],
+                edges=[("host-play", "scenario", "optional", True, [], True, None)],
+                allows=[allow],
+                features={"host-play": features},
+            )
+            self.assertTrue(
+                any("default feature of host-play activates optional edge host-play -> scenario" in e for e in errors),
+                (default, errors),
+            )
+        ok = self._fixture(
+            members=["host-play", "scenario"],
+            edges=[("host-play", "scenario", "optional", True, [], True, None)],
+            allows=[allow],
+            features={"host-play": {"default": [], "live": ["dep:scenario"]}},
+        )
+        self.assertEqual(ok, [])
+        intended = self._fixture(
+            members=["host-play", "scenario"],
+            edges=[("host-play", "scenario", "optional", True, [], True, None)],
+            allows=[allow.replace('kinds = ["optional"]', 'kinds = ["optional"]\ndefault_activated = true')],
+            features={"host-play": {"default": ["dep:scenario"]}},
+        )
+        self.assertEqual(intended, [])
+        stale = self._fixture(
+            members=["host-play", "scenario"],
+            edges=[("host-play", "scenario", "optional", True, [], True, None)],
+            allows=[allow.replace('kinds = ["optional"]', 'kinds = ["optional"]\ndefault_activated = true')],
+            features={"host-play": {"default": []}},
+        )
+        self.assertTrue(any("stale default_activated" in e for e in stale), stale)
+
+    def test_feature_forwarding_cannot_bypass_allowed_features(self) -> None:
+        allow = (
+            '[[allow]]\nfrom = "a"\nto = "b"\nkinds = ["normal"]\n'
+            'no_default_features_for = ["normal"]\nallowed_features = { normal = ["ok"] }\nreason = "guarded"'
+        )
+        for items in (["b/guarded"], ["b?/guarded"]):
+            errors = self._fixture(
+                members=["a", "b"],
+                edges=[("a", "b", "normal", False, [], False, None)],
+                allows=[allow],
+                features={"a": {"default": items}},
+            )
+            self.assertTrue(
+                any("disallowed feature(s) forwarded by a features to b (normal): guarded" in e for e in errors),
+                (items, errors),
+            )
+        ok = self._fixture(
+            members=["a", "b"],
+            edges=[("a", "b", "normal", False, [], False, None)],
+            allows=[allow],
+            features={"a": {"default": ["b/ok"]}},
+        )
+        self.assertEqual(ok, [])
+
+    def test_nested_cargo_config_and_path_package_git_dep_fail(self) -> None:
+        nested = self._fixture(
+            members=["api"],
+            edges=[],
+            allows=[],
+            extra_files={"crates/api/.cargo/config.toml": "[build]\n"},
+        )
+        self.assertTrue(
+            any("forbidden Cargo config override: crates/api/.cargo/config.toml" in e for e in nested),
+            nested,
+        )
+        package_config = self._fixture(
+            members=["api"],
+            edges=[],
+            allows=[],
+            path_packages={"foo": "vendor/foo"},
+            extra_files={
+                "vendor/foo/Cargo.toml": "[package]\nname = \"foo\"\n",
+                "vendor/foo/.cargo/config": "[build]\n",
+            },
+        )
+        self.assertTrue(
+            any("forbidden Cargo config override: vendor/foo/.cargo/config" in e for e in package_config),
+            package_config,
+        )
+        git_dep = self._fixture(
+            members=["api"],
+            edges=[],
+            allows=[],
+            path_packages={"foo": "vendor/foo"},
+            extra_files={
+                "vendor/foo/Cargo.toml": (
+                    "[package]\nname = \"foo\"\n"
+                    "[target.'cfg(unix)'.build-dependencies]\nevil = { git = \"https://example.com/evil\" }\n"
+                )
+            },
+        )
+        self.assertTrue(
+            any("git dependency forbidden in path package foo: evil ([target.cfg(unix).build-dependencies])" in e for e in git_dep),
+            git_dep,
+        )
 
 
 def main(argv: list[str] | None = None) -> int:

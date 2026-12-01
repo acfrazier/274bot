@@ -5,6 +5,13 @@
 # Replaces external 274bot-arch file-ownership, provenance baselines, and
 # vendored-manifest SHA pins with a strict workspace DAG + boundary allowlist.
 
+# [[allow]] keys: from, to, kinds, reason, and optionally
+#   no_default_features_for  kinds whose dependency must set default-features = false
+#   allowed_features         per kind, the only features the edge may request, inline or
+#                            by a `dep/feature` entry in the source crate's [features]
+#   default_activated        true when the source crate's default feature enables this
+#                            optional edge on purpose (otherwise that fails)
+
 schema_version = 1
 
 [workspace]
@@ -315,12 +322,14 @@ reason = "host-play runs per-slot script core transactions; dev enables test-hoo
 from = "host-play"
 to = "script-js"
 kinds = ["optional", "dev"]
+default_activated = true
 reason = "script-js is optional (feature js) so native-only and luau-only builds exclude V8."
 
 [[allow]]
 from = "host-play"
 to = "script-luau"
 kinds = ["optional", "dev"]
+default_activated = true
 reason = "script-luau is optional (feature luau) so native-only and js-only builds exclude mlua."
 
 [[allow]]
@@ -383,12 +392,14 @@ reason = "frontend-core uses script run-state and start-outcome types."
 from = "frontend-core"
 to = "script-js"
 kinds = ["optional"]
+default_activated = true
 reason = "script-js is optional (feature js) so native-only and luau-only builds exclude V8."
 
 [[allow]]
 from = "frontend-core"
 to = "script-luau"
 kinds = ["optional"]
+default_activated = true
 reason = "script-luau is optional (feature luau) so native-only and js-only builds exclude mlua."
 
 [[allow]]
@@ -562,8 +573,8 @@ from = "e2e"
 to = "host-play"
 kinds = ["normal", "dev"]
 no_default_features_for = ["normal", "dev"]
-allowed_features = { normal = [], dev = ["test-support"] }
-reason = "e2e runs Play twins without default script runtimes in normal; dev enables test-support."
+allowed_features = { normal = ["js", "luau", "scenario-luau", "test-support"], dev = ["test-support"] }
+reason = "e2e runs Play twins without host-play defaults; its own js, luau, scenario-luau and test-support features forward to the same host-play features; dev enables test-support."
 
 [[allow]]
 from = "e2e"
