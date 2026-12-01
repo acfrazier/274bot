@@ -50,6 +50,10 @@ mod knowledge;
 mod loadouts;
 mod maintenance;
 mod operator_settings;
+mod pre030;
+#[cfg(test)]
+#[path = "local_state/pre030_tests.rs"]
+mod pre030_tests;
 mod profiles;
 mod root_use;
 mod runtime_settings;

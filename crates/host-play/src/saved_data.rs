@@ -9,10 +9,10 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use vault::{read_private_file, VaultError};
+use vault::{check_private_path, read_regular_file, PrivateKind, VaultError};
 
 pub use crate::local_state::StateRoot;
-use crate::local_state::{hint_has_pre_0_2_8_shape, ServerRosterError, MAX_HINT_BYTES};
+use crate::local_state::{hint_has_pre_0_2_8_shape, RootUse, ServerRosterError, MAX_HINT_BYTES};
 
 /// Which response the frontend got to its single saved-data question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,8 +99,8 @@ impl SavedDataStartup {
     ///
     /// Preferences are not probed. They live in the state database, and the
     /// legacy `panel-ui.json` is only an import source that its writer reads.
-    /// A source it cannot read refuses preferences on their own error
-    /// surface. Startup and every other store continue.
+    /// After the upgrade copy, an unreadable source refuses preferences on
+    /// their own error surface. Startup and every other store continue.
     pub fn check(root: &StateRoot) -> Result<Self, SavedDataCheckError> {
         let mut refusal_paths = Vec::new();
         let mut first_error = None;
@@ -155,12 +155,21 @@ impl SavedDataStartup {
         self.refusal.as_ref()
     }
 
-    /// Apply the frontend's single decision, if any file was refused.
-    pub fn resolve(self, choice: SavedDataChoice) -> Result<(), SavedDataResolveError> {
-        match self.refusal {
-            Some(refusal) => refusal.resolve(choice),
-            None => Ok(()),
+    /// Decline to move refused files. If none were refused, continue.
+    pub fn keep(self) -> Result<(), SavedDataResolveError> {
+        self.refusal
+            .map_or(Ok(()), |refusal| refusal.resolve(SavedDataChoice::Keep))
+    }
+
+    /// Make the upgrade copy before moving any refused file aside.
+    pub fn rename(self, root: &StateRoot, lease: &RootUse) -> Result<(), SavedDataResolveError> {
+        let Some(refusal) = self.refusal else {
+            return Ok(());
+        };
+        if let Err(source) = lease.ensure_pre_030_backup(root) {
+            return Err(SavedDataResolveError::Backup { refusal, source });
         }
+        refusal.resolve(SavedDataChoice::Rename)
     }
 }
 
@@ -305,7 +314,11 @@ fn scan_hints(
                     continue;
                 }
             }
-            match read_private_file(&path, MAX_HINT_BYTES) {
+            // This preflight can run before the upgrade copy. Do not use
+            // read_private_file here: it can tighten legacy permissions.
+            let bytes = check_private_path(&path, PrivateKind::File)
+                .and_then(|()| read_regular_file(&path, MAX_HINT_BYTES));
+            match bytes {
                 Ok(bytes) => {
                     if hint_has_pre_0_2_8_shape(&bytes) {
                         refusal_paths.push(path);
@@ -320,12 +333,17 @@ fn scan_hints(
     }
 }
 
-/// The frontend declined the one saved-data prompt, or moving a refused file
-/// aside failed after a choice to rename.
+/// The frontend kept the old files, or backup or Rename failed.
 #[derive(Debug, thiserror::Error)]
 pub enum SavedDataResolveError {
     #[error("{0}")]
     Declined(SavedDataRefusal),
+    #[error("{source}")]
+    Backup {
+        refusal: SavedDataRefusal,
+        #[source]
+        source: io::Error,
+    },
     #[error("could not move {path} aside: {source}", path = .path.display())]
     Move {
         refusal: SavedDataRefusal,
@@ -339,7 +357,8 @@ impl SavedDataResolveError {
     /// The complete refusal set associated with this result.
     pub fn refusal(&self) -> &SavedDataRefusal {
         match self {
-            Self::Declined(refusal) | Self::Move { refusal, .. } => refusal,
+            Self::Declined(refusal) => refusal,
+            Self::Backup { refusal, .. } | Self::Move { refusal, .. } => refusal,
         }
     }
 }
@@ -543,7 +562,11 @@ mod tests {
             startup.refusal().unwrap().paths(),
             std::slice::from_ref(&worlds)
         );
-        startup.resolve(SavedDataChoice::Rename).unwrap();
+        let root = dir.root();
+        drop(service);
+        startup
+            .rename(&root, &RootUse::acquire(&root).unwrap())
+            .unwrap();
         assert!(!worlds.exists());
     }
 
@@ -565,7 +588,7 @@ mod tests {
         let mut expected = vec![hint.clone(), worlds.clone()];
         expected.sort();
         assert_eq!(refusal.paths(), expected.as_slice());
-        let error = startup.resolve(SavedDataChoice::Keep).unwrap_err();
+        let error = startup.keep().unwrap_err();
         assert!(matches!(error, SavedDataResolveError::Declined(_)));
         assert_eq!(error.refusal().paths(), expected.as_slice());
         for (path, bytes) in originals {
@@ -576,29 +599,31 @@ mod tests {
     #[test]
     fn rename_moves_every_refused_file_without_clobbering_collisions() {
         let dir = Scratch::new();
-        let hint = dir.write(
+        let fixture = Scratch(dir.0.join(".274bot"));
+        let hint = fixture.write(
             "bank-hints/alice/alice.json",
             br#"{"profile":"alice","account":"alice","observed_at_unix":1,"rows":[]}"#,
         );
-        let worlds = dir.write("worlds.json", br#"{"worlds":[]}"#);
+        let worlds = fixture.write("worlds.json", br#"{"worlds":[]}"#);
         let old_hint = fs::read(&hint).unwrap();
         let old_worlds = fs::read(&worlds).unwrap();
-        let collision = dir.write("worlds.json.pre-0.2.8", b"keep this existing file");
+        let collision = fixture.write("worlds.json.pre-0.2.8", b"keep this existing file");
 
-        SavedDataStartup::check(&dir.root())
+        let root = fixture.root();
+        SavedDataStartup::check(&root)
             .unwrap()
-            .resolve(SavedDataChoice::Rename)
+            .rename(&root, &RootUse::acquire(&root).unwrap())
             .unwrap();
 
         assert!(!hint.exists());
         assert_eq!(
-            fs::read(dir.0.join("bank-hints/alice/alice.json.pre-0.2.8")).unwrap(),
+            fs::read(fixture.0.join("bank-hints/alice/alice.json.pre-0.2.8")).unwrap(),
             old_hint
         );
         assert!(!worlds.exists());
         assert_eq!(fs::read(collision).unwrap(), b"keep this existing file");
         assert_eq!(
-            fs::read(dir.0.join("worlds.json.pre-0.2.8.1")).unwrap(),
+            fs::read(fixture.0.join("worlds.json.pre-0.2.8.1")).unwrap(),
             old_worlds
         );
     }

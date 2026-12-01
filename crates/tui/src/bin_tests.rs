@@ -1138,32 +1138,49 @@ fn old_format_refusal_preserves_sources_and_the_first_roster_import() {
     }
 }
 
-/// A legacy preferences source the database cannot read (a directory at its
-/// path, a file the process may not read) is no startup failure (plan §5.1,
-/// T5.3 S1 round 2): `tui-play`'s start gets past its saved-data check and
-/// stops only at what the run itself refuses (here `--user ghost` on a
-/// missing vault), never at the preferences file.
+/// An unreadable file blocks the first upgrade backup. After SQLite exists,
+/// legacy preferences that cannot be imported must not stop TUI startup.
 #[test]
-fn a_bad_legacy_preferences_source_does_not_stop_the_tui_start() {
+fn a_bad_legacy_preferences_source_only_stops_startup_if_it_blocks_the_backup() {
     use frontend_core::test_support::startup::BadPreferencesSource;
-    for case in BadPreferencesSource::ALL {
-        let iso = IsolatedStores::enter(&format!("tui-bad-source-run-{}", case.label()));
-        let source = iso.home().join(".274bot").join("panel-ui.json");
-        if !case.make(&source) {
-            continue;
-        }
-        let vault_path = iso.dir().join("vault-test");
-        let args = ghost_user_args(&iso, &vault_path);
+    for has_database in [false, true] {
+        for case in BadPreferencesSource::ALL {
+            let iso = IsolatedStores::enter(&format!(
+                "tui-bad-source-run-{has_database}-{}",
+                case.label()
+            ));
+            let root = frontend_core::saved_data::StateRoot::new(iso.home().join(".274bot"));
+            if has_database {
+                let service = host_play::local_state::LocalStateService::open_process(root.clone());
+                service.wait_server_roster(Duration::from_secs(5)).unwrap();
+            }
+            let source = root.preferences_file();
+            if !case.make(&source) {
+                continue;
+            }
+            let vault_path = iso.dir().join("vault-test");
+            let args = ghost_user_args(&iso, &vault_path);
 
-        let error = run(&args, RunMode::Interactive).unwrap_err();
-        assert_eq!(
-            error,
-            unknown_profile_error("ghost"),
-            "{}: the start must reach the run's own refusal",
-            case.label()
-        );
-        assert!(!vault_path.exists());
-        case.repair(&source);
+            let error = run(&args, RunMode::Interactive).unwrap_err();
+            if !has_database && case == BadPreferencesSource::Unreadable {
+                assert!(
+                    error.contains("Cannot create the pre-0.3.0 backup")
+                        && error.contains(source.to_string_lossy().as_ref()),
+                    "{error}"
+                );
+                assert!(!root.database_file().exists());
+                assert!(!root.path().with_file_name(".274bot-pre030").exists());
+            } else {
+                assert_eq!(
+                    error,
+                    unknown_profile_error("ghost"),
+                    "{}: the start must reach the run's own refusal",
+                    case.label()
+                );
+            }
+            assert!(!vault_path.exists());
+            case.repair(&source);
+        }
     }
 }
 
