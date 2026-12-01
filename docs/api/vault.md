@@ -42,7 +42,7 @@ The first unlock of a 0.2.9 vault converts it (SD1 §5, S8):
    transaction binds the server profile to its vault component, activates
    the rows and records the pending seal with both vault digests.
 4. The credential-only image replaces the old file by private
-   same-directory rename (file and directory synced), is authenticated
+   same-directory rename (file synced, and on Unix the directory too), is authenticated
    again, and the pending record is settled.
 
 A stop at any point is completed by the next unlock without losing a
@@ -76,7 +76,7 @@ Writes are atomic and each write is its own: the bytes are staged in a
 unique, exclusively created same-directory temp file (`.<name>.<random>.tmp`,
 mode `0o600`, so a planted symlink, directory or leftover file can never be
 its name), flushed, checked to still be the expected image, and only then
-renamed over the target; the directory is synced after the rename. A crash
+renamed over the target; on Unix the directory is synced after the rename (Windows flushes the staged file before the rename; NTFS has no unprivileged directory sync). A crash
 cannot leave a truncated vault at the target path. A new vault is published
 with a no-replace link, so of any number of concurrent creators exactly one
 succeeds and none replaces an existing vault.
@@ -143,7 +143,7 @@ runs when the file is absent.
 ## Reset and recovery
 
 **Reset vault** records the confirmed file's digest, deletes only that file
-(syncing its directory), then retires the server's rows and cancels any
+(on Unix, syncing its directory), then retires the server's rows and cancels any
 pending seal or rename in one transaction. The binding and the closed first
 import stay. A later **Create vault** writes an empty credential-only vault
 at the same component; a new profile there gets a fresh uid and its own
@@ -230,15 +230,6 @@ Fresh-root defaults use `vault` for `local-274`, `vault-289` for `local-289`,
 `vault-377` for `local-377`, `vault-prod` for `rs2b2t`, and
 `vault-fr-r377-beta` for `fr-r377-beta`. Inspect the saved mapping at any time
 with `state servers show` (read-only).
-
-`--vault` is not available in this build. Before the first 0.3.0 unlock for this
-server, move or copy the legacy vault to
-`<state-root>/<vault-component>` (default root: `~/.274bot`). Do not overwrite
-another vault. Find the component in the fresh-root defaults, `state servers show`,
-or the `vault` field in the original `servers.json` or its private `.migrated`
-copy. Stop 274bot before moving the file. If the destination exists, back up
-both vaults privately and choose which one to import. This remedy applies only
-before the first import. Do not replace or reopen a completed vault binding.
 
 Server-to-vault bindings are permanent once created in S8. The roster editor
 (`state servers`, panel **Servers**, TUI **Servers**) refuses changing a bound

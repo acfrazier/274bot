@@ -9,7 +9,7 @@ and failure exits in Rust so preservation projects can reuse the same
 behavior through `host-play`, the TUI or the panel. No engine assets or
 external catalog scripts are included in this repository.
 
-0.2.9 Beta 2 is the current release. Revision 289 is the production revision: the harness cells
+0.3.0 Beta 3 is the current release. Revision 289 is the production revision: the harness cells
 are written, run and claimed for it. Revision 274 cells run best-effort and
 are neither tested nor claimed.
 
@@ -699,13 +699,13 @@ accounting: Stop/Pause recovery adopts the retained page without a new click.
 
 ### Headed checks
 
-The live map has two headed panel cells on merlot against Engine A at
+The live map has two headed panel cells on the interactive-display host against Engine A at
 `127.0.0.1:44594` and `127.0.0.1:1080`. `panel.headed-nav-script` sets
 `BOT_CPU=1` and covers CPU client paths. `panel.headed-render` removes
 `BOT_CPU` to select the GPU renderer and covers GPU client and imgui paths.
 Changes to the client login path also select both relog cells.
 
-Run each cell in merlot's interactive display session with a throwaway HOME.
+Run each cell in that host's interactive display session with a throwaway HOME.
 The CPU cell is not a substitute for the GPU cell. `--verify-cells` checks the
 proxy test selector; it does not run either headed command or validate its
 `--live` argument or host.
@@ -1107,14 +1107,14 @@ with nearby copper rocks for the separate engine cases.
 
 `crates/host-play/tests/tick_engine.rs` runs the native Gatherer through Play's
 operator Start path and the real encrypted Client driver. It requires both
-`live-harness` and `test-support`. These bounded cases are assigned Engine T on
-aubaine, game `127.0.0.1:48594`, assets `127.0.0.1:4080`, with the exact account
+`live-harness` and `test-support`. These bounded cases are assigned to Engine T,
+which runs on its own host, game `127.0.0.1:48594`, assets `127.0.0.1:4080`, with the exact account
 prefix `tmx`. They do not use Engine L. Main alone starts, stops or patches T.
 
 Set `LIVE=1`, `BOT_LIVE_NAME_PREFIX=tmx`, absolute `GATHERER_ENGINE_DIR`,
 `GATHERER_NAV_PACK`, `GATHERER_CATALOG_ROOT`, `LIVE_EVIDENCE_DIR` and
-`TICK_ENGINE_PACKET_LOG`. The packet log is
-`/Volumes/dev-scratch/engines/lostcity-289-t/runtime/logs/packet-outcomes.jsonl`.
+`TICK_ENGINE_PACKET_LOG`. It names Engine T's `packet-outcomes.jsonl`, the packet
+outcome log under that engine's runtime logs.
 Use a disposable HOME and the normal isolated-home runner. For example, after
 setting those inputs:
 

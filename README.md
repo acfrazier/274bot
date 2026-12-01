@@ -29,6 +29,13 @@ Get the package for your computer from the
 
 You do not need Rust, a game server of your own or any other tool.
 
+> **Upgrading from 0.2.9?** Stop any running 274bot before you start 0.3.0.
+> On its first launch, 0.3.0 automatically copies your 0.2.9 vaults and saved
+> data to `~/.274bot-pre030` and then converts them, one way. 0.2.9 reports a
+> converted vault as corrupt, and you must not use Reset or forgotten-passphrase
+> recovery on it. To go back, replace `~/.274bot` with the backup folder. Read
+> [Upgrading from 0.2.9](FIRST-START.md#upgrading-from-029) first.
+
 ## Your first run
 
 These steps use the public server, **rs2b2t**. You need your own account on it.
@@ -68,6 +75,7 @@ save a profile.
 | Run live navigation checks | [Navigation API](docs/api/nav.md) |
 | Look up a word | [Glossary](docs/manual/glossary.md) |
 | See what changed | [CHANGELOG.md](CHANGELOG.md) |
+| Upgrade from 0.2.9 to 0.3.0 (one-way) | [Upgrading from 0.2.9](FIRST-START.md#upgrading-from-029) |
 | Upgrade from 0.1.9.1 | [Upgrade guide](docs/upgrade-0.2.0.md) |
 | Write a script | [Scripts](docs/api/script.md) and [JS API v2](docs/api/js-api-v2.md) |
 | Build 274bot from source | [CONTRIBUTING.md](CONTRIBUTING.md) and [build notes](docs/dev/build-from-source.md) |
