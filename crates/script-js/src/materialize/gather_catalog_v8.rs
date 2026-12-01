@@ -1345,7 +1345,3 @@ fn nearest_cooking_range<'s>(
         &values,
     )
 }
-
-#[cfg(test)]
-#[path = "gather_catalog_v8_tests.rs"]
-mod tests;

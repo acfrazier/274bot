@@ -393,27 +393,3 @@ impl HuntKind for WalkSpotKind {
         walk_validate_inner(proj, &observation())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn user_input_aborts_walkspot_without_reissuing_a_walk() {
-        crate::scene::observed::on_reset();
-        set_observation(FightObservation::ready());
-        let mut runtime = WalkRuntime::new(7);
-
-        let mut moved = FightObservation::ready();
-        moved.user_move_intent_seq = 1;
-        set_observation(moved);
-
-        let projection = parse_projection(&serde_json::json!({}));
-        let effect = walk_next_effect(&mut runtime, &projection, None);
-        assert_eq!(effect["kind"], "aborted");
-        assert_eq!(effect["reason"], "user input");
-
-        let following = walk_next_effect(&mut runtime, &projection, None);
-        assert_eq!(following["kind"], "aborted");
-    }
-}

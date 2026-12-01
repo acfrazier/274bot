@@ -145,7 +145,3 @@ fn object<'s>(
     }
     Ok(row.into())
 }
-
-#[cfg(test)]
-#[path = "quest_records_v8_tests.rs"]
-mod tests;

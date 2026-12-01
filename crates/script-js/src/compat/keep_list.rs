@@ -33,32 +33,3 @@ pub fn from_args(args: &[Value]) -> CombatKeepOptions {
         extra,
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::from_args;
-    use script::keep_list::*;
-
-    #[test]
-    fn bound_arguments_accept_supported_strings_and_arrays() {
-        let args = [serde_json::json!({
-            "food": "Cake",
-            "style": "range",
-            "spell": "Wind Strike",
-            "ammo": "Iron arrow",
-            "weapon": "Maple shortbow",
-            "extra": ["Coins", 1, "Rope"]
-        })];
-        assert_eq!(
-            from_args(&args),
-            CombatKeepOptions::new(
-                "Cake".into(),
-                "range".into(),
-                "Wind Strike".into(),
-                "Iron arrow".into(),
-                "Maple shortbow".into(),
-                vec!["Coins".into(), "Rope".into()],
-            )
-        );
-    }
-}

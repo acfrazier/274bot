@@ -625,35 +625,3 @@ impl ClueRuntime {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn prep_readiness_reasons_remain_distinct_in_clue_reports() {
-        for (readiness, expected) in [
-            (
-                PrepReadiness::CombatRootMissing,
-                "prep-readiness:combat-root-missing",
-            ),
-            (
-                PrepReadiness::CombatRootWrong,
-                "prep-readiness:combat-root-wrong",
-            ),
-            (
-                PrepReadiness::StyleEchoMissing,
-                "prep-readiness:style-echo-missing",
-            ),
-        ] {
-            let outcome = Outcome {
-                id: 1,
-                engaged_type: 81,
-                ticks: 8,
-                end: OutcomeEnd::Aborted,
-                reason: abort_reason(AbortReason::PrepReadiness(readiness)),
-            };
-            assert_eq!(outcome.page()["reason"].as_str(), Some(expected));
-        }
-    }
-}

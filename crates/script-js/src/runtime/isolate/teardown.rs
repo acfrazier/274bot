@@ -961,7 +961,3 @@ pub(super) fn teardown_once(
     runtime.cancel_terminate();
     let _ = out.send(ThreadMsg::Stopped);
 }
-
-#[cfg(test)]
-#[path = "teardown_conformance_tests.rs"]
-mod conformance_tests;

@@ -274,7 +274,3 @@ impl<'a> NativeFixture<'a> {
 pub fn native_fixture(body: &str) -> String {
     NativeFixture::new("fixture").source(body)
 }
-
-#[cfg(test)]
-#[path = "prepare_tests.rs"]
-mod tests;

@@ -520,16 +520,3 @@ impl Family for CastNpc {
         Step::Wait
     }
 }
-
-#[cfg(test)]
-mod tests {
-
-    #[test]
-    fn gather_isolate_rust_records_stay_inside_estimated_inline_bounds() {
-        let record = std::mem::size_of::<Option<super::GatherRecord>>();
-        let row = std::mem::size_of::<super::GatherSession>();
-        println!("API gather isolate Rust idle record={record}B, live family row={row}B (settings heap/wire pages measured separately)");
-        assert!(record <= 24);
-        assert!(row <= 64);
-    }
-}

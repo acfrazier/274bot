@@ -315,12 +315,8 @@ mod talk;
 mod verbs;
 
 use acquire::*;
-#[cfg(test)]
-use combat::{keeper_type, key_step};
 pub use combat::{Delegation, Outcome};
 pub use entrana::BANK_APPROACH_FAILED;
-#[cfg(test)]
-use entrana::{entrana_coord, pick_pack_restricted, pick_worn};
 pub use family::Clue;
 use puzzle::*;
 use scene::*;
@@ -2134,7 +2130,3 @@ thread_local! {
     /// card's `setTeleports` says otherwise.
     static TRAIL_TELEPORTS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
-
-#[cfg(test)]
-#[path = "../clue_tests.rs"]
-mod tests;

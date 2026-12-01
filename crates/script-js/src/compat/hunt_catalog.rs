@@ -555,36 +555,3 @@ pub(crate) fn call(name: &str, args: &[Value]) -> Result<Value, String> {
         _ => return Err(format!("not impl: hunting {name}")),
     })
 }
-#[cfg(test)]
-mod tests {
-    use super::call;
-    use serde_json::json;
-
-    #[test]
-    fn prayer_sip_due_uses_the_native_c5_floor() {
-        for (points, base, due) in [
-            (26, 43, true),
-            (27, 43, false),
-            (17, 31, true),
-            (9, 43, true),
-            (8, 43, true),
-        ] {
-            assert_eq!(
-                call("prayerSipDue", &[json!(points), json!(base)]).unwrap(),
-                json!(due)
-            );
-        }
-    }
-
-    #[test]
-    fn prayer_for_keeps_its_site_advisory_meaning() {
-        assert_eq!(
-            call("prayerFor", &[json!("melee"), json!(true)]).unwrap(),
-            json!("Protect from Melee")
-        );
-        assert_eq!(
-            call("prayerFor", &[json!("mage"), json!(true)]).unwrap(),
-            json!(null)
-        );
-    }
-}

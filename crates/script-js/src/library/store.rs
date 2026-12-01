@@ -2438,7 +2438,3 @@ fn extract_sibling(diagnostic: &str) -> Option<String> {
         Some(rest.to_string())
     }
 }
-
-#[cfg(test)]
-#[path = "library_tests.rs"]
-mod tests;

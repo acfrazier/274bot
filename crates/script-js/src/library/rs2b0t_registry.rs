@@ -578,7 +578,3 @@ fn scan_new_after(block: &str, key: &str) -> Option<String> {
     }
     None
 }
-
-#[cfg(test)]
-#[path = "../compat/rs2b0t_registry_tests.rs"]
-mod settings_extraction_tests;

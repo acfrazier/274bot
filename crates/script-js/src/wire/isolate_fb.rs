@@ -2094,11 +2094,6 @@ impl IsolateBuf {
         Self { builder }
     }
 
-    #[cfg(test)]
-    pub(crate) fn into_backing_capacity(self) -> usize {
-        self.builder.collapse().0.capacity()
-    }
-
     #[cfg(feature = "test-hooks")]
     pub(crate) fn finished_snapshot_bytes_for_test(&self) -> &[u8] {
         self.builder.finished_data()

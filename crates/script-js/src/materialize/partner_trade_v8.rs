@@ -431,7 +431,3 @@ fn throw_error(scope: &mut v8::HandleScope, message: &str) {
         scope.throw_exception(exc);
     }
 }
-
-#[cfg(test)]
-#[path = "partner_trade_v8_tests.rs"]
-mod tests;

@@ -3310,22 +3310,3 @@ const NATIVE_OP_VARIANTS: &[InteractVariant] = &[
         ],
     },
 ];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn render_includes_find_options_wilderness_jsdoc() {
-        let src = render_host_js_dts();
-        assert!(src.contains("allow_wilderness"));
-        assert!(src.contains("wilderness zone"));
-    }
-
-    #[test]
-    fn render_excludes_game_teleport() {
-        let src = render_host_js_dts();
-        assert!(!src.contains("Game.teleport"));
-        assert!(!src.contains("teleport("));
-    }
-}

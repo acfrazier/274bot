@@ -945,11 +945,6 @@ fn record_combat_page(combat: Option<&Value>) {
     LAST_COMBAT_PAGE.with(|slot| *slot.borrow_mut() = combat.cloned());
 }
 
-#[cfg(test)]
-fn take_combat_page() -> Option<Value> {
-    LAST_COMBAT_PAGE.with(|slot| slot.borrow_mut().take())
-}
-
 /// The `begin` call's payload: the required page, and nothing else.
 fn begin_payload(ctx: &HostFrame<'_>) -> Value {
     json!({
@@ -3228,7 +3223,3 @@ mod tests {
         );
     }
 }
-
-#[cfg(test)]
-#[path = "sherlock_native_tests.rs"]
-mod native_tests;

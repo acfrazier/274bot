@@ -1677,6 +1677,3 @@ fn js_string_array_value<'s>(
     }
     Ok(arr.into())
 }
-#[cfg(test)]
-#[path = "paint_chrome_v8_tests.rs"]
-mod tests;

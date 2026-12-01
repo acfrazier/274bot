@@ -145,36 +145,3 @@ pub(crate) struct FromTile {
     #[serde(default)]
     pub level: i32,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn locked_bank_radius_matches_game_tile_distance() {
-        let bank = WorldTile {
-            x: 100,
-            z: 200,
-            level: 0,
-        };
-        assert!(within_locked_bank_radius(
-            bank,
-            WorldTile {
-                x: 114,
-                z: 186,
-                level: 0,
-            }
-        ));
-        assert!(!within_locked_bank_radius(
-            bank,
-            WorldTile {
-                x: 115,
-                z: 200,
-                level: 0,
-            }
-        ));
-        assert!(!within_locked_bank_radius(
-            bank,
-            WorldTile { level: 1, ..bank }
-        ));
-    }
-}

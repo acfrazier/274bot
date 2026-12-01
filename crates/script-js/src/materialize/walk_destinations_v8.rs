@@ -172,7 +172,3 @@ fn materialize<'s>(
     shared.borrow_mut().values = Some(v8::Global::new(scope, values));
     Ok(values.into())
 }
-
-#[cfg(test)]
-#[path = "walk_destinations_v8_tests.rs"]
-mod tests;

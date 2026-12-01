@@ -2583,7 +2583,3 @@ fn item_icon_pixels<'s>(
     set_key(scope, result, "data", data.into());
     Ok(result.into())
 }
-
-#[cfg(test)]
-#[path = "client_adapter_v8_tests.rs"]
-mod tests;

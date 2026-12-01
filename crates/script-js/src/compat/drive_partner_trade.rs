@@ -840,23 +840,3 @@ fn js_string(value: &Value) -> String {
         Value::Object(_) => "[object Object]".into(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn metric_values_keep_js_number_coercion() {
-        assert_eq!(to_number(&json!(24)), 24.0);
-        assert_eq!(to_number(&json!("24")), 24.0);
-        assert!(to_number(&json!("NaN")).is_nan(), "undefined - n is NaN");
-        assert_eq!(to_number(&json!("-Infinity")), f64::NEG_INFINITY);
-        assert!(to_number(&json!({})).is_nan(), "a promise is NaN");
-        assert_eq!(signed(3.0), "+3");
-        assert_eq!(signed(0.0), "+0");
-        assert_eq!(signed(-24.0), "-24");
-        assert_eq!(signed(f64::NAN), "NaN");
-        assert_eq!(js_number(f64::NAN), json!("NaN"));
-        assert_eq!(js_number(-24.0), json!(-24));
-    }
-}

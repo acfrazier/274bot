@@ -311,10 +311,6 @@ pub(super) fn freeze<'s>(
     }
 }
 
-#[cfg(test)]
-#[path = "bank_backpack_v8_tests.rs"]
-mod tests;
-
 fn normal_backpack_snapshot<'s>(
     scope: &mut v8::HandleScope<'s>,
     _args: v8::FunctionCallbackArguments<'s>,

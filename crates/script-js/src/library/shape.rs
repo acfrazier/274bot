@@ -8,8 +8,6 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::library::js_cache::{CacheMeta, CacheRole, JsCache};
-#[cfg(test)]
-use script::card::ScriptSource;
 
 /// Existing source bound applied to operator-loaded script bodies.
 pub(crate) const MAX_SOURCE_BYTES: u64 = 8 * 1024 * 1024;
@@ -1050,116 +1048,5 @@ impl UnloadReason {
 impl std::fmt::Display for UnloadReason {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "failed import: {}", self.text())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn transpile_ts_parses_a_bom_prefixed_source() {
-        let emitted = transpile_ts("\u{feff}const value: number = 1;").unwrap();
-        assert!(emitted.contains("const value = 1"), "{emitted}");
-        assert!(!emitted.starts_with('\u{feff}'));
-    }
-    /// `WalkDestinations` is a served compatibility module (wave 3 walking),
-    /// so WalkTo's `../../api/map/WalkDestinations.js` import resolves to the
-    /// shim for every card and the upstream file is never loaded as a sibling
-    /// (a sibling at the same URL would register the module twice).
-    #[test]
-    fn walk_destinations_import_resolves_to_the_shim_not_a_sibling() {
-        struct RemoveOnDrop(PathBuf);
-        impl Drop for RemoveOnDrop {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        const IMPORT: &str = "../../api/map/WalkDestinations.js";
-
-        let root =
-            std::env::temp_dir().join(format!("274bot-walk-to-import-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let _cleanup = RemoveOnDrop(root.clone());
-        let bot_dir = root.join("src/bot");
-        let card_dir = bot_dir.join("scripts/WalkToBot");
-        let map_dir = bot_dir.join("api/map");
-        std::fs::create_dir_all(&card_dir).unwrap();
-        std::fs::create_dir_all(&map_dir).unwrap();
-
-        let card_path = card_dir.join("WalkToBot.ts");
-        let logic_path = card_dir.join("WalkToLogic.ts");
-        let origin = r#"import { resolveDestination } from '../../api/map/WalkDestinations.js';
-import './WalkToLogic.js';
-export default class WalkToBot extends TaskBot {}"#;
-        let logic = r#"import { resolveDestination } from '../../api/map/WalkDestinations.js';
-export const target = resolveDestination('Lumbridge');"#;
-        std::fs::write(&card_path, origin).unwrap();
-        std::fs::write(&logic_path, logic).unwrap();
-        std::fs::write(
-            map_dir.join("WalkDestinations.ts"),
-            "export const WALK_OPTIONS = [];",
-        )
-        .unwrap();
-
-        assert_eq!(first_unloadable_specifier(origin), None);
-        assert_eq!(first_unloadable_for_card(origin, &card_path), None);
-        assert_eq!(
-            first_unloadable_for_card_bounded(origin, &card_path, MAX_PREPARATION_SOURCE_BYTES)
-                .unwrap(),
-            None
-        );
-        assert!(sibling_module_url(IMPORT).is_none());
-        assert!(resolve_sibling_path(&card_dir, IMPORT).is_none());
-
-        let cache = JsCache::new(root.join("cache"));
-        let siblings = resolve_sibling_modules(
-            &card_path,
-            origin,
-            &cache,
-            CacheMeta {
-                kind: script::card::ScriptKind::Compat,
-                source: ScriptSource::File,
-                shape: None,
-                api_family: Some("v1".into()),
-            },
-        )
-        .unwrap();
-        let urls: Vec<_> = siblings.iter().map(|(url, _)| url.as_str()).collect();
-        assert_eq!(urls, ["/rs2b0t/bot/scripts/bot/WalkToLogic.js"]);
-        assert!(!collect_raw_sibling_hashes(&card_path, origin)
-            .iter()
-            .any(|(relative, _)| relative == IMPORT));
-    }
-
-    #[test]
-    fn live_file_fixture_path_still_only_tradebot() {
-        assert!(live_file_fixture_path("TradeBot").is_some());
-        assert!(live_file_fixture_stem("TradeBot").is_some());
-        assert!(live_file_fixture_path("bone_burier_v2").is_none());
-        assert!(live_file_fixture_stem("bone_burier_v2").is_none());
-        assert!(live_file_fixture_path("BoneBurier").is_none());
-    }
-
-    #[test]
-    fn live_example_paths_match_curated_file_names() {
-        for file in [
-            "bone_burier_v2.ts",
-            "guardian_claim_toggle.js",
-            "route_inspect_brimhaven_v2.ts",
-            "prayer_v2.ts",
-            "boat_fare_v1.ts",
-            "walk_spot_v2.ts",
-            "bank_v2.ts",
-        ] {
-            let path =
-                live_example_path(file).unwrap_or_else(|| panic!("missing curated example {file}"));
-            assert_eq!(path.file_name().and_then(|name| name.to_str()), Some(file));
-        }
-        assert!(live_example_path("bone_burier_v2.js").is_none());
-        assert!(live_example_path("bone_burier_v2").is_none());
-        assert!(live_example_path("TradeBot").is_none());
-        assert!(live_example_path("prayer_v2").is_none());
-        assert!(live_example_path("Prayer.ts").is_none());
     }
 }

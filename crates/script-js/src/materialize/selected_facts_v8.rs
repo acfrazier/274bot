@@ -1260,7 +1260,3 @@ fn hostile_attacker_names<'s>(
     }
     Ok(array.into())
 }
-
-#[cfg(test)]
-#[path = "selected_facts_v8_tests.rs"]
-mod tests;

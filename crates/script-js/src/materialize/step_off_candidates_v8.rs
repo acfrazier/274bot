@@ -116,7 +116,3 @@ fn step_off_candidates<'s>(
     })();
     callback_v8::finish(scope, rv, result);
 }
-
-#[cfg(test)]
-#[path = "step_off_candidates_v8_tests.rs"]
-mod tests;

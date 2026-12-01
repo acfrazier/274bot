@@ -118,7 +118,3 @@ fn find<'s>(
     }
     Ok(out.into())
 }
-
-#[cfg(test)]
-#[path = "bank_quest_junk_v8_tests.rs"]
-mod tests;

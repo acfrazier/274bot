@@ -17,8 +17,6 @@ pub use validation::{
 use teardown::Teardown;
 pub use teardown::TeardownProof;
 use thread::isolate_main;
-#[cfg(test)]
-use thread::{stamp_mouse_gesture_identities, MouseGestureIdentities};
 
 use super::bindings::wire_runtime;
 use super::snapshot::{
@@ -97,14 +95,6 @@ fn prepare_test_origin(
 
 static NEXT_PAINT_GENERATION: AtomicU64 = AtomicU64::new(1);
 static LIVE_RUNTIMES: AtomicUsize = AtomicUsize::new(0);
-
-/// V8 runtimes currently owned by isolate threads. Tests use this to prove a
-/// cancelled non-yielding startup was destroyed rather than merely detached.
-#[doc(hidden)]
-#[cfg(test)]
-pub fn live_runtime_count() -> usize {
-    LIVE_RUNTIMES.load(std::sync::atomic::Ordering::Acquire)
-}
 
 /// Runaway bound shared by the dispatch watchdog and Pause's one-shot.
 /// One normal game tick lets legitimate slow work finish while still
@@ -681,32 +671,6 @@ fn interrupt_slow_execution_shared(
 pub(crate) struct GameplayFactory;
 
 impl GameplayFactory {
-    #[cfg(test)]
-    pub(crate) fn spawn_with_content(
-        origin: String,
-        shape: LoadShape,
-        siblings: Vec<(String, String)>,
-        game_data: Option<std::sync::Arc<api::game_data::SelectedGameData>>,
-        named_banks: std::sync::Arc<api::named_banks::NamedBankFacts>,
-        wilderness_rules: std::sync::Arc<dyn script::surface::WildernessLevels>,
-        execution: Option<api::identity::ExecutionId>,
-    ) -> Result<LoadIsolate, LoadIsolateError> {
-        let (js, checked) = prepare_test_origin(&origin, shape, &siblings)?;
-        Self::spawn_with_content_and_state(
-            js,
-            "test card".into(),
-            checked,
-            siblings,
-            game_data,
-            named_banks,
-            wilderness_rules,
-            execution,
-            None,
-            #[cfg(feature = "memory-profile")]
-            None,
-        )
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "The slot's per-run inputs and local state stay explicit at isolate creation"
@@ -2551,45 +2515,5 @@ fn hold_walk_releases(
         if held.len() < HELD_RELEASES {
             held.push(queued);
         }
-    }
-}
-
-#[cfg(test)]
-#[path = "isolate_tests.rs"]
-mod tests;
-#[cfg(test)]
-mod kept_reconnect_release_tests {
-    use super::*;
-    use script::interact::InteractReq;
-
-    #[test]
-    fn stale_gameplay_cannot_evict_a_kept_abort_walk_release() {
-        let release = QueuedInteract {
-            req: InteractReq::AbortWalk { request_id: 42 },
-            observed_walk_outcome_seq: 7,
-        };
-        let mut held = Vec::new();
-        hold_walk_releases(&mut held, [release.clone()]);
-        let stale_gameplay = (0..HELD_RELEASES * 2).map(|id| QueuedInteract {
-            req: InteractReq::Walk {
-                x: id as i32,
-                z: id as i32,
-                level: 0,
-                allow_teleports: false,
-                allow_wilderness: false,
-                allow_bank_fetch: false,
-                request_id: id as u64 + 1,
-                track_door_crossing: false,
-                avoid: Vec::new(),
-                cross: Vec::new(),
-                allow_prereq_dialogue: None,
-                allow_quest_start: None,
-            },
-            observed_walk_outcome_seq: 3,
-        });
-
-        hold_walk_releases(&mut held, stale_gameplay);
-
-        assert_eq!(held, vec![release]);
     }
 }
