@@ -1795,6 +1795,21 @@ pump. The sidecar is its docked ImGui rail, not a second operating-system
 window. Record main-view and rail paint surfaces separately. A policy name
 does not prove that the rail was visible or painted.
 
+In 0.3.0, default/release and `draw-memory-case` builds use fair admission,
+CPU retained-scene overlays, consumed-lease monitoring and all thirteen
+`RenderBudgetLimits` without render test hooks or diagnostic logging/sidecars.
+The launch ceiling is `RENDER_HEAD_CAP = 128`; `q = 10` is the M3-qualified
+supported head count. `RENDER_GRANT_TTL = 100 ms`,
+`RENDER_SCENE_QUANTUM = 1000 ms` and `RETAINED_PRESENT_CAP = 50` are production
+defaults. The exact thirteen byte ceilings are in
+[Production render limits](architecture.md#production-render-limits-030).
+Diagnostic/calibration/test harnesses may supply their existing explicit
+`M3_*`/`T44_*` overrides before initialization. Capture timeout and metadata
+calibration paths remain gated; renderer activation does not enable them.
+The `t44_memory_case` samples record actual fair/budget scope entry, CPU
+retained-3D storage and budget peaks separately from the common owner census.
+
+
 In `render-diagnostics` builds, `render_heads` entries identify the actual
 slot incarnation and head generation. GPU `scene_consumes` and CPU
 `rebuilt_scenes` count real scene work; mailbox generation counts published

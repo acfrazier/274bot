@@ -239,6 +239,17 @@ fn sample(
                 "{}: missing current census",
                 head.name
             );
+            if let Some(observation) = observation {
+                assert!(observation.path.fair, "paint did not enter fair admission");
+                assert!(observation.path.budget_scope, "paint had no active budget");
+                if head.cpu {
+                    assert!(
+                        observation.path.cpu_host_overlay,
+                        "CPU host overlay inactive"
+                    );
+                    assert_eq!(observation.path.retained_3d_bytes, 512 * 334 * 4);
+                }
+            }
             json!({
                 "name": head.name,
                 "full_rate": head.input.full_rate(),
@@ -252,6 +263,18 @@ fn sample(
                 "simulation_scene_state": observation.map(|value| value.simulation_scene_state),
                 "paint_scene_state": observation.map(|value| value.paint_scene_state),
                 "owner_census": observation.map(|value| census_json(value.census)),
+                "production_path": observation.map(|value| json!({
+                    "fair": value.path.fair,
+                    "cpu_host_overlay": value.path.cpu_host_overlay,
+                    "budget_scope": value.path.budget_scope,
+                    "retained_3d_bytes": value.path.retained_3d_bytes,
+                    "budgets": value.path.budgets.map(|budget| json!({
+                        "resource": budget.resource.to_string(),
+                        "live": budget.live,
+                        "peak": budget.peak,
+                        "maximum": budget.maximum,
+                    })),
+                })),
             })
         })
         .collect();

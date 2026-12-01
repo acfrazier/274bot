@@ -253,16 +253,8 @@ pub fn map_image_to_applet(
 }
 
 /// Initialize shared client resources under the process render budget.
-/// Ordinary, unconfigured rendering runs the same action without a scope.
 pub fn with_process_render_budget<T>(action: impl FnOnce() -> T) -> T {
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    {
-        host::render_head::with_process_render_budget(action)
-    }
-    #[cfg(not(any(feature = "render-diagnostics", feature = "render-test-hooks")))]
-    {
-        action()
-    }
+    host::render_head::with_process_render_budget(action)
 }
 
 /// Run the process render pump at `now` and return when it next needs to
@@ -287,10 +279,10 @@ pub fn acknowledge_render_fault(sequence: u64) -> Result<(), host::render::Rende
     host::render_head::acknowledge_fault(sequence)
 }
 
-/// Whether fair rendering was explicitly enabled by calibration or test hooks.
+/// Whether a diagnostic or test harness explicitly configured render calibration.
 #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-pub fn render_fair_enabled() -> bool {
-    host::render_head::fair_enabled()
+pub fn render_calibration_configured() -> bool {
+    host::render_head::calibration_configured()
 }
 
 impl InputEv {

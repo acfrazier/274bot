@@ -185,14 +185,9 @@ impl JournalProofQueue {
         }
     }
 }
-#[cfg(all(feature = "journal-paint-proof", feature = "render-test-hooks"))]
+#[cfg(feature = "journal-paint-proof")]
 fn fair_render_enabled() -> bool {
     crate::render_head::fair_enabled()
-}
-
-#[cfg(all(feature = "journal-paint-proof", not(feature = "render-test-hooks")))]
-fn fair_render_enabled() -> bool {
-    false
 }
 
 /// Per-slot frame mailbox: the slot's attached render head publishes each
@@ -3011,38 +3006,8 @@ mod tests {
             journal_paint_hidden: false,
         };
 
-        {
-            // Before process fixture initialization, preserve the exact legacy
-            // gate-off behavior, including the blocking TextureHandle readback.
-            assert!(!crate::render_head::fair_enabled());
-            let mut legacy_renderer = Renderer::new_prefer(false, true);
-            assert_eq!(legacy_renderer.backend_kind(), BackendKind::Gpu);
-            let mut legacy_client = scene_client();
-            let legacy_frame = legacy_renderer.mainredraw(&mut legacy_client);
-            assert!(legacy_frame.is_fresh());
-            let legacy_mailbox = FrameBuf::new_for_journal_proof();
-            let legacy_head = head_identity(77);
-            legacy_mailbox.attach_head(legacy_head);
-            assert!(legacy_mailbox.publish_journal_paint(
-                legacy_head,
-                legacy_frame,
-                stamp(),
-                FramePaintStatus::default(),
-            ));
-            let legacy_proof = legacy_mailbox
-                .take_journal_proof_result()
-                .expect("legacy GPU capture succeeds")
-                .expect("legacy GPU proof retains its real texture pixels");
-            assert!(legacy_proof.gpu);
-            assert_eq!(
-                (legacy_proof.pixmap.width, legacy_proof.pixmap.height),
-                (765, 503)
-            );
-            assert_eq!(legacy_proof.pixmap.pixels.len(), 765 * 503);
-        }
-
-        // These fixture-owned limits are fixed before any retained consumer
-        // registration; fair mode remains explicitly process-fixture gated.
+        // Fixture overrides remain available before retained-consumer registration
+        // and production service initialization.
         configure_retained_present_budget(NonZeroUsize::new(1).unwrap()).unwrap();
         crate::render_head::test_hooks::configure_process(ProcessFixture {
             grant_ttl: Duration::from_millis(20),

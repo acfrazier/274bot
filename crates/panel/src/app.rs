@@ -9505,7 +9505,7 @@ fn run_panel_with_refusal(
 /// Run an explicitly configured renderer with the selected UI pump.
 #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 pub fn run_panel_calibrated(args: PanelArgs, redraw: RedrawMode) -> Result<(), window::PanelError> {
-    if !frontend_core::surface::render_fair_enabled() {
+    if !frontend_core::surface::render_calibration_configured() {
         return Err(window::PanelError::LiveHarnessFailure(
             "render calibration process is not configured".into(),
         ));
@@ -10722,7 +10722,7 @@ fn frame_pumps_inner(
     if let Some(run) = state.memory.as_mut() {
         state.session.memory_focus(run);
         #[cfg(feature = "render-diagnostics")]
-        let result = if frontend_core::surface::render_fair_enabled() {
+        let result = if frontend_core::surface::render_calibration_configured() {
             let core = &state.session.core;
             run.poll_with_render_samples(core, |name| {
                 let slot = core.slot_io(name)?;

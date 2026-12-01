@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use client::client::Client;
 use client::render::backend::FrameOutput;
+use client::render::budget::{RenderBudget, RenderResource};
 use client::render::memory_case::Census;
 
 use crate::render::HeadIdentity;
@@ -36,6 +37,7 @@ struct State {
     paints: u64,
     loading_paints: u64,
     latest: Option<Observation>,
+    path: Option<RenderPath>,
 }
 
 /// A completed call to the arm's existing paint path. `scene_cycle` in the
@@ -49,6 +51,65 @@ pub struct Observation {
     pub simulation_scene_state: i32,
     pub paint_scene_state: i32,
     pub census: Census,
+    pub path: RenderPath,
+}
+
+/// Actual production owners observed inside the fair paint scope, without diagnostics.
+#[derive(Clone, Copy, Debug)]
+pub struct RenderPath {
+    pub fair: bool,
+    pub cpu_host_overlay: bool,
+    pub budget_scope: bool,
+    pub retained_3d_bytes: usize,
+    pub budgets: [BudgetObservation; 13],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BudgetObservation {
+    pub resource: RenderResource,
+    pub live: usize,
+    pub peak: usize,
+    pub maximum: usize,
+}
+
+pub(crate) fn record_render_path(cpu_host_overlay: bool, retained_3d_bytes: usize) {
+    ACTIVE.with_borrow(|active| {
+        let Some(control) = active else { return };
+        let budget = RenderBudget::current().expect("production paint owns a render budget");
+        let budgets = [
+            RenderResource::Capture,
+            RenderResource::NavVertices,
+            RenderResource::NavQuads,
+            RenderResource::NavEdges,
+            RenderResource::NavInput,
+            RenderResource::HeadModels,
+            RenderResource::HeadMisc,
+            RenderResource::TempModels,
+            RenderResource::SharedModels,
+            RenderResource::SharedSprites,
+            RenderResource::Vertex,
+            RenderResource::ContextCpu,
+            RenderResource::ContextGpu,
+        ]
+        .map(|resource| {
+            let owner = budget
+                .for_resource(resource)
+                .expect("byte resource has an owner");
+            BudgetObservation {
+                resource,
+                live: owner.live(),
+                peak: owner.peak(),
+                maximum: owner.maximum(),
+            }
+        });
+        control.state.lock().unwrap().path = Some(RenderPath {
+            fair: true,
+            cpu_host_overlay,
+            budget_scope: true,
+            retained_3d_bytes,
+            budgets,
+        });
+    });
 }
 
 impl Control {
@@ -89,6 +150,10 @@ impl Control {
                 .checked_add(1)
                 .expect("diagnostic loading counter exhausted");
         }
+        let path = state
+            .path
+            .take()
+            .expect("every observed paint entered the production path");
         state.latest = Some(Observation {
             slot: identity.slot().incarnation().get(),
             head_generation: identity.generation().get(),
@@ -97,6 +162,7 @@ impl Control {
             simulation_scene_state,
             paint_scene_state,
             census,
+            path,
         });
     }
 }

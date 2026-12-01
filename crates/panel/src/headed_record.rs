@@ -1446,7 +1446,7 @@ fn ffmpeg_candidate() -> String {
 fn render_fair_capture_enabled() -> bool {
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     {
-        frontend_core::surface::render_fair_enabled()
+        frontend_core::surface::render_calibration_configured()
     }
     #[cfg(not(any(feature = "render-diagnostics", feature = "render-test-hooks")))]
     {
@@ -1454,8 +1454,8 @@ fn render_fair_capture_enabled() -> bool {
     }
 }
 
-/// Opt-in headed recorder. Created per panel run when fair rendering is
-/// explicitly enabled; Drop requests termination without joining.
+/// Opt-in headed recorder. Its bounded capture path requires explicit render
+/// calibration; Drop requests termination without joining.
 pub struct HeadedRecord {
     config: HeadedRecordConfig,
     pacer: RecordPacer,

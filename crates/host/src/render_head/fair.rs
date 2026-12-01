@@ -1,4 +1,4 @@
-//! Opt-in fair-render calibration and test hooks. Production keeps the wrap by default.
+//! Production fair admission, with optional calibration and diagnostic controls.
 use std::cell::Cell;
 #[cfg(feature = "render-test-hooks")]
 use std::cell::RefCell;
@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use client::render::backend::gpu::{SceneAdmission, SceneSubmit};
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 use client::render::backend::SceneProgress;
 
 use super::*;
@@ -357,6 +358,7 @@ pub mod test_hooks {
     }
 }
 
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 struct Configuration {
     started: bool,
     #[cfg(feature = "render-test-hooks")]
@@ -365,6 +367,7 @@ struct Configuration {
     #[cfg(feature = "render-test-hooks")]
     control: Option<Arc<dyn test_hooks::RenderTestControl>>,
 }
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 static CONFIG: Mutex<Configuration> = Mutex::new(Configuration {
     started: false,
     #[cfg(feature = "render-test-hooks")]
@@ -373,16 +376,31 @@ static CONFIG: Mutex<Configuration> = Mutex::new(Configuration {
     #[cfg(feature = "render-test-hooks")]
     control: None,
 });
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 static CALIBRATION: OnceLock<CalibrationConfig> = OnceLock::new();
-static INITIALIZED: OnceLock<Option<CalibrationConfig>> = OnceLock::new();
-static BUDGET: OnceLock<Option<client::render::budget::RenderBudget>> = OnceLock::new();
+static INITIALIZED: LazyLock<CalibrationConfig> = LazyLock::new(|| {
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+    let (calibration, budget) = {
+        let mut config = lock(&CONFIG);
+        config.started = true;
+        (
+            CALIBRATION.get().copied().unwrap_or_default(),
+            config.budget.take(),
+        )
+    };
+    #[cfg(not(any(feature = "render-diagnostics", feature = "render-test-hooks")))]
+    let (calibration, budget) = (CalibrationConfig::default(), None);
+    let budget = budget.unwrap_or_else(|| {
+        client::render::budget::RenderBudget::new(
+            client::render::budget::RenderBudgetLimits::default(),
+        )
+    });
+    assert!(BUDGET.set(budget).is_ok());
+    calibration
+});
+static BUDGET: OnceLock<client::render::budget::RenderBudget> = OnceLock::new();
 
-/// Explicit provisional settings for measuring fair scene admission.
-///
-/// Calibration is opt-in and does not change the production renderer's
-/// default wrap. These values enable the real fair path only in a build with
-/// `render-diagnostics` or `render-test-hooks`; choose measured values before
-/// the process service or any render head is created.
+/// Pre-init overrides for diagnostic and test runs of the production renderer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CalibrationConfig {
     /// Maximum lifetime of an unconsumed GPU scene grant.
@@ -391,9 +409,17 @@ pub struct CalibrationConfig {
     pub scene_quantum: Duration,
 }
 
-/// Configure the provisional fair-render measurement path once, before any
-/// process service or render head exists. Both durations use the render
-/// service's finite, positive validation. This is not production activation.
+impl Default for CalibrationConfig {
+    fn default() -> Self {
+        Self {
+            grant_ttl: RENDER_GRANT_TTL,
+            scene_quantum: RENDER_SCENE_QUANTUM,
+        }
+    }
+}
+
+/// Override production timing once, before the process service or any head exists.
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 pub fn configure_calibration(config: CalibrationConfig) -> Result<(), RenderError> {
     let process = lock(&CONFIG);
     if process.started || CALIBRATION.get().is_some() {
@@ -404,9 +430,17 @@ pub fn configure_calibration(config: CalibrationConfig) -> Result<(), RenderErro
         .set(config)
         .map_err(|_| RenderError::ConfigurationLocked)
 }
+
+/// Whether a diagnostic or test harness supplied explicit pre-init timings.
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+pub fn calibration_configured() -> bool {
+    CALIBRATION.get().is_some()
+}
+
 /// Configure explicit calibration memory bounds before the process service or
 /// any render head is created. The limits use the same real render budget
 /// source for diagnostics and test-hook builds.
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 pub fn configure_calibration_limits(
     limits: client::render::budget::RenderBudgetLimits,
 ) -> Result<(), RenderError> {
@@ -418,6 +452,7 @@ pub fn configure_calibration_limits(
     Ok(())
 }
 
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 fn validate_calibration(config: CalibrationConfig) -> Result<(), RenderError> {
     let service = RenderService::new(config.grant_ttl)?;
     service.set_consumed_quantum(config.scene_quantum)
@@ -434,7 +469,7 @@ fn process_budget_scalar_receipt() -> client::render::budget::RenderBudgetScalar
     if let Some(budget) = config.budget.as_ref() {
         return budget.scalar_allocation_receipt(None);
     }
-    if let Some(budget) = BUDGET.get().and_then(Option::as_ref) {
+    if let Some(budget) = BUDGET.get() {
         return budget.scalar_allocation_receipt(None);
     }
     client::render::budget::RenderBudgetScalarReceipt::default()
@@ -444,8 +479,8 @@ fn process_budget_scalar_receipt() -> client::render::budget::RenderBudgetScalar
 fn fair_process_static_bytes() -> usize {
     std::mem::size_of::<Mutex<Configuration>>()
         + std::mem::size_of::<OnceLock<CalibrationConfig>>()
-        + std::mem::size_of::<OnceLock<Option<CalibrationConfig>>>()
-        + std::mem::size_of::<OnceLock<Option<client::render::budget::RenderBudget>>>()
+        + std::mem::size_of::<LazyLock<CalibrationConfig>>()
+        + std::mem::size_of::<OnceLock<client::render::budget::RenderBudget>>()
         + {
             #[cfg(feature = "render-diagnostics")]
             {
@@ -472,26 +507,19 @@ fn head_thread_local_bytes(budgets_enabled: bool) -> usize {
         }
 }
 
-pub(super) fn initialize() -> Option<CalibrationConfig> {
-    *INITIALIZED.get_or_init(|| {
-        let mut config = lock(&CONFIG);
-        config.started = true;
-        assert!(BUDGET.set(config.budget.take()).is_ok());
-        CALIBRATION.get().copied()
-    })
+pub(super) fn initialize() -> CalibrationConfig {
+    *INITIALIZED
 }
 
 pub(super) fn head_budget() -> Option<client::render::budget::RenderBudget> {
     BUDGET
         .get()
-        .and_then(Option::as_ref)
         .map(client::render::budget::RenderBudget::for_head)
 }
 
 pub(super) fn process_budget_scope() -> Option<client::render::budget::RenderBudgetScope> {
     BUDGET
         .get()
-        .and_then(Option::as_ref)
         .map(client::render::budget::RenderBudget::scope)
 }
 
@@ -505,12 +533,8 @@ pub fn with_process_render_budget<T>(action: impl FnOnce() -> T) -> T {
     action()
 }
 
-pub(super) fn enabled() -> bool {
-    CALIBRATION.get().is_some()
-}
-
 pub(super) fn heartbeat(now: Instant, deadline: Option<Deadline>) -> Option<Deadline> {
-    let config = *CALIBRATION.get()?;
+    let config = &*INITIALIZED;
     let beat = Deadline::at(
         now.checked_add(config.scene_quantum)
             .expect("validated calibration quantum"),
@@ -529,6 +553,7 @@ pub(super) fn heartbeat(now: Instant, deadline: Option<Deadline>) -> Option<Dead
 pub struct DueOpportunity(NonZeroU64);
 
 /// One cross-thread grant delivery, measured at its four distinct boundaries.
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 #[derive(Debug, Clone, Copy)]
 pub struct GrantLatency {
     reservation: ReservationIdentity,
@@ -538,6 +563,7 @@ pub struct GrantLatency {
     consumed_at: Instant,
 }
 
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 impl GrantLatency {
     fn observed(
         reservation: ReservationIdentity,
@@ -588,6 +614,7 @@ impl GrantLatency {
 }
 
 /// A fixed-size identity-checked sample. No renderer container traversal occurs here.
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 #[derive(Debug, Clone, Copy)]
 pub struct HeadFairStats {
     identity: HeadIdentity,
@@ -631,6 +658,7 @@ pub struct HeadFairStats {
     retained_storage_bytes: usize,
 }
 
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 impl HeadFairStats {
     pub fn identity(&self) -> HeadIdentity {
         self.identity
@@ -782,7 +810,10 @@ struct SceneDemand {
 }
 
 pub(super) struct FairHead {
+    identity: HeadIdentity,
+    backend: BackendKind,
     demand: SceneDemand,
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     stats: HeadFairStats,
     next_opportunity: Option<NonZeroU64>,
     opportunity: Option<DueOpportunity>,
@@ -790,6 +821,7 @@ pub(super) struct FairHead {
     #[cfg(feature = "render-test-hooks")]
     control: Option<Arc<dyn test_hooks::RenderTestControl>>,
     opportunity_exhausted: bool,
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     woke_at: Option<Instant>,
 }
 
@@ -809,7 +841,10 @@ impl FairHead {
 
     pub(super) fn new(identity: HeadIdentity, backend: BackendKind) -> Self {
         Self {
+            identity,
+            backend,
             demand: SceneDemand::default(),
+            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
             stats: HeadFairStats {
                 identity,
                 due_skips: 0,
@@ -857,6 +892,7 @@ impl FairHead {
             #[cfg(feature = "render-test-hooks")]
             control: None,
             opportunity_exhausted: false,
+            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
             woke_at: None,
         }
     }
@@ -869,7 +905,8 @@ impl FairHead {
         self
     }
 
-    fn refresh(&mut self, snapshot: crate::render::HeadSnapshot, now: Instant) {
+    fn refresh(&mut self, snapshot: crate::render::HeadSnapshot, _now: Instant) {
+        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
         if snapshot.state() == ReservationState::Expired
             && snapshot.reservation() != self.stats.last_expired
         {
@@ -887,16 +924,19 @@ impl FairHead {
             ReservationState::Cancelled => self.demand = SceneDemand::default(),
             ReservationState::Idle | ReservationState::Consumed => {}
         }
-        self.stats.oldest_demand_age = if matches!(
-            snapshot.state(),
-            ReservationState::Pending | ReservationState::Granted
-        ) {
-            snapshot.due_at().map_or(Duration::ZERO, |due| {
-                now.saturating_duration_since(due.instant())
-            })
-        } else {
-            Duration::ZERO
-        };
+        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+        {
+            self.stats.oldest_demand_age = if matches!(
+                snapshot.state(),
+                ReservationState::Pending | ReservationState::Granted
+            ) {
+                snapshot.due_at().map_or(Duration::ZERO, |due| {
+                    _now.saturating_duration_since(due.instant())
+                })
+            } else {
+                Duration::ZERO
+            };
+        }
     }
 
     fn note_due(&mut self, now: Instant) -> Result<(), RenderError> {
@@ -914,9 +954,10 @@ impl FairHead {
 }
 
 impl Head {
-    pub(crate) fn slot_woke(&mut self, now: Instant) {
-        if enabled() {
-            self.fair.woke_at = Some(now);
+    pub(crate) fn slot_woke(&mut self, _now: Instant) {
+        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+        {
+            self.fair.woke_at = Some(_now);
         }
     }
 
@@ -926,9 +967,6 @@ impl Head {
         focused: bool,
         now: Instant,
     ) {
-        if !enabled() {
-            return;
-        }
         let Some(lease) = self.lease.as_ref() else {
             return;
         };
@@ -936,14 +974,21 @@ impl Head {
             match PROCESS.service.set_focused(lease, focused, now) {
                 Ok(()) => {
                     self.fair.focused = Some(focused);
-                    self.fair.stats.focus_applications =
-                        self.fair.stats.focus_applications.saturating_add(1);
+                    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+                    {
+                        self.fair.stats.focus_applications =
+                            self.fair.stats.focus_applications.saturating_add(1);
+                    }
                 }
                 Err(error) => report(Err(error)),
             }
         }
-        self.fair.stats.render_focused = self.fair.focused;
+        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+        {
+            self.fair.stats.render_focused = self.fair.focused;
+        }
         if self.backend_kind() != BackendKind::Gpu {
+            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
             self.output.publish_fair_stats(self.fair.stats);
             return;
         }
@@ -959,27 +1004,30 @@ impl Head {
                     }
                     self.fair.demand = SceneDemand::default();
                     self.fair.opportunity = None;
-                    self.fair.stats.oldest_demand_age = Duration::ZERO;
+                    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+                    {
+                        self.fair.stats.oldest_demand_age = Duration::ZERO;
+                    }
                 }
             }
             Err(error) => report(Err(error)),
         }
+        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
         self.output.publish_fair_stats(self.fair.stats);
     }
 
     pub(crate) fn has_grant(&self, now: Instant) -> bool {
-        enabled()
-            && self.lease.as_ref().is_some_and(|lease| {
-                let snapshot = lease.snapshot().1;
-                snapshot.state() == ReservationState::Granted
-                    && snapshot
-                        .expires_at()
-                        .is_some_and(|expiry| now < expiry.instant())
-            })
+        self.lease.as_ref().is_some_and(|lease| {
+            let snapshot = lease.snapshot().1;
+            snapshot.state() == ReservationState::Granted
+                && snapshot
+                    .expires_at()
+                    .is_some_and(|expiry| now < expiry.instant())
+        })
     }
 
     pub(crate) fn note_due(&mut self, now: Instant) -> Result<(), RenderError> {
-        if !enabled() || self.backend_kind() != BackendKind::Gpu {
+        if self.backend_kind() != BackendKind::Gpu {
             return Ok(());
         }
         self.fair.note_due(now)
@@ -987,9 +1035,10 @@ impl Head {
 }
 
 pub(super) fn retire(head: &mut Head) {
-    if enabled() {
-        head.fair.demand = SceneDemand::default();
-        head.fair.opportunity = None;
+    head.fair.demand = SceneDemand::default();
+    head.fair.opportunity = None;
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+    {
         head.fair.stats.due_skips = 0;
         head.fair.stats.expiry_streak = 0;
         head.fair.stats.oldest_demand_age = Duration::ZERO;
@@ -1140,6 +1189,7 @@ impl Drop for LoadingPaintScope<'_> {
 pub(super) struct FairFrame {
     head: FairHead,
     lease: Option<FrameLease>,
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     consumed_at: Option<Instant>,
 }
 
@@ -1153,17 +1203,19 @@ impl<'a> FairLent<'a> {
         lease: &'a mut Option<HeadLease>,
         scenes: &'a mut u64,
         state: &'a mut FairHead,
-        wake: &Arc<HeadWake>,
+        _wake: &Arc<HeadWake>,
     ) -> Self {
-        let empty = FairHead::new(state.stats.identity, state.stats.backend);
+        let empty = FairHead::new(state.identity, state.backend);
         let lent_state = std::mem::replace(state, empty);
         let frame = GpuFrame {
             lease: lease.take().expect("attached head owns its lease"),
-            wake: Arc::clone(wake),
+            #[cfg(any(test, feature = "render-diagnostics", feature = "render-test-hooks"))]
+            wake: Arc::clone(_wake),
             scenes: *scenes,
             fair: Some(FairFrame {
                 head: lent_state,
                 lease: None,
+                #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
                 consumed_at: None,
             }),
         };
@@ -1224,7 +1276,9 @@ pub(super) fn paint(head: &mut Head, client: &mut Client) -> FrameOutput {
     #[cfg(feature = "render-test-hooks")]
     let client = loading_scope.client();
 
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     let start = Instant::now();
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     let consumes = head.fair.stats.scene_consumes;
     let output = if head.backend_kind() == BackendKind::Gpu {
         let _lent = FairLent::lend(
@@ -1237,44 +1291,52 @@ pub(super) fn paint(head: &mut Head, client: &mut Client) -> FrameOutput {
     } else {
         head.renderer.mainredraw(&mut *client)
     };
-    let client_scene_state = client.scene_state;
-    let elapsed = start.elapsed();
-    if head.backend_kind() == BackendKind::Gpu {
-        if head.fair.stats.scene_consumes > consumes {
-            head.fair.stats.granted_paints = head.fair.stats.granted_paints.saturating_add(1);
-            head.fair.stats.granted_paint_time =
-                head.fair.stats.granted_paint_time.saturating_add(elapsed);
-        } else if client_scene_state == 2 {
-            head.fair.stats.busy_paints = head.fair.stats.busy_paints.saturating_add(1);
-            head.fair.stats.busy_paint_time =
-                head.fair.stats.busy_paint_time.saturating_add(elapsed);
-            PROCESS.counters.busy.fetch_add(1, Ordering::Relaxed);
-        }
-        if let Some(opportunity) = head.fair.opportunity.take() {
-            if head.fair.stats.last_opportunity != Some(opportunity) {
-                head.fair.stats.last_opportunity = Some(opportunity);
-                if head.fair.stats.scene_consumes == consumes {
-                    head.fair.stats.due_skips = head.fair.stats.due_skips.saturating_add(1);
-                    head.fair.stats.max_due_skips =
-                        head.fair.stats.max_due_skips.max(head.fair.stats.due_skips);
-                    head.fair.stats.skipped_due_opportunities =
-                        head.fair.stats.skipped_due_opportunities.saturating_add(1);
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+    {
+        let client_scene_state = client.scene_state;
+        let elapsed = start.elapsed();
+        if head.backend_kind() == BackendKind::Gpu {
+            if head.fair.stats.scene_consumes > consumes {
+                head.fair.stats.granted_paints = head.fair.stats.granted_paints.saturating_add(1);
+                head.fair.stats.granted_paint_time =
+                    head.fair.stats.granted_paint_time.saturating_add(elapsed);
+            } else if client_scene_state == 2 {
+                head.fair.stats.busy_paints = head.fair.stats.busy_paints.saturating_add(1);
+                head.fair.stats.busy_paint_time =
+                    head.fair.stats.busy_paint_time.saturating_add(elapsed);
+                PROCESS.counters.busy.fetch_add(1, Ordering::Relaxed);
+            }
+            if let Some(opportunity) = head.fair.opportunity.take() {
+                if head.fair.stats.last_opportunity != Some(opportunity) {
+                    head.fair.stats.last_opportunity = Some(opportunity);
+                    if head.fair.stats.scene_consumes == consumes {
+                        head.fair.stats.due_skips = head.fair.stats.due_skips.saturating_add(1);
+                        head.fair.stats.max_due_skips =
+                            head.fair.stats.max_due_skips.max(head.fair.stats.due_skips);
+                        head.fair.stats.skipped_due_opportunities =
+                            head.fair.stats.skipped_due_opportunities.saturating_add(1);
+                    }
                 }
             }
         }
+        head.fair.stats.has_valid_scene = head.renderer.has_valid_scene();
+        #[cfg(feature = "render-diagnostics")]
+        head.fair
+            .stats
+            .observe_scene_progress(head.renderer.scene_progress());
+        #[cfg(not(feature = "render-diagnostics"))]
+        {
+            head.fair.stats.scene_progress = head.renderer.scene_progress();
+        }
+        head.fair.stats.retained_storage_allocations = head.renderer.retained_storage_allocations();
+        head.fair.stats.retained_storage_bytes = head.renderer.retained_storage_bytes();
+        head.output.publish_fair_stats(head.fair.stats);
     }
-    head.fair.stats.has_valid_scene = head.renderer.has_valid_scene();
-    #[cfg(feature = "render-diagnostics")]
-    head.fair
-        .stats
-        .observe_scene_progress(head.renderer.scene_progress());
-    #[cfg(not(feature = "render-diagnostics"))]
-    {
-        head.fair.stats.scene_progress = head.renderer.scene_progress();
-    }
-    head.fair.stats.retained_storage_allocations = head.renderer.retained_storage_allocations();
-    head.fair.stats.retained_storage_bytes = head.renderer.retained_storage_bytes();
-    head.output.publish_fair_stats(head.fair.stats);
+    #[cfg(feature = "draw-memory-case")]
+    crate::draw_memory_case::record_render_path(
+        head.backend_kind() == BackendKind::Cpu && host_active(),
+        head.renderer.retained_storage_bytes(),
+    );
     output
 }
 
@@ -1305,7 +1367,7 @@ fn admit(frame: &mut GpuFrame, service: &RenderService, now: Instant) -> SceneAd
     }
     let due = fair.head.demand.due_at.unwrap_or_else(|| Deadline::at(now));
     let request = service.request_frame(&frame.lease, due, now);
-    let (grant_sequence, grant_snapshot) = frame.lease.snapshot();
+    let (_grant_sequence, grant_snapshot) = frame.lease.snapshot();
     fair.head.refresh(grant_snapshot, now);
     let identity = match request {
         Ok(RequestOutcome::Busy(identity)) => {
@@ -1320,52 +1382,59 @@ fn admit(frame: &mut GpuFrame, service: &RenderService, now: Instant) -> SceneAd
     };
     match service.try_consume(&frame.lease, identity, now) {
         Ok(lease) => {
-            let consumed_at = Instant::now();
-            let stats = &mut fair.head.stats;
-            if let Some(previous) = stats.last_scene_consume_at.replace(consumed_at) {
-                stats.max_scene_consume_gap = stats
-                    .max_scene_consume_gap
-                    .max(consumed_at.saturating_duration_since(previous));
-            }
-            if let Some(elapsed) = grant_snapshot
-                .granted_at()
-                .and_then(|published_at| consumed_at.checked_duration_since(published_at))
+            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
             {
-                fair.head.stats.grant_delivery_samples =
-                    fair.head.stats.grant_delivery_samples.saturating_add(1);
-                fair.head.stats.max_grant_to_consume =
-                    fair.head.stats.max_grant_to_consume.max(elapsed);
-            }
-            if let Some(latency) = grant_snapshot
-                .granted_at()
-                .zip(frame.wake.grant_notice(grant_sequence))
-                .zip(fair.head.woke_at)
-                .and_then(|((published, notified), woke)| {
-                    GrantLatency::observed(identity, published, notified, woke, consumed_at)
-                })
-            {
+                let consumed_at = Instant::now();
                 let stats = &mut fair.head.stats;
-                stats.grant_wake_samples = stats.grant_wake_samples.saturating_add(1);
-                stats.last_grant_latency = Some(latency);
-                stats.max_publication_to_notice = stats
-                    .max_publication_to_notice
-                    .max(latency.publication_to_notice());
-                stats.max_notice_to_wake = stats.max_notice_to_wake.max(latency.notice_to_wake());
-                stats.max_wake_to_consume =
-                    stats.max_wake_to_consume.max(latency.wake_to_consume());
-                if stats.max_grant_latency.is_none_or(|previous| {
-                    latency.publication_to_consume() > previous.publication_to_consume()
-                }) {
-                    stats.max_grant_latency = Some(latency);
+                if let Some(previous) = stats.last_scene_consume_at.replace(consumed_at) {
+                    stats.max_scene_consume_gap = stats
+                        .max_scene_consume_gap
+                        .max(consumed_at.saturating_duration_since(previous));
                 }
+                if let Some(elapsed) = grant_snapshot
+                    .granted_at()
+                    .and_then(|published_at| consumed_at.checked_duration_since(published_at))
+                {
+                    fair.head.stats.grant_delivery_samples =
+                        fair.head.stats.grant_delivery_samples.saturating_add(1);
+                    fair.head.stats.max_grant_to_consume =
+                        fair.head.stats.max_grant_to_consume.max(elapsed);
+                }
+                if let Some(latency) = grant_snapshot
+                    .granted_at()
+                    .zip(frame.wake.grant_notice(_grant_sequence))
+                    .zip(fair.head.woke_at)
+                    .and_then(|((published, notified), woke)| {
+                        GrantLatency::observed(identity, published, notified, woke, consumed_at)
+                    })
+                {
+                    let stats = &mut fair.head.stats;
+                    stats.grant_wake_samples = stats.grant_wake_samples.saturating_add(1);
+                    stats.last_grant_latency = Some(latency);
+                    stats.max_publication_to_notice = stats
+                        .max_publication_to_notice
+                        .max(latency.publication_to_notice());
+                    stats.max_notice_to_wake =
+                        stats.max_notice_to_wake.max(latency.notice_to_wake());
+                    stats.max_wake_to_consume =
+                        stats.max_wake_to_consume.max(latency.wake_to_consume());
+                    if stats.max_grant_latency.is_none_or(|previous| {
+                        latency.publication_to_consume() > previous.publication_to_consume()
+                    }) {
+                        stats.max_grant_latency = Some(latency);
+                    }
+                }
+                fair.consumed_at = Some(consumed_at);
             }
-            fair.consumed_at = Some(consumed_at);
             fair.lease = Some(lease);
             fair.head.demand = SceneDemand::default();
-            fair.head.stats.due_skips = 0;
-            fair.head.stats.expiry_streak = 0;
-            fair.head.stats.scene_consumes = fair.head.stats.scene_consumes.saturating_add(1);
-            fair.head.stats.oldest_demand_age = Duration::ZERO;
+            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+            {
+                fair.head.stats.due_skips = 0;
+                fair.head.stats.expiry_streak = 0;
+                fair.head.stats.scene_consumes = fair.head.stats.scene_consumes.saturating_add(1);
+                fair.head.stats.oldest_demand_age = Duration::ZERO;
+            }
             #[cfg(feature = "render-test-hooks")]
             {
                 OWNS_LEASE.set(true);
@@ -1435,6 +1504,7 @@ pub(super) fn submit(frame: &mut GpuFrame, submit: &mut dyn FnMut()) {
     #[cfg(not(feature = "render-test-hooks"))]
     let finished_at = Instant::now();
     report(lease.finish(finished_at));
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     if let Some(consumed_at) = fair.consumed_at.take() {
         let elapsed = consumed_at.elapsed();
         let stats = &mut fair.head.stats;

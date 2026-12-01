@@ -311,7 +311,7 @@ fn one_more_overdue(mut totals: [u64; 3]) -> [u64; 3] {
 fn panel_fault_bridge_acknowledges_only_the_selected_incident() {
     let _serial = serial();
     let _gpu_request = BotCpuOverride::force_gpu();
-    if let Err(error) = GpuBackend::try_new() {
+    if let Err(error) = surface::with_process_render_budget(GpuBackend::try_new) {
         assert_ne!(
             std::env::var("T4_REQUIRE_GPU").as_deref(),
             Ok("1"),

@@ -1,26 +1,12 @@
-//! Per-slot render heads over the process render service (I-render wrap,
-//! T4.2; D12 as amended by §23 §2).
+//! Per-slot production fair rendering over one process render service.
 //!
-//! One process [`RenderService`] admits every head. A drawing slot attaches a
-//! [`HeadLease`] carrying `(SlotKey, head_generation)` at its first paint
-//! after draw turns on. It retires the lease when draw turns off, when the
-//! head's backend or memory mode no longer matches the slot, and when the
-//! slot loop that owns the head ends (logout, a title wait handing the title
-//! to the pump, slot exit). A reattached head is a new generation over the
-//! same `Client`: attach never reconnects (ADR 0001).
-//!
-//! The wrap keeps today's per-slot `Renderer`:
-//! - a CPU head (`CpuPix3D`) rasterizes into its own buffers and takes no
-//!   scene-workspace reservation;
-//! - a GPU head holds a [`FrameLease`] for exactly its scene submission, the
-//!   section the client's `GPU_SCENE_LOCK` serializes, through the client's
-//!   scene-workspace hook. While another head holds the workspace it waits
-//!   for its own grant, where it used to wait for that mutex.
-//!
-//! Retained limitation (wrap only): admission blocks and claims no fairness.
-//! The process-wide `GPU_SCENE_LOCK` (`client::render::backend::gpu`) still
-//! runs inside the leased section. T4.4 replaces both waits with nonblocking
-//! fair admission.
+//! A drawing slot attaches a [`HeadLease`] carrying `(SlotKey, head_generation)`
+//! and retires it on draw-off, backend changes or slot exit. Reattach preserves
+//! the Client and connection. GPU scene admission never waits for another
+//! head: Busy paints reuse the retained scene and continue overlays. CPU heads
+//! own their clean retained scene without reserving the GPU workspace.
+//! The independent pump expires unconsumed grants and reports consumed overruns
+//! without reclaiming a workspace that is still in use.
 //!
 //! A head publishes frames only into its slot's output mailbox while it is
 //! that mailbox's attached head ([`FrameBuf`] checks the identity), and a
@@ -29,14 +15,22 @@
 use std::cell::RefCell;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
+#[cfg(test)]
+use std::sync::Condvar;
+use std::sync::{Arc, LazyLock};
+#[cfg(any(test, feature = "render-diagnostics", feature = "render-test-hooks"))]
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use api::host_log;
 use api::hostlog::{Category, Level};
-use api::identity::{Deadline, Notice, Notifier, PublishSequence, SlotKey};
+#[cfg(any(test, feature = "render-diagnostics", feature = "render-test-hooks"))]
+use api::identity::PublishSequence;
+use api::identity::{Deadline, Notice, Notifier, SlotKey};
 use client::client::Client;
-use client::render::backend::{gpu::SceneSubmit, BackendKind, FrameOutput};
+#[cfg(test)]
+use client::render::backend::gpu::SceneSubmit;
+use client::render::backend::{BackendKind, FrameOutput};
 use client::render::Renderer;
 
 use crate::render::{
@@ -46,32 +40,33 @@ use crate::render::{
 use crate::slot_io::FramePaintStatus;
 use crate::FrameBuf;
 
-#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 mod fair;
 #[cfg(feature = "render-test-hooks")]
 pub use fair::test_hooks;
+pub use fair::with_process_render_budget;
 #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 pub use fair::{
-    configure_calibration, configure_calibration_limits, with_process_render_budget,
-    CalibrationConfig, DueOpportunity, GrantLatency, HeadFairStats,
+    calibration_configured, configure_calibration, configure_calibration_limits, CalibrationConfig,
+    DueOpportunity, GrantLatency, HeadFairStats,
 };
 
-#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 pub(crate) fn slot_budget_scope(
     head: Option<&Head>,
 ) -> Option<client::render::budget::RenderBudgetScope> {
+    LazyLock::force(&PROCESS);
     head.and_then(Head::budget_scope)
         .or_else(fair::process_budget_scope)
 }
 
-/// How long a granted GPU head may take to consume its grant. A waiting head
-/// consumes within its wake-up latency, so this bounds only a head whose
-/// thread stalls between grant and consume. Wrap-only and unqualified: M3
-/// publishes the production `RENDER_GRANT_TTL` before T4.4.
-pub const WRAP_GRANT_TTL: Duration = Duration::from_millis(100);
+/// Maximum lifetime of an unconsumed GPU scene grant.
+pub const RENDER_GRANT_TTL: Duration = Duration::from_millis(100);
+
+/// Maximum consumed scene duration before the pump reports an overrun.
+pub const RENDER_SCENE_QUANTUM: Duration = Duration::from_millis(1000);
 
 /// The longest a waiting GPU head sleeps before it polls the service again,
 /// so a missed notification or a stalled grant costs at most this long.
+#[cfg(test)]
 const GRANT_WAIT_SLICE: Duration = Duration::from_millis(10);
 
 /// The one process service, its independent pump registration and the
@@ -84,25 +79,15 @@ struct ProcessRender {
 
 /// The process service, independent pump and GPU scene-submission counters.
 fn build_process_render() -> ProcessRender {
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    let calibration = fair::initialize();
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    if calibration.is_some() {
-        client::render::backend::gpu::set_scene_admission_hook(fair::admission);
-        client::render::backend::cpu::set_cpu_host_overlay_hook(fair::host_active);
-    }
+    let config = fair::initialize();
+    client::render::backend::gpu::set_scene_admission_hook(fair::admission);
+    client::render::backend::cpu::set_cpu_host_overlay_hook(fair::host_active);
     client::render::backend::gpu::set_scene_workspace_hook(scene_workspace);
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    let ttl = calibration.map_or(WRAP_GRANT_TTL, |config| config.grant_ttl);
-    #[cfg(not(any(feature = "render-diagnostics", feature = "render-test-hooks")))]
-    let ttl = WRAP_GRANT_TTL;
-    let service = RenderService::new(ttl).expect("the grant lifetime is positive and finite");
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    if let Some(config) = calibration {
-        service
-            .set_consumed_quantum(config.scene_quantum)
-            .expect("validated calibration quantum");
-    }
+    let service =
+        RenderService::new(config.grant_ttl).expect("the grant lifetime is positive and finite");
+    service
+        .set_consumed_quantum(config.scene_quantum)
+        .expect("the scene quantum is positive and finite");
     let pump = service
         .register_pump()
         .expect("a new service registers its one pump");
@@ -126,13 +111,7 @@ pub fn pump(now: Instant) -> Option<Deadline> {
         PROCESS.counters.record_pump(entered_at);
     }
     match PROCESS.service.pump(&PROCESS.pump, now) {
-        Ok(deadline) => {
-            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-            if fair::enabled() {
-                return fair::heartbeat(now, deadline);
-            }
-            deadline
-        }
+        Ok(deadline) => fair::heartbeat(now, deadline),
         Err(error) => {
             host_log!(Category::Lifecycle, Level::Warn, "render pump: {error}");
             None
@@ -153,11 +132,9 @@ pub fn acknowledge_fault(sequence: u64) -> Result<(), RenderError> {
     PROCESS.service.acknowledge_fault(sequence)
 }
 
-/// Whether the provisional fairness calibration was explicitly configured.
-/// Querying this does not initialize the process render service.
-#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-pub fn fair_enabled() -> bool {
-    fair::enabled()
+/// Fair rendering is active in every host build. Does not initialize the service.
+pub const fn fair_enabled() -> bool {
+    true
 }
 
 /// A snapshot of the process's GPU scene-workspace counters.
@@ -267,6 +244,7 @@ impl WorkspaceCounters {
         }
     }
 
+    #[cfg(test)]
     fn unleased(&self) {
         self.unleased.fetch_add(1, Ordering::Relaxed);
     }
@@ -296,7 +274,6 @@ impl WorkspaceCounters {
 pub struct SlotRender {
     slot: SlotKey,
     output: Arc<FrameBuf>,
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     wake: Arc<dyn Notifier>,
     #[cfg(feature = "render-test-hooks")]
     test_control: Option<Arc<dyn test_hooks::RenderTestControl>>,
@@ -308,7 +285,6 @@ impl SlotRender {
         Self {
             slot,
             output,
-            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
             wake: _wake,
             #[cfg(feature = "render-test-hooks")]
             test_control: fair::configured_test_control(),
@@ -328,22 +304,16 @@ impl SlotRender {
 
     #[cfg(feature = "render-test-hooks")]
     pub(crate) fn render_now(&self, fallback: Instant) -> Instant {
-        if fair::enabled() {
-            self.test_control
-                .as_ref()
-                .map_or(fallback, |control| control.now())
-        } else {
-            fallback
-        }
+        self.test_control
+            .as_ref()
+            .map_or(fallback, |control| control.now())
     }
 
     #[cfg(feature = "render-test-hooks")]
     pub(crate) fn loading_paint(&self) -> bool {
-        fair::enabled()
-            && self
-                .test_control
-                .as_ref()
-                .is_some_and(|control| control.loading_paint())
+        self.test_control
+            .as_ref()
+            .is_some_and(|control| control.loading_paint())
     }
 
     /// The slot worker lifetime every head of this slot carries.
@@ -393,9 +363,7 @@ pub(crate) struct Head {
     /// is a retire and reattach, not a restart.
     prefer_cpu: bool,
     lowmem: bool,
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     fair: fair::FairHead,
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     budget: Option<client::render::budget::RenderBudget>,
     #[cfg(feature = "render-diagnostics")]
     budget_observation_clock: BudgetObservationClock,
@@ -410,18 +378,13 @@ impl Head {
         prefer_cpu: bool,
         lowmem: bool,
     ) -> Result<Self, RenderError> {
-        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
         let wake = Arc::new(HeadWake::new(Arc::clone(&render.wake)));
-        #[cfg(not(any(feature = "render-diagnostics", feature = "render-test-hooks")))]
-        let wake = Arc::new(HeadWake::default());
         let notifier: Arc<dyn Notifier> = wake.clone();
         let lease = PROCESS
             .service
             .attach(&PROCESS.pump, render.slot, notifier)?;
         let identity = lease.identity();
-        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
         let budget = fair::head_budget();
-        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
         let _budget_scope = budget
             .as_ref()
             .map(client::render::budget::RenderBudget::scope);
@@ -432,7 +395,6 @@ impl Head {
         // driver: not time the host kept us waiting.
         let renderer = crate::capacity::off_cpu_wait(|| Renderer::new_prefer(lowmem, !prefer_cpu));
         render.output.attach_head(identity);
-        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
         let fair = {
             let fair = fair::FairHead::new(identity, renderer.backend_kind());
             #[cfg(feature = "render-test-hooks")]
@@ -450,9 +412,7 @@ impl Head {
             renderer,
             prefer_cpu,
             lowmem,
-            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
             fair,
-            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
             budget,
             #[cfg(feature = "render-diagnostics")]
             budget_observation_clock: BudgetObservationClock(Instant::now()),
@@ -491,7 +451,6 @@ impl Head {
         self.renderer.release_nav_debug_overlay();
     }
 
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     pub(crate) fn budget_scope(&self) -> Option<client::render::budget::RenderBudgetScope> {
         self.budget
             .as_ref()
@@ -500,14 +459,12 @@ impl Head {
 
     #[cfg(feature = "render-test-hooks")]
     pub(crate) fn observe_client_cycle(&self, client: &Client) {
-        if fair::enabled() {
-            self.fair.observe_client_cycle(
-                self.identity.slot(),
-                self.renderer.backend_kind(),
-                client.loop_cycle,
-                client.ingame && client.scene_state == 2 && self.renderer.has_valid_scene(),
-            );
-        }
+        self.fair.observe_client_cycle(
+            self.identity.slot(),
+            self.renderer.backend_kind(),
+            client.loop_cycle,
+            client.ingame && client.scene_state == 2 && self.renderer.has_valid_scene(),
+        );
     }
 
     /// Paint one frame. A GPU head lends its lease to this thread's scene
@@ -527,21 +484,11 @@ impl Head {
     }
 
     fn paint_without_memory_case(&mut self, client: &mut Client) -> FrameOutput {
-        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
         let _budget_scope = self
             .budget
             .as_ref()
             .map(client::render::budget::RenderBudget::scope);
-        let frame = {
-            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-            if fair::enabled() {
-                fair::paint(self, client)
-            } else {
-                self.paint_legacy(client)
-            }
-            #[cfg(not(any(feature = "render-diagnostics", feature = "render-test-hooks")))]
-            self.paint_legacy(client)
-        };
+        let frame = fair::paint(self, client);
         #[cfg(feature = "draw-memory-profile")]
         if let Some(request) = self.output.render_bytes_request(self.identity) {
             let output_pixels = match &frame {
@@ -569,23 +516,8 @@ impl Head {
         frame
     }
 
-    fn paint_legacy(&mut self, client: &mut Client) -> FrameOutput {
-        if self.renderer.backend_kind() != BackendKind::Gpu {
-            return self.renderer.mainredraw(client);
-        }
-        let _lent = LentHead::lend(&mut self.lease, &mut self.scenes, &self.wake);
-        self.renderer.mainredraw(client)
-    }
-
     fn publication_status(&self) -> FramePaintStatus {
-        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-        let recovered_fault = if fair::enabled() {
-            self.renderer.render_fault()
-        } else {
-            None
-        };
-        #[cfg(not(any(feature = "render-diagnostics", feature = "render-test-hooks")))]
-        let recovered_fault = None;
+        let recovered_fault = self.renderer.render_fault();
         FramePaintStatus::new(self.renderer.has_valid_scene(), recovered_fault)
     }
 
@@ -620,7 +552,6 @@ impl Head {
     }
 
     fn retire(&mut self) {
-        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
         fair::retire(self);
         if let Some(mut lease) = self.lease.take() {
             if let Err(error) = PROCESS.service.retire(&mut lease, Instant::now()) {
@@ -685,11 +616,13 @@ thread_local! {
 
 /// Lends a GPU head's lease to [`GPU_FRAME`] for one frame and takes it back
 /// on drop, unwinding included.
+#[cfg(test)]
 struct LentHead<'a> {
     lease: &'a mut Option<HeadLease>,
     scenes: &'a mut u64,
 }
 
+#[cfg(test)]
 impl<'a> LentHead<'a> {
     fn lend(lease: &'a mut Option<HeadLease>, scenes: &'a mut u64, wake: &Arc<HeadWake>) -> Self {
         let head = lease
@@ -700,7 +633,6 @@ impl<'a> LentHead<'a> {
                 lease: head,
                 wake: Arc::clone(wake),
                 scenes: *scenes,
-                #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
                 fair: None,
             });
         });
@@ -708,6 +640,7 @@ impl<'a> LentHead<'a> {
     }
 }
 
+#[cfg(test)]
 impl Drop for LentHead<'_> {
     fn drop(&mut self) {
         if let Some(frame) = GPU_FRAME.with(|frame| frame.borrow_mut().take()) {
@@ -720,9 +653,9 @@ impl Drop for LentHead<'_> {
 /// One GPU frame's lent head.
 struct GpuFrame {
     lease: HeadLease,
+    #[cfg(any(test, feature = "render-diagnostics", feature = "render-test-hooks"))]
     wake: Arc<HeadWake>,
     scenes: u64,
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     fair: Option<fair::FairFrame>,
 }
 
@@ -733,20 +666,21 @@ struct GpuFrame {
 fn scene_workspace(submit: &mut dyn FnMut()) {
     GPU_FRAME.with(|frame| match frame.borrow_mut().as_mut() {
         Some(frame) => {
-            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
             if frame.fair.is_some() {
                 fair::submit(frame, submit);
-                return;
+            } else {
+                #[cfg(test)]
+                frame.submit(&PROCESS.service, &PROCESS.counters, &mut || {
+                    submit();
+                    client::render::backend::gpu::current_scene_submit_result()
+                });
             }
-            frame.submit(&PROCESS.service, &PROCESS.counters, &mut || {
-                submit();
-                client::render::backend::gpu::current_scene_submit_result()
-            });
         }
         None => submit(),
     });
 }
 
+#[cfg(test)]
 impl GpuFrame {
     fn submit(
         &mut self,
@@ -859,25 +793,18 @@ impl GpuFrame {
 
 /// A head's notification sink: the latest publication sequence the service
 /// announced for it, and the condition a waiting GPU head sleeps on.
-#[cfg_attr(
-    not(any(feature = "render-diagnostics", feature = "render-test-hooks")),
-    derive(Default)
-)]
 struct HeadWake {
+    #[cfg(test)]
     latest: Mutex<PublishSequence>,
+    #[cfg(test)]
     published: Condvar,
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     owner: std::thread::ThreadId,
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     slot_wake: Arc<dyn Notifier>,
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     latest_cross_notice: Mutex<Option<(PublishSequence, Instant)>>,
 }
 
-#[cfg(all(
-    test,
-    any(feature = "render-diagnostics", feature = "render-test-hooks")
-))]
+#[cfg(test)]
 impl Default for HeadWake {
     fn default() -> Self {
         let (wake, _park) = crate::wake_channel();
@@ -886,17 +813,20 @@ impl Default for HeadWake {
 }
 
 impl HeadWake {
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     fn new(slot_wake: Arc<dyn Notifier>) -> Self {
         Self {
+            #[cfg(test)]
             latest: Mutex::new(PublishSequence::default()),
+            #[cfg(test)]
             published: Condvar::new(),
             owner: std::thread::current().id(),
             slot_wake,
+            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
             latest_cross_notice: Mutex::new(None),
         }
     }
 
+    #[cfg(test)]
     fn latest(&self) -> PublishSequence {
         *lock(&self.latest)
     }
@@ -910,6 +840,7 @@ impl HeadWake {
 
     /// Sleep until a publication after `seen`, for at most `slice`. Returns
     /// the latest sequence.
+    #[cfg(test)]
     fn wait_past(&self, seen: PublishSequence, slice: Duration) -> PublishSequence {
         let latest = lock(&self.latest);
         let (latest, _) = self
@@ -922,18 +853,24 @@ impl HeadWake {
 
 impl Notifier for HeadWake {
     fn notify(&self, notice: Notice) {
-        let mut latest = lock(&self.latest);
-        *latest = (*latest).max(notice.sequence());
-        drop(latest);
-        self.published.notify_all();
-        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-        if fair::enabled() && std::thread::current().id() != self.owner {
-            *lock(&self.latest_cross_notice) = Some((notice.sequence(), Instant::now()));
+        #[cfg(test)]
+        {
+            let mut latest = lock(&self.latest);
+            *latest = (*latest).max(notice.sequence());
+            drop(latest);
+            self.published.notify_all();
+        }
+        if std::thread::current().id() != self.owner {
+            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+            {
+                *lock(&self.latest_cross_notice) = Some((notice.sequence(), Instant::now()));
+            }
             self.slot_wake.notify(notice);
         }
     }
 }
 
+#[cfg(any(test, feature = "render-diagnostics", feature = "render-test-hooks"))]
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -974,9 +911,7 @@ mod tests {
             renderer: Renderer,
             prefer_cpu: bool,
             lowmem: bool,
-            #[cfg(feature = "render-test-hooks")]
             fair: fair::FairHead,
-            #[cfg(feature = "render-test-hooks")]
             budget: Option<client::render::budget::RenderBudget>,
         }
         assert_eq!(
@@ -1010,7 +945,6 @@ mod tests {
                 std::mem::offset_of!(BaselineHead, lowmem),
             ]
         );
-        #[cfg(feature = "render-test-hooks")]
         assert_eq!(
             [
                 std::mem::offset_of!(Head, fair),
@@ -1046,7 +980,6 @@ mod tests {
             lease,
             wake,
             scenes: 0,
-            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
             fair: None,
         }
     }
@@ -1060,14 +993,9 @@ mod tests {
     }
 
     #[test]
-    fn unset_production_quantum_keeps_dev_wrap_ttl_and_no_heartbeat() {
+    fn production_defaults_expire_grants_and_report_consumed_overruns() {
         let process = build_process_render();
-        #[cfg(feature = "render-test-hooks")]
-        assert!(
-            !fair::enabled(),
-            "this unit-test binary does not configure the process"
-        );
-        assert_eq!(WRAP_GRANT_TTL, Duration::from_millis(100));
+        assert!(fair_enabled());
         let head = gpu_frame(&process.service, &process.pump, 29);
         let now = Instant::now();
         let RequestOutcome::Granted(reservation) = process
@@ -1075,37 +1003,35 @@ mod tests {
             .request_frame(&head.lease, Deadline::at(now), now)
             .unwrap()
         else {
-            panic!("an idle wrap grants its first request");
+            panic!("an idle service grants its first request");
         };
         assert_eq!(
             head.lease.snapshot().1.expires_at(),
-            Some(Deadline::at(now + WRAP_GRANT_TTL))
+            Some(Deadline::at(now + RENDER_GRANT_TTL))
         );
         let lease = process
             .service
             .try_consume(&head.lease, reservation, now)
             .unwrap();
+        let overdue = now + RENDER_SCENE_QUANTUM;
         assert_eq!(
-            process
-                .service
-                .pump(&process.pump, now + Duration::from_secs(1))
-                .unwrap(),
-            None
+            process.service.pump(&process.pump, now).unwrap(),
+            Some(Deadline::at(overdue))
         );
-        assert_eq!(process.service.fault_stats().totals(), [0, 0, 0]);
-        assert!(process.service.fault_stats().latest().is_none());
-        drop(lease);
+        process.service.pump(&process.pump, overdue).unwrap();
+        assert_eq!(process.service.fault_stats().totals(), [0, 1, 0]);
+        assert!(process.service.fault_stats().latest().unwrap().active());
+        assert_eq!(head.lease.snapshot().1.state(), ReservationState::Consumed);
+        lease.finish(overdue).unwrap();
+        assert!(!process.service.fault_stats().latest().unwrap().active());
     }
 
     #[test]
-    fn unset_production_quantum_never_publishes_recovered_fault_metadata() {
+    fn production_publication_forwards_render_fault_metadata() {
         use client::client::{ClientConfig, ClientRevision};
-        use client::graphics::PixMap;
         use client::render::backend::RenderFault;
         use client::render::budget::{RenderLimit, RenderResource};
 
-        #[cfg(feature = "render-test-hooks")]
-        assert!(!fair::enabled(), "this test does not configure the process");
         let output = FrameBuf::new();
         let wake: Arc<dyn Notifier> = Arc::new(HeadWake::default());
         let render = SlotRender::new(slot(930), Arc::clone(&output), wake);
@@ -1124,15 +1050,13 @@ mod tests {
         client.draw = true;
         let fault = RenderLimit::new(RenderResource::NavInput, 2, 1);
         assert_eq!(client.set_budgeted_nav_debug_paint(Err(fault)), Err(fault));
-        // Inject a receipt without enabling the bounded host path. The
-        // production publication filter must not forward this new metadata.
-        let refused = head.paint(&mut client);
-        assert!(matches!(refused, FrameOutput::Refused(_)));
+        // A usable publication retains the real renderer's resource-fault receipt.
+        let usable = head.paint(&mut client);
+        assert!(matches!(usable, FrameOutput::PixMap(_)));
         assert_eq!(
             head.renderer.render_fault(),
             Some(RenderFault::Budget(fault))
         );
-        let usable = FrameOutput::PixMap(PixMap::new(1, 1));
         #[cfg(not(feature = "journal-paint-proof"))]
         assert!(head.publish(usable));
         #[cfg(feature = "journal-paint-proof")]
@@ -1144,7 +1068,7 @@ mod tests {
             },
         ));
         assert_eq!(output.generation(), 1);
-        assert_eq!(output.render_fault(), None);
+        assert_eq!(output.render_fault(), Some(RenderFault::Budget(fault)));
         head.detach();
     }
 
@@ -1249,9 +1173,7 @@ mod tests {
         }
         static CAPTURE: Capture = Capture(Mutex::new(Vec::new()));
         assert!(api::hostlog::install_sink(&CAPTURE));
-        #[cfg(feature = "render-test-hooks")]
-        assert!(!fair::enabled(), "the fair gate must remain unset");
-        let (service, pump) = service(WRAP_GRANT_TTL);
+        let (service, pump) = service(RENDER_GRANT_TTL);
         let counters = WorkspaceCounters::default();
         let mut frame = gpu_frame(&service, &pump, 932);
         frame.submit(&service, &counters, &mut || SceneSubmit::Submitted);
@@ -1335,7 +1257,7 @@ mod tests {
 
     #[test]
     fn a_busy_head_waits_for_its_own_grant_then_submits() {
-        let (service, pump) = service(WRAP_GRANT_TTL);
+        let (service, pump) = service(RENDER_GRANT_TTL);
         let counters = WorkspaceCounters::default();
         let holder = service
             .attach(&pump, slot(3), Arc::new(HeadWake::default()))
@@ -1492,7 +1414,7 @@ mod tests {
                 });
                 let bare = start.elapsed();
 
-                let (service, pump) = service(WRAP_GRANT_TTL);
+                let (service, pump) = service(RENDER_GRANT_TTL);
                 let counters = WorkspaceCounters::default();
                 let (service, counters) = (&service, &counters);
                 let start = Instant::now();

@@ -22,10 +22,8 @@ use thiserror::Error;
 
 /// Maximum number of simultaneously attached render heads.
 ///
-/// F0 amendment 3: a placeholder ≥ the qualified fleet (Q1 = 100), so no
-/// supported launch refuses a head; T4.4/M3 replaces it with the measured
-/// `N_head_supported`. It is a finite admission ceiling, not a claim that
-/// every value up to the cap has been M3-qualified for GPU resources.
+/// The launch admission ceiling is 128. The M3-qualified supported head count
+/// is q = 10; the ceiling is not a resource qualification for larger fleets.
 pub const RENDER_HEAD_CAP: usize = 128;
 
 /// Notices one service call may queue. Every call except

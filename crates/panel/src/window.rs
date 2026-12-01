@@ -1740,7 +1740,7 @@ impl ActiveCapture {
 pub(crate) fn render_fair_capture_enabled() -> bool {
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     {
-        frontend_core::surface::render_fair_enabled()
+        frontend_core::surface::render_calibration_configured()
     }
     #[cfg(not(any(feature = "render-diagnostics", feature = "render-test-hooks")))]
     {
