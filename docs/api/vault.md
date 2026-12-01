@@ -231,15 +231,6 @@ Fresh-root defaults use `vault` for `local-274`, `vault-289` for `local-289`,
 `vault-fr-r377-beta` for `fr-r377-beta`. Inspect the saved mapping at any time
 with `state servers show` (read-only).
 
-`--vault` is not available in this build. Before the first 0.3.0 unlock for this
-server, move or copy the legacy vault to
-`<state-root>/<vault-component>` (default root: `~/.274bot`). Do not overwrite
-another vault. Find the component in the fresh-root defaults, `state servers show`,
-or the `vault` field in the original `servers.json` or its private `.migrated`
-copy. Stop 274bot before moving the file. If the destination exists, back up
-both vaults privately and choose which one to import. This remedy applies only
-before the first import. Do not replace or reopen a completed vault binding.
-
 Server-to-vault bindings are permanent once created in S8. The roster editor
 (`state servers`, panel **Servers**, TUI **Servers**) refuses changing a bound
 server's vault component or case-insensitive namespace, and refuses reusing a

@@ -33,7 +33,7 @@ You do not need Rust, a game server of your own or any other tool.
 > On its first launch, 0.3.0 automatically copies your 0.2.9 vaults and saved
 > data to `~/.274bot-pre030` and then converts them, one way. 0.2.9 reports a
 > converted vault as corrupt, and you must not use Reset or forgotten-passphrase
-> recovery on it. To go back, replace `~/.274bot` with `~/.274bot-pre030`. Read
+> recovery on it. To go back, replace `~/.274bot` with the backup folder. Read
 > [Upgrading from 0.2.9](FIRST-START.md#upgrading-from-029) first.
 
 ## Your first run

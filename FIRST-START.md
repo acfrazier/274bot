@@ -12,7 +12,8 @@
   0.2.9 home, before it creates `state/state.sqlite3` or migrates any file, it
   copies your vaults and saved data to a private folder next to your home
   folder: `~/.274bot-pre030` (`<folder>-pre030` if your 274bot folder has
-  another name). It never overwrites an existing backup. The copy skips
+  another name, or a numbered `-pre030-N` folder if one already exists,
+  logged at startup). It never overwrites an existing backup. The copy skips
   caches that 274bot rebuilds (the game files, logs and navigation packs). If
   the copy cannot finish, 274bot stops before it changes anything.
 - **The conversion is one-way.** 0.3.0 moves your preferences and server list
@@ -23,9 +24,9 @@
   (`unsupported format version`). Do **not** click **Reset vault** and do not use
   forgotten-passphrase recovery in 0.2.9 on a converted vault: that deletes your
   saved accounts.
-- **To go back to 0.2.9,** stop 274bot and replace `~/.274bot` with
-  `~/.274bot-pre030`. Changes you made after upgrading to 0.3.0 do not carry
-  back.
+- **To go back to 0.2.9,** stop 274bot and replace `~/.274bot` with that
+  backup folder (`~/.274bot-pre030`, or the numbered `-pre030-N` path logged
+  at startup). Changes you made after upgrading to 0.3.0 do not carry back.
 
 ### Backing up after you upgrade
 
