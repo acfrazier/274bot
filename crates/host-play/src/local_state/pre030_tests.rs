@@ -32,6 +32,73 @@ fn assert_mode(path: &Path, expected: u32) {
     );
 }
 
+#[cfg(unix)]
+fn make_group_writable(root: &StateRoot) {
+    use std::os::unix::fs::PermissionsExt;
+
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o775)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn exclusive_open_of_an_empty_group_writable_home_skips_backup() {
+    let scratch = script::IsolatedEnv::enter("pre030-group-writable-empty");
+    let root = StateRoot::new(scratch.home.join(".274bot"));
+    fs::create_dir(root.path()).unwrap();
+    make_group_writable(&root);
+
+    let service = open(&root, RootUse::acquire(&root).unwrap());
+    service.wait_server_roster(Duration::from_secs(5)).unwrap();
+
+    assert!(root.database_file().is_file());
+    assert!(!backup(&root).exists());
+    assert_mode(root.path(), 0o775);
+}
+
+#[cfg(unix)]
+#[test]
+fn exclusive_open_refuses_a_link_to_the_home() {
+    let scratch = script::IsolatedEnv::enter("pre030-linked-home");
+    let target = StateRoot::new(scratch.home.join("linked-data"));
+    write(&target, "panel-ui.json", b"{}");
+    let root = StateRoot::new(scratch.home.join(".274bot"));
+    std::os::unix::fs::symlink(target.path(), root.path()).unwrap();
+
+    let service = open(&root, RootUse::acquire(&root).unwrap());
+    let error = service
+        .wait_server_roster(Duration::from_secs(5))
+        .unwrap_err();
+
+    assert!(
+        error.to_string().contains("not a regular directory"),
+        "{error}"
+    );
+    assert_eq!(fs::read(target.preferences_file()).unwrap(), b"{}");
+    assert!(!target.state_dir().exists());
+    assert!(!backup(&root).exists());
+}
+
+#[test]
+fn a_script_catalogue_alone_is_backed_up_before_import() {
+    let scratch = script::IsolatedEnv::enter("pre030-script-catalogue");
+    let root = StateRoot::new(scratch.home.join(".274bot"));
+    let catalogue = br#"[{"name":"alice","path":"alice.js"}]"#;
+    write(&root, "js-scripts.json", catalogue);
+
+    let service = open(&root, RootUse::acquire(&root).unwrap());
+    let cards = service.catalogue_references().file_cards().unwrap();
+
+    assert_eq!(cards.value[0].name, "alice");
+    assert_eq!(
+        fs::read(backup(&root).join("js-scripts.json")).unwrap(),
+        catalogue
+    );
+    assert_eq!(
+        fs::read(root.path().join("js-scripts.json.migrated")).unwrap(),
+        catalogue
+    );
+}
+
 #[test]
 fn exclusive_open_preserves_the_legacy_home_once_before_migration() {
     let scratch = script::IsolatedEnv::enter("pre030-first-open");
@@ -40,10 +107,13 @@ fn exclusive_open_preserves_the_legacy_home_once_before_migration() {
     servers.servers[0].vault = "custom-component".into();
     let roster = serde_json::to_vec(&servers).unwrap();
     let prefs = br#"{"last_focus":"alice"}"#;
-    let files: [(&str, &[u8]); 8] = [
+    let files: [(&str, &[u8]); 11] = [
         ("servers.json", &roster),
         ("panel-ui.json", prefs),
         ("loadouts.json", b"[]"),
+        ("script-settings.json", b"{}"),
+        ("js-scripts.json", b"[]"),
+        ("289/notes.txt", b"keep non-navigation data"),
         ("vault", b"\0vault"),
         ("vault-prod", b"\0prod"),
         ("custom-component", b"\0custom"),
@@ -55,7 +125,24 @@ fn exclusive_open_preserves_the_legacy_home_once_before_migration() {
     }
     for name in [
         "cache/data",
+        "cache-demo/data",
         "unpack/data",
+        "unpack-289/data",
+        "unpack-377/data",
+        "map-cache/data",
+        "map-cache-demo/data",
+        "js-cache/data",
+        "js-cache-demo/data",
+        "nav/data",
+        "nav-demo/data",
+        "274bot.navpack",
+        "274bot.navflags",
+        "274bot.navdesc",
+        "289/274bot.navpack",
+        "377/274bot.navflags",
+        "377/274bot.navreach",
+        "377/274bot.navcanlight",
+        "377/274bot.navpois",
         "logs/data",
         "state/data",
         "vault-prod.lock",
@@ -64,6 +151,8 @@ fn exclusive_open_preserves_the_legacy_home_once_before_migration() {
     }
     #[cfg(unix)]
     std::os::unix::fs::symlink("vault", root.path().join("alias")).unwrap();
+    #[cfg(unix)]
+    make_group_writable(&root);
     let service = open(&root, RootUse::acquire(&root).unwrap());
     assert_eq!(
         service.preferences().reload().unwrap()["last_focus"],
@@ -93,7 +182,24 @@ fn exclusive_open_preserves_the_legacy_home_once_before_migration() {
     }
     for name in [
         "cache",
+        "cache-demo",
         "unpack",
+        "unpack-289",
+        "unpack-377",
+        "map-cache",
+        "map-cache-demo",
+        "js-cache",
+        "js-cache-demo",
+        "nav",
+        "nav-demo",
+        "274bot.navpack",
+        "274bot.navflags",
+        "274bot.navdesc",
+        "289/274bot.navpack",
+        "377/274bot.navflags",
+        "377/274bot.navreach",
+        "377/274bot.navcanlight",
+        "377/274bot.navpois",
         "logs",
         "state",
         "instance.lock",

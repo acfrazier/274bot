@@ -12,15 +12,19 @@ use std::path::{Path, PathBuf};
 use super::StateRoot;
 
 pub(super) fn backup_if_legacy(root: &StateRoot) -> io::Result<()> {
+    let source = root.path();
+    // Do not follow a link for either the database probe or the legacy scan.
+    // The source directory need not be private; the copy and its parent do.
+    let metadata = fs::symlink_metadata(source).map_err(|error| at(source, error))?;
+    if !metadata.is_dir() || is_link(&metadata) {
+        return Err(at(source, io::Error::other("not a regular directory")));
+    }
     match fs::symlink_metadata(root.database_file()) {
         Ok(_) => return Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(at(&root.database_file(), error)),
     }
-    let source = root.path();
-    vault::check_private_path(source, vault::PrivateKind::Dir)?;
-    #[cfg(windows)]
-    reject_reparse_directory(source)?;
+
     // `servers.json` itself qualifies. Copying every user file below also
     // preserves its custom vault components without interpreting the JSON.
     let mut found = false;
@@ -34,6 +38,7 @@ pub(super) fn backup_if_legacy(root: &StateRoot) -> io::Result<()> {
                     | b"panel-ui.json"
                     | b"loadouts.json"
                     | b"script-settings.json"
+                    | b"js-scripts.json"
                     | b"worlds.json"
                     | b"rs2b0t-path"
                     | b"rs2b0t-import"
@@ -141,16 +146,35 @@ fn create_staging_dir(path: &Path) -> io::Result<()> {
     fs::DirBuilder::new().mode(0o700).create(path)
 }
 
+fn excluded_at_root(name: &[u8]) -> bool {
+    const CACHE_PREFIXES: &[&[u8]] = &[b"cache-", b"unpack-", b"map-cache-", b"js-cache-", b"nav-"];
+
+    matches!(
+        name,
+        b"cache" | b"unpack" | b"map-cache" | b"js-cache" | b"nav" | b"logs" | b"state"
+    ) || name.ends_with(b".lock")
+        || CACHE_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+}
+
+fn is_nav_artifact(name: &[u8]) -> bool {
+    // Older homes may have packs in the root or in a revision directory
+    // (289/ or 377/). Preserve everything else in those directories.
+    const SUFFIXES: &[&[u8]] = &[
+        b".navpack",
+        b".navflags",
+        b".navdesc",
+        b".navreach",
+        b".navcanlight",
+        b".navpois",
+    ];
+    SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
+}
+
 fn copy_directory(source: &Path, destination: &Path, top_level: bool) -> io::Result<()> {
     for entry in fs::read_dir(source).map_err(|error| at(source, error))? {
         let entry = entry.map_err(|error| at(source, error))?;
         let name = entry.file_name();
-        if top_level
-            && (matches!(
-                name.as_encoded_bytes(),
-                b"cache" | b"unpack" | b"logs" | b"state" | b"instance.lock"
-            ) || name.as_encoded_bytes().ends_with(b".lock"))
-        {
+        if top_level && excluded_at_root(name.as_encoded_bytes()) {
             continue;
         }
         let from = entry.path();
@@ -163,6 +187,9 @@ fn copy_directory(source: &Path, destination: &Path, top_level: bool) -> io::Res
                 &from,
                 io::Error::other("link inside a saved-data directory"),
             ));
+        }
+        if metadata.is_file() && is_nav_artifact(name.as_encoded_bytes()) {
+            continue;
         }
         let to = destination.join(name);
         if metadata.is_dir() {
