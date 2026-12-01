@@ -419,7 +419,7 @@ Capture, journal proofs and headed recording each use one bounded production
 path. Capture metadata defaults to 64 MiB. Capture, journal and recording
 readbacks default to 10 seconds; journal queues hold up to 256 records and
 recording finalization defaults to 30 seconds. Direct setters and optional
-harness environment inputs can override these bounds. Explicit pre-init
+harness environment inputs can override these default limits. Explicit pre-init
 calibration status is used only for harness configuration, never to select a
 capture or recording path.
 

@@ -4678,6 +4678,127 @@ fn pump_shots_marks_completion_only_after_the_png_and_snapshot_pair_write() {
     assert_eq!(extensions, ["json", "png"]);
 }
 
+#[cfg(feature = "scenario-luau")]
+#[test]
+fn file_capture_keeps_the_accepted_tick_across_readback_and_write() {
+    let _guard = crate::test_support::imgui_context_guard();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let permit = client::render::backend::ReadbackBudget::process()
+        .try_acquire(
+            client::render::backend::CaptureGeometry::new(1, 1),
+            deadline,
+        )
+        .expect("the file capture owns the bounded readback permit");
+    let dir = TestDir::new("file-shot-tick");
+    let mut state = PanelState {
+        shot_dir: Some(dir.to_path_buf()),
+        ..PanelState::default()
+    };
+    state.session.core.insert_slot_io("alice", dummy_slot());
+    state.session.set_focus_for_test("alice");
+    let publish = |state: &mut PanelState, session, tick| {
+        let mut snapshot = api::snapshot::GameSnapshot::new();
+        snapshot.reset_session(client::client::ClientGens {
+            session,
+            ..Default::default()
+        });
+        snapshot.seed_ingame(2);
+        snapshot.seed_tick(tick);
+        state.session.core.publish_test_snapshot(
+            "alice",
+            snapshot,
+            nav_planner::WorldState::default(),
+        );
+    };
+    publish(&mut state, 7, 10);
+    let frame = super::FilePresentedFrame {
+        request_id: 1,
+        generation: 3,
+        session: 7,
+        tick: 10,
+    };
+    state.file_presented = Some(frame);
+    state.last_upload = Some(("alice".into(), frame.generation));
+    let snapshot_json = state
+        .session
+        .core
+        .with_slot_snapshot("alice", |snapshot| {
+            super::bounded_actor_snapshot_json("alice", snapshot, 64 * 1024 * 1024)
+        })
+        .unwrap()
+        .unwrap();
+
+    publish(&mut state, 7, 11);
+    assert!(
+        super::file_capture_is_current(&state, "alice", &frame),
+        "a tick after acceptance must not invalidate the held readback"
+    );
+    state
+        .shot_state
+        .lock()
+        .unwrap()
+        .done
+        .push(crate::window::ShotCapture {
+            label: "file-tick".into(),
+            snapshot_json,
+            paint_sequence: 0,
+            actor_stamp: None,
+            readback_permit: Some(permit),
+            width: 1,
+            height: 1,
+            rgba: vec![0, 0, 0, 255],
+            #[cfg(feature = "render-diagnostics")]
+            pixel_roi: None,
+        });
+    assert_eq!(super::pump_async_shot_output(&mut state), 0);
+    assert_eq!(
+        state.shot_state.lock().unwrap().status("file-tick"),
+        ShotStatus::WritePending
+    );
+
+    publish(&mut state, 7, 12);
+    let mut written = 0;
+    while state.shot_write.is_some() {
+        assert!(Instant::now() < deadline, "bounded output must complete");
+        assert!(
+            super::file_capture_is_current(&state, "alice", &frame),
+            "a tick during PNG writing must not invalidate the accepted frame"
+        );
+        written += super::pump_async_shot_output(&mut state);
+        std::thread::yield_now();
+    }
+    assert_eq!(written, 1);
+    assert_eq!(
+        state.shot_state.lock().unwrap().status("file-tick"),
+        ShotStatus::Written
+    );
+    let paths = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    assert_eq!(paths.len(), 2);
+    assert!(paths
+        .iter()
+        .any(|path| path.extension().is_some_and(|ext| ext == "png")));
+    let sidecar = paths
+        .iter()
+        .find(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(sidecar).unwrap()).unwrap();
+    assert_eq!(saved["actor"], "alice");
+    assert_eq!(saved["tick"], frame.tick);
+
+    state.last_upload = Some(("alice".into(), frame.generation + 1));
+    assert!(!super::file_capture_is_current(&state, "alice", &frame));
+    state.last_upload = Some(("alice".into(), frame.generation));
+    state.file_presented = None;
+    assert!(!super::file_capture_is_current(&state, "alice", &frame));
+    state.file_presented = Some(frame);
+    publish(&mut state, 8, 12);
+    assert!(!super::file_capture_is_current(&state, "alice", &frame));
+}
+
 fn st(name: &str, ingame: bool, scene: i32) -> host_play::SlotStatus {
     host_play::SlotStatus {
         username: name.into(),

@@ -1810,8 +1810,8 @@ Capture, journal proofs and headed recording each use one bounded production
 path without calibration inputs.
 Capture metadata defaults to 64 MiB; all three readback timeouts default to
 10 seconds. Journal queues hold up to 256 records, and recorder finalization
-defaults to 30 seconds. Direct setters and optional environment overrides may
-tighten these limits. `render_calibration_configured()` is only for explicit
+defaults to 30 seconds. Direct setters and optional environment inputs may
+override these default limits. `render_calibration_configured()` is only for explicit
 pre-init harness overrides such as `run_panel_calibrated`, not feature gating.
 The `t44_memory_case` samples come from the fair paint path and record the
 observed budget scope, CPU retained-3D storage and budget peaks separately

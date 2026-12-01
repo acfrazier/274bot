@@ -9775,7 +9775,7 @@ fn pump_async_shot_output(state: &mut PanelState) -> usize {
             if let Some(error) = output_error.as_ref() {
                 return Err(error.clone());
             }
-            if !file_capture_is_current(state, request, frame) {
+            if !file_capture_is_current(state, &request.account, frame) {
                 return Err(
                     "presented account frame changed before file-run readback completed".into(),
                 );
@@ -9822,7 +9822,7 @@ fn pump_async_shot_output(state: &mut PanelState) -> usize {
     let file_shot = promoted_file_shot(state, &capture.label);
     #[cfg(feature = "scenario-luau")]
     if let Some((request, frame)) = file_shot.as_ref() {
-        if !file_capture_is_current(state, request, frame) {
+        if !file_capture_is_current(state, &request.account, frame) {
             fail_shot_output(
                 state,
                 &capture.label,
@@ -10242,15 +10242,6 @@ fn drive_pair_capture_focus(state: &mut PanelState) {
 }
 
 #[cfg(feature = "scenario-luau")]
-fn presented_capture_actor(state: &PanelState) -> Option<String> {
-    let focused = state.session.focused_name()?;
-    match state.last_upload.as_ref() {
-        Some((name, gen)) if *name == focused && *gen > 0 => Some(name.clone()),
-        _ => None,
-    }
-}
-
-#[cfg(feature = "scenario-luau")]
 fn file_frame_for_upload_parts(
     session: &Session,
     requests: &[frontend_core::launch::FileShotRequest],
@@ -10280,46 +10271,26 @@ fn file_frame_for_upload_parts(
         .flatten()
 }
 
-#[cfg(feature = "scenario-luau")]
-fn file_capture_ready(
-    state: &PanelState,
-    request: &frontend_core::launch::FileShotRequest,
-) -> Option<FilePresentedFrame> {
-    if presented_capture_actor(state).as_deref() != Some(request.account.as_str()) {
-        return None;
-    }
-    let frame = state.file_presented.as_ref()?;
-    let (uploaded_account, generation) = state.last_upload.as_ref()?;
-    (frame.request_id == request.id
-        && frame.session == request.session
-        && frame.tick > request.tick
-        && uploaded_account == &request.account
-        && *generation == frame.generation)
-        .then(|| *frame)
-}
-
+/// Acceptance freezes the sidecar tick; completion only rejects a replaced
+/// session, presented frame or upload generation.
 #[cfg(feature = "scenario-luau")]
 fn file_capture_is_current(
     state: &PanelState,
-    request: &frontend_core::launch::FileShotRequest,
+    account: &str,
     expected: &FilePresentedFrame,
 ) -> bool {
     state.file_presented.as_ref() == Some(expected)
         && state
             .last_upload
             .as_ref()
-            .is_some_and(|(account, generation)| {
-                account == &request.account && *generation == expected.generation
+            .is_some_and(|(uploaded_account, generation)| {
+                uploaded_account == account && *generation == expected.generation
             })
-        && presented_capture_actor(state).as_deref() == Some(request.account.as_str())
         && state
             .session
             .core
-            .with_slot_snapshot(&request.account, |snapshot| {
+            .with_slot_snapshot(account, |snapshot| {
                 snapshot.gens().session == expected.session
-                    && u64::from(snapshot.tick()) == expected.tick
-                    && snapshot.ingame()
-                    && snapshot.scene_state() == 2
             })
             .unwrap_or(false)
 }

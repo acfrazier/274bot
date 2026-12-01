@@ -569,7 +569,7 @@ This upgrade converts saved state one way. Version 0.2.9 reports a converted vau
   path without calibration.
   Capture metadata defaults to 64 MiB; capture, journal and recorder readbacks
   default to 10 seconds. Journal queues hold up to 256 records, and recorder
-  finalization defaults to 30 seconds. Harnesses can override tighter limits.
+  finalization defaults to 30 seconds. Harnesses can override these default limits.
 - Diagnostic and test-hook builds request an initial redraw on the first frame.
   This lets deferred startup advance without user input. Diagnostic builds
   also use the redraw to advance benchmark samples. The headed GPU context

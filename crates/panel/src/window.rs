@@ -2789,7 +2789,7 @@ fn submit_acquired_frame(
         AcquiredFrame::Occluded => None,
     };
     if present_dest.is_none() && !shots.lock().unwrap().capture_pending() {
-        queue.submit([]);
+        submit_queued_uploads(queue);
         return Ok(FrameSubmission::Skipped);
     }
     let one_off;
