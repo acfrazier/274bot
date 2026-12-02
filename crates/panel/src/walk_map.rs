@@ -1934,6 +1934,9 @@ pub fn overlay_colors(nav: &NavSettings) -> OverlayColors {
 pub fn phys_footprint_bytes() -> Option<u64> {
     #[cfg(target_os = "macos")]
     {
+        // SAFETY: `rusage_info_v4` is a plain C struct for which all-zero is a
+        // valid value; `proc_pid_rusage` writes only into `info` for our own
+        // pid, and `info` outlives the call.
         unsafe {
             let mut info: libc::rusage_info_v4 = std::mem::zeroed();
             let rc = libc::proc_pid_rusage(

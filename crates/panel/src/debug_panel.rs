@@ -954,7 +954,7 @@ fn refresh_picker_hits(session: &mut Session, catalog: Option<&DebugCatalog>, ki
     }
     let query = session.debug_panel.picker_query.clone();
     session.debug_panel.picker_cached_kind = kind.to_string();
-    session.debug_panel.picker_cached_query = query.clone();
+    session.debug_panel.picker_cached_query.clone_from(&query);
     session.debug_panel.picker_hits = catalog
         .map(|catalog| catalog.search_names(kind, &query, NAME_PICKER_LIMIT))
         .unwrap_or_default();

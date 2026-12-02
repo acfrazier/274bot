@@ -496,7 +496,7 @@ pub(super) fn enqueue_pair_terminal_shots(
             if !ready {
                 continue;
             }
-            let mut shots = shots.lock().unwrap();
+            let mut shots = shots.lock().expect("shots lock is never poisoned");
             if matches!(shots.status(label), ShotStatus::Missing) {
                 if let Err(error) = shots.enqueue_bounded_actor_request(label, actor) {
                     let _ = shots.mark_failed_capture(label, error);
@@ -505,7 +505,10 @@ pub(super) fn enqueue_pair_terminal_shots(
         }
     });
     if let Err(error) = result {
-        let _ = shots.lock().unwrap().mark_failed_capture(base_label, error);
+        let _ = shots
+            .lock()
+            .expect("shots lock is never poisoned")
+            .mark_failed_capture(base_label, error);
     }
 }
 
@@ -529,7 +532,7 @@ pub(super) fn enqueue_external_terminal_shot(
     if !ready {
         return;
     }
-    let mut shots = shots.lock().unwrap();
+    let mut shots = shots.lock().expect("shots lock is never poisoned");
     if matches!(shots.status(label), ShotStatus::Missing) {
         if let Err(error) = shots.enqueue_bounded_actor_request(label, &name) {
             let _ = shots.mark_failed_capture(label, error);
@@ -559,7 +562,7 @@ pub(super) fn enqueue_fresh_terminal_shot(
             if ready {
                 shots
                     .lock()
-                    .unwrap()
+                    .expect("shots lock is never poisoned")
                     .enqueue_bounded_actor_request(label, &actor)
             } else {
                 Err(CaptureError::InvalidScene)
@@ -568,7 +571,10 @@ pub(super) fn enqueue_fresh_terminal_shot(
         None => Err(CaptureError::StaleHead),
     };
     if let Err(error) = result {
-        let _ = shots.lock().unwrap().fail_capture_label(label, error);
+        let _ = shots
+            .lock()
+            .expect("shots lock is never poisoned")
+            .fail_capture_label(label, error);
         return Err(error.to_string());
     }
     Ok(())
@@ -589,7 +595,13 @@ pub(super) fn request_clean_stop_capture(
     let (Some(shots), Some(label)) = (shots, terminal_shot) else {
         return Ok(());
     };
-    if !matches!(shots.lock().unwrap().status(label), ShotStatus::Written) {
+    if !matches!(
+        shots
+            .lock()
+            .expect("shots lock is never poisoned")
+            .status(label),
+        ShotStatus::Written
+    ) {
         return Ok(());
     }
     live.clean_stop_capture_requested = true;
@@ -610,7 +622,7 @@ pub(super) fn enqueue_current_terminal_shot(
                     snapshot.ingame() && snapshot.scene_state() == 2
                 })
                 .unwrap_or(false);
-            let mut shots = shots.lock().unwrap();
+            let mut shots = shots.lock().expect("shots lock is never poisoned");
             if !ready {
                 Err(CaptureError::InvalidScene)
             } else if matches!(shots.status(label), ShotStatus::Written) {
@@ -622,7 +634,10 @@ pub(super) fn enqueue_current_terminal_shot(
         None => Err(CaptureError::StaleHead),
     };
     if let Err(error) = result {
-        let _ = shots.lock().unwrap().fail_capture_label(label, error);
+        let _ = shots
+            .lock()
+            .expect("shots lock is never poisoned")
+            .fail_capture_label(label, error);
     }
 }
 
@@ -630,7 +645,13 @@ pub(super) fn enqueue_current_terminal_shot(
 /// their actor ownership rules; ordinary scenarios use the current focused
 /// scene-2 snapshot. No request is made unless the label is still missing.
 pub(super) fn enqueue_soak_capture(session: &Session, shots: &Mutex<ShotState>, label: &str) {
-    if !matches!(shots.lock().unwrap().status(label), ShotStatus::Missing) {
+    if !matches!(
+        shots
+            .lock()
+            .expect("shots lock is never poisoned")
+            .status(label),
+        ShotStatus::Missing
+    ) {
         return;
     }
     let runner = session.core.live_runner();
@@ -653,7 +674,7 @@ pub(super) fn enqueue_soak_capture(session: &Session, shots: &Mutex<ShotState>, 
         })
         .unwrap_or(false);
     if ready {
-        let mut shots = shots.lock().unwrap();
+        let mut shots = shots.lock().expect("shots lock is never poisoned");
         if let Err(error) = shots.enqueue_bounded_actor_request(label, &actor) {
             let _ = shots.mark_failed_capture(label, error);
         }
@@ -705,7 +726,7 @@ pub(super) fn hold_script_terminal_shot(
             enqueue_pair_terminal_shots(session, shots, label);
             if let Some((a, b)) = pair_terminal_actor_names(session) {
                 return with_bounded_pair_labels(label, [&a, &b], |labels| {
-                    let mut shots = shots.lock().unwrap();
+                    let mut shots = shots.lock().expect("shots lock is never poisoned");
                     let status = pair_terminal_shot_status(&shots, &labels);
                     let result = hold_terminal_shot(live, Some(label), &status);
                     if let Err(error) = &result {
@@ -729,7 +750,10 @@ pub(super) fn hold_script_terminal_shot(
         {
             let label = frontend_core::live::external_loader_terminal_shot();
             enqueue_external_terminal_shot(session, shots, label);
-            owned = shots.lock().unwrap().status(label);
+            owned = shots
+                .lock()
+                .expect("shots lock is never poisoned")
+                .status(label);
             if !matches!(owned, ShotStatus::Missing) {
                 runner.note_external_loader_capture_requested();
             }
@@ -738,7 +762,10 @@ pub(super) fn hold_script_terminal_shot(
         (Some(shots), Some(label), _) => {
             // The UI snapshots status before the live tick. Re-read after a
             // native-core failure may have re-armed a previously written shot.
-            owned = shots.lock().unwrap().status(label);
+            owned = shots
+                .lock()
+                .expect("shots lock is never poisoned")
+                .status(label);
             &owned
         }
         _ => fallback,
@@ -797,7 +824,11 @@ pub(super) fn soak_capture_tick(
     match &mut live.soak_capture {
         SoakCapture::PostPass { label, started } => {
             enqueue_soak_capture(session, shots, label);
-            let status = soak_capture_status(session, &shots.lock().unwrap(), label);
+            let status = soak_capture_status(
+                session,
+                &shots.lock().expect("shots lock is never poisoned"),
+                label,
+            );
             match status {
                 ShotStatus::Written => {
                     println!("[panel] soak checkpoint {label} written");
@@ -841,7 +872,11 @@ pub(super) fn soak_capture_tick(
         }
         SoakCapture::Final { label, started } => {
             enqueue_soak_capture(session, shots, label);
-            let status = soak_capture_status(session, &shots.lock().unwrap(), label);
+            let status = soak_capture_status(
+                session,
+                &shots.lock().expect("shots lock is never poisoned"),
+                label,
+            );
             match status {
                 ShotStatus::Written => {
                     println!("[panel] soak final readback {label} written");
@@ -917,7 +952,13 @@ pub(super) fn live_script_tick(
             {
                 let label = frontend_core::live::external_loader_terminal_shot();
                 enqueue_external_terminal_shot(session, shots, label);
-                let issued = !matches!(shots.lock().unwrap().status(label), ShotStatus::Missing);
+                let issued = !matches!(
+                    shots
+                        .lock()
+                        .expect("shots lock is never poisoned")
+                        .status(label),
+                    ShotStatus::Missing
+                );
                 if issued {
                     runner.note_external_loader_capture_requested();
                 } else if runner.external_loader_terminal_capture_due() {
@@ -1093,7 +1134,7 @@ pub(super) fn live_script_tick(
                 }
             }
             if live.soak {
-                if shots.is_none() {
+                let Some(shots) = shots else {
                     if live
                         .soak_until
                         .is_some_and(|deadline| Instant::now() >= deadline)
@@ -1101,8 +1142,8 @@ pub(super) fn live_script_tick(
                         live.passed = true;
                     }
                     return None;
-                }
-                match soak_capture_tick(live, session, shots.unwrap(), terminal_shot) {
+                };
+                match soak_capture_tick(live, session, shots, terminal_shot) {
                     Ok(true) => return None,
                     Ok(false) => live.passed = true,
                     Err(error) => {
@@ -1180,7 +1221,7 @@ pub(super) fn arm_scenario_shots(
 ) {
     let result = shots
         .lock()
-        .unwrap()
+        .expect("shots lock is never poisoned")
         .replace_output_directory(shot_dir, |maximum| {
             frontend_core::live::shot_run_dir_path(maximum).map_err(|_| CaptureError::TooLarge)
         });
@@ -1202,7 +1243,7 @@ pub(super) fn arm_scenario_shots(
         if std::env::var("BOT_DEBUG").as_deref() == Ok("1") {
             eprintln!("[panel] scenario capture requested: {label}");
         }
-        let mut shots = shots.lock().unwrap();
+        let mut shots = shots.lock().expect("shots lock is never poisoned");
         if let Err(error) =
             shots.enqueue_bounded_snapshot(label, |maximum| bounded_snapshot_json(snap, maximum))
         {
@@ -1397,7 +1438,7 @@ mod capture_metadata_tests {
         with_bounded_pair_labels("shot", ["élise", "bob"], |labels| {
             assert_eq!(labels, ["shot-élise", "shot-bob"]);
         })
-        .unwrap();
+        .expect("labels within the byte bound");
         let boundary = "é".repeat((crate::window::CAPTURE_NAME_BYTES - 2) / 2);
         assert_eq!(
             with_bounded_pair_labels(&boundary, ["a", "b"], |labels| labels.map(str::len)),

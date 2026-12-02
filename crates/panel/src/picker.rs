@@ -176,7 +176,7 @@ impl<T> Drop for DataGuard<'_, T> {
 /// Lock one picker nav data mutex (lock order level 3).
 #[cfg(test)]
 pub(crate) fn lock_data<T>(mutex: &Mutex<T>) -> DataGuard<'_, T> {
-    let guard = mutex.lock().unwrap();
+    let guard = mutex.lock().expect("mutex lock is never poisoned");
     HELD_DATA_GUARDS.with(|n| n.set(n.get() + 1));
     DataGuard(guard)
 }
@@ -184,7 +184,7 @@ pub(crate) fn lock_data<T>(mutex: &Mutex<T>) -> DataGuard<'_, T> {
 #[cfg(not(test))]
 #[inline]
 fn lock_data<T>(mutex: &Mutex<T>) -> DataGuard<'_, T> {
-    mutex.lock().unwrap()
+    mutex.lock().expect("mutex lock is never poisoned")
 }
 
 /// Update the process-profile flags path.
@@ -239,7 +239,8 @@ pub(crate) fn bind_profile_nav(profile: Option<&frontend_core::launch::BoundProf
 
 /// Flags sidecar path: the profile binding, else `$NAV_FLAGS`, else the default walk path.
 pub(crate) fn navflags_path() -> PathBuf {
-    if let Some(path) = lock_data(&BOUND_NAV_FLAGS).clone() {
+    let bound = lock_data(&BOUND_NAV_FLAGS).clone();
+    if let Some(path) = bound {
         return path;
     }
     match std::env::var("NAV_FLAGS") {
@@ -958,14 +959,19 @@ fn flood_sets_for(world: &Arc<NavWorld>, seeds: &[WorldTile]) -> Vec<Arc<HashSet
     let c = &world.collision;
     let key = (c.origin.x, c.origin.z, c.width, c.height);
     let mut cache = lock_data(&FLOOD_CACHE);
-    let fresh = cache.as_ref().is_some_and(|f| {
-        f.world
-            .upgrade()
-            .is_some_and(|cached| Arc::ptr_eq(&cached, world))
-            && f.key == key
-            && f.seeds.as_slice() == seeds
-    });
-    if !fresh {
+    let cached = cache
+        .as_ref()
+        .filter(|f| {
+            f.world
+                .upgrade()
+                .is_some_and(|cached| Arc::ptr_eq(&cached, world))
+                && f.key == key
+                && f.seeds.as_slice() == seeds
+        })
+        .map(|f| f.components.clone());
+    if let Some(components) = cached {
+        components
+    } else {
         let components: Vec<Arc<HashSet<WorldTile>>> = flood_components(c, seeds)
             .into_iter()
             .map(Arc::new)
@@ -977,8 +983,6 @@ fn flood_sets_for(world: &Arc<NavWorld>, seeds: &[WorldTile]) -> Vec<Arc<HashSet
             components: components.clone(),
         });
         components
-    } else {
-        cache.as_ref().unwrap().components.clone()
     }
 }
 
@@ -1180,17 +1184,12 @@ fn update_route_cache(
         *cache = None;
         return;
     };
-    if cache
-        .as_ref()
-        .is_some_and(|row| row.source == source && row.generation == generation)
+    if let Some(row) = cache
+        .as_mut()
+        .filter(|row| row.source == source && row.generation == generation)
     {
-        let start = remaining_start(
-            &cache.as_ref().unwrap().tiles,
-            &cache.as_ref().unwrap().legs,
-            here,
-            cache.as_ref().unwrap().start,
-        );
-        cache.as_mut().unwrap().start = start;
+        let start = remaining_start(&row.tiles, &row.legs, here, row.start);
+        row.start = start;
         return;
     }
     let (tiles, legs) = flatten_route(route);

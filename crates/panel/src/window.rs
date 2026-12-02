@@ -1705,7 +1705,7 @@ pub mod test_hooks {
 }
 
 fn deferred_readback_message(shots: &Mutex<ShotState>, surface: &str) -> Option<String> {
-    let shots = shots.lock().unwrap();
+    let shots = shots.lock().expect("shots lock is never poisoned");
     if shots.wanted.is_empty() {
         return None;
     }
@@ -2517,7 +2517,10 @@ impl AppWindow {
 
         let mut gpu = Gpu::new(&self.device, &self.queue, &mut self.imgui.renderer);
 
-        shots.lock().unwrap().reset_actor_display_confirmation();
+        shots
+            .lock()
+            .expect("shots lock is never poisoned")
+            .reset_actor_display_confirmation();
         let exit_requested = gui(ui, &mut gpu);
         #[cfg(feature = "render-diagnostics")]
         diagnostics.record_ui_frame(gpu.window_paint_observation(), Instant::now());
@@ -2635,7 +2638,7 @@ fn poll_pending_capture(pending: &mut Option<PendingCapture>, shots: &Mutex<Shot
             };
             let (mut rgba, geometry, permit) = completed.into_parts();
             normalize_rgba(&mut rgba, capture.format);
-            let mut shots = shots.lock().unwrap();
+            let mut shots = shots.lock().expect("shots lock is never poisoned");
             let completion =
                 shots.complete_active(geometry.width(), geometry.height(), rgba, permit);
             if let Err(error) = completion {
@@ -2645,7 +2648,10 @@ fn poll_pending_capture(pending: &mut Option<PendingCapture>, shots: &Mutex<Shot
         }
         Err(error) => {
             pending.take();
-            shots.lock().unwrap().fail_active(map_readback_error(error));
+            shots
+                .lock()
+                .expect("shots lock is never poisoned")
+                .fail_active(map_readback_error(error));
             true
         }
     }
@@ -2754,7 +2760,12 @@ fn submit_acquired_frame(
         AcquiredFrame::Presentable(image) => Some(image),
         AcquiredFrame::Occluded => None,
     };
-    if present_dest.is_none() && !shots.lock().unwrap().capture_pending() {
+    if present_dest.is_none()
+        && !shots
+            .lock()
+            .expect("shots lock is never poisoned")
+            .capture_pending()
+    {
         let _ = renderer
             .reconcile_frame(frame)
             .map_err(PanelError::FramePrepare)?;
@@ -2783,17 +2794,22 @@ fn submit_acquired_frame(
         if let Some(paint_sequence) = paint_sequence {
             let geometry = CaptureGeometry::new(desc.width, desc.height);
             let reservation = {
-                shots.lock().unwrap().reserve_next_readback(
-                    geometry,
-                    Instant::now(),
-                    paint_sequence,
-                )
+                shots
+                    .lock()
+                    .expect("shots lock is never poisoned")
+                    .reserve_next_readback(geometry, Instant::now(), paint_sequence)
             };
             if let Ok(Some(permit)) = reservation {
-                let staging_check = shots.lock().unwrap().validate_active_actor_for_staging();
+                let staging_check = shots
+                    .lock()
+                    .expect("shots lock is never poisoned")
+                    .validate_active_actor_for_staging();
                 if let Err(error) = staging_check {
                     drop(permit);
-                    shots.lock().unwrap().fail_active(error);
+                    shots
+                        .lock()
+                        .expect("shots lock is never poisoned")
+                        .fail_active(error);
                 } else {
                     #[cfg(feature = "render-diagnostics")]
                     let pixel_roi = client::render::diagnostics::snapshot_shot_bind();
@@ -2802,18 +2818,29 @@ fn submit_acquired_frame(
                         #[cfg(feature = "render-diagnostics")]
                         pixel_roi,
                     };
-                    let attach_result = shots.lock().unwrap().attach_capture_stamp(stamp);
+                    let attach_result = shots
+                        .lock()
+                        .expect("shots lock is never poisoned")
+                        .attach_capture_stamp(stamp);
                     if let Err(error) = attach_result {
                         drop(permit);
-                        shots.lock().unwrap().fail_active(error);
+                        shots
+                            .lock()
+                            .expect("shots lock is never poisoned")
+                            .fail_active(error);
                     } else {
                         match begin_window_readback(device, queue, target, permit) {
                             Ok(readback) => {
-                                let release_result =
-                                    shots.lock().unwrap().release_actor_consumer_after_staging();
+                                let release_result = shots
+                                    .lock()
+                                    .expect("shots lock is never poisoned")
+                                    .release_actor_consumer_after_staging();
                                 if let Err(error) = release_result {
                                     drop(readback);
-                                    shots.lock().unwrap().fail_active(error);
+                                    shots
+                                        .lock()
+                                        .expect("shots lock is never poisoned")
+                                        .fail_active(error);
                                 } else {
                                     *pending = Some(PendingCapture {
                                         pending: readback,
@@ -2823,14 +2850,20 @@ fn submit_acquired_frame(
                             }
                             Err((error, permit)) => {
                                 drop(permit);
-                                shots.lock().unwrap().fail_active(map_readback_error(error));
+                                shots
+                                    .lock()
+                                    .expect("shots lock is never poisoned")
+                                    .fail_active(map_readback_error(error));
                             }
                         }
                     }
                 }
             }
         } else {
-            shots.lock().unwrap().refuse_capture_sequence();
+            shots
+                .lock()
+                .expect("shots lock is never poisoned")
+                .refuse_capture_sequence();
         }
     }
     Ok(FrameSubmission::Submitted)
@@ -3278,7 +3311,7 @@ where
             }
             readback_pending = window.pending_capture.is_some();
         }
-        let shots = self.shots.lock().unwrap();
+        let shots = self.shots.lock().expect("shots lock is never poisoned");
         let capture_queued = shots.capture_pending();
         let ui_due = shots.ui_work_deadline;
         drop(shots);

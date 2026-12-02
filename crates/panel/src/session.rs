@@ -282,7 +282,7 @@ impl SlotSurface for PanelSurface<'_> {
         #[cfg(feature = "scenario-luau")]
         self.slot_frames
             .lock()
-            .unwrap()
+            .expect("slot_frames lock is never poisoned")
             .insert(name.to_owned(), Arc::clone(&pixels));
         // Raster comes from the vault profile (the same source as
         // `bot_client_config`); a focus change never re-roles a live slot.
@@ -294,7 +294,7 @@ impl SlotSurface for PanelSurface<'_> {
         }
         input.set_prefer_cpu(raster == RasterMode::Cpu);
         let render_focused = {
-            let mut focus = self.focus.lock().unwrap();
+            let mut focus = self.focus.lock().expect("focus lock is never poisoned");
             focus
                 .renderer_by
                 .insert(name.to_string(), raster != RasterMode::Off);
@@ -320,7 +320,10 @@ impl SlotSurface for PanelSurface<'_> {
     fn released(&mut self, name: &str) {
         self.audio.release(name);
         #[cfg(feature = "scenario-luau")]
-        self.slot_frames.lock().unwrap().remove(name);
+        self.slot_frames
+            .lock()
+            .expect("slot_frames lock is never poisoned")
+            .remove(name);
     }
 
     fn models(&mut self) -> frontend_core::Models<'_> {
@@ -331,7 +334,7 @@ impl SlotSurface for PanelSurface<'_> {
     /// renderer, the capture pref and the frame cadences.
     fn draw_changed(&mut self, switch: frontend_core::command::DrawSwitch, on: bool) {
         use frontend_core::command::DrawSwitch;
-        let mut focus = self.focus.lock().unwrap();
+        let mut focus = self.focus.lock().expect("focus lock is never poisoned");
         match switch {
             DrawSwitch::GameRenderer => {
                 focus.renderer = on;
@@ -1073,7 +1076,7 @@ fn apply_path_camera(client: &mut Client, sampled: Option<i32>) {
     let Some(sampled) = sampled else {
         return;
     };
-    let mut hold = PATH_CAM.lock().unwrap();
+    let mut hold = PATH_CAM.lock().expect("PATH_CAM lock is never poisoned");
     hold.desired = Some(nav_planner::camera::hold_desired(hold.desired, sampled));
     let Some(target) = hold.desired else {
         return;
@@ -1788,20 +1791,33 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
             script_paint,
         } = self;
         if frame.walk_cancelled() {
-            nav_paint_cache.lock().unwrap().invalidate(name);
+            nav_paint_cache
+                .lock()
+                .expect("nav_paint_cache lock is never poisoned")
+                .invalidate(name);
         }
         let session_boundary = frame.session_boundary();
-        if session_boundary && focus.lock().unwrap().focused.as_deref() == Some(name) {
+        if session_boundary
+            && focus
+                .lock()
+                .expect("focus lock is never poisoned")
+                .focused
+                .as_deref()
+                == Some(name)
+        {
             frame.mark_walk_clear();
         }
         if session_boundary {
-            nav_paint_cache.lock().unwrap().invalidate(name);
+            nav_paint_cache
+                .lock()
+                .expect("nav_paint_cache lock is never poisoned")
+                .invalidate(name);
         }
         // Flat model: every slot is a full Client; draw gates the
         // slot's renderer per the wall policy (focused always,
         // members when only-render-selected is off).
         let (focused, draw) = {
-            let f = focus.lock().unwrap();
+            let f = focus.lock().expect("focus lock is never poisoned");
             (f.focused.clone(), draw_for_slot(&f, name))
         };
         c.set_draw(draw);
@@ -1810,13 +1826,16 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
         #[cfg(feature = "scenario-luau")]
         let frame_generation = slot_frames
             .lock()
-            .unwrap()
+            .expect("slot_frames lock is never poisoned")
             .get(name)
             .map(|pixels| pixels.generation());
         #[cfg(feature = "scenario-luau")]
-        if let Some((route, frames)) = frame_generation
-            .and_then(|generation| script_paint.lock().unwrap().painted(name, generation))
-        {
+        if let Some((route, frames)) = frame_generation.and_then(|generation| {
+            script_paint
+                .lock()
+                .expect("script_paint lock is never poisoned")
+                .painted(name, generation)
+        }) {
             frame.note_script_route_painted(route, frames);
         }
         // Nav-debug scene paint: only the focused drawing slot
@@ -1825,7 +1844,9 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
         // the focused slot so a non-drawing peer never loads or drops
         // the shared sidecar out from under the drawer.
         let (layers, settings_generation) = {
-            let publish = nav_publish.lock().unwrap();
+            let publish = nav_publish
+                .lock()
+                .expect("nav_publish lock is never poisoned");
             (Arc::clone(&publish.settings), publish.generation)
         };
         let is_focused = focused.as_deref() == Some(name);
@@ -1847,7 +1868,10 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
                     && here.is_some()
                     && c.shell.key_held[1] != 1
                     && c.shell.key_held[2] != 1;
-                let previous = nav_paint_cache.lock().unwrap().last_frame(name);
+                let previous = nav_paint_cache
+                    .lock()
+                    .expect("nav_paint_cache lock is never poisoned")
+                    .last_frame(name);
                 let base_facts = crate::nav_paint_cache::Facts {
                     settings_generation,
                     active,
@@ -1922,19 +1946,24 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
                     let route = frame_generation
                         .filter(|_| script_drawn)
                         .and_then(|_| frame.script_route_request());
-                    script_paint.lock().unwrap().installed(
-                        name,
-                        route,
-                        frame_generation.unwrap_or_default(),
-                    );
+                    script_paint
+                        .lock()
+                        .expect("script_paint lock is never poisoned")
+                        .installed(name, route, frame_generation.unwrap_or_default());
                 }
                 #[cfg(not(feature = "scenario-luau"))]
                 let _ = (installed, script_drawn);
             }
             None => {
-                nav_paint_cache.lock().unwrap().invalidate(name);
+                nav_paint_cache
+                    .lock()
+                    .expect("nav_paint_cache lock is never poisoned")
+                    .invalidate(name);
                 #[cfg(feature = "scenario-luau")]
-                script_paint.lock().unwrap().forget(name);
+                script_paint
+                    .lock()
+                    .expect("script_paint lock is never poisoned")
+                    .forget(name);
                 c.set_nav_debug_paint(None);
             }
         }
@@ -1942,14 +1971,20 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
         // The open closure runs on this slot's client-owning thread.
         let change = audio.frame(name, focused.as_deref(), !c.config.lowmem, || {
             let now = Instant::now();
-            if let Some((who, at)) = audio_fail.lock().unwrap().as_ref() {
+            if let Some((who, at)) = audio_fail
+                .lock()
+                .expect("audio_fail lock is never poisoned")
+                .as_ref()
+            {
                 if who == name && now.duration_since(*at) < AUDIO_OPEN_RETRY {
                     return None;
                 }
             }
             match AudioOut::try_open(c.midi.clone(), c.waves.clone(), c.fade.clone()) {
                 Ok(out) => {
-                    *audio_fail.lock().unwrap() = None;
+                    *audio_fail
+                        .lock()
+                        .expect("audio_fail lock is never poisoned") = None;
                     slot_log(
                         name,
                         Level::Info,
@@ -1958,7 +1993,10 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
                     Some(out)
                 }
                 Err(e) => {
-                    *audio_fail.lock().unwrap() = Some((name.to_string(), now));
+                    *audio_fail
+                        .lock()
+                        .expect("audio_fail lock is never poisoned") =
+                        Some((name.to_string(), now));
                     slot_log(name, Level::Warn, &format!("audio: {e}"));
                     None
                 }
@@ -1970,7 +2008,10 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
         if c.ingame
             && c.scene_state == 2
             && seed_on_first_world(c.last_login_reconnect)
-            && mainland_sent.lock().unwrap().insert(name.to_string())
+            && mainland_sent
+                .lock()
+                .expect("mainland_sent lock is never poisoned")
+                .insert(name.to_string())
         {
             if scatter.load(Ordering::Relaxed) {
                 let t = scatter_template.as_ref().map_or_else(
@@ -2003,24 +2044,31 @@ fn publish_nav_debug_paint(
     facts: crate::nav_paint_cache::Facts,
     candidate: Option<Result<(NavDebugPaint, Option<BudgetCharge>), RenderLimit>>,
 ) -> bool {
-    let focus = focus.lock().unwrap();
+    let focus = focus.lock().expect("focus lock is never poisoned");
     let active = focus.focused.as_deref() == Some(name)
         && draw_for_slot(&focus, name)
         && client.nav_debug_drawable();
     let facts = crate::nav_paint_cache::Facts { active, ..facts };
-    let changed = nav_paint_cache.lock().unwrap().last_frame(name) != Some(facts);
+    let changed = nav_paint_cache
+        .lock()
+        .expect("nav_paint_cache lock is never poisoned")
+        .last_frame(name)
+        != Some(facts);
 
     if !active {
         if changed || client.nav_debug_paint().is_some() {
             client.set_nav_debug_paint(None);
         }
-        nav_paint_cache.lock().unwrap().record(
-            name,
-            crate::nav_paint_cache::Facts {
-                trail: crate::nav_paint_cache::trail_fingerprint(&client.try_move_path),
-                ..facts
-            },
-        );
+        nav_paint_cache
+            .lock()
+            .expect("nav_paint_cache lock is never poisoned")
+            .record(
+                name,
+                crate::nav_paint_cache::Facts {
+                    trail: crate::nav_paint_cache::trail_fingerprint(&client.try_move_path),
+                    ..facts
+                },
+            );
         return false;
     }
     if !changed {
@@ -2028,17 +2076,23 @@ fn publish_nav_debug_paint(
     }
     let Some(candidate) = candidate else {
         client.set_nav_debug_paint(None);
-        nav_paint_cache.lock().unwrap().invalidate(name);
+        nav_paint_cache
+            .lock()
+            .expect("nav_paint_cache lock is never poisoned")
+            .invalidate(name);
         return false;
     };
     if client.set_budgeted_nav_debug_paint(candidate).is_ok() {
-        nav_paint_cache.lock().unwrap().record(
-            name,
-            crate::nav_paint_cache::Facts {
-                trail: crate::nav_paint_cache::trail_fingerprint(&client.try_move_path),
-                ..facts
-            },
-        );
+        nav_paint_cache
+            .lock()
+            .expect("nav_paint_cache lock is never poisoned")
+            .record(
+                name,
+                crate::nav_paint_cache::Facts {
+                    trail: crate::nav_paint_cache::trail_fingerprint(&client.try_move_path),
+                    ..facts
+                },
+            );
         true
     } else {
         false
@@ -2606,7 +2660,11 @@ impl Session {
     /// attaches the focused slot's drain, off detaches user input. They
     /// change when the draw mirror changes, never at a submit.
     fn sync_capture_devices(&mut self) {
-        let capture = self.focus.lock().unwrap().capture;
+        let capture = self
+            .focus
+            .lock()
+            .expect("focus lock is never poisoned")
+            .capture;
         if self.capture_devices == Some(capture) {
             return;
         }
@@ -3280,7 +3338,10 @@ impl Session {
 
     #[cfg(test)]
     pub fn install_catalog_core_watch(&self, watch: Option<host_play::catalog_core::CoreWatch>) {
-        *self.catalog_core_watch.lock().unwrap() = watch.clone();
+        *self
+            .catalog_core_watch
+            .lock()
+            .expect("catalog_core_watch lock is never poisoned") = watch.clone();
         self.core
             .live_runner()
             .install_catalog_watch_for_test(watch);
@@ -3335,7 +3396,10 @@ impl Session {
 
     #[cfg(all(test, feature = "js"))]
     pub fn external_core_watch(&self) -> Option<host_play::external_loader::ExternalWatch> {
-        self.external_core_watch.lock().unwrap().clone()
+        self.external_core_watch
+            .lock()
+            .expect("external_core_watch lock is never poisoned")
+            .clone()
     }
 
     #[cfg(all(test, feature = "js"))]
@@ -3724,10 +3788,17 @@ impl Session {
     pub fn memory_focus(&mut self, run: &frontend_core::bench::BenchRun) {
         let names = run.names();
         let name = &names[run.focus_index()];
-        if self.focus.lock().unwrap().focused.as_ref() != Some(name) {
+        if self
+            .focus
+            .lock()
+            .expect("focus lock is never poisoned")
+            .focused
+            .as_ref()
+            != Some(name)
+        {
             self.select(name);
         }
-        let mut focus = self.focus.lock().unwrap();
+        let mut focus = self.focus.lock().expect("focus lock is never poisoned");
         crate::focus::memory_draw_policy(&mut focus, names, run.render_policy());
     }
 
@@ -3869,10 +3940,19 @@ impl Session {
         self.core.live_runner().clear();
         #[cfg(test)]
         {
-            self.catalog_core_watch.lock().unwrap().take();
-            self.paired_core_watch.lock().unwrap().take();
+            self.catalog_core_watch
+                .lock()
+                .expect("catalog_core_watch lock is never poisoned")
+                .take();
+            self.paired_core_watch
+                .lock()
+                .expect("paired_core_watch lock is never poisoned")
+                .take();
             #[cfg(feature = "js")]
-            self.external_core_watch.lock().unwrap().take();
+            self.external_core_watch
+                .lock()
+                .expect("external_core_watch lock is never poisoned")
+                .take();
         }
         if self.fixture_mode == frontend_core::live::FixtureMode::Prepare {
             return Err(
@@ -4086,7 +4166,7 @@ impl Session {
                 {
                     if let Some((fixture, stem)) = frontend_core::live::live_file_fixture(card_name)
                     {
-                        self.scripts.stage_load_file(fixture.clone());
+                        self.scripts.stage_load_file(fixture);
                         let submitted = self
                             .submit_script_command(
                                 OperatorCommand::LoadScriptFile,
@@ -4691,7 +4771,7 @@ impl Session {
         // `focus.focused` is the render mirror the slot threads read.
         // Destination is not a bot: switching focus keeps the pending tile.
         let (old, capture) = {
-            let focus = self.focus.lock().unwrap();
+            let focus = self.focus.lock().expect("focus lock is never poisoned");
             if focus.focused.as_deref() == Some(name) {
                 drop(focus);
                 self.submit(OperatorCommand::Select, Targets::Profile(name));
@@ -4700,7 +4780,7 @@ impl Session {
             (focus.focused.clone(), focus.capture)
         };
         self.debug_panel.clear_target_feedback();
-        let mut focus = self.focus.lock().unwrap();
+        let mut focus = self.focus.lock().expect("focus lock is never poisoned");
         focus.focused = Some(name.to_string());
         drop(focus);
         // Wake the outgoing slot first even when its render-focus bit was
@@ -4714,7 +4794,7 @@ impl Session {
         // show a different (or no) route, so force a rebuild.
         self.route_gen += 1;
         if capture {
-            if let Some(old) = old.clone() {
+            if let Some(old) = old {
                 if let Some(slot) = self.core.slot_io(&old) {
                     slot.input.set_enabled(false);
                 }
@@ -4771,7 +4851,7 @@ impl Session {
     /// What a saved draw switch's checkbox shows: the operator's choice
     /// while its write is pending, else the saved value.
     pub(crate) fn draw_shown(&self, switch: DrawSwitch) -> bool {
-        let focus = self.focus.lock().unwrap();
+        let focus = self.focus.lock().expect("focus lock is never poisoned");
         match switch {
             DrawSwitch::CaptureInput => self.setting_drafts.capture.unwrap_or(focus.capture),
             DrawSwitch::SidecarFullRate => {
@@ -4812,7 +4892,10 @@ impl Session {
     /// wakes every slot.
     pub(crate) fn set_render_all(&mut self, all: bool) {
         self.submit(OperatorCommand::SetRenderAll(all), Targets::Application);
-        self.focus.lock().unwrap().only_render_selected = !all;
+        self.focus
+            .lock()
+            .expect("focus lock is never poisoned")
+            .only_render_selected = !all;
         self.core.wake_all_slots();
     }
 
@@ -4823,7 +4906,7 @@ impl Session {
 
     /// Mirror the sidecar-50 pref onto every slot's frame-cadence latch each UI frame.
     fn sync_sidecar_cadence(&mut self) {
-        let focus = self.focus.lock().unwrap();
+        let focus = self.focus.lock().expect("focus lock is never poisoned");
         for (name, slot) in self.core.slots() {
             slot.input.set_full_rate(full_rate_for(&focus, name));
         }
@@ -4832,7 +4915,7 @@ impl Session {
     /// Mirror the Game-pane owner independently of either frame-cadence
     /// latch. Only changed bits wake their corresponding slot.
     fn sync_render_focus(&self) {
-        let focus = self.focus.lock().unwrap();
+        let focus = self.focus.lock().expect("focus lock is never poisoned");
         for (name, slot) in self.core.slots() {
             let render_focused = render_focused_for(&focus, name);
             if slot.input.render_focused() != render_focused {
@@ -4847,7 +4930,10 @@ impl Session {
     /// focused slot's materialized nav view.
     fn sync_nav_publish(&self) {
         let next = self.effective_nav();
-        let mut publish = self.nav_publish.lock().unwrap();
+        let mut publish = self
+            .nav_publish
+            .lock()
+            .expect("nav_publish lock is never poisoned");
         if *publish.settings != next {
             publish.settings = Arc::new(next);
             publish.generation = publish.generation.wrapping_add(1);
@@ -4872,7 +4958,7 @@ impl Session {
     /// Game window open/close. Closing drops the live drain but keeps the capture pref;
     /// reopening re-attaches it.
     pub fn set_game_pane_open(&mut self, open: bool) {
-        let mut focus = self.focus.lock().unwrap();
+        let mut focus = self.focus.lock().expect("focus lock is never poisoned");
         let was = focus.game_pane_open;
         focus.game_pane_open = open;
         let name = focus.focused.clone();
@@ -5382,7 +5468,10 @@ impl Session {
     /// Call on every membership change.
     fn sync_wall_focus(&mut self) {
         let members = self.core.members().to_vec();
-        self.focus.lock().unwrap().wall = members;
+        self.focus
+            .lock()
+            .expect("focus lock is never poisoned")
+            .wall = members;
     }
 
     /// Kick every slot thread after a wall-policy change (`only render
@@ -5486,7 +5575,10 @@ impl Session {
             self.wall.on_multibox_off();
             self.cancel_edit_profile();
         }
-        self.focus.lock().unwrap().wall_open = on;
+        self.focus
+            .lock()
+            .expect("focus lock is never poisoned")
+            .wall_open = on;
         self.sync_wall_focus();
         // The wall policy change flips every member's draw state; kick all
         // so parked threads re-read it within a frame.
@@ -5556,7 +5648,10 @@ impl Session {
             self.select(next);
         } else if cleared {
             {
-                self.focus.lock().unwrap().focused = None;
+                self.focus
+                    .lock()
+                    .expect("focus lock is never poisoned")
+                    .focused = None;
             }
             self.core.wake_slot(name);
             self.sync_render_focus();

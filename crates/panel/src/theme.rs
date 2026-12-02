@@ -304,6 +304,10 @@ pub fn apply_amber(style: &mut Style, chrome: &ChromeColors) {
 /// Re-apply the CRT palette onto the current ImGui context (live chrome
 /// pickers). Same pointer cast [`dear_imgui_rs::Context::style_mut`] uses.
 pub fn apply_amber_current(chrome: &ChromeColors) {
+    // SAFETY: called on the UI thread with a current ImGui context, so
+    // `igGetStyle` returns that context's live style (null-checked below);
+    // `Style` is a transparent wrapper over `ImGuiStyle`, the same cast
+    // `Context::style_mut` uses, and the borrow ends within this block.
     unsafe {
         let style_ptr = dear_imgui_rs::sys::igGetStyle();
         if !style_ptr.is_null() {

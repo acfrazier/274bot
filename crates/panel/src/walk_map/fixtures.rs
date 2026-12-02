@@ -166,8 +166,8 @@ pub fn decode_tile(bytes: &[u8]) -> Result<Vec<u8>, MapError> {
     {
         return Err(MapError::Invalid("PNG header"));
     }
-    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
-    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    let width = u32::from_be_bytes(bytes[16..20].try_into().expect("a 4-byte slice"));
+    let height = u32::from_be_bytes(bytes[20..24].try_into().expect("a 4-byte slice"));
     if width != TILE_PIXELS || height != TILE_PIXELS || bytes[24..29] != [8, 6, 0, 0, 0] {
         return Err(MapError::Invalid("PNG dimensions/format"));
     }
