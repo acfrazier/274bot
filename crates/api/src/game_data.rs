@@ -13,6 +13,7 @@ use flate2::read::GzDecoder;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
+use crate::loadout::WornSlot;
 use crate::selected::{FactError, LOCAL_GAME_DATA_FAMILY};
 
 const SCHEMA_VERSION: u16 = 5;
@@ -3450,7 +3451,7 @@ impl SelectedGameData {
     /// Bounded slot search over generated wearpos facts. Empty query still
     /// returns only a capped page so the editor never serializes the table.
     pub fn search_slot_items(&self, slot: &str, query: &str, limit: usize) -> Vec<ItemSearchHit> {
-        let Some(pos) = wearpos_for_loadout_slot(slot) else {
+        let Some(pos) = WornSlot::from_id(slot).map(WornSlot::wearpos) else {
             return Vec::new();
         };
         search_items(
@@ -3491,64 +3492,16 @@ impl GameItem {
     /// Primary loadout slot from generated `wear_position`, or none for
     /// appearance-only wearpos values (arms/head/jaw) and unequippable rows.
     pub fn loadout_slot(&self) -> Option<&'static str> {
-        loadout_slot_for_wearpos(self.wear_position)
+        WornSlot::from_wearpos(self.wear_position).map(WornSlot::id)
     }
 
     pub fn is_two_handed(&self) -> bool {
-        self.wear_position == WEARPOS_RIGHTHAND && self.wear_position_2 == WEARPOS_LEFTHAND
+        self.wear_position == WornSlot::RightHand.wearpos()
+            && self.wear_position_2 == WornSlot::LeftHand.wearpos()
     }
 
     pub fn is_certificate(&self) -> bool {
         self.certificate_template != -1
-    }
-}
-
-/// Content `wearpos` ids from the selected ObjType decoder (`getWearPosId`).
-pub const WEARPOS_HAT: i32 = 0;
-pub const WEARPOS_BACK: i32 = 1;
-pub const WEARPOS_FRONT: i32 = 2;
-pub const WEARPOS_RIGHTHAND: i32 = 3;
-pub const WEARPOS_TORSO: i32 = 4;
-pub const WEARPOS_LEFTHAND: i32 = 5;
-pub const WEARPOS_LEGS: i32 = 7;
-pub const WEARPOS_HANDS: i32 = 9;
-pub const WEARPOS_FEET: i32 = 10;
-pub const WEARPOS_RING: i32 = 12;
-pub const WEARPOS_QUIVER: i32 = 13;
-
-/// Map a generated wearpos onto the loadout slot names used by callers.
-/// Appearance slots 6/8/11 (arms/head/jaw) stay unmapped.
-pub fn loadout_slot_for_wearpos(pos: i32) -> Option<&'static str> {
-    match pos {
-        WEARPOS_HAT => Some("hat"),
-        WEARPOS_BACK => Some("back"),
-        WEARPOS_FRONT => Some("front"),
-        WEARPOS_RIGHTHAND => Some("righthand"),
-        WEARPOS_TORSO => Some("torso"),
-        WEARPOS_LEFTHAND => Some("lefthand"),
-        WEARPOS_LEGS => Some("legs"),
-        WEARPOS_HANDS => Some("hands"),
-        WEARPOS_FEET => Some("feet"),
-        WEARPOS_RING => Some("ring"),
-        WEARPOS_QUIVER => Some("quiver"),
-        _ => None,
-    }
-}
-
-pub fn wearpos_for_loadout_slot(slot: &str) -> Option<i32> {
-    match slot {
-        "hat" => Some(WEARPOS_HAT),
-        "back" => Some(WEARPOS_BACK),
-        "front" => Some(WEARPOS_FRONT),
-        "righthand" => Some(WEARPOS_RIGHTHAND),
-        "torso" => Some(WEARPOS_TORSO),
-        "lefthand" => Some(WEARPOS_LEFTHAND),
-        "legs" => Some(WEARPOS_LEGS),
-        "hands" => Some(WEARPOS_HANDS),
-        "feet" => Some(WEARPOS_FEET),
-        "ring" => Some(WEARPOS_RING),
-        "quiver" => Some(WEARPOS_QUIVER),
-        _ => None,
     }
 }
 

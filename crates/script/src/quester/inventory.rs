@@ -5,7 +5,7 @@
 
 use super::super::path::{PathRoleDocument, PredicateDocument, QuestHeaderDocument, StepDocument};
 use super::{BankItem, CompileContext, CompileError, CompiledRecipeItem};
-use api::game_data::{self, GameItem, SelectedGameData};
+use api::game_data::{GameItem, SelectedGameData};
 use api::loadout::Loadout;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
@@ -255,16 +255,14 @@ impl<'a> Collector<'a> {
 
     fn claim_slot_name(&mut self, slot: &str) {
         let lower = slot.to_ascii_lowercase();
-        if let Some(position) = game_data::wearpos_for_loadout_slot(&lower) {
-            self.claim_position(position);
+        if let Some(slot) = api::loadout::WornSlot::from_id(&lower) {
+            self.claim_position(slot.wearpos());
         }
     }
 
     fn claim_all_loadout_slots(&mut self) {
-        for slot in api::loadout::WORN_SLOTS {
-            if let Some(position) = game_data::wearpos_for_loadout_slot(slot) {
-                self.claim_position(position);
-            }
+        for slot in api::loadout::WornSlot::ALL {
+            self.claim_position(slot.wearpos());
         }
     }
 
@@ -272,7 +270,7 @@ impl<'a> Collector<'a> {
         for position in positions.iter().copied() {
             // The selected decoder also reports appearance-only positions.
             // Only actual loadout positions belong in this claim mask.
-            if game_data::loadout_slot_for_wearpos(position).is_some() {
+            if api::loadout::WornSlot::from_wearpos(position).is_some() {
                 self.claim_position(position);
             }
         }

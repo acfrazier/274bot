@@ -21,10 +21,7 @@ impl Session {
     /// plan replaces a waiting one.
     pub(crate) fn plan_fleet_action(&mut self, action: FleetAction) {
         #[cfg(feature = "js")]
-        if matches!(
-            action,
-            FleetAction::Start | FleetAction::Assign | FleetAction::AssignRestart
-        ) {
+        if action.freezes_catalog_root() {
             // The plan freezes the catalog root for the row that runs it.
             match self.start_catalog_root() {
                 Ok(root) => self.scripts.stage_start_catalog_root(root),
@@ -95,10 +92,7 @@ impl Session {
             return;
         };
         let command = plan.command();
-        let assigns = matches!(
-            plan.action(),
-            FleetAction::Assign | FleetAction::AssignRestart
-        );
+        let assigns = plan.action().assigns();
         let selects = plan.action() == FleetAction::Login && self.core.selected().is_none();
         self.submit(command, Targets::Plan);
         if selects {

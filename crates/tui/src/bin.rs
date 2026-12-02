@@ -2805,12 +2805,7 @@ impl TuiSession {
             self.core.stage_plan_target(name);
         }
         #[cfg(feature = "js")]
-        if matches!(
-            action,
-            frontend_core::FleetAction::Start
-                | frontend_core::FleetAction::Assign
-                | frontend_core::FleetAction::AssignRestart
-        ) {
+        if action.freezes_catalog_root() {
             // The plan freezes the catalog root for the row that runs it.
             match self.start_catalog_root() {
                 Ok(root) => self.scripts.stage_start_catalog_root(root),
@@ -2886,10 +2881,7 @@ impl TuiSession {
         let command = plan.command();
         let selects =
             plan.action() == frontend_core::FleetAction::Login && self.core.selected().is_none();
-        let assigns = matches!(
-            plan.action(),
-            frontend_core::FleetAction::Assign | frontend_core::FleetAction::AssignRestart
-        );
+        let assigns = plan.action().assigns();
         match self.submit_raw_with(app, command, Targets::Plan) {
             Ok(_) => {
                 // The core may select the first member during Fleet Log in.

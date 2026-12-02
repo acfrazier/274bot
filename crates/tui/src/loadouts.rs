@@ -14,8 +14,8 @@ use ratatui::layout::Rect;
 use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget, Wrap};
 
-use api::loadout::{CarryEntry, Loadout, WORN_SLOTS};
-use frontend_core::scripts::{LoadoutForm, WornSlot};
+use api::loadout::{is_worn_slot, CarryEntry, Loadout, WornSlot};
+use frontend_core::scripts::{worn_slot_label, LoadoutForm};
 
 /// Mutable loadouts-pane state: the popup's cursor and its typed text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -196,9 +196,12 @@ impl LoadoutsPane<'_> {
 }
 
 fn format_worn(loadout: &Loadout) -> String {
-    WORN_SLOTS
+    WornSlot::ALL
         .iter()
-        .filter_map(|slot| loadout.worn.get(*slot).map(|item| format!("{slot}={item}")))
+        .filter_map(|slot| {
+            let id = slot.id();
+            loadout.worn.get(id).map(|item| format!("{id}={item}"))
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -215,7 +218,7 @@ fn parse_worn(raw: &str) -> std::collections::BTreeMap<String, String> {
         };
         let slot = slot.trim();
         let item = item.trim();
-        if WORN_SLOTS.contains(&slot) && !item.is_empty() {
+        if is_worn_slot(slot) && !item.is_empty() {
             worn.insert(slot.to_string(), item.to_string());
         }
     }
@@ -275,7 +278,7 @@ impl Widget for LoadoutsPane<'_> {
             .unwrap_or_else(|| "(none)".into());
         let slot_hint = WornSlot::ALL
             .iter()
-            .map(|slot| slot.label())
+            .map(|slot| worn_slot_label(*slot))
             .collect::<Vec<_>>()
             .join("/");
         let rows = [

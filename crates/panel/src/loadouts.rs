@@ -15,8 +15,9 @@ use crate::session::Session;
 use crate::theme::{scale_px, scale_size, ui_scale};
 use api::identity::Settlement;
 use api::loadout::CarryEntry;
+use api::loadout::WornSlot;
 use frontend_core::command::{Completion, LoadoutField};
-use frontend_core::scripts::WornSlot;
+use frontend_core::scripts::{worn_slot_label, WORN_LAYOUT};
 use frontend_core::{OperatorCommand, Targets};
 
 const SEARCH_LIMIT: usize = 40;
@@ -337,14 +338,14 @@ fn draw_equipment(ui: &Ui, session: &mut Session) {
     let cell_w = scale_px(ui, 150.0);
     let mut open_slot: Option<WornSlot> = None;
     let editable = has_draft(session);
-    for (row_i, row) in WornSlot::layout().iter().enumerate() {
+    for (row_i, row) in WORN_LAYOUT.iter().enumerate() {
         for (col, cell) in row.iter().enumerate() {
             if col > 0 {
                 ui.same_line();
             }
             match cell {
                 Some(slot) => {
-                    let label = slot.label();
+                    let label = worn_slot_label(*slot);
                     let filled = session
                         .loadouts
                         .draft()
@@ -478,7 +479,7 @@ fn draw_supplies(ui: &Ui, session: &mut Session) {
 fn search_popup(ui: &Ui, session: &mut Session) {
     ui.popup(SEARCH_POPUP, || {
         let heading = if let Some(slot) = session.loadouts_search_slot {
-            format!("Search {} items", slot.label())
+            format!("Search {} items", worn_slot_label(slot))
         } else {
             "Search items".into()
         };

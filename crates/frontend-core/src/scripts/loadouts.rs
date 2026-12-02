@@ -1,83 +1,48 @@
 //! The operator's loadout list as the panel and TUI editors change it, the
 //! form over it that the loadout rows of the command seam act on, and the
-//! worn-slot vocabulary those editors lay out.
+//! worn-slot layout and labels those editors share.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
-use api::loadout::{Loadout, WORN_SLOTS};
+use api::loadout::{Loadout, WornSlot};
 use host_play::local_state::LocalStateService;
 
-/// A worn equipment slot as the editors lay it out and name it. [`Self::id`]
-/// is the slot's identity in a loadout (`api::loadout::WORN_SLOTS`, the key
-/// of `Loadout::worn` and the wearpos name the item search takes); the grid
-/// ([`Self::layout`]) and the names ([`Self::label`]) are what the panel and
-/// the TUI share, `script`'s table read as slots.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum WornSlot {
-    /// Helmets and hats.
-    Hat,
-    /// Capes.
-    Back,
-    /// Amulets.
-    Front,
-    /// The weapon hand.
-    RightHand,
-    /// Body armour.
-    Torso,
-    /// The shield hand.
-    LeftHand,
-    /// Leg armour.
-    Legs,
-    /// Gloves.
-    Hands,
-    /// Boots.
-    Feet,
-    /// Rings.
-    Ring,
-    /// Arrows and bolts.
-    Quiver,
-}
+/// The compact equipment grid the editors draw, five rows of three columns;
+/// `None` is a spacer.
+pub static WORN_LAYOUT: [[Option<WornSlot>; 3]; 5] = [
+    [None, Some(WornSlot::Hat), None],
+    [
+        Some(WornSlot::Back),
+        Some(WornSlot::Front),
+        Some(WornSlot::Quiver),
+    ],
+    [
+        Some(WornSlot::RightHand),
+        Some(WornSlot::Torso),
+        Some(WornSlot::LeftHand),
+    ],
+    [None, Some(WornSlot::Legs), None],
+    [
+        Some(WornSlot::Hands),
+        Some(WornSlot::Feet),
+        Some(WornSlot::Ring),
+    ],
+];
 
-impl WornSlot {
-    /// Every slot, in `api::loadout::WORN_SLOTS` order.
-    pub const ALL: [WornSlot; 11] = [
-        Self::Hat,
-        Self::Back,
-        Self::Front,
-        Self::RightHand,
-        Self::Torso,
-        Self::LeftHand,
-        Self::Legs,
-        Self::Hands,
-        Self::Feet,
-        Self::Ring,
-        Self::Quiver,
-    ];
-
-    /// The compact equipment grid the editors draw, five rows of three
-    /// columns; `None` is a spacer. `script`'s grid
-    /// ([`script::WORN_SLOT_LAYOUT`]), read as slots once.
-    pub fn layout() -> &'static [[Option<WornSlot>; 3]; 5] {
-        static LAYOUT: LazyLock<[[Option<WornSlot>; 3]; 5]> = LazyLock::new(|| {
-            script::WORN_SLOT_LAYOUT.map(|row| row.map(|id| id.and_then(WornSlot::of_id)))
-        });
-        &LAYOUT
-    }
-
-    /// The slot with the loadout identifier `id`.
-    fn of_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|slot| slot.id() == id)
-    }
-
-    /// The slot's identifier in a loadout.
-    pub fn id(self) -> &'static str {
-        WORN_SLOTS[self as usize]
-    }
-
-    /// What the editors call the slot: `script`'s name for it.
-    pub fn label(self) -> &'static str {
-        script::worn_slot_label(self.id())
+/// What the editors call a worn slot.
+pub fn worn_slot_label(slot: WornSlot) -> &'static str {
+    match slot {
+        WornSlot::Hat => "Hat",
+        WornSlot::Back => "Cape",
+        WornSlot::Front => "Amulet",
+        WornSlot::RightHand => "Weapon",
+        WornSlot::Torso => "Body",
+        WornSlot::LeftHand => "Shield",
+        WornSlot::Legs => "Legs",
+        WornSlot::Hands => "Hands",
+        WornSlot::Feet => "Feet",
+        WornSlot::Ring => "Ring",
+        WornSlot::Quiver => "Quiver",
     }
 }
 

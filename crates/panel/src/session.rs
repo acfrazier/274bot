@@ -1666,14 +1666,14 @@ pub struct Session {
     /// Item search box for the active slot or supply row.
     pub loadouts_search: String,
     /// Equipment slot currently picking an item.
-    pub loadouts_search_slot: Option<frontend_core::scripts::WornSlot>,
+    pub loadouts_search_slot: Option<api::loadout::WornSlot>,
     /// Supply row currently picking an item.
     pub loadouts_search_supply: Option<usize>,
     /// Weak selected-data/query key for cached loadout search results.
     pub(crate) loadouts_search_cache_key: Option<(
         Option<std::sync::Weak<api::game_data::SelectedGameData>>,
         String,
-        Option<frontend_core::scripts::WornSlot>,
+        Option<api::loadout::WornSlot>,
     )>,
     /// Search results and formatted rows stay stable between query/data changes.
     pub(crate) loadouts_search_hits: Vec<api::game_data::ItemSearchHit>,

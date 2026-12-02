@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use api::game_data::{loadout_slot_for_wearpos, WEARPOS_RIGHTHAND};
 use api::interact::{self, Interactions, SendResult};
+use api::loadout::WornSlot;
 use api::snapshot::{GameSnapshot, ItemView, WorldTile};
 use host::Pump;
 use host_play::{ProfileOptions, ScriptStartHandle, SharedClientTemplate};
@@ -100,8 +100,12 @@ impl Observation {
 
     fn righthand_scimitar(&self) -> bool {
         self.eq_scimitar > 0
-            && self.eq_scimitar_slot == Some(WEARPOS_RIGHTHAND)
-            && self.eq_scimitar_slot.and_then(loadout_slot_for_wearpos) == Some("righthand")
+            && self.eq_scimitar_slot == Some(WornSlot::RightHand.wearpos())
+            && self
+                .eq_scimitar_slot
+                .and_then(WornSlot::from_wearpos)
+                .map(WornSlot::id)
+                == Some("righthand")
     }
 }
 
@@ -249,7 +253,7 @@ impl ProvisionWitness {
             "weapon_id": RUNE_SCIMITAR_ID,
             "supply_id": LOBSTER_ID,
             "supply_qty": SUPPLY_QTY,
-            "righthand_slot": WEARPOS_RIGHTHAND,
+            "righthand_slot": WornSlot::RightHand.wearpos(),
         }))
     }
 }
@@ -992,7 +996,7 @@ mod tests {
     fn baseline_rejects_seeded_equipment() {
         let mut baseline = observation();
         baseline.eq_scimitar = 1;
-        baseline.eq_scimitar_slot = Some(WEARPOS_RIGHTHAND);
+        baseline.eq_scimitar_slot = Some(WornSlot::RightHand.wearpos());
         let error = ProvisionWitness::new(baseline).qualify().unwrap_err();
         assert!(error.contains("baseline already has"), "{error}");
     }
@@ -1047,7 +1051,7 @@ mod tests {
         let mut equipped = withdrawn.clone();
         equipped.inv_scimitar = 0;
         equipped.eq_scimitar = 1;
-        equipped.eq_scimitar_slot = Some(WEARPOS_RIGHTHAND);
+        equipped.eq_scimitar_slot = Some(WornSlot::RightHand.wearpos());
         let mut witness = ProvisionWitness::new(baseline);
         witness.observe(bank);
         witness.observe(withdrawn);
@@ -1055,7 +1059,7 @@ mod tests {
         let core = witness.qualify().expect("ordered provision should pass");
         assert_eq!(core["supply_qty"], SUPPLY_QTY);
         assert_eq!(core["weapon_id"], RUNE_SCIMITAR_ID);
-        assert_eq!(core["righthand_slot"], WEARPOS_RIGHTHAND);
+        assert_eq!(core["righthand_slot"], WornSlot::RightHand.wearpos());
     }
 
     #[test]
@@ -1072,7 +1076,7 @@ mod tests {
         withdrawn.inv_scimitar = 1;
         let mut equipped = withdrawn.clone();
         equipped.eq_scimitar = 1;
-        equipped.eq_scimitar_slot = Some(WEARPOS_RIGHTHAND);
+        equipped.eq_scimitar_slot = Some(WornSlot::RightHand.wearpos());
         let mut witness = ProvisionWitness::new(baseline.clone());
         witness.observe(bank.clone());
         witness.observe(withdrawn);
@@ -1083,7 +1087,7 @@ mod tests {
         let mut lost = bank.clone();
         lost.inv_lobster = 0;
         lost.eq_scimitar = 1;
-        lost.eq_scimitar_slot = Some(WEARPOS_RIGHTHAND);
+        lost.eq_scimitar_slot = Some(WornSlot::RightHand.wearpos());
         lost.bank_lobster = BANK_STOCK_LOBSTER - SUPPLY_QTY;
         lost.bank_scimitar = 0;
         let mut witness = ProvisionWitness::new(baseline);
