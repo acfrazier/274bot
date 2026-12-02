@@ -112,7 +112,10 @@ pub trait Driver {
         Err(SendReason::MenuUnavailable)
     }
     /// Queue a walk (the `tryMove` path). Returns true iff a route exists.
-    #[allow(clippy::too_many_arguments)] // mirrors the client tryMove signature
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the client tryMove signature; every driver implements it"
+    )]
     fn try_move(
         &mut self,
         src_x: i32,

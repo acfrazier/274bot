@@ -1128,12 +1128,12 @@ impl NamedPredicateGate {
                 }
             }
             BoundGateKind::GnomeRadiusRespected(w) => {
-                match w
+                let observed = w
                     .inner
                     .lock()
                     .expect("gnome radius witness mutex")
-                    .observe_detailed(ctx.snapshot)
-                {
+                    .observe_detailed(ctx.snapshot);
+                match observed {
                     Ok(()) => PredicateVerdict::Pass,
                     Err(reason) => PredicateVerdict::Fail { reason },
                 }
@@ -1144,12 +1144,12 @@ impl NamedPredicateGate {
             BoundGateKind::WorldSpeedChanged(p) => eval_world_speed_changed(ctx.snapshot, p),
             BoundGateKind::RevisionLandingIdle(p) => eval_revision_landing_idle(ctx, p),
             BoundGateKind::DuelRoundTrip(w) => {
-                match w
+                let observed = w
                     .inner
                     .lock()
                     .expect("duel witness mutex")
-                    .observe_detailed(ctx.snapshot)
-                {
+                    .observe_detailed(ctx.snapshot);
+                match observed {
                     Ok(()) => PredicateVerdict::Pass,
                     Err(reason) => PredicateVerdict::Fail { reason },
                 }

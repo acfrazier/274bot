@@ -116,19 +116,6 @@ pub fn combat_style_labels(
     varp: i32,
 ) -> Vec<CombatStyleLabel> {
     let widgets: Vec<&WidgetView> = all_widgets(snapshot, root_component_id).collect();
-    let buttons: Vec<(i32, i32, i32)> = widgets
-        .iter()
-        .filter(|w| w.button_type == 5 && w.varp_bindings.iter().any(|b| b.varp == varp))
-        .map(|w| {
-            let mode = w
-                .varp_bindings
-                .iter()
-                .find(|b| b.varp == varp)
-                .and_then(|b| b.value)
-                .unwrap_or(0);
-            (w.component_id, mode, w.y)
-        })
-        .collect();
     let texts: Vec<(&str, i32)> = widgets
         .iter()
         .filter_map(|w| {
@@ -143,17 +130,24 @@ pub fn combat_style_labels(
         .copied()
         .filter(|(t, _)| is_melee_style_label(t))
         .collect();
-    let mut out: Vec<CombatStyleLabel> = buttons
-        .into_iter()
-        .map(|(component_id, mode, y)| {
-            let label = nearest_text(&style_texts, y)
-                .or_else(|| nearest_text(&texts, y))
+    let mut out: Vec<CombatStyleLabel> = widgets
+        .iter()
+        .filter(|w| w.button_type == 5 && w.varp_bindings.iter().any(|b| b.varp == varp))
+        .map(|w| {
+            let mode = w
+                .varp_bindings
+                .iter()
+                .find(|b| b.varp == varp)
+                .and_then(|b| b.value)
+                .unwrap_or(0);
+            let label = nearest_text(&style_texts, w.y)
+                .or_else(|| nearest_text(&texts, w.y))
                 .unwrap_or_default()
                 .to_string();
             CombatStyleLabel {
                 mode,
                 label,
-                component_id,
+                component_id: w.component_id,
             }
         })
         .collect();

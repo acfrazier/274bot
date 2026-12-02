@@ -374,33 +374,36 @@ fn run_shantay_walk_from(start: WorldTile, case: &str) {
     let n = scenario.seed.profiles.len();
     let runner = Arc::new(Mutex::new(ScenarioRunner::new(scenario)));
     let entries = {
-        let mut r = runner.lock().unwrap();
+        let mut r = runner.lock().expect("scenario runner mutex");
         r.set_shot_sink(Box::new(|_, _| {}));
         mint_seed(&mut r, n)
     };
     let template = engine_a_template();
     runner
         .lock()
-        .unwrap()
+        .expect("scenario runner mutex")
         .set_map_members(template.profile().map_members());
     let play = run_with_template(template, mainland, profiles(&entries), |_| (None, None), {
         let runner = Arc::clone(&runner);
         move |c, name, frame| {
             let hold = frame.hold;
-            let mut r = runner.lock().unwrap();
+            let mut r = runner.lock().expect("scenario runner mutex");
             if r.drives(name) {
                 r.tick_with_hold(c, hold);
             }
         }
     })
     .unwrap_or_else(|e| fail(&format!("{case}: start Engine A local-289 Play: {e:?}")));
-    runner.lock().unwrap().set_obj_names(play.obj_names());
+    runner
+        .lock()
+        .expect("scenario runner mutex")
+        .set_obj_names(play.obj_names());
     wait_ingame(&play, 1, Duration::from_secs(150), case);
 
     let deadline = Instant::now() + Duration::from_secs(300);
     loop {
         let (status, evidence) = {
-            let r = runner.lock().unwrap();
+            let r = runner.lock().expect("scenario runner mutex");
             (r.status(), r.evidence().cloned())
         };
         let record = evidence.as_ref().map(|ev| ev.to_json()).unwrap_or_default();

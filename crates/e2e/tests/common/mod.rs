@@ -3,9 +3,9 @@
 //! Every test is `#[ignore]` and prints a skip reason unless `LIVE=1`.
 //! This keeps default tests safe without an engine.
 //! With `LIVE=1`, failures print `FAIL: ...` and exit 1 (rs2b0t e2e style).
-#![allow(
+#![expect(
     dead_code,
-    reason = "shared across live test binaries; each binary uses a subset, so expect would misfire"
+    reason = "shared across live test binaries; each binary uses a subset, so every binary leaves some helper unused"
 )]
 
 use std::path::PathBuf;
@@ -43,9 +43,10 @@ pub fn profiles<S: AsRef<str>>(entries: &[(S, S)]) -> Vec<Profile> {
         "274bot-e2e-profiles-{}-{fixture}",
         std::process::id(),
     ));
-    std::fs::create_dir(&dir).unwrap();
+    std::fs::create_dir(&dir).expect("create profile fixture dir");
     let path = dir.join("vault");
-    let mut vault = profile_vault::create_fixture(&path, PASSPHRASE).unwrap();
+    let mut vault =
+        profile_vault::create_fixture(&path, PASSPHRASE).expect("create profile fixture vault");
     for (i, (user, pass)) in entries.iter().enumerate() {
         vault
             .upsert(Profile {
@@ -54,16 +55,22 @@ pub fn profiles<S: AsRef<str>>(entries: &[(S, S)]) -> Vec<Profile> {
                 uid: FIRST_UID + i as i32,
                 settings: ProfileSettings::default(),
             })
-            .unwrap();
+            .expect("upsert profile fixture");
     }
     drop(vault);
-    let vault = profile_vault::unlock_fixture(&path, PASSPHRASE).unwrap();
+    let vault =
+        profile_vault::unlock_fixture(&path, PASSPHRASE).expect("unlock profile fixture vault");
     let profiles = entries
         .iter()
-        .map(|(user, _)| vault.get(user.as_ref()).unwrap().clone())
+        .map(|(user, _)| {
+            vault
+                .get(user.as_ref())
+                .expect("fixture profile exists")
+                .clone()
+        })
         .collect();
     drop(vault);
-    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(dir).expect("remove profile fixture dir");
     profiles
 }
 

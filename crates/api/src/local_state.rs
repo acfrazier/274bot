@@ -1628,7 +1628,10 @@ impl KnowledgeRecord {
     /// [`validate_knowledge_payload`] before publication) and observed
     /// `observed_at`. The identity domain is always
     /// [`LocalStateDomain::Knowledge`].
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one argument per persisted knowledge field; callers pass each explicitly"
+    )]
     pub fn try_new(
         account: AccountKey,
         scope: ContentScope,

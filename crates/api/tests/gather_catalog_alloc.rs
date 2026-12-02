@@ -23,6 +23,7 @@ fn bump() {
     let _ = EVENTS.try_with(|events| events.set(events.get() + 1));
 }
 
+// SAFETY: every method forwards its arguments unchanged to `System`, which upholds the `GlobalAlloc` contract; `bump` only touches a thread-local counter and never allocates.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         bump();

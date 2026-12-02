@@ -1293,7 +1293,7 @@ struct PairCompanionSlot {
     seed_sent: bool,
     seed_scene_generation: Option<u64>,
     first_load_sent: bool,
-    last_action: Instant,
+    last_action: Option<Instant>,
     clue_witness: Option<Arc<Mutex<ClueFleetWitness>>>,
     kq_witness: Option<Arc<Mutex<KqFleetWitness>>>,
     prep_barrier: Option<PairPrepBarrier>,
@@ -1317,7 +1317,7 @@ impl PairCompanionSlot {
             seed_sent: false,
             seed_scene_generation: None,
             first_load_sent: false,
-            last_action: Instant::now() - Duration::from_secs(1),
+            last_action: None,
             clue_witness: None,
             kq_witness: None,
             prep_barrier: None,
@@ -1347,7 +1347,7 @@ fn pair_companion_frame(c: &mut Client, slot: &mut PairCompanionSlot) {
             }
             cheat(c, crate::tutorial::TUTORIAL_SETVAR);
             cheat(c, crate::tutorial::TUTORIAL_GETVAR);
-            slot.last_action = now;
+            slot.last_action = Some(now);
             slot.stage = PairPrepStage::Relog;
         }
         PairPrepStage::Relog => {
@@ -1359,7 +1359,7 @@ fn pair_companion_frame(c: &mut Client, slot: &mut PairCompanionSlot) {
                 if logout(c, ifaces.as_slice()) {
                     slot.logout_sent = true;
                     slot.logout_session = c.gens.session;
-                    slot.last_action = now;
+                    slot.last_action = Some(now);
                     slot.stage = PairPrepStage::WaitRelog;
                     // The companion's prep relog exits here. Ask the host for the
                     // operator's explicit Login, a real one-shot command.
@@ -1410,7 +1410,7 @@ fn pair_companion_frame(c: &mut Client, slot: &mut PairCompanionSlot) {
             cheat(c, crate::tutorial::TUTORIAL_SETVAR);
             cheat(c, crate::tutorial::TUTORIAL_GETVAR);
             slot.tutorial_reseed = Some(crate::tutorial::PostRelogTutorial::new(baseline));
-            slot.last_action = now;
+            slot.last_action = Some(now);
             slot.stage = PairPrepStage::WaitReseedConfirm;
         }
         PairPrepStage::WaitReseedConfirm => {
@@ -1433,7 +1433,7 @@ fn pair_companion_frame(c: &mut Client, slot: &mut PairCompanionSlot) {
                 slot.stage = PairPrepStage::Seed;
             } else if send_ok(slot, now) {
                 cheat(c, crate::tutorial::TUTORIAL_GETVAR);
-                slot.last_action = now;
+                slot.last_action = Some(now);
             }
         }
         PairPrepStage::Seed => {
@@ -1491,7 +1491,7 @@ fn pair_companion_frame(c: &mut Client, slot: &mut PairCompanionSlot) {
                     }
                 }
                 slot.seed_sent = true;
-                slot.last_action = now;
+                slot.last_action = Some(now);
             }
             slot.stage = PairPrepStage::WaitSeed;
         }
@@ -1546,7 +1546,7 @@ fn pair_companion_frame(c: &mut Client, slot: &mut PairCompanionSlot) {
             match Interactions::new(&snap, c).open_nearest_booth() {
                 SendResult::Sent { .. } | SendResult::Refused { .. } => {}
             }
-            slot.last_action = now;
+            slot.last_action = Some(now);
         }
         PairPrepStage::CloseBank => {
             if snap.bank_component_id() < 0 {
@@ -1559,7 +1559,7 @@ fn pair_companion_frame(c: &mut Client, slot: &mut PairCompanionSlot) {
             match Interactions::new(&snap, c).close_modal() {
                 SendResult::Sent { .. } | SendResult::Refused { .. } => {}
             }
-            slot.last_action = now;
+            slot.last_action = Some(now);
         }
         PairPrepStage::FirstLoad => {
             if !send_ok(slot, now) {
@@ -1584,7 +1584,7 @@ fn pair_companion_frame(c: &mut Client, slot: &mut PairCompanionSlot) {
                     ),
                 );
                 slot.first_load_sent = true;
-                slot.last_action = now;
+                slot.last_action = Some(now);
             }
             slot.stage = PairPrepStage::WaitReady;
         }
@@ -1609,7 +1609,7 @@ fn pair_companion_frame(c: &mut Client, slot: &mut PairCompanionSlot) {
                 return;
             }
             pair_wear_first_inv(c, &snap);
-            slot.last_action = now;
+            slot.last_action = Some(now);
             slot.stage = PairPrepStage::WaitWear;
         }
         PairPrepStage::WaitWear => {
@@ -1620,7 +1620,7 @@ fn pair_companion_frame(c: &mut Client, slot: &mut PairCompanionSlot) {
                 slot.stage = PairPrepStage::Idle;
             } else if send_ok(slot, now) {
                 pair_wear_first_inv(c, &snap);
-                slot.last_action = now;
+                slot.last_action = Some(now);
             }
         }
         PairPrepStage::Idle => {}
@@ -1650,7 +1650,7 @@ fn pair_companion_frame(c: &mut Client, slot: &mut PairCompanionSlot) {
             match Interactions::new(&snap, c).close_modal() {
                 SendResult::Sent { .. } | SendResult::Refused { .. } => {}
             }
-            slot.last_action = now;
+            slot.last_action = Some(now);
         }
     }
 }
@@ -1664,7 +1664,8 @@ fn post_seed_scene_ready(
 }
 
 fn send_ok(slot: &PairCompanionSlot, now: Instant) -> bool {
-    now.duration_since(slot.last_action) >= Duration::from_millis(400)
+    slot.last_action
+        .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(400))
 }
 
 /// Ropes the leader's bank holds; it withdraws two for every descent. With

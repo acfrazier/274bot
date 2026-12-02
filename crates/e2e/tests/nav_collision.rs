@@ -132,7 +132,8 @@ fn nav_collision() {
     wait_ingame(&play, 1, Duration::from_secs(150), "nav_collision");
     let deadline = Instant::now() + Duration::from_secs(150);
     let cap_data = loop {
-        if let Some(c) = captured.lock().unwrap().clone() {
+        let snapshot = captured.lock().unwrap().clone();
+        if let Some(c) = snapshot {
             break c;
         }
         if Instant::now() >= deadline {

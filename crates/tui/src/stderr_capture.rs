@@ -29,6 +29,7 @@ unsafe fn sys_close(fd: i32) -> i32 {
 fn open_log_fd(path: &Path) -> io::Result<i32> {
     let c = CString::new(path.to_string_lossy().as_bytes())
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    // SAFETY: `c` is a NUL-terminated C string that outlives this call; the flags and mode are plain constants.
     let fd = unsafe {
         libc::open(
             c.as_ptr(),
@@ -60,6 +61,7 @@ pub fn capture() {
             return;
         }
     };
+    // SAFETY: fd 2 stays open for the life of the process; `log_fd` and `saved` are descriptors this module owns, and each return value is checked before the next call uses it.
     unsafe {
         let saved = sys_dup(STDERR_FD);
         if saved < 0 {
@@ -88,6 +90,7 @@ pub fn restore() {
         return;
     }
     let _ = io::stderr().flush();
+    // SAFETY: `saved` is the dup of fd 2 taken in `capture`; `SAVED` swap guarantees it is closed once.
     unsafe {
         sys_dup2(saved, STDERR_FD);
         sys_close(saved);

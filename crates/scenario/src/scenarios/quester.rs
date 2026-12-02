@@ -523,7 +523,7 @@ pub(crate) fn quester_cook_login_scenario() -> Scenario {
         .steps
         .iter()
         .rposition(|step| matches!(step.kind, StepKind::Relog))
-        .unwrap();
+        .expect("cook resume scenario has a relog step");
     scenario.steps[relog].wait.arm = Proof::LoggedOut;
     scenario.steps.remove(relog + 1);
     scenario
@@ -544,7 +544,7 @@ pub(crate) fn quester_cook_restart_scenario() -> Scenario {
         .steps
         .iter()
         .position(|step| matches!(step.kind, StepKind::StartScript))
-        .unwrap();
+        .expect("cook restart scenario has a StartScript step");
     scenario.steps.splice(
         start + 1..start + 1,
         [

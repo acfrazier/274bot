@@ -282,7 +282,12 @@ fn take_mainland_seed(
     enabled: bool,
     last_login_reconnect: Option<bool>,
 ) -> bool {
-    enabled && last_login_reconnect != Some(true) && sent.lock().unwrap().insert(name.to_string())
+    enabled
+        && last_login_reconnect != Some(true)
+        && sent
+            .lock()
+            .expect("mainland seed mutex")
+            .insert(name.to_string())
 }
 
 fn seed_mainland_on_ready<D: api::interact::Driver>(
@@ -358,7 +363,7 @@ impl frontend_core::frames::FrameHook for TuiFrameHook {
             );
         }
         if let Some(logouts) = live_logout {
-            let mut logouts = logouts.lock().unwrap();
+            let mut logouts = logouts.lock().expect("live logout mutex");
             if let Some(account) = logouts
                 .accounts
                 .iter_mut()
@@ -2172,7 +2177,7 @@ impl TuiSession {
         // Script names map through the catalog. If its first scan is still
         // running, hold this preview until the worker publishes the catalog.
         if let ImportAction::Preview(path) = &action {
-            *self.profile_import.path_mut() = path.clone();
+            self.profile_import.path_mut().clone_from(path);
             if let Err(error) = self.submit_with(
                 app,
                 OperatorCommand::EditProfileImportPath,
@@ -4028,7 +4033,7 @@ impl TuiSession {
         // a focus change never closes it or rewrites its buffers.
         let focused = app.focused_name();
         if self.last_focused.as_deref() != focused.as_deref() {
-            self.last_focused = focused.clone();
+            self.last_focused.clone_from(&focused);
             if self.map_catalogue_unavailable {
                 self.release_map_catalogue();
                 if app.map_active {
@@ -4115,7 +4120,7 @@ impl TuiSession {
         let present = categories_present(&app.script_cards);
         let order = resolve_category_order(&self.script_category_order, &present);
         if order != self.script_category_order {
-            self.script_category_order = order.clone();
+            self.script_category_order = order;
         }
         app.script_category_order = self.script_category_order.clone();
         #[cfg(feature = "js")]
@@ -4566,7 +4571,7 @@ impl TuiSession {
         }
         self.live_duel_receipt = None;
         if let Some(logouts) = self.live_logout.as_ref() {
-            let mut control = logouts.lock().unwrap();
+            let mut control = logouts.lock().expect("live logout mutex");
             control.accounts.clear();
             control.duel = None;
         }
@@ -4638,7 +4643,7 @@ impl TuiSession {
             })
             .collect::<Result<Vec<_>, _>>()?;
         {
-            let mut control = logouts.lock().unwrap();
+            let mut control = logouts.lock().expect("live logout mutex");
             control.accounts = accounts;
             control.duel = None;
         }
@@ -4701,7 +4706,7 @@ impl TuiSession {
                 let may_retry = self
                     .core
                     .with_slot_snapshot(account, |snapshot| {
-                        let mut accounts = logouts.lock().unwrap();
+                        let mut accounts = logouts.lock().expect("live logout mutex");
                         let state = &mut accounts.accounts[index];
                         if let Some(error) = &state.error {
                             return Err(error.clone());
@@ -4787,7 +4792,7 @@ impl TuiSession {
         let result = (|| loop {
             let pair = self.observe_duel_pair(&actor, &peer);
             let (mut stage, needs_bootstrap) = {
-                let control = logouts.lock().unwrap();
+                let control = logouts.lock().expect("live logout mutex");
                 (
                     control
                         .duel
@@ -4807,7 +4812,7 @@ impl TuiSession {
                 None
             };
             {
-                let mut control = logouts.lock().unwrap();
+                let mut control = logouts.lock().expect("live logout mutex");
                 if control.duel.is_none() {
                     if pair.both_in_lobby() {
                         return duel_return_receipt(&actor, &peer, pair)
@@ -4868,7 +4873,7 @@ impl TuiSession {
             std::thread::sleep(Duration::from_millis(50));
         })();
         if result.is_err() {
-            logouts.lock().unwrap().duel = None;
+            logouts.lock().expect("live logout mutex").duel = None;
         }
         result
     }
@@ -6672,7 +6677,7 @@ fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
     launcher
         .configure(
             args.profile.duplicate(),
-            frontend_core::launch::ProfileEnv::capture_with_root(root.clone()),
+            frontend_core::launch::ProfileEnv::capture_with_root(root),
         )
         .map_err(|error| error.to_string())?;
     launcher.bind_local_state(Arc::clone(&service));
@@ -6766,7 +6771,7 @@ fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
                 format!("tui-play --live {name} · {}", session.profile_label()),
                 &session.preferences,
             );
-            app.names = session.names.clone();
+            app.names.clone_from(&session.names);
             app.focused = Some(0);
             run_loop(session, app)
         }
@@ -7103,7 +7108,7 @@ fn dispatch(session: &mut TuiSession, app: &mut TuiApp, action: AppAction) {
         #[cfg(feature = "js")]
         AppAction::ScriptUseCatalog => {
             let root = app.rs2b0t_catalog_dir.clone();
-            session.rs2b0t_catalog_dir = root.clone();
+            session.rs2b0t_catalog_dir.clone_from(&root);
             app.error = match session.import_rs2b0t_catalog(app, &root) {
                 Ok(_) => session.scripts.publish_load_failures(),
                 Err(error) => Some(error),

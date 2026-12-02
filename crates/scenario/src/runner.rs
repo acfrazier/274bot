@@ -1098,7 +1098,11 @@ impl ScenarioRunner {
                             }
                             let plan_id = lineage.trace.plan_id;
                             let execution = lineage.trace.execution;
-                            let retirement = lineage.trace.retirement.as_mut().unwrap();
+                            let Some(retirement) = lineage.trace.retirement.as_mut() else {
+                                return Err(
+                                    "table slot idle frontier has an unplanned retirement".into()
+                                );
+                            };
                             if retirement.end.is_none() {
                                 retirement.end = Some(observation.clone());
                             }
@@ -3429,7 +3433,7 @@ impl ScenarioRunner {
             self.record_fail("world speed cleanup lost its terminal state");
             return;
         };
-        if baseline.is_none() {
+        let Some(baseline) = baseline else {
             let mark = crate::quest_fast::chat_baseline(&self.snapshot);
             if let Some(cleanup) = self.terminal_cleanup.as_mut() {
                 cleanup.baseline = Some(mark);
@@ -3440,11 +3444,13 @@ impl ScenarioRunner {
                 return;
             }
             return;
-        }
-        let baseline = baseline.unwrap();
+        };
         if crate::quest_fast::tick_speed_confirmed(&self.snapshot, baseline, speed_ms) {
-            let outcome = self.terminal_cleanup.take().unwrap().outcome;
-            self.complete_terminal(outcome);
+            let Some(cleanup) = self.terminal_cleanup.take() else {
+                self.record_fail("world speed cleanup lost its terminal state");
+                return;
+            };
+            self.complete_terminal(cleanup.outcome);
         } else if started.elapsed() >= RESET_TIMEOUT {
             self.fail_terminal_cleanup("speed confirmation timed out");
         }
@@ -3647,7 +3653,9 @@ impl ScenarioRunner {
             .take()
             .map(|observer| Box::new((*observer).into_evidence()));
         evidence.table_executions = self.table_execution_evidence();
-        evidence.table_proof_witness = self.host_script.table_proof_witness.clone();
+        evidence
+            .table_proof_witness
+            .clone_from(&self.host_script.table_proof_witness);
         api::host_log!(
             api::hostlog::Category::ScriptLifecycle,
             api::hostlog::Level::Info,
@@ -3727,7 +3735,9 @@ impl ScenarioRunner {
         );
         evidence.receipt = self.host_script.script_receipts.first().cloned();
         evidence.table_executions = self.table_execution_evidence();
-        evidence.table_proof_witness = self.host_script.table_proof_witness.clone();
+        evidence
+            .table_proof_witness
+            .clone_from(&self.host_script.table_proof_witness);
         evidence.protect_window = self
             .protect_window
             .as_ref()

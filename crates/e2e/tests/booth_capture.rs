@@ -33,7 +33,7 @@ fn save_ppm(frame: &[i32], path: &str) {
             ppm.push((p & 0xff) as u8);
         }
     }
-    std::fs::write(path, ppm).unwrap();
+    std::fs::write(path, ppm).expect("write booth capture ppm");
     println!("PASS: wrote {path}");
 }
 
