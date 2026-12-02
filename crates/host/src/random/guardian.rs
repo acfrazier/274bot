@@ -984,18 +984,17 @@ impl Guardian {
     /// One guardian pass per caller frame: detect + publish the status
     /// every frame, but act at most once per snapshot `tick` (the
     /// PLAYER_INFO game-tick edge). Talk-to runs only for a dialog event
-    /// that is ours on an un-binned slot; an open dialog then continues
-    /// via `continue_dialog` / `answer_choice` (first option), max
-    /// [`MAX_CONTINUES`] — the continue is keyed to the in-flight handle,
-    /// not to a fresh detect, so a despawned genie cannot stall the chat.
-    /// A wrong-talk chat line bins that NPC slot for 45 s. Toggle off:
-    /// never act, never hold, still detect+publish. `knock` is the
-    /// rising-edge `on_random` arm: once per detected event (kind+name
-    /// signature), when the caller supplies it. The script's claim normally
-    /// gates act + hold (`Host` claims both; `Handle` leaves the script
-    /// available); an event saved as Fight is the Host's for the whole
-    /// episode, and a listed one is fought by a native child the claim
-    /// source holds (see `fight.rs`).
+    /// that is ours on an un-binned slot; an open dialog continues via
+    /// `continue_dialog` / `answer_choice` (first option), max
+    /// [`MAX_CONTINUES`] — keyed to the in-flight handle, not a fresh
+    /// detect, so a despawned genie cannot stall the chat. A wrong-talk
+    /// chat line bins that NPC slot for 45 s. Toggle off: never act,
+    /// never hold, still detect+publish. `knock` is the rising-edge
+    /// `on_random` arm, once per detected event (kind+name signature).
+    /// The script's claim normally gates act + hold (`Host` claims both;
+    /// `Handle` leaves the script available); an event saved as Fight is
+    /// the Host's for the whole episode, fought by a native child the
+    /// claim source holds (`fight.rs`).
     pub fn tick<D: Driver>(
         &mut self,
         driver: &mut D,
@@ -1816,9 +1815,8 @@ impl Guardian {
 
     /// One send per game tick. The in-flight dialog continues on its own
     /// handle; everything else goes through the solver machine below.
-    /// Refuses silently when the wire layer says no (not ingame, stale
-    /// target, chat closed), so the machine is driven by the snapshot,
-    /// not by error paths.
+    /// Wire refusals are silent (not ingame, stale target, chat closed):
+    /// the snapshot drives the machine, not error paths.
     fn act<D: Driver>(
         &mut self,
         driver: &mut D,
@@ -1869,12 +1867,10 @@ impl Guardian {
     }
 
     /// The non-dialog act machine: drive the in-flight act to completion,
-    /// or start one on a fresh event (the trapped kinds and the dialog
-    /// handle never get here). `acting` latches the first send; the
-    /// resolution rules are per kind — the walk-to-range kinds resolve
-    /// when the event's signature changes (the NPC/plant/gear/tool left
-    /// the scene), hazard resolves when the loc is no longer underfoot,
-    /// lamp resolves when the lamp leaves the inventory.
+    /// or start one on a fresh event (trapped kinds and the dialog handle
+    /// never get here). `acting` latches the first send; resolution is per
+    /// kind: signature change (walk-to-range kinds), loc no longer
+    /// underfoot (hazard), lamp left the inventory (lamp).
     fn act_solver<D: Driver>(
         &mut self,
         driver: &mut D,
@@ -2576,15 +2572,13 @@ impl Guardian {
     /// runs `xplamp_confirm`: it closes the IF, consumes ONE lamp,
     /// `stat_advance`s the chosen skill and opens the award `mesbox`. A
     /// redemption completes on the count drop below the Confirm-tick count,
-    /// the observed reward and the drained award dialogue; the next lamp in
-    /// the pack then gets its own Rub. A Rub whose skill IF never opens is
-    /// paused and re-Rubbed from a fresh snapshot (a resolving script burial
-    /// can shift the lamp out from under the Rub); after [`MAX_LAMP_RUBS`]
-    /// misses the episode pauses for [`LAMP_STALL_COOLDOWN`] and starts over.
-    /// A refused Confirm (lamp still held) or an unknown skill latches the
-    /// lamp until it leaves the pack or `lamp_auto` goes off. Confirm is
-    /// never replayed. `lamp_auto` off keeps the 0.1.2 behavior (detect, no
-    /// op, no hold).
+    /// the observed reward and the drained award dialogue; the next lamp
+    /// then gets its own Rub. A Rub whose skill IF never opens is paused
+    /// and re-Rubbed from a fresh snapshot; after [`MAX_LAMP_RUBS`] misses
+    /// the episode pauses for [`LAMP_STALL_COOLDOWN`]. A refused Confirm or
+    /// an unknown skill latches the lamp until it leaves the pack or
+    /// `lamp_auto` goes off. Confirm is never replayed. `lamp_auto` off:
+    /// detect only, no op, no hold.
     fn step_lamp<D: Driver>(
         &mut self,
         driver: &mut D,

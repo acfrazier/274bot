@@ -1,13 +1,10 @@
-//! `TuiApp`: view model for the headless panel. The binary (`tui-play`)
-//! copies the shared projection (fleet rows, selected detail, resource
-//! meter) and the selected bot's snapshot each frame, refreshes the app,
-//! hands it keys and mouse events, and dispatches the returned
-//! [`AppAction`] onto the shared operator session. This module owns the app
-//! state and the per-pane behaviour (map, script, chat); `input` routes
-//! events to it, `shell` draws the responsive layout and `overlay` owns
-//! help, the palette and confirmations. The panes are plain widgets over
-//! owned view data, so CI renders them with `TestBackend` and no real
-//! terminal.
+//! `TuiApp`: view model for the headless panel. The binary copies the
+//! shared projection and the focused bot's snapshot each frame, hands the
+//! app keys and mouse events, and dispatches the returned [`AppAction`]
+//! onto the shared operator session. This module owns app state and
+//! per-pane behaviour (map, script, chat); `input` routes events, `shell`
+//! draws the responsive layout, `overlay` owns help, the palette and
+//! confirmations, and CI renders the panes with `TestBackend`.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -89,8 +86,7 @@ pub enum WalkSendMode {
 }
 
 /// One Walk-send checklist row: a loaded member and its host eligibility.
-/// Whether it is checked is not stored here: it is eligible and marked in
-/// the fleet model ([`WalkSendRow::checked`]).
+/// Checked state is not stored here; see [`WalkSendRow::checked`].
 #[derive(Debug, Clone)]
 pub struct WalkSendRow {
     pub name: String,
@@ -147,11 +143,8 @@ impl WalkSendState {
         self.rows_version = self.rows_version.wrapping_add(1);
     }
 
-    /// Bring the Walk button label up to date: `Walk`, or `Walk N bots` in
-    /// Group mode with the fleet model's `marks`, whose changes move
-    /// `marks_generation`. Nothing is counted or written when the mode,
-    /// the rows and the marks are unchanged, and a rebuild reuses the
-    /// label's buffer.
+    /// Bring the Walk button label up to date (`Walk`, or `Walk N bots` in
+    /// Group mode), rebuilding only when the mode, rows or marks moved.
     pub fn sync_label(&mut self, marks: &frontend_core::MarkedSelection, marks_generation: u64) {
         let key = (self.mode, self.rows_version, marks_generation);
         if self.label_key == Some(key) {
@@ -222,13 +215,11 @@ pub struct Refusal {
 pub enum AppAction {
     /// Quit the app.
     Quit,
-    /// The app refuses a command before any submission (nothing to act on).
-    /// The session shows the reason and logs a refused operator command at
-    /// the command boundary.
+    /// The app refuses a command before any submission; the session shows
+    /// the reason and logs it at the command boundary.
     Refused(Refusal),
-    /// Select `name` (mirrored onto the core `select`). Never a spawn or
-    /// login; only Enter or a click on a fleet row, a context menu or the
-    /// palette produce it.
+    /// Select `name` (mirrored onto the core `select`); never a spawn or
+    /// login. Only fleet rows, context menus and the palette produce it.
     Focus(String),
     /// Activate the focused Map pane and request catalogue-only demand.
     MapOpen,
@@ -264,14 +255,11 @@ pub enum AppAction {
     /// Show this fleet order (`SetFleetSort`). The shown rows follow it and
     /// the cursor stays on its profile.
     SetFleetSort(frontend_core::FleetOrder),
-    /// Open the world picker: `Some(name)` for that profile (`W` over the
-    /// fleet row under the cursor), `None` for the marked rows (the
-    /// palette's Switch world of marked…). The dispatcher reads the worlds
-    /// from the core; a server with one world gets a message instead.
+    /// Open the world picker: `Some(name)` moves that profile, `None` the
+    /// marked rows; the dispatcher reads the worlds from the core.
     PickWorld(Option<String>),
-    /// Plan moving `profile` (`None`: the marked rows) to this public
-    /// world: the dispatcher stages the profile, then plans
-    /// `SwitchWorld` through the fleet plan flow.
+    /// Plan moving `profile` (`None`: the marked rows) to this public world
+    /// through the fleet plan flow.
     PlanSwitchWorld(Option<String>, u16),
     /// Move profiles in the saved Load order (`ReorderProfiles`): the
     /// dispatcher stages the op and submits it with the fleet model lent.
@@ -436,13 +424,11 @@ pub struct ChatData {
     pub options: Vec<ChatOptionView>,
     /// A BUTTON_CONTINUE component is up.
     pub has_continue: bool,
-    /// The focused slot's script paint frame (shared with the status row,
-    /// which shares it with the isolate recorder); the pane shows it
-    /// instead of the ring while it is non-empty.
+    /// The focused slot's script paint frame (shared with the status row);
+    /// the pane shows it instead of the ring while it is non-empty.
     pub script_paint: Option<PaintFrame>,
     /// Operator toggle (`p`): show the game chat even while the script
-    /// paints. Preserved across pumps (it is operator state, not a
-    /// snapshot view).
+    /// paints; preserved across pumps (operator state, not a snapshot view).
     pub show_game_chat: bool,
 }
 
@@ -511,10 +497,9 @@ pub struct TuiApp {
     /// back to a deterministic synthetic identity in the fleet table.
     pub profile_ids: Vec<frontend_core::ProfileIdentity>,
     pub focused: Option<usize>,
-    /// The fleet model: every profile (loaded members, then vault profiles
-    /// that are not loaded), the marks, the filter and the shown rows. The
-    /// binary refreshes it from the core once per loop and lends it to the
-    /// command seam; the table and the inputs only read it.
+    /// The fleet model: every profile (loaded members, then unloaded vault
+    /// profiles), the marks, the filter and the shown rows. The binary
+    /// refreshes it from the core; the table and the inputs only read it.
     pub fleet_model: frontend_core::FleetModel,
     /// Profile identities whose saved script settings still need a restart.
     pub restart_badges: HashSet<frontend_core::ProfileIdentity>,
@@ -585,7 +570,8 @@ pub struct TuiApp {
     pub nav_preferences_dirty: Vec<NavPreference>,
     pub settings_state: SettingsState,
     pub settings_dirty: bool,
-    /// (or before the first pump binds it).
+    /// The profile the settings popup is bound to; the pump binds it when
+    /// the popup opens.
     pub settings_profile: Option<String>,
     /// The popup's title, naming its bound profile: built when it binds, so
     /// drawing only borrows it.
@@ -629,9 +615,8 @@ pub struct TuiApp {
     /// What the popup and the notices show beside a saved setting: pending
     /// or the retained failure (copied from the core each pump).
     pub(crate) setting_feedback: Vec<(frontend_core::Setting, SettingFeedback)>,
-    /// Why the preferences did not load (path, cause, remedy) while they
-    /// are refused (copied from the core each pump): the settings popup
-    /// shows it in full, where the one-line message would cut it.
+    /// Why the preferences are refused (path, cause, remedy; copied from
+    /// the core each pump): the settings popup shows it in full.
     pub(crate) preferences_refused: Option<String>,
     preferences_adopted: bool,
     pub loadouts_state: LoadoutsState,
@@ -656,9 +641,8 @@ pub struct TuiApp {
     pub reload_confirm: bool,
     /// Registry cards the Browse picker lists (copied from the session each pump).
     pub script_cards: Vec<BrowseCard>,
-    /// The core picker choice of each of `script_cards` (same order): what
-    /// the fleet-card picker pins. A card's choice names its identity, not
-    /// only its display name.
+    /// The core picker choice of each of `script_cards` (same order): a
+    /// card's choice names its identity, not only its display name.
     pub script_card_choices: Vec<ScriptChoice>,
     /// The Browse filter text: every term must appear in a card's name,
     /// description, category or tags (frontend-core matches the cards).
@@ -871,10 +855,8 @@ impl TuiApp {
     }
 
     /// Bind the shared process-service preferences. Every draft follows the
-    /// durable value again on each refresh (for every relevant render and
-    /// admission), except while a change of its own is unsubmitted or its
-    /// write is pending ([`Self::set_pending_settings`]): a failed write
-    /// puts the durable value back at its setting.
+    /// durable value on each refresh, except while its own change is
+    /// unsubmitted or its write is pending ([`Self::set_pending_settings`]).
     pub fn restore_preferences(&mut self, preferences: frontend_core::UiPreferences) {
         self.shared_preferences = Some(preferences.share());
         if !preferences.ready() {
@@ -982,12 +964,9 @@ impl TuiApp {
     }
 
     /// Refresh all TUI views of the shared walk permissions from their
-    /// durable source. An unbound app uses its local values for isolated
-    /// widgets; production binds and rereads the shared preferences (cheap
-    /// per pump: the service re-reads the file at most once per second).
-    /// Preferences that are not read yet, or refused, still give the
-    /// effective values (the fail-closed grants, the defaults): every draft
-    /// that is not held follows them, so a refused save shows the saved
+    /// durable source; an unbound app uses its local values for isolated
+    /// widgets. Preferences not read yet, or refused, still give the
+    /// effective fail-closed values, so a refused save shows the saved
     /// value again.
     pub(crate) fn refresh_walk_permissions(&mut self) {
         if !self.preferences_adopted {
@@ -1024,9 +1003,8 @@ impl TuiApp {
 
     /// Adopt `view`, the durable walk permissions the core just read, into
     /// every TUI view of them (the edit buffer, the acknowledgements, the
-    /// one-shot zone grant and an open parameters popup). A draft the
-    /// operator changed whose write is not settled stays; every other draft
-    /// is the durable value, so a failed write shows the saved value again.
+    /// one-shot zone grant and an open parameters popup); a held draft
+    /// (an unsettled operator change) stays.
     pub(crate) fn adopt_walk_permissions(&mut self, view: WalkGlobalsView) {
         let next = view.globals();
         let keep = |held: bool, draft: bool, next: bool| if held { draft } else { next };
@@ -1537,10 +1515,8 @@ impl TuiApp {
     }
 
     /// Focused ↔ Group. Entering Group with no eligible row marked marks
-    /// the bots a fleet action covers while nothing is marked (the loaded,
-    /// shown members) that can walk, shown as `[x]` in the fleet: the
-    /// returned `MarkAll` marks them. A member the fleet filter hides is not
-    /// added.
+    /// the loaded, shown walk-eligible members (the returned `MarkAll`);
+    /// members the fleet filter hides are not added.
     pub(crate) fn toggle_walk_send_mode(&mut self) -> AppAction {
         self.walk_send.mode = match self.walk_send.mode {
             WalkSendMode::Focused => WalkSendMode::Group,
@@ -1887,10 +1863,9 @@ impl TuiApp {
             .height
     }
 
-    /// Open the load-failure list on the failure with `identity_key`, the
-    /// detail surface of a refused Load: its whole diagnostic (source path,
-    /// line and column, the migration example) wraps in the text area and
-    /// scrolls with PgUp/PgDn. `false` when no such failure is listed.
+    /// Open the load-failure list on the failure with `identity_key`: its
+    /// whole diagnostic wraps in the text area and scrolls with PgUp/PgDn.
+    /// `false` when no such failure is listed.
     #[cfg(feature = "js")]
     pub fn show_load_failure(&mut self, identity_key: &str) -> bool {
         let Some(index) = self
