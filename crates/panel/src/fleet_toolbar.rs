@@ -817,8 +817,7 @@ pub(crate) fn result_line(ui: &Ui, session: &Session) {
 /// Width of a label's visible text (what follows `##` is only an id).
 pub(crate) fn label_width(ui: &Ui, label: &str) -> f32 {
     let visible = label.split("##").next().unwrap_or(label);
-    ui.current_font()
-        .calc_text_size(ui.current_font_size(), f32::MAX, 0.0, visible)[0]
+    ui.calc_text_size(visible)[0]
 }
 
 /// A button's width: its text and the frame padding either side.

@@ -1,5 +1,5 @@
-use dear_imgui_rs::render::DrawData;
-use dear_imgui_wgpu::{GammaMode, WgpuInitInfo, WgpuRenderer};
+use dear_imgui_rs::render::PendingFrame;
+use dear_imgui_wgpu::{FramebufferExtent, GammaMode, WgpuInitInfo, WgpuRenderer};
 use std::path::PathBuf;
 use std::sync::{mpsc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
@@ -130,24 +130,20 @@ fn render_swatches(
         },
     );
     let source_view = source.create_view(&wgpu::TextureViewDescriptor::default());
-    let texture_id = renderer.register_external_texture(&source, &source_view);
+    let texture_id = renderer
+        .register_external_texture(&source_view)
+        .expect("register sRGB swatches");
 
-    let draw_data = {
-        {
-            let ui = context.frame();
-            ui.get_foreground_draw_list().add_image(
-                texture_id,
-                [0.0, 0.0],
-                [WIDTH as f32, CELL as f32],
-                [0.0, 0.0],
-                [1.0, 1.0],
-                [1.0, 1.0, 1.0, 1.0],
-            );
-        }
-        context.render()
-    };
-
-    let rgba = render_and_read_back(device, queue, &mut renderer, draw_data, format);
+    context.frame().get_foreground_draw_list().add_image(
+        texture_id.texture_id(),
+        [0.0, 0.0],
+        [WIDTH as f32, CELL as f32],
+        [0.0, 0.0],
+        [1.0, 1.0],
+        [1.0, 1.0, 1.0, 1.0],
+    );
+    let frame = context.render(renderer.renderer_consumer().expect("renderer consumer"));
+    let rgba = render_and_read_back(device, queue, &mut renderer, frame, format);
     SWATCHES
         .iter()
         .enumerate()
@@ -163,7 +159,7 @@ fn render_and_read_back(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     renderer: &mut WgpuRenderer,
-    draw_data: &mut DrawData,
+    frame: PendingFrame<'_>,
     format: wgpu::TextureFormat,
 ) -> Vec<u8> {
     let target = device.create_texture(&wgpu::TextureDescriptor {
@@ -201,10 +197,13 @@ fn render_and_read_back(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        renderer.new_frame().expect("begin Dear ImGui frame");
         renderer
-            .render_draw_data(draw_data, &mut render_pass)
-            .expect("render Dear ImGui draw data");
+            .render(
+                frame,
+                &mut render_pass,
+                FramebufferExtent::from_texture(&target),
+            )
+            .expect("render Dear ImGui frame");
     }
 
     let padded_bytes_per_row = (WIDTH * 4).div_ceil(256) * 256;
@@ -274,7 +273,7 @@ fn render_and_read_back(
 }
 
 #[test]
-fn auto_srgb_roundtrip_palette_and_gold() {
+fn srgb_roundtrip_palette_and_gold() {
     let Some((device, queue, adapter)) = headless_gpu_with_info() else {
         eprintln!("SKIP: no WGPU adapter available");
         return;
@@ -286,13 +285,13 @@ fn auto_srgb_roundtrip_palette_and_gold() {
 
     let _guard = imgui_context_guard();
 
-    let auto_srgb = render_swatches(
+    let srgb = render_swatches(
         &device,
         &queue,
         wgpu::TextureFormat::Bgra8UnormSrgb,
-        GammaMode::Auto,
+        GammaMode::Srgb,
     );
-    assert_eq!(auto_srgb, SWATCHES, "Auto+sRGB must preserve sRGB codes");
+    assert_eq!(srgb, SWATCHES, "Srgb+sRGB must preserve sRGB codes");
 
     let auto_unorm = render_swatches(
         &device,

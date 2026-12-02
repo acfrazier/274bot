@@ -247,20 +247,17 @@ fn table(ui: &Ui, session: &mut Session) {
             "Mark",
             TableColumnFlags::NONE,
             ui.frame_height() + 2.0 * ui.clone_style().cell_padding()[0],
-            None,
         );
         ui.table_setup_column_stretch_weight(
             "Profile",
             TableColumnFlags::NONE,
             fleet_columns::PROFILE_WEIGHT,
-            None,
         );
         for column in &columns {
             ui.table_setup_column_stretch_weight(
                 column.title(),
                 TableColumnFlags::NONE,
                 column.weight(),
-                None,
             );
         }
         // The header row is drawn by hand: the Mark column's header is the

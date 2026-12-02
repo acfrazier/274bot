@@ -17,6 +17,7 @@ use client::render::backend::{
     ConsumerFrame, ConsumerRegistration, FrameOutput, ReadbackError, TextureHandle,
 };
 use dear_imgui_rs::TextureId;
+use dear_imgui_wgpu::ExternalTextureId;
 use frontend_core::surface::{FrameStamp, PresentedFrame};
 
 /// Applet draw size the client always paints (never DPI-scaled).
@@ -39,14 +40,12 @@ fn registration_binding(
     })
 }
 
-/// The panel window's GPU calls the game-view texture paths need, abstracted
-/// so the consume path is unit-testable without a full ImGui renderer (the
-/// `Texture`-frame tests drive a recording registrar on a headless device).
+/// GPU resources and renderer registrations shared by panel image layers.
 pub trait FrameGpu {
     fn device(&self) -> &wgpu::Device;
     fn queue(&self) -> &wgpu::Queue;
-    fn register_texture(&mut self, texture: &wgpu::Texture, view: &wgpu::TextureView) -> TextureId;
-    fn unregister_texture(&mut self, tex_id: TextureId);
+    fn register_texture(&mut self, view: &wgpu::TextureView) -> ExternalTextureId;
+    fn unregister_texture(&mut self, tex_id: ExternalTextureId);
 }
 
 impl FrameGpu for Gpu<'_> {
@@ -56,10 +55,10 @@ impl FrameGpu for Gpu<'_> {
     fn queue(&self) -> &wgpu::Queue {
         Gpu::queue(self)
     }
-    fn register_texture(&mut self, texture: &wgpu::Texture, view: &wgpu::TextureView) -> TextureId {
-        Gpu::register_texture(self, texture, view)
+    fn register_texture(&mut self, view: &wgpu::TextureView) -> ExternalTextureId {
+        Gpu::register_texture(self, view)
     }
-    fn unregister_texture(&mut self, tex_id: TextureId) {
+    fn unregister_texture(&mut self, tex_id: ExternalTextureId) {
         Gpu::unregister_texture(self, tex_id)
     }
 }
@@ -68,12 +67,11 @@ impl FrameGpu for Gpu<'_> {
 /// 1×1 empty placeholder; the APPLET_W×APPLET_H CPU texture is lazy and the
 /// Image widget's display size remains independent of the backing texture.
 pub struct GameView {
-    pub tex_id: TextureId,
+    tex_id: ExternalTextureId,
     /// A 1×1 empty placeholder avoids allocating a full upload texture for GPU-only views.
-    placeholder: wgpu::Texture,
     placeholder_view: wgpu::TextureView,
     /// Allocated lazily when a CPU frame is actually presented.
-    cpu_owner: Option<CpuOwner>,
+    cpu_view: Option<wgpu::TextureView>,
     rgba: Option<Vec<u8>>,
     /// Which texture `tex_id` currently names: the panel-owned `texture`
     /// (the CPU/upload path) or a client's frame texture (the shared GPU
@@ -84,11 +82,6 @@ pub struct GameView {
     capture_registration: Option<(FrameStamp, ConsumerRegistration)>,
     /// `BOT_DEBUG` / unit-test counters for present routing.
     pub present_stats: PresentStats,
-}
-
-struct CpuOwner {
-    texture: wgpu::Texture,
-    view: wgpu::TextureView,
 }
 
 /// Which texture the view's `tex_id` names. `Client` holds the client's
@@ -155,18 +148,21 @@ impl GameView {
                 depth_or_array_layers: 1,
             },
         );
-        let tex_id = gpu.register_texture(&placeholder, &placeholder_view);
+        let tex_id = gpu.register_texture(&placeholder_view);
         Self {
             tex_id,
-            placeholder,
             placeholder_view,
-            cpu_owner: None,
+            cpu_view: None,
             rgba: None,
             bound: Bound::Owned,
             presented_stamp: None,
             capture_registration: None,
             present_stats: PresentStats::default(),
         }
+    }
+
+    pub fn texture_id(&self) -> TextureId {
+        self.tex_id.texture_id()
     }
 
     /// Route a taken frame to the view: `PixMap` (CPU backend) frames
@@ -307,7 +303,7 @@ impl GameView {
         #[cfg(feature = "render-diagnostics")]
         client::render::diagnostics::note_gpu_texture_changed();
         gpu.unregister_texture(self.tex_id);
-        self.tex_id = gpu.register_texture(texture, view);
+        self.tex_id = gpu.register_texture(view);
         self.bound = Bound::Client(texture.clone());
     }
 
@@ -321,8 +317,7 @@ impl GameView {
             return;
         }
         gpu.unregister_texture(self.tex_id);
-        let (texture, view) = self.owned_texture_view();
-        self.tex_id = gpu.register_texture(texture, view);
+        self.tex_id = gpu.register_texture(self.owned_texture_view());
         self.bound = Bound::Owned;
         self.presented_stamp = None;
         self.capture_registration = None;
@@ -342,7 +337,7 @@ impl GameView {
     /// the Image samples with the renderer's default rather than a pixelated
     /// one. Reuses an RGBA scratch buffer so Poll-rate frames don't allocate.
     pub fn upload(&mut self, gpu: &mut impl FrameGpu, pixels: &[u32]) {
-        let was_placeholder = self.cpu_owner.is_none();
+        let was_placeholder = self.cpu_view.is_none();
         if was_placeholder {
             let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
                 label: Some("274 game image"),
@@ -360,13 +355,11 @@ impl GameView {
                     | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
-            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-            self.cpu_owner = Some(CpuOwner { texture, view });
+            self.cpu_view = Some(texture.create_view(&wgpu::TextureViewDescriptor::default()));
         }
         if self.bound != Bound::Owned || was_placeholder {
             gpu.unregister_texture(self.tex_id);
-            let (texture, view) = self.owned_texture_view();
-            self.tex_id = gpu.register_texture(texture, view);
+            self.tex_id = gpu.register_texture(self.owned_texture_view());
             self.bound = Bound::Owned;
         }
         let n = (APPLET_W * APPLET_H) as usize;
@@ -380,11 +373,11 @@ impl GameView {
             APPLET_W as i32,
             APPLET_H as i32,
         );
-        let texture = &self
-            .cpu_owner
+        let texture = self
+            .cpu_view
             .as_ref()
-            .expect("CPU owner initialized")
-            .texture;
+            .expect("CPU view initialized")
+            .texture();
         gpu.queue().write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture,
@@ -406,11 +399,8 @@ impl GameView {
         );
     }
 
-    fn owned_texture_view(&self) -> (&wgpu::Texture, &wgpu::TextureView) {
-        self.cpu_owner
-            .as_ref()
-            .map(|owner| (&owner.texture, &owner.view))
-            .unwrap_or((&self.placeholder, &self.placeholder_view))
+    fn owned_texture_view(&self) -> &wgpu::TextureView {
+        self.cpu_view.as_ref().unwrap_or(&self.placeholder_view)
     }
 }
 

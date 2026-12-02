@@ -496,6 +496,8 @@ pub(super) fn error_kind(error: &PanelError) -> &'static str {
         PanelError::DeviceRequest(_) => "device_request",
         PanelError::GpuThread(_) => "gpu_thread_start",
         PanelError::GpuInitLost => "gpu_init_lost",
+        PanelError::Platform(_) => "platform",
+        PanelError::Dockspace(_) => "dockspace",
         PanelError::RendererInit(_) => "renderer_init",
         PanelError::FramePrepare(_) => "frame_prepare",
         PanelError::Render(_) => "render",

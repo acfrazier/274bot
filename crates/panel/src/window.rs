@@ -3,7 +3,7 @@
 //! Instance → window → surface on the UI thread, then the surface-compatible
 //! adapter → device/queue on a worker while the event loop keeps pumping,
 //! then surface config → imgui context (theme/ini) → platform + renderer,
-//! then a per-frame `prepare_frame` → UI body → `prepare_render_with_ui`
+//! then a per-frame `prepare_frame` → UI body → `prepare_render`
 //! → render pass → present cycle driven by an `ApplicationHandler` event
 //! loop. The window/GPU stack is rebuilt on render errors. An OS-destroyed
 //! window (`WindowEvent::Destroyed` for the current window, or
@@ -17,12 +17,12 @@ use std::mem;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, TryRecvError};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, LazyLock, Weak};
 use std::time::{Duration, Instant};
 
 use crate::headed_record::RECORD_LABEL;
 use dear_imgui_rs as imgui;
-use dear_imgui_rs::{BackendFlags, ConfigFlags, DockFlags, Id, TextureId, WindowFlags};
+use dear_imgui_rs::{render::PendingFrame, ConfigFlags, DockNodeFlags, WindowFlags};
 use dear_imgui_wgpu as imgui_wgpu;
 use dear_imgui_winit as imgui_winit;
 use frontend_core::lock_order::Mutex;
@@ -101,6 +101,10 @@ pub enum PanelError {
     GpuThread(#[source] std::io::Error),
     #[error("GPU initialization thread ended without an adapter or device")]
     GpuInitLost,
+    #[error("Winit platform operation failed: {0}")]
+    Platform(#[from] imgui_winit::WinitPlatformError),
+    #[error("Dear ImGui dockspace failed: {0}")]
+    Dockspace(#[from] imgui::DockspaceError),
     #[error("WGPU renderer initialization failed: {0}")]
     RendererInit(#[source] imgui_wgpu::RendererError),
     #[error("WGPU renderer frame preparation failed: {0}")]
@@ -1759,7 +1763,7 @@ pub struct DockingConfig {
     /// Automatically create a fullscreen host window + dockspace over main viewport
     pub auto_dockspace: bool,
     /// Flags used for the created dockspace
-    pub dockspace_flags: DockFlags,
+    pub dockspace_flags: DockNodeFlags,
     /// Host window flags (for the fullscreen dockspace host)
     pub host_window_flags: WindowFlags,
     /// Optional host window name (useful to persist ini settings)
@@ -1771,7 +1775,7 @@ impl Default for DockingConfig {
         Self {
             enable: true,
             auto_dockspace: true,
-            dockspace_flags: DockFlags::PASSTHRU_CENTRAL_NODE,
+            dockspace_flags: DockNodeFlags::PASSTHRU_CENTRAL_NODE,
             host_window_flags: WindowFlags::NO_TITLE_BAR
                 | WindowFlags::NO_RESIZE
                 | WindowFlags::NO_MOVE
@@ -1893,23 +1897,17 @@ impl<'a> Gpu<'a> {
         self.queue
     }
 
-    /// Register an external texture + view and obtain an ImGui texture id.
-    pub fn register_texture(
-        &mut self,
-        texture: &wgpu::Texture,
-        view: &wgpu::TextureView,
-    ) -> TextureId {
-        self.renderer.register_external_texture(texture, view)
-    }
-
-    /// Update the view for an existing registered texture
-    pub fn update_texture_view(&mut self, tex_id: TextureId, view: &wgpu::TextureView) -> bool {
-        self.renderer.update_external_texture_view(tex_id, view)
+    pub fn register_texture(&mut self, view: &wgpu::TextureView) -> imgui_wgpu::ExternalTextureId {
+        self.renderer
+            .register_external_texture(view)
+            .expect("panel registers its view with the active renderer")
     }
 
     /// Unregister a previously registered texture
-    pub fn unregister_texture(&mut self, tex_id: TextureId) {
-        self.renderer.unregister_texture(tex_id)
+    pub fn unregister_texture(&mut self, tex_id: imgui_wgpu::ExternalTextureId) {
+        self.renderer
+            .unregister_external_texture(tex_id)
+            .expect("panel unregisters each texture once with its original renderer");
     }
 }
 
@@ -1947,15 +1945,6 @@ struct AppWindow {
     /// Monotonic identity of composed window paints; never sampled at
     /// completion time.
     paint_sequence: u64,
-}
-
-impl Drop for AppWindow {
-    fn drop(&mut self) {
-        // Fields drop in declaration order (Window before ImguiState).
-        // The callback holds only a Weak and upgrades it per submission, so
-        // expiry cannot dangle. Clear first even if other Window Arcs survive.
-        ime::clear_window(&self.window);
-    }
 }
 
 /// How often the loop checks a pending GPU bring-up. Only runs until the
@@ -2248,8 +2237,7 @@ impl AppWindow {
         let base_style = self.imgui.base_style.clone();
         *self.imgui.context.style_mut() = base_style;
         crate::app::apply_ui_scale(self.imgui.context.style_mut(), dpi);
-        // RENDERER_HAS_TEXTURES makes ImGui lazily bake the new font size on
-        // the next frame; build() would not eagerly rebuild this atlas.
+        // The managed atlas bakes the new font size on the next frame.
     }
 
     /// Create the OS window and surface, then hand adapter/device creation
@@ -2423,29 +2411,24 @@ impl AppWindow {
 
         // Keep one bundled base font at its logical 14 px size. FontScaleDpi
         // makes Dear ImGui rasterize it at the monitor's physical scale.
-        // Dear ImGui 1.92 builds its atlas as a renderer-managed texture.
-        // Advertise that capability before the initial build; new monitor
-        // scales are baked lazily by ImGui without entering the legacy path.
-        {
-            let io = context.io_mut();
-            let mut flags = io.backend_flags();
-            flags.insert(BackendFlags::RENDERER_HAS_TEXTURES);
-            io.set_backend_flags(flags);
-        }
+        // The WGPU renderer owns and uploads the managed font atlas.
         let glyphs_present = add_panel_font(&mut context);
         assert!(
             glyphs_present,
             "embedded 3270 font must cover the panel's drawn glyphs"
         );
-        let _ = context.font_atlas_mut().build();
 
-        let platform = attach_platform(&mut context, &window);
+        let platform = attach_platform(&mut context, &window)?;
 
         let init_info =
             imgui_wgpu::WgpuInitInfo::new(device.clone(), queue.clone(), surface_desc.format);
         let mut renderer = imgui_wgpu::WgpuRenderer::new(init_info, &mut context)
             .map_err(PanelError::RendererInit)?;
-        renderer.set_gamma_mode(imgui_wgpu::GammaMode::Auto);
+        renderer.set_gamma_mode(if surface_desc.format.is_srgb() {
+            imgui_wgpu::GammaMode::Srgb
+        } else {
+            imgui_wgpu::GammaMode::Linear
+        });
 
         // Configure IO flags & docking (never enable multi-viewport here)
         {
@@ -2521,7 +2504,7 @@ impl AppWindow {
         let memory_profile_frame = frontend_core::bench::PanelFrameTimer::start();
         self.imgui
             .platform
-            .prepare_frame(&self.window, &mut self.imgui.context);
+            .prepare_frame(&mut self.imgui.context, &self.window)?;
         let ui = self.imgui.context.frame();
 
         // Optional fullscreen dockspace host. Off for the panel (we own the
@@ -2534,9 +2517,9 @@ impl AppWindow {
             let pos = viewport.pos();
             let size = viewport.size();
             // NO_BACKGROUND if passthru central node
-            let current_flags = DockFlags::from_bits_retain(docking.dockspace_flags.bits());
+            let flags = docking.dockspace_flags;
             let mut win_flags = docking.host_window_flags;
-            if current_flags.contains(DockFlags::PASSTHRU_CENTRAL_NODE) {
+            if flags.contains(DockNodeFlags::PASSTHRU_CENTRAL_NODE) {
                 win_flags |= WindowFlags::NO_BACKGROUND;
             }
             ui.window(docking.host_window_name)
@@ -2544,9 +2527,13 @@ impl AppWindow {
                 .position([pos[0], pos[1]], imgui::Condition::Always)
                 .size([size[0], size[1]], imgui::Condition::Always)
                 .build(|| {
-                    let ds_flags = DockFlags::from_bits_retain(current_flags.bits());
-                    let _ = ui.dockspace_over_main_viewport_with_flags(Id::from(0u32), ds_flags);
-                });
+                    ui.dockspace()
+                        .root_id(ui.get_id(docking.host_window_name))
+                        .current_window(ui.content_region_avail().map(|size| size.max(1.0)))
+                        .flags(flags)
+                        .build()
+                })
+                .transpose()?;
         }
 
         let mut gpu = Gpu::new(&self.device, &self.queue, &mut self.imgui.renderer);
@@ -2556,9 +2543,21 @@ impl AppWindow {
         #[cfg(feature = "render-diagnostics")]
         diagnostics.record_ui_frame(gpu.window_paint_observation(), Instant::now());
         // Keep OS cursor/IME state in sync with Dear ImGui's per-frame intent.
-        self.imgui.platform.prepare_render_with_ui(ui, &self.window);
-        let draw_data = self.imgui.context.render();
+        self.imgui.platform.prepare_render(ui, &self.window)?;
+        let renderer = &mut self.imgui.renderer;
+        let frame = self
+            .imgui
+            .context
+            .try_render(
+                renderer
+                    .renderer_consumer()
+                    .map_err(PanelError::FramePrepare)?,
+            )
+            .map_err(|error| PanelError::FramePrepare(error.into()))?;
         if exit_requested {
+            let _ = renderer
+                .reconcile_frame(frame)
+                .map_err(PanelError::FramePrepare)?;
             return Ok(true);
         }
 
@@ -2580,8 +2579,12 @@ impl AppWindow {
             }
             _ => {}
         }
-        let Some(acquired) = acquired_surface_frame(&self.queue, &surface_frame)? else {
-            return Ok(exit_requested);
+        let Some(acquired) = acquired_surface_frame(&surface_frame)? else {
+            let _ = renderer
+                .reconcile_frame(frame)
+                .map_err(PanelError::FramePrepare)?;
+            submit_queued_uploads(&self.queue);
+            return Ok(false);
         };
         let reconfigure_after_present =
             matches!(surface_frame, wgpu::CurrentSurfaceTexture::Suboptimal(_));
@@ -2589,8 +2592,8 @@ impl AppWindow {
         let submission = submit_acquired_frame(
             &self.device,
             &self.queue,
-            &mut self.imgui.renderer,
-            draw_data,
+            renderer,
+            frame,
             self.clear_color,
             &self.surface_desc,
             self.offscreen.as_ref(),
@@ -2689,11 +2692,10 @@ enum AcquiredFrame<'a> {
     Occluded,
 }
 
-/// Normalize surface acquisition and submit uploads when acquisition must retry.
-fn acquired_surface_frame<'a>(
-    queue: &wgpu::Queue,
-    surface_frame: &'a wgpu::CurrentSurfaceTexture,
-) -> Result<Option<AcquiredFrame<'a>>, PanelError> {
+/// Normalize surface acquisition; the caller reconciles uploads before retrying.
+fn acquired_surface_frame(
+    surface_frame: &wgpu::CurrentSurfaceTexture,
+) -> Result<Option<AcquiredFrame<'_>>, PanelError> {
     match surface_frame {
         wgpu::CurrentSurfaceTexture::Success(frame)
         | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
@@ -2702,10 +2704,7 @@ fn acquired_surface_frame<'a>(
         wgpu::CurrentSurfaceTexture::Occluded => Ok(Some(AcquiredFrame::Occluded)),
         wgpu::CurrentSurfaceTexture::Lost
         | wgpu::CurrentSurfaceTexture::Outdated
-        | wgpu::CurrentSurfaceTexture::Timeout => {
-            submit_queued_uploads(queue);
-            Ok(None)
-        }
+        | wgpu::CurrentSurfaceTexture::Timeout => Ok(None),
         wgpu::CurrentSurfaceTexture::Validation => Err(PanelError::SurfaceValidation),
     }
 }
@@ -2748,7 +2747,7 @@ fn submit_acquired_frame(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     renderer: &mut imgui_wgpu::WgpuRenderer,
-    draw_data: &mut imgui::DrawData,
+    frame: PendingFrame<'_>,
     clear_color: wgpu::Color,
     desc: &wgpu::SurfaceConfiguration,
     offscreen: Option<&wgpu::Texture>,
@@ -2762,6 +2761,9 @@ fn submit_acquired_frame(
         AcquiredFrame::Occluded => None,
     };
     if present_dest.is_none() && !shots.lock().unwrap().capture_pending() {
+        let _ = renderer
+            .reconcile_frame(frame)
+            .map_err(PanelError::FramePrepare)?;
         submit_queued_uploads(queue);
         return Ok(FrameSubmission::Skipped);
     }
@@ -2777,7 +2779,7 @@ fn submit_acquired_frame(
         },
     };
     let blit_dest = present_dest.filter(|_| offscreen.is_some());
-    let mut encoder = encode_ui_frame(device, renderer, draw_data, clear_color, target)?;
+    let mut encoder = encode_ui_frame(device, renderer, frame, clear_color, target)?;
     if let Some(dest) = blit_dest {
         blit_texture(&mut encoder, target, dest);
     }
@@ -2840,11 +2842,10 @@ fn submit_acquired_frame(
     Ok(FrameSubmission::Submitted)
 }
 
-#[allow(clippy::too_many_arguments)] // renderer draw packs frame state and target
 fn encode_ui_frame(
     device: &wgpu::Device,
     renderer: &mut imgui_wgpu::WgpuRenderer,
-    draw_data: &mut imgui::DrawData,
+    frame: PendingFrame<'_>,
     clear_color: wgpu::Color,
     target: &wgpu::Texture,
 ) -> Result<wgpu::CommandEncoder, PanelError> {
@@ -2869,9 +2870,12 @@ fn encode_ui_frame(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        renderer.new_frame().map_err(PanelError::FramePrepare)?;
         renderer
-            .render_draw_data(draw_data, &mut rpass)
+            .render(
+                frame,
+                &mut rpass,
+                imgui_wgpu::FramebufferExtent::from_texture(target),
+            )
             .map_err(PanelError::Render)?;
     }
     Ok(encoder)
@@ -2924,6 +2928,10 @@ fn make_offscreen(device: &wgpu::Device, desc: &wgpu::SurfaceConfiguration) -> w
 /// Fonts' Font Awesome icons. Recreate the asset with this exact command:
 /// `python3 -m fontTools.subset /path/to/nf-3270NerdFont-Regular.ttf --output-file=crates/panel/assets/3270NerdFont-Regular-subset.ttf '--unicodes=U+0020-007E,U+00A0-00FF,U+2013-2014,U+2026,U+2192,U+2194,U+2212,U+2264,U+2265,U+2582-2585,U+2605,U+2715,U+2717,U+F005,U+F006,U+F015,U+F019,U+F054,U+F07B,U+F108,U+F15B,U+F15C' --no-ignore-missing-unicodes`
 const PANEL_FONT_BYTES: &[u8] = include_bytes!("../assets/3270NerdFont-Regular-subset.ttf");
+static PANEL_FONT_DATA: LazyLock<imgui::fonts::StbTrueTypeFontData> = LazyLock::new(|| {
+    imgui::fonts::StbTrueTypeFontData::from_slice(PANEL_FONT_BYTES)
+        .expect("embedded 3270 Nerd Font subset is a valid TrueType font")
+});
 
 /// Non-ASCII codepoints the panel renders as text (status is drawn geometry).
 const PANEL_REQUIRED_GLYPHS: &[char] = &[
@@ -2936,15 +2944,13 @@ const PANEL_REQUIRED_GLYPHS: &[char] = &[
 /// [`crate::theme::PANEL_FONT_SIZE`]. Dear ImGui 1.92 owns density scaling;
 /// this remains a 14 logical px size at every monitor scale.
 pub(crate) fn add_panel_font(ctx: &mut imgui::Context) -> bool {
-    let mut fonts = ctx.fonts();
-    let font = fonts
-        .add_font_from_memory_ttf(
-            PANEL_FONT_BYTES,
+    let font = ctx
+        .font_atlas()
+        .add_font(&[imgui::fonts::FontSource::stb_truetype_with_size(
+            PANEL_FONT_DATA.clone(),
             crate::theme::PANEL_FONT_SIZE,
-            Some(&imgui::FontConfig::new().name("3270 Nerd Font Regular")),
-            None,
         )
-        .expect("embedded 3270 Nerd Font Regular subset is a valid TTF");
+        .with_config(imgui::fonts::FontConfig::new().name("3270 Nerd Font Regular"))]);
     PANEL_REQUIRED_GLYPHS
         .iter()
         .all(|&glyph| font.is_glyph_in_font(glyph))
@@ -3133,9 +3139,26 @@ where
         window_id: WindowId,
         event: WindowEvent,
     ) {
+        if current_os_window_id(&self.window, &self.pending) != Some(window_id) {
+            return;
+        }
         if let WindowEvent::Occluded(occluded) = &event {
-            if current_os_window_id(&self.window, &self.pending) == Some(window_id) {
-                self.occluded = *occluded;
+            self.occluded = *occluded;
+        }
+        if let Some(window) = self.window.as_mut() {
+            // The panel owns input capture and redraw policy for its sole window.
+            if let Err(error) = window.imgui.platform.handle_window_event(
+                &mut window.imgui.context,
+                window_id,
+                &event,
+            ) {
+                let error = PanelError::Platform(error);
+                #[cfg(feature = "render-diagnostics")]
+                self.diagnostics
+                    .error(window_diagnostics::error_kind(&error));
+                self.failure = Some(error);
+                self.close_window(event_loop, "platform_error");
+                return;
             }
         }
         // We may recreate the window/gpu stack on fatal GPU errors, so we avoid
@@ -3145,12 +3168,7 @@ where
             // stack before `exit`. winit still delivers `RedrawRequested`
             // later in this pump; dropping `AppWindow` makes that a no-op
             // so X11 `inner_size` cannot unwrap BadDrawable after DestroyNotify.
-            // A GPU rebuild drops the old winit window, which also emits
-            // `Destroyed` — ignore ids that are not the current window.
             WindowEvent::Destroyed => {
-                if current_os_window_id(&self.window, &self.pending) != Some(window_id) {
-                    return;
-                }
                 self.close_window(event_loop, "destroyed");
             }
             WindowEvent::CloseRequested => {
@@ -3160,16 +3178,6 @@ where
                 // Render and, on fatal errors, attempt a full GPU/window rebuild.
                 let mut need_recreate = false;
                 if let Some(window) = self.window.as_mut() {
-                    let full_event: winit::event::Event<()> = winit::event::Event::WindowEvent {
-                        window_id,
-                        event: event.clone(),
-                    };
-                    window.imgui.platform.handle_event(
-                        &mut window.imgui.context,
-                        &window.window,
-                        &full_event,
-                    );
-
                     #[cfg(feature = "render-diagnostics")]
                     let render = window.render(
                         &mut self.ui_frame,
@@ -3217,15 +3225,6 @@ where
                     return;
                 };
 
-                let full_event: winit::event::Event<()> = winit::event::Event::WindowEvent {
-                    window_id,
-                    event: event.clone(),
-                };
-                window.imgui.platform.handle_event(
-                    &mut window.imgui.context,
-                    &window.window,
-                    &full_event,
-                );
                 if let WindowEvent::KeyboardInput { event, .. } = &event {
                     // The backend queues event.text for text widgets, but
                     // shifted punctuation has no ImGui key identity there.
