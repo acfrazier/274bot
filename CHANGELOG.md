@@ -3,6 +3,45 @@
 All notable public changes to 274bot. Host workspace crate versions are `0.3.0` and
 `publish = false` (not on crates.io). Git tags are `0.1.0`, `0.1.1`, …
 
+## [Unreleased]
+
+### Saved data and startup
+
+- Saved-state compatibility now covers the current and immediately previous
+  release (`0.3.0`) SQLite local state and sealed credential vaults directly.
+  One-way migration from `0.2.9` JSON files and pre-`0.3.0` vaults has been
+  retired: upgrade `0.2.9` homes through `0.3.0` first before moving to
+  `0.3.1`.
+- Profile settings updates now write in a single SQLite transaction.
+
+### JavaScript scripting
+
+- Removed the deprecated native JavaScript API v2 script format
+  (`export const manifest = { ... }`); loading a v2 script now refuses
+  statically with `js-v2-unsupported`. Native Rust scripts and `rs2b0t`
+  compatibility scripts remain supported.
+- The JavaScript runtime now embeds V8 (`152.2.0`) directly without the
+  `rustyscript`/`deno_core`/`tokio` bridge layer, reducing per-bot memory
+  footprint (about 2.1 MiB RSS lower per bot in 10-bot compatibility
+  benchmarks).
+- Isolates enforce a 64 MiB V8 heap limit fail-closed: a script that hits
+  the cap is retired cleanly with `js-memory` and publishes no partial tick
+  output.
+- Queued JavaScript tasks drain at each tick checkpoint, and `setImmediate`
+  is refused explicitly.
+
+### Panel
+
+- Migrated the panel renderer to upstream Dear ImGui `0.23.0`
+  (`GammaMode::Srgb`), dropping the vendored ImGui fork, and released panel
+  textures before rebuilding the renderer.
+
+### CLI and harnesses
+
+- Retired the standalone `e2e-suite` binary and the `--upstream-e2e-verdict`
+  CLI alias; live checks run through the host, TUI, and panel harnesses
+  directly.
+
 ## [0.3.0] — 2026-12-01 — Beta 3
 
 ### Quest execution and navigation
