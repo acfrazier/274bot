@@ -1514,80 +1514,170 @@ fn every_host_global_a_shim_reads_is_installed() {
     );
 }
 
-/// The V8 heap cap is final. A card that reaches it stops as failed with the
-/// `js-memory` code, and its runtime runs no script again: the tick's queued
-/// request is not forwarded, a frame listener is not called, `onStop` does not
-/// run and no later command is served. The stop is the only thing the capped
-/// tick reports: no tick error and no cut, which would restart the script.
-#[test]
-fn the_heap_cap_ends_the_run_and_admits_no_more_script() {
-    let src = r#"
-import { BotHost } from '../../runtime/BotHost.js';
-export default class T extends LoopingBot {
-    onStart() {
-        globalThis.__frames = 0;
-        BotHost.addFrameListener(() => ++globalThis.__frames);
-        new BroadcastChannel('before the cap');
-    }
-    loop() {
-        if (!globalThis.__fill) return;
-        new BroadcastChannel('at the cap');
-        const held = [];
-        for (;;) held.push(new Array(100000).fill(held.length));
-    }
-    onStop() { this.log('ON_STOP'); }
-}
-"#;
-    let opened = |iso: &LoadIsolate| -> Vec<String> {
-        iso.drain_interacts()
-            .into_iter()
-            .filter_map(|req| match req {
-                script::interact::InteractReq::ChannelOpen { name, .. } => Some(name),
-                _ => None,
-            })
-            .collect()
-    };
-    let mut iso = spawn(src);
-    iso.on_game_tick(1);
-    iso.probe("globalThis.__fill = true")
-        .expect("the runtime serves commands below the cap");
-    assert_eq!(
-        opened(&iso),
-        ["before the cap"],
-        "a tick below the cap forwards what it queued"
-    );
-    assert!(iso.test_client_frame(), "the frame listener is registered");
-    assert_eq!(iso.probe("__frames").unwrap(), 1);
-    let _ = iso.drain_logs();
+/// A statement that allocates until the isolate's heap cap ends the script.
+const FILL_THE_HEAP: &str =
+    "{ const held = []; for (;;) held.push(new Array(100000).fill(held.length)); }";
 
-    iso.on_game_tick(2);
+/// The names of the `BroadcastChannel`s whose open requests the host holds.
+fn opened_channels(iso: &LoadIsolate) -> Vec<String> {
+    iso.drain_interacts()
+        .into_iter()
+        .filter_map(|req| match req {
+            script::interact::InteractReq::ChannelOpen { name, .. } => Some(name),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Run tick `tick`, which takes the isolate to its V8 heap cap, and check
+/// what the host sees of that tick. The cap is final: the run ended as
+/// failed with the `js-memory` code and serves no later command. The tick
+/// reported its stop and nothing else: it forwarded no batch, left no tick
+/// error, and logged no cut (which would restart the script), no clean stop
+/// and no `onStop` line.
+fn assert_tick_ends_the_run_at_the_heap_cap(iso: &LoadIsolate, tick: u64) {
+    let _ = iso.drain_logs();
+    let _ = iso.take_interact_wire_for_test();
+    iso.on_game_tick(tick);
     // Commands run in order: this one is refused once the isolate retired.
     iso.probe("true")
         .expect_err("a runtime at its heap cap serves no command");
     assert_eq!(
         iso.script_stop_receipt(),
         Some(script::surface::ScriptStopReceipt {
-            tick: 2,
+            tick,
             reason: "the script used more than 64 MiB of JavaScript heap".into(),
             failure: Some("js-memory"),
         })
     );
     assert!(iso.stopped(), "the isolate ended its run");
     assert_eq!(
-        opened(&iso),
-        [] as [&str; 0],
-        "the capped tick forwards nothing it queued"
+        iso.take_interact_wire_for_test(),
+        Vec::<Vec<u8>>::new(),
+        "the capped tick forwards no batch"
     );
+    assert_eq!(
+        iso.pending_tick_error_count(),
+        0,
+        "the capped tick reports no tick error"
+    );
+    assert_eq!(
+        iso.drain_logs(),
+        [format!(
+            "JavaScript heap limit reached on tick {tick}; isolate stopping"
+        )],
+        "the capped tick reports its stop and nothing else"
+    );
+}
+
+/// A card whose `loop()` reaches the heap cap: the request the tick queued
+/// before the cap is not forwarded, no frame listener runs afterwards, and
+/// `onStop` does not run.
+#[test]
+fn the_heap_cap_ends_the_run_and_admits_no_more_script() {
+    let src = format!(
+        r#"
+import {{ BotHost }} from '../../runtime/BotHost.js';
+export default class T extends LoopingBot {{
+    onStart() {{
+        globalThis.__frames = 0;
+        BotHost.addFrameListener(() => ++globalThis.__frames);
+        new BroadcastChannel('before the cap');
+    }}
+    loop() {{
+        if (!globalThis.__fill) return;
+        new BroadcastChannel('at the cap');
+        {FILL_THE_HEAP}
+    }}
+    onStop() {{ this.log('ON_STOP'); }}
+}}
+"#
+    );
+    let mut iso = spawn(&src);
+    iso.on_game_tick(1);
+    iso.probe("globalThis.__fill = true")
+        .expect("the runtime serves commands below the cap");
+    assert_eq!(
+        opened_channels(&iso),
+        ["before the cap"],
+        "a tick below the cap forwards what it queued"
+    );
+    assert!(iso.test_client_frame(), "the frame listener is registered");
+    assert_eq!(iso.probe("__frames").unwrap(), 1);
+
+    assert_tick_ends_the_run_at_the_heap_cap(&iso, 2);
     assert!(
         !iso.test_client_frame(),
         "no frame listener runs after the cap"
     );
-    let mut logs = iso.drain_logs();
-    logs.extend(iso.join());
     assert_eq!(
-        logs,
-        ["JavaScript heap limit reached on tick 2; isolate stopping"],
-        "the capped tick reports its stop and nothing else"
+        iso.join(),
+        Vec::<String>::new(),
+        "onStop does not run on a runtime at its heap cap"
+    );
+}
+
+/// `onPaint` runs after the tick's queued requests are read. A tick whose
+/// `onPaint` reaches the heap cap still forwards none of them.
+#[test]
+fn a_tick_capped_in_on_paint_forwards_nothing_it_queued() {
+    let src = format!(
+        r#"
+export default class T extends LoopingBot {{
+    loop() {{
+        if (globalThis.__queue) new BroadcastChannel('queued in loop');
+    }}
+    onPaint() {{
+        if (globalThis.__fill) {FILL_THE_HEAP}
+    }}
+}}
+"#
+    );
+    let iso = spawn(&src);
+    iso.on_game_tick(1);
+    iso.probe("globalThis.__queue = true")
+        .expect("the runtime serves commands below the cap");
+    iso.on_game_tick(2);
+    iso.probe("globalThis.__fill = true")
+        .expect("the runtime serves commands below the cap");
+    assert_eq!(
+        opened_channels(&iso),
+        ["queued in loop"],
+        "below the cap, the tick forwards the request its loop queued"
+    );
+
+    assert_tick_ends_the_run_at_the_heap_cap(&iso, 3);
+    iso.join();
+}
+
+/// `requestFinish` is a clean stop that `script.finish` listeners hear
+/// first. A listener that reaches the heap cap fails the run instead: the
+/// cap outranks the stop the script asked for, and `onStop` does not run.
+#[test]
+fn a_finish_listener_at_the_heap_cap_fails_the_run_it_was_ending() {
+    let src = format!(
+        r#"
+export default class T extends LoopingBot {{
+    onStart() {{
+        this.on('script.finish', () => {FILL_THE_HEAP});
+    }}
+    loop() {{
+        if (globalThis.__finish) this.requestFinish('finished');
+    }}
+    onStop() {{ this.log('ON_STOP'); }}
+}}
+"#
+    );
+    let iso = spawn(&src);
+    iso.on_game_tick(1);
+    iso.probe("globalThis.__finish = true")
+        .expect("the runtime serves commands below the cap");
+
+    assert_tick_ends_the_run_at_the_heap_cap(&iso, 2);
+    assert_eq!(
+        iso.join(),
+        Vec::<String>::new(),
+        "onStop does not run on a runtime at its heap cap"
     );
 }
 
