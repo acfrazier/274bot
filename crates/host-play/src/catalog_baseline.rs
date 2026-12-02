@@ -612,11 +612,6 @@ pub fn validate_case_baseline_with_preparation(
         CoreCase::RangingGuildBank => ranging_guild_bank_baseline_ready(baseline),
         CoreCase::RangingGuildFull => ranging_guild_full_baseline_ready(baseline),
         CoreCase::BrimhavenMossInspectV1 => brimhaven_moss_inspect_v1_baseline_ready(baseline),
-        CoreCase::RouteInspectBrimhavenV2 => route_inspect_brimhaven_v2_baseline_ready(baseline),
-        CoreCase::PrayerV2 => prayer_delivery_baseline_ready(baseline),
-        CoreCase::WalkSpotV2 | CoreCase::BankV2 => case
-            .hunt_cell()
-            .is_some_and(|cell| hunt_baseline_ready(cell, baseline)),
     };
     if ready {
         return Ok(());
@@ -961,18 +956,6 @@ pub fn validate_case_baseline_with_preparation(
         }
         CoreCase::BrimhavenMossInspectV1 => {
             "Ardougne SE bank (2655,3283,0) r6, empty pack, Agility 30, no carried lobster/coins"
-        }
-        CoreCase::RouteInspectBrimhavenV2 => {
-            "Captain Barnaby pier (2683,3272,0) r4, ingame && scene_state==2"
-        }
-        CoreCase::PrayerV2 => {
-            "ingame && scene_state==2, prayer base>=selected Protect from Melee level, positive points, selected prayer varps present and 0"
-        }
-        CoreCase::WalkSpotV2 => {
-            "ingame && scene_state==2 && SceneView.available, host here on the published plane"
-        }
-        CoreCase::BankV2 => {
-            "ingame && scene_state==2 && SceneView.available, host here Chebyshev > 3 from (2946,3369,0) and outside the projected lair box"
         }
     };
     Err(format!(

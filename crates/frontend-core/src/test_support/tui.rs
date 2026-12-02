@@ -15,9 +15,9 @@ use serde_json::{Map, Value};
 use super::VaultFixture;
 use crate::frames::FrameHook;
 use crate::launch::PlayLaunch;
-use crate::scripts::ScriptRunState;
 #[cfg(feature = "js")]
-use crate::scripts::{CardSource, LoadShape, Scripts};
+use crate::scripts::LoadShape;
+use crate::scripts::ScriptRunState;
 use crate::{GuardianPolicy, OperatorSession};
 
 /// Start the play `launch` describes, with `hook` as every slot's per-frame
@@ -98,16 +98,6 @@ pub fn remove_saved_profile<Io>(core: &mut OperatorSession<Io>, username: &str) 
         .expect("an unlocked vault")
         .remove(username)
         .expect("rewrite the vault");
-}
-
-#[cfg(feature = "js")]
-/// The API family (`v1`, `v2`) the library checked the card `lookup`
-/// against; `None` when no such card is loaded.
-pub fn card_api_family(scripts: &Scripts, source: CardSource, lookup: &str) -> Option<String> {
-    scripts
-        .library()
-        .get(source.to_script(), lookup)
-        .map(|card| card.api_family().as_str().to_owned())
 }
 
 /// Ids of the process-wide Quester Path registry's rows read from the

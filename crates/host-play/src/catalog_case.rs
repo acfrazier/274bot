@@ -126,10 +126,6 @@ pub enum CoreCase {
     RangingGuildBank,
     RangingGuildFull,
     BrimhavenMossInspectV1,
-    RouteInspectBrimhavenV2,
-    PrayerV2,
-    WalkSpotV2,
-    BankV2,
 }
 
 impl CoreCase {
@@ -259,10 +255,6 @@ impl CoreCase {
             "ranging_guild_bank" => Ok(Self::RangingGuildBank),
             "ranging_guild_full" => Ok(Self::RangingGuildFull),
             "brimhaven_moss_inspect_v1" => Ok(Self::BrimhavenMossInspectV1),
-            "route_inspect_brimhaven_v2_ts" => Ok(Self::RouteInspectBrimhavenV2),
-            "prayer_v2_ts" => Ok(Self::PrayerV2),
-            "walk_spot_v2_ts" => Ok(Self::WalkSpotV2),
-            "bank_v2_ts" => Ok(Self::BankV2),
             _ => Err(format!(
                 "unknown CATALOG_SCENARIO {value:?}; expected {CORE_SCENARIOS}"
             )),
@@ -395,10 +387,6 @@ impl CoreCase {
             Self::RangingGuildBank => "ranging_guild_bank",
             Self::RangingGuildFull => "ranging_guild_full",
             Self::BrimhavenMossInspectV1 => "brimhaven_moss_inspect_v1",
-            Self::RouteInspectBrimhavenV2 => "route_inspect_brimhaven_v2_ts",
-            Self::PrayerV2 => "prayer_v2_ts",
-            Self::WalkSpotV2 => "walk_spot_v2_ts",
-            Self::BankV2 => "bank_v2_ts",
         }
     }
 
@@ -500,39 +488,11 @@ impl CoreCase {
             | Self::RangingGuildBank
             | Self::RangingGuildFull => "RangingGuild",
             Self::BrimhavenMossInspectV1 => "BrimhavenMossGiants",
-            Self::RouteInspectBrimhavenV2 => "route_inspect_brimhaven_v2",
-            Self::PrayerV2 => "prayer_v2",
-            Self::WalkSpotV2 => "walk_spot_v2",
-            Self::BankV2 => "bank_v2",
         }
     }
 
     pub fn copies_route_inspect(self) -> bool {
-        matches!(
-            self,
-            Self::BrimhavenMossInspectV1 | Self::RouteInspectBrimhavenV2
-        )
-    }
-
-    pub fn copies_prayer_varps(self) -> bool {
-        matches!(self, Self::PrayerV2)
-    }
-
-    /// The v2 hunt File cell this case witnesses, if any. Callers attach
-    /// paint and the slot's act ledger only then.
-    pub fn hunt_cell(self) -> Option<HuntCell> {
-        Some(match self {
-            Self::WalkSpotV2 => HuntCell::WalkSpot,
-            Self::BankV2 => HuntCell::Bank,
-            _ => return None,
-        })
-    }
-
-    pub fn prayer_stop_reason(self) -> Option<&'static str> {
-        match self {
-            Self::PrayerV2 => Some(PRAYER_V2_STOP),
-            _ => None,
-        }
+        matches!(self, Self::BrimhavenMossInspectV1)
     }
 }
 

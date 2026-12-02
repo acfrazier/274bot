@@ -7,7 +7,7 @@
 //! warming it.
 
 use super::callback_v8::{self as cb, JsResult};
-use crate::scene::supply_v2;
+use crate::scene::selected_data;
 use rustyscript::Runtime;
 use script::quester::compat_quests::{compat_quests, CompatQuest, CompatRequirements};
 use std::collections::HashMap;
@@ -31,7 +31,7 @@ fn callback<'s>(
 /// Without selected quest content there are no records. The module is evaluated whenever a card's
 /// module graph keeps it, including isolates that run with no content, so this does not throw.
 fn build<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
-    let quests = supply_v2::selected_data()
+    let quests = selected_data::selected_data()
         .and_then(|selected| compat_quests(&selected))
         .unwrap_or_default();
     let mut shapes = Shapes::new();

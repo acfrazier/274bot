@@ -412,16 +412,14 @@ pub fn harness_writer_script() -> Result<PathBuf, String> {
 }
 
 /// Offline writer preset id for a registered scenario name.
-/// `thiever` keeps its existing preset. The File scenario uses the
-/// `bone_burier_v2` fixture; the owned-plant lifecycle reuses the prepared
-/// mainland `thiever` world state, with its macro-event injection post-Start.
-/// Unknown names stay fail-closed.
+/// `thiever` keeps its existing preset; the owned-plant lifecycle reuses the
+/// prepared mainland `thiever` world state, with its macro-event injection
+/// post-Start. Unknown names stay fail-closed.
 pub fn fixture_preset_for(scenario: &str) -> Result<&'static str, String> {
     match scenario {
         "thiever" | "strange_plant_owned" => Ok("thiever"),
-        "bone_burier_v2_ts" => Ok("bone_burier_v2"),
         other => Err(format!(
-            "offline prepare has no server-native preset for {other} yet (known: thiever, strange_plant_owned, bone_burier_v2_ts)"
+            "offline prepare has no server-native preset for {other} yet (known: thiever, strange_plant_owned)"
         )),
     }
 }

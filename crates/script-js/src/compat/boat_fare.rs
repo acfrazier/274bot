@@ -55,7 +55,7 @@ use crate::compat::walk::{
     WalkExecutorOutcome,
 };
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
-use crate::scene::{observed, supply_v2};
+use crate::scene::{observed, selected_data};
 use api::snapshot::WorldTile;
 use script::interact::{InspectAvoidWire, InteractReq};
 use script::reach_rules::StandSearch;
@@ -162,8 +162,8 @@ struct BoatFacts {
 
 impl BoatFacts {
     fn selected() -> Result<Rc<Self>, String> {
-        let data = supply_v2::selected_data()
-            .ok_or_else(|| supply_v2::GAME_DATA_UNAVAILABLE.to_string())?;
+        let data = selected_data::selected_data()
+            .ok_or_else(|| selected_data::GAME_DATA_UNAVAILABLE.to_string())?;
         let facts = data.karamja().ok_or_else(|| {
             "Karamja recovery facts are unavailable for selected content".to_string()
         })?;

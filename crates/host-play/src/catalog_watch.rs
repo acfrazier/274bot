@@ -260,15 +260,12 @@ impl CoreWatch {
             BoundedGuardian::default(),
             session_boundary,
             None,
-            None,
-            None,
         );
     }
 
     /// Convert the published snapshot and attach the slot's bounded native
-    /// lifecycle receipt, prior-frame guardian fact and (hunt cards only)
-    /// the slot's act ledger without touching the panel's pending-log
-    /// consumer.
+    /// lifecycle receipt and prior-frame guardian fact without touching the
+    /// panel's pending-log consumer.
     #[allow(clippy::too_many_arguments)] // watch observe packs account/snapshot/lifecycle/paint fields
     pub fn observe_snapshot_with_lifecycle(
         &self,
@@ -279,8 +276,6 @@ impl CoreWatch {
         guardian: BoundedGuardian,
         session_boundary: bool,
         inspect: Option<RouteInspectPublished>,
-        paint: Option<&script::paint::ScriptPaint>,
-        acts: Option<ScriptActsPublished>,
     ) {
         if !self.active.load(Ordering::Acquire) {
             return;
@@ -294,31 +289,11 @@ impl CoreWatch {
         ) {
             // Convert while the lifecycle lock is held so a reconfiguration
             // cannot attach this snapshot to a later run of the same account.
-            let copies_prayer = match &*state {
-                CoreWatchState::Ready { case, .. } | CoreWatchState::Failed { case, .. } => {
-                    case.copies_prayer_varps()
-                }
-                CoreWatchState::Running { witness, .. } => witness.case.copies_prayer_varps(),
-                CoreWatchState::Disabled | CoreWatchState::Qualified { .. } => false,
-            };
-            let hunt = match &*state {
-                CoreWatchState::Ready { case, .. } | CoreWatchState::Failed { case, .. } => {
-                    case.hunt_cell()
-                }
-                CoreWatchState::Running { witness, .. } => witness.case.hunt_cell(),
-                CoreWatchState::Disabled | CoreWatchState::Qualified { .. } => None,
-            };
             let mut observation = Observation::from_snapshot(snapshot, names);
             observation.script_lifecycle = lifecycle;
             observation.guardian = guardian;
             if let Some(published) = inspect {
                 observation.attach_route_inspect(published);
-            }
-            if copies_prayer {
-                observation.attach_prayer_varps(snapshot);
-            }
-            if let Some(cell) = hunt {
-                observation.attach_hunt(cell, snapshot, paint, acts);
             }
             Self::observe_locked(&mut state, account, observation, session_boundary);
         }
@@ -339,21 +314,6 @@ impl CoreWatch {
                 case.copies_route_inspect()
             }
             CoreWatchState::Running { witness, .. } => witness.case.copies_route_inspect(),
-            CoreWatchState::Disabled | CoreWatchState::Qualified { .. } => false,
-        }
-    }
-
-    /// True only for the v2 hunt File cards. Callers attach paint and the
-    /// slot's act ledger only then.
-    pub fn copies_hunt(&self) -> bool {
-        if !self.active.load(Ordering::Acquire) {
-            return false;
-        }
-        match &*self.inner.lock().unwrap() {
-            CoreWatchState::Ready { case, .. } | CoreWatchState::Failed { case, .. } => {
-                case.hunt_cell().is_some()
-            }
-            CoreWatchState::Running { witness, .. } => witness.case.hunt_cell().is_some(),
             CoreWatchState::Disabled | CoreWatchState::Qualified { .. } => false,
         }
     }

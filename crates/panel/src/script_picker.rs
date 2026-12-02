@@ -344,7 +344,7 @@ pub fn move_category(order: &mut Vec<String>, from: &str, onto: &str) {
 
 pub fn kind_badge(kind: CardRuntime) -> &'static str {
     match kind {
-        CardRuntime::Compat | CardRuntime::NativeTick => "JS",
+        CardRuntime::Compat => "JS",
         CardRuntime::Luau => "Luau",
         CardRuntime::Compiled => "Compiled",
     }

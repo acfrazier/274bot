@@ -117,7 +117,6 @@ struct Row {
     kind: String,
     call: String,
     function: String,
-    js: Option<String>,
 }
 
 #[derive(Clone)]
@@ -316,16 +315,11 @@ fn parse_rows(file: &syn::File) -> Vec<Row> {
                 }
                 other => panic!("row call is `Call::X(function)`: {}", quote_expr(&other)),
             };
-            let js = match field("js") {
-                syn::Expr::Call(call) => call.args.first().and_then(expr_lit_str),
-                _ => None,
-            };
             rows.push(Row {
                 path,
                 kind,
                 call,
                 function,
-                js,
             });
         }
     }
@@ -1612,7 +1606,6 @@ fn the_bindings_pass_the_census() {
             row.path, member.path,
             "the parsed table is the compiled table"
         );
-        assert_eq!(row.js.as_deref(), member.js);
     }
 
     // Rule T5: each core path and each host call is a visible line.
@@ -1934,39 +1927,55 @@ fn parse_exceptions(text: &str) -> BTreeMap<String, String> {
     exceptions
 }
 
-// These NativeApi requests have no JS v2 NativeOp counterpart (host-js/index.d.ts:484-498).
-// Keep them explicitly T6-open rather than claiming an exception or a live cell.
+// These NativeApi requests remain explicitly T6-open rather than claiming an exception or live cell.
 const OPEN_T6_BINDINGS: &[&str] = &[
+    "settings.str",
+    "settings.num",
+    "settings.bool",
     "dialog.answer",
     "dialog.continue",
     "equipment.wear",
     "interface.button",
 ];
 
+fn parse_native_rows_luau_paths(text: &str) -> BTreeSet<String> {
+    let mut paths = BTreeSet::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let fields: Vec<_> = line.split_whitespace().collect();
+        if let [_, _, _, luau, luau_cell] = fields.as_slice() {
+            if *luau != "-" && *luau_cell != "-" {
+                paths.insert((*luau).to_owned());
+            }
+        }
+    }
+    paths
+}
+
 #[test]
-fn every_request_has_a_counterpart_exception_or_explicit_t6_open_state() {
+fn every_request_has_a_row_exception_or_explicit_t6_open_state() {
     let sources = sources_with(|_, text| text);
     let census = Census::build(&sources.bindings, &sources.outside);
     let exceptions = parse_exceptions(&read(&checked_in("exceptions.txt")));
-    let types = read(&crate_dir().join("../script-js/host-js/index.d.ts"));
+    let row_paths =
+        parse_native_rows_luau_paths(&read(&crate_dir().join("tests/native_rows/rows.txt")));
     let live_map = read(&crate_dir().join("../../tools/live-map/map.toml"));
     let host_play_tests = crate_dir().join("../host-play/tests");
     let e2e_tests = crate_dir().join("../e2e");
     for row in &census.rows {
-        match &row.js {
-            Some(js) => assert!(
-                js_member_exists(&types, js),
-                "rule T6: `{}` names `{js}`, which host-js/index.d.ts does not declare",
-                row.path
-            ),
-            None => assert!(
-                row.kind != "Request" && row.kind != "Await"
-                    || exceptions.contains_key(&row.path)
-                    || OPEN_T6_BINDINGS.contains(&row.path.as_str()),
-                "rule T6: `{}` needs a JS v2 counterpart, a written exception, or explicit T6-open status",
-                row.path
-            ),
+        if row.kind != "Request" && row.kind != "Await" {
+            continue;
         }
+        assert!(
+            row_paths.contains(&row.path)
+                || exceptions.contains_key(&row.path)
+                || OPEN_T6_BINDINGS.contains(&row.path.as_str()),
+            "rule T6: `{}` needs a native_rows Luau entry, a written exception, or explicit T6-open status",
+            row.path
+        );
     }
     for path in OPEN_T6_BINDINGS {
         let row = census
@@ -1976,11 +1985,11 @@ fn every_request_has_a_counterpart_exception_or_explicit_t6_open_state() {
             .unwrap_or_else(|| panic!("T6-open path `{path}` has no binding row"));
         assert!(
             row.kind == "Request" || row.kind == "Await",
-            "T6-open path `{path}` is not a request or await"
+            "T6-open path `{path}` is not a Request or Await row"
         );
         assert!(
-            row.js.is_none(),
-            "T6-open path `{path}` unexpectedly has a JS v2 counterpart"
+            !row_paths.contains(*path),
+            "T6-open path `{path}` unexpectedly has a native_rows entry"
         );
         assert!(
             !exceptions.contains_key(*path),
@@ -1989,11 +1998,10 @@ fn every_request_has_a_counterpart_exception_or_explicit_t6_open_state() {
     }
     for (path, cell_id) in &exceptions {
         assert!(
-            census
-                .rows
-                .iter()
-                .any(|row| &row.path == path && row.js.is_none()),
-            "exception `{path}` names no row without a counterpart"
+            census.rows.iter().any(|row| &row.path == path
+                && (row.kind == "Request" || row.kind == "Await")
+                && !row_paths.contains(&row.path)),
+            "exception `{path}` does not name a Request/Await row outside native_rows"
         );
         exception_cell_error(path, cell_id, &live_map, |source_path| {
             if source_path.ends_with(".luau") {
@@ -2306,44 +2314,6 @@ fn repeated_live_cell_with_conflicting_command_is_refused() {
     let error = live_cell(&map, "host.luau-lifecycle")
         .expect_err("a duplicated cell id with different commands must be refused");
     assert!(error.contains("conflicting commands"), "{error}");
-}
-
-/// `Interface.member` or `Interface.group.member` is a member line of that
-/// interface (or nested object literal) block; `NativeOp:op` is one `op: '<op>'` arm.
-fn js_member_exists(types: &str, member: &str) -> bool {
-    if let Some(op) = member.strip_prefix("NativeOp:") {
-        return types.contains(&format!("{{ op: '{op}';"))
-            || types.contains(&format!("{{ op: '{op}'}}"));
-    }
-    let Some((interface, rest)) = member.split_once('.') else {
-        return false;
-    };
-    let header = format!("export interface {interface} {{");
-    let Some(start) = types.find(&header) else {
-        return false;
-    };
-    let block = &types[start + header.len()..];
-    let block = &block[..block.find("\n}").unwrap_or(block.len())];
-    let (scope, name) = match rest.split_once('.') {
-        Some((group, nested)) => {
-            let group_header = format!("{group}: {{");
-            let Some(group_start) = block.find(&group_header) else {
-                return false;
-            };
-            let nested_block = &block[group_start + group_header.len()..];
-            let Some(group_end) = nested_block.find("};") else {
-                return false;
-            };
-            (&nested_block[..group_end], nested)
-        }
-        None => (block, rest),
-    };
-    scope.lines().any(|line| {
-        let line = line.trim_start().trim_start_matches("readonly ");
-        line.starts_with(&format!("{name}:"))
-            || line.starts_with(&format!("{name}?:"))
-            || line.starts_with(&format!("{name}("))
-    })
 }
 
 #[test]
@@ -2721,7 +2691,7 @@ fn fixture_sources(fixture: &Fixture) -> Sources {
             "mod.rs" => {
                 text = text.replace(
                     "pub(crate) static BINDINGS: &[Binding] = &[",
-                    "pub(crate) static BINDINGS: &[Binding] = &[\n    Binding { path: \"fixture\", kind: Kind::Request, arity: 5, call: Call::Host(fixture_binding), signature: \"\", doc: \"\", js: None },",
+                    "pub(crate) static BINDINGS: &[Binding] = &[\n    Binding { path: \"fixture\", kind: Kind::Request, arity: 5, call: Call::Host(fixture_binding), signature: \"\", doc: \"\" },",
                 );
                 text.push_str(fixture.binding);
             }

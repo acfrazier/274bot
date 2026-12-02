@@ -70,8 +70,6 @@ use script_walk::{recovery_walk_idle, resumed_walk};
 mod script_snapshot;
 use script_snapshot::pack_cached_reach;
 pub(super) use script_snapshot::slot_arrival_reach;
-#[cfg(all(test, feature = "js", feature = "memory-profile"))]
-pub(super) use script_snapshot::with_script_snapshot_input;
 #[cfg(any(feature = "js", feature = "luau"))]
 pub(super) use script_snapshot::with_script_snapshot_input_shorts;
 #[path = "script_interact.rs"]
@@ -92,8 +90,6 @@ pub(super) use script_paint::{
 
 #[path = "route_inspect.rs"]
 mod route_inspect;
-#[cfg(all(test, feature = "js", feature = "memory-profile"))]
-pub(super) use route_inspect::PostedInspect;
 
 #[cfg(test)]
 pub(super) fn poll_inspection_for_test(

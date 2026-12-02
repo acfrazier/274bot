@@ -61,9 +61,6 @@ pub struct Observation {
     /// Missing-terminal Observation defaults are 0 and are not this value.
     pub route_inspect_live_generation: u64,
     pub route_inspect_has_terminal: bool,
-    /// Compact hunt witness: the slot's act ledger and the cell's paint
-    /// receipt. Empty unless the active Core case is a hunt cell.
-    pub hunt: HuntObservation,
 }
 
 /// Compact hop projection for Core JSON. Only `locName` is copied from the
@@ -489,7 +486,6 @@ impl Observation {
             route_inspect_hops: Vec::new(),
             route_inspect_live_generation: 0,
             route_inspect_has_terminal: false,
-            hunt: HuntObservation::default(),
         }
     }
 
@@ -538,15 +534,6 @@ impl Observation {
 
     pub fn varp(&self, index: i32) -> i32 {
         self.varps.get(&index).copied().unwrap_or(0)
-    }
-
-    /// Copy only selected prayer overlay varps. Absent snapshot rows stay absent.
-    pub fn attach_prayer_varps(&mut self, snapshot: &GameSnapshot) {
-        for varp in snapshot.varps() {
-            if super::is_prayer_varp(varp.index) {
-                self.varps.insert(varp.index, varp.value);
-            }
-        }
     }
 
     pub fn equipment_id(&self, id: i32) -> i32 {

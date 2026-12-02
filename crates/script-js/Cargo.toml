@@ -46,9 +46,6 @@ script = { path = "../script", default-features = false, features = ["test-hooks
 script-js = { path = ".", default-features = false, features = ["test-hooks"] }
 # Paused test clock for deterministic timeout tests.
 tokio = { version = "1.53.1", features = ["test-util"] }
-# The Rust source scans of `tests/compat_v2_freeze.rs`; the version `script`
-# already uses.
-syn = { version = "=2.0.119", features = ["full", "visit"] }
 
 [[test]]
 name = "load_isolate"
@@ -57,17 +54,11 @@ name = "declared_abi"
 [[test]]
 name = "compat_v1_walking"
 [[test]]
-name = "host_js"
-[[test]]
-name = "clue_pack"
-[[test]]
 name = "settings_bag"
 [[test]]
 name = "paint_helpers"
 [[test]]
 name = "blocked_cards"
-[[test]]
-name = "api_gather_wire"
 [[test]]
 name = "api_progress_wire"
 [[test]]

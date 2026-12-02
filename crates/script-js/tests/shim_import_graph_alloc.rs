@@ -219,7 +219,6 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
                 kind: ScriptKind::Compat,
                 source: ScriptSource::Catalog,
                 shape: Some(format!("{:?}", card.shape())),
-                api_family: None,
             },
         ) {
             Ok(siblings) => siblings,

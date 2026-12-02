@@ -204,7 +204,7 @@ impl Family for Prayer {
         if args.admit == Admit::RefuseBusy && machine::live(Self::NAME) {
             return Begin::Refuse("busy".into());
         }
-        let data = crate::scene::supply_v2::selected_data();
+        let data = crate::scene::selected_data::selected_data();
         let obs = observed::with(prayer_observation);
         match args.op {
             Op::Set => begin_set(data.as_deref(), &args, &obs, cx),
@@ -213,7 +213,7 @@ impl Family for Prayer {
     }
 
     fn step(&mut self, cx: &mut Cx<'_>) -> Step<PrayerDone> {
-        let data = crate::scene::supply_v2::selected_data();
+        let data = crate::scene::selected_data::selected_data();
         let obs = observed::with(prayer_observation);
         match self {
             Self::Toggle(toggle) => toggle.step(&obs, cx),
@@ -230,7 +230,7 @@ fn begin_set(
 ) -> Begin<Prayer> {
     let Some(data) = data else {
         return Begin::Done(PrayerDone::failed(
-            crate::scene::supply_v2::GAME_DATA_UNAVAILABLE,
+            crate::scene::selected_data::GAME_DATA_UNAVAILABLE,
         ));
     };
     let Some(row) = lookup(data, &args.name) else {

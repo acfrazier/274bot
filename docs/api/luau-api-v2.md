@@ -8,8 +8,7 @@ This page lists every member of the `api` table in the Luau runtime and every
 table that a member takes or returns. The
 [declaration file](luau-api-v2.d.luau) holds the same surface as Luau types. A
 test in `script-luau` compares the declaration file and the member tables on
-this page with the runtime, so a member that is not here does not exist. The
-JavaScript counterpart is [js-api-v2.md](js-api-v2.md).
+this page with the runtime, so a member that is not here does not exist.
 
 ## Call classes
 

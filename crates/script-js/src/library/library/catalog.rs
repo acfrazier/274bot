@@ -223,7 +223,6 @@ struct CatalogIncoming {
 #[derive(Debug)]
 struct CatalogAddedCard {
     checked: CheckedLoad,
-    manifest: Option<Arc<ScriptManifest>>,
     sha256: String,
     unloadable: Option<UnloadReason>,
 }
@@ -776,7 +775,6 @@ struct CatalogAnalyzeState {
     registration_index: usize,
     path: PathBuf,
     checked: CheckedLoad,
-    manifest: Option<Arc<ScriptManifest>>,
     is_added: bool,
     sha256: Option<String>,
     addition: Option<CatalogAddedCard>,
@@ -941,7 +939,6 @@ impl CatalogDiffWork {
                 &registration.name,
                 &format!("missing {}", registration.rel_path),
                 None,
-                None,
             );
             record_catalog_failure(&mut self.diff, &mut self.usage, failure)?;
             return Ok(());
@@ -962,7 +959,6 @@ impl CatalogDiffWork {
                     &path,
                     &registration.name,
                     &error,
-                    None,
                     None,
                 );
                 record_catalog_failure(&mut self.diff, &mut self.usage, failure)
@@ -1121,7 +1117,6 @@ impl CatalogDiffWork {
                         &registration.name,
                         &format!("missing {}", registration.rel_path),
                         None,
-                        None,
                     );
                     return record_catalog_failure(&mut self.diff, &mut self.usage, failure);
                 };
@@ -1131,7 +1126,6 @@ impl CatalogDiffWork {
                         &path,
                         &registration.name,
                         &format!("unreadable {}", path.display()),
-                        None,
                         None,
                     );
                     return record_catalog_failure(&mut self.diff, &mut self.usage, failure);
@@ -1145,7 +1139,6 @@ impl CatalogDiffWork {
                             &registration.name,
                             &refusal.to_string(),
                             origin,
-                            None,
                             MAX_PREPARATION_SOURCE_BYTES,
                         );
                         return record_catalog_failure(&mut self.diff, &mut self.usage, failure);
@@ -1153,7 +1146,6 @@ impl CatalogDiffWork {
                     Ok(checked) => checked,
                 };
                 let checked = checked_origin.checked();
-                let api_family = checked.family();
                 let fingerprint_work = match PreparationFingerprintWork::new(
                     &path,
                     origin,
@@ -1167,7 +1159,6 @@ impl CatalogDiffWork {
                             &registration.name,
                             &error,
                             origin,
-                            Some(api_family),
                             MAX_PREPARATION_SOURCE_BYTES,
                         );
                         return record_catalog_failure(&mut self.diff, &mut self.usage, failure);
@@ -1177,7 +1168,6 @@ impl CatalogDiffWork {
                     registration_index,
                     path,
                     checked,
-                    manifest: checked_origin.manifest().cloned(),
                     is_added: !snapshot.existing.contains_key(&registration.name),
                     sha256: None,
                     addition: None,
@@ -1210,7 +1200,6 @@ impl CatalogDiffWork {
                             &registration.name,
                             &error,
                             origin,
-                            Some(analysis.checked.family()),
                             MAX_PREPARATION_SOURCE_BYTES,
                         );
                         self.analysis = None;
@@ -1265,7 +1254,6 @@ impl CatalogDiffWork {
                             &registration.name,
                             &error,
                             origin,
-                            Some(analysis.checked.family()),
                             MAX_PREPARATION_SOURCE_BYTES,
                         );
                         self.analysis = None;
@@ -1301,7 +1289,6 @@ impl CatalogDiffWork {
                             &registration.name,
                             &error,
                             origin,
-                            Some(analysis.checked.family()),
                             MAX_PREPARATION_SOURCE_BYTES,
                         );
                         self.analysis = None;
@@ -1318,7 +1305,6 @@ impl CatalogDiffWork {
                 let unloadable = first_unloadable.map(UnloadReason::UnsupportedImport);
                 analysis.addition = Some(CatalogAddedCard {
                     checked: analysis.checked,
-                    manifest: analysis.manifest.take(),
                     sha256,
                     unloadable,
                 });
@@ -2270,7 +2256,6 @@ impl JsLibrary {
                     &card.name,
                     &format!("missing {}", card.rel_path),
                     None,
-                    None,
                 );
                 continue;
             };
@@ -2282,7 +2267,6 @@ impl JsLibrary {
                         &path,
                         &card.name,
                         &format!("unreadable {}: {e}", path.display()),
-                        None,
                         None,
                     );
                     continue;
@@ -2299,7 +2283,6 @@ impl JsLibrary {
                         &card.name,
                         &refusal.to_string(),
                         Some(&origin),
-                        None,
                     );
                     continue;
                 }
@@ -2313,7 +2296,6 @@ impl JsLibrary {
                 name: card.name.clone(),
                 path,
                 checked: checked_origin.checked(),
-                manifest: checked_origin.manifest().cloned(),
                 origin,
                 js: String::new(),
                 kind: card.kind,
@@ -2393,7 +2375,6 @@ impl JsLibrary {
                 name: card.name.clone(),
                 path: path.clone(),
                 checked: addition.checked,
-                manifest: addition.manifest.clone(),
                 origin: origin.clone(),
                 js: String::new(),
                 kind: card.kind,
@@ -2417,7 +2398,6 @@ impl JsLibrary {
                     &js_card.name,
                     &diagnostic,
                     fingerprint.clone(),
-                    Some(js_card.api_family()),
                 ));
             } else {
                 self.clear_failure(&key);

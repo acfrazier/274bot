@@ -30,6 +30,7 @@ pub(crate) mod periodic_bank;
 pub(crate) mod prayer;
 pub(crate) mod production;
 pub mod quest_journal;
+pub(crate) mod quest_progress;
 pub(crate) mod reach;
 pub(crate) mod reach_entity;
 pub mod sherlock;

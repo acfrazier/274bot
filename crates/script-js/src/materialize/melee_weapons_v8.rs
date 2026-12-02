@@ -48,7 +48,7 @@ fn run(
         "known" => "knownMeleeWeapon",
         _ => return Err(format!("not impl: meleeWeapons.{op}")),
     };
-    let data = crate::scene::supply_v2::selected_data();
+    let data = crate::scene::selected_data::selected_data();
     let family = data
         .as_deref()
         .and_then(|data| data.equipment_names())

@@ -26,7 +26,7 @@ const PORT_SARIM: WorldTile = WorldTile {
 fn selected_facts() -> Rc<BoatFacts> {
     let data = api::game_data::for_revision(client::io::ClientRevision::R289)
         .expect("selected Karamja game data");
-    crate::scene::supply_v2::configure(Some(data));
+    crate::scene::selected_data::configure(Some(data));
     BoatFacts::selected().expect("selected Karamja facts")
 }
 

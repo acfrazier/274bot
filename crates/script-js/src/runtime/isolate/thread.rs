@@ -141,20 +141,6 @@ fn current_observed_walk_outcome_seq() -> u64 {
     crate::scene::observed::with(|scene| scene.latest().walk_outcome_seq().unwrap_or(0))
 }
 
-/// `!!globalThis[name]`, read through V8 without compiling a script.
-fn global_flag(runtime: &mut Runtime, name: &str) -> bool {
-    crate::materialize::lineage_v8::enter_root(runtime, |runtime| {
-        let scope = &mut runtime.deno_runtime().handle_scope();
-        let global = scope.get_current_context().global(scope);
-        let Ok(key) = key_string(scope, name) else {
-            return false;
-        };
-        global
-            .get(scope, key.into())
-            .is_some_and(|value| value.boolean_value(scope))
-    })
-}
-
 /// Drops every machine row when the tick loop ends (Stop, script stop).
 struct MachinesStop;
 impl Drop for MachinesStop {
@@ -311,7 +297,6 @@ pub(super) fn isolate_main(
         "typeof globalThis.__rs2b0t_flush_native_events === 'function'",
     )
     .unwrap_or(false);
-    let v2_native = checked.v2_native();
     let _ =
         crate::materialize::lineage_v8::eval::<serde_json::Value>(&mut runtime, INSTALL_HOST_HOOKS);
     frame_ready.store(true, std::sync::atomic::Ordering::Release);
@@ -327,7 +312,6 @@ pub(super) fn isolate_main(
         frame_interest,
         frame_ack_tx,
         proof,
-        v2_native,
         events_consumed,
         matches!(
             checked.shape(),
@@ -528,8 +512,6 @@ fn seat_interact_is_reserved(request: &script::interact::InteractReq) -> bool {
     matches!(
         request,
         script::interact::InteractReq::AbortWalk { .. }
-            | script::interact::InteractReq::GatherStop { .. }
-            | script::interact::InteractReq::CombatStop { .. }
             | script::interact::InteractReq::RunPolicyOverride { .. }
     )
 }
@@ -577,11 +559,7 @@ fn encode_seat_batch(
     )],
     dropped: &mut usize,
 ) -> Result<Option<EncodedSeatBatch>, String> {
-    let pending_stops = crate::api_v2::api_session::pending_stop_intents();
-    if !crate::machine::has_pending_seat_batch()
-        && rows.is_empty()
-        && pending_stops.iter().all(Option::is_none)
-    {
+    if !crate::machine::has_pending_seat_batch() && rows.is_empty() {
         return Ok(None);
     }
     crate::machine::with_seat_batch(|carry| {
@@ -592,17 +570,10 @@ fn encode_seat_batch(
         let starts = carry.starts?;
         let decisions = &carry.decisions;
         let max_rows = MAX_SEAT_RESERVED_ROWS.saturating_add(MAX_SEAT_GAMEPLAY_ROWS);
-        let mut requests = Vec::with_capacity(
-            rows.len()
-                .saturating_add(pending_stops.iter().flatten().count())
-                .min(max_rows),
-        );
+        let mut requests = Vec::with_capacity(rows.len().min(max_rows));
         let mut walk_releases = [0u64; api::script_contract::MAX_WALK_RELEASES];
         let mut walk_release_count = 0;
-        let mut gather_stop = false;
-        let mut combat_stop = false;
         let mut run_policy = false;
-
         // Controls and releases must precede gameplay in the physical batch.
         for (request, lineage) in rows {
             if !seat_interact_is_reserved(request) {
@@ -621,16 +592,6 @@ fn encode_seat_batch(
                         false
                     }
                 }
-                script::interact::InteractReq::GatherStop { .. } if gather_stop => false,
-                script::interact::InteractReq::GatherStop { .. } => {
-                    gather_stop = true;
-                    true
-                }
-                script::interact::InteractReq::CombatStop { .. } if combat_stop => false,
-                script::interact::InteractReq::CombatStop { .. } => {
-                    combat_stop = true;
-                    true
-                }
                 script::interact::InteractReq::RunPolicyOverride { .. } if run_policy => false,
                 script::interact::InteractReq::RunPolicyOverride { .. } => {
                     run_policy = true;
@@ -644,18 +605,6 @@ fn encode_seat_batch(
                     mirror_owner: lineage.mirror_owner,
                     request,
                 });
-            }
-        }
-
-        for (present, request) in [gather_stop, combat_stop].into_iter().zip(&pending_stops) {
-            if !present {
-                if let Some(request) = request {
-                    requests.push(crate::wire::SeatInteractRequest {
-                        lineage: None,
-                        mirror_owner: None,
-                        request,
-                    });
-                }
             }
         }
 
@@ -1292,21 +1241,10 @@ fn run_tick_phases(
         return Ok(());
     }
     if let Phase::Idle = runner.phase {
-        if compat {
-            let promise: Settle = call_interruptible(runtime, teardown, |runtime| {
-                runtime.call_function_immediate(None, "__rs2b0t_compat_loop", json_args!())
-            })?;
-            runner.phase = Phase::Running(PendingLifecycle { promise });
-        } else {
-            let run: Option<Settle> = call_interruptible(runtime, teardown, |runtime| {
-                runtime.call_function_immediate(None, "__rs_tick", json_args!(n))
-            })?;
-            if let Some(promise) = run {
-                runner.phase = Phase::Running(PendingLifecycle { promise });
-            } else {
-                *iteration_completed = true;
-            }
-        }
+        let promise: Settle = call_interruptible(runtime, teardown, |runtime| {
+            runtime.call_function_immediate(None, "__rs2b0t_compat_loop", json_args!())
+        })?;
+        runner.phase = Phase::Running(PendingLifecycle { promise });
     }
     Ok(())
 }
@@ -1561,7 +1499,6 @@ fn tick_loop(
     frame_interest: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     frame_ack_tx: std::sync::mpsc::SyncSender<()>,
     proof: std::sync::Arc<TeardownProofInner>,
-    v2_native: bool,
     events_consumed: bool,
     compat: bool,
     mut execution: Option<api::identity::ExecutionId>,
@@ -1778,7 +1715,9 @@ fn tick_loop(
             },
             IsolateCmd::Loadouts(rows) => crate::materialize::loadout_v8::post(rows),
             IsolateCmd::RecoveryHints(hints) => crate::runtime::recovery_hints_v8::post(hints),
-            IsolateCmd::WorldMembers(world) => crate::scene::supply_v2::set_world_members(world),
+            IsolateCmd::WorldMembers(world) => {
+                crate::scene::selected_data::set_world_members(world)
+            }
             IsolateCmd::Settings(bag) => {
                 if let Err(e) = materialize_settings_bag(&mut runtime, &bag) {
                     let _ = out.send(ThreadMsg::Log(format!("settings: {e}")));
@@ -1973,7 +1912,7 @@ fn tick_loop(
                     // a machine or event callback: run no more user JS.
                     let halted = machines_halted(&teardown);
                     let script_paint = !compat || compat_may_paint(&runner);
-                    if !v2_native && script_paint && !halted {
+                    if script_paint && !halted {
                         let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
                             runtime.call_function_immediate::<()>(
                                 None,
@@ -2068,7 +2007,7 @@ fn tick_loop(
                                     Vec::new()
                                 }
                             };
-                        if !v2_native && runner.poll(&mut runtime, &out, n, generation) && compat {
+                        if runner.poll(&mut runtime, &out, n, generation) && compat {
                             rows.push((
                                 script::interact::InteractReq::LoopSettled,
                                 crate::machine::CapturedLineage::default(),
@@ -2093,21 +2032,8 @@ fn tick_loop(
                         ));
                         seat_rows = Some(rows);
                     } else {
-                        let mut lifecycle: Vec<script::interact::InteractReq> = if v2_native {
-                            output
-                                .rows
-                                .into_iter()
-                                .filter_map(|row| match row {
-                                    crate::shim::MaybeInteractReq::Req(
-                                        req @ script::interact::InteractReq::LoopSettled,
-                                    ) => Some(req),
-                                    _ => None,
-                                })
-                                .collect()
-                        } else {
-                            Vec::new()
-                        };
-                        if !v2_native && runner.poll(&mut runtime, &out, n, generation) && compat {
+                        let mut lifecycle: Vec<script::interact::InteractReq> = Vec::new();
+                        if runner.poll(&mut runtime, &out, n, generation) && compat {
                             lifecycle.push(script::interact::InteractReq::LoopSettled);
                         }
                         if let Some(policy) = crate::materialize::run_policy_v8::take_pending() {
@@ -2187,32 +2113,6 @@ fn tick_loop(
                     call_interruptible(&mut runtime, &teardown, |runtime| {
                         runtime.call_function_immediate::<()>(None, "__rs2b0t_pump", json_args!(n))
                     })
-                } else if v2_native {
-                    fire_tick_listeners(&mut runtime, &teardown);
-                    let pumped = if machines_halted(&teardown) {
-                        Ok(())
-                    } else {
-                        call_interruptible(&mut runtime, &teardown, |runtime| {
-                            runtime.call_function_immediate::<()>(
-                                None,
-                                "__rs2b0t_pump",
-                                json_args!(n),
-                            )
-                        })
-                    };
-                    // Do not re-enter tick while a previous returned
-                    // Promise is pending. Snapshot posts still merge;
-                    // this only skips tick.
-                    let ticked = if global_flag(&mut runtime, "__rs_v2_tick_pending")
-                        || machines_halted(&teardown)
-                    {
-                        Ok(())
-                    } else {
-                        call_interruptible(&mut runtime, &teardown, |runtime| {
-                            runtime.call_function_immediate::<()>(None, "__rs_tick", json_args!(n))
-                        })
-                    };
-                    pumped.and(ticked)
                 } else {
                     run_tick_phases(
                         &mut runtime,
@@ -2289,7 +2189,7 @@ fn tick_loop(
                         });
                     }
                 }
-                if !v2_native && seat_page.is_none() && !machines_halted(&teardown) {
+                if seat_page.is_none() && !machines_halted(&teardown) {
                     // A loop that finished in the drain frees the
                     // single-flight for the next tick.
                     let settled = runner.poll(&mut runtime, &out, n, generation);
@@ -2364,13 +2264,6 @@ fn tick_loop(
                         &mut rows,
                         |(req, _)| req,
                     );
-                    if v2_native
-                        && rows.iter().any(|(req, _)| {
-                            matches!(req, script::interact::InteractReq::LoopSettled)
-                        })
-                    {
-                        iteration_completed = true;
-                    }
                     if loop_settled {
                         rows.push((
                             script::interact::InteractReq::LoopSettled,
@@ -2408,13 +2301,6 @@ fn tick_loop(
                     }
                     stamp_mouse_gesture_identities(&mut reqs, input_identity, &mut mouse_gestures);
                     crate::scene::inspect_wait::filter_public_inspect_wire(&mut reqs, |req| req);
-                    if v2_native
-                        && reqs
-                            .iter()
-                            .any(|req| matches!(req, script::interact::InteractReq::LoopSettled))
-                    {
-                        iteration_completed = true;
-                    }
                     if loop_settled {
                         reqs.push(script::interact::InteractReq::LoopSettled);
                     }
@@ -2441,7 +2327,7 @@ fn tick_loop(
                     &out,
                     n,
                     generation,
-                    !wait_only && !v2_native && script_paint && !halted,
+                    !wait_only && script_paint && !halted,
                     script_paint,
                     halted || wait_only,
                     &teardown,
@@ -2590,28 +2476,6 @@ fn tick_loop(
                     sync_work_freeze(&mut work_frozen, true);
                     for token in undelivered_walks {
                         crate::scene::walk_wait::rearm_discarded(token);
-                    }
-                } else if v2_native {
-                    let _ = crate::materialize::lineage_v8::eval::<()>(
-                        &mut runtime,
-                        "if (typeof globalThis.__rs_v2_reset_session === 'function') globalThis.__rs_v2_reset_session()",
-                    );
-                    // Machine rows are gone: settle their awaits now, so a
-                    // stale promise cannot take a later snapshot's facts.
-                    if crate::machine::any_settled() {
-                        let _ = crate::materialize::lineage_v8::call_function_immediate::<()>(
-                            &mut runtime,
-                            None,
-                            "__rs2b0t_settle_machines",
-                            json_args!(),
-                        );
-                    }
-                    if let Err(e) = crate::materialize::lineage_v8::block_on_event_loop(
-                        &mut runtime,
-                        rustyscript::deno_core::PollEventLoopOptions::default(),
-                        Some(Duration::from_millis(10)),
-                    ) {
-                        let _ = out.send(ThreadMsg::Log(format!("session reset: {e}")));
                     }
                 }
                 // Connection-scoped rows queued during the reset drain go,

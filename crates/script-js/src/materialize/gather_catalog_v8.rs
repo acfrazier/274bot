@@ -568,7 +568,7 @@ fn set_of<'s>(scope: &mut v8::HandleScope<'s>, items: &[Value<'s>]) -> JsResult<
 
 /// `WHIRLPOOL_IDS` from the selected content's NPC records; `undefined` (the shim then refuses) without them.
 fn whirlpool_ids<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
-    let Some(ids) = crate::scene::supply_v2::selected_data()
+    let Some(ids) = crate::scene::selected_data::selected_data()
         .and_then(|data| fishing_gear::whirlpool_ids(&data))
     else {
         return Ok(undefined(scope));
@@ -1298,7 +1298,7 @@ fn nearest_cooking_range<'s>(
         }
     };
     let max_cheb = cb::number(scope, max_cheb)?;
-    let Some(data) = crate::scene::supply_v2::selected_data() else {
+    let Some(data) = crate::scene::selected_data::selected_data() else {
         return Ok(v8::null(scope).into());
     };
     let cook_surfaces = facts(scope, data.cook_surfaces())?;

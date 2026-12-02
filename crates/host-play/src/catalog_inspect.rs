@@ -76,10 +76,6 @@ pub fn brimhaven_moss_inspect_v1_baseline_ready(baseline: &Observation) -> bool 
         && baseline.scene_state == 2
 }
 
-pub fn route_inspect_brimhaven_v2_baseline_ready(baseline: &Observation) -> bool {
-    near(baseline.tile, BRIMHAVEN_INSPECT_PIER, 4) && baseline.ingame && baseline.scene_state == 2
-}
-
 /// Ordered v1 witness: restock after empty-pack Start, then a fresh accepted
 /// Barnaby inspect (`request_id != 0`), then a later observation with an
 /// actual tile change toward/at the pier. First `accepted_tile` is kept.
@@ -134,55 +130,5 @@ impl BrimhavenMossInspectCycle {
 
     pub fn qualified(&self) -> bool {
         self.restocked && self.accepted_seq.is_some() && self.walk_progress
-    }
-}
-
-/// Ordered v2 witness: consumed token result, then a later request_id 0
-/// result, then ordinary arrival on a distinct bank tile.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct RouteInspectBrimhavenV2Cycle {
-    pub token_seq: Option<u64>,
-    pub snap0_seq: Option<u64>,
-    pub walked: bool,
-}
-
-impl RouteInspectBrimhavenV2Cycle {
-    pub fn observe(&mut self, baseline: &Observation, now: &Observation) {
-        if self.token_seq.is_none()
-            && now.route_inspect_request_id != 0
-            && fresh_barnaby_inspect(
-                now,
-                baseline.route_inspect_live_generation,
-                baseline.route_inspect_seq,
-            )
-        {
-            self.token_seq = Some(now.route_inspect_seq);
-        }
-        if let Some(token_seq) = self.token_seq {
-            if self.snap0_seq.is_none()
-                && now.route_inspect_request_id == 0
-                && fresh_barnaby_inspect(
-                    now,
-                    // id0 is a later publish on this same live ring; seq must
-                    // advance past the token. v2 request_id 0 is distinct from
-                    // a v1 registered identity.
-                    now.route_inspect_live_generation,
-                    token_seq,
-                )
-            {
-                self.snap0_seq = Some(now.route_inspect_seq);
-            }
-        }
-        if self.snap0_seq.is_some() {
-            self.walked |= near(
-                now.tile,
-                BRIMHAVEN_INSPECT_BANK,
-                BRIMHAVEN_INSPECT_BANK_RADIUS,
-            ) && !near(now.tile, BRIMHAVEN_INSPECT_PIER, 4);
-        }
-    }
-
-    pub fn qualified(&self) -> bool {
-        self.token_seq.is_some() && self.snap0_seq.is_some() && self.walked
     }
 }

@@ -1,7 +1,6 @@
 //! JavaScript cards and the run that carries their isolate and wire state.
 
 use crate::library::prepare::CheckedLoad;
-use crate::library::shape::ApiFamily;
 use crate::runtime::isolate::{GameplayFactory, LoadIsolate, Ready};
 use crate::wire::{IsolateBuf, SnapshotFingerprint};
 use api::identity::ExecutionId;
@@ -37,10 +36,7 @@ impl SurfaceCard for JsStartCard {
     }
 
     fn family(&self) -> Option<SurfaceFamily> {
-        Some(match self.checked.family() {
-            ApiFamily::V1 => SurfaceFamily::JsV1,
-            ApiFamily::V2 => SurfaceFamily::JsV2,
-        })
+        Some(SurfaceFamily::JsV1)
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -194,36 +190,6 @@ impl JsSurfaceRun {
         }
         accepted
     }
-}
-
-/// Post through the real JS wire owner and inspect the emitted gather pages.
-#[cfg(feature = "test-hooks")]
-#[doc(hidden)]
-pub fn post_snapshot_delta_pages_for_test(
-    slot: &mut script::SlotScript,
-    input: &SnapshotInput<'_>,
-    native: NativeFactsInput<'_>,
-    force_banks: bool,
-) -> (bool, bool) {
-    assert!(
-        slot.post_snapshot_delta(input, native, force_banks),
-        "reconnect keyframe is accepted by the real isolate"
-    );
-    slot.with_surface_run_for_test(|run| {
-        let run = run
-            .as_any_mut()
-            .downcast_mut::<JsSurfaceRun>()
-            .expect("JavaScript surface run");
-        let encoded = crate::wire::Snapshot::from_bytes(run.ipc.finished_snapshot_bytes_for_test())
-            .expect("the accepted snapshot remains in its builder");
-        (
-            encoded
-                .api_gather()
-                .is_some_and(|page| page.request_id() != 0),
-            encoded.api_gather_outcome().is_some(),
-        )
-    })
-    .expect("active surface run")
 }
 
 /// Run `f` against the real isolate of a slot's JavaScript surface run. Seat

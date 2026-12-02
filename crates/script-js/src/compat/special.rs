@@ -38,9 +38,9 @@ impl Family for Special {
     type Args = Value;
     type Output = bool;
     fn begin(_args: Value, cx: &mut Cx<'_>) -> Begin<Self> {
-        let selected = crate::scene::supply_v2::selected_data();
+        let selected = crate::scene::selected_data::selected_data();
         let Some(data) = selected.as_deref() else {
-            return Begin::Refuse(crate::scene::supply_v2::GAME_DATA_UNAVAILABLE.into());
+            return Begin::Refuse(crate::scene::selected_data::GAME_DATA_UNAVAILABLE.into());
         };
         let Some(controls) = SelectedGameData::special_controls(data) else {
             return Begin::Refuse("missing special controls".into());

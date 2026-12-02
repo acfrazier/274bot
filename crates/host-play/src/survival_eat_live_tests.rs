@@ -54,7 +54,7 @@ const LOBSTER_ID: i32 = 379;
 const PROTECT_FROM_MELEE_VARP: i32 = 97;
 const PREPARATION_DEADLINE: Duration = Duration::from_secs(180);
 const WALK_CELL_WALL_LIMIT: Duration = Duration::from_secs(360);
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 const COMBAT_CELL_WALL_LIMIT: Duration = Duration::from_secs(300);
 const CELL_TICK_LIMIT: u32 = 100;
 const POISON_PREFIX_TICKS: u32 = 31;
@@ -112,7 +112,7 @@ const WALK_TARGET: WorldTile = WorldTile {
     z: 3170,
     level: 0,
 };
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 const COW_FIELD: WorldTile = WorldTile {
     x: 3255,
     z: 3278,
@@ -135,7 +135,7 @@ const FRUIT_SEED: &[&str] = &[
     "give lobster 5",
     "give macro_triffidfruit 1",
 ];
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 const COMBAT_SEED: &[&str] = &[
     "setstat attack 1",
     "setstat strength 1",
@@ -146,7 +146,7 @@ const COMBAT_SEED: &[&str] = &[
     "give lobster 5",
     "setvar prayer14 1",
 ];
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 const COMBAT_FRUIT_SEED: &[&str] = &[
     "setstat attack 1",
     "setstat strength 1",
@@ -764,7 +764,7 @@ fn fruit_seed_ready(snapshot: &GameSnapshot) -> bool {
     full_hp_seed_ready(snapshot) && bank_core_live::count(snapshot.inventory(), fruit_id()) == 1
 }
 
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 fn combat_seed_ready(snapshot: &GameSnapshot) -> bool {
     [0, 1, 2, 3, 5].into_iter().all(|index| {
         let expected = match index {
@@ -779,7 +779,7 @@ fn combat_seed_ready(snapshot: &GameSnapshot) -> bool {
         && varp(snapshot, PROTECT_FROM_MELEE_VARP) == 1
 }
 
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 fn combat_fruit_seed_ready(snapshot: &GameSnapshot) -> bool {
     combat_seed_ready(snapshot) && bank_core_live::count(snapshot.inventory(), fruit_id()) == 1
 }
@@ -2389,25 +2389,34 @@ fn run_level_up_page_case() {
     );
 }
 
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 const FIGHT_CONSUMER: &str = r#"
-export function tick(api) {
-  if (!globalThis.__eatFight) {
-    globalThis.__eatFight = api.combat.fight({
-      target: { npc: 'Cow' },
-      area: { min_x: 3240, min_z: 3254, max_x: 3266, max_z: 3299, level: 0 },
-      prayer: true,
-      food: true,
-      budgetTicks: 200,
-    });
-    globalThis.__eatFight.then((value) => {
-      globalThis.__eatFightOutcome = value;
-      globalThis.__eatFight = null;
-    });
-  }
-}"#;
+local started = false
+return {
+    tick = function(api)
+        if started then return end
+        started = true
+        local out = api.combat.fight({
+            target = { npc = "Cow" },
+            area = { min_x = 3240, min_z = 3254, max_x = 3266, max_z = 3299, level = 0 },
+            prayer = true,
+            food = true,
+            budgetTicks = 200,
+        })
+        local value = out.value or {}
+        local report = value.report or {}
+        api.log(
+            "eat-fight",
+            out.kind or "",
+            value["end"] or "",
+            report["end"] or "",
+            report.reason or ""
+        )
+    end,
+}
+"#;
 
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 fn run_combat_cell(fruit_delay: bool) {
     let label = if fruit_delay {
         "L-CURE-FRUIT-API-COMBAT"
@@ -2438,21 +2447,16 @@ fn run_combat_cell(fruit_delay: bool) {
     let mut poison_send = None;
     let mut seed_scheduled = false;
     let mut policy_tick = None;
+    let mut outcome: Option<Value> = None;
     if failure.is_none() {
         {
             let live = cell.live.lock();
             combat_proof::record_start_baseline(&cell.account, &live.snapshot);
         }
-        let origin = script_js::native_fixture(FIGHT_CONSUMER);
-        let prepared = script_js::prepare_raw_origin_for_test("survival-eat.ts", &origin, &[])
-            .expect("native survival consumer prepares");
-        match cell.play.script_start_load(
-            &cell.account,
-            prepared.js,
-            prepared.checked,
-            None,
-            vec![],
-        ) {
+        match cell
+            .play
+            .script_start_luau(&cell.account, FIGHT_CONSUMER.to_owned(), None)
+        {
             Ok(()) => {
                 cell.play.wake(&cell.account);
                 fight_start_tick = Some(setup_tick);
@@ -2469,6 +2473,17 @@ fn run_combat_cell(fruit_delay: bool) {
     let deadline = Instant::now() + COMBAT_CELL_WALL_LIMIT;
     let mut last_tick = None;
     while failure.is_none() && !passed {
+        for line in cell.play.script_take_pending_logs(&cell.account) {
+            if let Some(rest) = line.strip_prefix("eat-fight\t") {
+                let mut parts = rest.split('\t');
+                outcome = Some(json!({
+                    "kind": parts.next().unwrap_or(""),
+                    "end": parts.next().unwrap_or(""),
+                    "report_end": parts.next().unwrap_or(""),
+                    "reason": parts.next().unwrap_or(""),
+                }));
+            }
+        }
         if Instant::now() >= deadline {
             failure = Some((
                 "fixture",
@@ -2586,11 +2601,17 @@ fn run_combat_cell(fruit_delay: bool) {
             thread::sleep(Duration::from_millis(50));
         }
     }
-    let outcome = script_slot_probe(
-        &cell.play,
-        &cell.account,
-        "globalThis.__eatFightOutcome ?? null",
-    );
+    for line in cell.play.script_take_pending_logs(&cell.account) {
+        if let Some(rest) = line.strip_prefix("eat-fight\t") {
+            let mut parts = rest.split('\t');
+            outcome = Some(json!({
+                "kind": parts.next().unwrap_or(""),
+                "end": parts.next().unwrap_or(""),
+                "report_end": parts.next().unwrap_or(""),
+                "reason": parts.next().unwrap_or(""),
+            }));
+        }
+    }
     cell.play.script_stop(&cell.account);
     let actions = captured_actions(&cell.capture);
     let receipt = json!({
@@ -2645,17 +2666,6 @@ fn run_combat_cell(fruit_delay: bool) {
     );
 }
 
-#[cfg(feature = "js")]
-fn script_slot_probe(play: &super::Play, account: &str, expression: &str) -> Value {
-    let Some(slot) = super::script_slot(&play.scripts, account) else {
-        return Value::Null;
-    };
-    let Ok(slot) = slot.lock() else {
-        return Value::Null;
-    };
-    slot.probe(expression).unwrap_or(Value::Null)
-}
-
 #[test]
 #[ignore = "requires LIVE=1, Engine A at 600 ms, and the accepted R289 cache/nav fixtures"]
 fn live_survival_eat_poison_line_native_walk() {
@@ -2680,14 +2690,14 @@ fn live_survival_eat_through_level_up_page_native_walk() {
     run_level_up_page_case();
 }
 
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1, Engine A at 600 ms, and the accepted R289 cache/nav fixtures"]
 fn live_survival_eat_poison_through_api_combat_fight() {
     run_combat_cell(false);
 }
 
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1, Engine A at 600 ms, and the accepted R289 cache/nav fixtures"]
 fn live_survival_strange_fruit_through_api_combat_fight() {

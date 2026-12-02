@@ -1060,8 +1060,6 @@ pub(super) fn observe_slot_catalog_and_paired(
     lifecycle_receipt: impl FnOnce() -> Option<script::ScriptLifecycleReceipt>,
     guardian_fact: impl FnOnce() -> catalog_core::BoundedGuardian,
     inspect: Option<catalog_core::RouteInspectPublished>,
-    paint: Option<&script::paint::ScriptPaint>,
-    acts: Option<catalog_core::ScriptActsPublished>,
 ) {
     if catalog.configured() {
         let script_lifecycle = lifecycle_receipt();
@@ -1078,8 +1076,6 @@ pub(super) fn observe_slot_catalog_and_paired(
             guardian,
             session_boundary,
             inspect,
-            paint,
-            acts,
         );
     }
     if paired.configured() {
@@ -2444,23 +2440,11 @@ impl<'a> SlotFrameRunner<'a> {
         // publish a Stop receipt. The next frame attaches that bounded value
         // here before status publication; pending panel logs are never consumed
         // by this read. `status` is this frame's client_frame publication,
-        // copied onto the slot row below. The hunt cards also read the slot's
-        // own record of the requests host-play dispatched for it.
+        // copied onto the slot row below.
         let copies_inspect = self.ctx.args.slot_catalog_core.copies_route_inspect();
-        let copies_hunt = self.ctx.args.slot_catalog_core.copies_hunt();
-        let (inspect, acts) = if copies_inspect || copies_hunt {
+        let inspect = if copies_inspect {
             let navs = self.ctx.args.slot_navs.lock().unwrap();
-            let bot = navs.get(name);
-            (
-                bot.filter(|_| copies_inspect)
-                    .map(|bot| bot.inspect.published_core_facts()),
-                copies_hunt.then(|| bot.map(|bot| bot.acts.published()).unwrap_or_default()),
-            )
-        } else {
-            (None, None)
-        };
-        let catalog_paint = if copies_hunt {
-            script_paint_of(&self.ctx.args.slot_scripts, name)
+            navs.get(name).map(|bot| bot.inspect.published_core_facts())
         } else {
             None
         };
@@ -2477,8 +2461,6 @@ impl<'a> SlotFrameRunner<'a> {
             },
             || bounded_guardian_fact(status),
             inspect,
-            catalog_paint.as_deref(),
-            acts,
         );
     }
 

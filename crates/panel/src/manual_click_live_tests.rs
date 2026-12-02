@@ -243,28 +243,6 @@ fn traversal_source(destination: Tile, method: &str) -> String {
 }
 
 #[cfg(feature = "js")]
-fn v2_walk_source(destination: Tile) -> String {
-    let body = format!(
-        r#"export function tick(api) {{
-            if (!globalThis.__manual_started) {{
-                globalThis.__manual_started = true;
-                globalThis.__manual_walk_result = null;
-                globalThis.__manual_terminal_count = 0;
-                api.request({{ op: 'walk', x: {}, z: {}, level: {}, request_id: 9001 }});
-            }} else if (api.snapshot.walk_outcome_request_id === 9001
-                && api.snapshot.walk_outcome_cancel_reason === 'user-input'
-                && !globalThis.__manual_terminal_count) {{
-                globalThis.__manual_v2_reason = api.snapshot.walk_outcome_cancel_reason;
-                globalThis.__manual_walk_result = !api.snapshot.walk_outcome_failed;
-                globalThis.__manual_terminal_count++;
-            }}
-        }}"#,
-        destination.x, destination.z, destination.level
-    );
-    frontend_core::test_support::scripts::native_fixture(&body)
-}
-
-#[cfg(feature = "js")]
 fn prepare_session(inputs: &LiveInputs, pause_owner: bool) -> Result<(Session, String), String> {
     prepare_session_n(inputs, pause_owner, 1)
 }
@@ -633,7 +611,7 @@ fn prepare_evidence(
 }
 
 #[cfg(feature = "js")]
-fn run_manual_click(pause_owner: bool, recovery: bool, v2: bool) -> Result<(), String> {
+fn run_manual_click(pause_owner: bool, recovery: bool) -> Result<(), String> {
     let inputs = live_inputs()?;
     let (mut session, name) = prepare_session(&inputs, pause_owner)?;
     let initial = player_tile(&session, &name)?;
@@ -643,17 +621,8 @@ fn run_manual_click(pause_owner: bool, recovery: bool, v2: bool) -> Result<(), S
         .and_then(host_play::Play::world)
         .ok_or("live navigation world")?;
     let destination = reachable_destination(&world, initial)?;
-    let (source, shape) = if v2 {
-        (
-            v2_walk_source(destination),
-            frontend_core::scripts::LoadShape::NativeTick,
-        )
-    } else {
-        (
-            walk_source(destination),
-            frontend_core::scripts::LoadShape::CompatClass,
-        )
-    };
+    let source = walk_source(destination);
+    let shape = frontend_core::scripts::LoadShape::CompatClass;
     frontend_core::test_support::scripts::play_start_load(
         &session.core,
         &name,
@@ -666,10 +635,9 @@ fn run_manual_click(pause_owner: bool, recovery: bool, v2: bool) -> Result<(), S
     let (stamp, dir) = prepare_evidence(
         &inputs,
         &format!(
-            "panel-{}-{}-{}",
+            "panel-{}-{}-compat",
             if pause_owner { "on" } else { "off" },
             if recovery { "recovery" } else { "walk" },
-            if v2 { "v2" } else { "compat" }
         ),
         &name,
     )?;
@@ -772,9 +740,6 @@ fn run_manual_click(pause_owner: bool, recovery: bool, v2: bool) -> Result<(), S
     assert_correlated_user_input(&before, &after);
     assert_eq!(after["script"]["run_state"], "Running");
     assert!(after["script"]["recovering_anchor"].is_null());
-    if v2 {
-        assert_eq!(after["script"]["v2_reason"], "user-input");
-    }
     capture(&session, &dir, &stamp, "05-terminal", &after)?;
     let stable_until = Instant::now() + SETTLE_WAIT;
     while Instant::now() < stable_until {
@@ -794,7 +759,7 @@ fn run_manual_click(pause_owner: bool, recovery: bool, v2: bool) -> Result<(), S
     assert_eq!(settled["script"]["rearm_pending"], false);
     assert!(settled["script"]["recovering_anchor"].is_null());
     capture(&session, &dir, &stamp, "06-settled", &settled)?;
-    println!("PASS panel pause={pause_owner} recovery={recovery} v2={v2} account={name} before={before} after={after} settled={settled}");
+    println!("PASS panel pause={pause_owner} recovery={recovery} account={name} before={before} after={after} settled={settled}");
     stop_script(&mut session, &name);
     session.core.set_play(None);
     Ok(())
@@ -1162,7 +1127,7 @@ fn run_pause_click_resume() -> Result<(), String> {
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_cpu() {
-    run_manual_click(false, false, false).unwrap();
+    run_manual_click(false, false).unwrap();
 }
 
 #[cfg(feature = "js")]
@@ -1176,28 +1141,21 @@ fn live_pause_manual_click_resume_carry() {
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_pause_on() {
-    run_manual_click(true, false, false).unwrap();
+    run_manual_click(true, false).unwrap();
 }
 
 #[cfg(feature = "js")]
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_recovery_pause_resume() {
-    run_manual_click(true, true, false).unwrap();
+    run_manual_click(true, true).unwrap();
 }
 
 #[cfg(feature = "js")]
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_recovery_pause_off() {
-    run_manual_click(false, true, false).unwrap();
-}
-
-#[cfg(feature = "js")]
-#[test]
-#[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
-fn live_manual_click_panel_v2_pause_off() {
-    run_manual_click(false, false, true).unwrap();
+    run_manual_click(false, true).unwrap();
 }
 
 #[cfg(feature = "js")]

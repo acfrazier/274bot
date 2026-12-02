@@ -462,12 +462,53 @@ impl SlotScript {
                     "closed": stamp(closed),
                 })
             });
+        let gather = self
+            .api
+            .as_ref()
+            .and_then(|seat| seat.page.as_ref())
+            .map(|page| {
+                let phase = match page.phase {
+                    crate::api_gather::GatherPhase::Preparing => "preparing",
+                    crate::api_gather::GatherPhase::Running => "running",
+                };
+                let status = page.status.as_ref().map(|status| {
+                    let mut out = serde_json::Map::new();
+                    for field in status.fields.iter() {
+                        let value = match &field.value {
+                            crate::native::StatusValue::Text(text) => {
+                                serde_json::Value::String(text.to_string())
+                            }
+                            crate::native::StatusValue::Integer(number) => {
+                                serde_json::Value::from(*number)
+                            }
+                            crate::native::StatusValue::Tile(tile) => serde_json::json!({
+                                "x": tile.x,
+                                "z": tile.z,
+                                "level": tile.level,
+                            }),
+                            crate::native::StatusValue::Truth(truth) => {
+                                serde_json::Value::String(format!("{truth:?}"))
+                            }
+                            crate::native::StatusValue::Quest(quest) => {
+                                serde_json::Value::String(quest.quest.0.to_string())
+                            }
+                        };
+                        out.insert(field.key.to_owned(), value);
+                    }
+                    serde_json::Value::Object(out)
+                });
+                serde_json::json!({
+                    "token": page.token,
+                    "phase": phase,
+                    "status": status,
+                })
+            });
         serde_json::json!({
             "seat_present": self.api.is_some(),
             "foreground": self.api_owns_foreground(),
             "journal": journal,
             "paint_hidden": self.journal_paint_hidden(Instant::now()),
-            "gather": self.probe("globalThis.__rs_api?.snapshot.gather ?? null").ok(),
+            "gather": gather,
         })
     }
 

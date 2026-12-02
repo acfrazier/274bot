@@ -1,56 +1,43 @@
-#![cfg(feature = "memory-profile")]
+#![cfg(all(feature = "memory-profile", feature = "luau", feature = "test-support"))]
 
 use super::*;
 use api::snapshot::WorldTile;
-use script::api_gather::{GatherPage, GatherPhase};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use vault::{Profile, ProfileSettings};
-use {script::native::snapshot_source::NativeFactsInput, script_js::wire::IsolateBuf};
 
-const LIVE_SOURCE: &str = r#"
-const channel = new BroadcastChannel(__GATHER_CHANNEL__);
-export function tick(api) {
-  const page = api.snapshot.gather;
-  globalThis.__page = page;
-  const phase = page ? `${page.phase}:${page.status ? page.status.phase : 'no-status'}` : 'idle';
-  if (phase !== globalThis.__lastPhase) {
-    globalThis.__lastPhase = phase;
-    (globalThis.__phases ||= []).push(phase);
-  }
-  if (globalThis.__start && !globalThis.__run) {
-    globalThis.__run = api.gather.run({ skill: 'Woodcutting', woodcuttingResources: ['normal'], disposition: 'Power', location: 'Custom', customTile: globalThis.__tile });
-    api.request({ op: 'held', name: 'Logs', action: 'Drop' });
-    channel.postMessage({ proof: 'run' });
-    globalThis.__run.then(value => { globalThis.__result = value; });
-  }
-  if (page && page.status && !globalThis.__liveHeldSent) {
-    globalThis.__liveHeldSent = true;
-    api.request({ op: 'held', name: 'Logs', action: 'Drop' });
-    channel.postMessage({ proof: 'live' });
-  }
-  if (globalThis.__stop && api.snapshot.gather && !globalThis.__stopped) {
-    globalThis.__stopped = true;
-    globalThis.__stopResult = api.gather.stop();
-    api.request({ op: 'held', name: 'Logs', action: 'Drop' });
-    channel.postMessage({ proof: 'stop' });
-  }
-}
-"#;
-
-const CHANNEL_RECEIVER_SOURCE: &str = r#"
-const channel = new BroadcastChannel(__GATHER_CHANNEL__);
-globalThis.__receivedMessages = [];
-channel.onmessage = event => globalThis.__receivedMessages.push(event.data);
-export function tick(_api) {}
-"#;
-
-fn prepared_native(source: &str) -> script_js::PreparedTestOrigin {
-    let origin = script_js::native_fixture(source);
-    script_js::prepare_raw_origin_for_test("gather-live.ts", &origin, &[])
-        .expect("native gather live fixture prepares")
+/// A gameplay row and the Gather start share the first tick's batch. The
+/// session owns the foreground when that batch applies, so the seat must
+/// reject the gameplay row and still deliver the non-gameplay start beside
+/// it. The script then waits for the Gather terminal and logs it.
+fn luau_gather_source(tile: WorldTile) -> String {
+    format!(
+        r#"
+local started = false
+return {{
+    tick = function(api)
+        if started then return end
+        started = true
+        api.interact.heldByName("Logs", "Drop")
+        local outcome = api.gather.run({{
+            skill = "Woodcutting",
+            woodcuttingResources = {{ "normal" }},
+            disposition = "Power",
+            location = "Custom",
+            customTile = {{ x = {}, z = {}, level = {} }},
+        }})
+        local value = outcome.value or {{}}
+        local failure = value.failure or {{}}
+        local counts = value.counts or {{}}
+        api.log("gather-terminal", outcome.kind, tostring(value["end"]), tostring(value.token),
+            tostring(failure.code), tostring(counts.yielded), tostring(counts.dropped))
+    end,
+}}
+"#,
+        tile.x, tile.z, tile.level
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -393,15 +380,6 @@ fn wait_until(label: &str, timeout: Duration, mut ready: impl FnMut() -> bool) {
     }
 }
 
-fn slot_probe(play: &Play, name: &str, expression: &str) -> serde_json::Value {
-    script_slot(&play.scripts, name)
-        .expect("live script slot")
-        .lock()
-        .expect("live script slot lock")
-        .probe(expression)
-        .expect("live Load probe")
-}
-
 fn run_session(session: &serde_json::Value) -> u64 {
     session["token"].as_u64().expect("Gather API token")
 }
@@ -417,209 +395,251 @@ fn run_session_epoch(play: &Play, name: &str) -> u64 {
         .session
 }
 
-fn wire_shadow_lengths(
-    token: u64,
-    status: Arc<script::native::ScriptStatus>,
-    tile: WorldTile,
-) -> (usize, usize) {
-    let page = GatherPage {
-        token,
-        phase: GatherPhase::Running,
-        status: Some(status),
-    };
-    let mut encoder = IsolateBuf::new();
-    let (changed_bytes, fingerprint) = with_script_snapshot_input(
-        1,
-        Some((tile.x, tile.z, tile.level)),
-        true,
-        None,
-        None,
-        None,
-        None,
-        None,
-        false,
-        false,
-        false,
-        0,
-        false,
-        0,
-        false,
-        None,
-        PostedWalkOutcome::default(),
-        PostedInspect::default(),
-        |input, native| {
-            let native = NativeFactsInput {
-                api_gather: Some(&page),
-                ..native
-            };
-            let (bytes, fingerprint) =
-                encoder.encode_snapshot_delta_with_native(None, input, native, false);
-            (bytes.len(), fingerprint)
-        },
-    );
-    let unchanged_bytes = with_script_snapshot_input(
-        2,
-        Some((tile.x, tile.z, tile.level)),
-        true,
-        None,
-        None,
-        None,
-        None,
-        None,
-        false,
-        false,
-        false,
-        0,
-        false,
-        0,
-        false,
-        None,
-        PostedWalkOutcome::default(),
-        PostedInspect::default(),
-        |input, native| {
-            let native = NativeFactsInput {
-                api_gather: Some(&page),
-                ..native
-            };
-            let (bytes, _) =
-                encoder.encode_snapshot_delta_with_native(Some(&fingerprint), input, native, false);
-            bytes.len()
-        },
-    );
-    (changed_bytes, unchanged_bytes)
-}
-
-/// Game rows the cell's script emits while an API session owns the slot's
-/// foreground: the typed start batch, Gather running, and the Stop batch.
-const FOREGROUND_GAME_ROWS: u64 = 3;
-
-/// The seat's cumulative rejected-row counter at the cell's boundaries.
+/// The seat's cumulative rejected-row counter.
 ///
 /// `api::script_contract::dispatch_disposition` returns `Drop` for a gameplay
 /// row with no captured session authority while the API owns the foreground,
 /// and the seat counts that drop in `SlotMetrics::dropped` in the batch that
-/// carries the row. A row admitted instead of rejected does not move the
-/// counter; a row deferred to a later batch moves it late; a row kept past
-/// Stop surfaces after the Stop receipt. The cell emits exactly
-/// [`FOREGROUND_GAME_ROWS`] such rows, one at each boundary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ForegroundRejections {
-    before_api: u64,
-    after_run_and_live: u64,
-    after_reconnect: u64,
-    after_stop: u64,
-    after_receipt: u64,
-}
-
-impl ForegroundRejections {
-    fn check(self) -> Result<(), String> {
-        let owned = self
-            .after_run_and_live
-            .checked_sub(self.before_api)
-            .ok_or_else(|| format!("the rejected-row counter went backwards: {self:?}"))?;
-        if owned != 2 {
-            return Err(format!(
-                "the start and live game rows are each rejected in the batch that carries them, expected 2, got {owned}: {self:?}"
-            ));
-        }
-        if self.after_reconnect < self.after_run_and_live {
-            return Err(format!(
-                "the rejected-row counter went backwards across the reconnect: {self:?}"
-            ));
-        }
-        let stop = self
-            .after_stop
-            .checked_sub(self.after_reconnect)
-            .ok_or_else(|| format!("the rejected-row counter went backwards: {self:?}"))?;
-        if stop != 1 {
-            return Err(format!(
-                "the Stop batch rejects its game row before host dispatch, expected 1, got {stop}: {self:?}"
-            ));
-        }
-        let rows = owned + stop;
-        if rows != FOREGROUND_GAME_ROWS {
-            return Err(format!(
-                "the cell emits {FOREGROUND_GAME_ROWS} competing game rows, got {rows} rejections: {self:?}"
-            ));
-        }
-        if self.after_receipt != self.after_stop {
-            return Err(format!(
-                "no rejected game row is retained past Stop, expected {} at the receipt, got {}: {self:?}",
-                self.after_stop, self.after_receipt
-            ));
-        }
-        Ok(())
-    }
-}
-
-/// Read the production seat counter without entering the isolate or changing
-/// custody. The seat outlives the API session, so the count stays readable
-/// after Stop.
+/// carries the row. The seat outlives the API session, so the count stays
+/// readable after it ends.
 fn live_rejected_rows(play: &Play, name: &str) -> u64 {
     play.script_slot_metrics(name)
         .expect("live script slot metrics")
         .dropped
 }
 
-/// Both directions for the cell's typed rejection receipt: the cell's own
-/// counts pass, and an admitted, deferred or late row fails.
-#[test]
-fn foreground_rejection_receipt_rejects_every_wrong_admission() {
-    let accepted = ForegroundRejections {
-        before_api: 0,
-        after_run_and_live: 2,
-        after_reconnect: 4,
-        after_stop: 5,
-        after_receipt: 5,
-    };
-    accepted.check().expect("the cell's own receipt passes");
+fn api_owns_foreground(play: &Play, name: &str) -> bool {
+    script_slot(&play.scripts, name)
+        .expect("live script slot")
+        .lock()
+        .expect("live script slot lock")
+        .api_owns_foreground()
+}
 
-    let admitted_start_row = ForegroundRejections {
-        after_run_and_live: 1,
-        after_reconnect: 3,
-        after_stop: 4,
-        after_receipt: 4,
-        ..accepted
-    };
-    assert!(
-        admitted_start_row.check().is_err(),
-        "a start row that reached the host instead of being rejected leaves the owned count short"
-    );
+/// A compat sender that owns the slot's foreground with an in-flight
+/// `Quests.journal` read (a quest-progress API session), then, two ticks after
+/// the read starts (one after the host admitted it), emits a gameplay row
+/// (`Input.walk`) and a BroadcastChannel post in the same batch.
+#[cfg(feature = "js")]
+const COMPAT_FOREGROUND_SENDER_SOURCE: &str = r#"
+import { reader } from '../../adapter/ClientAdapter.js';
+import { Execution } from '../../api/execution/Execution.js';
+import { Quests } from '../../api/ui/questlog/Quests.js';
+import { Input } from '../../input/Input.js';
+export default class ForegroundSender extends LoopingBot {
+    started = false;
+    async loop() {
+        if (this.started || !reader.ingame() || reader.sceneState() !== 2) return;
+        this.started = true;
+        const channel = new BroadcastChannel(__CHANNEL__);
+        await Execution.delayTicks(2);
+        const read = Quests.journal('Romeo & Juliet');
+        this.log('foreground-read-started');
+        await Execution.delayTicks(2);
+        const queued = Input.walk(1, 1);
+        channel.postMessage({ proof: 'live' });
+        this.log('foreground-rows-emitted ' + JSON.stringify({ gameplay_row_queued: queued }));
+        const lines = await read;
+        this.log('foreground-read-ended ' + JSON.stringify({ lines: lines.length }));
+    }
+}
+"#;
 
-    let deferred_into_stop = ForegroundRejections {
-        after_stop: 6,
-        after_receipt: 6,
-        ..accepted
-    };
-    assert!(
-        deferred_into_stop.check().is_err(),
-        "a row deferred into the Stop batch is two rejections there"
-    );
+#[cfg(feature = "js")]
+const COMPAT_FOREGROUND_RECEIVER_SOURCE: &str = r#"
+export default class ForegroundReceiver extends LoopingBot {
+    started = false;
+    async loop() {
+        if (this.started) return;
+        this.started = true;
+        globalThis.__received = [];
+        this.channel = new BroadcastChannel(__CHANNEL__);
+        this.channel.onmessage = event => globalThis.__received.push(event.data);
+    }
+}
+"#;
 
-    let late_drop = ForegroundRejections {
-        after_receipt: 6,
-        ..accepted
-    };
-    assert!(
-        late_drop.check().is_err(),
-        "a row kept past Stop and dropped later surfaces after the Stop receipt"
-    );
+#[cfg(feature = "js")]
+fn slot_probe(play: &Play, name: &str, expression: &str) -> serde_json::Value {
+    script_slot(&play.scripts, name)
+        .expect("live script slot")
+        .lock()
+        .expect("live script slot lock")
+        .probe(expression)
+        .expect("live compat probe")
+}
 
-    let rewound = ForegroundRejections {
-        after_receipt: 4,
-        ..accepted
+/// The post-admission half of the shared slot admission proof, with compat
+/// scripts. The Luau phase can only send its competing gameplay row in the
+/// start batch, because `api.gather.run` suspends the coroutine. A plain
+/// compat `Traversal.walkTo` does not own the foreground (only a
+/// prerequisite-gated walk is handed to the slot), but an in-flight compat
+/// `Quests.journal` read does, and its script can keep running. One batch
+/// on the tick after admission carries both a gameplay row and a
+/// BroadcastChannel post. The seat must reject the first (the counter moves
+/// by exactly one, after admission) and the broker must still deliver the
+/// second to the real receiver.
+#[cfg(feature = "js")]
+fn compat_foreground_witness(play: &Play, sender: &str, receiver: &str) -> serde_json::Value {
+    use script::interact::InteractReq;
+    use script_channels::BrokerWorld;
+
+    let channel_name = format!("rs2b0t:kq:v1:{sender},{receiver},carol,dave");
+    let literal = serde_json::to_string(&channel_name).expect("encode BroadcastChannel name");
+    for (index, peer_name) in ["carol", "dave"].into_iter().enumerate() {
+        let peer = play.channels.slot(peer_name);
+        let _ = peer.pump(
+            index as u64 + 1,
+            BrokerWorld::Local,
+            true,
+            vec![InteractReq::ChannelOpen {
+                channel_id: index as u64 + 1,
+                name: channel_name.clone(),
+            }],
+        );
+    }
+    let start = |name: &str, label: &str, source: &str| {
+        let prepared = script_js::prepare_raw_origin_for_test(
+            label,
+            &source.replace("__CHANNEL__", &literal),
+            &[],
+        )
+        .expect("compat foreground fixture prepares");
+        play.script_start_load(name, prepared.js, prepared.checked, None, vec![])
+            .expect("start compat foreground fixture");
+        wait_until(
+            "compat foreground fixture Running",
+            Duration::from_secs(30),
+            || play.script_state(name) == script::RunState::Running,
+        );
     };
-    assert!(
-        rewound.check().is_err(),
-        "the counter never rewinds, so a replay could not hide as a smaller receipt"
+    // The journal read needs the Romeo & Juliet rules to have a stage.
+    play.cheat(sender, "setvar rjquest 30")
+        .expect("seed the Romeo & Juliet stage");
+    thread::sleep(Duration::from_secs(3));
+    start(
+        receiver,
+        "gather-foreground-receiver.js",
+        COMPAT_FOREGROUND_RECEIVER_SOURCE,
     );
+    wait_until(
+        "receiver channel is installed",
+        Duration::from_secs(30),
+        || slot_probe(play, receiver, "globalThis.__received") == serde_json::json!([]),
+    );
+    let rejected_before_read = live_rejected_rows(play, sender);
+    start(
+        sender,
+        "gather-foreground-sender.js",
+        COMPAT_FOREGROUND_SENDER_SOURCE,
+    );
+    let mut sender_logs = Vec::new();
+    // Admission: the host owns the read and the slot's foreground is held,
+    // before the sender emits anything on the next tick.
+    wait_until(
+        "compat journal read admitted and owning the foreground",
+        Duration::from_secs(60),
+        || {
+            sender_logs.extend(play.script_take_pending_logs(sender));
+            api_owns_foreground(play, sender)
+        },
+    );
+    let rejected_at_admission = live_rejected_rows(play, sender);
+    let emitted_before_admission = sender_logs
+        .iter()
+        .any(|line| line.contains("foreground-rows-emitted"));
+    assert_eq!(
+        slot_probe(play, receiver, "globalThis.__received"),
+        serde_json::json!([]),
+        "nothing was posted before the post-admission step"
+    );
+    let mut foreground_at_rejection = false;
+    wait_until(
+        "the post-admission gameplay row is rejected",
+        Duration::from_secs(30),
+        || {
+            sender_logs.extend(play.script_take_pending_logs(sender));
+            if live_rejected_rows(play, sender) > rejected_at_admission {
+                foreground_at_rejection = api_owns_foreground(play, sender);
+                return true;
+            }
+            false
+        },
+    );
+    let rejected_after_post_admission = live_rejected_rows(play, sender);
+    assert_eq!(
+        rejected_after_post_admission,
+        rejected_at_admission + 1,
+        "exactly the post-admission gameplay row is rejected"
+    );
+    assert!(
+        foreground_at_rejection,
+        "the rejection happened while the admitted read still owned the foreground"
+    );
+    let expected_message = serde_json::json!([{"proof": "live"}]);
+    wait_until(
+        "the live BroadcastChannel post reaches the real receiver",
+        Duration::from_secs(30),
+        || {
+            sender_logs.extend(play.script_take_pending_logs(sender));
+            slot_probe(play, receiver, "globalThis.__received") == expected_message
+        },
+    );
+    let received = slot_probe(play, receiver, "globalThis.__received");
+    assert_eq!(
+        received, expected_message,
+        "the receiver got exactly the live post while gameplay rows were rejected"
+    );
+    wait_until(
+        "the compat journal read finishes and releases the foreground",
+        Duration::from_secs(30),
+        || {
+            sender_logs.extend(play.script_take_pending_logs(sender));
+            !api_owns_foreground(play, sender)
+                && sender_logs
+                    .iter()
+                    .any(|line| line.contains("foreground-read-ended"))
+        },
+    );
+    assert!(
+        sender_logs
+            .iter()
+            .any(|line| line.contains("foreground-rows-emitted")
+                && line.contains("\"gameplay_row_queued\":true")),
+        "the sender queued the gameplay row it expected to be rejected: {sender_logs:?}"
+    );
+    let rejected_after_read = live_rejected_rows(play, sender);
+    play.script_stop(sender);
+    play.script_stop(receiver);
+    wait_until(
+        "compat foreground scripts stopped",
+        Duration::from_secs(30),
+        || {
+            play.script_state(sender) == script::RunState::Idle
+                && play.script_state(receiver) == script::RunState::Idle
+        },
+    );
+    serde_json::json!({
+        "channel": channel_name,
+        "sender": sender,
+        "receiver": receiver,
+        "foreground": "in-flight compat Quests.journal read",
+        "rows_logged_before_admission_seen": emitted_before_admission,
+        "foreground_at_rejection": foreground_at_rejection,
+        "rejected_rows": {
+            "before_read": rejected_before_read,
+            "at_admission": rejected_at_admission,
+            "after_post_admission": rejected_after_post_admission,
+            "after_read": rejected_after_read,
+        },
+        "received": received,
+        "sender_logs": sender_logs,
+    })
 }
 
 #[test]
 #[ignore = "requires LIVE=1 and local R289 Gatherer fixtures"]
-fn live_gather_api_receipt_tracks_memory_reconnect_and_wire_shadow() {
-    use script::interact::InteractReq;
-    use script_channels::BrokerWorld;
+fn live_gather_api_receipt_tracks_memory_and_reconnect() {
     assert!(
         std::env::var("LIVE").is_ok_and(|value| value == "1"),
         "run this ignored receipt only with LIVE=1"
@@ -643,15 +663,10 @@ fn live_gather_api_receipt_tracks_memory_reconnect_and_wire_shadow() {
         .expect("resolve local-289 profile")
         .prepare_template()
         .expect("prepare cold local-289 template");
-    let names = play_bootstrap::mint_live_names(2);
+    // The compat phase needs a second real account for its channel receiver.
+    let names = play_bootstrap::mint_live_names(if cfg!(feature = "js") { 2 } else { 1 });
     let credentials = mint_live_entries(&names);
     let account = names.first().expect("minted Gather account").clone();
-    let receiver_account = names.get(1).expect("minted channel receiver").clone();
-    let channel_name = format!("rs2b0t:kq:v1:{account},{receiver_account},carol,dave");
-    let channel_literal =
-        serde_json::to_string(&channel_name).expect("encode BroadcastChannel name");
-    let live_source = LIVE_SOURCE.replace("__GATHER_CHANNEL__", &channel_literal);
-    let receiver_source = CHANNEL_RECEIVER_SOURCE.replace("__GATHER_CHANNEL__", &channel_literal);
     let setup = Arc::new(Mutex::new(LiveSetup::default()));
     let frame_setup = Arc::clone(&setup);
     let frame_account = account.clone();
@@ -676,18 +691,6 @@ fn live_gather_api_receipt_tracks_memory_reconnect_and_wire_shadow() {
         },
     )
     .expect("start live Play");
-    for (index, peer_name) in ["carol", "dave"].into_iter().enumerate() {
-        let peer = play.channels.slot(peer_name);
-        let _ = peer.pump(
-            index as u64 + 1,
-            BrokerWorld::Local,
-            true,
-            vec![InteractReq::ChannelOpen {
-                channel_id: index as u64 + 1,
-                name: channel_name.clone(),
-            }],
-        );
-    }
     for (index, (username, password)) in credentials.iter().enumerate() {
         play.try_spawn_slot(
             Profile {
@@ -719,7 +722,7 @@ fn live_gather_api_receipt_tracks_memory_reconnect_and_wire_shadow() {
             );
             let statuses = play.statuses();
             ready
-                && [&account, &receiver_account].into_iter().all(|name| {
+                && names.iter().all(|name| {
                     statuses.iter().any(|status| {
                         status.username.as_str() == name.as_str()
                             && status.ingame
@@ -729,95 +732,64 @@ fn live_gather_api_receipt_tracks_memory_reconnect_and_wire_shadow() {
         },
     );
 
-    let receiver = prepared_native(&receiver_source);
-    play.script_start_load(
-        &receiver_account,
-        receiver.js,
-        receiver.checked,
-        None,
-        vec![],
-    )
-    .expect("start real BroadcastChannel receiver Load script");
-    wait_until(
-        "BroadcastChannel receiver Load script Running",
-        Duration::from_secs(30),
-        || play.script_state(&receiver_account) == script::RunState::Running,
-    );
-    let live = prepared_native(&live_source);
-    play.script_start_load(&account, live.js, live.checked, None, vec![])
-        .expect("start public API v2 Load script");
-    wait_until("Load script Running", Duration::from_secs(30), || {
+    // The terminal below comes from a manual takeover; a paused script would
+    // not resume with it.
+    play.set_pause_script_on_manual_walk_abort(false);
+    let rejected_before_api = live_rejected_rows(&play, &account);
+    play.script_start_luau(&account, luau_gather_source(tile), None)
+        .expect("start public Gatherer Luau script");
+    wait_until("Luau script Running", Duration::from_secs(30), || {
         play.script_state(&account) == script::RunState::Running
     });
-    script_slot(&play.scripts, &account)
-        .expect("live script slot")
-        .lock()
-        .expect("live script slot lock")
-        .probe(&format!(
-            "globalThis.__tile = {{x:{}, z:{}, level:{}}}",
-            tile.x, tile.z, tile.level
-        ))
-        .expect("configure selected tree tile");
+    // The Luau VM exists only after Start, so its metrics are first readable
+    // here, before the Gather session has a published status.
     let metrics_before = play
         .memory_script_metrics(&account)
         .expect("real Play memory metrics before API session");
-    let rejected_before_api = live_rejected_rows(&play, &account);
-    slot_probe(&play, &account, "globalThis.__start = true");
+    let mut phases = Vec::new();
     wait_until(
         "Gather API installed with a published status",
         Duration::from_secs(180),
         || {
-            let page = slot_probe(&play, &account, "globalThis.__page");
+            let page = play.script_api_live_probe(&account)["gather"].clone();
+            if page["phase"] == "running" {
+                let status_phase = page["status"]["phase"]
+                    .as_str()
+                    .unwrap_or("no-status")
+                    .to_owned();
+                let label = format!("running:{status_phase}");
+                if phases.last() != Some(&label) {
+                    phases.push(label);
+                }
+            }
             page["phase"] == "running"
                 && page["status"]["phase"] == "gathering"
                 && page["status"]["yielded"].as_i64().is_some_and(|n| n > 0)
         },
     );
-    let live_page = slot_probe(&play, &account, "globalThis.__page");
+    let live_page = play.script_api_live_probe(&account)["gather"].clone();
     let token = run_session(&live_page);
     let session_before = run_session_epoch(&play, &account);
     assert_ne!(token, 0, "live API session publishes a nonzero token");
+    let yielded_before_reconnect = live_page["status"]["yielded"]
+        .as_i64()
+        .expect("published yielded count");
+    // The start batch carried the gameplay row beside the Gather start. The
+    // seat rejected exactly that row, and the start itself was delivered:
+    // the session runs, owns the foreground, and has published a status.
+    let rejected_after_start = live_rejected_rows(&play, &account);
+    assert_eq!(
+        rejected_after_start,
+        rejected_before_api + 1,
+        "the gameplay row beside the Gather start is rejected in its own batch"
+    );
+    assert!(
+        api_owns_foreground(&play, &account),
+        "a running Gather session owns the slot's foreground"
+    );
     let metrics_during = play
         .memory_script_metrics(&account)
         .expect("real Play memory metrics during API session");
-    let status = script_slot(&play.scripts, &account)
-        .expect("live script slot")
-        .lock()
-        .expect("live script slot lock")
-        .native_status()
-        .expect("live Gatherer status")
-        .clone();
-    let (changed_bytes, unchanged_bytes) = wire_shadow_lengths(token, status, tile);
-    let expected_during_seat = serde_json::json!([
-        {"proof": "run"},
-        {"proof": "live"}
-    ]);
-    wait_until(
-        "run and live BroadcastChannel posts reach the real receiver while Gather owns foreground",
-        Duration::from_secs(30),
-        || {
-            slot_probe(&play, &receiver_account, "globalThis.__receivedMessages")
-                == expected_during_seat
-        },
-    );
-    let received_during_seat =
-        slot_probe(&play, &receiver_account, "globalThis.__receivedMessages");
-    let seat_owned_when_posts_arrived = script_slot(&play.scripts, &account)
-        .expect("Gather sender script slot")
-        .lock()
-        .expect("Gather sender slot lock")
-        .api_owns_foreground();
-    assert!(
-        seat_owned_when_posts_arrived,
-        "the real receiver saw run/live posts while Gather owned the sender slot"
-    );
-    assert_eq!(
-        received_during_seat, expected_during_seat,
-        "the real receiver got exactly the run/live posts during the owned seat"
-    );
-    // The start and live game rows were emitted in the batches that carried
-    // those two posts, and the seat rejected each row in its own batch.
-    let rejected_after_run_and_live = live_rejected_rows(&play, &account);
 
     {
         let mut state = setup.lock().expect("live setup lock");
@@ -830,83 +802,141 @@ fn live_gather_api_receipt_tracks_memory_reconnect_and_wire_shadow() {
             if !setup.lock().expect("live setup lock").reconnected {
                 return false;
             }
-            let page = slot_probe(&play, &account, "globalThis.__page");
+            let page = play.script_api_live_probe(&account)["gather"].clone();
             page["token"].as_u64() == Some(token)
                 && page["phase"] == "running"
                 && run_session_epoch(&play, &account) != session_before
         },
     );
-    let reconnect_page = slot_probe(&play, &account, "globalThis.__page");
+    let reconnect_page = play.script_api_live_probe(&account)["gather"].clone();
     let session_after = run_session_epoch(&play, &account);
     let metrics_reconnected = play
         .memory_script_metrics(&account)
         .expect("real Play memory metrics after reconnect");
+    let yielded_after_reconnect = reconnect_page["status"]["yielded"]
+        .as_i64()
+        .expect("published yielded count after reconnect");
+    assert!(
+        yielded_after_reconnect >= yielded_before_reconnect,
+        "the kept reconnect retains the published count"
+    );
+    assert!(
+        api_owns_foreground(&play, &account),
+        "the session keeps the foreground across a kept reconnect"
+    );
     // A kept reconnect discards gameplay rows still in the seat, so the
-    // counter may legitimately move here; only the test's three rows are
-    // accounted for at their own boundaries.
+    // counter may move here; it never goes back.
     let rejected_after_reconnect = live_rejected_rows(&play, &account);
+    assert!(rejected_after_reconnect >= rejected_after_start);
 
-    slot_probe(&play, &account, "globalThis.__stop = true");
-    wait_until("Gather API Stop terminal", Duration::from_secs(30), || {
-        let page = slot_probe(&play, &account, "globalThis.__page");
-        page.is_null()
-            && slot_probe(&play, &account, "globalThis.__result")["value"]["end"] == "stopped"
-    });
-    let rejected_after_stop = live_rejected_rows(&play, &account);
-    let metrics_after = play
-        .memory_script_metrics(&account)
-        .expect("real Play memory metrics after API Stop");
-    let expected_channel_messages = serde_json::json!([
-        {"proof": "run"},
-        {"proof": "live"},
-        {"proof": "stop"}
-    ]);
+    // A manual walk one tile from where the player stands takes the slot from
+    // the Gatherer, which ends the session with a blocked terminal that the
+    // waiting script logs. The reconnect has to finish loading first: a wire
+    // command for an account that is not in game is not queued.
+    let mut here = None;
     wait_until(
-        "run/live/stop BroadcastChannel posts reach the real receiver",
-        Duration::from_secs(30),
+        "the player is back in game after the reconnect",
+        Duration::from_secs(120),
         || {
-            slot_probe(&play, &receiver_account, "globalThis.__receivedMessages")
-                == expected_channel_messages
+            here = play
+                .statuses()
+                .into_iter()
+                .find(|status| status.username.as_str() == account.as_str())
+                .filter(|status| status.ingame && status.scene_state == 2 && status.tile_x >= 0);
+            here.is_some()
         },
     );
-    let received_after_stop = slot_probe(&play, &receiver_account, "globalThis.__receivedMessages");
+    let here = here.expect("in-game Gather account status");
+    let before_takeover = play
+        .navs
+        .lock()
+        .unwrap()
+        .get(&account)
+        .map_or(0, |bot| bot.user_move_intent_seq);
+    play.queue_wire(
+        &account,
+        WireCmd::Walk {
+            x: here.tile_x + 1,
+            z: here.tile_z,
+            level: here.tile_level,
+        },
+    );
+    wait_until(
+        "manual walk intent reaches the host",
+        Duration::from_secs(10),
+        || {
+            play.navs
+                .lock()
+                .unwrap()
+                .get(&account)
+                .map_or(0, |bot| bot.user_move_intent_seq)
+                > before_takeover
+        },
+    );
+    let mut logs = Vec::new();
+    wait_until(
+        "Gather terminal reaches the script",
+        Duration::from_secs(60),
+        || {
+            logs.extend(play.script_take_pending_logs(&account));
+            logs.iter()
+                .any(|line| line.starts_with("gather-terminal\t"))
+        },
+    );
+    let terminal: Vec<&str> = logs
+        .iter()
+        .find_map(|line| line.strip_prefix("gather-terminal\t"))
+        .expect("terminal log")
+        .split('\t')
+        .collect();
     assert_eq!(
-        received_after_stop, expected_channel_messages,
-        "real Load receiver observed exactly the BroadcastChannel posts from run/live/stop"
+        terminal[..4],
+        [
+            "done",
+            "blocked",
+            token.to_string().as_str(),
+            "manual-movement"
+        ],
+        "the terminal bears the pre-reconnect public token: {terminal:?}"
     );
-    let terminal = slot_probe(&play, &account, "globalThis.__result");
-    assert_eq!(terminal["kind"], "done");
-    assert_eq!(terminal["value"]["token"].as_u64(), Some(token));
+    let terminal_yielded: i64 = terminal[4].parse().expect("terminal yielded count");
     assert!(
-        terminal["value"]["counts"]["yielded"]
-            .as_i64()
-            .zip(live_page["status"]["yielded"].as_i64())
-            .is_some_and(|(terminal_count, live_count)| terminal_count >= live_count),
-        "Stop preserves pre-reconnect published counts: {terminal:?}"
+        terminal_yielded >= yielded_after_reconnect,
+        "the terminal retains the counts published before the reconnect: {terminal:?}"
     );
+    wait_until(
+        "Gather foreground released",
+        Duration::from_secs(30),
+        || {
+            !api_owns_foreground(&play, &account)
+                && play.script_api_live_probe(&account)["gather"].is_null()
+        },
+    );
+    let rejected_after_terminal = live_rejected_rows(&play, &account);
     assert_eq!(
-        slot_probe(&play, &account, "globalThis.__stopResult"),
-        serde_json::json!({"ok": true, "value": null})
+        rejected_after_terminal, rejected_after_reconnect,
+        "no rejected game row is retained past the terminal"
     );
-    let phases = slot_probe(&play, &account, "globalThis.__phases");
-    assert!(
-        phases.as_array().is_some_and(|rows| {
-            rows.iter().any(|row| row == "idle")
-                && rows.iter().any(|row| row == "running:gathering")
-        }),
-        "actual snapshot.gather status transitions: {phases:?}"
+
+    // The VM retires with Stop, so its metrics are read at the terminal.
+    let metrics_after = play
+        .memory_script_metrics(&account)
+        .expect("real Play memory metrics after the Gather terminal");
+    play.script_stop(&account);
+    wait_until("Gather API Stop terminal", Duration::from_secs(30), || {
+        play.script_state(&account) == script::RunState::Idle
+            && play.script_api_live_probe(&account)["gather"].is_null()
+    });
+    // The same slot now keeps the foreground through a compat walk, which the
+    // Luau phase above cannot do after admission.
+    #[cfg(feature = "js")]
+    let compat_foreground = compat_foreground_witness(
+        &play,
+        &account,
+        names.get(1).expect("minted channel receiver"),
     );
-    let rejected_after_receipt = live_rejected_rows(&play, &account);
-    let foreground_rejections = ForegroundRejections {
-        before_api: rejected_before_api,
-        after_run_and_live: rejected_after_run_and_live,
-        after_reconnect: rejected_after_reconnect,
-        after_stop: rejected_after_stop,
-        after_receipt: rejected_after_receipt,
-    };
-    if let Err(error) = foreground_rejections.check() {
-        panic!("typed Gather foreground rejection receipt: {error}");
-    }
+    #[cfg(not(feature = "js"))]
+    let compat_foreground = serde_json::Value::Null;
     let receipt = serde_json::json!({
         "proof": "live Gather API seat memory and reconnect receipt",
         "profile": "local-289",
@@ -914,25 +944,17 @@ fn live_gather_api_receipt_tracks_memory_reconnect_and_wire_shadow() {
         "tile": {"x": tile.x, "z": tile.z, "level": tile.level},
         "settings": {"skill": "Woodcutting", "woodcuttingResources": ["normal"], "disposition": "Power"},
         "snapshot_phases": phases,
+        "compat_foreground": compat_foreground,
         "foreground_rejections": {
             "counter": "script::slot::SlotMetrics::dropped",
-            "expected_test_game_rows": FOREGROUND_GAME_ROWS,
-            "before_api": foreground_rejections.before_api,
-            "after_run_and_live": foreground_rejections.after_run_and_live,
-            "after_reconnect": foreground_rejections.after_reconnect,
-            "after_stop": foreground_rejections.after_stop,
-            "after_receipt": foreground_rejections.after_receipt,
+            "before_api": rejected_before_api,
+            "after_start": rejected_after_start,
+            "after_reconnect": rejected_after_reconnect,
+            "after_terminal": rejected_after_terminal,
         },
-        "broadcast_channel": {
-            "name": channel_name,
-            "sender": account,
-            "receiver": receiver_account,
-            "seat_token": token,
-            "received_while_seat_owned": received_during_seat,
-            "received_run_live_stop": received_after_stop,
-            "seat_owned_when_run_live_arrived": seat_owned_when_posts_arrived,
-        },
-        "driver_trace": "native-packet account/run/tick lines in the full live command log; InteractTrace is stderr-only",
+        "terminal": terminal,
+        "yielded_before_reconnect": yielded_before_reconnect,
+        "yielded_after_reconnect": yielded_after_reconnect,
         "token_before_reconnect": token,
         "token_after_reconnect": reconnect_page["token"],
         "run_session_before_reconnect": session_before,
@@ -940,14 +962,7 @@ fn live_gather_api_receipt_tracks_memory_reconnect_and_wire_shadow() {
         "metrics_before": metrics_before,
         "metrics_during": metrics_during,
         "metrics_after_reconnect": metrics_reconnected,
-        "metrics_after_stop": metrics_after,
-        "terminal": terminal,
-        "wire_shadow": {
-            "changed_bytes": changed_bytes,
-            "unchanged_bytes": unchanged_bytes,
-            "source": "IsolateBuf GatherPage diagnostic shadow; not an instrumented production packet",
-            "unchanged_note": "Snapshot.tick is always encoded; the GatherPage delta is elided",
-        },
+        "metrics_after_terminal": metrics_after,
     });
     let receipt_path = evidence_dir.join("api-gather-live-receipt.json");
     std::fs::write(
@@ -960,201 +975,4 @@ fn live_gather_api_receipt_tracks_memory_reconnect_and_wire_shadow() {
         "{}",
         serde_json::to_string_pretty(&receipt).expect("format receipt")
     );
-}
-
-#[test]
-#[ignore = "requires LIVE=1 and the shared local R289 engine"]
-fn live_quest_progress_complete_cook_through_load_api() {
-    assert!(std::env::var("LIVE").is_ok_and(|value| value == "1"));
-    let evidence_dir = PathBuf::from(
-        std::env::var_os("BOT_EVIDENCE_DIR").expect("progress live evidence directory"),
-    );
-    let home = ThrowawayHome::enter("progress", &evidence_dir);
-    let Some(options) = live_options(&home.path) else {
-        return;
-    };
-    let template = options
-        .resolve_preset(None)
-        .expect("resolve local profile")
-        .prepare_template()
-        .expect("prepare local cached template");
-    let names = play_bootstrap::mint_live_names(1);
-    let account = names[0].clone();
-    let credentials = mint_live_entries(&names);
-    let setup = Arc::new(Mutex::new((
-        0u8,
-        None::<String>,
-        None::<scenario::tutorial::PostRelogTutorial>,
-    )));
-    let frame_setup = Arc::clone(&setup);
-    let frame_account = account.clone();
-    let mut play = run_with_template(
-        template,
-        false,
-        vec![],
-        |_| (None, None),
-        move |client, username, frame_input| {
-            if username != frame_account {
-                return;
-            }
-            let mut state = frame_setup.lock().expect("progress setup lock");
-            if state.1.is_some() || state.0 == 7 {
-                return;
-            }
-            let mut snapshot = api::snapshot::GameSnapshot::new();
-            snapshot.rebuild(client);
-            if frame_input.hold {
-                return;
-            }
-            let result = (|| -> Result<(), String> {
-                match state.0 {
-                    0 if client.ingame && client.scene_state == 2 => {
-                        // Own tutorial setup so the automatic mainland hop cannot race logout.
-                        api::interact::mainland_hop(client);
-                        state.0 = 1;
-                    }
-                    1 => {
-                        send_cheat(client, scenario::tutorial::TUTORIAL_GETVAR)?;
-                        state.0 = 2;
-                    }
-                    2 if scenario::tutorial::tutorial_confirmed(&snapshot, 0) => {
-                        let ifaces = Arc::clone(&client.ifaces);
-                        if !api::interact::logout(client, &ifaces) {
-                            return Err("tutorial logout interface unavailable".into());
-                        }
-                        state.0 = 3;
-                    }
-                    3 if client.ingame
-                        && client.scene_state == 2
-                        && snapshot
-                            .side_tabs()
-                            .iter()
-                            .any(|tab| tab.index == 3 && tab.available) =>
-                    {
-                        // Post-relog reseed after the kit-close queue has run.
-                        let baseline = scenario::tutorial::chat_baseline(&snapshot);
-                        send_cheat(client, scenario::tutorial::TUTORIAL_SETVAR)?;
-                        send_cheat(client, scenario::tutorial::TUTORIAL_GETVAR)?;
-                        state.2 = Some(scenario::tutorial::PostRelogTutorial::new(baseline));
-                        state.0 = 10;
-                    }
-                    10 => {
-                        let reseed = state.2.as_ref().expect("tutorial reseed armed");
-                        match reseed.check(&snapshot) {
-                            Ok(true) => {
-                                println!("{}", scenario::tutorial::confirmation_log());
-                                // The local 289 engine's variable is cookquest, not cook.
-                                send_cheat(client, "setvar cookquest 2")?;
-                                state.0 = 4;
-                            }
-                            Ok(false) => {}
-                            Err(error) => return Err(error),
-                        }
-                    }
-                    4 => {
-                        send_cheat(client, "getvar cookquest")?;
-                        state.0 = 5;
-                    }
-                    5 if snapshot.chat_lines().iter().any(|line| {
-                        line.text.to_ascii_lowercase().contains("get cookquest: 2")
-                    }) =>
-                    {
-                        // setvar changes the varp, not the quest-list colour. Login's
-                        // update_questlist hydrates the actual server-side tab state.
-                        let ifaces = Arc::clone(&client.ifaces);
-                        if !api::interact::logout(client, &ifaces) {
-                            return Err("Cook seed logout interface unavailable".into());
-                        }
-                        state.0 = 6;
-                    }
-                    6 if snapshot.quest_statuses().iter().any(|row| {
-                        row.name == "Cook's Assistant"
-                            && row.status() == api::snapshot::QuestListStatus::Complete
-                    }) && client.ingame
-                        && client.scene_state == 2 =>
-                    {
-                        state.0 = 7;
-                    }
-                    _ => {}
-                }
-                Ok(())
-            })();
-            if let Err(error) = result {
-                state.1 = Some(error);
-            }
-        },
-    )
-    .expect("start progress live Play");
-    let (username, password) = &credentials[0];
-    play.try_spawn_slot(
-        Profile {
-            username: username.clone(),
-            password: password.clone().into(),
-            uid: 274_279_104,
-            settings: ProfileSettings::default(),
-        },
-        None,
-        None,
-        None,
-    )
-    .expect("spawn fresh progress account");
-    wait_until("Cook complete fixture", Duration::from_secs(240), || {
-        let state = setup.lock().expect("progress setup lock");
-        assert!(state.1.is_none(), "fixture error: {:?}", state.1);
-        state.0 == 7
-    });
-    let progress = prepared_native(
-        r#"export async function tick(api) {
-  if (globalThis.__started) return;
-  globalThis.__started = true;
-  globalThis.__paths = api.questPaths();
-  globalThis.__progress = await api.questProgress({quest:'cook'});
-}"#,
-    );
-    play.script_start_load(&account, progress.js, progress.checked, None, vec![])
-        .expect("start progress public Load consumer");
-    wait_until("progress Load Running", Duration::from_secs(30), || {
-        play.script_state(&account) == script::RunState::Running
-    });
-    wait_until("questProgress terminal", Duration::from_secs(30), || {
-        !slot_probe(&play, &account, "globalThis.__progress || null").is_null()
-    });
-    let paths = slot_probe(&play, &account, "globalThis.__paths");
-    let terminal = slot_probe(&play, &account, "globalThis.__progress");
-    assert_eq!(paths["ok"], true);
-    // `questPaths()` emits `card::released_paths()`
-    // (`crates/script-js/src/materialize/progress_methods_v8.rs`), so the
-    // expectation is that same product catalog, not a frozen sample: it
-    // follows the release index as paths are added, and a narrowed, reordered
-    // or otherwise partial result still fails here.
-    let expected_paths = script::quester::card::released_paths()
-        .iter()
-        .map(|row| &*row.id)
-        .collect::<Vec<&str>>();
-    assert_eq!(
-        paths["value"]["rows"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|row| row["id"].as_str().unwrap())
-            .collect::<Vec<_>>(),
-        expected_paths
-    );
-    assert_eq!(terminal["kind"], "done");
-    assert_eq!(terminal["value"]["end"], "done");
-    assert_eq!(terminal["value"]["row"]["stage"]["state"], "known");
-    assert_eq!(terminal["value"]["row"]["stage"]["value"], "cook:2");
-    assert_eq!(terminal["value"]["row"]["complete"], "true");
-    assert_eq!(terminal["value"]["row"]["journal_read"], false);
-    let receipt = serde_json::json!({
-        "proof": "fresh local-289 Cook complete through public Load API",
-        "account": account,
-        "seed": "setvar cookquest 2",
-        "paths": paths,
-        "terminal": terminal,
-        "journal_rule_witness": "design slice D owns the released Romeo & Juliet stage-30/stage-40 live quiet-lease witness",
-    });
-    let path = evidence_dir.join("api-progress-live-receipt.json");
-    std::fs::write(&path, serde_json::to_vec_pretty(&receipt).unwrap()).unwrap();
-    println!("api-progress-live-receipt={}\n{receipt}", path.display());
 }

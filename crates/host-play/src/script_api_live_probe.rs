@@ -57,17 +57,6 @@ impl Play {
         }
     }
 
-    /// Signal the fixture consumer after the host observes the real stage-40 cheat
-    /// acknowledgment. This does not modify snapshots or perform a game action.
-    #[doc(hidden)]
-    pub fn script_api_live_read_again(&self, name: &str) -> Result<(), String> {
-        let cell = script_slot(&self.scripts, name).ok_or("script slot missing")?;
-        let slot = cell.lock().map_err(|_| "script slot lock poisoned")?;
-        slot.probe("globalThis.__script_api_read_again = true")
-            .map_err(|error| error.to_string())?;
-        Ok(())
-    }
-
     /// Queue one game row in the real isolate while the guardian owns the frame.
     /// The seat must count and discard it before it can reach the host.
     #[doc(hidden)]

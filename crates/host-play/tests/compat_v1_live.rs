@@ -953,7 +953,6 @@ fn prepare_catalog_task(
             kind: card.kind,
             source: card.source,
             shape: None,
-            api_family: Some(card.api_family().as_str().into()),
         },
     )?;
     Ok(PreparedScriptTask {
@@ -1034,7 +1033,6 @@ fn prepare_file_task(
             kind: card.kind,
             source: card.source,
             shape: None,
-            api_family: Some(card.api_family().as_str().into()),
         },
     )?;
     Ok(PreparedScriptTask {

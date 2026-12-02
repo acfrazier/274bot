@@ -13,8 +13,8 @@ Use this guide to write a script for the Luau runtime. It shows the file shape,
 the manifest, the entry functions and five runnable examples. The
 [Luau API v2 reference](luau-api-v2.md) lists every `api` member. The
 [declaration file](luau-api-v2.d.luau) types the whole surface for a type
-checker. For the JavaScript and TypeScript runtime, see
-[writing-scripts.md](writing-scripts.md).
+checker. For rs2b0t JavaScript compatibility scripts, see
+[script.md](script.md).
 
 ## Turn on the runtime and load a file
 

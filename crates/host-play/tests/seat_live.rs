@@ -21,11 +21,9 @@ const TREE_TILE: WorldTile = WorldTile {
 const AXE: i32 = 1351;
 static NEXT_UID: AtomicI32 = AtomicI32::new(274_279_104);
 
-#[cfg(feature = "js")]
 #[derive(Clone, Copy)]
 enum FixtureTrigger {
     Maze,
-    LostConnection,
 }
 
 #[derive(Default)]
@@ -34,14 +32,7 @@ struct Fixture {
     ready: bool,
     error: Option<String>,
     tutorial_reseed: Option<scenario::tutorial::PostRelogTutorial>,
-    #[cfg(feature = "js")]
     trigger: Option<FixtureTrigger>,
-    #[cfg(feature = "js")]
-    trigger_sent: bool,
-    #[cfg(feature = "js")]
-    disconnect_offline: bool,
-    #[cfg(feature = "js")]
-    reconnected: bool,
 }
 
 struct LiveCell {
@@ -90,34 +81,14 @@ fn fixture_frame(client: &mut Client, hold: bool, shared: &Mutex<Fixture>) {
     snapshot.rebuild(client);
 
     if state.ready {
-        #[cfg(feature = "js")]
-        if let Some(trigger) = state.trigger {
-            if !hold && client.ingame && client.scene_state == 2 {
-                match trigger {
-                    FixtureTrigger::Maze => {
-                        if interact::cheat(client, "~maze").is_sent() {
-                            state.trigger = None;
-                            state.trigger_sent = true;
-                        }
-                    }
-                    FixtureTrigger::LostConnection => {
-                        // This closes the real Engine A stream; run_with_template
-                        // retains external reconnect ownership and credentials.
-                        client.lost_con();
-                        state.trigger = None;
-                        state.trigger_sent = true;
-                        state.disconnect_offline = !client.ingame;
-                    }
-                }
+        if let Some(FixtureTrigger::Maze) = state.trigger {
+            if !hold
+                && client.ingame
+                && client.scene_state == 2
+                && interact::cheat(client, "~maze").is_sent()
+            {
+                state.trigger = None;
             }
-        }
-        #[cfg(feature = "js")]
-        if state.trigger_sent
-            && state.disconnect_offline
-            && client.ingame
-            && client.scene_state == 2
-        {
-            state.reconnected = true;
         }
         return;
     }
@@ -379,21 +350,6 @@ fn wait_until(
     }
 }
 
-#[cfg(feature = "js")]
-fn take_logs(live: &LiveCell, logs: &mut Vec<String>) {
-    logs.extend(live.play.script_take_pending_logs(&live.account));
-}
-
-#[cfg(feature = "js")]
-fn logged(logs: &[String], prefix: &str) -> Value {
-    let rows = logs
-        .iter()
-        .filter_map(|line| line.strip_prefix(prefix))
-        .collect::<Vec<_>>();
-    assert_eq!(rows.len(), 1, "expected one {prefix:?}, logs={logs:?}");
-    serde_json::from_str(rows[0]).expect("public API JSON log")
-}
-
 fn status_field(status: &ScriptStatus, key: &str) -> i64 {
     status
         .fields
@@ -413,18 +369,6 @@ fn status_text(status: &ScriptStatus, key: &str) -> Option<String> {
             (StatusValue::Text(value), true) => Some(value.to_string()),
             _ => None,
         })
-}
-
-#[cfg(feature = "js")]
-fn api_probe(live: &LiveCell) -> Value {
-    live.play.script_api_live_probe(&live.account)
-}
-
-#[cfg(feature = "js")]
-fn seat_probe(live: &LiveCell) -> script::slot::SeatProbe {
-    live.play
-        .script_seat_probe(&live.account)
-        .expect("real slot-owned gameplay seat")
 }
 
 fn seat_json(probe: script::slot::SeatProbe) -> Value {
@@ -447,411 +391,6 @@ fn save_receipt(name: &str, receipt: &Value) {
 }
 
 const GATHER_SETTINGS_JSON: &str = r#"{"skill":"Woodcutting","woodcuttingResources":["normal"],"location":"Custom","customTile":{"x":3190,"z":3245,"level":0},"disposition":"Power","radius":12}"#;
-
-#[cfg(feature = "js")]
-const PROMISE_SOURCE: &str = r#"
-const settings = { skill: 'Woodcutting', woodcuttingResources: ['normal'], location: 'Custom', customTile: { x: 3190, z: 3245, level: 0 }, disposition: 'Power', radius: 12 };
-let run = null;
-let stopRequested = false;
-export function tick(api) {
-  const page = api.snapshot.gather;
-  if (page) globalThis.__seatGatherPage = page;
-  if (!run && api.snapshot.ingame && api.snapshot.here) {
-    run = api.gather.run(settings);
-    api.log('seat-promise-start:' + JSON.stringify({ tick: api.tick, here: api.snapshot.here }));
-    run.then(value => {
-      globalThis.__seatGatherOutcome = value;
-      api.log('seat-promise-result:' + JSON.stringify(value));
-      api.stop('seat-promise-complete');
-    });
-  }
-  if (run && !stopRequested && page && page.status && page.status.phase === 'gathering' && page.status.yielded >= 1) {
-    stopRequested = true;
-    globalThis.__seatGatherStop = api.gather.stop();
-    api.log('seat-promise-stop:' + JSON.stringify(globalThis.__seatGatherStop));
-  }
-}
-"#;
-
-#[cfg(feature = "js")]
-const HOLD_SOURCE: &str = r#"
-let started = false;
-function chooseDest(api, here) {
-  const offsets = [];
-  for (let distance = 6; distance >= 2; distance--) {
-    offsets.push([distance, 0], [-distance, 0], [0, distance], [0, -distance],
-                 [distance, distance], [distance, -distance], [-distance, distance], [-distance, -distance]);
-  }
-  for (const [dx, dz] of offsets) {
-    const tile = { x: here.x + dx, z: here.z + dz, level: here.level };
-    const walkable = api.walkable({ tile });
-    const reachable = api.canReach({ tile, adjacentOk: false, maxSteps: 24 });
-    if (walkable.ok && walkable.value && reachable.ok && reachable.value) return tile;
-  }
-  return null;
-}
-export async function tick(api) {
-  if (started || !api.snapshot.ingame || !api.snapshot.here) return;
-  started = true;
-  const here = { x: api.snapshot.here.x, z: api.snapshot.here.z, level: api.snapshot.here.level };
-  const dest = chooseDest(api, here);
-  if (!dest) throw new Error('no reachable hold destination in the real scene');
-  const minX = here.x - 10, maxX = here.x + 10, minZ = here.z - 10, maxZ = here.z + 10;
-  const box = { minX, maxX, minZ, maxZ, level: here.level };
-  const calls = [];
-  let hooks;
-  const note = (name, receiver, payload) => calls.push({ name, receiver: receiver === hooks, payload });
-  hooks = {
-    inArea: function(tile) {
-      const inside = tile.level === box.level && tile.x >= box.minX && tile.x <= box.maxX && tile.z >= box.minZ && tile.z <= box.maxZ;
-      note('inArea', this, { tile, inside });
-      return inside;
-    },
-    setStatus: function(message) { note('setStatus', this, { message }); },
-    died: function() { note('died', this, {}); return false; },
-    hpFraction: function() { note('hpFraction', this, {}); return 1; },
-    panicHp: function() { note('panicHp', this, {}); return 0.1; },
-    retreatHp: function() { note('retreatHp', this, {}); return 0.2; },
-    hasFood: function() { note('hasFood', this, {}); return true; },
-    needEat: function() { note('needEat', this, {}); return false; },
-    style: function() { note('style', this, {}); return 'range'; },
-    safespotIndex: function() { note('safespotIndex', this, {}); return 0; },
-    buryBones: function() { note('buryBones', this, {}); return false; },
-    boneName: function() { note('boneName', this, {}); return 'Bones'; },
-    sustain: async function() { note('sustain', this, {}); }
-  };
-  const site = {
-    key: 'seat-live-hold', target: 'hold', alsoHunt: [], safespots: [dest],
-    meleeAnchor: here, boxes: [box], fireAtRange: false, rangedThreat: false
-  };
-  const begun = api.holdBegin(site);
-  if (!begun.ok) throw new Error(begun.error);
-  const token = begun.value.token;
-  const valid = api.holdValidate({ token }, hooks);
-  if (!valid.ok || !valid.value) throw new Error(valid.ok ? 'hold site validation returned false' : valid.error);
-  api.log('seat-hold-start:' + JSON.stringify({ tick: api.tick, token, from: here, dest }));
-  const outcome = await api.holdRun({ token }, hooks);
-  const after = api.snapshot.here;
-  const receipt = { token, from: here, dest, after, outcome, callbacks: calls };
-  api.log('seat-hold-result:' + JSON.stringify(receipt));
-}
-"#;
-
-#[cfg(feature = "js")]
-fn start_load(live: &LiveCell, source: &str) {
-    let source = script_js::native_fixture(source);
-    let prepared = script_js::prepare_raw_origin_for_test("seat-live.js", &source, &[])
-        .expect("native seat fixture prepares");
-    live.play
-        .script_start_load(&live.account, prepared.js, prepared.checked, None, vec![])
-        .expect("start public Load v2 script");
-}
-
-#[cfg(feature = "js")]
-fn run_promise_cell() {
-    let live = start_fixture(false);
-    start_load(&live, PROMISE_SOURCE);
-    let mut logs = Vec::new();
-    let mut live_page = Value::Null;
-    let mut active_seat = None;
-    let mut active_metrics = None;
-    wait_until(
-        &live,
-        "JS Gather Promise settlement",
-        Duration::from_secs(300),
-        |live| {
-            take_logs(live, &mut logs);
-            let probe = api_probe(live);
-            if probe["gather"]["phase"] == "running"
-                && probe["gather"]["status"]["phase"] == "gathering"
-                && probe["gather"]["status"]["yielded"].as_i64().unwrap_or(0) >= 1
-            {
-                live_page = probe["gather"].clone();
-                active_seat = live.play.script_seat_probe(&live.account);
-                active_metrics = live.play.script_slot_metrics(&live.account);
-            }
-            live.play.script_state(&live.account) == script::RunState::Idle
-                && logs
-                    .iter()
-                    .any(|line| line.starts_with("seat-promise-result:"))
-        },
-    );
-    take_logs(&live, &mut logs);
-    let started = logged(&logs, "seat-promise-start:");
-    let stopped = logged(&logs, "seat-promise-stop:");
-    let outcome = logged(&logs, "seat-promise-result:");
-    let stopped_seat = api_probe(&live);
-    assert!(
-        started["tick"].as_u64().unwrap_or(0) > 0,
-        "Promise must start on an observed host tick"
-    );
-    assert_eq!(outcome["kind"], "done");
-    assert_eq!(
-        outcome["value"]["end"],
-        "stopped",
-        "a real Gather Promise must retain its product terminal after seat Done: outcome={outcome}, stop={stopped}, page={live_page}"
-    );
-    assert!(outcome["value"]["counts"]["yielded"].as_u64().unwrap_or(0) >= 1);
-    assert_eq!(stopped, json!({"ok":true,"value":null}));
-    assert!(live_page["token"].as_u64().unwrap_or(0) > 0);
-    assert!(
-        active_seat.is_some(),
-        "the live Promise page must coexist with its slot-owned seat"
-    );
-    assert_eq!(
-        stopped_seat["seat_present"], false,
-        "Promise completion Stop must release the seat"
-    );
-    let metrics =
-        active_metrics.expect("the host exposes production SlotMetrics for the armed seat");
-    assert!(metrics.dropped >= active_seat.unwrap().dropped);
-    assert!(metrics.late_controls >= active_seat.unwrap().late_controls);
-    save_receipt(
-        "seat-live-js-promise.json",
-        &json!({
-            "cell":"seat_live_js_promise",
-            "account":live.account,
-            "host":format!("127.0.0.1:{}", host_play::live_ports::game_port()),
-            "start":started,
-            "active_gather_page":live_page,
-            "active_seat":active_seat.map(seat_json),
-            "active_slot_metrics":{"dropped":metrics.dropped,"late_controls":metrics.late_controls},
-            "stop":stopped,
-            "result":outcome,
-            "after_stop":stopped_seat,
-        }),
-    );
-}
-
-#[cfg(feature = "js")]
-fn run_hold_cell(random_events: bool, trigger_maze: bool, reconnect: bool) {
-    let live = start_fixture(random_events);
-    start_load(&live, HOLD_SOURCE);
-    let mut logs = Vec::new();
-    wait_until(&live, "holdRun start", Duration::from_secs(120), |live| {
-        take_logs(live, &mut logs);
-        logs.iter().any(|line| line.starts_with("seat-hold-start:"))
-    });
-    let started = logged(&logs, "seat-hold-start:");
-    let initial_seat = seat_probe(&live);
-    assert_ne!(
-        live.play.script_state(&live.account),
-        script::RunState::Error
-    );
-
-    if trigger_maze {
-        live.fixture
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .trigger = Some(FixtureTrigger::Maze);
-        wait_until(
-            &live,
-            "real Maze trigger send",
-            Duration::from_secs(30),
-            |live| {
-                live.fixture
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .trigger_sent
-            },
-        );
-    }
-    if reconnect {
-        live.fixture
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .trigger = Some(FixtureTrigger::LostConnection);
-        wait_until(
-            &live,
-            "real lost_con edge",
-            Duration::from_secs(30),
-            |live| {
-                live.fixture
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .trigger_sent
-            },
-        );
-    }
-
-    let mut held_seat = None;
-    let mut held_state = None;
-    let mut maze_status = Value::Null;
-    if trigger_maze {
-        // Sample the seat only while the guardian is the one hold reason
-        // and the scene is ready: the Maze teleport also reloads the scene,
-        // and since round 9 a scene load is a held tick that does not hold
-        // the seat (`SlotScript::seat_host_hold`).
-        wait_until(
-            &live,
-            "Maze SessionHeld seat hold",
-            Duration::from_secs(90),
-            |live| {
-                let status = live
-                    .play
-                    .statuses()
-                    .into_iter()
-                    .find(|status| status.username == live.account)
-                    .expect("slot status");
-                if status.random.kind == Some(api::random::RandomKind::Maze) && status.random.hold {
-                    let inside_maze =
-                        api::random::trapped_area(status.tile_x, status.tile_z, status.tile_level)
-                            == Some(api::random::RandomKind::Maze);
-                    let reasons = live
-                        .play
-                        .arm(&live.account)
-                        .map(|arm| arm.session_hold_reasons())
-                        .unwrap_or_default();
-                    let guardian_only = reasons == [api::lifecycle::HoldReason::Guardian];
-                    let probe = live.play.script_seat_probe(&live.account);
-                    if let Some(probe) = probe {
-                        maze_status = json!({
-                            "kind": format!("{:?}", status.random.kind),
-                            "name": status.random.name,
-                            "ours": status.random.ours,
-                            "handling": status.random.handling,
-                            "hold": status.random.hold,
-                            "claim": format!("{:?}", status.random.claim),
-                            "tile": [status.tile_x, status.tile_z, status.tile_level],
-                            "inside_maze": inside_maze,
-                            "client_up": status.is_up(),
-                            "ingame": status.ingame,
-                            "scene_state": status.scene_state,
-                            "hold_reasons": format!("{reasons:?}"),
-                            "seat": seat_json(probe),
-                        });
-                        if inside_maze && guardian_only && status.is_up() && probe.held {
-                            held_seat = Some(probe);
-                            held_state = Some(live.play.script_state(&live.account));
-                        }
-                    }
-                }
-                held_seat.is_some()
-            },
-        );
-        // A guardian hold changes seat custody, not the script lifecycle
-        // (`SlotScript::seat_guardian_hold`), and the host ticks a held
-        // Running isolate for paint. The sample is taken with the scene
-        // ready, so the script is Running.
-        let state = held_state.expect("lifecycle sampled with the held seat");
-        maze_status["run_state"] = json!(format!("{state:?}"));
-        assert_eq!(
-            state,
-            script::RunState::Running,
-            "a guardian hold with the scene ready keeps the script Running"
-        );
-        assert_eq!(maze_status["scene_state"], 2, "the scene is ready");
-        assert_eq!(maze_status["hold_reasons"], "[Guardian]");
-        let held = held_seat.expect("observed held seat");
-        assert!(held.held, "the guardian holds the seat");
-        assert_eq!(
-            held.live, initial_seat.live,
-            "the held operation keeps its live seat entry"
-        );
-        assert_eq!(
-            held.results, initial_seat.results,
-            "the hold publishes no terminal result"
-        );
-        assert_eq!(maze_status["inside_maze"], true);
-        live.play
-            .script_api_live_queue_held_gameplay(&live.account)
-            .expect("queue one real isolate gameplay row during guardian hold");
-        wait_until(
-            &live,
-            "held gameplay drop",
-            Duration::from_secs(60),
-            |live| {
-                let probe = seat_probe(live);
-                probe.held && probe.dropped > initial_seat.dropped
-            },
-        );
-        let dropped_seat = seat_probe(&live);
-        assert!(dropped_seat.held && dropped_seat.dropped > initial_seat.dropped);
-        maze_status["seat"] = seat_json(dropped_seat);
-        held_seat = Some(dropped_seat);
-    }
-
-    if reconnect {
-        wait_until(
-            &live,
-            "Engine A reconnect",
-            Duration::from_secs(420),
-            |live| {
-                live.fixture
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .reconnected
-            },
-        );
-    }
-
-    let timeout = if trigger_maze {
-        Duration::from_secs(420)
-    } else {
-        Duration::from_secs(240)
-    };
-    wait_until(&live, "holdRun post-resume result", timeout, |live| {
-        take_logs(live, &mut logs);
-        logs.iter()
-            .any(|line| line.starts_with("seat-hold-result:"))
-    });
-    take_logs(&live, &mut logs);
-    let result = logged(&logs, "seat-hold-result:");
-    let after_control = live.play.script_seat_probe(&live.account);
-    assert_eq!(result["outcome"]["kind"], "done");
-    assert_eq!(
-        result["after"], result["dest"],
-        "the real seat-held operation must produce its destination after resume"
-    );
-    assert!(
-        result["callbacks"]
-            .as_array()
-            .is_some_and(|rows| !rows.is_empty() && rows.iter().all(|row| row["receiver"] == true)),
-        "Rust-invoked callbacks must retain their hooks receiver: {result}"
-    );
-    assert_eq!(
-        live.play.script_state(&live.account),
-        script::RunState::Running
-    );
-    assert!(
-        after_control.is_some(),
-        "seat must remain live until the explicit non-kept Stop"
-    );
-    let api = api_probe(&live);
-    live.play.script_stop(&live.account);
-    wait_until(
-        &live,
-        "explicit non-kept Stop",
-        Duration::from_secs(30),
-        |live| live.play.script_state(&live.account) == script::RunState::Idle,
-    );
-    assert!(live.play.script_seat_probe(&live.account).is_none());
-    assert_eq!(api_probe(&live)["seat_present"], false);
-
-    let receipt = json!({
-        "cell": if trigger_maze { "seat_live_guardian_hold" } else if reconnect { "seat_live_kept_reconnect" } else { "seat_live_hook_callbacks" },
-        "account": live.account,
-        "host":format!("127.0.0.1:{}", host_play::live_ports::game_port()),
-        "start": started,
-        "initial_seat": seat_json(initial_seat),
-        "guardian_during_hold": if trigger_maze { maze_status } else { Value::Null },
-        "seat_during_hold": held_seat.map(seat_json),
-        "result": result,
-        "seat_after_control": after_control.map(seat_json),
-        "api_before_stop": api,
-        "seat_after_stop": api_probe(&live),
-        "reconnected": reconnect && live.fixture.lock().unwrap().reconnected,
-        "non_kept_stop":"explicit Play::script_stop removed Load and gameplay seats",
-    });
-    let name = if trigger_maze {
-        "seat-live-guardian-hold.json"
-    } else if reconnect {
-        "seat-live-kept-reconnect.json"
-    } else {
-        "seat-live-hook-callbacks.json"
-    };
-    save_receipt(name, &receipt);
-}
 
 fn run_native_cell() {
     let live = start_fixture(false);
@@ -927,7 +466,6 @@ fn run_native_cell() {
 
 /// A compiled card installed while the Guardian's Maze hold stands must wait
 /// for the release (`SlotScript::admit_waiting_compiled_owner`), not panic.
-#[cfg(feature = "js")]
 fn run_native_under_guardian_hold_cell() {
     let live = start_fixture(true);
     live.fixture
@@ -1015,18 +553,85 @@ fn run_native_under_guardian_hold_cell() {
     );
 }
 
-#[cfg(feature = "js")]
+/// A Luau Gather session. The seat admits it as a live session, the row the
+/// world switch must not carry across the session fence. Both generations of
+/// the cell run this source, so the fresh one repeats the same request.
+#[cfg(feature = "luau")]
+const WORLD_SWITCH_GATHER_SOURCE: &str = r#"
+local started = false
+return {
+    tick = function(api)
+        if started then return end
+        started = true
+        api.log("__LABEL__-start", api.status.tick())
+        local outcome = api.gather.run({
+            skill = "Woodcutting",
+            woodcuttingResources = { "normal" },
+            location = "Custom",
+            customTile = { x = __X__, z = __Z__, level = __LEVEL__ },
+            disposition = "Power",
+            radius = 12,
+        })
+        api.log("__LABEL__-outcome", outcome.kind, tostring(outcome.reason))
+    end,
+}
+"#;
+
+#[cfg(feature = "luau")]
+fn world_switch_gather_source(label: &str) -> String {
+    WORLD_SWITCH_GATHER_SOURCE
+        .replace("__LABEL__", label)
+        .replace("__X__", &TREE_TILE.x.to_string())
+        .replace("__Z__", &TREE_TILE.z.to_string())
+        .replace("__LEVEL__", &TREE_TILE.level.to_string())
+}
+
+#[cfg(feature = "luau")]
+fn take_logs(live: &LiveCell, logs: &mut Vec<String>) {
+    logs.extend(live.play.script_take_pending_logs(&live.account));
+}
+
+/// Every `label<TAB>field...` line the script logged, as its fields.
+#[cfg(feature = "luau")]
+fn log_rows(logs: &[String], label: &str) -> Vec<Vec<String>> {
+    let prefix = format!("{label}\t");
+    logs.iter()
+        .filter_map(|line| line.strip_prefix(&prefix))
+        .map(|fields| fields.split('\t').map(str::to_owned).collect())
+        .collect()
+}
+
+#[cfg(feature = "luau")]
+fn seat_probe(live: &LiveCell) -> script::slot::SeatProbe {
+    live.play
+        .script_seat_probe(&live.account)
+        .expect("real slot-owned gameplay seat")
+}
+
+/// The public Gather page the slot publishes for its running session.
+#[cfg(feature = "luau")]
+fn gather_page(live: &LiveCell) -> Value {
+    live.play.script_api_live_probe(&live.account)["gather"].clone()
+}
+
+/// A deliberate world switch with an admitted Gather session in the seat. The
+/// seat's non-kept session reset must not carry the live session, a completed
+/// result or a reserved release across the new session fence, and a fresh
+/// script generation must then run the same Gather request to a real yield.
+#[cfg(feature = "luau")]
 fn run_world_switch_restart_cell() {
     let live = start_fixture(false);
-    start_load(&live, HOLD_SOURCE);
-    let mut logs = Vec::new();
+    live.play
+        .script_start_luau(&live.account, world_switch_gather_source("seat-g1"), None)
+        .expect("start first Luau Gather generation");
+    let mut first_logs = Vec::new();
     wait_until(
         &live,
-        "pre-switch admitted hold Session",
+        "pre-switch admitted Gather session",
         Duration::from_secs(120),
         |live| {
-            take_logs(live, &mut logs);
-            logs.iter().any(|line| line.starts_with("seat-hold-start:"))
+            take_logs(live, &mut first_logs);
+            gather_page(live)["phase"] == "running"
                 && live
                     .play
                     .script_seat_probe(&live.account)
@@ -1034,10 +639,11 @@ fn run_world_switch_restart_cell() {
         },
     );
     let before = seat_probe(&live);
+    let before_page = gather_page(&live);
     let first_generation = live
         .play
         .script_runtime_generation(&live.account)
-        .expect("active first Load generation");
+        .expect("active first Luau generation");
     let arm = live.play.arm(&live.account).expect("real owner arm");
     let first_session = arm.session_key().expect("first real session");
 
@@ -1071,63 +677,76 @@ fn run_world_switch_restart_cell() {
         reset.reserved_releases, 0,
         "old release crossed the session fence"
     );
+    assert!(
+        gather_page(&live).is_null(),
+        "the old Gather page survived deliberate world turnover"
+    );
 
     live.play.script_stop(&live.account);
     wait_until(
         &live,
-        "first instance stopped",
+        "first generation stopped",
         Duration::from_secs(30),
         |live| live.play.script_state(&live.account) == script::RunState::Idle,
     );
     assert!(live.play.script_seat_probe(&live.account).is_none());
-    // Idle is the product's signal that the first isolate retired: the slot
-    // stages that isolate's final log lines, including the reset terminal of
-    // its hold operation, before it reports Idle (`SlotScript::
-    // observe_load_lifecycle`). The log read does not block, though: while
-    // the slot pump holds the slot lock it returns nothing and keeps the
-    // lines for a later read (`Play::script_take_pending_logs`). Old lines
-    // can therefore arrive together with the fresh instance's lines, but
-    // always before them. The fresh instance logs exactly one start line;
-    // its result is the result after that line.
-    let mut old_run_logs = Vec::new();
-    take_logs(&live, &mut old_run_logs);
-    let old_lines_at_idle = old_run_logs.len();
+    // Idle is the product's signal that the first VM retired: its staged
+    // lines can still arrive on a later read, always before the fresh
+    // generation's, which log under their own label.
+    take_logs(&live, &mut first_logs);
 
-    start_load(&live, HOLD_SOURCE);
+    live.play
+        .script_start_luau(&live.account, world_switch_gather_source("seat-g2"), None)
+        .expect("start second Luau Gather generation");
     let second_generation = live
         .play
         .script_runtime_generation(&live.account)
-        .expect("fresh Load generation");
+        .expect("fresh Luau generation");
     assert_ne!(first_generation, second_generation);
-    let mut restarted_logs = Vec::new();
-    let fresh_start = |logs: &[String]| {
-        logs.iter()
-            .position(|line| line.starts_with("seat-hold-start:"))
-    };
+    let mut second_page = Value::Null;
     wait_until(
         &live,
-        "post-switch fresh hold result",
-        Duration::from_secs(180),
+        "post-switch fresh Gather yield",
+        Duration::from_secs(420),
         |live| {
-            take_logs(live, &mut restarted_logs);
-            fresh_start(&restarted_logs).is_some_and(|start| {
-                restarted_logs[start..]
-                    .iter()
-                    .any(|line| line.starts_with("seat-hold-result:"))
-            })
+            assert_ne!(
+                live.play.script_state(&live.account),
+                script::RunState::Error,
+                "the fresh generation must not fail: {:?}",
+                live.play.script_last_error(&live.account)
+            );
+            let page = gather_page(live);
+            let yielded = page["status"]["yielded"].as_i64().unwrap_or(0);
+            if page["phase"] == "running" && yielded >= 1 {
+                second_page = page;
+                return true;
+            }
+            false
         },
     );
-    let start = fresh_start(&restarted_logs).expect("fresh start line");
-    let old_lines_after_idle: Vec<String> = restarted_logs.drain(..start).collect();
-    old_run_logs.extend(old_lines_after_idle.iter().cloned());
-    let restarted = logged(&restarted_logs, "seat-hold-result:");
-    assert_eq!(restarted["outcome"]["kind"], "done");
-    assert_eq!(restarted["after"], restarted["dest"]);
     let fresh = seat_probe(&live);
+    assert!(
+        fresh.live > 0,
+        "the fresh generation's session is live in the seat"
+    );
+    let mut second_logs = Vec::new();
+    take_logs(&live, &mut second_logs);
+    let old_lines: Vec<String> = first_logs.iter().chain(&second_logs).cloned().collect();
+    let first_outcome = log_rows(&old_lines, "seat-g1-outcome");
+    assert_eq!(
+        first_outcome,
+        [["aborted", "reset"]],
+        "the switched-out session settles as an aborted reset, never as a result: logs={old_lines:?}"
+    );
+    assert!(
+        log_rows(&second_logs, "seat-g2-start").len() == 1
+            && log_rows(&second_logs, "seat-g2-outcome").is_empty(),
+        "the fresh generation started once and its request is still running: logs={second_logs:?}"
+    );
     live.play.script_stop(&live.account);
     wait_until(
         &live,
-        "second instance stopped",
+        "second generation stopped",
         Duration::from_secs(30),
         |live| live.play.script_state(&live.account) == script::RunState::Idle,
     );
@@ -1141,29 +760,14 @@ fn run_world_switch_restart_cell() {
             "sessions":[format!("{first_session:?}"),format!("{second_session:?}")],
             "generations":[first_generation, second_generation],
             "seat_before_world_switch":seat_json(before),
+            "gather_before_world_switch":before_page,
             "seat_after_nonkept_reset":seat_json(reset),
-            "fresh_result":restarted,
+            "first_generation_outcome":first_outcome,
+            "fresh_gather":second_page,
             "fresh_seat":seat_json(fresh),
             "seat_after_second_stop":null,
-            "old_generation_lines_at_idle":old_lines_at_idle,
-            "old_generation_lines_after_idle":old_lines_after_idle,
-            "old_generation_logs":old_run_logs,
         }),
     );
-}
-
-#[cfg(feature = "js")]
-#[test]
-#[ignore = "requires LIVE=1, a local 289 engine at WORLD_GAME_PORT (Engine A 127.0.0.1:44594 by default) and BOT_HTTP_PORT, which is required and has no default (Engine A 127.0.0.1:1080), disposable HOME/cache, and real R289 assets"]
-fn seat_live_js_promise() {
-    run_promise_cell();
-}
-
-#[cfg(feature = "js")]
-#[test]
-#[ignore = "requires LIVE=1, a local 289 engine at WORLD_GAME_PORT (Engine A 127.0.0.1:44594 by default) and BOT_HTTP_PORT, which is required and has no default (Engine A 127.0.0.1:1080), disposable HOME/cache, and real R289 assets"]
-fn seat_live_hook_callbacks() {
-    run_hold_cell(false, false, false);
 }
 
 #[test]
@@ -1172,28 +776,13 @@ fn seat_live_native_card() {
     run_native_cell();
 }
 
-#[cfg(feature = "js")]
 #[test]
 #[ignore = "requires LIVE=1, a local 289 engine at WORLD_GAME_PORT (Engine A 127.0.0.1:44594 by default) and BOT_HTTP_PORT, which is required and has no default (Engine A 127.0.0.1:1080), disposable HOME/cache, and real R289 assets"]
 fn seat_live_native_card_started_under_guardian_hold() {
     run_native_under_guardian_hold_cell();
 }
 
-#[cfg(feature = "js")]
-#[test]
-#[ignore = "requires LIVE=1, a local 289 engine at WORLD_GAME_PORT (Engine A 127.0.0.1:44594 by default) and BOT_HTTP_PORT, which is required and has no default (Engine A 127.0.0.1:1080), disposable HOME/cache, and real R289 assets"]
-fn seat_live_guardian_hold() {
-    run_hold_cell(true, true, false);
-}
-
-#[cfg(feature = "js")]
-#[test]
-#[ignore = "requires LIVE=1, a local 289 engine at WORLD_GAME_PORT (Engine A 127.0.0.1:44594 by default) and BOT_HTTP_PORT, which is required and has no default (Engine A 127.0.0.1:1080), disposable HOME/cache, and real R289 assets"]
-fn seat_live_kept_reconnect_and_stop() {
-    run_hold_cell(false, false, true);
-}
-
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1, a local 289 engine at WORLD_GAME_PORT (Engine A 127.0.0.1:44594 by default) and BOT_HTTP_PORT, which is required and has no default (Engine A 127.0.0.1:1080), disposable HOME/cache, and real R289 assets"]
 fn seat_live_world_switch_restart() {

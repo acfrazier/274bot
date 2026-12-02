@@ -142,62 +142,6 @@ pub(crate) fn slot_arrival_reach(
     .view
 }
 
-#[cfg(all(test, feature = "js", feature = "memory-profile"))]
-#[allow(clippy::too_many_arguments)] // test wrapper over shorts packer
-pub(crate) fn with_script_snapshot_input<R>(
-    tick: u64,
-    here: Option<(i32, i32, i32)>,
-    ingame: bool,
-    inv: Option<&[(i32, i32)]>,
-    snapshot: Option<&GameSnapshot>,
-    obj_names: Option<&api::obj_names::ObjNames>,
-    world: Option<&NavWorld>,
-    npc_boxes: Option<&[script::native::snapshot_source::NpcBoxInput]>,
-    hold: bool,
-    ours: bool,
-    teleports_enabled: bool,
-    withdraw_x_result_seq: u64,
-    withdraw_x_result: bool,
-    bank_op_result_seq: u64,
-    bank_op_result: bool,
-    canlight: Option<&[u64]>,
-    walk_outcome: PostedWalkOutcome,
-    inspect: route_inspect::PostedInspect,
-    f: impl FnOnce(
-        &script::native::snapshot_source::SnapshotInput<'_>,
-        script::native::snapshot_source::NativeFactsInput<'_>,
-    ) -> R,
-) -> R {
-    with_script_snapshot_input_shorts(
-        tick,
-        here,
-        ingame,
-        inv,
-        snapshot,
-        obj_names,
-        world,
-        npc_boxes,
-        hold,
-        ours,
-        teleports_enabled,
-        withdraw_x_result_seq,
-        withdraw_x_result,
-        bank_op_result_seq,
-        bank_op_result,
-        canlight,
-        walk_outcome,
-        None,
-        &[],
-        inspect,
-        script::native::snapshot_source::BankSelectionInput::default(),
-        None,
-        None,
-        0,
-        None,
-        f,
-    )
-}
-
 #[cfg(any(feature = "js", feature = "luau"))]
 use script::native::snapshot_source::{
     BankApproachInput, BankStandInput, ChatLineInput, ChatModalTextsInput, ChatOptionInput,
@@ -1141,9 +1085,8 @@ fn build_route_inspect<'a>(
 }
 
 #[cfg(any(feature = "js", feature = "luau"))]
-/// The same pack with the walk outcome's navigator-named gate shorts: the live
-/// observe path takes this entry point, and [`with_script_snapshot_input`] is
-/// this one with none. The rows are a borrow of THIS frame and are handed to `f`
+/// Packs the live frame's snapshot input and navigator-named gate shorts.
+/// The rows are a borrow of THIS frame and are handed to `f`
 /// inside the facts it already receives, because a caller cannot attach them
 /// through the closure itself: that parameter is higher-ranked, so a borrow of
 /// the caller's frame could never satisfy it.

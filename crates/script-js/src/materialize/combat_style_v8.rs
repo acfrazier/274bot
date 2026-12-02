@@ -276,7 +276,7 @@ fn remaining_costs<'s>(
             names.push(cb::to_string(scope, item)?);
         }
     }
-    Ok(crate::scene::supply_v2::selected_data()
+    Ok(crate::scene::selected_data::selected_data()
         .and_then(|data| data.runes_per_cast(&spell, &names)))
 }
 

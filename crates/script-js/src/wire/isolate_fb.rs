@@ -51,14 +51,13 @@ use std::sync::Arc;
 pub(crate) mod generated;
 use generated::rs_2b_0t::isolate::*;
 pub use generated::rs_2b_0t::isolate::{
-    ApiCombatOutcome, ApiGather, ApiGatherOutcome, ApiProgress, AvoidRect, BankApproach, BankStand,
-    Booth, Carry, ChatLine, ChatModalTexts, ChatOption, ClientAdapterFacts, Collision, CombatFight,
-    CombatProjectile, CombatStyle, DoorCrossing, InspectHop, Interact, InteractBatch,
-    JournalEvidence, MainModalTexts, MakeButton, MakeProduct, MirrorRevoke, NativeRequest,
-    NearestBooth, NpcBox, ProgressFlagRow, ProjectionLoc, ProjectionScene, PuzzleBoard,
-    QuestProgressRow, QuestStatus, Reach, Row, SceneEntity, SeatAbortReason, SeatCancel,
-    SeatCancelReason, SeatDecide, SeatKind, SeatLive, SeatOutcome, SeatOutcomeKind, SeatPhase,
-    SeatPrompt, SeatRefusal, SeatResult, SettingRow, SideTabIface, Snapshot, Stat, StatusField,
+    ApiProgress, AvoidRect, BankApproach, BankStand, Booth, Carry, ChatLine, ChatModalTexts,
+    ChatOption, ClientAdapterFacts, Collision, CombatProjectile, CombatStyle, DoorCrossing,
+    InspectHop, Interact, InteractBatch, JournalEvidence, MainModalTexts, MakeButton, MakeProduct,
+    MirrorRevoke, NativeRequest, NearestBooth, NpcBox, ProgressFlagRow, ProjectionLoc,
+    ProjectionScene, PuzzleBoard, QuestProgressRow, QuestStatus, Reach, Row, SceneEntity,
+    SeatAbortReason, SeatCancel, SeatCancelReason, SeatDecide, SeatKind, SeatLive, SeatOutcome,
+    SeatOutcomeKind, SeatPhase, SeatPrompt, SeatRefusal, SeatResult, SideTabIface, Snapshot, Stat,
     Tile, Varp, WalkCancelReason, WidgetFact, WidgetText,
 };
 
@@ -199,10 +198,6 @@ fn seat_terminal_wire(
 pub enum SeatStartArgsRef<'a> {
     /// This family has no typed I-wire payload yet.
     Empty,
-    /// Typed gather settings payload.
-    Gather(&'a script::native::SettingsBag),
-    /// Typed combat-session request.
-    Combat(&'a script::api_combat::CombatSessionRequest),
     /// Typed quest-progress name and journal-only mode.
     QuestProgress { name: &'a str, journal_only: bool },
     /// Typed banking operation.
@@ -219,7 +214,7 @@ pub struct SeatStartRef<'a> {
     pub stamp: RequestStamp,
     /// Semantic family of this start.
     pub kind: NativeKind,
-    /// Family arguments; Gather, Combat, QuestProgress, and bank starts have typed I-wire fields.
+    /// Family arguments; QuestProgress, bank, CastNpc, and Shop starts have typed I-wire fields.
     pub args: SeatStartArgsRef<'a>,
 }
 
@@ -567,10 +562,6 @@ impl<'a> Snapshot<'a> {
         has_walk_remaining_request_id => VT_WALK_REMAINING_REQUEST_ID,
         has_walk_remaining => VT_WALK_REMAINING,
         has_bank_snapshot_generation => VT_BANK_SNAPSHOT_GENERATION,
-        has_api_gather => VT_API_GATHER,
-        has_api_gather_outcome => VT_API_GATHER_OUTCOME,
-        has_api_combat => VT_API_COMBAT,
-        has_api_combat_outcome => VT_API_COMBAT_OUTCOME,
         has_api_progress => VT_API_PROGRESS,
         has_chat_page_fingerprint => VT_CHAT_PAGE_FINGERPRINT,
         has_local_attack_marks => VT_LOCAL_ATTACK_MARKS,
@@ -883,41 +874,6 @@ fn reach_fp(r: &ReachViewInput<'_>) -> ReachViewFp {
         stamp: 0,
     }
 }
-/// The live gather page's delta identity. Keeping the status `Arc` alive is
-/// deliberate: pointer identity cannot be confused by allocator address reuse.
-#[derive(Clone)]
-pub struct ApiGatherFp {
-    token: u64,
-    phase: u8,
-    status: Option<Arc<script::native::ScriptStatus>>,
-}
-
-impl PartialEq for ApiGatherFp {
-    fn eq(&self, other: &Self) -> bool {
-        self.token == other.token
-            && self.phase == other.phase
-            && match (&self.status, &other.status) {
-                (None, None) => true,
-                (Some(left), Some(right)) => Arc::ptr_eq(left, right),
-                _ => false,
-            }
-    }
-}
-
-impl Eq for ApiGatherFp {}
-
-impl From<&script::api_gather::GatherPage> for ApiGatherFp {
-    fn from(page: &script::api_gather::GatherPage) -> Self {
-        Self {
-            token: page.token,
-            phase: match page.phase {
-                script::api_gather::GatherPhase::Preparing => 1,
-                script::api_gather::GatherPhase::Running => 2,
-            },
-            status: page.status.clone(),
-        }
-    }
-}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct ProjectileFingerprintRow {
@@ -1148,15 +1104,6 @@ pub struct SnapshotFingerprint {
     pub bank_selection: BankSelectionInput,
     pub self_anim: Option<i32>,
     pub local_player_motion: u8,
-    /// `(token, phase, status Arc identity)` for the live host session.
-    pub api_gather: Option<ApiGatherFp>,
-    /// The most recent terminal token; terminals are retained, never cleared
-    /// by a delta.
-    pub api_gather_outcome: Option<u64>,
-    /// The live combat page identity, as for `api_gather`.
-    pub api_combat: Option<ApiGatherFp>,
-    /// The most recent combat terminal token; retained like gather's.
-    pub api_combat_outcome: Option<u64>,
     /// The current page identity; only a new `(token, kind)` is posted.
     pub api_progress: Option<(u64, u8)>,
     pub bank_snapshot_generation: Option<i64>,
@@ -1528,10 +1475,6 @@ impl SnapshotFingerprint {
             self_anim: native.self_anim,
             local_player_motion: local_player_motion_code(native.local_player_moving),
             bank_snapshot_generation: native.bank_snapshot_generation,
-            api_gather: native.api_gather.map(ApiGatherFp::from),
-            api_gather_outcome: native.api_gather_outcome.map(|end| end.token()),
-            api_combat: native.api_combat.map(ApiGatherFp::from),
-            api_combat_outcome: native.api_combat_outcome.map(|end| end.token()),
             api_progress: native.api_progress.map(|page| (page.token(), page.kind())),
             chat_page_fingerprint: native.chat_page_fingerprint,
             local_attack_marks: native.local_attack_marks,
@@ -1698,13 +1641,6 @@ pub struct DeltaMask {
     /// Slot 286, independent of animation and user movement intent.
     pub local_player_motion: bool,
     pub bank_snapshot_generation: bool,
-    /// The live session page, including an explicit zero-id clear.
-    pub api_gather: bool,
-    /// The retained terminal is only replaced, never cleared by a delta.
-    pub api_gather_outcome: bool,
-    /// The live combat page and its retained terminal, as for gather.
-    pub api_combat: bool,
-    pub api_combat_outcome: bool,
     /// A progress page is replaced by the next request or cleared on teardown.
     pub api_progress: bool,
     pub chat_page_fingerprint: bool,
@@ -1816,10 +1752,6 @@ impl DeltaMask {
             self_anim: true,
             local_player_motion: true,
             bank_snapshot_generation: true,
-            api_gather: true,
-            api_gather_outcome: true,
-            api_combat: true,
-            api_combat_outcome: true,
             api_progress: true,
             chat_page_fingerprint: true,
             local_attack_marks: true,
@@ -1952,12 +1884,6 @@ impl DeltaMask {
             local_player_motion: next.local_player_motion != last.local_player_motion,
             bank_snapshot_generation: next.bank_snapshot_generation
                 != last.bank_snapshot_generation,
-            api_gather: next.api_gather != last.api_gather,
-            api_gather_outcome: next.api_gather_outcome.is_some()
-                && next.api_gather_outcome != last.api_gather_outcome,
-            api_combat: next.api_combat != last.api_combat,
-            api_combat_outcome: next.api_combat_outcome.is_some()
-                && next.api_combat_outcome != last.api_combat_outcome,
             api_progress: next.api_progress.is_some() && next.api_progress != last.api_progress,
             chat_page_fingerprint: next.chat_page_fingerprint != last.chat_page_fingerprint,
             local_attack_marks: next.local_attack_marks != last.local_attack_marks,
@@ -2059,8 +1985,6 @@ impl DeltaMask {
             || self.self_anim
             || self.local_player_motion
             || self.bank_snapshot_generation
-            || self.api_gather
-            || self.api_gather_outcome
             || self.api_progress
             || self.chat_page_fingerprint
             || self.local_attack_marks
@@ -2092,11 +2016,6 @@ impl IsolateBuf {
         let mut builder = FlatBufferBuilder::new();
         builder.force_defaults(true);
         Self { builder }
-    }
-
-    #[cfg(feature = "test-hooks")]
-    pub(crate) fn finished_snapshot_bytes_for_test(&self) -> &[u8] {
-        self.builder.finished_data()
     }
 
     fn copy_finished(&self) -> Vec<u8> {
@@ -2735,28 +2654,6 @@ fn encode_snapshot_masked_into(
         None
     };
     // The live page posts an explicit request-id-zero table on keyframes and
-    // when a session clears. Terminal outcomes are retained: `None` omits the
-    // table even on an ordinary delta.
-    let api_gather_slot = mask
-        .api_gather
-        .then(|| api_gather_off(b, native.api_gather));
-    let api_gather_outcome_slot = if mask.api_gather_outcome {
-        native
-            .api_gather_outcome
-            .map(|outcome| api_gather_outcome_off(b, outcome))
-    } else {
-        None
-    };
-    let api_combat_slot = mask
-        .api_combat
-        .then(|| api_gather_off(b, native.api_combat));
-    let api_combat_outcome_slot = if mask.api_combat_outcome {
-        native
-            .api_combat_outcome
-            .map(|outcome| api_combat_outcome_off(b, outcome))
-    } else {
-        None
-    };
     // A progress page is present only when supplied and changed. Unlike the
     // live Gatherer page, there is no request-id-zero clear table.
     let api_progress_slot = if mask.api_progress {
@@ -3155,18 +3052,6 @@ fn encode_snapshot_masked_into(
         table.add_puzzle_board(off);
         table.add_puzzle_board_generation(generation);
     }
-    if let Some(off) = api_gather_slot {
-        table.add_api_gather(off);
-    }
-    if let Some(off) = api_gather_outcome_slot {
-        table.add_api_gather_outcome(off);
-    }
-    if let Some(off) = api_combat_slot {
-        table.add_api_combat(off);
-    }
-    if let Some(off) = api_combat_outcome_slot {
-        table.add_api_combat_outcome(off);
-    }
     if let Some(off) = api_progress_slot {
         table.add_api_progress(off);
     }
@@ -3247,636 +3132,6 @@ fn combat_projectile_off<'b>(
         if let Ok(index) = i32::try_from(target.index) {
             table.add_target_player_index(index);
         }
-    }
-    table.finish()
-}
-/// The largest encoded settings vector admitted for `gather-run`.
-pub(crate) const GATHER_SETTINGS_MAX_BYTES: usize = 4 * 1024;
-const MAX_GATHER_SETTING_ROWS: usize = 256;
-const MAX_GATHER_SETTING_LIST_ITEMS: usize = 512;
-
-/// Whether `bag` has supported typed values whose exact FlatBuffer vector
-/// fits the isolate wire limit.
-pub(crate) fn gather_settings_within_limit(bag: &script::native::SettingsBag) -> bool {
-    let mut builder = FlatBufferBuilder::new();
-    let Ok(settings) = settings_vector_off(&mut builder, bag) else {
-        return false;
-    };
-    builder.finish(settings, None);
-    builder.finished_data().len() <= GATHER_SETTINGS_MAX_BYTES
-}
-
-fn setting_tile(value: &serde_json::Value, key: &str) -> Result<TileInput, String> {
-    let serde_json::Value::Object(fields) = value else {
-        return Err(format!("setting {key:?} is not a tile"));
-    };
-    if fields.len() != 3 {
-        return Err(format!("setting {key:?} is not a tile"));
-    }
-    let coordinate = |name| {
-        fields
-            .get(name)
-            .and_then(serde_json::Value::as_i64)
-            .and_then(|value| i32::try_from(value).ok())
-            .ok_or_else(|| format!("setting {key:?} has an invalid tile"))
-    };
-    Ok(TileInput {
-        x: coordinate("x")?,
-        z: coordinate("z")?,
-        level: coordinate("level")?,
-    })
-}
-fn setting_text_bytes(key: &str, value: &serde_json::Value) -> Result<usize, String> {
-    let mut bytes = key.len();
-    match value {
-        serde_json::Value::String(text) => bytes = bytes.saturating_add(text.len()),
-        serde_json::Value::Number(number) => {
-            if number.as_i64().is_none() {
-                return Err(format!("setting {key:?} is not an integer"));
-            }
-        }
-        serde_json::Value::Bool(_) => {}
-        serde_json::Value::Array(items) => {
-            if items.len() > MAX_GATHER_SETTING_LIST_ITEMS {
-                return Err("gather-run settings exceed cap".into());
-            }
-            for item in items {
-                let Some(text) = item.as_str() else {
-                    return Err(format!("setting {key:?} is not a string list"));
-                };
-                bytes = bytes.saturating_add(text.len());
-            }
-        }
-        serde_json::Value::Object(_) => {
-            setting_tile(value, key)?;
-        }
-        serde_json::Value::Null => {
-            return Err(format!("setting {key:?} has an unsupported value"));
-        }
-    }
-    if bytes > GATHER_SETTINGS_MAX_BYTES {
-        return Err("gather-run settings exceed cap".into());
-    }
-    Ok(bytes)
-}
-
-fn setting_row_off<'b>(
-    b: &mut FlatBufferBuilder<'b>,
-    key: &str,
-    value: &serde_json::Value,
-) -> Result<WIPOffset<SettingRow<'b>>, String> {
-    let key_off = b.create_string(key);
-    match value {
-        serde_json::Value::String(text) => {
-            let text_off = b.create_string(text);
-            // FlatBuffer child offsets must be built before their parent.
-            let mut table = SettingRowBuilder::new(b);
-            table.add_key(key_off);
-            table.add_kind(1);
-            table.add_text(text_off);
-            Ok(table.finish())
-        }
-        serde_json::Value::Number(number) => {
-            let integer = number
-                .as_i64()
-                .ok_or_else(|| format!("setting {key:?} is not an integer"))?;
-            let mut table = SettingRowBuilder::new(b);
-            table.add_key(key_off);
-            table.add_kind(2);
-            table.add_integer(integer);
-            Ok(table.finish())
-        }
-        serde_json::Value::Bool(flag) => {
-            let mut table = SettingRowBuilder::new(b);
-            table.add_key(key_off);
-            table.add_kind(3);
-            table.add_flag(*flag);
-            Ok(table.finish())
-        }
-        serde_json::Value::Array(items) => {
-            let mut values = Vec::with_capacity(items.len());
-            for item in items {
-                let Some(text) = item.as_str() else {
-                    return Err(format!("setting {key:?} is not a string list"));
-                };
-                values.push(b.create_string(text));
-            }
-            let list = b.create_vector(&values);
-            let mut table = SettingRowBuilder::new(b);
-            table.add_key(key_off);
-            table.add_kind(4);
-            table.add_list(list);
-            Ok(table.finish())
-        }
-        serde_json::Value::Object(_) => {
-            let tile = setting_tile(value, key)?;
-            let tile = tile_off(b, tile);
-            let mut table = SettingRowBuilder::new(b);
-            table.add_key(key_off);
-            table.add_kind(5);
-            table.add_tile(tile);
-            Ok(table.finish())
-        }
-        serde_json::Value::Null => Err(format!("setting {key:?} has an unsupported value")),
-    }
-}
-
-fn settings_vector_off<'b>(
-    b: &mut FlatBufferBuilder<'b>,
-    bag: &script::native::SettingsBag,
-) -> Result<WIPOffset<flatbuffers::Vector<'b, flatbuffers::ForwardsUOffset<SettingRow<'b>>>>, String>
-{
-    if bag.len() > MAX_GATHER_SETTING_ROWS {
-        return Err("gather-run settings exceed cap".into());
-    }
-    let list_items = bag
-        .values()
-        .filter_map(serde_json::Value::as_array)
-        .fold(0usize, |sum, values| sum.saturating_add(values.len()));
-    if list_items > MAX_GATHER_SETTING_LIST_ITEMS {
-        return Err("gather-run settings exceed cap".into());
-    }
-    let _text_bytes = bag.iter().try_fold(0usize, |sum, (key, value)| {
-        let field_bytes = setting_text_bytes(key, value)?;
-        let total = sum.saturating_add(field_bytes);
-        (total <= GATHER_SETTINGS_MAX_BYTES)
-            .then_some(total)
-            .ok_or_else(|| "gather-run settings exceed cap".to_string())
-    })?;
-    let rows = bag
-        .iter()
-        .map(|(key, value)| setting_row_off(b, key, value))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(b.create_vector(&rows))
-}
-
-fn validate_gather_settings_rows<'a>(
-    rows: flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<SettingRow<'a>>>,
-) -> Result<(), String> {
-    if rows.len() > MAX_GATHER_SETTING_ROWS {
-        return Err("gather-run settings exceed cap".into());
-    }
-    let mut encoded_text_bytes = 0usize;
-    let mut list_items = 0usize;
-    for (index, row) in rows.iter().enumerate() {
-        let key = row
-            .key()
-            .ok_or_else(|| "gather-run setting has no key".to_string())?;
-        if rows
-            .iter()
-            .take(index)
-            .any(|previous| previous.key() == Some(key))
-        {
-            return Err("gather-run settings contain a duplicate key".into());
-        }
-        encoded_text_bytes = encoded_text_bytes.saturating_add(key.len());
-        if encoded_text_bytes > GATHER_SETTINGS_MAX_BYTES {
-            return Err("gather-run settings exceed cap".into());
-        }
-        match row.kind() {
-            1 => {
-                let text = row
-                    .text()
-                    .ok_or_else(|| "gather-run text setting has no value".to_string())?;
-                encoded_text_bytes = encoded_text_bytes.saturating_add(text.len());
-            }
-            2 | 3 => {}
-            4 => {
-                let list = row
-                    .list()
-                    .ok_or_else(|| "gather-run list setting has no value".to_string())?;
-                list_items = list_items.saturating_add(list.len());
-                if list_items > MAX_GATHER_SETTING_LIST_ITEMS {
-                    return Err("gather-run settings exceed cap".into());
-                }
-                for text in list.iter() {
-                    encoded_text_bytes = encoded_text_bytes.saturating_add(text.len());
-                    if encoded_text_bytes > GATHER_SETTINGS_MAX_BYTES {
-                        return Err("gather-run settings exceed cap".into());
-                    }
-                }
-            }
-            5 => {
-                if row.tile().is_none() {
-                    return Err("gather-run tile setting has no value".into());
-                }
-            }
-            kind => return Err(format!("gather-run setting has unknown kind {kind}")),
-        }
-        if encoded_text_bytes > GATHER_SETTINGS_MAX_BYTES {
-            return Err("gather-run settings exceed cap".into());
-        }
-    }
-    Ok(())
-}
-
-fn decode_gather_settings<'a>(
-    rows: flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<SettingRow<'a>>>,
-) -> Result<script::native::SettingsBag, String> {
-    validate_gather_settings_rows(rows)?;
-    let mut bag = script::native::SettingsBag::new();
-    for row in rows.iter() {
-        let key = row
-            .key()
-            .ok_or_else(|| "gather-run setting has no key".to_string())?;
-        let value = match row.kind() {
-            1 => serde_json::Value::String(
-                row.text()
-                    .ok_or_else(|| "gather-run text setting has no value".to_string())?
-                    .to_string(),
-            ),
-            2 => serde_json::Value::from(row.integer()),
-            3 => serde_json::Value::Bool(row.flag()),
-            4 => {
-                let list = row
-                    .list()
-                    .ok_or_else(|| "gather-run list setting has no value".to_string())?;
-                let values = list
-                    .iter()
-                    .map(|text| serde_json::Value::String(text.to_string()))
-                    .collect();
-                serde_json::Value::Array(values)
-            }
-            5 => {
-                let tile = row
-                    .tile()
-                    .ok_or_else(|| "gather-run tile setting has no value".to_string())?;
-                serde_json::json!({
-                    "x": tile.x(),
-                    "z": tile.z(),
-                    "level": tile.level(),
-                })
-            }
-            kind => return Err(format!("gather-run setting has unknown kind {kind}")),
-        };
-        if bag.insert(key.to_string(), value).is_some() {
-            return Err("gather-run settings contain a duplicate key".into());
-        }
-    }
-    if !gather_settings_within_limit(&bag) {
-        return Err("gather-run settings exceed cap".into());
-    }
-    Ok(bag)
-}
-
-fn status_field_off<'b>(
-    b: &mut FlatBufferBuilder<'b>,
-    field: &script::native::StatusField,
-) -> Option<WIPOffset<StatusField<'b>>> {
-    use script::native::StatusValue;
-    if matches!(&field.value, script::native::StatusValue::Quest(_)) {
-        return None;
-    }
-    let key = b.create_string(field.key);
-    match &field.value {
-        StatusValue::Text(value) => {
-            let value = b.create_string(value);
-            let mut table = StatusFieldBuilder::new(b);
-            table.add_key(key);
-            table.add_kind(1);
-            table.add_text(value);
-            Some(table.finish())
-        }
-        StatusValue::Integer(value) => {
-            let mut table = StatusFieldBuilder::new(b);
-            table.add_key(key);
-            table.add_kind(2);
-            table.add_integer(*value);
-            Some(table.finish())
-        }
-        StatusValue::Tile(value) => {
-            let tile = tile_off(
-                b,
-                TileInput {
-                    x: value.x,
-                    z: value.z,
-                    level: value.level,
-                },
-            );
-            let mut table = StatusFieldBuilder::new(b);
-            table.add_key(key);
-            table.add_kind(3);
-            table.add_tile(tile);
-            Some(table.finish())
-        }
-        StatusValue::Truth(value) => {
-            let truth = match value {
-                api::selected::Truth::True => 1,
-                api::selected::Truth::False => 2,
-                api::selected::Truth::Unknown => 3,
-            };
-            let mut table = StatusFieldBuilder::new(b);
-            table.add_key(key);
-            table.add_kind(4);
-            table.add_truth(truth);
-            Some(table.finish())
-        }
-        StatusValue::Quest(_) => None,
-    }
-}
-
-fn api_gather_off<'b>(
-    b: &mut FlatBufferBuilder<'b>,
-    page: Option<&script::api_gather::GatherPage>,
-) -> WIPOffset<ApiGather<'b>> {
-    let (request_id, phase, has_status) = match page {
-        Some(page) => (
-            page.token,
-            match page.phase {
-                script::api_gather::GatherPhase::Preparing => 1,
-                script::api_gather::GatherPhase::Running => 2,
-            },
-            page.status.is_some(),
-        ),
-        None => (0, 0, false),
-    };
-    let fields = page.and_then(|page| page.status.as_deref()).map(|status| {
-        let rows = status
-            .fields
-            .iter()
-            .filter_map(|field| status_field_off(b, field))
-            .collect::<Vec<_>>();
-        b.create_vector(&rows)
-    });
-    let mut table = ApiGatherBuilder::new(b);
-    table.add_request_id(request_id);
-    table.add_phase(phase);
-    table.add_has_status(has_status);
-    if let Some(fields) = fields {
-        table.add_fields(fields);
-    }
-    table.finish()
-}
-
-fn api_gather_outcome_off<'b>(
-    b: &mut FlatBufferBuilder<'b>,
-    outcome: &script::api_gather::GatherEnd,
-) -> WIPOffset<ApiGatherOutcome<'b>> {
-    use script::api_gather::GatherEnd;
-    let (end, code, message, counts) = match outcome {
-        GatherEnd::Stopped { counts, .. } => (1, None, None, *counts),
-        GatherEnd::Blocked {
-            failure, counts, ..
-        } => (
-            2,
-            Some(failure.code.as_ref()),
-            Some(failure.message.as_ref()),
-            *counts,
-        ),
-        GatherEnd::Refused { reason, .. } => (3, None, Some(reason.as_ref()), Default::default()),
-        GatherEnd::Failed { reason, counts, .. } => (4, None, Some(reason.as_ref()), *counts),
-    };
-    let code = code.map(|value| b.create_string(value));
-    let message = message.map(|value| b.create_string(value));
-    let mut table = ApiGatherOutcomeBuilder::new(b);
-    table.add_request_id(outcome.token());
-    table.add_end(end);
-    if let Some(code) = code {
-        table.add_code(code);
-    }
-    if let Some(message) = message {
-        table.add_message(message);
-    }
-    table.add_yielded(counts.yielded);
-    table.add_dropped(counts.dropped);
-    table.add_deposited(counts.deposited);
-    table.add_trips(counts.trips);
-    table.add_xp(counts.xp);
-    table.finish()
-}
-
-fn combat_fight_off<'b>(
-    b: &mut FlatBufferBuilder<'b>,
-    request: &script::api_combat::CombatSessionRequest,
-) -> WIPOffset<CombatFight<'b>> {
-    use script::api_combat::TargetSpec;
-    use script::combat::{MeleeMode, Pick, RangedMode, Style};
-    let names = match &request.target {
-        TargetSpec::Names(names) => {
-            let offs: Vec<_> = names.iter().map(|name| b.create_string(name)).collect();
-            Some(b.create_vector(&offs))
-        }
-        _ => None,
-    };
-    let ids = match &request.target {
-        TargetSpec::Ids(ids) => Some(b.create_vector(ids)),
-        _ => None,
-    };
-    let area = (!request.area.is_empty()).then(|| {
-        let offs: Vec<_> = request
-            .area
-            .iter()
-            .map(|&[min_x, min_z, max_x, max_z, level]| {
-                avoid_rect_off(b, min_x, max_x, min_z, max_z, Some(level))
-            })
-            .collect();
-        b.create_vector(&offs)
-    });
-    let spells = request.spells.as_ref().map(|spells| {
-        let offs: Vec<_> = spells.iter().map(|name| b.create_string(name)).collect();
-        b.create_vector(&offs)
-    });
-    let player = match &request.target {
-        TargetSpec::Player(name) => Some(b.create_string(name)),
-        _ => None,
-    };
-    let mut table = CombatFightBuilder::new(b);
-    match &request.target {
-        TargetSpec::Names(_) => table.add_target(1),
-        TargetSpec::Ids(_) => table.add_target(2),
-        TargetSpec::Attackers { npcs, players } => {
-            table.add_target(3);
-            table.add_attackers(u8::from(*npcs) | (u8::from(*players) << 1));
-        }
-        TargetSpec::Player(_) => table.add_target(4),
-    }
-    if let Some(names) = names {
-        table.add_npc_names(names);
-    }
-    if let Some(ids) = ids {
-        table.add_npc_ids(ids);
-    }
-    table.add_pick(match request.pick {
-        Pick::Nearest => 1,
-        Pick::Random => 2,
-        Pick::LowestHealth => 3,
-    });
-    table.add_not_targeting_others(request.not_targeting_others);
-    if let Some(area) = area {
-        table.add_area(area);
-    }
-    table.add_radius(request.radius);
-    table.add_lost_radius(request.lost_radius);
-    table.add_style(match request.style {
-        Style::Melee => 1,
-        Style::Ranged => 2,
-        Style::Mage => 3,
-    });
-    table.add_melee_mode(match request.melee_mode {
-        None => 0,
-        Some(MeleeMode::Accurate) => 1,
-        Some(MeleeMode::Aggressive) => 2,
-        Some(MeleeMode::Defensive) => 3,
-        Some(MeleeMode::Controlled) => 4,
-    });
-    table.add_ranged_mode(match request.ranged_mode {
-        RangedMode::Accurate => 1,
-        RangedMode::Rapid => 2,
-        RangedMode::LongRange => 3,
-    });
-    if let Some(spells) = spells {
-        table.add_spells(spells);
-        table.add_has_spells(true);
-    }
-    table.add_fallback_spells(request.fallback_spells);
-    table.add_prayer(request.prayer);
-    table.add_food(request.food);
-    table.add_potions(request.potions);
-    table.add_retaliate(request.retaliate);
-    table.add_budget_ticks(request.budget_ticks);
-    if let Some(player) = player {
-        table.add_player(player);
-    }
-    table.add_pvp(request.pvp);
-    table.finish()
-}
-
-/// Fail-closed host decode: every enum code must be known and the decoded
-/// request must pass the same invariants the isolate admitted.
-fn decode_combat_fight(
-    fight: CombatFight<'_>,
-) -> Result<script::api_combat::CombatSessionRequest, String> {
-    use script::api_combat::{CombatSessionRequest, TargetSpec};
-    use script::combat::{MeleeMode, Pick, RangedMode, Style};
-    let bad = |what: &str| format!("combat-fight has an invalid {what}");
-    let names = |list: Option<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<&str>>>| {
-        list.map(|list| list.iter().map(Arc::from).collect::<Box<[Arc<str>]>>())
-    };
-    let target = match fight.target() {
-        1 => TargetSpec::Names(names(fight.npc_names()).ok_or_else(|| bad("target"))?),
-        2 => TargetSpec::Ids(
-            fight
-                .npc_ids()
-                .ok_or_else(|| bad("target"))?
-                .iter()
-                .collect(),
-        ),
-        3 => match fight.attackers() {
-            1 => TargetSpec::Attackers {
-                npcs: true,
-                players: false,
-            },
-            2 => TargetSpec::Attackers {
-                npcs: false,
-                players: true,
-            },
-            3 => TargetSpec::Attackers {
-                npcs: true,
-                players: true,
-            },
-            _ => return Err(bad("target")),
-        },
-        4 => TargetSpec::Player(Arc::from(fight.player().ok_or_else(|| bad("target"))?)),
-        _ => return Err(bad("target")),
-    };
-    let request = CombatSessionRequest {
-        target,
-        pick: match fight.pick() {
-            1 => Pick::Nearest,
-            2 => Pick::Random,
-            3 => Pick::LowestHealth,
-            _ => return Err(bad("pick")),
-        },
-        not_targeting_others: fight.not_targeting_others(),
-        area: fight
-            .area()
-            .map(|area| {
-                area.iter()
-                    .map(|rect| {
-                        [
-                            rect.min_x(),
-                            rect.min_z(),
-                            rect.max_x(),
-                            rect.max_z(),
-                            rect.level(),
-                        ]
-                    })
-                    .collect()
-            })
-            .unwrap_or_default(),
-        radius: fight.radius(),
-        lost_radius: fight.lost_radius(),
-        style: match fight.style() {
-            1 => Style::Melee,
-            2 => Style::Ranged,
-            3 => Style::Mage,
-            _ => return Err(bad("style")),
-        },
-        melee_mode: match fight.melee_mode() {
-            0 => None,
-            1 => Some(MeleeMode::Accurate),
-            2 => Some(MeleeMode::Aggressive),
-            3 => Some(MeleeMode::Defensive),
-            4 => Some(MeleeMode::Controlled),
-            _ => return Err(bad("melee mode")),
-        },
-        ranged_mode: match fight.ranged_mode() {
-            1 => RangedMode::Accurate,
-            2 => RangedMode::Rapid,
-            3 => RangedMode::LongRange,
-            _ => return Err(bad("ranged mode")),
-        },
-        spells: if fight.has_spells() {
-            Some(names(fight.spells()).ok_or_else(|| bad("spell order"))?)
-        } else {
-            None
-        },
-        fallback_spells: fight.fallback_spells(),
-        prayer: fight.prayer(),
-        food: fight.food(),
-        potions: fight.potions(),
-        retaliate: fight.retaliate(),
-        budget_ticks: fight.budget_ticks(),
-        pvp: fight.pvp(),
-    };
-    request
-        .check()
-        .map_err(|reason| format!("combat-fight: {reason}"))?;
-    Ok(request)
-}
-
-fn api_combat_outcome_off<'b>(
-    b: &mut FlatBufferBuilder<'b>,
-    outcome: &script::api_combat::CombatEnd,
-) -> WIPOffset<ApiCombatOutcome<'b>> {
-    use script::api_combat::CombatEnd;
-    let (end, reason, report) = match outcome {
-        CombatEnd::Fought { report, .. } => (1, report.reason.as_deref(), Some(report)),
-        CombatEnd::Stopped { .. } => (2, None, None),
-        CombatEnd::Interrupted { cause, .. } => (3, Some(cause.as_str()), None),
-        CombatEnd::Refused { reason, .. } => (4, Some(reason.as_ref()), None),
-        CombatEnd::Failed { reason, .. } => (5, Some(reason.as_ref()), None),
-    };
-    let reason = reason.map(|value| b.create_string(value));
-    let mut table = ApiCombatOutcomeBuilder::new(b);
-    table.add_request_id(outcome.token());
-    table.add_end(end);
-    if let Some(reason) = reason {
-        table.add_reason(reason);
-    }
-    if let Some(report) = report {
-        table.add_report_end(report.end.code());
-        table.add_npc_type(report.npc_type);
-        table.add_ticks(report.ticks);
-        table.add_swings(report.swings);
-        table.add_casts(report.casts);
-        table.add_damage_taken(report.damage_taken);
-        table.add_food(report.food);
-        table.add_prayer_doses(report.prayer_doses);
-        table.add_boost_doses(report.boost_doses);
-        table.add_antifire_doses(report.antifire_doses);
-        table.add_protect_switches(report.protect_switches);
-        table.add_pvp_source(report.pvp_source.map_or(0, script::combat::PvpSource::code));
     }
     table.finish()
 }
@@ -4725,8 +3980,6 @@ fn encode_interact_batch_into(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SeatInteractClass {
     WalkRelease,
-    GatherRelease,
-    CombatRelease,
     RunPolicy,
     Gameplay,
 }
@@ -4737,13 +3990,14 @@ fn seat_interact_class(
     use script::interact::InteractReq;
     match request {
         InteractReq::AbortWalk { .. } => Ok(SeatInteractClass::WalkRelease),
-        InteractReq::GatherStop { .. } => Ok(SeatInteractClass::GatherRelease),
-        InteractReq::CombatStop { .. } => Ok(SeatInteractClass::CombatRelease),
-        InteractReq::RunPolicyOverride { .. } => Ok(SeatInteractClass::RunPolicy),
         InteractReq::GatherRun { .. }
+        | InteractReq::GatherStop { .. }
         | InteractReq::CombatFight { .. }
-        | InteractReq::ProgressRead { .. }
-        | InteractReq::CastNpc { .. } => {
+        | InteractReq::CombatStop { .. } => {
+            Err("native gather/combat families are Luau-only".into())
+        }
+        InteractReq::RunPolicyOverride { .. } => Ok(SeatInteractClass::RunPolicy),
+        InteractReq::ProgressRead { .. } | InteractReq::CastNpc { .. } => {
             Err("native family starts must use typed seat starts".into())
         }
         InteractReq::HeldOp { .. } => Err("native held-op is Luau-only".into()),
@@ -4753,12 +4007,6 @@ fn seat_interact_class(
 
 fn validate_seat_start(start: &SeatStartRef<'_>) -> Result<(), String> {
     match (start.kind, &start.args) {
-        (NativeKind::Gather, SeatStartArgsRef::Gather(settings)) => {
-            if !gather_settings_within_limit(settings) {
-                return Err("gather start settings exceed the encoded settings cap".into());
-            }
-        }
-        (NativeKind::Combat, SeatStartArgsRef::Combat(_)) => {}
         (NativeKind::QuestProgress, SeatStartArgsRef::QuestProgress { name, .. }) => {
             if name.len() > MAX_START_CHARGE {
                 return Err(format!(
@@ -4779,7 +4027,10 @@ fn validate_seat_start(start: &SeatStartRef<'_>) -> Result<(), String> {
             return Err("CastNpc start must use typed cast arguments".into())
         }
         (NativeKind::Shop, SeatStartArgsRef::Shop(_)) => {}
-        (NativeKind::Gather | NativeKind::Combat | NativeKind::QuestProgress, _) => {
+        (NativeKind::Gather | NativeKind::Combat, _) => {
+            return Err("native gather/combat starts are Luau-only".into())
+        }
+        (NativeKind::QuestProgress, _) => {
             return Err("native start arguments do not match the family kind".into())
         }
         (_, SeatStartArgsRef::Empty) => {}
@@ -4802,8 +4053,6 @@ fn validate_seat_batch(input: &SeatInteractBatchInput<'_>) -> Result<(), String>
     let mut gameplay_rows = 0usize;
     let mut walk_releases = [0u64; MAX_WALK_RELEASES];
     let mut walk_release_count = 0;
-    let mut gather_releases = 0;
-    let mut combat_releases = 0;
     let mut run_policy_rows = 0;
     for start in input.starts {
         validate_seat_start(start)?;
@@ -4838,20 +4087,6 @@ fn validate_seat_batch(input: &SeatInteractBatchInput<'_>) -> Result<(), String>
                 }
                 walk_releases[walk_release_count] = *request_id;
                 walk_release_count += 1;
-                reserved_rows += 1;
-            }
-            SeatInteractClass::GatherRelease => {
-                gather_releases += 1;
-                if gather_releases > 1 {
-                    return Err("more than one coalesced GatherStop release".into());
-                }
-                reserved_rows += 1;
-            }
-            SeatInteractClass::CombatRelease => {
-                combat_releases += 1;
-                if combat_releases > 1 {
-                    return Err("more than one coalesced CombatStop release".into());
-                }
                 reserved_rows += 1;
             }
             SeatInteractClass::RunPolicy => {
@@ -4918,10 +4153,11 @@ fn validate_seat_mirror_revokes(revokes: &[SeatMirrorRevoke]) -> Result<(), Stri
     Ok(())
 }
 
-fn seat_kind_wire(kind: NativeKind) -> SeatKind {
-    match kind {
-        NativeKind::Gather => SeatKind::Gather,
-        NativeKind::Combat => SeatKind::Combat,
+fn seat_kind_wire(kind: NativeKind) -> Result<SeatKind, String> {
+    Ok(match kind {
+        NativeKind::Gather | NativeKind::Combat => {
+            return Err("native gather/combat starts are Luau-only".into())
+        }
         NativeKind::Hunt => SeatKind::Hunt,
         NativeKind::Quester => SeatKind::Quester,
         NativeKind::DeathRecovery => SeatKind::DeathRecovery,
@@ -4946,13 +4182,14 @@ fn seat_kind_wire(kind: NativeKind) -> SeatKind {
         NativeKind::Duel => SeatKind::Duel,
         NativeKind::CakeStall => SeatKind::CakeStall,
         NativeKind::CastNpc => SeatKind::CastNpc,
-    }
+    })
 }
 
 fn native_kind_from_wire(kind: SeatKind) -> Result<NativeKind, String> {
     match kind {
-        SeatKind::Gather => Ok(NativeKind::Gather),
-        SeatKind::Combat => Ok(NativeKind::Combat),
+        SeatKind::Gather | SeatKind::Combat => {
+            Err("native gather/combat starts are Luau-only".into())
+        }
         SeatKind::Hunt => Ok(NativeKind::Hunt),
         SeatKind::Quester => Ok(NativeKind::Quester),
         SeatKind::DeathRecovery => Ok(NativeKind::DeathRecovery),
@@ -5238,16 +4475,6 @@ fn native_request_off<'b>(
     b: &mut FlatBufferBuilder<'b>,
     start: &SeatStartRef<'_>,
 ) -> Result<WIPOffset<NativeRequest<'b>>, String> {
-    let gather_settings = if let SeatStartArgsRef::Gather(settings) = &start.args {
-        Some(settings_vector_off(b, settings)?)
-    } else {
-        None
-    };
-    let combat = if let SeatStartArgsRef::Combat(request) = &start.args {
-        Some(combat_fight_off(b, request))
-    } else {
-        None
-    };
     let progress = if let SeatStartArgsRef::QuestProgress { name, .. } = &start.args {
         Some(b.create_string(name))
     } else {
@@ -5279,12 +4506,6 @@ fn native_request_off<'b>(
         None
     };
     let mut args = SeatArgsBuilder::new(b);
-    if let Some(settings) = gather_settings {
-        args.add_gather_settings(settings);
-    }
-    if let Some(combat) = combat {
-        args.add_combat(combat);
-    }
     if let Some(progress) = progress {
         args.add_progress_name(progress);
     }
@@ -5305,7 +4526,7 @@ fn native_request_off<'b>(
     table.add_parent(start.stamp.parent().map_or(0, RequestId::get));
     table.add_run(run.run);
     table.add_session(run.session);
-    table.add_kind(seat_kind_wire(start.kind));
+    table.add_kind(seat_kind_wire(start.kind)?);
     table.add_args(args);
     Ok(table.finish())
 }
@@ -5628,47 +4849,8 @@ fn decode_interact_rows<'a>(
                     .unwrap_or_default(),
             }),
             "walk-nearest-bank" => out.push(script::interact::InteractReq::WalkNearestBank),
-            "gather-run" => {
-                let request_id = row.request_id();
-                if request_id == 0 {
-                    return Err("gather-run has no request_id".into());
-                }
-                let settings = row
-                    .settings()
-                    .map(decode_gather_settings)
-                    .transpose()?
-                    .unwrap_or_default();
-                out.push(script::interact::InteractReq::GatherRun {
-                    request_id,
-                    settings: Arc::new(settings),
-                });
-            }
-            "gather-stop" => {
-                let request_id = row.request_id();
-                if request_id == 0 {
-                    return Err("gather-stop has no request_id".into());
-                }
-                out.push(script::interact::InteractReq::GatherStop { request_id });
-            }
-            "combat-fight" => {
-                let request_id = row.request_id();
-                if request_id == 0 {
-                    return Err("combat-fight has no request_id".into());
-                }
-                let fight = row
-                    .combat()
-                    .ok_or_else(|| "combat-fight has no request".to_string())?;
-                out.push(script::interact::InteractReq::CombatFight {
-                    request_id,
-                    request: Arc::new(decode_combat_fight(fight)?),
-                });
-            }
-            "combat-stop" => {
-                let request_id = row.request_id();
-                if request_id == 0 {
-                    return Err("combat-stop has no request_id".into());
-                }
-                out.push(script::interact::InteractReq::CombatStop { request_id });
+            "gather-run" | "gather-stop" | "combat-fight" | "combat-stop" => {
+                return Err(format!("{op} is Luau-only"))
             }
             "progress-read" => {
                 let request_id = row.request_id();
@@ -6110,8 +5292,6 @@ fn validate_seat_wire_reqs<'a>(
     let mut gameplay = 0usize;
     let mut walk_ids = [0u64; MAX_WALK_RELEASES];
     let mut walk_count = 0usize;
-    let mut gather_count = 0usize;
-    let mut combat_count = 0usize;
     let mut policy_count = 0usize;
     let mut gameplay_seen = false;
     for row in rows.iter() {
@@ -6143,22 +5323,7 @@ fn validate_seat_wire_reqs<'a>(
                 reserved += 1;
                 SeatInteractClass::WalkRelease
             }
-            "gather-stop" => {
-                gather_count += 1;
-                if gather_count > 1 {
-                    return Err("more than one coalesced GatherStop release".into());
-                }
-                reserved += 1;
-                SeatInteractClass::GatherRelease
-            }
-            "combat-stop" => {
-                combat_count += 1;
-                if combat_count > 1 {
-                    return Err("more than one coalesced CombatStop release".into());
-                }
-                reserved += 1;
-                SeatInteractClass::CombatRelease
-            }
+            "gather-stop" | "combat-stop" => return Err(format!("{op} is Luau-only")),
             "run-policy" => {
                 policy_count += 1;
                 if policy_count > api::script_contract::MAX_RUN_POLICY {
@@ -6458,50 +5623,19 @@ fn decode_native_request(row: NativeRequest<'_>) -> Result<SeatStartInput, Strin
     let args = row
         .args()
         .ok_or_else(|| format!("native start {} has no argument table", id.get()))?;
-    let gather_settings = args.gather_settings();
-    let combat = args.combat();
     let progress_name = args.progress_name();
     let progress_journal_only = args.progress_journal_only();
     let bank = args.bank();
     let cast_npc = args.cast_npc();
     let shop = args.shop();
     let decoded_args = match kind {
-        NativeKind::Gather => {
-            let settings = gather_settings
-                .ok_or_else(|| "Gather start has no typed settings vector".to_string())?;
-            if combat.is_some()
-                || progress_name.is_some()
-                || progress_journal_only
-                || bank.is_some()
-                || cast_npc.is_some()
-                || shop.is_some()
-            {
-                return Err("Gather start carries mismatched typed arguments".into());
-            }
-            SeatStartArgs::Gather(decode_gather_settings(settings)?)
-        }
-        NativeKind::Combat => {
-            let combat = combat.ok_or_else(|| "Combat start has no typed request".to_string())?;
-            if gather_settings.is_some()
-                || progress_name.is_some()
-                || progress_journal_only
-                || bank.is_some()
-                || cast_npc.is_some()
-                || shop.is_some()
-            {
-                return Err("Combat start carries mismatched typed arguments".into());
-            }
-            SeatStartArgs::Combat(decode_combat_fight(combat)?)
+        NativeKind::Gather | NativeKind::Combat => {
+            return Err("native gather/combat starts are Luau-only".into())
         }
         NativeKind::QuestProgress => {
             let name =
                 progress_name.ok_or_else(|| "QuestProgress start has no typed name".to_string())?;
-            if gather_settings.is_some()
-                || combat.is_some()
-                || bank.is_some()
-                || cast_npc.is_some()
-                || shop.is_some()
-            {
+            if bank.is_some() || cast_npc.is_some() || shop.is_some() {
                 return Err("QuestProgress start carries mismatched typed arguments".into());
             }
             if name.len() > MAX_START_CHARGE {
@@ -6518,9 +5652,7 @@ fn decode_native_request(row: NativeRequest<'_>) -> Result<SeatStartInput, Strin
         NativeKind::BankPlan | NativeKind::BankNearest => {
             let bank =
                 bank.ok_or_else(|| "bank start has no typed banking arguments".to_string())?;
-            if gather_settings.is_some()
-                || combat.is_some()
-                || progress_name.is_some()
+            if progress_name.is_some()
                 || progress_journal_only
                 || cast_npc.is_some()
                 || shop.is_some()
@@ -6532,12 +5664,7 @@ fn decode_native_request(row: NativeRequest<'_>) -> Result<SeatStartInput, Strin
         NativeKind::CastNpc => {
             let cast_npc =
                 cast_npc.ok_or_else(|| "CastNpc start has no typed cast arguments".to_string())?;
-            if gather_settings.is_some()
-                || combat.is_some()
-                || progress_name.is_some()
-                || progress_journal_only
-                || bank.is_some()
-                || shop.is_some()
+            if progress_name.is_some() || progress_journal_only || bank.is_some() || shop.is_some()
             {
                 return Err("CastNpc start carries mismatched typed arguments".into());
             }
@@ -6548,9 +5675,7 @@ fn decode_native_request(row: NativeRequest<'_>) -> Result<SeatStartInput, Strin
         }
         NativeKind::Shop => {
             if let Some(shop) = shop {
-                if gather_settings.is_some()
-                    || combat.is_some()
-                    || progress_name.is_some()
+                if progress_name.is_some()
                     || progress_journal_only
                     || bank.is_some()
                     || cast_npc.is_some()
@@ -6562,9 +5687,7 @@ fn decode_native_request(row: NativeRequest<'_>) -> Result<SeatStartInput, Strin
                     quantity: shop.quantity(),
                 })
             } else {
-                if gather_settings.is_some()
-                    || combat.is_some()
-                    || progress_name.is_some()
+                if progress_name.is_some()
                     || progress_journal_only
                     || bank.is_some()
                     || cast_npc.is_some()
@@ -6575,9 +5698,7 @@ fn decode_native_request(row: NativeRequest<'_>) -> Result<SeatStartInput, Strin
             }
         }
         _ => {
-            if gather_settings.is_some()
-                || combat.is_some()
-                || progress_name.is_some()
+            if progress_name.is_some()
                 || progress_journal_only
                 || bank.is_some()
                 || cast_npc.is_some()
@@ -6733,10 +5854,10 @@ fn interact_off<'b>(
         InteractReq::Walk { .. } => "walk",
         InteractReq::WalkNear { .. } => "walk-near",
         InteractReq::WalkNearestBank => "walk-nearest-bank",
-        InteractReq::GatherRun { .. } => "gather-run",
-        InteractReq::GatherStop { .. } => "gather-stop",
-        InteractReq::CombatFight { .. } => "combat-fight",
-        InteractReq::CombatStop { .. } => "combat-stop",
+        InteractReq::GatherRun { .. }
+        | InteractReq::GatherStop { .. }
+        | InteractReq::CombatFight { .. }
+        | InteractReq::CombatStop { .. } => unreachable!("gather/combat families are Luau-only"),
         InteractReq::CastNpc { .. } => "cast-npc",
         InteractReq::ProgressRead { .. } => "progress-read",
         InteractReq::AbortWalk { .. } => "abort-walk",
@@ -6899,23 +6020,6 @@ fn interact_off<'b>(
         }
         _ => None,
     };
-    let settings_off = match req {
-        InteractReq::GatherRun { settings, .. } => {
-            assert!(
-                gather_settings_within_limit(settings),
-                "gather-run settings must pass wire validation before encoding"
-            );
-            Some(
-                settings_vector_off(b, settings)
-                    .expect("gather-run settings passed the wire validation"),
-            )
-        }
-        _ => None,
-    };
-    let combat_off = match req {
-        InteractReq::CombatFight { request, .. } => Some(combat_fight_off(b, request)),
-        _ => None,
-    };
     let mut table = InteractBuilder::new(b);
     table.add_op(op_off);
     if let Some(lineage) = lineage {
@@ -6925,17 +6029,10 @@ fn interact_off<'b>(
         table.add_mirror_owner(mirror_owner);
     }
     match req {
-        InteractReq::GatherRun { request_id, .. } => {
-            table.add_request_id(*request_id);
-            table.add_settings(settings_off.expect("gather-run settings encoded"));
-        }
-        InteractReq::GatherStop { request_id } | InteractReq::CombatStop { request_id } => {
-            table.add_request_id(*request_id);
-        }
-        InteractReq::CombatFight { request_id, .. } => {
-            table.add_request_id(*request_id);
-            table.add_combat(combat_off.expect("combat-fight request encoded"));
-        }
+        InteractReq::GatherRun { .. }
+        | InteractReq::GatherStop { .. }
+        | InteractReq::CombatFight { .. }
+        | InteractReq::CombatStop { .. } => unreachable!("gather/combat families are Luau-only"),
         InteractReq::ProgressRead {
             request_id,
             journal_only,
@@ -8871,62 +7968,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn old_gather_run_without_settings_decodes_as_default_bag() {
-        let mut builder = FlatBufferBuilder::new();
-        let op = builder.create_string("gather-run");
-        let mut row = InteractBuilder::new(&mut builder);
-        row.add_op(op);
-        row.add_request_id(42);
-        let row = row.finish();
-        let reqs = builder.create_vector(&[row]);
-        let mut batch = InteractBatchBuilder::new(&mut builder);
-        batch.add_reqs(reqs);
-        let root = batch.finish();
-        builder.finish(root, None);
-
-        let decoded =
-            decode_interact_batch(builder.finished_data()).expect("older gather-run decodes");
-        let [InteractReq::GatherRun {
-            request_id,
-            settings,
-        }] = decoded.as_slice()
-        else {
-            panic!("older gather-run row retained its operation");
-        };
-        assert_eq!(*request_id, 42);
-        assert!(settings.is_empty());
-    }
-
-    #[test]
-    fn gather_settings_guard_enforces_encoded_size_and_typed_limits() {
-        let mut small = script::native::SettingsBag::new();
-        small.insert("skill".into(), serde_json::json!("Mining"));
-        assert!(gather_settings_within_limit(&small));
-
-        let mut oversized = script::native::SettingsBag::new();
-        oversized.insert(
-            "text".into(),
-            serde_json::Value::String("x".repeat(GATHER_SETTINGS_MAX_BYTES * 2)),
-        );
-        assert!(!gather_settings_within_limit(&oversized));
-
-        let mut too_many_items = script::native::SettingsBag::new();
-        too_many_items.insert("list".into(), serde_json::json!(vec![""; 513]));
-        assert!(!gather_settings_within_limit(&too_many_items));
-
-        for value in [
-            serde_json::Value::Null,
-            serde_json::json!(12.5),
-            serde_json::json!({"x": 3200, "z": 3210}),
-        ] {
-            let mut unsupported = script::native::SettingsBag::new();
-            unsupported.insert("value".into(), value);
-            assert!(!gather_settings_within_limit(&unsupported));
-        }
-    }
-
-    #[test]
-    fn old_snapshot_without_gather_tables_remains_valid() {
+    fn old_snapshot_without_optional_tables_remains_valid() {
         let mut builder = FlatBufferBuilder::new();
         let mut snapshot = SnapshotBuilder::new(&mut builder);
         snapshot.add_tick(3);
@@ -8935,8 +7977,7 @@ pub(crate) mod tests {
 
         let decoded = Snapshot::from_bytes(builder.finished_data()).expect("old snapshot verifies");
         assert_eq!(decoded.tick(), 3);
-        assert!(!decoded.has_api_gather());
-        assert!(!decoded.has_api_gather_outcome());
+        assert!(!decoded.has_api_progress());
     }
 
     #[test]
@@ -10573,8 +9614,9 @@ pub(crate) mod tests {
             )
             .expect("request stamp")
         };
-        let settings = script::native::SettingsBag::new();
-        let combat = script::api_combat::CombatSessionRequest::default();
+        let bank = script::bank::request::BankSeatArgs::new(
+            script::bank::request::BankSeatOperation::BankNearest,
+        );
         let cast_npc = script::combat::CastNpcRequest {
             component_id: 1152,
             index: 7,
@@ -10582,13 +9624,8 @@ pub(crate) mod tests {
         let starts = [
             SeatStartRef {
                 stamp: stamp(201),
-                kind: NativeKind::Gather,
-                args: SeatStartArgsRef::Gather(&settings),
-            },
-            SeatStartRef {
-                stamp: stamp(202),
-                kind: NativeKind::Combat,
-                args: SeatStartArgsRef::Combat(&combat),
+                kind: NativeKind::BankNearest,
+                args: SeatStartArgsRef::Bank(&bank),
             },
             SeatStartRef {
                 stamp: stamp(203),
@@ -10611,14 +9648,12 @@ pub(crate) mod tests {
             answer: &decision_answer,
         }];
         let cancels = [SeatCancelInput {
-            of: RequestId::from_raw(202).expect("cancel target"),
+            of: RequestId::from_raw(203).expect("cancel target"),
             reason: CallbackCancelReason::ParentAborted,
         }];
         let requests = [
             InteractReq::Close,
             InteractReq::AbortWalk { request_id: 33 },
-            InteractReq::GatherStop { request_id: 201 },
-            InteractReq::CombatStop { request_id: 202 },
         ];
         let parent = RequestId::from_raw(45).expect("lineage id");
         let reqs = [
@@ -10631,16 +9666,6 @@ pub(crate) mod tests {
                 lineage: Some(parent),
                 mirror_owner: Some(RequestId::from_raw(47).expect("mirror owner")),
                 request: &requests[1],
-            },
-            SeatInteractRequest {
-                lineage: Some(parent),
-                mirror_owner: None,
-                request: &requests[2],
-            },
-            SeatInteractRequest {
-                lineage: Some(parent),
-                mirror_owner: None,
-                request: &requests[3],
             },
         ];
         let mirror_revokes = [
@@ -10673,31 +9698,27 @@ pub(crate) mod tests {
             "a dropped batch is retried with the same sequence and owner"
         );
         assert_eq!(batch.consumed_terminal_seq, 19);
-        assert_eq!(batch.starts.len(), 4);
+        assert_eq!(batch.starts.len(), 3);
+        assert_eq!(batch.starts[0].args, SeatStartArgs::Bank(bank));
         assert_eq!(
-            batch.starts[0].args,
-            SeatStartArgs::Gather(settings.clone())
-        );
-        assert_eq!(batch.starts[1].args, SeatStartArgs::Combat(combat.clone()));
-        assert_eq!(
-            batch.starts[2].args,
+            batch.starts[1].args,
             SeatStartArgs::QuestProgress {
                 name: "cook".into(),
                 journal_only: false,
             }
         );
-        assert_eq!(batch.starts[3].args, SeatStartArgs::CastNpc(cast_npc));
+        assert_eq!(batch.starts[2].args, SeatStartArgs::CastNpc(cast_npc));
         assert_eq!(batch.decisions.len(), 1);
         assert_eq!(batch.decisions[0].sequence.get(), 2);
         assert_eq!(batch.decisions[0].answer.as_slice(), decision_answer);
         assert_eq!(
             batch.cancels,
             [SeatCancelDecoded {
-                of: RequestId::from_raw(202).expect("cancel target"),
+                of: RequestId::from_raw(203).expect("cancel target"),
                 reason: CallbackCancelReason::ParentAborted,
             }]
         );
-        assert_eq!(batch.reqs.len(), 4);
+        assert_eq!(batch.reqs.len(), 2);
         assert_eq!(
             batch.reqs[0].mirror_owner,
             Some(RequestId::from_raw(47).expect("mirror owner"))
@@ -10711,17 +9732,9 @@ pub(crate) mod tests {
             batch.reqs[0].request,
             InteractReq::AbortWalk { request_id: 33 }
         ));
-        assert!(matches!(
-            batch.reqs[1].request,
-            InteractReq::GatherStop { request_id: 201 }
-        ));
-        assert!(matches!(
-            batch.reqs[2].request,
-            InteractReq::CombatStop { request_id: 202 }
-        ));
-        assert_eq!(batch.reqs[3].lineage, None);
-        assert!(matches!(batch.reqs[3].request, InteractReq::Close));
-        assert_eq!(batch.reqs[3].mirror_owner, None);
+        assert_eq!(batch.reqs[1].lineage, None);
+        assert!(matches!(batch.reqs[1].request, InteractReq::Close));
+        assert_eq!(batch.reqs[1].mirror_owner, None);
     }
     #[test]
     fn native_kind_wire_mapping_covers_every_family() {
@@ -10738,8 +9751,6 @@ pub(crate) mod tests {
             )
             .expect("request stamp")
         };
-        let settings = script::native::SettingsBag::new();
-        let combat = script::api_combat::CombatSessionRequest::default();
         let cast_npc = script::combat::CastNpcRequest {
             component_id: 1152,
             index: 7,
@@ -10750,13 +9761,16 @@ pub(crate) mod tests {
         let bank_nearest = script::bank::request::BankSeatArgs::new(
             script::bank::request::BankSeatOperation::BankNearest,
         );
-        let starts = NativeKind::ALL
+        let supported = NativeKind::ALL
+            .iter()
+            .copied()
+            .filter(|kind| !matches!(kind, NativeKind::Gather | NativeKind::Combat))
+            .collect::<Vec<_>>();
+        let starts = supported
             .iter()
             .enumerate()
             .map(|(index, kind)| {
                 let args = match *kind {
-                    NativeKind::Gather => SeatStartArgsRef::Gather(&settings),
-                    NativeKind::Combat => SeatStartArgsRef::Combat(&combat),
                     NativeKind::QuestProgress => SeatStartArgsRef::QuestProgress {
                         name: "cook",
                         journal_only: false,
@@ -10785,17 +9799,32 @@ pub(crate) mod tests {
             reqs: &reqs,
         };
         let decoded = decode_seat_interact_batch(
-            &encode_seat_interact_batch(&input).expect("encode all native families"),
+            &encode_seat_interact_batch(&input).expect("encode supported JS native families"),
         )
-        .expect("decode all native families");
+        .expect("decode supported JS native families");
         assert_eq!(
             decoded
                 .starts
                 .iter()
                 .map(|start| start.kind)
                 .collect::<Vec<_>>(),
-            NativeKind::ALL.to_vec()
+            supported
         );
+        for luau_only in [NativeKind::Gather, NativeKind::Combat] {
+            let input = SeatInteractBatchInput {
+                consumed_terminal_seq: 0,
+                starts: &[SeatStartRef {
+                    stamp: stamp(400),
+                    kind: luau_only,
+                    args: SeatStartArgsRef::Empty,
+                }],
+                decisions: &[],
+                cancels: &[],
+                mirror_revokes: &[],
+                reqs: &[],
+            };
+            assert!(encode_seat_interact_batch(&input).is_err());
+        }
     }
 
     #[test]
@@ -11268,12 +10297,7 @@ pub(crate) mod tests {
             );
         }
 
-        for kind in [
-            NativeKind::Gather,
-            NativeKind::Combat,
-            NativeKind::QuestProgress,
-            NativeKind::Hunt,
-        ] {
+        for kind in [NativeKind::QuestProgress, NativeKind::Hunt] {
             let args = BankSeatArgs::new(Operation::DepositAll);
             let error = encode(kind, &args).expect_err("bank payload on non-bank start rejected");
             let expected = if kind == NativeKind::Hunt {
@@ -11286,13 +10310,11 @@ pub(crate) mod tests {
                 "{kind:?} should reject a bank payload, got: {error}"
             );
             let error = decode_seat_interact_batch(&raw_seat_batch_with_bank_kind(
-                seat_kind_wire(kind),
+                seat_kind_wire(kind).expect("non-gather/combat wire kind"),
                 BankSeatOperation::DepositAll,
             ))
             .expect_err("raw bank payload on non-bank start rejected");
             let expected = match kind {
-                NativeKind::Gather => "Gather start carries mismatched typed arguments",
-                NativeKind::Combat => "Combat start carries mismatched typed arguments",
                 NativeKind::QuestProgress => {
                     "QuestProgress start carries mismatched typed arguments"
                 }
@@ -11313,20 +10335,10 @@ pub(crate) mod tests {
         let bank = bank.finish();
         // Supply the required family payload too, so a missing-field check
         // cannot hide a regression in the mismatched-bank guard.
-        let gather_settings = (kind == SeatKind::Gather)
-            .then(|| builder.create_vector::<WIPOffset<SettingRow<'_>>>(&[]));
-        let combat =
-            (kind == SeatKind::Combat).then(|| CombatFightBuilder::new(&mut builder).finish());
         let progress_name =
             (kind == SeatKind::QuestProgress).then(|| builder.create_string("Cook's Assistant"));
         let mut args = SeatArgsBuilder::new(&mut builder);
         args.add_bank(bank);
-        if let Some(settings) = gather_settings {
-            args.add_gather_settings(settings);
-        }
-        if let Some(combat) = combat {
-            args.add_combat(combat);
-        }
         if let Some(name) = progress_name {
             args.add_progress_name(name);
         }

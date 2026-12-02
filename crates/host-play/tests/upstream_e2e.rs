@@ -330,7 +330,6 @@ impl Adapter {
                     kind: card.kind,
                     source: card.source,
                     shape: None,
-                    api_family: Some(card.api_family().as_str().into()),
                 },
             )?;
             let settings = session.start_settings(name, &card.settings_schema);

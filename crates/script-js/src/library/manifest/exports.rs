@@ -368,26 +368,6 @@ impl ModuleGraph {
         suppliers
     }
 
-    pub fn direct_tick_function(&self) -> Option<Range<usize>> {
-        let entry = self.entry();
-        let ProgramRef::Module(module) = entry.parsed.program_ref() else {
-            return None;
-        };
-        module.body.iter().find_map(|item| {
-            let ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(export)) = item else {
-                return None;
-            };
-            match &export.decl {
-                Decl::Fn(function)
-                    if !function.declare && function.ident.sym.as_ref() == "tick" =>
-                {
-                    Some(statement_range(entry, export.span))
-                }
-                _ => None,
-            }
-        })
-    }
-
     pub fn compat_shape(&self) -> Option<crate::library::shape::LoadShape> {
         use crate::library::shape::LoadShape;
         let entry = self.entry();

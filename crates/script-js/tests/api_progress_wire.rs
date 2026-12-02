@@ -250,3 +250,14 @@ fn progress_refusal_and_path_rows_keep_their_public_shapes() {
         })
     );
 }
+
+#[test]
+fn host_control_deserialization_fails_closed() {
+    for forged in [
+        serde_json::json!({"op": "gather-run", "request_id": 42, "settings": {}}),
+        serde_json::json!({"op": "gather-stop", "request_id": 42}),
+        serde_json::json!({"op": "progress-read", "request_id": 42, "name": "cook"}),
+    ] {
+        assert!(serde_json::from_value::<script::interact::InteractReq>(forged).is_err());
+    }
+}

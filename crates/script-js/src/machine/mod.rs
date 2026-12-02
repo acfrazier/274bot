@@ -1508,12 +1508,8 @@ const FAMILIES: &[Entry] = &[
     entry::<crate::compat::duel::Helper>(),
     entry::<crate::compat::duel::Travel>(),
     entry::<crate::compat::duel::Close>(),
-    entry::<crate::api_v2::api_session::GatherSession>(),
-    entry::<crate::api_v2::api_session::GatherStop>(),
-    entry::<crate::api_v2::api_session::CombatSession>(),
-    entry::<crate::api_v2::api_session::CombatStop>(),
-    entry::<crate::api_v2::api_session::ProgressQuery>(),
-    entry::<crate::api_v2::api_session::CastNpc>(),
+    entry::<crate::compat::quest_progress::ProgressQuery>(),
+    entry::<crate::compat::quest_progress::CastNpc>(),
     entry::<crate::compat::quest_journal::QuestJournal>(),
     entry::<crate::compat::reach_entity::EntityOp>(),
     entry::<crate::compat::reach_entity::LocOp>(),
@@ -1717,8 +1713,6 @@ fn with_start_context<T>(context: StartContext, f: impl FnOnce() -> T) -> T {
 )]
 pub(crate) enum SeatStartPayload {
     Empty,
-    Gather(std::sync::Arc<script::native::SettingsBag>),
-    Combat(std::sync::Arc<script::api_combat::CombatSessionRequest>),
     QuestProgress {
         name: std::sync::Arc<str>,
         journal_only: bool,
@@ -1732,8 +1726,6 @@ impl SeatStartPayload {
     fn as_ref(&self) -> isolate_fb::SeatStartArgsRef<'_> {
         match self {
             Self::Empty => isolate_fb::SeatStartArgsRef::Empty,
-            Self::Gather(settings) => isolate_fb::SeatStartArgsRef::Gather(settings),
-            Self::Combat(request) => isolate_fb::SeatStartArgsRef::Combat(request),
             Self::QuestProgress { name, journal_only } => {
                 isolate_fb::SeatStartArgsRef::QuestProgress {
                     name,
@@ -2798,20 +2790,6 @@ impl Host {
             return false;
         }
         let (raw_id, args) = match request {
-            InteractReq::GatherRun {
-                request_id,
-                settings,
-            } => (
-                *request_id,
-                SeatStartPayload::Gather(std::sync::Arc::clone(settings)),
-            ),
-            InteractReq::CombatFight {
-                request_id,
-                request,
-            } => (
-                *request_id,
-                SeatStartPayload::Combat(std::sync::Arc::clone(request)),
-            ),
             InteractReq::ProgressRead {
                 request_id,
                 name,
@@ -3307,22 +3285,12 @@ fn settle_seat_result(host: &mut Host, id: RequestId, terminal_seq: u64, outcome
     };
     let native_kind = host.rows[position].native_kind;
     // The seat's Done/Failed is an authority receipt, not the product
-    // family's result. A Gather or Combat terminal can reach the seat page
-    // before its detailed family page. Leave the machine row pending until
-    // that page arrives; an absent page must not settle its JS Promise with
-    // the seat's deliberately empty value.
+    // family's result. Leave the machine row pending until QuestProgress
+    // receives its detailed family page when applicable.
     let product_result = if matches!(&outcome, Outcome::Done(_) | Outcome::Failed(_)) {
         crate::scene::observed::with(|scene| {
             let page = scene.since_login();
             match native_kind {
-                Some(native::request::NativeKind::Gather) => page
-                    .api_gather_outcome()
-                    .filter(|terminal| terminal.request_id == id.get())
-                    .map(|terminal| terminal.end.clone().into()),
-                Some(native::request::NativeKind::Combat) => page
-                    .api_combat_outcome()
-                    .filter(|terminal| terminal.request_id == id.get())
-                    .map(|terminal| terminal.end.clone().into()),
                 Some(native::request::NativeKind::QuestProgress) => page
                     .api_progress()
                     .filter(|terminal| {
@@ -3340,14 +3308,6 @@ fn settle_seat_result(host: &mut Host, id: RequestId, terminal_seq: u64, outcome
     } else {
         None
     };
-    if matches!(
-        native_kind,
-        Some(native::request::NativeKind::Gather | native::request::NativeKind::Combat)
-    ) && matches!(&outcome, Outcome::Done(_) | Outcome::Failed(_))
-        && product_result.is_none()
-    {
-        return;
-    }
     let mut row = host.rows.remove(position);
     host.bank_mirrors.retain(|mirror| mirror.id != id);
     host.pending_decisions.retain(|decision| decision.of != id);
@@ -3587,8 +3547,6 @@ fn native_kind_for_family(family: &str) -> Option<native::request::NativeKind> {
     }
     use native::request::NativeKind;
     Some(match family {
-        "gather" => NativeKind::Gather,
-        "combat" => NativeKind::Combat,
         "quest-progress" => NativeKind::QuestProgress,
         "cast-npc" => NativeKind::CastNpc,
         SHOP_BUY_BY_ID_FAMILY => NativeKind::Shop,
@@ -3605,9 +3563,7 @@ fn seat_start_payload(
     ops: &mut Vec<InteractReq>,
 ) -> Result<SeatStartPayload, String> {
     let position = ops.iter().position(|request| match (kind, request) {
-        (native::request::NativeKind::Gather, InteractReq::GatherRun { request_id, .. })
-        | (native::request::NativeKind::Combat, InteractReq::CombatFight { request_id, .. })
-        | (
+        (
             native::request::NativeKind::QuestProgress,
             InteractReq::ProgressRead { request_id, .. },
         ) => *request_id == id.get(),
@@ -3617,24 +3573,6 @@ fn seat_start_payload(
         _ => false,
     });
     match kind {
-        native::request::NativeKind::Gather => {
-            let Some(position) = position else {
-                return Err("native Gather start is missing its typed settings".into());
-            };
-            let InteractReq::GatherRun { settings, .. } = ops.remove(position) else {
-                unreachable!("matched GatherRun")
-            };
-            Ok(SeatStartPayload::Gather(settings))
-        }
-        native::request::NativeKind::Combat => {
-            let Some(position) = position else {
-                return Err("native Combat start is missing its typed request".into());
-            };
-            let InteractReq::CombatFight { request, .. } = ops.remove(position) else {
-                unreachable!("matched CombatFight")
-            };
-            Ok(SeatStartPayload::Combat(request))
-        }
         native::request::NativeKind::QuestProgress => {
             let Some(position) = position else {
                 return Err("native QuestProgress start is missing its quest name".into());
@@ -4703,14 +4641,7 @@ pub(crate) fn merge_ops(rows: Vec<MaybeInteractReq>) -> Vec<InteractReq> {
 }
 
 fn survives_revocation(request: &InteractReq, lineage: CapturedLineage) -> bool {
-    !lineage.dropped
-        || !request.is_game()
-        || matches!(
-            request,
-            InteractReq::AbortWalk { .. }
-                | InteractReq::GatherStop { .. }
-                | InteractReq::CombatStop { .. }
-        )
+    !lineage.dropped || !request.is_game() || matches!(request, InteractReq::AbortWalk { .. })
 }
 
 pub(crate) fn merge_ops_with_lineage(

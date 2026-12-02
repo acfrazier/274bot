@@ -908,7 +908,7 @@ type CookRoster = (Vec<api::named_banks::NamedBank>, Vec<CookLocation>);
 /// The bank roster paired with its cook surfaces; `Ok(None)` without selected
 /// game data, and a fact error when local cook data is unavailable.
 fn cook_roster() -> Result<Option<CookRoster>, api::selected::FactError> {
-    let Some(data) = crate::scene::supply_v2::selected_data() else {
+    let Some(data) = crate::scene::selected_data::selected_data() else {
         return Ok(None);
     };
     let banks = bank_select::banks();
@@ -1102,7 +1102,7 @@ fn nearest_cook_surface<'s>(
     rv: v8::ReturnValue,
 ) {
     let result = (|| {
-        let Some(data) = crate::scene::supply_v2::selected_data() else {
+        let Some(data) = crate::scene::selected_data::selected_data() else {
             return Ok(v8::null(scope).into());
         };
         let surfaces = data
@@ -1158,7 +1158,7 @@ fn resolve_cook<'s>(
             Some(roster) => roster,
             None => {
                 let message =
-                    v8::String::new(scope, crate::scene::supply_v2::GAME_DATA_UNAVAILABLE)
+                    v8::String::new(scope, crate::scene::selected_data::GAME_DATA_UNAVAILABLE)
                         .unwrap_or_else(|| v8::String::empty(scope));
                 return Err(callback_v8::Throw::Value(v8::Exception::error(
                     scope, message,

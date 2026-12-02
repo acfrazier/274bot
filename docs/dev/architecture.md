@@ -843,7 +843,7 @@ behind the operator's consent and adopts the tiles already verified).
 Core interaction and paint types use `script::interact` and `script::paint`.
 The seat and snapshot DTOs use `script::native::seat_rows` and
 `script::native::snapshot_source`; the JS wire module does not re-export them.
-The JS implementation uses the `api_v2`, `compat`, `library`, `materialize`,
+The JS implementation uses the `compat`, `library`, `materialize`,
 `runtime`, `scene`, and `tooling` directory namespaces. Its crate root keeps
 the curated JS entry points, not aliases for Core types.
 
@@ -870,11 +870,10 @@ the curated JS entry points, not aliases for Core types.
 | `gatherer/` | Gatherer card and runner | woodcutting, mining and fishing from live observation: `select.rs` target choice, `gather.rs` resource actions, `gather_timing.rs` knife-cycle signals and emissions, `runner_timing.rs` parked cycle and run policy, `drop.rs` power drops, `supply.rs`, `recover.rs` death recovery, `area.rs`, `widen.rs`, `settings.rs`, `status.rs`, `oneop.rs` |
 | `combat/` | shared observed-state combat machine | melee, ranged and magic on one planner (`machine.rs`, `style/`); `policy.rs`, `prayer.rs`, `guard.rs` WalkGuard, `threats.rs`, `schedule.rs`, `select.rs`, `tables.rs`, `request.rs` |
 | `combat/risk.rs`, `combat/risk/{facts,geometry,input,replay}.rs` | pure conservative route assessment | shared combat facts and food picker; complete route geometry; persistent poison input; no admission, route-worker or runtime escape wiring |
-| `api_gather.rs`, `api_progress.rs`, `api_session.rs` | JS API v2 session wire and output types | Gatherer sessions and quest progress for Load scripts |
-| `api_combat.rs`, `combat_session.rs` | JS API v2 combat session wire and its native card | typed request decode and resolve; drives the shared combat machine once per session |
+| `api_gather.rs`, `api_progress.rs`, `api_session.rs` | Native API session wire and output types | Gatherer sessions and quest progress for native Luau scripts and compat journal |
+| `api_combat.rs`, `combat_session.rs` | Native API combat session wire and its native card | typed request decode and resolve; drives the shared combat machine once per session |
  | `observed.rs` | per-isolate decoded scene (JS runtime) | lives in `script-js` as `src/scene/` materialization; delta-merge, owned rows |
  | `wire/isolate_fb.rs` | isolate wire codec (JS runtime) | lives in `script-js` as `src/wire/isolate_fb.rs`; flatc-generated bindings (`crates/script-js/schema/generated`) plus delta/`IsolateBuf` domain layer; one verified root per message |
- | `tooling/host_js.rs` | generated Host JS types (JS runtime) | lives in `script-js`; from verb tables, not rs2b0t names |
  | `tooling/compat_dts.rs` | generated compat declarations (JS runtime) | lives in `script-js`; JS API v1 `.d.ts` from the frozen typed source |
  | `channel.rs` | bounded structured-clone subset for the BroadcastChannel broker | bytes over the FlatBuffer wire |
 | `content.rs` | curated sites and hostile predicate | bank aliases posted via the shim payload |
@@ -909,7 +908,7 @@ the curated JS entry points, not aliases for Core types.
  | `loadout_plan.rs`, `loadouts_store.rs`, `settings_store.rs` | loadout and settings stores | operator-facing descriptors |
  | `library/rs2b0t_registry.rs`, `library/rs2b0t_registry/paths.rs`, `rs2b0t_registry/settings.rs`, `tooling/declared_abi.rs`, `module_imports.rs`, `identity.rs` | catalog card registration and identity (JS runtime library) | live in `script-js`; import scan, paths, ABI names |
  | `runtime/isolated_env.rs`, `library/js_cache.rs`, `runtime/memory_profile.rs`, `scene/events.rs` | isolate env, cache, and diagnostics (JS runtime) | live in `script-js`; support, no game actions. Profiling uses `script_js::runtime::memory_profile` |
- | `runtime/` | Load facade, shapes, cards and isolate (JS runtime) | lives in `script-js` as `src/runtime/` plus `src/library/`, `src/materialize/` and `src/api_v2/`; feature-gated library and isolate |
+| `runtime/` | Load facade, shapes, cards and isolate (JS runtime) | lives in `script-js` as `src/runtime/` plus `src/library/` and `src/materialize/`; feature-gated library and isolate |
  | `runtime/platform.rs` | process-wide V8 platform bootstrap (JS runtime) | lives in `script-js`; protected on embedder main; unprotected only in tests |
  | `runtime/bindings.rs` | isolate bootstrap registration (JS runtime) | lives in `script-js`; register order and wrappers |
  | `materialize/callback_v8.rs` | caller-callback invocation (JS runtime) | lives in `script-js`; one mechanism for typed helpers |
@@ -933,9 +932,8 @@ the scene, build a second flood, or allocate a temporary stand vector.
  The Core crate root holds the data the native modules embed: `paths/289/` (the built-in
  Quester Path documents) with `paths/path.schema.json`, `fonts/` and `examples/`.
  The JS runtime crate root holds its own data: `crates/script-js/schema/isolate.fbs`
- with its checked-in `crates/script-js/schema/generated` bindings, `crates/script-js/compat-js/`
- (the JS API v1 name maps and generator) and `crates/script-js/host-js/index.d.ts`
- (the generated JS API v2 declarations).
+ with its checked-in `crates/script-js/schema/generated` bindings and
+ `crates/script-js/compat-js/` (the JS API v1 name maps and generator).
 
  V8 embedders call `script_js::bootstrap_v8_platform()` on process main before
  creating any slot, worker or control thread that might create a JS runtime,
@@ -1293,8 +1291,8 @@ Catalog scripts written for the frozen catalog API run unmodified through
 the compat isolate (JS API v1). The shim maps those names onto host verbs,
 step machines or `not impl`: name maps, value coercion and await plumbing
 only. Loops, tables, decisions, retries and sequencing live in Rust step
-machines that read the snapshot Rust already holds. Scripts written for the
-host API run through the same isolate as JS API v2 ([`api/js-api-v2.md`](../api/js-api-v2.md)).
+machines that read the snapshot Rust already holds. Native user scripts run
+in the Luau runtime ([`api/luau-api-v2.md`](../api/luau-api-v2.md)).
 
  The only JS↔Rust wire is the FlatBuffer: `IsolateBuf` posts snapshots into
  each isolate and decodes the shim's interact batches back. The wire codec lives in

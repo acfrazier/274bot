@@ -128,7 +128,6 @@ pub fn pause_button_label(state: ScriptRunState) -> &'static str {
 pub fn kind_badge(kind: CardRuntime) -> &'static str {
     match kind {
         CardRuntime::Compat => "Compat",
-        CardRuntime::NativeTick => "NativeTick",
         CardRuntime::Compiled => "Compiled",
         CardRuntime::Luau => "Luau",
     }

@@ -1,4 +1,3 @@
-pub(crate) mod bank;
 pub(crate) mod client_377;
 pub(crate) mod clue;
 pub(crate) mod cook_377;
@@ -10,7 +9,6 @@ pub(crate) mod guardian_events;
 pub(crate) mod jive;
 pub(crate) mod navigation;
 pub(crate) mod pair;
-pub(crate) mod prayer;
 pub(crate) mod production;
 pub(crate) mod quantity;
 pub(crate) mod quester;
@@ -19,9 +17,7 @@ pub(crate) mod route_inspect;
 pub(crate) mod script_basics;
 pub(crate) mod shop;
 pub(crate) mod survival_need;
-pub(crate) mod walk_spot;
 
-pub(crate) use bank::bank_v2_scenario;
 pub(crate) use client_377::client_377_scenario;
 pub(crate) use clue::{
     sherlock_coord_scenario, sherlock_dig_scenario, sherlock_guardian_scenario,
@@ -79,7 +75,6 @@ pub(crate) use pair::{
     clue_duel_3554_scenario, duel_arena_scenario, flax_runner_scenario, jive_kq_four_scenario,
     mule_crafter_air_scenario, nature_crafter_air_scenario, script_trade_scenario,
 };
-pub(crate) use prayer::prayer_v2_scenario;
 pub(crate) use production::{
     alcher_custom_alias_scenario, alcher_custom_name_scenario, alcher_custom_scenario,
     alcher_defaults_scenario, alcher_dwarven_mine_scenario, alcher_fire_battlestaff_scenario,
@@ -121,11 +116,9 @@ pub(crate) use ranging_guild::{
     ranging_guild_bank_scenario, ranging_guild_full_scenario, ranging_guild_redeem_scenario,
     ranging_guild_round_scenario,
 };
-pub(crate) use route_inspect::{
-    brimhaven_moss_inspect_v1_scenario, route_inspect_brimhaven_v2_scenario,
-};
+pub(crate) use route_inspect::brimhaven_moss_inspect_v1_scenario;
 pub(crate) use script_basics::{
-    bone_burier_scenario, bone_burier_v2_scenario, lamp_redemption_scenario, maze_owned_scenario,
+    bone_burier_scenario, lamp_redemption_scenario, maze_owned_scenario,
     strange_plant_owned_scenario,
 };
 pub(crate) use shop::{
@@ -135,7 +128,6 @@ pub(crate) use shop::{
     shop_buyout_hickton_scenario, shop_buyout_lowe_scenario, shop_buyout_lundail_scenario,
     shop_buyout_magic_scenario, shop_buyout_nurmof_scenario, shop_buyout_scenario,
 };
-pub(crate) use walk_spot::walk_spot_v2_scenario;
 
 pub use pair::duel_arena_completed_duel_step;
 pub use production::thiever_sustained_scenario;
