@@ -57,30 +57,31 @@ pub fn resolve_script_cross_zones_for_live_test(
 }
 #[path = "script_walk.rs"]
 mod script_walk;
-#[cfg(not(test))]
-use script_walk::apply_watchdog_nav_action;
-#[cfg(test)]
-pub(super) use script_walk::apply_watchdog_nav_action;
 pub(super) use script_walk::{
     abort_script_walk, observe_compat_walk, pause_script, session_freezes_follow,
     step_bank_fetch_on_bot, step_nav_bot, step_poison_hold_on_bot, take_manual_walk_ownership,
+    NavStepContext,
 };
+#[cfg(not(test))]
+use script_walk::{apply_watchdog_nav_action, WatchdogNav};
+#[cfg(test)]
+pub(super) use script_walk::{apply_watchdog_nav_action, WatchdogNav};
 use script_walk::{recovery_walk_idle, resumed_walk};
 #[path = "script_snapshot.rs"]
 mod script_snapshot;
 use script_snapshot::pack_cached_reach;
 pub(super) use script_snapshot::slot_arrival_reach;
 #[cfg(any(feature = "js", feature = "luau"))]
-pub(super) use script_snapshot::with_script_snapshot_input_shorts;
+pub(super) use script_snapshot::{with_script_snapshot_input_shorts, SnapshotShortsInput};
 #[path = "script_interact.rs"]
 mod script_interact;
-#[cfg(test)]
-pub(super) use script_interact::dispatch_script_interact_cached;
 pub(super) use script_interact::{
     dispatch_native_bank_deposit, dispatch_native_server_ordered,
     dispatch_script_interact_cached_scoped, dispatch_script_interact_outcome, BankDepositDispatch,
     InteractContext, OrderedDispatchContext,
 };
+#[cfg(test)]
+pub(super) use script_interact::{dispatch_script_interact_cached, CachedSlot};
 #[path = "script_paint.rs"]
 mod script_paint;
 pub(super) use script_paint::{
@@ -103,8 +104,6 @@ pub(super) fn poll_inspection_for_test(
 mod script_observe;
 #[cfg(feature = "js")]
 pub(super) use script_observe::deliver_channel_events;
-#[cfg(test)]
-pub(super) use script_observe::script_observe;
 use script_observe::try_clone_world_state;
 #[cfg(all(
     feature = "scenario-luau",
@@ -113,10 +112,12 @@ use script_observe::try_clone_world_state;
 pub(super) use script_observe::SnapshotArgument;
 pub(super) use script_observe::{
     nav_world_state_for_observe, observe_script_inv, script_observe_cached_with_channels,
-    NavWorldStateCache, ScriptObservation,
+    NavWorldStateCache, ObserveInputs, ScriptObservation,
 };
 #[cfg(feature = "js")]
 pub(super) use script_observe::{project_npc_boxes_for_isolate_snapshot, projected_npc_boxes};
+#[cfg(test)]
+pub(super) use script_observe::{script_observe_cached, CachedObserve};
 /// Per-uid script cell on the wall. Encode/post/drain take the slot lock
 /// only — the wall map lock is held briefly for lookup/insert.
 pub(super) type ScriptSlot = Arc<Mutex<SlotScript>>;

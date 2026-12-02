@@ -3,7 +3,6 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::sync::Arc;
 
-use api::bank_memory::Origin;
 use api::snapshot::WorldTile;
 use nav_planner::bank_fetch::{plan_bank_fetch, planning_rows, BankFetch, BankStep};
 use nav_planner::contract::{LegView, NavLease, RoutePlanLease, RouteView};
@@ -292,15 +291,13 @@ pub(super) enum RouteOutcome {
 /// over [`planning_rows`] of the bank memory's `origin` and `bank` rows and
 /// re-find against the session's post state. Never inserts a virtual bank
 /// edge into Dijkstra. Every search keeps out of `avoid`.
-#[allow(clippy::too_many_arguments)] // search surface plus the memory's origin and rows
 pub(super) fn route_or_bank_fetch(
     world: &NavWorld,
     from: WorldTile,
     to: WorldTile,
     opts: FindOptions,
     state: &WorldState,
-    origin: Origin,
-    bank: &[(i32, i32)],
+    bank: &nav_planner::bank_fetch::BankRows,
     avoid: &[AvoidRect],
 ) -> RouteOutcome {
     match find_with_avoid(&world.collision, &world.graph, from, to, opts, state, avoid) {
@@ -323,7 +320,7 @@ pub(super) fn route_or_bank_fetch(
                         plan_bank_fetch(
                             &missing,
                             state,
-                            &planning_rows(origin, bank, &missing),
+                            &planning_rows(bank.origin, &bank.rows, &missing),
                             world.banks(),
                             from,
                             &world.collision,

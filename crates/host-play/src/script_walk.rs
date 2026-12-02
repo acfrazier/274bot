@@ -1055,21 +1055,33 @@ pub(super) fn recovery_walk_idle(
     !bot.route_work_pending() && !bot.has_route()
 }
 
-/// Apply a watchdog nav action. `state` is the observe frame's gating facts,
-/// borrowed: only `ArmWalk` queues work, so only it copies them into the
-/// queued route request. Every other action copies nothing.
-#[allow(clippy::too_many_arguments)] // watchdog nav action packs driver/snapshot/nav handles
+/// The slot handles a watchdog nav action runs against. `state` is the
+/// observe frame's gating facts, borrowed.
+pub(crate) struct WatchdogNav<'a> {
+    pub(crate) here: Option<(i32, i32, i32)>,
+    pub(crate) navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(crate) world: &'a Option<Arc<NavWorld>>,
+    pub(crate) state: Option<&'a Arc<WorldState>>,
+    pub(crate) bank: Option<&'a RwLock<BankMemory>>,
+    pub(crate) name: &'a str,
+}
+
+/// Apply a watchdog nav action. Only `ArmWalk` queues work, so only it copies
+/// the borrowed gating facts into the queued route request. Every other action
+/// copies nothing.
 pub(crate) fn apply_watchdog_nav_action(
     action: script::WatchdogAction,
-    _driver: &mut dyn Driver,
     snapshot: Option<&GameSnapshot>,
-    here: Option<(i32, i32, i32)>,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    world: &Option<Arc<NavWorld>>,
-    state: Option<&Arc<WorldState>>,
-    bank: Option<&RwLock<BankMemory>>,
-    name: &str,
+    nav: WatchdogNav<'_>,
 ) {
+    let WatchdogNav {
+        here,
+        navs,
+        world,
+        state,
+        bank,
+        name,
+    } = nav;
     match action {
         script::WatchdogAction::AbortWalk => abort_script_walk(navs, name),
         script::WatchdogAction::ArmWalk { x, z, level } => {
@@ -1087,9 +1099,7 @@ pub(crate) fn apply_watchdog_nav_action(
             };
             let armed = arm.queue_route_in_snapshot(
                 snapshot,
-                x,
-                z,
-                level,
+                WorldTile { x, z, level },
                 FindOptions::default(),
                 script::watchdog::WALK_RADIUS,
                 true,
@@ -1131,9 +1141,11 @@ fn settle_route_end(bot: &mut NavBot, blocked: bool) {
                 bot.note_route_end(
                     bot.route_generation,
                     bot.walk_request_id,
-                    to,
-                    radius,
-                    allow_teleports,
+                    super::script_nav::EndedRoute {
+                        to,
+                        radius,
+                        allow_teleports,
+                    },
                     blocked,
                 );
             }
@@ -1373,15 +1385,15 @@ fn lock_navs<'a>(
 }
 
 /// Shared host inputs for one `step_nav_bot` tick.
-struct NavStepContext<'a> {
-    name: &'a str,
-    here: Option<(i32, i32, i32)>,
-    snapshot: &'a GameSnapshot,
-    navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    statuses: &'a Arc<Mutex<Vec<SlotStatus>>>,
-    world: Option<&'a Arc<NavWorld>>,
-    hold: bool,
-    map_members: bool,
+pub(crate) struct NavStepContext<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) here: Option<(i32, i32, i32)>,
+    pub(crate) snapshot: &'a GameSnapshot,
+    pub(crate) navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(crate) statuses: &'a Arc<Mutex<Vec<SlotStatus>>>,
+    pub(crate) world: Option<&'a Arc<NavWorld>>,
+    pub(crate) hold: bool,
+    pub(crate) map_members: bool,
 }
 
 impl<'a> NavStepContext<'a> {
@@ -1432,32 +1444,13 @@ enum EndpointRefreshOutcome {
 /// an estimated endpoint when the target enters scene. `reach` yields the slot's
 /// cached reach view for ordinary destinations and is asked only when that
 /// rule needs a probe (`0 < dist <= radius` on the dest's level). `bank` is
-// Shared handles threaded like `script_observe`; the arg count is allowed.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn step_nav_bot<D: Driver>(
     driver: &mut D,
-    name: &str,
-    here: Option<(i32, i32, i32)>,
-    snapshot: &GameSnapshot,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    statuses: &Arc<Mutex<Vec<SlotStatus>>>,
-    world: Option<&Arc<NavWorld>>,
-    hold: bool,
-    map_members: bool,
+    cx: NavStepContext<'_>,
     bank: Option<&RwLock<BankMemory>>,
     reach: impl FnOnce() -> Arc<api::query::ReachQueryView>,
 ) {
-    let cx = NavStepContext {
-        name,
-        here,
-        snapshot,
-        navs,
-        statuses,
-        world,
-        hold,
-        map_members,
-    };
-    if step_pre_follow_guards(driver, &cx) || hold {
+    if step_pre_follow_guards(driver, &cx) || cx.hold {
         // The random-event freeze: the follow is not stepped while the
         // guardian holds the slot, and the armed route stays latched so it
         // resumes when the hold lifts. BankBudget steps freeze the same way.
@@ -1815,16 +1808,23 @@ fn dispatch_endpoint_refresh(
     }
     .refresh_route_in_snapshot(
         cx.snapshot,
-        refresh.to,
-        refresh.radius,
-        refresh.options,
-        refresh.request_id,
-        refresh.exclusions.as_deref().cloned().unwrap_or_default(),
-        refresh.authority,
-        refresh.loc_id,
-        refresh.arrival,
-        refresh.compat_tile_intent,
-        refresh.danger,
+        super::script_nav::RouteAsk {
+            radius: refresh.radius,
+            retarget: true,
+            exclusions: refresh.exclusions.as_deref().cloned().unwrap_or_default(),
+            authority: refresh.authority,
+            loc_id: refresh.loc_id,
+            arrival: refresh.arrival,
+            compat_tile_intent: refresh.compat_tile_intent,
+            ..super::script_nav::RouteAsk::new(
+                refresh.to.x,
+                refresh.to.z,
+                refresh.to.level,
+                refresh.options,
+                refresh.request_id,
+                refresh.danger,
+            )
+        },
     );
 }
 

@@ -305,6 +305,57 @@ struct BankCandidates {
     target_count: usize,
 }
 
+/// The request fields every admitted pick shares: where it plans from, its
+/// options and the frozen gating state.
+struct PickFrame {
+    from: WorldTile,
+    opts: FindOptions,
+    state: Arc<WorldState>,
+}
+
+/// What only a bank pick request carries beyond the shared frame.
+struct BankPickOrigin {
+    walk_generation: Option<u64>,
+    native: Option<NativePickContext>,
+    allow_mage_wilderness: bool,
+}
+
+/// What only a service pick request carries beyond the shared frame.
+struct ServicePickParts {
+    service_rows: ServiceRows,
+    service: NativeServicePickContext,
+    exclusions: Option<Arc<super::script_nav::ScriptRouteExclusions>>,
+}
+
+/// The slot one bank admission runs for: its navigation owner and this
+/// frame's gating facts.
+#[derive(Clone, Copy)]
+pub(super) struct BankSlot<'a> {
+    pub(super) navs: &'a Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
+    pub(super) name: &'a str,
+    pub(super) scope: Scope,
+    pub(super) world: &'a Option<Arc<NavWorld>>,
+    pub(super) state: Option<&'a Arc<WorldState>>,
+    pub(super) snapshot: &'a GameSnapshot,
+}
+
+/// How one admission asks for its pick.
+struct BankQueue {
+    from: WorldTile,
+    opts: FindOptions,
+    request_id: u64,
+    preferences: BankPreferences,
+    fishing_base: Option<i32>,
+    walking: bool,
+}
+
+/// One completed pick awaiting consumption: the job, its ticket and result size.
+struct CompletedPick {
+    job: BankPickJob,
+    ticket: WorkTicket<BankPickSpec>,
+    bytes: usize,
+}
+
 /// What a service pick keeps beside its candidate rows. Banks and shops keep
 /// nothing: their access rings are borrowed from facts the request holds.
 #[derive(Default)]
@@ -2747,23 +2798,24 @@ fn service_candidates(
     ))
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Each argument is one `BankPickRequest` field. The constructor adds the timeout flag and the state `Arc` for production, harness and tests."
-)]
 fn make_bank_pick_request(
     request_id: u64,
     lease: nav_planner::contract::NavLease,
     facts: Arc<NamedBankFacts>,
-    from: WorldTile,
-    opts: FindOptions,
-    state: Arc<WorldState>,
-    order: Vec<BankCandidate>,
-    target_count: usize,
-    walk_generation: Option<u64>,
-    native: Option<NativePickContext>,
-    allow_mage_wilderness: bool,
+    frame: PickFrame,
+    candidates: BankCandidates,
+    origin: BankPickOrigin,
 ) -> Arc<BankPickRequest> {
+    let PickFrame { from, opts, state } = frame;
+    let BankCandidates {
+        order,
+        target_count,
+    } = candidates;
+    let BankPickOrigin {
+        walk_generation,
+        native,
+        allow_mage_wilderness,
+    } = origin;
     let mage_order = if allow_mage_wilderness
         && !opts.allow_wilderness
         && native
@@ -2796,23 +2848,24 @@ fn make_bank_pick_request(
         service_rows: ServiceRows::default(),
     })
 }
-#[expect(
-    clippy::too_many_arguments,
-    reason = "One constructor argument corresponds to each immutable admitted request field, including retained exclusions."
-)]
 fn make_service_pick_request(
     request_id: u64,
     lease: nav_planner::contract::NavLease,
     facts: Option<Arc<NamedBankFacts>>,
-    from: WorldTile,
-    opts: FindOptions,
-    state: Arc<WorldState>,
-    order: Vec<BankCandidate>,
-    target_count: usize,
-    service_rows: ServiceRows,
-    service: NativeServicePickContext,
-    exclusions: Option<Arc<super::script_nav::ScriptRouteExclusions>>,
+    frame: PickFrame,
+    candidates: BankCandidates,
+    parts: ServicePickParts,
 ) -> Arc<BankPickRequest> {
+    let PickFrame { from, opts, state } = frame;
+    let BankCandidates {
+        order,
+        target_count,
+    } = candidates;
+    let ServicePickParts {
+        service_rows,
+        service,
+        exclusions,
+    } = parts;
     Arc::new(BankPickRequest {
         request_id,
         lease,
@@ -2832,20 +2885,12 @@ fn make_service_pick_request(
     })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "bank selection captures the gating state and the current quest observation"
-)]
 pub(super) fn queue_native_bank_pick_scoped(
-    navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
-    name: &str,
-    scope: Scope,
-    world: &Option<Arc<NavWorld>>,
-    state: Option<&Arc<WorldState>>,
-    snapshot: &GameSnapshot,
+    slot: BankSlot<'_>,
     input: NativeBankPickInput,
     session_permissions: Option<script::native::WalkPermissions>,
 ) {
+    let BankSlot { navs, name, .. } = slot;
     let from = input.request.from;
     let preferences = input.request.preferences;
     let request_id = input.authority.request_id().get();
@@ -2856,43 +2901,33 @@ pub(super) fn queue_native_bank_pick_scoped(
         session_permissions,
     );
     queue_bank(
-        navs,
-        name,
-        scope,
-        world,
-        state,
-        snapshot,
-        from,
-        super::walk_permissions::native_admission(
-            navs,
-            name,
-            script::native::WalkOptions {
-                allow_teleports: script::native::WalkBit::Forbid,
-                ..input.request.options
-            },
-            session_permissions,
-            false,
-        )
-        .0,
-        request_id,
-        preferences,
-        None,
-        false,
+        slot,
+        BankQueue {
+            from,
+            opts: super::walk_permissions::native_admission(
+                navs,
+                name,
+                script::native::WalkOptions {
+                    allow_teleports: script::native::WalkBit::Forbid,
+                    ..input.request.options
+                },
+                session_permissions,
+                false,
+            )
+            .0,
+            request_id,
+            preferences,
+            fishing_base: None,
+            walking: false,
+        },
         Some(input),
         Some(prereq_allow),
         None,
     );
 }
 
-pub(super) fn queue_native_service_pick_scoped(
-    navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
-    name: &str,
-    scope: Scope,
-    world: &Option<Arc<NavWorld>>,
-    state: Option<&Arc<WorldState>>,
-    snapshot: &GameSnapshot,
-    input: NativeServicePickInput,
-) {
+pub(super) fn queue_native_service_pick_scoped(slot: BankSlot<'_>, input: NativeServicePickInput) {
+    let BankSlot { navs, name, .. } = slot;
     if !input.authority.live() {
         return;
     }
@@ -2914,18 +2949,15 @@ pub(super) fn queue_native_service_pick_scoped(
     options.allow_bank_fetch = false;
     options.prefer_target_order = input.request.prefer_order;
     queue_bank(
-        navs,
-        name,
-        scope,
-        world,
-        state,
-        snapshot,
-        from,
-        options,
-        request_id,
-        BankPreferences::default(),
-        None,
-        false,
+        slot,
+        BankQueue {
+            from,
+            opts: options,
+            request_id,
+            preferences: BankPreferences::default(),
+            fishing_base: None,
+            walking: false,
+        },
         None,
         None,
         Some(input),
@@ -2933,33 +2965,21 @@ pub(super) fn queue_native_service_pick_scoped(
 }
 
 /// The raw native bank walk uses the slot's observed bank eligibility.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "bank walking captures the gating state and the current quest observation"
-)]
 pub(super) fn queue_bank_walk_scoped(
-    navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
-    name: &str,
-    scope: Scope,
-    world: &Option<Arc<NavWorld>>,
-    state: Option<&Arc<WorldState>>,
-    snapshot: &GameSnapshot,
+    slot: BankSlot<'_>,
     from: WorldTile,
     fishing_base: Option<i32>,
 ) -> bool {
     queue_bank(
-        navs,
-        name,
-        scope,
-        world,
-        state,
-        snapshot,
-        from,
-        FindOptions::default(),
-        0,
-        BankPreferences::default(),
-        fishing_base,
-        true,
+        slot,
+        BankQueue {
+            from,
+            opts: FindOptions::default(),
+            request_id: 0,
+            preferences: BankPreferences::default(),
+            fishing_base,
+            walking: true,
+        },
         None,
         None,
         None,
@@ -2970,27 +2990,29 @@ pub(super) fn queue_bank_walk_scoped(
 /// Requests share that backing when no service-evidence patch is needed.
 /// A patch uses a fallible private copy and never changes the cached base.
 /// Allocation refusal follows the existing no-candidate admission path.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one admission path serves native selection, compatibility selection and bank walking"
-)]
 fn queue_bank(
-    navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
-    name: &str,
-    scope: Scope,
-    world: &Option<Arc<NavWorld>>,
-    state: Option<&Arc<WorldState>>,
-    snapshot: &GameSnapshot,
-    from: WorldTile,
-    mut opts: FindOptions,
-    request_id: u64,
-    preferences: BankPreferences,
-    fishing_base: Option<i32>,
-    walking: bool,
+    slot: BankSlot<'_>,
+    queue: BankQueue,
     native: Option<NativeBankPickInput>,
     prereq_allow: Option<script::native::PrereqAllow>,
     mut service: Option<NativeServicePickInput>,
 ) -> bool {
+    let BankSlot {
+        navs,
+        name,
+        scope,
+        world,
+        state,
+        snapshot,
+    } = slot;
+    let BankQueue {
+        from,
+        mut opts,
+        request_id,
+        preferences,
+        fishing_base,
+        walking,
+    } = queue;
     let queued_at = Instant::now();
     drain_bank_pick_cancellation(navs, name);
     drain_bank_pick_retired_owner(navs, name);
@@ -3252,28 +3274,32 @@ fn queue_bank(
             request_id,
             lease,
             facts,
-            from,
-            opts,
-            state,
-            order,
-            target_count,
-            service_rows,
-            service_pick_context(input),
-            service_exclusions,
+            PickFrame { from, opts, state },
+            BankCandidates {
+                order,
+                target_count,
+            },
+            ServicePickParts {
+                service_rows,
+                service: service_pick_context(input),
+                exclusions: service_exclusions,
+            },
         )
     } else {
         make_bank_pick_request(
             request_id,
             lease,
             facts.expect("bank requests retain named-bank facts"),
-            from,
-            opts,
-            state,
-            order,
-            target_count,
-            walk_generation,
-            native_context,
-            allow_mage_wilderness,
+            PickFrame { from, opts, state },
+            BankCandidates {
+                order,
+                target_count,
+            },
+            BankPickOrigin {
+                walk_generation,
+                native: native_context,
+                allow_mage_wilderness,
+            },
         )
     };
     let near_index = if request.allow_air_fallback() {
@@ -3837,10 +3863,12 @@ fn apply_bank_pick_result(
                         ticket.identity(),
                         ticket.revision(),
                         job.request.opts.allow_teleports,
-                        route,
-                        None,
-                        custody,
-                        job.request.state.quest_evidence.clone(),
+                        super::script_nav::CompactRouteHandover {
+                            route,
+                            pending: None,
+                            custody,
+                            quest_evidence: job.request.state.quest_evidence.clone(),
+                        },
                     )
                 } else {
                     bot.publish_route(
@@ -4091,20 +4119,15 @@ fn consume_failed_bank_pick(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Consumes one completed pick for one slot: the job, its ticket and result size, the work service and the ledger that tests replace."
-)]
 fn consume_completed_bank_pick(
     navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
     name: &str,
     scope: Scope,
-    job: BankPickJob,
-    ticket: WorkTicket<BankPickSpec>,
-    bytes: usize,
+    completed: CompletedPick,
     shared: &Arc<parking_lot::Mutex<WorkService>>,
     ledger: &nav_planner::producer::OwnerResultLedger,
 ) {
+    let CompletedPick { job, ticket, bytes } = completed;
     let Some(reservation) =
         reserve_bank_pick_result(navs, name, scope, &job, ticket, bytes, ledger)
     else {
@@ -4224,9 +4247,7 @@ fn poll_bank_pick_inner(
                     navs,
                     name,
                     scope,
-                    job,
-                    ticket,
-                    bytes,
+                    CompletedPick { job, ticket, bytes },
                     shared,
                     nav_planner::producer::OwnerResultLedger::shared(),
                 );

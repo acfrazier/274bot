@@ -357,28 +357,40 @@ pub(crate) fn dispatch_native_server_ordered(
     }
 }
 
+/// The slot-side inputs a cached interaction test dispatches against, without
+/// constructing a live slot.
 #[cfg(test)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the test wrapper preserves cached inputs without constructing a live slot"
-)]
+pub(crate) struct CachedSlot<'a> {
+    pub(crate) navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(crate) world: &'a Option<Arc<NavWorld>>,
+    pub(crate) state: Option<WorldState>,
+    pub(crate) bank: Option<&'a RwLock<BankMemory>>,
+    pub(crate) name: &'a str,
+    pub(crate) cache: Option<Arc<Cache>>,
+    pub(crate) obj_names_arc: Option<Arc<api::obj_names::ObjNames>>,
+}
+
+#[cfg(test)]
 pub(crate) fn dispatch_script_interact_cached<R>(
     driver: &mut dyn Driver,
     snapshot: &GameSnapshot,
     obj_names: Option<&api::obj_names::ObjNames>,
     here: Option<(i32, i32, i32)>,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    world: &Option<Arc<NavWorld>>,
-    state: Option<WorldState>,
-    bank: Option<&RwLock<BankMemory>>,
-    name: &str,
+    slot: CachedSlot<'_>,
     reqs: R,
-    cache: Option<Arc<Cache>>,
-    obj_names_arc: Option<Arc<api::obj_names::ObjNames>>,
 ) -> bool
 where
     R: AsRef<[script::interact::InteractReq]> + IntoIterator<Item = script::interact::InteractReq>,
 {
+    let CachedSlot {
+        navs,
+        world,
+        state,
+        bank,
+        name,
+        cache,
+        obj_names_arc,
+    } = slot;
     let state = state.map(Arc::new);
     dispatch_script_interact_cached_scoped(
         driver,
@@ -1047,12 +1059,14 @@ fn dispatch_walk_nearest_bank(context: &InteractContext<'_>) -> bool {
         return false;
     };
     super::bank::queue_bank_walk_scoped(
-        context.navs,
-        context.name,
-        scope,
-        context.world,
-        context.state,
-        context.snapshot,
+        super::bank::BankSlot {
+            navs: context.navs,
+            name: context.name,
+            scope,
+            world: context.world,
+            state: context.state,
+            snapshot: context.snapshot,
+        },
         WorldTile { x, z, level },
         context
             .snapshot
@@ -1515,9 +1529,7 @@ fn dispatch_walk_request(
     let queued = if args.exact {
         arm.queue_fixed_route_in_snapshot_avoiding(
             snapshot,
-            args.dest.x,
-            args.dest.z,
-            args.dest.level,
+            args.dest,
             opts,
             args.request_id,
             exclusions,
@@ -1526,15 +1538,20 @@ fn dispatch_walk_request(
     } else {
         arm.queue_route_in_snapshot_avoiding(
             snapshot,
-            args.dest.x,
-            args.dest.z,
-            args.dest.level,
-            opts,
-            args.radius,
-            args.request_id,
-            args.compat_tile_intent,
-            exclusions,
-            danger,
+            super::script_nav::RouteAsk {
+                radius: args.radius,
+                retarget: true,
+                exclusions,
+                compat_tile_intent: args.compat_tile_intent,
+                ..super::script_nav::RouteAsk::new(
+                    args.dest.x,
+                    args.dest.z,
+                    args.dest.level,
+                    opts,
+                    args.request_id,
+                    danger,
+                )
+            },
         )
     };
     if queued {
@@ -1641,9 +1658,11 @@ fn dispatch_inspect_route(context: &InteractContext<'_>, args: InspectRouteArgs)
         name,
         world,
         route_state.as_ref(),
-        super::slot_bank_memory::planner_rows(bank),
-        cache.clone(),
-        obj_names_arc.clone(),
+        route_inspect::InspectOwners {
+            bank: super::slot_bank_memory::planner_rows(bank),
+            cache: cache.clone(),
+            obj_names: obj_names_arc.clone(),
+        },
         route_inspect::InspectRequest {
             from: args.from,
             to: args.to,

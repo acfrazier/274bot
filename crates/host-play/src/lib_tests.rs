@@ -209,18 +209,20 @@ fn dispatch_held_op_uses_exact_iop_position_and_refuses_holes() {
         &snapshot,
         Some(&names),
         Some((3205, 3205, 0)),
-        &navs,
-        &world,
-        None,
-        None,
-        "alice",
+        crate::script_runtime::CachedSlot {
+            navs: &navs,
+            world: &world,
+            state: None,
+            bank: None,
+            name: "alice",
+            cache: cached.clone(),
+            obj_names_arc: None,
+        },
         vec![script::interact::InteractReq::HeldOp {
             item_id: 1,
             slot: 0,
             operation: 2,
         }],
-        cached.clone(),
-        None,
     ));
     let packet = &c.out.data()[before..c.out.pos];
     assert_eq!(packet.len(), 7);
@@ -262,14 +264,16 @@ fn dispatch_held_op_uses_exact_iop_position_and_refuses_holes() {
             &snapshot,
             Some(&names),
             Some((3205, 3205, 0)),
-            &navs,
-            &world,
-            None,
-            None,
-            "alice",
+            crate::script_runtime::CachedSlot {
+                navs: &navs,
+                world: &world,
+                state: None,
+                bank: None,
+                name: "alice",
+                cache: cached.clone(),
+                obj_names_arc: None,
+            },
             vec![request],
-            cached.clone(),
-            None,
         ));
     }
     assert!(!crate::script_runtime::dispatch_script_interact_cached(
@@ -277,18 +281,20 @@ fn dispatch_held_op_uses_exact_iop_position_and_refuses_holes() {
         &snapshot,
         Some(&names),
         Some((3205, 3205, 0)),
-        &navs,
-        &world,
-        None,
-        None,
-        "alice",
+        crate::script_runtime::CachedSlot {
+            navs: &navs,
+            world: &world,
+            state: None,
+            bank: None,
+            name: "alice",
+            cache: None,
+            obj_names_arc: None,
+        },
         vec![script::interact::InteractReq::HeldOp {
             item_id: 1,
             slot: 0,
             operation: 1,
         }],
-        None,
-        None,
     ));
     assert_eq!(c.out.pos, before, "empty or stale slots send no packet");
 }

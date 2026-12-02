@@ -1084,45 +1084,76 @@ fn build_route_inspect<'a>(
     }
 }
 
+/// The live frame's borrowed inputs for one snapshot post.
+#[cfg(any(feature = "js", feature = "luau"))]
+pub(crate) struct SnapshotShortsInput<'a> {
+    pub(crate) tick: u64,
+    pub(crate) here: Option<(i32, i32, i32)>,
+    pub(crate) ingame: bool,
+    pub(crate) inv: Option<&'a [(i32, i32)]>,
+    pub(crate) snapshot: Option<&'a GameSnapshot>,
+    pub(crate) obj_names: Option<&'a api::obj_names::ObjNames>,
+    pub(crate) world: Option<&'a NavWorld>,
+    pub(crate) npc_boxes: Option<&'a [script::native::snapshot_source::NpcBoxInput]>,
+    pub(crate) hold: bool,
+    pub(crate) ours: bool,
+    pub(crate) teleports_enabled: bool,
+    pub(crate) withdraw_x_result_seq: u64,
+    pub(crate) withdraw_x_result: bool,
+    pub(crate) bank_op_result_seq: u64,
+    pub(crate) bank_op_result: bool,
+    pub(crate) canlight: Option<&'a [u64]>,
+    pub(crate) walk_outcome: PostedWalkOutcome,
+    pub(crate) door_crossing: Option<script::native::snapshot_source::DoorCrossingInput<'a>>,
+    pub(crate) walk_missing_carry: &'a [script::native::snapshot_source::CarryInput<'a>],
+    pub(crate) inspect: route_inspect::PostedInspect,
+    pub(crate) bank_selection: script::native::snapshot_source::BankSelectionInput,
+    pub(crate) precomputed_reach: Option<&'a api::query::ReachQueryView>,
+    pub(crate) precomputed_flood: Option<&'a api::query::ReachFlood>,
+    pub(crate) reach_stamp: u64,
+    pub(crate) guardian_active_event: Option<&'a str>,
+}
+
 #[cfg(any(feature = "js", feature = "luau"))]
 /// Packs the live frame's snapshot input and navigator-named gate shorts.
 /// The rows are a borrow of THIS frame and are handed to `f`
 /// inside the facts it already receives, because a caller cannot attach them
 /// through the closure itself: that parameter is higher-ranked, so a borrow of
 /// the caller's frame could never satisfy it.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn with_script_snapshot_input_shorts<R>(
-    tick: u64,
-    here: Option<(i32, i32, i32)>,
-    ingame: bool,
-    inv: Option<&[(i32, i32)]>,
-    snapshot: Option<&GameSnapshot>,
-    obj_names: Option<&api::obj_names::ObjNames>,
-    world: Option<&NavWorld>,
-    npc_boxes: Option<&[script::native::snapshot_source::NpcBoxInput]>,
-    hold: bool,
-    ours: bool,
-    teleports_enabled: bool,
-    withdraw_x_result_seq: u64,
-    withdraw_x_result: bool,
-    bank_op_result_seq: u64,
-    bank_op_result: bool,
-    canlight: Option<&[u64]>,
-    walk_outcome: PostedWalkOutcome,
-    door_crossing: Option<script::native::snapshot_source::DoorCrossingInput<'_>>,
-    walk_missing_carry: &[script::native::snapshot_source::CarryInput<'_>],
-    inspect: route_inspect::PostedInspect,
-    bank_selection: script::native::snapshot_source::BankSelectionInput,
-    precomputed_reach: Option<&api::query::ReachQueryView>,
-    precomputed_flood: Option<&api::query::ReachFlood>,
-    reach_stamp: u64,
-    guardian_active_event: Option<&str>,
-
+    input: SnapshotShortsInput<'_>,
     f: impl FnOnce(
         &script::native::snapshot_source::SnapshotInput<'_>,
         script::native::snapshot_source::NativeFactsInput<'_>,
     ) -> R,
 ) -> R {
+    let SnapshotShortsInput {
+        tick,
+        here,
+        ingame,
+        inv,
+        snapshot,
+        obj_names,
+        world,
+        npc_boxes,
+        hold,
+        ours,
+        teleports_enabled,
+        withdraw_x_result_seq,
+        withdraw_x_result,
+        bank_op_result_seq,
+        bank_op_result,
+        canlight,
+        walk_outcome,
+        door_crossing,
+        walk_missing_carry,
+        inspect,
+        bank_selection,
+        precomputed_reach,
+        precomputed_flood,
+        reach_stamp,
+        guardian_active_event,
+    } = input;
     let owned_flood = if precomputed_reach.is_none() {
         compute_owned_flood(snapshot, here)
     } else {

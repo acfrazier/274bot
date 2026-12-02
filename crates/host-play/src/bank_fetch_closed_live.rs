@@ -710,18 +710,27 @@ fn selected_fetch_bank(world: &NavWorld, steps: &[BankStep]) -> Option<String> {
     ))
 }
 
-#[allow(clippy::too_many_arguments)] // the frame closure's handles, as the panel's per-frame pump
-fn pump_frame(
-    client: &mut Client,
-    name: &str,
+/// The frame closure's handles, as the panel's per-frame pump.
+struct PumpFrameCtx<'a> {
+    name: &'a str,
     hold: bool,
-    pump: &Mutex<Pump>,
-    snapshot: &mut GameSnapshot,
-    arms: &WalkArms,
-    world: &NavWorld,
+    pump: &'a Mutex<Pump>,
+    arms: &'a WalkArms,
+    world: &'a NavWorld,
     map_members: bool,
-    trace: &Mutex<FetchTrace>,
-) {
+    trace: &'a Mutex<FetchTrace>,
+}
+
+fn pump_frame(client: &mut Client, snapshot: &mut GameSnapshot, ctx: PumpFrameCtx<'_>) {
+    let PumpFrameCtx {
+        name,
+        hold,
+        pump,
+        arms,
+        world,
+        map_members,
+        trace,
+    } = ctx;
     snapshot.rebuild(client);
     if !(client.ingame && client.scene_state == 2) {
         return;
@@ -999,14 +1008,16 @@ fn run_cell(variant: Variant) {
                 frame(client, &frame_cell, &frame_account);
                 pump_frame(
                     client,
-                    name,
-                    input.hold,
-                    &frame_pump,
                     &mut frame_snapshot.lock(),
-                    &frame_arms,
-                    &frame_world,
-                    map_members,
-                    &frame_trace,
+                    PumpFrameCtx {
+                        name,
+                        hold: input.hold,
+                        pump: &frame_pump,
+                        arms: &frame_arms,
+                        world: &frame_world,
+                        map_members,
+                        trace: &frame_trace,
+                    },
                 );
             },
         )

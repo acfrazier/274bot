@@ -849,10 +849,9 @@ struct Settled {
 }
 
 /// One unit of writer-thread work, taken one at a time.
-#[allow(clippy::large_enum_variant)]
 enum Job {
     Readback(StoreKey),
-    Write(StoreKey, Queued),
+    Write(StoreKey, Box<Queued>),
     Servers,
     ServerEdit(servers::ServerEditJob),
     OperatorSettings(OperatorJob),
@@ -2949,7 +2948,8 @@ impl Shared {
                 state.preference_wait = Some(cause);
                 self.settle_waited(&mut state, &key, expired_writes, cause);
             }
-            Job::Write(key, mut queued) => {
+            Job::Write(key, queued) => {
+                let mut queued = *queued;
                 let terminal = queued.terminal();
                 if let Some(store) = state.stores.get_mut(&key) {
                     store.in_flight = None;
@@ -4367,7 +4367,7 @@ fn take_write(state: &mut State, key: StoreKey, now: Instant) -> Job {
         setting,
         publishing: false,
     });
-    Job::Write(key, queued)
+    Job::Write(key, Box::new(queued))
 }
 
 fn lease_of(identity: &DomainIdentity, cached: &Cached) -> Result<DomainLease, ErrorCode> {

@@ -176,18 +176,25 @@ pub(super) fn request(
             quest_start: false,
         },
     });
+    let walk_generation = (walking && target_count != 0).then_some(generation);
     super::make_bank_pick_request(
         request_id,
         lease,
         facts,
-        from,
-        opts,
-        Arc::new(state),
-        order,
-        target_count,
-        (walking && target_count != 0).then_some(generation),
-        native,
-        allow_mage_wilderness,
+        PickFrame {
+            from,
+            opts,
+            state: Arc::new(state),
+        },
+        BankCandidates {
+            order,
+            target_count,
+        },
+        BankPickOrigin {
+            walk_generation,
+            native,
+            allow_mage_wilderness,
+        },
     )
 }
 /// Replay the captured live Select input and write its per-job CPU evidence.

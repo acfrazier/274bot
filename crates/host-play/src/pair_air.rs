@@ -435,13 +435,15 @@ impl AirSlotRecord {
                 prev_air,
                 prev_xp,
                 expire_craft,
-                &mut self.craft_input_from_exchange,
-                &mut self.craft_consumed,
-                &mut self.craft_xp_at_consume,
-                &mut self.craft_air_at_consume,
-                &mut self.craft_from_exchange,
-                &mut self.craft_events,
-                &mut self.post_transfer_craft_events,
+                CraftCounters {
+                    input_from_exchange: &mut self.craft_input_from_exchange,
+                    consumed: &mut self.craft_consumed,
+                    xp_at_consume: &mut self.craft_xp_at_consume,
+                    air_at_consume: &mut self.craft_air_at_consume,
+                    from_exchange: &mut self.craft_from_exchange,
+                    craft_events: &mut self.craft_events,
+                    post_exchange_craft_events: &mut self.post_transfer_craft_events,
+                },
                 self.partner_transfer_events,
             );
         } else if expire_craft {

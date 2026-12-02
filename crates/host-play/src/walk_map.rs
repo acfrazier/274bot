@@ -12,8 +12,9 @@ pub(crate) use actions::{
 };
 pub use actions::{
     ActionError, ActionKind, BlockedZones, FocusToken, GroupWalkReport, Layers, MapCommand,
-    MapContext, MapModel, MapWalkPlan, Selection, WalkActionOutcome, WalkExclude, WalkRequest,
-    WalkSlotOutcome, WalkSlotOutcomeKind, WalkSlotReady, WalkSlotRequest, WalkSlotStatus,
+    MapContext, MapModel, MapWalkFacts, MapWalkPlan, Selection, WalkActionOutcome, WalkExclude,
+    WalkOnFacts, WalkRequest, WalkSlotOutcome, WalkSlotOutcomeKind, WalkSlotReady, WalkSlotRequest,
+    WalkSlotStatus,
 };
 pub use catalogue::{
     display_name_into, Catalogue, DisplayName, Entry, Meaning, Search, SourceStatus, BANK_API_NOTE,

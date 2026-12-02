@@ -20,6 +20,23 @@ use crate::walk_arm::WalkRoute;
 use crate::{Play, SlotArm, WalkArms};
 use script::combat::risk::RiskInput;
 
+/// The route facts one manual Walk admits against.
+pub struct WalkOnFacts<'a> {
+    pub state: &'a WorldState,
+    pub bank: &'a BankRows,
+    pub admission: Admission,
+    pub arms: &'a WalkArms,
+}
+
+/// The facts [`Play::map_walk`] borrows: the manual-arm owner registry and the
+/// route's gating state.
+pub struct MapWalkFacts<'a> {
+    pub state: &'a WorldState,
+    pub bank: &'a BankRows,
+    pub input: RiskInput,
+    pub arms: &'a WalkArms,
+}
+
 #[derive(Debug)]
 pub enum WalkActionOutcome {
     Walking(WalkRoute),
@@ -1236,35 +1253,30 @@ impl MapCommand {
     }
     /// Shared offline/host seam. Production frontends use Play::map_walk, which
     /// additionally verifies the actual running slot and bound nav world.
-    #[allow(clippy::too_many_arguments)]
     pub fn walk_on(
         self,
         world: &NavWorld,
         current: &MapContext,
         name: &str,
-        state: &WorldState,
-        bank: &BankRows,
-        admission: Admission,
-        arms: &WalkArms,
+        facts: WalkOnFacts<'_>,
     ) -> Result<WalkRoute, ActionError> {
-        self.walk_on_with_manual(world, current, name, state, bank, admission, arms, |_| None)
+        self.walk_on_with_manual(world, current, name, facts, |_| None)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "manual route admission retains the existing inputs and prerequisite context"
-    )]
     pub(crate) fn walk_on_with_manual(
         self,
         world: &NavWorld,
         current: &MapContext,
         name: &str,
-        state: &WorldState,
-        bank: &BankRows,
-        admission: Admission,
-        arms: &WalkArms,
+        facts: WalkOnFacts<'_>,
         manual_prereq: impl FnOnce(&Route) -> Option<Box<crate::ManualWalkPrereqContext>>,
     ) -> Result<WalkRoute, ActionError> {
+        let WalkOnFacts {
+            state,
+            bank,
+            admission,
+            arms,
+        } = facts;
         self.check(current, ActionKind::Walk)?;
         if !safe_standable(world, world_tile(self.origin)) {
             return Err(ActionError::OriginNotStandable);
@@ -1273,15 +1285,17 @@ impl MapCommand {
             return Err(ActionError::Blocked);
         }
         let result = crate::walk_arm::arm_walk_on_with_prereq(
-            world,
-            self.origin,
-            self.destination,
-            self.options,
-            state,
-            bank,
-            admission,
-            arms,
-            Some(name),
+            crate::walk_arm::ArmRoute {
+                world,
+                from: self.origin,
+                dest: self.destination,
+                options: self.options,
+                state,
+                bank,
+                admission,
+                travellers: arms,
+                focused: Some(name),
+            },
             manual_prereq,
         );
         if let Err(crate::NoPath {
@@ -1549,21 +1563,22 @@ impl Play {
             .and_then(|bot| bot.slot_escape())
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Borrow the manual-arm owner registry without storing another registry or allocating a dispatch context."
-    )]
     pub fn map_walk(
         &self,
         command: MapCommand,
         current: &MapContext,
         snapshot: &GameSnapshot,
-        state: &WorldState,
-        bank: &BankRows,
-        input: RiskInput,
-        arms: &WalkArms,
+        facts: MapWalkFacts<'_>,
     ) -> Result<WalkActionOutcome, ActionError> {
-        self.map_walk_with_snapshot(command, current, Some(snapshot), state, bank, input, arms)
+        self.map_walk_with_snapshot(
+            command,
+            current,
+            Some(snapshot),
+            facts.state,
+            facts.bank,
+            facts.input,
+            facts.arms,
+        )
     }
 
     #[expect(
@@ -1645,10 +1660,12 @@ impl Play {
             world,
             current,
             &name,
-            route_state,
-            bank,
-            admission,
-            arms,
+            WalkOnFacts {
+                state: route_state,
+                bank,
+                admission,
+                arms,
+            },
             manual_prereq,
         );
         match result {

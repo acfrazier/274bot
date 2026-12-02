@@ -224,10 +224,12 @@ fn live_manual_walk_two_fares_sixty_to_zero_and_thirty_refused() {
             &world,
             &context,
             account,
-            &state,
-            &BankRows::default(),
-            admission,
-            &arms,
+            host_play::walk_map::WalkOnFacts {
+                state: &state,
+                bank: &BankRows::default(),
+                admission,
+                arms: &arms,
+            },
         );
         if initial_coins == 30 {
             let error = result.unwrap_err();
@@ -500,10 +502,12 @@ fn live_shilo_cart_ten_coins_to_zero() {
             &world,
             &context,
             &account,
-            &state,
-            &BankRows::default(),
-            admission,
-            &arms,
+            host_play::walk_map::WalkOnFacts {
+                state: &state,
+                bank: &BankRows::default(),
+                admission,
+                arms: &arms,
+            },
         )
         .expect("native cart fare is ten coins")
         .route;

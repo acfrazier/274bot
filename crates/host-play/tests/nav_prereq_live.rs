@@ -798,10 +798,12 @@ fn manual_map_walk(fixture: &LiveFixture, destination: WorldTile) -> serde_json:
             command,
             &context,
             &snapshot,
-            &state,
-            &BankRows::default(),
-            RiskInput::default(),
-            &fixture.manual_arms,
+            host_play::walk_map::MapWalkFacts {
+                state: &state,
+                bank: &BankRows::default(),
+                input: RiskInput::default(),
+                arms: &fixture.manual_arms,
+            },
         )
         .expect("arm owner-driven manual route");
     let admission = match outcome {

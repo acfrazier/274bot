@@ -2303,47 +2303,38 @@ pub(super) fn validate_request(
     Ok(())
 }
 
+/// The slot's independent fact owners an admitted inspection captures.
+pub(super) struct InspectOwners {
+    pub(super) bank: BankRows,
+    pub(super) cache: Option<Arc<Cache>>,
+    pub(super) obj_names: Option<Arc<ObjNames>>,
+}
+
 /// Share the immutable observe-time facts with an admitted inspection.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The production caller passes the slot's independent navigation, fact and inspection owners."
-)]
 pub(super) fn queue_inspect_shared(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     name: &str,
     world: &Option<Arc<NavWorld>>,
     state: Option<&Arc<WorldState>>,
-    bank: BankRows,
-    cache: Option<Arc<Cache>>,
-    obj_names: Option<Arc<ObjNames>>,
+    owners: InspectOwners,
     req: InspectRequest,
 ) {
-    queue_inspect_captured(
-        navs,
-        name,
-        world,
-        state.cloned(),
-        bank,
-        cache,
-        obj_names,
-        req,
-    );
+    queue_inspect_captured(navs, name, world, state.cloned(), owners, req);
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The inspection queue keeps its separate owner inputs explicit."
-)]
 fn queue_inspect_captured(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     name: &str,
     world: &Option<Arc<NavWorld>>,
     state: Option<Arc<WorldState>>,
-    bank: BankRows,
-    cache: Option<Arc<Cache>>,
-    obj_names: Option<Arc<ObjNames>>,
+    owners: InspectOwners,
     req: InspectRequest,
 ) {
+    let InspectOwners {
+        bank,
+        cache,
+        obj_names,
+    } = owners;
     let Some(world) = world.clone() else {
         let mut all = navs
             .lock()

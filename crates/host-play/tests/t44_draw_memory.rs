@@ -1479,21 +1479,27 @@ fn wake_slots(play: &Play, heads: &[HeadProbe]) {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Each measurement phase supplies its policy, timing, live heads and prior owner census"
-)]
+/// One measurement phase's timing and the head census it expects.
+struct PhaseTiming {
+    warmup: Duration,
+    observe: Duration,
+    expected_heads: usize,
+}
+
 fn run_live_policy(
     label: &str,
     policy: &str,
     focus_index: usize,
-    warmup: Duration,
-    observe: Duration,
-    expected_heads: usize,
+    timing: PhaseTiming,
     play: &Play,
     heads: &[HeadProbe],
     initial_previous: Option<&[DrawingHeadObservation]>,
 ) -> (Vec<Value>, Vec<DrawingHeadObservation>) {
+    let PhaseTiming {
+        warmup,
+        observe,
+        expected_heads,
+    } = timing;
     set_policy(heads, policy, focus_index);
     wake_slots(play, heads);
     thread::sleep(warmup);
@@ -2027,9 +2033,11 @@ fn t44_cpu_draw_memory_ab() {
             &label,
             &policy,
             focus_index,
-            warmup,
-            observe,
-            n,
+            PhaseTiming {
+                warmup,
+                observe,
+                expected_heads: n,
+            },
             &play,
             &probes,
             Some(&last_live),
@@ -2774,10 +2782,12 @@ fn record_route_failure(run: &mut RegionRun, message: impl Into<String>) {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The real region driver needs the client, mailbox, trace, route signal and nav identity"
-)]
+/// The nav world and pack the region driver routes over.
+struct RegionNav<'a> {
+    world: &'a nav_planner::world::NavWorld,
+    pack_id: PackId,
+}
+
 fn drive_region_client(
     client: &mut Client,
     username: &str,
@@ -2785,9 +2795,12 @@ fn drive_region_client(
     region: &Arc<Mutex<RegionRun>>,
     trace: &Arc<Mutex<RegionTrace>>,
     route_requested: &AtomicBool,
-    world: &nav_planner::world::NavWorld,
-    nav_pack_id: PackId,
+    nav: RegionNav<'_>,
 ) {
+    let RegionNav {
+        world,
+        pack_id: nav_pack_id,
+    } = nav;
     client.set_draw(true);
     let mut run = region.lock().unwrap();
     let drain = run.pump.drain_client(client);
@@ -2874,10 +2887,12 @@ fn drive_region_client(
             world,
             &context,
             username,
-            &state,
-            &BankRows::default(),
-            admission,
-            &run.walk_arms,
+            host_play::walk_map::WalkOnFacts {
+                state: &state,
+                bank: &BankRows::default(),
+                admission,
+                arms: &run.walk_arms,
+            },
         ) {
             Ok(route) => route,
             Err(error) => {
@@ -3279,8 +3294,10 @@ fn real_region_crossing_draws_loading_splash_and_current_overlays() {
                     &frame_region,
                     &frame_trace,
                     &frame_route_requested,
-                    &frame_world,
-                    nav_pack_id,
+                    RegionNav {
+                        world: &frame_world,
+                        pack_id: nav_pack_id,
+                    },
                 );
             }
         },

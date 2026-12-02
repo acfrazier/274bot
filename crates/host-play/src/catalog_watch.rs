@@ -7,6 +7,14 @@ pub struct CoreWatch {
     active: Arc<AtomicBool>,
     inner: Arc<Mutex<CoreWatchState>>,
 }
+/// The per-frame facts attached to one converted snapshot: the slot's bounded
+/// native lifecycle receipt, the prior-frame guardian fact and the route
+/// inspection facts.
+pub struct SlotFacts {
+    pub lifecycle: Option<script::ScriptLifecycleReceipt>,
+    pub guardian: BoundedGuardian,
+    pub inspect: Option<RouteInspectPublished>,
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoreWatchStatus {
     Disabled,
@@ -256,27 +264,31 @@ impl CoreWatch {
             account,
             snapshot,
             names,
-            None,
-            BoundedGuardian::default(),
+            SlotFacts {
+                lifecycle: None,
+                guardian: BoundedGuardian::default(),
+                inspect: None,
+            },
             session_boundary,
-            None,
         );
     }
 
     /// Convert the published snapshot and attach the slot's bounded native
     /// lifecycle receipt and prior-frame guardian fact without touching the
     /// panel's pending-log consumer.
-    #[allow(clippy::too_many_arguments)] // watch observe packs account/snapshot/lifecycle/paint fields
     pub fn observe_snapshot_with_lifecycle(
         &self,
         account: &str,
         snapshot: &GameSnapshot,
         names: &ObjNames,
-        lifecycle: Option<script::ScriptLifecycleReceipt>,
-        guardian: BoundedGuardian,
+        facts: SlotFacts,
         session_boundary: bool,
-        inspect: Option<RouteInspectPublished>,
     ) {
+        let SlotFacts {
+            lifecycle,
+            guardian,
+            inspect,
+        } = facts;
         if !self.active.load(Ordering::Acquire) {
             return;
         }

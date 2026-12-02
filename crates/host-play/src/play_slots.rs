@@ -50,7 +50,7 @@ use crate::script_runtime::{
     publish_script_survival, reset_script_nav, script_active, script_frame,
     script_observe_cached_with_channels, script_paint_of, script_slot, script_slot_or_insert,
     script_survival_of, slot_arrival_reach, step_nav_bot, take_manual_walk_ownership, NavBot,
-    ScriptSlot, ScriptWall,
+    ObserveInputs, ScriptSlot, ScriptWall,
 };
 #[cfg(feature = "test-support")]
 use crate::tick_engine_test_support::TickEngineTestHook;
@@ -1046,21 +1046,31 @@ fn bounded_guardian_fact(status: &RandomStatus) -> catalog_core::BoundedGuardian
     }
 }
 
+/// One slot frame's identity and snapshot for the catalog/paired observers.
+pub(super) struct SlotObserve<'a> {
+    pub(super) account: &'a str,
+    pub(super) snapshot: &'a GameSnapshot,
+    pub(super) names: &'a api::obj_names::ObjNames,
+    pub(super) session_boundary: bool,
+}
+
 /// Catalog/paired observer hook shared by the slot pump. Lifecycle and guardian
 /// facts are produced only while the catalog watch is configured; paired
 /// snapshot conversion runs only while the pair watch is configured.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn observe_slot_catalog_and_paired(
     catalog: &catalog_core::CoreWatch,
     paired: &paired_core::PairWatch,
-    account: &str,
-    snapshot: &GameSnapshot,
-    names: &api::obj_names::ObjNames,
-    session_boundary: bool,
+    observe: SlotObserve<'_>,
     lifecycle_receipt: impl FnOnce() -> Option<script::ScriptLifecycleReceipt>,
     guardian_fact: impl FnOnce() -> catalog_core::BoundedGuardian,
     inspect: Option<catalog_core::RouteInspectPublished>,
 ) {
+    let SlotObserve {
+        account,
+        snapshot,
+        names,
+        session_boundary,
+    } = observe;
     if catalog.configured() {
         let script_lifecycle = lifecycle_receipt();
         let guardian = if session_boundary {
@@ -1072,10 +1082,12 @@ pub(super) fn observe_slot_catalog_and_paired(
             account,
             snapshot,
             names,
-            script_lifecycle,
-            guardian,
+            catalog_core::SlotFacts {
+                lifecycle: script_lifecycle,
+                guardian,
+                inspect,
+            },
             session_boundary,
-            inspect,
         );
     }
     if paired.configured() {
@@ -2436,7 +2448,7 @@ impl<'a> SlotFrameRunner<'a> {
 
     fn publish_catalog_and_paired(&self, status: &RandomStatus, session_boundary: bool) {
         let name = self.ctx.username;
-        // `script_observe_with_npc_boxes` below reaps the isolate and can
+        // `script_observe_cached_with_channels` below reaps the isolate and can
         // publish a Stop receipt. The next frame attaches that bounded value
         // here before status publication; pending panel logs are never consumed
         // by this read. `status` is this frame's client_frame publication,
@@ -2451,10 +2463,12 @@ impl<'a> SlotFrameRunner<'a> {
         observe_slot_catalog_and_paired(
             &self.ctx.args.slot_catalog_core,
             &self.ctx.args.slot_paired_core,
-            name,
-            &self.nav_snapshot,
-            self.ctx.args.slot_obj_names.as_ref(),
-            session_boundary,
+            SlotObserve {
+                account: name,
+                snapshot: &self.nav_snapshot,
+                names: self.ctx.args.slot_obj_names.as_ref(),
+                session_boundary,
+            },
             || {
                 script_slot(&self.ctx.args.slot_scripts, name)
                     .and_then(|slot| slot.lock().ok().and_then(|slot| slot.lifecycle_receipt()))
@@ -2681,14 +2695,6 @@ impl<'a> SlotObserveCtx<'a> {
         // alone; the slot's own write for the frame already happened above.
         script_observe_cached_with_channels(
             c,
-            self.username,
-            pass.up,
-            tick_edge,
-            evidence_dirty,
-            *self.script_tick,
-            pass.here,
-            pass.inv,
-            state,
             #[cfg(any(
                 feature = "test-support",
                 all(feature = "scenario-luau", feature = "live-harness")
@@ -2699,30 +2705,40 @@ impl<'a> SlotObserveCtx<'a> {
                 all(feature = "scenario-luau", feature = "live-harness")
             )))]
             Some(nav_snapshot),
-            Some(self.args.slot_bank.memory()),
-            #[cfg(feature = "js")]
-            pass.npc_boxes,
-            Some(self.args.slot_obj_names.as_ref()),
-            &self.args.slot_scripts,
-            &self.args.slot_cheats,
-            &self.args.slot_navs,
-            &self.args.slot_world,
-            pass.hold,
-            pass.guardian_hold,
-            pass.ours,
-            pass.guardian_active_event,
-            self.slot_canlight.as_deref(),
-            Some(self.args.slot_input.as_ref()),
-            Some(Arc::clone(&self.args.slot_cache)),
-            Some(Arc::clone(&self.args.slot_obj_names)),
-            #[cfg(feature = "js")]
-            Some(&self.args.slot_channels),
-            #[cfg(feature = "js")]
-            pass.broker_world,
-            Some(run_policy),
-            Some(&mut self.debug_replies),
-            Some(self.args.arm.as_ref()),
-            Some(&self.args.slot_statuses),
+            ObserveInputs {
+                name: self.username,
+                up: pass.up,
+                tick_edge,
+                wait_families_dirty: evidence_dirty,
+                tick: *self.script_tick,
+                here: pass.here,
+                inv: pass.inv,
+                state,
+                bank_memory: Some(self.args.slot_bank.memory()),
+                #[cfg(feature = "js")]
+                npc_boxes: pass.npc_boxes,
+                obj_names: Some(self.args.slot_obj_names.as_ref()),
+                scripts: &self.args.slot_scripts,
+                cheats: &self.args.slot_cheats,
+                navs: &self.args.slot_navs,
+                world: &self.args.slot_world,
+                hold: pass.hold,
+                guardian_hold: pass.guardian_hold,
+                ours: pass.ours,
+                guardian_active_event: pass.guardian_active_event,
+                canlight: self.slot_canlight.as_deref(),
+                slot_input: Some(self.args.slot_input.as_ref()),
+                cache: Some(Arc::clone(&self.args.slot_cache)),
+                obj_names_arc: Some(Arc::clone(&self.args.slot_obj_names)),
+                #[cfg(feature = "js")]
+                channels: Some(&self.args.slot_channels),
+                #[cfg(feature = "js")]
+                channel_world: pass.broker_world,
+                run_policy: Some(run_policy),
+                debug_replies: Some(&mut self.debug_replies),
+                service_arm: Some(self.args.arm.as_ref()),
+                statuses: Some(&self.args.slot_statuses),
+            },
         )
     }
 
@@ -2823,14 +2839,16 @@ impl<'a> SlotObserveCtx<'a> {
                 .map(|bot| bot.walk_outcome_seq);
             step_nav_bot(
                 c,
-                name,
-                pass.here,
-                nav_snapshot,
-                &self.args.slot_navs,
-                &self.args.slot_statuses,
-                self.args.slot_world.as_ref(),
-                hold,
-                self.map_members,
+                crate::script_runtime::NavStepContext {
+                    name,
+                    here: pass.here,
+                    snapshot: nav_snapshot,
+                    navs: &self.args.slot_navs,
+                    statuses: &self.args.slot_statuses,
+                    world: self.args.slot_world.as_ref(),
+                    hold,
+                    map_members: self.map_members,
+                },
                 Some(self.args.slot_bank.memory()),
                 || {
                     slot_arrival_reach(

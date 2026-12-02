@@ -66,22 +66,35 @@ impl AirObservation {
         self.trade_offer_open || self.trade_confirm_open
     }
 }
-#[allow(clippy::too_many_arguments)] // runecraft observe packs prev counts and partner transfer fields
+/// The partly observed craft's running counters, borrowed from the pair state.
+pub(super) struct CraftCounters<'a> {
+    pub(super) input_from_exchange: &'a mut i32,
+    pub(super) consumed: &'a mut i32,
+    pub(super) xp_at_consume: &'a mut i32,
+    pub(super) air_at_consume: &'a mut i32,
+    pub(super) from_exchange: &'a mut bool,
+    pub(super) craft_events: &'a mut u32,
+    pub(super) post_exchange_craft_events: &'a mut u32,
+}
+
 pub(super) fn observe_runecraft_work(
     observation: &AirObservation,
     prev_ess: i32,
     prev_air: i32,
     prev_xp: i32,
     expire: bool,
-    input_from_exchange: &mut i32,
-    consumed: &mut i32,
-    xp_at_consume: &mut i32,
-    air_at_consume: &mut i32,
-    from_exchange: &mut bool,
-    craft_events: &mut u32,
-    post_exchange_craft_events: &mut u32,
+    counters: CraftCounters<'_>,
     partner_transfer_events: u32,
 ) {
+    let CraftCounters {
+        input_from_exchange,
+        consumed,
+        xp_at_consume,
+        air_at_consume,
+        from_exchange,
+        craft_events,
+        post_exchange_craft_events,
+    } = counters;
     // Keep unconsumed receipt credit through ingame LoadingScene while
     // carrying received essence. Never complete a partly observed craft
     // across temple leave or scene_state != 2, and never treat loading
