@@ -1,23 +1,14 @@
-//! `tui-play`: the headless operator panel binary. Same flag spirit as
-//! `host-play` / `panel-play` (`--vault-pass-stdin`, `--host`, `--port`,
-//! `--cache`, `--user`, `--live script_<name>`).
+//! `tui-play`: the headless operator panel binary, sharing the flag spirit
+//! of `host-play` / `panel-play`. The operator lifecycle (vault, play,
+//! fleet, selection, script Start/Stop, status polling) lives in the shared
+//! [`frontend_core::OperatorSession`]; this binary adds mainland seeding
+//! and the `--live` runner through a per-frame hook, and the UI loop polls
+//! the core, refreshes [`TuiApp`], and dispatches its [`AppAction`]s.
 //!
-//! The operator lifecycle (vault, the play session, fleet membership,
-//! selection, Load/Log in/Log out/Remove, script Start/Stop settlement and
-//! status polling) lives in the shared [`frontend_core::OperatorSession`];
-//! the core publishes each slot's snapshot and steps its walk arm, the
-//! binary's per-frame hook adds mainland seeding and the `--live` runner,
-//! and the UI loop polls the core, refreshes [`TuiApp`], routes
-//! keys/clicks, and dispatches the returned [`AppAction`] — map
-//! Walk-confirm consumes a revision-bound map command, chat
-//! Continue/Answer and WASD walks go through the core's slot accessors,
-//! and the settings popup writes `ProfileSettings` on the focused profile.
-//!
-//! **Raster Off:** every profile is spawned with `RasterMode::Off` and the
-//! TUI never attaches a `Renderer` (no `panel` / imgui / wgpu anywhere).
-//! `--live script_<name>` mints per-run usernames into an ephemeral vault
-//! (like the panel) and PASS/FAIL comes from the scenario runner, not a
-//! screenshot.
+//! **Raster Off:** every profile spawns with `RasterMode::Off` and the TUI
+//! never attaches a `Renderer`. `--live script_<name>` mints per-run
+//! usernames into an ephemeral vault; PASS/FAIL comes from the scenario
+//! runner, not a screenshot.
 
 use std::collections::HashSet;
 use std::env;
@@ -84,9 +75,8 @@ pub enum RunMode {
 /// Parsed `tui-play` flags.
 #[derive(Debug)]
 pub struct Args {
-    /// `--vault-pass-stdin`: read the vault passphrase from a piped stdin. It
-    /// is never an argument or an environment variable; on a terminal it is
-    /// asked for at a hidden prompt.
+    /// `--vault-pass-stdin`: passphrase from piped stdin (never an argument
+    /// or env var; hidden prompt on a terminal).
     pub pass_stdin: bool,
     pub users: Vec<String>,
     pub live: Option<String>,
@@ -156,10 +146,9 @@ fn live_core_from_env(value: Option<&str>) -> Result<(bool, bool), String> {
     }
 }
 
-/// `--live NAME` wins over `BOT_LIVE`, and a core flag over `BOT_LIVE_CORE`;
-/// empty env is ignored. `--help`/`-h` print the usage on stdout and exit 0;
-/// a bad invocation prints it on stderr and exits 2. Shared server/profile
-/// flags are consumed first by host-play.
+/// `--live NAME` wins over `BOT_LIVE`, a core flag over `BOT_LIVE_CORE`;
+/// empty env is ignored. Shared server/profile flags are consumed first by
+/// host-play.
 pub fn parse_args() -> Args {
     match parse_args_from(env::args().skip(1)) {
         Ok(args) => args,
@@ -273,10 +262,9 @@ pub fn parse_args_from(args: impl IntoIterator<Item = impl AsRef<str>>) -> Resul
     Ok(parsed)
 }
 
-/// The `--live` scenario, `Err` when the name is not a `script_<name>`.
-/// Unknown names fail the run (same usage contract as panel-play), and a
+/// The `--live` scenario, `Err` when the name is not a `script_<name>`; a
 /// runtime-selected factory's own startup error keeps its text instead of
-/// being reported as an unknown name.
+/// reading as an unknown name.
 pub fn live_scenario(name: &str) -> Result<frontend_core::live::Scenario, String> {
     let script = name
         .strip_prefix("script_")
@@ -327,9 +315,8 @@ struct LiveLogoutControl {
 
 type LiveLogoutAccounts = Arc<Mutex<LiveLogoutControl>>;
 
-/// The TUI's per-frame client work on every slot. The core already
-/// publishes the frame and runs the shared live harness; this adds TUI-owned
-/// mainland seeding.
+/// The TUI's per-frame client work on every slot: mainland seeding beyond
+/// the core's shared frame publication and live harness.
 struct TuiFrameHook {
     /// Hop a fresh slot to the mainland once in a loaded scene.
     mainland: bool,
@@ -394,9 +381,8 @@ impl frontend_core::frames::FrameHook for TuiFrameHook {
     }
 }
 
-/// The headless slot surface: every spawn raster-off with no per-slot
-/// devices. A lifetime reset that ended an armed walk flags the picked walk
-/// destination for clearing.
+/// The headless slot surface: every spawn raster-off, no per-slot devices;
+/// a lifetime reset that ended an armed walk flags its destination to clear.
 struct TuiSurface<'a> {
     walk_cleared: &'a mut bool,
     map_desk: &'a mut MapDesk,
@@ -448,8 +434,7 @@ enum SessionFileKey {
     Quiet,
     /// The saved choice is being written.
     Saving,
-    /// The core holds a failure at the setting (the choice did not save, or
-    /// it saved and the file could not be opened or written).
+    /// The core holds a failure at the setting.
     Failure,
     /// The file is being opened.
     Opening,
@@ -459,10 +444,8 @@ enum SessionFileKey {
     Off,
 }
 
-/// What the log pane's status line last said about the session file: the
-/// stage, the text put on the line for it, and whether a file was open since
-/// the line last said it was off. A frame compares the stage and the
-/// core's failure text with these and builds new text only when one moved.
+/// What the log pane's status line last said about the session file, so a
+/// frame rebuilds its text only when the stage or failure text moved.
 #[derive(Debug, Default)]
 struct SessionFileShown {
     key: SessionFileKey,
@@ -547,11 +530,9 @@ pub struct TuiSession {
     /// Preview waiting for the first asynchronous catalog scan.
     #[cfg(feature = "js")]
     profile_import_preview_pending: bool,
-    /// The shared profile form behind [`Modal::NewProfile`]: the same
-    /// editor the panel's Profiles window binds, opened only on its
-    /// blank new-profile row. The settings popup keeps its own
-    /// form-save model, so this editor is lent only to the New profile
-    /// rows (open, draft edits, create, close).
+    /// The shared profile form behind [`Modal::NewProfile`], lent only to
+    /// the New profile rows; the settings popup keeps its own form-save
+    /// model.
     profile_editor: frontend_core::ProfileEditor,
     /// The username a New profile Save is still writing, while its
     /// overlay waits for the write to settle.
@@ -559,8 +540,8 @@ pub struct TuiSession {
     /// Browse category order keys (in-memory; panel persists to panel-ui.json).
     script_category_order: Vec<String>,
     /// The process local-state service's shared operator preferences
-    /// (`panel-ui.json` through the service): every preference read and
-    /// write in this process goes through this clone.
+    /// (`panel-ui.json`): every preference read/write goes through this
+    /// clone.
     preferences: UiPreferences,
     /// Process-wide loadout presets: the form's editor over the process
     /// local-state service (slots read the same file through it).
@@ -568,9 +549,8 @@ pub struct TuiSession {
     /// Last directory visited in the out-of-tree Load file browser.
     #[cfg(feature = "js")]
     script_load_last_dir: Option<PathBuf>,
-    /// Core projection generations the app last copied (fleet rows, the
-    /// whole view, the resource meter, the capacity warning): a pump copies
-    /// only what moved.
+    /// Core projection generations last copied here (rows, view, meter,
+    /// capacity): a pump copies only what moved.
     copied_rows: Option<u64>,
     copied_view: Option<u64>,
     copied_meter: Option<u64>,
@@ -877,9 +857,8 @@ impl TuiSession {
         }
     }
 
-    /// Unlock the vault at `path` (`UnlockVault`), or create it on a first
-    /// run, when there is no vault file yet (`CreateVault`), and start the
-    /// play.
+    /// Unlock the vault at `path`, or create it when the file is missing
+    /// (`CreateVault`), and start the play.
     fn unlock_at(&mut self, path: &Path, pass: &str) -> Result<(), String> {
         let (launch, hook) = self.play_launch();
         let command = if path.is_file() {
@@ -905,10 +884,8 @@ impl TuiSession {
         Ok(())
     }
 
-    /// What the next `Play` launches from, and the per-frame hook every
-    /// slot runs. The play is empty (shared cache + FIFO); the boot then
-    /// loads and logs in the focused profile only and `m` loads and logs in
-    /// the rest.
+    /// What the next `Play` launches from, and the per-frame hook every slot
+    /// runs. The boot loads and logs in the focused profile; the rest follow.
     fn play_launch(&mut self) -> (frontend_core::launch::PlayLaunch, Arc<TuiFrameHook>) {
         let hook = Arc::new(TuiFrameHook {
             mainland: self.mainland,
@@ -945,9 +922,8 @@ impl TuiSession {
     }
 
     /// Load `name` into the fleet and log it in (the TUI boot and `--live`
-    /// intent). `RasterMode::Off` always (the headless surface never
-    /// attaches a `Renderer`); after a DC the slot re-handshakes only when
-    /// the profile's `auto_login` is on.
+    /// intent). After a DC the slot re-handshakes only when `auto_login` is
+    /// on.
     fn load_and_login(&mut self, name: &str) -> bool {
         let failure = self
             .submit(OperatorCommand::Load, Targets::Profile(name))
@@ -965,9 +941,8 @@ impl TuiSession {
         }
     }
 
-    /// Issue one operator command through the core's command seam (the
-    /// entry point the panel and the headless driver use). `Err` carries a
-    /// refused command or the failure of the operation it opened.
+    /// Issue one operator command through the core's command seam; `Err` is
+    /// a refused command or the opened operation's failure.
     fn submit(
         &mut self,
         command: OperatorCommand,
@@ -1011,10 +986,9 @@ impl TuiSession {
         )
     }
 
-    /// [`Self::core_and_surface`] that also lends the models the app owns:
-    /// the fleet's marks and filter, the Quester Paths controller, the
-    /// walk-permission view and the settings form-save model. Handlers that
-    /// submit rows over them build their surface here.
+    /// [`Self::core_and_surface`] lending the app's models: the fleet marks
+    /// and filter, Quester Paths, walk permissions and the settings form.
+    /// Handlers that submit rows over them build their surface here.
     fn core_and_surface_with<'a>(
         &'a mut self,
         app: &'a mut TuiApp,
@@ -1080,10 +1054,9 @@ impl TuiSession {
             .map_err(|error| error.to_string())
     }
 
-    /// [`Self::core_and_surface_with`] lending the shared profile
-    /// editor instead of the settings popup's form-save model. Only
-    /// the New profile rows submit over it, so the editor is open
-    /// exactly while its overlay is.
+    /// [`Self::core_and_surface_with`] lending the shared profile editor
+    /// instead of the settings popup's form-save model; only New profile
+    /// rows submit over it, so it is open exactly while its overlay is.
     fn core_and_surface_with_editor<'a>(
         &'a mut self,
         app: &'a mut TuiApp,
@@ -1109,9 +1082,9 @@ impl TuiSession {
         )
     }
 
-    /// Submit one New profile row over the editor surface, without
-    /// collapsing its result: the form's own notice (a refusal, or
-    /// `Saved <name>.` once durable) is what the overlay shows.
+    /// Submit one New profile row over the editor surface without
+    /// collapsing its result: the form's own notice is what the overlay
+    /// shows.
     fn submit_raw_editor(
         &mut self,
         app: &mut TuiApp,
@@ -1219,15 +1192,12 @@ impl TuiSession {
         // The fleet table drops the member on the next pump.
     }
 
-    /// Load every vault profile and log in every member (Load+login all). A
-    /// loaded, logged-out member is re-armed and a terminal worker
-    /// recreated. Returns how many were newly loaded.
+    /// Load+login all vault profiles: re-arms loaded logged-out members and
+    /// recreates terminal workers. Returns how many were newly loaded.
     #[cfg(feature = "memory-profile")]
     fn load_and_login_all(&mut self) -> usize {
         let last = self.last_focused.clone();
         self.core.set_focus_hint(last.as_deref());
-        // An empty "all" (nothing left to load, nobody to log in) is not an
-        // error, as before.
         let mut added = 0;
         let failure = match self.submit_raw(OperatorCommand::Load, Targets::Everyone) {
             Ok(load) => {
@@ -2384,9 +2354,9 @@ impl TuiSession {
         self.show_profile_import(app);
     }
 
-    /// Copy the import flow into its open overlay. A flow whose overlay was
-    /// closed is dropped (with any parsed file and its passwords); a report
-    /// follows its writes until they settle.
+    /// Copy the import flow into its open overlay; a closed overlay drops
+    /// the flow (parsed file and passwords with it), a report follows its
+    /// writes until they settle.
     #[cfg(feature = "js")]
     fn project_profile_import(&mut self, app: &mut TuiApp) {
         match app.modal.as_ref() {
@@ -2430,10 +2400,8 @@ impl TuiSession {
         view.delete_asked = flow.delete_asked();
     }
 
-    /// Open the shared profile form on its blank new-profile row
-    /// (`OpenNewProfileForm`, the panel's New profile button). The
-    /// overlay is already open; this opens the editor behind it and
-    /// shows its fresh draft.
+    /// Open the shared profile form on its blank new-profile row behind the
+    /// already-open overlay and show its fresh draft.
     fn open_new_profile(&mut self, app: &mut TuiApp) {
         if let Err(error) = self.submit_raw_editor(
             app,
@@ -2445,11 +2413,9 @@ impl TuiSession {
         self.show_new_profile(app);
     }
 
-    /// One key in the New profile overlay. Typing edits the editor's
-    /// draft (staged through `EditProfileDraft`), Enter on the
-    /// password field saves it (`CreateProfile`), and Esc closes the
-    /// form (`CloseProfileForm`) unless its save is still being
-    /// written, when the overlay stays until the write settles.
+    /// One key in the New profile overlay: typing edits the editor's draft,
+    /// Enter on the password field saves it, Esc closes the form unless its
+    /// save is still being written, when the overlay stays until it settles.
     fn new_profile_key(&mut self, app: &mut TuiApp, key: crossterm::event::KeyEvent) {
         use crate::new_profile::NewProfileField;
         use crossterm::event::{KeyCode, KeyModifiers};
@@ -2546,10 +2512,9 @@ impl TuiSession {
         self.show_new_profile(app);
     }
 
-    /// Save the New profile form (`CreateProfile` over the editor's
-    /// draft, with the password the operator typed). A refusal shows
-    /// in the form; an accepted write settles in the pump, which
-    /// closes the overlay on the saved profile.
+    /// Save the New profile form (`CreateProfile` over the editor's draft,
+    /// with the password the operator typed). A refusal shows in the form;
+    /// an accepted write settles in the pump, which closes the overlay.
     fn new_profile_save(&mut self, app: &mut TuiApp) {
         let username = self.profile_editor.draft().username().trim().to_string();
         match self.submit_raw_editor(app, OperatorCommand::CreateProfile, Targets::Application) {
@@ -2563,10 +2528,9 @@ impl TuiSession {
         self.show_new_profile(app);
     }
 
-    /// Copy the editor's draft and save notice into its open overlay.
-    /// The password itself is never copied: only its length, for the
-    /// mask. The field that takes typing is the overlay's own and is
-    /// kept as it is.
+    /// Copy the editor's draft and save notice into the open overlay; the
+    /// password is never copied, only its length for the mask, and the
+    /// typing field stays the overlay's own.
     fn show_new_profile(&self, app: &mut TuiApp) {
         let Some(Modal::NewProfile(view)) = app.modal.as_mut() else {
             return;
@@ -2584,14 +2548,12 @@ impl TuiSession {
         view.saving = self.profile_editor.saving(&self.core);
     }
 
-    /// Settle a New profile save the writer has finished: a durable
-    /// one closes the overlay and queues its startup focus. The pump
-    /// loads and logs in through the preference-readiness gate. A
-    /// failed one keeps the form and its draft, with the failure in
-    /// the form's notice. Runs from the pump in place of the settings
-    /// popup's settle while the overlay is open: the two forms are
-    /// never open at once, and a settings write that settles late
-    /// still reaches the message line through `take_write_failures`.
+    /// Settle a New profile save the writer has finished: a durable one
+    /// closes the overlay and queues its startup focus, a failed one keeps
+    /// the form and its failure notice. Runs from the pump while this
+    /// overlay is open — the two forms are never open at once — and a late
+    /// settings-write failure still reaches the line through
+    /// `take_write_failures`.
     fn settle_new_profile(&mut self, app: &mut TuiApp) {
         let saved = self.profile_editor.settle(&mut self.core);
         self.show_new_profile(app);
@@ -2600,7 +2562,6 @@ impl TuiSession {
         };
         if !saved.iter().any(|name| name == &pending) {
             if self.profile_editor.saving(&self.core) {
-                // Still being written: keep waiting for it.
                 self.new_profile_pending = Some(pending);
             }
             return;
@@ -2789,12 +2750,9 @@ impl TuiSession {
         }
     }
 
-    /// A fleet action: core freezes it (`PlanFleetAction`: `target` alone
-    /// when one profile is named, else the marked profiles, hidden ones
-    /// too, else the loaded shown rows; the card; the skips). A plan that
-    /// needs no confirmation runs at once; otherwise the confirm overlay
-    /// shows core's prompt. A refusal shows its reason on the message
-    /// line.
+    /// A fleet action: core freezes the plan (targets, card, skips), runs it
+    /// at once when no confirmation is needed, else shows the confirm
+    /// overlay; a refusal shows its reason on the message line.
     fn plan_fleet_action(
         &mut self,
         app: &mut TuiApp,
@@ -2836,12 +2794,10 @@ impl TuiSession {
         }
     }
 
-    /// Open the world picker over the bound server's public worlds, as
-    /// the core cached them when the play started (nothing is fetched or
-    /// read here). `profile` is the bot it moves (`W` over the fleet row
-    /// under the cursor), or `None` for the marked rows. A server with
-    /// one world has no switching: the message line says so, as core's
-    /// plan refusal would.
+    /// Open the world picker over the bound server's public worlds as the
+    /// core cached them when the play started (nothing fetched here).
+    /// `profile` moves one bot, `None` the marked rows; a one-world server
+    /// says so on the message line.
     fn pick_world(&mut self, app: &mut TuiApp, profile: Option<String>) {
         let Some(worlds) = self
             .core
@@ -2860,13 +2816,10 @@ impl TuiSession {
         )));
     }
 
-    /// Run the waiting fleet plan (`Targets::Plan`). The plan's frozen
-    /// targets and card decide everything: marks made or changed since
-    /// the plan do not join it. The one result view reports the outcome.
-    /// An Assign changes the focused bot's heading when it was a target, so
-    /// the Script pane re-reads it (a pending Browse pick stays). With no
-    /// plan waiting, the confirmed `action` is refused at the command
-    /// boundary.
+    /// Run the waiting fleet plan (`Targets::Plan`): its frozen targets and
+    /// card decide everything, later marks do not join. An Assign re-reads
+    /// the focused bot's heading in the Script pane; with no plan waiting
+    /// the confirmed `action` is refused at the command boundary.
     fn run_fleet_plan(&mut self, app: &mut TuiApp, action: frontend_core::FleetAction) {
         let Some(plan) = self.core.fleet_plan() else {
             self.refuse_command(
@@ -3472,12 +3425,9 @@ impl TuiSession {
     }
 
     /// Persist the settings popup's changes onto the profile it was opened
-    /// for (the operator vault; `--live`'s temp vault is ephemeral) and
-    /// mirror guardian and memory settings onto a running slot's arm. A
-    /// refusal shows on the message line and in the popup; `Saved <name>.`
-    /// shows in the same popup once the write is durable, and a write that
-    /// fails later shows its error there too, with the popup back on what is
-    /// saved.
+    /// for (the operator vault) and mirror guardian and memory settings onto
+    /// a running slot's arm. Refusals and later failures show on the line
+    /// and in the popup; `Saved <name>.` shows once the write is durable.
     fn persist_settings(&mut self, app: &mut TuiApp) {
         let Some(name) = app.settings_profile.clone() else {
             // The popup opened with no bot focused, so it has no profile to
@@ -3841,12 +3791,10 @@ impl TuiSession {
         self.error_expiry.resolve(&mut app.error, |_| met);
     }
 
-    /// The one preference reconciliation of a pump: every accepted write
-    /// settles by its request, and every model (the bake gate, the Quester
-    /// source, the walk grants, the session file) follows the latest durable
-    /// snapshot, the first readable one included ([`OperatorSession::poll_preferences`]).
-    /// The popup and the notices then show each setting's pending and
-    /// failed state beside it.
+    /// The pump's one preference reconciliation: accepted writes settle by
+    /// request and every model follows the latest durable snapshot
+    /// ([`OperatorSession::poll_preferences`]), then the popup and notices
+    /// show each setting's pending and failed state beside it.
     fn poll_preferences(&mut self, app: &mut TuiApp) {
         {
             let (core, mut surface) = self.core_and_surface_for_preferences(app);
@@ -3955,10 +3903,9 @@ impl TuiSession {
             }
             self.apply_startup_requests();
         }
-        // A startup refusal (catalogue-reference source/store, preferences
-        // store) shows on the message line with its path and cause, and
-        // leaves it when the refusal clears. The settings popup keeps the
-        // preferences refusal in full while it stands (the line cuts it).
+        // A startup refusal shows its path and cause on the message line
+        // until it clears; the settings popup keeps the preferences refusal
+        // in full while it stands (the line cuts it).
         self.core.project_startup_error(&mut app.error);
         if app.preferences_refused.as_deref() != self.core.preference_error() {
             app.preferences_refused = self.core.preference_error().map(str::to_owned);
@@ -4351,11 +4298,9 @@ impl TuiSession {
             }
         }
         // `Saved <name>.` or the failure shows only on the popup the persist
-        // came from. A failed write put the profile back, so that popup
-        // shows what is saved rather than the edit that did not land. The
-        // New profile overlay settles its own form instead while it is
-        // open, or while its save is still in flight behind another
-        // overlay (the two forms are never open at once).
+        // came from (a failed write rolled it back to saved state). The New
+        // profile overlay settles its own form while open — the two forms
+        // are never open at once.
         if matches!(app.modal, Some(Modal::NewProfile(_))) || self.new_profile_pending.is_some() {
             self.settle_new_profile(app);
         } else {
@@ -4400,12 +4345,10 @@ impl TuiSession {
         self.live_name.is_some() || file
     }
 
-    /// The `--live` terminal state: `Some(exit code)` when the runner
-    /// passed (0) or failed (1); `None` while it runs. Proof lines are
-    /// returned, not printed, so a headed loop can hold them until after
-    /// alternate-screen restore. The shared live gate decides exactly as the
-    /// panel watches do: the witness this run armed fails the run when it
-    /// fails, and holds the PASS while Pending, before the clean-stop grace.
+    /// The `--live` terminal state: `Some(exit code)` when the runner passed
+    /// (0) or failed (1), `None` while it runs. Proof lines are returned, so
+    /// a headed loop can hold them until after alternate-screen restore; the
+    /// shared live gate decides exactly as the panel watches do.
     fn live_status(&mut self) -> (Option<i32>, Vec<ProofLine>) {
         #[cfg(feature = "scenario-luau")]
         if self.file_run.is_some() {
@@ -4968,11 +4911,9 @@ impl TuiSession {
     }
 
     /// Skip tutorial: one `SkipTutorial` for the bot the core's enablement
-    /// names, as the panel's TutSkip submits it. A key that finds it refused
-    /// is refused before this runs (`Command::availability`); this asks
-    /// again, so a change between the two still refuses in the core's words
-    /// with one line at the command boundary. A refused submission or cheat
-    /// shows on the message line.
+    /// names. A key that found it refused was refused earlier
+    /// (`Command::availability`); this asks again, so a change between the
+    /// two still refuses in the core's words at the command boundary.
     fn skip_tutorial(&mut self, app: &mut TuiApp) {
         let class = self.play_class();
         let name = match self.core.tutorial_skip(class) {
@@ -5100,11 +5041,9 @@ impl TuiSession {
         }
     }
 
-    /// Follow the core's shared projection: refresh the fleet model (one
-    /// cheap check per loop; it rebuilds only when the rows or the vault's
-    /// profiles moved), then copy the fleet counts, the selected slot's
-    /// detail and the resource meter, each only when it moved since the
-    /// last copy (and into the app's own buffers).
+    /// Follow the core's shared projection: refresh the fleet model, then
+    /// copy the fleet counts, the selected slot's detail and the resource
+    /// meter, each only when it moved since the last copy.
     fn copy_projection(&mut self, app: &mut TuiApp) {
         app.fleet_model.refresh(&self.core);
         app.fleet_model.sync_card_label(&self.scripts, &self.core);
@@ -5294,17 +5233,12 @@ impl TuiSession {
         }
     }
 
-    /// The log pane's status line follows the session file every frame,
-    /// whether the operator toggled it, it was on at startup, or another
-    /// process changed it: "saving…" while the choice is written, the
-    /// core's retained failure at the setting (a choice that did not save,
-    /// or one that saved but whose file could not be opened or written,
-    /// also after it had opened) for the shared error timeout, then
-    /// nothing, and the file the process holds open from the sink's own
-    /// state. A frame compares the stage and the failure text with what it
-    /// showed and builds text only when they moved. The line is cleared
-    /// only when it still holds the text this put there, so a save-log
-    /// status is never taken away.
+    /// The log pane's status line follows the session file every frame from
+    /// the setting's feedback state and the sink's own phase: "saving…",
+    /// the core's retained failure for the shared error timeout, the open
+    /// path, then "off". Text is rebuilt only when the stage or failure
+    /// moved, and the line is cleared only when it still holds text this
+    /// put there, so a save-log status is never taken away.
     fn refresh_session_log_status(&mut self, app: &mut TuiApp) {
         use frontend_core::log_file::SessionFilePhase;
         let (key, failure) = match app.setting_feedback(Setting::SessionLog) {
@@ -6891,9 +6825,7 @@ fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
             // The passphrase has done its job; do not keep it through the run.
             drop(pass);
             // A fresh vault starts empty: no seeded `test` profile (M-311),
-            // and `--user` creates none. An empty vault opens on the New
-            // profile form, where the operator types the first account's
-            // own username and password.
+            // and `--user` creates none; it opens on the New profile form.
             let app = interactive_landing(&mut session, args)?;
             run_loop(session, app)
         }
@@ -6901,9 +6833,9 @@ fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
 }
 
 impl TuiSession {
-    /// Validate explicit `--user` profiles before the event loop. The default
-    /// startup target waits for shared preparation to reconcile saved order.
-    /// An empty vault opens the New profile form; no profile is seeded.
+    /// Validate explicit `--user` profiles before the event loop; the
+    /// default startup target waits for shared preparation to reconcile
+    /// saved order.
     fn bootstrap_interactive_profiles(
         &mut self,
         users: &[String],
@@ -7021,10 +6953,9 @@ fn headed_frame<B: ratatui::backend::Backend>(
 }
 
 /// The crossterm event loop. `--live` runs headed when a controlling
-/// terminal is available (the operator watches the panes) and degrades to
-/// a headless pump loop otherwise, so the PASS/FAIL still lands in CI.
-/// Headless prints proof immediately. Headed holds it until after restore
-/// so the PASS JSON line cannot paint into Ratatui rows.
+/// terminal is available and degrades to a headless pump loop otherwise, so
+/// the PASS/FAIL still lands in CI; headed proof is held until after
+/// terminal restore so it cannot paint into Ratatui rows.
 fn run_loop(mut session: TuiSession, mut app: TuiApp) -> Result<i32, String> {
     app.map_bake = session.map_desk.bake_gate().choice();
     if enable_raw_mode().is_err() {
@@ -7066,11 +6997,9 @@ fn run_loop(mut session: TuiSession, mut app: TuiApp) -> Result<i32, String> {
             return Ok(code);
         }
         if event::poll(Duration::from_millis(50)).map_err(|e| e.to_string())? {
-            // One routing model: the app decides which pane, popup or
-            // overlay an event reaches (params/loadouts come back as
-            // actions that need the session). A resize needs nothing here:
-            // the next draw lays out for the new size and re-records every
-            // hit region before another event is read.
+            // The app decides which pane, popup or overlay an event reaches
+            // (params/loadouts come back as actions that need the session);
+            // resize needs nothing, the next draw re-records hit regions.
             let action = match event::read().map_err(|e| e.to_string())? {
                 Event::Key(k) if k.kind == KeyEventKind::Press => app.on_key(k),
                 Event::Mouse(m) => app.on_mouse(m),
@@ -7095,10 +7024,9 @@ fn run_loop(mut session: TuiSession, mut app: TuiApp) -> Result<i32, String> {
 }
 
 /// Route one [`AppAction`] onto the session: map walks arm through the
-/// core's walk arms, chat and manual walks go through the core's slot
-/// accessors, the script actions dispatch the shared script coordinator
-/// (Start / pause / stop / the JS library), and the settings popup persists
-/// on the next pump.
+/// core's walk arms, chat and manual walks go through its slot accessors,
+/// script actions dispatch the shared script coordinator, and the settings
+/// popup persists on the next pump.
 fn dispatch(session: &mut TuiSession, app: &mut TuiApp, action: AppAction) {
     match action {
         AppAction::Quit if session.is_live_mode() => app.quit = true,
@@ -7340,9 +7268,8 @@ pub fn main() -> ExitCode {
 
 /// `--map-bundle OUT` (release packaging, `tools/release/package.py`): bake
 /// the shipped WalkTo map bundle (catalogue and terrain) for the pinned
-/// client cache into `OUT/map/<revision>/` and print its descriptions
-/// (JSON) on stdout.
-/// Progress goes to stderr at most once a second.
+/// client cache into `OUT/map/<revision>/` and print its JSON descriptions
+/// on stdout; progress goes to stderr at most once a second.
 fn map_bundle(profile: &frontend_core::launch::ProfileArgs, out: &Path) -> ExitCode {
     let revision = match profile.revision_number() {
         Ok(Some(revision)) => revision,

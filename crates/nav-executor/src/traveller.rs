@@ -574,7 +574,7 @@ pub struct TravelOptions<'a> {
 }
 
 // Preserve dev's fixed default walk bound when a custom short hop scales
-// below it. WALK-STALL-1029-R1's moving cap must not end such a walk sooner.
+// below it; the moving cap must not end such a walk sooner.
 const DEFAULT_HOP_BUDGET_TICKS: u32 = 60;
 
 impl Default for TravelOptions<'_> {
@@ -601,7 +601,7 @@ impl Default for TravelOptions<'_> {
 
 /// Follows a planner route one leg at a time.
 pub struct Traveller {
-    /// The active high-level follow run (Task 14); `None` when idle.
+    /// The active high-level follow run; `None` when idle.
     follow: Option<FollowRun>,
     /// Original-route leg for the most recent terminal follow outcome. Kept
     /// after the run is cleared so the host can log that exact outcome before
@@ -769,19 +769,16 @@ impl Traveller {
 
     /// Advance the high-level route follower one step: pollable, never
     /// blocking. `None` means the route is still being followed — call
-    /// again next tick with the same `route` (a clone) and `options`.
-    /// `Some(outcome)` is terminal; the run is cleared before returning.
-    ///
+    /// again next tick with the same `route` (a clone) and `options`;
+    /// `Some(outcome)` is terminal and the run is cleared before returning.
     /// The route is consumed when a run starts; while a run is active the
-    /// passed `route` is ignored, so the caller re-passes it (or a clone)
-    /// on every poll. The snapshot is the host's per-tick `GameSnapshot`;
-    /// `Interactions` and `Settle` are built fresh from it each call, so
-    /// each call performs at most one driver send (walk or transport op)
-    /// plus one settle poll. Door-kind edges with either a packed open leaf
-    /// or a cardinal direction (except dialogue doors and slashable webs)
-    /// use state-aware recovery inside the original hop budget. Retry only
-    /// against the matching closed loc when it is present; a self-closing
-    /// script's displaced inactive leaf is never treated as open.
+    /// passed `route` is ignored. Each call performs at most one driver
+    /// send (walk or transport op) plus one settle poll. Door-kind edges
+    /// with a packed open leaf or a cardinal direction (except dialogue
+    /// doors and slashable webs) use state-aware recovery inside the
+    /// original hop budget, retrying only against the matching closed loc;
+    /// a self-closing script's displaced inactive leaf is never treated
+    /// as open.
     pub fn follow<D: Driver>(
         &mut self,
         d: &mut D,
@@ -890,7 +887,7 @@ impl Default for Traveller {
 }
 
 // ---------------------------------------------------------------------------
-// The follow run (Task 14): the legs still to work plus the per-hop state.
+// The follow run: the legs still to work plus the per-hop state.
 // ---------------------------------------------------------------------------
 
 // Server thieving stuns last 8 or 10 ticks; their visual starts one tick
