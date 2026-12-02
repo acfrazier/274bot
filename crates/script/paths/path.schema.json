@@ -522,7 +522,7 @@
           "default": null,
           "minimum": 0,
           "maximum": 65535,
-          "description": "Navigation radius in tiles; omitted means 1. An explicit 0 requires\nthe exact tile: the walk settles only on it, and a blocked or\nunstandable tile is refused by the route instead of approached."
+          "description": "Navigation radius in tiles (default 1); an explicit 0 requires the exact tile and refuses a\nblocked or unstandable one."
         },
         "cross": {
           "type": "array",
@@ -622,7 +622,7 @@
         },
         "answer_once": {
           "type": "boolean",
-          "description": "Skip a `prefer` entry that already answered a page in this\nconversation, so a repeated menu can be answered once and left.\n`line_rules` and `choose` are unaffected. With this option on,\n`prefer` holds at most 32 entries; a longer list fails compilation.",
+          "description": "Skip a `prefer` entry that already answered a page in this conversation; with this on,\n`prefer` holds at most 32 entries.",
           "default": false
         },
         "gap_ticks": {
@@ -633,7 +633,7 @@
           "default": null,
           "minimum": 0,
           "maximum": 65535,
-          "description": "Quiet ticks after the chat closes before the conversation counts as\nover (default 1). Author it only where the NPC's script closes the chat\nand delays before its next page, citing the content lines: the client\nsees the same close at a script's end."
+          "description": "Quiet ticks after the chat closes before the conversation counts as over (default 1)."
         }
       },
       "description": "Answer selection rules shared by talk and operation-started dialogues."
@@ -944,7 +944,7 @@
         "set",
         "clear"
       ],
-      "description": "A recoverable observed state, unlike `message`'s post-step settle event.\nThe newest matching event in the available chat history wins; a clearing\nevent prevents a previous successful operation from being replayed forever."
+      "description": "A recoverable observed state; the newest matching event wins, and a clearing event blocks replay."
     },
     "fact.message_state.v1": {
       "type": "object",
@@ -2243,7 +2243,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional authored approach anchor and source citation."
+          "description": "Optional authored approach anchor and source citation; it guides the player, not NPC\nselection."
         },
         "leash": {
           "type": "integer",
@@ -2282,7 +2282,7 @@
         },
         "answer_once": {
           "type": "boolean",
-          "description": "Skip a `prefer` entry that already answered a page in this\nconversation, so a repeated menu can be answered once and left.\n`line_rules` and `choose` are unaffected. With this option on,\n`prefer` holds at most 32 entries; a longer list fails compilation.",
+          "description": "Skip a `prefer` entry that already answered a page in this conversation; with this on,\n`prefer` holds at most 32 entries.",
           "default": false
         },
         "gap_ticks": {
@@ -2293,7 +2293,7 @@
           "default": null,
           "minimum": 0,
           "maximum": 65535,
-          "description": "Quiet ticks after the chat closes before the conversation counts as\nover (default 1). Author it only where the NPC's script closes the chat\nand delays before its next page, citing the content lines: the client\nsees the same close at a script's end."
+          "description": "Quiet ticks after the chat closes before the conversation counts as over (default 1)."
         },
         "expect_combat": {
           "anyOf": [
@@ -2451,7 +2451,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional approach anchor. A target without an exact tile is chosen inside\nthe anchor's area (anchor ± max(radius, 10)): a reachable match nearest by\nwalking distance, anchor distance breaking ties. When none is reachable\nfrom the player, the step walks to the area first."
+          "description": "Optional approach anchor; a target without an exact tile is chosen inside anchor ±\nmax(radius, 10), nearest by walking distance, and the step walks there when none is\nreachable."
         },
         "radius": {
           "type": "integer",
@@ -2490,7 +2490,7 @@
               "type": "null"
             }
           ],
-          "description": "Omission drains optional chat and selected Scroll/Book pages without answering menus.\nNo-page completion requires a fresh idle-player tick after acceptance.\nScene targets outside interaction range also need post-acceptance\nmovement or primary animation; targets within range do not.\nWith omitted dialogue, reaching `until` completes immediately, even with an open page.\nIt does not adopt a new page or continue draining one already open; the next owner\nhandles it.\n`settle_ms` is the inactivity window for authored dialogue. Advancing\nchat pages renew it, capped at 120 seconds total (or `settle_ms` if larger).\nOmitted dialogue retains its fixed settle deadline.\nA count first observed after the deadline times out.\nExplicit forms require a page after each accepted round.\nThe none mode never touches dialogue."
+          "description": "Dialogue policy. Omitted drains optional chat and scroll/book pages without answering\nmenus; `until` then completes immediately, and no-page completion needs a fresh idle tick.\n`settle_ms` is the inactivity window, renewed by page advances and capped at 120 s. Explicit\nforms require a page after each accepted round; the none mode never touches dialogue."
         },
         "until": {
           "anyOf": [
@@ -2876,7 +2876,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional approach anchor. NPC and ground targets are chosen inside the\nanchor's area (anchor ± max(radius, 10)): a reachable match nearest by\nwalking distance, anchor distance breaking ties. Reachable NPCs are\nused directly (client/server pathing tracks the moving target);\nunreachable NPCs are approached with nav until a match is reachable,\nand \"I can't reach that!\" re-picks at once."
+          "description": "Optional approach anchor; matches are chosen inside anchor ± max(radius, 10), nearest by\nwalking distance. Reachable NPCs are used directly, unreachable ones are approached with\nnav, and \"I can't reach that!\" re-picks at once."
         },
         "radius": {
           "type": "integer",
@@ -2932,7 +2932,7 @@
               "type": "null"
             }
           ],
-          "description": "Omission drains optional chat and selected Scroll/Book pages without answering menus.\nNo-page completion requires a fresh idle-player tick after acceptance.\nScene targets outside interaction range also need post-acceptance\nmovement or primary animation; targets within range do not.\nWith omitted dialogue, reaching `until` completes immediately, even with an open page.\nIt does not adopt a new page or continue draining one already open; the next owner\nhandles it.\n`settle_ms` bounds the step while a page is open and is not extended by dialogue\ndraining.\nA count first observed after the deadline times out.\nExplicit forms require a page after each accepted round.\nThe none mode never touches dialogue."
+          "description": "Dialogue policy. Omitted drains optional chat and scroll/book pages without answering menus,\nand `until` then completes immediately. `settle_ms` bounds the step while a page is open and\nis not extended by draining; explicit forms require a page after each accepted round, and\nthe none mode never touches dialogue."
         }
       },
       "required": [
@@ -2990,7 +2990,7 @@
           },
           "minItems": 3,
           "maxItems": 3,
-          "description": "Exact tile of the target: a ground item (`ground`) or one specific loc\n(`loc`), as `interact`'s loc target. Without it a loc is the nearest\nmatch within `radius` (or the anchor's area). It is refused with an NPC\nor inventory target. The source field is required with this tile.",
+          "description": "Exact target tile (a ground item or one loc); without it a loc is the nearest match within\n`radius`. Refused with an NPC or inventory target.",
           "default": null
         },
         "source": {
@@ -3260,7 +3260,7 @@
           "default": null,
           "minimum": 0,
           "maximum": 255,
-          "description": "How many times the recipe may start again from its first step when its\nlast step has settled but this step's `settle` is still false and its\n`skip_if` is still false (a burnt pie, a lost product). Every restart\nre-checks each child's `skip_if`; a pass that only skips never\nrestarts. Past the bound the step parks. Defaults to 8."
+          "description": "How many times the recipe may restart from its first step after all children settle while\nits goal is still false; past the bound it parks. Defaults to 8."
         }
       },
       "required": [
