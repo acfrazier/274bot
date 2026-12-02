@@ -1,6 +1,4 @@
 //! Native chat and selected scroll/book continuation driver.
-//! A Continue is acknowledged by its accepted receipt on a later observed tick or by a page
-//! change; completion and the Continue bound wait on game ticks.
 
 use super::reach;
 use crate::dialogue_outcome::DialogueOutcome;
@@ -15,65 +13,25 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::task::Poll;
 
-/// Quiet ticks after the chat is observed closed before a conversation counts
-/// as over, unless the step authors `gap_ticks`. The engine closes chat with
-/// the same `IfClose` at script end (`Player.ts:2223-2229`) and at a script's
-/// own `if_close` before a `p_delay` and a later page, so the client cannot
-/// know whether a conversation is finished until its close gap settles. A
-/// later script that deliberately closes and reopens the chat authors its
-/// engine hole (`gap_ticks`).
+/// Quiet ticks after the chat is observed closed before the conversation counts as over, unless
+/// the step authors `gap_ticks`: the same `IfClose` also runs before a `p_delay` and a later page.
 pub const DIALOG_GAP_TICKS: u64 = 1;
-/// Ticks from the engine's `opnpc1` trigger to the first chat-page write, for
-/// the largest pre-page delay in the 797 scanned `[opnpc1,...]` handlers:
-/// `p_delay(2)` in Captain Siad after a `mes`
-/// (`quest_desertrescue/scripts/captain_siad.rs2:2-3`) and in the seven
-/// Underground Pass slaves (`quest_upass/scripts/upass_slave.rs2:1-56`).
-/// `P_DELAY` resumes the script at `currentTick + 1 + 2`
-/// (`PlayerOps.ts:376-379`, `World.ts:692`).
+/// Ticks from the engine's `opnpc1` trigger to the first chat-page write, covering the largest
+/// pre-page `p_delay` in the scanned handlers.
 pub const DIALOGUE_PAGE_DELAY_TICKS: u64 = 3;
-/// One more observed tick after the page's own cycle. The engine writes
-/// `IF_OPENCHAT` in `encodeOut`, after `PLAYER_INFO` (`World.ts:1110-1123`),
-/// and the client reads at most five packets per frame (`client.rs:12798-12803`),
-/// so the first poll that sees the page's tick can still miss the page.
+/// One more observed tick after the page's own cycle: the client's 5-packets-per-frame read can
+/// still miss the page on the first poll.
 pub const DIALOGUE_OBSERVE_TICKS: u64 = 1;
-/// Observed ticks from the engine's trigger to the first-page deadline. The
-/// trigger is the later of the engine's read of the accepted click and the
-/// observed arrival beside the NPC. The host stamps the click receipt with the
-/// click's own tick (`script_observe.rs:1649-1657`) and the engine reads the
-/// packet one cycle later (`World.ts:355` before `World.ts:378`). The poll
-/// checks for a page before its deadline, so a page on the deadline tick is
-/// still observed. NPC-script messages are not failures: the first one
-/// re-anchors the deadline (`Dialogue::observe_talk_message`).
-///
-/// This budget starts only when the host accepts the Talk-to. Before that
-/// the open wait follows the host's dispatch lifecycle, not a tick count
-/// ([`crate::native::InteractionDispatch`]): a request the host still holds
-/// waits, a request the host dropped unsent is sent again, and a request the
-/// host took and refused ends the wait at once.
+/// Observed ticks from the engine's trigger to the first-page deadline, where the trigger is the
+/// later of the accepted click and arrival beside the NPC; an NPC-script message re-anchors it.
+/// Before the host accepts the Talk-to, the open wait follows the dispatch lifecycle, not a tick
+/// count.
 pub const DIALOGUE_OPEN_TICKS: u64 = DIALOGUE_PAGE_DELAY_TICKS + DIALOGUE_OBSERVE_TICKS;
-/// An NPC's legal wander square contains `(2 * wanderrange + 1)^2` tiles.
-/// Set the replan cap to the number of non-home tiles in this square. The
-/// engine chooses destinations within that square (`Npc.ts:705-728`) and has
-/// a 1/8 chance to choose a destination each tick (`Npc.ts:720-726`). The cap
-/// remains finite even when the NPC revisits a tile. A replan is spent only
-/// when the NPC's observed tile changed since the last plan.
-/// Brundt's `wanderrange=2` is sourced at `viking.npc:769-803`.
-/// Walk one tile per observed engine cycle, conservatively; running advances
-/// two tiles per cycle (`PathingEntity.ts:135-149`). Add two slack ticks: one
-/// for the engine to read the input after `processClientsIn` and one for the
-/// next `PLAYER_INFO` position observation (`World.ts:350-355`,
-/// `NetworkPlayer.ts:171-177`, `host/src/slot.rs:22-25`).
+/// Slack ticks on an approach walk: one for the engine's input read and one for the next position
+/// observation; walking is one tile per cycle (two when running).
 pub(crate) const DIALOGUE_APPROACH_SLACK_TICKS: u32 = 2;
-/// Observed ticks to wait for the router's answer to one route assessment.
-/// The host publishes the answer on the first observation after its route
-/// job ends (`script_observe.rs:2116-2119`). A route cleanup drops a pending
-/// advisory without an answer (`script_nav.rs:7109-7126`). In the live clean
-/// Cook's Assistant run `d3c1` (QUESTER-DIALOGUE-OPEN r3), no walk and no
-/// Talk-to followed the Talk pre-walk for 2,000 ticks, until the
-/// watchdog restarted the script. [INFERENCE] The Dialogue waited for an
-/// answer that never came. The cause is not proven. No content signal exists
-/// for host compute time, so this bound only tells a lost request from a slow
-/// one. An unanswered request uses the shared three-attempt approach budget.
+/// Observed ticks to wait for the router's answer to one route assessment; a lost request uses
+/// the shared three-attempt approach budget.
 const DIALOGUE_ASSESS_TICKS: u64 = 8;
 pub const DRIVE_STEPS: u32 = 120;
 /// The most close-gap rearms one dialogue grants: one per drive step.
@@ -82,49 +40,25 @@ const _: () = assert!(GAP_REARMS_MAX as u32 == DRIVE_STEPS);
 /// Active-clock bound for Choice and Main-document acknowledgements. A
 /// Continue's acknowledgement counts observed ticks ([`PAGE_ACK_TICKS`]).
 pub const PAGE_ACK_MS: u64 = 3_000;
-/// Observed ticks from a Continue request to the host's dispatch receipt. The
-/// host drains the queued interaction in an observation pass
-/// (`script_observe.rs:1410`) and stamps the receipt with that pass's tick
-/// (`script_observe.rs:1649-1657`). One tick covers a drain that waits for the
-/// next observation.
+/// Observed ticks from a Continue request to the host's dispatch receipt; one tick covers a drain
+/// that waits for the next observation.
 const CONTINUE_DISPATCH_TICKS: u64 = 1;
-/// The engine reads the Continue in the cycle after the receipt's tick
-/// (`World.ts:355`, before `World.ts:378`). It resumes the paused script in
-/// that handler (`ResumePauseButtonHandler.ts:7-13`), and the script's next
-/// `p_pausebutton` page is written in the same cycle.
+/// The engine reads the Continue in the cycle after the receipt's tick and writes the next
+/// `p_pausebutton` page in that same handler cycle.
 const CONTINUE_ENGINE_TICKS: u64 = 1;
-/// Cycles from the Continue to the next page when content waits between two
-/// pages. A scan of every `.rs2` script under `content/scripts` found 19,290
-/// page calls (`~chatnpc`, `~chatplayer`, `~mesbox`, `~objbox`,
-/// `~doubleobjbox`, `~doublemesbox`, `~confirmbox`, `p_pausebutton`). Only 34
-/// are followed by a `p_delay` within two statements. The largest is
-/// `p_delay(6)` (`quest_grandtree/scripts/king_narnode.rs2:55`). `P_DELAY`
-/// resumes the script at `currentTick + 1 + n` (`PlayerOps.ts:376-379`,
-/// `World.ts:692`), so the next page is written `6 + 1` cycles later.
+/// Cycles from the Continue to the next page when content pauses: the largest scanned `p_delay` is
+/// 6 (`king_narnode.rs2:55`), resumed at `currentTick + 1 + n`.
 const CONTINUE_PAGE_DELAY_TICKS: u64 = 6 + 1;
-/// Observed ticks that one page gets to be acknowledged, counted from the tick
-/// of the first Continue on it: dispatch, the engine's read cycle, the longest
-/// content delay before the next page, and one observed tick for the page's
-/// packets ([`DIALOGUE_OBSERVE_TICKS`]). A Continue whose accepted receipt
-/// has matured on an unchanged page is acknowledged
-/// ([`Dialogue::continue_receipt_acknowledged`]) and pressed again, but that
-/// repeat keeps the first press's bound, so a page that never changes ends the
-/// wait after this many ticks however many receipts arrive. A request that no
-/// accepted receipt reaches ends it the same way. At the 300 ms tick of
-/// Engine Q the bound is 3,000 ms, the value of the wall-clock bound that it
-/// replaces.
+/// Observed ticks one page gets to be acknowledged from its first Continue: dispatch, the engine's
+/// read cycle, the longest content delay, and one tick for the page's packets. A repeat keeps the
+/// first press's bound, so a page that never changes still ends the wait.
 pub const PAGE_ACK_TICKS: u64 = BUTTON_ECHO_TICKS + CONTINUE_PAGE_DELAY_TICKS;
-/// Observed ticks from a press on an interface button to the content's own
-/// reply, when the script answers at once (no `p_delay`): dispatch, the
-/// engine's read cycle, and one observed tick for the reply's packets. A
-/// combination lock's dial letter (`if_settext`) and its confirm message
-/// (`mes`) are such replies (`quest_totem.rs2:79-88`, `viking_peer.rs2:398-407`).
+/// Observed ticks from an interface-button press to an immediate content reply (no `p_delay`):
+/// dispatch, the engine's read cycle, and one tick for the reply's packets.
 pub(crate) const BUTTON_ECHO_TICKS: u64 =
     CONTINUE_DISPATCH_TICKS + CONTINUE_ENGINE_TICKS + DIALOGUE_OBSERVE_TICKS;
-/// Ticks before acting on a page that changed text on the same root (a same-
-/// root choice page, a book or scroll forward) or offered no input: its text
-/// can still be arriving in later frames of the server tick under the
-/// client's 5-packets-per-frame read. A Continue or a new root needs none.
+/// Ticks before acting on a same-root text change, whose later packets may still be arriving; a
+/// Continue or a new root needs none.
 pub const PAGE_SETTLE_TICKS: u64 = 1;
 
 /// The native dialogue acknowledgement shared with the v1 adapter.
@@ -199,10 +133,8 @@ pub struct DialogueOptions {
     pub choose: Option<i32>,
     pub line_rules: Arc<[LineRule]>,
     pub strict: bool,
-    /// Skip a `prefer` entry that already answered a page in this
-    /// conversation, falling through to the next entry in order. A repeated
-    /// menu can then be answered once and left. `line_rules` and `choose` are
-    /// unaffected. Compilation caps `prefer` at [`ANSWER_ONCE_PREFER_MAX`].
+    /// Skip a `prefer` entry that already answered a page in this conversation; `line_rules` and
+    /// `choose` are unaffected.
     pub answer_once: bool,
     /// Chat continue clicks only: a Main document or modal ends the driver
     /// without a click, so it is left to its owner.
@@ -210,10 +142,8 @@ pub struct DialogueOptions {
     /// Authored end gap in quiet ticks after the chat closes; `None` uses
     /// [`DIALOG_GAP_TICKS`].
     pub gap_ticks: Option<u16>,
-    /// A content row's first-page allowance, in observed ticks after the
-    /// accepted Talk. Its last tick remains allowed. The later of this bound
-    /// and the generic engine-trigger deadline wins; `None` keeps the
-    /// generic deadline and its existing expiry boundary.
+    /// A content row's first-page allowance in observed ticks after the accepted Talk; `None` keeps
+    /// the generic deadline.
     pub first_page_allowance_ticks: Option<u16>,
     /// Let the engine approach a visible NPC when the live flood proves a
     /// route. Prerequisite recovery keeps its explicit approach walk.
@@ -248,9 +178,8 @@ impl DialogueOptions {
         }
     }
 
-    /// Continue clicks on Chat pages only: a menu fails strict, and a Main
-    /// scroll, book or modal ends the driver untouched. For recovery callers
-    /// that own no conversation (the journal read's drain).
+    /// Continue clicks on Chat pages only; a menu fails strict, and a Main modal ends the driver
+    /// untouched.
     pub(crate) fn chat_continue_only() -> Self {
         Self {
             strict: true,
@@ -259,10 +188,8 @@ impl DialogueOptions {
         }
     }
 
-    /// Select the answer for one page. `used` is the conversation's mask of
-    /// `prefer` entries that already answered an accepted page; a selection
-    /// names the entry it used so the caller marks it only once the answer's
-    /// receipt is accepted and the page advances.
+    /// Select the answer for one page; a selection names the `prefer` entry it used so the caller
+    /// marks it only once the receipt is accepted and the page advances.
     fn select(&self, obs: &ChatObs<'_>, used: u32) -> Option<Selection> {
         if let Some(rule) = self.line_rules.iter().find(|rule| {
             obs.texts
@@ -390,14 +317,9 @@ enum Phase {
 }
 
 impl Phase {
-    /// The phase waits for the result of this dialogue's own send, or for a
-    /// page that can still arrive: the Talk's first page (or a continuation
-    /// page), a Continue or choice acknowledgement, a Main page forward or
-    /// close, or the end gap after the chat closed. The host holds its
-    /// auto-run press meanwhile: the run button's script begins with
-    /// `if_close` (`player_controls.rs2:34-35`). The approach, an open page
-    /// being driven, and the settle ticks of an open page wait for none of
-    /// these; the host's modal check holds the press while a page is open.
+    /// Wait for this dialogue's own send: the Talk's first or continuation page, a Continue or
+    /// choice acknowledgement, a Main forward or close, or the end gap. The host holds auto-run
+    /// meanwhile; the approach and an open page wait for none of these.
     fn awaits_page(self) -> bool {
         matches!(
             self,
@@ -424,9 +346,8 @@ enum WaitBound {
 }
 
 impl WaitBound {
-    /// The bound in this machine's own clock. The host samples an
-    /// active-clock bound against the same clock (`ActiveMs` is checked
-    /// against `cx.active_now()`), so a paused machine's bound is not spent.
+    /// Bound in this machine's own clock (`ActiveMs` against `cx.active_now()`), so a paused
+    /// machine's bound is not spent.
     fn deadline(self) -> WaitDeadline {
         match self {
             WaitBound::AwaitingDispatch => WaitDeadline::AwaitingDispatch,
@@ -442,16 +363,10 @@ pub struct Dialogue {
     surface: Surface,
     main_ui: Option<api::game_data::DialogueUiIds>,
     steps: u32,
-    /// `prefer` entries whose answer was accepted in this conversation, one
-    /// bit each. Only read when `answer_once` is set; marked by
-    /// [`Self::mark_answer_once`] once the answer's receipt is accepted and
-    /// the page acknowledgement shows the page advanced.
+    /// One bit per `prefer` entry whose answer was accepted; read only when `answer_once` is set.
     answers_used: u32,
-    /// The `prefer` entry that chose the answer awaiting acknowledgement and
-    /// the request id of that answer. Queueing the interaction does not
-    /// accept it, so the entry stays unmarked until both the receipt is
-    /// accepted and the page advances; a refused answer, a lost receipt or a
-    /// page that did not advance leaves it unused.
+    /// The `prefer` entry and request id of the answer awaiting acknowledgement; stays unmarked
+    /// until the receipt is accepted and the page advances.
     pending_prefer: Option<(usize, u64)>,
     due_tick: u64,
     gap_inventory: Option<u64>,
@@ -499,17 +414,11 @@ pub struct Dialogue {
     chat_advanced: bool,
     chat_page_owned: bool,
     chat_advance_request_id: Option<u64>,
-    /// The local player's attack marks when this dialogue began
-    /// (`local_attack_marks`). A mark that differs from them reached the
-    /// player after the dialogue began. `None`: the snapshot carried no mark
-    /// data, so the combat guard keeps its earlier evidence rule.
+    /// Attack marks when the dialogue began; a differing mark reached the player afterwards.
+    /// `None` keeps the earlier evidence rule.
     attack_baseline: Option<api::snapshot::AttackMarks>,
-    /// A fight is going on (`api::snapshot::AttackMarks::fight_going`): an
-    /// attacking actor was in view while the health-bar window was raised,
-    /// when this dialogue began or at a poll since. A hit then counts as an
-    /// attack without further evidence (`attack_after`). A window that an
-    /// earlier fight left raised, with nothing attacking in view, does not
-    /// count: the monster is dead.
+    /// A fight was going on at begin or a poll (`fight_going`); a hit then counts as an attack
+    /// without further evidence. A stale raised window with nothing attacking does not count.
     fight_going: bool,
     last_send: Option<DialogueSend>,
     /// The wait for the page of the current send; see [`Phase::awaits_page`].
@@ -520,18 +429,8 @@ pub struct Dialogue {
     /// The bound the lease reports: the phase's own deadline.
     modal_wait_bound: WaitBound,
 }
-// Linux measures 520 B: pre-lease 472 B +16 B lease +8 B mirrored epoch
-// +16 B WaitBound +8 B first-page Options (4 B field +4 B alignment).
-// The epoch mirrors the u8 counter; retaining u64 wasted 8 B. WaitDeadline
-// remains 16 B with AwaitingDispatch. Keep 8 B headroom below 528 B.
-// NAV-PREREQ-RUNNER adds the 72 B last-send receipt to the 400 B W1 state.
-// The approach round 3 fix added the route plan (tile, radius, assessment,
-// retries) and separate Talk arrival/message ticks: 56 B over round 2's 336 B.
-// QUESTER-TALK-APPROACH-HOLD added the 12 B last seen NPC tile: 8 B over 392 B.
-// QUESTER-MORDRED-HANDOVER-R2 replaced the 4 B hit baseline with the 8 B
-// attack-marks baseline (408 B). It pays for the extra bytes by narrowing
-// `gap_rearms_left` from u32 to u8 (it never exceeds `DRIVE_STEPS`, 120) and
-// `gap_rearm_tick` from `Option<u64>` to `Option<u32>`.
+// Measured 520 B on Linux; keep under 528 B. The epoch mirrors the u8 counter (a u64 wasted 8 B),
+// and `gap_rearms_left`/`gap_rearm_tick` are narrowed because they stay small.
 const _: () = assert!(std::mem::size_of::<Dialogue>() <= 528);
 
 impl NativeMachine for Dialogue {
@@ -554,9 +453,8 @@ impl NativeMachine for Dialogue {
             gap_inventory: None,
             gap_position: None,
             gap_chat_mark: reach::last_chat_seq(cx),
-            // Each held unit can be transferred once. Allow four additional
-            // observed changes for batched rewards or server-driven movement,
-            // but never let unrelated activity keep closed dialogue alive.
+            // Each held unit can be transferred once; four extra observed changes cover batched
+            // rewards or server-driven movement.
             gap_rearms_left: u8::try_from(
                 cx.snapshot()
                     .inventory()
@@ -636,15 +534,9 @@ impl NativeMachine for Dialogue {
 
     const RESUMES_AFTER_HOLD: bool = true;
 
-    /// A guardian hold interrupts the opening of a conversation in three ways:
-    /// the host drops the queued Talk-to unsent; the guardian's own
-    /// interaction replaces the one the server accepted (the player never
-    /// reaches this NPC, so no page opens and the first-page deadline would
-    /// end the action as "did not open"); or the walk to the NPC is lost or
-    /// outlasted by the hold, which counts observed ticks. Each re-issues once
-    /// here, and only while no page is open and the NPC is still out of reach
-    /// or unspoken to. An open page, a request the host still holds, a refused
-    /// one and a walk the host still follows are left to [`Self::poll`].
+    /// A guardian hold can drop the Talk-to unsent, replace it, or lose the walk; each is re-issued
+    /// once while no page is open. An open page, a held request, a refusal and a followed walk are
+    /// left to `poll`.
     fn after_hold(&mut self, cx: &mut ActionContext<'_>) -> Result<HoldResume, ActionError> {
         let tick = cx.evidence().tick;
         match self.phase {
@@ -700,13 +592,8 @@ impl NativeMachine for Dialogue {
 }
 
 impl Dialogue {
-    /// Hold one modal-wait lease while the phase waits for a page, and none
-    /// otherwise. A new send or re-armed end gap takes a new lease. The lease
-    /// reports its owner's actual bound: observed ticks for Open, Continue
-    /// and the end gap; active time for Choice and Main acknowledgements.
-    /// An undispatched Talk has no page deadline yet. Acceptance installs
-    /// its content bound, and a reissue starts a fresh undispatched lease.
-    /// Completing or dropping the machine releases it.
+    /// Hold one modal-wait lease while a phase waits for a page; a new send takes a new lease, and
+    /// completing or dropping the machine releases it.
     fn sync_modal_wait(&mut self, cx: &mut ActionContext<'_>) -> Result<(), ActionError> {
         let epoch = (self.steps, self.gap_rearms_left);
         if !self.phase.awaits_page() {
@@ -763,13 +650,8 @@ impl Dialogue {
         match self.surface {
             Surface::Main => {
                 if chat_active {
-                    // A level-up page can open on the chat surface after our
-                    // own Main close (Cook's hand-in: quest scroll, our
-                    // `CloseModal`, then "Congratulations, you just advanced
-                    // a Cooking level"). Once the owned modal is observed
-                    // closed, adopt the page as a continuation and drain it
-                    // with the normal chat driver instead of failing. A chat
-                    // page while Main is still open stays `Failed`.
+                    // A level-up page can open on chat after our own Main close (Cook's hand-in);
+                    // once the modal is observed closed, adopt it as a continuation and drain it.
                     let own_close = matches!(
                         self.phase,
                         Phase::WaitMainCloseAck | Phase::WaitMainCloseTick
@@ -794,12 +676,8 @@ impl Dialogue {
                     if self.args.options.chat_only {
                         return Poll::Ready(Ok(DialogueOutcome::Completed));
                     }
-                    // A selected document continues on the Main surface.
-                    // Any other Main modal can only be new here (one open at
-                    // begin fails), so once our own accepted advance opened
-                    // it (`set_sail`'s `if_openmain(ship_journey)` after the
-                    // boat or customs answer), the conversation is over: the
-                    // step's settle judges what the modal did.
+                    // A selected document continues on Main; once our own accepted advance opened
+                    // it, the conversation is over and the step's settle judges the modal.
                     let document = matches!(main.kind, MainKind::Scroll | MainKind::Book);
                     if document || self.chat_advance_request_id.is_some() {
                         match self.chat_transition_acknowledgement(cx) {
@@ -845,12 +723,9 @@ impl Dialogue {
                 }
             }
         }
-        // The local hit window outlives a fight by 300 client cycles and also
-        // covers self-damage, and an NPC that only faces the player (the
-        // spared Mordred, Morgan at her first page) looks like an attacker.
-        // A closed chat counts as combat only with attacker evidence and a
-        // hit that landed after this dialogue began (`combat_closed`).
-        // A visible Continue component is an active page even without a root.
+        // The hit window outlives a fight by 300 client cycles and an NPC that only faces the
+        // player looks like an attacker; a closed chat counts as combat only with attacker
+        // evidence and a hit after the dialogue began. A visible Continue is an active page.
         if self.combat_closed(cx, obs.ready, obs.in_combat, obs.attacker_evidence) {
             return Poll::Ready(Err(ActionError::CombatInterrupted));
         }
@@ -860,12 +735,8 @@ impl Dialogue {
                     .npc_id()
                     .and_then(|id| nearest_talk(cx, id))
                     .map(|target| approach_goal(cx, &target, self.args.options.local_approach));
-                // An NPC missing from a snapshot during an approach is
-                // transient, for example while it wanders (`Npc.ts:705-728`)
-                // or near a scene edge. The route keeps the last seen tile and
-                // its own observed-tick budget, and a later snapshot
-                // reacquires the NPC. A route that ends with the NPC still
-                // unseen is a walk failure with the same bounded fresh plan.
+                // An NPC missing from a snapshot during an approach is transient (wandering, scene
+                // edge); the route keeps its last seen tile, and a later snapshot reacquires it.
                 let goal = match seen {
                     Some(goal) => {
                         self.last_seen_tile = goal.npc;
@@ -900,11 +771,8 @@ impl Dialogue {
                     self.refusal_recovery_active = false;
                     return self.drive(cx, &obs);
                 }
-                // NPC content can send a game message before its first chat page.
-                // Keep waiting for the page; only the engine's explicit reach
-                // refusal, or the host's typed approach end (an unreachable
-                // target it would not click, or an approach that stopped
-                // moving), takes the recovery branch below.
+                // NPC content can send a game message before its first chat page; keep waiting
+                // unless the engine refuses reach or the host reports a typed approach end.
                 let approach_end = self
                     .talk_request_id
                     .and_then(|id| cx.approach_end(id))
@@ -932,9 +800,7 @@ impl Dialogue {
                         self.cancel_talk_request(cx);
                         return Poll::Ready(Err(refusal()));
                     };
-                    // The recovery walk gets the same route length as any
-                    // approach: the flood's, or the router's when the flood
-                    // cannot reach the NPC.
+                    // The recovery walk gets the same route length as any approach.
                     std::task::ready!(crate::native::defer_budget(self.start_route(cx, goal)))?;
                     self.cancel_talk_request(cx);
                     self.refusal_recovery_active = true;
@@ -947,24 +813,16 @@ impl Dialogue {
                 self.observe_talk_arrival(cx, obs.tick);
                 self.observe_talk_message(cx, obs.tick);
                 let deadline_inclusive = match self.update_talk_open_deadline(cx) {
-                    // The host still holds the click: no pass that may
-                    // dispatch has run since it was queued. The engine
-                    // cannot trigger `opnpc1` from a click it never received,
-                    // so the page budget does not run yet.
+                    // The host still holds the click, so the engine never saw it and the page
+                    // budget does not run yet.
                     TalkDispatch::Queued => return Poll::Pending,
-                    // A held tick, a guardian hold or a session reset dropped
-                    // the click unsent: send it again ("a later retry
-                    // re-queues what still matters", `script_observe.rs:1335-
-                    // 1339`). Only a host hold or reset drops queued gameplay,
-                    // and the script does not run while the host holds it.
+                    // A held tick, guardian hold or reset dropped it unsent; send it again.
                     TalkDispatch::Unsent => {
                         std::task::ready!(crate::native::defer_budget(self.open(cx)))?;
                         return Poll::Pending;
                     }
-                    // The host took the click in a pass that could dispatch
-                    // it and did not send it. Its receipt is settled
-                    // (`Ledger::complete_interaction` keeps the first one), so
-                    // no later acceptance can follow, and no page is open.
+                    // The host took and did not send it; its receipt is settled, so no later
+                    // acceptance can follow.
                     TalkDispatch::Refused(tick) => {
                         return Poll::Ready(Err(self.talk_refused_error(cx, tick)));
                     }
@@ -981,31 +839,16 @@ impl Dialogue {
                 Poll::Pending
             }
             Phase::WaitContinueAck => {
-                // A Continue is acknowledged by its own accepted receipt on a
-                // later observed tick, or by a changed page. The receipt is the
-                // signal that works when the next page is identical to this
-                // one (two `~mesbox` calls with the same text in a row,
-                // `quest_arthur.rs2:15-16`): the server reuses the chat root
-                // and Continue component, so such a page has the same
-                // acknowledgement values as the one that was dismissed.
-                // An unchanged page is pressed again only inside the tick
-                // bound of its first press: once that bound has passed, a
-                // matured receipt cannot renew it, however sparse the
-                // observations were. The repeat stays in this phase until the
-                // host admits it, so a repeat deferred for the tick's event
-                // allowance meets this same check on the next poll.
+                // A Continue is acknowledged by its own accepted receipt on a later tick, or by a
+                // changed page; a server-reused chat root makes an identical next page rely on the
+                // receipt. A repeat keeps the first press's bound, however many receipts arrive.
                 let page_changed =
                     self.ack_page
                         .acknowledged(obs.modal, obs.r#continue, obs.page_fingerprint());
                 if page_changed {
-                    // The engine resumes the paused script in the ack packet's
-                    // own cycle (`ResumePauseButtonHandler.ts:7-13`) and writes
-                    // the next `~chatnpc`/`~chatplayer` page in that execution
-                    // (`chat.rs2:271-321`): no tick is owed before driving it.
-                    // A Continue does not read the page's text, so a page still
-                    // mid-update under the client's 5-packets-per-frame read
-                    // is safe to press. A closed chat starts the end gap now.
-                    // The changed page gets its own bound when it is pressed.
+                    // The engine resumes the paused script in the ack cycle and writes the next
+                    // page there; a Continue does not read text, so it is safe to press at once.
+                    // A closed chat starts the end gap now.
                     self.phase = Phase::Drive;
                     return self.drive(cx, &obs);
                 }
@@ -1026,20 +869,12 @@ impl Dialogue {
                     .ack_page
                     .acknowledged(obs.modal, obs.r#continue, obs.page_fingerprint())
                 {
-                    // The page advanced. Mark the `prefer` entry that chose
-                    // this answer only when the answer's own receipt says it
-                    // was accepted, before the follow-up `drive` can select
-                    // the next page; a refused or lost receipt leaves the
-                    // entry unused so the next menu picks it again.
+                    // Mark the `prefer` entry only when the answer's own receipt was accepted and
+                    // before `drive` selects the next page.
                     self.mark_answer_once(cx);
-                    // The choice resumes the same paused script in the ack
-                    // packet's cycle (`IfButtonHandler.ts:26-29`). A new chat
-                    // root means the page's `if_openchat` has been applied, and
-                    // every `p_choiceN`/`~chat*` proc writes its texts before it
-                    // (`chat.rs2:1-14,271-321`); a closed chat starts the end
-                    // gap: drive now. A same-root text change may still be
-                    // missing option rows under the client's 5-packets-per-
-                    // frame read, so it waits one tick before answering.
+                    // A choice resumes the paused script in the ack cycle. A new chat root or a
+                    // closed chat means drive now; a same-root text change waits one tick because
+                    // option rows may still arrive.
                     if !obs.ready || obs.modal != self.ack_page.modal {
                         self.phase = Phase::Drive;
                         return self.drive(cx, &obs);
@@ -1069,11 +904,8 @@ impl Dialogue {
                     let moved = position
                         .zip(self.gap_position)
                         .is_some_and(|(here, before)| here != before);
-                    // Scripted `mes` output (Oddenstein's hand-in `mes` /
-                    // `p_delay` run) arrives as game chat messages: `type_ ==
-                    // 0` with no username, the same filter as
-                    // `reach::saw_game_message` / `reach::last_chat_seq`. A
-                    // new one re-arms the gap on the same finite budget.
+                    // Scripted `mes` arrives as game chat (`type_ == 0`, no username); a new one
+                    // re-arms the gap on the same finite budget.
                     let chat_mark = reach::last_chat_seq(cx);
                     let chat_new =
                         cx.snapshot()
@@ -1136,9 +968,8 @@ impl Dialogue {
         self.last_send
     }
 
-    /// `Some` while this dialogue approaches its NPC: the end of its walk's
-    /// receipt, or `None` before the receipt. Read before a poll, because a
-    /// failed machine is dropped with its walk request.
+    /// This dialogue's approach walk receipt, read before a poll because a failed machine drops its
+    /// walk request.
     pub(crate) fn approach_walk(
         &self,
         cx: &ActionContext<'_>,
@@ -1214,35 +1045,9 @@ impl Dialogue {
         }
     }
 
-    /// The shared combat-close rule with this dialogue's attack gate. Three
-    /// facts together mean combat closed the chat: no page is open, the
-    /// local health-bar window is raised, and an attacker is present. The
-    /// attacker evidence counts only once an attack has reached the player
-    /// after this dialogue began (`attack_after`).
-    ///
-    /// Most attack handlers in the pinned content send at least one of the
-    /// player's attack marks (a defend animation, a spot animation, a
-    /// projectile) in the cycle that they close the chat. A projectile counts
-    /// alone. A hitmark, an animation or a spot animation counts only with a
-    /// second fact that a script's own damage (heat, a failed search, a
-    /// guard's cuff) and its own climb or fall do not supply: an attacking
-    /// actor (`api::snapshot::AttackActor::attacks`: it targets the player
-    /// and plays an animation, or stands beside the player and is not the
-    /// NPC that this dialogue talks to) or a fight that was going on
-    /// (`api::snapshot::AttackMarks::fight_going`, refreshed at every poll).
-    /// The marks are written before the close (`PLAYER_INFO` precedes the
-    /// interface packets: `World.ts:1105-1122`). The citations are on
-    /// `api::snapshot::AttackMarks`. A hit is not required: a magic splash,
-    /// a magic miss and a melee swing on the default handler at 0 hitpoints
-    /// close the chat with no hitmark (`npc_combat_magic.rs2:148-161`,
-    /// `npc_combat_melee.rs2:36-43`). A closed chat with no new mark is the
-    /// content's own close. Sir Mordred's spare script is the case: it
-    /// closes the fight page, spawns Morgan and opens her first page in one
-    /// cycle, and Mordred and Morgan then face the player
-    /// (`sir_mordred.rs2:7-27`). The health-bar window from the fight lasts
-    /// another 300 client cycles, so it can still be raised at the first
-    /// poll (before Morgan's page is visible) and at the close after her
-    /// last page.
+    /// Combat closed the chat: no page open, health-bar window raised, and attacker evidence after
+    /// this dialogue began. A projectile counts alone; a hitmark, animation or spot animation needs
+    /// an attacking actor or a fight going on. A closed chat with no new mark is content's own close.
     fn combat_closed(
         &mut self,
         cx: &ActionContext<'_>,
@@ -1257,14 +1062,8 @@ impl Dialogue {
         DialogueOutcome::combat_interrupted(page_open, in_combat, attacker_evidence && landed)
     }
 
-    /// Whether this driver's own Continue request was accepted by the host and
-    /// a later observed tick has arrived. An accepted Continue that the
-    /// engine read is one dismissed page, whether or not the next page looks
-    /// different. The engine reads the request in the cycle after the
-    /// receipt's tick and writes the next page in that cycle, after its
-    /// `PLAYER_INFO`; the client can need one more observed tick to apply it
-    /// ([`DIALOGUE_OBSERVE_TICKS`]). An accept on the send tick, or on the
-    /// tick after it, is therefore not yet proof that the next page is up.
+    /// This driver's own Continue was accepted and a later observed tick arrived; an accept on the
+    /// send tick is not yet proof that the next page is up.
     fn continue_receipt_acknowledged(&self, cx: &ActionContext<'_>) -> bool {
         let Some(request_id) = self.chat_advance_request_id else {
             return false;
@@ -1282,11 +1081,8 @@ impl Dialogue {
                     .saturating_add(CONTINUE_ENGINE_TICKS + DIALOGUE_OBSERVE_TICKS)
     }
 
-    /// Mark the pending `prefer` entry now that the page has advanced, but
-    /// only when the answer's own receipt is accepted. Queueing the answer is
-    /// not acceptance: a refused answer and a lost receipt both leave the
-    /// entry unused, so the next menu selects it again instead of falling
-    /// through to a later entry.
+    /// Mark the pending `prefer` entry only after the answer's own receipt is accepted; queueing
+    /// the answer is not acceptance.
     fn mark_answer_once(&mut self, cx: &ActionContext<'_>) {
         let Some((index, request_id)) = self.pending_prefer.take() else {
             return;
@@ -1306,10 +1102,8 @@ impl Dialogue {
         self.talk_chat_mark = None;
     }
 
-    /// The named terminal failure of an approach whose retries are spent. A
-    /// failure after a server refusal keeps the refusal text first. When the
-    /// NPC is missing from the current snapshot, the text names the NPC and
-    /// the tile where it was last seen.
+    /// Named terminal failure of an approach whose retries are spent; names the NPC and last seen
+    /// tile when it is missing from the snapshot.
     fn approach_error(&self, cx: &ActionContext<'_>, why: WalkFailure) -> ActionError {
         let text = match why {
             WalkFailure::NoRoute(detail) => format!("no route to the NPC: {detail}"),
@@ -1360,11 +1154,8 @@ impl Dialogue {
         self.content_deadline_tick = cx.evidence().tick.saturating_add(u64::from(budget_ticks));
     }
 
-    /// Start the goal's walk: to the stand beside the NPC the capability names,
-    /// or the NPC's tile for the router. The live flood's route depth is the
-    /// budget when it reaches the walk's target. Otherwise the router assesses the
-    /// same request first (`Phase::Plan`), and the walk's budget is the
-    /// router's route length, which includes any door or wall detour.
+    /// Start the goal's walk: the stand beside the NPC, or its tile for the router; the route
+    /// length is the walk budget.
     fn start_route(
         &mut self,
         cx: &mut ActionContext<'_>,
@@ -1540,9 +1331,8 @@ impl Dialogue {
         }
     }
 
-    /// The NPC script's first game message after the click proves that the
-    /// engine ran `opnpc1` (it runs only in range), and the page follows the
-    /// message by the content's own delay (`p_delay`), so it anchors the wait.
+    /// The NPC script's first game message after the click proves `opnpc1` ran and anchors the
+    /// page wait, which follows by the content's own `p_delay`.
     fn observe_talk_message(&mut self, cx: &ActionContext<'_>, tick: u64) {
         if self.talk_message_tick.is_some() {
             return;
@@ -1555,14 +1345,9 @@ impl Dialogue {
         }
     }
 
-    /// What the host did with the Talk-to, and the first-page deadline once
-    /// it accepted it. Until acceptance there is no deadline: the host's
-    /// dispatch lifecycle settles the click ([`TalkDispatch`]). After
-    /// acceptance the deadline is counted from the engine's own trigger. The
-    /// host stamps the receipt with the click tick, so the engine reads the
-    /// click one cycle later; when the bot walks the last tiles after the
-    /// click, the trigger is the cycle of arrival. Until the bot is beside
-    /// the NPC, the planned route plus slack bounds the wait.
+    /// What the host did with the Talk-to, and the first-page deadline once accepted. Before
+    /// acceptance the dispatch lifecycle settles the click; after it the deadline counts from the
+    /// engine's trigger, which is the click's read cycle or the arrival cycle.
     fn update_talk_open_deadline(&mut self, cx: &ActionContext<'_>) -> TalkDispatch {
         let Some(request_id) = self.talk_request_id else {
             return TalkDispatch::NotRequested;
@@ -1597,9 +1382,8 @@ impl Dialogue {
         TalkDispatch::Accepted { deadline_inclusive }
     }
 
-    /// The host refused the Talk-to and no page is open. The error names the
-    /// request, the NPC, the refusal's observed tick and the last game
-    /// message since the click.
+    /// The host refused the Talk-to and no page is open; the error names the request, NPC, refusal
+    /// tick and last game message since the click.
     fn talk_refused_error(&self, cx: &ActionContext<'_>, tick: u64) -> ActionError {
         let name = match &self.args.target {
             DialogueTarget::Npc { name, .. } => name.as_ref(),
@@ -1695,9 +1479,8 @@ impl Dialogue {
         Ok(())
     }
 
-    /// The first page opened by this dialogue's accepted NPC Talk request.
-    /// This view is borrowed from the current snapshot and never exposes
-    /// pre-existing pages or pages after this driver has advanced once.
+    /// The first page opened by this dialogue's accepted Talk request, borrowed from the current
+    /// snapshot.
     pub fn owned_chat_page<'a>(&self, cx: &ActionContext<'a>) -> Option<OwnedChatPage<'a>> {
         if self.chat_advanced || !matches!(&self.args.target, DialogueTarget::Npc { .. }) {
             return None;
@@ -1952,14 +1735,9 @@ impl Dialogue {
         Poll::Pending
     }
 
-    /// Press the same Continue page again because the previous press's
-    /// accepted receipt matured while the page had not changed: the identical
-    /// second `And wait...`, or a page that ignores the press. The repeat keeps
-    /// the first press's tick bound and is not another page toward
-    /// `DRIVE_STEPS`, so a page that never changes ends the wait however many
-    /// receipts arrive. Nothing changes until the host admits the press
-    /// (`defer_budget`): a deferred repeat stays in `WaitContinueAck`, and its
-    /// next poll checks the first press's bound again.
+    /// Press the same page again because the previous press's receipt matured while the page did
+    /// not change. The repeat keeps the first press's bound and is not another `DRIVE_STEPS` page;
+    /// nothing changes until the host admits it.
     fn press_repeat(
         &mut self,
         cx: &mut ActionContext<'_>,
@@ -2044,9 +1822,8 @@ struct ChatObs<'a> {
 const _: () = assert!(std::mem::size_of::<ChatObs<'static>>() <= 64);
 
 impl ChatObs<'_> {
-    // The server reuses a chat root and Continue component across successive
-    // pages. A newer snapshot/tick alone is not an acknowledgement; the page
-    // must change. Fingerprinting borrowed content avoids copying each page.
+    // A newer snapshot is not an acknowledgement; the page must change. Fingerprinting avoids
+    // copying each page.
     fn page_fingerprint(&self) -> u64 {
         chat_page_fingerprint(
             self.texts,
@@ -2162,10 +1939,8 @@ fn local_in_combat(cx: &ActionContext<'_>) -> bool {
         .is_some_and(|combat| combat.value.in_combat)
 }
 
-/// Whether an attack landed on the local player after `baseline`, the marks
-/// from this dialogue's start: `api::snapshot::AttackMarks::attack_landed`,
-/// the one rule that the compat dialog shares. `fight_going` and `attacker`
-/// are the facts that it asks for besides the marks.
+/// Whether an attack landed after `baseline` (`AttackMarks::attack_landed`), the one rule the
+/// compat dialog shares; `fight_going` and `attacker` are its other facts.
 pub(super) fn attack_after(
     cx: &ActionContext<'_>,
     baseline: Option<api::snapshot::AttackMarks>,
@@ -2232,21 +2007,15 @@ pub(super) fn attacker_visible(cx: &ActionContext<'_>, partner: i32) -> bool {
     })
 }
 
-/// An observed tick as the 4 B stamp that `gap_rearm_tick` keeps. It is only
-/// compared for equality with the current tick, and a tick count reaches
-/// 2^32 after about 80 years at 600 ms, so the saturation never matters.
+/// An observed tick stored as 4 B for equality checks; 2^32 ticks is ~80 years at 600 ms.
 fn tick_stamp(tick: u64) -> u32 {
     u32::try_from(tick).unwrap_or(u32::MAX)
 }
 
 fn combat_attacker_evidence(cx: &ActionContext<'_>) -> bool {
     let snapshot = cx.snapshot();
-    // The local combat target is slot-owned state, but only a face entity, not
-    // a hit source, and it can be stale: a teleport rebuilds the scene and the
-    // face entity keeps naming an actor that is gone, even with chat closed
-    // and the health-bar window still raised by an earlier fight. It counts
-    // only while the actor it names is in the rebuilt scene.
-    // Visible actors targeting this local player are separate evidence.
+    // The slot-owned local target is only a face entity, not a hit source, and can be stale after
+    // a teleport; it counts only while the actor it names is in the rebuilt scene.
     let slot_target = snapshot.in_combat().is_some_and(|combat| {
         combat.value.target.is_some_and(|target| match target.kind {
             api::snapshot::ActorKind::Npc => snapshot
@@ -2306,9 +2075,8 @@ fn observe<'a>(cx: &ActionContext<'a>) -> Option<ChatObs<'a>> {
     })
 }
 
-/// Whether `root` is a main document this revision treats as a scroll. A
-/// revision without a chapter-page interface has `chapter_root: None`, and no
-/// root can match it; the id is never guessed from another revision.
+/// Whether `root` is a main document treated as a scroll in this revision; never guessed from
+/// another revision.
 pub(super) fn is_scroll_root(root: i32, ids: api::game_data::DialogueUiIds) -> bool {
     root == ids.scroll_root || root == ids.quest_scroll_root || ids.chapter_root == Some(root)
 }
@@ -2411,10 +2179,8 @@ impl ApproachGoal {
     }
 }
 
-/// The approach goal while the NPC is missing from the snapshot: the stand walk
-/// to its last seen tile, or that tile at radius one when the player already
-/// stands beside it. The router assesses any new route to it, and the bot never
-/// clicks an NPC it cannot see, so the goal is never close.
+/// The approach goal while the NPC is missing: its last seen tile, or that tile at radius one when
+/// already beside it.
 fn held_goal(cx: &ActionContext<'_>, tile: api::WorldTile) -> ApproachGoal {
     let target = Target::npc_at(tile, 1);
     let serve = Serve::Stand {
@@ -2449,11 +2215,9 @@ fn talk_approach_mode(cx: &ActionContext<'_>, target: &TalkTarget<'_>) -> reach:
         })
 }
 
-/// The goal of an NPC whose Talk-to has an approach script (Charlie in his cell,
-/// `charlie.rs2:1`; Wormbrain, `wormbrain.rs2:14`): the engine runs it from inside the
-/// approach range with line of sight, so the talk is clicked from there. Inside it the
-/// click goes out; outside, the route ends at the nearest reachable tile with sight
-/// of the NPC, never beside it. With no such tile known the ordinary goal applies.
+/// For an NPC whose Talk-to has an approach script (Charlie, Wormbrain), the engine runs it from
+/// inside the approach range with line of sight, so the click goes out from there; otherwise the
+/// ordinary goal applies.
 fn approach_trigger_goal(
     cx: &ActionContext<'_>,
     target: &TalkTarget<'_>,
@@ -2490,17 +2254,11 @@ fn approach_goal(
     if let Some(goal) = approach_trigger_goal(cx, target, reachable) {
         return goal;
     }
-    // The operate trigger: click once the NPC is operable from where the player
-    // stands ([`Target::ready`]), and until then walk to the stand beside it
-    // that the capability names, whose arrival is that rule. The engine would
-    // path the player after an early click (`Player.pathToPathingTarget`,
-    // `Player.ts:1054-1083`), but it gives no distance at which that is safe,
-    // so the bot does not guess one. A ready goal keeps the router's walk to
-    // the NPC for the one recovery after a server refusal.
+    // Operate: click once the NPC is operable from where the player stands, and until then walk
+    // to the stand beside it; the engine gives no safe early-click distance.
     let npc = Target::npc(target.npc);
-    // Keep the current runner's explicit server-owned approach policy. The
-    // shared capability decides geometry; this policy may delegate a proved
-    // reachable NPC to the engine instead of issuing another native walk.
+    // Keep the runner's explicit server-owned approach policy; the shared capability decides
+    // geometry.
     if local_approach && npc.reachable(cx.snapshot()) == Some(true) {
         return ApproachGoal {
             npc: target.tile,

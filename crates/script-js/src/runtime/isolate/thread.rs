@@ -269,14 +269,8 @@ pub(super) fn isolate_main(load: IsolateLoad, host: IsolateHost) {
         super::super::activity_v8::clear_all(&mut runtime);
         return;
     }
-    // The native-event consumer ships only with the compat runner
-    // (`COMPAT_RUNNER` defines `__rs2b0t_flush_native_events`), and
-    // `wire_runtime` has already evaluated the main module, so this read
-    // is final for the isolate's life. Native shapes (`tick(api)` and
-    // every v2 card) have no events API: building and staging a batch
-    // for them would grow a queue nothing drains. A future v2
-    // `api.on(...)` only has to define the flush global; delivery turns
-    // back on here with no other change.
+    // The native-event consumer ships only with the compat runner; native and v2 shapes have no
+    // events API, so no batch is built. A future v2 `api.on` only has to define the flush global.
     let events_consumed = crate::materialize::lineage_v8::eval::<bool>(
         &mut runtime,
         "typeof globalThis.__rs2b0t_flush_native_events === 'function'",
@@ -310,9 +304,8 @@ pub(super) fn isolate_main(load: IsolateLoad, host: IsolateHost) {
     );
 }
 
-/// Report a failed script phase under tick `n`. A runtime at its heap limit
-/// reports none: the limit is the failure, and the isolate's stop reports it
-/// ([`stop_on_heap_exhaustion`]).
+/// Report a failed script phase under tick `n`; a runtime at its heap limit reports none, and the
+/// isolate's stop reports it.
 fn tick_error(
     runtime: &Runtime,
     out: &Sender<ThreadMsg>,
@@ -347,21 +340,9 @@ fn deliver_native_events(
     }
 }
 
-/// rs2b0t `ScriptRunner.paintBot` (`runtime/ScriptRunner.ts:141-151`): a
-/// compat bot's `onPaint` runs only after `onStart` completed
-/// (`startupComplete`, set at `:220`) and while `loopReadyOrDetached()`
-/// holds (`:38-59`): in game, scene state 2, a local tile, and stats
-/// loaded — or detached, which here is an isolate that was never posted a
-/// session (`ingame` absent), as rs2b0t treats an unattached reader.
-/// rs2b0t's `statsReady` also requires each stat to arrive in this login.
-/// The host empties posted stats at logout and on every session change
-/// (`GameSnapshot::reset_session`), so the gate closes until the new
-/// session's first `UPDATE_STAT`; this uses the `activeStatsReady` rule
-/// (every used stat's base level above 0). The only gap left is a mix of
-/// old and new values inside the same account's login stat burst: exact
-/// per-slot parity would need a per-slot seen generation in the client.
-/// The script-state term (running or paused) is implicit: the isolate
-/// paints only on ticks it runs.
+/// rs2b0t `ScriptRunner.paintBot` parity: `onPaint` runs only after `onStart` completed and while
+/// in game (scene 2, local tile, stats ready) or detached. The host empties stats at logout and
+/// session change, so the gate stays closed until the new session's first stat update.
 fn compat_may_paint(runner: &Runner) -> bool {
     runner.start_ok
         && crate::scene::observed::with(|scene| {
@@ -378,10 +359,8 @@ fn compat_may_paint(runner: &Runner) -> bool {
         })
 }
 
-/// Forward the recorder's frame when it differs from the last one sent,
-/// stamped with the session it belongs to. The frame is built here, so it
-/// crosses as the typed value the host reads — no codec round trip, and no
-/// copy per reader.
+/// Forward the recorder's frame when it differs from the last, stamped with its session; it crosses
+/// as the typed value with no codec round trip or per-reader copy.
 fn forward_paint_if_changed(
     out: &Sender<ThreadMsg>,
     n: u64,
@@ -461,10 +440,8 @@ impl TickRows {
     }
 }
 
-/// Take and clear this tick's shim interact queue, and with `facts` its
-/// Execution wait enqueue/settle counters (each increment is a real
-/// lifecycle fact, including settle+repark in the same pump). A queue that
-/// cannot be read at all is logged under the tick.
+/// Take and clear this tick's shim interact queue, and with `facts` its Execution wait counters; an
+/// unreadable queue is logged under the tick.
 fn take_tick_output(
     runtime: &mut Runtime,
     out: &Sender<ThreadMsg>,
@@ -661,10 +638,8 @@ fn log_seat_interact_drops(out: &Sender<ThreadMsg>, dropped: usize) {
     }
 }
 
-/// Run the microtask queue, so continuations queued by the call before it
-/// land in this tick. An unhandled promise rejection — an un-awaited shim
-/// call that failed — surfaces here once; it is logged under the tick
-/// instead of dropped.
+/// Run the microtask queue so continuations land in this tick; an unhandled rejection surfaces
+/// once and is logged under the tick.
 fn run_microtasks(
     runtime: &mut Runtime,
     out: &Sender<ThreadMsg>,
@@ -711,15 +686,9 @@ impl<'de> serde::Deserialize<'de> for PaintRecord {
         ))
     }
 }
-/// Finish the tick's one paint/readback pass and forward changed host facts.
-/// Arguments are the explicit tick identity plus the isolate-owned caches;
-/// keeping them borrowed avoids rebuilding an aggregate on every tick.
-///
-/// Returns the stop the script requested. A runtime that reaches its heap
-/// limit in any of these phases — `script.finish` listeners included —
-/// publishes nothing of them and answers `None`: the caller retires it. So
-/// every output is staged and sent only after the last phase.
-/// Borrowed inputs of one tick's final phases, built on the stack per tick.
+/// Finish the tick's one paint/readback pass and forward changed host facts; arguments stay
+/// borrowed so no aggregate is rebuilt per tick. A runtime that reaches its heap limit publishes
+/// nothing and answers `None`, so every output is staged until the last phase.
 struct FinishTick<'a> {
     out: &'a Sender<ThreadMsg>,
     n: u64,
@@ -770,9 +739,8 @@ fn finish_tick(
             (script_paint, !suppress_user_callbacks),
         )
     });
-    // V8 can hand back the call's value before its automatic microtask
-    // checkpoint reaches the heap limit, so the latch decides, not the
-    // result. (`JsError::HeapExhausted` implies the latch.)
+    // V8 can return the value before its microtask checkpoint reaches the heap limit, so the latch
+    // decides, not the result.
     if runtime.heap_exhausted() {
         return None;
     }
@@ -795,9 +763,7 @@ fn finish_tick(
         }
         Err(e) => after_tick_error = Some(format!("after tick: {e}")),
     }
-    // A compat bot that may not paint yet forwards an empty frame instead —
-    // rs2b0t clears the script layer while `paintBot` is null
-    // (`panel/Overlay.ts:43-58`).
+    // A compat bot that may not paint yet forwards an empty frame, matching rs2b0t's overlay clear.
     let frame = if script_paint {
         paint.map(script::canvas::compose_paint)
     } else {
@@ -907,12 +873,8 @@ fn requested_stop(runtime: &mut Runtime) -> Option<(String, bool)> {
 /// fulfils `null` on success or the error text, and never rejects.
 type Settle = HeldPromise;
 
-/// Record whether this V8 call consumed the active `TerminateExecution`.
-/// V8 clears a termination once the entry it interrupted has unwound, so
-/// the isolate does not report one here. A no-op entry is the fence: it
-/// succeeds only when this call consumed the request. If the host fired
-/// after the call returned, the no-op consumes the pending request and this
-/// call remains uncut.
+/// Record whether this V8 call consumed the active `TerminateExecution`; a no-op entry succeeds only
+/// when it did. A termination fired after the call returned is consumed there, leaving this uncut.
 fn call_interruptible<T, E>(
     runtime: &mut Runtime,
     teardown: &Mutex<Teardown>,
@@ -925,10 +887,8 @@ fn call_interruptible<T, E>(
     result
 }
 
-/// Whether the active execution must start no further script phase:
-/// teardown or a budget interrupt claimed it ([`machines_halted`]), or its
-/// runtime reached the heap limit, which ends the run
-/// ([`stop_on_heap_exhaustion`]).
+/// Whether the active execution must start no further script phase: teardown or a budget interrupt
+/// claimed it, or its runtime reached the heap limit and ends the run.
 fn execution_halted(
     heap: &crate::runtime::v8_runtime::HeapLatch,
     teardown: &Mutex<Teardown>,
@@ -940,11 +900,8 @@ struct PendingLifecycle {
     promise: Settle,
 }
 
-/// Rust-owned single-flight for every non-v2 shape. Compat `onStart`
-/// runs once and gates `loop()`; `loop()` (or a v1 native tick that
-/// returned a promise) is never re-entered while its promise is pending.
-/// Only the runner's own promise holds it: an Execution wait parked by a
-/// listener or an un-awaited helper does not.
+/// Rust-owned single-flight for non-v2 shapes: compat `onStart` runs once and gates `loop()`, which
+/// is never re-entered while pending. Only the runner's own promise holds it, not parked waits.
 struct Runner {
     phase: Phase,
     /// `onStart` settled successfully — rs2b0t `ScriptRunner.startupComplete`
@@ -957,8 +914,7 @@ enum Phase {
     Unstarted,
     /// Compat `onStart` in flight.
     Starting(PendingLifecycle),
-    /// `onStart` failed during this tick. The first `loop()` waits for
-    /// the next eligible tick, as the pre-F02 runner did.
+    /// `onStart` failed during this tick; the first `loop()` waits for the next eligible tick.
     StartFailed,
     /// Nothing in flight: the next eligible tick invokes `loop()`/tick.
     Idle,
@@ -983,8 +939,7 @@ impl Runner {
         matches!(self.phase, Phase::Idle | Phase::Running(_))
     }
 
-    /// Observe the in-flight promise; on settle log its error and go
-    /// idle (`StartFailed` for a failed `onStart`). `true` when a
+    /// Observe the in-flight promise; on settle logs its error and goes idle. `true` when a
     /// `loop()`/tick fulfilled cleanly.
     fn poll(
         &mut self,
@@ -1198,20 +1153,9 @@ fn fire_frame_listeners(
     }
 }
 
-/// One eligible non-v2 tick, in the phase order the isolate owns (the
-/// tick is already recorded and machines stepped): tick listeners, wait
-/// settle, `onStart` once (compat), native events once started, then
-/// `loop()`/`tick` when nothing is in flight. Sets `loop_settled` when a
-/// compat `loop()` settle is observed here and `iteration_completed` for
-/// every clean loop/native-tick completion.
-///
-/// A running `loop()` is polled before any of these phases' JS runs: one
-/// whose wait settles in this tick's pump (continuations run as each
-/// call returns) finishes this tick, and the next `loop()` starts on the
-/// next one — at most one `loop()` start per tick. A settling `onStart`
-/// is re-polled after the pump so the first `loop()` follows a successful
-/// one at once; after a failed one it starts on the next tick.
-/// Borrowed inputs of one tick's ordered phases, built on the stack per tick.
+/// One eligible non-v2 tick in phase order (tick recorded, machines stepped): listeners, wait
+/// settle, `onStart`, native events, then `loop()`/tick when idle. A running `loop()` is polled
+/// first; at most one start per tick, and a settling `onStart` is re-polled after the pump.
 struct TickPhases<'a> {
     n: u64,
     generation: u64,
@@ -1314,13 +1258,9 @@ fn eval_recovery_anchor(runtime: &mut Runtime) -> Option<(i32, i32, i32)> {
     }
 }
 
-/// Host-handle hooks the tick loop calls by name (no per-call script
-/// compile): the exactly-once `onStop` body and its log drain, and the two
-/// per-tick reads. `__rs2b0t_take_tick_output` runs no user code, so a
-/// slow onPaint can never cost the tick's interact batch.
-/// `__rs2b0t_after_tick` reads in the order the per-field evals did — the
-/// recorded error, `this.log`, the paint record, the paint-click clear —
-/// and only then calls the bot's `ignoredRandoms()`.
+/// Host-handle hooks the tick loop calls by name: the exactly-once `onStop` body and log drain, plus
+/// per-tick reads. `__rs2b0t_take_tick_output` runs no user code; `__rs2b0t_after_tick` reads the
+/// error, log, paint and click clear, then calls `ignoredRandoms()`.
 const INSTALL_HOST_HOOKS: &str = r#"void (globalThis.__rs2b0t_invoke_on_stop = function () {
   try {
 const inst = globalThis.__rs_bot;
@@ -1437,10 +1377,8 @@ fn stop_on_script_request(
 /// The failure code of a run that V8 ended at its heap limit.
 const HEAP_LIMIT_FAILURE: &str = "js-memory";
 
-/// The heap limit is final. The runtime admits no entry again, so the
-/// isolate stops here: it leaves the execution the limit ended, reports
-/// nothing that execution left queued, runs no `onStop`, and the host fails
-/// the run. The caller breaks.
+/// The heap limit is final: the runtime admits no entry again, reports nothing it queued, runs no
+/// `onStop`, and the caller breaks.
 fn stop_on_heap_exhaustion(
     runtime: &mut Runtime,
     out: &Sender<ThreadMsg>,
@@ -1465,11 +1403,8 @@ fn stop_on_heap_exhaustion(
     teardown_once(runtime, out, false, teardown, proof);
 }
 
-/// One queued command seen by a slow tick's stale-skip. The per-tick posts
-/// (snapshot deltas, settings, loadouts and the ticks themselves) keep the
-/// window open, and a queued tick of `generation` raises `latest`. Any other
-/// command — Pause/Resume, a session reset, paint input, a probe, Stop —
-/// ends it: a tick queued after one is a fresh dispatch, not backlog.
+/// One queued command seen by a slow tick's stale-skip; per-tick posts keep the window open, and
+/// any operator command ends it as a fresh dispatch.
 fn extends_stale_window(cmd: &IsolateCmd, generation: u64, latest: &mut u64) -> bool {
     match cmd {
         IsolateCmd::Tick {
@@ -1478,9 +1413,7 @@ fn extends_stale_window(cmd: &IsolateCmd, generation: u64, latest: &mut u64) -> 
             mode,
             ..
         } => {
-            // A queued seat page keeps the window open and raises nothing:
-            // the skip drops game ticks and evidence wakes, never the page
-            // that carries an accepted seat answer.
+            // A queued seat page keeps the window open and raises nothing; the skip never drops it.
             if *g == generation && !matches!(mode, TickMode::SeatPage { .. }) {
                 *latest = (*latest).max(*tick);
             }
@@ -1548,21 +1481,11 @@ enum ChannelEvent {
 /// The most deliveries held for one tick; the oldest drops first.
 const CHANNEL_EVENTS_MAX: usize = 64;
 
-/// The tick loop: commands are serialized on this thread; ticks run
-/// with a time budget, slow ticks are logged and stale queued ticks are
-/// skipped, and errors never kill the isolate.
-///
-/// `events_consumed` is false for every native shape: the event producer
-/// is then never observed and no batch is built, so the isolate pays
-/// nothing for events nothing can receive.
-///
-/// After a slow tick the stale-skip drains the queued commands, in order,
-/// into `pending` up to the end of the stale window
-/// ([`extends_stale_window`]) and drops the window's ticks of that
-/// generation. The window runs past snapshots: the host posts one before
-/// every tick, so stopping at the first non-Tick would skip nothing. Every
-/// other drained command then runs in its queued order.
-/// The queues, shared cells and teardown state the tick loop owns.
+/// The tick loop: commands serialize on this thread, ticks run with a time budget, slow ticks are
+/// logged with stale queued ticks skipped, and errors never kill the isolate. `events_consumed` is
+/// false for native shapes, which build no event batch. After a slow tick the stale-skip drains
+/// commands in order up to the window end and drops that generation's ticks; the window runs past
+/// snapshots, since the host posts one before every tick.
 struct TickLoopHost {
     cmds: CmdQueue,
     out: Sender<ThreadMsg>,
@@ -1607,22 +1530,18 @@ fn tick_loop(
     #[cfg(feature = "memory-profile")]
     let mut last_heap_sample = None::<Instant>;
     let mut paused = false;
-    // A reconnect holds the script's work (`ResetSession { keep_work }`)
-    // until the relogged session's first tick. It and operator Pause each
-    // freeze that work; `work_frozen` is the freeze last applied.
+    // A reconnect holds the script's work until the relogged session's first tick; it and Pause
+    // each freeze that work, and `work_frozen` is the freeze last applied.
     let mut session_held = false;
     let mut work_frozen = false;
-    // Execution waits parked, as this thread's tick batches counted them.
-    // A session boundary zeroes the host watchdog's count; the reset
-    // restates it.
+    // Execution waits parked, as this thread's tick batches counted them; a session boundary
+    // restates the host's zeroed count.
     let mut parked_waits: u32 = 0;
     let mut pending: VecDeque<IsolateCmd> = VecDeque::new();
-    // Host-owned hold gate (SEC-004): set from the posted FlatBuffer
-    // snapshot, never from a JS-writable `__rs2b0t_host.hold`.
+    // Host-owned hold gate, set from the posted snapshot, never from a JS-writable value.
     let mut host_hold = false;
     let mut event_producer = crate::scene::events::NativeEventProducer::new();
-    // One reusable encode buffer for this V8 isolate's interact batches
-    // (`reset` between messages). Paint frames cross typed, not encoded.
+    // One reusable encode buffer for interact batches; paint frames cross typed, not encoded.
     let mut ipc = crate::wire::IsolateBuf::new();
     let mut last_forwarded_paint: Option<std::sync::Arc<script::paint::ScriptPaint>> = None;
     // The ignore list last forwarded; the host starts from the same empty
@@ -1667,15 +1586,12 @@ fn tick_loop(
         };
         match cmd {
             IsolateCmd::Snapshot(bytes) => {
-                // Decode the posted FlatBuffer once into the isolate
-                // scene the step machines read, then materialise the JS
-                // object the shim reads on the host handle. A malformed
-                // blob is logged, never fatal.
+                // Decode the posted FlatBuffer once into the scene and the JS shim object; a
+                // malformed blob is logged, never fatal.
                 match crate::wire::Snapshot::from_bytes(&bytes.bytes) {
                     Ok(snap) => {
-                        // A native terminal may share this snapshot with
-                        // its family's final page. Make the page visible
-                        // before the seat settles the JS promise.
+                        // A native terminal may share this snapshot with its family's final page;
+                        // make the page visible before the seat settles the promise.
                         crate::scene::observed::apply(&snap);
                         if let Err(error) = crate::machine::on_snapshot(&snap) {
                             let _ = out.send(ThreadMsg::Log(format!("seat page: {error}")));
@@ -1839,10 +1755,8 @@ fn tick_loop(
                     && session_held
                     && generation == work_generation.load(std::sync::atomic::Ordering::Acquire)
                 {
-                    // The relogged session's first tick: frozen AutoRelogin
-                    // resumes the script at ingame and scene 2
-                    // (`AutoRelogin.ts:159-163`), which is what lets the
-                    // host tick again.
+                    // The relogged session's first tick: frozen AutoRelogin resumes the script at
+                    // ingame on scene 2.
                     session_held = false;
                     crate::machine::on_session_hold(false);
                     sync_work_freeze(&mut work_frozen, paused);
@@ -1857,9 +1771,8 @@ fn tick_loop(
                     });
                     continue;
                 }
-                // Pause intent and execution entry share a lock: either Pause
-                // terminates this active eval or this queued tick never enters
-                // V8. Stop uses the same phase gate.
+                // Pause intent and execution entry share a lock: either Pause terminates this active
+                // eval or the queued tick never enters V8.
                 if !begin_interruptible_execution(&teardown, n, generation, Instant::now()) {
                     let _ = out.send(ThreadMsg::Completed {
                         tick: n,
@@ -1883,9 +1796,8 @@ fn tick_loop(
                 if !wait_only {
                     record_tick(&mut runtime, n);
                 }
-                // Broker deliveries held since the last tick run inside this
-                // bounded tick execution, one call each, before gameplay
-                // reads peers.
+                // Broker deliveries held since the last tick run in this bounded execution, one call
+                // each, before gameplay reads peers.
                 if !wait_only {
                     for event in channel_events.drain(..) {
                         let _ =
@@ -1935,9 +1847,8 @@ fn tick_loop(
                     };
                     crate::scene::event_signal::set(script_interrupt);
                 }
-                // Normal ticks step every machine; snapshot-only dispatch
-                // rechecks opted-in rows without advancing tick-owned waits;
-                // a seat page steps only the native rows that page changed.
+                // Normal ticks step every machine; snapshot-only dispatch rechecks opted-in rows
+                // without advancing waits; a seat page steps only changed rows.
                 let mut stepped = crate::machine::SteppedRows::default();
                 if !execution_halted(&heap_latch, &teardown) {
                     let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
@@ -1966,9 +1877,8 @@ fn tick_loop(
                     stop_on_heap_exhaustion(&mut runtime, &out, n, &teardown, &proof);
                     break;
                 }
-                // A machine callback may absorb an interrupt. Finish and
-                // cancel under the execution lock before returning to the
-                // command loop, so it cannot leak into Resume or onStop.
+                // A machine callback may absorb an interrupt; finish and cancel under the execution
+                // lock before returning, so it cannot leak into Resume or onStop.
                 if machines_halted(&teardown) {
                     let interrupt = finish_interruptible_execution(&mut runtime, &teardown);
                     report_interrupted_execution(&runtime, interrupt, &out, n, generation);
@@ -1997,16 +1907,11 @@ fn tick_loop(
                         );
                     }
                 }
-                // Guardian hold: skip `loop()` AND skip resolving
-                // parked conds (time waits too) — the wait stays parked
-                // until the hold lifts. Still call `onPaint` so status
-                // rows keep updating. Pause already freezes above.
+                // Guardian hold skips `loop()` and parked-cond resolution (time waits too); `onPaint`
+                // still runs so status rows keep updating.
                 if host_hold {
-                    // Paint-only tick: no loop, no pump. The single paint
-                    // pass of a held tick. Use `__rs_bot` (global);
-                    // module-local `inst` is not visible here.
-                    // Pause/watchdog/Stop may have claimed execution through
-                    // a machine or event callback: run no more user JS.
+                    // Paint-only held tick: one paint pass using the global `__rs_bot`; run no more
+                    // user JS if execution was claimed.
                     let halted = execution_halted(&heap_latch, &teardown);
                     let script_paint = !compat || compat_may_paint(&runner);
                     if script_paint && !halted {
@@ -2028,9 +1933,8 @@ fn tick_loop(
                         stop_on_heap_exhaustion(&mut runtime, &out, n, &teardown, &proof);
                         break;
                     }
-                    // The owner seat drops held gameplay. Execution remains
-                    // owned through paint/readback so Pause cannot arm a
-                    // terminate after an early cancel and leak it into Resume.
+                    // The owner seat drops held gameplay, but execution stays owned through paint so
+                    // a late terminate cannot leak into Resume.
                     let output = take_tick_output(
                         &mut runtime,
                         &out,
@@ -2088,10 +1992,8 @@ fn tick_loop(
                         stop_on_heap_exhaustion(&mut runtime, &out, n, &teardown, &proof);
                         break;
                     }
-                    // Work that fulfils under hold is still scheduler
-                    // progress; the owner seat drops gameplay but keeps
-                    // lifecycle/releases. Polled after the log read, so a failed loop
-                    // logs after the tick's own lines, as it did.
+                    // Work that fulfils under hold is still scheduler progress; the owner seat drops
+                    // gameplay but keeps lifecycle/releases.
                     let mut seat_rows = None;
                     let mut legacy_lifecycle = None;
                     if execution.is_some() {
@@ -2142,9 +2044,8 @@ fn tick_loop(
                         }
                         legacy_lifecycle = Some(lifecycle);
                     }
-                    // Polling held work was the tick's last script phase. A
-                    // tick that reached the heap limit there forwards
-                    // nothing it queued and ends the run.
+                    // Polling held work was the tick's last script phase; a heap limit there forwards
+                    // nothing and ends the run.
                     if heap_latch.exhausted() {
                         stop_on_heap_exhaustion(&mut runtime, &out, n, &teardown, &proof);
                         break;
@@ -2203,11 +2104,8 @@ fn tick_loop(
                     });
                     continue;
                 }
-                // Rust owns the tick phases and the single-flight. Every
-                // shape settles its due Execution waits (the pump); v2
-                // keeps its JS-flagged single-flight, every other shape
-                // runs through the Rust `Runner`. Onward work lands in
-                // the drain below.
+                // Rust owns the tick phases and single-flight: every shape settles due Execution waits,
+                // v2 keeps its JS-flagged single-flight, and other shapes use the Rust `Runner`.
                 let mut loop_settled = false;
                 let mut iteration_completed = false;
                 let mut result: Result<(), JsError> = if execution_halted(&heap_latch, &teardown) {
@@ -2237,19 +2135,15 @@ fn tick_loop(
                         &mut iteration_completed,
                     )
                 };
-                // Keep execution ownership through every remaining V8 phase.
-                // Pause/watchdog and this thread's final cancel serialize on
-                // the teardown mutex, so a stale host sample cannot arm
-                // termination for the next tick.
+                // Keep execution ownership through remaining V8 phases; Pause/watchdog and this
+                // thread's cancel serialize on the teardown mutex.
                 if !execution_halted(&heap_latch, &teardown) {
                     let drained = call_interruptible(&mut runtime, &teardown, Runtime::checkpoint);
                     if result.is_ok() {
                         result = drained;
                     }
                 }
-                // A machine callback whose promise the pump (or the drain)
-                // settled resumes its row in this tick. Callback JS is
-                // unrelated to the lifecycle single-flight.
+                // A machine callback whose promise the pump settled resumes its row in this tick.
                 if !execution_halted(&heap_latch, &teardown) {
                     let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
                         if seat_page.is_some() {
@@ -2303,18 +2197,10 @@ fn tick_loop(
                 #[cfg(feature = "memory-profile")]
                 counters.tick(elapsed);
                 let result_error = result.err().map(|error| error.to_string());
-                // Forward the tick's shim interact queue (Bank/Banking
-                // requests written to `__rs2b0t_host.interact`) to the
-                // host, cleared in the same call. The queue is taken only
-                // now, after the tick's JS (and any parked continuation)
-                // has fully run, so a request reaches the host exactly
-                // once. The queue is read through the runtime's value
-                // bridge (v8 object walk, not `JSON.parse`) and forwarded
-                // as a FlatBuffer batch, not a stringified JSON document.
-                // Each row is accepted or rejected locally so a malformed
-                // mouse object cannot drop a sibling key.
-                // Machine-emitted ops join the batch in Rust at the JS
-                // queue position where they were emitted.
+                // Forward the tick's shim interact queue after all its JS has run, cleared in the
+                // same call so each request reaches the host once. The queue is read through the
+                // value bridge and encoded as a FlatBuffer batch; each row is accepted or rejected
+                // locally, and machine-emitted ops join at their emit position.
                 let taken = take_tick_output(&mut runtime, &out, n, generation, true, &teardown);
                 parked_waits = parked_waits
                     .saturating_add(taken.enqueued)
@@ -2341,9 +2227,7 @@ fn tick_loop(
                 } else {
                     0
                 };
-                // The batch is encoded here and sent after `finish_tick`,
-                // the tick's last script phase: a tick that reaches the heap
-                // limit there forwards nothing it queued.
+                // Encode here and send after `finish_tick`; a heap limit there forwards nothing queued.
                 let batch = if execution.is_some() {
                     let mut rows =
                         match crate::machine::merge_ops_with_lineage(taken.rows, lineages) {
@@ -2406,12 +2290,8 @@ fn tick_loop(
                         observed_walk_outcome_seq: walk_outcome_seq_at_tick,
                     }))
                 };
-                // The tick's one onPaint pass and everything else it left
-                // on the host handle (`finish_tick`). onPaint is sync and
-                // never waits for `loop()`. A compat bot paints once its
-                // onStart completed and the scene and stats are ready
-                // (`compat_may_paint`), even while `loop()` is parked;
-                // native shapes paint every tick.
+                // The tick's one onPaint pass and the rest of `finish_tick`; onPaint is sync and
+                // never waits for `loop()`, and native shapes paint every tick.
                 let script_paint = !compat || compat_may_paint(&runner);
                 // A claimed/paused tick starts no new onPaint work.
                 let halted = execution_halted(&heap_latch, &teardown);
@@ -2460,10 +2340,8 @@ fn tick_loop(
                     }
                 }
                 report_interrupted_execution(&runtime, interrupt, &out, n, generation);
-                // ScriptRunner.stop signal: the script flags the host
-                // handle. Fold the completed tick, log the stop, run
-                // exactly-once onStop under the isolate-owned 50 ms
-                // deadline, then break so the Runtime is dropped.
+                // Script stop: fold the completed tick, log the stop, run exactly-once `onStop` under
+                // the 50 ms deadline, then break so the Runtime is dropped.
                 if let Some(reason) = stop {
                     stop_on_script_request(
                         &mut runtime,
@@ -2479,9 +2357,8 @@ fn tick_loop(
                 let mut latest = n;
                 if elapsed > EXECUTION_WATCHDOG_HORIZON {
                     let _ = out.send(ThreadMsg::Log(format!("slow tick {n}: {elapsed:?}")));
-                    // Skip stale queued ticks, but complete the tick that
-                    // actually produced diagnostics. A separate in-flight
-                    // acknowledgement clears the newest skipped host tick.
+                    // Skip stale queued ticks but complete the tick that produced diagnostics; a
+                    // separate acknowledgement clears the newest skipped host tick.
                     let mut window = pending
                         .iter()
                         .take_while(|cmd| extends_stale_window(cmd, generation, &mut latest))
@@ -2568,22 +2445,16 @@ fn tick_loop(
                 // belongs to the script run, not to the connection.
                 event_producer.reset();
                 if events_consumed {
-                    // The compat runner's queue is the only holder of
-                    // events that were staged but not yet flushed. A
-                    // reconnect must not replay them into the new
-                    // session, and must not leave the trim window full.
+                    // The compat runner's queue is the only holder of unflushed events; a reconnect
+                    // must neither replay them nor leave the trim window full.
                     let _ = crate::materialize::lineage_v8::eval::<()>(
                         &mut runtime,
                         "globalThis.__rs2b0t_pending_native_event_batch = null",
                     );
                 }
                 if keep_work {
-                    // Frozen AutoRelogin pauses the whole script on a
-                    // disconnect and resumes it after the relog
-                    // (`AutoRelogin.ts:180-190`, `159-163`): every parked
-                    // await, machine row and task runtime stays as it is,
-                    // its clocks stopped (`ScriptContext.ts:92-117`), and no
-                    // JS runs until the new session's first tick.
+                    // Frozen AutoRelogin pauses the whole script on disconnect and resumes it after
+                    // relog: parked awaits, rows and clocks stay stopped until the new first tick.
                     session_held = true;
                     crate::machine::on_session_hold(true);
                     sync_work_freeze(&mut work_frozen, true);
@@ -2598,18 +2469,14 @@ fn tick_loop(
                     "globalThis.__rs2b0t_host.interact = []",
                 );
                 crate::machine::drop_ops();
-                // RunManager.override lasts for the script run. Re-publish its
-                // latest replacement in the new connection generation; this
-                // also covers a callback whose old-generation batch lost the
-                // race with ResetSession.
+                // RunManager.override lasts for the script run; re-publish its latest replacement in
+                // the new generation, covering a callback whose old batch lost the reset race.
                 crate::materialize::run_policy_v8::requeue_current();
                 clear_unconsumed_paint_click(&mut runtime);
                 crate::materialize::paint_chrome::reset();
                 crate::materialize::paint_jive::reset();
-                // The host zeroed its parked-wait count at every reset; the
-                // waits still parked are counted again once, by the reset of
-                // the current generation (an older queued reset was followed
-                // by another zeroing). Settles from the drain follow as facts.
+                // The host zeroed its parked-wait count at reset; the current generation's reset
+                // counts them again once, and later settles follow as facts.
                 if parked_waits > 0
                     && reset_generation
                         == work_generation.load(std::sync::atomic::Ordering::Acquire)
@@ -2744,12 +2611,8 @@ fn tick_loop(
                 crate::materialize::paint_chrome::store_select(&key, &name);
             }
             IsolateCmd::RecoveryAnchor { generation } => {
-                // Pause / generation still reject. host_hold freezes
-                // loop/pump (guardian or recovery) but must not skip
-                // the async recoveryAnchor sample: OR-ing recovery into
-                // snapshot.hold would otherwise stick SamplingAnchor.
-                // Guardian freeze aborts sampling on the host before a
-                // new request is posted.
+                // Pause and generation still reject; `host_hold` freezes loop/pump but must not skip
+                // the async recoveryAnchor sample, or SamplingAnchor would stick.
                 if paused
                     || generation != work_generation.load(std::sync::atomic::Ordering::Acquire)
                 {
@@ -2808,10 +2671,8 @@ fn tick_loop(
                 if !pause_interrupted
                     && generation == work_generation.load(std::sync::atomic::Ordering::Acquire)
                 {
-                    // The host requested this watchdog sample. Deliver it
-                    // through the generation-fenced lifecycle path even
-                    // while gameplay is held by SamplingAnchor. A seat
-                    // batch here would be discarded by the gameplay hold.
+                    // Deliver the watchdog sample through the generation-fenced lifecycle path even
+                    // while gameplay is held; a seat batch here would be discarded.
                     let _ = out.send(ThreadMsg::Interact {
                         bytes: ipc.encode_interact_batch(&[req]),
                         generation,
