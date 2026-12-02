@@ -381,7 +381,7 @@ globs = [
   "crates/host-play/src/script_bank_harness.rs",
   "crates/script/src/native/server_ordered.rs",
   "crates/script-js/host-js/index.d.ts",
-  # SLIMDOWN-031 Phase 2 purge: these files only lost their mock unit tests and
+  # Purge of mock unit tests: these files only lost their mock unit tests and
   # test-only helpers, or changed a cfg gate that follows the removed tests. No
   # product behavior changed. Product changes in these files need live coverage.
   "crates/api/src/clue_pack.rs",
@@ -606,7 +606,7 @@ globs = [
   "crates/script-js/examples/retreat_spot_v2.ts",
   "crates/script-js/examples/scene_observe_v2.ts",
   "crates/script-js/examples/supply_helpers_v2.ts",
-  # SLIMDOWN-031 Wave 3A: JS v2 retired and deleted.
+  # JS API v2 retired and deleted.
   "crates/host-play/src/catalog_core_hunt.rs",
   "crates/host-play/src/catalog_prayer.rs",
   "crates/scenario/src/scenarios/bank.rs",
@@ -899,6 +899,15 @@ cells = [
 globs = ["crates/host-play/src/script_bank.rs", "crates/script-js/src/shim/execution.js", "crates/script/src/native/seat.rs", "crates/script/src/surface/test_support.rs"]
 cells = [
   "tui.live-clue-duel-3554|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_clue_duel_3554|--locked -p tui --lib",
+]
+
+# A deliberate world switch with an admitted Luau Gather session. The seat's
+# non-kept session reset must leave no live session, result or reserved
+# release, and a fresh generation must run the same Gather request to a yield.
+[[cover]]
+globs = ["crates/script/src/native/seat.rs", "crates/script/src/slot.rs"]
+cells = [
+  "host.seat-live-world-switch|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe,luau --test seat_live -- --ignored --exact seat_live_world_switch_restart --nocapture --test-threads=1",
 ]
 
 [[cover]]

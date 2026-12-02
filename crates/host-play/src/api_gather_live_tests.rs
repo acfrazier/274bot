@@ -8,6 +8,10 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use vault::{Profile, ProfileSettings};
 
+/// A gameplay row and the Gather start share the first tick's batch. The
+/// session owns the foreground when that batch applies, so the seat must
+/// reject the gameplay row and still deliver the non-gameplay start beside
+/// it. The script then waits for the Gather terminal and logs it.
 fn luau_gather_source(tile: WorldTile) -> String {
     format!(
         r#"
@@ -16,13 +20,19 @@ return {{
     tick = function(api)
         if started then return end
         started = true
-        api.gather.run({{
+        api.interact.heldByName("Logs", "Drop")
+        local outcome = api.gather.run({{
             skill = "Woodcutting",
             woodcuttingResources = {{ "normal" }},
             disposition = "Power",
             location = "Custom",
             customTile = {{ x = {}, z = {}, level = {} }},
         }})
+        local value = outcome.value or {{}}
+        local failure = value.failure or {{}}
+        local counts = value.counts or {{}}
+        api.log("gather-terminal", outcome.kind, tostring(value["end"]), tostring(value.token),
+            tostring(failure.code), tostring(counts.yielded), tostring(counts.dropped))
     end,
 }}
 "#,
@@ -385,6 +395,27 @@ fn run_session_epoch(play: &Play, name: &str) -> u64 {
         .session
 }
 
+/// The seat's cumulative rejected-row counter.
+///
+/// `api::script_contract::dispatch_disposition` returns `Drop` for a gameplay
+/// row with no captured session authority while the API owns the foreground,
+/// and the seat counts that drop in `SlotMetrics::dropped` in the batch that
+/// carries the row. The seat outlives the API session, so the count stays
+/// readable after it ends.
+fn live_rejected_rows(play: &Play, name: &str) -> u64 {
+    play.script_slot_metrics(name)
+        .expect("live script slot metrics")
+        .dropped
+}
+
+fn api_owns_foreground(play: &Play, name: &str) -> bool {
+    script_slot(&play.scripts, name)
+        .expect("live script slot")
+        .lock()
+        .expect("live script slot lock")
+        .api_owns_foreground()
+}
+
 #[test]
 #[ignore = "requires LIVE=1 and local R289 Gatherer fixtures"]
 fn live_gather_api_receipt_tracks_memory_and_reconnect() {
@@ -473,14 +504,20 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         },
     );
 
-    let metrics_before = play
-        .memory_script_metrics(&account)
-        .expect("real Play memory metrics before API session");
+    // The terminal below comes from a manual takeover; a paused script would
+    // not resume with it.
+    play.set_pause_script_on_manual_walk_abort(false);
+    let rejected_before_api = live_rejected_rows(&play, &account);
     play.script_start_luau(&account, luau_gather_source(tile), None)
         .expect("start public Gatherer Luau script");
     wait_until("Luau script Running", Duration::from_secs(30), || {
         play.script_state(&account) == script::RunState::Running
     });
+    // The Luau VM exists only after Start, so its metrics are first readable
+    // here, before the Gather session has a published status.
+    let metrics_before = play
+        .memory_script_metrics(&account)
+        .expect("real Play memory metrics before API session");
     let mut phases = Vec::new();
     wait_until(
         "Gather API installed with a published status",
@@ -506,6 +543,22 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
     let token = run_session(&live_page);
     let session_before = run_session_epoch(&play, &account);
     assert_ne!(token, 0, "live API session publishes a nonzero token");
+    let yielded_before_reconnect = live_page["status"]["yielded"]
+        .as_i64()
+        .expect("published yielded count");
+    // The start batch carried the gameplay row beside the Gather start. The
+    // seat rejected exactly that row, and the start itself was delivered:
+    // the session runs, owns the foreground, and has published a status.
+    let rejected_after_start = live_rejected_rows(&play, &account);
+    assert_eq!(
+        rejected_after_start,
+        rejected_before_api + 1,
+        "the gameplay row beside the Gather start is rejected in its own batch"
+    );
+    assert!(
+        api_owns_foreground(&play, &account),
+        "a running Gather session owns the slot's foreground"
+    );
     let metrics_during = play
         .memory_script_metrics(&account)
         .expect("real Play memory metrics during API session");
@@ -532,15 +585,120 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
     let metrics_reconnected = play
         .memory_script_metrics(&account)
         .expect("real Play memory metrics after reconnect");
+    let yielded_after_reconnect = reconnect_page["status"]["yielded"]
+        .as_i64()
+        .expect("published yielded count after reconnect");
+    assert!(
+        yielded_after_reconnect >= yielded_before_reconnect,
+        "the kept reconnect retains the published count"
+    );
+    assert!(
+        api_owns_foreground(&play, &account),
+        "the session keeps the foreground across a kept reconnect"
+    );
+    // A kept reconnect discards gameplay rows still in the seat, so the
+    // counter may move here; it never goes back.
+    let rejected_after_reconnect = live_rejected_rows(&play, &account);
+    assert!(rejected_after_reconnect >= rejected_after_start);
 
+    // A manual walk one tile from where the player stands takes the slot from
+    // the Gatherer, which ends the session with a blocked terminal that the
+    // waiting script logs. The reconnect has to finish loading first: a wire
+    // command for an account that is not in game is not queued.
+    let mut here = None;
+    wait_until(
+        "the player is back in game after the reconnect",
+        Duration::from_secs(120),
+        || {
+            here = play
+                .statuses()
+                .into_iter()
+                .find(|status| status.username.as_str() == account.as_str())
+                .filter(|status| status.ingame && status.scene_state == 2 && status.tile_x >= 0);
+            here.is_some()
+        },
+    );
+    let here = here.expect("in-game Gather account status");
+    let before_takeover = play
+        .navs
+        .lock()
+        .unwrap()
+        .get(&account)
+        .map_or(0, |bot| bot.user_move_intent_seq);
+    play.queue_wire(
+        &account,
+        WireCmd::Walk {
+            x: here.tile_x + 1,
+            z: here.tile_z,
+            level: here.tile_level,
+        },
+    );
+    wait_until(
+        "manual walk intent reaches the host",
+        Duration::from_secs(10),
+        || {
+            play.navs
+                .lock()
+                .unwrap()
+                .get(&account)
+                .map_or(0, |bot| bot.user_move_intent_seq)
+                > before_takeover
+        },
+    );
+    let mut logs = Vec::new();
+    wait_until(
+        "Gather terminal reaches the script",
+        Duration::from_secs(60),
+        || {
+            logs.extend(play.script_take_pending_logs(&account));
+            logs.iter()
+                .any(|line| line.starts_with("gather-terminal\t"))
+        },
+    );
+    let terminal: Vec<&str> = logs
+        .iter()
+        .find_map(|line| line.strip_prefix("gather-terminal\t"))
+        .expect("terminal log")
+        .split('\t')
+        .collect();
+    assert_eq!(
+        terminal[..4],
+        [
+            "done",
+            "blocked",
+            token.to_string().as_str(),
+            "manual-movement"
+        ],
+        "the terminal bears the pre-reconnect public token: {terminal:?}"
+    );
+    let terminal_yielded: i64 = terminal[4].parse().expect("terminal yielded count");
+    assert!(
+        terminal_yielded >= yielded_after_reconnect,
+        "the terminal retains the counts published before the reconnect: {terminal:?}"
+    );
+    wait_until(
+        "Gather foreground released",
+        Duration::from_secs(30),
+        || {
+            !api_owns_foreground(&play, &account)
+                && play.script_api_live_probe(&account)["gather"].is_null()
+        },
+    );
+    let rejected_after_terminal = live_rejected_rows(&play, &account);
+    assert_eq!(
+        rejected_after_terminal, rejected_after_reconnect,
+        "no rejected game row is retained past the terminal"
+    );
+
+    // The VM retires with Stop, so its metrics are read at the terminal.
+    let metrics_after = play
+        .memory_script_metrics(&account)
+        .expect("real Play memory metrics after the Gather terminal");
     play.script_stop(&account);
     wait_until("Gather API Stop terminal", Duration::from_secs(30), || {
         play.script_state(&account) == script::RunState::Idle
             && play.script_api_live_probe(&account)["gather"].is_null()
     });
-    let metrics_after = play
-        .memory_script_metrics(&account)
-        .expect("real Play memory metrics after API Stop");
     let receipt = serde_json::json!({
         "proof": "live Gather API seat memory and reconnect receipt",
         "profile": "local-289",
@@ -548,6 +706,16 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         "tile": {"x": tile.x, "z": tile.z, "level": tile.level},
         "settings": {"skill": "Woodcutting", "woodcuttingResources": ["normal"], "disposition": "Power"},
         "snapshot_phases": phases,
+        "foreground_rejections": {
+            "counter": "script::slot::SlotMetrics::dropped",
+            "before_api": rejected_before_api,
+            "after_start": rejected_after_start,
+            "after_reconnect": rejected_after_reconnect,
+            "after_terminal": rejected_after_terminal,
+        },
+        "terminal": terminal,
+        "yielded_before_reconnect": yielded_before_reconnect,
+        "yielded_after_reconnect": yielded_after_reconnect,
         "token_before_reconnect": token,
         "token_after_reconnect": reconnect_page["token"],
         "run_session_before_reconnect": session_before,
@@ -555,7 +723,7 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         "metrics_before": metrics_before,
         "metrics_during": metrics_during,
         "metrics_after_reconnect": metrics_reconnected,
-        "metrics_after_stop": metrics_after,
+        "metrics_after_terminal": metrics_after,
     });
     let receipt_path = evidence_dir.join("api-gather-live-receipt.json");
     std::fs::write(

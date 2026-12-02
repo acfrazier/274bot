@@ -2949,12 +2949,32 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
             | "script_runtime_compat"
             | "script_api_start_during_catalogue_refresh"
             | "owner_lifecycle"
-            | "script_api_compat_journal_twice"
             | "luau_lifecycle"
             | "luau_walk"
     ) {
         receipt["driver"] =
             json!({"trace":trace,"accepted_requests":requests,"packet_ticks":packets});
+    } else if cell == "script_api_compat_journal_twice" {
+        // Each compat read is its own transaction: the Driver must see the
+        // open button and then the close for read one before the open for
+        // read two, so a cached second answer sends no second pair.
+        let button =
+            client::io::map_client_prot(revision, client::io::ClientProt::IF_BUTTON).id as u8;
+        let close =
+            client::io::map_client_prot(revision, client::io::ClientProt::CLOSE_MODAL).id as u8;
+        let transactions = packets
+            .values()
+            .flatten()
+            .copied()
+            .filter(|&opcode| opcode == button || opcode == close)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            transactions,
+            [button, close, button, close],
+            "two reads must be two ordered open/close journal transactions"
+        );
+        receipt["driver"] = json!({"trace":trace,"accepted_requests":requests,
+            "packet_ticks":packets,"journal_transactions":transactions});
     } else if cell == "script_api_compat_teleport" {
         // The Driver trace names each request. The refused cast sent none and
         // the cast sent exactly one: the Varrock button, component 1164.

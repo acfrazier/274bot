@@ -553,6 +553,223 @@ fn run_native_under_guardian_hold_cell() {
     );
 }
 
+/// A Luau Gather session. The seat admits it as a live session, the row the
+/// world switch must not carry across the session fence. Both generations of
+/// the cell run this source, so the fresh one repeats the same request.
+#[cfg(feature = "luau")]
+const WORLD_SWITCH_GATHER_SOURCE: &str = r#"
+local started = false
+return {
+    tick = function(api)
+        if started then return end
+        started = true
+        api.log("__LABEL__-start", api.status.tick())
+        local outcome = api.gather.run({
+            skill = "Woodcutting",
+            woodcuttingResources = { "normal" },
+            location = "Custom",
+            customTile = { x = __X__, z = __Z__, level = __LEVEL__ },
+            disposition = "Power",
+            radius = 12,
+        })
+        api.log("__LABEL__-outcome", outcome.kind, tostring(outcome.reason))
+    end,
+}
+"#;
+
+#[cfg(feature = "luau")]
+fn world_switch_gather_source(label: &str) -> String {
+    WORLD_SWITCH_GATHER_SOURCE
+        .replace("__LABEL__", label)
+        .replace("__X__", &TREE_TILE.x.to_string())
+        .replace("__Z__", &TREE_TILE.z.to_string())
+        .replace("__LEVEL__", &TREE_TILE.level.to_string())
+}
+
+#[cfg(feature = "luau")]
+fn take_logs(live: &LiveCell, logs: &mut Vec<String>) {
+    logs.extend(live.play.script_take_pending_logs(&live.account));
+}
+
+/// Every `label<TAB>field...` line the script logged, as its fields.
+#[cfg(feature = "luau")]
+fn log_rows(logs: &[String], label: &str) -> Vec<Vec<String>> {
+    let prefix = format!("{label}\t");
+    logs.iter()
+        .filter_map(|line| line.strip_prefix(&prefix))
+        .map(|fields| fields.split('\t').map(str::to_owned).collect())
+        .collect()
+}
+
+#[cfg(feature = "luau")]
+fn seat_probe(live: &LiveCell) -> script::slot::SeatProbe {
+    live.play
+        .script_seat_probe(&live.account)
+        .expect("real slot-owned gameplay seat")
+}
+
+/// The public Gather page the slot publishes for its running session.
+#[cfg(feature = "luau")]
+fn gather_page(live: &LiveCell) -> Value {
+    live.play.script_api_live_probe(&live.account)["gather"].clone()
+}
+
+/// A deliberate world switch with an admitted Gather session in the seat. The
+/// seat's non-kept session reset must not carry the live session, a completed
+/// result or a reserved release across the new session fence, and a fresh
+/// script generation must then run the same Gather request to a real yield.
+#[cfg(feature = "luau")]
+fn run_world_switch_restart_cell() {
+    let live = start_fixture(false);
+    live.play
+        .script_start_luau(&live.account, world_switch_gather_source("seat-g1"), None)
+        .expect("start first Luau Gather generation");
+    let mut first_logs = Vec::new();
+    wait_until(
+        &live,
+        "pre-switch admitted Gather session",
+        Duration::from_secs(120),
+        |live| {
+            take_logs(live, &mut first_logs);
+            gather_page(live)["phase"] == "running"
+                && live
+                    .play
+                    .script_seat_probe(&live.account)
+                    .is_some_and(|seat| seat.live > 0)
+        },
+    );
+    let before = seat_probe(&live);
+    let before_page = gather_page(&live);
+    let first_generation = live
+        .play
+        .script_runtime_generation(&live.account)
+        .expect("active first Luau generation");
+    let arm = live.play.arm(&live.account).expect("real owner arm");
+    let first_session = arm.session_key().expect("first real session");
+
+    // Local Engine A has one fixed endpoint. SwitchWorld(1) exercises the
+    // deliberate owner turnover and the seat's non-kept session reset.
+    arm.switch_world(1);
+    live.play.wake(&live.account);
+    wait_until(
+        &live,
+        "world-switch turnover",
+        Duration::from_secs(90),
+        |live| {
+            arm.session_key()
+                .is_some_and(|session| session != first_session)
+                && live.play.statuses().into_iter().any(|status| {
+                    status.username == live.account
+                        && status.connected
+                        && status.ingame
+                        && status.scene_state == 2
+                })
+        },
+    );
+    let second_session = arm.session_key().expect("replacement session");
+    let reset = seat_probe(&live);
+    assert_eq!(
+        reset.live, 0,
+        "old Session survived deliberate world turnover"
+    );
+    assert_eq!(reset.results, 0, "old result survived non-kept reset");
+    assert_eq!(
+        reset.reserved_releases, 0,
+        "old release crossed the session fence"
+    );
+    assert!(
+        gather_page(&live).is_null(),
+        "the old Gather page survived deliberate world turnover"
+    );
+
+    live.play.script_stop(&live.account);
+    wait_until(
+        &live,
+        "first generation stopped",
+        Duration::from_secs(30),
+        |live| live.play.script_state(&live.account) == script::RunState::Idle,
+    );
+    assert!(live.play.script_seat_probe(&live.account).is_none());
+    // Idle is the product's signal that the first VM retired: its staged
+    // lines can still arrive on a later read, always before the fresh
+    // generation's, which log under their own label.
+    take_logs(&live, &mut first_logs);
+
+    live.play
+        .script_start_luau(&live.account, world_switch_gather_source("seat-g2"), None)
+        .expect("start second Luau Gather generation");
+    let second_generation = live
+        .play
+        .script_runtime_generation(&live.account)
+        .expect("fresh Luau generation");
+    assert_ne!(first_generation, second_generation);
+    let mut second_page = Value::Null;
+    wait_until(
+        &live,
+        "post-switch fresh Gather yield",
+        Duration::from_secs(420),
+        |live| {
+            assert_ne!(
+                live.play.script_state(&live.account),
+                script::RunState::Error,
+                "the fresh generation must not fail: {:?}",
+                live.play.script_last_error(&live.account)
+            );
+            let page = gather_page(live);
+            let yielded = page["status"]["yielded"].as_i64().unwrap_or(0);
+            if page["phase"] == "running" && yielded >= 1 {
+                second_page = page;
+                return true;
+            }
+            false
+        },
+    );
+    let fresh = seat_probe(&live);
+    assert!(
+        fresh.live > 0,
+        "the fresh generation's session is live in the seat"
+    );
+    let mut second_logs = Vec::new();
+    take_logs(&live, &mut second_logs);
+    let old_lines: Vec<String> = first_logs.iter().chain(&second_logs).cloned().collect();
+    let first_outcome = log_rows(&old_lines, "seat-g1-outcome");
+    assert_eq!(
+        first_outcome,
+        [["aborted", "reset"]],
+        "the switched-out session settles as an aborted reset, never as a result: logs={old_lines:?}"
+    );
+    assert!(
+        log_rows(&second_logs, "seat-g2-start").len() == 1
+            && log_rows(&second_logs, "seat-g2-outcome").is_empty(),
+        "the fresh generation started once and its request is still running: logs={second_logs:?}"
+    );
+    live.play.script_stop(&live.account);
+    wait_until(
+        &live,
+        "second generation stopped",
+        Duration::from_secs(30),
+        |live| live.play.script_state(&live.account) == script::RunState::Idle,
+    );
+    assert!(live.play.script_seat_probe(&live.account).is_none());
+    save_receipt(
+        "seat-live-world-switch-restart.json",
+        &json!({
+            "cell":"seat_live_world_switch_restart",
+            "account":live.account,
+            "host":format!("127.0.0.1:{}", host_play::live_ports::game_port()),
+            "sessions":[format!("{first_session:?}"),format!("{second_session:?}")],
+            "generations":[first_generation, second_generation],
+            "seat_before_world_switch":seat_json(before),
+            "gather_before_world_switch":before_page,
+            "seat_after_nonkept_reset":seat_json(reset),
+            "first_generation_outcome":first_outcome,
+            "fresh_gather":second_page,
+            "fresh_seat":seat_json(fresh),
+            "seat_after_second_stop":null,
+        }),
+    );
+}
+
 #[test]
 #[ignore = "requires LIVE=1, a local 289 engine at WORLD_GAME_PORT (Engine A 127.0.0.1:44594 by default) and BOT_HTTP_PORT, which is required and has no default (Engine A 127.0.0.1:1080), disposable HOME/cache, and real R289 assets"]
 fn seat_live_native_card() {
@@ -563,4 +780,11 @@ fn seat_live_native_card() {
 #[ignore = "requires LIVE=1, a local 289 engine at WORLD_GAME_PORT (Engine A 127.0.0.1:44594 by default) and BOT_HTTP_PORT, which is required and has no default (Engine A 127.0.0.1:1080), disposable HOME/cache, and real R289 assets"]
 fn seat_live_native_card_started_under_guardian_hold() {
     run_native_under_guardian_hold_cell();
+}
+
+#[cfg(feature = "luau")]
+#[test]
+#[ignore = "requires LIVE=1, a local 289 engine at WORLD_GAME_PORT (Engine A 127.0.0.1:44594 by default) and BOT_HTTP_PORT, which is required and has no default (Engine A 127.0.0.1:1080), disposable HOME/cache, and real R289 assets"]
+fn seat_live_world_switch_restart() {
+    run_world_switch_restart_cell();
 }
