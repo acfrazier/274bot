@@ -36,9 +36,9 @@ use script::work_admission::{cancellation::WorkCancellation, WorkService};
 use crate::walk_permissions::DangerDecision;
 use crate::walk_plan::{PendingBankFetch, RouteOutcome, RoutePath, RouteSearchResultKind};
 
-// The real v17 Dusty-key diagnosis needs 679,226 settlements before it
-// finds the actionable item. Two first-goal allowances retain that result
-// while bounding all post-failure searches together (about 180 MB of tables).
+// The real v17 Dusty-key diagnosis needs 679,226 settlements before it finds
+// the actionable item. Two first-goal allowances retain that result while
+// bounding all post-failure searches together (about 180 MB of tables).
 const DIAGNOSTIC_BUDGET: usize = 2 * FIRST_TARGET_BUDGET;
 // Entrance-rule floods leave half of the remaining allowance for the following
 // danger-zone check, which can otherwise be cut off by reachable ground.
@@ -202,10 +202,9 @@ impl RouteDemandKind {
         }
     }
 
-    /// Whether the cleanup of a revoked or ended walk may discard work of this
-    /// kind. Walk work always belongs to the walk. Advisory work has its own
-    /// owner (its `HostAuthority`): only an advisory whose owner is already
-    /// revoked is discarded, silently, because nobody awaits it.
+    /// Whether cleanup of a revoked or ended walk may discard work of this
+    /// kind. Walk work always belongs to the walk; advisory work belongs to its
+    /// own owner, so only an already-revoked advisory is discarded silently.
     fn walk_cleanup_discards(&self) -> bool {
         match self {
             Self::Walk { .. } => true,
@@ -502,9 +501,9 @@ impl RouteSubmission {
             entrance,
         };
 
-        // New diagnoses end the current search job before either row cursor
-        // can advance. Retain the largest admitted diagnosis because Hint
-        // overlay rows can survive a later, smaller diagnosis.
+        // New diagnoses end the current search job before either row cursor can
+        // advance; retain the largest admitted one, since Hint overlay rows can
+        // survive a later, smaller diagnosis.
         let plan_item_rows = required_plan_rows.min(
             preflights
                 .missing
@@ -523,8 +522,8 @@ impl RouteSubmission {
             .result_bytes
             .max(preflights.missing_route.reservation().result_bytes);
         // These owners exist only after the bank-fetch transitions in
-        // `handle_search` or `begin_fetchable_first`. Diagnostic searches
-        // remain reachable with bank fetch disabled and stay charged below.
+        // `handle_search` or `begin_fetchable_first`; diagnostic searches stay
+        // reachable with bank fetch disabled and are charged below.
         let (
             bank_plan_bytes,
             planner_bytes,
@@ -3268,9 +3267,9 @@ impl CooperativeJob for RouteJob {
                             }
                             self.missing_diag_index += 1;
                         }
-                        // A worn alternative is not a carry row. The refusal
-                        // text reads it from the requirement view, and the
-                        // carry rows sorted after it still need recording.
+                        // A worn alternative is not a carry row; the refusal
+                        // text reads it, and later carry rows still need
+                        // recording.
                         Some(MissingReqView::WearAny { .. }) => self.missing_diag_index += 1,
                         None => {
                             self.stage = RouteJobStage::Assess;
@@ -4901,10 +4900,9 @@ pub(crate) struct PostedWalkOutcome {
     pub(crate) user_move_intent_seq: u64,
 }
 
-/// One navigator-named gate short of a failed walk: the `MissingReq::Carry`
-/// row [`find_missing_item_reqs`] reported for that `NoPath`. It carries only
-/// what the diagnosis itself named — the display name is resolved at pack time
-/// from the host obj table, and a missing one never drops the row.
+/// One navigator-named gate short of a failed walk: the `MissingReq::Carry` row
+/// [`find_missing_item_reqs`] reported. It carries what the diagnosis named; a
+/// display name missing from the pack never drops the row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct MissingCarry {
     pub(crate) id: i32,
@@ -4930,9 +4928,9 @@ fn native_route_exclusions(
     cross: &[Arc<str>],
     compat: Option<&ScriptRouteExclusions>,
 ) -> ScriptRouteExclusions {
-    // Compatibility requests keep their complete original wire entries.
-    // Re-resolve them at the new endpoints, not the rectangles derived by
-    // the previous find, which would otherwise accumulate on every reissue.
+    // Compat requests keep their original wire entries: re-resolve them at the
+    // new endpoints, not at rectangles from the previous find, which would
+    // otherwise accumulate on every reissue.
     let mut exclusions = compat.map_or_else(ScriptRouteExclusions::default, |original| {
         ScriptRouteExclusions {
             avoid_wire: original.avoid_wire.clone(),
@@ -4957,9 +4955,8 @@ fn native_route_exclusions(
     exclusions
 }
 
-/// A native walk's exclusions and its one danger decision. A compat walk in
-/// flight (`compat`) keeps its original wire entries, and its own `crossZones`
-/// counts as the walk's crossing request.
+/// A native walk's exclusions and its one danger decision; a compat walk keeps
+/// its original wire entries, and its `crossZones` is the crossing request.
 fn native_walk_danger(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     name: &str,
@@ -5212,21 +5209,17 @@ impl WalkNoProgress {
     }
 }
 
-/// Per-uid nav state: the whole-world traveller plus the route it is
-/// following. `ctx.walk` stores the route, produced by the shared route-work
-/// service over [`NavWorld`]. The slot pump polls [`Traveller::follow`] with a
-/// clone of it one step per player-info tick. [`NavBot::has_route`] is the
-/// "armed" gate the walk hook and the busy flag read. A pending BankBudget
-/// session freezes follow until its steps finish.
+/// Per-uid nav state: the whole-world traveller plus the route it follows,
+/// produced by the shared route-work service over [`NavWorld`]. The slot pump
+/// polls [`Traveller::follow`] one step per player-info tick; a pending
+/// BankBudget session freezes follow until its steps finish.
 #[derive(Default)]
 pub(crate) struct NavBot {
     /// The slot-thread condition owner, also read by admission at arm time.
     pub(crate) condition: super::slot_condition::SlotCondition,
-    /// The profile's Cure poison policy for this slot, copied from the
-    /// arm's mirror on every observed frame beside the condition fact.
-    /// Host consumers with no script context (the walk guard) read it
-    /// next to [`NavBot::condition`]; native machines read the same
-    /// value through `ActionContext::cure_poison`.
+    /// The profile's Cure poison policy for this slot, copied from the arm's
+    /// mirror on every observed frame beside the condition fact; native
+    /// machines read the same value through `ActionContext::cure_poison`.
     pub(crate) cure_poison: script::survival::CurePoison,
     /// Shared session globals, attached before a production slot starts.
     pub(crate) walk_globals: Option<Arc<Mutex<super::WalkGlobals>>>,
@@ -5270,9 +5263,9 @@ pub(crate) struct NavBot {
     pub(crate) compat_walk: Option<Box<CompatWalk>>,
     pub(crate) native_walk_failure: Option<(u64, script::native::WalkEnd)>,
     pub(crate) native_walk_blocked: Option<(u64, Arc<[ZoneKey]>)>,
-    /// A native walk's terminal that no published walk outcome carries: a
-    /// host refusal, or a Pause / displacement / abort that ended its follow.
-    /// Delivered once to its still-live owner by the next observation.
+    /// A native walk's terminal that no published outcome carries: a host
+    /// refusal, or a Pause / displacement / abort. Delivered once to its
+    /// still-live owner by the next observation.
     pub(crate) native_end: Option<(script::native::HostAuthority, script::native::WalkEnd)>,
     pub(crate) native_end_risk: Option<Box<NativeEndRisk>>,
     /// Evidence retained with the published route, not a newer pending retarget.
@@ -5302,21 +5295,19 @@ pub(crate) struct NavBot {
     pub(crate) route: Option<Arc<Route>>,
     pub(crate) compact_route: Option<RoutePath>,
     /// The walk request id `publish_route` installed `route` for. A retarget
-    /// moves `walk_request_id` / `requested_route` to the new walk while the
-    /// old route is still followed; only a route end whose owner is the
-    /// armed walk may settle that walk's wait.
+    /// moves the armed id while the old route is still followed; only a route
+    /// end owned by the armed walk may settle its wait.
     pub(crate) route_request_id: u64,
     pub(crate) bank_fetch: Option<PendingBankFetch>,
     /// The clue duel partner this slot's accept gate validated on the offer
     /// screen: its confirm accepts only that partner, in this session.
     pub(crate) duel_offer_partner: Option<String>,
-    /// Isolate-allocated walk request id for the armed / in-flight find.
-    /// Distinct from `route_generation`, which remains the route-job /
-    /// retained-route token.
+    /// Isolate-allocated walk request id for the armed or in-flight find,
+    /// distinct from `route_generation` (the route-job token).
     pub(crate) walk_request_id: u64,
-    /// Unpublished current-wait refusal id, distinct from `walk_request_id`.
-    /// Older armed-route NoPath / mid-follow terminals must not overwrite this
-    /// published outcome until a snapshot copies it.
+    /// Unpublished current-wait refusal id, distinct from `walk_request_id`:
+    /// older armed-route terminals must not overwrite it before a snapshot
+    /// copies it.
     pub(crate) walk_live_refusal_id: u64,
     /// Last packed-walk `allow_teleports` opt-in (`Traversal.teleportsEnabled`).
     pub(crate) allow_teleports: bool,
@@ -5341,26 +5332,22 @@ pub(crate) struct NavBot {
     pub(crate) user_move_intent_seq: u64,
     /// Requests based on an older outcome cannot reclaim movement ownership.
     pub(crate) manual_takeover_watermark: u64,
-    /// The navigator-named gate shorts of that same published outcome: set
-    /// only where a `NoPath` was diagnosed, and cleared wherever the outcome
-    /// is, so a list can never outlive the failure it belongs to.
+    /// Navigator-named gate shorts of that published outcome: set only on a
+    /// diagnosed `NoPath`, and cleared with the outcome, so the list never
+    /// outlives its failure.
     pub(crate) walk_missing_carry: Vec<MissingCarry>,
     pub(crate) walk_outcome_detail: Option<Arc<str>>,
     pub(crate) inspect: route_inspect::InspectNav,
     pub(crate) bank_pick: super::bank::BankPickState,
-    /// A held script walk, or receipt-only identity while the watchdog replaces
-    /// its route. Only a held walk is eligible for automatic carry dispatch.
-    /// Boxed only while held or recovering; idle slots retain no wire payload.
+    /// A held script walk, or receipt-only identity while the watchdog
+    /// replaces its route; only a held walk is eligible for automatic carry
+    /// dispatch. Boxed only while held or recovering.
     pub(crate) carried_walk: Option<Box<CarriedWalk>>,
-    /// Hold-mode protect driver for this followed route.
     pub(crate) walk_guard: Option<script::combat::WalkGuard>,
-    /// Retired guard's bounded, observation-settled protect cleanup.
     pub(crate) walk_guard_off: Option<super::script_walk::WalkGuardOff>,
-    /// Accepted Combat raises retired by operator Stop.
     pub(crate) combat_prayer_off: Option<super::script_walk::CombatPrayerOff>,
     /// Non-terminal protection warnings, drained to the correlated owner.
     pub(crate) walk_guard_events: Vec<(script::native::HostAuthority, script::native::WalkEvent)>,
-    /// Latest terminal script generation whose navigation state was reset.
     pub(crate) terminal_nav_reset_generation: Option<u64>,
 }
 
@@ -5389,13 +5376,11 @@ pub(crate) struct ScriptWalkArm {
     pub(crate) world: Option<Arc<NavWorld>>,
     pub(crate) navs: Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     pub(crate) name: String,
-    /// The slot's gating facts at arm time (from its live snapshot);
-    /// `None` when no player is decoded — the route job then searches with
-    /// the fail-closed empty [`WorldState`].
+    /// The slot's gating facts at arm time; `None` when no player is decoded,
+    /// and the route job then searches the fail-closed empty [`WorldState`].
     pub(crate) state: Option<Arc<WorldState>>,
-    /// The account's bank memory rows at arm time
-    /// ([`super::slot_bank_memory::planner_rows`]): what a BankBudget
-    /// session is planned over ([`nav_planner::bank_fetch::planning_rows`]).
+    /// The account's bank memory rows at arm time; a BankBudget session is
+    /// planned over them.
     pub(crate) bank: BankRows,
 }
 
@@ -5463,14 +5448,12 @@ struct RouteGate<'a> {
     compat_tile_intent: bool,
 }
 
-/// The endpoint a settled route outcome publishes.
 pub(super) struct EndedRoute {
     pub(super) to: WorldTile,
     pub(super) radius: i32,
     pub(super) allow_teleports: bool,
 }
 
-/// A compact route handed to the bot with the custody that keeps its charge.
 pub(crate) struct CompactRouteHandover {
     pub(crate) route: RoutePath,
     pub(crate) pending: Option<PendingBankFetch>,
@@ -5487,15 +5470,10 @@ fn walk_arm_outcome_tag(outcome: &RouteOutcome) -> &'static str {
     }
 }
 
-/// Gating facts for a native walk.
-///
-/// Reuse the arm's observe-time [`WorldState`] when it exists (Starting and
-/// Running frames already built it from this snapshot, including profile
-/// membership). Rebuild from the snapshot only when the arm is `None` — a
-/// Starting-frame walk if observe did not pass facts, or a test that arms
-/// with `state: None`. That rebuild is what lets posted skills open a
-/// skill-gated door (Fishing Guild 68) instead of routing on the fail-closed
-/// empty state.
+/// Gating facts for a native walk: reuse the arm's observe-time [`WorldState`]
+/// when it exists, and rebuild from the snapshot only when the arm is `None`.
+/// That rebuild lets posted skills open a skill-gated door (Fishing Guild 68)
+/// instead of routing on the fail-closed empty state.
 pub(crate) fn route_world_state(
     snapshot: &GameSnapshot,
     armed: Option<Arc<WorldState>>,
@@ -5503,9 +5481,9 @@ pub(crate) fn route_world_state(
     armed.unwrap_or_else(|| Arc::new(WorldState::from_snapshot(snapshot)))
 }
 
-/// Attach evidence to a request-owned view without changing the cached base.
-/// An unchanged empty value can share the original backing.
-/// A private-copy allocation failure returns `RouteJobError::Allocation`.
+/// Attach evidence to a request-owned view without changing the cached base; an
+/// unchanged empty value shares the original backing. A private-copy allocation
+/// failure returns `RouteJobError::Allocation`.
 pub(super) fn patch_route_quest_evidence(
     state: Arc<WorldState>,
     evidence: Option<nav_planner::quest_gates::QuestEvidence>,
@@ -5647,8 +5625,8 @@ const SCRIPT_DANGER_HINT: &str =
     "to allow it, set Danger routing to Always in Nav config, or allow danger zones in the script's own settings if it has that option";
 
 /// Resolve a walk's frozen avoid rectangles and validate its named crossings.
-/// A non-empty `cross` list is the script's danger request; it reaches the
-/// one danger decision as `crossing_requested`, never here.
+/// A non-empty `cross` list reaches the one danger decision as
+/// `crossing_requested`, never here.
 pub(crate) fn resolve_route_exclusions(
     world: &NavWorld,
     from: WorldTile,
@@ -6181,9 +6159,9 @@ impl ScriptWalkArm {
     }
 
     /// Re-find an estimated endpoint against newly observed live geometry
-    /// without replacing the owning script action. The caller removes the old
-    /// follow first and only calls this when no worker/bank session is active.
-    /// `danger` is the walk's own decision ([`crate::admission::Admission::decision`]).
+    /// without replacing the owning script action; the caller removes the old
+    /// follow first and only calls this with no worker/bank session active.
+    /// `danger` is the walk's own decision.
     pub(crate) fn refresh_route_in_snapshot(
         mut self,
         snapshot: &GameSnapshot,
@@ -6211,9 +6189,9 @@ impl ScriptWalkArm {
         );
     }
 
-    /// A native walk the host will not arm gets its typed `Refused` terminal.
-    /// It never publishes through the Load walk outcome: that refusal guard
-    /// is released only by an isolate snapshot a compiled slot never posts.
+    /// A native walk the host will not arm gets its typed `Refused` terminal
+    /// and never publishes through the Load walk outcome: that guard is
+    /// released only by an isolate snapshot a compiled slot never posts.
     fn refuse_native(&self, authority: script::native::HostAuthority) {
         self.refuse_native_with_detail(authority, None);
     }
@@ -6248,13 +6226,11 @@ impl ScriptWalkArm {
     }
 
     /// Queue one walk toward `(x, z, level)` with `opts`; search runs through
-    /// the shared route-work service over [`NavWorld`]. When `allow_bank_fetch`
-    /// is on and a strict find fails only for missing item or worn requirements,
-    /// the route job latches a [`PendingBankFetch`] session and the post-session
-    /// route. Requests are refused synchronously only when there is no player
-    /// tile, no nav world, or a route/session already queued; the service stores
-    /// the result on the uid's nav bot. Returns whether the request was queued,
-    /// not whether a path exists.
+    /// the shared route-work service over [`NavWorld`]. With `allow_bank_fetch`,
+    /// a strict find that fails only for missing item or worn requirements
+    /// latches a [`PendingBankFetch`] session. Refused synchronously only when
+    /// there is no player tile, no nav world, or a route/session is queued.
+    /// Returns whether the request was queued, not whether a path exists.
     pub(crate) fn queue_route_in_snapshot(
         mut self,
         snapshot: &GameSnapshot,
@@ -6384,11 +6360,10 @@ impl ScriptWalkArm {
         None
     }
 
-    /// Queue one route request. The request takes the arm's own captured
-    /// [`WorldState`] (moved, not copied again), so it keeps the facts of the
-    /// frame that armed it. `danger` is the walk's one danger decision: its
-    /// zone grant is the walk's, and a walk with no request-built admission
-    /// is admitted from it.
+    /// Queue one route request over the arm's captured [`WorldState`], so it
+    /// keeps the facts of the frame that armed it. `danger` is the walk's one
+    /// danger decision; a walk with no request-built admission is admitted
+    /// from it.
     fn queue_route_impl(
         &mut self,
         ask: RouteAsk,
@@ -6873,8 +6848,8 @@ pub(crate) struct LocGeometryCapture {
 }
 
 /// Capture only the footprint's operable window, clipped to the live scene.
-/// `None` preserves the legacy distinction between an unmodeled/off-scene loc
-/// and a modeled loc with no legal stands.
+/// `None` distinguishes an unmodeled/off-scene loc from a modeled loc with no
+/// legal stands.
 fn capture_loc_geometry(
     snapshot: &GameSnapshot,
     to: WorldTile,
@@ -7703,10 +7678,10 @@ impl NavBot {
         self.route_ticket.is_some() || self.pending_route.is_some()
     }
 
-    /// Host walking work still in progress: a route being followed (legacy
-    /// or compact), route work waiting for a pump turn or a worker, a bank
-    /// fetch, or a carried walk. A registered native walk owner is not part
-    /// of it, because the owner stays live after its route arrives.
+    /// Host walking work in progress: a followed route, route work waiting for
+    /// a pump turn or worker, a bank fetch, or a carried walk. A registered
+    /// native walk owner is not part of it; it stays live after its route
+    /// arrives.
     pub(crate) fn walk_work_live(&self) -> bool {
         self.has_route()
             || self.route_work_pending()
@@ -7714,11 +7689,10 @@ impl NavBot {
             || self.carried_walk.is_some()
     }
 
-    /// Abandon the walk's own route work (its accepted ticket and its queued
-    /// demand) when bank work takes over the nav entry or the walk is revoked
-    /// or ended. Advisory work has its own owner and is never the walk's: a
-    /// live advisory and its result stay, and only an advisory whose owner is
-    /// already revoked is dropped, without a receipt, since nobody awaits it.
+    /// Abandon the walk's route work (its accepted ticket and queued demand)
+    /// when bank work takes over the nav entry or the walk is revoked or ended.
+    /// A live advisory and its result stay; only an already-revoked advisory is
+    /// dropped without a receipt, since nobody awaits it.
     pub(crate) fn supersede_walk_route_work(&mut self) {
         if self
             .route_ticket
@@ -7750,10 +7724,9 @@ impl NavBot {
         });
     }
 
-    /// The host ends all advisory route work of the slot (a pause, a relog or
-    /// the end of the run). Work whose owner is still live gets exactly one
-    /// correlated refusal receipt; work whose owner is revoked is dropped
-    /// without one. The caller must not clear `assess_result` afterwards.
+    /// The host ends all advisory route work of the slot (a pause, relog or end
+    /// of run): live work gets one correlated refusal receipt, revoked work is
+    /// dropped without one. The caller must not clear `assess_result` after.
     pub(crate) fn cancel_advisory_route_work(&mut self, detail: &str) {
         let from_ticket = if self
             .route_ticket
@@ -8028,10 +8001,9 @@ impl NavBot {
         }
     }
 
-    /// The terminal a follow failure owes a native walk beyond `Failed`: a
-    /// host send refusal is `Refused`, an unworkable leg is `Blocked`, and a
-    /// crossing whose quest evidence was unproven at send time names the
-    /// gates to acquire, or blocks honestly when evidence disproves them.
+    /// The terminal a follow failure owes a native walk beyond `Failed`: a host
+    /// send refusal is `Refused`, an unworkable leg is `Blocked`, and an
+    /// unproven crossing names the gates to acquire or blocks honestly.
     pub(crate) fn note_native_follow_failure(&mut self, outcome: &nav_executor::TravelOutcome) {
         if self.walk_request_id == 0
             || self.route_request_id != self.walk_request_id
@@ -8113,9 +8085,9 @@ impl NavBot {
             .is_some_and(|owner| owner.live() && owner.request_id().get() == self.walk_request_id)
         {
             self.walk_outcome_detail = match outcome {
-                // The typed stall keeps its fields in the receipt. An agility
-                // crossing that was refused names that refusal in the detail,
-                // which the receipt prefers to the stall's own text.
+                // The typed stall keeps its fields in the receipt; a refused
+                // agility crossing names that refusal in the detail, which the
+                // receipt prefers.
                 nav_executor::TravelOutcome::Stalled {
                     at,
                     aiming,
@@ -8140,9 +8112,9 @@ impl NavBot {
     }
 
     #[cfg(any(feature = "js", feature = "luau"))]
-    /// A snapshot carrying outcome `posted_seq` reached the isolate. The
-    /// live refusal guard is released only when that was the latest
-    /// published outcome; a newer one stays guarded until it is posted.
+    /// A snapshot carrying outcome `posted_seq` reached the isolate: the live
+    /// refusal guard is released only if that was the latest outcome, and a
+    /// newer one stays guarded until posted.
     pub(crate) fn mark_walk_outcome_posted(&mut self, posted_seq: u64) {
         if self.walk_outcome_seq == posted_seq {
             self.walk_live_refusal_id = 0;
@@ -8235,11 +8207,10 @@ impl NavBot {
         }
     }
 
-    /// The armed walk's route reached its end: publish a settled, not
-    /// failed, outcome for `request_id` (frozen `'closest'`,
-    /// `WalkExecutor.ts:316-325`, or `'blocked'` when the follow ended next
-    /// to a refused last tile, `WalkExecutor.ts:1092-1094`). The matching
-    /// isolate wait settles true.
+    /// The armed walk's route reached its end: publish a settled, not failed,
+    /// outcome for `request_id` (frozen `'closest'` or `'blocked'`,
+    /// `WalkExecutor.ts:316-325`, `1092-1094`), and its isolate wait settles
+    /// true.
     pub(super) fn note_route_end(
         &mut self,
         generation: u64,
@@ -8279,9 +8250,8 @@ impl NavBot {
     }
 
     pub(crate) fn clear_walk_outcome(&mut self) {
-        // AbortWalk is a release of the current operation, not a script-run
-        // boundary. Preserve its published UserInput terminal until an
-        // isolate observes it.
+        // AbortWalk releases the current operation, not the script run:
+        // preserve its published UserInput terminal until an isolate sees it.
         if self.walk_outcome_cancel_reason == script::native::WalkCancelReason::UserInput {
             return;
         }
@@ -8314,12 +8284,10 @@ impl NavBot {
         observed_seq >= self.manual_takeover_watermark
     }
 
-    /// The cancel reason a compiled card observes for the latest walk
-    /// outcome. A manual takeover always moves the sequence, but it publishes
-    /// `UserInput` only for a correlated request (`cancel_for_manual_input`);
-    /// the takeover of a walk that already arrived leaves the posted reason
-    /// `None`. Its own outcome is still the watermark, so the compiled side
-    /// reads `UserInput` for it. The posted Load reason is unchanged.
+    /// The cancel reason a compiled card observes for the latest walk outcome.
+    /// A manual takeover always moves the sequence but publishes `UserInput`
+    /// only for a correlated request; its own outcome still becomes the
+    /// watermark, so the compiled side reads `UserInput` for it.
     pub(crate) fn compiled_walk_cancel_reason(&self) -> script::native::WalkCancelReason {
         let takeover_outcome = self.manual_takeover_watermark != 0
             && self.walk_outcome_seq == self.manual_takeover_watermark;
@@ -8436,10 +8404,8 @@ impl NavBot {
     }
 
     /// Record the shopping list of the failure this attempt published. Only
-    /// the outcome that is live when the diagnosis lands carries one: a
-    /// superseded worker (stale generation) and a refusal `note_failure`
-    /// declined to publish (legacy request id) both leave the list they never
-    /// named cleared rather than attaching it to another failure's page.
+    /// the outcome live when the diagnosis lands carries one; a superseded
+    /// worker or an unpublished refusal leaves its list cleared.
     pub(crate) fn note_missing_carry(
         &mut self,
         generation: u64,
@@ -8539,11 +8505,10 @@ impl NavBot {
 }
 
 /// End the session's navigation: every route, find, bank-fetch session,
-/// inspect and bank pick of the slot, a walk a reconnect was carrying, and
-/// the duel offer its accept gate validated. When `terminal_generation` is
-/// present, the same lifecycle receipt resets this state only once. Returns
-/// whether it reset the navigation, so the caller that owns the status rows
-/// can retire the published script walk of the same run.
+/// inspect, bank pick, carried walk and validated duel offer. With
+/// `terminal_generation`, the same lifecycle receipt resets this state only
+/// once. Returns whether it reset, so the caller can retire the published
+/// script walk.
 pub(crate) fn reset_script_nav(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     name: &str,
@@ -8571,11 +8536,10 @@ pub(crate) fn reset_script_nav(
     true
 }
 
-/// Keep the pending script receipt identity when watchdog nav replaces its route.
-/// This reuses the rare carry allocation but never grants recovery a resend.
-///
-/// The reconstructed request payload is only a receipt placeholder: it does
-/// not retain the original walk mode or exclusions and must never be replayed.
+/// Keep the pending script receipt identity when watchdog nav replaces its
+/// route, reusing the rare carry allocation but never granting a resend. The
+/// reconstructed payload is only a receipt placeholder and must never be
+/// replayed.
 pub(super) fn preserve_recovery_walk_identity(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     name: &str,
@@ -8621,20 +8585,15 @@ pub(super) fn preserve_recovery_walk_identity(
 }
 
 /// A reconnect the slot relogs through with its Load script's work held
-/// (`SlotScript::reconnect_session_work`). The connection's route follow
-/// ends as in [`reset_script_nav`]; what the held script still waits on
-/// stays: the published walk outcome, and the route-inspect and bank-pick
-/// workers with their results (pure computations, valid on any session).
+/// (`SlotScript::reconnect_session_work`). The connection's route follow ends
+/// as in [`reset_script_nav`]; the held script's published walk outcome and
+/// the pure inspect/bank-pick results stay.
 ///
-/// With `carry` (the script run's `runtime_generation`), the walk the
-/// script had armed is kept and re-armed on the relogged session under its
-/// own request id ([`take_carried_walk`]), so the held walk wait settles on
-/// it. Frozen resumes the paused `WalkExecutor.walkTo` itself
-/// (`AutoRelogin.ts:159-163`), which repaths from wherever the player
-/// stands when its follow sees a deviation or a stall
-/// (`WalkExecutor.ts:916-918`, `1097-1099`). A typed native walk is never
-/// carried as a legacy request: its follow ends `Cancelled` to its owner,
-/// which revalidates and re-walks after Resume or the relog.
+/// With `carry`, the armed walk is kept and re-armed under its own request id
+/// on the relogged session ([`take_carried_walk`]), as frozen's paused
+/// `WalkExecutor.walkTo` does (`AutoRelogin.ts:159-163`). A typed native walk
+/// is never carried: its follow ends `Cancelled` to its owner, which
+/// revalidates and re-walks.
 pub(crate) fn hold_script_nav(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     name: &str,
