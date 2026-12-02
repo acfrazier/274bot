@@ -237,7 +237,7 @@ pub(crate) fn dispatch_client_frame(slot: &Arc<Mutex<script::SlotScript>>, _name
     #[cfg(feature = "memory-profile")]
     memory::frame_dispatch_begin(_name);
     let dispatch = {
-        let mut slot = slot.lock().unwrap();
+        let mut slot = slot.lock().expect("slot mutex poisoned");
         slot.begin_client_frame()
     };
     let delivered = dispatch.is_some_and(|dispatch| dispatch.wait_for_ack());
@@ -261,7 +261,7 @@ pub(super) fn take_slot_frame_input(
     let _ = random_status;
     let wires = wire_queues
         .lock()
-        .unwrap()
+        .expect("wire_queues mutex poisoned")
         .get_mut(name)
         .map(std::mem::take)
         .unwrap_or_default();
@@ -369,7 +369,11 @@ impl Play {
         self.signal_slot_stop(name);
         self.spawned.remove(name);
         self.arms.remove(name);
-        let removed = self.scripts.lock().unwrap().remove(name);
+        let removed = self
+            .scripts
+            .lock()
+            .expect("scripts mutex poisoned")
+            .remove(name);
         if let Some(slot) = removed {
             stop_retired_script(slot);
         }
@@ -380,8 +384,14 @@ impl Play {
             status.retire_script_run();
             false
         });
-        self.cheats.lock().unwrap().remove(name);
-        self.wires.lock().unwrap().remove(name);
+        self.cheats
+            .lock()
+            .expect("cheats mutex poisoned")
+            .remove(name);
+        self.wires
+            .lock()
+            .expect("wires mutex poisoned")
+            .remove(name);
         #[cfg(test)]
         if let Some(arm) = arm.as_ref() {
             arm.signal_stop_cleanup_for_test();
@@ -415,13 +425,23 @@ impl Play {
                 self.queue.lock().leave_owner(arm.queue_owner);
             }
             self.spawned.remove(name);
-            let removed = self.scripts.lock().unwrap().remove(name);
+            let removed = self
+                .scripts
+                .lock()
+                .expect("scripts mutex poisoned")
+                .remove(name);
             if let Some(slot) = removed {
                 stop_retired_script(slot);
             }
-            self.cheats.lock().unwrap().remove(name);
-            self.wires.lock().unwrap().remove(name);
-            self.navs.lock().unwrap().remove(name);
+            self.cheats
+                .lock()
+                .expect("cheats mutex poisoned")
+                .remove(name);
+            self.wires
+                .lock()
+                .expect("wires mutex poisoned")
+                .remove(name);
+            self.navs.lock().expect("navs mutex poisoned").remove(name);
             self.wakes.remove(name);
             if self.focused.as_deref() == Some(name.as_str()) {
                 self.focused = None;
@@ -522,7 +542,9 @@ impl Play {
                 let _ = exited.send(());
             }),
         );
-        observe_exit.recv().unwrap();
+        observe_exit
+            .recv()
+            .expect("observer thread signals its exit");
         while !self.handles[name].is_finished() {
             thread::yield_now();
         }
@@ -662,15 +684,15 @@ impl Play {
         let slot_script = script_slot_or_insert(&self.scripts, &username);
         slot_script
             .lock()
-            .unwrap()
+            .expect("slot_script mutex poisoned")
             .bind_native_input(slot_input.authority());
         slot_script
             .lock()
-            .unwrap()
+            .expect("slot_script mutex poisoned")
             .bind_world_members(self.connection.world_members());
         slot_script
             .lock()
-            .unwrap()
+            .expect("slot_script mutex poisoned")
             .bind_quest_pairs(self.quest_pairs.seat(
                 &username,
                 self.connection.game_host(),
@@ -687,17 +709,17 @@ impl Play {
         if let Some(state) = &slot_state {
             slot_script
                 .lock()
-                .unwrap()
+                .expect("slot_script mutex poisoned")
                 .bind_local_state(Arc::clone(state));
         }
         self.cheats
             .lock()
-            .unwrap()
+            .expect("cheats mutex poisoned")
             .entry(username.clone())
             .or_default();
         self.wires
             .lock()
-            .unwrap()
+            .expect("wires mutex poisoned")
             .entry(username.clone())
             .or_default();
         let work_scope = slot_script
@@ -705,11 +727,11 @@ impl Play {
             .expect("slot script mutex is not poisoned")
             .work_scope();
         {
-            let mut navs = self.navs.lock().unwrap();
+            let mut navs = self.navs.lock().expect("navs mutex poisoned");
             let bot = navs.entry(username.clone()).or_default();
             bot.work_scope = work_scope;
             bot.walk_globals = Some(Arc::clone(&self.walk_globals));
-            bot.walk_globals_store = self.walk_globals_store.clone();
+            bot.walk_globals_store.clone_from(&self.walk_globals_store);
         }
         // The account's bank memory, keyed by the login identity every
         // spelling of the name shares (its hint identity), and its hint
@@ -842,10 +864,10 @@ pub(super) fn reset_slot_session_work(
             None
         }
     });
-    if let Some(queue) = cheats.lock().unwrap().get_mut(name) {
+    if let Some(queue) = cheats.lock().expect("cheats mutex poisoned").get_mut(name) {
         queue.clear();
     }
-    if let Some(queue) = wires.lock().unwrap().get_mut(name) {
+    if let Some(queue) = wires.lock().expect("wires mutex poisoned").get_mut(name) {
         queue.clear();
     }
     match held {
@@ -858,7 +880,7 @@ pub(super) fn reset_slot_session_work(
     }
     // Prayer varps are temporary: relog starts all-off. Do not carry a toggle
     // from the old session into the new one, even if its route is held.
-    if let Some(bot) = navs.lock().unwrap().get_mut(name) {
+    if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
         bot.walk_guard = None;
         bot.walk_guard_off = None;
         bot.combat_prayer_off = None;
@@ -1840,7 +1862,7 @@ impl SlotLoginState {
         }
         if let Some(slot) = script_slot(&args.slot_scripts, username) {
             slot.lock()
-                .unwrap()
+                .expect("slot mutex poisoned")
                 .pair_world_changed(&client.config.host, client.config.port);
         }
         if args.arm.stop.load(Ordering::Relaxed) {
@@ -2095,7 +2117,7 @@ impl<'a> SlotFrameRunner<'a> {
                 .args
                 .slot_navs
                 .lock()
-                .unwrap()
+                .expect("slot_navs mutex poisoned")
                 .entry(name.to_owned())
                 .or_default()
                 .condition
@@ -2113,7 +2135,12 @@ impl<'a> SlotFrameRunner<'a> {
         // (design-bank-snapshot §1.3); a close saves.
         self.ctx.args.slot_bank.observe_frame(&self.nav_snapshot);
         let condition = {
-            let mut navs = self.ctx.args.slot_navs.lock().unwrap();
+            let mut navs = self
+                .ctx
+                .args
+                .slot_navs
+                .lock()
+                .expect("slot_navs mutex poisoned");
             if let Some(bot) = navs.get_mut(name) {
                 bot.condition
                     .observe_frame(&self.nav_snapshot, &drain, status.hold);
@@ -2127,7 +2154,7 @@ impl<'a> SlotFrameRunner<'a> {
             .args
             .slot_navs
             .lock()
-            .unwrap()
+            .expect("slot_navs mutex poisoned")
             .get(name)
             .and_then(|bot| bot.condition.dispatch_checkpoint(c));
         api::hostlog::set_tick(self.nav_snapshot.tick());
@@ -2218,19 +2245,19 @@ impl<'a> SlotFrameRunner<'a> {
             frame,
         ));
         let nav_facts = script_state_builds_nav_facts(script_state);
-        let (nav_owned, nav_armed) =
-            self.ctx
-                .args
-                .slot_navs
-                .lock()
-                .unwrap()
-                .get(name)
-                .map_or((false, false), |bot| {
-                    (
-                        bot.ordinary_movement_owned(self.nav_snapshot.tick() as u16),
-                        bot.has_route() || bot.bank_fetch.is_some(),
-                    )
-                });
+        let (nav_owned, nav_armed) = self
+            .ctx
+            .args
+            .slot_navs
+            .lock()
+            .expect("slot_navs mutex poisoned")
+            .get(name)
+            .map_or((false, false), |bot| {
+                (
+                    bot.ordinary_movement_owned(self.nav_snapshot.tick() as u16),
+                    bot.has_route() || bot.bank_fetch.is_some(),
+                )
+            });
         frame_input.host_move_owned = project_slot_frame_host_move_owned(script_state, nav_owned);
         #[cfg(feature = "memory-profile")]
         memory::client_frame(c, name, hold, script_state);
@@ -2455,7 +2482,12 @@ impl<'a> SlotFrameRunner<'a> {
         // copied onto the slot row below.
         let copies_inspect = self.ctx.args.slot_catalog_core.copies_route_inspect();
         let inspect = if copies_inspect {
-            let navs = self.ctx.args.slot_navs.lock().unwrap();
+            let navs = self
+                .ctx
+                .args
+                .slot_navs
+                .lock()
+                .expect("slot_navs mutex poisoned");
             navs.get(name).map(|bot| bot.inspect.published_core_facts())
         } else {
             None
@@ -2566,9 +2598,9 @@ impl<'a> SlotFrameRunner<'a> {
                 s.run_sends = input.run_sends;
                 s.main_modal_id = self.nav_snapshot.modals().main;
                 s.welcome_hold = input.welcome_step.hold;
-                s.welcome_failure = input.welcome_step.failure.clone();
+                s.welcome_failure.clone_from(&input.welcome_step.failure);
                 if input.welcome_step.notice.is_some() {
-                    s.welcome_notice = input.welcome_step.notice.clone();
+                    s.welcome_notice.clone_from(&input.welcome_step.notice);
                 }
                 copy_stream_bytes(c, s);
                 s.chat_head = if input.ready {
@@ -2653,7 +2685,13 @@ impl<'a> SlotObserveCtx<'a> {
                 &self.args.slot_channels,
             );
             self.args.slot_bank.session_ended();
-            if let Some(bot) = self.args.slot_navs.lock().unwrap().get_mut(self.username) {
+            if let Some(bot) = self
+                .args
+                .slot_navs
+                .lock()
+                .expect("slot_navs mutex poisoned")
+                .get_mut(self.username)
+            {
                 bot.condition.session_ended();
             }
         }
@@ -2820,7 +2858,7 @@ impl<'a> SlotObserveCtx<'a> {
             self.args
                 .slot_navs
                 .lock()
-                .unwrap()
+                .expect("slot_navs mutex poisoned")
                 .get(name)
                 .is_some_and(|b| {
                     b.has_route()
@@ -2834,7 +2872,7 @@ impl<'a> SlotObserveCtx<'a> {
                 .args
                 .slot_navs
                 .lock()
-                .unwrap()
+                .expect("slot_navs mutex poisoned")
                 .get(name)
                 .map(|bot| bot.walk_outcome_seq);
             step_nav_bot(
@@ -2865,7 +2903,7 @@ impl<'a> SlotObserveCtx<'a> {
                 .args
                 .slot_navs
                 .lock()
-                .unwrap()
+                .expect("slot_navs mutex poisoned")
                 .get(name)
                 .map(|bot| bot.walk_outcome_seq);
             if before_outcome != after_outcome {
@@ -2907,7 +2945,13 @@ impl<'a> SlotObserveCtx<'a> {
         // spans scripts, wires and Traveller. Guardian dispatch is already
         // covered by status.hold.
         if let Some(checkpoint) = condition_dispatch {
-            if let Some(bot) = self.args.slot_navs.lock().unwrap().get_mut(name) {
+            if let Some(bot) = self
+                .args
+                .slot_navs
+                .lock()
+                .expect("slot_navs mutex poisoned")
+                .get_mut(name)
+            {
                 bot.condition.observe_dispatch(c, checkpoint);
             }
         }
@@ -2924,21 +2968,21 @@ impl<'a> SlotObserveCtx<'a> {
                 .args
                 .slot_cheats
                 .lock()
-                .unwrap()
+                .expect("slot_cheats mutex poisoned")
                 .get(name)
                 .is_some_and(|q| !q.is_empty())
             || self
                 .args
                 .slot_wires
                 .lock()
-                .unwrap()
+                .expect("slot_wires mutex poisoned")
                 .get(name)
                 .is_some_and(|q| !q.is_empty())
             || self
                 .args
                 .slot_navs
                 .lock()
-                .unwrap()
+                .expect("slot_navs mutex poisoned")
                 .get(name)
                 .is_some_and(|b| {
                     b.has_route()

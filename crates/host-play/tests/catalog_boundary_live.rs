@@ -885,7 +885,7 @@ fn run_cell() -> Result<(), String> {
         |_| (None, None),
         move |client, username, frame| {
             let hold = frame.hold;
-            let mut state = frame_state.lock().unwrap();
+            let mut state = frame_state.lock().expect("frame_state mutex poisoned");
             if username == state.account {
                 state.frame(client, hold);
             }
@@ -893,7 +893,7 @@ fn run_cell() -> Result<(), String> {
     )?;
     let obj_names = play.obj_names();
     {
-        let mut state = state.lock().unwrap();
+        let mut state = state.lock().expect("state mutex poisoned");
         state.names = Arc::clone(&obj_names);
         state.runner.set_obj_names(obj_names);
         state.start_handle = Some(play.script_start_handle());
@@ -944,7 +944,7 @@ fn run_cell() -> Result<(), String> {
     let outcome = loop {
         let script_lifecycle = play.script_lifecycle_receipt(&account);
         let script_error = play.script_last_error(&account);
-        let mut state = state.lock().unwrap();
+        let mut state = state.lock().expect("state mutex poisoned");
         if state.runner.take_relog_login() {
             if let Some(arm) = play.arm(&account) {
                 arm.arm_explicit_login();
@@ -1511,7 +1511,7 @@ mod tests {
 
         let mut far = chicken_bank_obs((3185, 3440, 0), &[], &[(r289_item_id("bones"), 1)], 104);
         far.bank_generation = 2;
-        let mut further_far = further.clone();
+        let mut further_far = further;
         further_far.tile = Some((3185, 3440, 0));
         assert!(witness(
             CoreCase::ChickenKillerBank,
@@ -1885,7 +1885,7 @@ mod tests {
         )
         .qualify()
         .is_err());
-        let mut wrong_id_finished = finished.clone();
+        let mut wrong_id_finished = finished;
         wrong_id_finished.item_ids.remove(&849);
         wrong_id_finished.items.insert("Willow shortbow".into(), 2);
         assert!(witness(
@@ -1927,7 +1927,7 @@ mod tests {
         assert!(witness(defaults, &baseline, [&raw, &consumed])
             .qualify()
             .is_err());
-        let mut chainbody = withdrawn.clone();
+        let mut chainbody = withdrawn;
         chainbody.items.insert("Rune chainbody".into(), 1);
         assert!(witness(defaults, &baseline, [&chainbody, &consumed])
             .qualify()
@@ -2198,7 +2198,7 @@ mod tests {
             .qualify()
             .is_err());
 
-        let mut seeded = low_base.clone();
+        let mut seeded = low_base;
         seeded
             .item_ids
             .insert(r289_item_id("cert_rune_chainbody"), 10);
@@ -2267,7 +2267,7 @@ mod tests {
             .is_err(),
             "Staff of fire must not pass the Fire battlestaff row"
         );
-        let mut no_staff = staff_cast.clone();
+        let mut no_staff = staff_cast;
         no_staff.equipment_ids.clear();
         assert!(witness(
             CoreCase::AlcherFireBattlestaff,
@@ -2288,7 +2288,7 @@ mod tests {
         let mut low_attack = staff_base.clone();
         low_attack.levels.insert("attack".into(), 29);
         assert!(validate_case_baseline(CoreCase::AlcherFireBattlestaff, &low_attack).is_err());
-        let mut banked_staff = staff_base.clone();
+        let mut banked_staff = staff_base;
         banked_staff
             .item_ids
             .insert(r289_item_id("fire_battlestaff"), 1);
@@ -2857,8 +2857,8 @@ mod tests {
 
         let mut held_through = fled.clone();
         held_through.item_ids = further.item_ids.clone();
-        held_through.xp = further.xp.clone();
-        let mut held_retired = retired.clone();
+        held_through.xp = further.xp;
+        let mut held_retired = retired;
         held_retired.guardian = hold.guardian.clone();
         held_retired.taking_damage = true;
         let mut held_poor_out = poor_out.clone();
@@ -3001,7 +3001,7 @@ mod tests {
             "one post-release cast then dropping remaining notes must not prove rich retirement"
         );
 
-        let mut seeded = baseline.clone();
+        let mut seeded = baseline;
         seeded
             .item_ids
             .insert(r289_item_id("cert_rune_chainbody"), 20);
@@ -3365,10 +3365,10 @@ export default class NativeStop extends LoopingBot {{
 
         let loop_stop = script::ScriptLifecycleReceipt {
             reason: HERB_CLEANER_EMPTY_STOP_REASON.into(),
-            ..bank_trip_stop.clone()
+            ..bank_trip_stop
         };
         let mut loop_complete = witness(case, &baseline, [&cleaned, &exhausted]);
-        loop_complete.observe_script_lifecycle(loop_stop.clone());
+        loop_complete.observe_script_lifecycle(loop_stop);
         let loop_evidence = loop_complete.qualify().unwrap();
         assert_eq!(
             loop_evidence["herb_cleaner_empty_cycle"]["stop_kind"],
@@ -4042,7 +4042,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        let mut stale = deposited.clone();
+        let mut stale = deposited;
         stale.bank_loaded = false;
         assert!(witness(
             CoreCase::FlaxPicker,
@@ -4052,7 +4052,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        let mut seeded = baseline.clone();
+        let mut seeded = baseline;
         seeded.item_ids.insert(r289_item_id("flax"), 28);
         assert!(validate_case_baseline(CoreCase::FlaxPicker, &seeded).is_err());
     }
@@ -5321,7 +5321,7 @@ export default class NativeStop extends LoopingBot {{
             .item_ids
             .insert(r289_item_id("knife"), ARDY_CAKES_BALLAST_KNIVES - 1);
         assert!(validate_case_baseline(CoreCase::ArdyCakes, &wrong_ballast).is_err());
-        let mut missing_banked_ballast = deposited.clone();
+        let mut missing_banked_ballast = deposited;
         missing_banked_ballast
             .bank_ids
             .remove(&r289_item_id("knife"));
@@ -5821,7 +5821,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        let mut noted = chopped.clone();
+        let mut noted = chopped;
         noted.item_ids.insert(r289_item_id("cert_magic_logs"), 1);
         assert!(witness(
             CoreCase::GnomeChop,
@@ -5873,7 +5873,7 @@ export default class NativeStop extends LoopingBot {{
             .item_ids
             .insert(r289_item_id("knife"), GNOME_BALLAST_KNIVES - 1);
         assert!(validate_case_baseline(CoreCase::GnomeChop, &too_few_knives).is_err());
-        let mut too_many_knives = baseline.clone();
+        let mut too_many_knives = baseline;
         too_many_knives
             .item_ids
             .insert(r289_item_id("knife"), GNOME_BALLAST_KNIVES + 1);
@@ -6194,7 +6194,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        let mut lost_ballast = mined.clone();
+        let mut lost_ballast = mined;
         lost_ballast
             .item_ids
             .insert(r289_item_id("knife"), COAL_BALLAST_KNIVES - 1);
@@ -6212,7 +6212,7 @@ export default class NativeStop extends LoopingBot {{
         let mut missing_ballast = baseline.clone();
         missing_ballast.item_ids.insert(r289_item_id("knife"), 25);
         assert!(validate_case_baseline(CoreCase::CoalTrucks, &missing_ballast).is_err());
-        let mut excess_ballast = baseline.clone();
+        let mut excess_ballast = baseline;
         excess_ballast.item_ids.insert(r289_item_id("knife"), 27);
         assert!(validate_case_baseline(CoreCase::CoalTrucks, &excess_ballast).is_err());
         let low = resource_obs(
@@ -6459,7 +6459,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        let mut burnt = produced.clone();
+        let mut burnt = produced;
         burnt.item_ids.insert(r289_item_id("burntfish2"), 1);
         assert!(witness(
             CoreCase::CookBot,
@@ -6469,7 +6469,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        let mut seeded = baseline.clone();
+        let mut seeded = baseline;
         seeded.item_ids.insert(r289_item_id("salmon"), 1);
         assert!(validate_case_baseline(CoreCase::CookBot, &seeded).is_err());
         let low = resource_obs(
@@ -6574,7 +6574,7 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_ok());
-        let mut lobster_cross = lobster_produced.clone();
+        let mut lobster_cross = lobster_produced;
         lobster_cross.item_ids.insert(r289_item_id("salmon"), 1);
         assert!(witness(
             CoreCase::CookBotLobster,
@@ -6688,7 +6688,7 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_ok());
-        let mut bronze_wrong = bronze_produced.clone();
+        let mut bronze_wrong = bronze_produced;
         bronze_wrong.item_ids.insert(r289_item_id("steel_bar"), 1);
         assert!(witness(
             CoreCase::SmelterBot,
@@ -6934,7 +6934,7 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        let mut seeded_string = spin_baseline.clone();
+        let mut seeded_string = spin_baseline;
         seeded_string.item_ids.insert(r289_item_id("bow_string"), 1);
         assert!(validate_case_baseline(CoreCase::FlaxSpinner, &seeded_string).is_err());
     }
@@ -7086,7 +7086,7 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        let mut name_only = produced.clone();
+        let mut name_only = produced;
         name_only.item_ids.clear();
         name_only.items.insert("Bow string".into(), 28);
         assert!(witness(
@@ -7096,7 +7096,7 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        let mut seeded = aio_baseline.clone();
+        let mut seeded = aio_baseline;
         seeded.item_ids.insert(r289_item_id("bow_string"), 1);
         assert!(validate_case_baseline(CoreCase::FlaxAio, &seeded).is_err());
 
@@ -7118,7 +7118,7 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_ok());
-        let mut spun = first.clone();
+        let mut spun = first;
         spun.item_ids.insert(r289_item_id("bow_string"), 1);
         assert!(witness(
             CoreCase::FlaxAioPick,
@@ -7127,7 +7127,7 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        let mut seeded_pick = pick_baseline.clone();
+        let mut seeded_pick = pick_baseline;
         seeded_pick.item_ids.insert(r289_item_id("flax"), 28);
         assert!(validate_case_baseline(CoreCase::FlaxAioPick, &seeded_pick).is_err());
 
@@ -7268,7 +7268,7 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        let mut noted_egg = taken.clone();
+        let mut noted_egg = taken;
         noted_egg
             .item_ids
             .insert(r289_item_id("cert_red_spiders_eggs"), 1);
@@ -7279,7 +7279,7 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        let mut seeded_egg = egg_baseline.clone();
+        let mut seeded_egg = egg_baseline;
         seeded_egg
             .item_ids
             .insert(r289_item_id("red_spiders_eggs"), 1);
@@ -7368,7 +7368,7 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        let mut mixed_buy = bought.clone();
+        let mut mixed_buy = bought;
         mixed_buy
             .item_ids
             .insert(r289_item_id("red_spiders_eggs"), 1);
@@ -7385,7 +7385,7 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        let mut seeded_newt = newt_baseline.clone();
+        let mut seeded_newt = newt_baseline;
         seeded_newt.item_ids.insert(r289_item_id("eye_of_newt"), 1);
         assert!(validate_case_baseline(CoreCase::HerbloreSecondariesNewt, &seeded_newt).is_err());
     }
@@ -8150,7 +8150,7 @@ export default class NativeStop extends LoopingBot {{
         no_magic.levels.insert("magic".into(), 1);
         no_magic.effective_levels.insert("magic".into(), 1);
         assert!(validate_case_baseline(camelot_case, &no_magic).is_err());
-        let mut packed_amulet = camelot_baseline.clone();
+        let mut packed_amulet = camelot_baseline;
         packed_amulet
             .equipment_ids
             .remove(&r289_item_id("glarials_amulet_waterfall_quest"));
@@ -9702,7 +9702,7 @@ export default class NativeStop extends LoopingBot {{
                 .qualify()
                 .is_err()
         );
-        let mut seeded = moss_base.clone();
+        let mut seeded = moss_base;
         seeded.item_ids.insert(r289_item_id("big_bones"), 1);
         assert!(validate_case_baseline(CoreCase::MossGiant, &seeded).is_err());
 
@@ -9815,7 +9815,7 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_ok());
-        let mut noted_herb = chaos_second.clone();
+        let mut noted_herb = chaos_second;
         noted_herb
             .item_ids
             .insert(r289_item_id("cert_unidentified_guam"), 1);
@@ -10056,14 +10056,14 @@ export default class NativeStop extends LoopingBot {{
                 .qualify()
                 .is_err()
         );
-        let mut unworn = dragon_second.clone();
+        let mut unworn = dragon_second;
         unworn
             .equipment_ids
             .remove(&r289_item_id("antidragonbreathshield"));
         unworn
             .item_ids
             .insert(r289_item_id("antidragonbreathshield"), 1);
-        let mut unworn_first = dragon_first.clone();
+        let mut unworn_first = dragon_first;
         unworn_first
             .equipment_ids
             .remove(&r289_item_id("antidragonbreathshield"));
@@ -10252,7 +10252,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
         let chocolate = {
-            let mut observation = ardy_second.clone();
+            let mut observation = ardy_second;
             observation
                 .item_ids
                 .insert(r289_item_id("chocolate_cake"), 1);
@@ -10494,7 +10494,7 @@ export default class NativeStop extends LoopingBot {{
         armed.varps.insert(SA_ARMED_VARP, SA_ARMED_VALUE);
         assert!(validate_case_baseline(case, &armed).is_err());
 
-        let mut original = baseline.clone();
+        let mut original = baseline;
         original.levels.insert("defence".into(), 1);
         for id in [
             r289_item_id("rune_chainbody"),
@@ -10587,11 +10587,11 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        let mut unarmed_engaged = engaged.clone();
+        let mut unarmed_engaged = engaged;
         unarmed_engaged.varps.insert(SA_ARMED_VARP, 0);
-        let mut unarmed_spent = spent.clone();
+        let mut unarmed_spent = spent;
         unarmed_spent.varps.insert(SA_ARMED_VARP, 0);
-        let mut unarmed_further = further.clone();
+        let mut unarmed_further = further;
         unarmed_further.varps.insert(SA_ARMED_VARP, 0);
         assert!(witness(
             case,
@@ -11034,7 +11034,7 @@ export default class NativeStop extends LoopingBot {{
             },
         );
         validate_case_baseline(CoreCase::AutoFighterRange, &guard_baseline).unwrap();
-        let mut crab_stand = guard_baseline.clone();
+        let mut crab_stand = guard_baseline;
         crab_stand.tile = Some(ROCK_CRAB_SAFE_STAND);
         assert!(validate_case_baseline(CoreCase::AutoFighterRange, &crab_stand).is_err());
     }
@@ -11143,9 +11143,9 @@ export default class NativeStop extends LoopingBot {{
             frame.varps.insert(SA_ARMED_VARP, 0);
             frame.varps.insert(SA_ENERGY_VARP, 750);
         };
-        let mut drained_engaged = engaged.clone();
+        let mut drained_engaged = engaged;
         paid_but_unarmed(&mut drained_engaged);
-        let mut drained_spent = spent.clone();
+        let mut drained_spent = spent;
         paid_but_unarmed(&mut drained_spent);
         assert!(witness(
             case,
@@ -11263,9 +11263,9 @@ export default class NativeStop extends LoopingBot {{
             frame.item_ids.insert(r289_item_id("3dose2attack"), 1);
             frame.item_ids.remove(&r289_item_id("2dose2attack"));
         };
-        let mut carried_sip = sip.clone();
+        let mut carried_sip = sip;
         unswapped(&mut carried_sip);
-        let mut carried_boosted = boosted.clone();
+        let mut carried_boosted = boosted;
         unswapped(&mut carried_boosted);
         assert!(witness(
             case,
@@ -11425,7 +11425,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
         // Style XP without selected loot cannot qualify the tower cell.
-        let mut no_loot = tower_second.clone();
+        let mut no_loot = tower_second;
         no_loot.item_ids.remove(&r289_item_id("unidentified_guam"));
         assert!(witness(
             CoreCase::ChaosDruidTower,
@@ -11509,7 +11509,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_ok());
         // Non-warrior Chaos druid identity fails Yanille.
-        let mut plain_first = yanille_first.clone();
+        let mut plain_first = yanille_first;
         plain_first.npc_facts = vec![combat_npc(
             3,
             "Chaos druid",
@@ -11517,7 +11517,7 @@ export default class NativeStop extends LoopingBot {{
             true,
             CHAOS_DRUID_YANILLE_FIELD,
         )];
-        let mut plain_second = yanille_second.clone();
+        let mut plain_second = yanille_second;
         plain_second.npc_facts = vec![
             combat_npc(3, "Chaos druid", 0, false, CHAOS_DRUID_YANILLE_FIELD),
             combat_npc(9, "Chaos druid", 20, true, CHAOS_DRUID_YANILLE_FIELD),
@@ -11638,7 +11638,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
         // Chocolate cake is not stall food.
-        let mut wrong = stolen.clone();
+        let mut wrong = stolen;
         wrong.item_ids.insert(r289_item_id("chocolate_cake"), 1);
         assert!(witness(
             CoreCase::ArdyCakesFight,
@@ -11769,7 +11769,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_ok());
         // Flee kite before the kill fails the Fight branch even if banking completes.
-        let mut fled_mid = fight.clone();
+        let mut fled_mid = fight;
         fled_mid.tile = Some(ARDY_FLEE_TILE);
         assert!(witness(
             CoreCase::ArdyThieverFight,
@@ -12900,7 +12900,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
         // Every pit spot is a legitimate return; a surface bank tile is not.
-        let mut surface_return = returned.clone();
+        let mut surface_return = returned;
         surface_return.tile = Some(HILL_GIANT_BANK);
         assert!(witness(
             case,
@@ -13590,7 +13590,7 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_ok());
         let flee = {
-            let mut o = deposited.clone();
+            let mut o = deposited;
             o.tile = Some(GREEN_DRAGON_BANK);
             o.xp.insert("magic".into(), 0);
             o
@@ -13836,7 +13836,7 @@ export default class NativeStop extends LoopingBot {{
         let tenzing = combat_npc(1, "Tenzing", 10, false, TENZING_INSIDE);
         let bought = climbing_boots_bought(&walk_baseline, 28);
         assert!(witness(walk, &walk_baseline, [&bought]).qualify().is_err());
-        let mut evidenced = bought.clone();
+        let mut evidenced = bought;
         evidenced.npc_facts = vec![tenzing.clone()];
         evidenced.chat = vec![(0, "Tenzing has given you some Climbing boots.".into())];
         let smoke = witness(walk, &walk_baseline, [&evidenced]);
@@ -14005,7 +14005,7 @@ export default class NativeStop extends LoopingBot {{
             carrying = climbing_boots_cast(&carrying);
             frames.push(carrying.clone());
         }
-        let mut returned = carrying.clone();
+        let mut returned = carrying;
         returned.tile = Some(FALADOR_WEST_BANK);
         returned.bank_open = false;
         returned.bank_loaded = false;
@@ -14570,7 +14570,7 @@ export default class NativeStop extends LoopingBot {{
         let mut already = baseline.clone();
         already.tile = Some(FALADOR_TELE_LAND);
         assert!(validate_case_baseline(case, &already).is_err());
-        let mut no_air = baseline.clone();
+        let mut no_air = baseline;
         no_air.item_ids.remove(&r289_item_id("airrune"));
         assert!(validate_case_baseline(case, &no_air).is_err());
 
@@ -14589,7 +14589,7 @@ export default class NativeStop extends LoopingBot {{
             &[("magic", VARROCK_TELE_MAGIC)],
         );
         validate_case_baseline(case, &baseline).unwrap();
-        let mut staffed = baseline.clone();
+        let mut staffed = baseline;
         staffed
             .equipment_ids
             .insert(r289_item_id("staff_of_air"), 1);

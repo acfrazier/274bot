@@ -521,7 +521,8 @@ impl SlotArm {
 
     #[cfg(test)]
     pub(crate) fn panic_after_queue_for_test(&self) {
-        if let Some((entered, release)) = self.worker_queue_panic_gate.lock().take() {
+        let gate = self.worker_queue_panic_gate.lock().take();
+        if let Some((entered, release)) = gate {
             entered.send(()).unwrap();
             release.recv().unwrap();
             panic!("synthetic queued worker panic");
@@ -530,14 +531,16 @@ impl SlotArm {
 
     #[cfg(test)]
     pub(crate) fn signal_stop_cleanup_for_test(&self) {
-        if let Some(signal) = self.stop_cleanup_signal.lock().take() {
+        let signal = self.stop_cleanup_signal.lock().take();
+        if let Some(signal) = signal {
             signal.send(()).unwrap();
         }
     }
 
     #[cfg(test)]
     fn wait_at_retry_race_gate(gate: &parking_lot::Mutex<Option<RetryRaceGate>>) {
-        if let Some((entered, release)) = gate.lock().take() {
+        let taken = gate.lock().take();
+        if let Some((entered, release)) = taken {
             entered.send(()).unwrap();
             release.recv().unwrap();
         }
@@ -851,7 +854,8 @@ impl SlotArm {
     }
 
     pub(super) fn relog_park_reason(&self) -> RelogParkReason {
-        match self.lifecycle.lock().mailbox.snapshot().park_reason() {
+        let park_reason = self.lifecycle.lock().mailbox.snapshot().park_reason();
+        match park_reason {
             Some(ParkReason::OperatorLogout) => RelogParkReason::OperatorLogout,
             Some(ParkReason::PersistedLogout) => RelogParkReason::PersistedLogout,
             Some(ParkReason::RepeatGuard) => RelogParkReason::RepeatGuard,
@@ -1153,7 +1157,8 @@ impl SlotArm {
     }
 
     pub fn world_choice(&self) -> Option<u16> {
-        match self.lifecycle.lock().mailbox.snapshot().world() {
+        let world = self.lifecycle.lock().mailbox.snapshot().world();
+        match world {
             IntentWorldChoice::Automatic => None,
             IntentWorldChoice::World(number) => Some(number),
         }
@@ -1415,8 +1420,12 @@ pub(super) fn sync_profile_arm(arm: &SlotArm, profile: &Profile) {
         .store(profile.settings.random_events, Ordering::Relaxed);
     arm.lamp_auto
         .store(profile.settings.lamp_auto, Ordering::Relaxed);
-    *arm.lamp_skill.lock().unwrap() = profile.settings.lamp_skill.clone();
-    *arm.random_event_policies.lock().unwrap() = profile.settings.random_event_policies.clone();
+    (*arm.lamp_skill.lock().expect("lamp_skill mutex poisoned"))
+        .clone_from(&profile.settings.lamp_skill);
+    *arm.random_event_policies
+        .lock()
+        .expect("random_event_policies mutex poisoned") =
+        profile.settings.random_event_policies.clone();
     arm.set_cure_poison(profile.settings.survival.cure_poison);
     arm.post_intent(Intent::WorldPreference(match profile.settings.world {
         Some(number) => IntentWorldChoice::World(number),

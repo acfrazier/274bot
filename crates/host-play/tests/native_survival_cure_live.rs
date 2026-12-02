@@ -2268,7 +2268,7 @@ fn run_family(
 ) -> Value {
     let mut cell = cell;
     cell.scenario.settings.deadline = Duration::from_secs(900);
-    cell.start_settings = settings.clone();
+    cell.start_settings.clone_from(&settings);
     let witness_for_start = Arc::clone(&witness);
     cell.observe_start = Some(Box::new(move |snapshot| {
         let mut witness = witness_for_start
@@ -2338,22 +2338,48 @@ fn assert_common_cure(receipt: &Value, resumed_ticks: u64) {
     // counts from the change.
     let dialogue = receipt["poison_source"] == "yanille-twisted-chest";
     if dialogue {
-        let closed = receipt["dialogue_closed_tick"].as_u64().unwrap();
-        let cure = receipt["antipoison_drink_chat_tick"].as_u64().unwrap();
+        let closed = receipt["dialogue_closed_tick"]
+            .as_u64()
+            .expect("as_u64 failed");
+        let cure = receipt["antipoison_drink_chat_tick"]
+            .as_u64()
+            .expect("as_u64 failed");
         assert!(cure >= closed && cure - closed <= 2);
     } else {
         assert_eq!(receipt["drink_decision_chat_modal"], -1);
     }
     // `check_cure_outcome` already applied the content rule; restate its cap.
-    assert!(receipt["poison_marks"].as_array().unwrap().len() <= 1);
-    assert!(receipt["first_scheduled_fire_covered"].as_bool().unwrap());
-    assert!(receipt["observed_poison_ticks"].as_u64().unwrap() >= u64::from(TIMER_CLEAR_TICKS));
+    assert!(
+        receipt["poison_marks"]
+            .as_array()
+            .expect("as_array failed")
+            .len()
+            <= 1
+    );
+    assert!(receipt["first_scheduled_fire_covered"]
+        .as_bool()
+        .expect("as_bool failed"));
+    assert!(
+        receipt["observed_poison_ticks"]
+            .as_u64()
+            .expect("as_u64 failed")
+            >= u64::from(TIMER_CLEAR_TICKS)
+    );
     if dialogue {
-        let change = receipt["profile_change_tick"].as_u64().unwrap();
-        let settled = receipt["antipoison_settled_tick"].as_u64().unwrap();
+        let change = receipt["profile_change_tick"]
+            .as_u64()
+            .expect("as_u64 failed");
+        let settled = receipt["antipoison_settled_tick"]
+            .as_u64()
+            .expect("as_u64 failed");
         assert!(settled >= change && settled - change <= 10);
     } else {
-        assert!(receipt["ticks_from_poison_to_settled"].as_u64().unwrap() <= 10);
+        assert!(
+            receipt["ticks_from_poison_to_settled"]
+                .as_u64()
+                .expect("as_u64 failed")
+                <= 10
+        );
     }
     assert!(
         receipt["resumed_work_ticks"]
@@ -4459,7 +4485,7 @@ mod oracle_tests {
         PoisonMark {
             tick,
             slot: 0,
-            cycle: i32::try_from(tick).unwrap() * 30,
+            cycle: i32::try_from(tick).expect("try_from failed") * 30,
             value: 6,
         }
     }
@@ -5169,7 +5195,7 @@ mod oracle_tests {
             .map(|(slot, &(tick, value))| PoisonMark {
                 tick,
                 slot: slot % 4,
-                cycle: i32::try_from(tick).unwrap() * 30,
+                cycle: i32::try_from(tick).expect("try_from failed") * 30,
                 value,
             })
             .collect()
@@ -5196,7 +5222,7 @@ mod oracle_tests {
 
     /// The park report at `hp` for the outlook `total`, as the oracles want it.
     fn parked_at(tick: u32, hp: i32, total: i32) -> TrackFrame {
-        let or_food = u8::try_from(park_food_alternative(total, hp)).unwrap();
+        let or_food = u8::try_from(park_food_alternative(total, hp)).expect("try_from failed");
         let mut frame = parked_frame(or_food, &park_text(total, hp));
         frame.tick = tick;
         frame.hp = hp;

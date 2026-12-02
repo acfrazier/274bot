@@ -2510,7 +2510,7 @@ mod relog_relay {
     impl Relay {
         pub fn start(upstream: u16) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").expect("bind relay");
-            let port = listener.local_addr().unwrap().port();
+            let port = listener.local_addr().expect("local_addr failed").port();
             let game = Arc::new(AtomicUsize::new(0));
             let paused = Arc::new(AtomicUsize::new(0));
             let stop = Arc::new(AtomicBool::new(false));
@@ -2530,8 +2530,8 @@ mod relog_relay {
                     next += 1;
                     let id = next;
                     pump(
-                        client.try_clone().unwrap(),
-                        server.try_clone().unwrap(),
+                        client.try_clone().expect("try_clone failed"),
+                        server.try_clone().expect("try_clone failed"),
                         Direction::ToServer {
                             id,
                             game: Arc::clone(&game_accept),
@@ -7154,10 +7154,10 @@ fn run_cell_with_fixture(
     // The preparation relogs each bot before any script runs: each slot's arm
     // is owned here so the fixture can post the Login after its own logout.
     let subject_arm = SlotArm::new(274_289_304, true);
-    state.lock().unwrap().login_arm = Some(Arc::clone(&subject_arm));
+    state.lock().expect("state mutex poisoned").login_arm = Some(Arc::clone(&subject_arm));
     let helper_arm = helper_state.as_ref().map(|helper| {
         let arm = SlotArm::new(274_289_305, true);
-        helper.lock().unwrap().login_arm = Some(Arc::clone(&arm));
+        helper.lock().expect("helper mutex poisoned").login_arm = Some(Arc::clone(&arm));
         arm
     });
     let start_handle: Arc<Mutex<Option<ScriptStartHandle>>> = Arc::new(Mutex::new(None));
@@ -8812,11 +8812,11 @@ fn run_cell_with_fixture(
                 .map_err(|_| "capture request poisoned")? = Some((directory.clone(), receipt));
             let deadline = Instant::now() + Duration::from_secs(20);
             loop {
-                if let Some(completion) = capture_result
+                let completion = capture_result
                     .lock()
                     .map_err(|_| "capture result poisoned")?
-                    .take()
-                {
+                    .take();
+                if let Some(completion) = completion {
                     completion?;
                     println!("live-evidence={}", directory.display());
                     break;
@@ -9048,7 +9048,10 @@ fn run_quester_sheep_shared_core() -> Result<(), String> {
         |_| (None, None),
         move |client, username, hold| {
             if username == frame_account {
-                frame_state.lock().unwrap().frame(client, hold.hold);
+                frame_state
+                    .lock()
+                    .expect("frame_state mutex poisoned")
+                    .frame(client, hold.hold);
             }
         },
     )?;
@@ -9875,7 +9878,9 @@ mod bank_conservation_tests {
         assert_eq!(slot.unsettled_items.len(), 3);
         assert_eq!(slot.witness.confirmed_drops, 0);
         for item in slot.unsettled_items.values_mut() {
-            item.since = Instant::now() - UNSETTLED_WINDOW;
+            item.since = Instant::now()
+                .checked_sub(UNSETTLED_WINDOW)
+                .expect("instant arithmetic stays in the clock range");
         }
         after
     }
@@ -9903,7 +9908,14 @@ mod bank_conservation_tests {
             evidence.bank_after,
             counts(&[(KEBAB_ID, 7), (BEER_ID, 8), (1521, 5)])
         );
-        assert!(!evidence.accounts_for(KEBAB_ID, 2, evidence.opened_at - Duration::from_secs(1)));
+        assert!(!evidence.accounts_for(
+            KEBAB_ID,
+            2,
+            evidence
+                .opened_at
+                .checked_sub(Duration::from_secs(1))
+                .expect("instant arithmetic stays in the clock range")
+        ));
         assert!(!evidence.accounts_for(KEBAB_ID, 2, evidence.observed_at + Duration::from_secs(1)));
     }
 
@@ -10069,7 +10081,7 @@ mod bank_conservation_tests {
 
         let mut receipt = BankTripReceipt::new(
             1,
-            inventory_before.clone(),
+            inventory_before,
             &deposit_ids,
             empty_bank.clone(),
             0,

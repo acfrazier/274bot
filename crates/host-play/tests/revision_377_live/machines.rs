@@ -314,26 +314,30 @@ impl Script for FightScript {
             if let Some(handle) = &self.fight {
                 if let Poll::Ready(report) = tick.actions.poll(handle, &mut tick.cx) {
                     let report = report?;
-                    self.outcome.lock().unwrap().combat = Some(report);
+                    self.outcome.lock().expect("outcome mutex poisoned").combat = Some(report);
                     self.fight = None;
                     if matches!(report.end, CombatEnd::Killed) {
-                        self.loot = Some(
-                            tick.actions
-                                .begin::<Reach>(self.loot_args.take().unwrap(), &mut tick.cx)?,
-                        );
+                        self.loot = Some(tick.actions.begin::<Reach>(
+                            self.loot_args.take().expect("take failed"),
+                            &mut tick.cx,
+                        )?);
                     }
                 }
             }
             if let Some(handle) = &self.loot {
                 if let Poll::Ready(taken) = tick.actions.poll(handle, &mut tick.cx) {
-                    self.outcome.lock().unwrap().loot_taken = taken?;
+                    self.outcome
+                        .lock()
+                        .expect("outcome mutex poisoned")
+                        .loot_taken = taken?;
                     self.loot = None;
                 }
             }
             Ok(())
         })();
         if let Err(error) = result {
-            self.outcome.lock().unwrap().error = Some(format!("native combat/loot: {error:?}"));
+            self.outcome.lock().expect("outcome mutex poisoned").error =
+                Some(format!("native combat/loot: {error:?}"));
         }
         Ok(ScriptFlow::Continue)
     }
@@ -385,25 +389,29 @@ impl Script for SurvivalScript {
                         return Ok(());
                     };
                     if receipt.refusal.is_some() {
-                        self.outcome.lock().unwrap().error =
+                        self.outcome.lock().expect("outcome mutex poisoned").error =
                             Some(format!("route admission refused: {receipt:?}"));
                         return Ok(());
                     }
-                    self.outcome.lock().unwrap().assessment = receipt.assessment;
+                    self.outcome
+                        .lock()
+                        .expect("outcome mutex poisoned")
+                        .assessment = receipt.assessment;
                 }
                 self.started = true;
                 self.walk = Some(tick.actions.begin::<Walk>(request, &mut tick.cx)?);
             }
             if let Some(handle) = &self.walk {
                 if let Poll::Ready(receipt) = tick.actions.poll(handle, &mut tick.cx) {
-                    self.outcome.lock().unwrap().walk = Some(receipt?);
+                    self.outcome.lock().expect("outcome mutex poisoned").walk = Some(receipt?);
                     self.walk = None;
                 }
             }
             Ok(())
         })();
         if let Err(error) = result {
-            self.outcome.lock().unwrap().error = Some(format!("native Survival walk: {error:?}"));
+            self.outcome.lock().expect("outcome mutex poisoned").error =
+                Some(format!("native Survival walk: {error:?}"));
         }
         Ok(ScriptFlow::Continue)
     }
@@ -685,7 +693,7 @@ fn run(case: Case) -> Result<(), String> {
         |_| (None, None),
         move |client, name, frame| {
             if name == frame_account {
-                let mut state = frame_state.lock().unwrap();
+                let mut state = frame_state.lock().expect("frame_state mutex poisoned");
                 if state.error.is_none() {
                     if let Err(error) = state.frame(client, frame.hold) {
                         state.error = Some(error);

@@ -4202,7 +4202,7 @@ fn pump_route_work_on_service(
                     revision,
                     generation,
                     request_id,
-                    kind: kind.clone(),
+                    kind,
                     cancellation,
                     active: true,
                 }));
@@ -4292,7 +4292,7 @@ fn publish_accepted_route_refusal(
                 if let Some(refusal) = refusal {
                     receipt.refusal = Some(refusal);
                 }
-                bot.assess_result = Some(Box::new((authority.clone(), receipt)));
+                bot.assess_result = Some(Box::new((authority, receipt)));
             }
         }
         RouteDemandKind::Walk { authority } => {
@@ -4772,7 +4772,8 @@ fn harvest_route_terminal(
     if !route_ticket_is_current(navs, name, identity, revision) {
         return;
     }
-    let settlement = match shared.lock().consume(&ticket) {
+    let consumed = shared.lock().consume(&ticket);
+    let settlement = match consumed {
         Ok(settlement) => settlement,
         Err(error) => {
             let owner = take_route_ticket_owner(navs, name, identity, revision);
@@ -5817,7 +5818,7 @@ impl ScriptWalkArm {
         let context = self
             .navs
             .lock()
-            .unwrap()
+            .expect("navs mutex poisoned")
             .get(&self.name)
             .and_then(|bot| bot.quest_context.clone());
         let quest_evidence = captured_route_quests(
@@ -5848,7 +5849,7 @@ impl ScriptWalkArm {
         options.bank_preferences = self
             .navs
             .lock()
-            .unwrap()
+            .expect("navs mutex poisoned")
             .get(&self.name)
             .map_or_default(|bot| bot.bank_preferences);
         let empty = WorldState::empty();
@@ -5862,7 +5863,7 @@ impl ScriptWalkArm {
                 }
             };
         let admission = {
-            let navs = self.navs.lock().unwrap();
+            let navs = self.navs.lock().expect("navs mutex poisoned");
             let bot = navs.get(&self.name);
             let input = crate::admission::capture_excluding(
                 snapshot,
@@ -5988,7 +5989,7 @@ impl ScriptWalkArm {
         }
         self.state = Some(route_world_state(snapshot, self.state.take()));
         {
-            let mut navs = self.navs.lock().unwrap();
+            let mut navs = self.navs.lock().expect("navs mutex poisoned");
             let bot = navs.entry(self.name.clone()).or_default();
             if let Some(escape) = bot.slot_escape() {
                 bot.refuse_native_with_detail(
@@ -6009,7 +6010,7 @@ impl ScriptWalkArm {
         let (off_debt, condition, compat_v1, compat_policy) = self
             .navs
             .lock()
-            .unwrap()
+            .expect("navs mutex poisoned")
             .get(&self.name)
             .map_or((false, None, false, None), |bot| {
                 (
@@ -6107,7 +6108,7 @@ impl ScriptWalkArm {
         let context = self
             .navs
             .lock()
-            .unwrap()
+            .expect("navs mutex poisoned")
             .get(&self.name)
             .and_then(|bot| bot.quest_context.clone());
         let evidence = self.world.as_ref().and_then(|_| {
@@ -6150,7 +6151,12 @@ impl ScriptWalkArm {
             RouteCompletion::default(),
         );
         if queued {
-            if let Some(bot) = self.navs.lock().unwrap().get_mut(&self.name) {
+            if let Some(bot) = self
+                .navs
+                .lock()
+                .expect("navs mutex poisoned")
+                .get_mut(&self.name)
+            {
                 bot.walk_guard = guard;
                 bot.route_dialogue_prefer = request.dialogue_prefer;
             }
@@ -6177,7 +6183,7 @@ impl ScriptWalkArm {
         allow_teleports: bool,
         request_id: u64,
     ) {
-        let mut navs = self.navs.lock().unwrap();
+        let mut navs = self.navs.lock().expect("navs mutex poisoned");
         let bot = navs.entry(self.name.clone()).or_default();
         // Do not bump route_generation or clear a retained route / bank-fetch.
         bot.note_failure(
@@ -6204,7 +6210,7 @@ impl ScriptWalkArm {
         if !authority.live() {
             return;
         }
-        let mut navs = self.navs.lock().unwrap();
+        let mut navs = self.navs.lock().expect("navs mutex poisoned");
         navs.entry(self.name.clone())
             .or_default()
             .refuse_native_with_detail(authority, detail);
@@ -6393,7 +6399,7 @@ impl ScriptWalkArm {
         opts.bank_preferences = self
             .navs
             .lock()
-            .unwrap()
+            .expect("navs mutex poisoned")
             .get(&self.name)
             .map_or_default(|bot| bot.bank_preferences);
         let to = WorldTile { x, z, level };
@@ -6453,7 +6459,7 @@ impl ScriptWalkArm {
             opts.zones,
         );
         let frozen = {
-            let navs = self.navs.lock().unwrap();
+            let navs = self.navs.lock().expect("navs mutex poisoned");
             navs.get(&self.name).and_then(|bot| {
                 let same_owner = bot
                     .native_walk
@@ -6484,7 +6490,7 @@ impl ScriptWalkArm {
                 let context = self
                     .navs
                     .lock()
-                    .unwrap()
+                    .expect("navs mutex poisoned")
                     .get(&self.name)
                     .and_then(|bot| bot.quest_context.clone());
                 if let Some(context) = context.as_ref() {
@@ -6580,7 +6586,7 @@ impl ScriptWalkArm {
             opts.zones,
         );
         {
-            let mut navs = self.navs.lock().unwrap();
+            let mut navs = self.navs.lock().expect("navs mutex poisoned");
             let bot = navs.entry(self.name.clone()).or_default();
             if let Some(result) = self.gate_route(
                 bot,
@@ -6609,7 +6615,7 @@ impl ScriptWalkArm {
                         state.as_ref().is_some_and(|state| state.map_members),
                         self.navs
                             .lock()
-                            .unwrap()
+                            .expect("navs mutex poisoned")
                             .get(&self.name)
                             .and_then(|bot| bot.condition.current().copied())
                             .as_ref(),
@@ -6647,7 +6653,7 @@ impl ScriptWalkArm {
         let allow_wilderness = opts.allow_wilderness;
         let allow_bank_fetch = opts.allow_bank_fetch;
         let (generation, displaced, displaced_kind) = {
-            let mut navs = self.navs.lock().unwrap();
+            let mut navs = self.navs.lock().expect("navs mutex poisoned");
             let bot = navs.entry(self.name.clone()).or_default();
             if let Some(result) = self.gate_route(
                 bot,
@@ -6755,8 +6761,8 @@ impl ScriptWalkArm {
             bot.route_loc_id = loc_id;
             bot.route_arrival = arrival;
             bot.route_loc_geometry = loc_geometry;
-            bot.requested_exclusions = exclusions.clone();
-            bot.native_walk = authority.clone();
+            bot.requested_exclusions.clone_from(&exclusions);
+            bot.native_walk.clone_from(&authority);
             bot.walk_protected_items = authority
                 .as_ref()
                 .and_then(|owner| owner.clone_protected_items());
@@ -7252,7 +7258,7 @@ impl ScriptRouteRequest {
                         steps,
                         dest: final_route.dest,
                         opts,
-                        final_route: RoutePath::legacy(Arc::new(final_route.clone())),
+                        final_route: RoutePath::legacy(Arc::new(final_route)),
                         avoid: bank_avoid_copy,
                         progress: Default::default(),
                     },
@@ -8514,7 +8520,7 @@ pub(crate) fn reset_script_nav(
     name: &str,
     terminal_generation: Option<u64>,
 ) -> bool {
-    let mut navs = navs.lock().unwrap();
+    let mut navs = navs.lock().expect("navs mutex poisoned");
     let Some(nav) = navs.get_mut(name) else {
         return false;
     };
@@ -8544,7 +8550,7 @@ pub(super) fn preserve_recovery_walk_identity(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     name: &str,
 ) {
-    let mut bots = navs.lock().unwrap();
+    let mut bots = navs.lock().expect("navs mutex poisoned");
     let Some(bot) = bots.get_mut(name) else {
         return;
     };
@@ -8599,7 +8605,7 @@ pub(crate) fn hold_script_nav(
     name: &str,
     carry: Option<u64>,
 ) {
-    if let Some(nav) = navs.lock().unwrap().get_mut(name) {
+    if let Some(nav) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
         let route_generation = nav.route_generation;
         // A duel's screens belong to the dropped connection.
         nav.duel_offer_partner = None;
@@ -8691,7 +8697,12 @@ pub(crate) fn take_carried_walk(
     name: &str,
     runtime_generation: u64,
 ) -> Option<script::interact::InteractReq> {
-    let carried = navs.lock().unwrap().get_mut(name)?.carried_walk.take()?;
+    let carried = navs
+        .lock()
+        .expect("navs mutex poisoned")
+        .get_mut(name)?
+        .carried_walk
+        .take()?;
     (carried.runtime_generation == Some(runtime_generation)).then_some(carried.request)
 }
 

@@ -830,7 +830,7 @@ fn run_cell(variant: Variant) {
     let trace = Arc::new(Mutex::new(FetchTrace {
         variant: Some(variant),
         account: account.clone(),
-        home: home.clone(),
+        home,
         hint_path: hint.display().to_string(),
         ..FetchTrace::default()
     }));

@@ -120,16 +120,17 @@ pub fn ship_fixture_catalogue(dir: &Path) -> ShippedMap {
 pub fn synthetic_client_snapshot(dir: &Path) -> (PathBuf, PathBuf) {
     use client::io::cache_289::synthetic_jag;
     let (jag, snapshot) = (dir.join("jag"), dir.join("snapshot"));
-    std::fs::create_dir_all(&jag).unwrap();
-    std::fs::create_dir_all(&snapshot).unwrap();
+    std::fs::create_dir_all(&jag).expect("create fixture directory");
+    std::fs::create_dir_all(&snapshot).expect("create fixture directory");
     let config: [(&str, &[u8]); 3] = [
         ("flo.dat", &[0, 1, 1, 0x40, 0x80, 0x20, 0]),
         ("loc.dat", &[0, 1, 0]),
         ("loc.idx", &[0, 1, 0, 1]),
     ];
-    std::fs::write(jag.join("config"), synthetic_jag(&config)).unwrap();
+    std::fs::write(jag.join("config"), synthetic_jag(&config)).expect("write fixture file");
     for sprites in ["media", "textures"] {
-        std::fs::write(jag.join(sprites), synthetic_jag(&[("index.dat", &[0, 0])])).unwrap();
+        std::fs::write(jag.join(sprites), synthetic_jag(&[("index.dat", &[0, 0])]))
+            .expect("write fixture file");
     }
     // Plane 0: underlay 1 (opcode 82) with a varied explicit height;
     // planes 1-3 empty.
@@ -157,8 +158,8 @@ pub fn synthetic_client_snapshot(dir: &Path) -> (PathBuf, PathBuf) {
         jag.join("versionlist"),
         synthetic_jag(&[("map_index", index.as_slice())]),
     )
-    .unwrap();
-    std::fs::write(snapshot.join("maps.bin"), maps).unwrap();
+    .expect("write fixture file");
+    std::fs::write(snapshot.join("maps.bin"), maps).expect("write fixture file");
     (jag, snapshot)
 }
 

@@ -69,13 +69,16 @@ impl api::hostlog::Sink for Capture {
         .iter()
         .any(|prefix| record.message.starts_with(prefix))
         {
-            self.0.lock().unwrap().push(CapturedLog {
-                at: Instant::now(),
-                slot: record.slot.unwrap_or("-").to_owned(),
-                source: format!("{:?}", record.source),
-                level: format!("{:?}", record.level),
-                message: record.message.to_owned(),
-            });
+            self.0
+                .lock()
+                .expect("value mutex poisoned")
+                .push(CapturedLog {
+                    at: Instant::now(),
+                    slot: record.slot.unwrap_or("-").to_owned(),
+                    source: format!("{:?}", record.source),
+                    level: format!("{:?}", record.level),
+                    message: record.message.to_owned(),
+                });
         }
     }
 }
@@ -1380,11 +1383,17 @@ fn clean_exit_oracle_accepts_callback_log_race_and_rejects_dirty_or_unrelated_ex
         "session exit reason=operator_logout transport=server_logout local_idle_request_pending=false",
         "session exit reason=server_logout local_idle_request_pending=false",
     ] {
-        for at in [logout, login - Duration::from_micros(1), login + Duration::from_micros(1)] {
+        let before_login = login
+            .checked_sub(Duration::from_micros(1))
+            .expect("instant arithmetic stays in the clock range");
+        for at in [logout, before_login, login + Duration::from_micros(1)] {
             let clean = log(at, message);
             assert!(clean_exit_before_attempt(&[&clean, &attempt], logout, login));
         }
-        for at in [logout - Duration::from_micros(1), attempt.at + Duration::from_micros(1)] {
+        let before_logout = logout
+            .checked_sub(Duration::from_micros(1))
+            .expect("instant arithmetic stays in the clock range");
+        for at in [before_logout, attempt.at + Duration::from_micros(1)] {
             let unrelated = log(at, message);
             assert!(!clean_exit_before_attempt(&[&unrelated, &attempt], logout, login));
         }

@@ -2803,7 +2803,7 @@ fn run_live_batch(config: BatchRunConfig) -> BatchOutcome {
     let frame = FrameBuf::new();
     let frame_state = Arc::new(Mutex::new(LiveState {
         account: account.clone(),
-        fixture: fixture.clone(),
+        fixture,
         selected,
         batch_index,
         batch,
@@ -3594,7 +3594,9 @@ mod network_coords_tests {
         );
 
         record_fixture_reply(&probe, session, 1, 2);
-        let before_wedge = started + script::watchdog::WEDGE - Duration::from_secs(1);
+        let before_wedge = (started + script::watchdog::WEDGE)
+            .checked_sub(Duration::from_secs(1))
+            .expect("instant arithmetic stays in the clock range");
         drive_progress_script(&mut slot, &mut client, &snapshot, 1, fixture.stand);
         slot.note_game_packet_tick(before_wedge);
         assert_eq!(

@@ -341,7 +341,7 @@ impl TickEngineTestHook {
             hook
         };
         CURRENT_HOOK.with(|current| {
-            *current.borrow_mut() = hook.clone();
+            (*current.borrow_mut()).clone_from(&hook);
         });
         hook
     }

@@ -1503,7 +1503,7 @@ fn run_case(case: EntranceCase) {
             "the exact observed Grand Tree stage must satisfy the 160..160 gate"
         );
     }
-    let state = state_from_snapshot(&snapshot, profile.map_members(), positive_evidence.clone());
+    let state = state_from_snapshot(&snapshot, profile.map_members(), positive_evidence);
     receipt["route_state"] = json!({
         "inventory": state.inv,
         "inventory_ready": state.inventory_ready,
@@ -1667,19 +1667,17 @@ fn run_case(case: EntranceCase) {
     }
 
     let missing_result = if case == EntranceCase::GrandTreeMine {
-        let mut missing = final_state
-            .clone()
-            .with_quest_evidence(pre_quest_evidence.clone());
+        let mut missing = final_state.with_quest_evidence(pre_quest_evidence);
         missing.quests.remove("The Grand Tree");
         find_route(&world, planned.start, target.stand, options, &missing)
     } else if case == EntranceCase::DesertMiningCampUnderground {
-        let mut missing = final_state.clone();
+        let mut missing = final_state;
         for id in DESERT_KIT_IDS {
             missing.worn.remove(id);
         }
         find_route(&world, planned.start, target.stand, options, &missing)
     } else if let Some(id) = case.required_item() {
-        let mut missing = final_state.clone();
+        let mut missing = final_state;
         missing.inv.remove(&id);
         find_route(&world, planned.start, target.stand, options, &missing)
     } else {

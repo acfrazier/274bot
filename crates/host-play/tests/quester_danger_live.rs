@@ -314,6 +314,6 @@ fn run_keep_stairs(
             "the refusal must name the bound: {error}"
         );
     } else {
-        outcome.unwrap();
+        outcome.expect("combat outcome was produced");
     }
 }

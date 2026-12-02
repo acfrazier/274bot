@@ -31,7 +31,10 @@ struct SkipLog(Mutex<Vec<String>>);
 impl api::hostlog::Sink for SkipLog {
     fn record(&self, record: &api::hostlog::Record<'_>) {
         if record.message.starts_with("quester cook:") && record.message.contains(" skipped: ") {
-            self.0.lock().unwrap().push(record.message.to_string());
+            self.0
+                .lock()
+                .expect("value mutex poisoned")
+                .push(record.message.to_string());
         }
     }
 }
@@ -46,9 +49,10 @@ fn text<'a>(status: &'a ScriptStatus, key: &str) -> Option<&'a str> {
 
 fn engine_members() -> bool {
     let engine = PathBuf::from(std::env::var_os("WORLD_ENGINE_DIR").expect("WORLD_ENGINE_DIR"));
-    let world: Value =
-        serde_json::from_slice(&std::fs::read(engine.join("data/config/world.json")).unwrap())
-            .unwrap();
+    let world: Value = serde_json::from_slice(
+        &std::fs::read(engine.join("data/config/world.json")).expect("read failed"),
+    )
+    .expect("from_slice failed");
     world["node"]["members"]
         .as_bool()
         .expect("engine world.json node.members")
@@ -58,7 +62,7 @@ fn cell(label: &str, guard: Value, expect_skip: bool) {
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
     static INSTALL: std::sync::Once = std::sync::Once::new();
     INSTALL.call_once(|| assert!(api::hostlog::install_sink(&SKIP_LOG)));
-    SKIP_LOG.0.lock().unwrap().clear();
+    SKIP_LOG.0.lock().expect("value mutex poisoned").clear();
     let selected = FamilyPreparation::run(|_| {
         api::game_data::for_revision(ClientRevision::R289).expect("selected 289 data")
     })
@@ -68,21 +72,21 @@ fn cell(label: &str, guard: Value, expect_skip: bool) {
     drop(selected);
     let evidence = PathBuf::from(std::env::var_os("LIVE_EVIDENCE_DIR").expect("LIVE_EVIDENCE_DIR"));
     let folder = evidence.join(format!("folder-{label}")).join("289");
-    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(&folder).expect("create fixture directory");
     let mut document: Value =
-        serde_json::from_slice(script::quester::compile::cook_bytes()).unwrap();
+        serde_json::from_slice(script::quester::compile::cook_bytes()).expect("from_slice failed");
     let step = &mut document["roles"][0]["sequences"][0]["steps"][0];
     assert_eq!(step["id"], "start");
     step["skip_if"] = guard.clone();
     std::fs::write(
         folder.join("cook.json"),
-        serde_json::to_vec_pretty(&document).unwrap(),
+        serde_json::to_vec_pretty(&document).expect("to_vec_pretty failed"),
     )
-    .unwrap();
+    .expect("write fixture file");
     let before = registry::source();
     registry::set_source(FolderSource {
         enabled: true,
-        folder: folder.clone(),
+        folder,
     });
 
     let engine_says_members = engine_members();
@@ -108,7 +112,8 @@ fn cell(label: &str, guard: Value, expect_skip: bool) {
             display: "Cook's Assistant",
             label: label.to_owned(),
             scenario,
-            start_settings: serde_json::from_value(json!({"quests":["cook"]})).unwrap(),
+            start_settings: serde_json::from_value(json!({"quests":["cook"]}))
+                .expect("from_value failed"),
             mode: Mode::Stage {
                 expect: vec!["cook:0".into()],
             },
@@ -118,14 +123,14 @@ fn cell(label: &str, guard: Value, expect_skip: bool) {
             handle.start_compiled(
                 account,
                 script::CompiledId("Quester"),
-                serde_json::from_value(json!({"quests":["cook"]})).unwrap(),
+                serde_json::from_value(json!({"quests":["cook"]})).expect("from_value failed"),
             )
         }),
         Box::new(move |snapshot, status, _| {
             let Some(status) = status else {
                 return Ok(None);
             };
-            let skips = SKIP_LOG.0.lock().unwrap().clone();
+            let skips = SKIP_LOG.0.lock().expect("value mutex poisoned").clone();
             let skipped = skips
                 .iter()
                 .any(|line| line.contains("step start skipped: "));
@@ -179,9 +184,9 @@ fn cell(label: &str, guard: Value, expect_skip: bool) {
     }
     std::fs::write(
         evidence.join(format!("members-world-{label}.json")),
-        serde_json::to_vec_pretty(&receipt).unwrap(),
+        serde_json::to_vec_pretty(&receipt).expect("receipt serializes to JSON"),
     )
-    .unwrap();
+    .expect("write fixture file");
 }
 
 #[test]

@@ -170,7 +170,7 @@ pub struct QuestPairCoordinator {
 }
 impl QuestPairCoordinator {
     pub(crate) fn remember(&self, account: &str) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock().expect("state mutex poisoned");
         if !state.authoritative && !state.profiles.contains(account) {
             state.profiles.insert(AccountKey(Arc::from(account)));
             Self::refresh_accounts(&mut state);
@@ -182,10 +182,10 @@ impl QuestPairCoordinator {
         state.accounts = accounts.into();
     }
     pub(crate) fn accounts(&self) -> Arc<[AccountKey]> {
-        Arc::clone(&self.state.lock().unwrap().accounts)
+        Arc::clone(&self.state.lock().expect("state mutex poisoned").accounts)
     }
     pub(crate) fn set_accounts<'a>(&self, names: impl IntoIterator<Item = &'a str>) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock().expect("state mutex poisoned");
         let profiles: HashSet<AccountKey> = names
             .into_iter()
             .map(|name| {
@@ -289,7 +289,10 @@ impl QuestPairCoordinator {
             Self::cancel_locked(state, id);
             return;
         }
-        let lease = state.leases.get_mut(&id).unwrap();
+        let lease = state
+            .leases
+            .get_mut(&id)
+            .expect("lease exists while its token is live");
         if held {
             lease.paused_since.get_or_insert(now);
         } else if let Some(since) = lease.paused_since.take() {
@@ -341,7 +344,10 @@ impl QuestPairCoordinator {
         if !matches!(result, Ok(()) | Err(PairError::NotReady)) {
             return result;
         }
-        let lease = state.leases.get(&token.id).unwrap();
+        let lease = state
+            .leases
+            .get(&token.id)
+            .expect("lease exists while its token is live");
         let now = Instant::now();
         if !lease.complete() {
             if now >= lease.total_deadline {
@@ -381,7 +387,7 @@ impl QuestPairCoordinator {
         request: PairRequest,
         now: Instant,
     ) -> Result<PairToken, PairError> {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock().expect("state mutex poisoned");
         if let Some(own) = state
             .entries
             .get_mut(account)
@@ -425,11 +431,19 @@ impl QuestPairCoordinator {
                 && binding.digest == request.plan.digest
         }) {
             // An earlier queue row is not a participant in this phase.
-            state.entries.get_mut(account).unwrap().admission_wait = true;
+            state
+                .entries
+                .get_mut(account)
+                .expect("account is registered in the pair coordinator")
+                .admission_wait = true;
             return Err(PairError::Busy);
         }
         if !own.registration.ready || !peer.registration.ready {
-            state.entries.get_mut(account).unwrap().admission_wait = true;
+            state
+                .entries
+                .get_mut(account)
+                .expect("account is registered in the pair coordinator")
+                .admission_wait = true;
             return Err(PairError::NotReady);
         }
         if own.registration.evidence != request.evidence {
@@ -532,7 +546,11 @@ impl QuestPairCoordinator {
                 ];
             }
             let token = lease.token;
-            state.entries.get_mut(account).unwrap().lease = Some(id);
+            state
+                .entries
+                .get_mut(account)
+                .expect("account is registered in the pair coordinator")
+                .lease = Some(id);
             Ok(token)
         } else {
             let State {
@@ -580,13 +598,21 @@ impl QuestPairCoordinator {
                     progress: [None, None],
                 },
             );
-            state.entries.get_mut(account).unwrap().lease = Some(id);
-            state.entries.get_mut(&request.partner).unwrap().lease = Some(id);
+            state
+                .entries
+                .get_mut(account)
+                .expect("account is registered in the pair coordinator")
+                .lease = Some(id);
+            state
+                .entries
+                .get_mut(&request.partner)
+                .expect("account is registered in the pair coordinator")
+                .lease = Some(id);
             Ok(token)
         }
     }
     pub(crate) fn gameplay_progress(&self, actor: RunKey, evidence: EvidenceStamp, now: Instant) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock().expect("state mutex poisoned");
         let Some(entry) = state
             .entries
             .values()
@@ -631,7 +657,10 @@ impl QuestPairCoordinator {
         {
             return;
         }
-        let lease = state.leases.get_mut(&id).unwrap();
+        let lease = state
+            .leases
+            .get_mut(&id)
+            .expect("lease exists while its token is live");
         lease.progress[side] = Some(evidence);
         lease.deadline = (now + INACTIVITY).min(lease.total_deadline);
     }
@@ -669,8 +698,8 @@ impl QuestPairPort for Seat {
         {
             return;
         }
-        let world = self.world.lock().unwrap().clone();
-        let mut state = self.coordinator.state.lock().unwrap();
+        let world = self.world.lock().expect("world mutex poisoned").clone();
+        let mut state = self.coordinator.state.lock().expect("state mutex poisoned");
         if registration.evidence.run != registration.run {
             return;
         }
@@ -754,7 +783,7 @@ impl QuestPairPort for Seat {
         if !self.registered.load(Ordering::Acquire) {
             return;
         }
-        let mut state = self.coordinator.state.lock().unwrap();
+        let mut state = self.coordinator.state.lock().expect("state mutex poisoned");
         let Some(entry) = state
             .entries
             .get(&self.account)
@@ -776,13 +805,13 @@ impl QuestPairPort for Seat {
         self.coordinator
             .state
             .lock()
-            .unwrap()
+            .expect("state mutex poisoned")
             .entries
             .get(&self.account)
             .is_some_and(|entry| entry.lease.is_some())
     }
     fn world_changed(&self, host: &str, port: u16) {
-        let mut world = self.world.lock().unwrap();
+        let mut world = self.world.lock().expect("world mutex poisoned");
         if world.host.as_ref() == host && world.port == port {
             return;
         }
@@ -795,7 +824,7 @@ impl QuestPairPort for Seat {
             .coordinator
             .state
             .lock()
-            .unwrap()
+            .expect("state mutex poisoned")
             .entries
             .get(&self.account)
             .map(|entry| entry.registration.run);
@@ -804,7 +833,7 @@ impl QuestPairPort for Seat {
         }
     }
     fn settings(&self, caller: RunKey) -> Result<PairSettings, PairError> {
-        let state = self.coordinator.state.lock().unwrap();
+        let state = self.coordinator.state.lock().expect("state mutex poisoned");
         let entry = state
             .entries
             .get(&self.account)
@@ -828,9 +857,12 @@ impl QuestPairPort for Seat {
         &self,
         read: &api::quest_progress::JournalRead,
     ) -> Result<Knowledge<Option<Gang>>, PairError> {
-        let mut state = self.coordinator.state.lock().unwrap();
+        let mut state = self.coordinator.state.lock().expect("state mutex poisoned");
         self.actor(&state, read.closed.run)?;
-        let entry = state.entries.get_mut(&self.account).unwrap();
+        let entry = state
+            .entries
+            .get_mut(&self.account)
+            .expect("account is registered in the pair coordinator");
         if read.quest.0.as_ref() != PairQuest::Arrav.path()
             || !read.acquired.meets(entry.ready_after)
             || !read.closed.meets(read.acquired)
@@ -851,9 +883,12 @@ impl QuestPairPort for Seat {
         Ok(gang)
     }
     fn gang(&self, caller: RunKey) -> Result<(Knowledge<Option<Gang>>, EvidenceStamp), PairError> {
-        let state = self.coordinator.state.lock().unwrap();
+        let state = self.coordinator.state.lock().expect("state mutex poisoned");
         self.actor(&state, caller)?;
-        let entry = state.entries.get(&self.account).unwrap();
+        let entry = state
+            .entries
+            .get(&self.account)
+            .expect("account is registered in the pair coordinator");
         if let Some(error) = &entry.cancelled {
             return Err(error.clone());
         }
@@ -867,7 +902,7 @@ impl QuestPairPort for Seat {
         caller: EvidenceStamp,
         request: &PairItemRequest,
     ) -> Result<i32, PairError> {
-        let state = self.coordinator.state.lock().unwrap();
+        let state = self.coordinator.state.lock().expect("state mutex poisoned");
         self.actor(&state, caller.run)?;
         if !PairQuest::from_path(request.path.0.as_ref())
             .is_some_and(|quest| !quest.recovery_items().is_empty())
@@ -877,7 +912,10 @@ impl QuestPairPort for Seat {
         if !state.profiles.contains(&self.account) {
             return Err(PairError::UnknownAccount);
         }
-        let own = state.entries.get(&self.account).unwrap();
+        let own = state
+            .entries
+            .get(&self.account)
+            .expect("account is registered in the pair coordinator");
         if own.registration.evidence != caller {
             return Err(PairError::Stale);
         }
@@ -945,11 +983,14 @@ impl QuestPairPort for Seat {
         if !self.registered.load(Ordering::Acquire) {
             return false;
         }
-        let state = self.coordinator.state.lock().unwrap();
+        let state = self.coordinator.state.lock().expect("state mutex poisoned");
         if self.actor(&state, caller).is_err() {
             return false;
         }
-        let entry = state.entries.get(&self.account).unwrap();
+        let entry = state
+            .entries
+            .get(&self.account)
+            .expect("account is registered in the pair coordinator");
         let Some(lease) = entry.lease.and_then(|id| state.leases.get(&id)) else {
             return entry.admission_wait;
         };
@@ -966,7 +1007,7 @@ impl QuestPairPort for Seat {
         if !self.registered.load(Ordering::Acquire) {
             return false;
         }
-        let state = self.coordinator.state.lock().unwrap();
+        let state = self.coordinator.state.lock().expect("state mutex poisoned");
         state
             .entries
             .get(&self.account)
@@ -980,7 +1021,7 @@ impl QuestPairPort for Seat {
         caller: RunKey,
         phase: &api::selected::FactKey,
     ) -> Result<PairToken, PairError> {
-        let state = self.coordinator.state.lock().unwrap();
+        let state = self.coordinator.state.lock().expect("state mutex poisoned");
         self.actor(&state, caller)?;
         let lease = state
             .entries
@@ -1000,13 +1041,16 @@ impl QuestPairPort for Seat {
         actor: RunKey,
         action: script::native::ActionRevoker,
     ) -> Result<(), PairError> {
-        let mut state = self.coordinator.state.lock().unwrap();
+        let mut state = self.coordinator.state.lock().expect("state mutex poisoned");
         self.actor(&state, actor)?;
         QuestPairCoordinator::validate_bookkeeping(&mut state, token, actor)?;
         if action.run() != actor {
             return Err(PairError::Stale);
         }
-        let lease = state.leases.get_mut(&token.id).unwrap();
+        let lease = state
+            .leases
+            .get_mut(&token.id)
+            .expect("lease exists while its token is live");
         if lease.complete() {
             return Err(PairError::Stale);
         }
@@ -1019,20 +1063,28 @@ impl QuestPairPort for Seat {
             .begin_at(&self.account, request, Instant::now())
     }
     fn poll(&self, token: &PairToken, caller: RunKey) -> Poll<Result<PairStep, PairError>> {
-        let mut state = self.coordinator.state.lock().unwrap();
+        let mut state = self.coordinator.state.lock().expect("state mutex poisoned");
         if let Err(error) = self.actor(&state, caller) {
             return Poll::Ready(Err(error));
         }
         if let Err(error) = QuestPairCoordinator::validate_live(&mut state, token, caller) {
             return Poll::Ready(Err(error));
         }
-        let lease = state.leases.get_mut(&token.id).unwrap();
-        let side = lease.side(caller).unwrap();
+        let lease = state
+            .leases
+            .get_mut(&token.id)
+            .expect("lease exists while its token is live");
+        let side = lease.side(caller).expect("caller is a member of the lease");
         if lease.complete() {
             let receipt = PairReceipt {
                 token: *token,
                 phase: lease.plan.phase.clone(),
-                evidence: [lease.receipts[0].unwrap(), lease.receipts[1].unwrap()],
+                evidence: [
+                    lease.receipts[0]
+                        .expect("both receipts are recorded before the pair is complete"),
+                    lease.receipts[1]
+                        .expect("both receipts are recorded before the pair is complete"),
+                ],
             };
             lease.done_seen[side] = true;
             let forget = lease.done_seen.iter().all(|seen| *seen);
@@ -1047,7 +1099,10 @@ impl QuestPairPort for Seat {
             return Poll::Ready(Ok(PairStep::Done(receipt)));
         }
         if lease.joined.iter().all(Option::is_some) && lease.receipts[side].is_none() {
-            let role = lease.joined[side].as_ref().unwrap().role;
+            let role = lease.joined[side]
+                .as_ref()
+                .expect("side has joined the lease")
+                .role;
             if let Some(actions) = &lease.plan.actions {
                 return Poll::Ready(Ok(PairStep::Act(RoleCommand {
                     token: *token,
@@ -1064,16 +1119,19 @@ impl QuestPairPort for Seat {
         }))
     }
     fn report(&self, token: &PairToken, receipt: RoleReceipt) -> Result<(), PairError> {
-        let mut state = self.coordinator.state.lock().unwrap();
+        let mut state = self.coordinator.state.lock().expect("state mutex poisoned");
         self.actor(&state, receipt.actor)?;
         QuestPairCoordinator::validate_bookkeeping(&mut state, token, receipt.actor)?;
         let observed = state
             .entries
             .get(&self.account)
-            .unwrap()
+            .expect("account is registered in the pair coordinator")
             .registration
             .evidence;
-        let lease = state.leases.get_mut(&token.id).unwrap();
+        let lease = state
+            .leases
+            .get_mut(&token.id)
+            .expect("lease exists while its token is live");
         let side = lease.side(receipt.actor)?;
         if lease.joined.iter().any(Option::is_none) || lease.command[side] != receipt.command_id {
             return Err(PairError::Stale);
@@ -1083,7 +1141,10 @@ impl QuestPairPort for Seat {
         }
         match receipt.outcome {
             Ok(outcome) => {
-                let before = lease.joined[side].as_ref().unwrap().evidence;
+                let before = lease.joined[side]
+                    .as_ref()
+                    .expect("side has joined the lease")
+                    .evidence;
                 if outcome.evidence.run != receipt.actor
                     || !outcome.evidence.meets(before)
                     || outcome.evidence == before
@@ -1107,7 +1168,7 @@ impl QuestPairPort for Seat {
         confirm: bool,
         evidence: EvidenceStamp,
     ) -> Result<bool, PairError> {
-        let mut state = self.coordinator.state.lock().unwrap();
+        let mut state = self.coordinator.state.lock().expect("state mutex poisoned");
         self.actor(&state, actor)?;
         match QuestPairCoordinator::validate_live(&mut state, token, actor) {
             Err(PairError::NotReady) => return Ok(false),
@@ -1121,7 +1182,10 @@ impl QuestPairPort for Seat {
         if evidence.run != actor || !entry.registration.evidence.meets(evidence) {
             return Err(PairError::Stale);
         }
-        let lease = state.leases.get_mut(&token.id).unwrap();
+        let lease = state
+            .leases
+            .get_mut(&token.id)
+            .expect("lease exists while its token is live");
         let side = lease.side(actor)?;
         if lease.joined.iter().any(Option::is_none) {
             return Err(PairError::NotReady);
@@ -1129,12 +1193,15 @@ impl QuestPairPort for Seat {
         if confirm && lease.offer.iter().any(Option::is_none) {
             return Err(PairError::NotReady);
         }
-        let before = lease.joined[side].as_ref().unwrap().evidence;
+        let before = lease.joined[side]
+            .as_ref()
+            .expect("side has joined the lease")
+            .evidence;
         if !evidence.meets(before) || evidence == before {
             return Err(PairError::Stale);
         }
         if confirm {
-            let offered = lease.offer[side].unwrap();
+            let offered = lease.offer[side].expect("side has an offer recorded");
             if !evidence.meets(offered) || evidence == offered {
                 return Err(PairError::Stale);
             }
@@ -1155,14 +1222,17 @@ impl QuestPairPort for Seat {
             return;
         }
         let owns = self
-            .actor(&self.coordinator.state.lock().unwrap(), actor)
+            .actor(
+                &self.coordinator.state.lock().expect("state mutex poisoned"),
+                actor,
+            )
             .is_ok();
         if owns {
             self.coordinator.gameplay_progress(actor, evidence, now);
         }
     }
     fn cancel(&self, token: &PairToken) {
-        let mut state = self.coordinator.state.lock().unwrap();
+        let mut state = self.coordinator.state.lock().expect("state mutex poisoned");
         let owns = state.entries.get(&self.account).is_some_and(|entry| {
             entry.registration.run == token.left || entry.registration.run == token.right
         });

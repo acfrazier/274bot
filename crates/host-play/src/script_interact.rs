@@ -114,7 +114,7 @@ pub(crate) fn retire_logical_walk(
     if request_id == Some(0) {
         return false;
     }
-    let mut navs = navs.lock().unwrap();
+    let mut navs = navs.lock().expect("navs mutex poisoned");
     let Some(bot) = navs.get_mut(name) else {
         return false;
     };
@@ -181,7 +181,7 @@ fn already_following(
     request_id != 0
         && navs
             .lock()
-            .unwrap()
+            .expect("navs mutex poisoned")
             .get(name)
             .is_some_and(|bot| bot.compat_walk_is_following(request_id, key, exclusions))
 }
@@ -520,7 +520,7 @@ where
     }
     for req in reqs.as_ref() {
         if let InteractReq::InspectAck { seq, generation } = req {
-            if let Some(bot) = navs.lock().unwrap().get_mut(name) {
+            if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
                 bot.inspect.apply_ack(*seq, *generation);
             }
         }
@@ -705,7 +705,12 @@ fn dispatch_single_interact_req(
             true
         }
         InteractReq::InspectAck { seq, generation } => {
-            if let Some(bot) = context.navs.lock().unwrap().get_mut(context.name) {
+            if let Some(bot) = context
+                .navs
+                .lock()
+                .expect("navs mutex poisoned")
+                .get_mut(context.name)
+            {
                 bot.inspect.apply_ack(seq, generation);
             }
             false
@@ -1237,7 +1242,7 @@ fn dispatch_npc(
     let sent = matches!(
         ix.interact(
             api::interact::OpTarget::Npc(npc),
-            api::interact::ActionSpec::Label(action.clone()),
+            api::interact::ActionSpec::Label(action),
         ),
         api::interact::SendResult::Sent { .. }
     );
@@ -1265,7 +1270,7 @@ fn dispatch_loc(
     let sent = matches!(
         ix.interact(
             api::interact::OpTarget::Loc(loc),
-            api::interact::ActionSpec::Label(action.clone()),
+            api::interact::ActionSpec::Label(action),
         ),
         api::interact::SendResult::Sent { .. }
     );
@@ -1498,7 +1503,7 @@ fn dispatch_walk_request(
     }
     if navs
         .lock()
-        .unwrap()
+        .expect("navs mutex poisoned")
         .get(name)
         .is_some_and(|bot| bot.compat_walk_request_id().is_some())
     {
@@ -1555,7 +1560,7 @@ fn dispatch_walk_request(
         )
     };
     if queued {
-        if let Some(bot) = navs.lock().unwrap().get_mut(name) {
+        if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
             bot.arm_door_crossing(args.request_id, args.track_door_crossing);
             if let Some(prereq_allow) = prereq_allow {
                 bot.retain_compat_walk(
@@ -1600,7 +1605,7 @@ fn dispatch_inspect_route(context: &InteractContext<'_>, args: InspectRouteArgs)
     } = *context;
     let quest_context = navs
         .lock()
-        .unwrap()
+        .expect("navs mutex poisoned")
         .get(name)
         .and_then(|bot| bot.quest_context.clone());
     let route_state = super::script_nav::route_world_state(snapshot, state.cloned());
@@ -1905,7 +1910,7 @@ fn dispatch_duel_accept(
         .ok()
         .and_then(|data| data.duel_controls().copied());
     let accept = controls.and_then(|controls| {
-        let mut navs = context.navs.lock().unwrap();
+        let mut navs = context.navs.lock().expect("navs mutex poisoned");
         let offer = &mut navs
             .entry(context.name.to_string())
             .or_default()
@@ -1932,7 +1937,12 @@ fn dispatch_duel_accept(
         eprintln!("[shim-duel-accept] screen={screen:?} component={component_id} sent={sent}");
     }
     if sent && screen == "confirm" {
-        if let Some(bot) = context.navs.lock().unwrap().get_mut(context.name) {
+        if let Some(bot) = context
+            .navs
+            .lock()
+            .expect("navs mutex poisoned")
+            .get_mut(context.name)
+        {
             bot.duel_offer_partner = None;
         }
     }

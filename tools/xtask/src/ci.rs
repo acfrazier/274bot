@@ -135,7 +135,7 @@ const TEST_LANES: &[(&str, &str)] = &[
     ),
     (
         "host-render-test-hooks",
-        "cargo test -p host --features render-test-hooks",
+        "cargo test -p host --features render-test-hooks && cargo test -p host -p host-play -p frontend-core -p panel -p tui --features panel/lock-order,tui/lock-order --lib",
     ),
     (
         "compat-js",

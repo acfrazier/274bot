@@ -294,11 +294,10 @@ static PLANNER_LOG_SINK: PlannerLogSink = PlannerLogSink;
 
 impl api::hostlog::Sink for PlannerLogSink {
     fn record(&self, record: &api::hostlog::Record<'_>) {
-        PLANNER_LOGS.lock().unwrap().push(format!(
-            "{} {}",
-            record.slot.unwrap_or("-"),
-            record.message
-        ));
+        PLANNER_LOGS
+            .lock()
+            .expect("PLANNER_LOGS mutex poisoned")
+            .push(format!("{} {}", record.slot.unwrap_or("-"), record.message));
     }
 }
 
@@ -432,13 +431,16 @@ static CAMPAIGN_LOG_SINK: CampaignLogSink = CampaignLogSink;
 
 impl api::hostlog::Sink for CampaignLogSink {
     fn record(&self, record: &api::hostlog::Record<'_>) {
-        CAMPAIGN_LOGS.lock().unwrap().push(serde_json::json!({
-            "account": record.slot,
-            "tick": record.tick,
-            "source": record.source.label(),
-            "level": record.level.label(),
-            "message": record.message,
-        }));
+        CAMPAIGN_LOGS
+            .lock()
+            .expect("CAMPAIGN_LOGS mutex poisoned")
+            .push(serde_json::json!({
+                "account": record.slot,
+                "tick": record.tick,
+                "source": record.source.label(),
+                "level": record.level.label(),
+                "message": record.message,
+            }));
     }
 }
 

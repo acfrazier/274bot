@@ -107,7 +107,7 @@ impl Play {
     pub fn queued_cheats_for_test(&self, user: &str) -> Vec<String> {
         self.cheats
             .lock()
-            .unwrap()
+            .expect("cheats mutex poisoned")
             .get(user)
             .map(|queue| {
                 queue
@@ -157,7 +157,12 @@ impl Play {
             queued.push_str(cmd);
             queued
         };
-        if let Some(q) = self.cheats.lock().unwrap().get_mut(user) {
+        if let Some(q) = self
+            .cheats
+            .lock()
+            .expect("cheats mutex poisoned")
+            .get_mut(user)
+        {
             q.push_back(queued);
         } else {
             return Err(CheatRefusal::QueueUnavailable);
@@ -181,7 +186,12 @@ impl Play {
         {
             return;
         }
-        if let Some(q) = self.wires.lock().unwrap().get_mut(user) {
+        if let Some(q) = self
+            .wires
+            .lock()
+            .expect("wires mutex poisoned")
+            .get_mut(user)
+        {
             q.push_back(cmd);
         }
         drop(statuses);

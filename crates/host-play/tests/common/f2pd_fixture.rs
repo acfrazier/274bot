@@ -67,7 +67,7 @@ pub fn cell(case: Case<'_>) -> Cell {
         mode: case.mode,
         before_relog,
     })
-    .unwrap();
+    .expect("path_cell failed");
     let mut observe_start = cell.observe_start.take().expect("Path cell seed proof");
     cell.observe_start = Some(Box::new(move |snapshot| {
         let mut receipt = observe_start(snapshot)?;

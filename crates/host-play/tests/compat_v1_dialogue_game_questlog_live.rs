@@ -942,7 +942,7 @@ fn run_make_one_cell() {
     wait_for(&play, &account, &fixture, CELL_DEADLINE, |_, state| {
         state.make_menu_ready
     });
-    let make_page_root = modal_roots(&fixture.lock().unwrap().snapshot);
+    let make_page_root = modal_roots(&fixture.lock().expect("fixture mutex poisoned").snapshot);
     assert!(
         make_page_root.0 != -1 || make_page_root.1 != -1,
         "the real make page is open"
@@ -982,13 +982,21 @@ fn run_make_one_cell() {
     wait_for(&play, &account, &fixture, CELL_DEADLINE, |_, state| {
         inventory_count(&state.snapshot, "Shortbow") == 1
     });
-    let success_end_tick = fixture.lock().unwrap().snapshot.tick();
-    let success_page = modal_roots(&fixture.lock().unwrap().snapshot);
+    let success_end_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
+    let success_page = modal_roots(&fixture.lock().expect("fixture mutex poisoned").snapshot);
     eprintln!("COMPAT_MAKE_SUCCESS_END account={account}");
     stop_script(&play, &account, &fixture);
 
     close_modal(&play, &account, &fixture);
-    let missing_start_tick = fixture.lock().unwrap().snapshot.tick();
+    let missing_start_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     let mut missing_logs = Vec::new();
     eprintln!("COMPAT_MAKE_MISSING_START account={account}");
     start_script(&play, &account, MAKE_SOURCE);
@@ -1002,10 +1010,17 @@ fn run_make_one_cell() {
     );
     assert_eq!(log_json(&missing_logs, "MAKE_RESULT:"), json!(false));
     assert_eq!(
-        inventory_count(&fixture.lock().unwrap().snapshot, "Shortbow"),
+        inventory_count(
+            &fixture.lock().expect("fixture mutex poisoned").snapshot,
+            "Shortbow"
+        ),
         1
     );
-    let missing_end_tick = fixture.lock().unwrap().snapshot.tick();
+    let missing_end_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     eprintln!("COMPAT_MAKE_MISSING_END account={account}");
     stop_script(&play, &account, &fixture);
 
@@ -1024,7 +1039,11 @@ fn run_make_one_cell() {
         cancel_logs_remaining >= 1 && cancel_knives_remaining >= 1,
         "cancel probe has enough ingredients for another product: logs={cancel_logs_remaining}, knives={cancel_knives_remaining}"
     );
-    let cancel_start_tick = fixture.lock().unwrap().snapshot.tick();
+    let cancel_start_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     let mut cancel_logs = Vec::new();
     eprintln!("COMPAT_MAKE_CANCEL_START account={account}");
     start_script(&play, &account, MAKE_CANCEL_SOURCE);
@@ -1044,7 +1063,11 @@ fn run_make_one_cell() {
     wait_for(&play, &account, &fixture, CELL_DEADLINE, |_, state| {
         state.snapshot.tick() > click_seen_tick
     });
-    let cancel_stop_tick = fixture.lock().unwrap().snapshot.tick();
+    let cancel_stop_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     assert_eq!(
         cancel_stop_tick,
         click_seen_tick.saturating_add(1),
@@ -1054,7 +1077,11 @@ fn run_make_one_cell() {
     cancel_stop_calls += 1;
     eprintln!("COMPAT_MAKE_CANCEL_STOP account={account} tick={cancel_stop_tick}");
     stop_script(&play, &account, &fixture);
-    let cancel_stopped_tick = fixture.lock().unwrap().snapshot.tick();
+    let cancel_stopped_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     assert_eq!(
         cancel_stopped_tick, cancel_stop_tick,
         "Stop completed on the click's first following tick"
@@ -1094,9 +1121,16 @@ fn run_make_one_cell() {
         script::RunState::Idle,
         "the stopped MakeOne script is idle"
     );
-    let cancel_end_tick = fixture.lock().unwrap().snapshot.tick();
+    let cancel_end_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     eprintln!("COMPAT_MAKE_CANCEL_WINDOW_END account={account} tick={cancel_end_tick}");
-    let after_cancel = inventory_count(&fixture.lock().unwrap().snapshot, "Shortbow");
+    let after_cancel = inventory_count(
+        &fixture.lock().expect("fixture mutex poisoned").snapshot,
+        "Shortbow",
+    );
     assert!(
         (1..=2).contains(&after_cancel),
         "the prior product remains and the sent click can add at most one: shortbows={after_cancel}"
@@ -1106,7 +1140,11 @@ fn run_make_one_cell() {
     wait_for(&play, &account, &fixture, CELL_DEADLINE, |_, state| {
         state.make_menu_ready
     });
-    let replacement_start_tick = fixture.lock().unwrap().snapshot.tick();
+    let replacement_start_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     let mut replacement_logs = Vec::new();
     eprintln!("COMPAT_MAKE_REPLACEMENT_START account={account}");
     start_script(&play, &account, MAKE_SOURCE);
@@ -1134,14 +1172,22 @@ fn run_make_one_cell() {
     wait_for(&play, &account, &fixture, CELL_DEADLINE, |_, state| {
         state.snapshot.modals().main == -1 && state.snapshot.modals().chat == -1
     });
-    let replacement_end_tick = fixture.lock().unwrap().snapshot.tick();
-    let replacement_page_root = modal_roots(&fixture.lock().unwrap().snapshot);
+    let replacement_end_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
+    let replacement_page_root =
+        modal_roots(&fixture.lock().expect("fixture mutex poisoned").snapshot);
     assert_eq!(
         replacement_page_root,
         (-1, -1),
         "the make page closed while the action was pending"
     );
-    let after_replacement = inventory_count(&fixture.lock().unwrap().snapshot, "Shortbow");
+    let after_replacement = inventory_count(
+        &fixture.lock().expect("fixture mutex poisoned").snapshot,
+        "Shortbow",
+    );
     // The stopped click may have produced one item. Page replacement must not add another.
     assert_eq!(
         after_replacement, after_cancel,
@@ -1198,7 +1244,7 @@ fn run_make_one_cell() {
         "replacement_result": log_json(&replacement_logs, "MAKE_RESULT:"),
         "replacement_output_count": after_replacement,
         "page_replaced": replacement_page_root != make_page_root,
-        "modal_samples": fixture.lock().unwrap().modal_samples,
+        "modal_samples": fixture.lock().expect("fixture mutex poisoned").modal_samples,
     });
     save_receipt("receipt.json", &receipt);
 }
@@ -1238,12 +1284,14 @@ fn run_cast_npc_cell() {
     assert!(cast["before"]["air"].as_i64().unwrap_or_default() >= 100);
     assert!(cast["before"]["mind"].as_i64().unwrap_or_default() >= 100);
     assert_eq!(
-        cast["before"]["air"].as_i64().unwrap() - cast["after"]["air"].as_i64().unwrap(),
+        cast["before"]["air"].as_i64().expect("as_i64 failed")
+            - cast["after"]["air"].as_i64().expect("as_i64 failed"),
         1,
         "Wind Strike consumes one real Air rune"
     );
     assert_eq!(
-        cast["before"]["mind"].as_i64().unwrap() - cast["after"]["mind"].as_i64().unwrap(),
+        cast["before"]["mind"].as_i64().expect("as_i64 failed")
+            - cast["after"]["mind"].as_i64().expect("as_i64 failed"),
         1,
         "Wind Strike consumes one real Mind rune"
     );
@@ -1302,11 +1350,19 @@ fn run_quest_journal_cell() {
         .expect("wrong journal title observed");
     assert!(!wrong_title.eq_ignore_ascii_case("Cook's Assistant"));
 
-    let wrong_modal_tick = fixture.lock().unwrap().snapshot.tick();
+    let wrong_modal_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     wait_for(&play, &account, &fixture, CELL_DEADLINE, |_, state| {
         state.snapshot.tick() >= wrong_modal_tick.saturating_add(1)
     });
-    let wrong_start_tick = fixture.lock().unwrap().snapshot.tick();
+    let wrong_start_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     let mut wrong_logs = Vec::new();
     start_script(&play, &account, JOURNAL_SOURCE);
     wait_for_log(
@@ -1318,7 +1374,11 @@ fn run_quest_journal_cell() {
         &mut wrong_logs,
     );
     assert_eq!(log_json(&wrong_logs, "JOURNAL_RESULT:"), json!([]));
-    let wrong_end_tick = fixture.lock().unwrap().snapshot.tick();
+    let wrong_end_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     stop_script(&play, &account, &fixture);
     close_modal(&play, &account, &fixture);
 
@@ -1326,7 +1386,11 @@ fn run_quest_journal_cell() {
     wait_for(&play, &account, &fixture, CELL_DEADLINE, |_, state| {
         state.make_menu_ready
     });
-    let foreign_start_tick = fixture.lock().unwrap().snapshot.tick();
+    let foreign_start_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     let mut foreign_logs = Vec::new();
     start_script(&play, &account, JOURNAL_SOURCE);
     wait_for_log(
@@ -1338,12 +1402,20 @@ fn run_quest_journal_cell() {
         &mut foreign_logs,
     );
     assert_eq!(log_json(&foreign_logs, "JOURNAL_RESULT:"), json!([]));
-    let foreign_end_tick = fixture.lock().unwrap().snapshot.tick();
+    let foreign_end_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     stop_script(&play, &account, &fixture);
     close_modal(&play, &account, &fixture);
 
     open_quest_tab_live(&play, &account, &fixture);
-    let valid_start_tick = fixture.lock().unwrap().snapshot.tick();
+    let valid_start_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     let mut valid_logs = Vec::new();
     start_script(&play, &account, JOURNAL_SOURCE);
     wait_for_log(
@@ -1356,17 +1428,25 @@ fn run_quest_journal_cell() {
     );
     let lines = log_json(&valid_logs, "JOURNAL_RESULT:");
     assert!(
-        lines.is_array() && !lines.as_array().unwrap().is_empty(),
+        lines.is_array() && !lines.as_array().expect("as_array failed").is_empty(),
         "real journal lines required: {lines}"
     );
     stop_script(&play, &account, &fixture);
     wait_for(&play, &account, &fixture, CELL_DEADLINE, |_, state| {
         state.snapshot.modals().main == -1
     });
-    let valid_end_tick = fixture.lock().unwrap().snapshot.tick();
+    let valid_end_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
 
     open_quest_tab_live(&play, &account, &fixture);
-    let stopped_start_tick = fixture.lock().unwrap().snapshot.tick();
+    let stopped_start_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     let mut stopped_logs = Vec::new();
     start_script(&play, &account, JOURNAL_SOURCE);
     wait_for_log(
@@ -1378,7 +1458,11 @@ fn run_quest_journal_cell() {
         &mut stopped_logs,
     );
     stop_script(&play, &account, &fixture);
-    let stopped_end_tick = fixture.lock().unwrap().snapshot.tick();
+    let stopped_end_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     {
         let mut state = fixture.lock().unwrap_or_else(|error| error.into_inner());
         state.logout_sent = false;
@@ -1397,7 +1481,11 @@ fn run_quest_journal_cell() {
         "stopped pre-capture read must not publish stale journal lines: {stopped_logs:?}"
     );
     open_quest_tab_live(&play, &account, &fixture);
-    let post_relog_start_tick = fixture.lock().unwrap().snapshot.tick();
+    let post_relog_start_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
     let mut post_relog_logs = Vec::new();
     start_script(&play, &account, JOURNAL_SOURCE);
     wait_for_log(
@@ -1409,12 +1497,22 @@ fn run_quest_journal_cell() {
         &mut post_relog_logs,
     );
     let post_relog_lines = log_json(&post_relog_logs, "JOURNAL_RESULT:");
-    assert!(post_relog_lines.is_array() && !post_relog_lines.as_array().unwrap().is_empty());
+    assert!(
+        post_relog_lines.is_array()
+            && !post_relog_lines
+                .as_array()
+                .expect("as_array failed")
+                .is_empty()
+    );
     stop_script(&play, &account, &fixture);
     wait_for(&play, &account, &fixture, CELL_DEADLINE, |_, state| {
         state.snapshot.modals().main == -1
     });
-    let post_relog_end_tick = fixture.lock().unwrap().snapshot.tick();
+    let post_relog_end_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .snapshot
+        .tick();
 
     let receipt = json!({
         "cell": Cell::QuestJournal.name(),

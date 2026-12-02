@@ -262,7 +262,7 @@ impl Live {
             Owner::Script => self
                 .navs
                 .lock()
-                .unwrap()
+                .expect("navs mutex poisoned")
                 .get(&self.name)
                 .and_then(|bot| bot.bank_fetch.as_ref())
                 .map(|p| p.steps.front().cloned()),
@@ -652,7 +652,7 @@ fn drive(client: &mut Client, live: &Mutex<Live>) {
             match spec.owner {
                 Owner::Script => {
                     let name = g.name.clone();
-                    g.navs.lock().unwrap().insert(
+                    g.navs.lock().expect("navs mutex poisoned").insert(
                         name,
                         NavBot {
                             bank_fetch: Some(pending),
@@ -889,7 +889,7 @@ fn run_leg(client: &mut Client, g: &mut Live, leg: usize, spec: LegSpec, now: In
     println!("live_bank_fetch: PASS {line}");
     g.passed.push(line);
     g.arm = WalkArm::default();
-    g.navs.lock().unwrap().clear();
+    g.navs.lock().expect("navs mutex poisoned").clear();
     g.phase = if leg + 1 < legs().len() {
         Phase::Tele { leg: leg + 1 }
     } else {
@@ -964,7 +964,9 @@ pub fn live_bankbudget_fetch_from_the_street() {
     let account_name = name.clone();
     let live_state = Arc::new(Mutex::new(Live {
         phase: Phase::WaitReady,
-        last_cheat: Instant::now() - Duration::from_secs(1),
+        last_cheat: Instant::now()
+            .checked_sub(Duration::from_secs(1))
+            .expect("instant arithmetic stays in the clock range"),
         full,
         booths,
         snap: GameSnapshot::new(),
@@ -1105,7 +1107,9 @@ impl TellerLive {
     fn new(evidence_dir: PathBuf, writer: Arc<EvidenceWriter>) -> Self {
         Self {
             phase: TellerPrep::WaitLogin,
-            last_action: Instant::now() - Duration::from_secs(1),
+            last_action: Instant::now()
+                .checked_sub(Duration::from_secs(1))
+                .expect("instant arithmetic stays in the clock range"),
             started: Instant::now(),
             offline_seen: false,
             trace: TellerTrace::default(),
@@ -1284,9 +1288,9 @@ impl Script for TellerScript {
                             live.trace.selected_bank = Some(bank.name.to_owned());
                             live.trace.selected_kind = Some(format!("{:?}", selected.kind));
                             live.trace.access_kind = Some(access_kind.clone());
-                            live.trace.access_npc = access_npc.clone();
-                            live.trace.access_choice = access_choice.clone();
-                            live.trace.access_operation = access_operation.clone();
+                            live.trace.access_npc.clone_from(&access_npc);
+                            live.trace.access_choice.clone_from(&access_choice);
+                            live.trace.access_operation.clone_from(&access_operation);
                             live.trace.access_op_code = Some(access_op_code);
                             live.trace.access_tile = Some(access_tile);
                         }
@@ -2267,7 +2271,9 @@ impl BankPickBurstGuest {
     fn new() -> Self {
         Self {
             phase: BankPickBurstPrep::WaitLogin,
-            last_action: Instant::now() - Duration::from_secs(1),
+            last_action: Instant::now()
+                .checked_sub(Duration::from_secs(1))
+                .expect("instant arithmetic stays in the clock range"),
             offline_seen: false,
             trace: TellerTrace::default(),
             burst: BankPickBurstTrace::default(),
@@ -3064,7 +3070,7 @@ fn sample_bank_pick_burst_owners(
     runs: &[(api::selected::RunKey, String)],
 ) {
     let observations: Vec<_> = {
-        let navs = play.navs.lock().unwrap();
+        let navs = play.navs.lock().expect("navs mutex poisoned");
         let observations: Vec<_> = runs
             .iter()
             .filter_map(|(_, account)| {
@@ -3137,7 +3143,7 @@ fn sample_bank_pick_burst_work(
                 "bytes": service_capacity.bytes(),
                 "handles": service_capacity.handles(),
             },
-            "health": health.clone(),
+            "health": health,
         }));
     }
 

@@ -185,7 +185,9 @@ fn pending_core_holds_pass_without_starting_the_clean_stop_grace() {
             Some(STOP),
             |_| false,
             &mut grace,
-            settled + SCRIPT_STOP_WAIT - Duration::from_millis(1)
+            (settled + SCRIPT_STOP_WAIT)
+                .checked_sub(Duration::from_millis(1))
+                .expect("instant arithmetic stays in the clock range")
         ),
         PassHold::CleanStop
     );

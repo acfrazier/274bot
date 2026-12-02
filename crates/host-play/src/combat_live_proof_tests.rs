@@ -5910,15 +5910,15 @@ fn m3_ready(capture: &CombatCapture) -> bool {
         return false;
     };
     let plans = batch_plans(capture);
-    let eats = capture
+    let eat_count = capture
         .actions
         .iter()
         .filter(|action| is_eat(action))
-        .collect::<Vec<_>>();
+        .count();
     integer(report, "combat_prayer_doses") == Some(0)
         && integer(report, "combat_boost_doses") == Some(0)
         && food >= 1
-        && eats.len() as i64 == food
+        && eat_count as i64 == food
         && integer(report, "combat_restorations") == Some(food)
         && integer(report, "combat_multi_op_plans") == Some(food)
         && report_multi_op_count_matches(capture, report)
@@ -10030,7 +10030,7 @@ fn ranged_abort_missing_row_before_arrival_is_no_attack_only_beyond_the_receipt_
         None,
         "a Warlord never observed cannot be shown absent"
     );
-    let mut targeted = absent.clone();
+    let mut targeted = absent;
     targeted["nearby_npcs"] = json!([{
         "index": 9, "type": 1, "targets_local": true, "attack_animation": false,
         "attack_spot": false, "local_hitmark_recent": false,
@@ -10922,7 +10922,7 @@ fn hygiene_cleanup_requires_user_skin_and_only_combat_raised_protect_off() {
     capture.actions[2] = cleanup.clone();
     capture.actions[2]["kind"] = json!("other-request");
     assert!(!clear_prayers_before_next_operation(&capture, &injection));
-    capture.actions[2] = cleanup.clone();
+    capture.actions[2] = cleanup;
 
     capture.start_baseline.as_mut().unwrap()["prayer_varps"][0]["value"] = json!(0);
     assert!(!clear_prayers_before_next_operation(&capture, &injection));

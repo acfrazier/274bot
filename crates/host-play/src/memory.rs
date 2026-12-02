@@ -247,13 +247,17 @@ fn configure_frame_delivery(names: &[String]) {
         })
         .collect::<HashMap<_, _>>();
     slots.shrink_to_fit();
-    *FRAME_DELIVERY.lock().unwrap() = Some(slots);
+    *FRAME_DELIVERY
+        .lock()
+        .expect("FRAME_DELIVERY mutex poisoned") = Some(slots);
     FRAME_DELIVERY_ACTIVE.store(true, Relaxed);
 }
 
 fn clear_frame_delivery() {
     FRAME_DELIVERY_ACTIVE.store(false, Relaxed);
-    *FRAME_DELIVERY.lock().unwrap() = None;
+    *FRAME_DELIVERY
+        .lock()
+        .expect("FRAME_DELIVERY mutex poisoned") = None;
 }
 
 /// Mark entry to the synchronous client-frame delivery path. The atomic guard
@@ -262,7 +266,9 @@ pub(crate) fn frame_dispatch_begin(name: &str) {
     if !FRAME_DELIVERY_ACTIVE.load(Relaxed) {
         return;
     }
-    let mut delivery = FRAME_DELIVERY.lock().unwrap();
+    let mut delivery = FRAME_DELIVERY
+        .lock()
+        .expect("FRAME_DELIVERY mutex poisoned");
     let Some(counters) = delivery.as_mut().and_then(|slots| slots.get_mut(name)) else {
         return;
     };
@@ -282,7 +288,9 @@ pub(crate) fn frame_dispatch_end(name: &str, delivered: bool) {
     if !FRAME_DELIVERY_ACTIVE.load(Relaxed) {
         return;
     }
-    let mut delivery = FRAME_DELIVERY.lock().unwrap();
+    let mut delivery = FRAME_DELIVERY
+        .lock()
+        .expect("FRAME_DELIVERY mutex poisoned");
     let Some(counters) = delivery.as_mut().and_then(|slots| slots.get_mut(name)) else {
         return;
     };
@@ -302,7 +310,9 @@ fn observe_frame_bank(c: &client::client::Client, name: &str) {
     }
     let now = Instant::now();
     let due = {
-        let mut delivery = FRAME_DELIVERY.lock().unwrap();
+        let mut delivery = FRAME_DELIVERY
+            .lock()
+            .expect("FRAME_DELIVERY mutex poisoned");
         let Some(counters) = delivery.as_mut().and_then(|slots| slots.get_mut(name)) else {
             return;
         };
@@ -318,7 +328,9 @@ fn observe_frame_bank(c: &client::client::Client, name: &str) {
     };
     if due {
         let (rows, ready) = accountleveler_bank_state(c);
-        let mut delivery = FRAME_DELIVERY.lock().unwrap();
+        let mut delivery = FRAME_DELIVERY
+            .lock()
+            .expect("FRAME_DELIVERY mutex poisoned");
         if let Some(counters) = delivery.as_mut().and_then(|slots| slots.get_mut(name)) {
             counters.visible_bank_rows = Some(rows);
             counters.bank_ready = ready;
@@ -388,7 +400,9 @@ fn collect_script_bank_row(name: &str, line: &str) {
     if !listener_removed && bank_rows.is_none() {
         return;
     }
-    let mut delivery = FRAME_DELIVERY.lock().unwrap();
+    let mut delivery = FRAME_DELIVERY
+        .lock()
+        .expect("FRAME_DELIVERY mutex poisoned");
     if let Some(counters) = delivery.as_mut().and_then(|slots| slots.get_mut(name)) {
         if listener_removed && counters.listener_removed_delivered.is_none() {
             counters.listener_removed_delivered = Some(counters.delivered);
@@ -406,7 +420,7 @@ fn frame_delivery_pending_zero() -> bool {
     }
     FRAME_DELIVERY
         .lock()
-        .unwrap()
+        .expect("FRAME_DELIVERY mutex poisoned")
         .as_ref()
         .is_none_or(|slots| slots.values().all(|counters| counters.pending == 0))
 }
@@ -415,7 +429,9 @@ fn frame_delivery_bank_rows(names: &[String]) -> Option<usize> {
     if !FRAME_DELIVERY_ACTIVE.load(Relaxed) {
         return None;
     }
-    let delivery = FRAME_DELIVERY.lock().unwrap();
+    let delivery = FRAME_DELIVERY
+        .lock()
+        .expect("FRAME_DELIVERY mutex poisoned");
     let slots = delivery.as_ref()?;
     let mut expected = None;
     for name in names {
@@ -446,7 +462,9 @@ struct FrameDeliveryObservation {
 fn frame_delivery_observations(
     names: &[String],
 ) -> Option<HashMap<String, FrameDeliveryObservation>> {
-    let delivery = FRAME_DELIVERY.lock().unwrap();
+    let delivery = FRAME_DELIVERY
+        .lock()
+        .expect("FRAME_DELIVERY mutex poisoned");
     let slots = delivery.as_ref()?;
     let mut observations = HashMap::with_capacity(names.len());
     for name in names {
@@ -467,7 +485,9 @@ fn frame_delivery_observations(
 /// `Some(true)` once every slot reported its listener removal after at
 /// least one delivered frame and no frame was delivered after it.
 fn frame_delivery_removal_stable(names: &[String]) -> Option<bool> {
-    let delivery = FRAME_DELIVERY.lock().unwrap();
+    let delivery = FRAME_DELIVERY
+        .lock()
+        .expect("FRAME_DELIVERY mutex poisoned");
     let slots = delivery.as_ref()?;
     let mut all_removed = true;
     for name in names {
@@ -484,7 +504,9 @@ fn frame_delivery_removal_stable(names: &[String]) -> Option<bool> {
 }
 
 fn frame_delivery_samples(now: Instant) -> serde_json::Value {
-    let mut delivery = FRAME_DELIVERY.lock().unwrap();
+    let mut delivery = FRAME_DELIVERY
+        .lock()
+        .expect("FRAME_DELIVERY mutex poisoned");
     let Some(slots) = delivery.as_mut() else {
         return serde_json::Value::Null;
     };
@@ -519,7 +541,9 @@ fn frame_delivery_samples(now: Instant) -> serde_json::Value {
 }
 
 fn frame_delivery_qualification(now: Instant, start: bool) -> serde_json::Value {
-    let mut delivery = FRAME_DELIVERY.lock().unwrap();
+    let mut delivery = FRAME_DELIVERY
+        .lock()
+        .expect("FRAME_DELIVERY mutex poisoned");
     let Some(slots) = delivery.as_mut() else {
         return serde_json::Value::Null;
     };
@@ -821,6 +845,10 @@ fn process_cpu_seconds() -> Option<(f64, f64)> {
     crate::rss::process_cpu_user_kernel()
 }
 
+// SAFETY: every method forwards its arguments unchanged to `System`, so the
+// `GlobalAlloc` layout, alignment and pointer-provenance contracts are exactly
+// `System`'s; the counters are atomics and never allocate, so no callback can
+// re-enter the allocator.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let p = System.alloc(layout);
@@ -1634,9 +1662,12 @@ impl GameplayPhases {
 static GAMEPLAY_PHASES: Mutex<Option<Arc<Mutex<GameplayPhases>>>> = Mutex::new(None);
 
 fn observe_gameplay_phase(c: &client::client::Client, name: &str, running: bool) {
-    let phases = GAMEPLAY_PHASES.lock().unwrap().clone();
+    let phases = GAMEPLAY_PHASES
+        .lock()
+        .expect("GAMEPLAY_PHASES mutex poisoned")
+        .clone();
     let Some(phases) = phases else { return };
-    let mut phases = phases.lock().unwrap();
+    let mut phases = phases.lock().expect("phases mutex poisoned");
     let rule = phases.rule;
     let food_item_id = phases.food_item_id;
     let Some(slot) = phases.slots.get_mut(name) else {
@@ -1695,13 +1726,13 @@ pub(crate) fn client_frame(
     crate::memory_diagnostics::frame(c, name, hold);
     observe_gameplay_phase(c, name, run_state == Some(script::RunState::Running));
     let seed = {
-        let seeds = SEEDS.lock().unwrap();
+        let seeds = SEEDS.lock().expect("SEEDS mutex poisoned");
         seeds.as_ref().and_then(|m| m.get(name).cloned())
     };
     let Some(seed) = seed else {
         return;
     };
-    let mut seed = seed.lock().unwrap();
+    let mut seed = seed.lock().expect("seed mutex poisoned");
     if seed.runner.on_start_script() {
         crate::memory_diagnostics::gatherer_anchor(name, c);
     }
@@ -1740,9 +1771,9 @@ fn duel_scene_tile(c: &client::client::Client) -> Option<(i32, i32, i32)> {
 
 /// The installed duel fleet's zone-clearance record, for qualification rows.
 fn duel_gate_summary() -> Option<serde_json::Value> {
-    let seeds = SEEDS.lock().unwrap();
+    let seeds = SEEDS.lock().expect("SEEDS mutex poisoned");
     let seed = seeds.as_ref()?.values().next()?;
-    let duel = seed.lock().unwrap().duel.clone()?;
+    let duel = seed.lock().expect("seed mutex poisoned").duel.clone()?;
     Some(duel.gate.summary())
 }
 
@@ -1838,7 +1869,7 @@ fn qualify_gatherer_fleet(scenario: &mut scenario::Scenario, n: usize) -> Result
         evidence: "gatherer_fleet_safety_and_contention",
         ready: Box::new(move |snapshot| {
             let tick = snapshot.tick();
-            let mut first = ready_tick.lock().unwrap();
+            let mut first = ready_tick.lock().expect("ready_tick mutex poisoned");
             let start = *first.get_or_insert(tick);
             tick >= start && tick - start >= GATHERER_FLEET_BUDGET_TICKS.saturating_sub(1)
         }),
@@ -2794,7 +2825,7 @@ impl Run {
         }
         profile_store.commit(&changes)?;
         // Seeds install after Play exists (or via prepare's LoadDefault path).
-        *SEEDS.lock().unwrap() = Some(HashMap::new());
+        *SEEDS.lock().expect("SEEDS mutex poisoned") = Some(HashMap::new());
 
         let scenario_name = if matches!(config.workload, Workload::Idle | Workload::SeededIdle) {
             None
@@ -2916,7 +2947,9 @@ impl Run {
                 .map(|name| (name.clone(), PhaseObservation::default()))
                 .collect(),
         }));
-        *GAMEPLAY_PHASES.lock().unwrap() = Some(Arc::clone(&gameplay_phases));
+        *GAMEPLAY_PHASES
+            .lock()
+            .expect("GAMEPLAY_PHASES mutex poisoned") = Some(Arc::clone(&gameplay_phases));
         if q4_frame_arm.is_some() {
             configure_frame_delivery(&names);
         }
@@ -2970,7 +3003,7 @@ impl Run {
     /// slots so `client_frame` sees them.
     pub fn bind_seed_nav(&self, seed_nav: SeedNav) -> Result<(), String> {
         if self.config.workload == Workload::Idle {
-            *SEEDS.lock().unwrap() = Some(HashMap::new());
+            *SEEDS.lock().expect("SEEDS mutex poisoned") = Some(HashMap::new());
             return Ok(());
         }
         let (seed_world, obj_names, map_members) = match seed_nav {
@@ -3032,7 +3065,7 @@ impl Run {
             }
             seeds.insert(name.clone(), Arc::new(Mutex::new(seed)));
         }
-        *SEEDS.lock().unwrap() = Some(seeds);
+        *SEEDS.lock().expect("SEEDS mutex poisoned") = Some(seeds);
         Ok(())
     }
 
@@ -3107,7 +3140,7 @@ impl Run {
             bag.insert("foodWithdraw".into(), serde_json::json!(22));
             bag.insert("bankAtFood".into(), serde_json::json!(3));
             let slot = crate::script_slot_or_insert(&play.scripts, name);
-            let mut slot = slot.lock().unwrap();
+            let mut slot = slot.lock().expect("slot mutex poisoned");
             let loadouts: Arc<[api::loadout::Loadout]> =
                 vec![api::loadout::Loadout::new("Memory food").with_carry("Lobster", 1)].into();
             let start = crate::script_runtime::js_surface_start_for_account(
@@ -3127,7 +3160,7 @@ impl Run {
         }
         // Fixtures must not read the operator's saved loadouts.
         let slot = crate::script_slot_or_insert(&play.scripts, name);
-        let mut slot = slot.lock().unwrap();
+        let mut slot = slot.lock().expect("slot mutex poisoned");
         let start = crate::script_runtime::js_surface_start_for_account(
             Arc::clone(card),
             name,
@@ -3152,7 +3185,10 @@ impl Run {
         {
             // Idle warmup already includes the readiness settle hold. Its game
             // clock must begin at that same boundary, not after the hold.
-            self.gameplay_phases.lock().unwrap().arm();
+            self.gameplay_phases
+                .lock()
+                .expect("gameplay_phases mutex poisoned")
+                .arm();
         }
         update_stable_all_ingame(
             &mut self.all_ready_since,
@@ -3530,7 +3566,7 @@ impl Run {
         let mut proved = 0usize;
         if self.config.workload != Workload::Idle {
             let map = {
-                let seeds = SEEDS.lock().unwrap();
+                let seeds = SEEDS.lock().expect("SEEDS mutex poisoned");
                 seeds
                     .as_ref()
                     .cloned()
@@ -3542,7 +3578,7 @@ impl Run {
                     .ok_or_else(|| format!("missing seed for {name}"))?
                     .clone();
                 let (status, on_start, already_started, duel) = {
-                    let mut seed = seed_arc.lock().unwrap();
+                    let mut seed = seed_arc.lock().expect("seed_arc mutex poisoned");
                     if seed.runner.take_relog_login() {
                         if let Some(arm) = play.arm(name) {
                             arm.arm_explicit_login();
@@ -3593,7 +3629,7 @@ impl Run {
                                     }
                                 };
                             if permitted && self.start_script(play, name)? {
-                                let mut seed = seed_arc.lock().unwrap();
+                                let mut seed = seed_arc.lock().expect("seed_arc mutex poisoned");
                                 seed.started = true;
                                 if gatherer_fleet {
                                     seed.runner.observe_script_running();
@@ -3666,15 +3702,23 @@ impl Run {
                     now,
                 ));
                 if self.config.workload != Workload::Idle {
-                    self.gameplay_phases.lock().unwrap().arm();
+                    self.gameplay_phases
+                        .lock()
+                        .expect("gameplay_phases mutex poisoned")
+                        .arm();
                 }
             }
         }
-        let phase_gated = self.gameplay_phases.lock().unwrap().rule != PhaseRule::Ungated;
+        let phase_gated = self
+            .gameplay_phases
+            .lock()
+            .expect("gameplay_phases mutex poisoned")
+            .rule
+            != PhaseRule::Ungated;
         let phase_ready = if self.observing.is_none() && phase_gated {
             self.gameplay_phases
                 .lock()
-                .unwrap()
+                .expect("gameplay_phases mutex poisoned")
                 .ready(warmup_game_ticks(self.config.warmup))?
         } else {
             true
@@ -4065,14 +4109,14 @@ impl Run {
         use crate::memory_slots::{slot_outcome, slot_qualified, ScriptView, SeedView};
         let now = Instant::now();
         let statuses = play.statuses();
-        let seeds = SEEDS.lock().unwrap();
+        let seeds = SEEDS.lock().expect("SEEDS mutex poisoned");
         self.names
             .iter()
             .map(|name| {
                 let seed = seeds
                     .as_ref()
                     .and_then(|map| map.get(name))
-                    .map(|seed| seed.lock().unwrap());
+                    .map(|seed| seed.lock().expect("seed mutex poisoned"));
                 let status = statuses.iter().find(|s| &s.username == name);
                 let script_state = play.script_state(name);
                 let qualified_now = slot_qualified(
@@ -4113,7 +4157,10 @@ impl Run {
     // diagnostic collection is disabled. Never drains logs or sends actions.
     fn write_qualification(&mut self, play: &Play, phase: &str) -> Result<(), String> {
         let slots = self.slot_outcomes(play);
-        let phases = self.gameplay_phases.lock().unwrap();
+        let phases = self
+            .gameplay_phases
+            .lock()
+            .expect("gameplay_phases mutex poisoned");
         if phase == "observe-start"
             && phases.rule != PhaseRule::Ungated
             && !phases.ready(warmup_game_ticks(self.config.warmup))?
@@ -4201,7 +4248,7 @@ impl Run {
         }
         self.gameplay_phases
             .lock()
-            .unwrap()
+            .expect("gameplay_phases mutex poisoned")
             .record(&mut value, warmup_game_ticks(self.config.warmup));
         if let Some(gate) = duel_gate_summary() {
             value["duel_gate"] = gate;
@@ -4218,10 +4265,10 @@ impl Run {
 
     fn write_diagnostics(&mut self, play: &Play, failure: Option<&str>) -> Result<(), String> {
         let mut slots = Vec::with_capacity(self.names.len());
-        let seeds = SEEDS.lock().unwrap();
+        let seeds = SEEDS.lock().expect("SEEDS mutex poisoned");
         for name in &self.names {
             let seed = seeds.as_ref().and_then(|s| s.get(name)).map(|s| {
-                let s = s.lock().unwrap();
+                let s = s.lock().expect("s mutex poisoned");
                 serde_json::json!({"status":format!("{:?}",s.runner.status()),"started":s.started})
             });
             slots.push(serde_json::json!({"name":name,"seed":seed,"state":format!("{:?}",play.script_state(name)),"error":play.script_last_error(name),"runtime":play.memory_script_progress(name),"diagnostics":crate::memory_diagnostics::sample(name)}));
@@ -4854,12 +4901,18 @@ export default class Thiever extends LoopingBot {
         let mut run = Run::prepare_unseeded(unit_config(1, Workload::Idle), "unit").unwrap();
         let now = Instant::now();
         assert_eq!(run.next_poll_deadline(now), now + SAMPLE_INTERVAL);
-        run.last_sample = Some(now - Duration::from_millis(100));
+        run.last_sample = Some(
+            now.checked_sub(Duration::from_millis(100))
+                .expect("instant arithmetic stays in the clock range"),
+        );
         assert_eq!(
             run.next_poll_deadline(now),
             now + Duration::from_millis(900)
         );
-        run.last_sample = Some(now - Duration::from_secs(2));
+        run.last_sample = Some(
+            now.checked_sub(Duration::from_secs(2))
+                .expect("instant arithmetic stays in the clock range"),
+        );
         assert_eq!(run.next_poll_deadline(now), now);
     }
 
@@ -5594,7 +5647,11 @@ export default class Thiever extends LoopingBot {
         run.config.n = 0;
         run.config.workload = Workload::Active;
         run.config.warmup = warmup;
-        run.all_ready_since = Some(Instant::now() - READY_SETTLE - Duration::from_secs(1));
+        run.all_ready_since = Some(
+            Instant::now()
+                .checked_sub(READY_SETTLE + Duration::from_secs(1))
+                .expect("instant arithmetic stays in the clock range"),
+        );
         {
             let mut phases = run.gameplay_phases.lock().unwrap();
             let rule = PhaseRule::Thiever { initial_food: 10 };
@@ -5627,7 +5684,11 @@ export default class Thiever extends LoopingBot {
                 bob.warmup_start_tick = Some(100);
                 bob.observe(rule, 100 + ticks - 1, true, true, Some(10), false);
             }
-            run.qualification_complete = Some(Instant::now() - warmup - Duration::from_millis(1));
+            run.qualification_complete = Some(
+                Instant::now()
+                    .checked_sub(warmup + Duration::from_millis(1))
+                    .expect("instant arithmetic stays in the clock range"),
+            );
             run.poll(&play).unwrap();
             assert!(
                 run.observing.is_none(),
@@ -5648,14 +5709,22 @@ export default class Thiever extends LoopingBot {
                     Some(10),
                     false,
                 );
-            run.qualification_complete = Some(Instant::now() - Duration::from_secs(1));
+            run.qualification_complete = Some(
+                Instant::now()
+                    .checked_sub(Duration::from_secs(1))
+                    .expect("instant arithmetic stays in the clock range"),
+            );
             run.poll(&play).unwrap();
             assert!(
                 run.observing.is_none(),
                 "the wall-clock warmup must still control the start"
             );
 
-            run.qualification_complete = Some(Instant::now() - warmup - Duration::from_millis(1));
+            run.qualification_complete = Some(
+                Instant::now()
+                    .checked_sub(warmup + Duration::from_millis(1))
+                    .expect("instant arithmetic stays in the clock range"),
+            );
             run.poll(&play).unwrap();
             assert!(
                 run.observing.is_some(),
@@ -5684,7 +5753,11 @@ export default class Thiever extends LoopingBot {
         let (mut run, play, _) = phase_poll_run(Duration::from_secs(1));
         run.poll(&play).unwrap();
         assert!(run.qualification_complete.is_some());
-        run.qualification_complete = Some(Instant::now() - Duration::from_secs(2));
+        run.qualification_complete = Some(
+            Instant::now()
+                .checked_sub(Duration::from_secs(2))
+                .expect("instant arithmetic stays in the clock range"),
+        );
         run.poll(&play).unwrap();
         assert!(run.observing.is_none());
     }
@@ -5702,7 +5775,9 @@ export default class Thiever extends LoopingBot {
             .unwrap()
             .ready(warmup_game_ticks(run.config.warmup))
             .unwrap());
-        run.started = Instant::now() - Duration::from_secs(1801);
+        run.started = Instant::now()
+            .checked_sub(Duration::from_secs(1801))
+            .expect("instant arithmetic stays in the clock range");
         assert_eq!(
             run.poll(&play).unwrap_err(),
             "phase_not_reached:qualification_timeout"
@@ -6003,7 +6078,9 @@ export default class Thiever extends LoopingBot {
             .slots
             .values_mut()
             .for_each(|slot| *slot = PhaseObservation::default());
-        run.started = Instant::now() - Duration::from_secs(1801);
+        run.started = Instant::now()
+            .checked_sub(Duration::from_secs(1801))
+            .expect("instant arithmetic stays in the clock range");
         assert_eq!(
             run.poll(&play).unwrap_err(),
             "phase_not_reached:qualification_timeout"

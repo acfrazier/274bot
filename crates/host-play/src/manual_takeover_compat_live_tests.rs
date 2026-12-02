@@ -1239,7 +1239,7 @@ fn run_cell_inner(pause_on: bool, run_dir: &Path, receipt: &mut Receipt) -> Resu
         "proof": format!("{:?}", scenario.proof),
     }));
     let (options, mut profile_environment, profile_facts) = profile_options(&home, &frozen.root)?;
-    profile_environment.home = Some(home.clone());
+    profile_environment.home = Some(home);
     receipt.profile = Some(profile_facts);
     let template = options
         .resolve_preset_with_env(None, &profile_environment)?
@@ -1268,7 +1268,7 @@ fn run_cell_inner(pause_on: bool, run_dir: &Path, receipt: &mut Receipt) -> Resu
     }));
     let frame_live = Arc::clone(&live);
     let frame_account = account.clone();
-    let frame_sender = frame_tx.clone();
+    let frame_sender = frame_tx;
     let slot_input = host::SlotInput::new();
     slot_input.set_enabled(true);
     let (click_tx, input_rx) = mpsc::channel();

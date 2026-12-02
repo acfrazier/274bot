@@ -1611,7 +1611,11 @@ fn validate_helper_setup(
         pre_start.observation_sequence < helper.post_drop_observation_sequence,
         "helper post-Drop confirmation predates the receiver pre-Start inventory",
     )?;
-    let last_drop_tick = drops.iter().map(|drop| drop.tick).max().unwrap();
+    let last_drop_tick = drops
+        .iter()
+        .map(|drop| drop.tick)
+        .max()
+        .expect("max failed");
     ensure(
         helper.receiver_fence_tick > last_drop_tick,
         "receiver drain fence does not follow every helper Drop",
@@ -1649,7 +1653,7 @@ fn validate_helper_drop_visibility(
             "helper Drop predates the Grinch run",
         )?;
         ensure(
-            drop.tick < frames.last().unwrap().tick,
+            drop.tick < frames.last().expect("last failed").tick,
             "helper Drop has no later observed frame",
         )?;
         let at_drop = frame_at(frames, drop.tick)?;
@@ -1787,7 +1791,7 @@ fn check_helper_positive(
     ensure(
         run.frames
             .last()
-            .unwrap()
+            .expect("last failed")
             .tick
             .saturating_sub(last_drop_tick)
             <= 240,
@@ -1930,9 +1934,14 @@ pub fn check_a_green_mask(trace: &HelperDropTrace) -> OracleResult {
             )?;
         }
     }
-    let last_drop = run.drops.iter().map(|drop| drop.tick).max().unwrap();
+    let last_drop = run
+        .drops
+        .iter()
+        .map(|drop| drop.tick)
+        .max()
+        .expect("max failed");
     ensure(
-        run.frames.last().unwrap().tick - last_drop <= 240,
+        run.frames.last().expect("last failed").tick - last_drop <= 240,
         "mask variant exceeded 240 ticks",
     )?;
     exact_final_delta(&run.frames, &expected_map([GREEN_MASK_ID], 1))?;
@@ -2067,9 +2076,14 @@ pub fn check_a_negative_candidates(trace: &NegativeDropTrace) -> OracleResult {
             )?;
         }
     }
-    let last_drop = run.drops.iter().map(|drop| drop.tick).max().unwrap();
+    let last_drop = run
+        .drops
+        .iter()
+        .map(|drop| drop.tick)
+        .max()
+        .expect("max failed");
     ensure(
-        run.frames.last().unwrap().tick - last_drop <= 240,
+        run.frames.last().expect("last failed").tick - last_drop <= 240,
         "negative variant exceeded 240 ticks",
     )?;
     ensure_no_bank_trip(&run.frames)?;
@@ -2149,9 +2163,19 @@ pub fn check_a_private_untradeable(trace: &HelperDropTrace) -> OracleResult {
         last_status(&run.frames)?.pickup_units == 0,
         "private untradeable Drop produced a pickup count",
     )?;
-    let last_drop = run.drops.iter().map(|drop| drop.tick).max().unwrap();
+    let last_drop = run
+        .drops
+        .iter()
+        .map(|drop| drop.tick)
+        .max()
+        .expect("max failed");
     ensure(
-        run.frames.last().unwrap().tick.saturating_sub(last_drop) <= 160,
+        run.frames
+            .last()
+            .expect("last failed")
+            .tick
+            .saturating_sub(last_drop)
+            <= 160,
         "private-drop variant exceeded 160 ticks after the last Drop",
     )?;
     let fence_index = run
@@ -2175,7 +2199,7 @@ pub fn check_a_private_untradeable(trace: &HelperDropTrace) -> OracleResult {
         "private trace lacks 100 observed object turns after the drained receiver fence",
     )?;
     ensure(
-        run.frames.last().unwrap().tick >= threshold_frame.tick + 40,
+        run.frames.last().expect("last failed").tick >= threshold_frame.tick + 40,
         "private-drop trace lacks 40 additional healthy ticks after the post-confirmation threshold",
     )?;
     ensure_no_bank_trip(&run.frames)?;
@@ -2612,7 +2636,7 @@ fn require_static_take_window(
         take.server_cycle.is_some(),
         format!("item {item_id} Take lacks its server-cycle receipt"),
     )?;
-    let take_cycle = take.server_cycle.unwrap();
+    let take_cycle = take.server_cycle.expect("server_cycle failed");
     let cycle_sample = cycle(&trace.cycles, take_cycle)?;
     ensure(
         cycle_sample.phase_order[0] == ServerPhase::PlayerProcessing,
@@ -2719,11 +2743,16 @@ fn validate_cycle_coverage(
     if !trace.competitor_frames.is_empty() {
         validate_frames_match_cycles(&trace.competitor_frames, &trace.cycles)?;
     }
-    let first_cycle = trace.frames[0].server_cycle.unwrap();
-    let last_cycle = trace.frames.last().unwrap().server_cycle.unwrap();
+    let first_cycle = trace.frames[0].server_cycle.expect("server_cycle failed");
+    let last_cycle = trace
+        .frames
+        .last()
+        .expect("last failed")
+        .server_cycle
+        .expect("server_cycle failed");
     ensure(
-        trace.cycles.first().unwrap().cycle <= first_cycle
-            && trace.cycles.last().unwrap().cycle >= last_cycle,
+        trace.cycles.first().expect("first failed").cycle <= first_cycle
+            && trace.cycles.last().expect("last failed").cycle >= last_cycle,
         "server-cycle authority does not cover the complete observed cell",
     )
 }
@@ -2924,7 +2953,7 @@ pub fn check_b_pumpkin_respawns(trace: &StaticSpawnTrace) -> OracleResult {
         trace
             .frames
             .last()
-            .unwrap()
+            .expect("last failed")
             .tick
             .saturating_sub(trace.identity.start_tick)
             <= 1080,
@@ -2973,7 +3002,7 @@ pub fn check_b_contested_pumpkin(trace: &StaticSpawnTrace) -> OracleResult {
     validate_scratch_trace(trace, true)?;
     require_no_recovery_or_restart(&trace.frames)?;
     let patch = require_respawn_patch(&trace.engine.scratch)?;
-    let competitor = trace.competitor.as_ref().unwrap();
+    let competitor = trace.competitor.as_ref().expect("as_ref failed");
     ensure(
         competitor.fresh_account && competitor.active_before_grinch_start,
         "competitor was not fresh and active before Grinch Start",
@@ -3023,24 +3052,24 @@ pub fn check_b_contested_pumpkin(trace: &StaticSpawnTrace) -> OracleResult {
         trace
             .frames
             .last()
-            .unwrap()
+            .expect("last failed")
             .tick
             .saturating_sub(trace.identity.start_tick)
             <= 2120,
         "contested pumpkin cell exceeded 2,120 observed ticks after Start",
     )?;
-    let grinch_takes: Vec<&TakeDispatch> = trace
+    let grinch_take_count = trace
         .takes
         .iter()
         .filter(|take| take.actor == trace.identity.actor)
-        .collect();
+        .count();
     let competitor_takes: Vec<&TakeDispatch> = trace
         .takes
         .iter()
         .filter(|take| take.actor == competitor.actor)
         .collect();
     ensure(
-        grinch_takes.len() == 5,
+        grinch_take_count == 5,
         "Grinch did not send one fresh Take for each of five identical-key copies",
     )?;
     ensure(
@@ -3088,7 +3117,10 @@ pub fn check_b_contested_pumpkin(trace: &StaticSpawnTrace) -> OracleResult {
                 grinch_take.server_cycle == competitor_take.server_cycle,
                 "race Takes were not dispatched in the same server cycle",
             )?;
-            let sample = cycle(&trace.cycles, grinch_take.server_cycle.unwrap())?;
+            let sample = cycle(
+                &trace.cycles,
+                grinch_take.server_cycle.expect("server_cycle failed"),
+            )?;
             let comp_pos = sample
                 .player_processing_order
                 .iter()
@@ -3273,11 +3305,14 @@ pub fn check_b_duplicate_untradeable(trace: &StaticSpawnTrace, item_id: i32) -> 
         &BTreeSet::from([refused_take.request_key.clone()]),
     )?;
     ensure(
-        count(&trace.frames.last().unwrap().inventory, item_id)? == 1,
+        count(
+            &trace.frames.last().expect("last failed").inventory,
+            item_id,
+        )? == 1,
         "duplicate refusal changed the carried copy count",
     )?;
     ensure(
-        trace.frames.last().unwrap().tick <= trace.identity.start_tick + 600,
+        trace.frames.last().expect("last failed").tick <= trace.identity.start_tick + 600,
         "duplicate variant exceeded 600 observed ticks",
     )?;
     for frame in trace
@@ -3392,7 +3427,7 @@ pub fn check_b_yoyo_repeat(trace: &StaticSpawnTrace) -> OracleResult {
     require_static_take_window(trace, YO_YO_ID, spawn.tile, second, second_take, 20)?;
     require_respawn_gap(trace, 1, first_take, second)?;
     ensure(
-        trace.frames.last().unwrap().tick <= trace.identity.start_tick + 560,
+        trace.frames.last().expect("last failed").tick <= trace.identity.start_tick + 560,
         "Yo-yo repeat pickup exceeded 560 observed ticks",
     )?;
     ensure(
@@ -3410,10 +3445,12 @@ pub fn check_b_yoyo_repeat(trace: &StaticSpawnTrace) -> OracleResult {
         "Yo-yo pickup counter is not two",
     )?;
     ensure(
-        trace
-            .frames
-            .iter()
-            .all(|frame| main_status(frame).unwrap().id_exclusions.is_empty()),
+        trace.frames.iter().all(|frame| {
+            main_status(frame)
+                .expect("main_status failed")
+                .id_exclusions
+                .is_empty()
+        }),
         "Yo-yo acquired an invented ID exclusion",
     )?;
     require_no_failures_or_exclusions(&trace.frames)?;
@@ -4038,7 +4075,7 @@ fn check_c_bank_flow(
         trace
             .frames
             .iter()
-            .all(|frame| main_status(frame).unwrap().bank_trips <= 1),
+            .all(|frame| main_status(frame).expect("main_status failed").bank_trips <= 1),
         "bank flow repeated the bank trip",
     )?;
     Ok(())
@@ -4093,7 +4130,11 @@ pub fn check_c_inventory_blocked(trace: &InventoryBlockedTrace) -> OracleResult 
             && terminal.active_run_key_after_stop.is_none()
             && terminal.status_read_observation_sequence >= trace.frames[0].observation_sequence
             && terminal.status_read_observation_sequence
-                <= trace.frames.last().unwrap().observation_sequence,
+                <= trace
+                    .frames
+                    .last()
+                    .expect("last failed")
+                    .observation_sequence,
         "inventory-blocked stop lacks its observed Start generation and retired active key",
     )?;
     let initial = require_inventory(&trace.frames[0].inventory, "full pack baseline")?;
@@ -5196,10 +5237,7 @@ mod tests {
             }
         }
         let actors = [main_actor.clone(), competitor_actor.clone()];
-        let order = vec![
-            competitor_actor.account_id.clone(),
-            main_actor.account_id.clone(),
-        ];
+        let order = vec![competitor_actor.account_id, main_actor.account_id.clone()];
         for tick in 0..=(4 * respawn_tick + 41) {
             let cycle_id = 1000 + tick;
             let rows = if appearances.contains(&tick) {
@@ -5560,7 +5598,7 @@ mod tests {
             selected_ids: set([PUMPKIN_ID]),
             frames,
             takes,
-            drops: drops.clone(),
+            drops,
             helper: helper_evidence,
             starting_pumpkins,
             carried_item_id: carried,

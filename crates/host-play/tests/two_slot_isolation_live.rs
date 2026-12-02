@@ -576,7 +576,7 @@ fn run_cell() -> Result<(), String> {
         |_| (None, None),
         move |client, username, frame| {
             let hold = frame.hold;
-            let mut pair = frame_state.lock().unwrap();
+            let mut pair = frame_state.lock().expect("frame_state mutex poisoned");
             if username == pair.0.account {
                 pair.0.frame(client, hold);
             } else if username == pair.1.account {
@@ -586,12 +586,12 @@ fn run_cell() -> Result<(), String> {
     )?;
     {
         let handle = play.script_start_handle();
-        let mut pair = state.lock().unwrap();
+        let mut pair = state.lock().expect("state mutex poisoned");
         pair.0.start_handle = Some(handle.clone());
         pair.1.start_handle = Some(handle);
     }
     let (settings_a, settings_b) = {
-        let pair = state.lock().unwrap();
+        let pair = state.lock().expect("state mutex poisoned");
         (pair.0.settings.clone(), pair.1.settings.clone())
     };
     println!(
@@ -646,7 +646,7 @@ fn run_cell() -> Result<(), String> {
         }
 
         let snapshot = {
-            let mut pair = state.lock().unwrap();
+            let mut pair = state.lock().expect("state mutex poisoned");
             if let Some(error) = pair.0.start_error.take() {
                 break Err(format!("slot {}: {error}", pair.0.account));
             }
@@ -737,7 +737,7 @@ fn run_cell() -> Result<(), String> {
             }
             Phase::Drain => {
                 if timed_out {
-                    let mut pair = state.lock().unwrap();
+                    let mut pair = state.lock().expect("state mutex poisoned");
                     let stored = store_latest(&mut pair.0, |record, observation| {
                         record.drain = Some(observation);
                     }) && store_latest(&mut pair.1, |record, observation| {
@@ -769,7 +769,7 @@ fn run_cell() -> Result<(), String> {
                     _ => false,
                 };
                 if isolated {
-                    let mut pair = state.lock().unwrap();
+                    let mut pair = state.lock().expect("state mutex poisoned");
                     let _ = store_latest(&mut pair.0, |record, observation| {
                         record.pause_end = Some(observation);
                     });
@@ -799,7 +799,7 @@ fn run_cell() -> Result<(), String> {
                     _ => false,
                 };
                 if progressed {
-                    let mut pair = state.lock().unwrap();
+                    let mut pair = state.lock().expect("state mutex poisoned");
                     let _ = store_latest(&mut pair.0, |record, observation| {
                         record.further = Some(observation);
                     });
@@ -816,7 +816,7 @@ fn run_cell() -> Result<(), String> {
                             "b": stop_b,
                         })
                     );
-                    let mut pair = state.lock().unwrap();
+                    let mut pair = state.lock().expect("state mutex poisoned");
                     let stored = store_latest(&mut pair.0, |record, observation| {
                         record.stop_boundary = Some(observation);
                     }) && store_latest(&mut pair.1, |record, observation| {
@@ -853,7 +853,7 @@ fn run_cell() -> Result<(), String> {
                     _ => false,
                 };
                 if done {
-                    let mut pair = state.lock().unwrap();
+                    let mut pair = state.lock().expect("state mutex poisoned");
                     let _ = store_latest(&mut pair.0, |record, observation| {
                         record.after_stop = Some(observation);
                     });
@@ -885,7 +885,7 @@ fn run_cell() -> Result<(), String> {
     };
 
     {
-        let pair = state.lock().unwrap();
+        let pair = state.lock().expect("state mutex poisoned");
         if let (Some(record_a), Some(record_b)) = (pair.0.record.clone(), pair.1.record.clone()) {
             let mut witness = IsolationWitness::new(record_a, record_b);
             witness.pause_a = pause_a;
@@ -1005,7 +1005,7 @@ mod tests {
         a.drain = Some(a_first.clone());
         b.drain = Some(b_first.clone());
         a.pause_end = Some(a_first);
-        let mut b_pause = b_first.clone();
+        let mut b_pause = b_first;
         b_pause.tick += 10;
         b_pause.magic_xp += HIGH_ALCH_MAGIC_XP;
         b_pause.coins += ADAMANT_SCIMITAR_ALCH_COINS;

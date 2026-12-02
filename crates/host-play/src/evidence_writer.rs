@@ -502,7 +502,8 @@ impl Drop for EvidenceWriter {
             state.alive = false;
         }
         self.inner.changed.notify_all();
-        if let Some(thread) = self.thread.lock().take() {
+        let thread = self.thread.lock().take();
+        if let Some(thread) = thread {
             let _ = thread.join();
         }
     }

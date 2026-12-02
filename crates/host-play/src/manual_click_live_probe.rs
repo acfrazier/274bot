@@ -7,7 +7,7 @@ impl Play {
     #[doc(hidden)]
     pub fn manual_click_live_probe(&self, name: &str) -> serde_json::Value {
         let script = script_slot(&self.scripts, name).map(|cell| {
-            let slot = cell.lock().unwrap();
+            let slot = cell.lock().expect("cell mutex poisoned");
             serde_json::json!({
                 "runtime_generation": slot.runtime_generation(),
                 "run_state": format!("{:?}", slot.state()),
@@ -34,7 +34,7 @@ impl Play {
                 "error": slot.last_error(),
             })
         });
-        let navs = self.navs.lock().unwrap();
+        let navs = self.navs.lock().expect("navs mutex poisoned");
         let nav = navs.get(name).map(|bot| {
             serde_json::json!({
                 "armed": bot.script_walk_armed(),
@@ -99,7 +99,7 @@ impl Play {
         here: api::snapshot::WorldTile,
     ) -> Result<(), String> {
         if let Some(cell) = script_slot(&self.scripts, name) {
-            let slot = cell.lock().unwrap();
+            let slot = cell.lock().expect("cell mutex poisoned");
             if !matches!(slot.watchdog().state(), script::WatchdogState::Armed) {
                 return Ok(());
             }
@@ -131,14 +131,14 @@ impl Play {
         xp: &[i32],
     ) -> Result<(), String> {
         if let Some(cell) = script_slot(&self.scripts, name) {
-            let mut slot = cell.lock().unwrap();
+            let mut slot = cell.lock().expect("cell mutex poisoned");
             if !matches!(slot.watchdog().state(), script::WatchdogState::Armed) {
                 return Ok(());
             }
             slot.feed_watchdog(
                 std::time::Instant::now()
-                    - script::watchdog::WEDGE
-                    - std::time::Duration::from_secs(1),
+                    .checked_sub(script::watchdog::WEDGE + std::time::Duration::from_secs(1))
+                    .expect("instant arithmetic stays in the clock range"),
                 Some((here.x, here.z, here.level)),
                 xp,
                 false,

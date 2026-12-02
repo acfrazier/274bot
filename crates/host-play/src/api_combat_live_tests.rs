@@ -565,7 +565,7 @@ impl Cell {
         wait_until("post-fight frames", deadline, || Instant::now() >= settle);
         let after = self.observed.lock().expect("observed lock").clone();
         (
-            outcome.unwrap(),
+            outcome.expect("combat outcome was produced"),
             serde_json::Value::from(phases),
             before,
             after,
@@ -610,7 +610,7 @@ impl Cell {
         wait_until("post-fight frames", deadline, || Instant::now() >= settle);
         let after = self.observed.lock().expect("observed lock").clone();
         (
-            outcome.unwrap(),
+            outcome.expect("combat outcome was produced"),
             serde_json::Value::from(phases),
             evidence,
             at,
@@ -620,7 +620,11 @@ impl Cell {
 
     fn receipt(&self, name: &str, receipt: serde_json::Value) {
         let path = self.evidence.join(name);
-        std::fs::write(&path, serde_json::to_vec_pretty(&receipt).unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            serde_json::to_vec_pretty(&receipt).expect("receipt serializes to JSON"),
+        )
+        .expect("write fixture file");
         println!(
             "{name} ({:.1}s): {}\n{receipt}",
             self.started.elapsed().as_secs_f64(),
@@ -741,7 +745,7 @@ fn interruptible_cell(label: &str, uid: i32, protect: i32) -> Cell {
 #[cfg(feature = "luau")]
 fn protect_from_melee() -> i32 {
     api::game_data::for_revision(api::selected::ClientRevision::R289)
-        .unwrap()
+        .expect("revision 289 game data is embedded")
         .prayer_by_name("Protect from Melee")
         .expect("Protect from Melee")
         .varp

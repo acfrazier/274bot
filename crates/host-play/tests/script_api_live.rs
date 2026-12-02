@@ -151,7 +151,7 @@ impl api::hostlog::Sink for AdmissionLog {
         if record.message.contains("foreground: dropped ") {
             self.0
                 .lock()
-                .unwrap()
+                .expect("value mutex poisoned")
                 .push((record.slot.unwrap_or("").into(), record.message.into()));
         }
     }
@@ -385,7 +385,7 @@ fn fixture_frame(
     shared: &Mutex<Fixture>,
     arm: &SlotArm,
 ) {
-    let mut state = shared.lock().unwrap();
+    let mut state = shared.lock().expect("shared mutex poisoned");
     if state.error.is_some() {
         return;
     }
@@ -856,7 +856,12 @@ fn start_fixture_with_options(
                 fixture_frame(client, input.hold, journal, &frame_state, &frame_arm);
             } else {
                 #[cfg(feature = "luau")]
-                if let Some(partner) = frame_state.lock().unwrap().luau_partner.clone() {
+                let luau_partner = frame_state
+                    .lock()
+                    .expect("frame_state mutex poisoned")
+                    .luau_partner
+                    .clone();
+                if let Some(partner) = luau_partner {
                     if name == partner.account {
                         fixture_frame(client, input.hold, false, &partner.fixture, &partner.arm);
                     }
@@ -878,7 +883,7 @@ fn start_fixture_with_options(
     )
     .expect("spawn fresh local fixture account");
     wait_for(&play, &account, &state, Duration::from_secs(240), |_| {
-        state.lock().unwrap().ready
+        state.lock().expect("state mutex poisoned").ready
     });
     (play, account, state)
 }
@@ -891,12 +896,16 @@ fn wait_for(
 ) {
     let deadline = Instant::now() + timeout;
     loop {
-        let error = fixture.lock().unwrap().error.clone();
+        let error = fixture
+            .lock()
+            .expect("fixture mutex poisoned")
+            .error
+            .clone();
         assert!(error.is_none(), "fixture error: {error:?}");
         if ready(play) {
             return;
         }
-        let phase = fixture.lock().unwrap().phase;
+        let phase = fixture.lock().expect("fixture mutex poisoned").phase;
         assert!(Instant::now() < deadline, "live cell timeout: account={account}, fixture phase={phase}, state={:?}, error={:?}, native={:?}", play.script_state(account), play.script_last_error(account), play.script_native_status(account));
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -928,7 +937,7 @@ fn no_drops(account: &str) {
         ADMISSION
             .0
             .lock()
-            .unwrap()
+            .expect("value mutex poisoned")
             .iter()
             .all(|(slot, _)| slot != account),
         "sample emitted competing game rows"
@@ -936,7 +945,11 @@ fn no_drops(account: &str) {
 }
 fn save(name: &str, value: &Value) {
     let path = evidence().join(name);
-    std::fs::write(&path, serde_json::to_vec_pretty(value).unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        serde_json::to_vec_pretty(value).expect("to_vec_pretty failed"),
+    )
+    .expect("write fixture file");
     println!("receipt={}\n{value}", path.display());
 }
 
@@ -996,7 +1009,7 @@ return {{
 #[cfg(feature = "luau")]
 fn gather_cell() {
     let (play, account, fixture) = start_fixture_with_options(false, None, true);
-    fixture.lock().unwrap().started = true;
+    fixture.lock().expect("fixture mutex poisoned").started = true;
     play.script_start_luau(&account, luau_gather_source().to_owned(), None)
         .expect("start Luau gather session");
     let mut running_seen = false;
@@ -1105,7 +1118,7 @@ fn gather_cell() {
         "quest paths must include cook: {paths}"
     );
     no_drops(&account);
-    let state = fixture.lock().unwrap();
+    let state = fixture.lock().expect("fixture mutex poisoned");
     assert!(
         state.emptied.len() as u64 >= GATHER_DROP_TARGET as u64,
         "dropped log slots must reach target: observed {}",
@@ -1150,8 +1163,10 @@ fn assert_journal(out: &Value, ordinal: u32, probe: &Value) {
         "public progress must use the actual closed-journal stamp"
     );
     assert!(
-        row["evidence"]["sequence"].as_u64().unwrap()
-            > probe["journal"]["acquired"]["sequence"].as_u64().unwrap()
+        row["evidence"]["sequence"].as_u64().expect("as_u64 failed")
+            > probe["journal"]["acquired"]["sequence"]
+                .as_u64()
+                .expect("as_u64 failed")
     );
     assert_eq!(
         probe["paint_hidden"], false,
@@ -1162,7 +1177,7 @@ fn assert_journal(out: &Value, ordinal: u32, probe: &Value) {
 #[cfg(feature = "luau")]
 fn journal_cell() {
     let (play, account, fixture) = start_fixture(true);
-    fixture.lock().unwrap().started = true;
+    fixture.lock().expect("fixture mutex poisoned").started = true;
     play.script_start_luau(&account, luau_journal_script(), None)
         .expect("start Luau journal consumer");
     play.script_attach_identity(&account, "journal-probe");
@@ -1174,7 +1189,7 @@ fn journal_cell() {
     let paths = logged(&logs, "quest paths: ");
     let romeo = paths
         .as_array()
-        .unwrap()
+        .expect("as_array failed")
         .iter()
         .find(|row| row["id"] == "romeojuliet")
         .expect("released R&J");
@@ -1195,21 +1210,30 @@ fn journal_cell() {
     let first = logged(&logs, "journal 30: ");
     let first_probe = play.script_api_live_probe(&account);
     assert_journal(&first, 30, &first_probe);
-    let first_hidden = fixture.lock().unwrap().hidden_journals;
+    let first_hidden = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .hidden_journals;
     assert!(
         first_hidden > 0,
         "S1b client paint-hidden seam never observed the owned journal"
     );
     wait_for(&play, &account, &fixture, Duration::from_secs(5), |_| {
-        fixture.lock().unwrap().normal_closed
+        fixture
+            .lock()
+            .expect("fixture mutex poisoned")
+            .normal_closed
     });
     {
-        let mut state = fixture.lock().unwrap();
+        let mut state = fixture.lock().expect("fixture mutex poisoned");
         state.normal_closed = false;
         state.advance = true;
     }
     wait_for(&play, &account, &fixture, Duration::from_secs(20), |_| {
-        fixture.lock().unwrap().advance_ready
+        fixture
+            .lock()
+            .expect("fixture mutex poisoned")
+            .advance_ready
     });
     let generation = play
         .script_runtime_generation(&account)
@@ -1229,9 +1253,12 @@ fn journal_cell() {
     assert_journal(&second, 40, &second_probe);
     assert_ne!(first["value"]["token"], second["value"]["token"]);
     wait_for(&play, &account, &fixture, Duration::from_secs(5), |_| {
-        fixture.lock().unwrap().normal_closed
+        fixture
+            .lock()
+            .expect("fixture mutex poisoned")
+            .normal_closed
     });
-    let state = fixture.lock().unwrap();
+    let state = fixture.lock().expect("fixture mutex poisoned");
     assert!(
         state.hidden_journals > first_hidden,
         "second read must also own hidden journal paint"
@@ -1267,7 +1294,7 @@ export default class CompatJournalTwice extends LoopingBot {
 
 fn compat_journal_twice_cell() {
     let (play, account, fixture) = start_fixture(true);
-    fixture.lock().unwrap().started = true;
+    fixture.lock().expect("fixture mutex poisoned").started = true;
     let prepared = script_js::prepare_raw_origin_for_test(
         "compat-journal-twice.js",
         COMPAT_JOURNAL_TWICE_SCRIPT,
@@ -1293,9 +1320,15 @@ fn compat_journal_twice_cell() {
         "both reads saw the same quest stage"
     );
     wait_for(&play, &account, &fixture, Duration::from_secs(5), |_| {
-        fixture.lock().unwrap().normal_closed
+        fixture
+            .lock()
+            .expect("fixture mutex poisoned")
+            .normal_closed
     });
-    let hidden = fixture.lock().unwrap().hidden_journals;
+    let hidden = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .hidden_journals;
     assert!(hidden > 0, "the reads never owned the hidden journal paint");
     no_drops(&account);
     play.script_stop(&account);
@@ -1366,7 +1399,7 @@ export default class TeleportWitness extends LoopingBot {
 fn compat_teleport_cell() {
     let (play, account, fixture) = start_fixture(false);
     {
-        let mut state = fixture.lock().unwrap();
+        let mut state = fixture.lock().expect("fixture mutex poisoned");
         state.started = true;
         state.seed = ["setstat magic 25", "give firerune 1", "give airrune 3"]
             .map(String::from)
@@ -1400,7 +1433,7 @@ fn compat_teleport_cell() {
     // the cast below).
     fixture
         .lock()
-        .unwrap()
+        .expect("fixture mutex poisoned")
         .seed
         .push("give lawrune 1".to_string());
     wait_for(&play, &account, &fixture, Duration::from_secs(90), |play| {
@@ -1416,7 +1449,8 @@ fn compat_teleport_cell() {
     assert_ne!(cast["after"]["tile"], cast["before"]["tile"], "{cast}");
     for (key, spent) in [("fire", 1), ("air", 3), ("law", 1)] {
         assert_eq!(
-            cast["before"][key].as_i64().unwrap() - cast["after"][key].as_i64().unwrap(),
+            cast["before"][key].as_i64().expect("as_i64 failed")
+                - cast["after"][key].as_i64().expect("as_i64 failed"),
             spent,
             "{key} spent: {cast}"
         );
@@ -1464,7 +1498,10 @@ fn runtime_cell(restart: bool) {
             vec![],
         )
         .expect("start real Load script");
-        generations.push(play.script_runtime_generation(&account).unwrap());
+        generations.push(
+            play.script_runtime_generation(&account)
+                .expect("script_runtime_generation failed"),
+        );
         let mut logs = Vec::new();
         wait_for(&play, &account, &fixture, Duration::from_secs(30), |play| {
             take_logs(play, &account, &mut logs);
@@ -1489,7 +1526,7 @@ fn runtime_cell(restart: bool) {
             "restart needs a new generation"
         );
     }
-    let status = script_js::isolate_capacity_status().unwrap();
+    let status = script_js::isolate_capacity_status().expect("isolate_capacity_status failed");
     assert_eq!(status.retiring_gameplay, 0, "physical join: {status:?}");
     no_drops(&account);
     save(
@@ -1567,11 +1604,14 @@ fn luau_lifecycle_cell() {
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |play| {
         play.script_state(&account) == script::RunState::Paused
     });
-    let paused_at = fixture.lock().unwrap().observed_tick;
+    let paused_at = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .observed_tick;
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
         fixture
             .lock()
-            .unwrap()
+            .expect("fixture mutex poisoned")
             .observed_tick
             .wrapping_sub(paused_at)
             >= 3
@@ -1742,7 +1782,7 @@ return {{
 }}
 "#
     );
-    std::fs::write(evidence().join(format!("{label}.luau")), &source).unwrap();
+    std::fs::write(evidence().join(format!("{label}.luau")), &source).expect("write fixture file");
     play.script_start_luau(account, source, None)
         .expect("start real Luau interaction step");
     wait_for(play, account, fixture, Duration::from_secs(240), |play| {
@@ -1758,8 +1798,8 @@ return {{
     take_logs(play, account, logs);
     let start = logged_fields(logs, &format!("{label}:start"));
     let end = logged_fields(logs, &format!("{label}:end"));
-    let tick = start[0].parse::<u64>().unwrap();
-    assert!(end[0].parse::<u64>().unwrap() > tick);
+    let tick = start[0].parse::<u64>().expect("parse failed");
+    assert!(end[0].parse::<u64>().expect("parse failed") > tick);
     tick
 }
 
@@ -1781,13 +1821,13 @@ fn luau_interactions_cell() {
     let (mut play, account, fixture) =
         start_fixture_with_options(false, Some(LUAU_INTERACT_START), false);
     {
-        let mut state = fixture.lock().unwrap();
+        let mut state = fixture.lock().expect("fixture mutex poisoned");
         state.luau_probe = Some(LuauInteractionProbe::default());
         state.seed_bank_axe = true;
         state.started = true;
     }
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
-        let state = fixture.lock().unwrap();
+        let state = fixture.lock().expect("fixture mutex poisoned");
         state.bank_axe_visible
             && state
                 .luau_probe
@@ -1795,12 +1835,15 @@ fn luau_interactions_cell() {
                 .is_some_and(|probe| probe.banker_index.is_some())
     });
     let slot = {
-        let state = fixture.lock().unwrap();
+        let state = fixture.lock().expect("fixture mutex poisoned");
         assert_eq!(state.bank_axe_inventory_before, Some(0));
         assert_eq!(state.bank_axe_inventory_after_seed, Some(1));
         assert_eq!(state.inventory.len(), 1);
-        assert_eq!(state.luau_probe.as_ref().unwrap().ground_axe, 0);
-        *state.inventory.keys().next().unwrap()
+        assert_eq!(
+            state.luau_probe.as_ref().expect("as_ref failed").ground_axe,
+            0
+        );
+        *state.inventory.keys().next().expect("next failed")
     };
     let mut logs = Vec::new();
     let held_tick = run_luau_step(
@@ -1814,11 +1857,14 @@ fn luau_interactions_cell() {
     // Drop executes inv_dropslot at coord, with no authored delay:
     // content/scripts/player/scripts/drop.rs2:1,22-24.
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
-        let state = fixture.lock().unwrap();
-        let probe = state.luau_probe.as_ref().unwrap();
+        let state = fixture.lock().expect("fixture mutex poisoned");
+        let probe = state.luau_probe.as_ref().expect("as_ref failed");
         state.inventory.is_empty() && probe.ground_axe == 1 && probe.equipped_axe
     });
-    let dropped_tick = fixture.lock().unwrap().observed_tick;
+    let dropped_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .observed_tick;
     let obj_tick = run_luau_step(
         &play,
         &account,
@@ -1833,13 +1879,20 @@ fn luau_interactions_cell() {
     // The same-tile branch takes the item into inv without a delay:
     // content/scripts/player/scripts/pickup.rs2:1-16.
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
-        let state = fixture.lock().unwrap();
+        let state = fixture.lock().expect("fixture mutex poisoned");
         state.inventory.len() == 1
             && state.inventory.values().all(|&id| id == AXE)
-            && state.luau_probe.as_ref().unwrap().ground_axe == 0
-            && state.luau_probe.as_ref().unwrap().equipped_axe
+            && state.luau_probe.as_ref().expect("as_ref failed").ground_axe == 0
+            && state
+                .luau_probe
+                .as_ref()
+                .expect("as_ref failed")
+                .equipped_axe
     });
-    let picked_up_tick = fixture.lock().unwrap().observed_tick;
+    let picked_up_tick = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .observed_tick;
 
     let entries = mint_live_entries(&mint_live_names(1));
     let partner_account = entries[0].0.clone();
@@ -1864,7 +1917,7 @@ fn luau_interactions_cell() {
         })),
         arm: SlotArm::new(274_289_304, true),
     };
-    fixture.lock().unwrap().luau_partner = Some(partner.clone());
+    fixture.lock().expect("fixture mutex poisoned").luau_partner = Some(partner.clone());
     play.try_spawn_slot(
         Profile {
             username: partner_account.clone(),
@@ -1882,37 +1935,54 @@ fn luau_interactions_cell() {
         &partner_account,
         &partner.fixture,
         Duration::from_secs(240),
-        |_| partner.fixture.lock().unwrap().ready,
+        |_| {
+            partner
+                .fixture
+                .lock()
+                .expect("fixture mutex poisoned")
+                .ready
+        },
     );
-    partner.fixture.lock().unwrap().started = true;
+    partner
+        .fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .started = true;
     let sender_display = account.replace('_', " ");
     let partner_display = partner_account.replace('_', " ");
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
         fixture
             .lock()
-            .unwrap()
+            .expect("fixture mutex poisoned")
             .luau_probe
             .as_ref()
-            .unwrap()
+            .expect("as_ref failed")
             .players
             .iter()
             .any(|name| name.eq_ignore_ascii_case(&partner_display))
     });
     assert_eq!(
-        fixture.lock().unwrap().observed_tile,
+        fixture
+            .lock()
+            .expect("fixture mutex poisoned")
+            .observed_tile,
         Some(LUAU_INTERACT_START)
     );
     assert_eq!(
-        partner.fixture.lock().unwrap().observed_tile,
+        partner
+            .fixture
+            .lock()
+            .expect("fixture mutex poisoned")
+            .observed_tile,
         Some(partner_tile)
     );
     let chat_baseline = |state: &Mutex<Fixture>| {
         state
             .lock()
-            .unwrap()
+            .expect("state mutex poisoned")
             .luau_probe
             .as_ref()
-            .unwrap()
+            .expect("as_ref failed")
             .chat
             .iter()
             .map(|line| line.sequence)
@@ -1932,17 +2002,17 @@ fn luau_interactions_cell() {
     // The real opplayer4 sends both messages without a chance outcome:
     // content/scripts/interface_trade/scripts/trade.rs2:26-37,47-73.
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
-        let sender = fixture.lock().unwrap();
-        let recipient = partner.fixture.lock().unwrap();
+        let sender = fixture.lock().expect("fixture mutex poisoned");
+        let recipient = partner.fixture.lock().expect("fixture mutex poisoned");
         sender
             .luau_probe
             .as_ref()
-            .unwrap()
+            .expect("as_ref failed")
             .chat
             .iter()
             .any(|line| line.sequence > sender_baseline && line.text == "Sending trade offer...")
             && fresh_luau_trade_request(
-                &recipient.luau_probe.as_ref().unwrap().chat,
+                &recipient.luau_probe.as_ref().expect("as_ref failed").chat,
                 partner_baseline,
                 &sender_display,
             )
@@ -1950,10 +2020,10 @@ fn luau_interactions_cell() {
     let trade_message = partner
         .fixture
         .lock()
-        .unwrap()
+        .expect("fixture mutex poisoned")
         .luau_probe
         .as_ref()
-        .unwrap()
+        .expect("as_ref failed")
         .chat
         .iter()
         .find(|line| {
@@ -1964,10 +2034,10 @@ fn luau_interactions_cell() {
             )
         })
         .cloned()
-        .unwrap();
+        .expect("cloned failed");
     let banker_index = {
-        let state = fixture.lock().unwrap();
-        let probe = state.luau_probe.as_ref().unwrap();
+        let state = fixture.lock().expect("fixture mutex poisoned");
+        let probe = state.luau_probe.as_ref().expect("as_ref failed");
         assert!(
             !probe.banker_greeting,
             "the greeting must not predate Talk-to"
@@ -1986,10 +2056,10 @@ fn luau_interactions_cell() {
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
         fixture
             .lock()
-            .unwrap()
+            .expect("fixture mutex poisoned")
             .luau_probe
             .as_ref()
-            .unwrap()
+            .expect("as_ref failed")
             .banker_greeting
     });
     no_drops(&account);
@@ -2081,7 +2151,10 @@ fn luau_walk_cell() {
             "api.status.tile on the frame that resumed the walk is the target"
         );
     }
-    let observed = fixture.lock().unwrap().observed_tile;
+    let observed = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .observed_tile;
     assert_eq!(
         observed,
         Some(LUAU_WALK_DEST),
@@ -2103,23 +2176,30 @@ fn luau_walk_cell() {
 #[cfg(feature = "luau")]
 fn luau_bank_interact_cell() {
     let (play, account, fixture) = start_fixture_with_options(false, Some(LUAU_BANK_START), false);
-    fixture.lock().unwrap().seed_bank_axe = true;
+    fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .seed_bank_axe = true;
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
-        fixture.lock().unwrap().bank_booth.is_some()
+        fixture
+            .lock()
+            .expect("fixture mutex poisoned")
+            .bank_booth
+            .is_some()
     });
     let booth = fixture
         .lock()
-        .unwrap()
+        .expect("fixture mutex poisoned")
         .bank_booth
         .expect("the fixture found a nearby Bank booth");
     assert_eq!(booth.op, 2, "Use-quickly is the booth's second action");
-    fixture.lock().unwrap().started = true;
+    fixture.lock().expect("fixture mutex poisoned").started = true;
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
-        let state = fixture.lock().unwrap();
+        let state = fixture.lock().expect("fixture mutex poisoned");
         state.bank_axe_visible && state.bank_axe_inventory_after_seed.is_some()
     });
     let (inventory_before_seed, inventory_after_seed) = {
-        let state = fixture.lock().unwrap();
+        let state = fixture.lock().expect("fixture mutex poisoned");
         (
             state
                 .bank_axe_inventory_before
@@ -2134,7 +2214,7 @@ fn luau_bank_interact_cell() {
         "the fixture added a bronze axe to its own pack"
     );
     assert!(
-        !fixture.lock().unwrap().bank_open,
+        !fixture.lock().expect("fixture mutex poisoned").bank_open,
         "the loc starts with a closed bank"
     );
     let interaction_source = format!(
@@ -2154,7 +2234,8 @@ return {{
 "#,
         booth.tile.x, booth.tile.z, booth.tile.level, booth.id
     );
-    std::fs::write(evidence().join("bank-loc.luau"), &interaction_source).unwrap();
+    std::fs::write(evidence().join("bank-loc.luau"), &interaction_source)
+        .expect("write fixture file");
     let mut logs = Vec::new();
     play.script_start_luau(&account, interaction_source, None)
         .expect("start real Luau Bank booth interaction");
@@ -2173,12 +2254,12 @@ return {{
         interaction_receipt.reason, "l4b interaction complete",
         "logs={logs:?}"
     );
-    let interaction_stop_reason = interaction_receipt.reason.clone();
+    let interaction_stop_reason = interaction_receipt.reason;
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
-        let state = fixture.lock().unwrap();
+        let state = fixture.lock().expect("fixture mutex poisoned");
         state.bank_open && state.bank_axe_before.is_some()
     });
-    let bank_open_after_interaction = fixture.lock().unwrap().bank_open;
+    let bank_open_after_interaction = fixture.lock().expect("fixture mutex poisoned").bank_open;
     assert!(
         bank_open_after_interaction,
         "OPLOC2 opened the real Bank booth before the native bank plan"
@@ -2196,7 +2277,7 @@ return {{
         &mut logs,
     );
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
-        !fixture.lock().unwrap().bank_open
+        !fixture.lock().expect("fixture mutex poisoned").bank_open
     });
     let open_tick = run_luau_step(
         &play,
@@ -2207,12 +2288,16 @@ return {{
         &mut logs,
     );
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
-        fixture.lock().unwrap().bank_open
+        fixture.lock().expect("fixture mutex poisoned").bank_open
     });
-    let bank_before = fixture.lock().unwrap().bank_axe_after.unwrap();
+    let bank_before = fixture
+        .lock()
+        .expect("fixture mutex poisoned")
+        .bank_axe_after
+        .expect("bank_axe_after failed");
     assert!(fixture
         .lock()
-        .unwrap()
+        .expect("fixture mutex poisoned")
         .inventory
         .values()
         .any(|&id| id == AXE));
@@ -2226,7 +2311,7 @@ return {{
     );
     // bank_deposit.rs2:1-27 dispatches the transfer in bank.rs2:87-107.
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
-        let state = fixture.lock().unwrap();
+        let state = fixture.lock().expect("fixture mutex poisoned");
         state.bank_axe_after == Some(bank_before + inventory_after_seed)
             && !state.inventory.values().any(|&id| id == AXE)
     });
@@ -2239,15 +2324,17 @@ return {{
         &mut logs,
     );
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
-        !fixture.lock().unwrap().bank_open
+        !fixture.lock().expect("fixture mutex poisoned").bank_open
     });
-    let receipt = play.script_lifecycle_receipt(&account).unwrap();
+    let receipt = play
+        .script_lifecycle_receipt(&account)
+        .expect("script_lifecycle_receipt failed");
     let interaction = logged_fields(&logs, "l4b:interact");
     let interaction_tick = interaction[0]
         .parse::<u64>()
         .expect("interaction marker reports its game tick");
     let (bank_axe_before, bank_axe_after, bank_open, inventory_has_axe, observed_tile) = {
-        let state = fixture.lock().unwrap();
+        let state = fixture.lock().expect("fixture mutex poisoned");
         (
             state
                 .bank_axe_before
@@ -2422,9 +2509,13 @@ fn runtime_compat_cell() {
                 .any(|line| line.contains("runtime-compat-pass: "))
     });
     let facts = logged(&logs, "runtime-compat-pass: ");
-    assert!(facts["frames"].as_u64().unwrap() >= 8, "{facts}");
     assert!(
-        facts["frames"].as_u64().unwrap() > facts["tickCount"].as_u64().unwrap(),
+        facts["frames"].as_u64().expect("as_u64 failed") >= 8,
+        "{facts}"
+    );
+    assert!(
+        facts["frames"].as_u64().expect("as_u64 failed")
+            > facts["tickCount"].as_u64().expect("as_u64 failed"),
         "client-loop frames must not be a server-tick alias: {facts}"
     );
     assert_eq!(facts["state"], "running", "{facts}");
@@ -2490,7 +2581,7 @@ fn owner_lifecycle_cell() {
     wait_for(&play, &account, &fixture, Duration::from_secs(60), |_| {
         arm.session_key().is_some_and(|key| key != first) && play.slot_connected(&account)
     });
-    let second = arm.session_key().unwrap();
+    let second = arm.session_key().expect("session_key failed");
     assert!(!arm.login_latched());
 
     // The local profile has one fixed Engine A endpoint; this exercises
@@ -2500,7 +2591,7 @@ fn owner_lifecycle_cell() {
     wait_for(&play, &account, &fixture, Duration::from_secs(60), |_| {
         arm.session_key().is_some_and(|key| key != second) && play.slot_connected(&account)
     });
-    let third = arm.session_key().unwrap();
+    let third = arm.session_key().expect("session_key failed");
     assert_eq!(arm.world_choice(), Some(1));
 
     play.begin_stop_slot(&account);
@@ -2775,7 +2866,7 @@ fn luau_trade_request_requires_fresh_named_engine_message() {
         },
         ChatLineView {
             text: "Sending trade offer...".into(),
-            ..message.clone()
+            ..message
         },
     ] {
         assert!(!fresh_luau_trade_request(&[bad], 10, "alice"));
@@ -2814,7 +2905,7 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
         return;
     }
     let trace = evidence().join(format!("{cell}-driver-trace.txt"));
-    let status = Command::new(test_executable::executable().unwrap())
+    let status = Command::new(test_executable::executable().expect("executable failed"))
         .args([
             "--exact",
             cell,
@@ -2823,7 +2914,7 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
             "--test-threads=1",
         ])
         .env("SCRIPT_API_CHILD", cell)
-        .stderr(std::fs::File::create(&trace).unwrap())
+        .stderr(std::fs::File::create(&trace).expect("create failed"))
         .status()
         .expect("spawn isolated live test process");
     assert!(
@@ -2831,10 +2922,11 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
         "live child failed; read {}",
         trace.display()
     );
-    let text = std::fs::read_to_string(&trace).unwrap();
+    let text = std::fs::read_to_string(&trace).expect("read_to_string failed");
     let path = evidence().join(receipt_name);
-    let mut receipt: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let account = receipt["account"].as_str().unwrap();
+    let mut receipt: Value = serde_json::from_slice(&std::fs::read(&path).expect("read failed"))
+        .expect("from_slice failed");
+    let account = receipt["account"].as_str().expect("as_str failed");
     let mut packets = BTreeMap::<u64, Vec<u8>>::new();
     let mut requests = 0usize;
     for line in text
@@ -2845,9 +2937,9 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
             let number = |prefix: &str| {
                 line.split_whitespace()
                     .find_map(|part| part.strip_prefix(prefix))
-                    .unwrap()
+                    .expect("find_map failed")
                     .parse::<u64>()
-                    .unwrap()
+                    .expect("parse failed")
             };
             packets
                 .entry(number("tick="))
@@ -2882,7 +2974,10 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
             .flatten()
             .filter(|&&opcode| opcode == drop_opcode)
             .count();
-        let empty_slots = receipt["empty_slots"].as_array().unwrap().len() as u64;
+        let empty_slots = receipt["empty_slots"]
+            .as_array()
+            .expect("as_array failed")
+            .len() as u64;
         assert_eq!(
             drops as u64, empty_slots,
             "every dropped packet must correspond to an emptied log slot"
@@ -2890,7 +2985,7 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
         assert!(drops >= 54 && !drop_batches.is_empty());
         receipt["driver"] = json!({"trace":trace,"accepted_requests":requests,"drop_packets":drops,"drop_batches":drop_batches,"max_packets_on_drop_tick":packets.values().filter(|rows| rows.contains(&drop_opcode)).map(Vec::len).max()});
     } else if cell == "luau_bank_interact" {
-        let interaction_tick = receipt["interaction_tick"].as_u64().unwrap();
+        let interaction_tick = receipt["interaction_tick"].as_u64().expect("as_u64 failed");
         assert_eq!(
             receipt["bank_booth"]["operation"].as_i64(),
             Some(2),
@@ -2900,15 +2995,17 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
             receipt["bank_booth"]["action"].as_str(),
             Some("Use-quickly")
         );
-        let tile = receipt["bank_booth"]["tile"].as_array().unwrap();
-        let id = receipt["bank_booth"]["id"].as_i64().unwrap();
+        let tile = receipt["bank_booth"]["tile"]
+            .as_array()
+            .expect("as_array failed");
+        let id = receipt["bank_booth"]["id"].as_i64().expect("as_i64 failed");
         assert!(
             bank_interaction_trace_matches(
                 &text,
                 interaction_tick,
-                tile[0].as_i64().unwrap(),
-                tile[1].as_i64().unwrap(),
-                tile[2].as_i64().unwrap(),
+                tile[0].as_i64().expect("as_i64 failed"),
+                tile[1].as_i64().expect("as_i64 failed"),
+                tile[2].as_i64().expect("as_i64 failed"),
                 id,
             ),
             "the driver trace records the exact Bank booth interaction on tick {interaction_tick}"
@@ -2927,13 +3024,13 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
         });
     } else if cell == "luau_interactions" {
         #[cfg(feature = "luau")]
-        for witness in receipt["witnesses"].as_array().unwrap() {
+        for witness in receipt["witnesses"].as_array().expect("as_array failed") {
             assert!(
                 luau_interaction_trace_matches(
                     &text,
-                    witness["label"].as_str().unwrap(),
-                    witness["tick"].as_u64().unwrap(),
-                    witness["request"].as_str().unwrap(),
+                    witness["label"].as_str().expect("as_str failed"),
+                    witness["tick"].as_u64().expect("as_u64 failed"),
+                    witness["request"].as_str().expect("as_str failed"),
                 ),
                 "the exact Luau request must occur once in its own script: {witness}"
             );
@@ -3021,7 +3118,11 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
         "sample emitted competing game rows"
     );
     receipt["verdict"] = json!("PASS");
-    std::fs::write(&path, serde_json::to_vec_pretty(&receipt).unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        serde_json::to_vec_pretty(&receipt).expect("receipt serializes to JSON"),
+    )
+    .expect("write fixture file");
     println!(
         "PASS {cell}: receipt={} trace={}",
         path.display(),
@@ -3155,11 +3256,15 @@ fn gather_walk_default(play: &Play, account: &str, fixture: &Arc<Mutex<Fixture>>
         .expect("start Luau Gather walk-options proof");
 
     wait_for(play, account, fixture, Duration::from_secs(300), |_| {
-        fixture.lock().unwrap().walk_arrival.is_some()
+        fixture
+            .lock()
+            .expect("fixture mutex poisoned")
+            .walk_arrival
+            .is_some()
     });
     let arrival = fixture
         .lock()
-        .unwrap()
+        .expect("fixture mutex poisoned")
         .walk_arrival
         .expect("the default Danger routing reaches Catherby");
     let page = play.script_api_live_probe(account);
@@ -3181,9 +3286,8 @@ fn gather_walk_default(play: &Play, account: &str, fixture: &Arc<Mutex<Fixture>>
 #[cfg(feature = "luau")]
 fn gather_walk_options_cell() {
     let (play, account, fixture) = start_fixture_at(false, Some(WALK_START_TILE));
-    fixture.lock().unwrap().started = true;
+    fixture.lock().expect("fixture mutex poisoned").started = true;
     let default = gather_walk_default(&play, &account, &fixture);
-    let account = account.to_owned();
     let receipt = json!({
         "account": account,
         "cell": "script_api_gather_walk_options",

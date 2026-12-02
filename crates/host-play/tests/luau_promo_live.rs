@@ -156,11 +156,11 @@ fn fixture_frame(
     snapshot: &Mutex<GameSnapshot>,
     arm: &SlotArm,
 ) {
-    let mut state = shared.lock().unwrap();
+    let mut state = shared.lock().expect("shared mutex poisoned");
     if state.error.is_some() {
         return;
     }
-    let mut snapshot = snapshot.lock().unwrap();
+    let mut snapshot = snapshot.lock().expect("snapshot mutex poisoned");
     snapshot.rebuild(client);
     state.observed_tick = snapshot.tick();
     state.observed_tile = snapshot
@@ -462,7 +462,7 @@ fn start_fixture(mode: CellMode, uid: i32) -> (Play, String, Arc<Mutex<Fixture>>
     )
     .expect("spawn fresh local fixture account");
     wait_for(&play, &account, &state, Duration::from_secs(240), |_| {
-        state.lock().unwrap().ready
+        state.lock().expect("state mutex poisoned").ready
     });
     (play, account, state)
 }
@@ -476,12 +476,16 @@ fn wait_for(
 ) {
     let deadline = Instant::now() + timeout;
     loop {
-        let error = fixture.lock().unwrap().error.clone();
+        let error = fixture
+            .lock()
+            .expect("fixture mutex poisoned")
+            .error
+            .clone();
         assert!(error.is_none(), "fixture error: {error:?}");
         if ready(play) {
             return;
         }
-        let phase = fixture.lock().unwrap().phase;
+        let phase = fixture.lock().expect("fixture mutex poisoned").phase;
         assert!(
             Instant::now() < deadline,
             "live cell timeout: account={account}, phase={phase}, state={:?}, error={:?}, native={:?}",
@@ -535,7 +539,8 @@ return {{
 }}
 "#
     );
-    std::fs::write(evidence_dir().join(format!("{label}.luau")), &source).unwrap();
+    std::fs::write(evidence_dir().join(format!("{label}.luau")), &source)
+        .expect("write fixture file");
     play.script_start_luau(account, source, None)
         .expect("start Luau promotion step");
     wait_for(play, account, fixture, Duration::from_secs(120), |play| {
@@ -551,14 +556,18 @@ return {{
     take_logs(play, account, logs);
     let start = logged_fields(logs, &format!("{label}:start"));
     let end = logged_fields(logs, &format!("{label}:end"));
-    let tick = start[0].parse::<u64>().unwrap();
-    assert!(end[0].parse::<u64>().unwrap() > tick);
+    let tick = start[0].parse::<u64>().expect("parse failed");
+    assert!(end[0].parse::<u64>().expect("parse failed") > tick);
     tick
 }
 
 fn save_receipt(name: &str, value: &Value) {
     let path = evidence_dir().join(name);
-    std::fs::write(&path, serde_json::to_vec_pretty(value).unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        serde_json::to_vec_pretty(value).expect("to_vec_pretty failed"),
+    )
+    .expect("write fixture file");
     println!("receipt={}\n{value}", path.display());
 }
 

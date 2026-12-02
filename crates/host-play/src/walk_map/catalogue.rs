@@ -293,8 +293,22 @@ impl Catalogue {
     fn records(&self, origin: Origin) -> [Option<&PoiRecord>; 2] {
         match origin {
             Origin::Records { client, service } => [
-                client.map(|i| &self.client.as_ref().unwrap().records.as_slice()[i as usize]),
-                service.map(|i| &self.services.as_ref().unwrap().records.as_slice()[i as usize]),
+                client.map(|i| {
+                    &self
+                        .client
+                        .as_ref()
+                        .expect("client document is present for Records origins")
+                        .records
+                        .as_slice()[i as usize]
+                }),
+                service.map(|i| {
+                    &self
+                        .services
+                        .as_ref()
+                        .expect("services document is present for Records origins")
+                        .records
+                        .as_slice()[i as usize]
+                }),
             ],
             _ => [None, None],
         }
@@ -472,16 +486,35 @@ impl<'a> Entry<'a> {
     }
     pub fn name(self) -> &'a str {
         match self.data().name {
-            NameRef::Entry(i) => return self.catalogue.entry(i as usize).unwrap().name(),
+            NameRef::Entry(i) => {
+                return self
+                    .catalogue
+                    .entry(i as usize)
+                    .expect("NameRef::Entry indexes a live catalogue entry")
+                    .name()
+            }
             NameRef::Spell(i) => {
-                return &self.catalogue.game_data.as_ref().unwrap().teleports()[i as usize].name
+                return &self
+                    .catalogue
+                    .game_data
+                    .as_ref()
+                    .expect("teleport names require loaded game data")
+                    .teleports()[i as usize]
+                    .name
             }
             NameRef::Source => {}
         }
         self.records()
             .last()
             .map(|r| r.name.as_str())
-            .unwrap_or_else(|| transport_name(self.transports().next().unwrap().kind))
+            .unwrap_or_else(|| {
+                transport_name(
+                    self.transports()
+                        .next()
+                        .expect("Edges origins carry at least one transport")
+                        .kind,
+                )
+            })
     }
     /// Stored names keep `/` as a world-map line break. Lists and canvas
     /// labels show a space instead; search still splits on `/`.
@@ -501,7 +534,13 @@ impl<'a> Entry<'a> {
         match self.data().origin {
             Origin::Edges { teleport: true, .. } => Meaning::TeleportLanding,
             Origin::Edges { .. } => Meaning::Transport,
-            _ => match self.records().next().unwrap().key.entity {
+            _ => match self
+                .records()
+                .next()
+                .expect("non-Edges origins carry at least one record")
+                .key
+                .entity
+            {
                 EntityKind::Label => Meaning::PlaceLabel,
                 EntityKind::MapFunction => Meaning::Annotation,
                 _ => Meaning::Access,
@@ -510,7 +549,10 @@ impl<'a> Entry<'a> {
     }
     pub fn anchor(self) -> Tile {
         self.records().next().map(anchor_tile).unwrap_or_else(|| {
-            let edge = self.transports().next().unwrap();
+            let edge = self
+                .transports()
+                .next()
+                .expect("Edges origins carry at least one transport");
             tile(if self.meaning() == Meaning::TeleportLanding {
                 edge.to
             } else {

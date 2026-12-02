@@ -140,7 +140,7 @@ fn fixture_frame(
     shared: &Mutex<Fixture>,
     arm: &SlotArm,
 ) {
-    let mut state = shared.lock().unwrap();
+    let mut state = shared.lock().expect("shared mutex poisoned");
     if state.error.is_some() {
         return;
     }
@@ -424,7 +424,7 @@ fn start_fixture(mode: CellMode, uid: i32) -> (Play, String, Arc<Mutex<Fixture>>
     )
     .expect("spawn fresh local fixture account");
     wait_for(&play, &account, &state, Duration::from_secs(240), |_| {
-        state.lock().unwrap().ready
+        state.lock().expect("state mutex poisoned").ready
     });
     (play, account, state)
 }
@@ -438,12 +438,16 @@ fn wait_for(
 ) {
     let deadline = Instant::now() + timeout;
     loop {
-        let error = fixture.lock().unwrap().error.clone();
+        let error = fixture
+            .lock()
+            .expect("fixture mutex poisoned")
+            .error
+            .clone();
         assert!(error.is_none(), "fixture error: {error:?}");
         if ready(play) {
             return;
         }
-        let phase = fixture.lock().unwrap().phase;
+        let phase = fixture.lock().expect("fixture mutex poisoned").phase;
         assert!(
             Instant::now() < deadline,
             "live cell timeout: account={account}, phase={phase}, state={:?}, error={:?}, native={:?}",
@@ -486,7 +490,11 @@ fn status_int(status: &ScriptStatus, key: &str) -> i64 {
 
 fn save_receipt(name: &str, value: &Value) {
     let path = evidence_dir().join(name);
-    std::fs::write(&path, serde_json::to_vec_pretty(value).unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        serde_json::to_vec_pretty(value).expect("to_vec_pretty failed"),
+    )
+    .expect("write fixture file");
     println!("receipt={}\n{value}", path.display());
 }
 

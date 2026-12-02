@@ -2073,7 +2073,8 @@ fn run_walk_case(case: EatCase, fruit_delay: bool) {
             cell.live.lock().action = Some(LiveAction::Poison);
             seed_scheduled = true;
         }
-        if let Some(sent) = cell.live.lock().sent.take() {
+        let sent = cell.live.lock().sent.take();
+        if let Some(sent) = sent {
             poison_send = Some(sent);
             if sent.accepted {
                 seed_tick = Some(sent.tick);
@@ -2249,7 +2250,8 @@ fn run_level_up_page_case() {
             cell.live.lock().action = Some(LiveAction::Poison);
             poison_scheduled = true;
         }
-        if let Some(sent) = cell.live.lock().sent.take() {
+        let sent = cell.live.lock().sent.take();
+        if let Some(sent) = sent {
             poison_send = Some(sent);
             if sent.accepted {
                 poison_seed = Some(sent.tick);
@@ -2542,7 +2544,8 @@ fn run_combat_cell(fruit_delay: bool) {
             cell.live.lock().action = Some(LiveAction::Poison);
             seed_scheduled = true;
         }
-        if let Some(sent) = cell.live.lock().sent.take() {
+        let sent = cell.live.lock().sent.take();
+        if let Some(sent) = sent {
             poison_send = Some(sent);
             if sent.accepted {
                 seed_tick = Some(sent.tick);

@@ -251,7 +251,7 @@ impl Default for WatchState {
 
 impl ExternalWatch {
     pub fn configure(&self, account: impl Into<String>, source_path: PathBuf, source_sha: String) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         *state = WatchState {
             stage: Stage::Prepare,
             requested: Some(Operation::PrepareFixture),
@@ -269,18 +269,20 @@ impl ExternalWatch {
 
     pub fn clear(&self) {
         self.active.store(false, Ordering::Release);
-        *self.inner.lock().unwrap() = WatchState::default();
+        *self.inner.lock().expect("inner mutex poisoned") = WatchState::default();
     }
 
     pub fn configured(&self) -> bool {
-        self.active.load(Ordering::Acquire) && self.inner.lock().unwrap().stage != Stage::Disabled
+        self.active.load(Ordering::Acquire)
+            && self.inner.lock().expect("inner mutex poisoned").stage != Stage::Disabled
     }
 
     pub fn status(&self) -> ExternalWatchStatus {
         if !self.active.load(Ordering::Acquire) {
             return ExternalWatchStatus::Disabled;
         }
-        match self.inner.lock().unwrap().stage {
+        let stage = self.inner.lock().expect("inner mutex poisoned").stage;
+        match stage {
             Stage::Disabled => ExternalWatchStatus::Disabled,
             Stage::Qualified => ExternalWatchStatus::Qualified,
             Stage::Failed => ExternalWatchStatus::Failed,
@@ -290,14 +292,14 @@ impl ExternalWatch {
     }
 
     pub fn requested_operation(&self) -> Option<Operation> {
-        self.inner.lock().unwrap().requested
+        self.inner.lock().expect("inner mutex poisoned").requested
     }
 
     /// Last requested operation that the session pump may still dispatch.
     /// Failed/qualified/disabled watches keep the diagnostic request but
     /// are not eligible for further load/Start/Stop/reload work.
     pub fn dispatch_operation(&self) -> Option<Operation> {
-        let state = self.inner.lock().unwrap();
+        let state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
             Stage::Failed | Stage::Qualified | Stage::Disabled
@@ -311,37 +313,49 @@ impl ExternalWatch {
     }
 
     pub fn needs_terminal_hold(&self) -> bool {
-        let state = self.inner.lock().unwrap();
+        let state = self.inner.lock().expect("inner mutex poisoned");
         matches!(state.stage, Stage::Capture | Stage::Qualified)
             || (state.stage == Stage::Failed && state.cleanup_outcome.is_some())
     }
 
     pub fn cleanup_pending(&self) -> bool {
-        let state = self.inner.lock().unwrap();
+        let state = self.inner.lock().expect("inner mutex poisoned");
         state.stage == Stage::Failed && state.cleanup_outcome.is_none()
     }
 
     pub fn terminal_capture_due(&self) -> bool {
-        let state = self.inner.lock().unwrap();
+        let state = self.inner.lock().expect("inner mutex poisoned");
         (state.stage == Stage::Capture
             || (state.stage == Stage::Failed && state.cleanup_outcome.is_some()))
             && !state.capture_requested
     }
 
     pub fn source_path(&self) -> PathBuf {
-        self.inner.lock().unwrap().source_path.clone()
+        self.inner
+            .lock()
+            .expect("inner mutex poisoned")
+            .source_path
+            .clone()
     }
 
     pub fn account(&self) -> String {
-        self.inner.lock().unwrap().account.clone()
+        self.inner
+            .lock()
+            .expect("inner mutex poisoned")
+            .account
+            .clone()
     }
 
     pub fn failure(&self) -> Option<String> {
-        self.inner.lock().unwrap().failure.clone()
+        self.inner
+            .lock()
+            .expect("inner mutex poisoned")
+            .failure
+            .clone()
     }
 
     pub fn fail(&self, reason: impl Into<String>) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         fail_locked(&mut state, reason);
     }
 
@@ -350,7 +364,7 @@ impl ExternalWatch {
     }
 
     pub fn note_scene(&self, ingame: bool, scene_state: i32) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
             Stage::Qualified | Stage::Failed | Stage::Disabled
@@ -372,7 +386,7 @@ impl ExternalWatch {
     }
 
     pub fn note_inventory(&self, now: Instant, account: &str, bones: i32, prayer_xp: i32) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
             Stage::Qualified | Stage::Failed | Stage::Disabled
@@ -388,7 +402,7 @@ impl ExternalWatch {
     }
 
     pub fn note_prereq_passed(&self) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
             Stage::Qualified | Stage::Failed | Stage::Disabled
@@ -423,7 +437,7 @@ impl ExternalWatch {
     }
 
     pub fn note_logs(&self, now: Instant, account: &str, lines: &[String]) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
             Stage::Qualified | Stage::Failed | Stage::Disabled
@@ -452,7 +466,7 @@ impl ExternalWatch {
     }
 
     pub fn note_paint(&self, present: bool) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
             Stage::Qualified | Stage::Failed | Stage::Disabled
@@ -463,7 +477,10 @@ impl ExternalWatch {
     }
 
     /// Record production load/select without Start.
-    #[allow(clippy::too_many_arguments)] // loader note packs registration/path/identity/sha fields
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "loader note packs registration/path/identity/sha fields"
+    )]
     pub fn note_load(
         &self,
         registration_count: usize,
@@ -474,7 +491,7 @@ impl ExternalWatch {
         selected_file: bool,
         running: bool,
     ) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
             Stage::Qualified | Stage::Failed | Stage::Disabled
@@ -551,7 +568,7 @@ impl ExternalWatch {
 
     /// Freeze the last inventory/prayer observation immediately before Start.
     pub fn begin_start(&self, now: Instant) -> Result<(), String> {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         match state.stage {
             Stage::Start => {}
             Stage::Disabled => return Ok(()),
@@ -595,7 +612,7 @@ impl ExternalWatch {
     }
 
     pub fn poll_deadlines(&self, now: Instant) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
             Stage::Qualified | Stage::Failed | Stage::Disabled
@@ -627,7 +644,7 @@ impl ExternalWatch {
     }
 
     pub fn request_stop(&self, now: Instant) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if state.stage != Stage::Run {
             return;
         }
@@ -637,7 +654,7 @@ impl ExternalWatch {
     }
 
     pub fn note_stop(&self, now: Instant, idle: bool, paint_present: bool) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
             Stage::Qualified | Stage::Failed | Stage::Disabled
@@ -668,7 +685,7 @@ impl ExternalWatch {
     }
 
     pub fn note_reload_unchanged(&self, message: &str) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
             Stage::Qualified | Stage::Failed | Stage::Disabled
@@ -695,7 +712,10 @@ impl ExternalWatch {
         state.stage = Stage::ReloadChanged;
     }
 
-    #[allow(clippy::too_many_arguments)] // reload note packs before/after sha and path fields
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "reload note packs before/after sha and path fields"
+    )]
     pub fn note_reload_changed(
         &self,
         registration_count: usize,
@@ -710,7 +730,7 @@ impl ExternalWatch {
         selected_file: bool,
         running: bool,
     ) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
             Stage::Qualified | Stage::Failed | Stage::Disabled
@@ -803,7 +823,7 @@ impl ExternalWatch {
     /// Record that a native capture request was actually issued.
     /// Failed watches keep the original failure and only flip the receipt bit.
     pub fn note_capture_requested(&self) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         match state.stage {
             Stage::Failed => {
                 state.capture_requested = true;
@@ -826,7 +846,7 @@ impl ExternalWatch {
     }
 
     pub fn note_cleanup_progress(&self, now: Instant, idle: bool, stop_invoked: bool) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if state.stage != Stage::Failed || state.cleanup_outcome.is_some() {
             return;
         }
@@ -852,7 +872,7 @@ impl ExternalWatch {
     }
 
     pub fn qualify(&self) -> Result<Arc<Value>, String> {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if let Some(existing) = &state.terminal {
             if state.stage == Stage::Qualified {
                 return Ok(Arc::clone(existing));
@@ -881,7 +901,7 @@ impl ExternalWatch {
     }
 
     pub fn evidence(&self) -> Value {
-        let state = self.inner.lock().unwrap();
+        let state = self.inner.lock().expect("inner mutex poisoned");
         state
             .terminal
             .as_ref()

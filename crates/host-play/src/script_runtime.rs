@@ -125,12 +125,12 @@ pub(super) type ScriptSlot = Arc<Mutex<SlotScript>>;
 pub(super) type ScriptWall = Arc<Mutex<HashMap<String, ScriptSlot>>>;
 
 pub(super) fn script_slot(wall: &ScriptWall, name: &str) -> Option<ScriptSlot> {
-    wall.lock().unwrap().get(name).cloned()
+    wall.lock().expect("wall mutex poisoned").get(name).cloned()
 }
 
 pub(super) fn script_slot_or_insert(wall: &ScriptWall, name: &str) -> ScriptSlot {
     wall.lock()
-        .unwrap()
+        .expect("wall mutex poisoned")
         .entry(name.to_string())
         .or_insert_with(|| {
             static NEXT_INCARNATION: std::sync::atomic::AtomicU64 =

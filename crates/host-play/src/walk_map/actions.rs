@@ -1178,9 +1178,9 @@ fn blocking_zones_for_walk(
 ) -> Option<Vec<nav_planner::zones::ZoneKey>> {
     options.essence = arms
         .lock()
-        .unwrap()
+        .expect("arms mutex poisoned")
         .get(slot.name)
-        .and_then(|arm| arm.lock().unwrap().essence());
+        .and_then(|arm| arm.lock().expect("arm mutex poisoned").essence());
     let from = world_tile(origin);
     let destination = world_tile(destination);
     let direct = nav_planner::router::find_blocking_zones(
@@ -1452,10 +1452,10 @@ fn manual_outer_walk(
 }
 
 fn clear_manual_no_path(arms: &WalkArms, name: &str, generation: u64) {
-    let Some(arm) = arms.lock().unwrap().get(name).cloned() else {
+    let Some(arm) = arms.lock().expect("arms mutex poisoned").get(name).cloned() else {
         return;
     };
-    let mut arm = arm.lock().unwrap();
+    let mut arm = arm.lock().expect("arm mutex poisoned");
     if arm.route.is_some() || arm.route_generation != generation {
         return;
     }
@@ -1558,7 +1558,7 @@ impl Play {
     pub fn walk_escape(&self, name: &str) -> Option<script::combat::guard::Escape> {
         self.navs
             .lock()
-            .unwrap()
+            .expect("navs mutex poisoned")
             .get(name)
             .and_then(|bot| bot.slot_escape())
     }
@@ -1604,7 +1604,7 @@ impl Play {
         let origin = command.origin();
         let manual = arms
             .lock()
-            .unwrap()
+            .expect("arms mutex poisoned")
             .entry(name.clone())
             .or_insert_with(|| {
                 std::sync::Arc::new(crate::SharedMutex::new(crate::WalkArm::default()))
@@ -1612,7 +1612,7 @@ impl Play {
             .clone();
         let globals = self.walk_globals();
         {
-            let mut navs = self.navs.lock().unwrap();
+            let mut navs = self.navs.lock().expect("navs mutex poisoned");
             let bot = navs.entry(name.clone()).or_default();
             bot.manual_arm = Some(std::sync::Arc::downgrade(&manual));
             if let Some(escape) = bot.slot_escape() {
@@ -1830,7 +1830,7 @@ impl Play {
         {
             return Err(ActionError::NoOrigin);
         }
-        let mut queues = self.cheats.lock().unwrap();
+        let mut queues = self.cheats.lock().expect("cheats mutex poisoned");
         let queue = queues.get_mut(&name).ok_or(ActionError::NoFocus)?;
         queue.push_back(teleport_command(command.destination)?);
         drop(queues);

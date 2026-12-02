@@ -285,7 +285,9 @@ pub(crate) fn globals_for(bot: Option<&super::NavBot>) -> WalkGlobals {
             .unwrap_or_else(|_| WalkGlobals::fail_closed()),
         None => bot
             .and_then(|bot| bot.walk_globals.as_ref())
-            .map_or_else(WalkGlobals::default, |globals| *globals.lock().unwrap()),
+            .map_or_else(WalkGlobals::default, |globals| {
+                *globals.lock().expect("globals mutex poisoned")
+            }),
     };
     globals.for_script_family(bot.is_some_and(|bot| bot.compat_v1))
 }
@@ -302,7 +304,7 @@ pub(crate) fn native_admission(
     session_permissions: Option<script::native::WalkPermissions>,
     crossing_requested: bool,
 ) -> (FindOptions, DangerDecision) {
-    let all = navs.lock().unwrap();
+    let all = navs.lock().expect("navs mutex poisoned");
     let bot = all.get(name);
     let globals = globals_for(bot);
     // The slot-locked value describes this callback. The bot copy is updated
@@ -320,7 +322,7 @@ pub(crate) fn native_prereq_allow(
     walk: WalkOptions,
     session_permissions: Option<WalkPermissions>,
 ) -> PrereqAllow {
-    let all = navs.lock().unwrap();
+    let all = navs.lock().expect("navs mutex poisoned");
     let bot = all.get(name);
     let globals = globals_for(bot);
     let script = session_permissions
@@ -337,7 +339,7 @@ pub(crate) fn compiled_prereq_allow(
     dialogue: Option<bool>,
     quest_start: Option<bool>,
 ) -> PrereqAllow {
-    let all = navs.lock().unwrap();
+    let all = navs.lock().expect("navs mutex poisoned");
     let bot = all.get(name);
     let globals = globals_for(bot);
     let script = bot
@@ -963,7 +965,7 @@ pub(crate) fn compiled_options(
     opts: FindOptions,
     crossing_requested: bool,
 ) -> (FindOptions, DangerDecision) {
-    let all = navs.lock().unwrap();
+    let all = navs.lock().expect("navs mutex poisoned");
     let bot = all.get(name);
     let globals = globals_for(bot);
     // A compat v1 card has no native permissions of its own: its teleport,

@@ -3161,7 +3161,7 @@ fn queue_bank(
             .as_ref()
             .map(|_| Arc::from("bank selection input unavailable"));
         let mut result = PickResult::plain(None, None, PickKind::NoCandidate);
-        result.failure_detail = detail.clone();
+        result.failure_detail.clone_from(&detail);
         let pick_receipt = native.as_ref().and_then(|native| {
             native.authority.live().then(|| {
                 HostPickReceipt::Bank(

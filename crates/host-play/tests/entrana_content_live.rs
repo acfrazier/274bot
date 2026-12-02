@@ -45,13 +45,13 @@ fn boarding_proved(tile: Option<(i32, i32, i32)>, banned: i32, permitted: i32, c
 fn fixture() -> scenario::Scenario {
     // Reuse the released Sherlock fixture's login/mainland preparation and
     // native Start. Replace only its account-local pack, origin and observer.
-    let mut scenario = scenario::get("sherlock_talk").unwrap();
+    let mut scenario = scenario::get("sherlock_talk").expect("get failed");
     scenario.name = "sherlock_entrana_content";
     let seed = scenario
         .steps
         .iter_mut()
         .find(|step| step.name == "seed the Sherlock talk pack")
-        .unwrap();
+        .expect("find failed");
     seed.name = "seed Entrana category counterexamples";
     seed.kind = StepKind::Perform {
         send: Box::new(|client, _| {
@@ -74,7 +74,7 @@ fn fixture() -> scenario::Scenario {
         .steps
         .iter_mut()
         .find(|step| step.name == "teleport next to the first clue step")
-        .unwrap();
+        .expect("find failed");
     stand.kind = StepKind::Perform {
         send: Box::new(|client, _| {
             api::interact::seed_at(client, ORIGIN.level, ORIGIN.x, ORIGIN.z);
@@ -91,7 +91,8 @@ fn fixture() -> scenario::Scenario {
     };
     // The run_family observer below owns the actual success predicate. Keep
     // the existing post-Start watcher waiting for this clue, not the talk seed.
-    scenario.steps.last_mut().unwrap().wait.arm = Proof::ClueReplaced { seeded: CLUE };
+    scenario.steps.last_mut().expect("last_mut failed").wait.arm =
+        Proof::ClueReplaced { seeded: CLUE };
     scenario.proof = Proof::ClueReplaced { seeded: CLUE };
     scenario
 }

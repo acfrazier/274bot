@@ -1592,7 +1592,7 @@ fn harpoon_oracle_accepts_designed_refusal_recovery_and_vendor_fallback() {
     let recovery = vec![
         oracle_trade(1, 69, 2169, harry.clone()),
         oracle_walk(2, 70),
-        oracle_trade(3, 71, 2169, harry.clone()),
+        oracle_trade(3, 71, 2169, harry),
         oracle_buy(4, 72, HARPOON_ID, 10),
         oracle_close(5, 73, vec![pack_row(HARPOON_ID, 1), pack_row(COIN_ID, 5)]),
         oracle_walk(6, 74),
@@ -2819,7 +2819,7 @@ fn record_final_status(
         .as_ref()
         .and_then(|frame| frame["shop_open"].as_bool());
     guard.final_bank_origin = Some(origin_name(bank.origin));
-    guard.final_bank_rows = Some(bank.rows.clone());
+    guard.final_bank_rows = Some(bank.rows);
 }
 
 fn over_target_failures(actions: &[Value], frames: &[Value], item_id: i32) -> Vec<String> {

@@ -49,7 +49,10 @@ fn check() -> Result<serde_json::Value, String> {
 
 fn main() {
     match check() {
-        Ok(result) => println!("{}", serde_json::to_string_pretty(&result).unwrap()),
+        Ok(result) => println!(
+            "{}",
+            serde_json::to_string_pretty(&result).expect("to_string_pretty failed")
+        ),
         Err(error) => {
             eprintln!("FAIL: {error}");
             std::process::exit(1);

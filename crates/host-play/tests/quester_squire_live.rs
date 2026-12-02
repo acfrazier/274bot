@@ -31,7 +31,7 @@ fn cell(
         .steps
         .iter()
         .position(|step| step.name == "reset quest stage")
-        .unwrap();
+        .expect("position failed");
     scenario.steps.insert(
         seed,
         scenario::Step {
@@ -59,7 +59,8 @@ fn cell(
         quest: QUEST,
         display: DISPLAY,
         label: label.to_owned(),
-        start_settings: scenario::settings_inject_map(Some(SETTINGS)).unwrap(),
+        start_settings: scenario::settings_inject_map(Some(SETTINGS))
+            .expect("settings_inject_map failed"),
         scenario,
         mode,
         observe_start: None,

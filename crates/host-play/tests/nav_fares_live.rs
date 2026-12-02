@@ -102,12 +102,12 @@ fn save_frame(client: &mut Client, snapshot: &GameSnapshot, dir: &Path, name: &s
             (pixel & 0xff) as u8,
         ]);
     }
-    std::fs::write(dir.join(format!("{name}.ppm")), ppm).unwrap();
+    std::fs::write(dir.join(format!("{name}.ppm")), ppm).expect("write fixture file");
     std::fs::write(dir.join(format!("{name}.json")), serde_json::to_vec_pretty(&json!({
         "ingame":snapshot.ingame(), "attached":snapshot.attached(), "scene_state":snapshot.scene_state(),
         "tick":snapshot.tick(), "tile":snapshot.tile(), "inventory":snapshot.inv(),
         "stats":snapshot.stats(), "detail":detail,
-    })).unwrap()).unwrap();
+    })).expect("to_vec_pretty failed")).expect("write fixture file");
     client.draw = false;
 }
 

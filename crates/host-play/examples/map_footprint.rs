@@ -42,6 +42,11 @@ struct Sample {
 
 #[cfg(target_os = "macos")]
 fn sample() -> Sample {
+    // SAFETY: `rusage_info_v4` and `malloc_statistics_t` are plain-old-data C
+    // structs for which all-zero bytes are valid; `proc_pid_rusage` writes only
+    // through the `&mut info` out-pointer for the current pid and
+    // `malloc_zone_statistics` accepts a null zone and writes only through
+    // `&mut stats`, both of which outlive the calls.
     unsafe {
         let mut info: libc::rusage_info_v4 = std::mem::zeroed();
         let rc = libc::proc_pid_rusage(

@@ -197,7 +197,9 @@ struct Slot {
 static SLOTS: OnceLock<Mutex<HashMap<String, Slot>>> = OnceLock::new();
 pub(crate) fn clear_gatherer_fleet() {
     GATHERER_ENABLED.store(false, Ordering::Relaxed);
-    *GATHERER_FLEET.lock().unwrap() = None;
+    *GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned") = None;
 }
 
 pub(crate) fn configure_gatherer_fleet(
@@ -211,7 +213,9 @@ pub(crate) fn configure_gatherer_fleet(
         .cloned()
         .map(|name| (name, GathererBot::default()))
         .collect();
-    *GATHERER_FLEET.lock().unwrap() = Some(GathererFleet {
+    *GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned") = Some(GathererFleet {
         names: names.to_vec(),
         budget_ticks,
         radius,
@@ -227,7 +231,9 @@ pub(crate) fn configure_gatherer_fleet(
 }
 
 pub(crate) fn gatherer_catalog(catalog: Arc<api::gather_methods::GatherCatalog>) {
-    let mut all = GATHERER_FLEET.lock().unwrap();
+    let mut all = GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned");
     if let Some(fleet) = all.as_mut() {
         if fleet.catalog.is_none() {
             fleet.catalog = Some(catalog);
@@ -240,7 +246,9 @@ pub(crate) fn gatherer_anchor(name: &str, c: &client::client::Client) {
         return;
     }
     let Some(tile) = current_tile(c) else { return };
-    let mut all = GATHERER_FLEET.lock().unwrap();
+    let mut all = GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned");
     let Some(fleet) = all.as_mut() else { return };
     let Some(bot) = fleet.bots.get_mut(name) else {
         return;
@@ -268,7 +276,9 @@ pub(crate) fn gatherer_anchor(name: &str, c: &client::client::Client) {
 }
 
 pub(crate) fn gatherer_started(name: &str) {
-    let mut all = GATHERER_FLEET.lock().unwrap();
+    let mut all = GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned");
     let Some(bot) = all.as_mut().and_then(|fleet| fleet.bots.get_mut(name)) else {
         return;
     };
@@ -282,7 +292,9 @@ pub(crate) fn gatherer_started(name: &str) {
 
 /// Only the lifecycle harness's own Stop arms a restart allowance.
 pub(crate) fn gatherer_planned_stop(name: &str) {
-    let mut all = GATHERER_FLEET.lock().unwrap();
+    let mut all = GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned");
     if let Some(bot) = all.as_mut().and_then(|fleet| fleet.bots.get_mut(name)) {
         bot.planned_stop();
     }
@@ -290,14 +302,18 @@ pub(crate) fn gatherer_planned_stop(name: &str) {
 
 /// Start the tick bound only after the harness successfully admits its Start.
 pub(crate) fn gatherer_planned_start(name: &str) {
-    let mut all = GATHERER_FLEET.lock().unwrap();
+    let mut all = GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned");
     if let Some(bot) = all.as_mut().and_then(|fleet| fleet.bots.get_mut(name)) {
         bot.planned_start();
     }
 }
 
 pub(crate) fn gatherer_script_error(name: &str, error: &str) {
-    let mut all = GATHERER_FLEET.lock().unwrap();
+    let mut all = GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned");
     if let Some(bot) = all.as_mut().and_then(|fleet| fleet.bots.get_mut(name)) {
         bot.native_failure
             .get_or_insert_with(|| format!("script error: {error}"));
@@ -305,7 +321,9 @@ pub(crate) fn gatherer_script_error(name: &str, error: &str) {
 }
 
 pub(crate) fn gatherer_native_status(name: &str, state: RunState, status: Option<&ScriptStatus>) {
-    let mut all = GATHERER_FLEET.lock().unwrap();
+    let mut all = GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned");
     let Some(fleet) = all.as_mut() else { return };
     let budget_ticks = fleet.budget_ticks;
     let Some(bot) = fleet.bots.get_mut(name) else {
@@ -570,7 +588,9 @@ pub(crate) fn gatherer_frame(c: &client::client::Client, name: &str, run_state: 
     let xp = c.stat_xp.get(GATHERER_WOODCUTTING_STAT).copied();
     let combat = c.local_player.as_ref().map(|player| player.combat_level);
     let tile = current_tile(c);
-    let mut all = GATHERER_FLEET.lock().unwrap();
+    let mut all = GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned");
     let Some(fleet) = all.as_mut() else { return };
     let Some(bot) = fleet.bots.get(name) else {
         return;
@@ -696,7 +716,9 @@ pub(crate) fn gatherer_requests(name: &str, reqs: &[script::interact::InteractRe
     if !GATHERER_ENABLED.load(Ordering::Relaxed) {
         return;
     }
-    let mut all = GATHERER_FLEET.lock().unwrap();
+    let mut all = GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned");
     let Some(fleet) = all.as_mut() else { return };
     let Some(bot) = fleet.bots.get_mut(name) else {
         return;
@@ -708,7 +730,9 @@ pub(crate) fn gatherer_sent(name: &str, wrote: bool) {
     if !GATHERER_ENABLED.load(Ordering::Relaxed) {
         return;
     }
-    let mut all = GATHERER_FLEET.lock().unwrap();
+    let mut all = GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned");
     let Some(fleet) = all.as_mut() else { return };
     let budget_ticks = fleet.budget_ticks;
     let Some(bot) = fleet.bots.get_mut(name) else {
@@ -902,12 +926,16 @@ fn gatherer_verdict_at_boundary(fleet: &GathererFleet, observation_ended: bool) 
 }
 
 pub(crate) fn gatherer_verdict_current() -> Option<GathererVerdict> {
-    let all = GATHERER_FLEET.lock().unwrap();
+    let all = GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned");
     all.as_ref().map(gatherer_verdict)
 }
 
 pub(crate) fn gatherer_verdict_json(observation_ended: bool) -> Option<(GathererVerdict, Value)> {
-    let all = GATHERER_FLEET.lock().unwrap();
+    let all = GATHERER_FLEET
+        .lock()
+        .expect("GATHERER_FLEET mutex poisoned");
     all.as_ref()
         .map(|fleet| gatherer_summary(fleet, observation_ended))
 }
@@ -1050,7 +1078,7 @@ pub(crate) fn logs(name: &str, lines: &[String]) {
         return;
     }
     let Some(all) = SLOTS.get() else { return };
-    if let Some(slot) = all.lock().unwrap().get_mut(name) {
+    if let Some(slot) = all.lock().expect("all mutex poisoned").get_mut(name) {
         for line in lines {
             bounded_push(&mut slot.logs, line)
         }
@@ -1062,7 +1090,7 @@ pub(crate) fn requests(name: &str, reqs: &[script::interact::InteractReq]) {
         return;
     }
     let Some(all) = SLOTS.get() else { return };
-    if let Some(slot) = all.lock().unwrap().get_mut(name) {
+    if let Some(slot) = all.lock().expect("all mutex poisoned").get_mut(name) {
         slot.request_batches += 1;
         for req in reqs {
             bounded_push(&mut slot.requests, &format!("{req:?}"))
@@ -1073,14 +1101,14 @@ pub(crate) fn sent(name: &str, wrote: bool) {
     gatherer_sent(name, wrote);
     let Some(all) = SLOTS.get() else { return };
     if wrote {
-        if let Some(slot) = all.lock().unwrap().get_mut(name) {
+        if let Some(slot) = all.lock().expect("all mutex poisoned").get_mut(name) {
             slot.sent_batches += 1;
         }
     }
 }
 pub(crate) fn frame(c: &client::client::Client, name: &str, hold: bool) {
     let Some(all) = SLOTS.get() else { return };
-    let mut all = all.lock().unwrap();
+    let mut all = all.lock().expect("all mutex poisoned");
     let Some(slot) = all.get_mut(name) else {
         return;
     };
@@ -1110,7 +1138,7 @@ pub(crate) fn sample(name: &str) -> Value {
     let Some(all) = SLOTS.get() else {
         return Value::Null;
     };
-    let all = all.lock().unwrap();
+    let all = all.lock().expect("all mutex poisoned");
     let Some(slot) = all.get(name) else {
         return Value::Null;
     };

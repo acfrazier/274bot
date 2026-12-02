@@ -142,7 +142,7 @@ mod return_boundary {
 
     impl api::hostlog::Sink for LogSink {
         fn record(&self, record: &api::hostlog::Record<'_>) {
-            LOGS.lock().unwrap().push(json!({
+            LOGS.lock().expect("LOGS mutex poisoned").push(json!({
                 "slot": record.slot, "tick": record.tick,
                 "source": format!("{:?}", record.source),
                 "level": format!("{:?}", record.level), "message": record.message,
@@ -229,7 +229,7 @@ mod return_boundary {
                 self.relog.tick_with_hold(client, hold);
                 match self.relog.status() {
                     scenario::RunnerStatus::Passed => self.prep = Prep::Reseed,
-                    scenario::RunnerStatus::Failed(error) => self.failure = Some(error.to_string()),
+                    scenario::RunnerStatus::Failed(error) => self.failure = Some(error),
                     _ => {}
                 }
                 return;
@@ -344,8 +344,8 @@ mod return_boundary {
         assert!(api::hostlog::install_sink(&LOG_SINK));
         let root =
             PathBuf::from(std::env::var_os("LIVE_EVIDENCE_DIR").expect("evidence directory"));
-        std::fs::create_dir_all(&root).unwrap();
-        let account = host_play::mint_live_names(1).pop().unwrap();
+        std::fs::create_dir_all(&root).expect("create fixture directory");
+        let account = host_play::mint_live_names(1).pop().expect("pop failed");
         let path = |key| PathBuf::from(std::env::var_os(key).expect(key));
         let options = host_play::ProfileOptions {
             profile: Some("local-289".into()),
@@ -365,8 +365,8 @@ mod return_boundary {
         let profile = options
             .resolve_preset(None)
             .and_then(|profile| profile.bind())
-            .unwrap();
-        let template = host_play::SharedClientTemplate::load(profile).unwrap();
+            .expect("and_then failed");
+        let template = host_play::SharedClientTemplate::load(profile).expect("load failed");
         let state = Arc::new(Mutex::new(Capture {
             snapshot: GameSnapshot::new(),
             relog: super::grinch_driver::fresh_account_relogger(),
@@ -394,33 +394,45 @@ mod return_boundary {
                 settings: Default::default(),
             }],
             |_| (None, None),
-            move |client, _, input| hook.lock().unwrap().frame(client, input.hold),
+            move |client, _, input| {
+                hook.lock()
+                    .expect("hook mutex poisoned")
+                    .frame(client, input.hold)
+            },
         )
-        .unwrap();
+        .expect("run_with_template failed");
         let deadline = Instant::now() + DEADLINE;
         let mut started = false;
         let mut run = None;
         let mut last_status = String::new();
         let mut arrived = false;
         while Instant::now() < deadline {
-            let relog_login = state.lock().unwrap().relog.take_relog_login();
+            let relog_login = state
+                .lock()
+                .expect("state mutex poisoned")
+                .relog
+                .take_relog_login();
             if relog_login {
                 if let Some(arm) = play.arm(&account) {
                     arm.arm_explicit_login();
                 }
             }
-            let ready = matches!(state.lock().unwrap().prep, Prep::Ready);
+            let ready = matches!(
+                state.lock().expect("state mutex poisoned").prep,
+                Prep::Ready
+            );
             if ready && !started {
                 play.script_start(
                     &account,
                     script::CompiledId("Grinch"),
-                    serde_json::from_value(json!({"items":["1959"], "radius":12})).unwrap(),
+                    serde_json::from_value(json!({"items":["1959"], "radius":12}))
+                        .expect("from_value failed"),
                 )
-                .unwrap();
+                .expect("script_start failed");
                 started = true;
             }
             if let Some(status) = play.script_native_status(&account) {
-                let mut state = state.lock().unwrap();
+                let mut state = state.lock().expect("state mutex poisoned");
                 let current_run = format!("{:?}", status.run);
                 if let Some(run) = &run {
                     assert_eq!(run, &current_run, "the fixture must not restart Grinch");
@@ -446,13 +458,19 @@ mod return_boundary {
                     && state.snapshot.tile() == Some(ANCHOR)
                     && held(&state.snapshot) == 0;
             }
-            if arrived || state.lock().unwrap().failure.is_some() {
+            if arrived
+                || state
+                    .lock()
+                    .expect("state mutex poisoned")
+                    .failure
+                    .is_some()
+            {
                 break;
             }
             std::thread::sleep(Duration::from_millis(25));
         }
         play.stop_slot(&account);
-        let state = state.lock().unwrap();
+        let state = state.lock().expect("state mutex poisoned");
         let rebuild_on_return = state
             .frames
             .iter()
@@ -469,13 +487,13 @@ mod return_boundary {
             "anchor":ANCHOR, "run":run, "banked":state.banked, "picked":state.picked,
             "arrived":arrived, "rebuild_on_return":rebuild_on_return, "crossed_boundary":crossed_boundary,
             "failure":state.failure, "frames":state.frames, "statuses":state.statuses, "seeds":state.seeds,
-            "logs": *LOGS.lock().unwrap(),
+            "logs": *LOGS.lock().expect("LOGS mutex poisoned"),
         });
         std::fs::write(
             root.join("receipt.json"),
-            serde_json::to_vec_pretty(&receipt).unwrap(),
+            serde_json::to_vec_pretty(&receipt).expect("receipt serializes to JSON"),
         )
-        .unwrap();
+        .expect("write fixture file");
         assert!(
             passed,
             "Grinch return proof failed: {}",

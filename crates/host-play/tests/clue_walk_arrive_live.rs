@@ -220,7 +220,7 @@ fn reseed_after_relog(scenario: &mut scenario::Scenario) {
         .steps
         .iter()
         .position(|step| matches!(step.kind, StepKind::Relog))
-        .unwrap()
+        .expect("position failed")
         + 1;
     scenario.steps.insert(
         after,
@@ -248,14 +248,14 @@ fn reseed_after_relog(scenario: &mut scenario::Scenario) {
 }
 
 fn entrana_fixture() -> scenario::Scenario {
-    let mut fixture = scenario::get("sherlock_talk").unwrap();
+    let mut fixture = scenario::get("sherlock_talk").expect("get failed");
     fixture.name = "sherlock_entrana_walk_arrive";
     reseed_after_relog(&mut fixture);
     let seed = fixture
         .steps
         .iter_mut()
         .find(|step| step.name == "seed the Sherlock talk pack")
-        .unwrap();
+        .expect("find failed");
     seed.kind = StepKind::Perform {
         send: Box::new(|client, _| {
             [
@@ -276,7 +276,7 @@ fn entrana_fixture() -> scenario::Scenario {
         .steps
         .iter_mut()
         .find(|step| step.name == "teleport next to the first clue step")
-        .unwrap();
+        .expect("find failed");
     stand.kind = StepKind::Perform {
         send: Box::new(|client, _| {
             api::interact::seed_at(client, DRAYNOR.level, DRAYNOR.x, DRAYNOR.z);
@@ -288,7 +288,7 @@ fn entrana_fixture() -> scenario::Scenario {
         z: DRAYNOR.z,
         level: DRAYNOR.level,
     };
-    fixture.steps.last_mut().unwrap().wait.arm = Proof::ClueReplaced {
+    fixture.steps.last_mut().expect("last_mut failed").wait.arm = Proof::ClueReplaced {
         seeded: ENTRANA_CLUE,
     };
     fixture.proof = Proof::ClueReplaced {
@@ -347,13 +347,13 @@ fn live_sherlock_entrana_walk_arrive() {
 const SPIDER_SAFE_COMBAT_LEVEL: i32 = 5;
 
 fn ordinary_search_fixture() -> scenario::Scenario {
-    let mut fixture = scenario::get("sherlock_search").unwrap();
+    let mut fixture = scenario::get("sherlock_search").expect("get failed");
     reseed_after_relog(&mut fixture);
     let stand = fixture
         .steps
         .iter()
         .position(|step| step.name == "teleport next to the first clue step")
-        .unwrap();
+        .expect("position failed");
     // R289 all.npc:1495-1509 gives the level-2 Giant spider a 10-tile wander
     // and a one-tile hunt. Its hunt skips players above twice its level
     // outside the Wilderness (all.hunt:37-45; Npc.ts:1011-1013).

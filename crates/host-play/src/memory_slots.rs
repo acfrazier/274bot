@@ -260,7 +260,9 @@ mod tests {
         let queued = SlotStatus {
             username: "alice".into(),
             startup_phase: StartupPhase::Queueing,
-            startup_phase_started: now - Duration::from_secs(90),
+            startup_phase_started: now
+                .checked_sub(Duration::from_secs(90))
+                .expect("instant arithmetic stays in the clock range"),
             queue_position: 7,
             queue_total: 50,
             error: Some("world full".into()),
