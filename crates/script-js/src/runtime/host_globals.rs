@@ -6,9 +6,9 @@
 //!   standard error (`warn`, `error`, `trace`, `assert`). It is not the bot
 //!   log: `LoopingBot.log` and the host's log and paint drains are separate.
 //! - `queueMicrotask`.
-//! - `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`: refused
-//!   with a catchable error. An isolate has no clock-driven work; scripts
-//!   wait with `Execution`.
+//! - `setTimeout`, `setInterval`, `setImmediate`, `clearTimeout`,
+//!   `clearInterval`: refused with a catchable error. An isolate has no
+//!   clock-driven work; scripts wait with `Execution`.
 //! - `DOMException`, the error class of the `crypto` failures.
 //! - `crypto` (`crypto_stub.rs`).
 //!
@@ -83,6 +83,7 @@ pub(super) fn install(runtime: &mut Runtime) -> Result<(), String> {
         for (name, function) in [
             ("setTimeout", v8::Function::new(scope, refuse_timer)),
             ("setInterval", v8::Function::new(scope, refuse_timer)),
+            ("setImmediate", v8::Function::new(scope, refuse_timer)),
             ("clearTimeout", v8::Function::new(scope, refuse_timer)),
             ("clearInterval", v8::Function::new(scope, refuse_timer)),
             ("queueMicrotask", v8::Function::new(scope, queue_microtask)),

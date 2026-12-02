@@ -13,9 +13,11 @@
 //! queue runs when the outermost call into JavaScript returns, so a
 //! continuation an entry made ready has run when the entry returns.
 //! [`Runtime::checkpoint`] runs the queue once more on request and reports
-//! what the queue left behind. Time never advances a script: timers are
-//! refused (`host_globals.rs`) and every wait settles from a Rust completion
-//! on a later tick.
+//! what the queue left behind. It first runs the work V8 itself queued for
+//! the isolate's thread (collection steps, finalization callbacks), which
+//! otherwise waits forever: nothing else asks the platform for it. Time never
+//! advances a script: timers are refused (`host_globals.rs`) and every wait
+//! settles from a Rust completion on a later tick.
 //!
 //! # Failures
 //!
@@ -236,6 +238,8 @@ pub(crate) struct Runtime {
     pub(super) loader: Rc<super::module_loader::Loader>,
     isolate: v8::OwnedIsolate,
     heap: Arc<HeapGuard>,
+    /// The process platform, which queues V8's own tasks for this isolate.
+    platform: v8::SharedRef<v8::Platform>,
 }
 
 impl Runtime {
@@ -279,6 +283,7 @@ impl Runtime {
             loader,
             isolate,
             heap,
+            platform: v8::V8::get_current_platform(),
         };
         super::host_globals::install(&mut runtime)?;
         Ok(runtime)
@@ -438,14 +443,19 @@ impl Runtime {
         }
     }
 
-    /// Run the microtask queue, then report what the turn left uncaught: the
-    /// first unhandled rejection, or the first error a `queueMicrotask`
-    /// callback threw.
+    /// Run V8's queued tasks for this isolate and the microtask queue, then
+    /// report what the turn left uncaught: the first unhandled rejection, or
+    /// the first error a `queueMicrotask` callback threw.
     pub(crate) fn checkpoint(&mut self) -> Result<(), JsError> {
         self.admit()?;
         let heap = Arc::clone(&self.heap);
         let uncaught = Rc::clone(&self.uncaught);
+        let platform = self.platform.clone();
         scope!(scope, self);
+        while v8::Platform::pump_message_loop(&platform, scope, false) {}
+        if heap.exhausted.load(Ordering::Acquire) {
+            return Err(JsError::HeapExhausted);
+        }
         v8::tc_scope!(let tc, scope);
         tc.perform_microtask_checkpoint();
         if tc.has_terminated() {

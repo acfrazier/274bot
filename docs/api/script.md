@@ -1632,8 +1632,8 @@ unchanged.
   candidates for up to 64 tries, then use the center. `getRandomTile` returns a
   `Tile`.
 - Isolate scripts cannot use browser timer APIs (`setTimeout`, `setInterval`,
-  `clearTimeout`, or `clearInterval`); calls throw a catchable error. Use
-  `Execution.delayTicks` for game-time waits.
+  `setImmediate`, `clearTimeout`, or `clearInterval`); calls throw a catchable
+  error. Use `Execution.delayTicks` for game-time waits.
 - Isolate is its own OS thread; a non-yielding execution has a **600 ms
   runaway horizon** measured from that execution's own start; **64 MB V8 heap
   cap** (`heap_limits(0, 64 MiB)`). A confirmed watchdog, Pause-deadline, or
