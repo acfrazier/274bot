@@ -6,7 +6,8 @@ use client::config::LocType;
 use rs2vm::world::{Alloc, LocInfo, PlacedId, PlacedLoc, Tri, World, ZoneKey};
 use rs2vm::{Coord, LocTypeId};
 
-use super::index::{mapsquare_coords, parse_jm2_locs_ordered, Placement};
+use super::index::{parse_jm2_locs_ordered, Placement};
+use crate::pack::mapsquare_coords;
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum NavWorldError {

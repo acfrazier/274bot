@@ -120,6 +120,35 @@ pub(crate) fn retire_script_run_status(statuses: &Arc<Mutex<Vec<crate::SlotStatu
     }
 }
 
+/// Why a guarded Stop found no slot to stop.
+#[derive(Clone, Copy)]
+enum StopMiss {
+    NoSlot,
+    Retiring,
+}
+
+/// The one Stop transaction: under `name`'s slot lock, when `accept` allows
+/// the slot, stop it and revoke its navigation work, then (lock released)
+/// retire its published status. `Ok(false)`: `accept` refused, nothing ran.
+fn stop_script_slot(
+    scripts: &ScriptWall,
+    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    statuses: &Arc<Mutex<Vec<crate::SlotStatus>>>,
+    name: &str,
+    accept: impl FnOnce(&script::SlotScript) -> bool,
+) -> Result<bool, StopMiss> {
+    let slot = script_slot(scripts, name).ok_or(StopMiss::NoSlot)?;
+    let mut slot = slot.lock().map_err(|_| StopMiss::Retiring)?;
+    if !accept(&slot) {
+        return Ok(false);
+    }
+    slot.stop();
+    reset_script_nav(navs, name, None);
+    drop(slot);
+    retire_script_run_status(statuses, name);
+    Ok(true)
+}
+
 /// Cloneable overlay source for a catalog Traveller (`InteractReq::Walk`).
 /// The panel projects the borrowed route only while painting it, so compact
 /// plans are never expanded into legacy `Route` allocations.
@@ -645,15 +674,12 @@ impl ScriptStartHandle {
 
     /// Stop from a slot-thread pump, revoking both script and navigation work.
     pub fn stop(&self, name: &str) -> Result<(), String> {
-        let slot = script_slot(&self.scripts, name).ok_or_else(|| format!("no slot: {name}"))?;
-        let mut slot = slot
-            .lock()
-            .map_err(|_| format!("script slot retiring: {name}"))?;
-        slot.stop();
-        reset_script_nav(&self.navs, name, None);
-        drop(slot);
-        retire_script_run_status(&self.statuses, name);
-        Ok(())
+        stop_script_slot(&self.scripts, &self.navs, &self.statuses, name, |_| true)
+            .map(drop)
+            .map_err(|miss| match miss {
+                StopMiss::NoSlot => format!("no slot: {name}"),
+                StopMiss::Retiring => format!("script slot retiring: {name}"),
+            })
     }
     #[cfg(any(
         test,
@@ -1243,21 +1269,14 @@ impl Play {
     }
 
     pub fn script_native_stop(&self, name: &str, target: api::selected::RunKey) -> bool {
-        let Some(slot) = script_slot(&self.scripts, name) else {
-            return false;
-        };
-        let Ok(mut slot) = slot.lock() else {
-            return false;
-        };
-        if slot.native_run() != Some(target) {
-            return false;
+        let stopped = stop_script_slot(&self.scripts, &self.navs, &self.statuses, name, |slot| {
+            slot.native_run() == Some(target)
+        })
+        .unwrap_or(false);
+        if stopped {
+            self.wake(name);
         }
-        slot.stop();
-        reset_script_nav(&self.navs, name, None);
-        drop(slot);
-        self.retire_script_run_status(name);
-        self.wake(name);
-        true
+        stopped
     }
 
     pub fn script_native_read_journal(
@@ -1400,22 +1419,15 @@ impl Play {
     /// published paint and script-walk destination even while the client is
     /// offline.
     pub fn script_stop(&self, name: &str) {
-        let slot = script_slot(&self.scripts, name);
-        let mut guard = if let Some(slot) = slot.as_ref() {
-            let Ok(guard) = slot.lock() else {
-                return;
-            };
-            Some(guard)
-        } else {
-            None
-        };
-        if let Some(slot) = guard.as_mut() {
-            slot.stop();
-        }
         // A stopped script's route and reconnect carry belong to that run.
-        reset_script_nav(&self.navs, name, None);
-        drop(guard);
-        self.retire_script_run_status(name);
+        match stop_script_slot(&self.scripts, &self.navs, &self.statuses, name, |_| true) {
+            Err(StopMiss::Retiring) => return,
+            Err(StopMiss::NoSlot) => {
+                reset_script_nav(&self.navs, name, None);
+                self.retire_script_run_status(name);
+            }
+            Ok(_) => {}
+        }
         self.wake(name);
     }
 
@@ -1428,30 +1440,21 @@ impl Play {
         identity: &str,
         generation: u64,
     ) -> bool {
-        let Some(slot) = script_slot(&self.scripts, name) else {
-            return false;
-        };
-        {
-            let Ok(mut slot) = slot.lock() else {
-                return false;
-            };
-            if slot.source_identity() != Some(identity)
-                || slot.runtime_generation() != generation
-                || !matches!(
+        let stopped = stop_script_slot(&self.scripts, &self.navs, &self.statuses, name, |slot| {
+            slot.source_identity() == Some(identity)
+                && slot.runtime_generation() == generation
+                && matches!(
                     slot.state(),
                     script::RunState::Starting
                         | script::RunState::Running
                         | script::RunState::Paused
                 )
-            {
-                return false;
-            }
-            slot.stop();
-            reset_script_nav(&self.navs, name, None);
+        })
+        .unwrap_or(false);
+        if stopped {
+            self.wake(name);
         }
-        self.retire_script_run_status(name);
-        self.wake(name);
-        true
+        stopped
     }
 
     pub fn script_attach_identity(&self, name: &str, identity: impl Into<String>) {
@@ -1512,28 +1515,14 @@ impl Play {
     /// not match the last forwarded frame, or that frame does not advertise
     /// `id`. Never walks, pauses, or stops.
     pub fn script_paint_click(&self, name: &str, id: &str, generation: u64) {
-        if id.is_empty() {
-            return;
+        if !id.is_empty() {
+            self.paint_dispatch(
+                name,
+                generation,
+                |paint| paint.buttons.iter().any(|b| b.id == id),
+                |slot| slot.paint_click(id),
+            );
         }
-        let Some(slot) = script_slot(&self.scripts, name) else {
-            return;
-        };
-        let Ok(slot) = slot.lock() else {
-            return;
-        };
-        if slot.state() != script::RunState::Running {
-            return;
-        }
-        let Some(paint) = slot.paint() else {
-            return;
-        };
-        if paint.generation != generation {
-            return;
-        }
-        if !paint.buttons.iter().any(|b| b.id == id) {
-            return;
-        }
-        slot.paint_click(id);
     }
 
     /// Persistent strip/rail/tabs selection for `name`. No-op when there is
@@ -1541,9 +1530,26 @@ impl Play {
     /// `generation` does not match the last forwarded frame, or that frame
     /// does not advertise `name` under `key`. Never walks, pauses, or stops.
     pub fn script_paint_select(&self, name: &str, key: &str, select_name: &str, generation: u64) {
-        if key.is_empty() || select_name.is_empty() {
-            return;
+        if !key.is_empty() && !select_name.is_empty() {
+            self.paint_dispatch(
+                name,
+                generation,
+                |paint| script_runtime::script_paint_select_advertised(paint, key, select_name),
+                |slot| slot.paint_select(key, select_name),
+            );
         }
+    }
+
+    /// Run `dispatch` on `name`'s slot only when it is Running and its last
+    /// forwarded paint frame is `generation` and `advertised`; the checks and
+    /// the dispatch share one slot lock.
+    fn paint_dispatch(
+        &self,
+        name: &str,
+        generation: u64,
+        advertised: impl FnOnce(&script::paint::ScriptPaint) -> bool,
+        dispatch: impl FnOnce(&script::SlotScript),
+    ) {
         let Some(slot) = script_slot(&self.scripts, name) else {
             return;
         };
@@ -1553,16 +1559,11 @@ impl Play {
         if slot.state() != script::RunState::Running {
             return;
         }
-        let Some(paint) = slot.paint() else {
-            return;
-        };
-        if paint.generation != generation {
-            return;
+        if let Some(paint) = slot.paint() {
+            if paint.generation == generation && advertised(&paint) {
+                dispatch(&slot);
+            }
         }
-        if !script_runtime::script_paint_select_advertised(&paint, key, select_name) {
-            return;
-        }
-        slot.paint_select(key, select_name);
     }
 
     /// `name`'s script lifecycle state; `Idle` when the slot has none or its

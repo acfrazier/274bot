@@ -5,7 +5,7 @@
 //! (`crates/script/src/loadouts_store.rs:59-222`):
 //!
 //! - the neutral values [`CarryEntry`] and [`Loadout`];
-//! - their neutral worn-slot identifiers and validation: [`WORN_SLOTS`] and
+//! - their neutral worn-slot identifiers and validation: [`WornSlot`] and
 //!   [`is_worn_slot`];
 //! - their existing wire-compatible serde forms: the [`Loadout`] serialize
 //!   and deserialize impls with legacy handling, and the lenient
@@ -28,24 +28,88 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Loadout equipment slots, named as the content wearpos decoder names them.
-pub const WORN_SLOTS: [&str; 11] = [
-    "hat",
-    "back",
-    "front",
-    "righthand",
-    "torso",
-    "lefthand",
-    "legs",
-    "hands",
-    "feet",
-    "ring",
-    "quiver",
-];
+/// A worn equipment slot: its loadout identifier, named as the content
+/// wearpos decoder names it, and its content wearpos id (the discriminant).
+/// Appearance-only wearpos 6/8/11 (arms/head/jaw) are no slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(i32)]
+pub enum WornSlot {
+    /// Helmets and hats.
+    Hat = 0,
+    /// Capes.
+    Back = 1,
+    /// Amulets.
+    Front = 2,
+    /// The weapon hand.
+    RightHand = 3,
+    /// Body armour.
+    Torso = 4,
+    /// The shield hand.
+    LeftHand = 5,
+    /// Leg armour.
+    Legs = 7,
+    /// Gloves.
+    Hands = 9,
+    /// Boots.
+    Feet = 10,
+    /// Rings.
+    Ring = 12,
+    /// Arrows and bolts.
+    Quiver = 13,
+}
+
+impl WornSlot {
+    /// Every slot, in loadout order (hat first).
+    pub const ALL: [WornSlot; 11] = [
+        Self::Hat,
+        Self::Back,
+        Self::Front,
+        Self::RightHand,
+        Self::Torso,
+        Self::LeftHand,
+        Self::Legs,
+        Self::Hands,
+        Self::Feet,
+        Self::Ring,
+        Self::Quiver,
+    ];
+
+    /// The slot's identifier: the key of [`Loadout::worn`].
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Hat => "hat",
+            Self::Back => "back",
+            Self::Front => "front",
+            Self::RightHand => "righthand",
+            Self::Torso => "torso",
+            Self::LeftHand => "lefthand",
+            Self::Legs => "legs",
+            Self::Hands => "hands",
+            Self::Feet => "feet",
+            Self::Ring => "ring",
+            Self::Quiver => "quiver",
+        }
+    }
+
+    /// The content `wearpos` id the selected ObjType decoder reports.
+    pub const fn wearpos(self) -> i32 {
+        self as i32
+    }
+
+    /// The slot with the identifier `id`.
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|slot| slot.id() == id)
+    }
+
+    /// The slot for a content `wearpos` id.
+    pub fn from_wearpos(wearpos: i32) -> Option<Self> {
+        Self::ALL.into_iter().find(|slot| slot.wearpos() == wearpos)
+    }
+}
 
 /// Whether `slot` is a neutral worn-slot identifier.
 pub fn is_worn_slot(slot: &str) -> bool {
-    WORN_SLOTS.contains(&slot)
+    WornSlot::from_id(slot).is_some()
 }
 
 /// One carried supply with a required positive quantity.

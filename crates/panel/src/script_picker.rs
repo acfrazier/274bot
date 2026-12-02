@@ -1,6 +1,6 @@
 //! Script Browse picker helpers: category order, rs2b0t catalog prompt, badges.
 
-#[cfg(feature = "js")]
+#[cfg(any(feature = "js", feature = "luau"))]
 use frontend_core::scripts::paths;
 use frontend_core::scripts::{CardRuntime, CardSource};
 #[cfg(any(feature = "js", feature = "luau"))]
@@ -218,6 +218,10 @@ pub fn dialog_rows(
     luau_enabled: bool,
 ) -> Vec<DialogRow> {
     let mut rows = Vec::new();
+    let runtimes = paths::LoadRuntimes {
+        js: cfg!(feature = "js"),
+        luau: cfg!(feature = "luau") && luau_enabled,
+    };
     let Ok(read) = std::fs::read_dir(dir) else {
         return rows;
     };
@@ -236,7 +240,7 @@ pub fn dialog_rows(
                 is_dir: true,
                 mtime: entry.metadata().ok().and_then(|m| m.modified().ok()),
             });
-        } else if mode == DialogMode::File && is_load_script_file(&name, luau_enabled) {
+        } else if mode == DialogMode::File && paths::is_load_script_file(&name, runtimes) {
             rows.push(DialogRow {
                 name,
                 is_dir: false,
@@ -310,23 +314,6 @@ fn civil_from_days(days: i32) -> (i32, u32, u32) {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     (y + if m <= 2 { 1 } else { 0 }, m, d)
-}
-
-/// Merge persisted category order with categories present on cards. Unknown
-/// categories from cards append after the saved order.
-pub fn resolve_category_order(saved: &[String], present: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for cat in saved {
-        if present.iter().any(|p| p == cat) && !out.iter().any(|x| x == cat) {
-            out.push(cat.clone());
-        }
-    }
-    for cat in present {
-        if !out.iter().any(|x| x == cat) {
-            out.push(cat.clone());
-        }
-    }
-    out
 }
 
 /// Move `from` in front of `onto`. No-op if either category is missing.
@@ -429,74 +416,4 @@ pub fn default_load_browse_dir(last: Option<&Path>) -> PathBuf {
             home.exists().then_some(home)
         })
         .unwrap_or_else(|| PathBuf::from("/"))
-}
-
-#[cfg(any(feature = "js", feature = "luau"))]
-fn is_load_script_file(name: &str, luau_enabled: bool) -> bool {
-    (cfg!(feature = "js") && (name.ends_with(".ts") || name.ends_with(".js")))
-        || (cfg!(feature = "luau") && luau_enabled && name.ends_with(".luau"))
-}
-
-#[cfg(any(feature = "js", feature = "luau"))]
-/// One row in the out-of-tree Load file browser.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LoadBrowseEntry {
-    Up,
-    Subdir(String),
-    File(String),
-}
-
-#[cfg(any(feature = "js", feature = "luau"))]
-/// Directory listing for the Load picker.
-pub fn load_browse_entries(dir: &Path, luau_enabled: bool) -> Vec<LoadBrowseEntry> {
-    let mut out = vec![LoadBrowseEntry::Up];
-    let mut subdirs = Vec::new();
-    let mut files = Vec::new();
-    if let Ok(read) = std::fs::read_dir(dir) {
-        for entry in read.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
-                continue;
-            }
-            if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-                subdirs.push(name);
-            } else if is_load_script_file(&name, luau_enabled) {
-                files.push(name);
-            }
-        }
-    }
-    subdirs.sort();
-    files.sort();
-    for name in subdirs {
-        out.push(LoadBrowseEntry::Subdir(name));
-    }
-    for name in files {
-        out.push(LoadBrowseEntry::File(name));
-    }
-    out
-}
-
-#[cfg(any(feature = "js", feature = "luau"))]
-/// Apply a Load browser row click (Up → parent, Subdir → descend, File → select).
-pub fn apply_load_browse_select(
-    dir: &mut PathBuf,
-    sel: &mut usize,
-    entry: &LoadBrowseEntry,
-    index: usize,
-) {
-    match entry {
-        LoadBrowseEntry::Up => {
-            if let Some(parent) = dir.parent() {
-                *dir = parent.to_path_buf();
-                *sel = 0;
-            }
-        }
-        LoadBrowseEntry::Subdir(name) => {
-            dir.push(name);
-            *sel = 0;
-        }
-        LoadBrowseEntry::File(_) => {
-            *sel = index;
-        }
-    }
 }

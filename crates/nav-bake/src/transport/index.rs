@@ -1,4 +1,5 @@
 use super::*;
+use crate::pack::{mapsquare_coords, parse_npc_row};
 
 // ---------------------------------------------------------------------------
 // Content reads.
@@ -104,13 +105,6 @@ pub(crate) fn npc_positions(content_root: &Path) -> HashMap<i32, Vec<NpcPlacemen
         }
     }
     out
-}
-
-/// `m<x>_<z>.jm2` → `(x, z)`.
-pub(super) fn mapsquare_coords(name: &str) -> Option<(i32, i32)> {
-    let rest = name.strip_prefix('m')?.strip_suffix(".jm2")?;
-    let (x, z) = rest.split_once('_')?;
-    Some((x.parse().ok()?, z.parse().ok()?))
 }
 
 /// Every `LOC` placement in a jm2 text (all levels), in absolute coords, on
@@ -226,34 +220,12 @@ pub(super) fn parse_jm2_npcs(text: &str, mx: i32, mz: i32) -> Vec<NpcPlacement> 
         if section != Some("NPC") {
             continue;
         }
-        let Some((coords, data)) = line.split_once(':') else {
+        let Some((level, x, z, id)) = parse_npc_row(line) else {
             continue;
         };
-        let mut c = coords.split_whitespace();
-        let (Some(level), Some(x), Some(z)) = (
-            c.next().and_then(|t| t.parse::<i32>().ok()),
-            c.next().and_then(|t| t.parse::<i32>().ok()),
-            c.next().and_then(|t| t.parse::<i32>().ok()),
-        ) else {
-            continue;
-        };
-        if c.next().is_some()
-            || !(0..=3).contains(&level)
-            || !(0..=63).contains(&x)
-            || !(0..=63).contains(&z)
-        {
-            continue;
-        }
-        let mut d = data.split_whitespace();
-        let Some(id) = d.next().and_then(|t| t.parse::<i32>().ok()) else {
-            continue;
-        };
-        if d.next().is_some() || id < 0 {
-            continue;
-        }
         out.push(NpcPlacement {
             id,
-            level,
+            level: i32::from(level),
             x: mx * 64 + x,
             z: mz * 64 + z,
         });

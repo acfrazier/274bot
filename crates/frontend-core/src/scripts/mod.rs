@@ -34,7 +34,9 @@ pub mod paths;
 mod prestart_zones;
 mod vocab;
 pub(crate) use loadouts::Refused;
-pub use loadouts::{LoadoutForm, Loadouts, LoadoutsError, LoadoutsErrorKind, WornSlot};
+pub use loadouts::{
+    worn_slot_label, LoadoutForm, Loadouts, LoadoutsError, LoadoutsErrorKind, WORN_LAYOUT,
+};
 pub use native::{NativeDetail, SchemaView};
 pub(crate) use paint::{
     advertises_any_control, advertises_control, is_host_control, ControlActivation, PaintRun,

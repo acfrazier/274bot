@@ -19,8 +19,8 @@ use crate::native::walk::Walk;
 use crate::native::{
     ActionContext, ActionError, ActionHandle, NativeActions, NativeMachine, WalkAllow, WalkReceipt,
 };
-use api::game_data::wearpos_for_loadout_slot;
 use api::gather_methods::SceneRegionInput;
+use api::loadout::WornSlot;
 use api::selected::Truth;
 use serde::Deserialize;
 use std::sync::Arc;
@@ -869,8 +869,8 @@ pub(crate) fn compile_kit(
     for (slot, item) in &row.worn {
         // The wear position the server uses (`quiver` is 13, `legs` 7), not the
         // slot name's index in the loadout's own list.
-        let slot = wearpos_for_loadout_slot(&slot.to_ascii_lowercase())
-            .and_then(|position| u8::try_from(position).ok())
+        let slot = WornSlot::from_id(&slot.to_ascii_lowercase())
+            .and_then(|slot| u8::try_from(slot.wearpos()).ok())
             .ok_or_else(|| CompileError::code("invalid-loadout-slot"))?;
         let id = resolve_loadout_item(cx, item)?.0;
         // A two-hander and a shield cannot be worn together: `try_equip` vacates

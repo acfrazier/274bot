@@ -31,9 +31,10 @@ use frontend_core::{
     OperatorCommand, ReorderOp, ShownMarks, Targets, FOCUSED_CARD_LABEL, OWN_CARD_LABEL,
 };
 
-use crate::script_picker::{display_category, resolve_category_order};
+use crate::script_picker::display_category;
 use crate::session::Session;
 use crate::theme::scale_px;
+use frontend_core::scripts::paths::resolve_category_order;
 
 /// Where a toolbar is drawn. The three sites draw the same function with
 /// the same state; the site only names which card drop-down owns the open search.

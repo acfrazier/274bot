@@ -10,30 +10,13 @@ use std::path::PathBuf;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use frontend_core::log::{
-    default_save_path, global, Level, LogEntry, LogScope, LogView, SaveTicket, Source,
+    default_save_path, global, Level, LogEntry, LogScope, LogView, PaneScope, PendingSave,
+    SaveTicket, Source,
 };
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::{Block, Borders, Clear, Widget};
-
-/// Which rows the view reads; `Bot` follows the selected bot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PaneScope {
-    Bot,
-    Process,
-    All,
-}
-
-impl PaneScope {
-    fn next(self) -> Self {
-        match self {
-            PaneScope::Bot => PaneScope::Process,
-            PaneScope::Process => PaneScope::All,
-            PaneScope::All => PaneScope::Bot,
-        }
-    }
-}
 
 /// What a key did in the log view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +42,7 @@ pub struct LogPaneState {
     pub scroll: usize,
     /// Last Save / session-file outcome.
     pub status: Option<String>,
-    save: Option<SaveTicket>,
+    save: PendingSave,
     /// Newest sequence the operator has seen on the Logs tab; newer rows
     /// count as unread in the compact drawer.
     seen: u64,
@@ -74,7 +57,7 @@ impl Default for LogPaneState {
             search: String::new(),
             scroll: 0,
             status: None,
-            save: None,
+            save: PendingSave::default(),
             seen: 0,
         }
     }
@@ -103,31 +86,17 @@ impl LogPaneState {
     /// Point the view at the selected bot and pull new lines (one atomic
     /// load when nothing changed).
     pub fn refresh(&mut self, focused: Option<&str>) {
-        match self.scope {
-            PaneScope::Bot => self.view.follow_slot(focused),
-            PaneScope::Process => self.view.set_scope(LogScope::Process),
-            PaneScope::All => self.view.set_scope(LogScope::All),
-        }
-        let newest = self.view.rows().back().map(|e| e.seq());
-        if global().refresh(&mut self.view) && !self.view.follow() {
+        let paused = !self.view.follow();
+        let added = self.scope.refresh(&mut self.view, focused, paused);
+        if paused {
             // Keep a paused view on the rows it shows.
-            let added = self
-                .view
-                .rows()
-                .iter()
-                .rev()
-                .take_while(|e| newest.is_some_and(|seq| e.seq() > seq))
-                .count();
             self.scroll = (self.scroll + added).min(self.view.len().saturating_sub(1));
         }
-        if let Some(ticket) = &self.save {
-            if let Some(result) = ticket.poll() {
-                self.save = None;
-                self.status = Some(match result {
-                    Ok(path) => format!("saved {}", path.display()),
-                    Err(e) => e,
-                });
-            }
+        if let Some(result) = self.save.finished() {
+            self.status = Some(match result {
+                Ok(path) => format!("saved {}", path.display()),
+                Err(e) => e,
+            });
         }
         if self.view.follow() {
             self.scroll = 0;
@@ -216,18 +185,16 @@ impl LogPaneState {
     /// The file and the text a Save of the rows the view shows writes:
     /// what the `SaveLog` command is staged with.
     pub fn save_request(&self, focused: Option<&str>) -> (PathBuf, String) {
-        let label = match self.scope {
-            PaneScope::Bot => focused.unwrap_or("process"),
-            PaneScope::Process => "process",
-            PaneScope::All => "all",
-        };
-        (default_save_path(label), self.view.to_text())
+        (
+            default_save_path(self.scope.label(focused)),
+            self.view.to_text(),
+        )
     }
 
     /// The write the `SaveLog` command started (off the UI thread): the
     /// status line follows it.
     pub fn saving(&mut self, ticket: SaveTicket) {
-        self.save = Some(ticket);
+        self.save.follow(Some(ticket));
         self.status = Some("saving…".into());
     }
 
@@ -270,9 +237,8 @@ impl LogPaneState {
     /// Scope, level, source, follow and stderr drops as one short label.
     pub fn header(&self, focused: Option<&str>) -> String {
         let scope = match self.scope {
-            PaneScope::Bot => focused.unwrap_or("process"),
-            PaneScope::Process => "process",
             PaneScope::All => "all bots",
+            other => other.label(focused),
         };
         let mut header = format!(
             "{scope} ≥{} src:{} {}",

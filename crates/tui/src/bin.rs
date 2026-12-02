@@ -60,10 +60,11 @@ use crate::overlay::{ConfirmKind, Modal};
 use crate::profile_import::ImportAction;
 #[cfg(feature = "js")]
 use crate::script_shape::rs2b0t_root_has_index;
-use crate::script_shape::{card_selection, categories_present, resolve_category_order, BrowseCard};
+use crate::script_shape::{card_selection, categories_present, BrowseCard};
 use crate::servers::ServersIntent;
 #[cfg(feature = "js")]
 use frontend_core::rs2b0t_import::Stage;
+use frontend_core::scripts::paths::resolve_category_order;
 
 /// TUI retry cadence after a failed map-catalogue bind.
 const MAP_CATALOGUE_RETRY: Duration = Duration::from_secs(1);
@@ -2804,12 +2805,7 @@ impl TuiSession {
             self.core.stage_plan_target(name);
         }
         #[cfg(feature = "js")]
-        if matches!(
-            action,
-            frontend_core::FleetAction::Start
-                | frontend_core::FleetAction::Assign
-                | frontend_core::FleetAction::AssignRestart
-        ) {
+        if action.freezes_catalog_root() {
             // The plan freezes the catalog root for the row that runs it.
             match self.start_catalog_root() {
                 Ok(root) => self.scripts.stage_start_catalog_root(root),
@@ -2885,10 +2881,7 @@ impl TuiSession {
         let command = plan.command();
         let selects =
             plan.action() == frontend_core::FleetAction::Login && self.core.selected().is_none();
-        let assigns = matches!(
-            plan.action(),
-            frontend_core::FleetAction::Assign | frontend_core::FleetAction::AssignRestart
-        );
+        let assigns = plan.action().assigns();
         match self.submit_raw_with(app, command, Targets::Plan) {
             Ok(_) => {
                 // The core may select the first member during Fleet Log in.

@@ -70,6 +70,17 @@ impl FleetAction {
         }
     }
 
+    /// Whether the plan freezes the staged catalog root for the row that
+    /// runs it: a Start or an assignment.
+    pub const fn freezes_catalog_root(self) -> bool {
+        matches!(self, Self::Start | Self::Assign | Self::AssignRestart)
+    }
+
+    /// Whether running it changes its targets' script assignments.
+    pub const fn assigns(self) -> bool {
+        matches!(self, Self::Assign | Self::AssignRestart)
+    }
+
     /// Whether the action needs a card (the fleet card must resolve to
     /// one: [`crate::FleetCard::OWN`] cannot).
     pub const fn needs_card(self) -> bool {

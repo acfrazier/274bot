@@ -98,8 +98,8 @@ pub use isolated_env::{bot_file, bot_home, rs2b0t_env, IsolatedEnv};
 
 pub use loadouts_store::{
     copy_equipment_preserving_supplies, resolve_setting_options,
-    resolve_setting_options_with_labels, unique_loadout_name, worn_slot_label, LoadoutsBacking,
-    LoadoutsBaseline, LoadoutsSaveError, LoadoutsStore, ResolvedSettingOptions, WORN_SLOT_LAYOUT,
+    resolve_setting_options_with_labels, unique_loadout_name, LoadoutsBacking, LoadoutsBaseline,
+    LoadoutsSaveError, LoadoutsStore, ResolvedSettingOptions,
 };
 pub use registry::{compiled_card, compiled_cards, compiled_id, CompiledId};
 

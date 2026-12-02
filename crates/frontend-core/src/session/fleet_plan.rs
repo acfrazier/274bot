@@ -153,12 +153,10 @@ impl<Io> OperatorSession<Io> {
         let staged_root = scripts
             .as_deref_mut()
             .and_then(Scripts::take_staged_start_catalog_root);
-        let catalog_root = matches!(
-            action,
-            FleetAction::Start | FleetAction::Assign | FleetAction::AssignRestart
-        )
-        .then_some(staged_root)
-        .flatten();
+        let catalog_root = action
+            .freezes_catalog_root()
+            .then_some(staged_root)
+            .flatten();
         let card = match (staged_card, fleet.card().choice()) {
             (Some(card), _) => Some(card),
             (None, CardChoice::Own) => None,

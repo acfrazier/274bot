@@ -20,39 +20,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use api::loadout::{CarryEntry, Loadout, WORN_SLOTS};
+use api::loadout::{CarryEntry, Loadout, WornSlot};
 use api::local_state::{LoadoutOp, StoreVersion};
 
 /// One asynchronous Start readback. Polling never waits for disk or a worker.
 /// The slot drops this owner on Stop, so a late result cannot reach another run.
 pub trait StartLoadouts: Send {
     fn poll(&mut self) -> Option<Result<crate::local_state::OperatorLoadouts, String>>;
-}
-
-/// Compact equipment layout used by the native editor. `None` is a spacer.
-pub const WORN_SLOT_LAYOUT: [[Option<&'static str>; 3]; 5] = [
-    [None, Some("hat"), None],
-    [Some("back"), Some("front"), Some("quiver")],
-    [Some("righthand"), Some("torso"), Some("lefthand")],
-    [None, Some("legs"), None],
-    [Some("hands"), Some("feet"), Some("ring")],
-];
-
-pub fn worn_slot_label(slot: &str) -> &'static str {
-    match slot {
-        "hat" => "Hat",
-        "back" => "Cape",
-        "front" => "Amulet",
-        "righthand" => "Weapon",
-        "torso" => "Body",
-        "lefthand" => "Shield",
-        "legs" => "Legs",
-        "hands" => "Hands",
-        "feet" => "Feet",
-        "ring" => "Ring",
-        "quiver" => "Quiver",
-        _ => "Slot",
-    }
 }
 
 /// The operator loadouts at one store version: what a form loads, and what
@@ -873,8 +847,11 @@ where
     I: IntoIterator<Item = &'a str>,
 {
     let mut out = Vec::new();
-    for slot in WORN_SLOTS {
-        if let Some(item) = worn(slot).map(str::trim).filter(|item| !item.is_empty()) {
+    for slot in WornSlot::ALL {
+        if let Some(item) = worn(slot.id())
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+        {
             out.push(item.to_string());
         }
     }

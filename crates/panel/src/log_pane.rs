@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use dear_imgui_rs::{ChildFlags, Ui};
 use frontend_core::log::{
-    default_save_path, global, Level, LogEntry, LogScope, LogView, SaveTicket, Source,
+    default_save_path, Level, LogEntry, LogScope, LogView, PaneScope, PendingSave, Source,
 };
 
 use crate::session::Session;
@@ -18,14 +18,6 @@ const MIN_FILL_HEIGHT: f32 = 120.0;
 const RESIZABLE_HEIGHT: f32 = 160.0;
 const SAVE_POPUP: &str = "Save log";
 
-/// Scope choice in the section; `Bot` follows the focused bot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PaneScope {
-    Bot,
-    Process,
-    All,
-}
-
 /// Renderer-local log state: the filtered view, the search buffer, the
 /// Save log… dialog and its outcome.
 pub struct LogPane {
@@ -35,7 +27,7 @@ pub struct LogPane {
     save_path: String,
     /// The Save button was pressed: the next body draw submits `SaveLog`.
     save_requested: bool,
-    save: Option<SaveTicket>,
+    save: PendingSave,
     /// Last Copy/Save/session-file outcome shown under the controls.
     status: Option<(bool, String)>,
     clipboard: Option<arboard::Clipboard>,
@@ -54,7 +46,7 @@ impl Default for LogPane {
             search: String::new(),
             save_path: String::new(),
             save_requested: false,
-            save: None,
+            save: PendingSave::default(),
             status: None,
             clipboard: None,
             session_file_label_for: None,
@@ -92,20 +84,12 @@ impl LogPane {
     /// Point the view at the focused bot (Bot scope) and pull new lines.
     /// Steady state: one atomic load, no allocation.
     pub fn refresh(&mut self, focused: Option<&str>) {
-        match self.scope {
-            PaneScope::Bot => self.view.follow_slot(focused),
-            PaneScope::Process => self.view.set_scope(LogScope::Process),
-            PaneScope::All => self.view.set_scope(LogScope::All),
-        }
-        global().refresh(&mut self.view);
-        if let Some(ticket) = &self.save {
-            if let Some(result) = ticket.poll() {
-                self.save = None;
-                self.status = Some(match result {
-                    Ok(path) => (true, format!("saved {}", path.display())),
-                    Err(e) => (false, e),
-                });
-            }
+        self.scope.refresh(&mut self.view, focused, false);
+        if let Some(result) = self.save.finished() {
+            self.status = Some(match result {
+                Ok(path) => (true, format!("saved {}", path.display())),
+                Err(e) => (false, e),
+            });
         }
     }
 
@@ -123,14 +107,6 @@ impl LogPane {
         } else {
             (false, "copy: clipboard unavailable".into())
         });
-    }
-
-    fn scope_label(&self, focused: Option<&str>) -> String {
-        match self.scope {
-            PaneScope::Bot => focused.unwrap_or("process").to_string(),
-            PaneScope::Process => "process".into(),
-            PaneScope::All => "all".into(),
-        }
     }
 }
 
@@ -307,10 +283,10 @@ fn action_row(ui: &Ui, pane: &mut LogPane, focused: Option<&str>) {
         pane.copy();
     }
     ui.same_line();
-    let saving = pane.save.is_some();
+    let saving = pane.save.is_pending();
     let _disabled = saving.then(|| ui.begin_disabled());
     if ui.button_with_size(if saving { "Saving…" } else { "Save log…" }, [half, 0.0]) {
-        pane.save_path = default_save_path(&pane.scope_label(focused))
+        pane.save_path = default_save_path(pane.scope.label(focused))
             .display()
             .to_string();
         ui.open_popup(SAVE_POPUP);
@@ -378,7 +354,10 @@ impl Session {
         ) {
             match self.core.command_failure(submitted.request()) {
                 Some(error) => self.log_pane.status = Some((false, error.to_string())),
-                None => self.log_pane.save = self.core.log_save(submitted.request()),
+                None => self
+                    .log_pane
+                    .save
+                    .follow(self.core.log_save(submitted.request())),
             }
         }
     }

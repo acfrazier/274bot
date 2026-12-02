@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use api::game_data::{self, WEARPOS_RIGHTHAND};
+use api::game_data;
 use api::interact::{self, Interactions, SendResult};
+use api::loadout::WornSlot;
 use api::snapshot::{GameSnapshot, TradeView, WorldTile};
 use client::io::ClientRevision;
 use host::Pump;
@@ -962,10 +963,11 @@ fn weapon_id(revision: u16) -> Result<i32, String> {
     let item = data
         .item_by_alias("bronze_scimitar")
         .ok_or_else(|| "selected cache has no bronze_scimitar".to_string())?;
-    if item.wear_position != WEARPOS_RIGHTHAND {
+    if item.wear_position != WornSlot::RightHand.wearpos() {
         return Err(format!(
-            "bronze_scimitar wear_position {} is not right-hand {WEARPOS_RIGHTHAND}",
-            item.wear_position
+            "bronze_scimitar wear_position {} is not right-hand {}",
+            item.wear_position,
+            WornSlot::RightHand.wearpos()
         ));
     }
     Ok(item.id)
@@ -1821,7 +1823,7 @@ mod tests {
                 );
             }
             let scim = data.item_by_alias("bronze_scimitar").unwrap();
-            assert_eq!(scim.wear_position, WEARPOS_RIGHTHAND);
+            assert_eq!(scim.wear_position, WornSlot::RightHand.wearpos());
             assert_eq!(data.item_by_alias("blankrune").unwrap().id, 1436);
             assert_eq!(data.item_by_alias("airrune").unwrap().id, 556);
             assert_eq!(data.item_by_alias("air_talisman").unwrap().id, 1438);

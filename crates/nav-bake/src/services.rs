@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::pack::{parse_loc_fields, parse_map_line, section};
+use crate::pack::{mapsquare_coords, parse_loc_fields, parse_map_line, parse_npc_row};
 use client::config::{LocType, NpcType};
 use nav_planner::collision::game_plane;
 use nav_planner::map::formats::{
@@ -2093,7 +2093,7 @@ fn collect_hits_from_map(
         if line.is_empty() {
             continue;
         }
-        if let Some(name) = section_name(line) {
+        if let Some(name) = crate::pack::section(line) {
             section = Some(name);
             continue;
         }
@@ -2110,7 +2110,7 @@ fn collect_hits_from_map(
                 }
             }
             Some("NPC") => {
-                let Some((plane, lx, lz, id)) = parse_npc_line(line) else {
+                let Some((plane, lx, lz, id)) = parse_npc_row(line) else {
                     continue;
                 };
                 total_npc_spawns += 1;
@@ -2171,37 +2171,6 @@ fn loc_line_id(line: &str) -> Option<i32> {
         .next()?
         .parse()
         .ok()
-}
-
-fn mapsquare_coords(name: &str) -> Option<(i32, i32)> {
-    let rest = name.strip_prefix('m')?.strip_suffix(".jm2")?;
-    let (x, z) = rest.split_once('_')?;
-    Some((x.parse().ok()?, z.parse().ok()?))
-}
-
-fn section_name(line: &str) -> Option<&str> {
-    section(line)
-}
-
-fn parse_npc_line(line: &str) -> Option<(u8, i32, i32, i32)> {
-    let (coords, data) = line.split_once(':')?;
-    let mut c = coords.split_whitespace();
-    let plane: i32 = c.next()?.parse().ok()?;
-    let lx: i32 = c.next()?.parse().ok()?;
-    let lz: i32 = c.next()?.parse().ok()?;
-    if c.next().is_some()
-        || !(0..=3).contains(&plane)
-        || !(0..=63).contains(&lx)
-        || !(0..=63).contains(&lz)
-    {
-        return None;
-    }
-    let mut d = data.split_whitespace();
-    let id: i32 = d.next()?.parse().ok()?;
-    if d.next().is_some() || id < 0 {
-        return None;
-    }
-    Some((plane as u8, lx, lz, id))
 }
 
 fn parse_loc_line(line: &str) -> Option<(u8, i32, i32, i32, u8, u8)> {

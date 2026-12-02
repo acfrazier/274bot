@@ -8,8 +8,9 @@ use std::sync::Arc;
 use std::task::Poll;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use api::game_data::{self, WEARPOS_HAT, WEARPOS_TORSO};
+use api::game_data;
 use api::interact::{self, Interactions, SendResult};
+use api::loadout::WornSlot;
 use api::local_state::{
     AccountKey, ContentScope, DomainEdit, DomainIdentity, DomainLease, ErrorCode, LocalStatePort,
     StoreVersion, SubmitReceipt, WriteSettlement,
@@ -376,8 +377,8 @@ fn live_fortress_disguise_and_secret_wall_use_content_navigation() {
         .expect("selected secret-wall fact");
     assert_eq!(helm.id, 1139);
     assert_eq!(chainbody.id, 1101);
-    assert_eq!(helm.wear_position, WEARPOS_HAT);
-    assert_eq!(chainbody.wear_position, WEARPOS_TORSO);
+    assert_eq!(helm.wear_position, WornSlot::Hat.wearpos());
+    assert_eq!(chainbody.wear_position, WornSlot::Torso.wearpos());
     assert_eq!(guard.id, 2337);
     assert_eq!(secret_wall.id, 2341);
     receipt["engine_loaded"] = json!(true);

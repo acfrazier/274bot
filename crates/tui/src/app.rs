@@ -21,6 +21,8 @@ use ratatui::Frame;
 
 use api::snapshot::{ChatLineView, ChatOptionView, WorldTile};
 use frontend_core::quester_paths::QuesterPathsView;
+#[cfg(any(feature = "js", feature = "luau"))]
+use frontend_core::scripts::paths::{load_browse_entries, LoadBrowseEntry, LoadRuntimes};
 use frontend_core::scripts::{
     LoadoutForm, Loadouts, OwnedSchema, PaintFrame, ScriptChoice, ScriptRunState,
 };
@@ -65,15 +67,6 @@ fn default_load_browse_dir(last: Option<&std::path::Path>) -> std::path::PathBuf
     last.filter(|p| p.is_dir())
         .map(std::path::Path::to_path_buf)
         .unwrap_or_else(default_catalog_browse_dir)
-}
-
-#[cfg(any(feature = "js", feature = "luau"))]
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum LoadEntry {
-    Up,
-    Subdir(String),
-    File(String),
-    Cancel,
 }
 
 /// Catalogue demand state. Drawing an inactive map never changes this state;
@@ -1795,37 +1788,45 @@ impl TuiApp {
             ..Default::default()
         };
     }
+    /// The Load rows: the shared directory listing; `[Cancel]` is the row
+    /// after the last entry.
     #[cfg(any(feature = "js", feature = "luau"))]
-    fn load_entries(&self) -> Vec<LoadEntry> {
-        let mut out = vec![LoadEntry::Up];
-        let mut subdirs = Vec::new();
-        let mut files = Vec::new();
-        let luau_enabled = cfg!(feature = "luau") && self.luau_setting.enabled();
-        if let Ok(read) = std::fs::read_dir(&self.script_load_dir) {
-            for entry in read.flatten() {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if name.starts_with('.') {
-                    continue;
-                }
-                if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-                    subdirs.push(name);
-                } else if (cfg!(feature = "js") && (name.ends_with(".ts") || name.ends_with(".js")))
-                    || (luau_enabled && name.ends_with(".luau"))
-                {
-                    files.push(name);
-                }
+    fn load_entries(&self) -> Vec<LoadBrowseEntry> {
+        let runtimes = LoadRuntimes {
+            js: cfg!(feature = "js"),
+            luau: cfg!(feature = "luau") && self.luau_setting.enabled(),
+        };
+        load_browse_entries(&self.script_load_dir, runtimes)
+    }
+
+    /// Activate the selected Load row of `entries` (the listing the caller
+    /// already read): descend, go up, pick a file, or close on `[Cancel]`.
+    #[cfg(any(feature = "js", feature = "luau"))]
+    fn load_enter(&mut self, entries: &[LoadBrowseEntry]) -> AppAction {
+        match entries.get(self.script_load_sel) {
+            None if self.script_load_sel == entries.len() => {
+                self.script_load_open = false;
+                AppAction::None
             }
+            Some(LoadBrowseEntry::Up) => {
+                if let Some(parent) = self.script_load_dir.parent() {
+                    self.script_load_dir = parent.to_path_buf();
+                    self.script_load_sel = 0;
+                }
+                AppAction::None
+            }
+            Some(LoadBrowseEntry::Subdir(name)) => {
+                self.script_load_dir.push(name.clone());
+                self.script_load_sel = 0;
+                AppAction::None
+            }
+            Some(LoadBrowseEntry::File(name)) => {
+                let path = self.script_load_dir.join(name);
+                self.script_load_open = false;
+                AppAction::ScriptLoad(path)
+            }
+            _ => AppAction::None,
         }
-        subdirs.sort();
-        files.sort();
-        for name in subdirs {
-            out.push(LoadEntry::Subdir(name));
-        }
-        for name in files {
-            out.push(LoadEntry::File(name));
-        }
-        out.push(LoadEntry::Cancel);
-        out
     }
 
     #[cfg(any(feature = "js", feature = "luau"))]
@@ -1839,7 +1840,7 @@ impl TuiApp {
                 AppAction::None
             }
             KeyCode::Down | KeyCode::Char('j') => {
-                if self.script_load_sel + 1 < entries.len() {
+                if self.script_load_sel < entries.len() {
                     self.script_load_sel += 1;
                 }
                 AppAction::None
@@ -1848,30 +1849,7 @@ impl TuiApp {
                 self.script_load_open = false;
                 AppAction::None
             }
-            KeyCode::Enter => match entries.get(self.script_load_sel) {
-                Some(LoadEntry::Cancel) => {
-                    self.script_load_open = false;
-                    AppAction::None
-                }
-                Some(LoadEntry::Up) => {
-                    if let Some(parent) = self.script_load_dir.parent() {
-                        self.script_load_dir = parent.to_path_buf();
-                        self.script_load_sel = 0;
-                    }
-                    AppAction::None
-                }
-                Some(LoadEntry::Subdir(name)) => {
-                    self.script_load_dir.push(name.clone());
-                    self.script_load_sel = 0;
-                    AppAction::None
-                }
-                Some(LoadEntry::File(name)) => {
-                    let path = self.script_load_dir.join(name);
-                    self.script_load_open = false;
-                    AppAction::ScriptLoad(path)
-                }
-                _ => AppAction::None,
-            },
+            KeyCode::Enter => self.load_enter(&entries),
             _ => AppAction::None,
         }
     }
@@ -2184,7 +2162,7 @@ impl TuiApp {
     pub(crate) fn script_popup_scroll(&mut self, delta: isize) {
         #[cfg(any(feature = "js", feature = "luau"))]
         if self.script_load_open {
-            let last = self.load_entries().len().saturating_sub(1);
+            let last = self.load_entries().len();
             self.script_load_sel = self.script_load_sel.saturating_add_signed(delta).min(last);
             return;
         }
@@ -2383,12 +2361,11 @@ impl TuiApp {
         }
         let line = row - (inner.y + 2);
         let entries = self.load_entries();
-        if usize::from(line) == self.script_load_sel && entries.get(self.script_load_sel).is_some()
-        {
+        if usize::from(line) == self.script_load_sel && self.script_load_sel <= entries.len() {
             self.script_load_sel = usize::from(line);
-            return self.load_on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            return self.load_enter(&entries);
         }
-        if usize::from(line) < entries.len() {
+        if usize::from(line) <= entries.len() {
             self.script_load_sel = usize::from(line);
         }
         let _ = col;
@@ -2792,17 +2769,18 @@ impl TuiApp {
                 Line::from(help),
                 Line::from(self.script_load_dir.to_string_lossy().to_string()),
             ];
-            for (i, entry) in self.load_entries().iter().enumerate() {
+            let entries = self.load_entries();
+            for i in 0..=entries.len() {
                 let mark = if i == self.script_load_sel {
                     "> "
                 } else {
                     "  "
                 };
-                let label = match entry {
-                    LoadEntry::Up => "[Up]".into(),
-                    LoadEntry::Subdir(name) => format!("{name}/"),
-                    LoadEntry::File(name) => name.clone(),
-                    LoadEntry::Cancel => "[Cancel]".into(),
+                let label = match entries.get(i) {
+                    Some(LoadBrowseEntry::Up) => "[Up]".into(),
+                    Some(LoadBrowseEntry::Subdir(name)) => format!("{name}/"),
+                    Some(LoadBrowseEntry::File(name)) => name.clone(),
+                    None => "[Cancel]".into(),
                 };
                 lines.push(Line::from(format!("{mark}{label}")));
             }
