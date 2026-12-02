@@ -180,35 +180,49 @@ pub fn arm_walk_on(
     focused: Option<&str>,
 ) -> Result<WalkRoute, NoPath> {
     arm_walk_on_with_prereq(
+        ArmRoute {
+            world,
+            from,
+            dest,
+            options,
+            state,
+            bank,
+            admission,
+            travellers,
+            focused,
+        },
+        |_| None,
+    )
+}
+
+/// The route inputs the shared arm boundary retains.
+pub(crate) struct ArmRoute<'a> {
+    pub(crate) world: &'a NavWorld,
+    pub(crate) from: Tile,
+    pub(crate) dest: Tile,
+    pub(crate) options: FindOptions,
+    pub(crate) state: &'a WorldState,
+    pub(crate) bank: &'a nav_planner::bank_fetch::BankRows,
+    pub(crate) admission: Admission,
+    pub(crate) travellers: &'a WalkArms,
+    pub(crate) focused: Option<&'a str>,
+}
+
+pub(crate) fn arm_walk_on_with_prereq(
+    route: ArmRoute<'_>,
+    manual_prereq: impl FnOnce(&Route) -> Option<Box<ManualWalkPrereqContext>>,
+) -> Result<WalkRoute, NoPath> {
+    let ArmRoute {
         world,
         from,
         dest,
         options,
         state,
         bank,
-        admission,
+        mut admission,
         travellers,
         focused,
-        |_| None,
-    )
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the shared arm boundary retains the route inputs and optional prerequisite context"
-)]
-pub(crate) fn arm_walk_on_with_prereq(
-    world: &NavWorld,
-    from: Tile,
-    dest: Tile,
-    options: FindOptions,
-    state: &WorldState,
-    bank: &nav_planner::bank_fetch::BankRows,
-    mut admission: Admission,
-    travellers: &WalkArms,
-    focused: Option<&str>,
-    manual_prereq: impl FnOnce(&Route) -> Option<Box<ManualWalkPrereqContext>>,
-) -> Result<WalkRoute, NoPath> {
+    } = route;
     let from_w = WorldTile {
         x: from.x,
         z: from.z,
@@ -265,18 +279,7 @@ pub(crate) fn arm_walk_on_with_prereq(
         world,
         &admission,
         options,
-        |options| {
-            route_or_bank_fetch(
-                world,
-                from_w,
-                dest_w,
-                options,
-                state,
-                bank.origin,
-                &bank.rows,
-                &[],
-            )
-        },
+        |options| route_or_bank_fetch(world, from_w, dest_w, options, state, bank, &[]),
         || {
             nav_planner::router::find_blocking_zones(
                 &world.collision,
@@ -332,13 +335,15 @@ pub(crate) fn arm_walk_on_with_prereq(
                 travellers,
                 focused,
                 from_w,
-                Arc::clone(&route),
-                bank_fetch,
-                admission,
-                Arc::clone(&assessment),
-                options,
-                state,
-                manual_prereq,
+                ReplacementArm {
+                    route: Arc::clone(&route),
+                    bank_fetch,
+                    admission,
+                    assessment: Arc::clone(&assessment),
+                    options,
+                    state,
+                    manual_prereq,
+                },
             );
             Ok(WalkRoute {
                 route: route.as_ref().clone(),
@@ -530,22 +535,35 @@ fn bank_stand_route_active(arm: &WalkArm) -> bool {
     })
 }
 
-/// Replace the focused slot's in-flight WalkTo state with a newly routed
-/// request, preserving one consistent cancellation receipt for both direct
-/// routes and BankBudget sessions.
-#[allow(clippy::too_many_arguments)]
-fn replace_walk_arm(
-    travellers: &WalkArms,
-    focused: Option<&str>,
-    from: WorldTile,
+/// A newly routed request and the state its arm latches.
+struct ReplacementArm<'a> {
     route: Arc<Route>,
     bank_fetch: Option<PendingBankFetch>,
     admission: Admission,
     assessment: Arc<RouteAssessment>,
     options: FindOptions,
-    state: &WorldState,
+    state: &'a WorldState,
     manual_prereq: Option<Box<ManualWalkPrereqContext>>,
+}
+
+/// Replace the focused slot's in-flight WalkTo state with a newly routed
+/// request, preserving one consistent cancellation receipt for both direct
+/// routes and BankBudget sessions.
+fn replace_walk_arm(
+    travellers: &WalkArms,
+    focused: Option<&str>,
+    from: WorldTile,
+    replacement: ReplacementArm<'_>,
 ) {
+    let ReplacementArm {
+        route,
+        bank_fetch,
+        admission,
+        assessment,
+        options,
+        state,
+        manual_prereq,
+    } = replacement;
     let Some(name) = focused else {
         return;
     };

@@ -117,14 +117,16 @@ impl Rig {
         if follow && drain.packet_delta != 0 {
             crate::script_runtime::step_nav_bot(
                 &mut self.client,
-                &self.name,
-                self.snapshot.tile(),
-                &self.snapshot,
-                &self.navs,
-                &self.statuses,
-                Some(&self.world),
-                false,
-                self.members,
+                crate::script_runtime::NavStepContext {
+                    name: &self.name,
+                    here: self.snapshot.tile(),
+                    snapshot: &self.snapshot,
+                    navs: &self.navs,
+                    statuses: &self.statuses,
+                    world: Some(&self.world),
+                    hold: false,
+                    map_members: self.members,
+                },
                 None,
                 || Arc::new(api::query::ReachQueryView::unavailable()),
             );

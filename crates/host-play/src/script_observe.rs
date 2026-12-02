@@ -25,10 +25,10 @@ use super::{
     dispatch_observed_bank_op, dispatch_script_interact_cached_scoped,
     dispatch_script_interact_outcome, pack_cached_reach, recovery_walk_idle, reset_script_nav,
     resumed_walk, route_inspect, script_slot, take_carried_walk, BankDepositDispatch,
-    InteractContext, NavBot, ScriptWall,
+    InteractContext, NavBot, ScriptWall, WatchdogNav,
 };
 #[cfg(any(feature = "js", feature = "luau"))]
-use super::{with_script_snapshot_input_shorts, PostedWalkOutcome};
+use super::{with_script_snapshot_input_shorts, PostedWalkOutcome, SnapshotShortsInput};
 use crate::debug_enabled;
 #[cfg(feature = "memory-profile")]
 use crate::memory_diagnostics;
@@ -350,78 +350,17 @@ fn emit_script_paint_title(slot: &SlotScript, name: &str) {
 /// out buffer was written (the slot's own `Client` sends on its next
 /// mainloop pass). A slot whose script is Idle/Paused publishes nothing
 /// — no dispatch, no flush.
-// Slot threads pass the same shared handles everywhere; a context struct
-// would churn every call site, so the arg count is allowed on purpose.
 #[cfg(test)]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn script_observe_with_npc_boxes(
-    driver: &mut dyn Driver,
-    name: &str,
-    up: bool,
-    tick_edge: bool,
-    tick: u64,
-    here: Option<(i32, i32, i32)>,
-    inv: Option<&[(i32, i32)]>,
-    state: Option<WorldState>,
-    snapshot: Option<&GameSnapshot>,
-    npc_boxes: Option<&[script::native::snapshot_source::NpcBoxInput]>,
-    obj_names: Option<&api::obj_names::ObjNames>,
-    scripts: &ScriptWall,
-    cheats: &Arc<Mutex<HashMap<String, VecDeque<String>>>>,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    world: &Option<Arc<NavWorld>>,
-    hold: bool,
-    ours: bool,
-    canlight: Option<&[u64]>,
-    slot_input: Option<&SlotInput>,
-) -> bool {
-    script_observe_cached(
-        driver, name, up, tick_edge, tick, here, inv, state, snapshot, npc_boxes, obj_names,
-        scripts, cheats, navs, world, hold, ours, canlight, slot_input, None, None, None,
-    )
-}
-
-#[cfg(test)]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn script_observe_cached(
-    driver: &mut dyn Driver,
-    name: &str,
-    up: bool,
-    tick_edge: bool,
-    tick: u64,
-    here: Option<(i32, i32, i32)>,
-    inv: Option<&[(i32, i32)]>,
-    state: Option<WorldState>,
-    snapshot: Option<&GameSnapshot>,
-    npc_boxes: Option<&[script::native::snapshot_source::NpcBoxInput]>,
-    obj_names: Option<&api::obj_names::ObjNames>,
-    scripts: &ScriptWall,
-    cheats: &Arc<Mutex<HashMap<String, VecDeque<String>>>>,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    world: &Option<Arc<NavWorld>>,
-    hold: bool,
-    ours: bool,
-    canlight: Option<&[u64]>,
-    slot_input: Option<&SlotInput>,
-    cache: Option<Arc<Cache>>,
-    obj_names_arc: Option<Arc<api::obj_names::ObjNames>>,
-    run_policy: Option<&mut ScriptRunPolicy>,
-) -> bool {
-    #[cfg(not(feature = "js"))]
-    let _ = npc_boxes;
-    script_observe_cached_with_channels(
-        driver,
+pub(crate) fn script_observe_cached(driver: &mut dyn Driver, observe: CachedObserve<'_>) -> bool {
+    let CachedObserve {
         name,
         up,
         tick_edge,
-        false,
         tick,
         here,
         inv,
-        state.map(Arc::new),
+        state,
         snapshot,
-        None,
-        #[cfg(feature = "js")]
         npc_boxes,
         obj_names,
         scripts,
@@ -429,24 +368,118 @@ pub(crate) fn script_observe_cached(
         navs,
         world,
         hold,
-        // The test wrappers model the guardian's hold.
-        hold,
         ours,
-        None,
         canlight,
         slot_input,
         cache,
         obj_names_arc,
-        #[cfg(feature = "js")]
-        None,
-        #[cfg(feature = "js")]
-        super::script_channels::BrokerWorld::Unavailable,
         run_policy,
-        None,
-        None,
-        None,
+    } = observe;
+    #[cfg(not(feature = "js"))]
+    let _ = npc_boxes;
+    script_observe_cached_with_channels(
+        driver,
+        snapshot,
+        ObserveInputs {
+            name,
+            up,
+            tick_edge,
+            wait_families_dirty: false,
+            tick,
+            here,
+            inv,
+            state: state.map(Arc::new),
+            bank_memory: None,
+            #[cfg(feature = "js")]
+            npc_boxes,
+            obj_names,
+            scripts,
+            cheats,
+            navs,
+            world,
+            hold,
+            // The test wrappers model the guardian's hold.
+            guardian_hold: hold,
+            ours,
+            guardian_active_event: None,
+            canlight,
+            slot_input,
+            cache,
+            obj_names_arc,
+            #[cfg(feature = "js")]
+            channels: None,
+            #[cfg(feature = "js")]
+            channel_world: super::script_channels::BrokerWorld::Unavailable,
+            run_policy,
+            debug_replies: None,
+            service_arm: None,
+            statuses: None,
+        },
     )
     .wrote
+}
+
+/// The inputs a cached observe test supplies; [`CachedObserve::new`] holds
+/// the common idle-frame defaults.
+#[cfg(test)]
+pub(crate) struct CachedObserve<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) up: bool,
+    pub(crate) tick_edge: bool,
+    pub(crate) tick: u64,
+    pub(crate) here: Option<(i32, i32, i32)>,
+    pub(crate) inv: Option<&'a [(i32, i32)]>,
+    pub(crate) state: Option<WorldState>,
+    pub(crate) snapshot: Option<&'a GameSnapshot>,
+    pub(crate) npc_boxes: Option<&'a [script::native::snapshot_source::NpcBoxInput]>,
+    pub(crate) obj_names: Option<&'a api::obj_names::ObjNames>,
+    pub(crate) scripts: &'a ScriptWall,
+    pub(crate) cheats: &'a Arc<Mutex<HashMap<String, VecDeque<String>>>>,
+    pub(crate) navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(crate) world: &'a Option<Arc<NavWorld>>,
+    pub(crate) hold: bool,
+    pub(crate) ours: bool,
+    pub(crate) canlight: Option<&'a [u64]>,
+    pub(crate) slot_input: Option<&'a SlotInput>,
+    pub(crate) cache: Option<Arc<Cache>>,
+    pub(crate) obj_names_arc: Option<Arc<api::obj_names::ObjNames>>,
+    pub(crate) run_policy: Option<&'a mut ScriptRunPolicy>,
+}
+
+#[cfg(test)]
+impl<'a> CachedObserve<'a> {
+    pub(crate) fn new(
+        name: &'a str,
+        tick: u64,
+        scripts: &'a ScriptWall,
+        cheats: &'a Arc<Mutex<HashMap<String, VecDeque<String>>>>,
+        navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+        world: &'a Option<Arc<NavWorld>>,
+    ) -> Self {
+        Self {
+            name,
+            up: true,
+            tick_edge: true,
+            tick,
+            here: None,
+            inv: None,
+            state: None,
+            snapshot: None,
+            npc_boxes: None,
+            obj_names: None,
+            scripts,
+            cheats,
+            navs,
+            world,
+            hold: false,
+            ours: false,
+            canlight: None,
+            slot_input: None,
+            cache: None,
+            obj_names_arc: None,
+            run_policy: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -701,46 +734,85 @@ struct NativeInteractionMeta {
     compatibility_work_scope: Option<api::identity::Scope>,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the shared observer preserves its established host call surface"
-)]
+/// The slot's host inputs for one observe pass, beside the driver and the
+/// snapshot.
+pub(crate) struct ObserveInputs<'i> {
+    pub(crate) name: &'i str,
+    pub(crate) up: bool,
+    pub(crate) tick_edge: bool,
+    pub(crate) wait_families_dirty: bool,
+    pub(crate) tick: u64,
+    pub(crate) here: Option<(i32, i32, i32)>,
+    pub(crate) inv: Option<&'i [(i32, i32)]>,
+    pub(crate) state: Option<Arc<WorldState>>,
+    pub(crate) bank_memory: Option<&'i parking_lot::RwLock<api::bank_memory::BankMemory>>,
+    #[cfg(feature = "js")]
+    pub(crate) npc_boxes: Option<&'i [script::native::snapshot_source::NpcBoxInput]>,
+    pub(crate) obj_names: Option<&'i api::obj_names::ObjNames>,
+    pub(crate) scripts: &'i ScriptWall,
+    pub(crate) cheats: &'i Arc<Mutex<HashMap<String, VecDeque<String>>>>,
+    pub(crate) navs: &'i Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(crate) world: &'i Option<Arc<NavWorld>>,
+    pub(crate) hold: bool,
+    pub(crate) guardian_hold: bool,
+    pub(crate) ours: bool,
+    pub(crate) guardian_active_event: Option<&'i str>,
+    pub(crate) canlight: Option<&'i [u64]>,
+    pub(crate) slot_input: Option<&'i SlotInput>,
+    pub(crate) cache: Option<Arc<Cache>>,
+    pub(crate) obj_names_arc: Option<Arc<api::obj_names::ObjNames>>,
+    #[cfg(feature = "js")]
+    pub(crate) channels: Option<&'i super::script_channels::SlotChannels>,
+    #[cfg(feature = "js")]
+    pub(crate) channel_world: super::script_channels::BrokerWorld,
+    pub(crate) run_policy: Option<&'i mut ScriptRunPolicy>,
+    pub(crate) debug_replies: Option<&'i mut super::debug_replies::DebugReplies>,
+    pub(crate) service_arm: Option<&'i SlotArm>,
+    pub(crate) statuses: Option<&'i Arc<Mutex<Vec<crate::SlotStatus>>>>,
+}
+
 pub(crate) fn script_observe_cached_with_channels<'a, S>(
     driver: &mut dyn Driver,
-    name: &str,
-    up: bool,
-    tick_edge: bool,
-    wait_families_dirty: bool,
-    tick: u64,
-    here: Option<(i32, i32, i32)>,
-    inv: Option<&[(i32, i32)]>,
-    state: Option<Arc<WorldState>>,
     snapshot: S,
-    bank_memory: Option<&parking_lot::RwLock<api::bank_memory::BankMemory>>,
-    #[cfg(feature = "js")] npc_boxes: Option<&[script::native::snapshot_source::NpcBoxInput]>,
-    obj_names: Option<&api::obj_names::ObjNames>,
-    scripts: &ScriptWall,
-    cheats: &Arc<Mutex<HashMap<String, VecDeque<String>>>>,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    world: &Option<Arc<NavWorld>>,
-    hold: bool,
-    guardian_hold: bool,
-    ours: bool,
-    guardian_active_event: Option<&str>,
-    canlight: Option<&[u64]>,
-    slot_input: Option<&SlotInput>,
-    cache: Option<Arc<Cache>>,
-    obj_names_arc: Option<Arc<api::obj_names::ObjNames>>,
-    #[cfg(feature = "js")] channels: Option<&super::script_channels::SlotChannels>,
-    #[cfg(feature = "js")] channel_world: super::script_channels::BrokerWorld,
-    run_policy: Option<&mut ScriptRunPolicy>,
-    debug_replies: Option<&mut super::debug_replies::DebugReplies>,
-    service_arm: Option<&SlotArm>,
-    statuses: Option<&Arc<Mutex<Vec<crate::SlotStatus>>>>,
+    inputs: ObserveInputs<'_>,
 ) -> ScriptObservation
 where
     S: Into<SnapshotArgument<'a>>,
 {
+    let ObserveInputs {
+        name,
+        up,
+        tick_edge,
+        wait_families_dirty,
+        tick,
+        here,
+        inv,
+        state,
+        bank_memory,
+        #[cfg(feature = "js")]
+        npc_boxes,
+        obj_names,
+        scripts,
+        cheats,
+        navs,
+        world,
+        hold,
+        guardian_hold,
+        ours,
+        guardian_active_event,
+        canlight,
+        slot_input,
+        cache,
+        obj_names_arc,
+        #[cfg(feature = "js")]
+        channels,
+        #[cfg(feature = "js")]
+        channel_world,
+        run_policy,
+        debug_replies,
+        service_arm,
+        statuses,
+    } = inputs;
     let mut snapshot = snapshot.into();
     #[cfg(not(any(feature = "js", feature = "luau")))]
     let _ = guardian_active_event;
@@ -1083,8 +1155,7 @@ fn observe_script_slot(
     if slot.surface_active() && slot.state() != script::RunState::Running {
         slot.retain_held_seat_batches();
     }
-    let journal_wall_now =
-        step_slot_watchdog(frame, driver, snapshot.read(), slot, &mut pass.interact);
+    let journal_wall_now = step_slot_watchdog(frame, snapshot.read(), slot, &mut pass.interact);
     drain_slot_interacts(
         frame,
         snapshot.read(),
@@ -1535,31 +1606,33 @@ fn post_surface_page(
             },
         );
     let accepted = with_script_snapshot_input_shorts(
-        frame.tick,
-        frame.here,
-        frame.up,
-        frame.inv,
-        snapshot,
-        frame.obj_names,
-        frame.world.as_deref(),
-        npc_boxes,
-        tick_input.isolate_hold,
-        frame.ours,
-        posted_nav.teleports_enabled,
-        withdraw_x_result_seq,
-        withdraw_x_result,
-        bank_op_result_seq,
-        bank_op_result,
-        frame.canlight,
-        posted_nav.walk,
-        door_crossing,
-        &carry_rows,
-        posted_nav.inspect_posted,
-        posted_nav.bank_selection,
-        Some(packed.view.as_ref()),
-        packed.flood.as_deref(),
-        packed.stamp,
-        Some(frame.guardian_active_event.unwrap_or("")),
+        SnapshotShortsInput {
+            tick: frame.tick,
+            here: frame.here,
+            ingame: frame.up,
+            inv: frame.inv,
+            snapshot,
+            obj_names: frame.obj_names,
+            world: frame.world.as_deref(),
+            npc_boxes,
+            hold: tick_input.isolate_hold,
+            ours: frame.ours,
+            teleports_enabled: posted_nav.teleports_enabled,
+            withdraw_x_result_seq,
+            withdraw_x_result,
+            bank_op_result_seq,
+            bank_op_result,
+            canlight: frame.canlight,
+            walk_outcome: posted_nav.walk,
+            door_crossing,
+            walk_missing_carry: &carry_rows,
+            inspect: posted_nav.inspect_posted,
+            bank_selection: posted_nav.bank_selection,
+            precomputed_reach: Some(packed.view.as_ref()),
+            precomputed_flood: packed.flood.as_deref(),
+            reach_stamp: packed.stamp,
+            guardian_active_event: Some(frame.guardian_active_event.unwrap_or("")),
+        },
         |input, native| {
             post_script_snapshot(
                 slot,
@@ -1939,7 +2012,7 @@ fn tick_running_slot(
 }
 #[cfg(all(test, feature = "memory-profile"))]
 mod work_oracle_consumption_tests {
-    use super::{script_observe_cached, Client};
+    use super::{script_observe_cached, CachedObserve, Client};
     use client::client::ClientConfig;
     use script::native::{NativeTick, Script, ScriptFailure, ScriptFlow};
     use std::collections::{HashMap, VecDeque};
@@ -1990,27 +2063,10 @@ mod work_oracle_consumption_tests {
         let mut observe = |tick, hold| {
             script_observe_cached(
                 &mut client,
-                ACCOUNT,
-                true,
-                true,
-                tick,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                &scripts,
-                &cheats,
-                &navs,
-                &world,
-                hold,
-                false,
-                None,
-                None,
-                None,
-                None,
-                None,
+                CachedObserve {
+                    hold,
+                    ..CachedObserve::new(ACCOUNT, tick, &scripts, &cheats, &navs, &world)
+                },
             );
         };
 
@@ -2158,7 +2214,6 @@ fn sync_nav_bot_slot_state(frame: &ObserveFrame<'_>, slot: &SlotScript, for_disp
 
 fn step_slot_watchdog(
     frame: &ObserveFrame<'_>,
-    driver: &mut dyn Driver,
     snapshot: Option<&GameSnapshot>,
     slot: &mut SlotScript,
     interact: &mut Vec<script::interact::QueuedInteract>,
@@ -2227,14 +2282,15 @@ fn step_slot_watchdog(
                 }
                 other => apply_watchdog_nav_action(
                     other,
-                    driver,
                     snapshot,
-                    frame.here,
-                    frame.navs,
-                    frame.world,
-                    frame.state.as_ref(),
-                    frame.bank_memory,
-                    frame.name,
+                    WatchdogNav {
+                        here: frame.here,
+                        navs: frame.navs,
+                        world: frame.world,
+                        state: frame.state.as_ref(),
+                        bank: frame.bank_memory,
+                        name: frame.name,
+                    },
                 ),
             }
         }
@@ -2286,14 +2342,15 @@ fn step_slot_watchdog(
         }
         other => apply_watchdog_nav_action(
             other,
-            driver,
             snapshot,
-            frame.here,
-            frame.navs,
-            frame.world,
-            frame.state.as_ref(),
-            frame.bank_memory,
-            frame.name,
+            WatchdogNav {
+                here: frame.here,
+                navs: frame.navs,
+                world: frame.world,
+                state: frame.state.as_ref(),
+                bank: frame.bank_memory,
+                name: frame.name,
+            },
         ),
     }
     slot.sync_native_input_gate();
@@ -2732,14 +2789,16 @@ fn dispatch_native_actions(
                     continue;
                 };
                 super::bank::queue_native_bank_pick_scoped(
-                    frame.navs,
-                    frame.name,
-                    scope,
-                    frame.world,
-                    frame.state.as_ref(),
-                    snapshot
-                        .read()
-                        .expect("snapshot access requires a published snapshot"),
+                    super::bank::BankSlot {
+                        navs: frame.navs,
+                        name: frame.name,
+                        scope,
+                        world: frame.world,
+                        state: frame.state.as_ref(),
+                        snapshot: snapshot
+                            .read()
+                            .expect("snapshot access requires a published snapshot"),
+                    },
                     super::bank::NativeBankPickInput {
                         request,
                         authority,
@@ -2766,14 +2825,16 @@ fn dispatch_native_actions(
                     continue;
                 };
                 super::bank::queue_native_service_pick_scoped(
-                    frame.navs,
-                    frame.name,
-                    scope,
-                    frame.world,
-                    frame.state.as_ref(),
-                    snapshot
-                        .read()
-                        .expect("snapshot access requires a published snapshot"),
+                    super::bank::BankSlot {
+                        navs: frame.navs,
+                        name: frame.name,
+                        scope,
+                        world: frame.world,
+                        state: frame.state.as_ref(),
+                        snapshot: snapshot
+                            .read()
+                            .expect("snapshot access requires a published snapshot"),
+                    },
                     super::bank::NativeServicePickInput {
                         request,
                         authority,
@@ -3665,32 +3726,6 @@ pub(crate) fn deliver_channel_events(
         }
         let _ = slot.post_channel_events(&events);
     }
-}
-
-#[cfg(test)]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn script_observe(
-    driver: &mut dyn Driver,
-    name: &str,
-    up: bool,
-    tick_edge: bool,
-    tick: u64,
-    here: Option<(i32, i32, i32)>,
-    inv: Option<&[(i32, i32)]>,
-    state: Option<WorldState>,
-    snapshot: Option<&GameSnapshot>,
-    obj_names: Option<&api::obj_names::ObjNames>,
-    scripts: &ScriptWall,
-    cheats: &Arc<Mutex<HashMap<String, VecDeque<String>>>>,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    world: &Option<Arc<NavWorld>>,
-    hold: bool,
-    ours: bool,
-) -> bool {
-    script_observe_with_npc_boxes(
-        driver, name, up, tick_edge, tick, here, inv, state, snapshot, None, obj_names, scripts,
-        cheats, navs, world, hold, ours, None, None,
-    )
 }
 
 pub(crate) fn take_script_interacts<T: std::borrow::Borrow<script::interact::InteractReq>>(

@@ -172,10 +172,12 @@ fn live_walkto_from_ardougne_pocket_near_and_far() {
                 &world,
                 &context,
                 &name,
-                &state,
-                &BankRows::default(),
-                admission,
-                &arms,
+                host_play::walk_map::WalkOnFacts {
+                    state: &state,
+                    bank: &BankRows::default(),
+                    admission,
+                    arms: &arms,
+                },
             )
             .expect("WalkTo route")
             .route;

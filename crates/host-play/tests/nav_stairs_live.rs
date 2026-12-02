@@ -241,10 +241,12 @@ fn live_lumbridge_stairs_walk_arm_reaches_operable_stand() {
             &world,
             &context,
             &name,
-            &state,
-            &BankRows::default(),
-            admission,
-            &arms,
+            host_play::walk_map::WalkOnFacts {
+                state: &state,
+                bank: &BankRows::default(),
+                admission,
+                arms: &arms,
+            },
         ) {
             Ok(route) => route.route,
             Err(error) => return Err(format!("walk_on: {error:?}")),

@@ -4604,10 +4604,12 @@ fn apply_route_output(
                     output.identity,
                     output.revision,
                     output.opts.allow_teleports,
-                    path,
-                    pending,
-                    custody,
-                    output.quest_evidence.clone(),
+                    CompactRouteHandover {
+                        route: path,
+                        pending,
+                        custody,
+                        quest_evidence: output.quest_evidence.clone(),
+                    },
                 ) {
                     return;
                 }
@@ -5397,6 +5399,85 @@ pub(crate) struct ScriptWalkArm {
     pub(crate) bank: BankRows,
 }
 
+/// One route request as the arm queues it. [`RouteAsk::new`] holds the plain
+/// reach-walk defaults; callers override the fields their walk sets.
+pub(crate) struct RouteAsk {
+    pub(crate) x: i32,
+    pub(crate) z: i32,
+    pub(crate) level: i32,
+    pub(crate) opts: FindOptions,
+    pub(crate) radius: i32,
+    pub(crate) retarget: bool,
+    pub(crate) request_id: u64,
+    pub(crate) exclusions: ScriptRouteExclusions,
+    pub(crate) authority: Option<script::native::HostAuthority>,
+    pub(crate) loc_id: Option<i32>,
+    pub(crate) arrival: ArrivalKind,
+    pub(crate) danger: DangerDecision,
+    pub(crate) request_admission: Option<crate::admission::Admission>,
+    pub(crate) compat_tile_intent: bool,
+    pub(crate) candidate_goals: Option<script::native::WalkGoals>,
+}
+
+impl RouteAsk {
+    pub(crate) fn new(
+        x: i32,
+        z: i32,
+        level: i32,
+        opts: FindOptions,
+        request_id: u64,
+        danger: DangerDecision,
+    ) -> Self {
+        Self {
+            x,
+            z,
+            level,
+            opts,
+            radius: 0,
+            retarget: false,
+            request_id,
+            exclusions: ScriptRouteExclusions::default(),
+            authority: None,
+            loc_id: None,
+            arrival: ArrivalKind::Reach,
+            danger,
+            request_admission: None,
+            compat_tile_intent: false,
+            candidate_goals: None,
+        }
+    }
+}
+
+/// What admission checks against the bot's in-flight route: the request's
+/// wire identity.
+struct RouteGate<'a> {
+    to: WorldTile,
+    radius: i32,
+    key: (WorldTile, i32, bool, bool, bool, ZoneExempt),
+    exclusions: &'a Option<Arc<ScriptRouteExclusions>>,
+    retarget: bool,
+    request_id: u64,
+    native: Option<&'a script::native::HostAuthority>,
+    loc_id: Option<i32>,
+    arrival: ArrivalKind,
+    compat_tile_intent: bool,
+}
+
+/// The endpoint a settled route outcome publishes.
+pub(super) struct EndedRoute {
+    pub(super) to: WorldTile,
+    pub(super) radius: i32,
+    pub(super) allow_teleports: bool,
+}
+
+/// A compact route handed to the bot with the custody that keeps its charge.
+pub(crate) struct CompactRouteHandover {
+    pub(crate) route: RoutePath,
+    pub(crate) pending: Option<PendingBankFetch>,
+    pub(crate) custody: Arc<dyn std::any::Any + Send + Sync>,
+    pub(crate) quest_evidence: Option<nav_planner::quest_gates::QuestEvidence>,
+}
+
 fn walk_arm_outcome_tag(outcome: &RouteOutcome) -> &'static str {
     match outcome {
         RouteOutcome::Routed(_) => "Routed",
@@ -6067,24 +6148,28 @@ impl ScriptWalkArm {
                 return false;
             }
         };
+        let request_id = authority.request_id().get();
         let queued = self.queue_route_impl(
-            request.target.x,
-            request.target.z,
-            request.target.level,
-            options,
-            i32::from(request.radius),
-            true,
-            authority.request_id().get(),
+            RouteAsk {
+                radius: i32::from(request.radius),
+                retarget: true,
+                exclusions,
+                authority: Some(authority),
+                loc_id: request.loc_id,
+                arrival: request.arrival,
+                request_admission: Some(admission),
+                candidate_goals: request.candidate_goals,
+                ..RouteAsk::new(
+                    request.target.x,
+                    request.target.z,
+                    request.target.level,
+                    options,
+                    request_id,
+                    decision,
+                )
+            },
             Some(snapshot),
             RouteCompletion::default(),
-            exclusions,
-            Some(authority),
-            request.loc_id,
-            request.arrival,
-            decision,
-            Some(admission),
-            false,
-            request.candidate_goals,
         );
         if queued {
             if let Some(bot) = self.navs.lock().unwrap().get_mut(&self.name) {
@@ -6099,40 +6184,12 @@ impl ScriptWalkArm {
     /// without replacing the owning script action. The caller removes the old
     /// follow first and only calls this when no worker/bank session is active.
     /// `danger` is the walk's own decision ([`crate::admission::Admission::decision`]).
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn refresh_route_in_snapshot(
         mut self,
         snapshot: &GameSnapshot,
-        to: WorldTile,
-        radius: i32,
-        opts: FindOptions,
-        request_id: u64,
-        exclusions: ScriptRouteExclusions,
-        authority: Option<script::native::HostAuthority>,
-        loc_id: Option<i32>,
-        arrival: ArrivalKind,
-        compat_tile_intent: bool,
-        danger: DangerDecision,
+        ask: RouteAsk,
     ) -> bool {
-        self.queue_route_impl(
-            to.x,
-            to.z,
-            to.level,
-            opts,
-            radius,
-            true,
-            request_id,
-            Some(snapshot),
-            RouteCompletion::default(),
-            exclusions,
-            authority,
-            loc_id,
-            arrival,
-            danger,
-            None,
-            compat_tile_intent,
-            None,
-        )
+        self.queue_route_impl(ask, Some(snapshot), RouteCompletion::default())
     }
 
     pub(crate) fn publish_refusal(
@@ -6198,13 +6255,10 @@ impl ScriptWalkArm {
     /// tile, no nav world, or a route/session already queued; the service stores
     /// the result on the uid's nav bot. Returns whether the request was queued,
     /// not whether a path exists.
-    #[allow(clippy::too_many_arguments)] // plus the borrowed arm-time scene
     pub(crate) fn queue_route_in_snapshot(
         mut self,
         snapshot: &GameSnapshot,
-        x: i32,
-        z: i32,
-        level: i32,
+        to: WorldTile,
         opts: FindOptions,
         radius: i32,
         retarget: bool,
@@ -6213,113 +6267,60 @@ impl ScriptWalkArm {
         let (opts, danger) =
             super::walk_permissions::compiled_options(&self.navs, &self.name, opts, false);
         self.queue_route_impl(
-            x,
-            z,
-            level,
-            opts,
-            radius,
-            retarget,
-            request_id,
+            RouteAsk {
+                radius,
+                retarget,
+                ..RouteAsk::new(to.x, to.z, to.level, opts, request_id, danger)
+            },
             Some(snapshot),
             RouteCompletion::default(),
-            ScriptRouteExclusions::default(),
-            None,
-            None,
-            ArrivalKind::Reach,
-            danger,
-            None,
-            false,
-            None,
         )
     }
 
     /// Queue a walk with the request's frozen avoid rectangles and zone names.
     /// `opts` and `danger` come from [`super::walk_permissions::compiled_options`].
-    #[allow(clippy::too_many_arguments)] // route queue plus the walk's exclusions
     pub(crate) fn queue_fixed_route_in_snapshot_avoiding(
         mut self,
         snapshot: &GameSnapshot,
-        x: i32,
-        z: i32,
-        level: i32,
+        to: WorldTile,
         opts: FindOptions,
         request_id: u64,
         exclusions: ScriptRouteExclusions,
         danger: DangerDecision,
     ) -> bool {
         self.queue_route_impl(
-            x,
-            z,
-            level,
-            opts,
-            0,
-            false,
-            request_id,
+            RouteAsk {
+                exclusions,
+                ..RouteAsk::new(to.x, to.z, to.level, opts, request_id, danger)
+            },
             Some(snapshot),
             RouteCompletion::default(),
-            exclusions,
-            None,
-            None,
-            ArrivalKind::Reach,
-            danger,
-            None,
-            false,
-            None,
         )
     }
 
     /// [`Self::queue_route_in_snapshot`] for a walk with request exclusions.
     /// `opts` and `danger` come from [`super::walk_permissions::compiled_options`].
-    #[allow(clippy::too_many_arguments)] // plus the borrowed arm-time scene and exclusions
     pub(crate) fn queue_route_in_snapshot_avoiding(
         mut self,
         snapshot: &GameSnapshot,
-        x: i32,
-        z: i32,
-        level: i32,
-        opts: FindOptions,
-        radius: i32,
-        request_id: u64,
-        compat_tile_intent: bool,
-        exclusions: ScriptRouteExclusions,
-        danger: DangerDecision,
+        ask: RouteAsk,
     ) -> bool {
-        self.queue_route_impl(
-            x,
-            z,
-            level,
-            opts,
-            radius,
-            true,
-            request_id,
-            Some(snapshot),
-            RouteCompletion::default(),
-            exclusions,
-            None,
-            None,
-            ArrivalKind::Reach,
-            danger,
-            None,
-            compat_tile_intent,
-            None,
-        )
+        self.queue_route_impl(ask, Some(snapshot), RouteCompletion::default())
     }
 
-    #[allow(clippy::too_many_arguments)] // admission mirrors the wire request identity
-    fn gate_route(
-        &self,
-        bot: &mut NavBot,
-        to: WorldTile,
-        radius: i32,
-        key: (WorldTile, i32, bool, bool, bool, ZoneExempt),
-        exclusions: &Option<Arc<ScriptRouteExclusions>>,
-        retarget: bool,
-        request_id: u64,
-        native: Option<&script::native::HostAuthority>,
-        loc_id: Option<i32>,
-        arrival: ArrivalKind,
-        compat_tile_intent: bool,
-    ) -> Option<bool> {
+    fn gate_route(&self, bot: &mut NavBot, gate: RouteGate<'_>) -> Option<bool> {
+        let RouteGate {
+            to,
+            radius,
+            key,
+            exclusions,
+            retarget,
+            request_id,
+            native,
+            loc_id,
+            arrival,
+            compat_tile_intent,
+        } = gate;
         if native.is_some() && bot.native_walk.as_ref().is_some_and(|owner| !owner.live()) {
             // The owner cancelled or replaced its previous walk: that follow
             // (and any bank session it latched) is abandoned, not in flight.
@@ -6388,27 +6389,29 @@ impl ScriptWalkArm {
     /// frame that armed it. `danger` is the walk's one danger decision: its
     /// zone grant is the walk's, and a walk with no request-built admission
     /// is admitted from it.
-    #[allow(clippy::too_many_arguments)] // queue state plus borrowed arm-time scene
     fn queue_route_impl(
         &mut self,
-        x: i32,
-        z: i32,
-        level: i32,
-        mut opts: FindOptions,
-        radius: i32,
-        retarget: bool,
-        request_id: u64,
+        ask: RouteAsk,
         snapshot: Option<&GameSnapshot>,
         completion: RouteCompletion,
-        exclusions: ScriptRouteExclusions,
-        authority: Option<script::native::HostAuthority>,
-        loc_id: Option<i32>,
-        arrival: ArrivalKind,
-        danger: DangerDecision,
-        request_admission: Option<crate::admission::Admission>,
-        compat_tile_intent: bool,
-        candidate_goals: Option<script::native::WalkGoals>,
     ) -> bool {
+        let RouteAsk {
+            x,
+            z,
+            level,
+            mut opts,
+            radius,
+            retarget,
+            request_id,
+            exclusions,
+            authority,
+            loc_id,
+            arrival,
+            danger,
+            request_admission,
+            compat_tile_intent,
+            candidate_goals,
+        } = ask;
         if authority.as_ref().is_some_and(|owner| !owner.live()) {
             return false;
         }
@@ -6606,16 +6609,18 @@ impl ScriptWalkArm {
             let bot = navs.entry(self.name.clone()).or_default();
             if let Some(result) = self.gate_route(
                 bot,
-                to,
-                radius,
-                key,
-                &exclusions,
-                retarget,
-                request_id,
-                authority.as_ref(),
-                loc_id,
-                arrival,
-                compat_tile_intent,
+                RouteGate {
+                    to,
+                    radius,
+                    key,
+                    exclusions: &exclusions,
+                    retarget,
+                    request_id,
+                    native: authority.as_ref(),
+                    loc_id,
+                    arrival,
+                    compat_tile_intent,
+                },
             ) {
                 return result;
             }
@@ -6671,16 +6676,18 @@ impl ScriptWalkArm {
             let bot = navs.entry(self.name.clone()).or_default();
             if let Some(result) = self.gate_route(
                 bot,
-                to,
-                radius,
-                key,
-                &exclusions,
-                retarget,
-                request_id,
-                authority.as_ref(),
-                loc_id,
-                arrival,
-                compat_tile_intent,
+                RouteGate {
+                    to,
+                    radius,
+                    key,
+                    exclusions: &exclusions,
+                    retarget,
+                    request_id,
+                    native: authority.as_ref(),
+                    loc_id,
+                    arrival,
+                    compat_tile_intent,
+                },
             ) {
                 return result;
             }
@@ -7670,9 +7677,11 @@ impl NavBot {
             self.note_route_end(
                 self.route_generation,
                 request_id,
-                target,
-                radius,
-                teleports,
+                EndedRoute {
+                    to: target,
+                    radius,
+                    allow_teleports: teleports,
+                },
                 blocked,
             );
         } else {
@@ -7832,10 +7841,6 @@ impl NavBot {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Publication checks the frozen request identity and transfers the charged route with its custody."
-    )]
     pub(crate) fn publish_compact_route(
         &mut self,
         generation: u64,
@@ -7843,11 +7848,14 @@ impl NavBot {
         identity: WorkIdentity,
         revision: InputRevision,
         allow_teleports: bool,
-        route: RoutePath,
-        pending: Option<PendingBankFetch>,
-        custody: Arc<dyn std::any::Any + Send + Sync>,
-        quest_evidence: Option<nav_planner::quest_gates::QuestEvidence>,
+        handover: CompactRouteHandover,
     ) -> bool {
+        let CompactRouteHandover {
+            route,
+            pending,
+            custody,
+            quest_evidence,
+        } = handover;
         let Some(plan) = route.plan() else {
             return false;
         };
@@ -8232,16 +8240,18 @@ impl NavBot {
     /// `WalkExecutor.ts:316-325`, or `'blocked'` when the follow ended next
     /// to a refused last tile, `WalkExecutor.ts:1092-1094`). The matching
     /// isolate wait settles true.
-    #[allow(clippy::too_many_arguments)] // the published outcome's fields
     pub(super) fn note_route_end(
         &mut self,
         generation: u64,
         request_id: u64,
-        to: WorldTile,
-        radius: i32,
-        allow_teleports: bool,
+        ended: EndedRoute,
         blocked: bool,
     ) {
+        let EndedRoute {
+            to,
+            radius,
+            allow_teleports,
+        } = ended;
         log_walk_arm_bot(|| {
             format!(
                 "note_route_end generation={generation} request_id={request_id} dest={to:?} \

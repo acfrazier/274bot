@@ -7560,10 +7560,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 0)],
             &levels,
             &[],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(CoreCase::GreenDragonPotionsPrepared, &potions).unwrap();
         let mut missing_potion = potions.clone();
@@ -7586,10 +7588,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 0)],
             &bank_levels,
             &[],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(CoreCase::GreenDragonBankPrepared, &green_bank).unwrap();
         validate_case_baseline(CoreCase::GreenDragonBankDefaultPrepared, &green_bank).unwrap();
@@ -7630,10 +7634,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 0), ("magic", 0)],
             &tele_levels,
             &[("hitpoints", 70)],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(CoreCase::GreenDragonTele, &tele).unwrap();
         let mut fed = tele.clone();
@@ -7670,10 +7676,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 0)],
             &bank_levels,
             &[],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(CoreCase::FireGiantBankPrepared, &fire_bank).unwrap();
         let mut seeded_big_bones = fire_bank.clone();
@@ -7724,10 +7732,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 0)],
             &moss_levels,
             &[],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(CoreCase::MossGiantPrepared, &moss).unwrap();
         let mut moss_defence1 = moss.clone();
@@ -7755,10 +7765,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 0)],
             &moss_levels,
             &[],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(CoreCase::HillGiantBankPrepared, &hill).unwrap();
         let mut hill_seeded = hill.clone();
@@ -8012,10 +8024,12 @@ export default class NativeStop extends LoopingBot {{
                 ("hitpoints", REMAINING_COMBAT_PREPARED_LEVEL),
             ],
             &[],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(mage_case, &mage_baseline).unwrap();
         let mut armoured = mage_baseline.clone();
@@ -8121,10 +8135,12 @@ export default class NativeStop extends LoopingBot {{
                 ("magic", CAMELOT_TELE_MAGIC),
             ],
             &[],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(camelot_case, &camelot_baseline).unwrap();
         let mut seeded_bones = camelot_baseline.clone();
@@ -8175,10 +8191,12 @@ export default class NativeStop extends LoopingBot {{
                 ("hitpoints", 99),
             ],
             &[],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         let mut bones_only = baseline.clone();
         bones_only.item_ids.insert(r289_item_id("dragon_bones"), 1);
@@ -8245,10 +8263,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 0), ("magic", 0)],
             &levels,
             &[("hitpoints", 70)],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         let mut landed = baseline.clone();
         landed.tile = Some(VARROCK_TELE_LAND);
@@ -8319,10 +8339,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 0)],
             &levels,
             &[],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(case, &baseline).unwrap();
 
@@ -8456,10 +8478,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 0), ("magic", 0)],
             &levels,
             &[],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(case, &baseline).unwrap();
 
@@ -10321,10 +10345,12 @@ export default class NativeStop extends LoopingBot {{
                 ("hitpoints", 70),
             ],
             &[],
-            &[(SA_ARMED_VARP, 0), (SA_ENERGY_VARP, 1000)],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[(SA_ARMED_VARP, 0), (SA_ENERGY_VARP, 1000)],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         )
     }
 
@@ -10507,10 +10533,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 60)],
             &levels,
             &[],
-            &[(SA_ARMED_VARP, SA_ARMED_VALUE), (SA_ENERGY_VARP, 1000)],
-            &[combat_npc(4, "Green dragon", 30, true, GREEN_DRAGON_FIELD)],
-            true,
-            false,
+            BranchFacts {
+                varps: &[(SA_ARMED_VARP, SA_ARMED_VALUE), (SA_ENERGY_VARP, 1000)],
+                npcs: &[combat_npc(4, "Green dragon", 30, true, GREEN_DRAGON_FIELD)],
+                in_combat: true,
+                dormant_rocks: false,
+            },
         );
         let spent = branch_obs(
             GREEN_DRAGON_FIELD,
@@ -10519,13 +10547,15 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 120)],
             &levels,
             &[],
-            &[(SA_ARMED_VARP, 0), (SA_ENERGY_VARP, 750)],
-            &[
-                combat_npc(4, "Green dragon", 0, false, GREEN_DRAGON_FIELD),
-                combat_npc(8, "Green dragon", 30, true, GREEN_DRAGON_FIELD),
-            ],
-            true,
-            false,
+            BranchFacts {
+                varps: &[(SA_ARMED_VARP, 0), (SA_ENERGY_VARP, 750)],
+                npcs: &[
+                    combat_npc(4, "Green dragon", 0, false, GREEN_DRAGON_FIELD),
+                    combat_npc(8, "Green dragon", 30, true, GREEN_DRAGON_FIELD),
+                ],
+                in_combat: true,
+                dormant_rocks: false,
+            },
         );
         let mut further = spent.clone();
         further.npc_facts = vec![combat_npc(8, "Green dragon", 25, true, GREEN_DRAGON_FIELD)];
@@ -10780,9 +10810,29 @@ export default class NativeStop extends LoopingBot {{
         }
     }
 
+    /// The branch frame's varps, NPC lives and local combat flags.
+    struct BranchFacts<'a> {
+        varps: &'a [(i32, i32)],
+        npcs: &'a [BoundedNpc],
+        in_combat: bool,
+        dormant_rocks: bool,
+    }
+
+    /// The fight frame's NPC lives and local combat state.
+    struct FightFacts<'a> {
+        npcs: &'a [BoundedNpc],
+        local_in_combat: bool,
+        local_target_npc: Option<usize>,
+    }
+
+    /// The bank trip's session fields.
+    struct BankSession {
+        generation: u64,
+        open: bool,
+    }
+
     /// One frame for the four option branches: exact items, worn gear, stats,
     /// varps, NPC lives, and the local combat flags the branch reads.
-    #[allow(clippy::too_many_arguments)]
     fn branch_obs(
         tile: (i32, i32, i32),
         item_ids: &[(i32, i32)],
@@ -10790,11 +10840,14 @@ export default class NativeStop extends LoopingBot {{
         xp: &[(&str, i32)],
         levels: &[(&str, i32)],
         effective: &[(&str, i32)],
-        varps: &[(i32, i32)],
-        npcs: &[BoundedNpc],
-        in_combat: bool,
-        dormant_rocks: bool,
+        facts: BranchFacts<'_>,
     ) -> Observation {
+        let BranchFacts {
+            varps,
+            npcs,
+            in_combat,
+            dormant_rocks,
+        } = facts;
         let mut observation = resource_obs(tile, item_ids, &[], equipment_ids, xp, levels);
         for (id, value) in varps {
             observation.varps.insert(*id, *value);
@@ -10843,10 +10896,12 @@ export default class NativeStop extends LoopingBot {{
             &[("ranged", 0)],
             &[("ranged", 40), ("hitpoints", 40)],
             &[],
-            &[],
-            &[],
-            false,
-            true,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: true,
+            },
         );
         let crab_case = CoreCase::RockCrabRange;
         validate_case_baseline(crab_case, &crab_baseline).unwrap();
@@ -10887,13 +10942,15 @@ export default class NativeStop extends LoopingBot {{
             &[("ranged", 12)],
             &[("ranged", 40), ("hitpoints", 40)],
             &[],
-            &[(COMBAT_MODE_VARP, RAPID_COMBAT_MODE)],
-            &[
-                combat_npc(3, "Rocks", 0, false, rocks),
-                combat_npc(7, "Rock Crab", 30, true, rocks),
-            ],
-            true,
-            true,
+            BranchFacts {
+                varps: &[(COMBAT_MODE_VARP, RAPID_COMBAT_MODE)],
+                npcs: &[
+                    combat_npc(3, "Rocks", 0, false, rocks),
+                    combat_npc(7, "Rock Crab", 30, true, rocks),
+                ],
+                in_combat: true,
+                dormant_rocks: true,
+            },
         );
         let defeat = branch_obs(
             ROCK_CRAB_SAFE_STAND,
@@ -10905,13 +10962,15 @@ export default class NativeStop extends LoopingBot {{
             &[("ranged", 34)],
             &[("ranged", 40), ("hitpoints", 40)],
             &[],
-            &[(COMBAT_MODE_VARP, RAPID_COMBAT_MODE)],
-            &[
-                combat_npc(7, "Rock Crab", 0, false, rocks),
-                combat_npc(9, "Rock Crab", 30, true, rocks),
-            ],
-            true,
-            true,
+            BranchFacts {
+                varps: &[(COMBAT_MODE_VARP, RAPID_COMBAT_MODE)],
+                npcs: &[
+                    combat_npc(7, "Rock Crab", 0, false, rocks),
+                    combat_npc(9, "Rock Crab", 30, true, rocks),
+                ],
+                in_combat: true,
+                dormant_rocks: true,
+            },
         );
         assert!(
             witness(crab_case, &crab_baseline, [&first, &defeat, &defeat])
@@ -10967,10 +11026,12 @@ export default class NativeStop extends LoopingBot {{
             &[("ranged", 0)],
             &[("ranged", 40), ("hitpoints", 40)],
             &[],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(CoreCase::AutoFighterRange, &guard_baseline).unwrap();
         let mut crab_stand = guard_baseline.clone();
@@ -10994,10 +11055,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 0)],
             &[("attack", 60), ("strength", 40), ("hitpoints", 40)],
             &[],
-            &[(SA_ARMED_VARP, 0), (SA_ENERGY_VARP, 1000)],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[(SA_ARMED_VARP, 0), (SA_ENERGY_VARP, 1000)],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(case, &baseline).unwrap();
 
@@ -11027,10 +11090,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 60)],
             &[("attack", 60), ("strength", 40), ("hitpoints", 40)],
             &[],
-            &[(SA_ARMED_VARP, SA_ARMED_VALUE), (SA_ENERGY_VARP, 1000)],
-            &[combat_npc(4, "Green dragon", 30, true, dragon)],
-            true,
-            false,
+            BranchFacts {
+                varps: &[(SA_ARMED_VARP, SA_ARMED_VALUE), (SA_ENERGY_VARP, 1000)],
+                npcs: &[combat_npc(4, "Green dragon", 30, true, dragon)],
+                in_combat: true,
+                dormant_rocks: false,
+            },
         );
         let spent = branch_obs(
             GREEN_DRAGON_FIELD,
@@ -11042,13 +11107,15 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 120)],
             &[("attack", 60), ("strength", 40), ("hitpoints", 40)],
             &[],
-            &[(SA_ARMED_VARP, 0), (SA_ENERGY_VARP, 750)],
-            &[
-                combat_npc(4, "Green dragon", 0, false, dragon),
-                combat_npc(8, "Green dragon", 30, true, dragon),
-            ],
-            true,
-            false,
+            BranchFacts {
+                varps: &[(SA_ARMED_VARP, 0), (SA_ENERGY_VARP, 750)],
+                npcs: &[
+                    combat_npc(4, "Green dragon", 0, false, dragon),
+                    combat_npc(8, "Green dragon", 30, true, dragon),
+                ],
+                in_combat: true,
+                dormant_rocks: false,
+            },
         );
         assert!(witness(case, &baseline, [&engaged, &spent, &spent])
             .qualify()
@@ -11109,10 +11176,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 0)],
             &[("attack", 40), ("strength", 40), ("hitpoints", 40)],
             &[("attack", 40), ("strength", 40)],
-            &[(SA_ENERGY_VARP, 1000)],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[(SA_ENERGY_VARP, 1000)],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         validate_case_baseline(case, &baseline).unwrap();
 
@@ -11144,10 +11213,12 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 60)],
             &[("attack", 40), ("strength", 40), ("hitpoints", 40)],
             &[("attack", 47), ("strength", 40)],
-            &[(SA_ENERGY_VARP, 1000)],
-            &[combat_npc(4, "Green dragon", 30, true, dragon)],
-            true,
-            false,
+            BranchFacts {
+                varps: &[(SA_ENERGY_VARP, 1000)],
+                npcs: &[combat_npc(4, "Green dragon", 30, true, dragon)],
+                in_combat: true,
+                dormant_rocks: false,
+            },
         );
         let boosted = branch_obs(
             GREEN_DRAGON_FIELD,
@@ -11159,13 +11230,15 @@ export default class NativeStop extends LoopingBot {{
             &[("strength", 120)],
             &[("attack", 40), ("strength", 40), ("hitpoints", 40)],
             &[("attack", 47), ("strength", 40)],
-            &[(SA_ENERGY_VARP, 1000)],
-            &[
-                combat_npc(4, "Green dragon", 0, false, dragon),
-                combat_npc(8, "Green dragon", 30, true, dragon),
-            ],
-            true,
-            false,
+            BranchFacts {
+                varps: &[(SA_ENERGY_VARP, 1000)],
+                npcs: &[
+                    combat_npc(4, "Green dragon", 0, false, dragon),
+                    combat_npc(8, "Green dragon", 30, true, dragon),
+                ],
+                in_combat: true,
+                dormant_rocks: false,
+            },
         );
         assert!(witness(case, &baseline, [&sip, &boosted, &boosted])
             .qualify()
@@ -11219,15 +11292,16 @@ export default class NativeStop extends LoopingBot {{
             &[],
             &[("attack", 40), ("strength", 40), ("hitpoints", 40)],
             &[],
-            &[],
-            &[],
-            false,
-            false,
+            BranchFacts {
+                varps: &[],
+                npcs: &[],
+                in_combat: false,
+                dormant_rocks: false,
+            },
         );
         assert!(validate_case_baseline(case, &baseline).is_err());
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn ardy_fight_obs(
         tile: (i32, i32, i32),
         item_ids: &[(i32, i32)],
@@ -11235,10 +11309,13 @@ export default class NativeStop extends LoopingBot {{
         thieving_xp: i32,
         strength_xp: i32,
         thieving: i32,
-        npcs: &[BoundedNpc],
-        local_in_combat: bool,
-        local_target_npc: Option<usize>,
+        fight: FightFacts<'_>,
     ) -> Observation {
+        let FightFacts {
+            npcs,
+            local_in_combat,
+            local_target_npc,
+        } = fight;
         let mut observation = ardy_obs(tile, item_ids, bank_ids, thieving_xp, thieving);
         observation.xp.insert("strength".into(), strength_xp);
         observation
@@ -11477,9 +11554,11 @@ export default class NativeStop extends LoopingBot {{
             0,
             0,
             5,
-            &[],
-            false,
-            None,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
         );
         validate_case_baseline(CoreCase::ArdyCakesFight, &cakes_base).unwrap();
         let mut no_weapon = cakes_base.clone();
@@ -11499,9 +11578,11 @@ export default class NativeStop extends LoopingBot {{
             16,
             0,
             5,
-            &[],
-            false,
-            None,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
         );
         let engaged = ardy_fight_obs(
             ARDY_CAKES_STAND,
@@ -11513,9 +11594,11 @@ export default class NativeStop extends LoopingBot {{
             16,
             12,
             5,
-            &[combat_npc(4, "Guard", 22, true, ARDY_CAKES_STAND)],
-            true,
-            Some(4),
+            FightFacts {
+                npcs: &[combat_npc(4, "Guard", 22, true, ARDY_CAKES_STAND)],
+                local_in_combat: true,
+                local_target_npc: Some(4),
+            },
         );
         let killed = ardy_fight_obs(
             ARDY_CAKES_STAND,
@@ -11527,9 +11610,11 @@ export default class NativeStop extends LoopingBot {{
             16,
             40,
             5,
-            &[combat_npc(4, "Guard", 0, false, ARDY_CAKES_STAND)],
-            false,
-            None,
+            FightFacts {
+                npcs: &[combat_npc(4, "Guard", 0, false, ARDY_CAKES_STAND)],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
         );
         assert!(witness(
             CoreCase::ArdyCakesFight,
@@ -11570,9 +11655,11 @@ export default class NativeStop extends LoopingBot {{
             0,
             0,
             99,
-            &[],
-            false,
-            None,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
         );
         validate_case_baseline(CoreCase::ArdyThieverFight, &thiever_base).unwrap();
         let mut low_thieving = thiever_base.clone();
@@ -11591,9 +11678,11 @@ export default class NativeStop extends LoopingBot {{
             484,
             0,
             99,
-            &[],
-            false,
-            None,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
         );
         let fight = ardy_fight_obs(
             ARDY_THIEVER_STAND,
@@ -11602,9 +11691,11 @@ export default class NativeStop extends LoopingBot {{
             484,
             20,
             99,
-            &[combat_npc(5, "Guard", 22, true, ARDY_THIEVER_STAND)],
-            true,
-            Some(5),
+            FightFacts {
+                npcs: &[combat_npc(5, "Guard", 22, true, ARDY_THIEVER_STAND)],
+                local_in_combat: true,
+                local_target_npc: Some(5),
+            },
         );
         let killed_guard = ardy_fight_obs(
             ARDY_THIEVER_STAND,
@@ -11613,9 +11704,11 @@ export default class NativeStop extends LoopingBot {{
             484,
             48,
             99,
-            &[combat_npc(5, "Guard", 0, false, ARDY_THIEVER_STAND)],
-            false,
-            None,
+            FightFacts {
+                npcs: &[combat_npc(5, "Guard", 0, false, ARDY_THIEVER_STAND)],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
         );
         let mut deposited = ardy_fight_obs(
             ARDY_BANK,
@@ -11624,9 +11717,11 @@ export default class NativeStop extends LoopingBot {{
             484,
             48,
             99,
-            &[],
-            false,
-            None,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
         );
         deposited.bank_open = true;
         deposited.bank_loaded = true;
@@ -11638,9 +11733,11 @@ export default class NativeStop extends LoopingBot {{
             484,
             48,
             99,
-            &[],
-            false,
-            None,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
         );
         returned.bank_generation = 2;
         let mut further = ardy_fight_obs(
@@ -11650,9 +11747,11 @@ export default class NativeStop extends LoopingBot {{
             952,
             48,
             99,
-            &[],
-            false,
-            None,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
         );
         further.bank_generation = 2;
         assert!(witness(
@@ -11704,9 +11803,11 @@ export default class NativeStop extends LoopingBot {{
             16,
             20,
             99,
-            &[combat_npc(6, "Guard", 22, true, ARDY_CAKES_STAND)],
-            true,
-            Some(6),
+            FightFacts {
+                npcs: &[combat_npc(6, "Guard", 22, true, ARDY_CAKES_STAND)],
+                local_in_combat: true,
+                local_target_npc: Some(6),
+            },
         );
         let stall_kill = ardy_fight_obs(
             ARDY_CAKES_STAND,
@@ -11715,9 +11816,11 @@ export default class NativeStop extends LoopingBot {{
             16,
             48,
             99,
-            &[combat_npc(6, "Guard", 0, false, ARDY_CAKES_STAND)],
-            false,
-            None,
+            FightFacts {
+                npcs: &[combat_npc(6, "Guard", 0, false, ARDY_CAKES_STAND)],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
         );
         let kill_first = [
             &stall_fight,
@@ -11898,19 +12001,21 @@ export default class NativeStop extends LoopingBot {{
 
     /// Bank-cell observation helper: the shared combat shape plus the trip's
     /// bank session fields (open/loaded/generation).
-    #[allow(clippy::too_many_arguments)]
     fn bank_obs(
         case: CoreCase,
         tile: (i32, i32, i32),
         item_ids: &[(i32, i32)],
         bank_ids: &[(i32, i32)],
         xp: &[(&str, i32)],
-        npcs: &[BoundedNpc],
-        local_in_combat: bool,
-        local_target_npc: Option<usize>,
-        generation: u64,
-        open: bool,
+        fight: FightFacts<'_>,
+        session: BankSession,
     ) -> Observation {
+        let FightFacts {
+            npcs,
+            local_in_combat,
+            local_target_npc,
+        } = fight;
+        let BankSession { generation, open } = session;
         assert!(
             combat_bank_spec(case).is_some(),
             "{case:?} declares a bank spec"
@@ -11960,11 +12065,15 @@ export default class NativeStop extends LoopingBot {{
                 &[(r289_item_id("lobster"), GREEN_DRAGON_BANK_PREPARED_FOOD)],
                 baseline_bank,
                 &[("strength", 0)],
-                &[],
-                false,
-                None,
-                0,
-                false,
+                FightFacts {
+                    npcs: &[],
+                    local_in_combat: false,
+                    local_target_npc: None,
+                },
+                BankSession {
+                    generation: 0,
+                    open: false,
+                },
             );
             let deposited = bank_obs(
                 case,
@@ -11976,11 +12085,15 @@ export default class NativeStop extends LoopingBot {{
                     (r289_item_id("dragonhide_green"), 2),
                 ],
                 &[("strength", 40)],
-                &[],
-                false,
-                None,
-                1,
-                true,
+                FightFacts {
+                    npcs: &[],
+                    local_in_combat: false,
+                    local_target_npc: None,
+                },
+                BankSession {
+                    generation: 1,
+                    open: true,
+                },
             );
             let mut candidate = bank_obs(
                 case,
@@ -11992,11 +12105,15 @@ export default class NativeStop extends LoopingBot {{
                     (r289_item_id("dragonhide_green"), 2),
                 ],
                 &[("strength", 40)],
-                &[],
-                false,
-                None,
-                candidate_generation,
-                true,
+                FightFacts {
+                    npcs: &[],
+                    local_in_combat: false,
+                    local_target_npc: None,
+                },
+                BankSession {
+                    generation: candidate_generation,
+                    open: true,
+                },
             );
             candidate.bank_loaded = candidate_loaded;
 
@@ -12070,11 +12187,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("trout"), AUTO_FIGHTER_FOOD)],
             &[(r289_item_id("trout"), 20)],
             &[("strength", 0)],
-            &[],
-            false,
-            None,
-            0,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         validate_case_baseline(case, &baseline).unwrap();
         // The class item has to be a looted Guard drop: seeded Bones fail the
@@ -12097,11 +12218,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("trout"), AUTO_FIGHTER_FOOD)],
             &[(r289_item_id("trout"), 20)],
             &[("strength", 12)],
-            &[combat_npc(1, "Guard", 22, true, ARDY_THIEVER_STAND)],
-            true,
-            Some(1),
-            0,
-            false,
+            FightFacts {
+                npcs: &[combat_npc(1, "Guard", 22, true, ARDY_THIEVER_STAND)],
+                local_in_combat: true,
+                local_target_npc: Some(1),
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         let defeat = bank_obs(
             case,
@@ -12109,14 +12234,18 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("trout"), AUTO_FIGHTER_FOOD)],
             &[(r289_item_id("trout"), 20)],
             &[("strength", 40)],
-            &[
-                combat_npc(1, "Guard", 0, false, ARDY_THIEVER_STAND),
-                combat_npc(2, "Guard", 20, true, ARDY_THIEVER_STAND),
-            ],
-            true,
-            Some(2),
-            0,
-            false,
+            FightFacts {
+                npcs: &[
+                    combat_npc(1, "Guard", 0, false, ARDY_THIEVER_STAND),
+                    combat_npc(2, "Guard", 20, true, ARDY_THIEVER_STAND),
+                ],
+                local_in_combat: true,
+                local_target_npc: Some(2),
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         // The kill's guaranteed Bones land in the pack: burial is off, the
         // class only exists because the script looted it, and
@@ -12130,11 +12259,15 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("trout"), 20)],
             &[("strength", 40)],
-            &[],
-            false,
-            None,
-            0,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         let deposited = bank_obs(
             case,
@@ -12142,11 +12275,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("trout"), AUTO_FIGHTER_FOOD)],
             &[(r289_item_id("trout"), 20), (r289_item_id("bones"), 1)],
             &[("strength", 40)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         let restocked = bank_obs(
             case,
@@ -12154,11 +12291,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("trout"), AUTO_FIGHTER_BANK_RESTOCK)],
             &[(r289_item_id("trout"), 18), (r289_item_id("bones"), 1)],
             &[("strength", 40)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         let closed = bank_obs(
             case,
@@ -12166,11 +12307,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("trout"), AUTO_FIGHTER_BANK_RESTOCK)],
             &[(r289_item_id("trout"), 18), (r289_item_id("bones"), 1)],
             &[("strength", 40)],
-            &[],
-            false,
-            None,
-            6,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         let returned = bank_obs(
             case,
@@ -12178,11 +12323,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("trout"), AUTO_FIGHTER_BANK_RESTOCK)],
             &[(r289_item_id("trout"), 18), (r289_item_id("bones"), 1)],
             &[("strength", 40)],
-            &[],
-            false,
-            None,
-            6,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         let further = bank_obs(
             case,
@@ -12190,11 +12339,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("trout"), AUTO_FIGHTER_BANK_RESTOCK)],
             &[(r289_item_id("trout"), 18), (r289_item_id("bones"), 1)],
             &[("strength", 60)],
-            &[combat_npc(3, "Guard", 20, true, ARDY_THIEVER_STAND)],
-            true,
-            Some(3),
-            6,
-            false,
+            FightFacts {
+                npcs: &[combat_npc(3, "Guard", 20, true, ARDY_THIEVER_STAND)],
+                local_in_combat: true,
+                local_target_npc: Some(3),
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         // The live trip: looted Bones, fresh East Ardougne deposit, trout
         // restock, close, return and further Strength XP.
@@ -12225,11 +12378,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("trout"), AUTO_FIGHTER_FOOD)],
             &[(r289_item_id("trout"), 20), (r289_item_id("bones"), 1)],
             &[("strength", 40)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         assert!(witness(
             case,
@@ -12257,11 +12414,15 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("trout"), 20)],
             &[("strength", 40)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         assert!(witness(
             case,
@@ -12277,11 +12438,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("trout"), AUTO_FIGHTER_FOOD)],
             &[(r289_item_id("trout"), 20), (r289_item_id("bones"), 1)],
             &[("strength", 40)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         assert!(witness(
             case,
@@ -12337,11 +12502,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("lobster"), MOSS_GIANT_BANK_FOOD)],
             &[(r289_item_id("lobster"), 24)],
             &[("strength", 0)],
-            &[],
-            false,
-            None,
-            0,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         validate_case_baseline(case, &baseline).unwrap();
         let mut seeded_loot = baseline.clone();
@@ -12362,11 +12531,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("lobster"), MOSS_GIANT_BANK_FOOD)],
             &[(r289_item_id("lobster"), 24)],
             &[("strength", 12)],
-            &[combat_npc(4, "Moss giant", 22, true, MOSS_GIANT_SAFESPOT)],
-            true,
-            Some(4),
-            0,
-            false,
+            FightFacts {
+                npcs: &[combat_npc(4, "Moss giant", 22, true, MOSS_GIANT_SAFESPOT)],
+                local_in_combat: true,
+                local_target_npc: Some(4),
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         let bones_in_pack = bank_obs(
             case,
@@ -12374,14 +12547,18 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("big_bones"), 1)],
             &[(r289_item_id("lobster"), 24)],
             &[("strength", 44)],
-            &[
-                combat_npc(4, "Moss giant", 0, false, MOSS_GIANT_SAFESPOT),
-                combat_npc(5, "Moss giant", 20, true, MOSS_GIANT_SAFESPOT),
-            ],
-            true,
-            Some(5),
-            0,
-            false,
+            FightFacts {
+                npcs: &[
+                    combat_npc(4, "Moss giant", 0, false, MOSS_GIANT_SAFESPOT),
+                    combat_npc(5, "Moss giant", 20, true, MOSS_GIANT_SAFESPOT),
+                ],
+                local_in_combat: true,
+                local_target_npc: Some(5),
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         let deposited = bank_obs(
             case,
@@ -12392,11 +12569,15 @@ export default class NativeStop extends LoopingBot {{
                 (r289_item_id("big_bones"), 1),
             ],
             &[("strength", 44)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         let restocked = bank_obs(
             case,
@@ -12404,11 +12585,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("lobster"), MOSS_GIANT_BANK_RESTOCK)],
             &[(r289_item_id("lobster"), 4), (r289_item_id("big_bones"), 1)],
             &[("strength", 44)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         let closed = bank_obs(
             case,
@@ -12416,11 +12601,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("lobster"), MOSS_GIANT_BANK_RESTOCK)],
             &[(r289_item_id("lobster"), 4), (r289_item_id("big_bones"), 1)],
             &[("strength", 44)],
-            &[],
-            false,
-            None,
-            6,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         let returned = bank_obs(
             case,
@@ -12428,11 +12617,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("lobster"), MOSS_GIANT_BANK_RESTOCK)],
             &[(r289_item_id("lobster"), 4), (r289_item_id("big_bones"), 1)],
             &[("strength", 44)],
-            &[],
-            false,
-            None,
-            6,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         let further = bank_obs(
             case,
@@ -12440,11 +12633,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("lobster"), MOSS_GIANT_BANK_RESTOCK)],
             &[(r289_item_id("lobster"), 4), (r289_item_id("big_bones"), 1)],
             &[("strength", 68)],
-            &[combat_npc(6, "Moss giant", 20, true, MOSS_GIANT_SAFESPOT)],
-            true,
-            Some(6),
-            6,
-            false,
+            FightFacts {
+                npcs: &[combat_npc(6, "Moss giant", 20, true, MOSS_GIANT_SAFESPOT)],
+                local_in_combat: true,
+                local_target_npc: Some(6),
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         assert!(witness(
             case,
@@ -12480,11 +12677,15 @@ export default class NativeStop extends LoopingBot {{
                 (r289_item_id("big_bones"), 1),
             ],
             &[("strength", 44)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         assert!(witness(
             case,
@@ -12514,11 +12715,15 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("trout"), 12)],
             &[("strength", 0)],
-            &[],
-            false,
-            None,
-            0,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         validate_case_baseline(case, &baseline).unwrap();
         let mut no_key = baseline.clone();
@@ -12539,11 +12744,15 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("trout"), 12)],
             &[("strength", 12)],
-            &[combat_npc(7, "Giant", 22, true, HILL_GIANT_PIT)],
-            true,
-            Some(7),
-            0,
-            false,
+            FightFacts {
+                npcs: &[combat_npc(7, "Giant", 22, true, HILL_GIANT_PIT)],
+                local_in_combat: true,
+                local_target_npc: Some(7),
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         let looted = bank_obs(
             case,
@@ -12555,14 +12764,18 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("trout"), 12)],
             &[("strength", 44)],
-            &[
-                combat_npc(7, "Giant", 0, false, HILL_GIANT_PIT),
-                combat_npc(8, "Giant", 20, true, HILL_GIANT_PIT),
-            ],
-            true,
-            Some(8),
-            0,
-            false,
+            FightFacts {
+                npcs: &[
+                    combat_npc(7, "Giant", 0, false, HILL_GIANT_PIT),
+                    combat_npc(8, "Giant", 20, true, HILL_GIANT_PIT),
+                ],
+                local_in_combat: true,
+                local_target_npc: Some(8),
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         let deposited = bank_obs(
             case,
@@ -12573,11 +12786,15 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("trout"), 12), (r289_item_id("big_bones"), 1)],
             &[("strength", 44)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         let restocked = bank_obs(
             case,
@@ -12591,11 +12808,15 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("trout"), 8), (r289_item_id("big_bones"), 1)],
             &[("strength", 44)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         let closed = bank_obs(
             case,
@@ -12609,11 +12830,15 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("trout"), 8), (r289_item_id("big_bones"), 1)],
             &[("strength", 44)],
-            &[],
-            false,
-            None,
-            6,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         let returned = bank_obs(
             case,
@@ -12627,11 +12852,15 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("trout"), 8), (r289_item_id("big_bones"), 1)],
             &[("strength", 44)],
-            &[],
-            false,
-            None,
-            6,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         let further = bank_obs(
             case,
@@ -12645,11 +12874,15 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("trout"), 8), (r289_item_id("big_bones"), 1)],
             &[("strength", 68)],
-            &[combat_npc(9, "Giant", 20, true, HILL_GIANT_PIT)],
-            true,
-            Some(9),
-            6,
-            false,
+            FightFacts {
+                npcs: &[combat_npc(9, "Giant", 20, true, HILL_GIANT_PIT)],
+                local_in_combat: true,
+                local_target_npc: Some(9),
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         assert!(witness(
             case,
@@ -12694,11 +12927,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("lobster"), CHAOS_DRUID_BANK_FOOD)],
             &[(r289_item_id("lobster"), CHAOS_DRUID_FOOD)],
             &[("strength", 0)],
-            &[],
-            false,
-            None,
-            0,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         validate_case_baseline(case, &baseline).unwrap();
         let mut full_trip_food = baseline.clone();
@@ -12721,11 +12958,15 @@ export default class NativeStop extends LoopingBot {{
                 CHAOS_DRUID_FOOD + CHAOS_DRUID_BANK_FOOD,
             )],
             &[("strength", 0)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         let restocked = bank_obs(
             case,
@@ -12733,11 +12974,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("lobster"), CHAOS_DRUID_FOOD)],
             &[(r289_item_id("lobster"), CHAOS_DRUID_BANK_FOOD)],
             &[("strength", 0)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         let closed = bank_obs(
             case,
@@ -12745,11 +12990,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("lobster"), CHAOS_DRUID_FOOD)],
             &[(r289_item_id("lobster"), CHAOS_DRUID_BANK_FOOD)],
             &[("strength", 0)],
-            &[],
-            false,
-            None,
-            6,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         let returned = bank_obs(
             case,
@@ -12757,11 +13006,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("lobster"), CHAOS_DRUID_FOOD)],
             &[(r289_item_id("lobster"), CHAOS_DRUID_BANK_FOOD)],
             &[("strength", 0)],
-            &[],
-            false,
-            None,
-            6,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         let first = bank_obs(
             case,
@@ -12769,11 +13022,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("lobster"), CHAOS_DRUID_FOOD)],
             &[(r289_item_id("lobster"), CHAOS_DRUID_BANK_FOOD)],
             &[("strength", 12)],
-            &[combat_npc(10, "Chaos druid", 22, true, CHAOS_DRUID_FIELD)],
-            true,
-            Some(10),
-            6,
-            false,
+            FightFacts {
+                npcs: &[combat_npc(10, "Chaos druid", 22, true, CHAOS_DRUID_FIELD)],
+                local_in_combat: true,
+                local_target_npc: Some(10),
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         let looted = bank_obs(
             case,
@@ -12784,14 +13041,18 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("lobster"), CHAOS_DRUID_BANK_FOOD)],
             &[("strength", 44)],
-            &[
-                combat_npc(10, "Chaos druid", 0, false, CHAOS_DRUID_FIELD),
-                combat_npc(11, "Chaos druid", 20, true, CHAOS_DRUID_FIELD),
-            ],
-            true,
-            Some(11),
-            6,
-            false,
+            FightFacts {
+                npcs: &[
+                    combat_npc(10, "Chaos druid", 0, false, CHAOS_DRUID_FIELD),
+                    combat_npc(11, "Chaos druid", 20, true, CHAOS_DRUID_FIELD),
+                ],
+                local_in_combat: true,
+                local_target_npc: Some(11),
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         let further = bank_obs(
             case,
@@ -12802,11 +13063,15 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("lobster"), CHAOS_DRUID_BANK_FOOD)],
             &[("strength", 68)],
-            &[combat_npc(12, "Chaos druid", 20, true, CHAOS_DRUID_FIELD)],
-            true,
-            Some(12),
-            6,
-            false,
+            FightFacts {
+                npcs: &[combat_npc(12, "Chaos druid", 20, true, CHAOS_DRUID_FIELD)],
+                local_in_combat: true,
+                local_target_npc: Some(12),
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         assert!(witness(
             case,
@@ -12825,11 +13090,15 @@ export default class NativeStop extends LoopingBot {{
                 CHAOS_DRUID_FOOD + CHAOS_DRUID_BANK_FOOD,
             )],
             &[("strength", 0)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         assert!(witness(
             case,
@@ -12857,11 +13126,15 @@ export default class NativeStop extends LoopingBot {{
             &[],
             &[],
             &[("strength", 0), ("thieving", 0)],
-            &[],
-            false,
-            None,
-            0,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         validate_case_baseline(case, &baseline).unwrap();
         let mut seeded_cake = baseline.clone();
@@ -12888,11 +13161,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("cake"), 4)],
             &[],
             &[("strength", 0), ("thieving", 60)],
-            &[],
-            false,
-            None,
-            0,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         let first = bank_obs(
             case,
@@ -12900,11 +13177,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("cake"), 4)],
             &[],
             &[("strength", 12), ("thieving", 60)],
-            &[combat_npc(13, "Guard", 22, true, ARDY_THIEVER_STAND)],
-            true,
-            Some(13),
-            0,
-            false,
+            FightFacts {
+                npcs: &[combat_npc(13, "Guard", 22, true, ARDY_THIEVER_STAND)],
+                local_in_combat: true,
+                local_target_npc: Some(13),
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         let looted = bank_obs(
             case,
@@ -12912,14 +13193,18 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("cake"), 4), (r289_item_id("steel_arrow"), 5)],
             &[],
             &[("strength", 44), ("thieving", 60)],
-            &[
-                combat_npc(13, "Guard", 0, false, ARDY_THIEVER_STAND),
-                combat_npc(14, "Guard", 20, true, ARDY_THIEVER_STAND),
-            ],
-            true,
-            Some(14),
-            0,
-            false,
+            FightFacts {
+                npcs: &[
+                    combat_npc(13, "Guard", 0, false, ARDY_THIEVER_STAND),
+                    combat_npc(14, "Guard", 20, true, ARDY_THIEVER_STAND),
+                ],
+                local_in_combat: true,
+                local_target_npc: Some(14),
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         let deposited = bank_obs(
             case,
@@ -12927,11 +13212,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("cake"), 4)],
             &[(r289_item_id("steel_arrow"), 5)],
             &[("strength", 44), ("thieving", 60)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         let closed = bank_obs(
             case,
@@ -12939,11 +13228,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("cake"), 4)],
             &[(r289_item_id("steel_arrow"), 5)],
             &[("strength", 44), ("thieving", 60)],
-            &[],
-            false,
-            None,
-            6,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         let returned = bank_obs(
             case,
@@ -12951,11 +13244,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("cake"), 4)],
             &[(r289_item_id("steel_arrow"), 5)],
             &[("strength", 44), ("thieving", 60)],
-            &[],
-            false,
-            None,
-            6,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         let further = bank_obs(
             case,
@@ -12963,11 +13260,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("cake"), 4)],
             &[(r289_item_id("steel_arrow"), 5)],
             &[("strength", 68), ("thieving", 60)],
-            &[combat_npc(15, "Guard", 20, true, ARDY_THIEVER_STAND)],
-            true,
-            Some(15),
-            6,
-            false,
+            FightFacts {
+                npcs: &[combat_npc(15, "Guard", 20, true, ARDY_THIEVER_STAND)],
+                local_in_combat: true,
+                local_target_npc: Some(15),
+            },
+            BankSession {
+                generation: 6,
+                open: false,
+            },
         );
         assert!(witness(
             case,
@@ -12998,11 +13299,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("cake"), 4), (r289_item_id("steel_arrow"), 5)],
             &[],
             &[("strength", 44), ("thieving", 60)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         assert!(witness(
             case,
@@ -13027,14 +13332,18 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("cake"), 4)],
             &[],
             &[("strength", 44), ("thieving", 60)],
-            &[
-                combat_npc(13, "Guard", 0, false, ARDY_THIEVER_STAND),
-                combat_npc(14, "Guard", 20, true, ARDY_THIEVER_STAND),
-            ],
-            true,
-            Some(14),
-            0,
-            false,
+            FightFacts {
+                npcs: &[
+                    combat_npc(13, "Guard", 0, false, ARDY_THIEVER_STAND),
+                    combat_npc(14, "Guard", 20, true, ARDY_THIEVER_STAND),
+                ],
+                local_in_combat: true,
+                local_target_npc: Some(14),
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         let phantom_bank = bank_obs(
             case,
@@ -13042,11 +13351,15 @@ export default class NativeStop extends LoopingBot {{
             &[(r289_item_id("cake"), 4)],
             &[(r289_item_id("steel_arrow"), 5)],
             &[("strength", 44), ("thieving", 60)],
-            &[],
-            false,
-            None,
-            5,
-            true,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 5,
+                open: true,
+            },
         );
         assert!(witness(
             case,
@@ -13197,11 +13510,15 @@ export default class NativeStop extends LoopingBot {{
             ],
             &[(r289_item_id("lobster"), 24)],
             &[("strength", 0), ("magic", 0)],
-            &[],
-            false,
-            None,
-            0,
-            false,
+            FightFacts {
+                npcs: &[],
+                local_in_combat: false,
+                local_target_npc: None,
+            },
+            BankSession {
+                generation: 0,
+                open: false,
+            },
         );
         baseline.equipment_ids.clear();
         for id in [

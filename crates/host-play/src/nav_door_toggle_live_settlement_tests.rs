@@ -190,23 +190,20 @@ impl SettlementRig {
     }
 
     fn observe(&mut self, tick: u64, here: WorldTile) {
-        script_observe(
+        script_observe_cached(
             &mut self.client,
-            ALICE,
-            true,
-            true,
-            tick,
-            Some((here.x, here.z, here.level)),
-            None,
-            None,
-            Some(&self.snapshot),
-            None,
-            &self.scripts,
-            &self.cheats,
-            &self.navs,
-            &self.world,
-            false,
-            false,
+            CachedObserve {
+                here: Some((here.x, here.z, here.level)),
+                snapshot: Some(&self.snapshot),
+                ..CachedObserve::new(
+                    ALICE,
+                    tick,
+                    &self.scripts,
+                    &self.cheats,
+                    &self.navs,
+                    &self.world,
+                )
+            },
         );
         crate::script_runtime::pump_route_work(&self.navs, ALICE);
     }
@@ -215,14 +212,16 @@ impl SettlementRig {
         crate::script_runtime::pump_route_work(&self.navs, ALICE);
         step_nav_bot(
             &mut self.client,
-            ALICE,
-            Some((here.x, here.z, here.level)),
-            &self.snapshot,
-            &self.navs,
-            &self.statuses,
-            self.world.as_ref(),
-            false,
-            false,
+            crate::script_runtime::NavStepContext {
+                name: ALICE,
+                here: Some((here.x, here.z, here.level)),
+                snapshot: &self.snapshot,
+                navs: &self.navs,
+                statuses: &self.statuses,
+                world: self.world.as_ref(),
+                hold: false,
+                map_members: false,
+            },
             None,
             || Arc::new(api::query::ReachQueryView::unavailable()),
         );

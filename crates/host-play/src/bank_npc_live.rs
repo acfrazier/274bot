@@ -716,14 +716,16 @@ fn run_leg(client: &mut Client, g: &mut Live, leg: usize, spec: LegSpec, now: In
                 let name = g.name.clone();
                 step_nav_bot(
                     client,
-                    &name,
-                    Some(here),
-                    &g.snap,
-                    &g.navs,
-                    &g.statuses,
-                    Some(&world),
-                    false,
-                    true,
+                    crate::script_runtime::NavStepContext {
+                        name: &name,
+                        here: Some(here),
+                        snapshot: &g.snap,
+                        navs: &g.navs,
+                        statuses: &g.statuses,
+                        world: Some(&world),
+                        hold: false,
+                        map_members: true,
+                    },
                     None,
                     || unreachable!("the harness never arms a radius walk"),
                 );
