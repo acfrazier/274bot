@@ -984,7 +984,7 @@ impl PaneScope {
     }
 
     /// The scope's name; the focused bot's for `Bot`. Borrows, never builds.
-    pub fn label<'a>(self, focused: Option<&'a str>) -> &'a str {
+    pub fn label(self, focused: Option<&str>) -> &str {
         match self {
             Self::Bot => focused.unwrap_or("process"),
             Self::Process => "process",
