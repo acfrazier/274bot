@@ -1395,11 +1395,8 @@ impl ScenarioRunner {
         (self.scenario.companions[index].per_frame)(client)
     }
 
-    /// Whether the current Relog step sent its logout and still needs the
-    /// host's explicit Login. The driver that ticks this runner consumes the
-    /// request with [`Self::take_relog_login`] and posts the operator Login
-    /// intent for the driven slot. The Login is a real one-shot command; an
-    /// unlatched slot with auto-login would also reconnect by itself.
+    /// Whether the current Relog step still needs the host's explicit Login
+    /// (see the `relog_login_wanted` field).
     pub fn relog_login_wanted(&self) -> bool {
         self.relog_login_wanted
     }

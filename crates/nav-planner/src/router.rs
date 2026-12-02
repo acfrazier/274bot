@@ -861,9 +861,7 @@ pub const PER_STEP_RUN: f64 = 0.5;
 pub const PER_STEP_WALK: f64 = 1.0;
 
 /// The per-search walking rate. This task's searches walk at the fixed
-/// running pace ([`CostModel::running`]); the agility/regen energy-aware
-/// fallback will flip to the walk pace when run energy can't sustain
-/// running.
+/// running pace ([`CostModel::running`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CostModel {
     /// Ticks per walked tile at the running pace (0.5).
