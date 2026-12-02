@@ -74,7 +74,12 @@ impl FrameContext<'_> {
         &self,
         read: impl FnOnce(Option<crate::walk_map::RouteProjectionView<'_>>) -> R,
     ) -> R {
-        let handle = self.shared.script_nav_paint.lock().unwrap().clone();
+        let handle = self
+            .shared
+            .script_nav_paint
+            .lock()
+            .expect("script_nav_paint lock poisoned")
+            .clone();
         match handle {
             Some(handle) => handle.with_map_route(self.slot, |route| {
                 read(route.map(crate::walk_map::RouteProjectionView::from_host))
@@ -89,7 +94,12 @@ impl FrameContext<'_> {
         any(feature = "live-harness", feature = "test-support")
     ))]
     pub fn script_route_request(&self) -> Option<u64> {
-        let handle = self.shared.script_nav_paint.lock().unwrap().clone();
+        let handle = self
+            .shared
+            .script_nav_paint
+            .lock()
+            .expect("script_nav_paint lock poisoned")
+            .clone();
         handle?.route_request(self.slot)
     }
 
@@ -101,7 +111,12 @@ impl FrameContext<'_> {
         any(feature = "live-harness", feature = "test-support")
     ))]
     pub fn note_script_route_painted(&self, route: u64, frames: u64) {
-        let handle = self.shared.script_nav_paint.lock().unwrap().clone();
+        let handle = self
+            .shared
+            .script_nav_paint
+            .lock()
+            .expect("script_nav_paint lock poisoned")
+            .clone();
         if let Some(handle) = handle {
             handle.note_painted_route(self.slot, route, frames);
         }
@@ -113,12 +128,12 @@ impl FrameContext<'_> {
             .shared
             .walk_arms
             .lock()
-            .unwrap()
+            .expect("walk_arms lock poisoned")
             .get(self.slot)
             .cloned();
         match arm {
             Some(arm) => {
-                let arm = arm.lock().unwrap();
+                let arm = arm.lock().expect("arm lock poisoned");
                 (arm.route.as_deref().cloned(), arm.current_aim())
             }
             None => (None, None),
@@ -183,13 +198,16 @@ impl FrameShared {
         snapshot: GameSnapshot,
         world_state: WorldState,
     ) {
-        self.snapshots.lock().unwrap().insert(
-            name.to_owned(),
-            SlotSnapshot {
-                snapshot,
-                world_state: Some(world_state),
-            },
-        );
+        self.snapshots
+            .lock()
+            .expect("snapshots lock poisoned")
+            .insert(
+                name.to_owned(),
+                SlotSnapshot {
+                    snapshot,
+                    world_state: Some(world_state),
+                },
+            );
     }
 
     pub(crate) fn set_keep_world_state(&self, keep: bool) {
@@ -197,12 +215,15 @@ impl FrameShared {
     }
 
     pub(crate) fn bind_world(&self, world: Option<Arc<NavWorld>>, map_members: bool) {
-        *self.nav_world.lock().unwrap() = world;
+        *self.nav_world.lock().expect("nav_world lock poisoned") = world;
         self.map_members.store(map_members, Ordering::Relaxed);
     }
 
     pub(crate) fn bind_script_nav_paint(&self, paint: host_play::ScriptNavPaint) {
-        *self.script_nav_paint.lock().unwrap() = Some(paint);
+        *self
+            .script_nav_paint
+            .lock()
+            .expect("script_nav_paint lock poisoned") = Some(paint);
     }
 
     pub(crate) fn take_walk_clear(&self) -> bool {
@@ -215,7 +236,10 @@ impl FrameShared {
 
     /// Forget `name`'s step latch (a new walk steps on the next tick).
     pub(crate) fn clear_step_latch(&self, name: &str) {
-        self.step_latch.lock().unwrap().remove(name);
+        self.step_latch
+            .lock()
+            .expect("step_latch lock poisoned")
+            .remove(name);
     }
 
     /// Read `name`'s latest published snapshot.
@@ -226,7 +250,7 @@ impl FrameShared {
     ) -> Option<R> {
         self.snapshots
             .lock()
-            .unwrap()
+            .expect("snapshots lock poisoned")
             .get(name)
             .map(|slot| f(&slot.snapshot))
     }
@@ -236,7 +260,7 @@ impl FrameShared {
         &self,
         f: impl FnOnce(&HashMap<String, SlotSnapshot>) -> R,
     ) -> R {
-        f(&self.snapshots.lock().unwrap())
+        f(&self.snapshots.lock().expect("snapshots lock poisoned"))
     }
 
     /// Read `name`'s latest published snapshot with its world state (only
@@ -246,7 +270,7 @@ impl FrameShared {
         name: &str,
         f: impl FnOnce(&GameSnapshot, &WorldState) -> R,
     ) -> Option<R> {
-        let snapshots = self.snapshots.lock().unwrap();
+        let snapshots = self.snapshots.lock().expect("snapshots lock poisoned");
         let slot = snapshots.get(name)?;
         slot.world_state
             .as_ref()
@@ -272,7 +296,10 @@ impl FrameShared {
     }
 
     pub(crate) fn take_lifetime_reset(&self, name: &str) -> bool {
-        self.lifetime_resets.lock().unwrap().remove(name)
+        self.lifetime_resets
+            .lock()
+            .expect("lifetime_resets lock poisoned")
+            .remove(name)
     }
 
     /// Publish `name`'s frame through `publish` into its retained snapshot;
@@ -284,7 +311,7 @@ impl FrameShared {
         publish: impl FnOnce(&mut GameSnapshot) -> host::FrontendPublication,
     ) -> bool {
         let session_boundary = {
-            let mut snapshots = self.snapshots.lock().unwrap();
+            let mut snapshots = self.snapshots.lock().expect("snapshots lock poisoned");
             let slot = snapshots
                 .entry(name.to_string())
                 .or_insert_with(|| SlotSnapshot {
@@ -335,17 +362,27 @@ impl FrameShared {
             hold,
             host_move_owned,
         } = facts;
-        let Some(arm) = self.walk_arms.lock().unwrap().get(name).cloned() else {
+        let Some(arm) = self
+            .walk_arms
+            .lock()
+            .expect("walk_arms lock poisoned")
+            .get(name)
+            .cloned()
+        else {
             return;
         };
         let map_members = self.map_members.load(Ordering::Relaxed);
-        let world = self.nav_world.lock().unwrap().clone();
+        let world = self
+            .nav_world
+            .lock()
+            .expect("nav_world lock poisoned")
+            .clone();
         let finished = {
-            let snapshots = self.snapshots.lock().unwrap();
+            let snapshots = self.snapshots.lock().expect("snapshots lock poisoned");
             let Some(slot) = snapshots.get(name) else {
                 return;
             };
-            let mut arm = arm.lock().unwrap();
+            let mut arm = arm.lock().expect("arm lock poisoned");
             let refused = world.as_deref().is_some_and(|world| {
                 host_play::observe_walk_arm_admission(
                     &slot.snapshot,
@@ -362,7 +399,7 @@ impl FrameShared {
                 return;
             }
             {
-                let mut latch = self.step_latch.lock().unwrap();
+                let mut latch = self.step_latch.lock().expect("step_latch lock poisoned");
                 if latch.get(name) == Some(&(tick, here)) {
                     return;
                 }
@@ -378,12 +415,24 @@ impl FrameShared {
     /// End `name`'s session: its armed walk is cancelled and its step latch
     /// cleared. Returns whether a walk was armed.
     fn end_session(&self, name: &str) -> bool {
-        self.step_latch.lock().unwrap().remove(name);
-        let removed = self.walk_arms.lock().unwrap().remove(name);
+        self.step_latch
+            .lock()
+            .expect("step_latch lock poisoned")
+            .remove(name);
+        let removed = self
+            .walk_arms
+            .lock()
+            .expect("walk_arms lock poisoned")
+            .remove(name);
         let Some(arm) = removed else {
             return false;
         };
-        host_play::cancel_walk_arm(Some(name), &mut arm.lock().unwrap(), None, "SessionEnded");
+        host_play::cancel_walk_arm(
+            Some(name),
+            &mut arm.lock().expect("arm lock poisoned"),
+            None,
+            "SessionEnded",
+        );
         true
     }
 
@@ -391,10 +440,13 @@ impl FrameShared {
     /// the previous client of that name and end its session. Returns whether
     /// a walk was armed.
     pub(crate) fn end_lifetime(&self, name: &str) -> bool {
-        self.snapshots.lock().unwrap().remove(name);
+        self.snapshots
+            .lock()
+            .expect("snapshots lock poisoned")
+            .remove(name);
         self.lifetime_resets
             .lock()
-            .unwrap()
+            .expect("lifetime_resets lock poisoned")
             .insert(name.to_string());
         self.end_session(name)
     }
@@ -518,7 +570,7 @@ where
         let host_move_owned = frame.host_move_owned;
         let walk_cancelled = shared.cancel_walk_on_manual_input(name, (ops.here)(client), frame);
         let session_boundary = {
-            let mut gens = gens.lock().unwrap();
+            let mut gens = gens.lock().expect("gens lock poisoned");
             if shared.take_lifetime_reset(name) {
                 gens.remove(name);
             }

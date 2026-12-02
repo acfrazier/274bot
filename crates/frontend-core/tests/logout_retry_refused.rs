@@ -100,7 +100,7 @@ fn one_path(
     let base = attempts.load(Ordering::SeqCst);
     driver
         .submit(OperatorCommand::Login, Targets::Profile("bob"))
-        .unwrap();
+        .expect("the login command is accepted for bob");
     let mut states = vec![];
     poll_until(
         driver,

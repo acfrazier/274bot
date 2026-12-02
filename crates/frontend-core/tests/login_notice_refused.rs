@@ -37,7 +37,7 @@ fn phase(driver: &HeadlessDriver) -> Phase {
 /// The host's raw Error-phase start for bob, while his row is in Error.
 fn raw_failure(driver: &HeadlessDriver) -> Option<Instant> {
     let play = driver.session().play_for_test()?;
-    let rows = play.statuses.lock().unwrap();
+    let rows = play.statuses.lock().expect("status rows");
     rows.iter()
         .find(|row| row.username == "bob")
         .filter(|row| row.startup_phase == host_play::StartupPhase::Error && row.error.is_some())
@@ -162,7 +162,7 @@ fn a_refused_login_notice_outlives_log_out_and_renews_on_real_retries() {
         phase(&driver)
     );
     assert!(
-        stood >= ERROR_MESSAGE_TIMEOUT - Duration::from_millis(100)
+        stood >= ERROR_MESSAGE_TIMEOUT.saturating_sub(Duration::from_millis(100))
             && stood <= ERROR_MESSAGE_TIMEOUT + Duration::from_millis(500),
         "the notice stood {stood:?}, not the shared 15 s"
     );

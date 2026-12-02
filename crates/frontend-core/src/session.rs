@@ -1041,8 +1041,14 @@ impl<Io> OperatorSession<Io> {
         name: &str,
         f: impl FnOnce(&host_play::WalkArm) -> R,
     ) -> Option<R> {
-        let arm = self.frames.walk_arms().lock().unwrap().get(name).cloned()?;
-        let arm = arm.lock().unwrap();
+        let arm = self
+            .frames
+            .walk_arms()
+            .lock()
+            .expect("lock poisoned")
+            .get(name)
+            .cloned()?;
+        let arm = arm.lock().expect("lock poisoned");
         Some(f(&arm))
     }
 
@@ -1051,9 +1057,9 @@ impl<Io> OperatorSession<Io> {
         self.frames
             .walk_arms()
             .lock()
-            .unwrap()
+            .expect("lock poisoned")
             .get(name)
-            .is_some_and(|arm| arm.lock().unwrap().route.is_some())
+            .is_some_and(|arm| arm.lock().expect("lock poisoned").route.is_some())
     }
 
     /// Read `name`'s latest published snapshot.
@@ -1472,8 +1478,15 @@ impl<Io> OperatorSession<Io> {
     /// Complete a retained walk arm and raise the next-frame clear signal.
     #[cfg(any(test, feature = "test-support"))]
     pub fn finish_walk_for_test(&mut self, name: &str) {
-        if let Some(arm) = self.frames.walk_arms().lock().unwrap().get(name).cloned() {
-            arm.lock().unwrap().route = None;
+        let arm = self
+            .frames
+            .walk_arms()
+            .lock()
+            .expect("walk_arms lock poisoned")
+            .get(name)
+            .cloned();
+        if let Some(arm) = arm {
+            arm.lock().expect("arm lock poisoned").route = None;
         }
         self.frames.mark_walk_clear();
     }
@@ -1779,8 +1792,14 @@ impl<Io> OperatorSession<Io> {
             .store(profile.settings.random_events, Ordering::Relaxed);
         arm.lamp_auto
             .store(profile.settings.lamp_auto, Ordering::Relaxed);
-        *arm.lamp_skill.lock().unwrap() = profile.settings.lamp_skill.clone();
-        *arm.random_event_policies.lock().unwrap() = profile.settings.random_event_policies.clone();
+        arm.lamp_skill
+            .lock()
+            .expect("lamp_skill lock poisoned")
+            .clone_from(&profile.settings.lamp_skill);
+        arm.random_event_policies
+            .lock()
+            .expect("random_event_policies lock poisoned")
+            .clone_from(&profile.settings.random_event_policies);
         if self.fleet.latched(name) {
             arm.hold_logged_out();
         }
@@ -3864,14 +3883,14 @@ impl<Io> OperatorSession<Io> {
                 if let Some(arm) = play.arm(name) {
                     arm.random_events.store(random_events, Ordering::Relaxed);
                     arm.lamp_auto.store(lamp_auto, Ordering::Relaxed);
-                    *arm.lamp_skill.lock().unwrap() = lamp_skill;
+                    *arm.lamp_skill.lock().expect("lock poisoned") = lamp_skill;
                 }
             }
             ArmMirrorKind::RandomEventPolicy { event, policy } => {
                 if let Some(arm) = play.arm(name) {
                     arm.random_event_policies
                         .lock()
-                        .unwrap()
+                        .expect("lock poisoned")
                         .insert(event, policy);
                 }
             }

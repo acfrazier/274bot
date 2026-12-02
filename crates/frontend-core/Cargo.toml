@@ -4,6 +4,9 @@ version.workspace = true
 edition = "2021"
 publish = false
 
+[lints]
+workspace = true
+
 # Operator lifecycle shared by the native panel and the TUI. It depends on
 # neither front end nor on any window/terminal library.
 [dependencies]

@@ -62,7 +62,8 @@ fn quest_options() -> frontend_core::scripts::ParameterOptions {
         .expect("Quester schema has a quest roster");
     let bag = serde_json::Map::from_iter([("quests".into(), serde_json::json!(["priest"]))]);
     let loadouts = Loadouts::default();
-    resolve_parameter_options(SettingView::from_script(quests), &bag, &loadouts, None).unwrap()
+    resolve_parameter_options(SettingView::from_script(quests), &bag, &loadouts, None)
+        .expect("the Quester quest roster resolves its options")
 }
 
 fn repeated_lookup_allocations(

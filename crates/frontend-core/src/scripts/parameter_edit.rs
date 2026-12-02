@@ -1425,7 +1425,7 @@ impl Scripts {
                 }
             }
             edit.baseline_text.clone_from(&baseline_text);
-            edit.baseline_value = current.clone();
+            edit.baseline_value.clone_from(&current);
             if edit.text != raw {
                 edit.text.clone_from(&raw);
                 edit.validated_text.clone_from(&raw);

@@ -171,7 +171,7 @@ fn maximum_document() -> Vec<u8> {
     let mut bytes = Vec::with_capacity(D);
     bytes.extend_from_slice(b"{\n  \"bulk\": {\n");
     for member in 0..MEMBERS {
-        write!(&mut bytes, "    \"m{member:03}\": \"").unwrap();
+        write!(&mut bytes, "    \"m{member:03}\": \"").expect("writing to a Vec cannot fail");
         let extra = if member == 0 { FIRST_EXTRA } else { 0 };
         bytes.resize(bytes.len() + VALUE_BYTES + extra, b'a');
         bytes.extend_from_slice(if member == MEMBERS - 1 {
@@ -215,7 +215,7 @@ fn queue_patch(cycle: usize, round: usize, extra: usize) -> PreferencePatch {
                 &["bulk", &format!("m{member:03}")],
                 Some(serde_json::json!(value)),
             )
-            .unwrap();
+            .expect("every queue member path is a valid patch target");
     }
     patch
 }
