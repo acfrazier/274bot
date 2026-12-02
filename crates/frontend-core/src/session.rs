@@ -1,14 +1,8 @@
-//! [`OperatorSession`]: the production operator lifecycle shared by the
-//! panel and the TUI. It owns the unlocked vault, the [`Play`], fleet
-//! membership and the logout latch, the selected bot, the per-slot surface
-//! IO, pending removals, the polled status rows and operation results.
-//!
-//! Host-play stays authoritative for worker existence, connection and
-//! readiness, the login queue, script execution and cancellation; this
-//! module only decides *when* to ask it for something and reports what the
-//! host then observably did. Nothing here blocks: removal is a polled clean
-//! logout bounded by [`SLOT_REMOVE_TIMEOUT`], and workers are joined only
-//! once finished.
+//! [`OperatorSession`]: the production operator lifecycle shared by the panel
+//! and the TUI. Host-play stays authoritative for worker existence, connection,
+//! readiness, the login queue, scripts and cancellation; this module decides only
+//! when to ask it and reports what it did. Nothing here blocks: removal is a
+//! polled clean logout bounded by [`SLOT_REMOVE_TIMEOUT`]; workers are joined once finished.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::Ordering;
@@ -37,10 +31,10 @@ use crate::scripts::{
 use crate::surface::SlotSurface;
 use crate::views::{FleetView, Inputs, QueuePlace, Views};
 
-/// Clean-logout window a connected member gets on removal before its worker
-/// is stopped regardless.
 pub(crate) const SAVING: &str = "profile is still saving";
 
+/// Clean-logout window a connected member gets on removal before its worker
+/// is stopped regardless.
 pub const SLOT_REMOVE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Prefer `last` when it is still in `names`; otherwise the first name.
@@ -64,10 +58,8 @@ struct PendingRemoval<Io> {
     op: OperationId,
 }
 
-/// A spawn waiting for the previous worker of the same name to exit (a
-/// removed member loaded again while its stopped worker is still ending).
-/// The surface IO stays in `slots`; a Log in issued meanwhile replaces the
-/// arm, so the new worker starts with the latest login intent.
+/// A spawn queued while the previous worker of the same name is still stopping.
+/// Its surface IO stays in `slots`; a later Log in replaces the arm.
 struct DeferredSpawn {
     profile: Profile,
     input: Option<Arc<SlotInput>>,
@@ -351,10 +343,8 @@ impl StartSettled {
     }
 }
 
-/// What a running slot learns once a profile write is durable. Writes of
-/// one profile saved in one commit each settle and deliver their own
-/// setting; only a later one with the same setting replaces an earlier
-/// one's.
+/// What a running slot learns once a profile write is durable. Each write delivers
+/// its own setting unless a later write with the same setting replaces it.
 #[derive(PartialEq)]
 pub struct ArmMirror(ArmMirrorKind);
 
@@ -401,10 +391,8 @@ enum ArmMirrorKind {
     Survival {
         new: crate::profile_draft::CurePoison,
     },
-    /// Memory mode (`ProfileSettings.lowmem`): queued for the next login.
-    /// Set when the toggle is issued and re-affirmed once durable; a failed
-    /// write resets the arm to the restored durable value. No client state
-    /// changes until the worker begins its next handshake.
+    /// Memory mode (`ProfileSettings.lowmem`), applied at the next handshake; a
+    /// failed write restores the durable value.
     Memory(bool),
     /// Handshake-time settings (password, world) for the next login, and
     /// the whole bag for the run captured at edit time when the save
@@ -495,12 +483,9 @@ impl ArmMirror {
         matches!(&self.0, ArmMirrorKind::NativeSettings { .. })
     }
 
-    /// Whether this mirror, on a later write committed together with
-    /// `earlier`'s, sets the same setting, so `earlier` need not settle or
-    /// reach the slot on its own. Parameters replace the same card's, a
-    /// later assignment replaces an earlier assignment, and a profile save
-    /// replaces earlier handshake settings and partner: the later edit
-    /// captured the current run, if any.
+    /// Whether this mirror, committed with `earlier`, supersedes it: the same
+    /// setting replaces it, and a profile save replaces earlier handshake settings
+    /// and partner (it captured the current run).
     fn replaces(&self, earlier: &Self) -> bool {
         match (&self.0, &earlier.0) {
             (ArmMirrorKind::AutoLogin(_), ArmMirrorKind::AutoLogin(_))
@@ -646,10 +631,8 @@ pub struct OperatorSession<Io> {
     /// Durable vault writes, created with the first write.
     writer: Option<ProfileWriter>,
     writes: HashMap<OperationId, PendingWrite>,
-    /// The durable (last committed) value of every profile with a queued
-    /// write; `None` when it has no durable row yet (a first save or a
-    /// rename target). Spawns and arms read this, never the staged vault:
-    /// an unsaved edit reaches a slot only through its post-write mirror.
+    /// Last committed value of each profile with a queued write (`None`: no durable
+    /// row yet). Spawns and arms read this, never the staged vault.
     durable: HashMap<String, Option<Profile>>,
     #[cfg(any(test, feature = "test-support"))]
     write_gate: Arc<std::sync::Mutex<()>>,
@@ -693,8 +676,6 @@ pub struct OperatorSession<Io> {
     op_line: String,
     /// The one process resource meter; its OS probe runs on its own thread.
     resources: Resources,
-    /// The front end's walk arms: a member with an armed WalkTo route is
-    /// walking (script walks are on the host rows).
     /// Per-slot frame state the slot threads share: walk arms, published
     /// snapshots, step latch.
     frames: Arc<crate::frames::FrameShared>,
@@ -737,17 +718,13 @@ pub struct OperatorSession<Io> {
     capacity_due: Option<Instant>,
     /// Moves whenever [`Self::capacity_notice`] changes.
     capacity_generation: u64,
-    /// Moves whenever the vault's profile rows may have changed: a staged
-    /// create, rename, delete or settings write, a restore after a failed
-    /// write, or a vault opened or replaced. The fleet model rebuilds its
-    /// profile universe only then.
+    /// Moves when the vault's profile rows may have changed; the fleet model
+    /// rebuilds its profile universe only then.
     profiles_generation: u64,
     /// The saved Load order, reconciled with the vault.
     profile_order: crate::profile_order::ProfileOrder,
-    /// Uids of profiles created since the order last reconciled, in
-    /// creation sequence: the next reconcile appends them in that
-    /// sequence (an import batch keeps its file's order). Taken by each
-    /// reconcile; empty in steady state.
+    /// Uids created since the order last reconciled, in creation sequence; the next
+    /// reconcile appends them. Empty in steady state.
     created_since_reconcile: Vec<i32>,
     /// The preferences hold a saved order (the operator reordered, or a
     /// rename kept a place): reconcile changes are written back.
@@ -1026,10 +1003,8 @@ impl<Io> OperatorSession<Io> {
         Ok(())
     }
 
-    /// Open (or first-run create) the vault at `path` with `typed`, join it
-    /// with its saved profile rows over the bound state service, and only
-    /// then start the play session `launch` describes, with `hook` as the
-    /// front end's per-frame client work. Nothing is listed, applied or
+    /// Open (or create) the vault at `path` with `typed`, join it with its saved
+    /// rows, then start the play session `launch` describes. Nothing is listed or
     /// launched before the join succeeds.
     pub(crate) fn unlock_vault(
         &mut self,
@@ -1154,23 +1129,16 @@ impl<Io> OperatorSession<Io> {
         self.preference_error.as_deref()
     }
 
-    /// Why the next preference save is waiting, while it is (another
-    /// process holds the preferences guard or the database write lock, or a
-    /// reader keeps the WAL from its reset): what a pending setting shows
-    /// beside its "saving" state. `None` while nothing waits. Never waits.
+    /// Why the next preference save waits, while it does (another process holds the
+    /// guard or write lock, or a reader keeps the WAL from resetting). `None` otherwise.
     pub fn preference_wait_cause(&self) -> Option<&'static str> {
         self.preference_reader
             .as_ref()
             .and_then(crate::prefs::UiPreferences::wait_cause)
     }
 
-    /// Read the latest durable preference snapshot and let the
-    /// session-owned state follow it once per durable version: the walk
-    /// grants, the manual-walk pause, the Load order and the session file.
-    /// A cold store returns `None` (the shown state is provisional and
-    /// nothing is saved over it); a refused store keeps its diagnostic until
-    /// it reads again. The lent models follow the same snapshot in
-    /// [`Self::poll_preferences`].
+    /// Read the latest durable preference snapshot and let session state follow it
+    /// once per durable version. A cold store returns `None`; nothing is saved over it.
     pub(crate) fn sync_snapshot(&mut self) -> Option<crate::prefs::PreferenceSnapshot> {
         // The handle is made once at the bind: a per-poll handle would
         // allocate on every frame of a steady session.
@@ -1205,12 +1173,9 @@ impl<Io> OperatorSession<Io> {
         }
     }
 
-    /// Record that the catalogue reference source (`js-scripts.json`) or
-    /// store (`state/state.sqlite3`) was refused or corrupt at startup, as
-    /// [`crate::Scripts::open_default`] reports it: one error record in the
-    /// host log, and the text (the refused path and cause, which carries the
-    /// remedy) kept for [`Self::startup_error`]. Nothing is saved over a
-    /// refused source or store.
+    /// Record a refused or corrupt catalogue source or store found at startup: one
+    /// host-log error, and the text kept for [`Self::startup_error`]. Nothing is saved
+    /// over a refused source or store.
     pub fn report_library_error(&mut self, error: String) {
         host_log!(
             Category::Lifecycle,
@@ -1233,11 +1198,9 @@ impl<Io> OperatorSession<Io> {
         self.startup_error.as_deref()
     }
 
-    /// Put [`Self::startup_error`] on the front end's one message
-    /// (`message`: its banner or message line) when it changed, once per
-    /// change, and take it off again when the refusal clears and the message
-    /// still shows it. A later message of the front end's own is left alone,
-    /// and a message that expired is not shown again.
+    /// Put [`Self::startup_error`] on the front end's message (`message`) when it
+    /// changes, and take it off again when the refusal clears and it still shows.
+    /// A newer message of the front end's own is left alone.
     pub fn project_startup_error(&mut self, message: &mut Option<String>) {
         if self.shown_startup_error == self.startup_error {
             return;
@@ -1593,12 +1556,9 @@ impl<Io> OperatorSession<Io> {
         self.profile_order.position(name)
     }
 
-    /// Follow the saved Load order of the latest durable snapshot. When the
-    /// stored order moved (the first adoption, another process, or this
-    /// session's own write landing) the durable copy becomes it, and so does
-    /// the shown order unless a write of the shown order is still pending: a
-    /// pending reorder keeps its preview until it settles, and a failed one
-    /// goes back to the durable copy ([`Self::revert_profile_order`]).
+    /// Follow the stored Load order when the latest durable snapshot moved it. A
+    /// pending reorder keeps its preview until it settles; a failed one reverts to
+    /// the durable copy ([`Self::revert_profile_order`]).
     pub(crate) fn follow_profile_order(
         &mut self,
         snapshot: &crate::prefs::PreferenceSnapshot,
@@ -1633,12 +1593,9 @@ impl<Io> OperatorSession<Io> {
         self.reconcile_profile_order();
     }
 
-    /// Make the saved order match the vault (seed, append, drop) and the
-    /// fleet members follow it. Moves the profiles generation when the
-    /// order changed, so the fleet views rebuild. A profile the vault
-    /// lacks stays stored while a write of it is queued (its deletion is
-    /// not durable, and a failure puts it back in its place); otherwise it
-    /// is dropped, and the saved order is written.
+    /// Make the saved order match the vault (seed, append, drop) and the fleet
+    /// members. A profile missing from the vault stays while its write is queued, so
+    /// a failed write can restore its place.
     pub(crate) fn reconcile_profile_order(&mut self) {
         if self.order_reconciled_at == Some(self.profiles_generation) {
             return;
@@ -1685,10 +1642,8 @@ impl<Io> OperatorSession<Io> {
         }
     }
 
-    /// The uid for a new profile: above every uid the vault holds and
-    /// every uid the saved order has held, so a new profile never takes a
-    /// deleted profile's place. Shared by every path that creates a
-    /// profile.
+    /// Uid for a new profile: above every uid the vault or the saved order has held,
+    /// so a deleted profile's uid is never reused.
     pub fn fresh_uid(&self) -> i32 {
         let vault = self.vault.as_ref().map(crate::profiles::next_vault_uid);
         let order = self
@@ -1741,10 +1696,8 @@ impl<Io> OperatorSession<Io> {
         }
     }
 
-    /// Poll the order writes that are not commands. A failure stays on the
-    /// Load order setting ([`Self::setting_status`]); the shown order keeps
-    /// the vault's truth and the durable copy stays the last stored order,
-    /// so a later reorder that fails goes back to what is stored.
+    /// Poll the order writes that are not commands. A failure stays on the Load order
+    /// setting; the shown order keeps the vault's truth.
     pub(crate) fn poll_order_writes(&mut self) {
         let mut index = 0;
         while index < self.order_writes.len() {
@@ -1800,10 +1753,8 @@ impl<Io> OperatorSession<Io> {
             .unwrap_or(0)
     }
 
-    /// Make `name` the selected bot: pure bookkeeping, never a spawn or a
-    /// login. The host's focus follows (the preferred login owner), and both
-    /// the outgoing and incoming slots are woken so a parked worker re-reads
-    /// its draw state within a frame.
+    /// Make `name` the selected bot: bookkeeping only, never a spawn or a login.
+    /// Outgoing and incoming slots are both woken to redraw within a frame.
     pub(crate) fn select(&mut self, name: &str) -> Selection {
         if self.selected.as_deref() == Some(name) || self.profile_saving(name) {
             return Selection::UNCHANGED;
@@ -1836,12 +1787,9 @@ impl<Io> OperatorSession<Io> {
         Some(arm)
     }
 
-    /// Spawn `name`'s worker when it has none. `arm` carries the spawn's
-    /// login intent. Existing IO with no arm is a preserved terminal
-    /// lifetime and restarts only when `restart_terminal` is set (explicit
-    /// Log in). Without a play (pre-unlock) only the IO is registered.
-    /// While the name's previous worker is still stopping, the spawn is
-    /// queued and [`Self::poll`] starts it once that worker has exited.
+    /// Spawn `name`'s worker when it has none. Existing IO with no arm is a preserved
+    /// terminal lifetime, restarted only with `restart_terminal` (explicit Log in).
+    /// While the previous worker is still stopping, the spawn is queued for [`Self::poll`].
     pub(crate) fn ensure_slot<S: SlotSurface<Io = Io>>(
         &mut self,
         name: &str,
@@ -1930,11 +1878,9 @@ impl<Io> OperatorSession<Io> {
             .resolve_pending(ActionKind::Remove, name, Outcome::COMPLETED);
     }
 
-    /// Cancel a pending removal in response to an operator action. The
-    /// retained IO is restored only when no replacement arm exists or when
-    /// the current arm is the exact lifetime that owned the removal. Returns
-    /// true only when the current arm also owns the cancelled removal, so
-    /// callers may undo that removal's clean-logout request.
+    /// Cancel a pending removal for an operator action. The retained IO returns only
+    /// when no replacement arm exists or the current arm owns the removal. Returns
+    /// true when the current arm owns it, so the caller may undo its clean-logout request.
     fn cancel_removal(&mut self, name: &str) -> bool {
         let Some(mut pending) = self.removals.remove(name) else {
             return false;
@@ -1952,14 +1898,9 @@ impl<Io> OperatorSession<Io> {
         owns_cancelled_removal
     }
 
-    /// Bring `name`'s worker up without changing login intent: cancel a
-    /// pending removal and spawn with the profile's saved arm. A terminal
-    /// lifetime is kept (its failure stays visible) until explicit Log in.
-    /// The running bot is a fleet member, as every running lifetime is
-    /// ([`Self::seed_running`]): a single-bot focus (the unlock's
-    /// auto-login of the last focused profile, a chooser pick with MultiBox
-    /// off) is loaded like a Load, so the Fleet window lists it and a
-    /// loaded script can start on it.
+    /// Bring `name`'s worker up with its saved login intent, cancelling a pending
+    /// removal. A terminal lifetime is kept (its failure stays visible) until explicit
+    /// Log in. A running bot always joins the fleet, so a single-bot focus loads like a Load.
     pub(crate) fn open_slot<S: SlotSurface<Io = Io>>(
         &mut self,
         name: &str,
@@ -1974,10 +1915,9 @@ impl<Io> OperatorSession<Io> {
         Ok(())
     }
 
-    /// Add `name` to the fleet and bring its worker up. Login intent follows
-    /// the profile's auto-login unless the logout latch blocks it. Returns
-    /// whether the name was newly added. Tests; operators submit
-    /// [`OperatorCommand::Load`].
+    /// Add `name` to the fleet and bring its worker up; login intent follows auto-login
+    /// unless the logout latch blocks it. Returns whether the name was newly added.
+    /// Tests; operators submit [`OperatorCommand::Load`].
     #[cfg(test)]
     pub(crate) fn load<S: SlotSurface<Io = Io>>(
         &mut self,
@@ -2193,10 +2133,8 @@ impl<Io> OperatorSession<Io> {
         )
     }
 
-    /// `name`'s current script paint frame, from its status row. A frame
-    /// that advertises host controls also carries the run it was read with
-    /// (profile, run and lifecycle state), which decides their labels and
-    /// binds their activations.
+    /// `name`'s current script paint frame. A frame that advertises host controls carries
+    /// the run it was read with, which decides their labels and binds their activations.
     pub fn script_paint(&self, name: &str) -> Option<crate::scripts::PaintFrame> {
         let paint = self.status(name)?.script_paint.clone()?;
         let run = crate::scripts::advertises_any_control(&paint).then(|| self.paint_run(name));
@@ -2218,11 +2156,9 @@ impl<Io> OperatorSession<Io> {
         }
     }
 
-    /// Why a host paint control may not issue its row for `name` now, or
-    /// `None` when its binding still holds: `name` is the profile it was
-    /// shown for, the slot still holds the same run, the current frame has
-    /// the same generation and still advertises the control, and the run's
-    /// state still takes the shown action.
+    /// Why a host paint control may not issue its row for `name` now, or `None` while
+    /// its binding holds: same profile, slot run, frame generation, advertised control,
+    /// and run state.
     pub(crate) fn paint_control_refusal(
         &self,
         name: &str,
@@ -2464,11 +2400,9 @@ impl<Io> OperatorSession<Io> {
         self.sort_members_by_order();
     }
 
-    /// Remove a member and return immediately. A connected slot gets a
-    /// bounded clean-logout window advanced by [`Self::poll`]; a
-    /// disconnected worker is stopped asynchronously. Neither path sleeps
-    /// or joins on the caller. When the removed member was selected, its
-    /// neighbour is selected (or the selection cleared).
+    /// Remove a member and return at once. A connected slot gets a bounded clean-logout
+    /// window advanced by [`Self::poll`]; a disconnected worker stops asynchronously.
+    /// A removed selection moves to its neighbour, or clears.
     pub(crate) fn remove<S: SlotSurface<Io = Io>>(
         &mut self,
         name: &str,
@@ -2547,20 +2481,15 @@ impl<Io> OperatorSession<Io> {
         removal
     }
 
-    /// Advance removals, reap finished workers, resolve script Start/Stop
-    /// for every slot (an offline or queued slot has no observe of its own),
-    /// refresh status rows, record transitions, settle operations and
-    /// refresh the projections ([`Self::fleet_view`]) and, once a second,
-    /// the resource meter. Call once per UI frame or headless tick.
+    /// One UI frame or headless tick: advances removals, reaps finished workers, resolves
+    /// script Start/Stop for every slot, refreshes rows and projections, and settles
+    /// operations. The resource meter samples once a second.
     pub fn poll(&mut self) {
         self.poll_at(Instant::now());
     }
 
-    /// Post the operator Login for slots whose live fixture relogged itself.
-    /// The scenario's Relog step and a companion's prep relog ask the front
-    /// end for this intent. It is a real one-shot Login command for any bot,
-    /// scripted or not; an unlatched slot with auto-login would also
-    /// reconnect by itself.
+    /// Post the operator Login for slots whose live fixture relogged itself. A real
+    /// one-shot Login for any bot, scripted or not.
     #[cfg(feature = "live-harness")]
     fn service_live_relog_logins(&mut self) {
         let Some(play) = self.play.as_ref() else {
@@ -2578,10 +2507,8 @@ impl<Io> OperatorSession<Io> {
         self.poll_host_at(now);
     }
 
-    /// Second half of [`Self::poll`]: resolve script Start/Stop, refresh
-    /// rows and transitions, settle operations, then the projections and
-    /// the meter. Front ends that must run their own work between the
-    /// phases call the halves directly.
+    /// Second half of [`Self::poll`]. Front ends that run their own work between the
+    /// phases call the two halves directly.
     pub fn poll_host(&mut self) {
         self.poll_host_at(Instant::now());
     }
@@ -2749,10 +2676,8 @@ impl<Io> OperatorSession<Io> {
     fn log_poll(&mut self) {
         let log = crate::log::global();
         for change in &self.transitions {
-            // The producer gate drops `ingame` and the scene state on every
-            // region rebuild. Once a slot has been in game on its current
-            // stream, its ingame/scene flips are those rebuilds: Debug. The
-            // first sight of a stream (login, reconnect, relog) stays Info.
+            // Region rebuilds drop `ingame` and the scene state. On a stream already in
+            // game those flips are rebuilds (Debug); a stream's first sight stays Info.
             let routine = self
                 .statuses
                 .iter()
@@ -2776,10 +2701,8 @@ impl<Io> OperatorSession<Io> {
                         };
                         (Source::Login, Level::Error, line)
                     }
-                    // Visible by default on a new stream: the operator reads
-                    // a stuck bot's story (logged in, which scene) at a
-                    // glance. The host's LoadingScene/Ready phase lines say
-                    // the same at Debug.
+                    // Info by default on a new stream, so a stuck bot's story reads at a
+                    // glance; the host's LoadingScene/Ready phase lines repeat it at Debug.
                     TransitionKind::Ingame => (Source::Login, scene_level, "ingame".into()),
                     TransitionKind::Scene => {
                         let scene = change.transition.state().unwrap_or_default();
@@ -2847,10 +2770,9 @@ impl<Io> OperatorSession<Io> {
                     .is_some_and(|play| play.slot_connected(name));
                 let timed_out =
                     now.saturating_duration_since(pending.started) >= SLOT_REMOVE_TIMEOUT;
-                // A missing arm means the pending lifetime ended by itself;
-                // retire its preserved terminal row. A different arm is a
-                // replacement: drop the stale entry, never stop the
-                // replacement.
+                // A missing arm means the pending lifetime ended by itself: retire its
+                // terminal row. A different arm is a replacement: drop the stale entry and
+                // never stop the replacement.
                 (
                     name.clone(),
                     current_arm.is_none() || (owns_current_lifetime && (disconnected || timed_out)),
@@ -3029,10 +2951,8 @@ impl<Io> OperatorSession<Io> {
         });
     }
 
-    /// Start a script on `name`. Both execution kinds settle through
-    /// [`Self::poll`], even while the slot is offline or queued.
-    /// `identity` is the Load identity; native installation owns its identity.
-    /// [`Self::start_script`] for front-end tests; the refusal as text.
+    /// Test helper for [`Self::start_script`], returning the refusal as text.
+    /// Both execution kinds settle through [`Self::poll`], even while the slot is offline or queued.
     #[cfg(any(test, feature = "test-support"))]
     pub fn start_script_for_test(
         &mut self,
@@ -3148,11 +3068,10 @@ impl<Io> OperatorSession<Io> {
         (op, stopped)
     }
 
-    /// Stage `profile` in the in-memory vault and queue its durable write.
-    /// Returns at once; the operation settles in [`Self::poll`], where a
-    /// successful write applies `mirror` to a running slot and a failed one
-    /// restores the durable value (unless a newer write is queued) and is
-    /// reported through [`Self::take_write_failures`] prefixed by `label`.
+    /// Stage `profile` in the vault and queue its durable write, returning at once.
+    /// The write settles in [`Self::poll`]: success applies `mirror` to a running slot;
+    /// failure restores the durable value and reports through [`Self::take_write_failures`]
+    /// (prefixed by `label`).
     pub(crate) fn save_profile(
         &mut self,
         profile: Profile,
@@ -3218,10 +3137,8 @@ impl<Io> OperatorSession<Io> {
         self.save_profile_with_log_action(profile, mirror, label, assignment_action)
     }
 
-    /// Rename `old` to `profile.username` as one transaction: the new row
-    /// and the removal of the old one are written in a single commit, and a
-    /// failure puts both back. Refused when another profile already has the
-    /// new username: a rename never overwrites it.
+    /// Rename `old` to `profile.username` in one commit: the new row and the old row's
+    /// removal succeed or fail together. Refused when the new name is taken.
     pub(crate) fn rename_profile(
         &mut self,
         old: &str,
@@ -3271,21 +3188,13 @@ impl<Io> OperatorSession<Io> {
         Ok(())
     }
 
-    /// Whether a profile editor holding (`username`, `password`, `settings`)
-    /// for `target` has unsaved changes: anything its Save path would write
-    /// differs from the vault row. For an existing target Save writes the
-    /// canonicalized username (trimmed), the password as typed, and only
-    /// the settings fields the credentials form owns: `world` and the
-    /// trimmed `clue_duel_partner`. Every other setting (auto-login,
-    /// random/lamp, raster, tutorial, script assignment/parameters, …) is
-    /// either persisted immediately by its own control or preserved from the
-    /// current vault row, so a concurrent change there never counts as
-    /// dirty. `None` (or `""`) is the new-profile form: a typed name or
-    /// password, or any non-default setting, counts. A missing row for an
-    /// existing target counts as dirty, so leaving the form always asks
-    /// instead of silently dropping the draft. The panel's Profiles form
-    /// gates its explicit edit-target switch on this; the TUI settings popup
-    /// persists each edit as it is made, so it never holds a draft.
+    /// Whether a profile editor's (`username`, `password`, `settings`) draft has unsaved
+    /// changes: anything Save would write differs from the vault row. Save writes the
+    /// trimmed username, the password as typed, and the `world` and trimmed
+    /// `clue_duel_partner`; other settings are persisted by their own controls or
+    /// preserved from the vault row, so they never count. `None` (or `""`) is the
+    /// new-profile form, where any typed field or non-default setting counts. A missing
+    /// row for an existing target counts as dirty.
     pub fn profile_form_dirty(&self, target: Option<&str>, draft: &crate::ProfileDraft) -> bool {
         let username = draft.username();
         let password = draft.password_secret().as_str();
@@ -3488,10 +3397,8 @@ impl<Io> OperatorSession<Io> {
         )
     }
 
-    /// Persist a profile's Cure poison setting through `save_profile`
-    /// (the only write path); a running slot's arm follows once the
-    /// write is durable, so the slot sees the change within one frame
-    /// and never before it is saved.
+    /// Persist a profile's Cure poison setting through `save_profile` (the only write
+    /// path). A running slot's arm follows once the write is durable, never before.
     pub(crate) fn set_survival_settings(
         &mut self,
         name: &str,
@@ -3508,10 +3415,8 @@ impl<Io> OperatorSession<Io> {
         self.save_profile(profile, ArmMirror::survival(cure_poison), "survival")
     }
 
-    /// The profile a form's Save writes: the draft's credentials over the
-    /// existing row's uid and settings (a form edits only its world and clue
-    /// partner), or a new row with a fresh uid and the draft's settings.
-    /// `None` while the vault is locked.
+    /// The profile a form's Save writes: the draft's credentials over the existing row's
+    /// uid and settings, or a new row with a fresh uid. `None` while the vault is locked.
     pub(crate) fn compose_profile(
         &self,
         rename_from: Option<&str>,
@@ -3637,10 +3542,8 @@ impl<Io> OperatorSession<Io> {
         std::mem::take(&mut self.write_failures)
     }
 
-    /// Register the form save `record` under its write's operation. The
-    /// write settles in [`Self::poll`]; the record then moves from
-    /// [`Self::saves_in_flight`] to [`Self::take_settled_saves`], with the
-    /// write's result.
+    /// Register a form save `record` under its write's operation. It moves from
+    /// [`Self::saves_in_flight`] to [`Self::take_settled_saves`] once the write settles.
     pub(crate) fn track_save(&mut self, record: SaveRecord) {
         self.saves.track(record);
     }
@@ -4178,8 +4081,8 @@ fn record_transitions(
     }
 }
 
-/// Log a saved Load order write that failed outside a command. A save whose
-/// outcome is unknown is not logged as unwritten (plan §4.2).
+/// Log a saved Load order write that failed outside a command. An unknown-outcome
+/// save is not logged as unwritten.
 fn order_write_failed(error: &crate::prefs::PreferenceError) {
     if error.outcome_unknown() {
         host_log!(
