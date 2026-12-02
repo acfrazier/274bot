@@ -84,13 +84,7 @@ pub fn fit_frame_to_work_area(
 /// winit physical pixels (top-left, y down). `main_height` is the height of
 /// the menu-bar screen in points — the same reference winit uses
 /// (`CGMainDisplayID` / `NSScreen.screens[0].frame`).
-#[cfg_attr(
-    not(any(test, target_os = "macos")),
-    expect(
-        dead_code,
-        reason = "macOS-only coordinate conversion; tests exercise it elsewhere"
-    )
-)]
+#[cfg(target_os = "macos")]
 pub fn cocoa_visible_frame_to_physical(
     origin: (f64, f64),
     size: (f64, f64),
