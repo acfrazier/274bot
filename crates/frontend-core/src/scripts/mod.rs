@@ -1,15 +1,10 @@
-//! Script coordination shared by the panel and the TUI: the card library
-//! and catalog, per-profile assignment and pending Browse selection,
-//! per-profile parameter bags (profile migration, typed edits, live push),
-//! Start / Start all (paced through a login-FIFO-style permit) / Stop all with their settlement,
-//! the JS reload and catalog-refresh transaction, and bulk parameter sync
-//! ([`sync`]).
+//! Script coordination shared by the panel and the TUI: card library, catalog,
+//! per-profile assignment and parameter bags, Start / Start all / Stop all, the
+//! JS reload transaction, and bulk parameter sync ([`sync`]).
 //!
-//! [`Scripts`] holds coordination state only; every operation takes the
-//! [`OperatorSession`] that owns the vault, the play and the profile
-//! writer. The host still owns isolate lifecycle and execution identity.
-//! Operator-facing text is published as one [`Notice`] the front end shows
-//! on its message line, in call order (the last one wins).
+//! Every operation takes the [`OperatorSession`] that owns the vault, play and
+//! profile writer; the host owns isolate lifecycle. Operator text is one
+//! [`Notice`] per call, the last one wins.
 
 #[cfg(feature = "js")]
 mod card_status;
@@ -815,11 +810,8 @@ impl<'a> BrowseCard<'a> {
     }
 }
 
-/// A click on a script's paint: a button, or a choice in one of its
-/// select rows, for the paint `generation` it was drawn from. A front end
-/// builds a button's input with [`PaintView::activate`] and stages it for
-/// `ScriptPaintInput`; the seam issues a host control's own Pause, Resume
-/// or Stop row instead.
+/// A click on a script's paint (a button or select row choice) for the paint
+/// `generation` it was drawn from. Host Pause, Resume and Stop rows never make one.
 #[derive(Debug)]
 pub struct PaintInput(pub(crate) PaintAction);
 
@@ -2229,10 +2221,9 @@ impl Scripts {
     }
 
     #[cfg(feature = "js")]
-    /// Load a local JS/TS file into the library (registering a picker card
-    /// and persisting the library store). Returns the loaded card. A refused
-    /// Load keeps its recorded failure reachable through
-    /// [`Self::latest_load_refusal`] until a later Load of the file succeeds.
+    /// Load a local JS/TS file into the library and persist the store, returning the
+    /// card. A refused Load stays reachable via [`Self::latest_load_refusal`] until a
+    /// later Load of the file succeeds.
     pub(crate) fn load_file(&mut self, path: &Path) -> Result<LoadedCard<'_>, String> {
         let card = match self.js.load_in_memory(path) {
             Ok(card) => card,
@@ -2500,11 +2491,8 @@ impl Scripts {
         Ok((run_identity, generation))
     }
 
-    /// Show `text` on the banner. A text longer than one line (or with a line
-    /// break) is the last guard of the brief-notice rule: the banner gets its
-    /// first line, cut, and the whole text goes to the log once
-    /// ([`crate::Brief::from_text`]). The retained notice and `shown` hold the
-    /// same short line, so a later retract still finds it.
+    /// Show `text` on the banner, cut to its first line; the whole text goes to the
+    /// log once. The retained notice keeps the short line, so a later retract finds it.
     pub(crate) fn show(&mut self, text: impl Into<String>) {
         let text = text.into();
         let line = crate::Brief::from_text(&text).publish(&crate::LogTarget::script_notice());
@@ -2528,10 +2516,8 @@ impl Scripts {
     }
 
     #[cfg(feature = "js")]
-    /// The load failures as one short banner line, `None` when there are
-    /// none: `7 scripts failed to load: Jive, Green +5 more`, then the log
-    /// pointer once the failures are in the log. Pure: it logs nothing. The
-    /// list itself is [`Self::load_failures`].
+    /// One short banner line for the load failures, `None` when there are none
+    /// (`7 scripts failed to load: Jive, Green +5 more`). Pure: it logs nothing.
     pub fn load_failure_line(&self) -> Option<String> {
         let summary = self.load_failure_summary()?;
         let pointer = api::hostlog::logged(api::hostlog::Category::ScriptLifecycle);
@@ -2543,10 +2529,8 @@ impl Scripts {
     }
 
     #[cfg(feature = "js")]
-    /// [`Self::load_failure_line`], after writing every failure the log does
-    /// not hold yet (`ScriptLifecycle`, `warn`, packed). One `(identity,
-    /// fingerprint)` is logged once, so showing the list again, or a second
-    /// Refresh that fails the same cards, adds no log line.
+    /// [`Self::load_failure_line`], after logging each failure the log lacks. Each
+    /// `(identity, fingerprint)` is logged once, so showing the list again adds no line.
     pub fn publish_load_failures(&mut self) -> Option<String> {
         let summary = self.load_failure_summary()?;
         let fresh = self.fresh_load_failure_lines();
@@ -2648,10 +2632,9 @@ impl Scripts {
     }
 
     #[cfg(feature = "js")]
-    /// Queue an explicit defer or clear choice without blocking the caller.
-    /// Uses the hydrated component version as the CAS expected version, passing
-    /// `None` only when startup hydration hit a legacy-source refusal. The
-    /// cached value and version advance only on durable settlement in [`Self::poll`].
+    /// Queue a defer or clear choice without blocking the caller. The hydrated version
+    /// is the CAS expected version (`None` after a legacy-source refusal at startup);
+    /// the cached value advances only on durable settlement in [`Self::poll`].
     pub fn set_catalog_import_deferred(
         &mut self,
         deferred: bool,
@@ -2916,12 +2899,9 @@ impl Scripts {
         cards
     }
 
-    /// [`Self::browse_cards`], each with whether its display name is shared
-    /// with another card. A pair that shares a name must be told apart by
-    /// the path or provenance row, so the pickers show it for these cards.
-    /// Compiled card names are unique, so with no loaded card nothing is
-    /// shared and nothing is allocated; otherwise one allocation holds the
-    /// name counts.
+    /// [`Self::browse_cards`], each with whether its display name is shared, so the
+    /// pickers show the path or provenance row that tells such cards apart. Allocates
+    /// only when a loaded card exists.
     pub fn browse_cards_marked(&self) -> impl Iterator<Item = (BrowseCard<'_>, bool)> {
         #[cfg(any(feature = "js", feature = "luau"))]
         let any_loaded = {
@@ -3324,11 +3304,10 @@ impl Scripts {
         Ok(self.run_bag(core, profile, schema, &overrides))
     }
 
-    /// The bag a run on `profile` receives, on every path (Start, a
-    /// parameter edit, Apply to all): the card's merged parameters, then
-    /// the profile-global settings unless the inject names its own. The
-    /// isolate replaces both bags on each post, so a card-only bag would
-    /// wipe the account's clue duel partner from a running script.
+    /// The bag a run on `profile` receives on every path: the card's merged
+    /// parameters, then profile-global settings unless the inject names its own.
+    /// The isolate replaces both bags on each post, so a card-only bag would
+    /// wipe the clue duel partner from a running script.
     fn run_bag<Io>(
         &self,
         core: &OperatorSession<Io>,
@@ -3364,9 +3343,8 @@ impl Scripts {
         bag
     }
 
-    /// The bag the running assignment of `profile` holds once `settings`
-    /// are saved, for a profile save that changes a global setting: frozen
-    /// scripts read the clue duel partner live, at each crossing. `None`
+    /// The bag a live run of `profile` holds once `settings` are saved, for a save
+    /// that changes a global setting (frozen scripts read it at each crossing). `None`
     /// when no run of the profile's assigned card is live.
     pub fn profile_save_live<Io>(
         &self,
@@ -3417,10 +3395,8 @@ impl Scripts {
     }
 
     #[cfg(any(feature = "js", feature = "luau"))]
-    /// The root-wide operator bag for a card without a focused profile.
-    /// `name` is the key the overrides are saved under: a card's legacy
-    /// lookup name ([`LoadedCard::legacy_lookup_name`]), which is what an
-    /// operator edit writes.
+    /// The root-wide operator bag for a card without a focused profile. `name` is the
+    /// key overrides are saved under: the card's [`LoadedCard::legacy_lookup_name`].
     pub fn operator_bag(
         &self,
         source: CardSource,
@@ -3542,10 +3518,9 @@ impl Scripts {
     }
 
     #[cfg(any(feature = "js", feature = "luau"))]
-    /// Set one typed parameter on `profile`'s bag for a card. The write is
-    /// queued at once; the matching run (same card identity, generation
-    /// captured now) receives the merged bag only once it is durable, and
-    /// the result arrives as a [`SettingsWrite`]. A prepared bulk sync from
+    /// Set one typed parameter on `profile`'s bag for a card. The matching run (same
+    /// card identity and generation) receives the merged bag only once the write is
+    /// durable; the result arrives as a [`SettingsWrite`]. A prepared bulk sync from
     /// this profile is dropped: its snapshot no longer matches.
     pub(crate) fn set_profile_setting<Io>(
         &mut self,
@@ -3647,11 +3622,9 @@ impl Scripts {
         self.admit.status(profile)
     }
 
-    /// Whether a Start of `profile` is still waiting anywhere it can wait
-    /// before its slot runs it: a paced place, a card preparation (tallied
-    /// or not), a marked catalog restart, or an Assign & restart waiting
-    /// for the catalog scan or for its assignment write. Each of these is
-    /// what [`Self::cancel_queued_as`] withdraws.
+    /// Whether a Start of `profile` still waits before its slot runs it: a paced
+    /// place, a card preparation, or an Assign & restart. [`Self::cancel_queued_as`]
+    /// withdraws each of these.
     pub fn start_waiting(&self, profile: &str) -> bool {
         let waiting = self.admit.status(profile).is_some();
         #[cfg(feature = "luau")]
@@ -3728,11 +3701,9 @@ impl Scripts {
         cancelled
     }
 
-    /// Drop the restart of every Assign & restart of `profile` (every
-    /// profile when `None`) that still waits: one waiting for the catalog
-    /// scan is dropped whole (nothing was written); one waiting for its
-    /// assignment write keeps the write and drops the Start after it. Each
-    /// command settles on the next poll. Returns whether any was dropped.
+    /// Drop the waiting Assign & restart Starts of `profile` (all when `None`). One
+    /// waiting for the catalog scan is dropped whole; one waiting for its assignment
+    /// write keeps the write and drops only the Start. Returns whether any was dropped.
     fn withdraw_assignment_restarts(&mut self, profile: Option<&str>, reason: &str) -> bool {
         let matches = |restart: bool, name: &str| restart && profile.is_none_or(|p| p == name);
         let mut withdrawn = Vec::new();
@@ -3771,11 +3742,9 @@ impl Scripts {
         any
     }
 
-    /// Open the running tally for a Start click. While a bot it holds still
-    /// waits for its permit or its setup, the click folds into it (and
-    /// names it); otherwise the finished tally is replaced. A tally a
-    /// planned fleet action opens (the last click decides) is never put on
-    /// the banner: the plan's result line reports it.
+    /// Open the running tally for a Start click. A click folds into a tally whose bot
+    /// still waits for its permit or setup; otherwise the finished tally is replaced.
+    /// A tally a planned fleet action opens is never shown: its result line reports it.
     pub(crate) fn open_tally(&mut self, label: &'static str) {
         let open = self.tally.as_ref().is_some_and(StartTally::waiting)
             || self.starts.values().any(|pending| pending.tallied);
@@ -3853,11 +3822,10 @@ impl Scripts {
         }
     }
 
-    /// Operator Start on `profile`: the card its Script section shows (its
-    /// pending Browse selection, then the front end's heading, then its
-    /// assignment). The shared Browse selection is not this profile's card
-    /// and never reaches this Start, nor does another profile's draft.
-    /// Refused while the profile's script is active.
+    /// Operator Start on `profile`: the card its Script section shows (its pending
+    /// Browse selection, then the heading, then its assignment). The shared Browse
+    /// selection and other profiles' drafts never reach it. Refused while the
+    /// profile's script is active.
     pub(crate) fn start_selected<Io>(
         &mut self,
         core: &mut OperatorSession<Io>,
@@ -3882,11 +3850,9 @@ impl Scripts {
     }
 
     #[cfg(feature = "js")]
-    /// The loaded card `(source, lookup)` names, if it can start. A file
-    /// card whose file is gone is refused as missing, the same on every
-    /// platform: Start never runs a deleted script from the copy loaded
-    /// earlier, whether or not the card's stored path still resolves.
-    /// Missing catalog cards name the root whose registry was scanned.
+    /// The loaded card `(source, lookup)` names, if it can start. A file card whose
+    /// file is gone is refused as missing on every platform, never run from the copy
+    /// loaded earlier. Missing catalog cards name the root whose registry was scanned.
     pub(crate) fn startable_card(
         &self,
         source: script::ScriptSource,
@@ -4047,11 +4013,9 @@ impl Scripts {
         }
     }
 
-    /// Start every wall member idle on its last successful assignment.
-    /// Eligible Starts are enqueued and released through the Start-all
-    /// permit (at most [`START_ADMIT_PER_FRAME`] in this click). Active
-    /// members are skipped. The running tally is shown; a member whose setup
-    /// fails later moves from started to failed.
+    /// Start every wall member idle on its last successful assignment, released
+    /// through the Start-all permit ([`START_ADMIT_PER_FRAME`] per click). Active
+    /// members are skipped; a member whose setup fails later moves from started to failed.
     pub(crate) fn start_all<Io>(
         &mut self,
         core: &mut OperatorSession<Io>,
@@ -4625,10 +4589,8 @@ impl Scripts {
 
     // ---- per-frame settlement ------------------------------------------
 
-    /// Fold everything that settled since the last frame: reload
-    /// validation, Load Starts (Ready commits the assignment and clears the
-    /// card's load diagnostic; a failure records it) and parameter writes.
-    /// Call once per UI frame, after [`OperatorSession::poll`].
+    /// Fold what settled since the last frame: reload validation, Load Starts and
+    /// parameter writes. Call once per UI frame, after [`OperatorSession::poll`].
     pub fn poll<Io>(&mut self, core: &mut OperatorSession<Io>) {
         self.poll_with_profile(core, None);
     }
@@ -4876,10 +4838,8 @@ impl Scripts {
         }
     }
 
-    /// Settle the Start commands of profiles whose Start failed or was
-    /// skipped without a slot terminal (setup failures, and queued Starts
-    /// that left the queue failed or skipped), so a command's report
-    /// never waits on a Start that will not happen.
+    /// Settle the Start commands of profiles whose Start failed or was skipped
+    /// without a slot terminal, so no report waits on a Start that will not run.
     fn settle_start_command_failures<Io>(&mut self, core: &mut OperatorSession<Io>) {
         for (profile, reason) in std::mem::take(&mut self.start_command_failures) {
             let Some(commands) = self.pending_start_commands.remove(&profile) else {

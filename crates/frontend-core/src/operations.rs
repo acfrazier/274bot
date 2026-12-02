@@ -1,16 +1,12 @@
 //! Operator operation results. Every lifecycle command returns an
-//! [`OperationId`]; its [`OperationReport`] keeps one outcome per targeted
-//! member. A rejected command is not success, and an accepted asynchronous
-//! command (Login, Remove, script Start/Stop) stays `Pending` until
-//! [`crate::OperatorSession::poll`] observes the host settle it.
+//! [`OperationId`]; a rejected command is not success, and an accepted async
+//! command stays `Pending` until [`crate::OperatorSession::poll`] sees it settle.
 
 use std::collections::VecDeque;
 
-/// Settled reports kept for inspection. Only settled history is evicted
-/// (oldest first); a report with a pending member stays until it settles.
-/// Pending reports are bounded by live work: each new Login, Logout or
-/// Remove of a slot cancels that slot's older pending one, and Start, Stop,
-/// Pause, Resume and profile writes settle as the host or the writer reports.
+/// Cap on retained reports. Only settled reports are evicted (oldest first).
+/// Pending ones are bounded by live work: a new Login, Logout or Remove cancels
+/// its slot's older pending report.
 const REPORT_CAP: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -132,8 +128,7 @@ impl Outcome {
         self.reason.as_deref()
     }
 
-    /// A second owner of the same outcome (the report row and the change
-    /// journal). Not [`Clone`]: seam types do not derive it.
+    /// Explicit copy (not `Clone`): the report row and the change journal each keep one.
     pub(crate) fn duplicate(&self) -> Self {
         Self {
             kind: self.kind,
