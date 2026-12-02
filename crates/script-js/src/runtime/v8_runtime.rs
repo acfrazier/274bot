@@ -516,11 +516,15 @@ pub(crate) struct HeldPromise(v8::Global<v8::Promise>);
 
 impl HeldPromise {
     /// The promise's state now: its fulfilment value read as `T`, or its
-    /// rejection rendered as the error.
+    /// rejection rendered as the error. A runtime at its heap limit is not
+    /// entered: the read would run script (a rejection's getters).
     pub(crate) fn poll<T: DeserializeOwned>(
         &self,
         runtime: &mut Runtime,
     ) -> Poll<Result<T, JsError>> {
+        if let Err(e) = runtime.admit() {
+            return Poll::Ready(Err(e));
+        }
         scope!(scope, runtime);
         let promise = v8::Local::new(scope, &self.0);
         match promise.state() {

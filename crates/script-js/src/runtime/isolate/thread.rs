@@ -649,9 +649,17 @@ fn run_microtasks(
     generation: u64,
     teardown: &Mutex<Teardown>,
 ) {
-    if let Err(e) = call_interruptible(runtime, teardown, Runtime::checkpoint) {
-        tick_error(runtime, out, n, generation, e.to_string());
+    if let Some(message) = checkpoint_error(runtime, teardown) {
+        tick_error(runtime, out, n, generation, message);
     }
+}
+
+/// [`run_microtasks`] for a phase that publishes nothing until its tick
+/// ends below the heap limit: the error is returned, not sent.
+fn checkpoint_error(runtime: &mut Runtime, teardown: &Mutex<Teardown>) -> Option<String> {
+    call_interruptible(runtime, teardown, Runtime::checkpoint)
+        .err()
+        .map(|e| e.to_string())
 }
 
 /// What the tick's JS left on the host handle, read by the tick's one
@@ -685,8 +693,9 @@ impl<'de> serde::Deserialize<'de> for PaintRecord {
 /// keeping them borrowed avoids rebuilding an aggregate on every tick.
 ///
 /// Returns the stop the script requested. A runtime that reaches its heap
-/// limit in one of these phases reports nothing further and answers `None`:
-/// the caller retires it.
+/// limit in any of these phases — `script.finish` listeners included —
+/// publishes nothing of them and answers `None`: the caller retires it. So
+/// every output is staged and sent only after the last phase.
 #[expect(
     clippy::too_many_arguments,
     reason = "Keep borrowed tick inputs explicit instead of rebuilding an aggregate every tick"
@@ -704,11 +713,19 @@ fn finish_tick(
     paint_generation: &std::sync::atomic::AtomicU64,
     last_ignored: &mut Vec<String>,
 ) -> Option<String> {
+    let send_tick_error = |message: String| {
+        let _ = out.send(ThreadMsg::TickError {
+            tick: n,
+            generation,
+            message,
+        });
+    };
+    let mut paint_microtask_error = None;
     if run_paint {
         let _ = call_interruptible(runtime, teardown, |runtime| {
             runtime.call_global::<()>("__rs2b0t_call_on_paint", ())
         });
-        run_microtasks(runtime, out, n, generation, teardown);
+        paint_microtask_error = checkpoint_error(runtime, teardown);
     }
     if runtime.heap_exhausted() {
         return None;
@@ -719,43 +736,30 @@ fn finish_tick(
             (script_paint, !suppress_user_callbacks),
         )
     });
+    // V8 can hand back the call's value before its automatic microtask
+    // checkpoint reaches the heap limit, so the latch decides, not the
+    // result. (`JsError::HeapExhausted` implies the latch.)
+    if runtime.heap_exhausted() {
+        return None;
+    }
+    let mut after_error = None;
+    let mut after_logs = Vec::new();
+    let mut paint_eval_error = None;
+    let mut ignored_randoms = None;
+    let mut after_tick_error = None;
     let mut paint = None;
     match after {
         Ok(after) => {
-            if let Some(e) = after.error {
-                let _ = out.send(ThreadMsg::TickError {
-                    tick: n,
-                    generation,
-                    message: e,
-                });
-            }
-            for line in after.log {
-                let _ = out.send(ThreadMsg::Log(line));
-            }
+            after_error = after.error;
+            after_logs = after.log;
             match after.paint.0 {
                 Ok(user) => paint = Some(user),
-                Err(e) if script_paint => {
-                    let _ = out.send(ThreadMsg::TickError {
-                        tick: n,
-                        generation,
-                        message: format!("paint eval: {e}"),
-                    });
-                }
+                Err(e) if script_paint => paint_eval_error = Some(format!("paint eval: {e}")),
                 Err(_) => {}
             }
-            if let Some(list) = after.ignored_randoms.filter(|list| list != last_ignored) {
-                last_ignored.clone_from(&list);
-                let _ = out.send(ThreadMsg::IgnoredRandoms(list));
-            }
+            ignored_randoms = after.ignored_randoms.filter(|list| list != last_ignored);
         }
-        Err(JsError::HeapExhausted) => return None,
-        Err(e) => {
-            let _ = out.send(ThreadMsg::TickError {
-                tick: n,
-                generation,
-                message: format!("after tick: {e}"),
-            });
-        }
+        Err(e) => after_tick_error = Some(format!("after tick: {e}")),
     }
     // A compat bot that may not paint yet forwards an empty frame instead —
     // rs2b0t clears the script layer while `paintBot` is null
@@ -765,23 +769,19 @@ fn finish_tick(
     } else {
         Some(script::paint::ScriptPaint::default())
     };
-    if let Some(frame) = frame {
-        forward_paint_if_changed(out, n, generation, last_paint, paint_generation, frame);
-    }
-    if !suppress_user_callbacks {
-        run_microtasks(runtime, out, n, generation, teardown);
-    }
-    if crate::materialize::lineage_v8::take_foreign_diagnostic(runtime) {
-        let _ = out.send(ThreadMsg::Log(
-            "foreign async context encountered; interact ancestry falls back to the active hook or root"
-                .to_string(),
-        ));
-    }
+    let final_microtask_error = if suppress_user_callbacks {
+        None
+    } else {
+        checkpoint_error(runtime, teardown)
+    };
+    let foreign_diagnostic = crate::materialize::lineage_v8::take_foreign_diagnostic(runtime);
     if runtime.heap_exhausted() {
         return None;
     }
-    let (reason, request_finish) = requested_stop(runtime)?;
-    if request_finish {
+    let stop = requested_stop(runtime);
+    let mut script_finish_error = None;
+    let mut finish_microtask_error = None;
+    if let Some((reason, true)) = &stop {
         let event = crate::scene::events::NativeEvent::ScriptFinish {
             reason: reason.clone(),
         };
@@ -794,16 +794,50 @@ fn finish_tick(
                 .map_err(|message| format!("script.finish flush: {message}"))
             });
         match flushed {
-            Ok(()) => run_microtasks(runtime, out, n, generation, teardown),
-            // A listener reached the heap limit: the caller retires the
-            // runtime.
-            Err(_) if runtime.heap_exhausted() => {}
-            Err(line) => {
-                let _ = out.send(ThreadMsg::Log(line));
-            }
+            Ok(()) => finish_microtask_error = checkpoint_error(runtime, teardown),
+            Err(line) => script_finish_error = Some(line),
         }
     }
-    Some(reason)
+    // A `script.finish` listener at the heap limit fails the run it was
+    // ending: the caller retires the runtime.
+    if runtime.heap_exhausted() {
+        return None;
+    }
+    for message in [paint_microtask_error, after_error].into_iter().flatten() {
+        send_tick_error(message);
+    }
+    for line in after_logs {
+        let _ = out.send(ThreadMsg::Log(line));
+    }
+    if let Some(message) = paint_eval_error {
+        send_tick_error(message);
+    }
+    if let Some(list) = ignored_randoms {
+        last_ignored.clone_from(&list);
+        let _ = out.send(ThreadMsg::IgnoredRandoms(list));
+    }
+    if let Some(message) = after_tick_error {
+        send_tick_error(message);
+    }
+    if let Some(frame) = frame {
+        forward_paint_if_changed(out, n, generation, last_paint, paint_generation, frame);
+    }
+    if let Some(message) = final_microtask_error {
+        send_tick_error(message);
+    }
+    if foreign_diagnostic {
+        let _ = out.send(ThreadMsg::Log(
+            "foreign async context encountered; interact ancestry falls back to the active hook or root"
+                .to_string(),
+        ));
+    }
+    if let Some(line) = script_finish_error {
+        let _ = out.send(ThreadMsg::Log(line));
+    }
+    if let Some(message) = finish_microtask_error {
+        send_tick_error(message);
+    }
+    stop.map(|(reason, _)| reason)
 }
 
 /// Read stop reason and whether AbstractBot.requestFinish requested the
@@ -1991,6 +2025,11 @@ fn tick_loop(
                         &paint_generation,
                         &mut last_ignored_randoms,
                     );
+                    // A tick capped in `finish_tick` polls no held work.
+                    if heap_latch.exhausted() {
+                        stop_on_heap_exhaustion(&mut runtime, &out, n, &teardown, &proof);
+                        break;
+                    }
                     // Work that fulfils under hold is still scheduler
                     // progress; the owner seat drops gameplay but keeps
                     // lifecycle/releases. Polled after the log read, so a failed loop
@@ -2045,9 +2084,9 @@ fn tick_loop(
                         }
                         legacy_lifecycle = Some(lifecycle);
                     }
-                    // `finish_tick` was the tick's last script phase. A tick
-                    // that reached the heap limit forwards nothing it
-                    // queued and ends the run.
+                    // Polling held work was the tick's last script phase. A
+                    // tick that reached the heap limit there forwards
+                    // nothing it queued and ends the run.
                     if heap_latch.exhausted() {
                         stop_on_heap_exhaustion(&mut runtime, &out, n, &teardown, &proof);
                         break;

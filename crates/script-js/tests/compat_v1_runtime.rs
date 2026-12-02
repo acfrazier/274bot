@@ -1652,7 +1652,8 @@ export default class T extends LoopingBot {{
 
 /// `requestFinish` is a clean stop that `script.finish` listeners hear
 /// first. A listener that reaches the heap cap fails the run instead: the
-/// cap outranks the stop the script asked for, and `onStop` does not run.
+/// cap outranks the stop the script asked for, `onStop` does not run, and
+/// the frame that tick painted before the listener ran is not published.
 #[test]
 fn a_finish_listener_at_the_heap_cap_fails_the_run_it_was_ending() {
     let src = format!(
@@ -1664,6 +1665,9 @@ export default class T extends LoopingBot {{
     loop() {{
         if (globalThis.__finish) this.requestFinish('finished');
     }}
+    onPaint(ctx) {{
+        ctx.fillRect(globalThis.__finish ? 2 : 1, 0, 1, 1);
+    }}
     onStop() {{ this.log('ON_STOP'); }}
 }}
 "#
@@ -1672,8 +1676,18 @@ export default class T extends LoopingBot {{
     iso.on_game_tick(1);
     iso.probe("globalThis.__finish = true")
         .expect("the runtime serves commands below the cap");
+    let painted_before = iso.paint().expect("tick 1 published its frame");
+    assert!(
+        !painted_before.canvas.is_empty(),
+        "tick 1 painted its canvas"
+    );
 
     assert_tick_ends_the_run_at_the_heap_cap(&iso, 2);
+    assert_eq!(
+        iso.paint(),
+        Some(painted_before),
+        "the capped tick publishes none of its paint"
+    );
     assert_eq!(
         iso.join(),
         Vec::<String>::new(),
