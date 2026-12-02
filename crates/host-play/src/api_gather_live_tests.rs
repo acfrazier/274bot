@@ -416,6 +416,227 @@ fn api_owns_foreground(play: &Play, name: &str) -> bool {
         .api_owns_foreground()
 }
 
+/// A compat sender that owns the slot's foreground with an in-flight
+/// `Quests.journal` read (a quest-progress API session), then, two ticks after
+/// the read starts (one after the host admitted it), emits a gameplay row
+/// (`Input.walk`) and a BroadcastChannel post in the same batch.
+#[cfg(feature = "js")]
+const COMPAT_FOREGROUND_SENDER_SOURCE: &str = r#"
+import { reader } from '../../adapter/ClientAdapter.js';
+import { Execution } from '../../api/execution/Execution.js';
+import { Quests } from '../../api/ui/questlog/Quests.js';
+import { Input } from '../../input/Input.js';
+export default class ForegroundSender extends LoopingBot {
+    started = false;
+    async loop() {
+        if (this.started || !reader.ingame() || reader.sceneState() !== 2) return;
+        this.started = true;
+        const channel = new BroadcastChannel(__CHANNEL__);
+        await Execution.delayTicks(2);
+        const read = Quests.journal('Romeo & Juliet');
+        this.log('foreground-read-started');
+        await Execution.delayTicks(2);
+        const queued = Input.walk(1, 1);
+        channel.postMessage({ proof: 'live' });
+        this.log('foreground-rows-emitted ' + JSON.stringify({ gameplay_row_queued: queued }));
+        const lines = await read;
+        this.log('foreground-read-ended ' + JSON.stringify({ lines: lines.length }));
+    }
+}
+"#;
+
+#[cfg(feature = "js")]
+const COMPAT_FOREGROUND_RECEIVER_SOURCE: &str = r#"
+export default class ForegroundReceiver extends LoopingBot {
+    started = false;
+    async loop() {
+        if (this.started) return;
+        this.started = true;
+        globalThis.__received = [];
+        this.channel = new BroadcastChannel(__CHANNEL__);
+        this.channel.onmessage = event => globalThis.__received.push(event.data);
+    }
+}
+"#;
+
+#[cfg(feature = "js")]
+fn slot_probe(play: &Play, name: &str, expression: &str) -> serde_json::Value {
+    script_slot(&play.scripts, name)
+        .expect("live script slot")
+        .lock()
+        .expect("live script slot lock")
+        .probe(expression)
+        .expect("live compat probe")
+}
+
+/// The post-admission half of the shared slot admission proof, with compat
+/// scripts. The Luau phase can only send its competing gameplay row in the
+/// start batch, because `api.gather.run` suspends the coroutine. A plain
+/// compat `Traversal.walkTo` does not own the foreground (only a
+/// prerequisite-gated walk is handed to the slot), but an in-flight compat
+/// `Quests.journal` read does, and its script can keep running. One batch
+/// on the tick after admission carries both a gameplay row and a
+/// BroadcastChannel post. The seat must reject the first (the counter moves
+/// by exactly one, after admission) and the broker must still deliver the
+/// second to the real receiver.
+#[cfg(feature = "js")]
+fn compat_foreground_witness(play: &Play, sender: &str, receiver: &str) -> serde_json::Value {
+    use script::interact::InteractReq;
+    use script_channels::BrokerWorld;
+
+    let channel_name = format!("rs2b0t:kq:v1:{sender},{receiver},carol,dave");
+    let literal = serde_json::to_string(&channel_name).expect("encode BroadcastChannel name");
+    for (index, peer_name) in ["carol", "dave"].into_iter().enumerate() {
+        let peer = play.channels.slot(peer_name);
+        let _ = peer.pump(
+            index as u64 + 1,
+            BrokerWorld::Local,
+            true,
+            vec![InteractReq::ChannelOpen {
+                channel_id: index as u64 + 1,
+                name: channel_name.clone(),
+            }],
+        );
+    }
+    let start = |name: &str, label: &str, source: &str| {
+        let prepared = script_js::prepare_raw_origin_for_test(
+            label,
+            &source.replace("__CHANNEL__", &literal),
+            &[],
+        )
+        .expect("compat foreground fixture prepares");
+        play.script_start_load(name, prepared.js, prepared.checked, None, vec![])
+            .expect("start compat foreground fixture");
+        wait_until(
+            "compat foreground fixture Running",
+            Duration::from_secs(30),
+            || play.script_state(name) == script::RunState::Running,
+        );
+    };
+    // The journal read needs the Romeo & Juliet rules to have a stage.
+    play.cheat(sender, "setvar rjquest 30")
+        .expect("seed the Romeo & Juliet stage");
+    thread::sleep(Duration::from_secs(3));
+    start(
+        receiver,
+        "gather-foreground-receiver.js",
+        COMPAT_FOREGROUND_RECEIVER_SOURCE,
+    );
+    wait_until(
+        "receiver channel is installed",
+        Duration::from_secs(30),
+        || slot_probe(play, receiver, "globalThis.__received") == serde_json::json!([]),
+    );
+    let rejected_before_read = live_rejected_rows(play, sender);
+    start(
+        sender,
+        "gather-foreground-sender.js",
+        COMPAT_FOREGROUND_SENDER_SOURCE,
+    );
+    let mut sender_logs = Vec::new();
+    // Admission: the host owns the read and the slot's foreground is held,
+    // before the sender emits anything on the next tick.
+    wait_until(
+        "compat journal read admitted and owning the foreground",
+        Duration::from_secs(60),
+        || {
+            sender_logs.extend(play.script_take_pending_logs(sender));
+            api_owns_foreground(play, sender)
+        },
+    );
+    let rejected_at_admission = live_rejected_rows(play, sender);
+    let emitted_before_admission = sender_logs
+        .iter()
+        .any(|line| line.contains("foreground-rows-emitted"));
+    assert_eq!(
+        slot_probe(play, receiver, "globalThis.__received"),
+        serde_json::json!([]),
+        "nothing was posted before the post-admission step"
+    );
+    let mut foreground_at_rejection = false;
+    wait_until(
+        "the post-admission gameplay row is rejected",
+        Duration::from_secs(30),
+        || {
+            sender_logs.extend(play.script_take_pending_logs(sender));
+            if live_rejected_rows(play, sender) > rejected_at_admission {
+                foreground_at_rejection = api_owns_foreground(play, sender);
+                return true;
+            }
+            false
+        },
+    );
+    let rejected_after_post_admission = live_rejected_rows(play, sender);
+    assert_eq!(
+        rejected_after_post_admission,
+        rejected_at_admission + 1,
+        "exactly the post-admission gameplay row is rejected"
+    );
+    assert!(
+        foreground_at_rejection,
+        "the rejection happened while the admitted read still owned the foreground"
+    );
+    let expected_message = serde_json::json!([{"proof": "live"}]);
+    wait_until(
+        "the live BroadcastChannel post reaches the real receiver",
+        Duration::from_secs(30),
+        || {
+            sender_logs.extend(play.script_take_pending_logs(sender));
+            slot_probe(play, receiver, "globalThis.__received") == expected_message
+        },
+    );
+    let received = slot_probe(play, receiver, "globalThis.__received");
+    assert_eq!(
+        received, expected_message,
+        "the receiver got exactly the live post while gameplay rows were rejected"
+    );
+    wait_until(
+        "the compat journal read finishes and releases the foreground",
+        Duration::from_secs(30),
+        || {
+            sender_logs.extend(play.script_take_pending_logs(sender));
+            !api_owns_foreground(play, sender)
+                && sender_logs
+                    .iter()
+                    .any(|line| line.contains("foreground-read-ended"))
+        },
+    );
+    assert!(
+        sender_logs
+            .iter()
+            .any(|line| line.contains("foreground-rows-emitted")
+                && line.contains("\"gameplay_row_queued\":true")),
+        "the sender queued the gameplay row it expected to be rejected: {sender_logs:?}"
+    );
+    let rejected_after_read = live_rejected_rows(play, sender);
+    play.script_stop(sender);
+    play.script_stop(receiver);
+    wait_until(
+        "compat foreground scripts stopped",
+        Duration::from_secs(30),
+        || {
+            play.script_state(sender) == script::RunState::Idle
+                && play.script_state(receiver) == script::RunState::Idle
+        },
+    );
+    serde_json::json!({
+        "channel": channel_name,
+        "sender": sender,
+        "receiver": receiver,
+        "foreground": "in-flight compat Quests.journal read",
+        "rows_logged_before_admission_seen": emitted_before_admission,
+        "foreground_at_rejection": foreground_at_rejection,
+        "rejected_rows": {
+            "before_read": rejected_before_read,
+            "at_admission": rejected_at_admission,
+            "after_post_admission": rejected_after_post_admission,
+            "after_read": rejected_after_read,
+        },
+        "received": received,
+        "sender_logs": sender_logs,
+    })
+}
+
 #[test]
 #[ignore = "requires LIVE=1 and local R289 Gatherer fixtures"]
 fn live_gather_api_receipt_tracks_memory_and_reconnect() {
@@ -442,7 +663,8 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         .expect("resolve local-289 profile")
         .prepare_template()
         .expect("prepare cold local-289 template");
-    let names = play_bootstrap::mint_live_names(1);
+    // The compat phase needs a second real account for its channel receiver.
+    let names = play_bootstrap::mint_live_names(if cfg!(feature = "js") { 2 } else { 1 });
     let credentials = mint_live_entries(&names);
     let account = names.first().expect("minted Gather account").clone();
     let setup = Arc::new(Mutex::new(LiveSetup::default()));
@@ -469,19 +691,22 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         },
     )
     .expect("start live Play");
-    let (username, password) = &credentials[0];
-    play.try_spawn_slot(
-        Profile {
-            username: username.clone(),
-            password: password.clone().into(),
-            uid: 274_279_003,
-            settings: ProfileSettings::default(),
-        },
-        None,
-        None,
-        Some(Arc::clone(&arm)),
-    )
-    .expect("spawn minted live account");
+    for (index, (username, password)) in credentials.iter().enumerate() {
+        play.try_spawn_slot(
+            Profile {
+                username: username.clone(),
+                password: password.clone().into(),
+                uid: 274_279_003 + index as i32,
+                settings: ProfileSettings::default(),
+            },
+            None,
+            None,
+            // The Gather account's fixture relogs itself; the receiver keeps
+            // the default arm (it never logs out before its script).
+            (index == 0).then(|| Arc::clone(&arm)),
+        )
+        .expect("spawn minted live account");
+    }
 
     wait_until(
         "Gather API fixture readiness",
@@ -495,11 +720,14 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
                 error.is_none(),
                 "Gather API fixture setup failed: {error:?}"
             );
+            let statuses = play.statuses();
             ready
-                && play.statuses().iter().any(|status| {
-                    status.username.as_str() == account.as_str()
-                        && status.ingame
-                        && status.scene_state == 2
+                && names.iter().all(|name| {
+                    statuses.iter().any(|status| {
+                        status.username.as_str() == name.as_str()
+                            && status.ingame
+                            && status.scene_state == 2
+                    })
                 })
         },
     );
@@ -699,6 +927,16 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         play.script_state(&account) == script::RunState::Idle
             && play.script_api_live_probe(&account)["gather"].is_null()
     });
+    // The same slot now keeps the foreground through a compat walk, which the
+    // Luau phase above cannot do after admission.
+    #[cfg(feature = "js")]
+    let compat_foreground = compat_foreground_witness(
+        &play,
+        &account,
+        names.get(1).expect("minted channel receiver"),
+    );
+    #[cfg(not(feature = "js"))]
+    let compat_foreground = serde_json::Value::Null;
     let receipt = serde_json::json!({
         "proof": "live Gather API seat memory and reconnect receipt",
         "profile": "local-289",
@@ -706,6 +944,7 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         "tile": {"x": tile.x, "z": tile.z, "level": tile.level},
         "settings": {"skill": "Woodcutting", "woodcuttingResources": ["normal"], "disposition": "Power"},
         "snapshot_phases": phases,
+        "compat_foreground": compat_foreground,
         "foreground_rejections": {
             "counter": "script::slot::SlotMetrics::dropped",
             "before_api": rejected_before_api,
