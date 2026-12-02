@@ -15,7 +15,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use api::snapshot::WorldTile;
-use dear_imgui_rs::{TextureId, Ui};
+use dear_imgui_rs::{FontId, Ui};
+use dear_imgui_wgpu::ExternalTextureId;
 use nav_planner::contract::PackId;
 use nav_planner::map::identity::ImageIdentity;
 use nav_planner::map::poi::PoiKind;
@@ -128,12 +129,7 @@ impl MapWork {
 
 struct GpuTex {
     texture: wgpu::Texture,
-    #[expect(
-        dead_code,
-        reason = "kept alive for GPU lifetime; view handle never read"
-    )]
-    view: wgpu::TextureView,
-    tex_id: TextureId,
+    tex_id: ExternalTextureId,
 }
 
 struct TerrainSlot {
@@ -146,12 +142,7 @@ struct TerrainSlot {
 
 struct OverlayGpu {
     texture: wgpu::Texture,
-    #[expect(
-        dead_code,
-        reason = "kept alive for GPU lifetime; view handle never read"
-    )]
-    view: wgpu::TextureView,
-    tex_id: TextureId,
+    tex_id: ExternalTextureId,
     w: u32,
     h: u32,
 }
@@ -173,7 +164,7 @@ pub struct WalkMapRenderer {
     pending_upload: Option<(u64, ImageIdentity, TileKey, Vec<u8>)>,
     decode: WalkMapDecodeController,
     tex_pool: Vec<GpuTex>,
-    pending_unregister: Vec<TextureId>,
+    pending_unregister: Vec<ExternalTextureId>,
     /// Listed tiles of the bound cache that could not be read, each warned once.
     unreadable_warned: HashSet<TileKey>,
     visible_clock: u64,
@@ -218,7 +209,7 @@ struct LabelKey {
     plane: u8,
     /// Canvas origin and size bits.
     canvas: [u32; 4],
-    font: usize,
+    font: FontId,
     font_size: u32,
 }
 
@@ -548,7 +539,7 @@ impl WalkMapRenderer {
                 let p0 = canvas_point(view, origin, size, west as f64, north as f64);
                 let p1 = canvas_point(view, origin, size, east as f64, south as f64);
                 draw.add_image(
-                    gpu_tex.tex_id,
+                    gpu_tex.tex_id.texture_id(),
                     p0,
                     p1,
                     INTERIOR_UV[0],
@@ -565,7 +556,7 @@ impl WalkMapRenderer {
         }
         if let Some(over) = &self.overlay_gpu {
             draw.add_image(
-                over.tex_id,
+                over.tex_id.texture_id(),
                 origin,
                 [origin[0] + size[0], origin[1] + size[1]],
                 [0.0, 0.0],
@@ -686,7 +677,7 @@ impl WalkMapRenderer {
                 size[0].to_bits(),
                 size[1].to_bits(),
             ],
-            font: std::ptr::from_ref(ui.current_font()) as usize,
+            font: ui.current_font(),
             font_size: ui.current_font_size().to_bits(),
         };
         if self.label_key == Some(key) {
@@ -746,13 +737,12 @@ impl WalkMapRenderer {
         if self.label_candidates.is_empty() {
             return;
         }
-        let font = ui.current_font();
         let font_sz = ui.current_font_size().max(1.0);
         for candidate in &mut self.label_candidates {
             let start = candidate.name_off as usize;
             let end = start + candidate.name_len as usize;
             let name = &self.label_names[start..end];
-            let sz = font.calc_text_size(font_sz, f32::MAX, 0.0, name);
+            let sz = ui.calc_text_size(name);
             candidate.rect = LabelRect {
                 x: candidate.px + LABEL_OFFSET[0],
                 y: candidate.py + LABEL_OFFSET[1],
@@ -1435,7 +1425,10 @@ fn has_missing_visible(slots: &[TerrainSlot], vis: VisibleTiles) -> bool {
         .any(|key| !slots.iter().any(|slot| slot.key == key))
 }
 
-fn flush_pending_unregister(pending: &mut Vec<TextureId>, gpu: &mut Option<&mut dyn FrameGpu>) {
+fn flush_pending_unregister(
+    pending: &mut Vec<ExternalTextureId>,
+    gpu: &mut Option<&mut dyn FrameGpu>,
+) {
     if let Some(gpu) = gpu.as_mut() {
         for texture in pending.drain(..) {
             gpu.unregister_texture(texture);
@@ -1446,7 +1439,7 @@ fn flush_pending_unregister(pending: &mut Vec<TextureId>, gpu: &mut Option<&mut 
 fn recycle_texture(
     texture: GpuTex,
     pool: &mut Vec<GpuTex>,
-    pending: &mut Vec<TextureId>,
+    pending: &mut Vec<ExternalTextureId>,
     gpu: &mut Option<&mut dyn FrameGpu>,
 ) {
     if pool.len() < TEXTURE_CAP {
@@ -1461,7 +1454,7 @@ fn retain_context(
     identity: ImageIdentity,
     context: Option<(u8, u8)>,
     pool: &mut Vec<GpuTex>,
-    pending: &mut Vec<TextureId>,
+    pending: &mut Vec<ExternalTextureId>,
     gpu: &mut Option<&mut dyn FrameGpu>,
 ) {
     slots.retain_mut(|slot| {
@@ -1481,7 +1474,7 @@ fn make_room_for_visible(
     slots: &mut Vec<TerrainSlot>,
     vis: VisibleTiles,
     pool: &mut Vec<GpuTex>,
-    pending: &mut Vec<TextureId>,
+    pending: &mut Vec<ExternalTextureId>,
     gpu: &mut Option<&mut dyn FrameGpu>,
 ) -> bool {
     if slots.len() < TEXTURE_CAP {
@@ -1550,12 +1543,8 @@ fn upload_tile(gpu: &mut dyn FrameGpu, pool: &mut Vec<GpuTex>, rgba: &[u8]) -> O
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let tex_id = gpu.register_texture(&texture, &view);
-        GpuTex {
-            texture,
-            view,
-            tex_id,
-        }
+        let tex_id = gpu.register_texture(&view);
+        GpuTex { texture, tex_id }
     };
     gpu.queue().write_texture(
         wgpu::TexelCopyTextureInfo {
@@ -1606,10 +1595,9 @@ fn upload_overlay(
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let tex_id = gpu.register_texture(&texture, &view);
+        let tex_id = gpu.register_texture(&view);
         *slot = Some(OverlayGpu {
             texture,
-            view,
             tex_id,
             w: w.max(1),
             h: h.max(1),
@@ -1638,9 +1626,9 @@ fn upload_overlay(
 }
 
 fn unregister_or_queue(
-    texture: TextureId,
+    texture: ExternalTextureId,
     gpu: &mut Option<&mut dyn FrameGpu>,
-    pending: &mut Vec<TextureId>,
+    pending: &mut Vec<ExternalTextureId>,
 ) {
     if let Some(gpu) = gpu.as_mut() {
         gpu.unregister_texture(texture);
@@ -1652,7 +1640,7 @@ fn unregister_or_queue(
 fn drop_slots(
     slots: &mut Vec<TerrainSlot>,
     gpu: &mut Option<&mut dyn FrameGpu>,
-    pending: &mut Vec<TextureId>,
+    pending: &mut Vec<ExternalTextureId>,
 ) {
     for slot in slots.drain(..) {
         if let Some(texture) = slot.gpu {
@@ -1664,7 +1652,7 @@ fn drop_slots(
 fn drop_overlay(
     overlay: &mut Option<OverlayGpu>,
     gpu: &mut Option<&mut dyn FrameGpu>,
-    pending: &mut Vec<TextureId>,
+    pending: &mut Vec<ExternalTextureId>,
 ) {
     if let Some(old) = overlay.take() {
         unregister_or_queue(old.tex_id, gpu, pending);
@@ -1674,7 +1662,7 @@ fn drop_overlay(
 fn drop_pool(
     pool: &mut Vec<GpuTex>,
     gpu: &mut Option<&mut dyn FrameGpu>,
-    pending: &mut Vec<TextureId>,
+    pending: &mut Vec<ExternalTextureId>,
 ) {
     for texture in pool.drain(..) {
         unregister_or_queue(texture.tex_id, gpu, pending);

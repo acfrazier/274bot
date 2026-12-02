@@ -11,9 +11,9 @@ api = { path = "../api" }
 # empty while a Wayland window has focus, so Ctrl+V never pasted.
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 client = { workspace = true, features = ["audio"] }
-dear-imgui-rs = "0.15"
-dear-imgui-wgpu = "0.15"
-dear-imgui-winit = "0.15"
+dear-imgui-rs = "0.23.0"
+dear-imgui-wgpu = { version = "0.23.0", default-features = false, features = ["wgpu-29"] }
+dear-imgui-winit = "0.23.0"
 frontend-core = { path = "../frontend-core", default-features = false, features = ["debug-catalog", "live-harness"] }
 nav-planner = { path = "../nav-planner" }
 serde = { version = "1.0.219", features = ["derive"] }

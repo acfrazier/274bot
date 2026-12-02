@@ -13,7 +13,8 @@
 //! rectangles. Every label takes the body font size on the draw list,
 //! so no text is scaled twice on a scaled display.
 
-use dear_imgui_rs::{DrawListMut, MouseButton, TextureId, Ui};
+use dear_imgui_rs::{DrawListMut, MouseButton, Ui};
+use dear_imgui_wgpu::ExternalTextureId;
 use frontend_core::scripts::paint_style as style;
 use frontend_core::scripts::{
     clipped_prefix, map_applet_rect, CanvasCache, CanvasOps, CanvasRaster, PaintLayout, PaintRect,
@@ -63,8 +64,10 @@ pub fn paint_uniform_scale(size: [f32; 2]) -> f32 {
 /// The measured cell width in applet pixels: the width of "0" at the
 /// body font size. The layout counts every text width in these cells.
 fn cell_width(ui: &Ui) -> f32 {
-    ui.current_font()
-        .calc_text_size(PANEL_FONT_SIZE, f32::MAX, 0.0, "0")[0]
+    ui.baked_font(ui.current_font(), PANEL_FONT_SIZE)
+        .expect("panel uses a managed font atlas")
+        .char_advance('0')
+        .expect("the panel font has the digit zero")
 }
 
 /// An sRGB palette colour as the draw list's float colour.
@@ -191,8 +194,7 @@ enum ChromeHit {
 
 struct CanvasGpu {
     texture: wgpu::Texture,
-    view: wgpu::TextureView,
-    tex_id: TextureId,
+    tex_id: ExternalTextureId,
     w: u32,
     h: u32,
 }
@@ -412,7 +414,7 @@ impl PaintOverlay {
                     if let Some(cached) = &self.canvas_gpu {
                         let dl = ui.get_window_draw_list();
                         dl.add_image(
-                            cached.tex_id,
+                            cached.tex_id.texture_id(),
                             [dest[0], dest[1]],
                             [dest[0] + dest[2], dest[1] + dest[3]],
                             [0.0, 0.0],
@@ -789,10 +791,9 @@ impl PaintOverlay {
                 view_formats: &[],
             });
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let tex_id = gpu.register_texture(&texture, &view);
+            let tex_id = gpu.register_texture(&view);
             self.canvas_gpu = Some(CanvasGpu {
                 texture,
-                view,
                 tex_id,
                 w: raster.width().max(1),
                 h: raster.height().max(1),
@@ -822,7 +823,6 @@ impl PaintOverlay {
         {
             self.upload_calls = self.upload_calls.saturating_add(1);
         }
-        let _ = &cached.view;
     }
 }
 

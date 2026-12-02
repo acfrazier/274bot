@@ -78,8 +78,7 @@ fn text_width(ui: &Ui, text: &str) -> f32 {
     if text.is_empty() {
         return 0.0;
     }
-    ui.current_font()
-        .calc_text_size(ui.current_font_size(), f32::MAX, 0.0, text)[0]
+    ui.calc_text_size(text)[0]
 }
 
 #[derive(Debug, Clone, Default)]

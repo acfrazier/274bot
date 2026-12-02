@@ -49,12 +49,11 @@ fn queue_card_metrics(ui: &Ui, lines: &[String]) -> (f32, f32, f32, f32) {
     if lines.is_empty() {
         return (0.0, 0.0, 0.0, 0.0);
     }
-    let font = ui.current_font();
     let font_sz = ui.current_font_size().max(1.0);
     let mut content_w = 0.0_f32;
     let mut line_h = font_sz;
     for line in lines {
-        let sz = font.calc_text_size(font_sz, f32::MAX, 0.0, line);
+        let sz = ui.calc_text_size(line);
         content_w = content_w.max(sz[0]);
         line_h = line_h.max(sz[1].max(font_sz));
     }

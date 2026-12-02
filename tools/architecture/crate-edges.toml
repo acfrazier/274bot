@@ -46,11 +46,9 @@ members = [
 
 # Non-workspace local path / patched packages permitted as dependency targets.
 [workspace.path_packages]
-dear-imgui-wgpu = "vendor/dear-imgui-wgpu-0.15.1"
 
 # Permitted [patch.*] / [replace] entries in root Cargo.toml (name -> tree-relative path).
 [root_patches]
-dear-imgui-wgpu = "vendor/dear-imgui-wgpu-0.15.1"
 
 # --- Leaves (api, host) ---
 
@@ -401,12 +399,6 @@ from = "panel"
 to = "client"
 kinds = ["normal"]
 reason = "panel blits client framebuffers and feeds input."
-
-[[allow]]
-from = "panel"
-to = "dear-imgui-wgpu"
-kinds = ["normal"]
-reason = "panel renders UI with the vendored dear-imgui-wgpu path patch."
 
 [[allow]]
 from = "panel"

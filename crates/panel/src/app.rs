@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::chrome::{
@@ -42,9 +42,10 @@ use crate::walk_map::WalkMapRenderer;
 use crate::window::{self, Gpu, RedrawMode, ShotStatus, Theme};
 use dear_imgui_rs::internal::RawWrapper;
 use dear_imgui_rs::{
-    ChildFlags, ColorDisplayMode, ComboBoxOptions, ComboBoxPreviewMode, Condition, DockBuilder,
-    DockNodeFlags, DragDropTargetFlags, Id, Key, MouseButton, SplitDirection, StyleColor, StyleVar,
-    TreeNodeFlags, Ui, WindowClass, WindowFlags,
+    ChildFlags, ColorDisplayMode, ComboBoxOptions, ComboBoxPreviewMode, Condition, ContextId,
+    DockLayout as ImGuiDockLayout, DockLayoutApply, DockNodeFlags, DockSplit, DragDropTargetFlags,
+    Id, Key, MouseButton, StyleColor, StyleVar, TreeNodeFlags, Ui, WindowClass,
+    WindowClassDockNodeFlags, WindowFlags, WindowKey,
 };
 #[cfg(any(feature = "js", feature = "luau"))]
 use dear_imgui_rs::{TableColumnFlags, TableFlags};
@@ -172,6 +173,13 @@ enum DockLayout {
     Rail,
 }
 
+struct AppliedDockLayout {
+    layout: DockLayout,
+    size: [f32; 2],
+    scale: f32,
+    context: ContextId,
+}
+
 #[cfg(feature = "scenario-luau")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct FilePresentedFrame {
@@ -199,14 +207,8 @@ struct PanelState {
     /// Press-origin routing for captured mouse buttons at the paint
     /// boundary, shared by the single-bot pane and the grid pane.
     mouse_gate: PaintMouseGate,
-    dock_inited: bool,
-    /// Which dock layout the tree was last built with; `None` before the
-    /// first init. A MultiBox toggle rebuilds the tree when this differs.
-    dock_layout: Option<DockLayout>,
-    game_dock_node: Option<Id>,
+    dock_layout: Option<AppliedDockLayout>,
     panel_dock_node: Option<Id>,
-    rail_dock_node: Option<Id>,
-    docked_game_title: String,
     last_upload: Option<(String, u64)>,
     /// Focus to restore after sequenced pair terminal captures.
     pair_capture_restore: Option<String>,
@@ -233,9 +235,6 @@ struct PanelState {
     /// Headed `--live` watch (`null_raster`, `stress50`, `stress50_full`,
     /// `script_<name>`) or `--smoke`; `None` interactive.
     live: Option<LiveHarness>,
-    /// Last dock-host viewport size; a width/height change rebuilds the
-    /// split so the panel stays 330 and the rail 264.
-    dock_size: Option<[f32; 2]>,
     /// winit window so MultiBox can grow and re-shrink the OS inner size
     /// when the rail covers or leaves the 765×503 blit.
     os_window: Option<Arc<dyn OsWindow>>,
@@ -772,12 +771,8 @@ impl PanelState {
             session,
             keyboard: KeyboardOwner::default(),
             mouse_gate: PaintMouseGate::default(),
-            dock_inited: false,
             dock_layout: None,
-            game_dock_node: None,
             panel_dock_node: None,
-            rail_dock_node: None,
-            docked_game_title: String::new(),
             last_upload: None,
             pair_capture_restore: None,
             overlay: PathOverlay::new(),
@@ -790,7 +785,6 @@ impl PanelState {
             not_loaded_generation: None,
             debug_resources: 0,
             live: None,
-            dock_size: None,
             os_window: None,
             last_fit_need: None,
             shot_state,
@@ -1559,13 +1553,21 @@ fn dock_flags() -> DockNodeFlags {
     DockNodeFlags::AUTO_HIDE_TAB_BAR | DockNodeFlags::NO_RESIZE | DockNodeFlags::NO_DOCKING_SPLIT
 }
 
+fn panel_class_flags() -> WindowClassDockNodeFlags {
+    WindowClassDockNodeFlags::NO_RESIZE | WindowClassDockNodeFlags::NO_DOCKING_SPLIT
+}
+
 /// Game leaves: locked in the split, tab bar hidden while they host a
 /// single window. Scripts may still tab onto Game if the operator docks
 /// them; they do not spawn there. The rail has its own class — it needs
 /// a visible tab so the close X can exist.
 fn game_window_class() -> WindowClass {
     WindowClass::new(Id::from(1u32))
-        .dock_node_flags_override_set(dock_flags() | DockNodeFlags::NO_UNDOCKING)
+        .dock_node_flags_override_set(
+            panel_class_flags()
+                | WindowClassDockNodeFlags::AUTO_HIDE_TAB_BAR
+                | WindowClassDockNodeFlags::NO_UNDOCKING,
+        )
         .docking_always_tab_bar(false)
 }
 
@@ -1574,11 +1576,7 @@ fn game_window_class() -> WindowClass {
 /// [`ensure_window_fits`] then shrinks the OS window.
 fn rail_window_class() -> WindowClass {
     WindowClass::new(Id::from(3u32))
-        .dock_node_flags_override_set(
-            DockNodeFlags::NO_RESIZE
-                | DockNodeFlags::NO_DOCKING_SPLIT
-                | DockNodeFlags::NO_UNDOCKING,
-        )
+        .dock_node_flags_override_set(panel_class_flags() | WindowClassDockNodeFlags::NO_UNDOCKING)
         .docking_always_tab_bar(true)
 }
 
@@ -1586,36 +1584,71 @@ fn rail_window_class() -> WindowClass {
 /// General/Nav config can spawn as sibling tabs.
 fn panel_window_class() -> WindowClass {
     WindowClass::new(Id::from(2u32))
-        .dock_node_flags_override_set(DockNodeFlags::NO_RESIZE | DockNodeFlags::NO_DOCKING_SPLIT)
+        .dock_node_flags_override_set(panel_class_flags())
         .docking_always_tab_bar(true)
         .docking_allow_unclassed(true)
 }
 
-fn size_changed(prev: Option<[f32; 2]>, size: [f32; 2]) -> bool {
-    match prev {
-        None => true,
-        Some(p) => (p[0] - size[0]).abs() > 1.0 || (p[1] - size[1]).abs() > 1.0,
-    }
+struct DockWindowKeys {
+    game: WindowKey,
+    panel: WindowKey,
+    rail: WindowKey,
+    profiles: WindowKey,
+    general: WindowKey,
+    nav: WindowKey,
+    script: WindowKey,
+    log: WindowKey,
+    debug: WindowKey,
 }
 
-/// 274bot panel sibling tabs. `dock_host` rebuilds the tree when the
-/// MultiBox rail toggles or the OS window size changes; SetNextWindowDockID
-/// with Appearing/FirstUseEver is ignored while those windows are already
-/// visible, so they must be `DockBuilder::dock_window`'d onto the new leaf
-/// or they float over the panel with a leftover tab bar.
-const PANEL_TAB_WINDOWS: &[&str] = &[
-    "Profiles",
-    "General config",
-    "Nav config",
-    "Script prefs",
-    "Log",
-    "Debug",
-];
+fn dock_window_keys() -> &'static DockWindowKeys {
+    static KEYS: LazyLock<DockWindowKeys> = LazyLock::new(|| {
+        let key = |id, title| WindowKey::new(id, title).expect("valid panel window key");
+        let tab = |window: PanelWindow| key(window.title(), window.title());
+        DockWindowKeys {
+            game: key("Game", "Game"),
+            panel: key(PANEL_WINDOW, PANEL_WINDOW),
+            rail: key(RAIL_WINDOW, RAIL_WINDOW),
+            profiles: tab(PanelWindow::Profiles),
+            general: tab(PanelWindow::GeneralConfig),
+            nav: tab(PanelWindow::NavConfig),
+            script: tab(PanelWindow::ScriptPrefs),
+            log: tab(PanelWindow::Log),
+            debug: tab(PanelWindow::Debug),
+        }
+    });
+    &KEYS
+}
 
-fn dock_panel_tabs(ui: &Ui, panel: Id) {
-    DockBuilder::dock_window(ui, PANEL_WINDOW, panel);
-    for &title in PANEL_TAB_WINDOWS {
-        DockBuilder::dock_window(ui, title, panel);
+fn panel_dock_tree(layout: DockLayout, width: f32, scale: f32) -> ImGuiDockLayout {
+    let keys = dock_window_keys();
+    let panel = ImGuiDockLayout::tabs([
+        &keys.panel,
+        &keys.profiles,
+        &keys.general,
+        &keys.nav,
+        &keys.script,
+        &keys.log,
+        &keys.debug,
+    ]);
+    let game = ImGuiDockLayout::tabs([&keys.game]);
+    let rail = layout == DockLayout::Rail;
+    let main_width = if rail { width - RAIL_W * scale } else { width };
+    let main = ImGuiDockLayout::split(
+        DockSplit::Right,
+        panel_split_ratio(main_width, scale),
+        panel,
+        game,
+    );
+    if rail {
+        ImGuiDockLayout::split(
+            DockSplit::Right,
+            rail_split_ratio(width, scale),
+            ImGuiDockLayout::tabs([&keys.rail]),
+            main,
+        )
+    } else {
+        main
     }
 }
 
@@ -1664,7 +1697,10 @@ fn ensure_window_fits(
         return;
     };
     let current = (current_physical[0] / scale, current_physical[1] / scale);
-    let rail_was_open = state.dock_layout == Some(DockLayout::Rail);
+    let rail_was_open = state
+        .dock_layout
+        .as_ref()
+        .is_some_and(|applied| applied.layout == DockLayout::Rail);
     let need = next_os_window_size(current, rail_was_open, rail_open);
     if take_fit_need(&mut state.last_fit_need, need, current) {
         window.fit_to_work_area((f64::from(need.0), f64::from(need.1)));
@@ -1693,7 +1729,7 @@ fn take_fit_need(last: &mut Option<(f32, f32)>, need: (f32, f32), current: (f32,
 /// Fullscreen dock host: game left, 330 logical px panel at 100% scale,
 /// optional 264 logical px rail. Both widths scale with monitor DPI and stay
 /// fixed as the OS window grows.
-fn dock_host(ui: &Ui, state: &mut PanelState, game_title: &str) {
+fn dock_host(ui: &Ui, state: &mut PanelState) {
     let rail_open = state.session.multibox && !state.session.wall.grid;
     let scale = ui_scale(ui);
     ensure_window_fits(state, rail_open, ui.io().display_size(), scale);
@@ -1725,55 +1761,39 @@ fn dock_host(ui: &Ui, state: &mut PanelState, game_title: &str) {
         .size([size[0], size[1]], Condition::Always)
         .build(|| {
             let dock_id = ui.get_id("274bot-dockspace");
-            let _ = ui.dock_space_with_class(dock_id, [0.0, 0.0], dock_flags(), None);
-            let want = if state.session.multibox && !state.session.wall.grid {
+            let want = if rail_open {
                 DockLayout::Rail
             } else {
                 DockLayout::Single
             };
-            if state.dock_layout != Some(want) || size_changed(state.dock_size, size) {
-                DockBuilder::remove_node(ui, dock_id);
-                state.dock_layout = Some(want);
-                state.dock_size = Some(size);
-                state.dock_inited = false;
-            }
-            if !state.dock_inited && DockBuilder::node_exists(ui, dock_id) {
-                DockBuilder::set_node_size(ui, dock_id, [size[0], size[1]]);
-                match want {
-                    DockLayout::Single => {
-                        let ratio = panel_split_ratio(size[0], scale);
-                        let (right, left) =
-                            DockBuilder::split_node(ui, dock_id, SplitDirection::Right, ratio);
-                        dock_panel_tabs(ui, right);
-                        DockBuilder::dock_window(ui, game_title, left);
-                        state.game_dock_node = Some(left);
-                        state.panel_dock_node = Some(right);
-                        state.rail_dock_node = None;
-                    }
-                    DockLayout::Rail => {
-                        let rail_ratio = rail_split_ratio(size[0], scale);
-                        let (rail, main) =
-                            DockBuilder::split_node(ui, dock_id, SplitDirection::Right, rail_ratio);
-                        let panel_ratio =
-                            panel_split_ratio((size[0] - RAIL_W * scale).max(1.0), scale);
-                        let (panel, game) =
-                            DockBuilder::split_node(ui, main, SplitDirection::Right, panel_ratio);
-                        DockBuilder::dock_window(ui, RAIL_WINDOW, rail);
-                        dock_panel_tabs(ui, panel);
-                        DockBuilder::dock_window(ui, game_title, game);
-                        state.game_dock_node = Some(game);
-                        state.panel_dock_node = Some(panel);
-                        state.rail_dock_node = Some(rail);
-                    }
-                }
-                DockBuilder::finish(ui, dock_id);
-                state.docked_game_title = game_title.to_string();
-                state.dock_inited = true;
-            } else if state.docked_game_title != game_title {
-                if let Some(left) = state.game_dock_node {
-                    DockBuilder::dock_window(ui, game_title, left);
-                }
-                state.docked_game_title = game_title.to_string();
+            let context = ui.context_id();
+            let rebuild = state.dock_layout.as_ref().is_none_or(|applied| {
+                applied.layout != want
+                    || applied.context != context
+                    || applied.scale != scale
+                    || (applied.size[0] - size[0]).abs() > 1.0
+                    || (applied.size[1] - size[1]).abs() > 1.0
+            });
+            let dockspace = ui
+                .dockspace()
+                .root_id(dock_id)
+                .current_window(size)
+                .flags(dock_flags());
+            if rebuild {
+                let layout = panel_dock_tree(want, size[0], scale);
+                dockspace
+                    .layout(&layout, DockLayoutApply::Replace)
+                    .build()
+                    .expect("apply the panel dock layout");
+                state.dock_layout = Some(AppliedDockLayout {
+                    layout: want,
+                    size,
+                    scale,
+                    context,
+                });
+                state.panel_dock_node = None;
+            } else {
+                dockspace.build().expect("submit the panel dockspace");
             }
         });
 }
@@ -1788,41 +1808,45 @@ fn game_window_flags() -> WindowFlags {
 }
 
 fn game_window(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, title: &str) {
-    let built = ui.window(title).flags(game_window_flags()).build(|| {
-        let avail = ui.content_region_avail();
-        let grid = !state.session.walkto_open && state.session.multibox && state.session.wall.grid;
-        if !grid {
-            state.queue_cards.clear();
-        }
-        if state.session.walkto_open {
-            picker::draw_picker(ui, Some(gpu), &mut state.session, &mut state.walk_map);
-            let (capture_enabled, capture_keys) = {
-                let focus = state.session.focus.lock().unwrap();
-                (focus.capture, should_capture(&focus))
-            };
-            let slot = state.session.core.selected();
-            capture_game_mouse(
-                ui,
-                &state.session.core,
-                &mut state.session.map_desk,
-                &mut state.keyboard,
-                &mut state.mouse_gate,
-                MouseCaptureView {
-                    slot,
-                    image_min: [0.0; 2],
-                    image_size: [0.0; 2],
-                    image_hovered: false,
-                    pointer_in_paint: false,
-                    capture_enabled,
-                    capture_keys,
-                },
-            );
-        } else if grid {
-            grid_pane(ui, gpu, state, avail);
-        } else {
-            game_pane(ui, gpu, state, avail);
-        }
-    });
+    let built = ui
+        .window(dock_window_keys().game.label(title))
+        .flags(game_window_flags())
+        .build(|| {
+            let avail = ui.content_region_avail();
+            let grid =
+                !state.session.walkto_open && state.session.multibox && state.session.wall.grid;
+            if !grid {
+                state.queue_cards.clear();
+            }
+            if state.session.walkto_open {
+                picker::draw_picker(ui, Some(gpu), &mut state.session, &mut state.walk_map);
+                let (capture_enabled, capture_keys) = {
+                    let focus = state.session.focus.lock().unwrap();
+                    (focus.capture, should_capture(&focus))
+                };
+                let slot = state.session.core.selected();
+                capture_game_mouse(
+                    ui,
+                    &state.session.core,
+                    &mut state.session.map_desk,
+                    &mut state.keyboard,
+                    &mut state.mouse_gate,
+                    MouseCaptureView {
+                        slot,
+                        image_min: [0.0; 2],
+                        image_size: [0.0; 2],
+                        image_hovered: false,
+                        pointer_in_paint: false,
+                        capture_enabled,
+                        capture_keys,
+                    },
+                );
+            } else if grid {
+                grid_pane(ui, gpu, state, avail);
+            } else {
+                game_pane(ui, gpu, state, avail);
+            }
+        });
     #[cfg(feature = "render-diagnostics")]
     gpu.note_main_view_build(built.is_some());
     let open = built.is_some();
@@ -2147,7 +2171,7 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
             }
         }
         let view = state.game_view.as_ref().expect("game view initialized");
-        ui.image(view.tex_id, size);
+        ui.image(view.texture_id(), size);
         let mut shots = state.shot_state.lock().unwrap();
         if shots.holds_actor_frame(&name) {
             if let Err(error) = shots.confirm_actor_display(&name, view.presented_stamp()) {
@@ -2473,9 +2497,12 @@ fn apply_tile_click(session: &mut Session, clicked: Option<TileClick>) {
 
 /// Right panel: rs2b0t chrome squished into the 330px strip. Vertical scroll
 /// only — wrap/clip, never a horizontal bar.
-fn panel_window(ui: &Ui, session: &mut Session, progress: Option<StartupProgressView>) {
-    // The ### suffix preserves the existing docking identity across revisions.
-    ui.window(format!("{}###{PANEL_WINDOW}", session.app_title()))
+fn panel_window(
+    ui: &Ui,
+    session: &mut Session,
+    progress: Option<StartupProgressView>,
+) -> Option<Id> {
+    ui.window(dock_window_keys().panel.label(session.app_title()))
         .flags(WindowFlags::NO_RESIZE | WindowFlags::NO_COLLAPSE)
         .build(|| {
             let _width = ui.push_item_width(-1.0);
@@ -2524,7 +2551,10 @@ fn panel_window(ui: &Ui, session: &mut Session, progress: Option<StartupProgress
             if crate::ui_state::panel_section_visible(&session.ui, "parameters") {
                 parameters_section(ui, session);
             }
-        });
+            let id = ui.get_window_dock_id();
+            (id.raw() != 0).then_some(id)
+        })
+        .flatten()
 }
 
 fn title_row(ui: &Ui, session: &mut Session) {
@@ -3662,7 +3692,6 @@ fn script_category_chips(ui: &Ui, session: &mut Session, order: &[String]) {
     let _border_sz = ui.push_style_var(StyleVar::FrameBorderSize(scale_px(ui, 1.0)));
     let _border = ui.push_style_color(StyleColor::Border, ACCENT);
     let mut used = 0.0;
-    let font_sz = ui.current_font_size();
     let all_selected = session.browse_category_filter.is_none();
     let labels: Vec<(String, Option<String>, bool)> =
         std::iter::once(("All".to_string(), None, all_selected))
@@ -3675,10 +3704,7 @@ fn script_category_chips(ui: &Ui, session: &mut Session, order: &[String]) {
             }))
             .collect();
     for (label, cat, selected) in labels {
-        let chip_w = ui
-            .current_font()
-            .calc_text_size(font_sz, f32::MAX, 0.0, &label)[0]
-            + pad[0] * 2.0;
+        let chip_w = ui.calc_text_size(&label)[0] + pad[0] * 2.0;
         if chip_wraps(used, chip_w, gap, avail) {
             used = 0.0;
         } else if used > 0.0 {
@@ -3759,10 +3785,7 @@ fn browse_script_card(
             let row_h = ui.text_line_height_with_spacing();
             let origin = ui.cursor_screen_pos();
             let badge = card_kind_source(card.kind(), card.source());
-            let font_sz = ui.current_font_size();
-            let badge_w = ui
-                .current_font()
-                .calc_text_size(font_sz, f32::MAX, 0.0, &badge)[0];
+            let badge_w = ui.calc_text_size(&badge)[0];
             let gap = ui.clone_style().item_spacing()[0];
             let title_w = title_clip_width(inner, badge_w, gap);
             let badges_below = title_w < scale_px(ui, 32.0);
@@ -3844,12 +3867,7 @@ fn browse_script_card(
             if !card.description().is_empty() {
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 let line_h = ui.text_line_height();
-                let full = ui.current_font().calc_text_size(
-                    ui.current_font_size(),
-                    f32::MAX,
-                    inner,
-                    card.description(),
-                )[1];
+                let full = ui.calc_text_size_with_opts(card.description(), false, inner)[1];
                 let h = card_desc_height(line_h, selected, full).max(1.0);
                 if selected || h + 0.5 >= full {
                     ui.text_wrapped(card.description());
@@ -4295,8 +4313,8 @@ fn file_dialog_body(ui: &Ui, session: &mut Session, mode: DialogMode) {
                 [0.0, table_h],
                 0.0,
             ) {
-                ui.table_setup_column("Name", TableColumnFlags::NONE, None, None);
-                ui.table_setup_column("Date", TableColumnFlags::NONE, None, None);
+                ui.table_setup_column("Name", TableColumnFlags::NONE, None);
+                ui.table_setup_column("Date", TableColumnFlags::NONE, None);
                 ui.table_headers_row();
                 for (i, row) in rows.iter().enumerate() {
                     ui.table_next_row();
@@ -4552,9 +4570,9 @@ fn choose_danger_level(
 /// Nav config window: Routing, Display, Path paint (only while the path
 /// is shown), and Debug groups. Preference edits write `session.ui.nav`
 /// through the checked shared-preferences writer; the pause toggle also
-/// updates the host policy immediately. FirstUseEver docks as a 274bot
-/// panel tab; undock to float.
-fn nav_settings_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
+/// updates the host policy immediately. Opens as a 274bot panel tab.
+fn nav_settings_window(ui: &Ui, session: &mut Session) {
+    let window = PanelWindow::NavConfig;
     if !session.nav_settings_open {
         return;
     }
@@ -4562,11 +4580,9 @@ fn nav_settings_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
     let mut open = true;
     let panel_class = panel_window_class();
     ui.set_next_window_class(&panel_class);
-    if let Some(id) = panel_dock {
-        ui.set_next_window_dock_id_with_cond(id, Condition::FirstUseEver);
-    }
-    focus_if_requested(ui, session, PanelWindow::NavConfig);
-    ui.window(PanelWindow::NavConfig.title())
+    let focus = session.take_window_focus(window);
+    ui.window(&dock_window_keys().nav)
+        .focused(focus)
         .opened(&mut open)
         .flags(WindowFlags::NO_COLLAPSE)
         .size(scale_size(ui, [360.0, 480.0]), Condition::FirstUseEver)
@@ -5560,20 +5576,17 @@ const SCRIPT_PREFS_MIN_H: f32 = 80.0;
 const SCRIPT_PREFS_MAX_H: f32 = 720.0;
 
 /// Script prefs window: typed parameter editors + optional rail preview toggle.
-/// FirstUseEver docks as a 274bot panel tab; undock to float, where it fits
-/// its contents.
-fn script_prefs_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
+/// Opens as a panel tab. Undock to float and fit its contents.
+fn script_prefs_window(ui: &Ui, session: &mut Session) {
     if !session.script_prefs_open {
         return;
     }
     let mut open = true;
     let panel_class = panel_window_class();
     ui.set_next_window_class(&panel_class);
-    if let Some(id) = panel_dock {
-        ui.set_next_window_dock_id_with_cond(id, Condition::FirstUseEver);
-    }
-    focus_if_requested(ui, session, PanelWindow::ScriptPrefs);
-    ui.window(PanelWindow::ScriptPrefs.title())
+    let focus = session.take_window_focus(PanelWindow::ScriptPrefs);
+    ui.window(&dock_window_keys().script)
+        .focused(focus)
         .opened(&mut open)
         .flags(WindowFlags::NO_COLLAPSE | WindowFlags::ALWAYS_AUTO_RESIZE)
         .size_constraints(
@@ -5977,18 +5990,7 @@ fn log_section(ui: &Ui, session: &mut Session, last: bool) {
 }
 
 /// Draw the shared log as a dockable panel tab.
-fn log_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
-    log_window_with_body(ui, session, panel_dock, |ui, session| {
-        crate::log_pane::log_body(ui, session, true)
-    });
-}
-
-fn log_window_with_body(
-    ui: &Ui,
-    session: &mut Session,
-    panel_dock: Option<Id>,
-    body: impl FnOnce(&Ui, &mut Session),
-) {
+fn log_window(ui: &Ui, session: &mut Session) {
     session.log_window_body_drawn = false;
     if !session.log_window_open {
         return;
@@ -5996,11 +5998,9 @@ fn log_window_with_body(
     let mut open = true;
     let panel_class = panel_window_class();
     ui.set_next_window_class(&panel_class);
-    if let Some(id) = panel_dock {
-        ui.set_next_window_dock_id_with_cond(id, Condition::FirstUseEver);
-    }
-    focus_if_requested(ui, session, PanelWindow::Log);
-    ui.window(PanelWindow::Log.title())
+    let focus = session.take_window_focus(PanelWindow::Log);
+    ui.window(&dock_window_keys().log)
+        .focused(focus)
         .opened(&mut open)
         .flags(WindowFlags::NO_COLLAPSE)
         .size(
@@ -6013,7 +6013,7 @@ fn log_window_with_body(
         )
         .build(|| {
             session.log_window_body_drawn = true;
-            body(ui, session);
+            crate::log_pane::log_body(ui, session, true);
         });
     session.log_window_open = open;
 }
@@ -6670,10 +6670,11 @@ const RAIL_TILES_MIN_H: f32 = 120.0;
 fn rail_window(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState) {
     let mut open = true;
     let built = ui
-        .window(format!(
-            "{}-rail###{RAIL_WINDOW}",
-            state.session.app_title()
-        ))
+        .window(
+            dock_window_keys()
+                .rail
+                .label(format!("{}-rail", state.session.app_title())),
+        )
         .opened(&mut open)
         .flags(WindowFlags::NO_COLLAPSE | WindowFlags::NO_RESIZE)
         .build(|| {
@@ -6860,12 +6861,8 @@ fn render_all_warn_window(ui: &Ui, session: &mut Session) {
             ui.spacing();
             let avail = ui.content_region_avail()[0];
             let gap = scale_px(ui, BUTTON_GAP);
-            let remember_w = ui.current_font().calc_text_size(
-                ui.current_font_size(),
-                f32::MAX,
-                0.0,
-                "Don't show again",
-            )[0] + 2.0 * ui.clone_style().frame_padding()[0];
+            let remember_w = ui.calc_text_size("Don't show again")[0]
+                + 2.0 * ui.clone_style().frame_padding()[0];
             let side_w = ((avail - remember_w - 2.0 * gap) / 2.0).max(1.0);
             let stack = side_w < scale_px(ui, MIN_BUTTON);
             let (side_w, remember_w) = if stack {
@@ -7235,9 +7232,7 @@ fn world_marker(ui: &Ui, number: &str, colour: [f32; 4], width: f32, clickable: 
     let [x, y] = ui.cursor_screen_pos();
     let center = [x + width * 0.5, y + line_h * 0.5];
     let radius = (line_h * 0.5 + scale_px(ui, 1.5)).min(width * 0.5);
-    let [text_w, text_h] =
-        ui.current_font()
-            .calc_text_size(ui.current_font_size(), f32::MAX, 0.0, number);
+    let [text_w, text_h] = ui.calc_text_size(number);
     {
         let dl = ui.get_window_draw_list();
         dl.add_circle(center, radius, colour).filled(true).build();
@@ -7406,7 +7401,7 @@ fn cell_body(
             }
         }
     }
-    ui.image(tv.view.tex_id, size);
+    ui.image(tv.view.texture_id(), size);
     if state.session.wall.grid && state.session.focused_name().as_deref() == Some(name) {
         let mut shots = state.shot_state.lock().unwrap();
         if shots.holds_actor_frame(name) {
@@ -7467,13 +7462,6 @@ pub(crate) fn focus_if_requested(ui: &Ui, session: &mut Session, window: PanelWi
     if session.take_window_focus(window) {
         ui.set_window_focus(Some(window.title()));
     }
-}
-
-/// Profiles always dock to the 274bot panel node, never the MultiBox rail
-/// or Game split — a floating dialog with no dock id lands on Game and
-/// imgui.ini keeps it.
-fn chooser_dock_id(panel: Option<Id>) -> Option<Id> {
-    panel
 }
 
 /// The right edge Profiles controls may reach, in screen space: the docked
@@ -7585,13 +7573,14 @@ fn chooser_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
     // An opener asked for Profiles, or a leave prompt was staged from
     // elsewhere (the tab's ✕, MultiBox) and draws inside this window: bring
     // the window (its dock tab) forward once.
-    focus_if_requested(ui, session, PanelWindow::Profiles);
+    let focus = session.take_window_focus(PanelWindow::Profiles);
     let mut open = true;
     ui.set_next_window_class(&panel_window_class());
-    if let Some(id) = chooser_dock_id(panel_dock) {
+    if let Some(id) = panel_dock {
         ui.set_next_window_dock_id_with_cond(id, Condition::Appearing);
     }
-    ui.window(PanelWindow::Profiles.title())
+    ui.window(&dock_window_keys().profiles)
+        .focused(focus)
         .opened(&mut open)
         .flags(WindowFlags::NO_COLLAPSE)
         .size(scale_size(ui, [PANEL_WIDTH, 560.0]), Condition::FirstUseEver)
@@ -7948,9 +7937,7 @@ fn profile_form_body(ui: &Ui, session: &mut Session) {
 
 /// The height of one wrapped block of `text` at `width`, with its spacing.
 fn wrapped_height(ui: &Ui, text: &str, width: f32) -> f32 {
-    ui.current_font()
-        .calc_text_size(ui.current_font_size(), f32::MAX, width.max(1.0), text)[1]
-        + ui.clone_style().item_spacing()[1]
+    ui.calc_text_size_with_opts(text, false, width.max(1.0))[1] + ui.clone_style().item_spacing()[1]
 }
 
 /// The rows a two-button bar of `width` takes.
@@ -8046,10 +8033,7 @@ fn profile_import_body(ui: &Ui, session: &mut Session) -> bool {
             // The two choices share a line when it fits them.
             let style = ui.clone_style();
             let radio = |label: &str| {
-                ui.frame_height()
-                    + style.item_inner_spacing()[0]
-                    + ui.current_font()
-                        .calc_text_size(ui.current_font_size(), f32::MAX, 0.0, label)[0]
+                ui.frame_height() + style.item_inner_spacing()[0] + ui.calc_text_size(label)[0]
             };
             let one_line = radio("Skip (keep them)") + style.item_spacing()[0] + radio("Overwrite")
                 <= ui.content_region_avail()[0];
@@ -8259,7 +8243,7 @@ fn profile_import_bar(ui: &Ui, session: &mut Session, width: f32, entered: bool)
     }
 }
 
-fn settings_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
+fn settings_window(ui: &Ui, session: &mut Session) {
     if !session.global_settings_open {
         #[cfg(feature = "luau")]
         if session.luau_confirmation_submitted {
@@ -8272,11 +8256,9 @@ fn settings_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
     let mut open = true;
     let panel_class = panel_window_class();
     ui.set_next_window_class(&panel_class);
-    if let Some(id) = panel_dock {
-        ui.set_next_window_dock_id_with_cond(id, Condition::FirstUseEver);
-    }
-    focus_if_requested(ui, session, PanelWindow::GeneralConfig);
-    ui.window(PanelWindow::GeneralConfig.title())
+    let focus = session.take_window_focus(PanelWindow::GeneralConfig);
+    ui.window(&dock_window_keys().general)
+        .focused(focus)
         .opened(&mut open)
         .flags(WindowFlags::NO_COLLAPSE)
         .size(
@@ -8306,18 +8288,16 @@ fn settings_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
     }
 }
 
-fn debug_panel_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
+fn debug_panel_window(ui: &Ui, session: &mut Session) {
     if !session.debug_panel_open || !session.debug_ui() {
         session.release_debug_catalog();
         return;
     }
     let mut open = true;
     ui.set_next_window_class(&panel_window_class());
-    if let Some(id) = panel_dock {
-        ui.set_next_window_dock_id_with_cond(id, Condition::FirstUseEver);
-    }
-    focus_if_requested(ui, session, PanelWindow::Debug);
-    ui.window(PanelWindow::Debug.title())
+    let focus = session.take_window_focus(PanelWindow::Debug);
+    ui.window(&dock_window_keys().debug)
+        .focused(focus)
         .opened(&mut open)
         .flags(WindowFlags::NO_COLLAPSE)
         .size(
@@ -8727,9 +8707,7 @@ fn chooser_row(
     let x_w = scale_px(ui, X_W);
     let name_w = (avail - edit_w - x_w - scale_px(ui, BUTTON_GAP * 2.0)).max(scale_px(ui, 10.0));
     let inner_w = name_w - ui.clone_style().frame_padding()[0] * 2.0;
-    let text_w = ui
-        .current_font()
-        .calc_text_size(ui.current_font_size(), f32::MAX, 0.0, name)[0];
+    let text_w = ui.calc_text_size(name)[0];
     let cut = text_w > inner_w;
     let build_name = |label: &str| {
         ui.selectable_config(label)
@@ -9390,14 +9368,22 @@ fn run_panel_inner(
     finish_panel_run(result, failure)
 }
 
-/// The window's GPU shutdown hook: release the walk map's textures while
-/// the renderer that registered them is still live.
+/// Release the panel's textures before their renderer drops. Do not let the
+/// next renderer reuse the previous game upload or texture registrations.
 fn panel_gpu_shutdown(
     running: Rc<RefCell<Option<(PanelState, StartupPreparation)>>>,
 ) -> impl FnMut(&mut Gpu) + 'static {
     move |gpu| {
         if let Some((state, _)) = running.borrow_mut().as_mut() {
+            if let Some(view) = state.game_view.take() {
+                view.dispose(gpu);
+            }
+            for (_, tile) in state.views.drain() {
+                tile.view.dispose(gpu);
+            }
+            state.paint.release_canvas(gpu);
             state.walk_map.release(Some(gpu));
+            state.last_upload = None;
         }
     }
 }
@@ -10184,13 +10170,15 @@ fn ui_frame(
         enqueue_manual_shot(state);
     }
     let title = game_window_title(state.session.focused_name().as_deref());
-    dock_host(ui, state, &title);
+    dock_host(ui, state);
     state.debug_resources();
     let game_class = game_window_class();
     let panel_class = panel_window_class();
-    log_window(ui, &mut state.session, state.panel_dock_node);
+    log_window(ui, &mut state.session);
     ui.set_next_window_class(&panel_class);
-    panel_window(ui, &mut state.session, progress);
+    if let Some(id) = panel_window(ui, &mut state.session, progress) {
+        state.panel_dock_node = Some(id);
+    }
     if finish_vault_decision(&mut state.session, terminal_failure) {
         return true;
     }
@@ -10252,11 +10240,11 @@ fn ui_frame(
     if finish_vault_decision(&mut state.session, terminal_failure) {
         return true;
     }
-    settings_window(ui, &mut state.session, state.panel_dock_node);
-    debug_panel_window(ui, &mut state.session, state.panel_dock_node);
+    settings_window(ui, &mut state.session);
+    debug_panel_window(ui, &mut state.session);
     browse_window(ui, &mut state.session);
-    nav_settings_window(ui, &mut state.session, state.panel_dock_node);
-    script_prefs_window(ui, &mut state.session, state.panel_dock_node);
+    nav_settings_window(ui, &mut state.session);
+    script_prefs_window(ui, &mut state.session);
     restart_settings_popup(ui, &mut state.session);
     crate::world_picker::popup(ui, &mut state.session);
     crate::loadouts::window(ui, &mut state.session);

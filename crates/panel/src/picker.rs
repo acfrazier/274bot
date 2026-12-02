@@ -752,14 +752,12 @@ pub(crate) fn ellipsize_into(ui: &Ui, text: &str, max_w: f32, out: &mut String) 
     if max_w <= 0.0 {
         return;
     }
-    let font = ui.current_font();
-    let size = ui.current_font_size();
-    if font.calc_text_size(size, f32::MAX, 0.0, text)[0] <= max_w {
+    if ui.calc_text_size(text)[0] <= max_w {
         out.push_str(text);
         return;
     }
     const ELLIPSIS: &str = "…";
-    let ellipsis_w = font.calc_text_size(size, f32::MAX, 0.0, ELLIPSIS)[0];
+    let ellipsis_w = ui.calc_text_size(ELLIPSIS)[0];
     if ellipsis_w >= max_w {
         return;
     }
@@ -771,7 +769,7 @@ pub(crate) fn ellipsize_into(ui: &Ui, text: &str, max_w: f32, out: &mut String) 
             hi = mid.saturating_sub(1);
             continue;
         };
-        let width = font.calc_text_size(size, f32::MAX, 0.0, prefix)[0];
+        let width = ui.calc_text_size(prefix)[0];
         if width + ellipsis_w <= max_w {
             lo = mid;
         } else {
@@ -838,9 +836,7 @@ fn toolbar_continue(ui: &Ui, next_w: f32) {
 /// ImGui checkbox width: square + inner gap + label.
 fn checkbox_w(ui: &Ui, label: &str) -> f32 {
     let inner = ui.clone_style().item_inner_spacing()[0];
-    let text = ui
-        .current_font()
-        .calc_text_size(ui.current_font_size(), f32::MAX, 0.0, label)[0];
+    let text = ui.calc_text_size(label)[0];
     ui.frame_height() + inner + text
 }
 
@@ -975,8 +971,7 @@ fn draw_towns_control(ui: &Ui, session: &mut Session, map: &mut WalkMapRenderer)
 /// The width a text-only button of `label` occupies under the current style,
 /// for right-aligning a button against the content region edge.
 fn button_w(ui: &Ui, label: &str) -> f32 {
-    let font = ui.current_font();
-    let text = font.calc_text_size(ui.current_font_size(), f32::MAX, 0.0, label)[0];
+    let text = ui.calc_text_size(label)[0];
     text + 2.0 * ui.clone_style().frame_padding()[0]
 }
 

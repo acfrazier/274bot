@@ -69,10 +69,9 @@ The checker enforces these rules:
 - **Root patches.** Only `[patch.crates-io]` is allowed, and each entry must
   be a table with only a `path` key that matches `[root_patches]` by name and
   path, with none missing and none extra. A version-only entry, a `git` key,
-  extra keys, or any other patch source fail. The list holds only
-  `dear-imgui-wgpu` at `vendor/dear-imgui-wgpu-0.15.1`. A root patch makes a
-  local package reachable from every external crate, so a new one needs a
-  reviewed `crate-edges.toml` change.
+  extra keys, or any other patch source fail. The list is empty. A root patch
+  makes a local package reachable from every external crate, so a new one
+  needs a reviewed `crate-edges.toml` change.
 - **No Cargo config overrides.** `.cargo/config` and `.cargo/config.toml` fail
   in the root, in every workspace member directory, in every approved local
   path package directory, and in each directory between those and the root,

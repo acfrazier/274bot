@@ -141,7 +141,7 @@ def self_test() -> int:
     import unittest
 
     workspace = {"panel", "tui", "host-play", "frontend-core", "script", "script-js", "script-luau"}
-    csd = "0tiny-skia v0.11.4\n1sctk-adwaita v0.10.1\n2winit v0.30.13\n3dear-imgui-winit v0.15.1\n4panel v0.2.6\n3panel v0.2.6\n"
+    csd = "0tiny-skia v0.11.4\n1sctk-adwaita v0.10.1\n2winit v0.30.13\n3dear-imgui-winit v0.23.0\n4panel v0.2.6\n3panel v0.2.6\n"
 
     class NativeOriginTests(unittest.TestCase):
         def test_empty_inverse_is_absent(self):
@@ -170,7 +170,7 @@ def self_test() -> int:
                 check_origin("panel", "v8", csd.replace("tiny-skia", "v8"), workspace)
 
         def test_incomplete_tree_is_rejected(self):
-            for text in ("0tiny-skia v0.11.4\n2winit v0.30.13\n", csd.replace("v0.15.1", "v0.15.1 (*)")):
+            for text in ("0tiny-skia v0.11.4\n2winit v0.30.13\n", csd.replace("v0.23.0", "v0.23.0 (*)")):
                 with self.subTest(text=text), self.assertRaises(ValueError):
                     check_origin("panel", "tiny-skia", text, workspace)
 

@@ -1,6 +1,6 @@
 //! Native OS clipboard backend for Dear ImGui.
 //!
-//! `dear-imgui-sys` 0.15 builds with `IMGUI_DISABLE_WIN32_FUNCTIONS` and
+//! `dear-imgui-sys` disables Dear ImGui's built-in OS integration with `IMGUI_DISABLE_WIN32_FUNCTIONS` and
 //! `IMGUI_DISABLE_OSX_FUNCTIONS`, so Dear ImGui's PlatformIO default clipboard
 //! handlers are the **local-only** `ClipboardHandlerData` buffer — not the OS
 //! pasteboard. Password-manager paste therefore never reaches InputText
