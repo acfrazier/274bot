@@ -1,141 +1,28 @@
-//! Per-isolate step-machine host (fence F03).
+//! Per-isolate step-machine host.
 //!
-//! A **step machine** owns one multi-tick behavior in Rust. JS starts it
-//! with one native call and awaits one completion; Rust owns the loop,
-//! the sequencing, the game ops and the retries.
-//!
-//! # Family registration
-//!
-//! A family is a Rust type implementing [`Family`] and listed once in
-//! [`FAMILIES`] (its [`Family::NAME`] is the string JS passes to
-//! `runMachine`). The family supplies:
-//!
-//! - [`Family::begin`]: validate the typed [`Family::Args`] against the
-//!   isolate scene ([`crate::scene::observed`]) and selected game data, emit the
-//!   first ops through [`Cx::emit`], and return [`Begin::Run`] (a live
-//!   row), [`Begin::Done`] (settled at once, e.g. a refused precondition)
-//!   or [`Begin::Refuse`] (nothing started; ops emitted by a refusing
-//!   begin are discarded). Begin never calls script callbacks, and a
-//!   machine start from inside a begin is refused.
-//! - [`Family::step`]: read the scene, emit ops, arm/read deadlines on
-//!   [`Cx::clock`], read the last callback's [`Cx::reply`], and return
-//!   [`Step::Wait`] (done for this tick), [`Step::Call`] (call one script
-//!   callback, then step again), [`Step::Done`] or [`Step::Fail`].
-//! - [`Family::CALLBACKS`]: the script callbacks the family may call, by
-//!   key on the `hooks` object passed to `runMachine`; [`Call::hook`]
-//!   indexes this list. Each key is read once, at start (getters run
-//!   then), with receiver `hooks`. [`Cx::has`] says whether it was
-//!   present (not `undefined`/`null`), so a family keeps the frozen
-//!   `hook?.()` semantics by skipping an absent hook; calling an absent
-//!   hook throws the frozen `<name> is not a function`. A script that
-//!   needs call-time reads passes a wrapper
-//!   (`{ walkBack: () => opts.walkBack?.() }`).
-//! - [`Family::abort`]: optional cleanup when the host drops a live row
-//!   (ResetSession, a superseding start). It emits nothing.
-//! - [`Family::release`]: optional op that stops host work the row armed
-//!   (its walk follow). A superseding start sends it at the new start's
-//!   queue position; a reset does not (the host drops that work itself).
+//! A step machine owns one multi-tick behavior in Rust; JS starts it with one native call and
+//! awaits one completion. Families implement `Family` and are listed in `FAMILIES`; `begin`
+//! validates args and emits the first ops, `step` reads the scene and emits or calls, and optional
+//! `abort`/`release` hooks clean up a dropped row or armed host work.
 //!
 //! # Lifecycle
 //!
-//! - **Start** (`runMachine(family, args, hooks)` in `_kernel.js`, native
-//!   `__rs2b0t_machine_start`): holds `hooks[name]` for every
-//!   [`Family::CALLBACKS`] name (receiver `hooks`), then runs `begin`
-//!   synchronously inside the caller's JS. Ops it emits join this tick's
-//!   InteractReq batch at the caller's position in the JS queue. A
-//!   [`Family::EXCLUSIVE`] family aborts its older live row as
-//!   `superseded` when a new one runs; families that share an
-//!   [`Family::EXCLUSIVE_GROUP`] supersede each other. A
-//!   [`Family::KICK_ON_START`] row is then driven once ([`kick`]) inside
-//!   the same call, so its first
-//!   callbacks and ops run in the caller's own synchronous turn, as the
-//!   frozen driver's first stretch did. The kick does not drain the
-//!   isolate microtask queue: unrelated tasks queued before the call run
-//!   after the caller continues, and an already-settled callback promise
-//!   is observed by polling it. The kick ignores pause and
-//!   guardian hold on purpose: the frozen driver ran whenever the caller
-//!   ran (a held tick still runs paint, native events and the microtask
-//!   queue), and ops emitted on a held tick are dropped with the JS queue
-//!   there too ([`drop_ops`]). Only later steps are held back.
-//! - **Step**: the isolate thread records the tick number, then calls
-//!   [`step`] once per eligible tick, before any other of that tick's JS
-//!   (the scene was applied by the Snapshot command before the Tick). A
-//!   row started during tick N is first stepped on tick N+1. Ops a step
-//!   emits join the batch in emit order, after any JS rows already queued
-//!   or queued by its callbacks.
-//! - **Changed evidence**: [`snapshot_step`] drives opted-in families once
-//!   per distinct `(tick, evidence sequence)` without recording another tick.
-//!   It carries the tick's callback count through callback continuations;
-//!   families retain their existing interaction/batch dispatch guards.
-//!   This pass can settle an already-observed result and its await without
-//!   running `loop`, tick listeners, or explicit tick delays.
-//! - **Callbacks**: a [`Step::Call`] invokes the held script function
-//!   through the one callback path (`load/callback_v8.rs`), in a fresh
-//!   handle scope per call. On a tick step a microtask checkpoint
-//!   follows, so a plain return value, or a promise that settles through
-//!   microtasks alone, is the [`Reply`] of the very next step in the same
-//!   tick. A kick runs no checkpoint (see Kick above): its promise settles
-//!   when the caller's own microtasks run, and the row takes it on its
-//!   next step. A promise still pending is held; the row does not step
-//!   until it settles. After the tick's pump (and its microtasks) the isolate runs
-//!   [`resume`], which drives only the rows whose promise was pending, so
-//!   a callback that waited on an Execution wait resumes its row in the
-//!   tick the wait settled, as a frozen `await` would; a row that ends
-//!   there settles its await in the same tick ([`any_settled`]). A throw
-//!   or rejection is [`Reply::Threw`] carrying the thrown value itself; a
-//!   family that fails with it ([`Step::Fail`]) rejects the script's
-//!   `runMachine` await with that same value. At most [`CALLS_PER_TICK`]
-//!   callbacks run per row per tick, across all passes; the rest
-//!   continue next tick. A row whose callback superseded it stops at once.
-//!   A callback ended by termination (join's or the watchdog's) is never
-//!   shown to the family: the row is aborted `terminated` and no further
-//!   callback runs in that pass or kick. Termination inside a pending
-//!   callback promise's continuation (it runs in the caller's or the
-//!   pump's microtasks) does not abort the row; the promise stays pending
-//!   until Stop or Reset. A hook in [`Family::SYNC_HOOKS`]
-//!   keeps frozen synchronous-call semantics instead: a returned promise is
-//!   not awaited, and its reply is the promise as a value (`{}`: an object
-//!   with no own properties).
-//! - **Synchronous asks** ([`Cx::ask`]): a step may call a held hook
-//!   inline, through the same path, for a script getter or predicate its
-//!   decision reads where it stands (frozen `host.hpFraction()`,
-//!   `site.inArea(t)`) or a synchronous notification (`host.log(m)`).
-//!   Join's claim is checked before and after each ask. An ask never
-//!   waits: a returned promise is `not impl`. It cannot be absorbed: a
-//!   throw fails the row with the thrown value, a terminate or claim
-//!   aborts it `terminated` (the flag above is set), and more than
-//!   [`ASKS_PER_STEP`] asks in one step fail it; the host enforces that
-//!   after the step returns and drops that step's ops. Asks do not count
-//!   toward [`CALLS_PER_TICK`]. Begin has no script side.
-//! - **Completion**: a `Done`/`Fail` row ends at once (no JS `end` op). Its
-//!   outcome waits in the host until the JS await helper — a wait parked
-//!   on the `Execution` park list — takes it, so it settles exactly once:
-//!   in the tick's pump, or, for an outcome reached after the pump (the
-//!   resume pass, a supersede by the tick's own JS), in the machine-only
-//!   settle that follows the resume pass in the same tick.
-//! - **ResetSession, session ended** ([`on_reset`]): every live row is
-//!   aborted and its await settles `{ kind: 'aborted', reason: 'reset' }`;
-//!   held callbacks and pending promises are released; pending ops are
-//!   dropped with the JS queue, including ops of machines started during
-//!   the reset drain ([`drop_ops`]).
-//! - **ResetSession, reconnect**: nothing here is reset. Every row, held
-//!   callback and pending promise stays, frozen like a Pause, so the whole
-//!   chain the script had in flight (a walk started inside another row's
-//!   callback included) resumes together on the relogged session's first
-//!   tick, as frozen AutoRelogin resumes the paused script
-//!   (`AutoRelogin.ts:180-190`, `159-163`). Pending ops are dropped with
-//!   the JS queue; the host re-arms the script walk it was following.
-//! - **Pause / guardian hold** ([`on_pause`], [`on_resume`], [`on_hold`]):
-//!   rows are not stepped nor promises polled, and every row's
-//!   [`InstantTaskClock`] freezes, so deadlines resume where they stopped.
-//!   Ops emitted on a held tick are dropped with the JS queue
-//!   ([`drop_ops`]).
-//! - **Stop** ([`on_stop`]): every row, outcome and op is dropped before
-//!   the isolate is; nothing settles.
+//! - **Start** holds callbacks, runs `begin` synchronously, and optionally kicks the row once inside
+//!   the caller's turn; ops emitted on a held tick are dropped.
+//! - **Step** runs once per eligible tick, before that tick's other JS; ops join the batch in emit
+//!   order.
+//! - **Changed evidence** drives opted-in families once per distinct evidence sequence, without a
+//!   new tick.
+//! - **Callbacks** use one path with a microtask checkpoint on tick steps, at most `CALLS_PER_TICK`
+//!   per row per tick; a throw rejects the `runMachine` await.
+//! - **Synchronous asks** run inline, never awaited, at most `ASKS_PER_STEP`; a throw fails the row.
+//! - **Completion** settles the JS await exactly once, in the tick's pump or the machine-only settle.
+//! - **ResetSession, ended** aborts rows and settles their awaits `aborted`; **reconnect** resets
+//!   nothing and resumes the chain on the relogged session's first tick.
+//! - **Pause / guardian hold** freezes rows and clocks; **Stop** drops every row and op.
 //!
-//! JS sees one envelope per start: `{ kind: 'done', value }`,
-//! `{ kind: 'refused', reason }` or `{ kind: 'aborted', reason }`; a
-//! `Fail` outcome rejects the `runMachine` promise with its [`Thrown`].
+//! JS sees one envelope per start: `done`, `refused` or `aborted`; a `Fail` outcome rejects the
+//! `runMachine` promise with its `Thrown`.
 
 use crate::materialize::callback_v8::HeldCallback;
 use crate::scene::task_clock::InstantTaskClock;
@@ -519,9 +406,8 @@ fn bank_string_list(value: Option<&Value>, name: &str) -> Result<Vec<String>, St
         .collect()
 }
 
-/// The frozen `bank_op.withdraw` numeric tier before the bank's posted
-/// stock is known. `quantity` carries the numeric threshold; the native
-/// body selects All only when that threshold also covers the observed row.
+/// Withdraw tier before the bank's posted stock is known; `quantity` carries the threshold, and All
+/// is chosen only when it covers the observed row.
 fn bank_withdraw_threshold(value: &Value) -> i64 {
     let amount = match value {
         Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
@@ -632,10 +518,8 @@ fn bank_op_immediate_outcome(family: &str, value: &Value) -> Result<Option<Outco
     Ok(outcome.map(|value| Outcome::Done(Value::Bool(value))))
 }
 
-/// `Bank.backpackReady(expected)`: `None` when omitted. Each row keeps its
-/// position; a row whose slot, id or count is not an i32 can never equal a
-/// posted row (upstream `sameBackpack` compares with `===`) and becomes the
-/// impossible row. A list longer than the backpack becomes one impossible row.
+/// `Bank.backpackReady(expected)`: a row that is not an i32 or exceeds the backpack becomes the
+/// impossible row (upstream `sameBackpack` compares with `===`).
 fn bank_expected_pack(
     value: Option<&Value>,
 ) -> Result<Option<Vec<script::bank::request::BankPackRow>>, String> {
@@ -1017,15 +901,8 @@ const MAX_MACHINE_HANDLE: Handle = 9_007_199_254_740_991;
 
 const MAX_PENDING_SEAT_STARTS: usize = api::script_contract::MAX_PENDING_STARTS;
 
-/// Callbacks one row may run in one tick before it yields to the next.
-///
-/// The bound exists so a family that keeps calling back cannot hold the
-/// tick forever; it must not split frozen-sized work across ticks. The
-/// largest frozen driver iteration is bounded by the 28-slot pack: the
-/// partner-trade receiver counts their offer twice (2 × 28
-/// `theirProductMatch`) plus under ten fixed hooks, and `Trade` `pick`
-/// sees at most 28 rows. 256 leaves about 4× headroom over that while
-/// still yielding a runaway family within one tick.
+/// Callbacks one row may run in one tick before yielding; 256 leaves about 4× headroom over the
+/// largest frozen driver iteration (the 28-slot partner trade).
 pub(crate) const CALLS_PER_TICK: usize = 256;
 
 /// One machine family: a Rust type the host begins, steps and aborts.
@@ -1034,26 +911,19 @@ pub(crate) trait Family: Sized + 'static {
     const NAME: &'static str;
     /// At most one live row: a newer running start supersedes the older.
     const EXCLUSIVE: bool = false;
-    /// The exclusive set this family belongs to: by default itself. Two
-    /// families naming the same group supersede each other's rows (for
-    /// example every bank open, whichever surface started it).
+    /// The exclusive set this family belongs to (default itself); families in one group supersede
+    /// each other's rows.
     const EXCLUSIVE_GROUP: &'static str = Self::NAME;
     /// Script callbacks by `hooks` key; [`Call::hook`] indexes this.
     const CALLBACKS: &'static [&'static str] = &[];
-    /// Drive this row once inside `start`, so the first callbacks and
-    /// verbs join the starting tick. Default is the host's next-tick
-    /// first step (teleport clicks in begin). Clue's first next is a
-    /// callback, so it opts in.
+    /// Drive this row once inside `start`, so its first callbacks and ops join the starting tick.
     const KICK_ON_START: bool = false;
-    /// Whether changed evidence may drive this family without a game tick.
-    /// Opt in only when `snapshot_step` preserves the family's per-tick
-    /// interaction/batch quota and any server-required tick gates.
+    /// Whether changed evidence may drive this family without a game tick; opt in only when quotas
+    /// and server-required tick gates are preserved.
     const SNAPSHOT_SENSITIVE: bool = false;
     /// This family owns a walking operation while its row is live.
     const WALKING_OPERATION: bool = false;
-    /// [`Family::CALLBACKS`] indexes called synchronously (frozen calls
-    /// these hooks without `await`). A family whose callbacks are all
-    /// synchronous lists every callback index here.
+    /// `CALLBACKS` indexes called synchronously, without `await`.
     const SYNC_HOOKS: &'static [usize] = &[];
     /// Typed start arguments, decoded from the JS value.
     type Args: DeserializeOwned;
@@ -1074,10 +944,8 @@ pub(crate) trait Family: Sized + 'static {
 
     fn abort(&mut self, _why: AbortReason) {}
 
-    /// The op that stops the host work this row armed (a host walk follow),
-    /// sent when a newer exclusive start supersedes the row and when the
-    /// row fails or is terminated. A reset needs none: the host drops its
-    /// session work itself.
+    /// The op that stops host work this row armed; sent on supersede, fail or terminate, never on
+    /// reset.
     fn release(&self) -> Option<InteractReq> {
         None
     }
@@ -1319,9 +1187,7 @@ impl Cx<'_> {
         self.hooks.get(hook).is_some_and(|hook| hook.present)
     }
 
-    /// The script's native `GameMessages.mark()` now ([`Js::game_messages_mark`]),
-    /// for a mark a script callback hands to `GameMessages.sawSince`. Begin
-    /// has no script side and sees the empty history's mark, 0.
+    /// The script's native `GameMessages.mark()` now; begin sees 0.
     pub(crate) fn game_messages_mark(&mut self) -> f64 {
         self.js
             .as_deref_mut()
@@ -1422,11 +1288,7 @@ pub(crate) struct Hook {
 pub(crate) trait Js {
     /// `__rs2b0t_host.interact.length` now.
     fn queue_len(&mut self) -> usize;
-    /// Call `hook` (`None`: the family asked for an undeclared hook). A
-    /// tick step then drains microtasks so a promise that settles through
-    /// them alone comes back settled. A kick is nested in the caller's JS
-    /// and must not drain that queue; it polls the callback promise
-    /// instead.
+    /// Call `hook` (`None`: undeclared); a tick step drains microtasks, while a kick polls instead.
     fn call(&mut self, hook: Option<&HeldCallback>, args: &[Value]) -> Called;
     /// Call a row-owned hook. Implementations that need row attribution
     /// override this method; test hosts can keep the context-free default.
@@ -1435,14 +1297,10 @@ pub(crate) trait Js {
     }
     /// Poll a promise a callback returned; `None` while pending.
     fn poll(&mut self, pending: &Pending) -> Option<Reply>;
-    /// Join has claimed this tick for Stop, or the slow-tick watchdog armed
-    /// a terminate: no more script may run. A callback may have absorbed
-    /// the terminate, so a later one would otherwise spin past it.
+    /// Join claimed Stop or the watchdog armed a terminate: no more script may run.
     fn claimed(&mut self) -> bool;
-    /// The native `GameMessages` history's mark now (`load/chatbox_v8.rs`):
-    /// the sequence a script's own `GameMessages.sawSince` compares, which
-    /// differs from the host chat-line `seq`. A host without that history
-    /// (the unit-test hosts) has the empty history's mark, 0.
+    /// Native `GameMessages` history mark now (`load/chatbox_v8.rs`), distinct from the host chat
+    /// `seq`; a host without that history has mark 0.
     fn game_messages_mark(&mut self) -> f64 {
         0.0
     }
@@ -1566,14 +1424,8 @@ pub(crate) fn callbacks_of(family: &str) -> Option<&'static [&'static str]> {
         .or_else(|| (family == SHOP_BUY_BY_ID_FAMILY).then_some(&[]))
 }
 
-/// Whether a live row of `family` is running (its begin returned
-/// [`Begin::Run`] and it has not settled).
-///
-/// A family whose frozen surface admits one operation at a time asks
-/// inside its own begin, before it emits anything; a start that refuses
-/// this way supersedes nothing, so the admitted row keeps its await.
-/// A row a [`pass`] is stepping counts: its callback runs inside that
-/// pass, and script code started from it must see the row it belongs to.
+/// Whether a live row of `family` is running; a row a pass is stepping counts, and a refusing
+/// start supersedes nothing.
 pub(crate) fn live(family: &str) -> bool {
     HOST.with(|host| {
         let host = host.borrow();
@@ -1593,9 +1445,8 @@ pub(crate) fn bank_transfer_busy() -> bool {
     })
 }
 
-/// Live walking ownership copied from the existing machine rows. The takeover
-/// watermark is shared with the host so an in-flight callback cannot republish
-/// an already interrupted operation before its queued notice is processed.
+/// Live walking ownership copied from machine rows; the takeover watermark is shared with the host
+/// so a callback cannot republish an interrupted operation.
 #[derive(Default)]
 pub(crate) struct WalkingOwnership {
     live: std::sync::atomic::AtomicBool,
@@ -1791,9 +1642,8 @@ struct BankMirror {
     terminal: Option<Outcome>,
     admitted: bool,
     orphaned: bool,
-    /// The row whose step reads this mirror: the native bank row itself, or
-    /// the row whose task owns an embedded child. A seat page that advances
-    /// the mirror's prompt or delivers its terminal steps this row only.
+    /// The row whose step reads this mirror (the bank row or an owning task); a seat page advances
+    /// only that row.
     owner: Handle,
     /// The newest prompt sequence a page has carried for this mirror.
     prompt_seq_seen: u32,
@@ -2386,10 +2236,8 @@ struct Row {
     walking_operation: bool,
     /// Rebaseline only an uncancelled operator-paused walk on resume.
     rebaseline_on_resume: bool,
-    /// The seat page this host applied advanced a prompt or delivered a
-    /// terminal that only this row's next step reads. A `SeatPage` pass steps
-    /// the rows with this flag and clears it, as does every pass that steps
-    /// the row: so it stays set across a refused dispatch and its retry.
+    /// A seat page changed this row's prompt or terminal; the next pass steps it and clears the
+    /// flag, so it stays set across a refused dispatch and its retry.
     seat_changed: bool,
 }
 impl Row {
@@ -2454,10 +2302,8 @@ impl Row {
 struct Settled {
     handle: Handle,
     outcome: Outcome,
-    /// The seat result sequence of this request's terminal once a page has
-    /// carried it (`settle_seat_result`), else 0. A `SeatPage` dispatch
-    /// releases the entry only when this is above its release floor, so it
-    /// never releases an outcome outside the seat publication it carries.
+    /// Seat result sequence for this request's terminal once a page carried it (`settle_seat_result`),
+    /// else 0; a dispatch releases only above its release floor.
     seat_seq: u64,
 }
 
@@ -3069,9 +2915,8 @@ impl Host {
         }
     }
 
-    /// A seat result for a request whose row already ended in a pass: the
-    /// entry that pass pushed keeps its real outcome and gains the stamp,
-    /// once. An entry that a global settle already took has nothing to stamp.
+    /// A seat result for a request whose row already ended: the pushed entry keeps its outcome and
+    /// gains the stamp once.
     fn stamp_settled(&mut self, handle: Handle, terminal_seq: u64) {
         if let Some(entry) = self
             .settled
@@ -3236,12 +3081,8 @@ fn seat_result_outcome(
     Ok((id, row.terminal_seq(), result))
 }
 
-/// Apply one seat result to the machine host. `terminal_seq` is the seat's
-/// result sequence for this request (never 0 on the wire). It stamps the
-/// request's entry of `host.settled` on both routes by which a native outcome
-/// reaches it: the push of a live row, and the entry that a pass pushed
-/// earlier for a row that already ended there. A `SeatPage` dispatch
-/// releases an entry only when its stamp is above the dispatch's floor.
+/// Apply one seat result; `terminal_seq` (never 0) stamps the request's `host.settled` entry on both
+/// outcome routes, and a dispatch releases an entry only when its stamp is above the floor.
 fn settle_seat_result(host: &mut Host, id: RequestId, terminal_seq: u64, outcome: Outcome) {
     let Ok(handle) = RequestId::isolate(id.get()) else {
         return;
@@ -3284,9 +3125,8 @@ fn settle_seat_result(host: &mut Host, id: RequestId, terminal_seq: u64, outcome
         return;
     };
     let native_kind = host.rows[position].native_kind;
-    // The seat's Done/Failed is an authority receipt, not the product
-    // family's result. Leave the machine row pending until QuestProgress
-    // receives its detailed family page when applicable.
+    // The seat's Done/Failed is an authority receipt, not the product family's result; keep the row
+    // pending until QuestProgress receives its detailed family page.
     let product_result = if matches!(&outcome, Outcome::Done(_) | Outcome::Failed(_)) {
         crate::scene::observed::with(|scene| {
             let page = scene.since_login();

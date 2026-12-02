@@ -1,4 +1,4 @@
-//! S1 step families and predicate plans.
+//! Step families and predicate plans.
 
 pub mod cast;
 pub mod combat;
@@ -602,9 +602,7 @@ fn contains_any(line: &ChatLineView, needles: &[String]) -> bool {
         })
 }
 
-/// A recoverable observed state, unlike `message`'s post-step settle event.
-/// The newest matching event in the available chat history wins; a clearing
-/// event prevents a previous successful operation from being replayed forever.
+/// A recoverable observed state; the newest matching event wins, and a clearing event blocks replay.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -917,9 +915,8 @@ fn compile_members_world(
 ) -> Result<Arc<dyn PredicatePlan>, CompileError> {
     Ok(Arc::new(MembersWorld))
 }
-/// True on a members world, False on a free-to-play world, Unknown with no
-/// bound server profile. Reads the host-attached profile fact; the account's
-/// own membership flag does not decide it.
+/// Members-world fact from the host profile: Unknown when none is bound; the account's own flag
+/// does not decide it.
 struct MembersWorld;
 impl PredicatePlan for MembersWorld {
     fn evaluate(&self, cx: &PredicateContext<'_, '_>) -> Truth {
@@ -1207,9 +1204,8 @@ struct WalkArgs {
     /// Source citation for this authored destination.
     #[serde(default)]
     source: String,
-    /// Navigation radius in tiles; omitted means 1. An explicit 0 requires
-    /// the exact tile: the walk settles only on it, and a blocked or
-    /// unstandable tile is refused by the route instead of approached.
+    /// Navigation radius in tiles (default 1); an explicit 0 requires the exact tile and refuses a
+    /// blocked or unstandable one.
     #[serde(default)]
     radius: Option<u16>,
     /// Named danger zones this movement may cross.
@@ -1501,16 +1497,11 @@ pub(crate) struct DialogueOptionsDocument {
     /// Refuse missing or ambiguous answer text instead of choosing a fallback.
     #[serde(default)]
     strict: bool,
-    /// Skip a `prefer` entry that already answered a page in this
-    /// conversation, so a repeated menu can be answered once and left.
-    /// `line_rules` and `choose` are unaffected. With this option on,
-    /// `prefer` holds at most 32 entries; a longer list fails compilation.
+    /// Skip a `prefer` entry that already answered a page in this conversation; with this on,
+    /// `prefer` holds at most 32 entries.
     #[serde(default)]
     answer_once: bool,
-    /// Quiet ticks after the chat closes before the conversation counts as
-    /// over (default 1). Author it only where the NPC's script closes the chat
-    /// and delays before its next page, citing the content lines: the client
-    /// sees the same close at a script's end.
+    /// Quiet ticks after the chat closes before the conversation counts as over (default 1).
     #[serde(default)]
     gap_ticks: Option<u16>,
 }
@@ -1616,9 +1607,8 @@ pub(crate) struct TalkArgs {
     /// Continue an existing dialogue without a Talk-to action or approach.
     #[serde(default)]
     continue_only: bool,
-    /// Optional authored approach anchor and source citation.
-    // This guides the player, not NPC selection: same-type instances remain
-    // fungible throughout the visible scene.
+    /// Optional authored approach anchor and source citation; it guides the player, not NPC
+    /// selection.
     #[serde(default)]
     anchor: Option<AnchorArg>,
     /// Maximum NPC interaction distance; 0 or omitted means 1 tile.
@@ -1638,16 +1628,11 @@ pub(crate) struct TalkArgs {
     /// Adopted pages always require authored answers, even when this is false.
     #[serde(default)]
     strict: bool,
-    /// Skip a `prefer` entry that already answered a page in this
-    /// conversation, so a repeated menu can be answered once and left.
-    /// `line_rules` and `choose` are unaffected. With this option on,
-    /// `prefer` holds at most 32 entries; a longer list fails compilation.
+    /// Skip a `prefer` entry that already answered a page in this conversation; with this on,
+    /// `prefer` holds at most 32 entries.
     #[serde(default)]
     answer_once: bool,
-    /// Quiet ticks after the chat closes before the conversation counts as
-    /// over (default 1). Author it only where the NPC's script closes the chat
-    /// and delays before its next page, citing the content lines: the client
-    /// sees the same close at a script's end.
+    /// Quiet ticks after the chat closes before the conversation counts as over (default 1).
     #[serde(default)]
     gap_ticks: Option<u16>,
     /// Exact NPC config which may take over this dialogue through reciprocal combat.
@@ -1690,10 +1675,8 @@ pub(crate) fn compile_talk(
             .npc_by_config(&npc)
             .ok_or_else(|| CompileError::code("unresolved-npc").with_detail(npc.as_str()))?;
         let id = row.id;
-        // 377 multinpc roots have no static name; some, such as Reldo,
-        // still declare operations. Require Talk-to when operations are
-        // declared, and always observe the current form in nearest_talk.
-        // Do not borrow a leaf's capabilities: the current form can be null.
+        // 377 multinpc roots have no static name but may declare operations; require Talk-to
+        // there and observe the current form in nearest_talk (a leaf's capabilities can be null).
         let observed_menu = cx.selected.revision() == 377 && row.display.is_none();
         if !observed_menu || !row.ops.is_empty() {
             offered(&row.ops, "Talk-to")?;
@@ -1854,8 +1837,7 @@ impl StepRun for TalkRun {
                 ),
             ))?);
             self.started = true;
-            // Talk-to spent the event; an adopted live page drives now
-            // (TICK-FIX #4/#14, C-DIALOGUE-ADOPT).
+            // Talk-to spent the event; an adopted live page drives now.
             if !cx.tick.cx.may_continue_this_tick() {
                 return Poll::Pending;
             }
@@ -1900,23 +1882,9 @@ impl StepRun for TalkRun {
     }
 }
 
-/// The authored opponent of an expected combat handoff, when the interrupted
-/// talk really hands over to it: an NPC of the expected type that attacks the
-/// local player (`api::snapshot::AttackActor::attacks`, the actor rule of the
-/// attack that closed the chat), while the player does not target another
-/// player. An NPC of that type that only faces the player from afar (a
-/// bystander, or a hunter on its way) is not the opponent, whatever closed the
-/// chat. The talk has already been interrupted by an attack
-/// (`DialogueOutcome::combat_interrupted`), so the player's own target need not
-/// be the opponent. A fight can start in the cycle that closes the chat,
-/// before the player has retaliated: the next Nazastarool form attacks in the
-/// cycle that the last form's defeat closes the chat
-/// (`quest_zombiequeen.rs2:1541-1572`, `nazastarool.rs2:36-46`), and a Rowdy
-/// Guard attacks while the player still faces the slave it talks to
-/// (`desertrescue.npc:364-400`). The handoff names no NPC: the combat step that
-/// follows selects its own target. The conversation partner is not excluded
-/// here, so a partner of the expected type that stands beside the player is
-/// the opponent, as it is when the talk partner itself turns on the player.
+/// The authored opponent of an expected combat handoff: an NPC of the expected type that attacks
+/// the local player while the player does not target another player. A bystander, or an NPC that
+/// only faces the player, is not the opponent; the partner itself can be if it attacks.
 fn expected_combat_target(cx: &crate::native::ActionContext<'_>, npc_type: i32) -> Option<i32> {
     let snapshot = cx.snapshot();
     let local = snapshot.local_player()?.value;
@@ -1982,10 +1950,9 @@ pub(crate) struct InteractArgs {
     pub(crate) target: InteractTarget,
     /// Interaction option offered by the selected target.
     pub(crate) op: String,
-    /// Optional approach anchor. A target without an exact tile is chosen inside
-    /// the anchor's area (anchor ± max(radius, 10)): a reachable match nearest by
-    /// walking distance, anchor distance breaking ties. When none is reachable
-    /// from the player, the step walks to the area first.
+    /// Optional approach anchor; a target without an exact tile is chosen inside anchor ±
+    /// max(radius, 10), nearest by walking distance, and the step walks there when none is
+    /// reachable.
     #[serde(default)]
     pub(crate) anchor: Option<AnchorArg>,
     /// Maximum interaction distance; 0 or omitted means 1 tile.
@@ -2003,19 +1970,10 @@ pub(crate) struct InteractArgs {
     #[serde(default)]
     #[cfg_attr(feature = "path-schema", schemars(range(min = 1)))]
     pub(crate) max_ticks: Option<u32>,
-    /// Omission drains optional chat and selected Scroll/Book pages without answering menus.
-    /// No-page completion requires a fresh idle-player tick after acceptance.
-    /// Scene targets outside interaction range also need post-acceptance
-    /// movement or primary animation; targets within range do not.
-    /// With omitted dialogue, reaching `until` completes immediately, even with an open page.
-    /// It does not adopt a new page or continue draining one already open; the next owner
-    /// handles it.
-    /// `settle_ms` is the inactivity window for authored dialogue. Advancing
-    /// chat pages renew it, capped at 120 seconds total (or `settle_ms` if larger).
-    /// Omitted dialogue retains its fixed settle deadline.
-    /// A count first observed after the deadline times out.
-    /// Explicit forms require a page after each accepted round.
-    /// The none mode never touches dialogue.
+    /// Dialogue policy. Omitted drains optional chat and scroll/book pages without answering
+    /// menus; `until` then completes immediately, and no-page completion needs a fresh idle tick.
+    /// `settle_ms` is the inactivity window, renewed by page advances and capped at 120 s. Explicit
+    /// forms require a page after each accepted round; the none mode never touches dialogue.
     #[serde(default)]
     pub(crate) dialogue: Option<DialogueDocument>,
     /// Repeat this operation until the observed inventory reaches the required count.
@@ -2095,9 +2053,8 @@ pub(crate) fn compile_interact(
             .ok_or_else(|| CompileError::code("unresolved-loc").with_detail(loc.as_str()))?;
         let id = Some(row.id);
         offered(&row.ops, &arg.op)?;
-        // A slot with an `[aploc…]` script is served from the engine's approach
-        // range (`Player.ts:1185-1186`): the click needs no stand (always without an
-        // `[oploc…]` script, and when no stand is reachable with one).
+        // A slot with an `[aploc…]` script is served from the engine's approach range; the click
+        // needs no stand (always without `[oploc…]`, and when no stand is reachable with it).
         approach = row.approach_op(&arg.op);
         reach::ReachKind::Loc {
             id,
@@ -2154,9 +2111,7 @@ pub(crate) fn compile_interact(
     {
         return Err(CompileError::code("invalid-args"));
     }
-    // The selected cache supplies the book interface root; R289's value is
-    // recorded at content/pack/interface.pack:838.
-    // Its close handler is content/scripts/general/scripts/book.rs2:1-2.
+    // The selected cache supplies the book interface root; its close handler is `book.rs2:1-2`.
     let modal_root =
         if matches!(&kind, reach::ReachKind::Held { .. }) && arg.op.eq_ignore_ascii_case("Read") {
             cx.selected.dialogue_ui().map(|ids| ids.book_root)
@@ -2336,9 +2291,7 @@ impl InteractRun {
         }
     }
 
-    /// One exact prerequisite op. The enclosing runner owns the authored
-    /// landing/refusal and tick waits; this is the normal Interact reach/click
-    /// path, without its optional unclassified dialogue adoption.
+    /// One exact prerequisite op; the enclosing runner owns landing/refusal and tick waits.
     pub(crate) fn prereq_probe(
         crossing: &api::prereq_steps::CrossingId,
         loc_tile: WorldTile,
@@ -2464,9 +2417,8 @@ impl InteractRun {
         }
     }
 
-    /// While an approach walk runs for a fungible target, switch to a
-    /// reachable match that the chooser now ranks first, when it lies within
-    /// [`reach::RETARGET_STEPS`] and beats the current pick. Bounded per round.
+    /// While an approach walk runs, switch to a reachable match the chooser now ranks first, within
+    /// `reach::RETARGET_STEPS`; bounded per round.
     fn retarget_while_walking(&mut self, cx: &crate::native::ActionContext<'_>) -> bool {
         if self.target_tile.is_some() || self.retargets_left == 0 {
             return false;
@@ -2594,8 +2546,7 @@ impl InteractRun {
         }
     }
 
-    /// One poll. `adopt` allows one same-poll reentry after a Dialogue is
-    /// begun on a live page (TICK-FIX #14, C-DIALOGUE-ADOPT).
+    /// One poll; `adopt` allows one same-poll reentry after a Dialogue begins on a live page.
     fn poll_round(
         &mut self,
         cx: &mut StepContext<'_, '_>,
@@ -2640,11 +2591,8 @@ impl InteractRun {
             }
         }
         if std::mem::take(&mut self.open_page) {
-            // The retry of a step whose dialogue page is still open. The
-            // content moved the player (a teleport inside the page's script),
-            // so the authored anchor is not near and the target is not
-            // reachable from here. Take the step as accepted: drive the open
-            // page below, and walk or click only if the round continues.
+            // The retry's page is still open after content teleported the player; take the step as
+            // accepted, drive the page below, and walk or click only if the round continues.
             let now = cx.tick.cx.active_now();
             self.deadline = Some(now + self.settle_duration);
             self.dialogue_cap =
@@ -2813,10 +2761,8 @@ impl InteractRun {
             }
         }
         if !self.started {
-            // An approach-trigger loc is clicked from range, not from a stand: walk
-            // only when the player is outside the engine's approach range. With both
-            // an approach and an operate script the stand rule holds while a stand
-            // is reachable (`ApproachMode::applies`).
+            // An approach-trigger loc is clicked from range: walk only outside the engine's
+            // approach range. With both an approach and an operate script the stand rule holds.
             let ap_loc = (self.approach != reach::ApproachMode::Never)
                 .then(|| self.loc_selector())
                 .flatten()
@@ -3042,9 +2988,8 @@ impl InteractRun {
                     receipt: None,
                 }));
             }
-            // An adjacent instant op can transform the target or teleport the
-            // player before the receipt is read, so range is also proven on
-            // the snapshot that chose the click.
+            // An adjacent instant op can transform or teleport before the receipt, so range is also
+            // proven on the snapshot that chose the click.
             let in_range_at_click = handle
                 .inspect(reach::Reach::in_range_at_click)
                 .unwrap_or(false);
@@ -3168,10 +3113,8 @@ struct UseOnTarget {
     /// Selected ground-item config. This target is distinct from a held item.
     #[serde(default)]
     ground: Option<String>,
-    /// Exact tile of the target: a ground item (`ground`) or one specific loc
-    /// (`loc`), as `interact`'s loc target. Without it a loc is the nearest
-    /// match within `radius` (or the anchor's area). It is refused with an NPC
-    /// or inventory target. The source field is required with this tile.
+    /// Exact target tile (a ground item or one loc); without it a loc is the nearest match within
+    /// `radius`. Refused with an NPC or inventory target.
     #[serde(default)]
     tile: Option<[i32; 3]>,
     /// Provenance for an explicit target tile.
@@ -3366,12 +3309,9 @@ pub(super) struct UseOnArgs {
     item: String,
     /// NPC, location, or item target; exactly one is required.
     target: UseOnTarget,
-    /// Optional approach anchor. NPC and ground targets are chosen inside the
-    /// anchor's area (anchor ± max(radius, 10)): a reachable match nearest by
-    /// walking distance, anchor distance breaking ties. Reachable NPCs are
-    /// used directly (client/server pathing tracks the moving target);
-    /// unreachable NPCs are approached with nav until a match is reachable,
-    /// and "I can't reach that!" re-picks at once.
+    /// Optional approach anchor; matches are chosen inside anchor ± max(radius, 10), nearest by
+    /// walking distance. Reachable NPCs are used directly, unreachable ones are approached with
+    /// nav, and "I can't reach that!" re-picks at once.
     #[serde(default)]
     anchor: Option<AnchorArg>,
     /// Maximum interaction distance; 0 or omitted means 1 tile.
@@ -3390,18 +3330,10 @@ pub(super) struct UseOnArgs {
     /// Optional predicate that can end the repeated use-on attempt.
     #[serde(default)]
     no_product: Option<PredicateDocument>,
-    /// Omission drains optional chat and selected Scroll/Book pages without answering menus.
-    /// No-page completion requires a fresh idle-player tick after acceptance.
-    /// Scene targets outside interaction range also need post-acceptance
-    /// movement or primary animation; targets within range do not.
-    /// With omitted dialogue, reaching `until` completes immediately, even with an open page.
-    /// It does not adopt a new page or continue draining one already open; the next owner
-    /// handles it.
-    /// `settle_ms` bounds the step while a page is open and is not extended by dialogue
-    /// draining.
-    /// A count first observed after the deadline times out.
-    /// Explicit forms require a page after each accepted round.
-    /// The none mode never touches dialogue.
+    /// Dialogue policy. Omitted drains optional chat and scroll/book pages without answering menus,
+    /// and `until` then completes immediately. `settle_ms` bounds the step while a page is open and
+    /// is not extended by draining; explicit forms require a page after each accepted round, and
+    /// the none mode never touches dialogue.
     #[serde(default)]
     dialogue: Option<DialogueDocument>,
 }
@@ -3447,9 +3379,8 @@ pub(super) fn compile_use_on(
         name: target_name,
         npc_ids,
     } = resolve_use_on_target(&arg.target, cx)?;
-    // An item used on a target with an approach script (`[aplocu,…]`, `[apnpcu,…]`)
-    // is served from the approach range (`Player.ts:1185-1186`), so it needs no
-    // stand beside the target. Alternatives of several NPCs keep the stand rule.
+    // An item used on a target with an approach script is served from the approach range, so it
+    // needs no stand; alternatives of several NPCs keep the stand rule.
     let approach = match (kind, &arg.target.npc) {
         ("loc", _) => arg
             .target
@@ -3747,9 +3678,8 @@ impl UseOnRun {
         self.approach_dispatched = false;
     }
 
-    /// The chooser's area. A loc pinned to an exact tile is chosen
-    /// wherever it lies within the probe radius, as `interact` does, not only
-    /// within `radius` of the player.
+    /// The chooser's area; a loc pinned to an exact tile is chosen anywhere within the probe
+    /// radius, not only within `radius` of the player.
     fn area(&self) -> reach::Area {
         let radius = if self.kind.as_ref() == "loc" && self.target_tile.is_some() {
             self.radius.max(reach::PROBE_RADIUS)
@@ -3759,11 +3689,8 @@ impl UseOnRun {
         reach::Area::new(self.tile, radius)
     }
 
-    /// Re-read a chased unreachable NPC each tick. Once any matching NPC in
-    /// the area becomes reachable, or the chased NPC disappears, leaves the
-    /// area, or moves off the walk goal, end the approach walk so the chooser
-    /// picks again before any use is sent. Re-picks for an unreachable chase
-    /// spend `chase_rewalks`; once exhausted the walk runs to completion.
+    /// Re-read a chased unreachable NPC each tick; when any match becomes reachable or the chased
+    /// NPC leaves, end the walk so the chooser picks again. Re-picks spend `chase_rewalks`.
     fn chase_needs_repick(&mut self, cx: &crate::native::ActionContext<'_>) -> bool {
         let Some((index, goal)) = self.chase else {
             return false;
@@ -3863,12 +3790,8 @@ impl UseOnRun {
         }
     }
 
-    /// Whether the step's goal is met with no use of ours behind it: checked
-    /// when the host dropped the request unsent, before another one is sent.
-    /// An `until` step needs its count; a product step needs the product
-    /// count to have risen past the dispatch's start (the same rule as an
-    /// accepted round). A step with neither shows no goal, so the use is
-    /// still owed.
+    /// Whether the step's goal is met with no use of ours behind it; checked when the host dropped
+    /// the request unsent. An `until` step needs its count, a product step a count rise.
     fn goal_met_without_a_use(&self, cx: &crate::native::ActionContext<'_>) -> bool {
         if self.until.is_some() {
             return until_reached(self.until, cx);
@@ -3879,12 +3802,8 @@ impl UseOnRun {
         }
     }
 
-    /// An accepted round with no live handle (only the world shows its effect)
-    /// that a guardian hold interrupted: the guardian's own interaction
-    /// replaced the player's, so the product never comes. After one observed
-    /// tick for an in-flight effect to land, and only if the round's goal is
-    /// still unmet, the round starts over once: the same re-dispatch a
-    /// timed-out `until` round already makes (`clear_round`).
+    /// An accepted round with no live handle that a guardian hold interrupted: after one observed
+    /// tick, and only if the goal is still unmet, the round starts over once (`clear_round`).
     fn resume_after_hold(&mut self, cx: &mut crate::native::ActionContext<'_>) -> Poll<()> {
         use crate::native::{log_hold_resume, AfterHold, HoldResume};
         if !self.accepted || self.dialogue.is_some() {
@@ -4064,9 +3983,7 @@ impl UseOnRun {
             .local_player()
             .map(|player| player.value.player.network);
         let avoid = self.avoid.at(cx.tick.cx.evidence().tick);
-        // Walk to the anchor area only when nothing in it can be
-        // reached from here; a visible anchored loc is approached
-        // through its own stand instead.
+        // Walk to the anchor area only when nothing in it can be reached from here.
         let target_here = match self.kind.as_ref() {
             "loc" => reach::choose_loc(
                 &cx.tick.cx,
@@ -4231,9 +4148,8 @@ impl UseOnRun {
                     }
                     self.approach_dispatched = true;
                 } else if !reachable {
-                    // Approach an unreachable NPC (for example behind a closed
-                    // gate or fence); the walk is re-checked every tick and
-                    // ends as soon as any matching NPC is reachable.
+                    // Approach an unreachable NPC; the walk is re-checked every tick and ends as
+                    // soon as any match is reachable.
                     return match begin_approach_walk(
                         &mut self.walk_retry,
                         reach::walk_request(npc_tile, 1, None, cx.required_after),
@@ -4474,10 +4390,8 @@ impl UseOnRun {
         match poll {
             Poll::Pending => Some(UseOnLoopStep::Return(Poll::Pending)),
             Poll::Ready(Err(error)) => Some(UseOnLoopStep::Return(Poll::Ready(Err(error)))),
-            // The host dropped the request unsent: the step's goal
-            // decides, not the dropped request. A met goal ends the
-            // step; otherwise the dispatch path above chooses the
-            // target from this tick's snapshot and sends one request.
+            // The host dropped the request unsent: the step's goal decides, not the dropped
+            // request; a met goal ends the step, otherwise dispatch chooses again.
             Poll::Ready(Ok(UseOnDispatch::Unsent)) => {
                 self.interaction = None;
                 let met = self.goal_met_without_a_use(&cx.tick.cx);
@@ -4559,9 +4473,7 @@ impl UseOnRun {
     ) -> UseOnLoopStep {
         if self.accepted && reach::saw_game_message(&cx.tick.cx, self.chat_since, reach::CANT_REACH)
         {
-            // "I can't reach that!" fails this attempt now instead of
-            // waiting out the settle window: avoid a fungible target
-            // briefly and choose again.
+            // "I can't reach that!" fails this attempt now: avoid the target briefly and choose again.
             if let Some(key) = self.dispatched {
                 self.avoid.add(key, cx.tick.cx.evidence().tick);
             }
@@ -4692,8 +4604,7 @@ impl StepRun for UseOnRun {
         if self.resume_after_hold(&mut cx.tick.cx).is_pending() {
             return Poll::Pending;
         }
-        // One same-poll reentry after a Dialogue is begun on a live page
-        // (TICK-FIX #14, C-DIALOGUE-ADOPT); the loop top polls it.
+        // One same-poll reentry after a Dialogue is begun on a live page; the loop top polls it.
         let mut adopt = true;
         loop {
             if self.tile.is_some() && !self.anchored_stand_arrived && self.kind.as_ref() == "loc" {
@@ -4749,9 +4660,8 @@ impl StepRun for UseOnRun {
     }
 }
 
-/// One use-on request, from its send to the host's answer. It keeps only the
-/// request id: [`UseOnRun`] holds the step's goal and the inputs to choose the
-/// target again, so a request the host dropped unsent goes back to the step.
+/// One use-on request from send to the host's answer; keeps only the request id, because
+/// `UseOnRun` holds the goal and target inputs.
 pub(super) struct UseOnAction {
     request: u64,
 }
@@ -4762,9 +4672,8 @@ pub(super) enum UseOnDispatch {
     /// The host sent it and the server accepted it; the chat lines from
     /// `chat_since` on can belong to it.
     Accepted { chat_since: i32 },
-    /// The host dropped it unsent (a guardian hold, a held tick, a session
-    /// reset): no receipt will come (`ActionContext::interaction_dispatch`).
-    /// The step checks its goal before it sends another.
+    /// The host dropped it unsent; no receipt will come, and the step checks its goal before
+    /// sending another.
     Unsent,
 }
 
@@ -4798,9 +4707,7 @@ impl crate::native::NativeMachine for UseOnAction {
             crate::native::InteractionDispatch::Unsent => Poll::Ready(Ok(UseOnDispatch::Unsent)),
         }
     }
-    /// The request waits for its receipt only here (an accepted one ends this
-    /// machine; [`UseOnRun`] resumes from there). A request the host dropped
-    /// unsent in the hold goes back to the step, which checks its goal first.
+    /// The request waits for its receipt only here; a request dropped unsent goes back to the step.
     fn after_hold(
         &mut self,
         cx: &mut crate::native::ActionContext<'_>,
@@ -4826,18 +4733,14 @@ impl crate::native::NativeMachine for UseOnAction {
 struct AcquireArgs {
     /// Name of a recipe in the quest header's `acquire` table.
     recipe: String,
-    /// How many times the recipe may start again from its first step when its
-    /// last step has settled but this step's `settle` is still false and its
-    /// `skip_if` is still false (a burnt pie, a lost product). Every restart
-    /// re-checks each child's `skip_if`; a pass that only skips never
-    /// restarts. Past the bound the step parks. Defaults to 8.
+    /// How many times the recipe may restart from its first step after all children settle while
+    /// its goal is still false; past the bound it parks. Defaults to 8.
     #[serde(default)]
     max_restarts: Option<u8>,
 }
 
-/// Restarts an `acquire` step allows when the Path does not author
-/// `max_restarts`. A 49% burn chance survives eight restarts about 0.3% of the
-/// time; live cells that must not depend on chance seed the product instead.
+/// Default restart bound for `acquire` when the Path authors no `max_restarts`; eight restarts
+/// leave a 49% burn chance at about 0.3%.
 pub const DEFAULT_ACQUIRE_MAX_RESTARTS: u8 = 8;
 
 fn compile_acquire(
@@ -4861,9 +4764,8 @@ fn compile_acquire(
 pub struct AcquirePlan {
     pub recipe: Arc<str>,
     pub steps: Arc<[CompiledAcquireStep]>,
-    /// The acquire step's own `skip_if` and `settle`. When the last child
-    /// settles while both are false, the recipe restarts from its first
-    /// child. `None` (provisioning, advancing steps) returns after one pass.
+    /// The acquire step's own `skip_if` and `settle`; when the last child settles and both are
+    /// false, the recipe restarts from its first child.
     pub goal: Option<StepGoal>,
     pub max_restarts: u8,
 }
@@ -4967,11 +4869,8 @@ impl AcquireRun {
         });
     }
 
-    /// The cursor is past the last child. Rewind to the first child while the
-    /// acquire step would still be selected (`skip_if` false) and its goal is
-    /// still false, at most `max_restarts` times, then give up. Otherwise
-    /// (goal met, either predicate unknown, no goal, or a pass that only
-    /// skipped) return the outcome to the runner's settle window.
+    /// The cursor is past the last child; restart at most `max_restarts` times while the step is
+    /// still selected and its goal false, otherwise return to the runner's settle window.
     fn end_pass(&mut self, cx: &StepContext<'_, '_>) -> PassEnd {
         let outcome = StepOutcome {
             progress: None,
@@ -5087,9 +4986,8 @@ impl AcquireRun {
     }
 }
 impl AcquireRun {
-    /// One poll. `reentry` allows one same-poll pass after a child completes,
-    /// so its settle (and the next child's begin and first poll) uses the
-    /// snapshot that proved it (TICK-FIX #5, E-Q15).
+    /// One poll; `reentry` allows one same-poll pass after a child completes, using the proving
+    /// snapshot.
     fn poll_pass(
         &mut self,
         cx: &mut StepContext<'_, '_>,
@@ -5287,9 +5185,8 @@ impl StepRun for AcquireRun {
         }
         self.clear_prayers = None;
     }
-    /// The child step owns the bank transfer, so the survival interrupt
-    /// reaches the transfer's boundary through it (design A6.5 Quester items
-    /// 4 and 5).
+    /// The child step owns the bank transfer, so the survival interrupt reaches its boundary
+    /// through the child.
     fn transfer_in_flight(&self) -> bool {
         self.current
             .as_ref()

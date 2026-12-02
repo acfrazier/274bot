@@ -32,9 +32,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// A failed isolate may poison a shared lock before the supervisor can
-/// retire it. Keep its state available for teardown rather than propagating
-/// that isolate-local failure to the process-wide supervisor.
+/// A failed isolate may poison a shared lock before it is retired; keep its state for teardown
+/// instead of propagating the failure process-wide.
 fn lock_after_isolate_failure<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poison| poison.into_inner())
 }
@@ -94,9 +93,8 @@ fn prepare_test_origin(
 static NEXT_PAINT_GENERATION: AtomicU64 = AtomicU64::new(1);
 static LIVE_RUNTIMES: AtomicUsize = AtomicUsize::new(0);
 
-/// Runaway bound shared by the dispatch watchdog and Pause's one-shot.
-/// One normal game tick lets legitimate slow work finish while still
-/// bounding a non-yielding execution when Pause stops future dispatch.
+/// Runaway bound shared by the dispatch watchdog and Pause; one normal tick lets slow work finish
+/// while still bounding a non-yielding execution.
 const EXECUTION_WATCHDOG_HORIZON: Duration = Duration::from_millis(600);
 /// The exactly-once onStop getter/body/log drain keeps its independent,
 /// deliberately short teardown budget.
@@ -127,9 +125,8 @@ const MAX_HEAP: usize = 64 * 1024 * 1024;
 /// The ClientAdapter readers that need the projection scene.
 const PROJECTION_READERS: [&str; 3] = ["locBox", "overlayPosWorld", "projectAreaGameWorld"];
 
-/// Whether the card's code or a sibling it loads names a projection reader
-/// as a whole identifier. One scan per start; a reader reached without its
-/// name in the text (a computed property) raises the demand on first call.
+/// Whether the card or a sibling names a projection reader as a whole identifier; one scan per
+/// start. A computed-property reader raises the demand on first call.
 pub(crate) fn names_projection_reader(js: &str, siblings: &[(String, String)]) -> bool {
     fn names(text: &str) -> bool {
         PROJECTION_READERS.iter().any(|reader| {
@@ -144,16 +141,11 @@ pub(crate) fn names_projection_reader(js: &str, siblings: &[(String, String)]) -
     names(js) || siblings.iter().any(|(_, source)| names(source))
 }
 
-/// Bounded native pairing metadata for mouse gestures produced by one
-/// isolate. Overflow invalidates every unmatched pair rather than letting
-/// a later up inherit a newer gesture's identity.
+/// Bounded pairing metadata for one isolate's mouse gestures; overflow invalidates every unmatched
+/// pair.
 const MAX_MOUSE_GESTURES: usize = 32;
-/// Commands the host may leave unconsumed in the isolate's channel before
-/// it stops queueing ticks and snapshot deltas (about 19 s of game ticks at
-/// one snapshot plus one tick each, well past the setup deadline). Past it
-/// the isolate thread is wedged: a queued tick would only be skipped as
-/// stale, and a dropped delta is recovered by the slot's next keyframe.
-/// Operator commands (Pause, Stop, probes, paint input) are never dropped.
+/// Commands the host may leave unconsumed before it stops queueing ticks and deltas (~19 s at one
+/// each); past it the thread is wedged. Operator commands are never dropped.
 const MAX_QUEUED_COMMANDS: usize = 64;
 
 struct SnapshotMessage {
@@ -173,10 +165,8 @@ pub(super) enum TickMode {
     /// An evidence wake: recheck parked waits against the changed snapshot
     /// without advancing game-tick listeners, machines or the loop.
     WaitOnly,
-    /// A seat answer wake: step, resume and settle only the native rows
-    /// whose prompt or terminal the posted seat page changed. `release_floor`
-    /// is the seat result sequence at the last accepted dispatch: only
-    /// terminals the seat published after it may release their awaits.
+    /// A seat answer wake: step, resume and settle only rows the posted page changed; only
+    /// terminals after `release_floor` (the last accepted dispatch) release their awaits.
     SeatPage { release_floor: u64 },
 }
 
@@ -203,18 +193,16 @@ enum IsolateCmd {
         /// request the route again through the new session's seat.
         undelivered_walks: Vec<u64>,
     },
-    /// An old-generation tick finished after the reset had already drained
-    /// the host queue. Re-arm its discarded wait on the isolate thread.
+    /// An old-generation tick finished after the reset drained the host queue; re-arm its discarded
+    /// wait on the isolate thread.
     RearmDiscardedWalk(u64),
-    /// The F0 owner is ready after a kept boundary: re-stamp pending starts
-    /// with its session without resetting the isolate's retained work.
+    /// The owner is ready after a kept boundary: re-stamp pending starts with its session without
+    /// resetting retained work.
     AlignExecution(api::identity::ExecutionId),
     /// Latch manual movement before a queued Pause, even if the snapshot is pending.
     ManualWalkTakeover(u64),
-    /// The host's FlatBuffer snapshot blob (schema: `crates/script/
-    /// schema/isolate.fbs`), decoded on the isolate thread into the
-    /// JS object the Game/Inventory/Skills/EventSignal shims read
-    /// before the next dispatched tick. Never a JSON string.
+    /// The host's FlatBuffer snapshot blob (`isolate.fbs`), decoded on the isolate thread into the
+    /// JS scene before the next tick. Never a JSON string.
     Snapshot(SnapshotMessage),
     /// Play-owned BroadcastChannel deliveries, encoded as an InteractBatch
     /// on the existing FlatBuffer wire.
@@ -245,8 +233,7 @@ enum IsolateCmd {
         name: String,
         generation: u64,
     },
-    /// Generation-bound recoveryAnchor sample. Evaluated on this
-    /// thread with the shared one-game-tick runaway bound; the reply is a
+    /// Generation-bound `recoveryAnchor` sample, evaluated with the runaway bound; the reply is a
     /// FlatBuffer interact.
     RecoveryAnchor {
         generation: u64,
@@ -265,9 +252,7 @@ enum IsolateCmd {
     /// Test seam: collect V8 garbage and return the isolate's used heap.
     #[cfg(feature = "test-hooks")]
     TestCollectHeap(std::sync::mpsc::Sender<usize>),
-    /// Isolate teardown. `invoke_hook` is true for operator join and
-    /// self-stop; raw Drop sends false so a dying isolate never runs
-    /// `onStop` into a dropped rx.
+    /// Isolate teardown; `invoke_hook` is true for operator join and self-stop, false for raw Drop.
     Stop {
         invoke_hook: bool,
     },
@@ -303,9 +288,8 @@ enum ThreadMsg {
     SessionReset {
         generation: u64,
     },
-    /// A diagnostic emitted while processing one tick. The host keeps this
-    /// separate from user-authored log lines so a later user message cannot
-    /// clear or create the slot's active tick error.
+    /// A diagnostic from one tick, kept apart from user log lines so a user message cannot clear
+    /// the active tick error.
     TickError {
         tick: u64,
         generation: u64,
@@ -314,9 +298,7 @@ enum ThreadMsg {
     /// A watchdog/Pause/session terminate cut script JS. The owning slot
     /// must recreate the isolate; in-place single-flight recovery is unsafe.
     ScriptCut,
-    /// The tick's shim interact queue (`__rs2b0t_host.interact`), a
-    /// FlatBuffer `InteractBatch` of [`script::interact::InteractReq`]s
-    /// forwarded after the tick's JS finished (parked or not).
+    /// The tick's shim interact queue, a FlatBuffer batch forwarded after the tick's JS finished.
     Interact {
         bytes: Vec<u8>,
         generation: u64,
@@ -349,18 +331,15 @@ enum ThreadMsg {
         generation: u64,
         tick: u64,
     },
-    /// The tick's recorded paint frame. Both ends are this crate in this
-    /// process, so the frame crosses as the typed value the recorder built:
-    /// no FlatBuffer encode/verify/decode, and every reader shares one frame.
+    /// The tick's recorded paint frame; crosses as the typed value with no FlatBuffer, and every
+    /// reader shares one frame.
     Paint(std::sync::Arc<script::paint::ScriptPaint>),
 }
 
 use script::surface::TickOutcome;
 
-/// One JS bot running in its own V8 isolate. Spawned only
-/// on Start; the Runtime lives on the thread and is reached through a
-/// command channel, so the host never blocks on JS. Ticks run on
-/// observed game-tick edges; stale ticks are skipped.
+/// One JS bot in its own V8 isolate, spawned on Start; commands reach the thread through a channel,
+/// and ticks run on observed game-tick edges with stale ticks skipped.
 pub struct LoadIsolate {
     #[cfg(feature = "memory-profile")]
     counters: std::sync::Arc<crate::runtime::memory_profile::Counters>,
@@ -373,19 +352,16 @@ pub struct LoadIsolate {
     /// Rust-only Load journal lease shared with the isolate thread. Native
     /// v2 tick cards and compatibility cards use the same journal adapter.
     compat_journal: Option<std::sync::Arc<crate::compat::quest_journal::CompatJournalLease>>,
-    /// Host-owned identity of forwarded paint frames. Unique per spawn
-    /// and bumped on session reset so a stale overlay generation cannot
-    /// match a later isolate that advertises the same button id. Shared
-    /// with the isolate thread, which stamps the frame it forwards.
+    /// Host-owned paint-frame identity, bumped on reset so a stale overlay cannot match a later
+    /// isolate.
     paint_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// Number of native frame listeners in this isolate. The host frame
     /// producer reads this before sending a synchronous client-frame command.
     frame_interest: std::sync::Arc<AtomicUsize>,
     /// Set by the native `reader.locBox` callback, read by the slot publisher.
     loc_projection_interest: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// One outstanding client-frame command and its receipt. A timed-out
-    /// dispatch stays pending until its late receipt is drained, so the host
-    /// never queues frames behind an isolate that is still handling one.
+    /// One outstanding client-frame command and its receipt; a timed-out dispatch stays pending
+    /// until its late receipt drains.
     frame_ack_state: Arc<Mutex<FrameAckState>>,
     frame_dispatch: Arc<FrameDispatch>,
     frame_ready: Arc<std::sync::atomic::AtomicBool>,
@@ -433,19 +409,14 @@ pub struct LoadIsolate {
     /// The generation of a reconnect reset the isolate thread has not
     /// processed yet, so stale release rows are not exposed before then.
     held_fence: Mutex<Option<u64>>,
-    /// The latest paint frame the tick thread forwarded (the
-    /// [`script::paint::ScriptPaint`] the recorder built after each tick),
-    /// shared with every reader instead of copied per read.
+    /// The latest forwarded paint frame, shared with every reader instead of copied.
     paint: Mutex<Option<std::sync::Arc<script::paint::ScriptPaint>>>,
     /// The bot instance's random-ignore list, forwarded by the tick
     /// thread whenever it changes (same source as the old probe path).
     ignored_randoms: Mutex<Vec<String>>,
     handle: Option<JoinHandle<()>>,
-    /// Thread-safe handle used to terminate a runaway tick from this
-    /// side of the channel. Empty until [`LoadIsolate::poll_ready`] sees
-    /// setup finish. The terminate stays armed until the isolate thread
-    /// has returned from the tick and clears it there (a cancel from this
-    /// side would race the interrupt and make it a no-op).
+    /// Thread-safe handle that terminates a runaway tick; armed until the isolate thread returns
+    /// and clears it (a cancel here would race the interrupt).
     terminate: Arc<OnceLock<v8::IsolateHandle>>,
     /// Setup receiver plus deadline; resolved from the slot observe.
     setup: Mutex<SetupState>,
@@ -692,13 +663,9 @@ impl GameplayFactory {
 }
 
 impl LoadIsolate {
-    /// Spawn a test isolate from raw origin. The origin goes through the
-    /// common preparation first: a native source needs a manifest, and
-    /// `shape` is the shape the test expects preparation to find.
-    /// Returns as soon as the thread is created; V8 setup is resolved by
-    /// [`LoadIsolate::poll_ready`]. Missing process-root
-    /// [`crate::bootstrap_v8_platform`] or thread-create failure is returned
-    /// synchronously, before any runtime worker is started.
+    /// Spawn a test isolate from raw origin through common preparation; returns once the thread is
+    /// created, with V8 setup resolved by `poll_ready`. Platform or thread-create failure returns
+    /// synchronously.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn spawn(
         origin: String,
@@ -854,9 +821,8 @@ impl LoadIsolate {
         )
     }
 
-    /// Queue a whole refresh on the single process ValidationSeat. The
-    /// receiver owns the original cards, so the UI can fence the result.
-    /// Validation always uses the selected profile's content and bank facts.
+    /// Queue a whole refresh on the process ValidationSeat; the receiver owns the cards so the UI can
+    /// fence the result.
     pub fn validate_prepared_batch(
         cards: Vec<crate::library::store::PreparedCard>,
         game_data: std::sync::Arc<api::game_data::SelectedGameData>,
@@ -1027,20 +993,9 @@ impl LoadIsolate {
         })
     }
 
-    /// Post the host's FlatBuffer snapshot blob into the isolate: the
-    /// buffer is decoded on the isolate thread into the JS object on
-    /// the host handle (`__rs2b0t_host.snapshot`) before the next
-    /// dispatched tick, so the Game/Inventory/Skills/EventSignal shims
-    /// read the fields the host observed this PLAYER_INFO. Only these
-    /// fields are copied — no World clone. Commands are serialized on
-    /// the isolate thread, so a post followed by
-    /// [`LoadIsolate::on_game_tick`] reaches JS in that order.
-    ///
-    /// `false`: the isolate thread has left [`MAX_QUEUED_COMMANDS`]
-    /// unconsumed and the post was dropped. A dropped delta leaves the
-    /// isolate's copy behind, so the caller's next post must be a keyframe,
-    /// and the next tick is refused too: it would run against the scene the
-    /// dropped post was meant to replace.
+    /// Post the host's FlatBuffer snapshot blob, decoded on the isolate thread into the JS scene
+    /// before the next dispatched tick. `false` after `MAX_QUEUED_COMMANDS` unconsumed commands;
+    /// the caller must then send a keyframe, and the next tick is refused.
     pub fn post_snapshot(&self, bytes: Vec<u8>) -> bool {
         let refused = self.backlogged();
         self.snapshot_refused
@@ -1154,17 +1109,14 @@ impl LoadIsolate {
         self.send(IsolateCmd::WorldMembers(world_members));
     }
 
-    /// Post the merged operator settings bag (schema defaults + panel/TUI
-    /// overrides + optional scenario inject). The prelude's
-    /// `this.settings.*` reads `__rs2b0t_host.settingsBag`.
+    /// Post the merged operator settings bag; the prelude's `this.settings.*` reads it from
+    /// `__rs2b0t_host.settingsBag`.
     pub fn post_settings_bag(&self, bag: &serde_json::Map<String, serde_json::Value>) {
         self.send(IsolateCmd::Settings(bag.clone()));
     }
 
-    /// Dispatch one observed game tick to the isolate. The previous
-    /// tick is checked against [`EXECUTION_WATCHDOG_HORIZON`]: an execution
-    /// still running past it is interrupted and logged, and its stale ticks
-    /// are skipped.
+    /// Dispatch one observed game tick; an execution still running past `EXECUTION_WATCHDOG_HORIZON`
+    /// is interrupted and its stale ticks skipped.
     pub fn on_game_tick(&self, snap_tick: u64) {
         self.on_game_tick_at(snap_tick, 0);
     }
@@ -1175,10 +1127,8 @@ impl LoadIsolate {
         self.dispatch_tick(snap_tick, input_identity, 0, TickMode::Full);
     }
 
-    /// Recheck parked waits against a changed snapshot without advancing
-    /// game-tick listeners, machines, or the script's loop.
-    /// `evidence_sequence` comes from actual producer field changes; native
-    /// input identity remains the separate interaction authority fence.
+    /// Recheck parked waits against changed evidence without advancing tick listeners, machines or
+    /// `loop`; native input identity remains the separate interaction authority fence.
     pub fn on_snapshot_change_at(
         &self,
         snap_tick: u64,
@@ -1193,13 +1143,8 @@ impl LoadIsolate {
         );
     }
 
-    /// Dispatch the page that the host posted for a seat answer: step,
-    /// resume and settle only the native rows that page changed, at the
-    /// latest observed tick, with no tick time or budget advance. Releases
-    /// only the terminals whose seat result sequence is above
-    /// `release_floor`. `false`: the thread is stopped or tearing down, the
-    /// paired page was refused, or the queue is backlogged; nothing was
-    /// queued, so the caller keeps its obligation and retries.
+    /// Dispatch the posted seat-answer page: step, resume and settle only changed rows at the latest
+    /// tick, releasing terminals above `release_floor`. `false` means nothing was queued.
     pub fn on_seat_page_at(&self, snap_tick: u64, input_identity: u64, release_floor: u64) -> bool {
         self.dispatch_tick(
             snap_tick,
@@ -1246,10 +1191,8 @@ impl LoadIsolate {
         let generation = self
             .work_generation
             .load(std::sync::atomic::Ordering::Acquire);
-        // A wedged thread would only skip this tick as stale, and a tick
-        // whose snapshot was refused would run on the previous scene: do
-        // not queue it, and keep the oldest unfinished tick in flight for
-        // the budget.
+        // A wedged thread would skip this tick as stale and a refused snapshot would run the old
+        // scene; keep the oldest unfinished tick in flight instead.
         let backlogged = self
             .snapshot_refused
             .swap(false, std::sync::atomic::Ordering::AcqRel)
@@ -1294,9 +1237,7 @@ impl LoadIsolate {
             .store(true, std::sync::atomic::Ordering::Release);
     }
 
-    /// Queue a seat page dispatch directly, without sampling or arming the
-    /// host watchdog, as [`Self::enqueue_tick_without_watchdog_for_test`]
-    /// does for a game tick.
+    /// Queue a seat page dispatch directly, without sampling or arming the host watchdog.
     #[cfg(feature = "test-hooks")]
     #[doc(hidden)]
     pub fn enqueue_seat_page_without_watchdog_for_test(&self, snap_tick: u64, release_floor: u64) {
@@ -1312,9 +1253,8 @@ impl LoadIsolate {
         });
     }
 
-    /// Block the isolate thread until the returned guard drops. Returns
-    /// after the thread has received the blocking command, so every command
-    /// queued after this call waits behind it.
+    /// Block the isolate thread until the guard drops; every command queued after this call waits
+    /// behind it.
     #[cfg(feature = "test-hooks")]
     #[doc(hidden)]
     pub fn block_thread_for_test(&self) -> ThreadBlock {
@@ -1383,10 +1323,8 @@ impl LoadIsolate {
         self.snapshot_evidence_sequence()
     }
 
-    /// The isolate thread's machine host: rows with their pass counts and
-    /// budget use, and the settled entries with their seat stamps. A round
-    /// trip through the isolate thread, so it also waits for every command
-    /// queued before it.
+    /// The isolate thread's machine host snapshot; a round trip that waits for every command queued
+    /// before it.
     #[cfg(feature = "test-hooks")]
     #[doc(hidden)]
     pub fn machine_host_for_test(&self) -> serde_json::Value {
@@ -1394,10 +1332,8 @@ impl LoadIsolate {
             .expect("the machine host report")
     }
 
-    /// Queue a game tick directly, without sampling or arming the host
-    /// watchdog. Slow-completion regression tests place these behind the
-    /// first tick command to exercise the isolate thread's stale-window
-    /// bookkeeping; watchdog interruption has its own tests.
+    /// Queue a game tick directly, without sampling or arming the watchdog, for slow-completion
+    /// tests of the stale-window bookkeeping.
     #[cfg(feature = "test-hooks")]
     #[doc(hidden)]
     pub fn enqueue_tick_without_watchdog_for_test(&self, snap_tick: u64) {
@@ -1416,9 +1352,8 @@ impl LoadIsolate {
         });
     }
 
-    /// Interrupt the currently active execution against its own start time,
-    /// never the cadence of later host dispatches. If it is still inside its
-    /// horizon, arm one execution-scoped sleeper for the remaining time.
+    /// Interrupt the active execution against its own start time; if still inside its horizon, arm
+    /// one execution-scoped sleeper for the remaining time.
     fn interrupt_slow_execution(&self, ready: bool) {
         interrupt_slow_execution_shared(&self.teardown, self.terminate.get(), &self.logs, ready);
     }
@@ -1460,10 +1395,8 @@ impl LoadIsolate {
         self.send(IsolateCmd::RuntimeContext(context));
     }
 
-    /// Park future tick dispatch. Pause intent shares the execution lock with
-    /// entry, so a queued tick cannot enter after this call. Healthy work that
-    /// already owns execution is allowed to finish when its independent deadline
-    /// is registered; otherwise it is cut immediately rather than run unbounded.
+    /// Park future tick dispatch; Pause shares the execution lock with entry. Healthy work that
+    /// already owns execution may finish under its deadline, otherwise it is cut immediately.
     pub fn pause(&self) {
         let ready = self.poll_ready() == Ready::Ready;
         self.pump_logs();
@@ -1498,9 +1431,8 @@ impl LoadIsolate {
         self.send(IsolateCmd::Resume);
     }
 
-    /// Queue a one-shot paint-button id for the current work generation.
-    /// Consumed on the next paint that advertises that id; dropped on
-    /// pause, generation skip, or an unadvertised leftover after paint.
+    /// Queue a one-shot paint-button id for the current work generation; dropped on pause, generation
+    /// skip, or an unadvertised leftover after paint.
     pub fn paint_click(&self, id: &str) {
         if id.is_empty() {
             return;
@@ -1514,9 +1446,8 @@ impl LoadIsolate {
         });
     }
 
-    /// Store a strip/rail/tabs selection for the current work generation.
-    /// Rejected on pause or generation skip; kept across paints until
-    /// [`LoadIsolate::reset_session_work`].
+    /// Store a strip/rail/tabs selection for the current work generation; rejected on pause or
+    /// generation skip, kept until `reset_session_work`.
     pub fn paint_select(&self, key: &str, name: &str) {
         if key.is_empty() || name.is_empty() {
             return;
@@ -1531,9 +1462,8 @@ impl LoadIsolate {
         });
     }
 
-    /// Ask the isolate thread to evaluate `recoveryAnchor()` once for
-    /// this work generation. Non-blocking: the reply arrives as a
-    /// generation-tagged interact (`recovery-anchor` / `recovery-anchor-none`).
+    /// Ask the isolate thread to evaluate `recoveryAnchor()` once for this generation; the reply is
+    /// a generation-tagged interact.
     pub fn request_recovery_anchor(&self) {
         let ready = self.poll_ready() == Ready::Ready;
         if self.stopped.load(std::sync::atomic::Ordering::Acquire)
@@ -1564,11 +1494,8 @@ impl LoadIsolate {
             .map_err(|e| format!("probe: {e}"))?
     }
 
-    /// The bot instance's random-ignore list (`inst.ignoredRandoms?.()`
-    /// on `__rs_bot`, default `[]`): read on the isolate thread each tick
-    /// and cached here when it changes (see [`ThreadMsg::IgnoredRandoms`]).
-    /// A throwing / non-array method and a native `tick`-shaped card (no
-    /// instance) fail closed to `[]`. No probe round-trip.
+    /// The bot instance's `ignoredRandoms()` list, cached when it changes; a throwing or non-array
+    /// method and a native `tick`-shaped card fail closed to `[]`.
     pub fn ignored_randoms(&self) -> Vec<String> {
         self.pump_logs();
         self.ignored_randoms
@@ -1607,9 +1534,7 @@ impl LoadIsolate {
             .swap(false, std::sync::atomic::Ordering::AcqRel)
     }
 
-    /// Drain typed outcomes already folded by the caller's regular
-    /// [`Self::pump_logs`] pass. User-authored log lines never enter this
-    /// queue.
+    /// Drain typed outcomes already folded by `pump_logs`; user log lines never enter this queue.
     pub(crate) fn drain_tick_outcomes(&self) -> Vec<TickOutcome> {
         std::mem::take(
             &mut *self
@@ -1664,9 +1589,8 @@ impl LoadIsolate {
             .is_some()
     }
 
-    /// Monotonic identity and activity of the latest interruptible execution.
-    /// The identity remains after completion so lifecycle tests can observe
-    /// executions too short to sample while active.
+    /// Identity and activity of the latest interruptible execution; the identity remains after
+    /// completion so short executions can be observed.
     #[doc(hidden)]
     pub fn execution_sequence(&self) -> (u64, bool) {
         let st = self
@@ -1828,9 +1752,8 @@ impl LoadIsolate {
             .collect()
     }
 
-    /// Put a host-drained batch back in front of requests that arrived
-    /// afterward. Used when an operator Pause wins the host's final
-    /// dispatch fence: no verb is lost, and Resume observes original order.
+    /// Put a host-drained batch back in front of later requests; used when Pause wins the final
+    /// dispatch fence, so no verb is lost and Resume observes original order.
     pub(crate) fn restore_interacts_stamped(&self, mut drained: Vec<QueuedInteract>) {
         let mut queued = self
             .interacts
@@ -1849,9 +1772,8 @@ impl LoadIsolate {
             .retain(|queued| !matches!(&queued.req, script::interact::InteractReq::Mouse { .. }));
     }
 
-    /// Drain generation-matched watchdog lifecycle facts (`note-progress`,
-    /// loop/wait settle, recoveryAnchor replies) from the same FlatBuffer
-    /// batch. Game interacts stay on [`LoadIsolate::drain_interacts`].
+    /// Drain generation-matched watchdog lifecycle facts from the same FlatBuffer batch; game
+    /// interacts stay on `drain_interacts`.
     pub fn drain_lifecycle(&self) -> Vec<script::interact::InteractReq> {
         self.pump_logs();
         std::mem::take(
@@ -1862,30 +1784,22 @@ impl LoadIsolate {
         )
     }
 
-    /// The session ended deliberately (operator logout, Stop, or removal):
-    /// discard work from the previous connection, including batches that an
-    /// already running tick has not forwarded yet, and end the script's
-    /// in-flight machine rows and task runtimes (their awaits settle
-    /// `aborted`). Script state and parked Execution waits survive; the next
-    /// snapshot is posted before a new tick. Returns the new work
-    /// generation. An active error transfers to that generation so the
-    /// first completed clean loop can recover it.
+    /// The session ended deliberately: discard the previous connection's work, including batches a
+    /// running tick has not forwarded, and end machine rows and task runtimes as `aborted`. Script
+    /// state and parked waits survive; returns the new work generation.
     pub fn reset_session_work(&self, execution: Option<api::identity::ExecutionId>) -> u64 {
         self.reset_session(false, execution)
     }
 
-    /// The connection dropped unexpectedly: discard the connection's gameplay
-    /// work like [`LoadIsolate::reset_session_work`], but hold the script's
-    /// parked awaits, machine rows, task runtimes and clocks until the next
-    /// logged-in session's first tick. AbortWalk releases remain deliverable;
-    /// gameplay requests from the dropped session are never replayed.
+    /// The connection dropped: discard its gameplay work like `reset_session_work`, but hold parked
+    /// awaits, rows and clocks until the next session's first tick; AbortWalk releases stay
+    /// deliverable.
     pub fn reconnect_session_work(&self, execution: Option<api::identity::ExecutionId>) -> u64 {
         self.reset_session(true, execution)
     }
 
-    /// A host slot discarded a walk after it left the isolate but before
-    /// dispatch. The kept script's owning wait must request it in the new
-    /// session; the old host-side row must not be replayed.
+    /// A host slot discarded a walk after it left the isolate; the owning wait must request it in
+    /// the new session, and the old row is not replayed.
     pub(crate) fn rearm_host_discarded_walk(&self, token: u64) {
         self.send(IsolateCmd::RearmDiscardedWalk(token));
     }
@@ -1900,9 +1814,7 @@ impl LoadIsolate {
         lease.live(generation, now)
     }
 
-    /// The live compatibility journal read with its transaction identity
-    /// (token and work generation) and its hold's own wall bound (from its
-    /// begin, renewed at its click).
+    /// The live compatibility journal read with its transaction identity and its hold's wall bound.
     pub(crate) fn compat_journal_wait(&self, now: Instant) -> Option<script::surface::JournalWait> {
         let lease = self.compat_journal.as_ref()?;
         let generation = self
@@ -1911,9 +1823,8 @@ impl LoadIsolate {
         lease.wait(generation, now)
     }
 
-    /// The in-isolate owners whose compatibility journal hold has expired at
-    /// `now`: the host's drain drops their queued rows
-    /// ([`crate::quest_journal::CompatJournalLease::expired_owners`]).
+    /// In-isolate owners whose compatibility journal hold has expired at `now`; their queued rows are
+    /// dropped.
     pub(crate) fn compat_journal_expired_owners(
         &self,
         now: Instant,
@@ -2039,10 +1950,8 @@ impl LoadIsolate {
             .expect("tick outcomes mutex is not poisoned")
             .clear();
         {
-            // Re-stamp the held frame with the new generation: an overlay that
-            // captured the pre-reset generation no longer matches it, so a
-            // click or select carried over from that frame fails closed until
-            // the next forwarded frame. One clone per reset, not per tick.
+            // Re-stamp the held frame with the new generation so a click or select carried over from
+            // before the reset fails closed until the next frame. One clone per reset.
             let generation = self
                 .paint_generation
                 .load(std::sync::atomic::Ordering::Acquire);
@@ -2066,10 +1975,7 @@ impl LoadIsolate {
         generation
     }
 
-    /// The latest recorded paint frame (the tick thread forwards the
-    /// recorder's frame after every tick that painted, shared, not
-    /// copied). `None` when the script has not painted yet. No probe
-    /// round-trip — the host reads this every frame.
+    /// The latest recorded paint frame, shared not copied; `None` until the script paints.
     pub fn paint(&self) -> Option<std::sync::Arc<script::paint::ScriptPaint>> {
         self.pump_logs();
         self.paint
@@ -2106,9 +2012,8 @@ impl LoadIsolate {
             };
             match received {
                 Ok(SetupMessage::Interrupt(handle)) => {
-                    // Setup owns this handle independently of the final
-                    // Ready/Failed result. A startup eval can now be
-                    // interrupted even if it never returns to send Ready.
+                    // Setup owns this handle independently of Ready/Failed so a startup eval can be
+                    // interrupted.
                     let _ = self.terminate.set(handle);
                     let st = lock_after_isolate_failure(&self.teardown);
                     if st.state.is_unwinding() {
@@ -2118,9 +2023,7 @@ impl LoadIsolate {
                     }
                 }
                 Ok(SetupMessage::Ready(Ok(()))) => {
-                    // A tick queued before setup finished starts running
-                    // now: measure its budget from actual V8 readiness, not
-                    // from the send time.
+                    // A tick queued before setup starts now; measure its budget from V8 readiness.
                     self.frame_ready
                         .store(true, std::sync::atomic::Ordering::Release);
                     if let Some(entry) = lock_after_isolate_failure(&self.in_flight).as_mut() {
@@ -2155,9 +2058,8 @@ impl LoadIsolate {
         };
         drop(setup);
         if matches!(outcome, Ready::Failed(_)) {
-            // A setup deadline or wire failure is still an owned runtime.
-            // Serialize termination with Hook entry so a concurrent Stop
-            // cannot turn this into an onStop interrupt.
+            // A setup deadline or wire failure is still an owned runtime; serialize termination with
+            // hook entry so a concurrent Stop cannot make it an onStop interrupt.
             self.fire_before_hook();
         }
         outcome
@@ -2211,11 +2113,8 @@ impl LoadIsolate {
             .blocks_dispatch()
     }
 
-    /// Fold completed ticks and thread log lines into local state.
-    /// `logs` and `in_flight` are never held together: the thread also
-    /// takes them in this same order (`logs` -> `in_flight` would let a
-    /// slow-tick interrupt deadlock against `on_game_tick`), so each
-    /// message is folded under its own lock.
+    /// Fold completed ticks and thread log lines under separate locks; `logs` and `in_flight` are
+    /// never held together, or a slow-tick interrupt could deadlock against `on_game_tick`.
     fn pump_logs(&self) {
         loop {
             let msg = {
@@ -2367,10 +2266,8 @@ impl LoadIsolate {
                     }
                 }
                 ThreadMsg::Paint(frame) => {
-                    // A frame forwarded before a session reset arrives with the
-                    // generation it was built under; install it under the
-                    // current one, so an overlay from before the reset cannot
-                    // match it (the wire decoder used to re-stamp here too).
+                    // A frame forwarded before a reset arrives under its old generation; install it
+                    // under the current one so the pre-reset overlay cannot match.
                     let generation = self
                         .paint_generation
                         .load(std::sync::atomic::Ordering::Acquire);

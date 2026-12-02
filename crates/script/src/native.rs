@@ -105,8 +105,7 @@ pub use nav_planner::contract::AVOID_CATALOG_IDS;
 
 pub type SettingsBag = serde_json::Map<String, serde_json::Value>;
 
-/// Why the host's latest walk outcome ended, as compiled cards read it: the
-/// two values of the schema enum `isolate.fbs` `WalkCancelReason`.
+/// Why the host's latest walk ended, as the `isolate.fbs` `WalkCancelReason` enum reads it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum WalkCancelReason {
     #[default]
@@ -115,15 +114,10 @@ pub enum WalkCancelReason {
     UserInput,
 }
 
-/// The largest walk outcome sequence the slot can pack: bits 0-62. The host
-/// counts outcomes from 1 with a plain increment and never wraps; the
-/// lifetime note is at `ledger::ObservedWalkOutcome`.
+/// Largest packable walk outcome sequence (bits 0-62); counted from 1, never wraps.
 pub const WALK_OUTCOME_SEQ_MAX: u64 = u64::MAX >> 1;
 
-/// A walk-local permission bit. Inherit uses the captured global and
-/// per-script settings; Allow can add permission and Forbid can narrow it.
-/// The danger-zone bit is the exception: only Allow has an effect, and Forbid
-/// reads as Inherit, because the global danger setting has no exception.
+/// A walk-local permission bit: Allow adds, Forbid narrows; Forbid on the danger bit reads as Inherit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum WalkBit {
     #[default]
@@ -167,8 +161,7 @@ pub enum RiskPolicy {
     Avoid,
 }
 
-/// Native navigation permissions attached to one request. Native fetch is
-/// intentionally absent; it is not available to compiled scripts.
+/// Native navigation permissions for one request; native fetch is intentionally absent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WalkOptions {
     pub allow_teleports: WalkBit,
@@ -206,10 +199,7 @@ pub struct WalkPermissions {
     pub allow_quest_start: bool,
 }
 
-/// The operator's global PvP setting, projected by the host from the shared
-/// preferences document (`pvp.start_fights`, PVP-DESIGN-1026 §2.7). The combat
-/// machine reads it once, at `begin`, and only for a request that starts a
-/// fight with a named player.
+/// Operator's global PvP setting (`pvp.start_fights`), read once at `begin` for named-player fights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PvpGlobals {
     /// Whether any script may start a fight with a player without asking.
@@ -217,8 +207,7 @@ pub struct PvpGlobals {
 }
 
 impl PvpGlobals {
-    /// The setting a cold, refused or malformed preference store reads as:
-    /// no global permission.
+    /// Reads as no global permission when the preference store is cold, refused or malformed.
     pub const fn fail_closed() -> Self {
         Self {
             start_fights: false,
@@ -234,16 +223,12 @@ pub enum WalkDanger<'a> {
     Unavailable,
 }
 
-/// The Wilderness level of a tile (content `~wilderness_level(coord)`: 0
-/// outside every zone, `areas/area_wilderness/scripts/wilderness_levels.rs2`),
-/// lent by the host from the selected nav pack. The script crate owns this
-/// shape so the combat machine reads no navigation implementation type.
+/// Wilderness level of a tile (0 outside every zone); host-lent so the combat machine reads no nav type.
 pub trait WildernessLevels: std::fmt::Debug {
     fn level(&self, tile: WorldTile) -> i32;
 }
 
-/// A tick-borrowed query over the host's effective native walk permissions.
-/// Implementations resolve settings lazily and retain no state between ticks.
+/// Tick-borrowed query over effective native walk permissions; resolves lazily, retains no state.
 pub trait WalkDangerQuery {
     fn check(
         &self,
@@ -253,9 +238,8 @@ pub trait WalkDangerQuery {
         arrival: nav_planner::contract::ArrivalKind,
     ) -> WalkDanger<'_>;
 
-    /// Restrict only the chosen target's access goals after eligibility checks.
-    /// `None` preserves the existing approach, including its preferred tier.
-    /// Implementations must not allocate goals when no access tile is denied.
+    /// Restrict only the chosen target's access goals; `None` keeps the approach, and nothing is
+    /// allocated when no access tile is denied.
     fn safe_access_goals(
         &self,
         target: WorldTile,
@@ -265,10 +249,7 @@ pub trait WalkDangerQuery {
         existing: Option<&WalkGoals>,
     ) -> Result<Option<WalkGoals>, WalkGoalsError>;
 
-    /// This query as it answers a request that names zones to cross (a stage
-    /// or step `cross`). The host takes the same danger decision as for a
-    /// walk with that request, so no caller reimplements what a declaration
-    /// permits.
+    /// This query for a request naming zones to cross; the host applies the same danger decision.
     fn crossing(&self) -> &dyn WalkDangerQuery;
 }
 
@@ -398,9 +379,7 @@ impl PreparedConfig {
 
 impl Drop for PreparedConfig {
     fn drop(&mut self) {
-        // Card-owned payloads can be last-released by the UI, a rejected
-        // delivery, or a detached preparation worker's thread packet.
-        // Contain their destructors at the owner, independent of the caller.
+        // UI, a rejected delivery, or a detached worker may release last; contain destructors at the owner.
         let value = self.value.take();
         if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(value)))
         {
@@ -433,11 +412,7 @@ pub type PrepareCard =
 pub type CreateScript =
     fn(RunKey, Arc<PreparedConfig>, &mut RetainedMemory) -> Result<Box<dyn Script>, StartError>;
 
-/// Static lifecycle hooks registered by a compiled card.
-///
-/// The card descriptor owns these function pointers. They carry no per-bot
-/// state. The owning slot invokes them on its pump thread, never a control
-/// thread.
+/// Static lifecycle hooks of a compiled card; no per-bot state, invoked on the slot's pump thread.
 #[derive(Debug, Clone, Copy)]
 pub struct CardLifecycle {
     pub on_stop: fn(),
@@ -455,9 +430,7 @@ pub struct CompiledCard {
     pub description: &'static str,
     pub category: &'static str,
     pub schema_version: u16,
-    /// Saved settings schema versions older than `schema_version` that this
-    /// card reads as its own: their values load unchanged, and a setting
-    /// they lack takes its default. The next save stamps `schema_version`.
+    /// Older schema versions this card reads as its own; missing settings take defaults.
     pub reads_schema_versions: &'static [u16],
     pub schema: fn() -> &'static [SettingDef],
     pub per_account_settings: &'static [&'static str],
@@ -513,7 +486,7 @@ impl std::fmt::Display for StartError {
 
 impl std::error::Error for StartError {}
 
-/// Slot-owned lazy recovery cells. M-297 installs clue retention outside action/card drops.
+/// Slot-owned lazy recovery cells; clue retention lives outside action/card drops.
 #[derive(Default)]
 pub struct RetainedMemory {
     clue: crate::clue::ClueRecovery,
@@ -652,17 +625,14 @@ pub trait Script: Send {
         })
     }
     fn interrupt(&mut self, _event: Interrupt) {}
-    /// Manual movement took over the foreground this card owns as an API
-    /// session, whether or not one of its walks was in flight. Walking work
-    /// also learns it from its `WalkEnd::UserInput` receipt.
+    /// Manual movement took over this card's foreground, whether or not a walk was in flight.
     fn user_input(&mut self) {}
     /// Accepted Combat raises still owed when the host retires this fight.
     fn prayer_cleanup(&self) -> crate::combat::RaisedPrayers {
         crate::combat::RaisedPrayers::empty()
     }
-    /// The food counts this run's current step reserves from combat and
-    /// route upkeep. A Guardian Fight child captures it at its offer so the
-    /// suspended run's reserve outlives the card (design V11D 5.2).
+    /// Food this run's current step reserves from combat and route upkeep; a Guardian Fight child
+    /// captures it at its offer so the reserve outlives the card.
     fn protected_items(&self) -> Option<Arc<[crate::combat::FoodReserve]>> {
         None
     }
@@ -673,11 +643,9 @@ pub trait Script: Send {
     fn on_random(&mut self, _event: &DetectedRandom) -> RandomClaim {
         RandomClaim::Host
     }
-    /// A safe wait on new world evidence rather than elapsed time. Return true
-    /// only when a fresh observation could enable work and this script has no
-    /// foreground action in flight. The slot additionally validates readiness,
-    /// session, hold and action ownership before suspending gameplay-idle
-    /// recovery. Scheduler and missing-packet watchdogs remain active.
+    /// A safe wait on new world evidence rather than elapsed time: true only when a fresh
+    /// observation could enable work and no foreground action is in flight. Scheduler and
+    /// missing-packet watchdogs remain active.
     fn waits_for_evidence(&self) -> bool {
         false
     }
@@ -691,18 +659,15 @@ pub struct NativeTick<'a> {
     pub cx: ActionContext<'a>,
     pub output: &'a mut dyn NativeOutput,
     pub pairs: Option<&'a dyn QuestPairPort>,
-    /// The slot's local-state capability (T5.2): operator loadouts and
-    /// the account's durable identity. `None` when the composition bound
-    /// no state service to this slot.
+    /// The slot's local-state capability: operator loadouts and durable account identity.
     pub state: Option<&'a crate::local_state::SlotState>,
     pub service_authority: Option<ServiceAuthority<'a>>,
     /// Borrow of the owner's admitted seat, not a second request scheduler.
     pub prompt_port: Option<&'a mut dyn SeatPromptPort>,
     /// Read-only danger admission for target selection, borrowed from the host.
     pub walk_danger: Option<&'a dyn WalkDangerQuery>,
-    /// The operator's global PvP setting for this tick (`pvp.start_fights`,
-    /// PVP-DESIGN-1026 §2.7). `None` when the host has no ready preferences;
-    /// a caller then uses [`PvpGlobals::fail_closed`].
+    /// The operator's global PvP setting for this tick; `None` when preferences are not ready, so
+    /// callers use [`PvpGlobals::fail_closed`].
     pub pvp_globals: Option<PvpGlobals>,
     pub(crate) frame: HostFrame<'a>,
 }
@@ -716,9 +681,8 @@ impl<'frame> NativeTick<'frame> {
         &mut self.frame
     }
 
-    /// Bind the actual native frame to the host's current execution fence,
-    /// session gate and optional T5.2 state capability. A standalone test
-    /// frame without the host authority cannot mint a service.
+    /// Bind the frame to the host's execution fence, session gate and optional state capability;
+    /// a standalone test frame cannot mint a service.
     pub fn services<'service>(
         &'service mut self,
     ) -> Result<ScriptServices<'service, 'frame>, ServiceError>
@@ -738,10 +702,8 @@ impl<'frame> NativeTick<'frame> {
         }
     }
 
-    /// The operator's loadout rows this tick may plan with: the bound
-    /// service's current lease, or explicitly absent rows when no service
-    /// is bound. `NotReady` while the domain is cold: the card retries on
-    /// a later tick, never plans with fabricated empty rows.
+    /// Loadout rows this tick may plan with; `NotReady` while the domain is cold, never fabricated
+    /// empty rows.
     pub fn operator_loadouts(
         &self,
     ) -> Result<crate::local_state::OperatorLoadouts, api::local_state::ErrorCode> {
@@ -750,10 +712,8 @@ impl<'frame> NativeTick<'frame> {
             None => Ok(crate::local_state::OperatorLoadouts::absent()),
         }
     }
-    /// Report one confirmed gameplay change for the current run and session.
-    /// The slot consumes it once through the progress watchdog. This sends no
-    /// interaction and spends no event budget; call only after observing a
-    /// successful outcome, never for a click or an expected result.
+    /// Report one confirmed gameplay change; consumed once by the progress watchdog, sends
+    /// nothing and spends no event budget.
     pub fn note_progress(&mut self) {
         self.cx.note_progress();
     }
@@ -773,9 +733,7 @@ impl NativeTick<'_> {
     }
 }
 
-/// The existing Sherlock adapter's single borrowed host bridge. No driver or
-/// action facility escapes here. The host/Load clue extraction replaces this
-/// bridge; effects still use the slot's existing compiled queue in the meantime.
+/// The Sherlock adapter's single borrowed host bridge; no driver or action facility escapes here.
 pub struct HostFrame<'a> {
     pub(crate) here: Option<(i32, i32, i32)>,
     pub(crate) snapshot: Option<&'a api::snapshot::GameSnapshot>,
@@ -959,9 +917,7 @@ pub struct ActionContext<'a> {
     /// Frame-local stage consent. Every route keeps the existing named `cross` path.
     pub(crate) stage_cross: Option<Arc<[Arc<str>]>>,
     pub(crate) stage_progress: Option<Arc<api::quest_progress::QuestProgress>>,
-    /// The Quester's NPC-pin scope for this frame: the Quester publishes it
-    /// at the start of its tick and at every scope change inside the tick.
-    /// The default scope outside a Quester tick.
+    /// The Quester's NPC-pin scope for this frame; the default outside a Quester tick.
     pub(crate) quester_npc_scope: crate::quester::npc_pin::NpcScope,
     pub(crate) condition: Option<api::condition::BotCondition>,
     pub(crate) poison_unknown_pulse: u8,
@@ -985,9 +941,7 @@ pub struct ActionContext<'a> {
     pub(crate) observed_walk_cancel_reason: WalkCancelReason,
     /// Declared Path counts reserved from the active run's survival food.
     pub(crate) protected_items: Option<Arc<[crate::combat::FoodReserve]>>,
-    /// The Wilderness levels the host lends for this frame; `None` when the
-    /// host has no nav pack. The combat machine's zone gate treats `None` as
-    /// "outside the wilderness".
+    /// Wilderness levels the host lends for this frame; `None` means no nav pack ("outside the wilderness").
     pub(crate) wilderness: Option<&'a dyn WildernessLevels>,
 }
 /// Track manual takeover outcomes relative to one native step's begin.
@@ -1017,55 +971,32 @@ pub struct QuietReadLease {
     lease_id: NonZeroU64,
 }
 
-/// The owner waits for the page its own interaction opens. While one is live
-/// the host holds its auto-run press (the run button's script begins with
-/// `if_close`, `player_controls.rs2:34-35`). Dropping the lease, completing
-/// or dropping the machine, and revoking the owner all release it.
-/// Revocable owner identity; no caller can mint a lease.
+/// Owner waits for the page its interaction opens; while live, the host holds auto-run
+/// (`if_close`, `player_controls.rs2:34-35`). Revocable; no caller can mint a lease.
 pub struct ModalWaitLease {
     owner: Arc<owner::Owner>,
     lease_id: NonZeroU64,
 }
 
-/// The bound that the owner of a script wait enforces itself, in the
-/// owner's own clock. The host ends its auto-run hold only when the owner
-/// ends the wait, or, as a logged failure, after this deadline plus a stated
-/// margin (an owner that stopped polling). A renewed wait carries its new
-/// deadline.
+/// Self-enforced wait bound in the owner's own clock; the host ends its auto-run hold only when
+/// the owner ends the wait, or after this deadline plus a margin. A renewed wait carries a new bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaitDeadline {
-    /// The request has not been dispatched, so its owner's page deadline
-    /// has not started. Acceptance replaces this with the owner's bound;
-    /// revocation still releases the lease.
+    /// Undispatched: the owner's page deadline has not started; acceptance replaces this.
     AwaitingDispatch,
     /// The observed game tick (`ActionContext::evidence().tick`) on which
     /// the owner ends the wait (`tick >= deadline`).
     Tick(u64),
-    /// The active time (`ActionContext::active_now`) from which the owner
-    /// ends the wait at its next poll. Pause, hold, not-ready and Blocked
-    /// stop the active clock, so they do not spend this bound.
+    /// Active time (`ActionContext::active_now`) from which the owner ends the wait at its next
+    /// poll; pause, hold, not-ready and Blocked do not spend it.
     Active(Duration),
 }
 
 impl WaitDeadline {
-    /// The observed tick by which a polled owner has ended its wait, read in
-    /// the host sample of `tick`. `active_now` is the owner's active clock at
-    /// that sample. The owner checks its bound in that frame's poll, before
-    /// the sample.
-    ///
-    /// An undispatched request has no terminal release yet, so it remains
-    /// not due at every sample until its owner installs the accepted bound.
-    ///
-    /// An active-clock bound is converted at each sample, from the owner's
-    /// remaining active time then: its wall equivalent is `now + (deadline -
-    /// active_now)`. While that is still ahead, the answer is the current
-    /// tick (not yet due). While the owner is paused, its active clock does
-    /// not advance, so the bound moves forward with wall time and stays not
-    /// due. The first sample with `active_now >= deadline` fixes the deadline
-    /// at that tick: the owner's own deadline has then passed in its own
-    /// clock. The owner's poll in that frame read its clock before the
-    /// sample, so it sees the bound at its next poll; the host's margin
-    /// covers that one tick.
+    /// Observed tick by which a polled owner ended its wait, read in the host sample of `tick`.
+    /// An undispatched request stays not due; an active-clock bound converts at each sample to
+    /// `now + (deadline - active_now)`, and the first sample past it fixes the deadline at that
+    /// tick. A paused owner's clock does not advance, so the bound stays not due.
     pub fn owner_tick(&mut self, active_now: Duration, tick: u64) -> u64 {
         match *self {
             WaitDeadline::AwaitingDispatch => tick,
@@ -1078,9 +1009,7 @@ impl WaitDeadline {
         }
     }
 
-    /// The observed tick for a lease that ends itself at the wall time `at`,
-    /// in the read itself. A live read before `at` is not yet due; a live
-    /// read after it is already past its deadline.
+    /// Tick for a lease ending at wall time `at`: a read before it is not due, after it is past deadline.
     pub fn self_ending_tick(at: Instant, now: Instant, tick: u64) -> u64 {
         if now < at {
             tick
@@ -1090,9 +1019,8 @@ impl WaitDeadline {
     }
 }
 
-/// Owner allowances for a followed walk. Prayer must be allowed or
-/// [`crate::combat::WalkGuard::begin`] refuses with `PrayerDisallowed`;
-/// food and escape default to allowed.
+/// Owner allowances for a followed walk: prayer must be allowed or `WalkGuard::begin` refuses
+/// with `PrayerDisallowed`; food and escape default to allowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WalkAllow {
     pub prayer: bool,
@@ -1110,8 +1038,7 @@ impl Default for WalkAllow {
     }
 }
 
-/// Bounded exact alternatives for one native Area walk. A reachable preferred
-/// goal wins over every fallback goal, even when a fallback route is shorter.
+/// Bounded exact alternatives for an Area walk; a reachable preferred goal wins over every fallback.
 #[derive(Debug, Clone)]
 pub struct WalkGoals {
     goals: Arc<Vec<WorldTile>>,
@@ -1130,8 +1057,7 @@ pub enum WalkGoalsError {
 }
 
 impl WalkGoals {
-    /// The generated 274/289 movement rectangles need at most 810 goals;
-    /// stationary NPCs need 961. This leaves 63 goals of headroom.
+    /// Generated 274/289 movement rectangles need at most 810 goals (961 for stationary NPCs).
     pub const MAX: usize = 1024;
 
     /// All goals belong to the preferred tier.
@@ -1213,17 +1139,12 @@ impl WalkGoals {
 #[derive(Clone)]
 pub struct WalkRequest {
     pub target: WorldTile,
-    /// Exact alternatives for a native Area walk with radius zero and no loc.
-    /// `None` preserves the existing single-target route and arrival behavior.
+    /// Exact alternatives for an Area walk with radius zero and no loc; `None` keeps single-target behavior.
     pub candidate_goals: Option<WalkGoals>,
-    /// Explicit identity for a walk whose destination is a loc origin.
-    /// `None` deliberately keeps the destination tile-based.
+    /// Explicit identity for a loc-origin destination; `None` keeps the destination tile-based.
     pub loc_id: Option<i32>,
-    /// Chebyshev arrival margin. With `loc_id: None`, it measures from
-    /// `target`; with `Some(loc_id)`, it measures from the full rotated footprint.
-    /// A loc stand must also pass the shared live wall/force-approach rule.
-    /// Perimeter stands are admitted only when their footprint distance is
-    /// within this margin; off-scene geometry is an estimate, not arrival proof.
+    /// Chebyshev arrival margin from `target`, or from the full rotated footprint with a loc;
+    /// perimeter stands must be within it and pass the live wall/force-approach rule.
     pub radius: u16,
     /// Destination settlement mode; `Reach` remains the default behavior.
     pub arrival: nav_planner::contract::ArrivalKind,
@@ -1234,16 +1155,13 @@ pub struct WalkRequest {
     pub avoid: Box<[Arc<str>]>,
     /// Create a [`crate::combat::WalkGuard`] for this followed route.
     pub protect: bool,
-    /// Create a food-only [`crate::combat::WalkGuard`] when `protect` is
-    /// false. A declared danger crossing arms this guard for ordinary walks.
-    /// Food use still follows `allow.food`.
+    /// Create a food-only `WalkGuard` when `protect` is false; a declared danger crossing arms it
+    /// for ordinary walks.
     pub food_guard: bool,
-    /// Retain held-cure upkeep without requesting protection or food upkeep.
-    /// Crossing normalization preserves this request's food allowance.
-    /// Only the exhausted combat escape sets this flag.
+    /// Retain held-cure upkeep without requesting protection or food upkeep; only the exhausted
+    /// combat escape sets this.
     pub cure_guard: bool,
-    /// Represented on the request so a protect walk can still be refused
-    /// when the owner disallows prayer.
+    /// Represented so a protect walk is still refused when the owner disallows prayer.
     pub allow: WalkAllow,
     /// Preferred crossing-dialogue answer fragments for this walk.
     pub dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
@@ -1339,9 +1257,7 @@ pub struct WalkStall {
     pub tries: u32,
 }
 
-/// The server moved the player while a native walk was in flight: where the
-/// player stood on the previous observed tick and where it stands now
-/// ([`api::query::is_teleport`]). Shared like [`WalkStall`].
+/// The server moved the player mid-walk: previous and current observed tiles (`api::query::is_teleport`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalkRelocation {
     pub from: WorldTile,
@@ -1365,16 +1281,12 @@ pub enum WalkEnd {
     NoPath,
     UserInput,
     RouteEnded,
-    /// A Traveller hop reached its finite budget without its aim being reached.
-    /// Retain its actual position, aim, reason and send count for the owner.
+    /// A Traveller hop exhausted its budget before reaching its aim; keeps position, aim, reason
+    /// and send count for the owner.
     Stalled(Arc<WalkStall>),
-    /// The server moved the player while the walk followed its route, with no
-    /// hop of the walk in flight (Monkey Madness knock-outs wake a human in the
-    /// jail, `mm_archer.rs2:66-91`). The route belonged to the old position, so
-    /// the walk ends at once instead of stalling against it. A Quester step
-    /// that owns the walk lets its runner select the step again from progress
-    /// ([`ActionError::Relocated`]); a machine that keeps its own goal
-    /// ([`ReturnStallRecovery::observe`]) plans afresh from the new position.
+    /// The server moved the player while the walk followed its route with no hop in flight
+    /// (Monkey Madness knock-outs, `mm_archer.rs2:66-91`); the old route is stale, so the walk ends
+    /// at once and its owner reselects or replans from the new position.
     Relocated(Arc<WalkRelocation>),
     Refused,
     Blocked,
@@ -1385,31 +1297,23 @@ pub enum WalkEnd {
     NeedsStep(Arc<[api::prereq_steps::ActionableGate]>),
     GateRefused(Arc<api::prereq_knowledge::RefusalObservation>),
 }
-// USER-0.2.3-GATHERER §1 records a progressed return ending Expired at the
-// Traveller's 60-call bound (equal to observed ticks in the current host);
-// §3 records the normal content-derived stand succeeding. One fresh plan
-// from the observed position is the supported recovery.
+/// One fresh plan from the observed position is the supported recovery.
 const MAX_RETURN_RECOVERY_ATTEMPTS: u8 = 2;
 
-/// Shared bounded-recovery policy, not a content timer: one initial route and
-/// two fresh replans. Quester walk first set this cap in b26097813.
+/// Shared bounded-recovery policy, not a content timer: one initial route plus two fresh replans.
 pub(crate) const QUEST_WALK_MAX_ATTEMPTS: u8 = 3;
 
-/// The Gatherer's per-walk bound: the initial request and one fresh plan from
-/// the observed position (USER-0.2.3-GATHERER §1 and §3; the same bound as
-/// `MAX_RETURN_RECOVERY_ATTEMPTS`). Targets that still fail are shunned and
-/// spend the run's per-phase budget, so the retries stay finite.
+/// The Gatherer's per-walk bound: the initial request and one fresh plan from the observed
+/// position. Failures are shunned and spend the run's budget, so retries stay finite.
 pub(crate) const GATHER_WALK_MAX_ATTEMPTS: u8 = 2;
 
 /// Shares Quester's walk-step retry budget and next-tick recovery state with
 /// every family that owns an approach walk.
 pub(crate) struct WalkRetryState {
     recovery: ReturnStallRecovery,
-    // Read only while recovery is pending or held; those states own whether
-    // this tick is set.
+    // Read only while recovery is pending or held.
     retry_after_tick: u64,
-    /// A wait that spends no retry budget, such as a refused walk or a target
-    /// excluded for the next pick.
+    /// A wait that spends no retry budget (a refused walk, or a target excluded for the next pick).
     held: bool,
 }
 
@@ -1424,9 +1328,7 @@ impl Default for WalkRetryState {
 }
 
 impl WalkRetryState {
-    /// A retry state whose budget is `max_attempts` requests in all, the
-    /// initial one included. The Gatherer's walks use
-    /// [`GATHER_WALK_MAX_ATTEMPTS`]: one fresh plan from the observed position.
+    /// Retry state whose budget is `max_attempts` requests in all, the initial one included.
     pub(crate) fn with_max_attempts(max_attempts: u8) -> Self {
         Self {
             recovery: ReturnStallRecovery::with_max_attempts(max_attempts),
@@ -1435,10 +1337,8 @@ impl WalkRetryState {
         }
     }
 
-    /// The Gatherer's failure test: the ordinary failures of
-    /// [`Self::retryable_receipt`] and a plain refusal that names no typed
-    /// reason or blocked zone (AGENTS.md:131 covers NoPath, RouteEnded, Failed,
-    /// untyped Refused and Stalled). A typed refusal stays terminal.
+    /// The Gatherer's failure test: ordinary retryable failures plus an untyped refusal; a typed
+    /// refusal stays terminal.
     pub(crate) fn observe_gather_failure(&mut self, receipt: &WalkReceipt, tick: u64) -> bool {
         let untyped_refusal = receipt.end == WalkEnd::Refused
             && receipt.refusal.is_none()
@@ -1453,8 +1353,8 @@ impl WalkRetryState {
         )
     }
 
-    /// A transient Traveller stall (expired or dropped hop) on a return
-    /// walk; every other end stays terminal for the owner.
+    /// A transient Traveller stall (expired or dropped hop) on a return walk; every other end is
+    /// terminal.
     pub(crate) fn observe_return_stall(&mut self, end: &WalkEnd, tick: u64) -> bool {
         if self.recovery.observe(end) {
             self.retry_after_tick = tick;
@@ -1519,10 +1419,8 @@ impl WalkRetryState {
         true
     }
 
-    /// Whether an approach or walk owner may plan again toward the same goal.
-    /// A relocation ([`WalkEnd::Relocated`]) is never retryable here: the goal
-    /// belonged to the old position, so the Quester step surfaces it
-    /// ([`ActionError::Relocated`]) and its runner selects the step again.
+    /// Whether an approach or walk owner may plan again toward the same goal; a relocation is
+    /// never retryable here because the goal belonged to the old position.
     pub(crate) fn retryable_receipt(receipt: &WalkReceipt) -> bool {
         let has_blocked_zones = receipt
             .blocked
@@ -1573,8 +1471,7 @@ impl WalkRetryState {
     }
 }
 
-/// Counts recovery submissions separately from the initial action.
-/// `max_attempts` includes that initial action.
+/// Counts recovery submissions separately; `max_attempts` includes the initial action.
 pub(crate) struct ReturnStallRecovery {
     actions: u8,
     max_attempts: u8,
@@ -1600,10 +1497,8 @@ impl ReturnStallRecovery {
         }
     }
 
-    /// A machine that keeps its own goal plans afresh from the observed
-    /// position after a stall that made no or partial progress, and after the
-    /// server moved the player ([`WalkEnd::Relocated`]): the old route is
-    /// stale and a new plan starts from where the player now stands.
+    /// A machine that keeps its own goal replans from the observed position after a stall or a
+    /// relocation.
     pub(crate) fn observe(&mut self, end: &WalkEnd) -> bool {
         let transient = matches!(
             end,
@@ -1622,11 +1517,8 @@ impl ReturnStallRecovery {
         retryable && self.admit(self.max_attempts.saturating_sub(1))
     }
 
-    /// Admits one more recovery action for an ordinary walk failure: no
-    /// route, a failed or blocked walk, a route that ended short, or any
-    /// stall. User input, cancellation, a safety or permission refusal, an
-    /// escape abort and a quest-gate need stay terminal at once; the owner
-    /// must not retry them. `budget` is the caller's own bound on actions.
+    /// Admit one more recovery action for an ordinary walk failure; user input, cancellation,
+    /// refusals, an escape abort and a quest-gate need stay terminal.
     pub(crate) fn observe_failure(&mut self, end: &WalkEnd, budget: u8) -> bool {
         let ordinary = matches!(
             end,
@@ -1680,8 +1572,7 @@ impl ReturnStallRecovery {
 pub struct WalkReceipt {
     pub request_id: u64,
     pub evidence: EvidenceStamp,
-    /// Chosen destination for a successful exact Area walk (radius zero,
-    /// without a loc), with or without candidates. Other arrivals report None.
+    /// Chosen destination of a successful exact Area walk; other arrivals report `None`.
     pub goal: Option<WorldTile>,
     pub end: WalkEnd,
     pub blocked: Option<Arc<[nav_planner::contract::ZoneKey]>>,
@@ -1693,8 +1584,8 @@ pub struct WalkReceipt {
     pub prereq_allow: Option<PrereqAllow>,
 }
 impl WalkReceipt {
-    /// Prefer host detail and a typed stall over an applicable model reason,
-    /// then a typed refusal. A route assessment is not a reason for early end.
+    /// Prefer host detail and a typed stall over a model reason, then a typed refusal; a route
+    /// assessment is not a reason for early end.
     pub fn failure_detail(&self) -> Option<Arc<str>> {
         self.detail
             .as_ref()
@@ -1767,8 +1658,7 @@ impl WalkReceipt {
     }
 }
 
-/// Non-terminal evidence from a followed walk. The owner chooses whether to
-/// continue, cancel or replace the route; observing this never revokes it.
+/// Non-terminal evidence from a followed walk; observing it never revokes the route.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WalkEventKind {
     Unprotectable {
@@ -1784,36 +1674,30 @@ pub struct WalkEvent {
     pub detail: Arc<str>,
 }
 
-/// Result of the host's dispatch attempt, not proof of a server-side change.
-/// Machines must still observe the corresponding world/interface transition.
+/// Result of the host's dispatch attempt, not proof of a server-side change; machines must still
+/// observe the corresponding transition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InteractionReceipt {
     pub request_id: u64,
     pub evidence: EvidenceStamp,
     pub accepted: bool,
-    /// Newest chat sequence in the host's pre-send snapshot, not in the
-    /// later snapshot where the script consumes this receipt.
+    /// Newest chat sequence in the host's pre-send snapshot, not the later one that consumes it.
     pub chat_since: i32,
 }
 
-/// How an interaction's approach ended without the engine operating its
-/// target. Typed so an owner can re-route or fail instead of waiting on a
-/// deadline.
+/// How an interaction's approach ended without the engine operating its target; typed so an owner
+/// can re-route or fail instead of waiting on a deadline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApproachEnd {
-    /// The host refused to send the operation: no route reaches the target
-    /// and no approach script can serve it (`SendReason::Unreachable`). The
-    /// client would have sent the operation alone and the engine would have
-    /// stalled silently.
+    /// The host refused to send: no route and no approach script reaches the target
+    /// (`SendReason::Unreachable`); sending alone would stall silently.
     Unreachable,
-    /// The host sent the operation, the target was not in reach, and the
-    /// player did not move for `ticks` observed server ticks with no outcome
-    /// (`api::interact::APPROACH_STALL_TICKS`).
+    /// The host sent, the target was out of reach, and the player did not move for `ticks` observed
+    /// ticks (`api::interact::APPROACH_STALL_TICKS`).
     Stalled { ticks: u32 },
 }
 
-/// The typed end of one interaction request's approach
-/// ([`ActionContext::approach_end`]).
+/// The typed end of one interaction request's approach (`ActionContext::approach_end`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ApproachReceipt {
     pub request_id: u64,
@@ -1821,23 +1705,16 @@ pub struct ApproachReceipt {
     pub end: ApproachEnd,
 }
 
-/// Where one single interaction request is in the host's dispatch lifecycle
-/// ([`ActionContext::interaction_dispatch`]). The host takes queued native
-/// work only in an observation pass that may dispatch: connected, not held,
-/// the slot's dispatch open (`script_observe.rs:1344-1363`,
-/// `SlotScript::take_native_action`). It records the receipt of every
-/// interaction it takes in that same pass (`script_observe.rs:1649-1664`).
-/// A held pass does not dispatch: it drops queued gameplay instead
-/// (`SlotScript::seat_held_tick`, `GameplaySeat::hold` and `held_tick`).
+/// Where one interaction request is in the host's dispatch lifecycle. Only a dispatching
+/// observation pass takes and receipts queued work (`script_observe.rs:1344-1363`,
+/// `1649-1664`); a held pass drops queued gameplay instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InteractionDispatch<'a> {
     /// The host still holds the request: no pass that may dispatch has run
     /// since it was queued. The wait belongs to the host's lifecycle.
     Queued,
-    /// The host dropped the request without sending it (a held tick, a
-    /// guardian hold, a seat refusal, a session reset), or this action no
-    /// longer owns it (cancelled, or superseded by a later request) and has
-    /// no receipt for it. No receipt will come.
+    /// The host dropped the request unsent (held tick, guardian hold, seat refusal, session
+    /// reset), or this action no longer owns it; no receipt will come.
     Unsent,
     /// The host took the request in a pass that could dispatch it and
     /// settled it: `accepted` is the dispatch result.
@@ -1851,9 +1728,8 @@ impl<'a> ActionContext<'a> {
     pub fn active_now(&self) -> Duration {
         self.active_now
     }
-    /// Observed game ticks the run has spent eligible to act. It advances on
-    /// every observed tick of an eligible span, not on the ticks the caller
-    /// polled, and it skips pause, guardian hold, not-ready and Blocked spans.
+    /// Observed ticks the run spent eligible to act; skips pause, guardian hold, not-ready and
+    /// Blocked spans.
     pub fn eligible_ticks(&self) -> u64 {
         self.eligible_ticks
     }
@@ -1895,18 +1771,15 @@ impl<'a> ActionContext<'a> {
     pub fn retained(&mut self) -> &mut RetainedMemory {
         self.retained
     }
-    /// The sighting of the NPC the Quester's last NPC interaction chose, if
-    /// it was chosen in this frame's scope; see
-    /// [`crate::quester::QuesterRetained::npc_pin`].
+    /// Sighting of the NPC the Quester's last interaction chose in this frame's scope.
     pub(crate) fn quester_npc_pin(&self) -> Option<crate::quester::npc_pin::NpcSighting> {
         self.retained
             .quester
             .npc_pin
             .sighting(self.quester_npc_scope)
     }
-    /// Pins the NPC at slot `index` of this frame, in this frame's scope: the
-    /// Quester's click chose it. An NPC that is not in the frame, or whose
-    /// record does not fit the compact sighting, clears the pin instead.
+    /// Pin the NPC at `index` in this frame's scope; an NPC absent from the frame or too large for
+    /// the compact sighting clears the pin.
     pub(crate) fn set_quester_npc_pin(&mut self, index: usize) {
         let sighting = self
             .snapshot
@@ -2035,10 +1908,8 @@ pub enum ActionError {
     /// A hit on the local player closed the dialogue before it finished.
     #[error("combat interrupted the dialogue")]
     CombatInterrupted,
-    /// The server moved the player while a native walk or approach was in
-    /// flight ([`WalkEnd::Relocated`]). The step that owned the walk planned
-    /// toward a goal that belonged to the old position; its owner selects what
-    /// to do from where the player now stands.
+    /// The server moved the player mid walk or approach (`WalkEnd::Relocated`); the owning step
+    /// reselects from the new position.
     #[error("{0}")]
     Relocated(Arc<WalkRelocation>),
     /// The step cannot continue safely without an explicit operator retry.
@@ -2056,8 +1927,7 @@ pub enum ActionError {
     /// Typed capacity or duplicate refusal from exact ground-item Take.
     #[error("ground-item Take was refused: {0:?}")]
     GroundTake(api::ground_take::GroundRefusal),
-    /// A typed permanent refusal of a player-combat request at `begin`
-    /// (PVP-DESIGN-1026 §2.1).
+    /// A typed permanent refusal of a player-combat request at `begin`.
     #[error("player combat was refused: {0:?}")]
     PvpRefused(crate::combat::PvpRefusal),
     /// Invalid bounded candidate-goal request, rejected before host admission.
@@ -2077,8 +1947,7 @@ pub fn defer_budget<T>(result: Result<T, ActionError>) -> Poll<Result<T, ActionE
     }
 }
 
-/// What a machine did when it resumed after a guardian hold
-/// ([`NativeMachine::after_hold`]). [`NativeActions::poll`] logs it.
+/// What a machine did when it resumed after a guardian hold; `NativeActions::poll` logs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HoldResume {
     /// The request needs nothing: its goal is already met, or the host still
@@ -2086,14 +1955,11 @@ pub enum HoldResume {
     Kept(&'static str),
     /// The machine sent its request again, once. The text names the request.
     Reissued(&'static str),
-    /// The host dropped the request unsent, and the machine ends so that its
-    /// owner, which holds the goal, checks the goal before it sends another.
-    /// The text names the request.
+    /// The host dropped the request unsent; the machine ends so its owner checks the goal first.
     Returned(&'static str),
 }
 
-/// The one `info` line for a resume after a guardian hold, logged by whoever
-/// consumed it ([`ActionContext::take_hold_resume`]).
+/// The one `info` line for a resume after a guardian hold.
 pub fn log_hold_resume(action: &str, resume: HoldResume) {
     let (what, text) = match resume {
         HoldResume::Kept(text) => ("kept its request", text),
@@ -2110,35 +1976,23 @@ pub fn log_hold_resume(action: &str, resume: HoldResume) {
 pub trait NativeMachine: Send + 'static {
     type Args: Send;
     type Output: Send;
-    /// A machine that keeps a request in flight across a guardian hold sets
-    /// this and implements [`Self::after_hold`]. The hold drops queued host
-    /// work and the guardian sends its own interactions, so such a request can
-    /// be lost, or taken over, with no failure the machine would see. The
-    /// owner layer ([`NativeActions::poll`]) then leaves the machine alone for
-    /// the first observed tick after the hold, so an in-flight server effect
-    /// can land, and calls [`Self::after_hold`] once on the next.
+    /// Set by a machine that keeps a request in flight across a guardian hold. The hold may lose
+    /// or take over the request with no observable failure, so `NativeActions::poll` leaves the
+    /// machine alone for one tick and calls `after_hold` on the next.
     const RESUMES_AFTER_HOLD: bool = false;
     fn begin(args: Self::Args, cx: &mut ActionContext<'_>) -> Result<Self, ActionError>
     where
         Self: Sized;
     fn poll(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<Self::Output, ActionError>>;
-    /// Called once, before the machine's next [`Self::poll`], on the first
-    /// observed tick that follows the settle tick of a guardian hold. The
-    /// machine re-checks its own goal first (the page is open, the item count
-    /// rose, the receipt arrived) and re-issues its request at most once only
-    /// when the goal is not met and the request was lost or taken over. A
-    /// machine that does not know the goal (it is its owner's) does not send
-    /// again: it returns [`HoldResume::Returned`] and its next poll ends it,
-    /// so the owner checks the goal first. A `BudgetExhausted` error retries
-    /// on the next tick.
+    /// Called once on the first observed tick after a guardian hold's settle tick. Re-check the
+    /// goal and re-issue at most once only if the request was lost. A machine that does not know
+    /// its owner's goal returns `HoldResume::Returned`; `BudgetExhausted` retries next tick.
     fn after_hold(&mut self, _cx: &mut ActionContext<'_>) -> Result<HoldResume, ActionError> {
         Ok(HoldResume::Kept(
             "this machine keeps no request across a hold",
         ))
     }
-    /// Cancel an unfinished machine before abandoning it.
-    /// After cancellation, the owner must not call `poll` or `after_hold`.
-    /// Nested owners obey the same rule as the native action slot.
+    /// Cancel an unfinished machine; the owner must then not call `poll` or `after_hold`.
     fn cancel(&mut self) {}
     fn interrupt(&mut self) {}
     fn prayer_cleanup(&self) -> crate::combat::RaisedPrayers {
