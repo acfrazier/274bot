@@ -1,44 +1,13 @@
-//! Neutral local-state values (F0 item 7: contract §26 §1 item 7, D10 and D13
-//! in `00-contract.md`, `21-census-ownership-dag.md` §4).
+//! Neutral local-state values: domain codes, durable account and content
+//! identities, versions, read leases, typed edits, receipts, and refusal
+//! classification. Behaviour (loadout selection, planning, store I/O, settings
+//! merge) stays in `script`.
 //!
-//! Frozen here:
-//!
-//! - the [`LocalStateDomain`]s with their canonical codes (`preferences`,
-//!   `bank-hints`, `loadouts-references`, `knowledge`: `23-tables-r3.md`
-//!   §5.1; D10's preferences, bank hints, loadouts and quest knowledge);
-//! - the durable account and content identities: [`AccountKey`] (launch
-//!   profile plus the canonical validated login identity, never a display
-//!   label, slot index or current run key) and [`ContentScope`] (selected
-//!   engine revision and content identity);
-//! - versions ([`StoreVersion`]), the durable key ([`DomainIdentity`]),
-//!   immutable read-cache leases ([`DomainLease`] over a per-domain owned
-//!   [`LeaseSnapshot`]: [`PreferenceRow`]s, bank rows, [`Loadout`]s or
-//!   [`KnowledgeRecord`]s), typed edits ([`PreferencesEdit`],
-//!   [`LoadoutEdit`], [`BankHint`]) and durable receipts
-//!   ([`DurableReceipt`]);
-//! - source-proven quest facts ([`KnowledgeRecord`], built only from a
-//!   [`ValidatedKnowledgePayload`] minted by [`validate_knowledge_payload`]);
-//! - the neutral classification ([`ErrorCode`], embedding
-//!   [`ProcessServiceCode`](crate::process_condition::ProcessServiceCode)
-//!   for the three §26 §3.1 process-service codes, with a closed
-//!   post-admission [`FailureReason`]) with
-//!   [`recoverability`](ErrorCode::recoverability) and bounded fields;
-//! - the post-commit audit record ([`AuditCommit`], with its committed
-//!   [`CommitAction`] and [`AuditOrigin`]).
-//!
-//! A durable write settles as a [`WriteSettlement`]: an
-//! [`identity::Settlement`](crate::identity::Settlement) that is completed
-//! with its receipt when durable, failed with its [`ErrorCode`] on conflict
-//! or failure, and cancelled when the submission was withdrawn. Receipts key
-//! by [`DomainIdentity`], never by a [`SlotKey`](crate::identity::SlotKey)
-//! alone, and carry only [`DurableTimestamp`](crate::identity::DurableTimestamp)
-//! time (§21 §4.3–§4.4; F0-1/2 interface note).
-//!
-//! The capability shape [`LocalStatePort`] names the neutral operations a
-//! domain port offers (versioned read leases, nonblocking typed submission,
-//! request and receipt observation); its functional current-file injection is
-//! T5.2, and no SQLite cutover happens at F0. Behaviour (loadout selection,
-//! planning, store I/O, settings merge) stays in `script`.
+//! Receipts key by [`DomainIdentity`], never by a [`SlotKey`](crate::identity::SlotKey)
+//! alone, and carry only [`DurableTimestamp`](crate::identity::DurableTimestamp) time.
+//! A durable write settles as a [`WriteSettlement`]: completed with its receipt
+//! when durable, failed with its [`ErrorCode`] on conflict or failure, cancelled
+//! when the submission was withdrawn.
 
 use std::fmt;
 use std::sync::Arc;
@@ -56,7 +25,7 @@ pub use catalogue_references::{
     MAX_CATALOGUE_ROOT_BYTES,
 };
 
-/// A local-state domain, by its canonical code (`23-tables-r3.md` §5.1).
+/// A local-state domain, by its canonical code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LocalStateDomain {
     /// Operator preferences.
@@ -121,10 +90,8 @@ impl fmt::Display for LocalStateDomain {
 }
 
 /// Whether `value` is one safe profile or content component: non-empty, not
-/// `.` or `..`, ASCII letters, digits, `.`, `_` and `-` only. This is the
-/// same rule `vault` loads profiles under
-/// (`crates/vault/src/private_file.rs:36-43`); an `api` value cannot depend
-/// on `vault`, so the rule is restated here rather than re-checked there.
+/// `.` or `..`, and ASCII letters, digits, `.`, `_` and `-` only. The same rule
+/// `vault` loads profiles under; restated because `api` cannot depend on `vault`.
 fn is_component(value: &str) -> bool {
     !value.is_empty()
         && value != "."
@@ -155,10 +122,9 @@ pub enum IdentityError {
     UnsafeContent,
 }
 
-/// The durable account identity (§21 §4.1): the launch profile (server
-/// namespace) plus the canonical validated login identity. Never a display
-/// label, slot index or current run key: renaming a display label does not
-/// invent another account.
+/// The durable account identity: the launch profile plus the canonical login
+/// identity. Never a display label, slot index or run key: renaming a label
+/// does not invent another account.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AccountKey {
     profile: String,
@@ -166,19 +132,15 @@ pub struct AccountKey {
 }
 
 impl AccountKey {
-    /// The longest login name the login block carries, after which the
-    /// server refuses the name before decoding it
-    /// (`crates/script/src/bank_hints.rs:37-42`).
+    /// Longest login name the login block carries; the server refuses longer
+    /// names before decoding them.
     pub const MAX_ACCOUNT_CHARS: usize = 12;
 
-    /// Key `name` under `profile`. The profile must meet the rule profiles
-    /// load under; the name is canonicalized by the client's own decoder
-    /// ([`login_identity`]) exactly as the bank hint path spells it
-    /// (`crates/script/src/bank_hints.rs:120-159`): a name with a hostile
-    /// byte or more than twelve characters as typed, or one the hash spells
-    /// as no account at all, is refused rather than persisted under an
-    /// arbitrary identity. `Alice Smith`, `alice_smith` and ` alice smith`
-    /// are one key.
+    /// Key `name` under `profile`, which must be one safe path component. The
+    /// name is canonicalized by [`login_identity`] as the bank hint path spells
+    /// it; a hostile or over-long name, or one that spells no account, is refused
+    /// rather than stored under an arbitrary identity. `Alice Smith`,
+    /// `alice_smith` and ` alice smith` are one key.
     pub fn try_new(profile: &str, name: &str) -> Result<Self, IdentityError> {
         if profile.len() > MAX_PROFILE_CHARS || !is_component(profile) {
             return Err(IdentityError::UnsafeProfile);
@@ -216,8 +178,8 @@ impl fmt::Display for AccountKey {
     }
 }
 
-/// The durable content identity (§21 §4.1): the selected engine revision and
-/// the content identity the observations were made under.
+/// The durable content identity: the selected engine revision and the content
+/// identity the observations were made under.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContentScope {
     revision: client::io::ClientRevision,
@@ -264,10 +226,9 @@ impl StoreVersion {
         self.0
     }
 
-    /// A version read back from the durable store that allocated it (the
-    /// state database's head and sequence columns). Only a store backend
-    /// decodes stored versions; every other caller receives versions from
-    /// leases and receipts.
+    /// A version read back from the durable store that allocated it. Only a
+    /// store backend decodes stored versions; every other caller receives them
+    /// from leases and receipts.
     pub const fn from_durable(raw: u64) -> Self {
         Self(raw)
     }
@@ -288,10 +249,9 @@ impl fmt::Display for StoreVersion {
     }
 }
 
-/// The durable key of one domain's state (§21 §4.3): domain, account and
-/// content scope. There is deliberately no slot field: retiring a slot
-/// revokes future submission authority but never erases, renames or
-/// re-keys an accepted durable write.
+/// The durable key of one domain's state: domain, account and content scope.
+/// There is deliberately no slot field: retiring a slot revokes future submission
+/// authority but never erases, renames or re-keys an accepted durable write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DomainIdentity {
     domain: LocalStateDomain,
@@ -369,12 +329,9 @@ impl From<HintRowsError> for ValidationReason {
     }
 }
 
-/// Why a durable write failed after admission (§21 §4.4): the store stayed
-/// visible and dirty, never silently overwritten and never a second
-/// authority. A pre-admission refusal of bad input is a
-/// [`ValidationReason`], not this: a value the writer cannot even parse is
-/// refused before anything is staged, while a store that cannot honour an
-/// admitted write fails it here.
+/// Why a durable write failed after admission. The store stays visible and dirty
+/// and is never silently overwritten. Bad input is refused before staging as a
+/// [`ValidationReason`], not here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
 pub enum FailureReason {
     /// The store or journal reported an I/O error.
@@ -411,10 +368,8 @@ impl FailureReason {
     ];
 }
 
-/// The neutral classification of a local-state refusal or failure (D13;
-/// §26 §3.1–§3.3). Per-domain errors keep their typed stage and cause where
-/// available; this is the neutral projection scripts and reports match on
-/// instead of text. All fields are bounded.
+/// The neutral classification of a local-state refusal or failure. Scripts and
+/// reports match on this instead of text. All fields are bounded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
 pub enum ErrorCode {
     /// The submission was refused before admission: fix the input, never
@@ -450,11 +405,9 @@ pub enum ErrorCode {
         /// The domain that refused the submission.
         domain: LocalStateDomain,
     },
-    /// A post-admission durable failure: the write was admitted and then
-    /// the store failed it (§21 §4.4). It stays visible and dirty until an
-    /// explicit recovery runs; it is not a silent overwrite, not a second
-    /// authority, and not a process outage. [`WriteSettlement::Failed`] of
-    /// this code is the failure terminal. A superseded submission is not a
+    /// A post-admission durable failure: the store failed an admitted write. It
+    /// stays visible and dirty until an explicit recovery runs; it is neither a
+    /// silent overwrite nor a process outage. A superseded submission is not a
     /// failure: it settles as `Settlement::Cancelled` with
     /// [`Cancellation::Superseded`](crate::identity::Cancellation::Superseded).
     #[error("durable {domain} failure: {reason}")]
@@ -465,30 +418,24 @@ pub enum ErrorCode {
         /// classification.
         reason: FailureReason,
     },
-    /// A process service is unavailable. Retries do not restore it; only a
-    /// process restart does (§26 §3.1 exact text via
-    /// [`ProcessServiceCode::operator_text`]).
+    /// A process service is unavailable. Retries do not restore it; only a process
+    /// restart does. The operator text is [`ProcessServiceCode::operator_text`].
     #[error("{0}")]
     ProcessService(ProcessServiceCode),
 }
 
 impl From<ProcessServiceCode> for ErrorCode {
-    /// Every §26 §3.1 code embeds as the process-service classification.
     fn from(code: ProcessServiceCode) -> Self {
         ErrorCode::ProcessService(code)
     }
 }
 
 impl ErrorCode {
-    /// How a refusal or failure recovers (D13). Every process-service code
-    /// is [`RestartRequired`](Recoverability::RestartRequired). A bounded
-    /// `Busy` refusal is
-    /// [`TransientCapacity`](Recoverability::TransientCapacity): retry after
-    /// a capacity notification or a later ordinary demand turn. Every other
-    /// code classifies as neither: a validation refusal names bad input to
-    /// fix; a conflict retries against `found`, never against a capacity
-    /// queue; a cold domain retries when the domain is ready; a durable
-    /// failure stays dirty until an explicit recovery runs.
+    /// How a refusal or failure recovers. Process-service codes are
+    /// [`RestartRequired`](Recoverability::RestartRequired); `Busy` is
+    /// [`TransientCapacity`](Recoverability::TransientCapacity). The rest are neither:
+    /// fix bad input, retry a conflict against `found`, retry a cold domain once
+    /// ready, or run explicit recovery after a durable failure.
     pub const fn recoverability(self) -> Option<Recoverability> {
         match self {
             ErrorCode::ProcessService(_) => Some(Recoverability::RestartRequired),
@@ -511,8 +458,7 @@ impl ErrorCode {
         }
     }
 
-    /// The exact §26 §3.1 operator text for a process-service code, or
-    /// `None` for domain codes.
+    /// The operator text for a process-service code, or `None` for domain codes.
     pub const fn operator_text(self) -> Option<&'static str> {
         match self {
             ErrorCode::ProcessService(code) => Some(code.operator_text()),
@@ -583,11 +529,10 @@ fn check_preference_row(key: &str, value: &str) -> Result<(), ErrorCode> {
     Ok(())
 }
 
-/// The owned, bounded rows a [`DomainLease`] hands out for reads (§21 §4.2
-/// row 1): a closed enum over the already-frozen value types, one variant
-/// per domain. No generic bag, no script storage type, no I/O: a snapshot
-/// is data the service already read, handed out by value so a newer commit
-/// never mutates a lease already handed out.
+/// The owned, bounded rows a [`DomainLease`] hands out for reads: a closed enum over
+/// the frozen value types, one variant per domain. No generic bag and no I/O. A
+/// snapshot is handed out by value, so a newer commit never mutates a lease already
+/// handed out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LeaseSnapshot {
     /// Preference rows, each within the key/value caps.
@@ -700,11 +645,9 @@ impl LeaseSnapshot {
     }
 }
 
-/// An immutable, bounded, versioned read-cache lease: what the state
-/// service hands out for reads (§21 §4.2 row 1). The lease is an owned
-/// snapshot: a newer commit never mutates a lease already handed out, and
-/// an empty domain that has been read is an empty [`LeaseSnapshot`] at a
-/// real version — never the cold signal
+/// An immutable, bounded, versioned read-cache lease. It is an owned snapshot: a
+/// newer commit never mutates a lease already handed out. An empty domain that has
+/// been read is an empty [`LeaseSnapshot`] at a real version, never the cold signal
 /// ([`NotReady`](ErrorCode::NotReady)).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DomainLease {
@@ -776,10 +719,9 @@ impl DomainLease {
     }
 }
 
-/// A durable receipt: proof that one domain write became durable (§21
-/// §4.3–§4.4). Keyed by [`DomainIdentity`]: [`accepts`](Self::accepts) is
-/// exact equality over domain, account and scope, so a receipt for one
-/// account never settles another's write.
+/// Proof that one domain write became durable. Keyed by [`DomainIdentity`]:
+/// [`accepts`](Self::accepts) is exact equality over domain, account and scope, so a
+/// receipt for one account never settles another's write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DurableReceipt {
     identity: DomainIdentity,
@@ -832,14 +774,12 @@ impl DurableReceipt {
     }
 }
 
-/// The terminal of one durable submission (§21 §4.3): completed with its
-/// receipt when durable; failed with its [`ErrorCode`] on conflict (a lost
-/// expected-version race) or durable failure (a post-admission store
-/// failure); cancelled when the submission was withdrawn before it
-/// completed. A superseded submission is not a failure: it settles as
+/// The terminal of one durable submission: completed with its receipt when durable;
+/// failed with its [`ErrorCode`] on conflict or durable failure; cancelled when
+/// withdrawn before completion. A superseded submission settles as
 /// `Settlement::Cancelled` with
-/// [`Cancellation::Superseded`](crate::identity::Cancellation::Superseded),
-/// and no fourth settlement variant exists.
+/// [`Cancellation::Superseded`](crate::identity::Cancellation::Superseded);
+/// no fourth settlement variant exists.
 pub type WriteSettlement = Settlement<DurableReceipt, ErrorCode>;
 
 /// A nonblocking typed submission that was accepted (with its request id;
@@ -875,11 +815,9 @@ impl SubmitReceipt {
     }
 }
 
-/// The neutral domain-port shape (D10; §21 §4.2): versioned read leases,
-/// nonblocking typed submission, and request and receipt observation over
-/// explicit [`AccountKey`] and [`ContentScope`] identity. Functional
-/// current-file injection is T5.2's `I-state-port`; no implementation
-/// lands at F0, and nothing here touches SQLite.
+/// The neutral domain-port shape: versioned read leases, nonblocking typed submission,
+/// and request and receipt observation over explicit [`AccountKey`] and
+/// [`ContentScope`] identity. Nothing here touches SQLite.
 pub trait LocalStatePort {
     /// The current read lease for `identity`. A cold domain (nothing cached
     /// yet: cold start, import or readback pending) is
@@ -1293,13 +1231,12 @@ pub enum LoadoutOp {
         /// The row to remove.
         name: String,
     },
-    /// Replace the row called `from`, in place at its position, with
-    /// `loadout` under its new name, as one write (F0 amendment 2, ADR 0007
-    /// note of 2026-10-15). Refused when no row is called `from`
-    /// ([`ErrorCode::Conflict`]: the row the edit was written against is
-    /// gone; nothing is inserted) or when another row is already called
-    /// `loadout.name` ([`ErrorCode::Validation`] with
-    /// [`ValidationReason::DuplicateId`]: names key the rows).
+    /// Replace the row called `from`, in place at its position, with `loadout` under
+    /// its new name, as one write. Refused when no row is called `from`
+    /// ([`ErrorCode::Conflict`]: the row the edit was written against is gone; nothing
+    /// is inserted) or when another row is already called `loadout.name`
+    /// ([`ErrorCode::Validation`] with [`ValidationReason::DuplicateId`]: names key
+    /// the rows).
     Rename {
         /// The row to replace.
         from: String,
@@ -1641,14 +1578,13 @@ impl ValidatedKnowledgePayload {
     }
 }
 
-/// Check `payload` against `schema_version` for the `knowledge` domain (§21
-/// §4.4): an unknown schema is [`Schema`](ValidationReason::Schema), an
-/// oversize payload [`TooLong`](ValidationReason::TooLong). Schema `1` is
-/// the only accepted version until T5.6 freezes per-fact schemas, and it
-/// accepts any bytes within [`MAX_KNOWLEDGE_BYTES`]: the cap is a size
-/// bound, not content validation. What keeps attempted routes from becoming
-/// stored observations (§21 §4.4) is source-proven [`KnowledgeProvenance`],
-/// not this check.
+/// Check `payload` against `schema_version` for the `knowledge` domain. An unknown
+/// schema is [`Schema`](ValidationReason::Schema), an oversize payload
+/// [`TooLong`](ValidationReason::TooLong). Schema `1` is the only accepted version
+/// until per-fact schemas are frozen, and it accepts any bytes within
+/// [`MAX_KNOWLEDGE_BYTES`]: the cap is a size bound, not content validation. Keeping
+/// attempted routes from becoming stored observations is the job of
+/// [`KnowledgeProvenance`], not this check.
 pub fn validate_knowledge_payload(
     schema_version: u32,
     payload: &[u8],
@@ -1671,9 +1607,8 @@ pub fn validate_knowledge_payload(
     })
 }
 
-/// One account fact in the `knowledge` domain (§21 §4.4; `comparison.md`
-/// U9): a general key with a per-fact payload that passed
-/// [`validate_knowledge_payload`] before publication.
+/// One account fact in the `knowledge` domain: a general key with a per-fact payload
+/// that passed [`validate_knowledge_payload`] before publication.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnowledgeRecord {
     identity: DomainIdentity,
@@ -1866,11 +1801,10 @@ pub enum AuditOrigin {
     Import,
 }
 
-/// The post-commit audit record (D13): one line per durable operator-state
-/// write. The composition emits it through `host_log!` once the receipt is
-/// durable; its [`Display`](fmt::Display) is that one line, carrying
-/// domain, profile, account, action, operation id and old → new version,
-/// and no secret or payload bytes.
+/// The post-commit audit record: one line per durable operator-state write. The
+/// composition emits it through `host_log!` once the receipt is durable. Its
+/// [`Display`](fmt::Display) is that one line, carrying domain, profile, account,
+/// action, operation id and old → new version, and no secret or payload bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuditCommit {
     identity: DomainIdentity,

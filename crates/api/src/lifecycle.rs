@@ -1,59 +1,16 @@
-//! Intent and session vocabulary (F0 item 2: contract D6, B03 "Intent
-//! semantics", §20 L4/L8 as the starting design, §26 §1 item 2).
+//! Operator intent and session-boundary vocabulary for one slot lifetime.
 //!
-//! Frozen here:
-//!
-//! - the [`IntentMailbox`] row matrix: every operator, script or lifecycle
-//!   input an owner reduces ([`Intent`] and [`LifecycleFact`]), each with its
-//!   frozen [`RowMeaning`] (what it does to the session and login policy,
-//!   what it does to the run, and what it does to an in-flight attempt);
-//! - the generation-stamped mailbox itself, a pure reducer of operator intent
-//!   with today's semantics (`SlotIntent`, `crates/host-play/src/play_login.rs:104-125`):
-//!   every command advances the generation, only attempt-invalidating rows
-//!   advance the cancellation fence, agreeing refreshes create no second
-//!   one-shot, a clean Logout latches automatic login off until an explicit
-//!   rearm, a clean-logout boundary is settled once (by its matching
-//!   acknowledgement or by the session's exit) so a logout acknowledgement
-//!   applies only to the boundary still outstanding that it was read under,
-//!   a turnover (Relog now, Switch world) owes its login half once its
-//!   session exits unless a stronger row supersedes it, and Remove or
-//!   ProcessShutdown closes the mailbox's slot lifetime for good (today the
-//!   sticky `SlotArm::stop`, `play_login.rs:807-817,945-949`);
-//!   no generation wraps ([`MailboxError::Exhausted`]);
-//! - [`SessionEventOut`], the single session boundary every consumer reads,
-//!   carried in B03's identity envelope ([`crate::identity::Event`]) with a
-//!   slot or session scope, and the [`SessionGate`] that derives "the script
-//!   may tick" from it behind the owner-authorized session fence;
-//! - the run-side hold vocabulary: [`SessionHeld`] is not operator pause, and
-//!   only Stop ends a run ([`RunEffect::Terminate`]). The run reducer itself
-//!   (today `script::RunState` under `SlotScript`) is characterized at its
-//!   own seam by F0-3/T2; nothing here authorizes work.
-//!
-//! The first rows are the merged relog and login-pacing rules, characterized
-//! from the current code they describe (see each row's documentation).
-//! Reducer and caller activation remain T1.3; nothing here is wired into a
-//! slot.
-//!
-//! Owner-only obligations the mailbox does not carry (they need the owner's
-//! clock or transport evidence): the repeat-guard history
-//! (`record_unexpected_logout_at`, `play_login.rs:744-778`; an explicit
-//! Login clears it, `:378`; an exit is counted only when neither
-//! [`IntentSnapshot::logout_wanted`] nor [`IntentSnapshot::turnover_pending`]
-//! was true before the exit was observed, `:749`, where today's relog
-//! carries the logout latch its composed Logout installed, `:388,739`); the
-//! clean-release evidence (`CleanExit`, `:819-885`), which
-//! every row that moves the cancellation fence also invalidates; and the
-//! process-condition ledger (`crate::process_condition::ProcessConditions`),
-//! consulted before every attempt so a login the intent still wants is
-//! refused, not retried, while its capability is unavailable.
+//! [`IntentMailbox`] reduces operator intent by generation; [`SessionEventOut`]
+//! is the single session boundary consumers read. The mailbox holds no clock,
+//! lock or attempt token: its owner supplies the repeat-guard history, the
+//! clean-release evidence and the process-condition ledger.
 
 use std::time::Duration;
 
 use crate::identity::{Deadline, Fence, SessionKey, SlotKey};
 use crate::process_condition::{ConditionId, ProcessCapability};
 
-/// Client memory mode queued for the next fresh handshake (today
-/// `SlotArm::lowmem_handshake`, `play_login.rs:195`).
+/// Client memory mode queued for the next fresh handshake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MemoryMode {
     /// High-detail client.
@@ -62,8 +19,7 @@ pub enum MemoryMode {
     Low,
 }
 
-/// Which world the next handshake selects (today `SlotArm::world`,
-/// `play_login.rs:172`: `None` keeps automatic fallback).
+/// Which world the next handshake selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WorldChoice {
     /// Automatic fallback through the public world round.
@@ -77,64 +33,44 @@ pub enum WorldChoice {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Intent {
     /// Explicit operator "Log in": arms one login even if auto-login is off,
-    /// lifts every latch and hold and supersedes a pending turnover (today
-    /// `SlotArm::arm_explicit_login`, `play_login.rs:370-381`, and the
-    /// frontend's `arm_login`, `crates/frontend-core/src/session.rs:941-946`).
+    /// lifts every latch and hold and supersedes a pending turnover.
     Login,
-    /// The persistent auto-login preference (today `SlotArm::set_auto_login`,
-    /// `play_login.rs:518-536`).
+    /// The persistent auto-login preference.
     AutoLogin(bool),
-    /// Clean operator Logout: cancels a queued or handshaking attempt or
-    /// sends the clean game logout, latches automatic and script-triggered
-    /// login off until an explicit rearm, and outranks a pending turnover
-    /// (today `SlotArm::request_logout`, `play_login.rs:384-403`, and
-    /// `logout_member`, `session.rs:1012-1027`).
+    /// Clean operator Logout: cancels a queued or handshaking attempt or sends
+    /// the clean game logout, latches automatic and script-triggered login off
+    /// until an explicit rearm, and outranks a pending turnover.
     Logout,
     /// A persisted logged-out hold restored at spawn: latched like a Logout
-    /// without requesting one from the title screen (today
-    /// `SlotArm::hold_logged_out`, `play_login.rs:407-418`).
+    /// without requesting one from the title screen.
     HoldLoggedOut,
-    /// Withdraw the active login intent without changing the saved policy
-    /// (today `SlotArm::withdraw_login`, `play_login.rs:540-549`); a pending
-    /// turnover's login half is withdrawn with it.
+    /// Withdraw the active login intent without changing the saved policy. A
+    /// pending turnover's login half is withdrawn with it.
     WithdrawLogin,
     /// Relog now: explicit clean session turnover followed by a login, not
-    /// Logout's park latch. Today the memory-mode relog composes it from the
-    /// owner's Logout and Login: the logout half goes out while online and
-    /// the login half is armed, as a newer command, once the slot is parked
-    /// after the exit (`request_memory_relog`/`complete_memory_relogs`,
-    /// `session.rs:1102-1155`); with no live session it is a plain login
-    /// (`session.rs:1107-1109`). The turnover stays open from the post until
-    /// the session exits: its exit is deliberate (no repeat-guard strike, no
-    /// kept session work), and a logout acknowledgement can settle its
-    /// logout half only once.
+    /// Logout's park latch. While online, the logout half goes out now; the
+    /// login half is armed as a newer command once the slot is parked after the
+    /// exit. With no live session it is a plain login. The turnover stays open
+    /// until the session exits: that exit is deliberate (no repeat-guard strike,
+    /// no kept session work), and a logout acknowledgement settles its logout
+    /// half only once.
     RelogNow,
-    /// World preference save: changes the next handshake's selection and
-    /// never disconnects an online bot (today the world branch of
-    /// `sync_profile_arm`, `play_login.rs:921-932`).
+    /// World preference save: changes the next handshake's selection and never
+    /// disconnects an online bot.
     WorldPreference(WorldChoice),
-    /// Explicit switch world: cancel the old attempt or cleanly exit the
-    /// online session, then log in to the requested world. Today's product
-    /// has no single command for it: the row is the contract's (B03), and
-    /// its current evidence is the composition Logout → world save
-    /// (`sync_profile_arm`) → Login, sequenced by the frontend the way the
-    /// memory relog is. Operational Switch World waits for T1.3's caller
-    /// integration.
+    /// Explicit switch world: cancel the old attempt or cleanly exit the online
+    /// session, then log in to the requested world. Callers sequence it as
+    /// Logout, world save, then Login.
     SwitchWorld(u16),
     /// Memory mode for the next fresh handshake; a dirty reconnect keeps the
-    /// server session's applied mode (today `set_lowmem_handshake` and
-    /// `login_applies_memory`, `play_login.rs:437-457`).
+    /// server session's applied mode.
     MemoryMode(MemoryMode),
-    /// The script seat's level-triggered session need: a running or paused
-    /// run wants a login whatever the auto-login preference says (today
-    /// `SlotArm::set_script_active`, `play_login.rs:597-604`). The end of
-    /// the need (`false` after `true`) also invalidates the in-flight
-    /// attempt's outcome (today `invalidate_clean_exit`, `:600,881-885`).
+    /// The script seat's level-triggered session need: a running or paused run
+    /// wants a login whatever the auto-login preference says. Ending the need
+    /// (`false` after `true`) also invalidates the in-flight attempt's outcome.
     ScriptNeedsSession(bool),
-    /// The login identity (profile uid) changed under a running slot: the
-    /// next handshake uses it and nothing in flight is current any more
-    /// (today `invalidate_login_identity` from `sync_profile_arm`,
-    /// `play_login.rs:887-894,906,913-915`).
+    /// The login identity (profile uid) changed under a running slot: the next
+    /// handshake uses it and nothing in flight is current any more.
     LoginIdentityChanged,
     /// Operator Start of a script.
     StartScript,
@@ -147,11 +83,9 @@ pub enum Intent {
     /// The watchdog's restart request: stop and recreate the execution,
     /// keep the operator run and progress identity.
     WatchdogRestart,
-    /// Remove the slot: closes this mailbox's slot lifetime for good (today
-    /// `SlotArm::stop`, `play_login.rs:156`, set by `signal_slot_stop`,
-    /// `play_slots.rs:172-194`); a connected slot first gets the clean
-    /// logout (`remove`, `session.rs:1228-1231`). A replacement is a new
-    /// slot lifetime with a new mailbox.
+    /// Remove the slot: closes this mailbox's slot lifetime for good. A connected
+    /// slot first gets the clean logout. A replacement is a new slot lifetime
+    /// with a new mailbox.
     RemoveSlot,
     /// Process shutdown: closes the lifetime like [`Intent::RemoveSlot`].
     ProcessShutdown,
@@ -182,7 +116,7 @@ impl Intent {
         Intent::ProcessShutdown,
     ];
 
-    /// The frozen meaning of this row.
+    /// The session, run and attempt effects of this row.
     pub const fn meaning(self) -> RowMeaning {
         match self {
             Intent::Login => RowMeaning {
@@ -288,19 +222,15 @@ impl Intent {
 /// operator, observed from the transport, client or guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LifecycleFact {
-    /// The handshake succeeded and a session is live (today
-    /// `on_login_success`, `play_login.rs:1080-1088`): the attempt that
-    /// completed is settled, so its command stamp is no longer current.
+    /// The handshake succeeded and a session is live: the attempt that completed
+    /// is settled, so its command stamp is no longer current.
     LoginSucceeded,
-    /// The session ended. `clean` is true only for a server logout (today
-    /// `tick_flags`, `play_login.rs:1101-1103`); `resumable` is whether the
-    /// client kept its world, which selects reconnect (opcode 18) over a
-    /// fresh login (16) (`play_login.rs:1110-1119`). Operator Login intent
-    /// never turns a dirty reconnect into a clean login. The exit settles
-    /// the session's outstanding clean-logout boundary, so a logout
-    /// acknowledgement that arrives later is stale; an open turnover's login
-    /// half is armed now (today `complete_memory_relogs` fires it once the
-    /// slot is parked, `session.rs:1124-1155`).
+    /// The session ended. `clean` is true only for a server logout; `resumable`
+    /// is whether the client kept its world, which selects reconnect (opcode 18)
+    /// over a fresh login (16). Operator Login intent never turns a dirty
+    /// reconnect into a clean login. The exit settles the session's outstanding
+    /// clean-logout boundary, so a later logout acknowledgement is stale; an
+    /// open turnover's login half is armed now.
     SessionExited {
         /// The exit was a server logout (operator logout, world change or
         /// idle), never a drop.
@@ -309,20 +239,18 @@ pub enum LifecycleFact {
         resumable: bool,
     },
     /// The repeat guard tripped: `count` unexpected exits within the window
-    /// (today `record_unexpected_logout_at`, `play_login.rs:744-778`:
-    /// 3 within 600 s). It parks automatic retries with an explicit reason
-    /// and retains recoverable run work; an explicit Login may resume it.
+    /// (production policy: 3 within 600 s). It parks automatic retries with an
+    /// explicit reason and retains recoverable run work; an explicit Login may
+    /// resume it.
     RepeatGuardTripped {
         /// Unexpected exits counted in the window.
         count: u8,
         /// The window, in seconds.
         window_seconds: u64,
     },
-    /// A world-preference error withdrew the login, including a script's
-    /// (today `hold_login_on_error`, `play_login.rs:554-564`); the slot parks
-    /// until the operator arms a login or changes auto-login or the world.
-    /// A pending turnover ends with it (today `finish_memory_relogs`,
-    /// `session.rs:1160-1173`).
+    /// A world-preference error withdrew the login, including a script's session
+    /// need. The slot parks until the operator arms a login or changes auto-login
+    /// or the world. A pending turnover ends with it.
     WorldPreferenceFailed,
 
     /// A current game-server refusal that must stop automatic login.
@@ -434,7 +362,7 @@ impl LifecycleFact {
         },
     ];
 
-    /// The frozen meaning of this row.
+    /// The meaning of this row.
     pub const fn meaning(self) -> RowMeaning {
         match self {
             LifecycleFact::LoginSucceeded => RowMeaning {
@@ -531,10 +459,10 @@ pub enum RunEffect {
     Resume,
 }
 
-/// What a row does to an in-flight login attempt (§20 L4 item 1: the
-/// producer of a session-ending intent fires the attempt itself). Every
-/// variant but `Never` moves the cancellation fence, so the attempt's later
-/// outcome is stale ([`IntentMailbox::attempt_is_current`]).
+/// What a row does to an in-flight login attempt. Every variant but `Never`
+/// moves the cancellation fence, so the attempt's later outcome is stale
+/// ([`IntentMailbox::attempt_is_current`]); the poster of a session-ending row
+/// fires the attempt itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AttemptCancellation {
     /// Always cancels.
@@ -552,7 +480,7 @@ pub enum AttemptCancellation {
     Settled,
 }
 
-/// The frozen meaning of one matrix row.
+/// The meaning of one matrix row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RowMeaning {
     session: SessionEffect,
@@ -601,8 +529,7 @@ pub enum MailboxError {
     Exhausted(MailboxGeneration),
 }
 
-/// A mailbox generation: advanced by every command (today
-/// `SlotIntent::generation`, `play_login.rs:110`).
+/// A mailbox generation, advanced by every command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct IntentGeneration(u64);
 
@@ -621,8 +548,7 @@ impl IntentGeneration {
 }
 
 /// A level-triggered one-shot command read from the mailbox, carrying the
-/// generation it was read at and the cancellation fence (today
-/// `IntentCommand`, `play_login.rs:127-131`).
+/// generation and cancellation fence it was read under.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct IntentCommand {
     generation: IntentGeneration,
@@ -641,8 +567,7 @@ impl IntentCommand {
     }
 }
 
-/// The current login want (today `want_login` with `auto_intent`,
-/// `play_login.rs:115,118`).
+/// The current login want.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LoginIntent {
     /// No login wanted by intent (a script need may still want one).
@@ -653,8 +578,7 @@ pub enum LoginIntent {
     Auto,
 }
 
-/// Why automatic and script-triggered login is latched off (today
-/// `LoginLatchReason`, `play_login.rs:55-59`).
+/// Why automatic and script-triggered login is latched off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LoginLatch {
     /// A clean operator Logout.
@@ -686,9 +610,8 @@ impl PostReceipt {
 
     /// Whether the row advanced the cancellation fence, so an attempt read
     /// before it is no longer current. For an attempt-cancelling intent the
-    /// poster fires the attempt it holds (§20 L4 item 1); for
-    /// [`LifecycleFact::LoginSucceeded`] the attempt completed and is merely
-    /// retired.
+    /// poster fires the attempt it holds; for [`LifecycleFact::LoginSucceeded`]
+    /// the attempt completed and is merely retired.
     pub const fn invalidated_attempt(self) -> bool {
         self.invalidated_attempt
     }
@@ -743,10 +666,8 @@ impl IntentSnapshot {
         self.logout_wanted
     }
 
-    /// Whether a turnover is open on the live session: its logout half is
-    /// still wanted or already pressed, and its login half follows the
-    /// session's exit (today the frontend's `mem_relog` set, from the relog
-    /// request until the slot is parked, `session.rs:324-325,1112,1145`).
+    /// Whether a turnover is open on the live session: its logout half is still
+    /// wanted or already pressed, and its login half follows the session's exit.
     pub const fn turnover_pending(&self) -> bool {
         self.turnover
     }
@@ -796,10 +717,8 @@ impl IntentSnapshot {
         self.closed
     }
 
-    /// The level-triggered login want (today `SlotArm::wanted`,
-    /// `play_login.rs:638-642`): the lifetime is open, nothing latched it,
-    /// and either a login intent or a script need that no error hold
-    /// suppresses.
+    /// The level-triggered login want: the lifetime is open, nothing latched it,
+    /// and either a login intent or a script need that no error hold suppresses.
     pub const fn login_wanted(&self) -> bool {
         !self.closed
             && self.latch.is_none()
@@ -807,8 +726,8 @@ impl IntentSnapshot {
                 || (self.error_hold.is_none() && self.script_needs_session))
     }
 
-    /// Why the slot parks instead of logging in (today `relog_park_reason`,
-    /// `play_login.rs:482-493`), or `None` while a login is wanted.
+    /// Why the slot parks instead of logging in, or `None` while a login is
+    /// wanted.
     pub const fn park_reason(&self) -> Option<ParkReason> {
         match self.latch {
             Some(LoginLatch::OperatorLogout) => Some(ParkReason::OperatorLogout),
@@ -826,8 +745,7 @@ impl IntentSnapshot {
     }
 }
 
-/// Why a slot sits on the title screen (today `RelogParkReason`,
-/// `play_login.rs:84-90`).
+/// Why a slot sits on the title screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ParkReason {
     /// Nothing wants a login.
@@ -880,9 +798,8 @@ pub struct IntentMailbox {
 }
 
 impl IntentMailbox {
-    /// A mailbox for a spawned slot: `auto_login` is the saved preference and
-    /// is also the spawn-time login want (today `SlotArm::new`,
-    /// `play_login.rs:224-248`).
+    /// A mailbox for a spawned slot: `auto_login` is the saved preference and is
+    /// also the spawn-time login want.
     pub const fn new(auto_login: bool, world: WorldChoice) -> Self {
         Self {
             generation: IntentGeneration(0),
@@ -943,8 +860,7 @@ impl IntentMailbox {
         Ok(())
     }
 
-    /// Advance only the cancellation fence (today `invalidate_clean_exit`,
-    /// `play_login.rs:881-885`).
+    /// Advance only the cancellation fence.
     fn invalidate_attempt(&mut self) -> Result<(), MailboxError> {
         self.cancellation = self.cancellation.next(MailboxGeneration::Cancellation)?;
         Ok(())
@@ -957,8 +873,7 @@ impl IntentMailbox {
         }
     }
 
-    /// Re-derive the auto-login want after a hold lifts (today
-    /// `release_error_hold`, `play_login.rs:575-589`).
+    /// Re-derive the auto-login want after a hold lifts.
     fn rederive_auto_want(&mut self) {
         if self.auto_login
             && self.error_hold.is_none()
@@ -969,8 +884,7 @@ impl IntentMailbox {
         }
     }
 
-    /// Arm one explicit login and lift every latch, hold and pending
-    /// turnover half (today `arm_explicit_login`, `play_login.rs:370-381`).
+    /// Arm one explicit login and lift every latch, hold and pending turnover half.
     fn arm_login(&mut self) {
         self.error_hold = None;
         self.latch = None;
@@ -1203,21 +1117,17 @@ impl IntentMailbox {
     }
 
     /// Whether the next handshake may apply the queued memory mode: a dirty
-    /// reconnect preserves the server session's applied mode (today
-    /// `login_applies_memory`, `play_login.rs:455-457`).
+    /// reconnect preserves the server session's applied mode.
     pub const fn login_applies_memory(&self) -> bool {
         !self.reconnect || self.last_exit_clean
     }
 
-    /// Consume the held-work reset an offline Logout owes, once (today
-    /// `take_logout_work_reset`, `play_login.rs:463-465`).
+    /// Consume the held-work reset an offline Logout owes, once.
     pub fn take_work_reset(&mut self) -> bool {
         std::mem::replace(&mut self.work_reset_pending, false)
     }
 
-    /// The login command while on the title screen, if a login is wanted
-    /// (today `login_command`, `play_login.rs:717-723`, behind the sticky
-    /// stop of `granted_permit_may_start_login`, `:945-949`).
+    /// The login command while on the title screen, if a login is wanted.
     pub fn login_command(&self, online: bool) -> Option<IntentCommand> {
         (!online && self.snapshot().login_wanted()).then_some(IntentCommand {
             generation: self.generation,
@@ -1225,9 +1135,8 @@ impl IntentMailbox {
         })
     }
 
-    /// The logout command while in game, if a clean logout is wanted (today
-    /// `logout_command`, `play_login.rs:725-731`); a closed lifetime still
-    /// presses the clean logout its teardown wants.
+    /// The logout command while in game, if a clean logout is wanted; a closed
+    /// lifetime still presses the clean logout its teardown wants.
     pub fn logout_command(&self, online: bool) -> Option<IntentCommand> {
         (online && self.logout.is_some()).then_some(IntentCommand {
             generation: self.generation,
@@ -1236,9 +1145,8 @@ impl IntentMailbox {
     }
 
     /// Whether an in-flight attempt read as `command` is still current: the
-    /// lifetime is open, a login is still wanted, and neither the
-    /// cancellation nor the world fence moved (today
-    /// `login_attempt_is_current`, `play_login.rs:807-817`).
+    /// lifetime is open, a login is still wanted, and neither the cancellation
+    /// nor the world fence moved.
     pub fn attempt_is_current(&self, command: IntentCommand, world_generation: u64) -> bool {
         self.snapshot().login_wanted()
             && self.cancellation == command.cancellation
@@ -1246,13 +1154,11 @@ impl IntentMailbox {
     }
 
     /// Acknowledge a login the slot completed under `command`: an older
-    /// generation applies only while the current intent still asks for a
-    /// login; the want survives only as the auto-login preference (today
-    /// `acknowledge_login`, `play_login.rs:793-803`). A closed lifetime
+    /// generation applies only while the current intent still asks for a login;
+    /// the want survives only as the auto-login preference. A closed lifetime
     /// records nothing, and neither does an open turnover: a login completed
-    /// before its session exits belongs to the session the turnover retires,
-    /// so it cannot spend the login half owed after the exit (today the
-    /// relog's logout latch makes it stale, `play_login.rs:388,795-799`).
+    /// before its session exits belongs to the session the turnover retires, so
+    /// it cannot spend the login half owed after the exit.
     pub fn acknowledge_login(&mut self, command: IntentCommand) -> Acknowledgement {
         if self.closed || self.turnover {
             return Acknowledgement::Stale;
@@ -1272,17 +1178,14 @@ impl IntentMailbox {
         Acknowledgement::Applied
     }
 
-    /// Acknowledge a logout the slot pressed under `command`. It applies
-    /// only to the clean-logout boundary still outstanding, and only if the
-    /// command was read under it (an agreeing refresh keeps the boundary, so
-    /// an older generation read under it still applies); it settles the
-    /// boundary once. A command read before the boundary opened, or after
-    /// its acknowledgement or the session's exit settled it, is stale and
-    /// changes nothing, whatever its generation. A Logout installs the
-    /// OperatorLogout latch; an open turnover keeps its login half owed for
-    /// the exit instead (today `acknowledge_logout`, `play_login.rs:733-742`,
-    /// and the login half of the memory relog, armed as a newer command once
-    /// the slot is parked, `session.rs:1131-1146`).
+    /// Acknowledge a logout the slot pressed under `command`. It applies only to
+    /// the clean-logout boundary still outstanding, and only if the command was
+    /// read under it (an agreeing refresh keeps the boundary, so an older
+    /// generation read under it still applies); it settles the boundary once. A
+    /// command read before the boundary opened, or after its acknowledgement or
+    /// the session's exit settled it, is stale and changes nothing, whatever its
+    /// generation. A Logout installs the OperatorLogout latch; an open turnover
+    /// keeps its login half owed for the exit instead.
     pub fn acknowledge_logout(&mut self, command: IntentCommand) -> Acknowledgement {
         match self.logout {
             Some(opened) if command.generation >= opened => {}
@@ -1296,20 +1199,16 @@ impl IntentMailbox {
         Acknowledgement::Applied
     }
 
-    /// Whether a dropped connection is relogged: a login is still wanted and
-    /// no logout is pending (today `relogs_after_drop`,
-    /// `play_login.rs:609-612`).
+    /// Whether a dropped connection is relogged: a login is still wanted and no
+    /// logout is pending.
     pub fn relogs_after_drop(&self) -> bool {
         self.logout.is_none() && self.snapshot().login_wanted()
     }
 
-    /// Whether an exit keeps a running or paused run's session work for a
-    /// later explicit Login: the script needs a session, no logout is
-    /// pending, no turnover is open, and neither an operator nor a persisted
-    /// logout latched the slot; the repeat guard keeps the work (today
-    /// `keeps_script_work_after_exit`, `play_login.rs:617-625`, where the
-    /// relog's composed Logout leaves `want_logout` or the latch set until
-    /// the slot is parked, `:388-389,739`).
+    /// Whether an exit keeps a running or paused run's session work for a later
+    /// explicit Login: the script needs a session, no logout is pending, no
+    /// turnover is open, and neither an operator nor a persisted logout latched
+    /// the slot; the repeat guard keeps the work.
     pub fn keeps_run_work_after_exit(&self) -> bool {
         self.script_needs_session
             && self.logout.is_none()
@@ -1330,34 +1229,28 @@ pub enum HandshakeKind {
     Reconnect,
 }
 
-/// Why a queued slot is not granted yet (today `host::login_queue::AdmitBlocker`
-/// with `Instant`s; §20 L6 adds `Retiring`). The rows carry the merged
-/// login-pacing rules as current facts; the numbers are T1's policy, not
-/// part of the frozen vocabulary.
+/// Why a queued slot is not granted yet; the numbers are current pacing policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum QueueBlocker {
-    /// Another bot's handshake has not returned: one handshake in flight at
-    /// a time (today `max_in_flight: 1`, `login_queue.rs:186-195`).
+    /// Another bot's handshake has not returned: one handshake in flight at a time.
     Handshake,
-    /// The minimum gap after a prior login start (today `LOGIN_START_SPACING`
-    /// = 2 server ticks = 1200 ms from the attempt's connect,
-    /// `login_queue.rs:75-84`) or this slot's own clean-release wait (today
-    /// a 5 s probe cadence inside a 30 s budget after its own clean logout,
-    /// `play_login.rs:36-43`).
+    /// The minimum gap after a prior login start (2 server ticks, 1200 ms from
+    /// the attempt's connect) or this slot's own clean-release wait (5 s probe
+    /// cadence inside a 30 s budget after its own clean logout).
     Spacing {
         /// When the gap ends.
         until: Deadline,
     },
-    /// The address reached the server's attempt limit (today 29 attempts
-    /// per 60 s idle window, `login_queue.rs:614-620`).
+    /// The address reached the server's attempt limit (29 attempts per 60 s idle
+    /// window).
     AddressBudget {
         /// Attempts counted against the limit.
         attempts: u32,
         /// When the budget frees, if known.
         until: Option<Deadline>,
     },
-    /// This device id reached the server's per-device limit (today 4 grants
-    /// then the remaining 15 s TTL, `login_queue.rs:103-109`).
+    /// This device id reached the server's per-device limit (4 grants, then the
+    /// remaining 15 s TTL).
     DeviceBudget {
         /// When the budget frees, if known.
         until: Option<Deadline>,
@@ -1365,38 +1258,34 @@ pub enum QueueBlocker {
     /// A previous attempt's socket is not yet acknowledged closed; no grant
     /// until it is (one handshake at a time).
     Retiring,
-    /// The server refused login response 16 ("too many login attempts").
-    /// The shared hold ends at this instant (`play_login::server_hold`,
-    /// `host::login_queue::{hold_for,head_blocker}`), not an address/device TTL.
+    /// The server refused login response 16 ("too many login attempts"). The
+    /// shared hold ends at this instant, not at an address or device TTL.
     ServerHold {
         /// When the server-imposed hold ends.
         until: Deadline,
     },
 }
 
-/// The failed step of the current Client::login transport. The client reports
+/// The failed step of the current `Client::login` transport. The client reports
 /// a structured stage and I/O kind; its human-readable detail stays in the
-/// existing login error/status rather than becoming an event discriminator.
-/// T1.4 can add a TLS-specific class once its handshake worker preserves
-/// typed TLS provenance.
+/// existing login error/status, not in an event discriminator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TransportFailure {
-    /// Connection setup, including DNS, TCP, TLS and WebSocket upgrade on
-    /// the current transport (`client.rs:3404-3433`).
+    /// Connection setup, including DNS, TCP, TLS and WebSocket upgrade on the
+    /// current transport.
     Connect,
-    /// A handshake read failed (`client.rs:3446-3463,3507-3558`).
+    /// A handshake read failed.
     Read,
-    /// A handshake write failed (`client.rs:3439-3444,3504-3506`).
+    /// A handshake write failed.
     Write,
-    /// The peer closed a handshake read, including a partial seed
-    /// (`client.rs:3728-3733`, `client_stream.rs:725-731`).
+    /// The peer closed a handshake read, including a partial seed.
     Closed,
 }
 
 impl TransportFailure {
     /// Classify the structured error returned by the current client. A
-    /// Connect-stage TLS error is Connect because ClientStream currently
-    /// stringifies TLS setup before producing LoginTransportError.
+    /// connect-stage TLS error is Connect: the client stringifies TLS setup before
+    /// producing the error.
     pub const fn classify(error: &client::client::LoginTransportError) -> Self {
         use client::client::LoginStage;
         match error.stage {
@@ -1417,7 +1306,7 @@ impl TransportFailure {
     }
 }
 
-/// Why an attempt ended without a server handshake outcome (§20 L7/L8).
+/// Why an attempt ended without a server handshake outcome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AbortedAttempt {
     /// The server answered after the lease ended; the slot rejected it.
@@ -1426,15 +1315,14 @@ pub enum AbortedAttempt {
     Cancelled,
     /// The absolute deadline passed.
     Deadline,
-    /// Name resolution failed or timed out (T1.4's resolver).
+    /// Name resolution failed or timed out.
     Resolve,
     /// A real transport failure during the current client's handshake.
     Transport(TransportFailure),
 }
 
-/// Why a session ended, as a closed classification of the client's exit
-/// reason (`client::client::client::SessionExitReason`) plus the two ends
-/// the owner produces itself.
+/// Why a session ended: the client's exit reason, plus the two ends the owner
+/// produces itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SessionEndCause {
     /// The server logged the client out: operator logout, world change or
@@ -1452,18 +1340,17 @@ pub enum SessionEndCause {
     TlsError,
     /// The dead-server deadline passed with no traffic.
     DeadServerDeadline,
-    /// A T1 (unknown opcode) or T2 (decode) protocol error.
+    /// An unknown opcode or a decode error.
     ProtocolError,
     /// The connection was lost.
     ConnectionLost,
     /// The slot was removed or the process shut down.
     Removed,
-    /// The process service the session depended on became unavailable
-    /// (§26 §3.2 "Reactor becomes unavailable with a live session"): its
-    /// network and session effect authority is invalidated and the condition
-    /// is projected instead of Ready or recovery. Not clean, not resumable,
-    /// never counted by the repeat guard: the retry is refused at admission
-    /// until the process restarts, while the login intent is preserved.
+    /// The process service the session depended on became unavailable: its
+    /// network and session effect authority is invalidated and the condition is
+    /// projected instead of Ready or recovery. Not clean, not resumable, never
+    /// counted by the repeat guard: the retry is refused at admission until the
+    /// process restarts, while the login intent is preserved.
     ServiceUnavailable {
         /// The latched condition.
         condition: ConditionId,
@@ -1471,8 +1358,7 @@ pub enum SessionEndCause {
 }
 
 impl SessionEndCause {
-    /// Classify the client's exit reason (today `tick_flags`,
-    /// `play_login.rs:1101-1103`: clean iff `ServerLogout`).
+    /// Classify the client's exit reason: clean iff `ServerLogout`.
     pub fn classify(reason: &client::client::client::SessionExitReason) -> Self {
         use client::client::client::SessionExitReason as Exit;
         match reason {
@@ -1504,17 +1390,16 @@ impl SessionEndCause {
     }
 }
 
-/// Why the slot holds its script while the session is otherwise usable.
-/// Holds are a set: each reason is held once and released by its own
-/// [`SessionEventOut::Released`], so a guardian hold outlives every other
-/// release and no readiness event (§27 §6: the guardian hold takes
-/// precedence, whatever owns the foreground).
+/// Why the slot holds its script while the session is otherwise usable. Holds
+/// are a set: each reason is held once and released by its own
+/// [`SessionEventOut::Released`], so a guardian hold outlives every other release
+/// and no readiness event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HoldReason {
     /// The welcome modal is up.
     WelcomeModal,
-    /// The random-event guardian acts (§27 §6: it freezes the seat whatever
-    /// owns the foreground).
+    /// The random-event guardian acts; it freezes the seat whatever owns the
+    /// foreground.
     Guardian,
     /// A session boundary is being applied.
     SessionBoundary,
@@ -1537,8 +1422,7 @@ impl HoldReason {
     }
 }
 
-/// The one session boundary event every consumer reads (A D4 with B03's
-/// envelope; §20 L8 `HandshakeAborted`; §26 §3.2 `Unavailable`). Carried as
+/// The one session boundary event every consumer reads. Carried as
 /// [`crate::identity::Event`] with a slot scope, or a session scope for
 /// `SceneReady`, `SessionEnded`, `Held` and `Released`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1578,9 +1462,9 @@ pub enum SessionEventOut {
         /// Why.
         reason: AbortedAttempt,
     },
-    /// The slot's next step needs a capability the process lost (§26 §3.2):
-    /// no attempt is started and none is retried before the process
-    /// restarts; the login intent is preserved. Slot-scoped.
+    /// The slot's next step needs a capability the process lost: no attempt is
+    /// started, and none is retried, before the process restarts; the login
+    /// intent is preserved. Slot-scoped.
     Unavailable {
         /// The capability the step needed.
         capability: ProcessCapability,
@@ -1781,7 +1665,7 @@ impl SessionGate {
     }
 }
 
-/// The run's phase (today `script::RunState`, `crates/script/src/slot.rs:66-73`).
+/// The run's phase.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RunPhase {
     /// No run.

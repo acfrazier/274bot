@@ -1,19 +1,10 @@
-//! Cooperative work admission (F0 item 4: contract §26 §2).
+//! Cooperative work admission: the [`WorkFamily`] table, identity envelope,
+//! caller vocabulary ([`WorkAdmission`]) and worker-side vocabulary
+//! ([`WorkerCustody`]). No driving worker lives here; protocol fixtures are
+//! `cfg(test)`.
 //!
-//! Frozen here: the [`WorkFamily`] table, identity/revision envelope,
-//! [`WorkCharge`], [`WorkAdmission`] refusals, accepted-job states,
-//! [`Checkpoint`] / [`StepContext`] obligations, cancellation,
-//! [`WorkProgress`], the capacity/progress/terminal
-//! [`WorkPublications`], and the once-published [`identity::Settlement`]
-//! terminal. Numerical quanta, fairness and the live worker are T1.2 / G2b.
-//! Operational cutover is T5.W / I-work-prep.
-//!
-//! [`WorkAdmission`] is the frozen caller vocabulary and [`WorkerCustody`]
-//! the frozen worker-side vocabulary. F0 ships no driving implementation
-//! (§23 §1, §26 §2.6). Protocol fixtures live under `cfg(test)`.
-//!
-//! [`crate::selected::FamilyPreparation`] is `!Send` (`selected.rs:324-329`)
-//! and cannot be a [`CooperativeJob`].
+//! [`crate::selected::FamilyPreparation`] is `!Send` and cannot be a
+//! [`CooperativeJob`].
 //!
 //! ```compile_fail,E0277
 //! fn require_send<T: Send>() {}
@@ -107,12 +98,6 @@
 //!     let _ = service.try_submit::<DecodeSpec, BakeJob>(identity, &(), BakeJob, conditions);
 //! }
 //! ```
-//!
-//! Remaining producers that will migrate (characterization in the
-//! producers' own crates, not cooperation): T4 walk-map decode
-//! (`crates/panel/src/walk_map.rs:109-126,1165-1187`); T1 `script_bank.rs`
-//! bank-pick; T5 `route_inspect.rs` inspection; card preparation
-//! (`crates/api/src/selected.rs:310-330`).
 
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -128,7 +113,7 @@ use crate::process_condition::{
     ConditionId, ProcessConditions, UnavailableRefusal, UnavailableTerminal,
 };
 
-/// Physical track owner of a work family (§21 / §23 §3).
+/// Physical track owner of a work family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Track {
     /// Bot runtime / WorkAdmission / native context.
@@ -156,34 +141,24 @@ impl Track {
     }
 }
 
-/// Registered work family (§26 §2.2 family table). Missing classifications
-/// prevent F0 completion. Domain adapters preserve current observable
-/// outcomes at T5.W.
+/// Registered work family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WorkFamily {
-    /// Route search. Producer T5; consumers T1 and T2. Activation
-    /// T5.W(route) after T1.2 and T5.1. Bound by `nav_planner::contract::RouteService`.
+    /// Route search, bound by `nav_planner::contract::RouteService`.
     Route,
-    /// Inspection search. Producer T5 (`host-play/src/route_inspect.rs`).
-    /// Activation T5.W(inspection).
+    /// Inspection search.
     Inspection,
-    /// Bank-pick search, including T1-owned `script_bank.rs`. Activation
-    /// T5.W(bank-pick).
+    /// Bank-pick search, including `script_bank.rs`.
     BankPick,
-    /// Map bake/publish. Producer T5; files stay outside SQL. Activation
-    /// T5.W(map-bake). Characterizes `MapStage` / `MapJobStatus`.
+    /// Map bake and publish; files stay outside SQL. Characterizes `MapStage` / `MapJobStatus`.
     MapBake,
-    /// Walk-map decode. Producer T4 panel; T3 core requests. Activation
-    /// T5.W(walk-map-decode). Today's PNG length check is not a time bound
-    /// (`crates/panel/src/walk_map.rs:58,1165-1170`).
+    /// Walk-map decode, requested by the core and run in the panel.
     WalkMapDecode,
-    /// Native card preparation. Producer T1 (I-work-prep); T3 callers.
-    /// [`crate::selected::FamilyPreparation`] cannot be retained across a
-    /// yield (`selected.rs:310-328`).
+    /// Native card preparation; a [`crate::selected::FamilyPreparation`] cannot be retained across a yield.
     CardPreparation,
-    /// Catalogue preparation. Same I-work-prep unit as card/profile.
+    /// Catalogue preparation, sharing card and profile's preparation unit.
     CataloguePreparation,
-    /// Profile preparation. Same I-work-prep unit as card/catalogue.
+    /// Profile preparation, sharing card and catalogue's preparation unit.
     ProfilePreparation,
 }
 
@@ -273,10 +248,9 @@ impl WorkFamily {
         WorkFamily::ProfilePreparation,
     ];
 
-    /// Execution and byte admission for the registered family.
-    ///
-    /// T5.W activates four request-thread families. The other owners retain
-    /// their existing execution until their separate migrations land.
+    /// Execution and byte admission for the registered family. Route, inspection,
+    /// bank-pick and map-bake run on the request thread; the rest on a background
+    /// worker.
     pub const fn policy(self) -> WorkFamilyPolicy {
         match self {
             Self::Route | Self::Inspection | Self::BankPick => WorkFamilyPolicy {
@@ -319,8 +293,7 @@ impl WorkFamily {
         }
     }
 
-    /// Smallest interruptible unit declared for this family. Numerical
-    /// allowances are G2b, not this string.
+    /// Smallest interruptible unit declared for this family.
     pub const fn interruptible_unit(self) -> &'static str {
         match self {
             Self::Route | Self::Inspection | Self::BankPick => {
@@ -382,12 +355,9 @@ impl WorkFamily {
         }
     }
 
-    /// Cancellation mapping. Every WorkAdmission reason settles as
-    /// [`Settlement::Cancelled`]; the family adapter decides what consumers
-    /// observe. Map-bake cancellation appears as the resumable
-    /// `MapJobStatus::Paused`, with its checkpoint receipt retained for retry.
-    /// `MapJobStatus::Cancelled` is matched but never constructed today.
-    /// See [`MapBakeStatus::cancellation_observed_as`].
+    /// Cancellation mapping. Every [`WorkAdmission`] reason settles as
+    /// [`Settlement::Cancelled`]; map-bake consumers observe it as the
+    /// resumable `MapJobStatus::Paused`. See [`MapBakeStatus::cancellation_observed_as`].
     pub const fn cancellation_mapping(self) -> &'static str {
         match self {
             Self::MapBake => {
@@ -437,9 +407,8 @@ pub trait WorkPhase: Copy + Eq + fmt::Debug {
     fn index(self) -> u16;
 }
 
-/// Per-family typed contract. Implemented for route as
-/// `nav_planner::contract::RouteService`. Other families record phases/units on
-/// [`WorkFamily`] until T5.W supplies their input types.
+/// Per-family typed contract. Only route implements it; other families record
+/// phases and units on [`WorkFamily`].
 ///
 /// Submission derives the family, charge and revision from this spec
 /// ([`WorkAdmission::try_submit`]); the caller cannot substitute its own.
@@ -462,8 +431,7 @@ pub trait WorkFamilySpec: 'static {
     fn map_cancellation(reason: Cancellation) -> Cancellation;
 }
 
-/// Characterizes `MapStage` (`map_cache.rs:844-851`). The host-play
-/// producer's tests map every real stage onto this enum.
+/// Map bake stages, mirroring `MapStage`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MapBakePhase {
     /// Reading cache archives.
@@ -506,8 +474,7 @@ impl WorkPhase for MapBakePhase {
     }
 }
 
-/// Characterizes the host map-bake status with one variant per family status.
-/// Host-play tests map each real status to this frozen result.
+/// Map bake status, mirroring the host `MapJobStatus`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MapBakeStatus {
     /// Accepted, not yet running.
@@ -516,12 +483,10 @@ pub enum MapBakeStatus {
     Running,
     /// Domain success.
     Ready,
-    /// Today's stopped-before-done ending. The host keeps the checkpoint
-    /// receipt after cancellation. The map-demand adapter exposes `Paused`
-    /// for an explicit retry after a cancelled bake.
+    /// Host stopped before done; the checkpoint receipt survives cancellation.
+    /// Map demand exposes this as `Paused` for an explicit retry.
     Paused,
-    /// Matched by consumers (`map_bind.rs:154`, `panel/src/session.rs:4612`,
-    /// `tui/src/bin.rs:1415`) but never constructed by the producer.
+    /// Matched by consumers but never constructed by the producer.
     Cancelled,
     /// Domain failure.
     Failed,
@@ -538,7 +503,7 @@ impl MapBakeStatus {
         Self::Failed,
     ];
 
-    /// `is_terminal` in `map_cache.rs:1939-1946`.
+    /// Whether the bake has reached a terminal domain status.
     pub const fn is_domain_ending(self) -> bool {
         matches!(
             self,
@@ -546,7 +511,7 @@ impl MapBakeStatus {
         )
     }
 
-    /// Whether today's producer ever constructs this status.
+    /// Whether the producer constructs this status.
     pub const fn is_produced_today(self) -> bool {
         !matches!(self, Self::Cancelled)
     }
@@ -564,7 +529,7 @@ impl MapBakeStatus {
     }
 }
 
-/// Characterizes `WorkerCmd` / `decode_loop` (`walk_map.rs:123-126,1172-1187`).
+/// Walk-map decode worker commands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WalkMapDecodeCommand {
     /// One `decode_checked` job: the interruptible unit.
@@ -601,7 +566,7 @@ impl WorkPhase for WalkMapDecodePhase {
     }
 }
 
-/// Inspection phases (`route_inspect.rs` queue / search / publish).
+/// Inspection progress phases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InspectionPhase {
     /// Queued on the inspect worker.
@@ -622,7 +587,7 @@ impl WorkPhase for InspectionPhase {
     }
 }
 
-/// Bank-pick phases (`script_bank.rs`).
+/// Bank-pick progress phases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BankPickPhase {
     /// Queued on the pick worker.
@@ -693,19 +658,10 @@ impl InputRevision {
     }
 }
 
-/// Identity-bound ticket returned by a successful submit: job identity and
-/// input revision, typed by the family spec `F` it was submitted under.
-/// Display names and table indices are not identities. The service mints
-/// tickets; composing one by hand grants nothing the identity check does
-/// not.
-///
-/// The binding is to the exact spec type `F`, not only to `F::FAMILY`:
-/// [`WorkFamilySpec`] is an open trait and registration does not enforce
-/// one spec per family, so the service records the submitted spec's
-/// `TypeId` and every ticket operation — cancel, abandon, borrow, consume,
-/// progress — is [`CancelOutcome::StaleIdentity`] /
-/// [`LedgerError::StaleIdentity`] under another spec, including one that
-/// declares the same family with different output, error or phase types.
+/// Identity-bound ticket returned by a successful submit, typed by the family
+/// spec `F` it was submitted under. The service mints tickets; composing one by
+/// hand grants nothing. The service records each spec's `TypeId`, so operations
+/// under another spec type (even one with the same family) return `StaleIdentity`.
 pub struct WorkTicket<F: WorkFamilySpec> {
     identity: WorkIdentity,
     revision: InputRevision,
@@ -782,10 +738,9 @@ impl<F: WorkFamilySpec> fmt::Debug for WorkTicket<F> {
     }
 }
 
-/// Checked upper bound reserved at submit: retained input/state bytes, peak
-/// scratch bytes, terminal/result bytes and operation handles. Immutable
-/// backing leases stay charged in their owner ledger; they are not copied
-/// per job. Input size alone is not the charge.
+/// Checked upper bound reserved at submit: retained input/state, peak scratch,
+/// terminal/result bytes and operation handles. Immutable backing leases stay
+/// charged in their owner ledger, not copied per job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WorkCharge {
     input_bytes: usize,
@@ -825,8 +780,7 @@ impl WorkCharge {
         self.result_bytes
     }
 
-    /// Operation handles (close before yield; §21 active-operation
-    /// accounting).
+    /// Operation handles; close before yielding.
     pub const fn operation_handles(self) -> u32 {
         self.operation_handles
     }
@@ -911,8 +865,7 @@ pub enum SubmissionRefusal {
     Unavailable(UnavailableRefusal),
 }
 
-/// A refused submission: the job comes back to the caller with the refusal
-/// (§26 §2.2 "a refused submission retains the job/input with the caller").
+/// A refused submission. The job is returned to the caller with the refusal.
 #[derive(Debug)]
 pub struct Refused<J> {
     refusal: SubmissionRefusal,
@@ -960,10 +913,9 @@ pub enum JobState {
     Yielded,
 }
 
-/// Finite slice allowance. Nonzero units and an absolute monotonic
-/// deadline; never unlimited. The deadline is compared against a clock that
-/// advances ([`MonotonicClock`]); it is not a snapshot of `now` copied at
-/// slice start.
+/// Finite slice allowance: nonzero units and an absolute monotonic deadline.
+/// The deadline is checked against the live [`MonotonicClock`], not a snapshot
+/// taken at slice start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SliceBudget {
     units: NonZeroU32,
@@ -1012,10 +964,8 @@ pub enum StepOutcome<R, E> {
     Failed(E),
 }
 
-/// Monotonic clock a [`StepContext`] reads at every checkpoint. Production
-/// uses [`SystemClock`]; tests inject a fake that can advance mid-slice. An
-/// `Instant` is a snapshot, not a clock, and deliberately does not implement
-/// this trait: a deadline compared against a snapshot can never expire
+/// Monotonic clock read at every checkpoint. An `Instant` is a snapshot and
+/// deliberately does not implement this trait, so a deadline cannot go stale
 /// mid-slice.
 pub trait MonotonicClock {
     /// Current monotonic instant.
@@ -1059,25 +1009,17 @@ impl ProgressReport {
     }
 }
 
-/// Live cancellation read a [`StepContext`] performs at every checkpoint
-/// (§26 §2.2: a checkpoint observes exact-job cancellation/revocation).
-/// `Sync`, so the registering owner (the service, on a caller's
-/// [`WorkAdmission::cancel`]) and the stepping worker share one source: a
-/// revocation registered during a step is visible at that step's next
-/// checkpoint without waiting for the step to return. The authoritative
-/// selection and its ordering against terminal publication stay in the
-/// service's custody state; a source only publishes that selection to the
-/// worker. It is not a second, independent cancellation selection.
+/// Live cancellation read at every checkpoint. The service registers it after
+/// its custody state selects it, so a revocation is seen at the next checkpoint
+/// without waiting for the step to return. Custody stays authoritative; a
+/// source only publishes that selection to the worker.
 pub trait CancellationSource: Sync {
     /// The registered cancellation, if any.
     fn cancellation(&self) -> Option<Cancellation>;
 }
 
-/// A lock-free [`CancellationSource`] a job's service and worker share: an
-/// atomic holding the first registered [`Cancellation`]. The service
-/// registers after its custody selected that cancellation, so the source
-/// mirrors the selection; registration is first-wins and idempotent. This
-/// is the shape T1.2's worker reads; the protocol fixture uses it directly.
+/// Lock-free [`CancellationSource`]: an atomic holding the first registered
+/// [`Cancellation`]. Registration is first-wins and idempotent.
 #[derive(Debug, Default)]
 pub struct SharedCancellation(AtomicU8);
 
@@ -1130,13 +1072,9 @@ impl CancellationSource for SharedCancellation {
     }
 }
 
-/// Borrowed only for this `step` invocation. The job must not retain it
-/// across a yield. Cancellation is read live from the job's
-/// [`CancellationSource`] at each checkpoint; time is read from the clock
-/// at each checkpoint; progress reported here is published by the service
-/// with a service-assigned sequence. `P` is the submitted family's
-/// [`WorkFamilySpec::Phase`], so a job can only report its own family's
-/// phases.
+/// Borrowed only for this `step` call; a job must not retain it across a yield.
+/// `P` is the family's [`WorkFamilySpec::Phase`], so a job can only report its
+/// own phases.
 pub struct StepContext<'a, P: WorkPhase> {
     clock: &'a dyn MonotonicClock,
     deadline: Deadline,
@@ -1199,11 +1137,10 @@ impl<'a, P: WorkPhase> StepContext<'a, P> {
         self.checkpoint()
     }
 
-    /// Report replaceable progress (§26 §2.2) in this family's phases. The
-    /// service stamps the job identity and an increasing sequence and
-    /// publishes the latest report of this slice when the slice returns; a
-    /// later report within the same slice replaces an earlier one. Progress
-    /// never takes terminal custody and is not an acknowledgement.
+    /// Report replaceable progress in this family's phases. The service stamps
+    /// the identity and sequence and publishes the latest report when the slice
+    /// returns; a later report in the same slice replaces an earlier one.
+    /// Progress takes no terminal custody and is not an acknowledgement.
     pub fn publish_progress(&mut self, phase: P, completed: u32, total: Option<u32>) {
         self.progress = Some(ProgressReport {
             phase: phase.index(),
@@ -1259,8 +1196,8 @@ impl<P: WorkPhase> fmt::Debug for StepContext<'_, P> {
     }
 }
 
-/// What may survive a yield (§26 §2.4). Forbidden items fail the job with
-/// a typed cooperation violation; they are not silently kept.
+/// What may survive a yield. Forbidden items fail the job with a typed
+/// cooperation violation; they are not silently kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ForbiddenRetain {
     /// A queue/UI/slot mutex guard.
@@ -1377,9 +1314,8 @@ pub enum JobError<E: fmt::Debug + std::error::Error> {
 pub type JobSettlement<F> =
     Settlement<<F as WorkFamilySpec>::Output, JobError<<F as WorkFamilySpec>::Error>>;
 
-/// Immediate result of cancel. Requested is not proof the worker returned
-/// or released resources. Not an [`std::error::Error`]: Requested is a
-/// success path.
+/// Immediate result of cancel. `Requested` is not proof the worker returned or
+/// released resources. Not an [`std::error::Error`]: `Requested` is a success path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CancelOutcome {
     /// Revocation recorded; the service will not publish a late success.
@@ -1418,13 +1354,11 @@ pub enum LedgerError {
     SequenceExhausted,
 }
 
-/// Bounded, replaceable progress snapshot. Sequence increases within the
-/// same job. Totals may be absent. Progress is not an acknowledgement or
-/// terminal. Non-replaceable domain facts use their existing
-/// receipt/event protocol.
+/// Bounded, replaceable progress snapshot. Sequence increases within the same
+/// job; totals may be absent. Progress is not an acknowledgement or terminal.
+/// Non-replaceable domain facts use their own receipt/event protocol.
 ///
-/// [`Clone`] copies the snapshot into a [`crate::identity::Publication`]
-/// cell. That is the consumer justification.
+/// [`Clone`] is needed to copy the snapshot into a [`crate::identity::Publication`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkProgress {
     identity: WorkIdentity,
@@ -1479,7 +1413,7 @@ impl WorkProgress {
     }
 }
 
-/// Capacity snapshot published before a capacity notice (§26 §2.5).
+/// Capacity snapshot published before a capacity notice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorkCapacity {
     jobs: usize,
@@ -1520,11 +1454,10 @@ impl WorkCapacity {
     }
 }
 
-/// The three service publications (§26 §2.5): capacity (every admission
-/// and release), the latest progress snapshot, and the identity of the job
-/// whose terminal was most recently published. Each publishes its state
-/// before notifying; a reader woken by a notice reads that sequence or a
-/// later one.
+/// The three service publications: capacity (every admission and release), the
+/// latest progress snapshot, and the identity of the job whose terminal was most
+/// recently published. Each publishes its state before notifying; a reader woken
+/// by a notice reads that sequence or a later one.
 #[derive(Debug)]
 pub struct WorkPublications {
     capacity: Publication<WorkCapacity>,
@@ -1593,19 +1526,16 @@ pub trait CooperativeJob: Send + 'static {
     fn retained(&self) -> RetainedState;
 }
 
-/// Frozen WorkAdmission caller operations (§26 §2.2). T1.2 supplies the
-/// worker and numerical policy; F0 ships no driving implementation.
+/// Caller-facing WorkAdmission operations. Submission transfers job custody: an
+/// accepted job lives in the service until its terminal is consumed, and a
+/// refused submission hands the job back. Tickets, terminals and progress are
+/// typed by the family spec the job was submitted under. Worker-side operations
+/// are [`WorkerCustody`], never here: a ticket holder cannot free credit, settle
+/// an outage or forge progress.
 ///
-/// Submission transfers job custody: an accepted job lives in the service
-/// until its terminal is consumed, and a refused submission hands the job
-/// back. Tickets, terminals and progress are typed by the family spec the
-/// job was submitted under; one service serves every registered family
-/// (§21). Worker-side operations are [`WorkerCustody`], never here: a
-/// ticket holder cannot free credit, settle an outage or forge progress.
-///
-/// Methods are generic over the family, so the trait is not
-/// dyn-compatible: callers are generic over `S: WorkAdmission` or hold the
-/// composition's concrete service.
+/// Methods are generic over the family, so the trait is not dyn-compatible:
+/// callers are generic over `S: WorkAdmission` or hold the composition's
+/// concrete service.
 pub trait WorkAdmission {
     /// Never waits for capacity or executes a job on the caller. The family,
     /// charge and revision come from `F` and `input`, not from the caller;
@@ -1622,17 +1552,13 @@ pub trait WorkAdmission {
         F: WorkFamilySpec,
         J: CooperativeJob<Output = F::Output, Error = F::Error, Phase = F::Phase>;
 
-    /// Idempotent identity-scoped cancellation (§26 §2.2). `Requested`
-    /// means the revocation was recorded in the job's custody, published to
-    /// the job's live [`CancellationSource`], and the service's worker was
-    /// woken ([`WorkerWake`]), in that order: an executing step observes it
-    /// at its next checkpoint and a parked worker does not wait for its next
-    /// slice. A repeated request records nothing, wakes nothing, and is
-    /// still `Requested` (the first selection stands); `AlreadyTerminal` and
-    /// `StaleIdentity` record and wake nothing. Requested is not proof that
-    /// the worker returned or released resources. A ticket of another spec
-    /// type is stale even when it names the same family (see
-    /// [`WorkTicket`]).
+    /// Idempotent identity-scoped cancellation. `Requested` means the revocation
+    /// was recorded in custody, published to the job's live [`CancellationSource`],
+    /// and the worker woken ([`WorkerWake`]), in that order. A repeated request
+    /// records and wakes nothing and stays `Requested`; `AlreadyTerminal` and
+    /// `StaleIdentity` record and wake nothing. `Requested` is not proof that the
+    /// worker returned or released resources. A ticket of another spec type is
+    /// stale even for the same family.
     fn cancel<F: WorkFamilySpec>(
         &mut self,
         ticket: WorkTicket<F>,
@@ -1670,10 +1596,9 @@ pub trait WorkAdmission {
     fn publications(&self) -> &WorkPublications;
 }
 
-/// Frozen worker-side custody obligations (§26 §2.5, §3.2). Only T1.2's
-/// worker holds this capability; callers never do. Credit is freed only by
-/// an actual worker return, and an outage settles an accepted job through
-/// the §3 condition.
+/// Worker-side custody obligations; callers never hold this capability. Credit is
+/// freed only by an actual worker return. An outage settles an accepted job as a
+/// `WorkAdmissionUnavailable` terminal.
 pub trait WorkerCustody {
     /// The worker actually returned for `job`. An abandoned job with no
     /// terminal settles `Cancelled` here; its credit is released only now.
@@ -1689,15 +1614,11 @@ pub trait WorkerCustody {
     ) -> Result<(), LedgerError>;
 }
 
-/// The neutral wake a service gives its own worker after recording a
-/// revocation (§26 §2.2: `cancel` "records revocation and wakes the
-/// service"), so a parked worker observes the revocation — and runs the
-/// job's bounded cancellation path — without waiting for its next
-/// scheduled slice. T1.2 maps it onto its worker park; the fixture counts
-/// it. It is not the consumer [`crate::identity::Notifier`]: no publication
-/// precedes it, it carries no sequence, and its recipient is the worker,
-/// not a consumer. Wakes may coalesce; the woken worker re-reads its jobs'
-/// [`CancellationSource`]s.
+/// Neutral wake the service gives its own worker after recording a revocation,
+/// so a parked worker runs the job's bounded cancellation path without waiting
+/// for its next slice. Not a consumer [`crate::identity::Notifier`]: no
+/// publication precedes it and its recipient is the worker. Wakes may coalesce;
+/// the woken worker re-reads each job's [`CancellationSource`].
 pub trait WorkerWake: Send + Sync {
     /// Wake the worker. Called after the revocation is registered in custody
     /// and published to the job's source, never before.
