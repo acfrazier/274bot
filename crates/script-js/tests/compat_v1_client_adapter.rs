@@ -657,7 +657,6 @@ fn checked<'a>(value: &'a Value, label: &str) -> &'a Value {
 macro_rules! reader_contract {
     ($name:ident, $key:literal, $value:ident, $assertions:block) => {
         #[test]
-        #[expect(non_snake_case, reason = "the census names this contract test")]
         fn $name() {
             let catalog = reader_catalog();
             let $value = checked(&catalog["reader"][$key], $key);
@@ -668,7 +667,6 @@ macro_rules! reader_contract {
 macro_rules! skill_contract {
     ($name:ident, $key:literal, $value:ident, $assertions:block) => {
         #[test]
-        #[expect(non_snake_case, reason = "the census names this contract test")]
         fn $name() {
             let catalog = reader_catalog();
             let $value = checked(&catalog["skill"], $key);
@@ -770,7 +768,6 @@ fn assert_export_removed(name: &str) {
 macro_rules! removed_export {
     ($name:ident, $export:literal) => {
         #[test]
-        #[expect(non_snake_case, reason = "the census names this removal test")]
         fn $name() {
             assert_export_removed($export);
         }
@@ -778,7 +775,7 @@ macro_rules! removed_export {
 }
 
 reader_contract!(
-    compat_v1_client_adapter__reader_worldtile__contract,
+    compat_v1_client_adapter_reader_worldtile_contract,
     "worldTile",
     value,
     {
@@ -786,7 +783,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_servertile__contract,
+    compat_v1_client_adapter_reader_servertile_contract,
     "serverTile",
     value,
     {
@@ -794,7 +791,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_selfslot__contract,
+    compat_v1_client_adapter_reader_selfslot_contract,
     "selfSlot",
     value,
     {
@@ -802,7 +799,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_inventorysize__contract,
+    compat_v1_client_adapter_reader_inventorysize_contract,
     "inventorySize",
     value,
     {
@@ -810,7 +807,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_inventory__contract,
+    compat_v1_client_adapter_reader_inventory_contract,
     "inventory",
     value,
     {
@@ -823,7 +820,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_banksideitems__contract,
+    compat_v1_client_adapter_reader_banksideitems_contract,
     "bankSideItems",
     value,
     {
@@ -834,7 +831,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_scenestate__contract,
+    compat_v1_client_adapter_reader_scenestate_contract,
     "sceneState",
     value,
     {
@@ -842,7 +839,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_ingame__contract,
+    compat_v1_client_adapter_reader_ingame_contract,
     "ingame",
     value,
     {
@@ -850,7 +847,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_npcs__contract,
+    compat_v1_client_adapter_reader_npcs_contract,
     "npcs",
     value,
     {
@@ -860,7 +857,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_locs__contract,
+    compat_v1_client_adapter_reader_locs_contract,
     "locs",
     value,
     {
@@ -870,7 +867,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_players__contract,
+    compat_v1_client_adapter_reader_players_contract,
     "players",
     value,
     {
@@ -879,7 +876,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_grounditems__contract,
+    compat_v1_client_adapter_reader_grounditems_contract,
     "groundItems",
     value,
     {
@@ -889,7 +886,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_equipment__contract,
+    compat_v1_client_adapter_reader_equipment_contract,
     "equipment",
     value,
     {
@@ -899,7 +896,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_modals__contract,
+    compat_v1_client_adapter_reader_modals_contract,
     "modals",
     value,
     {
@@ -907,7 +904,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_chatcontinuecomid__contract,
+    compat_v1_client_adapter_reader_chatcontinuecomid_contract,
     "chatContinueComId",
     value,
     {
@@ -915,7 +912,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_chatoptions__contract,
+    compat_v1_client_adapter_reader_chatoptions_contract,
     "chatOptions",
     value,
     {
@@ -926,7 +923,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_chatmodaltexts__contract,
+    compat_v1_client_adapter_reader_chatmodaltexts_contract,
     "chatModalTexts",
     value,
     {
@@ -934,7 +931,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_activesidetab__contract,
+    compat_v1_client_adapter_reader_activesidetab_contract,
     "activeSideTab",
     value,
     {
@@ -942,7 +939,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_localplayername__contract,
+    compat_v1_client_adapter_reader_localplayername_contract,
     "localPlayerName",
     value,
     {
@@ -950,7 +947,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_combatlevel__contract,
+    compat_v1_client_adapter_reader_combatlevel_contract,
     "combatLevel",
     value,
     {
@@ -958,7 +955,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_selfchat__contract,
+    compat_v1_client_adapter_reader_selfchat_contract,
     "selfChat",
     value,
     {
@@ -966,7 +963,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_hinttile__contract,
+    compat_v1_client_adapter_reader_hinttile_contract,
     "hintTile",
     value,
     {
@@ -974,7 +971,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_npcbox__contract,
+    compat_v1_client_adapter_reader_npcbox_contract,
     "npcBox",
     value,
     {
@@ -984,7 +981,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_retaliatecontrols__contract,
+    compat_v1_client_adapter_reader_retaliatecontrols_contract,
     "retaliateControls",
     value,
     {
@@ -992,7 +989,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_incombat__contract,
+    compat_v1_client_adapter_reader_incombat_contract,
     "inCombat",
     value,
     {
@@ -1000,7 +997,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_selfanim__contract,
+    compat_v1_client_adapter_reader_selfanim_contract,
     "selfAnim",
     value,
     {
@@ -1008,7 +1005,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_selffaceentity__contract,
+    compat_v1_client_adapter_reader_selffaceentity_contract,
     "selfFaceEntity",
     value,
     {
@@ -1016,7 +1013,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_energy__contract,
+    compat_v1_client_adapter_reader_energy_contract,
     "energy",
     value,
     {
@@ -1024,7 +1021,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_varp__contract,
+    compat_v1_client_adapter_reader_varp_contract,
     "varp",
     value,
     {
@@ -1032,7 +1029,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_stat__contract,
+    compat_v1_client_adapter_reader_stat_contract,
     "stat",
     value,
     {
@@ -1043,7 +1040,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_skillcount__contract,
+    compat_v1_client_adapter_reader_skillcount_contract,
     "skillCount",
     value,
     {
@@ -1051,7 +1048,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_skillused__contract,
+    compat_v1_client_adapter_reader_skillused_contract,
     "skillUsed",
     value,
     {
@@ -1059,7 +1056,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_statsready__contract,
+    compat_v1_client_adapter_reader_statsready_contract,
     "statsReady",
     value,
     {
@@ -1067,7 +1064,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_weight__contract,
+    compat_v1_client_adapter_reader_weight_contract,
     "weight",
     value,
     {
@@ -1075,7 +1072,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_chat__contract,
+    compat_v1_client_adapter_reader_chat_contract,
     "chat",
     value,
     {
@@ -1091,7 +1088,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_playercount__contract,
+    compat_v1_client_adapter_reader_playercount_contract,
     "playerCount",
     value,
     {
@@ -1099,7 +1096,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_npccount__contract,
+    compat_v1_client_adapter_reader_npccount_contract,
     "npcCount",
     value,
     {
@@ -1107,7 +1104,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_camerayaw__contract,
+    compat_v1_client_adapter_reader_camerayaw_contract,
     "cameraYaw",
     value,
     {
@@ -1115,7 +1112,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_camerapitch__contract,
+    compat_v1_client_adapter_reader_camerapitch_contract,
     "cameraPitch",
     value,
     {
@@ -1123,7 +1120,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_takingdamage__contract,
+    compat_v1_client_adapter_reader_takingdamage_contract,
     "takingDamage",
     value,
     {
@@ -1131,7 +1128,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_inventorysnapshotready__contract,
+    compat_v1_client_adapter_reader_inventorysnapshotready_contract,
     "inventorySnapshotReady",
     value,
     {
@@ -1139,7 +1136,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_bankcomid__contract,
+    compat_v1_client_adapter_reader_bankcomid_contract,
     "bankComId",
     value,
     {
@@ -1147,7 +1144,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_banksnapshotready__contract,
+    compat_v1_client_adapter_reader_banksnapshotready_contract,
     "bankSnapshotReady",
     value,
     {
@@ -1155,7 +1152,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_banksidesnapshotready__contract,
+    compat_v1_client_adapter_reader_banksidesnapshotready_contract,
     "bankSideSnapshotReady",
     value,
     {
@@ -1163,7 +1160,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_banksnapshotgeneration__contract,
+    compat_v1_client_adapter_reader_banksnapshotgeneration_contract,
     "bankSnapshotGeneration",
     value,
     {
@@ -1171,7 +1168,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_runcontrols__contract,
+    compat_v1_client_adapter_reader_runcontrols_contract,
     "runControls",
     value,
     {
@@ -1179,7 +1176,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_toworld__contract,
+    compat_v1_client_adapter_reader_toworld_contract,
     "toWorld",
     value,
     {
@@ -1187,7 +1184,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_collisionflags__contract,
+    compat_v1_client_adapter_reader_collisionflags_contract,
     "collisionFlags",
     value,
     {
@@ -1196,7 +1193,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_lastwalkpathworld__contract,
+    compat_v1_client_adapter_reader_lastwalkpathworld_contract,
     "lastWalkPathWorld",
     value,
     {
@@ -1210,7 +1207,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_loginmessage__contract,
+    compat_v1_client_adapter_reader_loginmessage_contract,
     "loginMessage",
     value,
     {
@@ -1218,7 +1215,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_menuentries__contract,
+    compat_v1_client_adapter_reader_menuentries_contract,
     "menuEntries",
     value,
     {
@@ -1226,7 +1223,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_shopinv__contract,
+    compat_v1_client_adapter_reader_shopinv_contract,
     "shopInv",
     value,
     {
@@ -1241,7 +1238,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_puzzleboardcomid__contract,
+    compat_v1_client_adapter_reader_puzzleboardcomid_contract,
     "puzzleBoardComId",
     value,
     {
@@ -1249,7 +1246,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_puzzleboard__contract,
+    compat_v1_client_adapter_reader_puzzleboard_contract,
     "puzzleBoard",
     value,
     {
@@ -1258,7 +1255,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_puzzleboardsize__contract,
+    compat_v1_client_adapter_reader_puzzleboardsize_contract,
     "puzzleBoardSize",
     value,
     {
@@ -1266,7 +1263,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_dueloffers__contract,
+    compat_v1_client_adapter_reader_dueloffers_contract,
     "duelOffers",
     value,
     {
@@ -1274,7 +1271,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_tradeofferopen__contract,
+    compat_v1_client_adapter_reader_tradeofferopen_contract,
     "tradeOfferOpen",
     value,
     {
@@ -1282,7 +1279,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_tradeconfirmopen__contract,
+    compat_v1_client_adapter_reader_tradeconfirmopen_contract,
     "tradeConfirmOpen",
     value,
     {
@@ -1290,7 +1287,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_trademyoffer__contract,
+    compat_v1_client_adapter_reader_trademyoffer_contract,
     "tradeMyOffer",
     value,
     {
@@ -1299,7 +1296,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_tradetheiroffer__contract,
+    compat_v1_client_adapter_reader_tradetheiroffer_contract,
     "tradeTheirOffer",
     value,
     {
@@ -1308,7 +1305,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_tradesidepack__contract,
+    compat_v1_client_adapter_reader_tradesidepack_contract,
     "tradeSidePack",
     value,
     {
@@ -1317,7 +1314,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_tradepartner__contract,
+    compat_v1_client_adapter_reader_tradepartner_contract,
     "tradePartner",
     value,
     {
@@ -1325,7 +1322,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_tradeconfirmoffers__contract,
+    compat_v1_client_adapter_reader_tradeconfirmoffers_contract,
     "tradeConfirmOffers",
     value,
     {
@@ -1336,7 +1333,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_closebuttoncomid__contract,
+    compat_v1_client_adapter_reader_closebuttoncomid_contract,
     "closeButtonComId",
     value,
     {
@@ -1344,7 +1341,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_mainmodaltexts__contract,
+    compat_v1_client_adapter_reader_mainmodaltexts_contract,
     "mainModalTexts",
     value,
     {
@@ -1355,7 +1352,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_ifmodelobjid__contract,
+    compat_v1_client_adapter_reader_ifmodelobjid_contract,
     "ifModelObjId",
     value,
     {
@@ -1363,7 +1360,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_modalbuttons__contract,
+    compat_v1_client_adapter_reader_modalbuttons_contract,
     "modalButtons",
     value,
     {
@@ -1378,7 +1375,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_buttonbytext__contract,
+    compat_v1_client_adapter_reader_buttonbytext_contract,
     "buttonByText",
     value,
     {
@@ -1386,7 +1383,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_targetbuttonbybase__contract,
+    compat_v1_client_adapter_reader_targetbuttonbybase_contract,
     "targetButtonByBase",
     value,
     {
@@ -1394,7 +1391,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_selectbuttonbyvarp__contract,
+    compat_v1_client_adapter_reader_selectbuttonbyvarp_contract,
     "selectButtonByVarp",
     value,
     {
@@ -1402,7 +1399,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_selectbuttonlabelsbyvarp__contract,
+    compat_v1_client_adapter_reader_selectbuttonlabelsbyvarp_contract,
     "selectButtonLabelsByVarp",
     value,
     {
@@ -1413,7 +1410,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_mainmodalbuttonneartext__contract,
+    compat_v1_client_adapter_reader_mainmodalbuttonneartext_contract,
     "mainModalButtonNearText",
     value,
     {
@@ -1421,7 +1418,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_mainskillmultiitems__contract,
+    compat_v1_client_adapter_reader_mainskillmultiitems_contract,
     "mainSkillMultiItems",
     value,
     {
@@ -1430,7 +1427,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_queststatuses__contract,
+    compat_v1_client_adapter_reader_queststatuses_contract,
     "questStatuses",
     value,
     {
@@ -1441,7 +1438,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_sidetabinterface__contract,
+    compat_v1_client_adapter_reader_sidetabinterface_contract,
     "sideTabInterface",
     value,
     {
@@ -1454,7 +1451,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_attached__contract,
+    compat_v1_client_adapter_reader_attached_contract,
     "attached",
     value,
     {
@@ -1462,7 +1459,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_mapbuildbase__contract,
+    compat_v1_client_adapter_reader_mapbuildbase_contract,
     "mapBuildBase",
     value,
     {
@@ -1470,7 +1467,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_modalcloseobservation__contract,
+    compat_v1_client_adapter_reader_modalcloseobservation_contract,
     "modalCloseObservation",
     value,
     {
@@ -1481,7 +1478,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_iftext__contract,
+    compat_v1_client_adapter_reader_iftext_contract,
     "ifText",
     value,
     {
@@ -1489,7 +1486,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_countdialogopen__contract,
+    compat_v1_client_adapter_reader_countdialogopen_contract,
     "countDialogOpen",
     value,
     {
@@ -1497,7 +1494,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_makeproducts__contract,
+    compat_v1_client_adapter_reader_makeproducts_contract,
     "makeProducts",
     value,
     {
@@ -1511,7 +1508,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_tolocal__contract,
+    compat_v1_client_adapter_reader_tolocal_contract,
     "toLocal",
     value,
     {
@@ -1519,7 +1516,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_overlayposworld__contract,
+    compat_v1_client_adapter_reader_overlayposworld_contract,
     "overlayPosWorld",
     value,
     {
@@ -1527,7 +1524,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_projectareagameworld__contract,
+    compat_v1_client_adapter_reader_projectareagameworld_contract,
     "projectAreaGameWorld",
     value,
     {
@@ -1535,7 +1532,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_locbox__contract,
+    compat_v1_client_adapter_reader_locbox_contract,
     "locBox",
     value,
     {
@@ -1553,7 +1550,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_itemiconpixels__contract,
+    compat_v1_client_adapter_reader_itemiconpixels_contract,
     "itemIconPixels",
     value,
     {
@@ -1564,7 +1561,7 @@ reader_contract!(
     }
 );
 reader_contract!(
-    compat_v1_client_adapter__reader_objcatalog__contract,
+    compat_v1_client_adapter_reader_objcatalog_contract,
     "objCatalog",
     value,
     {
@@ -1575,23 +1572,18 @@ reader_contract!(
     }
 );
 
+skill_contract!(compat_v1_client_adapter_default_contract, "skill", value, {
+    assert_eq!(value["kind"], "function");
+    assert_eq!(value["name"], "Skill");
+    assert_eq!(value["names"].as_array().map(Vec::len), Some(25));
+    assert_eq!(value["used"].as_array().map(Vec::len), Some(25));
+    assert_eq!(
+        value["countPresent"], false,
+        "uncalled Skill.count is not exported"
+    );
+});
 skill_contract!(
-    compat_v1_client_adapter__default__contract,
-    "skill",
-    value,
-    {
-        assert_eq!(value["kind"], "function");
-        assert_eq!(value["name"], "Skill");
-        assert_eq!(value["names"].as_array().map(Vec::len), Some(25));
-        assert_eq!(value["used"].as_array().map(Vec::len), Some(25));
-        assert_eq!(
-            value["countPresent"], false,
-            "uncalled Skill.count is not exported"
-        );
-    }
-);
-skill_contract!(
-    compat_v1_client_adapter__skill_names__contract,
+    compat_v1_client_adapter_skill_names_contract,
     "skill",
     value,
     {
@@ -1629,7 +1621,7 @@ skill_contract!(
     }
 );
 skill_contract!(
-    compat_v1_client_adapter__skill_used__contract,
+    compat_v1_client_adapter_skill_used_contract,
     "skill",
     value,
     {
@@ -1645,59 +1637,58 @@ skill_contract!(
 );
 
 removed_export!(
-    compat_v1_client_adapter__invalidatelocsnapshots__removed,
+    compat_v1_client_adapter_invalidatelocsnapshots_removed,
     "invalidateLocSnapshots"
 );
-removed_export!(compat_v1_client_adapter__detach__removed, "detach");
+removed_export!(compat_v1_client_adapter_detach_removed, "detach");
 removed_export!(
-    compat_v1_client_adapter__activestatsready__removed,
+    compat_v1_client_adapter_activestatsready_removed,
     "activeStatsReady"
 );
 removed_export!(
-    compat_v1_client_adapter__currentloginstatsready__removed,
+    compat_v1_client_adapter_currentloginstatsready_removed,
     "currentLoginStatsReady"
 );
 removed_export!(
-    compat_v1_client_adapter__lochullheight__removed,
+    compat_v1_client_adapter_lochullheight_removed,
     "locHullHeight"
 );
 removed_export!(
-    compat_v1_client_adapter__resolvelocmodelextents__removed,
+    compat_v1_client_adapter_resolvelocmodelextents_removed,
     "resolveLocModelExtents"
 );
-removed_export!(compat_v1_client_adapter__attach__removed, "attach");
+removed_export!(compat_v1_client_adapter_attach_removed, "attach");
 removed_export!(
-    compat_v1_client_adapter__setpacketlistener__removed,
+    compat_v1_client_adapter_setpacketlistener_removed,
     "setPacketListener"
 );
 removed_export!(
-    compat_v1_client_adapter__resetobjcatalog__removed,
+    compat_v1_client_adapter_resetobjcatalog_removed,
     "resetObjCatalog"
 );
 removed_export!(
-    compat_v1_client_adapter__readretaliatecontrols__removed,
+    compat_v1_client_adapter_readretaliatecontrols_removed,
     "readRetaliateControls"
 );
 removed_export!(
-    compat_v1_client_adapter__readmodalbuttons__removed,
+    compat_v1_client_adapter_readmodalbuttons_removed,
     "readModalButtons"
 );
 removed_export!(
-    compat_v1_client_adapter__readselectbuttonlabelsbyvarp__removed,
+    compat_v1_client_adapter_readselectbuttonlabelsbyvarp_removed,
     "readSelectButtonLabelsByVarp"
 );
 removed_export!(
-    compat_v1_client_adapter__combatshowingthreshold__removed,
+    compat_v1_client_adapter_combatshowingthreshold_removed,
     "combatShowingThreshold"
 );
 removed_export!(
-    compat_v1_client_adapter__welcome_screen__removed,
+    compat_v1_client_adapter_welcome_screen_removed,
     "WELCOME_SCREEN"
 );
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this removal test")]
-fn compat_v1_client_adapter__reader_selftarget__removed() {
+fn compat_v1_client_adapter_reader_selftarget_removed() {
     let value = run(
         &bot(
             "import { reader } from '../../adapter/ClientAdapter.js';",
@@ -1770,8 +1761,7 @@ fn client_facts<'a>(attached: bool, continue_id: i32) -> ClientAdapterFactsInput
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_client_adapter__actions_saypublic__contract() {
+fn compat_v1_client_adapter_actions_saypublic_contract() {
     let iso = LoadIsolate::spawn(
         bot(
             "import { actions } from '../../adapter/ClientAdapter.js'; globalThis.__sayValues = ['  hello  ', '   ', 23]; globalThis.__sayResults = [];",
@@ -1834,8 +1824,7 @@ fn compat_v1_client_adapter__actions_saypublic__contract() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_client_adapter__actions_continuedialog__contract() {
+fn compat_v1_client_adapter_actions_continuedialog_contract() {
     let iso = LoadIsolate::spawn(
         bot(
             "import { actions } from '../../adapter/ClientAdapter.js'; globalThis.__continueRequests = 1; globalThis.__continueResults = [];",
@@ -1889,8 +1878,7 @@ fn compat_v1_client_adapter__actions_continuedialog__contract() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_client_adapter__resolveworldnumber__contract() {
+fn compat_v1_client_adapter_resolveworldnumber_contract() {
     let value = run(
         &bot(
             "import { resolveWorldNumber } from '../../client/config/worlds.js';",
@@ -1919,8 +1907,7 @@ globalThis.__worlds = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_client_adapter__reader_tradeconfirmready__contract() {
+fn compat_v1_client_adapter_reader_tradeconfirmready_contract() {
     let iso = LoadIsolate::spawn(
         bot(
             "import { reader } from '../../adapter/ClientAdapter.js';",
@@ -2021,8 +2008,7 @@ fn compat_v1_client_adapter__reader_tradeconfirmready__contract() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_client_adapter__reader_modalcloseobservation__session_contract() {
+fn compat_v1_client_adapter_reader_modalcloseobservation_session_contract() {
     let iso = LoadIsolate::spawn(
         bot(
             "import { reader } from '../../adapter/ClientAdapter.js';",

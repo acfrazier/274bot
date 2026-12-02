@@ -1,7 +1,7 @@
 //! One process validation coordinator. Its bounded queue and single seat
 //! prevent a refresh from starting an isolate per card or per window.
 
-use super::{LoadIsolate, LoadIsolateError, Ready, JOIN_TIMEOUT, VALIDATION_TIMEOUT};
+use super::{IsolateLoad, LoadIsolate, LoadIsolateError, Ready, JOIN_TIMEOUT, VALIDATION_TIMEOUT};
 use crate::library::store::PreparedCard;
 use script::surface::StopCompletion;
 use std::cell::RefCell;
@@ -289,15 +289,17 @@ fn validate_one(
     retiring: &mut Option<Receiver<StopCompletion>>,
 ) -> Result<(), String> {
     let isolate = LoadIsolate::spawn_inner(
-        js,
-        card_name,
-        checked,
-        siblings,
-        Some(game_data),
-        named_banks,
-        script::surface::no_wilderness(),
-        None,
-        None,
+        IsolateLoad {
+            js,
+            card_name,
+            checked,
+            siblings,
+            game_data: Some(game_data),
+            named_banks,
+            wilderness_rules: script::surface::no_wilderness(),
+            execution: None,
+            local_state: None,
+        },
         #[cfg(feature = "memory-profile")]
         None,
     )

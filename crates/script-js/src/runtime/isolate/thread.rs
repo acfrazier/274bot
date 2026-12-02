@@ -144,40 +144,59 @@ impl Drop for RuntimeLifetime {
     }
 }
 
+/// The channel endpoints and shared cells the isolate thread owns.
+pub(super) struct IsolateHost {
+    pub(super) cmds: CmdQueue,
+    pub(super) out: Sender<ThreadMsg>,
+    pub(super) setup: Sender<SetupMessage>,
+    pub(super) work_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    pub(super) walking_ownership: std::sync::Arc<crate::machine::WalkingOwnership>,
+    pub(super) compat_journal:
+        Option<std::sync::Arc<crate::compat::quest_journal::CompatJournalLease>>,
+    pub(super) paint_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    pub(super) teardown: std::sync::Arc<Mutex<Teardown>>,
+    pub(super) frame_interest: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    pub(super) frame_ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub(super) loc_projection_interest: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub(super) frame_ack_tx: std::sync::mpsc::SyncSender<()>,
+    pub(super) terminate_cell: std::sync::Arc<std::sync::OnceLock<v8::IsolateHandle>>,
+    pub(super) proof: std::sync::Arc<TeardownProofInner>,
+    #[cfg(feature = "memory-profile")]
+    pub(super) counters: std::sync::Arc<crate::runtime::memory_profile::Counters>,
+}
+
 /// The isolate thread: create the Runtime, wire the module, hand the
 /// thread-safe isolate handle back, then run the tick loop.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keep channel endpoints and optional diagnostics explicit at isolate-thread entry"
-)]
-pub(super) fn isolate_main(
-    source: String,
-    card_name: std::sync::Arc<str>,
-    checked: crate::library::prepare::CheckedLoad,
-    siblings: Vec<(String, String)>,
-    game_data: Option<std::sync::Arc<api::game_data::SelectedGameData>>,
-    named_banks: std::sync::Arc<api::named_banks::NamedBankFacts>,
-    wilderness_rules: std::sync::Arc<dyn script::surface::WildernessLevels>,
-    cmds: CmdQueue,
-    out: Sender<ThreadMsg>,
-    setup: Sender<SetupMessage>,
-    work_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    walking_ownership: std::sync::Arc<crate::machine::WalkingOwnership>,
-    compat_journal: Option<std::sync::Arc<crate::compat::quest_journal::CompatJournalLease>>,
-    paint_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    teardown: std::sync::Arc<Mutex<Teardown>>,
-    frame_interest: std::sync::Arc<std::sync::atomic::AtomicUsize>,
-    frame_ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    loc_projection_interest: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    frame_ack_tx: std::sync::mpsc::SyncSender<()>,
-    terminate_cell: std::sync::Arc<std::sync::OnceLock<v8::IsolateHandle>>,
-    proof: std::sync::Arc<TeardownProofInner>,
-    execution: Option<api::identity::ExecutionId>,
-    local_state: Option<std::sync::Arc<script::local_state::SlotState>>,
-    #[cfg(feature = "memory-profile")] counters: std::sync::Arc<
-        crate::runtime::memory_profile::Counters,
-    >,
-) {
+pub(super) fn isolate_main(load: IsolateLoad, host: IsolateHost) {
+    let IsolateLoad {
+        js: source,
+        card_name,
+        checked,
+        siblings,
+        game_data,
+        named_banks,
+        wilderness_rules,
+        execution,
+        local_state,
+    } = load;
+    let IsolateHost {
+        cmds,
+        out,
+        setup,
+        work_generation,
+        walking_ownership,
+        compat_journal,
+        paint_generation,
+        teardown,
+        frame_interest,
+        frame_ready,
+        loc_projection_interest,
+        frame_ack_tx,
+        terminate_cell,
+        proof,
+        #[cfg(feature = "memory-profile")]
+        counters,
+    } = host;
     let _loc_projection_reset = LocProjectionInterestReset(loc_projection_interest.clone());
     #[cfg(feature = "memory-profile")]
     let _heap_lifetime = crate::runtime::memory_profile::HeapLifetime(counters.clone());
@@ -229,16 +248,18 @@ pub(super) fn isolate_main(
     let wired = crate::materialize::lineage_v8::enter_root(&mut runtime, |runtime| {
         wire_runtime(
             runtime,
-            &source,
-            checked,
-            &siblings,
-            game_data,
-            named_banks,
-            wilderness_rules,
-            local_state,
-            std::sync::Arc::clone(&frame_interest),
-            loc_projection_interest,
-            card_name.as_ref(),
+            WireInputs {
+                source: &source,
+                checked,
+                siblings: &siblings,
+                game_data,
+                named_banks,
+                wilderness_rules,
+                local_state,
+                frame_interest: std::sync::Arc::clone(&frame_interest),
+                loc_projection_interest,
+                card_name: card_name.as_ref(),
+            },
         )
     });
     if let Err(e) = wired {
@@ -267,23 +288,25 @@ pub(super) fn isolate_main(
     let _ = setup.send(SetupMessage::Ready(Ok(())));
     tick_loop(
         runtime,
-        cmds,
-        out,
-        work_generation,
-        compat_journal,
-        paint_generation,
-        teardown,
-        frame_interest,
-        frame_ack_tx,
-        proof,
+        TickLoopHost {
+            cmds,
+            out,
+            work_generation,
+            compat_journal,
+            paint_generation,
+            teardown,
+            frame_interest,
+            frame_ack_tx,
+            proof,
+            #[cfg(feature = "memory-profile")]
+            counters,
+        },
         events_consumed,
         matches!(
             checked.shape(),
             LoadShape::CompatDefineBot | LoadShape::CompatClass
         ),
         execution,
-        #[cfg(feature = "memory-profile")]
-        counters,
     );
 }
 
@@ -696,23 +719,34 @@ impl<'de> serde::Deserialize<'de> for PaintRecord {
 /// limit in any of these phases — `script.finish` listeners included —
 /// publishes nothing of them and answers `None`: the caller retires it. So
 /// every output is staged and sent only after the last phase.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keep borrowed tick inputs explicit instead of rebuilding an aggregate every tick"
-)]
-fn finish_tick(
-    runtime: &mut Runtime,
-    out: &Sender<ThreadMsg>,
+/// Borrowed inputs of one tick's final phases, built on the stack per tick.
+struct FinishTick<'a> {
+    out: &'a Sender<ThreadMsg>,
     n: u64,
     generation: u64,
     run_paint: bool,
     script_paint: bool,
     suppress_user_callbacks: bool,
-    teardown: &Mutex<Teardown>,
+    teardown: &'a Mutex<Teardown>,
+    paint_generation: &'a std::sync::atomic::AtomicU64,
+}
+
+fn finish_tick(
+    runtime: &mut Runtime,
+    tick: FinishTick<'_>,
     last_paint: &mut Option<std::sync::Arc<script::paint::ScriptPaint>>,
-    paint_generation: &std::sync::atomic::AtomicU64,
     last_ignored: &mut Vec<String>,
 ) -> Option<String> {
+    let FinishTick {
+        out,
+        n,
+        generation,
+        run_paint,
+        script_paint,
+        suppress_user_callbacks,
+        teardown,
+        paint_generation,
+    } = tick;
     let send_tick_error = |message: String| {
         let _ = out.send(ThreadMsg::TickError {
             tick: n,
@@ -1177,22 +1211,31 @@ fn fire_frame_listeners(
 /// next one — at most one `loop()` start per tick. A settling `onStart`
 /// is re-polled after the pump so the first `loop()` follows a successful
 /// one at once; after a failed one it starts on the next tick.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keep phase inputs explicit so the tick's ordered phases stay visible"
-)]
-fn run_tick_phases(
-    runtime: &mut Runtime,
-    runner: &mut Runner,
+/// Borrowed inputs of one tick's ordered phases, built on the stack per tick.
+struct TickPhases<'a> {
     n: u64,
     generation: u64,
     compat: bool,
     events_consumed: bool,
-    out: &Sender<ThreadMsg>,
+    out: &'a Sender<ThreadMsg>,
+    teardown: &'a Mutex<Teardown>,
+}
+
+fn run_tick_phases(
+    runtime: &mut Runtime,
+    runner: &mut Runner,
+    phases: TickPhases<'_>,
     loop_settled: &mut bool,
     iteration_completed: &mut bool,
-    teardown: &Mutex<Teardown>,
 ) -> Result<(), JsError> {
+    let TickPhases {
+        n,
+        generation,
+        compat,
+        events_consumed,
+        out,
+        teardown,
+    } = phases;
     let heap_latch = runtime.heap_latch();
     let settled = runner.poll(runtime, out, n, generation);
     *iteration_completed |= settled;
@@ -1519,12 +1562,8 @@ const CHANNEL_EVENTS_MAX: usize = 64;
 /// generation. The window runs past snapshots: the host posts one before
 /// every tick, so stopping at the first non-Tick would skip nothing. Every
 /// other drained command then runs in its queued order.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The isolate loop owns queues, generations, teardown, and mode flags"
-)]
-fn tick_loop(
-    mut runtime: Runtime,
+/// The queues, shared cells and teardown state the tick loop owns.
+struct TickLoopHost {
     cmds: CmdQueue,
     out: Sender<ThreadMsg>,
     work_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
@@ -1534,13 +1573,30 @@ fn tick_loop(
     frame_interest: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     frame_ack_tx: std::sync::mpsc::SyncSender<()>,
     proof: std::sync::Arc<TeardownProofInner>,
+    #[cfg(feature = "memory-profile")]
+    counters: std::sync::Arc<crate::runtime::memory_profile::Counters>,
+}
+
+fn tick_loop(
+    mut runtime: Runtime,
+    host: TickLoopHost,
     events_consumed: bool,
     compat: bool,
     mut execution: Option<api::identity::ExecutionId>,
-    #[cfg(feature = "memory-profile")] counters: std::sync::Arc<
-        crate::runtime::memory_profile::Counters,
-    >,
 ) {
+    let TickLoopHost {
+        cmds,
+        out,
+        work_generation,
+        compat_journal,
+        paint_generation,
+        teardown,
+        frame_interest,
+        frame_ack_tx,
+        proof,
+        #[cfg(feature = "memory-profile")]
+        counters,
+    } = host;
     let _finish = TickLoopFinish(proof.clone());
     // Locals drop before the `runtime` parameter: machine rows (and any
     // V8 handles they hold) never outlive the isolate.
@@ -2014,15 +2070,17 @@ fn tick_loop(
                     };
                     let stop = finish_tick(
                         &mut runtime,
-                        &out,
-                        n,
-                        generation,
-                        false,
-                        script_paint,
-                        execution_halted(&heap_latch, &teardown),
-                        &teardown,
+                        FinishTick {
+                            out: &out,
+                            n,
+                            generation,
+                            run_paint: false,
+                            script_paint,
+                            suppress_user_callbacks: execution_halted(&heap_latch, &teardown),
+                            teardown: &teardown,
+                            paint_generation: &paint_generation,
+                        },
                         &mut last_forwarded_paint,
-                        &paint_generation,
                         &mut last_ignored_randoms,
                     );
                     // A tick capped in `finish_tick` polls no held work.
@@ -2167,14 +2225,16 @@ fn tick_loop(
                     run_tick_phases(
                         &mut runtime,
                         &mut runner,
-                        n,
-                        generation,
-                        compat,
-                        events_consumed,
-                        &out,
+                        TickPhases {
+                            n,
+                            generation,
+                            compat,
+                            events_consumed,
+                            out: &out,
+                            teardown: &teardown,
+                        },
                         &mut loop_settled,
                         &mut iteration_completed,
-                        &teardown,
                     )
                 };
                 // Keep execution ownership through every remaining V8 phase.
@@ -2357,15 +2417,17 @@ fn tick_loop(
                 let halted = execution_halted(&heap_latch, &teardown);
                 let stop = finish_tick(
                     &mut runtime,
-                    &out,
-                    n,
-                    generation,
-                    !wait_only && script_paint && !halted,
-                    script_paint,
-                    halted || wait_only,
-                    &teardown,
+                    FinishTick {
+                        out: &out,
+                        n,
+                        generation,
+                        run_paint: !wait_only && script_paint && !halted,
+                        script_paint,
+                        suppress_user_callbacks: halted || wait_only,
+                        teardown: &teardown,
+                        paint_generation: &paint_generation,
+                    },
                     &mut last_forwarded_paint,
-                    &paint_generation,
                     &mut last_ignored_randoms,
                 );
                 if heap_latch.exhausted() {

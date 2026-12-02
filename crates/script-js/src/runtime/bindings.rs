@@ -205,6 +205,20 @@ fn json_tile(value: Option<&serde_json::Value>) -> Option<api::WorldTile> {
     })
 }
 
+/// The isolate's per-run inputs for [`wire_runtime`].
+pub(super) struct WireInputs<'a> {
+    pub(super) source: &'a str,
+    pub(super) checked: crate::library::prepare::CheckedLoad,
+    pub(super) siblings: &'a [(String, String)],
+    pub(super) game_data: Option<std::sync::Arc<api::game_data::SelectedGameData>>,
+    pub(super) named_banks: std::sync::Arc<api::named_banks::NamedBankFacts>,
+    pub(super) wilderness_rules: std::sync::Arc<dyn script::surface::WildernessLevels>,
+    pub(super) local_state: Option<std::sync::Arc<script::local_state::SlotState>>,
+    pub(super) frame_interest: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    pub(super) loc_projection_interest: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub(super) card_name: &'a str,
+}
+
 /// Load `source` into `runtime` as a module and wire the global tick
 /// entry. Native sources export `tick(api)`; compat sources
 /// default-export a `defineBot` config and tick through `create()`'s
@@ -217,23 +231,19 @@ fn json_tile(value: Option<&serde_json::Value>) -> Option<api::WorldTile> {
 /// `@rs2b0t/api` bundle resolve to our modules; an import that does
 /// not name a shim module (e.g. `../../api/bank/Banking.js` before
 /// its task) fails the load honestly.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "runtime wiring takes the isolate's per-run inputs"
-)]
-pub(super) fn wire_runtime(
-    runtime: &mut Runtime,
-    source: &str,
-    checked: crate::library::prepare::CheckedLoad,
-    siblings: &[(String, String)],
-    game_data: Option<std::sync::Arc<api::game_data::SelectedGameData>>,
-    named_banks: std::sync::Arc<api::named_banks::NamedBankFacts>,
-    wilderness_rules: std::sync::Arc<dyn script::surface::WildernessLevels>,
-    local_state: Option<std::sync::Arc<script::local_state::SlotState>>,
-    frame_interest: std::sync::Arc<std::sync::atomic::AtomicUsize>,
-    loc_projection_interest: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    card_name: &str,
-) -> Result<(), String> {
+pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Result<(), String> {
+    let WireInputs {
+        source,
+        checked,
+        siblings,
+        game_data,
+        named_banks,
+        wilderness_rules,
+        local_state,
+        frame_interest,
+        loc_projection_interest,
+        card_name,
+    } = inputs;
     let source = crate::shim::remap_catalog_imports(source);
     crate::compat::shop::configure(game_data.clone());
     crate::scene::selected_data::configure(game_data.clone());

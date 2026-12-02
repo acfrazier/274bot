@@ -38,8 +38,7 @@ fn probe(isolate: &LoadIsolate, expression: &str) -> Value {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_events__events_on__contract() {
+fn compat_v1_events_events_on_contract() {
     let source = r#"
 import { events } from '@rs2b0t/api';
 export default class T extends LoopingBot {
@@ -122,8 +121,7 @@ export default class T extends LoopingBot {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_events__events_off__contract() {
+fn compat_v1_events_events_off_contract() {
     let source = r#"
 import { events } from '@rs2b0t/api';
 export default class T extends LoopingBot {
@@ -165,8 +163,7 @@ export default class T extends LoopingBot {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this removal test")]
-fn compat_v1_events__eventsignal_ignoredrandoms__removed() {
+fn compat_v1_events_eventsignal_ignoredrandoms_removed() {
     let declaration = INDEX_DTS
         .split("export const EventSignal: {")
         .nth(1)

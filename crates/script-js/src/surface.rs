@@ -1,7 +1,7 @@
 //! JavaScript cards and the run that carries their isolate and wire state.
 
 use crate::library::prepare::CheckedLoad;
-use crate::runtime::isolate::{GameplayFactory, LoadIsolate, Ready};
+use crate::runtime::isolate::{GameplayFactory, IsolateLoad, LoadIsolate, Ready};
 use crate::wire::{IsolateBuf, SnapshotFingerprint};
 use api::identity::ExecutionId;
 use script::interact::{InteractReq, QueuedInteract};
@@ -107,15 +107,17 @@ impl JsSurfaceFactory {
             .downcast_ref::<JsStartCard>()
             .ok_or(SurfaceError::ForeignCard(SurfaceKind::Js))?;
         let isolate = GameplayFactory::spawn_with_content_and_state(
-            card.source.to_string(),
-            card.card_name.clone(),
-            card.checked,
-            card.siblings.iter().cloned().collect(),
-            start.game_data.clone(),
-            Arc::clone(&start.named_banks),
-            Arc::clone(&start.wilderness_rules),
-            Some(execution),
-            local_state,
+            IsolateLoad {
+                js: card.source.to_string(),
+                card_name: card.card_name.clone(),
+                checked: card.checked,
+                siblings: card.siblings.iter().cloned().collect(),
+                game_data: start.game_data.clone(),
+                named_banks: Arc::clone(&start.named_banks),
+                wilderness_rules: Arc::clone(&start.wilderness_rules),
+                execution: Some(execution),
+                local_state,
+            },
             #[cfg(feature = "memory-profile")]
             profile_account,
         )

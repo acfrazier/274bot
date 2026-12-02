@@ -462,6 +462,24 @@ impl Obligation {
     }
 }
 
+/// The `Phase::Native` fields carried through one `drive_native` step.
+#[derive(Clone, Copy)]
+struct NativeCarry {
+    roll_due: Option<u64>,
+    fallback: Option<Obligation>,
+    pending: Option<Obligation>,
+}
+
+/// The `Phase::Armed` fields carried through one `drive_armed` step.
+#[derive(Clone, Copy)]
+struct ArmedCarry {
+    armed: u64,
+    roll_due: u64,
+    act: ActState,
+    late: bool,
+    null_edge: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActState {
     Done,
@@ -1017,7 +1035,17 @@ impl TickCycle {
                 roll_due,
                 fallback,
                 pending,
-            } => self.drive_native(signals, fresh, edge, roll_due, fallback, pending, policy),
+            } => self.drive_native(
+                signals,
+                fresh,
+                edge,
+                NativeCarry {
+                    roll_due,
+                    fallback,
+                    pending,
+                },
+                policy,
+            ),
             Phase::Idle { .. } => self.drive_idle(signals, policy),
             Phase::Sent {
                 sent,
@@ -1121,7 +1149,17 @@ impl TickCycle {
                 late,
                 null_edge,
             } => self.drive_armed(
-                signals, fresh, edge, armed, roll_due, act, late, null_edge, policy,
+                signals,
+                fresh,
+                edge,
+                ArmedCarry {
+                    armed,
+                    roll_due,
+                    act,
+                    late,
+                    null_edge,
+                },
+                policy,
             ),
         }
     }
@@ -1134,20 +1172,19 @@ impl TickCycle {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the Native phase fields stay explicit at this allocation-free transition boundary"
-    )]
     fn drive_native(
         &mut self,
         signals: &CycleSignals<'_>,
         fresh: Option<AnimClass>,
         edge: bool,
-        mut roll_due: Option<u64>,
-        mut fallback: Option<Obligation>,
-        pending: Option<Obligation>,
+        carry: NativeCarry,
         policy: &mut TickPolicy,
     ) -> CycleStep {
+        let NativeCarry {
+            mut roll_due,
+            mut fallback,
+            pending,
+        } = carry;
         let tick = signals.tick;
         let pending_asked = pending.is_some_and(|obligation| obligation.asked())
             || fallback.is_some_and(|obligation| obligation.asked());
@@ -1252,22 +1289,21 @@ impl TickCycle {
         CycleStep::Wait
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the Armed phase fields stay explicit at this allocation-free transition boundary"
-    )]
     fn drive_armed(
         &mut self,
         signals: &CycleSignals<'_>,
         fresh: Option<AnimClass>,
         edge: bool,
-        armed: u64,
-        roll_due: u64,
-        mut act: ActState,
-        late: bool,
-        mut null_edge: bool,
+        carry: ArmedCarry,
         policy: &mut TickPolicy,
     ) -> CycleStep {
+        let ArmedCarry {
+            armed,
+            roll_due,
+            mut act,
+            late,
+            mut null_edge,
+        } = carry;
         let tick = signals.tick;
 
         // A continuing act first observed after its landing edge is ambiguous.

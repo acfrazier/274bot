@@ -628,13 +628,15 @@ fn run<'s>(
         ),
         "stepper" => stepper(
             scope,
-            args.get(1),
-            args.get(2),
-            args.get(3),
-            args.get(4),
-            args.get(5),
-            args.get(6),
-            args.get(7),
+            StepperArgs {
+                record: args.get(1),
+                id: args.get(2),
+                label: args.get(3),
+                values: args.get(4),
+                current: args.get(5),
+                pending: args.get(6),
+                host: args.get(7),
+            },
         ),
         other => Err(format!("unknown paint chrome op {other}")),
     }
@@ -1424,12 +1426,8 @@ fn js_lowercase<'s>(
         .ok_or_else(|| "paint stepper lowercase call failed".to_string())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Each field is one argument supplied to the native paint stepper operation."
-)]
-fn stepper<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+/// The JS values one native paint stepper operation receives.
+struct StepperArgs<'s> {
     record: v8::Local<'s, v8::Value>,
     id: v8::Local<'s, v8::Value>,
     label: v8::Local<'s, v8::Value>,
@@ -1437,7 +1435,21 @@ fn stepper<'s>(
     current: v8::Local<'s, v8::Value>,
     pending: v8::Local<'s, v8::Value>,
     host: v8::Local<'s, v8::Value>,
+}
+
+fn stepper<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: StepperArgs<'s>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
+    let StepperArgs {
+        record,
+        id,
+        label,
+        values,
+        current,
+        pending,
+        host,
+    } = args;
     pending_rows(scope, pending);
     if STATE.with(|s| s.borrow().collapsed) {
         return Ok(v8::null(scope).into());
