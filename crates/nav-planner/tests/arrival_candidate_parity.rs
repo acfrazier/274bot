@@ -162,15 +162,10 @@ fn pack_digest(path: &Path) -> String {
 
 #[test]
 #[ignore = "real-content cooperative parity; set T5W_ARRIVAL_BASELINE_DIR, T5W_ARRIVAL_PARITY_DIR, and both navpack variables"]
-#[expect(
-    clippy::assertions_on_constants,
-    reason = "The ignored measurement rejects debug runs without breaking debug compilation."
-)]
 fn cooperative_real_arrival_matches_saved_ordered_corpus() {
-    assert!(
-        !cfg!(debug_assertions),
-        "run the measurement with --release"
-    );
+    if cfg!(debug_assertions) {
+        panic!("run the measurement with --release");
+    }
     assert_eq!(std::env::var("BOT_NAV_BUILD").as_deref(), Ok("skip"));
     let baseline = required_path("T5W_ARRIVAL_BASELINE_DIR");
     let output = required_path("T5W_ARRIVAL_PARITY_DIR");

@@ -2137,7 +2137,7 @@ impl<Io> OperatorSession<Io> {
             rows.extend(
                 eligible
                     .into_iter()
-                    .map(|name| crate::BulkRow::new(name, crate::BulkOutcome::Done)),
+                    .map(|name| crate::BulkRow::new(name, crate::BulkOutcome::DONE)),
             );
         }
         submitted.set_bulk(crate::bulk::BulkReport::new(
@@ -2194,7 +2194,7 @@ impl<Io> OperatorSession<Io> {
             rows.extend(
                 eligible
                     .into_iter()
-                    .map(|name| crate::BulkRow::new(name, crate::BulkOutcome::Done)),
+                    .map(|name| crate::BulkRow::new(name, crate::BulkOutcome::DONE)),
             );
         }
         submitted.set_bulk(crate::bulk::BulkReport::new(

@@ -1528,18 +1528,26 @@ impl HeadedRecord {
             .spawn(move || {
                 run_supervisor(
                     binary,
-                    task_mp4_path,
-                    task_sidecar_path,
-                    task_settings_path,
-                    fps,
-                    header,
-                    settings_header,
-                    frame_receiver,
-                    control_receiver,
-                    supervisor_sender,
-                    supervisor_outcome,
-                    supervisor_settings_incomplete,
-                    supervisor_failure,
+                    RecordPaths {
+                        mp4_path: task_mp4_path,
+                        sidecar_path: task_sidecar_path,
+                        settings_path: task_settings_path,
+                    },
+                    RecordMeta {
+                        fps,
+                        header,
+                        settings_header,
+                    },
+                    RecordChannels {
+                        receiver: frame_receiver,
+                        control: control_receiver,
+                        sender: supervisor_sender,
+                    },
+                    RecordShared {
+                        outcome: supervisor_outcome,
+                        settings_incomplete: supervisor_settings_incomplete,
+                        forced_failure: supervisor_failure,
+                    },
                     #[cfg(feature = "render-diagnostics")]
                     supervisor_diagnostics,
                     permit,
@@ -1898,22 +1906,29 @@ fn write_encoder_frame(
         .map_err(RecordFailure::Io)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The writer receives independently owned channels and bounded sidecar metadata"
-)]
+/// The sidecar and settings files the writer creates, and their bounded headers.
+struct WriterFiles<'a> {
+    sidecar_path: &'a Path,
+    settings_path: &'a Path,
+    header: BoundedText<4096>,
+    settings_header: BoundedText<4096>,
+}
+
 fn run_writer(
     stdin_receiver: Receiver<ChildStdin>,
     receiver: Receiver<EncoderMessage>,
     first_frame_ready: SyncSender<WriterFrameInfo>,
     ready: SyncSender<WriterReady>,
-    sidecar_path: &Path,
-    settings_path: &Path,
-    header: BoundedText<4096>,
-    settings_header: BoundedText<4096>,
+    files: WriterFiles<'_>,
     settings_incomplete: &AtomicBool,
     #[cfg(feature = "render-diagnostics")] diagnostics: Arc<RecorderDiagnostics>,
 ) -> Result<EncoderOutcome, RecordFailure> {
+    let WriterFiles {
+        sidecar_path,
+        settings_path,
+        header,
+        settings_header,
+    } = files;
     let files = (|| {
         if let Some(parent) = sidecar_path
             .parent()
@@ -2012,27 +2027,63 @@ struct EncoderOutcome {
     frames_written: u64,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The supervisor owns the recorder channels, shared outcomes, metadata and admission permit"
-)]
-fn run_supervisor(
-    binary: PathBuf,
+/// Output file locations the supervisor and its writer share.
+struct RecordPaths {
     mp4_path: Arc<PathBuf>,
     sidecar_path: Arc<PathBuf>,
     settings_path: Arc<PathBuf>,
+}
+
+/// Encoder frame rate and the bounded sidecar and settings headers.
+struct RecordMeta {
     fps: f64,
     header: BoundedText<4096>,
     settings_header: BoundedText<4096>,
+}
+
+/// The frame and control channels the supervisor drives.
+struct RecordChannels {
     receiver: Receiver<EncoderMessage>,
     control: Receiver<EncoderControl>,
     sender: Arc<Mutex<Option<SyncSender<EncoderMessage>>>>,
+}
+
+/// Outcome facts the supervisor shares with the thread that armed it.
+struct RecordShared {
     outcome: Arc<Mutex<RecordFinish>>,
     settings_incomplete: Arc<AtomicBool>,
     forced_failure: Arc<AtomicBool>,
+}
+
+fn run_supervisor(
+    binary: PathBuf,
+    paths: RecordPaths,
+    meta: RecordMeta,
+    channels: RecordChannels,
+    shared: RecordShared,
     #[cfg(feature = "render-diagnostics")] diagnostics: Arc<RecorderDiagnostics>,
     _permit: RecorderPermit,
 ) {
+    let RecordPaths {
+        mp4_path,
+        sidecar_path,
+        settings_path,
+    } = paths;
+    let RecordMeta {
+        fps,
+        header,
+        settings_header,
+    } = meta;
+    let RecordChannels {
+        receiver,
+        control,
+        sender,
+    } = channels;
+    let RecordShared {
+        outcome,
+        settings_incomplete,
+        forced_failure,
+    } = shared;
     let (ready_sender, ready_receiver) = sync_channel(1);
     let (first_frame_sender, first_frame_receiver) = sync_channel(1);
     let (stdin_sender, stdin_receiver) = sync_channel(1);
@@ -2049,10 +2100,12 @@ fn run_supervisor(
                 receiver,
                 first_frame_sender,
                 ready_sender,
-                &writer_sidecar_path,
-                &writer_settings_path,
-                header,
-                settings_header,
+                WriterFiles {
+                    sidecar_path: &writer_sidecar_path,
+                    settings_path: &writer_settings_path,
+                    header,
+                    settings_header,
+                },
                 &writer_settings_incomplete,
                 #[cfg(feature = "render-diagnostics")]
                 writer_diagnostics,

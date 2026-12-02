@@ -225,6 +225,21 @@ pub struct ChatRow {
     pub username: Option<String>,
 }
 
+/// The predicate a run ended on, its message, and the game ticks it took.
+pub struct TerminalVerdict {
+    pub predicate: String,
+    pub message: Option<String>,
+    pub ticks: u32,
+}
+
+/// What the run observed at its end: the final snapshot, object names, and
+/// the run's start time.
+pub struct TerminalObservation<'a> {
+    pub snap: &'a GameSnapshot,
+    pub names: Option<&'a ObjNames>,
+    pub started: Instant,
+}
+
 impl Evidence {
     /// Only the literal successful verdict can produce a successful exit.
     pub fn is_pass(&self) -> bool {
@@ -246,17 +261,22 @@ impl Evidence {
     }
 
     /// Build the terminal-state record from the snapshot + predicate.
-    #[allow(clippy::too_many_arguments)]
     pub fn terminal(
         scenario: &str,
         outcome: &'static str,
-        predicate: String,
-        message: Option<String>,
-        ticks: u32,
-        snap: &GameSnapshot,
-        names: Option<&ObjNames>,
-        started: Instant,
+        verdict: TerminalVerdict,
+        observed: TerminalObservation<'_>,
     ) -> Self {
+        let TerminalVerdict {
+            predicate,
+            message,
+            ticks,
+        } = verdict;
+        let TerminalObservation {
+            snap,
+            names,
+            started,
+        } = observed;
         let inv = snap
             .inv()
             .iter()

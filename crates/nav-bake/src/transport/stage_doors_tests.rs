@@ -1885,14 +1885,18 @@ if(inv_total(worn, gown) > 0 & inv_total(worn, robe) > 0) {
     let mut graph = TransportGraph::default();
     let mut audit = VarpGateAudit::default();
     stage_door_edges(
-        fx.path(),
-        &loc_ids_by_name(fx.path()),
-        &loc_positions(fx.path()),
-        &defs,
+        DoorContent {
+            content_root: fx.path(),
+            ids: &loc_ids_by_name(fx.path()),
+            positions: &loc_positions(fx.path()),
+            loc_defs: &defs,
+        },
+        DoorGates {
+            collision: &collision,
+            observable: &ObservableGates::from_content(fx.path(), None),
+        },
         &mut graph,
-        &collision,
         &mut HashMap::new(),
-        &ObservableGates::from_content(fx.path(), None),
         &mut audit,
         None,
         None,

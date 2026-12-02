@@ -82,7 +82,7 @@ fn view(route: &Route) -> RouteView<'_> {
 
 #[test]
 fn legacy_and_compact_routes_keep_identical_paint_outputs() {
-    use crate::router::{CompactCheckpoint, CompactRoute};
+    use crate::router::{CompactCheckpoint, CompactRoute, CompactRouteParts};
     use crate::world::NavWorld;
     use std::sync::Arc;
 
@@ -110,23 +110,24 @@ fn legacy_and_compact_routes_keep_identical_paint_outputs() {
         let lease = crate::producer::lease(&world).unwrap();
         // Walk 0→1, graph hop 1→3, walk 3→4. Two-bit tags are
         // walk (0), graph hop (1), walk (0), in transition order.
-        let mut compact = CompactRoute::from_compact_parts(
-            tile(0, 0, 0),
-            tile(4, 0, 0),
-            2.0,
-            vec![tile(0, 0, 0), tile(1, 0, 0), tile(3, 0, 0), tile(4, 0, 0)].into_boxed_slice(),
-            Box::new([0b0000_0100]),
-            3,
-            3,
-            Box::new([0]),
-            None,
-            Box::new([CompactCheckpoint {
+        let mut compact = CompactRoute::from_compact_parts(CompactRouteParts {
+            origin: tile(0, 0, 0),
+            dest: tile(4, 0, 0),
+            ticks: 2.0,
+            walk_tiles: vec![tile(0, 0, 0), tile(1, 0, 0), tile(3, 0, 0), tile(4, 0, 0)]
+                .into_boxed_slice(),
+            tags: Box::new([0b0000_0100]),
+            transition_count: 3,
+            leg_count: 3,
+            edge_ids: Box::new([0]),
+            essence: None,
+            checkpoints: Box::new([CompactCheckpoint {
                 transition: 0,
                 walk_tile: 0,
                 edge: 0,
                 tile: tile(0, 0, 0),
             }]),
-        );
+        });
         compact.retain_lease(lease.clone());
         let legacy = compact.to_route(&world.graph);
         let legacy = crate::producer::route_view(&lease, &legacy).unwrap();

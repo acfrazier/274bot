@@ -2285,8 +2285,7 @@ fn render_base(
                 let world_z = square.land.square_z * 64 + i32::from(placement.z);
                 draw_location(
                     &mut rgba,
-                    west,
-                    north,
+                    RasterOrigin { west, north },
                     world_x,
                     world_z,
                     *placement,
@@ -2404,20 +2403,23 @@ fn draw_floor_cell(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Drawing needs the buffer, world geometry, placement, definition, and assets."
-)]
-fn draw_location(
-    rgba: &mut [u8],
+/// The map window's west and north world edges.
+#[derive(Clone, Copy)]
+struct RasterOrigin {
     west: i32,
     north: i32,
+}
+
+fn draw_location(
+    rgba: &mut [u8],
+    origin: RasterOrigin,
     world_x: i32,
     world_z: i32,
     placement: LocPlacement,
     definition: &RasterLocDefinition,
     assets: &RasterAssets,
 ) -> Result<(), MapError> {
+    let RasterOrigin { west, north } = origin;
     let base_x = 1 + (world_x - west) * 4;
     let base_y = 1 + (north - world_z - 1) * 4;
     if let Some(mapscene) = definition

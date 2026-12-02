@@ -27,17 +27,16 @@ pub struct BulkOutcome {
     reason: Option<String>,
 }
 
-#[allow(non_upper_case_globals)]
 impl BulkOutcome {
     /// The command took effect (the report's `done` verb).
-    pub const Done: Self = Self {
+    pub const DONE: Self = Self {
         kind: BulkOutcomeKind::Done,
         reason: None,
     };
 
     /// The command is retained for completion after an asynchronous
     /// prerequisite.
-    pub const Pending: Self = Self {
+    pub const PENDING: Self = Self {
         kind: BulkOutcomeKind::Pending,
         reason: None,
     };

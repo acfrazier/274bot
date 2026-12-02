@@ -286,21 +286,27 @@ const ARDY_FIGHTER_BANK_EARNED_INJECT: &[ScriptSettingInject] = &[
 /// sibling below remains the default-loot proof.
 pub(crate) fn ardy_fighter_bank_scenario() -> Scenario {
     let mut scenario = combat_bank_scenario(
-        "ardy_fighter_bank",
-        "ArdyFighter",
-        ARDOUGNE_GUARD,
-        12,
-        "cake",
-        CAKE_ID,
-        0,
-        "adamant_scimitar",
-        COMBAT_SCIMITAR_ID,
-        &[],
-        ARDY_FIGHTER_BANK_LOOT_EMPTY,
-        ARDY_FIGHTER_BANK_EARNED_INJECT,
+        CombatSite {
+            name: "ardy_fighter_bank",
+            card: "ArdyFighter",
+            tele: ARDOUGNE_GUARD,
+            radius: 12,
+        },
+        CombatFood {
+            food_alias: "cake",
+            food_id: CAKE_ID,
+            food_count: 0,
+        },
+        CombatKit {
+            weapon_alias: "adamant_scimitar",
+            weapon_id: COMBAT_SCIMITAR_ID,
+            extra_give: &[],
+            loot_empty: ARDY_FIGHTER_BANK_LOOT_EMPTY,
+            inject: ARDY_FIGHTER_BANK_EARNED_INJECT,
+            bank_alias: "",
+            bank_food_count: 0,
+        },
         5,
-        "",
-        0,
         &[
             (
                 "watch the Guard's looted Bones in pack before the bank trip",
@@ -384,21 +390,27 @@ pub(crate) const ARDY_FIGHTER_BANK_DEADLINE: Duration = Duration::from_secs(549)
 /// Ardougne, and the script returns to the market before fresh Strength XP.
 pub(crate) fn ardy_fighter_bank_seeded_scenario() -> Scenario {
     let mut scenario = combat_bank_scenario(
-        "ardy_fighter_bank_seeded",
-        "ArdyFighter",
-        ARDOUGNE_GUARD,
-        12,
-        "cake",
-        CAKE_ID,
-        1,
-        "adamant_scimitar",
-        COMBAT_SCIMITAR_ID,
-        &[("iron_ore", IRON_ORE_ID, 1)],
-        ARDY_FIGHTER_BANK_SEEDED_LOOT_EMPTY,
-        ARDY_FIGHTER_BANK_INJECT,
+        CombatSite {
+            name: "ardy_fighter_bank_seeded",
+            card: "ArdyFighter",
+            tele: ARDOUGNE_GUARD,
+            radius: 12,
+        },
+        CombatFood {
+            food_alias: "cake",
+            food_id: CAKE_ID,
+            food_count: 1,
+        },
+        CombatKit {
+            weapon_alias: "adamant_scimitar",
+            weapon_id: COMBAT_SCIMITAR_ID,
+            extra_give: &[("iron_ore", IRON_ORE_ID, 1)],
+            loot_empty: ARDY_FIGHTER_BANK_SEEDED_LOOT_EMPTY,
+            inject: ARDY_FIGHTER_BANK_INJECT,
+            bank_alias: "",
+            bank_food_count: 0,
+        },
         5,
-        "",
-        0,
         &[
             (
                 "watch seeded Iron ore leave the pack after PeriodicBank deposit",

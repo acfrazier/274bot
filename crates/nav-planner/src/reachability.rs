@@ -153,34 +153,53 @@ pub struct StandRow {
     pub base: u32,
 }
 
+/// Every v18 table the baker publishes onto an atlas in one step.
+pub struct AtlasTables {
+    pub chunks: Box<[Chunk]>,
+    pub palette: Box<[u32]>,
+    pub indexes: Box<[u8]>,
+    pub coverage: Box<[CoverageRow]>,
+    pub exceptional: Box<[ExceptionalTransition]>,
+    pub legacy_paint: Box<[CellRun]>,
+    pub scatter: Box<[CellRun]>,
+    pub base_to_condensed: Box<[u32]>,
+    pub base_sizes: Box<[u32]>,
+    pub movement_offsets: Box<[u32]>,
+    pub movement_runs: Box<[ClosureRun]>,
+    pub transport_offsets: Box<[u32]>,
+    pub transport_runs: Box<[ClosureRun]>,
+    pub conditional_offsets: Box<[u32]>,
+    pub conditional_joins: Box<[ConditionalJoin]>,
+    pub teleports: Box<[TeleportTemplate]>,
+    pub sessions: Box<[SessionTemplate]>,
+    pub placements: Box<[PlacementRow]>,
+    pub stands: Box<[StandRow]>,
+}
+
 impl ReachabilityAtlas {
     /// Assemble a baked atlas onto collision geometry.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "The baker supplies every v18 table in one publication step."
-    )]
-    pub fn from_bake(
-        collision: &WorldCollision,
-        chunks: Box<[Chunk]>,
-        palette: Box<[u32]>,
-        indexes: Box<[u8]>,
-        coverage: Box<[CoverageRow]>,
-        exceptional: Box<[ExceptionalTransition]>,
-        legacy_paint: Box<[CellRun]>,
-        scatter: Box<[CellRun]>,
-        base_to_condensed: Box<[u32]>,
-        base_sizes: Box<[u32]>,
-        movement_offsets: Box<[u32]>,
-        movement_runs: Box<[ClosureRun]>,
-        transport_offsets: Box<[u32]>,
-        transport_runs: Box<[ClosureRun]>,
-        conditional_offsets: Box<[u32]>,
-        conditional_joins: Box<[ConditionalJoin]>,
-        teleports: Box<[TeleportTemplate]>,
-        sessions: Box<[SessionTemplate]>,
-        placements: Box<[PlacementRow]>,
-        stands: Box<[StandRow]>,
-    ) -> Result<Self, PackError> {
+    pub fn from_bake(collision: &WorldCollision, tables: AtlasTables) -> Result<Self, PackError> {
+        let AtlasTables {
+            chunks,
+            palette,
+            indexes,
+            coverage,
+            exceptional,
+            legacy_paint,
+            scatter,
+            base_to_condensed,
+            base_sizes,
+            movement_offsets,
+            movement_runs,
+            transport_offsets,
+            transport_runs,
+            conditional_offsets,
+            conditional_joins,
+            teleports,
+            sessions,
+            placements,
+            stands,
+        } = tables;
         let mut atlas = Self::unlabeled(collision)?;
         atlas.chunks = chunks;
         atlas.palette = palette;

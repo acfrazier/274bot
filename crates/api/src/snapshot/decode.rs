@@ -1580,52 +1580,56 @@ impl GameSnapshot {
                 // ground, ground decoration, wall decoration.
                 if let Some(wall) = client.world.get_wall(level, sx, sz) {
                     self.loc.push(loc_view(
-                        wall.typecode,
-                        wall.typecode2 & 0xff,
+                        LocWord {
+                            typecode: wall.typecode,
+                            info: wall.typecode2 & 0xff,
+                        },
                         LocLayer::Wall,
                         base,
                         level,
-                        sx,
-                        sz,
+                        SceneSquare { sx, sz },
                         local_tile,
                         client,
                     ));
                 }
                 if let Some(sprite) = client.world.get_scene(level, sx, sz) {
                     self.loc.push(loc_view(
-                        sprite.typecode,
-                        sprite.typecode2 & 0xff,
+                        LocWord {
+                            typecode: sprite.typecode,
+                            info: sprite.typecode2 & 0xff,
+                        },
                         LocLayer::Ground,
                         base,
                         level,
-                        sx,
-                        sz,
+                        SceneSquare { sx, sz },
                         local_tile,
                         client,
                     ));
                 }
                 if let Some(gd) = client.world.get_gd(level, sx, sz) {
                     self.loc.push(loc_view(
-                        gd.typecode,
-                        gd.typecode2 & 0xff,
+                        LocWord {
+                            typecode: gd.typecode,
+                            info: gd.typecode2 & 0xff,
+                        },
                         LocLayer::GroundDecoration,
                         base,
                         level,
-                        sx,
-                        sz,
+                        SceneSquare { sx, sz },
                         local_tile,
                         client,
                     ));
                 }
                 if let Some(decor) = client.world.get_decor(level, sx, sz) {
                     self.loc.push(loc_view(
-                        decor.typecode,
-                        decor.typecode2 & 0xff,
+                        LocWord {
+                            typecode: decor.typecode,
+                            info: decor.typecode2 & 0xff,
+                        },
                         LocLayer::WallDecoration,
                         base,
                         level,
-                        sx,
-                        sz,
+                        SceneSquare { sx, sz },
                         local_tile,
                         client,
                     ));
@@ -1660,62 +1664,86 @@ impl GameSnapshot {
                     if let Some(wall) = client.world.get_wall(level, sx, sz) {
                         locs.push(projection_loc_view(
                             cache,
-                            wall.typecode,
-                            wall.typecode2 & 0xff,
+                            LocWord {
+                                typecode: wall.typecode,
+                                info: wall.typecode2 & 0xff,
+                            },
                             LocLayer::Wall,
                             level,
-                            wall.x,
-                            wall.z,
-                            (sx, sx, sz, sz),
-                            Some(wall.angle1),
-                            [wall.h_sw, wall.h_se, wall.h_ne, wall.h_nw],
+                            ScenePos {
+                                scene_x: wall.x,
+                                scene_z: wall.z,
+                            },
+                            LocExtent {
+                                tiles: (sx, sx, sz, sz),
+                                wall_angle: Some(wall.angle1),
+                                heights: [wall.h_sw, wall.h_se, wall.h_ne, wall.h_nw],
+                            },
                         ));
                     }
                     if let Some(sprite) = client.world.get_scene(level, sx, sz) {
                         locs.push(projection_loc_view(
                             cache,
-                            sprite.typecode,
-                            sprite.typecode2 & 0xff,
+                            LocWord {
+                                typecode: sprite.typecode,
+                                info: sprite.typecode2 & 0xff,
+                            },
                             LocLayer::Ground,
                             level,
-                            sprite.x,
-                            sprite.z,
-                            (
-                                sprite.min_tile_x,
-                                sprite.max_tile_x,
-                                sprite.min_tile_z,
-                                sprite.max_tile_z,
-                            ),
-                            None,
-                            [sprite.h_sw, sprite.h_se, sprite.h_ne, sprite.h_nw],
+                            ScenePos {
+                                scene_x: sprite.x,
+                                scene_z: sprite.z,
+                            },
+                            LocExtent {
+                                tiles: (
+                                    sprite.min_tile_x,
+                                    sprite.max_tile_x,
+                                    sprite.min_tile_z,
+                                    sprite.max_tile_z,
+                                ),
+                                wall_angle: None,
+                                heights: [sprite.h_sw, sprite.h_se, sprite.h_ne, sprite.h_nw],
+                            },
                         ));
                     }
                     if let Some(gd) = client.world.get_gd(level, sx, sz) {
                         locs.push(projection_loc_view(
                             cache,
-                            gd.typecode,
-                            gd.typecode2 & 0xff,
+                            LocWord {
+                                typecode: gd.typecode,
+                                info: gd.typecode2 & 0xff,
+                            },
                             LocLayer::GroundDecoration,
                             level,
-                            gd.x,
-                            gd.z,
-                            (sx, sx, sz, sz),
-                            None,
-                            [gd.h_sw, gd.h_se, gd.h_ne, gd.h_nw],
+                            ScenePos {
+                                scene_x: gd.x,
+                                scene_z: gd.z,
+                            },
+                            LocExtent {
+                                tiles: (sx, sx, sz, sz),
+                                wall_angle: None,
+                                heights: [gd.h_sw, gd.h_se, gd.h_ne, gd.h_nw],
+                            },
                         ));
                     }
                     if let Some(decor) = client.world.get_decor(level, sx, sz) {
                         locs.push(projection_loc_view(
                             cache,
-                            decor.typecode,
-                            decor.typecode2 & 0xff,
+                            LocWord {
+                                typecode: decor.typecode,
+                                info: decor.typecode2 & 0xff,
+                            },
                             LocLayer::WallDecoration,
                             level,
-                            decor.x,
-                            decor.z,
-                            (sx, sx, sz, sz),
-                            None,
-                            [decor.h_sw, decor.h_se, decor.h_ne, decor.h_nw],
+                            ScenePos {
+                                scene_x: decor.x,
+                                scene_z: decor.z,
+                            },
+                            LocExtent {
+                                tiles: (sx, sx, sz, sz),
+                                wall_angle: None,
+                                heights: [decor.h_sw, decor.h_se, decor.h_ne, decor.h_nw],
+                            },
                         ));
                     }
                 }
@@ -2019,22 +2047,35 @@ fn actor_view(
     }
 }
 
+/// The packed typecode and info words one loc layer reads.
+#[derive(Clone, Copy)]
+struct LocWord {
+    typecode: i32,
+    info: i32,
+}
+
+/// A square's offset inside the 104x104 scene.
+#[derive(Clone, Copy)]
+struct SceneSquare {
+    sx: i32,
+    sz: i32,
+}
+
 /// One `LocView` from a placed layer: decode the loc id and the
 /// shape/angle info byte, then resolve the definition from the loc table.
 /// An unloaded loc id reads the `LocType` defaults (the m8aq `LocType.list`
 /// dummy type).
-#[allow(clippy::too_many_arguments)]
 fn loc_view(
-    typecode: i32,
-    info: i32,
+    word: LocWord,
     layer: LocLayer,
     base: (i32, i32),
     level: i32,
-    sx: i32,
-    sz: i32,
+    square: SceneSquare,
     local_tile: Option<(i32, i32)>,
     client: &Client,
 ) -> LocView {
+    let LocWord { typecode, info } = word;
+    let SceneSquare { sx, sz } = square;
     let id = (typecode >> 14) & 0x7fff;
     let shape = info & 0x1f;
     let angle = (info >> 6) & 0x3;
@@ -2117,22 +2158,36 @@ fn loc_view(
         force_approach,
     }
 }
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one decoded loc row carries each geometry field the projection needs"
-)]
-fn projection_loc_view(
-    cache: &Cache,
-    typecode: i32,
-    info: i32,
-    layer: LocLayer,
-    level: i32,
+/// A loc row's scene-local anchor.
+#[derive(Clone, Copy)]
+struct ScenePos {
     scene_x: i32,
     scene_z: i32,
+}
+
+/// The tile bounds, wall angle and corner heights a projected loc spans.
+#[derive(Clone, Copy)]
+struct LocExtent {
     tiles: (i32, i32, i32, i32),
     wall_angle: Option<i32>,
     heights: [i32; 4],
+}
+
+fn projection_loc_view(
+    cache: &Cache,
+    word: LocWord,
+    layer: LocLayer,
+    level: i32,
+    pos: ScenePos,
+    extent: LocExtent,
 ) -> ProjectionLocView {
+    let LocWord { typecode, info } = word;
+    let ScenePos { scene_x, scene_z } = pos;
+    let LocExtent {
+        tiles,
+        wall_angle,
+        heights,
+    } = extent;
     use ::client::dash3d::LocShape;
 
     let id = (typecode >> 14) & 0x7fff;
@@ -2436,7 +2491,16 @@ fn walk_widget_tree(
         };
         visited[id as usize] = true;
         out.push(widget_view(
-            client, &com, id, parent_id, root_id, root, x, y,
+            client,
+            &com,
+            WidgetIds {
+                component_id: id,
+                parent_id,
+                root_component_id: root_id,
+            },
+            root,
+            x,
+            y,
         ));
         if let Some(children) = &com.children {
             for (i, child) in children.iter().enumerate() {
@@ -2458,20 +2522,30 @@ fn walk_widget_tree(
     }
 }
 
-/// One `WidgetView` from a component plus its walk context. `component_id`
-/// is the table id the walk found the component under (matches `com.id`
-/// for well-formed ifaces).
-#[allow(clippy::too_many_arguments)]
-fn widget_view(
-    client: &Client,
-    com: &IfTypeView,
+/// The component, parent and root component ids a widget row reports.
+#[derive(Clone, Copy)]
+struct WidgetIds {
     component_id: i32,
     parent_id: i32,
     root_component_id: i32,
+}
+
+/// One `WidgetView` from a component plus its walk context. `component_id`
+/// is the table id the walk found the component under (matches `com.id`
+/// for well-formed ifaces).
+fn widget_view(
+    client: &Client,
+    com: &IfTypeView,
+    ids: WidgetIds,
     root: WidgetRoot,
     x: i32,
     y: i32,
 ) -> WidgetView {
+    let WidgetIds {
+        component_id,
+        parent_id,
+        root_component_id,
+    } = ids;
     WidgetView {
         kind: WidgetKind::Widget,
         component_id,

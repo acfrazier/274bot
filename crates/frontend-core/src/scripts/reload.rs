@@ -212,9 +212,8 @@ impl std::fmt::Debug for PendingReloadKindInner {
     }
 }
 
-#[allow(non_upper_case_globals)]
 impl PendingReloadKind {
-    pub const Manual: Self = Self(PendingReloadKindInner::Manual);
+    pub const MANUAL: Self = Self(PendingReloadKindInner::Manual);
 
     pub(crate) fn catalog(pending: CatalogPending) -> Self {
         Self(PendingReloadKindInner::Catalog(pending))
@@ -290,16 +289,15 @@ pub struct ReloadOutcome {
     error: Option<String>,
 }
 
-#[allow(non_upper_case_globals)]
 impl ReloadOutcome {
-    pub const NothingChanged: Self = Self {
+    pub const NOTHING_CHANGED: Self = Self {
         kind: ReloadOutcomeKind::NothingChanged,
         restarted: 0,
         stopped_paused: 0,
         failed: 0,
         error: None,
     };
-    pub const NeedsConfirm: Self = Self {
+    pub const NEEDS_CONFIRM: Self = Self {
         kind: ReloadOutcomeKind::NeedsConfirm,
         restarted: 0,
         stopped_paused: 0,
@@ -2645,7 +2643,7 @@ impl Scripts {
                     self.reload.clear_pending();
                 }
                 self.show(script::NOTHING_CHANGED_RELOAD);
-                self.finish_reload(ReloadOutcome::NothingChanged);
+                self.finish_reload(ReloadOutcome::NOTHING_CHANGED);
             }
             script_js::CardPreparationOutcome::Prepared(prepared) => {
                 manual.fingerprint = prepared.fingerprint.clone();
@@ -2679,7 +2677,7 @@ impl Scripts {
         if diff.is_noop() && prepared.is_empty() && warmed.is_empty() && prepare_failed.is_empty() {
             self.reload.catalog_report = Some(script::NOTHING_CHANGED_CATALOG.into());
             self.show(script::NOTHING_CHANGED_CATALOG);
-            self.finish_reload(ReloadOutcome::NothingChanged);
+            self.finish_reload(ReloadOutcome::NOTHING_CHANGED);
             return;
         }
         for failure in &prepare_failed {
@@ -2922,9 +2920,9 @@ impl Scripts {
                 warning,
                 prepared: vec![prepared],
                 warmed: Vec::new(),
-                kind: PendingReloadKind::Manual,
+                kind: PendingReloadKind::MANUAL,
             });
-            self.finish_reload(ReloadOutcome::NeedsConfirm);
+            self.finish_reload(ReloadOutcome::NEEDS_CONFIRM);
         } else {
             let outcome = self.apply_prepared_reload(core, vec![prepared], warning);
             self.finish_reload(outcome);
@@ -3003,7 +3001,7 @@ impl Scripts {
                     set_fingerprint,
                 }),
             });
-            self.finish_reload(ReloadOutcome::NeedsConfirm);
+            self.finish_reload(ReloadOutcome::NEEDS_CONFIRM);
         } else {
             let outcome =
                 self.apply_catalog_prepared(core, diff, prepared, warmed, prepare_failed, warning);
@@ -3105,7 +3103,7 @@ impl Scripts {
             pending.warning.paused = paused_now;
             self.show(reload_warning_text(&pending.warning));
             self.reload.install(pending);
-            return ReloadOutcome::NeedsConfirm;
+            return ReloadOutcome::NEEDS_CONFIRM;
         }
         self.apply_prepared_reload(core, pending.prepared, pending.warning)
     }
@@ -3363,7 +3361,7 @@ impl Scripts {
             pending.warning.paused = paused;
             self.show(reload_warning_text(&pending.warning));
             self.reload.install(pending);
-            return ReloadOutcome::NeedsConfirm;
+            return ReloadOutcome::NEEDS_CONFIRM;
         }
         let warmed = pending.take_warmed();
         let failed = pending

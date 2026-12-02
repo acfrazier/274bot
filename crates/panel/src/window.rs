@@ -1920,11 +1920,7 @@ struct ImguiState {
 
 struct AppWindow {
     // Kept alive to ensure the surface outlives its instance on all backends.
-    #[expect(
-        dead_code,
-        reason = "kept alive so the surface outlives its instance on all backends"
-    )]
-    instance: wgpu::Instance,
+    _instance: wgpu::Instance,
     device: wgpu::Device,
     queue: wgpu::Queue,
     window: Arc<Window>,
@@ -2458,7 +2454,7 @@ impl AppWindow {
         frontend_core::bench::mark_startup(frontend_core::bench::StartupMark::GpuReady);
 
         Ok(Self {
-            instance,
+            _instance: instance,
             device,
             queue,
             window,
@@ -2590,17 +2586,21 @@ impl AppWindow {
             matches!(surface_frame, wgpu::CurrentSurfaceTexture::Suboptimal(_));
 
         let submission = submit_acquired_frame(
-            &self.device,
-            &self.queue,
             renderer,
             frame,
-            self.clear_color,
-            &self.surface_desc,
-            self.offscreen.as_ref(),
+            GpuFrame {
+                device: &self.device,
+                queue: &self.queue,
+                clear_color: self.clear_color,
+                desc: &self.surface_desc,
+                offscreen: self.offscreen.as_ref(),
+            },
             acquired,
-            shots,
-            &mut self.pending_capture,
-            next_paint_sequence,
+            CaptureOwners {
+                shots,
+                pending: &mut self.pending_capture,
+                paint_sequence: next_paint_sequence,
+            },
         )?;
         let submitted = !matches!(&submission, &FrameSubmission::Skipped);
         // Submit → present → map, in that order: a slow capture map never
@@ -2725,6 +2725,22 @@ enum FrameSubmission {
     Submitted,
 }
 
+/// The device, queue and surface facts one frame is encoded and submitted with.
+struct GpuFrame<'a> {
+    device: &'a wgpu::Device,
+    queue: &'a wgpu::Queue,
+    clear_color: wgpu::Color,
+    desc: &'a wgpu::SurfaceConfiguration,
+    offscreen: Option<&'a wgpu::Texture>,
+}
+
+/// The shot state, pending readback and paint identity a frame may capture into.
+struct CaptureOwners<'a> {
+    shots: &'a Mutex<ShotState>,
+    pending: &'a mut Option<PendingCapture>,
+    paint_sequence: Option<u64>,
+}
+
 /// Production draw/capture path for one acquired frame: rasterizes the
 /// current UI draw data into `target` and blits onto the presentable image
 /// when the frame has one. Draw and blit share one submission; a promoted
@@ -2742,20 +2758,25 @@ enum FrameSubmission {
 /// blits, and never presents; with nothing promoted it returns
 /// [`FrameSubmission::Skipped`] before any allocation, draw, or readback,
 /// while still flushing queued CPU uploads.
-#[allow(clippy::too_many_arguments)] // frame submit packs render and capture owners
 fn submit_acquired_frame(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
     renderer: &mut imgui_wgpu::WgpuRenderer,
     frame: PendingFrame<'_>,
-    clear_color: wgpu::Color,
-    desc: &wgpu::SurfaceConfiguration,
-    offscreen: Option<&wgpu::Texture>,
+    gpu: GpuFrame<'_>,
     acquired: AcquiredFrame<'_>,
-    shots: &Mutex<ShotState>,
-    pending: &mut Option<PendingCapture>,
-    paint_sequence: Option<u64>,
+    capture: CaptureOwners<'_>,
 ) -> Result<FrameSubmission, PanelError> {
+    let GpuFrame {
+        device,
+        queue,
+        clear_color,
+        desc,
+        offscreen,
+    } = gpu;
+    let CaptureOwners {
+        shots,
+        pending,
+        paint_sequence,
+    } = capture;
     let present_dest = match acquired {
         AcquiredFrame::Presentable(image) => Some(image),
         AcquiredFrame::Occluded => None,

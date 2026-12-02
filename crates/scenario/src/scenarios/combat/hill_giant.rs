@@ -130,21 +130,27 @@ const HILL_GIANT_BANK_DEADLINE: Duration = Duration::from_secs(213);
 
 pub(crate) fn hill_giant_bank_scenario() -> Scenario {
     let mut scenario = combat_bank_scenario(
-        "hill_giant_bank",
-        "HillGiant",
-        HILL_GIANT_PIT,
-        16,
-        "trout",
-        TROUT_ID,
-        HILL_GIANT_FOOD,
-        "adamant_scimitar",
-        COMBAT_SCIMITAR_ID,
-        &[("edgevilledungeonkey", BRASS_KEY_ID, 1)],
-        HILL_GIANT_LOOT_EMPTY,
-        HILL_GIANT_BANK_INJECT,
+        CombatSite {
+            name: "hill_giant_bank",
+            card: "HillGiant",
+            tele: HILL_GIANT_PIT,
+            radius: 16,
+        },
+        CombatFood {
+            food_alias: "trout",
+            food_id: TROUT_ID,
+            food_count: HILL_GIANT_FOOD,
+        },
+        CombatKit {
+            weapon_alias: "adamant_scimitar",
+            weapon_id: COMBAT_SCIMITAR_ID,
+            extra_give: &[("edgevilledungeonkey", BRASS_KEY_ID, 1)],
+            loot_empty: HILL_GIANT_LOOT_EMPTY,
+            inject: HILL_GIANT_BANK_INJECT,
+            bank_alias: "trout",
+            bank_food_count: 12,
+        },
         0,
-        "trout",
-        12,
         &[
             (
                 "watch the first looted Giant drop in pack before the bank trip",
@@ -196,20 +202,26 @@ pub(crate) fn hill_giant_bank_scenario() -> Scenario {
 /// upstream bank proof is not this cell.
 pub(crate) fn hill_giant_bank_prepared_scenario() -> Scenario {
     let mut scenario = remaining_prepared_combat_bank_scenario(
-        "hill_giant_bank_prepared",
-        "HillGiant",
-        HILL_GIANT_PIT,
-        16,
-        "trout",
-        TROUT_ID,
-        HILL_GIANT_FOOD,
-        "adamant_scimitar",
-        COMBAT_SCIMITAR_ID,
-        &[("edgevilledungeonkey", BRASS_KEY_ID, 1)],
-        HILL_GIANT_LOOT_EMPTY,
-        HILL_GIANT_BANK_INJECT,
-        "trout",
-        12,
+        CombatSite {
+            name: "hill_giant_bank_prepared",
+            card: "HillGiant",
+            tele: HILL_GIANT_PIT,
+            radius: 16,
+        },
+        CombatFood {
+            food_alias: "trout",
+            food_id: TROUT_ID,
+            food_count: HILL_GIANT_FOOD,
+        },
+        CombatKit {
+            weapon_alias: "adamant_scimitar",
+            weapon_id: COMBAT_SCIMITAR_ID,
+            extra_give: &[("edgevilledungeonkey", BRASS_KEY_ID, 1)],
+            loot_empty: HILL_GIANT_LOOT_EMPTY,
+            inject: HILL_GIANT_BANK_INJECT,
+            bank_alias: "trout",
+            bank_food_count: 12,
+        },
         REMAINING_COMBAT_PREPARED_LEVEL,
         COMBAT_QUALIFICATION_DEADLINE,
         COMBAT_QUALIFICATION_WATCH_TICKS,
@@ -258,21 +270,27 @@ pub(crate) fn hill_giant_bank_prepared_scenario() -> Scenario {
 /// Restock, close, return and second-fight watches remain on the frozen full-cycle cell.
 pub(crate) fn hill_giant_loot_deposit_scenario() -> Scenario {
     let mut scenario = combat_bank_scenario(
-        "hill_giant_loot_deposit",
-        "HillGiant",
-        HILL_GIANT_PIT,
-        16,
-        "trout",
-        TROUT_ID,
-        HILL_GIANT_FOOD,
-        "adamant_scimitar",
-        COMBAT_SCIMITAR_ID,
-        &[("edgevilledungeonkey", BRASS_KEY_ID, 1)],
-        HILL_GIANT_LOOT_EMPTY,
-        HILL_GIANT_LOOT_DEPOSIT_INJECT,
+        CombatSite {
+            name: "hill_giant_loot_deposit",
+            card: "HillGiant",
+            tele: HILL_GIANT_PIT,
+            radius: 16,
+        },
+        CombatFood {
+            food_alias: "trout",
+            food_id: TROUT_ID,
+            food_count: HILL_GIANT_FOOD,
+        },
+        CombatKit {
+            weapon_alias: "adamant_scimitar",
+            weapon_id: COMBAT_SCIMITAR_ID,
+            extra_give: &[("edgevilledungeonkey", BRASS_KEY_ID, 1)],
+            loot_empty: HILL_GIANT_LOOT_EMPTY,
+            inject: HILL_GIANT_LOOT_DEPOSIT_INJECT,
+            bank_alias: "trout",
+            bank_food_count: 12,
+        },
         0,
-        "trout",
-        12,
         &[
             (
                 "watch looted Big bones in pack before the bank trip",

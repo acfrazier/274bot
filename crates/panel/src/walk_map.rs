@@ -481,39 +481,34 @@ impl WalkMapRenderer {
     }
 
     /// Bind visible terrain, overlay, and draw images.
-    #[allow(clippy::too_many_arguments)] // gpu, view, layers, and markers share one present
     pub fn present(
         &mut self,
         ui: &Ui,
         gpu: Option<&mut dyn FrameGpu>,
-        origin: [f32; 2],
-        size: [f32; 2],
-        view: View,
-        world: &NavWorld,
-        layers: OverlayLayers,
-        colors: OverlayColors,
-        path: &[(WorldTile, bool)],
-        floods: &[Arc<HashSet<WorldTile>>],
-        reach: Option<&[u64]>,
-        sel: Option<Tile>,
-        here: Option<Tile>,
-        dest: Option<Tile>,
+        canvas: MapCanvas,
+        paint: OverlayPaint<'_>,
+        markers: PoiMarkers,
         overlay_zoom_in: &mut bool,
     ) {
         if !self.open {
             return;
         }
+        let MapCanvas { origin, size, view } = canvas;
+        let OverlayPaint {
+            world,
+            layers,
+            colors,
+            path,
+            reach,
+            ..
+        } = paint;
+        let PoiMarkers { sel, here, dest } = markers;
         let mut gpu = gpu;
         // Route is vector-drawn; overlay must not depend on bot movement.
         self.sync_open(
             &mut gpu,
             view,
-            world,
-            layers,
-            colors,
-            &[],
-            floods,
-            reach,
+            OverlayPaint { path: &[], ..paint },
             overlay_zoom_in,
         );
         self.layout_poi_labels(ui, origin, size, view);
@@ -621,19 +616,14 @@ impl WalkMapRenderer {
         self.status = parts.join(" · ");
     }
 
-    #[allow(clippy::too_many_arguments)] // open sync shares view plus overlay inputs
     fn sync_open(
         &mut self,
         gpu: &mut Option<&mut dyn FrameGpu>,
         view: View,
-        world: &NavWorld,
-        layers: OverlayLayers,
-        colors: OverlayColors,
-        path: &[(WorldTile, bool)],
-        floods: &[Arc<HashSet<WorldTile>>],
-        reach: Option<&[u64]>,
+        paint: OverlayPaint<'_>,
         overlay_zoom_in: &mut bool,
     ) {
+        let layers = paint.layers;
         self.sync_terrain(view, gpu);
         self.pump_decode();
         self.upload_pending(gpu);
@@ -641,7 +631,7 @@ impl WalkMapRenderer {
         if layers.raster_any() {
             match overlay::overlay_fit(view) {
                 OverlayFit::Ready { w, h } => {
-                    self.sync_overlay(view, w, h, world, layers, colors, path, floods, reach, gpu);
+                    self.sync_overlay(view, w, h, paint, gpu);
                 }
                 OverlayFit::ZoomIn => {
                     *overlay_zoom_in = true;
@@ -699,6 +689,7 @@ impl WalkMapRenderer {
         if logical_ppt < 4.0 {
             return;
         }
+        let canvas = MapCanvas { origin, size, view };
         if let Some(catalogue) = self.catalogue.as_ref() {
             for entry in catalogue.entries() {
                 let tile = entry.anchor();
@@ -708,9 +699,7 @@ impl WalkMapRenderer {
                 push_map_label(
                     &mut self.label_names,
                     &mut self.label_candidates,
-                    view,
-                    origin,
-                    size,
+                    canvas,
                     f64::from(tile.x) + 0.5,
                     f64::from(tile.z) + 0.5,
                     entry.kind(),
@@ -725,9 +714,7 @@ impl WalkMapRenderer {
             push_map_label(
                 &mut self.label_names,
                 &mut self.label_candidates,
-                view,
-                origin,
-                size,
+                canvas,
                 poi.display.x,
                 poi.display.z,
                 poi.kind,
@@ -1265,20 +1252,22 @@ impl WalkMapRenderer {
         }
     }
 
-    #[allow(clippy::too_many_arguments)] // overlay rebuild packs world, layers, path, flood
     fn sync_overlay(
         &mut self,
         view: View,
         w: u32,
         h: u32,
-        world: &NavWorld,
-        layers: OverlayLayers,
-        colors: OverlayColors,
-        path: &[(WorldTile, bool)],
-        floods: &[Arc<HashSet<WorldTile>>],
-        reach: Option<&[u64]>,
+        paint: OverlayPaint<'_>,
         gpu: &mut Option<&mut dyn FrameGpu>,
     ) {
+        let OverlayPaint {
+            world,
+            layers,
+            colors,
+            floods,
+            reach,
+            ..
+        } = paint;
         let key = OverlayKey {
             bounds: [
                 view.west.to_bits(),
@@ -1323,20 +1312,7 @@ impl WalkMapRenderer {
         {
             self.work.overlay_rasters += 1;
         }
-        overlay::rasterize(
-            &mut cpu,
-            w,
-            h,
-            view,
-            OverlayPaint {
-                world,
-                layers,
-                colors,
-                path,
-                floods,
-                reach,
-            },
-        );
+        overlay::rasterize(&mut cpu, w, h, view, paint);
         if let Some(g) = gpu.as_mut() {
             upload_overlay(*g, &mut self.overlay_gpu, &cpu, w, h);
             cpu.clear();
@@ -1367,38 +1343,6 @@ impl WalkMapRenderer {
     #[cfg(test)]
     pub fn generation(&self) -> u64 {
         self.generation
-    }
-
-    #[cfg(test)]
-    #[allow(clippy::too_many_arguments)] // test helper mirrors sync_open inputs
-    pub fn test_sync(
-        &mut self,
-        gpu: Option<&mut dyn FrameGpu>,
-        view: View,
-        world: &NavWorld,
-        layers: OverlayLayers,
-        colors: OverlayColors,
-        path: &[(WorldTile, bool)],
-        floods: &[Arc<HashSet<WorldTile>>],
-        reach: Option<&[u64]>,
-    ) -> bool {
-        if !self.open {
-            return false;
-        }
-        let mut zoom_in = false;
-        let mut gpu = gpu;
-        self.sync_open(
-            &mut gpu,
-            view,
-            world,
-            layers,
-            colors,
-            path,
-            floods,
-            reach,
-            &mut zoom_in,
-        );
-        zoom_in
     }
 }
 
@@ -1845,18 +1789,16 @@ fn draw_dest_marker(
         .build();
 }
 
-#[allow(clippy::too_many_arguments)] // world point, kind, and name share one collect
 fn push_map_label(
     names: &mut String,
     candidates: &mut Vec<MapLabelCandidate>,
-    view: View,
-    origin: [f32; 2],
-    size: [f32; 2],
+    canvas: MapCanvas,
     x: f64,
     z: f64,
     kind: PoiKind,
     name: &str,
 ) {
+    let MapCanvas { origin, size, view } = canvas;
     if x < view.west || x > view.east || z < view.south || z > view.north {
         return;
     }
@@ -1886,6 +1828,22 @@ fn push_map_label(
             h: 0.0,
         },
     });
+}
+
+/// The screen rectangle the map draws into and the world view it shows.
+#[derive(Clone, Copy)]
+pub struct MapCanvas {
+    pub origin: [f32; 2],
+    pub size: [f32; 2],
+    pub view: View,
+}
+
+/// The selection, bot position and destination tiles drawn over the map.
+#[derive(Clone, Copy)]
+pub struct PoiMarkers {
+    pub sel: Option<Tile>,
+    pub here: Option<Tile>,
+    pub dest: Option<Tile>,
 }
 
 /// Map a world point onto the canvas using the view's world span, not physical

@@ -15,9 +15,9 @@ use nav_planner::movement::step_ok;
 use nav_planner::pack::{pack_tile_key, PackError};
 use nav_planner::paint::{bake_reach, can_step_off};
 use nav_planner::reachability::{
-    chunk_cells, chunk_side, pack_indexes, palette_bit_width, CellRun, Chunk, ClosureRun,
-    ConditionalJoin, CoverageRow, ExceptionalTransition, PlacementRow, ReachabilityAtlas,
-    SessionTemplate, StandRow, TeleportTemplate, COVERAGE_EXCEPTIONAL_LANDING,
+    chunk_cells, chunk_side, pack_indexes, palette_bit_width, AtlasTables, CellRun, Chunk,
+    ClosureRun, ConditionalJoin, CoverageRow, ExceptionalTransition, PlacementRow,
+    ReachabilityAtlas, SessionTemplate, StandRow, TeleportTemplate, COVERAGE_EXCEPTIONAL_LANDING,
     COVERAGE_UNMATCHED_JOIN, COVERAGE_UNSUPPORTED_GEOMETRY, PLACEMENT_COMPLETE,
     PLACEMENT_UNSUPPORTED_GEOMETRY, SESSION_ESSENCE_EXIT, TRIGGER_OP,
 };
@@ -313,25 +313,27 @@ fn bake_atlas_inner(
     let (chunks, palette, indexes) = encode_labels(collision, &labels)?;
     let atlas = ReachabilityAtlas::from_bake(
         collision,
-        chunks,
-        palette,
-        indexes,
-        coverage.into_boxed_slice(),
-        exceptional.into_boxed_slice(),
-        legacy_paint.into_boxed_slice(),
-        scatter.into_boxed_slice(),
-        condensed.into_boxed_slice(),
-        base_sizes.into_boxed_slice(),
-        movement_offsets,
-        movement_runs,
-        transport_offsets,
-        transport_runs,
-        conditional_offsets.into_boxed_slice(),
-        conditional_joins.into_boxed_slice(),
-        teleports.into_boxed_slice(),
-        sessions.into_boxed_slice(),
-        placements,
-        stands,
+        AtlasTables {
+            chunks,
+            palette,
+            indexes,
+            coverage: coverage.into_boxed_slice(),
+            exceptional: exceptional.into_boxed_slice(),
+            legacy_paint: legacy_paint.into_boxed_slice(),
+            scatter: scatter.into_boxed_slice(),
+            base_to_condensed: condensed.into_boxed_slice(),
+            base_sizes: base_sizes.into_boxed_slice(),
+            movement_offsets,
+            movement_runs,
+            transport_offsets,
+            transport_runs,
+            conditional_offsets: conditional_offsets.into_boxed_slice(),
+            conditional_joins: conditional_joins.into_boxed_slice(),
+            teleports: teleports.into_boxed_slice(),
+            sessions: sessions.into_boxed_slice(),
+            placements,
+            stands,
+        },
     )?;
     // The reader refuses an atlas that breaks these invariants, so the baker
     // refuses to publish one.

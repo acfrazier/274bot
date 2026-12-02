@@ -212,37 +212,36 @@ pub struct LiveDelivery {
     reason: Option<String>,
 }
 
-#[allow(non_upper_case_globals)]
 impl LiveDelivery {
     /// No run of that card was captured, or it has ended.
-    pub const NotRunning: Self = Self {
+    pub const NOT_RUNNING: Self = Self {
         kind: LiveDeliveryKind::NotRunning,
         reason: None,
     };
-    pub const Delivered: Self = Self {
+    pub const DELIVERED: Self = Self {
         kind: LiveDeliveryKind::Delivered,
         reason: None,
     };
-    pub const Applied: Self = Self {
+    pub const APPLIED: Self = Self {
         kind: LiveDeliveryKind::Applied,
         reason: None,
     };
-    pub const PendingBoundary: Self = Self {
+    pub const PENDING_BOUNDARY: Self = Self {
         kind: LiveDeliveryKind::PendingBoundary,
         reason: None,
     };
-    pub const RestartRequired: Self = Self {
+    pub const RESTART_REQUIRED: Self = Self {
         kind: LiveDeliveryKind::RestartRequired,
         reason: None,
     };
     /// The run already had this bag.
-    pub const Unchanged: Self = Self {
+    pub const UNCHANGED: Self = Self {
         kind: LiveDeliveryKind::Unchanged,
         reason: None,
     };
     /// The captured run was replaced (identity or generation changed)
     /// before the write became durable; it was not posted to.
-    pub const Stale: Self = Self {
+    pub const STALE: Self = Self {
         kind: LiveDeliveryKind::Stale,
         reason: None,
     };
@@ -279,12 +278,11 @@ pub struct SettingsResult {
     error: Option<String>,
 }
 
-#[allow(non_upper_case_globals)]
 impl SettingsResult {
     /// This edit never settled on its own: a newer edit of the same card's
     /// parameters in the same commit replaced it, or the commit failed and
     /// a newer write of the profile reports the failure.
-    pub const Superseded: Self = Self {
+    pub const SUPERSEDED: Self = Self {
         kind: SettingsResultKind::Superseded,
         delivery: None,
         error: None,
@@ -382,9 +380,8 @@ pub struct Notice {
     with: Option<String>,
 }
 
-#[allow(non_upper_case_globals)]
 impl Notice {
-    pub const Clear: Self = Self {
+    pub const CLEAR: Self = Self {
         kind: NoticeKind::Clear,
         text: None,
         with: None,
@@ -1174,6 +1171,24 @@ impl Default for Scripts {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// One parameter of a card: the card's name and path, and the setting id.
+#[cfg(any(feature = "js", feature = "luau"))]
+#[derive(Clone, Copy)]
+pub(crate) struct SettingRef<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) path: &'a Path,
+    pub(crate) id: &'a str,
+}
+
+/// How a loaded card is looked up: its source, name and path.
+#[cfg(any(feature = "js", feature = "luau"))]
+#[derive(Clone, Copy)]
+struct CardLookup<'a> {
+    source: script::ScriptSource,
+    name: &'a str,
+    path: &'a Path,
 }
 
 impl Scripts {
@@ -2499,7 +2514,7 @@ impl Scripts {
 
     fn clear_notice(&mut self) {
         self.shown = None;
-        self.notice = Some(Notice::Clear);
+        self.notice = Some(Notice::CLEAR);
     }
 
     #[cfg(feature = "js")]
@@ -3532,17 +3547,15 @@ impl Scripts {
     /// captured now) receives the merged bag only once it is durable, and
     /// the result arrives as a [`SettingsWrite`]. A prepared bulk sync from
     /// this profile is dropped: its snapshot no longer matches.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn set_profile_setting<Io>(
         &mut self,
         core: &mut OperatorSession<Io>,
         profile: &str,
         source: CardSource,
-        name: &str,
-        path: &Path,
-        id: &str,
+        setting: SettingRef<'_>,
         value: Value,
     ) -> Result<OperationId, String> {
+        let SettingRef { name, path, id } = setting;
         let source = source.to_script();
         let lookup = lookup_name(source, name, path);
         let (setting_type, operator_name) = self
@@ -3571,7 +3584,7 @@ impl Scripts {
             None => migrated,
         };
         bag.insert(id.to_string(), migrated);
-        let live = self.live_settings(core, profile, &key, source, name, path, &bag);
+        let live = self.live_settings(core, profile, &key, CardLookup { source, name, path }, &bag);
         let result = self.upsert_profile_settings(
             core,
             profile,
@@ -3592,17 +3605,15 @@ impl Scripts {
     #[cfg(any(feature = "js", feature = "luau"))]
     /// The run of card `key` on `profile` a parameter write is for, with
     /// the bag it would receive; `None` when no run of that card exists.
-    #[allow(clippy::too_many_arguments)]
     fn live_settings<Io>(
         &self,
         core: &OperatorSession<Io>,
         profile: &str,
         key: &str,
-        source: script::ScriptSource,
-        name: &str,
-        path: &Path,
+        lookup: CardLookup<'_>,
         overrides: &Map<String, Value>,
     ) -> Option<LiveSettings> {
+        let CardLookup { source, name, path } = lookup;
         let (identity, generation) = live_fence(core, profile, key)?;
         let lookup = lookup_name(source, name, path);
         let schema = self
@@ -4665,7 +4676,7 @@ impl Scripts {
         }
         for write in core.take_settings_writes() {
             let is_sync_write = self.sync.tracks_write(write.op);
-            if write.result.delivery() == Some(&LiveDelivery::RestartRequired) {
+            if write.result.delivery() == Some(&LiveDelivery::RESTART_REQUIRED) {
                 let card = self.settings_cards.remove(&write.op).or_else(|| {
                     let assignment = Self::assignment(core, &write.profile)?;
                     Some(SettingsCard {

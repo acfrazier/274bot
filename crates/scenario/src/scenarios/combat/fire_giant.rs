@@ -148,26 +148,28 @@ pub(crate) fn fire_giant_approach_scenario() -> Scenario {
 /// earning Big bones. The prepared bank case instead uses level 99.
 pub(crate) fn fire_giant_bank_scenario() -> Scenario {
     let mut scenario = combat_bank_scenario_with_preparation(
-        "fire_giant_bank",
-        "FireGiant",
-        FIRE_GIANT_ROOM,
-        10,
-        "lobster",
-        LOBSTER_ID,
-        // Level-40 Rune kills need 250-360 ticks, across two 200-tick Fight
+        CombatSite {
+            name: "fire_giant_bank",
+            card: "FireGiant",
+            tele: FIRE_GIANT_ROOM,
+            radius: 10,
+        },
+        CombatFood { food_alias: "lobster", food_id: LOBSTER_ID, food_count: // Level-40 Rune kills need 250-360 ticks, across two 200-tick Fight
         // bursts. Four food banked before the first kill; stock both bursts.
-        8,
-        "rune_scimitar",
-        RUNE_SCIMITAR_ID,
-        &[
-            ("glarials_amulet_waterfall_quest", GLARIALS_AMULET_ID, 1),
-            ("rope", ROPE_ID, 1),
-        ],
-        FIRE_GIANT_LOOT_EMPTY,
-        FIRE_GIANT_INJECT,
+        8 },
+        CombatKit {
+            weapon_alias: "rune_scimitar",
+            weapon_id: RUNE_SCIMITAR_ID,
+            extra_give: &[
+                ("glarials_amulet_waterfall_quest", GLARIALS_AMULET_ID, 1),
+                ("rope", ROPE_ID, 1),
+            ],
+            loot_empty: FIRE_GIANT_LOOT_EMPTY,
+            inject: FIRE_GIANT_INJECT,
+            bank_alias: "lobster",
+            bank_food_count: 24,
+        },
         0,
-        "lobster",
-        24,
         &[
             (
                 "watch the barrel wash-up before the bank walk",
@@ -241,23 +243,29 @@ pub(crate) fn fire_giant_bank_scenario() -> Scenario {
 /// leaves one cargo slot free. Exact upstream-preparation stats bound the cycle.
 pub(crate) fn fire_giant_bank_prepared_scenario() -> Scenario {
     let mut scenario = remaining_prepared_combat_bank_scenario(
-        "fire_giant_bank_prepared",
-        "FireGiant",
-        FIRE_GIANT_ROOM,
-        10,
-        "lobster",
-        LOBSTER_ID,
-        FIRE_GIANT_BANK_PREPARED_INITIAL_FOOD,
-        "rune_scimitar",
-        RUNE_SCIMITAR_ID,
-        &[
-            ("glarials_amulet_waterfall_quest", GLARIALS_AMULET_ID, 1),
-            ("rope", ROPE_ID, 1),
-        ],
-        FIRE_GIANT_LOOT_EMPTY,
-        FIRE_GIANT_BANK_PREPARED_INJECT,
-        "lobster",
-        40,
+        CombatSite {
+            name: "fire_giant_bank_prepared",
+            card: "FireGiant",
+            tele: FIRE_GIANT_ROOM,
+            radius: 10,
+        },
+        CombatFood {
+            food_alias: "lobster",
+            food_id: LOBSTER_ID,
+            food_count: FIRE_GIANT_BANK_PREPARED_INITIAL_FOOD,
+        },
+        CombatKit {
+            weapon_alias: "rune_scimitar",
+            weapon_id: RUNE_SCIMITAR_ID,
+            extra_give: &[
+                ("glarials_amulet_waterfall_quest", GLARIALS_AMULET_ID, 1),
+                ("rope", ROPE_ID, 1),
+            ],
+            loot_empty: FIRE_GIANT_LOOT_EMPTY,
+            inject: FIRE_GIANT_BANK_PREPARED_INJECT,
+            bank_alias: "lobster",
+            bank_food_count: 40,
+        },
         BANK_PRESSURE_PREPARED_LEVEL,
         FIRE_GIANT_BANK_PREPARED_DEADLINE,
         BANK_QUALIFICATION_WATCH_TICKS,
@@ -323,25 +331,31 @@ pub(crate) fn fire_giant_bank_prepared_scenario() -> Scenario {
 /// stay required; bones are never seeded.
 pub(crate) fn fire_giant_camelot_prepared_scenario() -> Scenario {
     let mut scenario = remaining_prepared_combat_bank_scenario(
-        "fire_giant_camelot_prepared",
-        "FireGiant",
-        FIRE_GIANT_ROOM,
-        10,
-        "lobster",
-        LOBSTER_ID,
-        FIRE_GIANT_BANK_PREPARED_INITIAL_FOOD,
-        "rune_scimitar",
-        RUNE_SCIMITAR_ID,
-        &[
-            ("glarials_amulet_waterfall_quest", GLARIALS_AMULET_ID, 1),
-            ("rope", ROPE_ID, 1),
-            ("airrune", AIR_RUNE_ID, CAMELOT_AIR_CARRY),
-            ("lawrune", LAW_RUNE_ID, CAMELOT_LAW_CARRY),
-        ],
-        FIRE_GIANT_LOOT_EMPTY,
-        FIRE_GIANT_CAMELOT_PREPARED_INJECT,
-        "lobster",
-        40,
+        CombatSite {
+            name: "fire_giant_camelot_prepared",
+            card: "FireGiant",
+            tele: FIRE_GIANT_ROOM,
+            radius: 10,
+        },
+        CombatFood {
+            food_alias: "lobster",
+            food_id: LOBSTER_ID,
+            food_count: FIRE_GIANT_BANK_PREPARED_INITIAL_FOOD,
+        },
+        CombatKit {
+            weapon_alias: "rune_scimitar",
+            weapon_id: RUNE_SCIMITAR_ID,
+            extra_give: &[
+                ("glarials_amulet_waterfall_quest", GLARIALS_AMULET_ID, 1),
+                ("rope", ROPE_ID, 1),
+                ("airrune", AIR_RUNE_ID, CAMELOT_AIR_CARRY),
+                ("lawrune", LAW_RUNE_ID, CAMELOT_LAW_CARRY),
+            ],
+            loot_empty: FIRE_GIANT_LOOT_EMPTY,
+            inject: FIRE_GIANT_CAMELOT_PREPARED_INJECT,
+            bank_alias: "lobster",
+            bank_food_count: 40,
+        },
         BANK_PRESSURE_PREPARED_LEVEL,
         FIRE_GIANT_BANK_PREPARED_DEADLINE,
         BANK_QUALIFICATION_WATCH_TICKS,

@@ -68,22 +68,21 @@ pub struct Outcome {
     reason: Option<String>,
 }
 
-#[allow(non_upper_case_globals)]
 impl Outcome {
     /// Accepted; the host has not settled it yet.
-    pub const Pending: Self = Self {
+    pub const PENDING: Self = Self {
         kind: OutcomeKind::Pending,
         reason: None,
     };
 
     /// The command took effect.
-    pub const Completed: Self = Self {
+    pub const COMPLETED: Self = Self {
         kind: OutcomeKind::Completed,
         reason: None,
     };
 
     /// A later command or the slot's removal superseded it.
-    pub const Cancelled: Self = Self {
+    pub const CANCELLED: Self = Self {
         kind: OutcomeKind::Cancelled,
         reason: None,
     };
@@ -324,7 +323,7 @@ impl OperationBook {
     /// Cancel pending members of `action` for `slot` (a newer command
     /// superseded them).
     pub(crate) fn cancel_pending(&mut self, action: ActionKind, slot: &str) {
-        self.resolve_pending(action, slot, Outcome::Cancelled);
+        self.resolve_pending(action, slot, Outcome::CANCELLED);
     }
 
     /// Settle every pending member of `action` for `slot` with `outcome`.

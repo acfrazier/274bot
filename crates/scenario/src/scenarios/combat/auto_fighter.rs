@@ -385,13 +385,17 @@ pub(crate) fn auto_fighter_mage_scenario() -> Scenario {
 
 pub(crate) fn auto_fighter_range_scenario() -> Scenario {
     combat_range_scenario(
-        "auto_fighter_range",
-        "AutoFighter",
-        ARDOUGNE_GUARD,
-        6,
-        "trout",
-        TROUT_ID,
-        AUTO_FIGHTER_FOOD,
+        CombatSite {
+            name: "auto_fighter_range",
+            card: "AutoFighter",
+            tele: ARDOUGNE_GUARD,
+            radius: 6,
+        },
+        CombatFood {
+            food_alias: "trout",
+            food_id: TROUT_ID,
+            food_count: AUTO_FIGHTER_FOOD,
+        },
         AUTO_FIGHTER_RANGE_INJECT,
         false,
     )
@@ -420,21 +424,27 @@ const AUTO_FIGHTER_BANK_FRESH_XP_WATCH_TICKS: u32 = 320;
 /// them, deposit at East Ardougne, restock ten Trout, close, return and fight.
 pub(crate) fn auto_fighter_bank_scenario() -> Scenario {
     let mut scenario = combat_bank_scenario(
-        "auto_fighter_bank",
-        "AutoFighter",
-        ARDOUGNE_GUARD,
-        8,
-        "trout",
-        TROUT_ID,
-        AUTO_FIGHTER_FOOD,
-        "adamant_scimitar",
-        COMBAT_SCIMITAR_ID,
-        &[],
-        &[BONES_ID],
-        AUTO_FIGHTER_BANK_INJECT,
+        CombatSite {
+            name: "auto_fighter_bank",
+            card: "AutoFighter",
+            tele: ARDOUGNE_GUARD,
+            radius: 8,
+        },
+        CombatFood {
+            food_alias: "trout",
+            food_id: TROUT_ID,
+            food_count: AUTO_FIGHTER_FOOD,
+        },
+        CombatKit {
+            weapon_alias: "adamant_scimitar",
+            weapon_id: COMBAT_SCIMITAR_ID,
+            extra_give: &[],
+            loot_empty: &[BONES_ID],
+            inject: AUTO_FIGHTER_BANK_INJECT,
+            bank_alias: "trout",
+            bank_food_count: 20,
+        },
         0,
-        "trout",
-        20,
         &[
             (
                 "watch a Guard drop enter a fresh Ardougne East bank",
@@ -632,21 +642,27 @@ const AUTO_FIGHTER_TARGETS_INJECT: &[ScriptSettingInject] = &[
 /// gate without placing the herbs it acts on.
 pub(crate) fn auto_fighter_targets_scenario() -> Scenario {
     let mut scenario = combat_bank_scenario(
-        "auto_fighter_targets",
-        "AutoFighter",
-        VARROCK_BEAR_UNICORN,
-        8,
-        "trout",
-        TROUT_ID,
-        AUTO_FIGHTER_FOOD,
-        "adamant_scimitar",
-        COMBAT_SCIMITAR_ID,
-        &[],
-        &[UNICORN_HORN_ID, FUR_ID],
-        AUTO_FIGHTER_TARGETS_INJECT,
+        CombatSite {
+            name: "auto_fighter_targets",
+            card: "AutoFighter",
+            tele: VARROCK_BEAR_UNICORN,
+            radius: 8,
+        },
+        CombatFood {
+            food_alias: "trout",
+            food_id: TROUT_ID,
+            food_count: AUTO_FIGHTER_FOOD,
+        },
+        CombatKit {
+            weapon_alias: "adamant_scimitar",
+            weapon_id: COMBAT_SCIMITAR_ID,
+            extra_give: &[],
+            loot_empty: &[UNICORN_HORN_ID, FUR_ID],
+            inject: AUTO_FIGHTER_TARGETS_INJECT,
+            bank_alias: "trout",
+            bank_food_count: 20,
+        },
         0,
-        "trout",
-        20,
         &[
             (
                 "watch a Unicorn kill's Unicorn horn enter a fresh Varrock bank",
@@ -761,21 +777,27 @@ const AUTO_FIGHTER_FOOD_OVERRIDE_INJECT: &[ScriptSettingInject] = &[
 /// setting only (a tertiary drop is chance and is never gated).
 pub(crate) fn auto_fighter_food_override_scenario() -> Scenario {
     combat_bank_scenario(
-        "auto_fighter_food_override",
-        "AutoFighter",
-        ARDOUGNE_GUARD,
-        8,
-        "trout",
-        TROUT_ID,
-        FOOD_OVERRIDE_PACK_TROUT,
-        "adamant_scimitar",
-        COMBAT_SCIMITAR_ID,
-        &[],
-        &[CAKE_ID],
-        AUTO_FIGHTER_FOOD_OVERRIDE_INJECT,
+        CombatSite {
+            name: "auto_fighter_food_override",
+            card: "AutoFighter",
+            tele: ARDOUGNE_GUARD,
+            radius: 8,
+        },
+        CombatFood {
+            food_alias: "trout",
+            food_id: TROUT_ID,
+            food_count: FOOD_OVERRIDE_PACK_TROUT,
+        },
+        CombatKit {
+            weapon_alias: "adamant_scimitar",
+            weapon_id: COMBAT_SCIMITAR_ID,
+            extra_give: &[],
+            loot_empty: &[CAKE_ID],
+            inject: AUTO_FIGHTER_FOOD_OVERRIDE_INJECT,
+            bank_alias: "cake",
+            bank_food_count: FOOD_OVERRIDE_BANK_CAKE,
+        },
         0,
-        "cake",
-        FOOD_OVERRIDE_BANK_CAKE,
         &[
             (
                 "watch the BankRun withdraw three Cake past the pack Trout",

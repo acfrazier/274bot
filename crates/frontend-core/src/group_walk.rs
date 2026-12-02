@@ -237,7 +237,7 @@ pub(crate) fn walk_marked<Io>(
                 let reason = outcome.kind.reason().unwrap_or("not eligible");
                 let (result, detail) = match outcome.kind {
                     WalkSlotOutcomeKind::Walking | WalkSlotOutcomeKind::PrerequisiteStarted => {
-                        (BulkOutcome::Done, None)
+                        (BulkOutcome::DONE, None)
                     }
                     WalkSlotOutcomeKind::Excluded(_) => (BulkOutcome::skipped(reason), None),
                     // The host logged the whole refusal once for this bot

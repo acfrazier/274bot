@@ -469,6 +469,12 @@ impl std::fmt::Display for StepSendRefusal {
 pub type InteractionSender =
     dyn Fn(&mut Client, &GameSnapshot) -> Result<(), StepSendRefusal> + Send + Sync;
 
+/// A repeatable native send; `true` once it has acted.
+pub type StepSender = dyn Fn(&mut Client, &GameSnapshot) -> bool + Send + Sync;
+
+/// Whether the evolving driven-slot snapshot satisfies a host-only wait.
+pub type SnapshotReady = dyn Fn(&GameSnapshot) -> bool + Send + Sync;
+
 /// Gate that runs before a fixture's armed follow. It can send fixture input.
 pub type FixtureFollowGate = dyn Fn(&mut Client, &GameSnapshot) -> bool + Send + Sync;
 
@@ -476,10 +482,7 @@ pub type FixtureFollowGate = dyn Fn(&mut Client, &GameSnapshot) -> bool + Send +
 pub enum StepKind {
     /// 377 `perform(step, { arms, budgetTicks })`: run the closure once,
     /// then wait for `wait.arm` within its observed game-tick budget.
-    Perform {
-        #[allow(clippy::type_complexity)]
-        send: Box<dyn Fn(&mut Client, &GameSnapshot) -> bool + Send + Sync>,
-    },
+    Perform { send: Box<StepSender> },
     /// Nav walk: arm `nav_planner::router::find` over the collision + transport
     /// graph derived from the baked pack and drive `Traveller::follow`
     /// one route step per client cycle until arrival. Identical to `Follow`;
@@ -544,10 +547,7 @@ pub enum StepKind {
     /// Like [`StepKind::Perform`], but re-sends once per observed game
     /// tick (one `PLAYER_INFO`) until `wait.arm` holds (`getvar` polls,
     /// sticky `setvar tutorial`). Client cycles do not re-send it.
-    Repeat {
-        #[allow(clippy::type_complexity)]
-        send: Box<dyn Fn(&mut Client, &GameSnapshot) -> bool + Send + Sync>,
-    },
+    Repeat { send: Box<StepSender> },
     /// Like [`StepKind::Repeat`], but retains the native refusal in the receipt.
     RepeatInteraction { send: Box<InteractionSender> },
     /// Native seed deposit through the open bank window. Pending bank-side
@@ -566,8 +566,7 @@ pub enum StepKind {
     /// receipt emitted by headed and headless runners.
     Await {
         evidence: &'static str,
-        #[allow(clippy::type_complexity)]
-        ready: Box<dyn Fn(&GameSnapshot) -> bool + Send + Sync>,
+        ready: Box<SnapshotReady>,
         /// Read-only terminal summary of what this step is still
         /// waiting for, plus any observation values it reports.
         /// The runner appends the most recent reached summary to

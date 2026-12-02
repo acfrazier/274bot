@@ -88,7 +88,16 @@ pub fn bake_from_maps(
         let path = maps_dir.join(format!("m{square_x}_{square_z}.jm2"));
         let text = std::fs::read_to_string(&path).map_err(PackError::Io)?;
         stamp_square(
-            &mut flags, width, height, min_x, min_z, *square_x, *square_z, &text, loc_defs,
+            Grid {
+                flags: &mut flags,
+                width,
+                height,
+            },
+            BboxOrigin { min_x, min_z },
+            *square_x,
+            *square_z,
+            &text,
+            loc_defs,
             door_ids,
         )?;
     }
@@ -137,23 +146,44 @@ pub fn bake_from_maps(
     })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Stamping combines grid geometry, mapsquare data, loc definitions, and doors."
-)]
-/// Stamp one mapsquare's MAP flags and LOC placements into the bbox grid.
-fn stamp_square(
-    flags: &mut [u32],
+/// The bbox flag grid being stamped: its flag words and dimensions.
+struct Grid<'a> {
+    flags: &'a mut [u32],
     width: usize,
     height: usize,
+}
+
+/// One tile of a plane in the bbox grid.
+#[derive(Clone, Copy)]
+struct Place {
+    x: i32,
+    z: i32,
+    level: i32,
+}
+
+/// World coordinates of the bbox grid's west-south corner.
+#[derive(Clone, Copy)]
+struct BboxOrigin {
     min_x: i32,
     min_z: i32,
+}
+
+/// Stamp one mapsquare's MAP flags and LOC placements into the bbox grid.
+fn stamp_square(
+    grid: Grid<'_>,
+    bbox: BboxOrigin,
     square_x: i32,
     square_z: i32,
     text: &str,
     loc_defs: &LocDefs,
     door_ids: &HashSet<i32>,
 ) -> Result<(), PackError> {
+    let Grid {
+        flags,
+        width,
+        height,
+    } = grid;
+    let BboxOrigin { min_x, min_z } = bbox;
     let mut in_map = false;
     let mut in_loc = false;
     let mut saw_map = false;
@@ -236,7 +266,19 @@ fn stamp_square(
         // level-0 squash.
         if door_ids.contains(&loc.loc_id) && loc.shape == LocShape::WALL_STRAIGHT {
             add_wall(
-                flags, width, height, lx, lz, loc.shape, loc.angle, blockrange, true_level,
+                Grid {
+                    flags,
+                    width,
+                    height,
+                },
+                Place {
+                    x: lx,
+                    z: lz,
+                    level: true_level,
+                },
+                loc.shape,
+                loc.angle,
+                blockrange,
             );
         } else {
             // The client `addLoc` collision table (build.rs): ground decor
@@ -265,7 +307,20 @@ fn stamp_square(
                     if blockwalk {
                         let (w, l) = def.map_or((1, 1), |d| (d.width, d.length));
                         add_loc(
-                            flags, width, height, lx, lz, w, l, loc.angle, blockrange, true_level,
+                            Grid {
+                                flags,
+                                width,
+                                height,
+                            },
+                            Place {
+                                x: lx,
+                                z: lz,
+                                level: true_level,
+                            },
+                            w,
+                            l,
+                            loc.angle,
+                            blockrange,
                         );
                     }
                 }
@@ -276,7 +331,19 @@ fn stamp_square(
                     if blockwalk =>
                 {
                     add_wall(
-                        flags, width, height, lx, lz, loc.shape, loc.angle, blockrange, true_level,
+                        Grid {
+                            flags,
+                            width,
+                            height,
+                        },
+                        Place {
+                            x: lx,
+                            z: lz,
+                            level: true_level,
+                        },
+                        loc.shape,
+                        loc.angle,
+                        blockrange,
                     );
                 }
                 // Wall decor (4..=8) and unknown shapes carry no collision.
@@ -287,23 +354,15 @@ fn stamp_square(
     Ok(())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Mirrors the client's wall-stamping inputs without changing their meaning."
-)]
 /// Client `CollisionMap.add_wall` mirror: stamp wall direction flags on the
 /// wall tile and the tiles it borders, exactly like the client.
-fn add_wall(
-    flags: &mut [u32],
-    width: usize,
-    height: usize,
-    x: i32,
-    z: i32,
-    shape: i32,
-    angle: i32,
-    blockrange: bool,
-    level: i32,
-) {
+fn add_wall(grid: Grid<'_>, place: Place, shape: i32, angle: i32, blockrange: bool) {
+    let Grid {
+        flags,
+        width,
+        height,
+    } = grid;
+    let Place { x, z, level } = place;
     let (west, east, north, south) = if blockrange {
         (
             CollisionFlag::V_W as u32,
@@ -382,28 +441,29 @@ fn add_wall(
         }
     }
     if blockrange {
-        add_wall(flags, width, height, x, z, shape, angle, false, level);
+        add_wall(
+            Grid {
+                flags,
+                width,
+                height,
+            },
+            place,
+            shape,
+            angle,
+            false,
+        );
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Mirrors the client's loc-stamping inputs without changing their meaning."
-)]
 /// Client `CollisionMap.add_loc` mirror: stamp a `WALK_SCENERY` footprint,
 /// swapping width/length for north/south angles.
-fn add_loc(
-    flags: &mut [u32],
-    width: usize,
-    height: usize,
-    x: i32,
-    z: i32,
-    size_x: i32,
-    size_z: i32,
-    angle: i32,
-    blockrange: bool,
-    level: i32,
-) {
+fn add_loc(grid: Grid<'_>, place: Place, size_x: i32, size_z: i32, angle: i32, blockrange: bool) {
+    let Grid {
+        flags,
+        width,
+        height,
+    } = grid;
+    let Place { x, z, level } = place;
     let mut f = CollisionFlag::WALK_SCENERY as u32;
     if blockrange {
         f |= CollisionFlag::VIS_SCENERY as u32;

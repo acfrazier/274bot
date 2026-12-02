@@ -278,16 +278,25 @@ enum Clock {
 
 /// One reading of a [`Clock`].
 enum Reading {
-    /// Cumulative run-queue wait. Only Linux (schedstat) and tests construct it.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        expect(dead_code, reason = "only Linux schedstat and tests construct Waited")
-    )]
+    /// Cumulative run-queue wait. Only Linux (schedstat) constructs it.
+    #[cfg(target_os = "linux")]
     Waited(Duration),
     /// Cumulative CPU time of the thread.
     Cpu(Duration),
     /// Nothing to read: use the overshoot.
     None,
+}
+
+impl Reading {
+    /// The cumulative total either clock reports, if it read anything.
+    fn total(&self) -> Option<Duration> {
+        match *self {
+            #[cfg(target_os = "linux")]
+            Self::Waited(total) => Some(total),
+            Self::Cpu(total) => Some(total),
+            Self::None => None,
+        }
+    }
 }
 
 #[cfg(feature = "test-support")]
@@ -533,10 +542,7 @@ impl SlotRecorder {
     fn begin(&mut self, at: Instant, ticks: u64) {
         self.set_class(ServiceClass::Parked);
         self.counted = false;
-        self.mark = match self.clock.read() {
-            Reading::Waited(total) | Reading::Cpu(total) => Some((at, total)),
-            Reading::None => None,
-        };
+        self.mark = self.clock.read().total().map(|total| (at, total));
         self.bracketed = Duration::ZERO;
         self.ticks = ticks;
         self.last_service_delay = None;
@@ -546,6 +552,7 @@ impl SlotRecorder {
     fn delay(&mut self, service: &Service) -> Duration {
         let bracketed = std::mem::take(&mut self.bracketed);
         let (reading, delay) = match self.clock.read() {
+            #[cfg(target_os = "linux")]
             Reading::Waited(total) => (
                 Some(total),
                 self.mark

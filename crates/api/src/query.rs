@@ -43,12 +43,14 @@ impl<'a, T> Values<'a, T> {
     }
 }
 
+/// One filter a query applies to each candidate.
+type Predicate<'a, T> = dyn Fn(&T) -> bool + 'a;
+
 /// Chainable predicate builder over a borrowed slice. Each `where_` narrows
 /// the candidate set; terminal methods evaluate the combined predicates.
 pub struct Query<'a, T> {
     values: Values<'a, T>,
-    #[allow(clippy::type_complexity)]
-    predicates: Vec<Box<dyn Fn(&T) -> bool + 'a>>,
+    predicates: Vec<Box<Predicate<'a, T>>>,
     origin: Option<WorldTile>,
 }
 

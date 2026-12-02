@@ -157,21 +157,27 @@ pub(crate) fn chaos_druid_yanille_scenario() -> Scenario {
 /// arrival.
 pub(crate) fn chaos_druid_bank_scenario() -> Scenario {
     let mut scenario = combat_bank_scenario(
-        "chaos_druid_bank",
-        "ChaosDruidKiller",
-        CHAOS_DRUID_FIELD,
-        14,
-        "lobster",
-        LOBSTER_ID,
-        CHAOS_DRUID_BANK_FOOD,
-        "adamant_scimitar",
-        COMBAT_SCIMITAR_ID,
-        &[],
-        CHAOS_DRUID_LOOT_EMPTY,
-        CHAOS_DRUID_INJECT,
+        CombatSite {
+            name: "chaos_druid_bank",
+            card: "ChaosDruidKiller",
+            tele: CHAOS_DRUID_FIELD,
+            radius: 14,
+        },
+        CombatFood {
+            food_alias: "lobster",
+            food_id: LOBSTER_ID,
+            food_count: CHAOS_DRUID_BANK_FOOD,
+        },
+        CombatKit {
+            weapon_alias: "adamant_scimitar",
+            weapon_id: COMBAT_SCIMITAR_ID,
+            extra_give: &[],
+            loot_empty: CHAOS_DRUID_LOOT_EMPTY,
+            inject: CHAOS_DRUID_INJECT,
+            bank_alias: "lobster",
+            bank_food_count: 12,
+        },
         0,
-        "lobster",
-        12,
         &[
             (
                 "watch the prepare-trip restock of exactly twelve Lobster",

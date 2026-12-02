@@ -1627,26 +1627,28 @@ impl MotionFacts {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Derivation needs movement sources, content indexes, collision, and audit outputs."
-)]
 pub(super) fn forced_move_edges(
-    root: &Path,
+    content: DoorContent<'_>,
     src: &Sources,
-    ids: &HashMap<String, i32>,
-    positions: &HashMap<i32, Vec<Placement>>,
-    defs: &LocDefs,
+    gates: DoorGates<'_>,
     graph: &mut TransportGraph,
-    collision: &WorldCollision,
     skipped: &mut HashMap<&'static str, usize>,
-    observable: &ObservableGates,
     audit: &mut VarpGateAudit,
 ) -> MotionFacts {
-    let facts = Facts::read(root, src);
+    let DoorContent {
+        content_root,
+        ids,
+        positions,
+        loc_defs,
+    } = content;
+    let DoorGates {
+        collision,
+        observable,
+    } = gates;
+    let facts = Facts::read(content_root, src);
     let proofs = movement_proofs(src);
     let supported = src.supported_procs();
-    let dialogue_procs = dialogue_close_procs(root, src);
+    let dialogue_procs = dialogue_close_procs(content_root, src);
     let selectors: HashMap<_, _> = src
         .procs
         .iter()
@@ -1678,7 +1680,7 @@ pub(super) fn forced_move_edges(
         let Some(Some(loc_facts)) = facts.locs.get(&id) else {
             continue;
         };
-        let Some(def) = defs.loc(id) else {
+        let Some(def) = loc_defs.loc(id) else {
             continue;
         };
         for option in 1..=5 {

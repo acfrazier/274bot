@@ -378,21 +378,27 @@ const MOSS_GIANT_BANK_DEADLINE: Duration = Duration::from_secs(300);
 /// transitions, not a seeded stock move.
 pub(crate) fn moss_giant_bank_scenario() -> Scenario {
     let mut scenario = combat_bank_scenario(
-        "moss_giant_bank",
-        "MossGiant",
-        MOSS_GIANT_SAFESPOT,
-        10,
-        "lobster",
-        LOBSTER_ID,
-        MOSS_GIANT_BANK_FOOD,
-        "adamant_scimitar",
-        COMBAT_SCIMITAR_ID,
-        &[],
-        MOSS_GIANT_LOOT_EMPTY,
-        MOSS_GIANT_INJECT,
+        CombatSite {
+            name: "moss_giant_bank",
+            card: "MossGiant",
+            tele: MOSS_GIANT_SAFESPOT,
+            radius: 10,
+        },
+        CombatFood {
+            food_alias: "lobster",
+            food_id: LOBSTER_ID,
+            food_count: MOSS_GIANT_BANK_FOOD,
+        },
+        CombatKit {
+            weapon_alias: "adamant_scimitar",
+            weapon_id: COMBAT_SCIMITAR_ID,
+            extra_give: &[],
+            loot_empty: MOSS_GIANT_LOOT_EMPTY,
+            inject: MOSS_GIANT_INJECT,
+            bank_alias: "lobster",
+            bank_food_count: 24,
+        },
         0,
-        "lobster",
-        24,
         &[
             (
                 "watch the trip's Big bones enter a fresh Ardougne West bank",
@@ -443,21 +449,27 @@ pub(crate) fn moss_giant_bank_scenario() -> Scenario {
 /// The fight-first `moss_giant_bank` cell remains unchanged for its own receipt.
 pub(crate) fn moss_giant_bank_start_scenario() -> Scenario {
     combat_bank_scenario(
-        "moss_giant_bank_start",
-        "MossGiant",
-        MOSS_GIANT_SAFESPOT,
-        10,
-        "lobster",
-        LOBSTER_ID,
+        CombatSite {
+            name: "moss_giant_bank_start",
+            card: "MossGiant",
+            tele: MOSS_GIANT_SAFESPOT,
+            radius: 10,
+        },
+        CombatFood {
+            food_alias: "lobster",
+            food_id: LOBSTER_ID,
+            food_count: 0,
+        },
+        CombatKit {
+            weapon_alias: "adamant_scimitar",
+            weapon_id: COMBAT_SCIMITAR_ID,
+            extra_give: &[("big_bones", BIG_BONES_ID, 1)],
+            loot_empty: &[],
+            inject: MOSS_GIANT_INJECT,
+            bank_alias: "lobster",
+            bank_food_count: 24,
+        },
         0,
-        "adamant_scimitar",
-        COMBAT_SCIMITAR_ID,
-        &[("big_bones", BIG_BONES_ID, 1)],
-        &[],
-        MOSS_GIANT_INJECT,
-        0,
-        "lobster",
-        24,
         &[
             (
                 "watch seeded Big bones enter a fresh Ardougne West bank at startup",

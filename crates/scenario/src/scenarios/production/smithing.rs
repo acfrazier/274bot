@@ -62,11 +62,13 @@ pub(crate) fn smithing_bot_scenario() -> Scenario {
         1,
         BRONZE_DAGGER_ID,
         BRONZE_PLATEBODY_ID,
-        BRONZE_BAR_ID,
-        BRONZE_BAR_CERT_ID,
-        "bronze_bar",
-        "cert_bronze_bar",
-        28,
+        SmithingBars {
+            bar_id: BRONZE_BAR_ID,
+            bar_cert_id: BRONZE_BAR_CERT_ID,
+            bar_alias: "bronze_bar",
+            bar_note_alias: "cert_bronze_bar",
+            bar_quantity: 28,
+        },
         1,
     )
 }
@@ -78,11 +80,13 @@ pub(crate) fn smithing_bot_platebody_scenario() -> Scenario {
         18,
         BRONZE_PLATEBODY_ID,
         BRONZE_DAGGER_ID,
-        BRONZE_BAR_ID,
-        BRONZE_BAR_CERT_ID,
-        "bronze_bar",
-        "cert_bronze_bar",
-        30,
+        SmithingBars {
+            bar_id: BRONZE_BAR_ID,
+            bar_cert_id: BRONZE_BAR_CERT_ID,
+            bar_alias: "bronze_bar",
+            bar_note_alias: "cert_bronze_bar",
+            bar_quantity: 30,
+        },
         1,
     )
 }
@@ -96,11 +100,13 @@ pub(crate) fn smithing_bot_nails_scenario() -> Scenario {
         STEEL_NAILS_SMITHING,
         STEEL_NAILS_ID,
         BRONZE_DAGGER_ID,
-        STEEL_BAR_ID,
-        STEEL_BAR_CERT_ID,
-        "steel_bar",
-        "cert_steel_bar",
-        28,
+        SmithingBars {
+            bar_id: STEEL_BAR_ID,
+            bar_cert_id: STEEL_BAR_CERT_ID,
+            bar_alias: "steel_bar",
+            bar_note_alias: "cert_steel_bar",
+            bar_quantity: 28,
+        },
         STEEL_NAILS_OUTPUT,
     )
 }
@@ -113,29 +119,43 @@ pub(crate) fn smithing_bot_mithril_scenario() -> Scenario {
         MITHRIL_SMITHING,
         MITHRIL_DAGGER_ID,
         BRONZE_DAGGER_ID,
-        MITHRIL_BAR_ID,
-        MITHRIL_BAR_CERT_ID,
-        "mithril_bar",
-        "cert_mithril_bar",
-        28,
+        SmithingBars {
+            bar_id: MITHRIL_BAR_ID,
+            bar_cert_id: MITHRIL_BAR_CERT_ID,
+            bar_alias: "mithril_bar",
+            bar_note_alias: "cert_mithril_bar",
+            bar_quantity: 28,
+        },
         1,
     )
 }
 
-#[allow(clippy::too_many_arguments)] // scenario factory bundles inject/skills/products
+/// The bars and their note a variant seeds.
+#[derive(Clone, Copy)]
+struct SmithingBars {
+    bar_id: i32,
+    bar_cert_id: i32,
+    bar_alias: &'static str,
+    bar_note_alias: &'static str,
+    bar_quantity: i32,
+}
+
 fn smithing_bot_variant(
     name: &'static str,
     inject: &'static [ScriptSettingInject],
     smithing: i32,
     product_id: i32,
     wrong_id: i32,
-    bar_id: i32,
-    bar_cert_id: i32,
-    bar_alias: &'static str,
-    bar_note_alias: &'static str,
-    bar_quantity: i32,
+    bars: SmithingBars,
     product_count: i32,
 ) -> Scenario {
+    let SmithingBars {
+        bar_id,
+        bar_cert_id,
+        bar_alias,
+        bar_note_alias,
+        bar_quantity,
+    } = bars;
     let anvil = Proof::ArrivedNear {
         x: VARROCK_ANVIL.x,
         z: VARROCK_ANVIL.z,

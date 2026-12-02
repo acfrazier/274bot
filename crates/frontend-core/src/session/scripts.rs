@@ -938,12 +938,12 @@ fn duplicate_applied(applied: &Applied) -> Applied {
 
 fn bulk_outcome(applied: &Applied) -> crate::BulkOutcome {
     match applied {
-        Applied::Done => crate::BulkOutcome::Done,
+        Applied::Done => crate::BulkOutcome::DONE,
         Applied::Skipped(reason) => crate::BulkOutcome::skipped(skip_label(*reason)),
         Applied::Rejected(_, detail) | Applied::Failed(_, detail) => {
             crate::BulkOutcome::failed(detail.as_deref().unwrap_or("command failed"))
         }
-        Applied::Operation(_) | Applied::Later => crate::BulkOutcome::Pending,
+        Applied::Operation(_) | Applied::Later => crate::BulkOutcome::PENDING,
         Applied::NotAdmitted => crate::BulkOutcome::skipped("not admitted"),
     }
 }
