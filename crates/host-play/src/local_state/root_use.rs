@@ -9,8 +9,6 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 use std::sync::Arc;
 
-use parking_lot::Mutex;
-
 use super::files::StateRoot;
 
 /// A state root cannot be opened by this process.
@@ -31,15 +29,12 @@ pub enum StateRootLockError {
 /// drops.
 #[derive(Clone, Debug)]
 pub struct RootUse {
-    lease: Arc<Lease>,
+    _lease: Arc<Lease>,
 }
 
 #[derive(Debug)]
 struct Lease {
     file: File,
-    // Shared leases cannot make the upgrade copy. The exclusive holder
-    // remembers a successful check across old-format Rename and SQL startup.
-    backup_checked: Option<Mutex<bool>>,
 }
 
 impl RootUse {
@@ -59,12 +54,19 @@ impl RootUse {
     /// independent startup or maintenance lock holds it exclusive.
     pub fn shared(root: &StateRoot) -> io::Result<Option<Self>> {
         let file = open(root)?;
+        // Without another validated lease, inspect the schema while no
+        // product connection can be using the database.
+        match file.try_lock() {
+            Ok(()) => {
+                check_format(root)?;
+                file.unlock()?;
+            }
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
         match file.try_lock_shared() {
             Ok(()) => Ok(Some(Self {
-                lease: Arc::new(Lease {
-                    file,
-                    backup_checked: None,
-                }),
+                _lease: Arc::new(Lease { file }),
             })),
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(error)) => Err(error),
@@ -76,43 +78,15 @@ impl RootUse {
     pub fn exclusive(root: &StateRoot) -> io::Result<Option<Self>> {
         let file = open(root)?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(Self {
-                lease: Arc::new(Lease {
-                    file,
-                    backup_checked: Some(Mutex::new(false)),
-                }),
-            })),
+            Ok(()) => {
+                check_format(root)?;
+                Ok(Some(Self {
+                    _lease: Arc::new(Lease { file }),
+                }))
+            }
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(error)) => Err(error),
         }
-    }
-
-    pub(super) fn is_exclusive(&self) -> bool {
-        self.lease.backup_checked.is_some()
-    }
-
-    /// Check before either old-format Rename or the first database write.
-    pub(crate) fn ensure_pre_030_backup(&self, root: &StateRoot) -> io::Result<()> {
-        let checked = self.lease.backup_checked.as_ref().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "the root lease is not exclusive",
-            )
-        })?;
-        let mut checked = checked.lock();
-        if !*checked {
-            super::pre030::backup_if_legacy(root).map_err(|error| {
-                io::Error::new(
-                    error.kind(),
-                    format!(
-                        "Cannot create the pre-0.3.0 backup for {}: {error}",
-                        root.path().display()
-                    ),
-                )
-            })?;
-            *checked = true;
-        }
-        Ok(())
     }
 }
 
@@ -124,7 +98,21 @@ impl Drop for Lease {
     }
 }
 
+fn check_format(root: &StateRoot) -> io::Result<()> {
+    super::sql::refuse_unsupported_root(root).map_err(|failure| match failure {
+        super::sql::SqlFailure::Refused { detail, .. } => {
+            io::Error::new(io::ErrorKind::InvalidData, detail.to_string())
+        }
+        super::sql::SqlFailure::Wait(_) => {
+            io::Error::new(io::ErrorKind::WouldBlock, "the state database is busy")
+        }
+    })
+}
+
 fn open(root: &StateRoot) -> io::Result<File> {
+    if !root.instance_lock_file().exists() {
+        check_format(root)?;
+    }
     vault::create_private_dir(root.path())?;
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);

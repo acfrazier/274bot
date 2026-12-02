@@ -1400,8 +1400,6 @@ pub struct Session {
     play_retired: bool,
     /// Last vault/connection error shown in the banner.
     pub error: Option<String>,
-    /// One old-format vault decision, or its terminal failure.
-    vault_saved_data: Option<VaultSavedData>,
     /// The banner message's expiry clock ([`Self::expire_error`]).
     error_expiry: frontend_core::ErrorExpiry<ErrorNeed>,
     /// BOT_MAINLAND=1 / host-play --mainland; not a panel checkbox.
@@ -1595,15 +1593,9 @@ pub struct Session {
     /// The server-profile binding: launch inputs, prepared template and its
     /// validation, and the play connection derived from the profile.
     pub(crate) launcher: ProfileLauncher,
-    state_root: frontend_core::saved_data::StateRoot,
+    state_root: frontend_core::launch::StateRoot,
     /// Interactive Unlock clicked before preparation/final validation finished.
     requested_unlock: Option<Passphrase>,
-    /// A first vault conversion's questions the last unlock was refused
-    /// for, with the passphrase kept (zeroed on drop) until they are
-    /// answered or cancelled.
-    pub(crate) vault_questions: Option<VaultQuestions>,
-    /// The operator's answers the next unlock carries.
-    vault_decisions: Option<frontend_core::launch::UnlockDecisions>,
     /// Multibox wall membership (chooser / latch / bulk ops). The UI reads
     /// it for the chooser and rail; [`Session`] methods drive it.
     pub wall: Wall,
@@ -2159,40 +2151,6 @@ fn apply_pending_nav_members(nav: &mut NavSettings, pending: &HashMap<&'static s
     }
 }
 
-enum VaultSavedData {
-    Pending(frontend_core::saved_data::SavedDataRefusal),
-    Failed(frontend_core::saved_data::SavedDataResolveError),
-}
-
-/// A first vault conversion's questions, the operator's answers so far, and
-/// the passphrase the answered unlock uses (zeroed on drop).
-pub(crate) struct VaultQuestions {
-    pub(crate) pass: Passphrase,
-    pub(crate) items: Vec<frontend_core::launch::RepairItem>,
-    pub(crate) decisions: frontend_core::launch::UnlockDecisions,
-}
-
-impl VaultQuestions {
-    /// Whether every question has an answer.
-    pub(crate) fn answered(&self) -> bool {
-        use frontend_core::launch::RepairItem;
-        self.items.iter().all(|item| match item {
-            RepairItem::Collision { account, usernames } => {
-                self.decisions.keep.get(account).is_some_and(|keep| {
-                    usernames
-                        .iter()
-                        .filter(|name| *name != keep)
-                        .all(|name| self.decisions.remove_collided.contains(name))
-                })
-            }
-            RepairItem::Invalid { username, .. } => {
-                self.decisions.remove_invalid.contains(username)
-            }
-            RepairItem::Spill { id, .. } => self.decisions.spill.contains_key(id),
-        })
-    }
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum SessionStartupError {
     #[error(transparent)]
@@ -2215,7 +2173,7 @@ impl Session {
         #[cfg(test)]
         frontend_core::test_support::IsolatedStores::ensure_thread();
         let mut core = OperatorSession::open(instance);
-        let state_root = frontend_core::saved_data::StateRoot::new(
+        let state_root = frontend_core::launch::StateRoot::new(
             frontend_core::scripts::paths::bot_home().join(".274bot"),
         );
         let service = core.open_process_state(
@@ -2229,7 +2187,7 @@ impl Session {
     /// startup selection into the session and its eventual Play.
     pub(crate) fn with_local_state(
         instance: frontend_core::launch::InstancePermit,
-        state_root: frontend_core::saved_data::StateRoot,
+        state_root: frontend_core::launch::StateRoot,
         service: Arc<frontend_core::launch::LocalStateService>,
     ) -> Result<Self, SessionStartupError> {
         #[cfg(test)]
@@ -2241,7 +2199,7 @@ impl Session {
 
     fn with_core(
         mut core: OperatorSession<SlotIo>,
-        state_root: frontend_core::saved_data::StateRoot,
+        state_root: frontend_core::launch::StateRoot,
         service: Arc<frontend_core::launch::LocalStateService>,
     ) -> Result<Self, SessionStartupError> {
         let mut launcher = ProfileLauncher::legacy_local();
@@ -2298,7 +2256,6 @@ impl Session {
             core,
             play_retired: false,
             error,
-            vault_saved_data: None,
             error_expiry: frontend_core::ErrorExpiry::default(),
             mainland: Arc::new(AtomicBool::new(
                 env::var("BOT_MAINLAND").as_deref() == Ok("1"),
@@ -2456,8 +2413,6 @@ impl Session {
             state_root,
             launcher,
             requested_unlock: None,
-            vault_questions: None,
-            vault_decisions: None,
         })
     }
 
@@ -3511,22 +3466,6 @@ impl Session {
         self.requested_unlock.take()
     }
 
-    /// Answer the pending conversion questions with the operator's choices
-    /// and unlock again with the kept passphrase.
-    pub(crate) fn answer_vault_questions(&mut self) {
-        if let Some(questions) = self.vault_questions.take() {
-            self.vault_decisions = Some(questions.decisions);
-            self.request_unlock(questions.pass);
-        }
-    }
-
-    /// Cancel the pending conversion questions: nothing was changed, and
-    /// the vault stays locked.
-    pub(crate) fn cancel_vault_questions(&mut self) {
-        self.vault_questions = None;
-        self.vault_decisions = None;
-    }
-
     /// The bound server profile.
     pub(crate) fn server_profile(&self) -> Option<&BoundProfile> {
         self.launcher.bound()
@@ -3653,46 +3592,6 @@ impl Session {
         }
     }
 
-    pub(crate) fn vault_refusal(&self) -> Option<&frontend_core::saved_data::SavedDataRefusal> {
-        match self.vault_saved_data.as_ref() {
-            Some(VaultSavedData::Pending(refusal)) => Some(refusal),
-            _ => None,
-        }
-    }
-
-    /// Resolve the old-format refusal without opening the locked vault.
-    pub(crate) fn resolve_vault_refusal(
-        &mut self,
-        choice: frontend_core::saved_data::SavedDataChoice,
-    ) {
-        let refusal = match self.vault_saved_data.take() {
-            Some(VaultSavedData::Pending(refusal)) => refusal,
-            other => {
-                self.vault_saved_data = other;
-                return;
-            }
-        };
-        match refusal.resolve(choice) {
-            Ok(()) => {
-                self.error = None;
-                self.pass_scratch.clear();
-            }
-            Err(error) => self.vault_saved_data = Some(VaultSavedData::Failed(error)),
-        }
-    }
-
-    pub(crate) fn take_vault_failure(
-        &mut self,
-    ) -> Option<frontend_core::saved_data::SavedDataResolveError> {
-        match self.vault_saved_data.take() {
-            Some(VaultSavedData::Failed(error)) => Some(error),
-            other => {
-                self.vault_saved_data = other;
-                None
-            }
-        }
-    }
-
     /// Whether the default vault file exists (locked prompt: Unlock vs Create).
     pub fn default_vault_exists(&self) -> Result<bool, ProfileError> {
         self.vault_path().map(|path| path.is_file())
@@ -3783,11 +3682,7 @@ impl Session {
                     UnlockStage::Launch => "profile",
                 };
                 process_log(Level::Error, &format!("{prefix}: {msg}"));
-                if self.vault_refusal().is_some() {
-                    self.error = None;
-                } else {
-                    self.error = Some(msg);
-                }
+                self.error = Some(msg);
                 false
             }
         }
@@ -4352,17 +4247,8 @@ impl Session {
         let hook = self.panel_frame_hook();
         let launch = self.launcher.take_launch().keeping_world_state();
         let row = if path.is_file() {
-            match self.vault_decisions.take() {
-                Some(decisions) => self.core.stage_vault_unlock_interactive(
-                    path.to_path_buf(),
-                    pass,
-                    launch,
-                    decisions,
-                ),
-                None => self
-                    .core
-                    .stage_vault_unlock(path.to_path_buf(), pass, launch),
-            }
+            self.core
+                .stage_vault_unlock(path.to_path_buf(), pass, launch);
             OperatorCommand::UnlockVault
         } else {
             self.core
@@ -4374,18 +4260,6 @@ impl Session {
         let submitted = core
             .submit(row, Targets::Application, &mut surface)
             .map_err(|error| (UnlockStage::Vault, error.to_string()))?;
-        self.vault_saved_data = self
-            .core
-            .take_vault_refusal(submitted.request())
-            .map(VaultSavedData::Pending);
-        self.vault_questions = self
-            .core
-            .take_vault_questions(submitted.request())
-            .map(|items| VaultQuestions {
-                pass: Passphrase::from(pass),
-                items,
-                decisions: frontend_core::launch::UnlockDecisions::default(),
-            });
         let failed = self
             .core
             .commands()

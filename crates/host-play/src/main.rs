@@ -7,12 +7,11 @@ use std::time::Duration;
 
 use host_play::local_state::{LocalStateService, StateRoot};
 use host_play::passphrase::{self, Purpose};
-use host_play::profile_vault::{self, JoinError, ProfileStore, UnlockDecisions, VaultTarget};
-use host_play::saved_data::{SavedDataChoice, SavedDataRefusal, SavedDataStartup};
+use host_play::profile_vault::{self, ProfileStore, VaultTarget};
 use host_play::{
     parse_profile_args, profile_password, run_with_template_and_state, set_debug, ProfileOptions,
 };
-use vault::{Profile, ProfileSettings, VaultChange, VaultError};
+use vault::{Profile, ProfileSettings, VaultChange};
 
 #[derive(Debug)]
 struct Args {
@@ -111,19 +110,6 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut startup = match SavedDataStartup::check(&root) {
-        Ok(startup) => startup,
-        Err(error) => {
-            api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    if startup.refusal().is_some() {
-        if let Err(error) = startup.keep() {
-            api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
-        }
-        return ExitCode::FAILURE;
-    }
     let state = LocalStateService::open_process_with(
         root.clone(),
         host_play::local_state::Frontend::Headless,
@@ -132,21 +118,10 @@ fn main() -> ExitCode {
     let roster = match state.wait_server_roster(Duration::from_secs(30)) {
         Ok(roster) => roster,
         Err(error) => {
-            startup.include_server_roster_error(&error);
-            if startup.refusal().is_some() {
-                if let Err(error) = startup.keep() {
-                    api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
-                    return ExitCode::FAILURE;
-                }
-            }
             api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
             return ExitCode::FAILURE;
         }
     };
-    if let Err(error) = startup.keep() {
-        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
-        return ExitCode::FAILURE;
-    }
     #[cfg(feature = "js")]
     {
         if let Err(error) = script_js::install_cards() {
@@ -208,37 +183,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // The shared unlock: no account starts until both stores join. A first
-    // conversion that needs the operator's choices refuses here; headless
-    // start cannot ask them.
-    let vault = match profile_vault::open_or_create(
-        &state,
-        &target,
-        &pass,
-        &UnlockDecisions::default(),
-        false,
-    ) {
+    let vault = match profile_vault::open_or_create(&state, &target, &pass) {
         Ok(vault) => vault,
-        Err(JoinError::Vault(e)) => {
-            if let Some(refusal) = SavedDataRefusal::from_vault_error(&e) {
-                if let Err(error) = refusal.resolve(SavedDataChoice::Keep) {
-                    api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
-                }
-                return ExitCode::FAILURE;
-            }
-            match e {
-                VaultError::WrongPassphrase => eprintln!("host-play: wrong passphrase"),
-                VaultError::Corrupt(msg) => eprintln!("host-play: corrupt vault: {msg}"),
-                VaultError::EmptyPassphrase => eprintln!("host-play: empty passphrase"),
-                other => eprintln!("host-play: vault {}: {other}", vault_path.display()),
-            }
-            return ExitCode::FAILURE;
-        }
         Err(error) => {
             eprintln!("host-play: vault {}: {error}", vault_path.display());
-            for item in error.repair_items().unwrap_or_default() {
-                eprintln!("host-play:   {item}");
-            }
             return ExitCode::FAILURE;
         }
     };

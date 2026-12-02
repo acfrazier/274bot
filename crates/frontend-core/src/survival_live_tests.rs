@@ -27,7 +27,7 @@ use script::native::{
 };
 use script::survival::CurePoison as ScriptCurePoison;
 use serde_json::{json, Value};
-use vault::{CurePoison as VaultCurePoison, Profile, ProfileSettings, RasterMode, Vault};
+use vault::{CurePoison as VaultCurePoison, Profile, ProfileSettings, RasterMode};
 
 use crate::{
     CurePoison as DraftCurePoison, HeadlessSurface, OperatorCommand, OperatorSession, SurvivalEdit,
@@ -565,7 +565,7 @@ fn run_survival_live_cell(scenario: &str, evidence_prefix: &str, stop_after_mirr
     let run = run_guard_cure_live(&account, &vault_path, Arc::clone(&trace), stop_after_mirror);
     trace.lock().guard_drinks = guard_action_observer.actions();
     let disk_result = if vault_path.is_file() {
-        match Vault::unlock(&vault_path, VAULT_PASSPHRASE) {
+        match host_play::profile_vault::unlock_fixture(&vault_path, VAULT_PASSPHRASE) {
             Ok(vault) => {
                 let policy = vault
                     .get(&account)
@@ -650,7 +650,7 @@ fn run_guard_cure_live(
         return Err("fixture requires Engine A's members world".into());
     }
 
-    let mut vault = Vault::create(vault_path, VAULT_PASSPHRASE)
+    let mut vault = host_play::profile_vault::create_fixture(vault_path, VAULT_PASSPHRASE)
         .map_err(|error| format!("create evidence vault: {error}"))?;
     let mut settings = ProfileSettings {
         auto_login: true,

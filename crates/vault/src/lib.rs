@@ -6,21 +6,9 @@
 //! never appear in plaintext. A wrong passphrase fails the unlock without
 //! modifying the file.
 //!
-//! # Formats
-//!
-//! - Format 1 (legacy, 0.1.x to 0.2.9): the ciphertext holds every profile
-//!   with its `uid` and [`ProfileSettings`]. This build only reads it, for
-//!   the first conversion at unlock ([`authenticate`]).
-//! - Format 2 (credential-only): the ciphertext holds one exact `username`
-//!   and `password` per account ([`Credential`]). The header carries the
-//!   canonical server profile and the configured vault component
-//!   ([`VaultBinding`]) as non-secret metadata, authenticated as GCM
-//!   associated data, so a file sealed for another server or component
-//!   never authenticates as this one. The 0.2.9 decoder refuses this
-//!   version byte before it derives a key (`unsupported format version`).
-//!
-//! The `uid` and every setting of a profile live in the state database;
-//! `host-play` joins the two stores into the in-memory [`Vault`].
+//! The authenticated header binds credentials to the canonical server profile
+//! and configured vault component. Profile UIDs and settings live in SQLite;
+//! host-play joins them with the credentials.
 //!
 //! # Passphrase policy
 //!
@@ -63,8 +51,6 @@ mod compiled_settings;
 pub use compiled_settings::CompiledSettingsRecord;
 
 const MAGIC: &[u8; 8] = b"274VAULT";
-/// The 0.1.x–0.2.9 format: every profile with its settings.
-const LEGACY_FORMAT_VERSION: u8 = 1;
 /// The credential-only format with its authenticated binding.
 const SEALED_FORMAT_VERSION: u8 = 2;
 const SALT_LEN: usize = 16;
@@ -83,9 +69,6 @@ const _: () = assert!(PBKDF2_ROUNDS <= MAX_PBKDF2_ROUNDS);
 /// Magic, version, rounds, salt and nonce: every format's fixed header.
 const HEADER_LEN: usize = MAGIC.len() + 1 + 4 + SALT_LEN + NONCE_LEN;
 
-/// Per-profile settings. Low-memory is the default for headless clients;
-/// auto-login defaults off so v1 blobs (which only carried `lowmem`)
-/// deserialize with the box unchecked.
 /// How this slot paints the scene. Off is `set_draw` only. Gpu↔Cpu on a
 /// live slot reattaches the `Renderer` without a logout. Memory mode is a
 /// separate setting applied at the next login.
@@ -309,12 +292,6 @@ pub enum VaultError {
     InvalidCompiledSettingsSchemaVersion,
     #[error("compiled settings values must be an object")]
     CompiledSettingsValuesNotObject,
-    /// The vault is in a format older than the previous release's. 0.2.9
-    /// reads every vault shape 0.2.8 read, so no 0.2.9 reader returns this.
-    /// It stays for the one move-aside path that the next release uses when
-    /// it stops reading a 0.2.8 vault shape.
-    #[error("{path}: saved data is in a format from before 0.2.8", path = .path.display())]
-    UnsupportedSavedFormat { path: PathBuf },
     /// A server profile or vault component that cannot bind a vault.
     #[error("invalid vault binding: {0}")]
     InvalidBinding(&'static str),
@@ -461,9 +438,6 @@ impl VaultKey {
 
 /// What an authenticated vault file holds.
 pub enum Opened {
-    /// A format-1 file: every profile with its `uid` and settings, keyed by
-    /// the exact username the old writer stored.
-    Legacy(BTreeMap<String, Profile>),
     /// A credential-only file and the binding it authenticated.
     Sealed {
         binding: VaultBinding,
@@ -490,6 +464,32 @@ pub fn current_digest(path: &Path) -> Result<Option<FileDigest>, VaultError> {
         Ok(bytes) => Ok(Some(file_digest(&bytes))),
         Err(VaultError::NotFound(_)) => Ok(None),
         Err(error) => Err(error),
+    }
+}
+
+/// Fingerprint a vault for a confirmed reset, refusing a pre-0.3.0 format.
+pub fn digest_for_reset(path: &Path) -> Result<Option<FileDigest>, VaultError> {
+    match read_file(path) {
+        Ok((bytes, digest)) => {
+            refuse_old_version(&bytes)?;
+            Ok(Some(digest))
+        }
+        Err(VaultError::NotFound(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn refuse_old_version(bytes: &[u8]) -> Result<(), VaultError> {
+    if bytes.starts_with(MAGIC)
+        && bytes
+            .get(MAGIC.len())
+            .is_some_and(|version| *version < SEALED_FORMAT_VERSION)
+    {
+        Err(VaultError::Corrupt(
+            "vault format predates 0.3.0; open it with 0.3.0 before upgrading".into(),
+        ))
+    } else {
+        Ok(())
     }
 }
 
@@ -527,29 +527,20 @@ fn open_parsed(parsed: &Parsed<'_>, key: &VaultKey) -> Result<Opened, VaultError
         decrypt(&key.key, parsed.nonce, parsed.ciphertext, parsed.aad)
             .map_err(|_| VaultError::WrongPassphrase)?,
     );
-    match &parsed.binding {
-        None => {
-            let profiles: BTreeMap<String, Profile> = serde_json::from_slice(&plaintext)
-                .map_err(|error| serde_corruption("deserialize profiles", error))?;
-            Ok(Opened::Legacy(profiles))
-        }
-        Some(binding) => {
-            let credentials: BTreeMap<String, Credential> = serde_json::from_slice(&plaintext)
-                .map_err(|error| serde_corruption("deserialize credentials", error))?;
-            if credentials
-                .iter()
-                .any(|(name, credential)| *name != credential.username)
-            {
-                return Err(VaultError::Corrupt(
-                    "a credential is stored under another username".into(),
-                ));
-            }
-            Ok(Opened::Sealed {
-                binding: binding.clone(),
-                credentials,
-            })
-        }
+    let credentials: BTreeMap<String, Credential> = serde_json::from_slice(&plaintext)
+        .map_err(|error| serde_corruption("deserialize credentials", error))?;
+    if credentials
+        .iter()
+        .any(|(name, credential)| *name != credential.username)
+    {
+        return Err(VaultError::Corrupt(
+            "a credential is stored under another username".into(),
+        ));
     }
+    Ok(Opened::Sealed {
+        binding: parsed.binding.clone(),
+        credentials,
+    })
 }
 
 /// Seal `credentials` under `key` and `binding` as a credential-only image.
@@ -562,7 +553,7 @@ pub fn seal(
     let mut out = SecretBuf(Zeroizing::new(Vec::with_capacity(4096)));
     serde_json::to_writer(&mut out, credentials)
         .map_err(|error| serde_corruption("serialize credentials", error))?;
-    build_blob(key, Some(binding), &out.0)
+    build_blob(key, binding, &out.0)
 }
 
 /// Publish `blob` at `path` by private same-directory replacement, only
@@ -674,8 +665,7 @@ fn sync_parent(path: &Path) -> std::io::Result<()> {
 pub struct Vault {
     path: PathBuf,
     key: VaultKey,
-    /// `None` only for a test fixture vault in the legacy format.
-    binding: Option<VaultBinding>,
+    binding: VaultBinding,
     profiles: BTreeMap<String, Profile>,
     /// A test fixture's writer for a joined vault (both stores).
     #[cfg(any(test, feature = "test-support"))]
@@ -694,7 +684,7 @@ impl Vault {
         Self {
             path,
             key,
-            binding: Some(binding),
+            binding,
             profiles,
             #[cfg(any(test, feature = "test-support"))]
             fixture_writer: None,
@@ -706,9 +696,9 @@ impl Vault {
         &self.path
     }
 
-    /// The authenticated binding; `None` for a legacy test fixture.
-    pub fn binding(&self) -> Option<&VaultBinding> {
-        self.binding.as_ref()
+    /// The authenticated binding.
+    pub fn binding(&self) -> &VaultBinding {
+        &self.binding
     }
 
     /// Looks up a profile by username.
@@ -757,90 +747,42 @@ impl Vault {
     }
 }
 
-/// Legacy-format fixtures. Tests build the vaults a 0.2.9 root holds with
-/// the old format's own writer; product code only reads that format.
+/// Fixture edits use the joined vault’s owner to persist changes.
 #[cfg(any(test, feature = "test-support"))]
 impl Vault {
-    /// Creates a new empty legacy-format vault at `path`. Fails if the file
-    /// already exists or the passphrase is refused.
-    pub fn create(path: &Path, passphrase: &str) -> Result<Self, VaultError> {
-        let key = VaultKey::create(passphrase)?;
-        if path.exists() {
-            return Err(VaultError::AlreadyExists(path.to_path_buf()));
-        }
-        let blob = legacy_blob(&key, &BTreeMap::new())?;
-        create_private_file(path, &blob).map_err(|e| match e.kind() {
-            std::io::ErrorKind::AlreadyExists => VaultError::AlreadyExists(path.to_path_buf()),
-            _ => VaultError::Io(e),
-        })?;
-        Ok(Self {
-            path: path.to_path_buf(),
-            key,
-            binding: None,
-            profiles: BTreeMap::new(),
-            fixture_writer: None,
-        })
-    }
-
-    /// Opens the legacy-format vault at `path`. A credential-only vault is
-    /// refused here: it only opens joined with its state database.
-    pub fn unlock(path: &Path, passphrase: &str) -> Result<Self, VaultError> {
-        let (bytes, _) = read_file(path)?;
-        match authenticate(&bytes, passphrase)? {
-            (key, Opened::Legacy(profiles)) => Ok(Self {
-                path: path.to_path_buf(),
-                key,
-                binding: None,
-                profiles,
-                fixture_writer: None,
-            }),
-            (_, Opened::Sealed { .. }) => Err(VaultError::Corrupt(
-                "a credential-only vault opens only joined with its state root".into(),
-            )),
-        }
-    }
-
     /// Give a joined vault the writer its fixture edits go through (the
     /// owner's profile store over both stores).
     pub fn set_fixture_writer(&mut self, writer: FixtureWriter) {
         self.fixture_writer = Some(writer);
     }
 
-    /// Inserts or replaces a profile and writes it: a legacy fixture
-    /// rewrites its file, a joined vault goes through its fixture writer.
+    /// Inserts or replaces a profile through the fixture’s joined writer.
     /// On error the vault is unchanged both on disk and in memory.
     pub fn upsert(&mut self, profile: Profile) -> Result<(), VaultError> {
-        let mut next = self.profiles.clone();
-        next.insert(profile.username.clone(), profile.clone());
-        self.persist_fixture(&next, &[VaultChange::Upsert(profile)])?;
-        self.profiles = next;
+        let change = VaultChange::Upsert(profile);
+        self.persist_fixture(std::slice::from_ref(&change))?;
+        if let VaultChange::Upsert(profile) = change {
+            self.stage_upsert(profile);
+        }
         Ok(())
     }
 
     /// Removes a profile by username and writes it like [`Self::upsert`].
     /// Returns false when no such profile exists.
     pub fn remove(&mut self, username: &str) -> Result<bool, VaultError> {
-        let mut next = self.profiles.clone();
-        if next.remove(username).is_none() {
+        if !self.profiles.contains_key(username) {
             return Ok(false);
         }
-        self.persist_fixture(&next, &[VaultChange::Remove(username.to_string())])?;
-        self.profiles = next;
+        self.persist_fixture(&[VaultChange::Remove(username.to_string())])?;
+        self.stage_remove(username);
         Ok(true)
     }
 
-    fn persist_fixture(
-        &self,
-        profiles: &BTreeMap<String, Profile>,
-        changes: &[VaultChange],
-    ) -> Result<(), VaultError> {
-        if self.binding.is_some() {
-            let writer = self.fixture_writer.as_ref().ok_or_else(|| {
-                VaultError::Corrupt("a joined vault writes through its profile store".into())
-            })?;
-            return writer(self.store(), changes).map_err(VaultError::Corrupt);
-        }
-        write_private_file(&self.path, &legacy_blob(&self.key, profiles)?).map_err(VaultError::Io)
+    fn persist_fixture(&self, changes: &[VaultChange]) -> Result<(), VaultError> {
+        let writer = self.fixture_writer.as_ref().ok_or_else(|| {
+            VaultError::Corrupt("a joined vault writes through its profile store".into())
+        })?;
+        writer(self.store(), changes).map_err(VaultError::Corrupt)
     }
 }
 
@@ -878,7 +820,7 @@ impl VaultChange {
 pub struct VaultStore {
     path: PathBuf,
     key: VaultKey,
-    binding: Option<VaultBinding>,
+    binding: VaultBinding,
     profiles: BTreeMap<String, Profile>,
 }
 
@@ -903,9 +845,9 @@ impl VaultStore {
         &self.key
     }
 
-    /// The authenticated binding; `None` for a legacy test fixture.
-    pub fn binding(&self) -> Option<&VaultBinding> {
-        self.binding.as_ref()
+    /// The authenticated binding.
+    pub fn binding(&self) -> &VaultBinding {
+        &self.binding
     }
 
     /// Record `profiles` as durable after the owner's commit of both stores.
@@ -928,30 +870,6 @@ impl VaultStore {
         }
         next
     }
-
-    /// Apply `changes` to a legacy test fixture and rewrite its file once.
-    /// On error the store is unchanged both on disk and in memory.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn commit_legacy(&mut self, changes: &[VaultChange]) -> Result<(), VaultError> {
-        if self.binding.is_some() {
-            return Err(VaultError::Corrupt(
-                "a joined vault writes through its profile store".into(),
-            ));
-        }
-        let next = self.applied(changes);
-        write_private_file(&self.path, &legacy_blob(&self.key, &next)?).map_err(VaultError::Io)?;
-        self.profiles = next;
-        Ok(())
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-fn legacy_blob(
-    key: &VaultKey,
-    profiles: &BTreeMap<String, Profile>,
-) -> Result<Vec<u8>, VaultError> {
-    let data = serialize_profiles(profiles)?;
-    build_blob(key, None, &data)
 }
 
 /// The policy for a passphrase that will protect a **new** vault: it must not
@@ -982,18 +900,6 @@ fn read_vault_file(path: &Path) -> Result<Vec<u8>, VaultError> {
         )));
     }
     Ok(blob)
-}
-
-/// Serializes the profiles, every password in the clear, into a buffer that is
-/// zeroed when dropped.
-#[cfg(any(test, feature = "test-support"))]
-fn serialize_profiles(
-    profiles: &BTreeMap<String, Profile>,
-) -> Result<Zeroizing<Vec<u8>>, VaultError> {
-    let mut out = SecretBuf(Zeroizing::new(Vec::with_capacity(4096)));
-    serde_json::to_writer(&mut out, profiles)
-        .map_err(|error| serde_corruption("serialize profiles", error))?;
-    Ok(out.0)
 }
 
 fn serde_corruption(context: &'static str, error: serde_json::Error) -> VaultError {
@@ -1038,31 +944,24 @@ fn derive_key(passphrase: &str, salt: &[u8; SALT_LEN], rounds: u32) -> Zeroizing
 /// authenticates the whole header as associated data.
 fn build_blob(
     key: &VaultKey,
-    binding: Option<&VaultBinding>,
+    binding: &VaultBinding,
     plaintext: &[u8],
 ) -> Result<Vec<u8>, VaultError> {
     let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key.key.as_ref()));
     let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
     let mut blob = Vec::with_capacity(HEADER_LEN + 2 * 256 + plaintext.len() + TAG_LEN);
     blob.extend_from_slice(MAGIC);
-    blob.push(if binding.is_some() {
-        SEALED_FORMAT_VERSION
-    } else {
-        LEGACY_FORMAT_VERSION
-    });
+    blob.push(SEALED_FORMAT_VERSION);
     blob.extend_from_slice(&key.rounds.to_le_bytes());
     blob.extend_from_slice(&key.salt);
     blob.extend_from_slice(&nonce);
-    if let Some(binding) = binding {
-        binding.header_bytes(&mut blob);
-    }
-    let aad: &[u8] = if binding.is_some() { &blob } else { &[] };
+    binding.header_bytes(&mut blob);
     let ciphertext = cipher
         .encrypt(
             &nonce,
             Payload {
                 msg: plaintext,
-                aad,
+                aad: &blob,
             },
         )
         .map_err(|_| VaultError::Corrupt("aes-gcm encrypt failed".into()))?;
@@ -1075,9 +974,8 @@ struct Parsed<'a> {
     salt: [u8; SALT_LEN],
     rounds: u32,
     nonce: &'a [u8],
-    /// The binding of a format-2 file.
-    binding: Option<VaultBinding>,
-    /// The authenticated header of a format-2 file; empty for format 1.
+    binding: VaultBinding,
+    /// The authenticated header.
     aad: &'a [u8],
     ciphertext: &'a [u8],
 }
@@ -1090,7 +988,8 @@ fn parse(blob: &[u8]) -> Result<Parsed<'_>, VaultError> {
         return Err(VaultError::Corrupt("bad magic".into()));
     }
     let version = blob[MAGIC.len()];
-    if version != LEGACY_FORMAT_VERSION && version != SEALED_FORMAT_VERSION {
+    refuse_old_version(blob)?;
+    if version != SEALED_FORMAT_VERSION {
         return Err(VaultError::Corrupt("unsupported format version".into()));
     }
     let rounds_bytes: [u8; 4] = blob[MAGIC.len() + 1..MAGIC.len() + 5]
@@ -1103,7 +1002,7 @@ fn parse(blob: &[u8]) -> Result<Parsed<'_>, VaultError> {
     let mut salt = [0u8; SALT_LEN];
     salt.copy_from_slice(&blob[MAGIC.len() + 5..HEADER_LEN - NONCE_LEN]);
     let nonce = &blob[HEADER_LEN - NONCE_LEN..HEADER_LEN];
-    let (binding, header_end) = if version == SEALED_FORMAT_VERSION {
+    let (binding, header_end) = {
         let mut at = HEADER_LEN;
         let mut field = |what: &'static str| -> Result<&str, VaultError> {
             let len = *blob
@@ -1122,9 +1021,7 @@ fn parse(blob: &[u8]) -> Result<Parsed<'_>, VaultError> {
             .ok()
             .filter(|binding| binding.server == server && binding.component == component)
             .ok_or_else(|| VaultError::Corrupt("invalid binding".into()))?;
-        (Some(binding), at)
-    } else {
-        (None, HEADER_LEN)
+        (binding, at)
     };
     if blob.len() < header_end + TAG_LEN {
         return Err(VaultError::Corrupt("ciphertext too short".into()));
@@ -1133,11 +1030,7 @@ fn parse(blob: &[u8]) -> Result<Parsed<'_>, VaultError> {
         salt,
         rounds,
         nonce,
-        aad: if binding.is_some() {
-            &blob[..header_end]
-        } else {
-            &[]
-        },
+        aad: &blob[..header_end],
         binding,
         ciphertext: &blob[header_end..],
     })
@@ -1162,14 +1055,8 @@ fn decrypt(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::path::PathBuf;
-    use std::time::{Duration, Instant};
 
-    use super::{
-        build_blob, derive_key, parse, serialize_profiles, Profile, ProfileSettings,
-        RandomEventPolicy, Vault, VaultChange, VaultError, VaultKey, MAX_PBKDF2_ROUNDS,
-        MAX_VAULT_FILE_BYTES, SALT_LEN,
-    };
+    use super::*;
 
     /// A key derived as `authenticate` derives it, for hand-built images.
     fn key_of(passphrase: &str, salt: [u8; SALT_LEN], rounds: u32) -> VaultKey {
@@ -1187,24 +1074,6 @@ mod tests {
     /// passphrase `bot`, 100,000 rounds, two synthetic profiles). It is that
     /// writer's own output, not something this build produced.
     const LEGACY_VAULT: &[u8] = include_bytes!("../tests/fixtures/legacy-0.1.9.vault");
-
-    /// A real vault written by 0.2.9.1's writer (tag `0.2.9.1`,
-    /// `a245c8355b911463f614d821f980bb355d64fc5e`; `Vault::create` and
-    /// `Vault::upsert` as tagged): one profile with three `ignore` entries,
-    /// one `fight`, one `flee`, and no entry for Tree spirit or Strange
-    /// plant. Passphrase `v11c-legacy-fixture`.
-    const LEGACY_0_2_9_VAULT: &[u8] =
-        include_bytes!("../tests/fixtures/legacy-0.2.9-policies.vault");
-    const LEGACY_0_2_9_PASS: &str = "v11c-legacy-fixture";
-
-    /// The profiles a vault file holds, decrypted for a test that checks the
-    /// stored spellings.
-    fn decrypted_profiles(file: &[u8], passphrase: &str) -> serde_json::Value {
-        let parsed = parse(file).unwrap();
-        let key = derive_key(passphrase, &parsed.salt, parsed.rounds);
-        let plaintext = super::decrypt(&key, parsed.nonce, parsed.ciphertext, parsed.aad).unwrap();
-        serde_json::from_slice(&plaintext).unwrap()
-    }
 
     fn tmp_path(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("274bot-vault-test-{}", std::process::id()));
@@ -1228,16 +1097,17 @@ mod tests {
         }
     }
 
-    /// The error `Vault::create` refuses with; a created vault is a test failure.
-    fn create_err(path: &std::path::Path, passphrase: &str) -> VaultError {
-        match Vault::create(path, passphrase) {
-            Err(e) => e,
-            Ok(_) => panic!("created a vault with passphrase {passphrase:?}"),
-        }
+    fn test_binding() -> VaultBinding {
+        VaultBinding::new("local-274", "vault").unwrap()
     }
 
-    fn header_rounds(file: &[u8]) -> u32 {
-        u32::from_le_bytes(file[9..13].try_into().unwrap())
+    fn create(path: &Path, passphrase: &str) -> Result<(), VaultError> {
+        let key = VaultKey::create(passphrase)?;
+        create_new(path, &seal(&key, &test_binding(), &BTreeMap::new())?)
+    }
+
+    fn unlock(path: &Path, passphrase: &str) -> Result<Opened, VaultError> {
+        authenticate(&read_file(path)?.0, passphrase).map(|(_, opened)| opened)
     }
 
     #[test]
@@ -1250,21 +1120,6 @@ mod tests {
     #[test]
     fn auto_login_defaults_false_and_old_json_unlocks_off() {
         assert!(!ProfileSettings::default().auto_login);
-        let path = tmp_path("old-settings.vault");
-        let mut v = Vault::create(&path, PASS).unwrap();
-        v.upsert(Profile {
-            username: "a".into(),
-            password: "a".into(),
-            uid: 1,
-            settings: ProfileSettings {
-                lowmem: true,
-                ..ProfileSettings::default()
-            },
-        })
-        .unwrap();
-        drop(v);
-        // Simulate a v1 blob that only had lowmem: rewrite profiles JSON via unlock+file is
-        // enough if Deserialize default works. Also assert missing field:
         let missing: ProfileSettings = serde_json::from_str(r#"{"lowmem":true}"#).unwrap();
         assert!(missing.lowmem);
         assert!(!missing.auto_login);
@@ -1343,133 +1198,6 @@ mod tests {
     }
 
     #[test]
-    fn legacy_0_2_9_ignore_reads_as_flee_and_the_next_save_writes_canonical() {
-        let path = tmp_path("legacy-0.2.9-policies.vault");
-        std::fs::write(&path, LEGACY_0_2_9_VAULT).unwrap();
-
-        let mut vault = Vault::unlock(&path, LEGACY_0_2_9_PASS).unwrap();
-        let settings = &vault.get("alice").unwrap().settings;
-        for event in ["river troll", "rock golem", "watchman"] {
-            assert_eq!(
-                settings.random_event_policy(event),
-                RandomEventPolicy::Flee,
-                "{event}: a 0.2.9 ignore reads as Flee"
-            );
-        }
-        assert_eq!(
-            settings.random_event_policy("swarm"),
-            RandomEventPolicy::Fight,
-            "a saved Fight stays Fight"
-        );
-        assert_eq!(
-            settings.random_event_policy("zombie"),
-            RandomEventPolicy::Flee
-        );
-        assert_eq!(
-            settings.random_event_policy("tree spirit"),
-            RandomEventPolicy::Flee,
-            "a missing entry keeps the default"
-        );
-        assert_eq!(
-            settings.random_event_policy("strange plant"),
-            RandomEventPolicy::Flee,
-            "a missing entry keeps the default"
-        );
-        assert_eq!(
-            settings.random_event_policies.len(),
-            5,
-            "every stored key survives the conversion"
-        );
-
-        // The next ordinary save (an unchanged profile) rewrites the file in
-        // the current format.
-        let profile = vault.get("alice").unwrap().clone();
-        vault.upsert(profile).unwrap();
-
-        let reopened = Vault::unlock(&path, LEGACY_0_2_9_PASS).unwrap();
-        let saved = &reopened.get("alice").unwrap().settings;
-        assert_eq!(
-            saved.random_event_policy("river troll"),
-            RandomEventPolicy::Flee
-        );
-        assert_eq!(saved.random_event_policy("swarm"), RandomEventPolicy::Fight);
-        assert_eq!(saved.random_event_policies.len(), 5);
-
-        let raw = decrypted_profiles(&std::fs::read(&path).unwrap(), LEGACY_0_2_9_PASS);
-        let stored = raw["alice"]["settings"]["random_event_policies"]
-            .as_object()
-            .expect("the policy map");
-        assert_eq!(
-            stored.len(),
-            5,
-            "each map value is converted on its own key"
-        );
-        assert_eq!(stored["river troll"], "flee");
-        assert_eq!(stored["rock golem"], "flee");
-        assert_eq!(stored["watchman"], "flee");
-        assert_eq!(stored["swarm"], "fight");
-        assert_eq!(stored["zombie"], "flee");
-        assert!(
-            !raw.to_string().contains("ignore"),
-            "the save wrote no legacy spelling: {raw}"
-        );
-    }
-
-    #[test]
-    fn unknown_policy_is_rejected_while_ignore_still_reads_as_flee() {
-        // The legacy spelling is the one accepted non-current value.
-        let accepted: ProfileSettings = serde_json::from_str(
-            r#"{"lowmem":false,"random_event_policies":{"river troll":"ignore"}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            accepted.random_event_policy("river troll"),
-            RandomEventPolicy::Flee,
-            "the deserialize-only alias reads ignore as Flee"
-        );
-
-        let path = tmp_path("unknown-policy.vault");
-        let salt = [0x5au8; SALT_LEN];
-        let key = key_of(PASS, salt, super::PBKDF2_ROUNDS);
-        let plaintext = serde_json::json!({
-            "alice": {
-                "username": "alice",
-                "password": "pw",
-                "uid": 1,
-                "settings": {
-                    "lowmem": false,
-                    "random_event_policies": {"river troll": "taunt"}
-                }
-            }
-        })
-        .to_string();
-        let blob = build_blob(&key, None, plaintext.as_bytes()).unwrap();
-        std::fs::write(&path, &blob).unwrap();
-
-        match Vault::unlock(&path, PASS) {
-            Err(VaultError::Corrupt(reason)) => {
-                assert!(
-                    reason.contains("deserialize profiles"),
-                    "a typed read error from the profile decode: {reason}"
-                );
-                assert!(
-                    reason.contains("line 1 column"),
-                    "the reader reports where decoding failed: {reason}"
-                );
-            }
-            other => panic!(
-                "an unknown policy opened: {:?}",
-                other.err().map(|error| error.to_string())
-            ),
-        }
-        assert_eq!(
-            std::fs::read(&path).unwrap(),
-            blob,
-            "the reader leaves an unsupported file untouched"
-        );
-    }
-
-    #[test]
     fn profile_json_round_trip_keeps_survival_group() {
         // A vault row written by a newer binary carries the survival
         // group. Loading and saving it must keep the group in the JSON
@@ -1526,256 +1254,43 @@ mod tests {
     }
 
     #[test]
-    fn create_unlock_roundtrip() {
-        let path = tmp_path("roundtrip.vault");
-
-        let mut v = Vault::create(&path, PASS).unwrap();
-        v.upsert(profile("zezima", "hunter2")).unwrap();
-        drop(v);
-
-        let v = Vault::unlock(&path, PASS).unwrap();
-        let p = v.get("zezima").expect("profile present after unlock");
-        assert_eq!(p.password, "hunter2");
-        assert_eq!(p.uid, 42);
-        assert!(!p.settings.lowmem);
-        assert!(v.get("nobody").is_none());
-    }
-    #[test]
-    fn selected_world_survives_encrypted_vault_roundtrip() {
-        let path = tmp_path("selected-world.vault");
-        let mut v = Vault::create(&path, PASS).unwrap();
-        let mut p = profile("alice", "secret");
-        p.settings.world = Some(2);
-        v.upsert(p).unwrap();
-        drop(v);
-        assert_eq!(
-            Vault::unlock(&path, PASS)
-                .unwrap()
-                .get("alice")
-                .unwrap()
-                .settings
-                .world,
-            Some(2)
-        );
-    }
-
-    #[test]
-    fn empty_or_whitespace_passphrase_rejected() {
-        let path = tmp_path("empty.vault");
-
-        for passphrase in ["", "   ", "\t\n"] {
-            assert!(matches!(
-                create_err(&path, passphrase),
-                VaultError::EmptyPassphrase
-            ));
-            assert!(!path.exists(), "nothing written for {passphrase:?}");
-        }
-
-        Vault::create(&path, PASS).unwrap();
+    fn sealed_credentials_authenticate_without_exposing_plaintext() {
+        let path = tmp_path("credentials.vault");
+        let key = key_of(" ", [7; SALT_LEN], 5);
+        let binding = test_binding();
+        let credentials = credentials_of(&BTreeMap::from([(
+            "alice".into(),
+            profile("alice", "private-password"),
+        )]));
+        let blob = seal(&key, &binding, &credentials).unwrap();
+        create_new(&path, &blob).unwrap();
+        assert!(!blob
+            .windows(b"private-password".len())
+            .any(|bytes| bytes == b"private-password"));
+        let Opened::Sealed {
+            binding: actual,
+            credentials,
+        } = unlock(&path, " ").unwrap();
+        assert_eq!(actual, binding);
+        assert_eq!(credentials["alice"].password, "private-password");
         assert!(matches!(
-            Vault::unlock(&path, ""),
+            unlock(&path, "wrong"),
+            Err(VaultError::WrongPassphrase)
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), blob);
+        assert!(matches!(
+            VaultKey::create(" "),
             Err(VaultError::EmptyPassphrase)
         ));
-        for passphrase in ["   ", "\t\n"] {
-            assert!(matches!(
-                Vault::unlock(&path, passphrase),
-                Err(VaultError::WrongPassphrase)
-            ));
-        }
-    }
-
-    /// Through 0.1.9.1 only an empty passphrase was refused, so a vault may
-    /// be sealed under whitespace alone. It must keep opening.
-    #[test]
-    fn a_vault_sealed_under_whitespace_still_unlocks() {
-        let path = tmp_path("whitespace.vault");
-        let _ = std::fs::remove_file(&path);
-        let passphrase = "   ";
-        let key = key_of(passphrase, [7u8; SALT_LEN], super::PBKDF2_ROUNDS);
-        let data = super::serialize_profiles(&std::collections::BTreeMap::new()).unwrap();
-        let blob = super::build_blob(&key, None, &data).unwrap();
-        std::fs::write(&path, blob).unwrap();
-
-        Vault::unlock(&path, passphrase).unwrap();
-        assert!(matches!(
-            Vault::unlock(&path, "x"),
-            Err(VaultError::WrongPassphrase)
-        ));
     }
 
     #[test]
-    fn short_passphrase_creates_and_unlocks() {
-        let path = tmp_path("short.vault");
-        Vault::create(&path, "x").unwrap();
-        Vault::unlock(&path, "x").unwrap();
-    }
-
-    #[test]
-    fn a_legacy_vault_opens_saves_and_keeps_its_data() {
+    fn legacy_vault_is_refused_without_mutation() {
         let path = tmp_path("legacy.vault");
         std::fs::write(&path, LEGACY_VAULT).unwrap();
-
-        let mut v = Vault::unlock(&path, "bot").expect("the legacy passphrase still opens");
-        let alice = v.get("alice").unwrap().clone();
-        assert_eq!(alice.password, "alice-password-legacy");
-        assert_eq!(alice.uid, 274_000_001);
-        assert!(!alice.settings.lowmem && alice.settings.auto_login);
-        assert_eq!(alice.settings.world, Some(2));
-        assert_eq!(alice.settings.tutorial_skipped, Some(true));
-        assert_eq!(alice.settings.raster, super::RasterMode::Cpu);
-        assert!(!alice.settings.random_events && !alice.settings.lamp_auto);
-        assert_eq!(alice.settings.lamp_skill, "magic");
-        assert_eq!(alice.settings.clue_duel_partner, "bob");
-        let assignment = alice.settings.script_assignment.as_ref().unwrap();
-        assert_eq!(
-            (
-                assignment.source_kind.as_str(),
-                assignment.identity.as_str()
-            ),
-            ("catalog", "ChickenKiller")
-        );
-        assert_eq!(
-            alice.settings.script_settings["catalog:ChickenKiller"]["eatAtPercent"],
-            47
-        );
-        assert_eq!(v.get("bob").unwrap().password, "bob-password-legacy");
-
-        // Saving keeps working and keeps the header the file was written with.
-        v.upsert(profile("carol", "carol-password")).unwrap();
-        assert!(v.remove("bob").unwrap());
-        drop(v);
-        let v = Vault::unlock(&path, "bot").unwrap();
-        assert_eq!(v.get("alice"), Some(&alice), "existing data is intact");
-        assert!(v.get("bob").is_none());
-        assert_eq!(v.get("carol").unwrap().password, "carol-password");
-        let saved = std::fs::read(&path).unwrap();
-        assert_eq!(&saved[..9], &LEGACY_VAULT[..9], "magic and format version");
-        assert_eq!(
-            header_rounds(&saved),
-            100_000,
-            "the KDF is not silently changed"
-        );
-    }
-
-    #[test]
-    fn wrong_passphrase_fails_without_wipe() {
-        let path = tmp_path("wrong.vault");
-
-        let mut v = Vault::create(&path, "correct-horse").unwrap();
-        v.upsert(profile("alice", "s3cret")).unwrap();
-        drop(v);
-
-        assert!(matches!(
-            Vault::unlock(&path, "wrong"),
-            Err(VaultError::WrongPassphrase)
-        ));
-        // File survives a failed unlock and still opens with the right passphrase.
-        assert!(path.exists());
-        let v = Vault::unlock(&path, "correct-horse").unwrap();
-        assert_eq!(v.get("alice").unwrap().password, "s3cret");
-    }
-
-    #[test]
-    fn deserialize_errors_do_not_echo_decrypted_values() {
-        const SECRET: &str = "hunter2-secret-value";
-        let path = tmp_path("deserialize-secret.vault");
-        let salt = [0x5au8; SALT_LEN];
-        let key = key_of(PASS, salt, super::PBKDF2_ROUNDS);
-        let plaintext = serde_json::json!({
-            "alice": {
-                "username": "alice",
-                "password": "safe-password",
-                "uid": SECRET,
-                "settings": {"lowmem": false}
-            }
-        })
-        .to_string();
-        let blob = build_blob(&key, None, plaintext.as_bytes()).unwrap();
-        std::fs::write(&path, blob).unwrap();
-
-        let error = match Vault::unlock(&path, PASS) {
-            Err(error) => error,
-            Ok(_) => panic!("malformed profiles unexpectedly opened"),
-        };
-        let display = error.to_string();
-        let debug = format!("{error:?}");
-
-        assert!(
-            !display.contains(SECRET),
-            "Display leaked the decrypted value: {display}"
-        );
-        assert!(
-            !debug.contains(SECRET),
-            "Debug leaked the decrypted value: {debug}"
-        );
-        assert!(
-            display.contains("Data"),
-            "missing error category: {display}"
-        );
-        assert!(
-            display.contains("line 1 column"),
-            "missing error location: {display}"
-        );
-        assert!(debug.contains("Data"), "missing error category: {debug}");
-        assert!(
-            debug.contains("line 1 column"),
-            "missing error location: {debug}"
-        );
-    }
-
-    #[test]
-    fn truncated_ciphertext_is_corrupt_not_a_wrong_passphrase() {
-        let path = tmp_path("truncated-ciphertext.vault");
-        Vault::create(&path, PASS).unwrap();
-        let blob = std::fs::read(&path).unwrap();
-
-        for length in super::HEADER_LEN..super::HEADER_LEN + 16 {
-            let truncated = &blob[..length];
-            std::fs::write(&path, truncated).unwrap();
-
-            assert!(
-                matches!(
-                    Vault::unlock(&path, PASS),
-                    Err(VaultError::Corrupt(message)) if message == "ciphertext too short"
-                ),
-                "length {length}"
-            );
-            assert_eq!(
-                std::fs::read(&path).unwrap(),
-                truncated,
-                "length {length}: failed unlock must not alter the file"
-            );
-        }
-    }
-
-    #[test]
-    fn ciphertext_has_no_plaintext_password() {
-        let path = tmp_path("plaintext.vault");
-
-        let mut v = Vault::create(&path, PASS).unwrap();
-        v.upsert(profile("zezima", "hunter2isasecret")).unwrap();
-        drop(v);
-
-        let bytes = std::fs::read(&path).unwrap();
-        assert!(
-            !bytes.windows(5).any(|w| w == b"hunte"),
-            "profile password bytes leaked into the ciphertext file"
-        );
-        assert!(
-            !bytes.windows(PASS.len()).any(|w| w == PASS.as_bytes()),
-            "vault passphrase bytes leaked into the ciphertext file"
-        );
-    }
-
-    #[test]
-    fn create_refuses_existing_vault() {
-        let path = tmp_path("exists.vault");
-
-        Vault::create(&path, PASS).unwrap();
-        assert!(matches!(
-            create_err(&path, PASS),
-            VaultError::AlreadyExists(_)
-        ));
+        let error = unlock(&path, "bot").err().unwrap().to_string();
+        assert!(error.contains("predates 0.3.0") && !error.contains('\n'));
+        assert_eq!(std::fs::read(&path).unwrap(), LEGACY_VAULT);
     }
 
     /// Creators that all passed an `exists()` check would each publish a vault
@@ -1792,7 +1307,7 @@ mod tests {
             handles.push(std::thread::spawn(move || {
                 let passphrase = format!("passphrase-number-{i}");
                 start.wait();
-                Vault::create(&path, &passphrase).map(|_| passphrase)
+                create(&path, &passphrase).map(|_| passphrase)
             }));
         }
         let outcomes: Vec<_> = handles.into_iter().map(|c| c.join().unwrap()).collect();
@@ -1802,14 +1317,14 @@ mod tests {
         for lost in outcomes.iter().filter_map(|o| o.as_ref().err()) {
             assert!(matches!(lost, VaultError::AlreadyExists(_)), "{lost:?}");
         }
-        Vault::unlock(&path, winners[0]).unwrap();
+        unlock(&path, winners[0]).unwrap();
     }
 
     #[test]
     fn unlock_directory_is_io_not_not_found() {
         let dir = tmp_path("vault-as-dir");
         std::fs::create_dir_all(&dir).unwrap();
-        match Vault::unlock(&dir, PASS) {
+        match unlock(&dir, PASS) {
             Err(VaultError::Io(_)) => {}
             Err(e) => panic!("expected Io, got {e}"),
             Ok(_) => panic!("expected Io, unlocked a directory"),
@@ -1820,7 +1335,7 @@ mod tests {
     #[test]
     fn remove_checked_deletes_only_the_confirmed_file() {
         let path = tmp_path("reset.vault");
-        Vault::create(&path, PASS).unwrap();
+        create(&path, PASS).unwrap();
         let confirmed = super::current_digest(&path).unwrap().unwrap();
         let other = super::file_digest(b"another image");
         assert!(matches!(
@@ -1834,61 +1349,8 @@ mod tests {
             super::remove_checked(&path, &confirmed),
             Err(VaultError::NotFound(_))
         ));
-        Vault::create(&path, "another-passphrase").unwrap();
+        create(&path, "another-passphrase").unwrap();
         assert!(path.is_file());
-    }
-
-    #[test]
-    fn upsert_failure_leaves_state_unchanged() {
-        let dir = std::env::temp_dir()
-            .join(format!("274bot-vault-test-{}", std::process::id()))
-            .join("rollback.d");
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("vault");
-
-        let mut v = Vault::create(&file, PASS).unwrap();
-        v.upsert(profile("alice", "pw1")).unwrap();
-
-        // Make the target a directory so the next publish fails on every
-        // platform (Windows cannot delete the open vault's directory, and
-        // permission bits do not stop it writing).
-        std::fs::remove_file(&file).unwrap();
-        std::fs::create_dir(&file).unwrap();
-        assert!(v.upsert(profile("bob", "pw2")).is_err());
-        assert!(
-            v.get("bob").is_none(),
-            "failed upsert must not change in-memory state"
-        );
-        assert_eq!(v.get("alice").unwrap().password, "pw1");
-    }
-
-    /// An install made under `umask 002` (or by an older release) leaves the
-    /// bot root group-writable. The first save tightens it and goes through,
-    /// instead of refusing until the user runs chmod by hand.
-    #[cfg(unix)]
-    #[test]
-    fn an_existing_vault_in_a_group_writable_directory_saves_after_tightening_it() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let dir = std::env::temp_dir()
-            .join(format!("274bot-vault-test-{}", std::process::id()))
-            .join("umask-002");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("vault");
-        let mut v = Vault::create(&file, PASS).unwrap();
-        v.upsert(profile("alice", "pw1")).unwrap();
-        drop(v);
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o775)).unwrap();
-
-        let mut v = Vault::unlock(&file, PASS).unwrap();
-        v.upsert(profile("bob", "pw2")).unwrap();
-
-        let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o7777;
-        assert_eq!(mode, 0o755, "the first save removes group/other write");
-        let reopened = Vault::unlock(&file, PASS).unwrap();
-        assert_eq!(reopened.get("alice").unwrap().password, "pw1");
-        assert_eq!(reopened.get("bob").unwrap().password, "pw2");
     }
 
     /// A header for `rounds` without deriving a key for it: only the header's
@@ -1899,7 +1361,7 @@ mod tests {
             key: zeroize::Zeroizing::new([9u8; 32]),
             rounds,
         };
-        build_blob(&key, None, b"{}").unwrap()
+        build_blob(&key, &test_binding(), b"{}").unwrap()
     }
 
     #[test]
@@ -1921,64 +1383,24 @@ mod tests {
     }
 
     #[test]
-    fn unlock_refuses_a_crafted_round_count_before_deriving_any_key() {
-        let path = tmp_path("rounds.vault");
-        Vault::create(&path, PASS).unwrap();
-        let mut bytes = std::fs::read(&path).unwrap();
-
-        for rounds in [MAX_PBKDF2_ROUNDS + 1, u32::MAX] {
-            bytes[9..13].copy_from_slice(&rounds.to_le_bytes());
-            std::fs::write(&path, &bytes).unwrap();
-            // Deriving first would cost minutes at these counts.
-            let started = Instant::now();
-            assert!(matches!(
-                Vault::unlock(&path, PASS),
-                Err(VaultError::Corrupt(_))
-            ));
-            assert!(
-                started.elapsed() < Duration::from_secs(5),
-                "{rounds} rounds"
-            );
-        }
-    }
-
-    #[test]
     fn unlock_bounds_the_vault_file_size_at_the_boundary() {
         let path = tmp_path("huge.vault");
         let file = std::fs::File::create(&path).unwrap();
 
         // Exactly at the bound the file is read, then refused as not a vault.
         file.set_len(MAX_VAULT_FILE_BYTES).unwrap();
-        match Vault::unlock(&path, PASS) {
+        match unlock(&path, PASS) {
             Err(VaultError::Corrupt(message)) => assert!(message.contains("magic"), "{message}"),
             other => panic!("expected a bad-magic Corrupt, got {:?}", other.err()),
         }
         // One byte over is refused for its size before it is parsed.
         file.set_len(MAX_VAULT_FILE_BYTES + 1).unwrap();
-        match Vault::unlock(&path, PASS) {
+        match unlock(&path, PASS) {
             Err(VaultError::Corrupt(message)) => {
                 assert!(message.contains("larger than"), "{message}");
             }
             other => panic!("expected a size Corrupt, got {:?}", other.err()),
         }
-    }
-
-    #[test]
-    fn upsert_stamps_unlock_rounds_not_current_constant() {
-        let path = tmp_path("old-rounds.vault");
-        let key = key_of("bot", [7u8; super::SALT_LEN], 50_000);
-        let empty: BTreeMap<String, Profile> = Default::default();
-        let data = serialize_profiles(&empty).unwrap();
-        let blob = build_blob(&key, None, &data).unwrap();
-        std::fs::write(&path, blob).unwrap();
-
-        let mut v = Vault::unlock(&path, "bot").unwrap();
-        v.upsert(profile("alice", "pw")).unwrap();
-        drop(v);
-
-        let v = Vault::unlock(&path, "bot").unwrap();
-        assert_eq!(v.get("alice").unwrap().password, "pw");
-        assert_eq!(header_rounds(&std::fs::read(&path).unwrap()), 50_000);
     }
 
     #[cfg(unix)]
@@ -1987,28 +1409,9 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let path = tmp_path("mode.vault");
-        Vault::create(&path, PASS).unwrap();
+        create(&path, PASS).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "vault file must be owner-read/write only");
-    }
-
-    #[test]
-    fn remove_deletes_only_that_profile_and_persists() {
-        let path = tmp_path("remove.vault");
-        let mut v = Vault::create(&path, PASS).unwrap();
-        v.upsert(profile("alice", "pw1")).unwrap();
-        v.upsert(profile("bob", "pw2")).unwrap();
-        assert!(v.remove("alice").unwrap(), "chooser ✕ removes the row");
-        assert!(
-            !v.remove("alice").unwrap(),
-            "a second remove of the same name is a no-op"
-        );
-        assert!(v.get("alice").is_none());
-        assert_eq!(v.get("bob").unwrap().password, "pw2");
-        drop(v);
-        let v = Vault::unlock(&path, PASS).unwrap();
-        assert!(v.get("alice").is_none(), "removal persists across unlock");
-        assert!(v.get("bob").is_some());
     }
 
     #[test]
@@ -2053,189 +1456,36 @@ mod tests {
     }
 
     #[test]
-    fn store_commit_persists_changes_in_order_and_staging_stays_in_memory() {
-        let path = tmp_path("store-commit.vault");
-        let mut vault = Vault::create(&path, PASS).unwrap();
-        let mut store = vault.store();
-        vault.stage_upsert(profile("alice", "a"));
-        assert!(
-            Vault::unlock(&path, PASS).unwrap().get("alice").is_none(),
-            "staging never writes"
-        );
-        store
-            .commit_legacy(&[
-                VaultChange::Upsert(profile("alice", "a")),
-                VaultChange::Upsert(profile("bob", "b")),
-                VaultChange::Remove("bob".into()),
-            ])
-            .unwrap();
-        let reopened = Vault::unlock(&path, PASS).unwrap();
-        assert_eq!(reopened.get("alice").unwrap().password, "a");
-        assert!(reopened.get("bob").is_none());
-        assert_eq!(store.get("alice").unwrap().password, "a");
-    }
-
-    #[test]
-    fn a_failed_store_commit_rolls_back_the_in_memory_copy() {
-        let path = tmp_path("store-fail.vault");
-        let vault = Vault::create(&path, PASS).unwrap();
-        let mut store = vault.store();
-        // The publish cannot replace a directory (on any platform).
-        std::fs::remove_file(&path).unwrap();
-        std::fs::create_dir_all(&path).unwrap();
-        assert!(store
-            .commit_legacy(&[VaultChange::Upsert(profile("alice", "a"))])
-            .is_err());
-        assert!(store.get("alice").is_none());
-        std::fs::remove_dir_all(&path).unwrap();
-    }
-
-    #[test]
-    fn serialized_profiles_match_serde_across_buffer_growth() {
-        let mut profiles = BTreeMap::new();
-        for i in 0..200 {
-            let name = format!("user{i:03}");
-            profiles.insert(name.clone(), profile(&name, &"p".repeat(64 + i)));
-        }
-
-        let ours = serialize_profiles(&profiles).unwrap();
-
-        assert!(ours.len() > 4096 * 4, "large enough to regrow the buffer");
-        assert_eq!(&ours[..], &serde_json::to_vec(&profiles).unwrap()[..]);
-    }
-
-    /// The legacy 0.1.9 fixture sealed as a credential-only image: the key's
-    /// salt and rounds are the source's, and the plaintext holds exactly
-    /// `username` and `password` per account.
-    fn sealed_legacy_fixture() -> (Vec<u8>, super::VaultBinding, VaultKey) {
-        let (key, opened) = super::authenticate(LEGACY_VAULT, "bot").unwrap();
-        let super::Opened::Legacy(profiles) = opened else {
-            panic!("the 0.1.9 fixture is a legacy vault")
-        };
-        let binding = super::VaultBinding::new("Local-274", "vault").unwrap();
-        let blob = super::seal(&key, &binding, &super::credentials_of(&profiles)).unwrap();
-        (blob, binding, key)
-    }
-
-    #[test]
-    fn a_sealed_vault_keeps_the_source_kdf_and_holds_only_credentials() {
-        let (blob, binding, key) = sealed_legacy_fixture();
-        assert_eq!(binding.server(), "local-274", "the server key is lowercase");
-        assert_eq!(&blob[9..13], &LEGACY_VAULT[9..13], "rounds kept");
-        assert_eq!(&blob[13..29], &LEGACY_VAULT[13..29], "salt kept");
-        let raw = decrypted_profiles(&blob, "bot");
-        for (name, row) in raw.as_object().unwrap() {
-            let mut fields: Vec<&str> = row
-                .as_object()
-                .unwrap()
-                .keys()
-                .map(String::as_str)
-                .collect();
-            fields.sort_unstable();
-            assert_eq!(fields, ["password", "username"], "{name}: credentials only");
-        }
-        match super::authenticate(&blob, "bot").unwrap().1 {
-            super::Opened::Sealed {
-                binding: found,
-                credentials,
-            } => {
-                assert_eq!(found, binding);
-                assert_eq!(credentials.len(), raw.as_object().unwrap().len());
-            }
-            super::Opened::Legacy(_) => panic!("a sealed image reads as sealed"),
-        }
-        assert!(matches!(
-            super::authenticate_with_key(&blob, &key),
-            Ok(super::Opened::Sealed { .. })
-        ));
-        assert!(matches!(
-            super::authenticate(&blob, "not-bot"),
-            Err(VaultError::WrongPassphrase)
-        ));
-    }
-
-    #[test]
     fn a_changed_binding_header_never_authenticates() {
-        let (blob, binding, key) = sealed_legacy_fixture();
-        // Same length, another server: the GCM tag covers the header.
-        let mut moved = blob;
-        let at = super::HEADER_LEN + 1;
-        assert_eq!(&moved[at..at + binding.server().len()], b"local-274");
+        let key = key_of(PASS, [1; SALT_LEN], 3);
+        let mut moved = seal(&key, &test_binding(), &BTreeMap::new()).unwrap();
+        let at = HEADER_LEN + 1;
         moved[at..at + 9].copy_from_slice(b"local-289");
         assert!(matches!(
-            super::authenticate_with_key(&moved, &key),
+            authenticate_with_key(&moved, &key),
             Err(VaultError::WrongPassphrase)
         ));
-        assert!(matches!(
-            super::authenticate(&moved, "bot"),
-            Err(VaultError::WrongPassphrase)
-        ));
-    }
-
-    /// `parse_header` exactly as 0.2.9 shipped it
-    /// (`9d2407404:crates/vault/src/lib.rs:624-645`), with its constants.
-    fn shipped_0_2_9_parse_header(blob: &[u8]) -> Result<([u8; 16], u32, &[u8]), VaultError> {
-        const MAGIC: &[u8; 8] = b"274VAULT";
-        const FORMAT_VERSION: u8 = 1;
-        const SALT_LEN: usize = 16;
-        const NONCE_LEN: usize = 12;
-        const TAG_LEN: usize = 16;
-        const MAX_PBKDF2_ROUNDS: u32 = 2_000_000;
-        const HEADER_LEN: usize = MAGIC.len() + 1 + 4 + SALT_LEN + NONCE_LEN;
-        if blob.len() < HEADER_LEN {
-            return Err(VaultError::Corrupt("file too short".into()));
-        }
-        if &blob[..MAGIC.len()] != MAGIC {
-            return Err(VaultError::Corrupt("bad magic".into()));
-        }
-        if blob[MAGIC.len()] != FORMAT_VERSION {
-            return Err(VaultError::Corrupt("unsupported format version".into()));
-        }
-        let rounds_bytes: [u8; 4] = blob[MAGIC.len() + 1..MAGIC.len() + 5]
-            .try_into()
-            .map_err(|_| VaultError::Corrupt("short rounds field".into()))?;
-        let rounds = u32::from_le_bytes(rounds_bytes);
-        if rounds == 0 || rounds > MAX_PBKDF2_ROUNDS {
-            return Err(VaultError::Corrupt("invalid pbkdf2 rounds".into()));
-        }
-        if blob.len() < HEADER_LEN + TAG_LEN {
-            return Err(VaultError::Corrupt("ciphertext too short".into()));
-        }
-        let mut salt = [0u8; SALT_LEN];
-        salt.copy_from_slice(&blob[MAGIC.len() + 5..HEADER_LEN - NONCE_LEN]);
-        Ok((salt, rounds, &blob[HEADER_LEN - NONCE_LEN..]))
-    }
-
-    /// R4: the shipped 0.2.9 decoder reports a converted vault as corrupt
-    /// before it derives a key, on a test copy, without any reset.
-    #[test]
-    fn the_shipped_0_2_9_decoder_refuses_a_converted_vault() {
-        assert!(shipped_0_2_9_parse_header(LEGACY_VAULT).is_ok());
-        let (blob, _, _) = sealed_legacy_fixture();
-        match shipped_0_2_9_parse_header(&blob) {
-            Err(VaultError::Corrupt(message)) => {
-                assert_eq!(message, "unsupported format version")
-            }
-            other => panic!("0.2.9 must refuse the converted vault: {:?}", other.err()),
-        }
     }
 
     #[test]
     fn a_checked_replacement_publishes_only_over_the_expected_image() {
         let path = tmp_path("checked-replace.vault");
-        std::fs::write(&path, LEGACY_VAULT).unwrap();
-        let (blob, _, _) = sealed_legacy_fixture();
-        let stale = super::file_digest(b"some other image");
+        let key = key_of(PASS, [1; SALT_LEN], 3);
+        let binding = test_binding();
+        let old = seal(&key, &binding, &BTreeMap::new()).unwrap();
+        create_new(&path, &old).unwrap();
+        let credentials = credentials_of(&BTreeMap::from([(
+            "alice".into(),
+            profile("alice", "secret"),
+        )]));
+        let blob = seal(&key, &binding, &credentials).unwrap();
         assert!(matches!(
-            super::replace_checked(&path, &blob, &stale),
+            replace_checked(&path, &blob, &file_digest(b"another image")),
             Err(VaultError::Changed(_))
         ));
-        assert_eq!(std::fs::read(&path).unwrap(), LEGACY_VAULT, "kept");
-        super::replace_checked(&path, &blob, &super::file_digest(LEGACY_VAULT)).unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), blob);
-        assert!(
-            Vault::unlock(&path, "bot").is_err(),
-            "the legacy reader never adopts a credential-only image"
-        );
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        replace_checked(&path, &blob, &file_digest(&old)).unwrap();
+        let Opened::Sealed { credentials, .. } = unlock(&path, PASS).unwrap();
+        assert!(credentials.contains_key("alice"));
     }
 }

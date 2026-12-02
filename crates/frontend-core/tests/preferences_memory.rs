@@ -246,20 +246,17 @@ fn preferences_peak_and_retained_rust_memory_stay_within_their_measured_tripwire
     let dir = scratch();
     let root = StateRoot::new(dir.join(".274bot"));
     std::fs::create_dir_all(root.path()).expect("root");
-    let legacy = maximum_document();
-    let document_bytes = legacy.len() as isize;
-    std::fs::write(root.preferences_file(), &legacy).expect("legacy file");
-    drop(legacy);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-        std::fs::set_permissions(
-            root.preferences_file(),
-            std::fs::Permissions::from_mode(0o600),
-        )
-        .unwrap();
-    }
+    let document = maximum_document();
+    let document_bytes = document.len() as isize;
+    let source = dir.join("preferences.json");
+    vault::create_private_file(&source, &document).expect("create recovery source");
+    drop(document);
+    host_play::local_state::run_preferences_maintenance(
+        &root,
+        host_play::local_state::Frontend::Headless,
+        &host_play::local_state::MaintenanceAction::RecoverSource(source),
+    )
+    .expect("seed preferences before the measurement");
     counter_counts_growth_and_release();
     counter_counts_realloc();
     let baseline = LIVE.load(Ordering::SeqCst);
@@ -282,7 +279,7 @@ fn preferences_peak_and_retained_rust_memory_stay_within_their_measured_tripwire
             .as_object()
             .map(|bulk| bulk.len()),
         Some(MEMBERS),
-        "the whole legacy document was imported"
+        "the whole saved document was read"
     );
 
     // Three old durable versions, each held by its own owner from here to

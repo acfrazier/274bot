@@ -2895,146 +2895,9 @@ fn clamp_hop_label_px(px: i32) -> i32 {
     px.clamp(8, 28)
 }
 
-/// A first vault conversion's questions (S8 R1 repair and secret-spill
-/// check): names, reasons and setting categories only, never a password, a
-/// setting value or a matched key. Continue unlocks with the answers;
-/// Cancel changes nothing and keeps the vault locked.
-fn vault_questions_prompt(ui: &Ui, session: &mut Session) {
-    use frontend_core::launch::{RepairItem, SpillAction};
-    let ready = {
-        let Some(questions) = session.vault_questions.as_mut() else {
-            return;
-        };
-        ui.text_wrapped(
-            "This vault converts to the credential-only format once. Answer each question; \
-             Cancel changes nothing.",
-        );
-        for (index, item) in questions.items.iter().enumerate() {
-            ui.separator();
-            match item {
-                RepairItem::Collision { account, usernames } => {
-                    ui.text_wrapped(format!(
-                        "These usernames are one login account ({account}). Keep the credential of:"
-                    ));
-                    for name in usernames {
-                        let chosen = questions.decisions.keep.get(account) == Some(name);
-                        let mark = if chosen { "(x)" } else { "( )" };
-                        if ui.button(format!("{mark} {name}##keep-{index}-{name}")) && !chosen {
-                            // A new keep choice needs its own removal
-                            // confirmation.
-                            for other in usernames {
-                                questions.decisions.remove_collided.remove(other);
-                            }
-                            questions
-                                .decisions
-                                .keep
-                                .insert(account.clone(), name.clone());
-                        }
-                    }
-                    if let Some(keep) = questions.decisions.keep.get(account).cloned() {
-                        let losers: Vec<&String> =
-                            usernames.iter().filter(|name| **name != keep).collect();
-                        let mut remove = losers
-                            .iter()
-                            .all(|name| questions.decisions.remove_collided.contains(*name));
-                        let listed = losers
-                            .iter()
-                            .map(|name| format!("{name:?}"))
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        if ui.checkbox(
-                            format!(
-                                "Remove the credentials and settings of {listed}##collided-{index}"
-                            ),
-                            &mut remove,
-                        ) {
-                            for name in losers {
-                                if remove {
-                                    questions.decisions.remove_collided.insert(name.clone());
-                                } else {
-                                    questions.decisions.remove_collided.remove(name);
-                                }
-                            }
-                        }
-                    }
-                }
-                RepairItem::Invalid { username, reason } => {
-                    ui.text_wrapped(format!(
-                        "{username:?} cannot form a login account ({reason})."
-                    ));
-                    let mut remove = questions.decisions.remove_invalid.contains(username);
-                    if ui.checkbox(
-                        format!("Remove its credential and settings##invalid-{index}"),
-                        &mut remove,
-                    ) {
-                        if remove {
-                            questions.decisions.remove_invalid.insert(username.clone());
-                        } else {
-                            questions.decisions.remove_invalid.remove(username);
-                        }
-                    }
-                }
-                RepairItem::Spill {
-                    id,
-                    username,
-                    category,
-                    clears,
-                } => {
-                    ui.text_wrapped(format!(
-                        "{username}: a {category} equals a stored game password."
-                    ));
-                    for (action, text) in [
-                        (SpillAction::Clear, format!("Clear it: {clears}")),
-                        (
-                            SpillAction::Confirm,
-                            "It is not secret: keep it".to_string(),
-                        ),
-                    ] {
-                        let chosen = questions.decisions.spill.get(id) == Some(&action);
-                        let mark = if chosen { "(x)" } else { "( )" };
-                        if ui.button(format!("{mark} {text}##spill-{index}-{action:?}")) {
-                            questions.decisions.spill.insert(id.clone(), action);
-                        }
-                    }
-                }
-            }
-        }
-        ui.separator();
-        questions.answered()
-    };
-    let w = ui.content_region_avail()[0];
-    {
-        let _off = (!ready).then(|| ui.begin_disabled());
-        if ui.button_with_size("Continue unlock", [w, 0.0]) {
-            session.answer_vault_questions();
-            return;
-        }
-    }
-    if !ready {
-        ui.set_item_tooltip("answer every question first");
-    }
-    if ui.button_with_size("Cancel", [w, 0.0]) {
-        session.cancel_vault_questions();
-    }
-}
-
 /// Unlock / create / reset the default vault. Shared by the profile
 /// heading and the Profiles window so a locked vault is not shown as empty.
 fn vault_unlock_prompt(ui: &Ui, session: &mut Session) {
-    if let Some(message) = session.vault_refusal().map(ToString::to_string) {
-        if let Some(rename) = saved_data_choice(ui, &message) {
-            session.resolve_vault_refusal(if rename {
-                frontend_core::saved_data::SavedDataChoice::Rename
-            } else {
-                frontend_core::saved_data::SavedDataChoice::Keep
-            });
-        }
-        return;
-    }
-    if session.vault_questions.is_some() {
-        vault_questions_prompt(ui, session);
-        return;
-    }
     let exists = match session.default_vault_exists() {
         Ok(exists) => exists,
         Err(error) => {
@@ -8833,7 +8696,7 @@ fn init_panel_running(
     args: &mut PanelArgs,
     shot_state: Arc<Mutex<crate::window::ShotState>>,
     permit: InstancePermit,
-    root: frontend_core::saved_data::StateRoot,
+    root: frontend_core::launch::StateRoot,
     service: Arc<frontend_core::launch::LocalStateService>,
 ) -> Result<(PanelState, StartupPreparation), window::PanelError> {
     let session = Session::with_local_state(permit, root, service).map_err(|error| {
@@ -8907,39 +8770,6 @@ fn init_panel_running(
     Ok((state, StartupPreparation::new(boot)))
 }
 
-/// `Some(true)` moves the refused files aside, `Some(false)` keeps them and
-/// exits, and `None` leaves the prompt open.
-fn saved_data_choice(ui: &Ui, refusal: &str) -> Option<bool> {
-    const POPUP: &str = "Saved data from before 0.2.8";
-    if !ui.is_popup_open(POPUP) {
-        ui.open_popup(POPUP);
-    }
-    let mut choice = None;
-    ui.modal_popup(POPUP, || {
-        let height = scale_px(ui, 240.0).min(ui.io().display_size()[1] * 0.5);
-        ui.child_window("##refused-saved-files")
-            .size([scale_px(ui, DIALOG_W - 32.0), height])
-            .build(ui, || ui.text_wrapped(refusal));
-        ui.text_wrapped("Move these files aside and continue?");
-        ui.spacing();
-        let avail = ui.content_region_avail()[0];
-        let (w, stack) = scaled_button_row_layout(ui, avail, 2);
-        if ui.button_with_size("No, quit", [w, 0.0])
-            || ui.is_key_pressed_with_repeat(Key::Escape, false)
-        {
-            choice = Some(false);
-            ui.close_current_popup();
-        }
-        if !stack {
-            ui.same_line();
-        }
-        if ui.button_with_size("Yes, move aside", [w, 0.0]) {
-            choice = Some(true);
-            ui.close_current_popup();
-        }
-    });
-    choice
-}
 const STATE_ROOT_LOCK_WINDOW_TITLE: &str = "Another 274bot is running";
 const STATE_ROOT_LOCK_EXIT_LABEL: &str = "Exit";
 
@@ -9033,38 +8863,6 @@ fn wait_for_server_roster(
     }
 }
 
-/// Check old formats before opening the state writer or the regular window.
-/// A preferences import failure remains on the preferences' own surface.
-fn saved_data_preflight(
-    root: &frontend_core::saved_data::StateRoot,
-    non_interactive: bool,
-) -> Result<Option<(frontend_core::saved_data::SavedDataStartup, String)>, window::PanelError> {
-    let startup = frontend_core::saved_data::SavedDataStartup::check(root).map_err(|error| {
-        let message = error.to_string();
-        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup: {message}");
-        window::PanelError::StartupFailure(message)
-    })?;
-    saved_data_refusal(startup, non_interactive)
-}
-
-fn saved_data_refusal(
-    startup: frontend_core::saved_data::SavedDataStartup,
-    non_interactive: bool,
-) -> Result<Option<(frontend_core::saved_data::SavedDataStartup, String)>, window::PanelError> {
-    let Some(message) = startup.refusal().map(ToString::to_string) else {
-        return Ok(None);
-    };
-    if non_interactive {
-        let error = startup
-            .keep()
-            .expect_err("the preflight found refused saved data");
-        let message = error.to_string();
-        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup: {message}");
-        return Err(window::PanelError::StartupFailure(message));
-    }
-    Ok(Some((startup, message)))
-}
-
 /// Start the panel. Refuse an occupied root before opening saved state.
 /// `args.mode` selects the normal interactive panel, a legacy `--live NAME`
 /// harness, the registered `render_smoke` File scenario via `--smoke`, or
@@ -9135,7 +8933,7 @@ fn run_panel_inner(
             .ok()
             .flatten()
             .is_some();
-    let root = frontend_core::saved_data::StateRoot::new(
+    let root = frontend_core::launch::StateRoot::new(
         frontend_core::scripts::paths::bot_home().join(".274bot"),
     );
     let permit = match frontend_core::launch::acquire_instance_for(&root) {
@@ -9162,61 +8960,24 @@ fn run_panel_inner(
         }
     };
     if let Some(scenario) = args.mode.prepare_fixture_name() {
-        let _saved_data_prompt = saved_data_preflight(&root, non_interactive)?;
         return run_offline_prepare_fixture(&args, scenario).map_err(|e| {
             eprintln!("FAIL: {e}");
             exit_after_work_shutdown(1);
         });
     }
-    let mut saved_data_prompt = saved_data_preflight(&root, non_interactive)?;
-    let mut service = None;
-    if saved_data_prompt.is_none() {
-        let opened = permit.open_local_state(&root, frontend_core::prefs::StateFrontend::Panel);
-        match wait_for_server_roster(&opened) {
-            Ok(_) => {}
-            Err(
-                error @ frontend_core::launch::ServerRosterError::UnsupportedSavedFormat { .. },
-            ) => {
-                let mut startup = frontend_core::saved_data::SavedDataStartup::default();
-                startup.include_server_roster_error(&error);
-                saved_data_prompt = saved_data_refusal(startup, non_interactive)?;
-            }
-            Err(error) => {
-                let message = error.to_string();
-                api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup: {message}");
-                return Err(window::PanelError::StartupFailure(message));
-            }
-        }
-        service = Some(opened);
-    }
+    let service = permit.open_local_state(&root, frontend_core::prefs::StateFrontend::Panel);
+    wait_for_server_roster(&service)
+        .map_err(|error| window::PanelError::StartupFailure(error.to_string()))?;
     let shot_state = new_shot_state();
-    let mut startup_permit = Some(permit);
-    let mut roster_retry_pending = false;
-    let running = if saved_data_prompt.is_some() {
-        None
-    } else {
-        Some(init_panel_running(
-            &mut args,
-            Arc::clone(&shot_state),
-            startup_permit
-                .take()
-                .expect("startup holds the instance lock"),
-            root.clone(),
-            Arc::clone(service.as_ref().expect("startup loaded the server roster")),
-        )?)
-    };
-    let running = Rc::new(RefCell::new(running));
+    let ready = init_panel_running(&mut args, Arc::clone(&shot_state), permit, root, service)?;
+    let running = Rc::new(RefCell::new(ready));
     let mut presented = false;
 
     let mut cfg = match redraw_override {
         Some(redraw) => render_fixture_config(redraw),
         None => runner_config(),
     };
-    let mut window_title = running
-        .borrow()
-        .as_ref()
-        .map(|(state, _)| state.session.app_title())
-        .unwrap_or_else(|| "274bot".into());
+    let mut window_title = running.borrow().0.session.app_title();
     cfg.window_title.clone_from(&window_title);
     let os_window: Arc<Mutex<Option<Arc<winit::window::Window>>>> = Arc::new(Mutex::new(None));
     let os_window_init = Arc::clone(&os_window);
@@ -9234,98 +8995,7 @@ fn run_panel_inner(
         Arc::clone(&shot_state),
         move |ui, gpu| {
             let _profile_draw = client::profiling::UI_DRAW.start();
-            if let Some((_, message)) = saved_data_prompt.as_ref() {
-                match saved_data_choice(ui, message) {
-                    None => return false,
-                    Some(false) => {
-                        let (startup, _) = saved_data_prompt
-                            .take()
-                            .expect("the refusal prompt is open");
-                        let error = startup
-                            .keep()
-                            .expect_err("keeping refused files declines startup");
-                        let message = error.to_string();
-                        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup: {message}");
-                        *terminal_failure_frame.lock().unwrap() =
-                            Some(window::PanelError::StartupFailure(message));
-                        return true;
-                    }
-                    Some(true) => {
-                        let (startup, _) = saved_data_prompt
-                            .take()
-                            .expect("the refusal prompt is open");
-                        if let Err(error) = startup_permit
-                            .as_ref()
-                            .expect("the refusal retains the instance lock")
-                            .rename_saved_data(&root, startup)
-                        {
-                            let message = error.to_string();
-                            api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup: {message}");
-                            *terminal_failure_frame.lock().unwrap() =
-                                Some(window::PanelError::StartupFailure(message));
-                            return true;
-                        }
-                        let service = service.get_or_insert_with(|| {
-                            startup_permit
-                                .as_ref()
-                                .expect("the refusal retains the instance lock")
-                                .open_local_state(&root, frontend_core::prefs::StateFrontend::Panel)
-                        });
-                        match service.retry_server_roster() {
-                            Ok(_) => {}
-                            Err(frontend_core::launch::ServerRosterError::NotReady) => {
-                                roster_retry_pending = true;
-                            }
-                            Err(error) => {
-                                let message = error.to_string();
-                                api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup: {message}");
-                                *terminal_failure_frame.lock().unwrap() =
-                                    Some(window::PanelError::StartupFailure(message));
-                                return true;
-                            }
-                        }
-                    }
-                }
-            }
-            if roster_retry_pending {
-                match service
-                    .as_ref()
-                    .expect("roster retry owns the state service")
-                    .server_roster()
-                {
-                    Ok(_) => roster_retry_pending = false,
-                    Err(frontend_core::launch::ServerRosterError::NotReady) => return false,
-                    Err(error) => {
-                        let message = error.to_string();
-                        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup: {message}");
-                        *terminal_failure_frame.lock().unwrap() =
-                            Some(window::PanelError::StartupFailure(message));
-                        return true;
-                    }
-                }
-            }
-            if saved_data_prompt.is_none() && startup_permit.is_some() {
-                let permit = startup_permit
-                    .take()
-                    .expect("saved-data startup retains the instance lock");
-                match init_panel_running(
-                    &mut args,
-                    Arc::clone(&shot_state),
-                    permit,
-                    root.clone(),
-                    Arc::clone(service.as_ref().expect("startup loaded the server roster")),
-                ) {
-                    Ok(ready) => *frame_running.borrow_mut() = Some(ready),
-                    Err(error) => {
-                        *terminal_failure_frame.lock().unwrap() = Some(error);
-                        return true;
-                    }
-                }
-            }
-            let mut running = frame_running.borrow_mut();
-            let Some((state, startup)) = running.as_mut() else {
-                return false;
-            };
+            let (state, startup) = &mut *frame_running.borrow_mut();
             let first_frame = !presented;
             if !first_frame {
                 if let Some(error) = drive_startup(state, startup) {
@@ -9360,9 +9030,7 @@ fn run_panel_inner(
     #[cfg(feature = "scenario-luau")]
     let failure = failure.or_else(|| {
         (file_mode
-            && !running.borrow().as_ref().is_some_and(
-                |(state, _)| matches!(&state.live, Some(LiveHarness::File(file)) if file.passed),
-            ))
+            && !matches!(&running.borrow().0.live, Some(LiveHarness::File(file)) if file.passed))
         .then(|| window::PanelError::StartupFailure("File scenario closed before it passed".into()))
     });
     finish_panel_run(result, failure)
@@ -9371,20 +9039,19 @@ fn run_panel_inner(
 /// Release the panel's textures before their renderer drops. Do not let the
 /// next renderer reuse the previous game upload or texture registrations.
 fn panel_gpu_shutdown(
-    running: Rc<RefCell<Option<(PanelState, StartupPreparation)>>>,
+    running: Rc<RefCell<(PanelState, StartupPreparation)>>,
 ) -> impl FnMut(&mut Gpu) + 'static {
     move |gpu| {
-        if let Some((state, _)) = running.borrow_mut().as_mut() {
-            if let Some(view) = state.game_view.take() {
-                view.dispose(gpu);
-            }
-            for (_, tile) in state.views.drain() {
-                tile.view.dispose(gpu);
-            }
-            state.paint.release_canvas(gpu);
-            state.walk_map.release(Some(gpu));
-            state.last_upload = None;
+        let state = &mut running.borrow_mut().0;
+        if let Some(view) = state.game_view.take() {
+            view.dispose(gpu);
         }
+        for (_, tile) in state.views.drain() {
+            tile.view.dispose(gpu);
+        }
+        state.paint.release_canvas(gpu);
+        state.walk_map.release(Some(gpu));
+        state.last_upload = None;
     }
 }
 
@@ -10135,19 +9802,6 @@ fn frame_pumps_inner(
     false
 }
 
-fn finish_vault_decision(
-    session: &mut Session,
-    terminal_failure: &Mutex<Option<window::PanelError>>,
-) -> bool {
-    let Some(error) = session.take_vault_failure() else {
-        return false;
-    };
-    let message = error.to_string();
-    api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel vault unlock: {message}");
-    *terminal_failure.lock().unwrap() = Some(window::PanelError::StartupFailure(message));
-    true
-}
-
 /// The per-frame UI body: the pump phase ([`frame_pumps`]), dock host,
 /// chrome, game pane, the staged GameInput submit, rail.
 fn ui_frame(
@@ -10178,9 +9832,6 @@ fn ui_frame(
     ui.set_next_window_class(&panel_class);
     if let Some(id) = panel_window(ui, &mut state.session, progress) {
         state.panel_dock_node = Some(id);
-    }
-    if finish_vault_decision(&mut state.session, terminal_failure) {
-        return true;
     }
     crate::fleet::window(ui, &mut state.session);
     {
@@ -10237,9 +9888,6 @@ fn ui_frame(
     // Called every frame; each returns early while closed and applies an
     // opener's one-shot focus request just before its own Begin.
     chooser_window(ui, &mut state.session, state.panel_dock_node);
-    if finish_vault_decision(&mut state.session, terminal_failure) {
-        return true;
-    }
     settings_window(ui, &mut state.session);
     debug_panel_window(ui, &mut state.session);
     browse_window(ui, &mut state.session);

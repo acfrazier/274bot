@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -9,6 +10,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -18,10 +20,6 @@ import time
 
 class Failure(Exception):
     """The release gate lacks an observation that it requires."""
-
-
-class Refused(Failure):
-    """An actual historical reader refused a supported saved format."""
 
 
 def require(condition, message):
@@ -41,22 +39,6 @@ def tui(binary, state, profile, cache):
     return [str(binary.resolve(strict=True)), '--profile', profile, '--revision', '289',
             '--cache', str(cache.resolve(strict=True)), '--unpack', str(state / 'unpack-289'),
             '--vault-pass-stdin']
-
-
-def write_shape_vault(state, profiles, passphrase):
-    # Only the historical fixture uses the 0.2.8 wire format. The live gate
-    # never opens a vault except through the shipped or candidate executable.
-    try:
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    except ImportError as error:
-        raise Failure('control needs Python with the cryptography package') from error
-    salt, nonce = os.urandom(16), os.urandom(12)
-    rounds = 100_000
-    key = hashlib.pbkdf2_hmac('sha256', passphrase, salt, rounds, 32)
-    data = {name: dict(username=name, password=secrets.token_hex(12), uid=i,
-                       settings=settings) for i, (name, settings) in enumerate(profiles.items(), 1)}
-    cipher = AESGCM(key).encrypt(nonce, json.dumps(data).encode(), None)
-    (state / 'vault-289').write_bytes(b'274VAULT\x01' + rounds.to_bytes(4, 'little') + salt + nonce + cipher)
 
 
 def control(args, work):
@@ -83,140 +65,123 @@ def control(args, work):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            historical_readers(args, work, server.server_port)
+            offline_upgrade(args, work, server.server_port)
         finally:
             server.shutdown()
             thread.join()
 
 
-SAVED_STORES = ('vault-289', 'panel-ui.json', 'loadouts.json', 'servers.json', 'script-settings.json',
-                'js-scripts.json', 'rs2b0t-import', 'rs2b0t-path', 'bank-hints', 'script-runtime-settings')
+DATABASE = Path('state/state.sqlite3')
+VAULT = 'vault-289'
+APPLICATION_ID = 0x32373453
+
+
+def database(state):
+    path = state / DATABASE
+    require(path.is_file() and not path.is_symlink() and not path.parent.is_symlink(),
+            'missing private state database')
+    for suffix in ('-wal', '-shm'):
+        require(not path.with_name(path.name + suffix).is_symlink(), 'SQLite sidecar is a link')
+    return sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)
 
 
 def copy_stores(source, target):
-    # Copy only saved user data, never caches, logs, locks or links.
-    def copy(path, dest):
-        require(not path.is_symlink(), f'{path.name}: snapshot contains a link')
-        if path.is_dir():
-            dest.mkdir()
-            for child in path.iterdir():
-                copy(child, dest / child.name)
-        else:
-            require(path.is_file(), f'{path.name}: not a regular file')
-            shutil.copyfile(path, dest)
-
-    for name in SAVED_STORES:
-        path = source / name
-        if path.exists() or path.is_symlink():
-            copy(path, target / name)
+    # SQLite backup includes committed WAL frames but not locks or shared memory.
+    path = source / VAULT
+    require(path.is_file() and not path.is_symlink(), 'missing sealed vault or vault is a link')
+    with closing(database(source)) as old:
+        dest = target / DATABASE
+        dest.parent.mkdir(mode=0o700)
+        with closing(sqlite3.connect(dest)) as new:
+            old.backup(new)
+            new.execute('PRAGMA journal_mode=DELETE').fetchone()
+    shutil.copyfile(path, target / VAULT)
 
 
-def pre_upgrade_sources(state):
-    def originals(path):
-        require(not path.is_symlink(), f'{path.name}: pre-upgrade source is a link')
-        if path.is_dir():
-            for child in path.iterdir():
-                yield from originals(child)
-        else:
-            require(path.is_file(), f'{path.name}: not a regular file')
-            yield path.relative_to(state), path.read_bytes()
-
-    sources = dict(item for name in SAVED_STORES
-                   if (state / name).exists() or (state / name).is_symlink()
-                   for item in originals(state / name))
-    require(sources.get(Path('vault-289'), b'').startswith(b'274VAULT\x01'),
-            'the shipped writer did not leave a v1 vault')
-    return sources
+def sealed_image(state):
+    path = state / VAULT
+    require(path.is_file() and not path.is_symlink(), 'missing sealed vault or vault is a link')
+    image = path.read_bytes()
+    require(image.startswith(b'274VAULT\x02') and len(image) >= 59, 'expected a 0.3.0 sealed vault')
+    return image
 
 
-def check_pre030_backup(state, before):
-    backup = state.with_name(state.name + '-pre030')
-    require(backup.is_dir() and not backup.is_symlink(), f'{backup}: no backup directory')
-    for relative, expected in before.items():
-        copy = backup / relative
-        require(copy.is_file() and not copy.is_symlink() and copy.read_bytes() == expected,
-                f'{copy}: backup does not retain the original bytes')
+def profile_rows(db, version):
+    if version == 9:
+        return [(server, account, username, uid, json.loads(settings)) for
+                server, account, username, uid, settings in db.execute(
+                    'SELECT server, account, username, uid, settings FROM profile_row ORDER BY server, account')]
+    profiles = []
+    for row, server, account, username, uid in db.execute('''
+        SELECT p.id, p.server, p.account, p.username, p.uid FROM profile_row p
+        JOIN vault_binding b ON b.server=p.server AND b.generation=p.generation
+        WHERE p.state='active' ORDER BY p.server, p.account'''):
+        parts = {}
+        for part, body in db.execute('SELECT part, body FROM profile_setting WHERE row=? ORDER BY part, chunk', (row,)):
+            parts.setdefault(part, bytearray()).extend(body)
+        settings = json.loads(parts.pop(''))
+        settings['script_settings'] = {part.removeprefix('bag:'): json.loads(body) for part, body in parts.items()}
+        profiles.append((server, account, username, uid, settings))
+    return profiles
+
+
+PRESERVED_TABLES = (
+    'preference_document', 'server_profile', 'server_world', 'bank_hint',
+    'loadout_head', 'loadout_row', 'operator_script_head', 'operator_script_card',
+    'script_runtime_settings', 'catalogue_head', 'catalogue_piece', 'knowledge_fact',
+)
+
+
+def saved_snapshot(state, version):
+    image = sealed_image(state)
+    with closing(database(state)) as db:
+        require(db.execute('PRAGMA application_id').fetchone()[0] == APPLICATION_ID, 'incorrect SQLite application ID')
+        require(db.execute('PRAGMA user_version').fetchone()[0] == version, f'expected SQLite user_version {version}')
+        profiles = profile_rows(db, version)
+        require(profiles, 'no joined profile settings in the snapshot')
+        saved = {table: sorted(db.execute(f'SELECT * FROM {table}').fetchall()) for table in PRESERVED_TABLES}
+        saved['vault bindings'] = db.execute(
+            'SELECT server, component, absent_ok, uid_high FROM vault_binding ORDER BY server').fetchall()
+        saved['profiles'] = profiles
+        saved['vault'] = image
+        preset_sql = ("SELECT lower(source) FROM import_ledger WHERE domain='server-presets' ORDER BY 1"
+                      if version == 8 else 'SELECT key FROM seen_preset ORDER BY key')
+        saved['seen presets'] = db.execute(preset_sql).fetchall()
+        if version == 8:
+            require(db.execute('SELECT count(*) FROM vault_pending').fetchone()[0] == 0,
+                    'settle pending vault writes with 0.3.0 before the upgrade gate')
+        return saved
+
+
+def check_preserved(state, before):
+    for key, rows in saved_snapshot(state, 9).items():
+        require(rows == before[key], f'upgrade changed {key}')
 
 
 def startup_result(code, out, missing, lane):
-    if code == 1 and 'a format from before 0.2.8' in out:
-        files = [p for p in ('loadouts.json', 'bank-hints/local-289/alice.json', 'vault-289') if p in out]
-        raise Refused(f'{lane}: refused {", ".join(files)}')
     require(code == 1 and f'no profile named {missing} in the vault:' in out,
             f'{lane}: unexpected startup outcome (exit {code}); no compatibility verdict')
 
 
-def historical_readers(args, work, port):
-    fixture = json.loads((Path(__file__).parent / 'fixtures/upgrade-028.json').read_text())
-    profiles = fixture.pop('profile_settings')
-    failures = []
-    for lane in ('snapshot', 'older-shapes', 'vault-shapes'):
-        directory = work / lane
-        directory.mkdir()
-        state = fresh_home(directory)
-        if lane == 'vault-shapes':
-            password = secrets.token_hex(24).encode()
-            write_shape_vault(state, profiles, password)
-            users = list(profiles)
-        else:
-            password = args.pass_file.read_bytes().rstrip(b'\r\n')
-            users = [args.account]
-            copy_stores(args.snapshot, state)
-            if lane == 'older-shapes':
-                for name, document in fixture.items():
-                    target = state / name
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_text(json.dumps(document))
-        # The historical TUI validates these names in order AFTER unlocking
-        # the explicitly existing vault, before starting any slot. The final
-        # (absent) name gives positive evidence without a timeout or login.
-        missing = 'absent' + secrets.token_hex(3)
-        cmd = tui(args.binary, state, 'local-289', args.cache)
-        cmd.extend(['--host', '127.0.0.1', '--port', '1', '--asset-host', '127.0.0.1', '--http-port', str(port)])
-        for user in [*users, missing]:
-            cmd.extend(['--user', user])
-        run = subprocess.run(cmd, env=dict(os.environ, HOME=str(state.parent)), input=password+b'\n',
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
-        out = run.stdout.decode(errors='replace')
-        try:
-            startup_result(run.returncode, out, missing, lane)
-            print(f'{lane}: startup accepted data and validated existing profiles')
-        except Refused as error:
-            failures.append(str(error))
-    # Probe the escaped Gatherer break separately from the startup refusal.
-    # The game port is closed: this control checks admission, not gameplay.
-    with tempfile.TemporaryDirectory(prefix='ug-', dir='/tmp') as socket_dir:
-        socket = Path(socket_dir) / 's'
-        try:
-            pane = Pane(socket, work/'snapshot/home/.274bot', args.binary, 'local-289',
-                        args.account, args.pass_file.read_bytes().rstrip(b'\r\n'), work,
-                        'schema', args.cache, archive_port=port)
-            pane.script_pane()
-            pane.select('Gatherer')
-            refused = 'compiled schema 4 unavailable for Gatherer'
-            pane.key('t')
-            screen = pane.until(lambda s: refused in s or
-                                re.search(r'script: (running|waiting|working)\s+sel: Gatherer\b', s),
-                                'no Gatherer admission decision')
-            if refused in screen:
-                failures.append('snapshot: Gatherer refused schema 4')
-            else:
-                pane.key('e')
-                pane.until(lambda s: 'script: idle' in s, 'Gatherer did not stop')
-                pane.parameter('Gatherer', 'skill: Mining')
-                print('snapshot: Gatherer accepted schema 4 and restored Mining')
-            pane.quit()
-            if not failures:
-                old = Pane(socket, work/'older-shapes/home/.274bot', args.binary, 'local-289',
-                           args.account, args.pass_file.read_bytes().rstrip(b'\r\n'), work,
-                           'legacy', args.cache, archive_port=port)
-                old.saved_ui('Lobster:1', 'Bronze axe')
-                old.quit()
-                print('older-shapes: read legacy gear, carry quantity and manual movement preference')
-        finally:
-            close_server(socket)
-    if failures:
-        raise Refused(' | '.join(failures))
+def offline_upgrade(args, work, port):
+    state = fresh_home(work)
+    copy_stores(args.snapshot, state)
+    before = saved_snapshot(state, 8)
+    for table in ('preference_document', 'server_profile', 'bank_hint', 'loadout_row',
+                  'operator_script_card', 'script_runtime_settings'):
+        require(before[table], f'use a 0.3.0 writer snapshot populated with {table}')
+    users = [row[2] for row in before['profiles'] if row[0] == 'local-289']
+    require(args.account in users, 'snapshot does not contain the requested account')
+    password = args.pass_file.read_bytes().rstrip(b'\r\n')
+    missing = 'absent' + secrets.token_hex(3)
+    cmd = tui(args.binary, state, 'local-289', args.cache)
+    cmd.extend(['--host', '127.0.0.1', '--port', '1', '--asset-host', '127.0.0.1', '--http-port', str(port)])
+    for user in [*users, missing]:
+        cmd.extend(['--user', user])
+    run = subprocess.run(cmd, env=dict(os.environ, HOME=str(state.parent)), input=password + b'\n',
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    startup_result(run.returncode, run.stdout.decode(errors='replace'), missing, 'candidate')
+    check_preserved(state, before)
 
 
 def close_server(socket):
@@ -224,54 +189,41 @@ def close_server(socket):
         subprocess.run(['tmux', '-S', str(socket), 'kill-server'], capture_output=True, timeout=5)
 
 
-# Public compiled cards in the full 0.2.9 build. WalkTo and CombatSession
-# are internal, not user-selectable. Each row differs from the shipped default.
+# Native cards with settings that differ from the shipped defaults.
 CARDS = {'Gatherer': 'skill: Mining', 'Grinch': 'radius (1–16): 7',
          'Quester': 'Maximum deaths (0–255): 3', 'Sherlock': 'Allow teleports: On (script opt-in)'}
 
 
 CATALOG = Path(__file__).resolve().parent / 'fixtures/upgrade-catalog'
 PROBE = CATALOG / 'src/bot/scripts/UpgradeProbe.ts'
-RAW = '  release:029  '
+RAW = '  release:030  '
 PROFILE = 'upgrade-289'
 
 
-def rename_local_profile(state):
-    roster = state / 'servers.json'
-    doc = json.loads(roster.read_text())
-    local, = (row for row in doc['servers'] if row['name'] == 'local-289')
-    world = local['worlds'][0]
-    require(local['revision'] == 289 and local['vault'] == 'vault-289' and local['transport'] == 'tcp'
-            and world['host'] == world['asset_host'] == '127.0.0.1', 'expected shipped loopback server')
-    local['name'] = PROFILE
-    roster.write_text(json.dumps(doc))
-    return f"{PROFILE} · {world['host']}:{world['port']} · revision 289"
-
-
 def check_writer(state, profile, account, since):
-    def load(name):
-        return json.loads((state / name).read_text())
-    require((state/'vault-289').read_bytes().startswith(b'274VAULT'), 'missing encrypted vault')
-    servers = load('servers.json')
-    require(servers['schema_version'] == 1 and any(s['name'] == profile for s in servers['servers']), 'missing server profile')
-    require(any(row['name'] == 'upgrade' and {'item': 'Lobster', 'qty': 7} in row['carry']
-                for row in load('loadouts.json')), 'missing upgrade loadout or carry quantity')
-    prefs = load('panel-ui.json')
-    require(prefs['nav']['pause_script_on_manual_walk_abort'] is False and prefs['session_log_file'] is True,
-            'missing nondefault preference or session logging')
-    require(load('script-settings.json').get('file:UpgradeProbe', {}).get('mode') == 'shared',
-            'missing shared card override')
-    require({'name': 'UpgradeProbe', 'path': str(PROBE)} in load('js-scripts.json'), 'missing file script')
-    hint = load(f'bank-hints/{profile}/{account}.json')
-    require(hint['profile'] == profile and hint['account'] == account and hint['revision'] == 289
-            and hint['content'] and hint['schema_version'] == 1 and since <= hint['observed_at_unix'] <= time.time()
-            and hint['rows'], 'no scoped bank observation from this run')
-    runtime = load(f"script-runtime-settings/{profile}/{account}/289-{hint['content']}.json")
-    require(all(runtime[k] == hint[k] for k in ('profile', 'account', 'revision', 'content', 'schema_version'))
-            and {'namespace': 'UpgradeProbe', 'key': 'sentinel', 'raw': RAW} in runtime['rows'],
-            'missing scoped runtime setting')
-    # The shipped host reports the frame-open edge and the durable close
-    # write separately. A hand-written equivalent JSON file proves neither.
+    saved_snapshot(state, 8)
+    with closing(database(state)) as db:
+        require(db.execute('SELECT 1 FROM server_profile WHERE name_key=?', (profile,)).fetchone(),
+                'missing server profile')
+        parts = db.execute('''SELECT body FROM loadout_row WHERE store='operator-presets'
+            AND position=(SELECT position FROM loadout_row WHERE store='operator-presets' AND name='upgrade')
+            ORDER BY chunk''').fetchall()
+        require(parts and {'item': 'Lobster', 'qty': 7} in json.loads(b''.join(p[0] for p in parts))['carry'],
+                'missing upgrade loadout or carry quantity')
+        prefs = json.loads(db.execute('SELECT body FROM preference_document WHERE id=1').fetchone()[0])
+        require(prefs['nav']['pause_script_on_manual_walk_abort'] is False and prefs['session_log_file'] is True,
+                'missing nondefault preference or session logging')
+        card = db.execute("SELECT bag FROM operator_script_card WHERE card_key='file:UpgradeProbe'").fetchone()
+        require(card and json.loads(card[0]).get('mode') == 'shared', 'missing shared card override')
+        hint = db.execute('''SELECT content, observed_at, rows FROM bank_hint WHERE profile=?
+                            AND account=? AND revision=289 ORDER BY observed_at DESC LIMIT 1''', (profile, account)).fetchone()
+        require(hint and hint[0] and since <= hint[1] <= time.time() and hint[2] and len(hint[2]) % 8 == 0,
+                'no scoped bank observation from this run')
+        content, stamp, rows = hint
+        runtime = db.execute('''SELECT body FROM script_runtime_settings WHERE profile=?
+                              AND account=? AND revision=289 AND content=?''', (profile, account, content)).fetchone()
+        require(runtime and {'namespace': 'UpgradeProbe', 'key': 'sentinel', 'raw': RAW} in json.loads(runtime[0])['rows'],
+                'missing scoped runtime setting')
     opened = closed = False
     for path in (state / 'logs').glob('session-*.log*'):
         with path.open(errors='replace') as log:
@@ -280,7 +232,8 @@ def check_writer(state, profile, account, since):
                 closed |= ('bank hints: saved rows=' in line and ' why=close ' in line
                            and f'bank-hints/{profile}/{account}.json' in line)
     require(opened and closed, 'missing live bank open or durable close observation')
-    return f"bank hints: loaded rows={len(hint['rows'])} observed_at_unix={hint['observed_at_unix']}"
+    return f'bank hints: loaded rows={len(rows) // 8} observed_at_unix={stamp}'
+
 
 
 class Pane:
@@ -437,6 +390,12 @@ def live(args, work):
     with tempfile.TemporaryDirectory(prefix='ug-', dir='/tmp') as socket_dir:
         sock = Path(socket_dir)/'s'
         try:
+            subprocess.run([str(args.shipped.resolve(strict=True)), 'state', 'servers', 'edit',
+                            'local-289', '--name', PROFILE], check=True, timeout=60,
+                           env=dict(os.environ, HOME=str(state.parent)))
+            with closing(database(state)) as db:
+                host, port = db.execute('SELECT host, port FROM server_world WHERE profile=? ORDER BY position LIMIT 1', (PROFILE,)).fetchone()
+            label = f'{PROFILE} · {host}:{port} · revision 289'
             # The TUI has no editor for settings without a focused profile.
             # Only the shipped panel can produce this global override.
             def panel(profile):
@@ -444,9 +403,7 @@ def live(args, work):
                                env=dict(os.environ, HOME=str(state.parent)), stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, check=True, timeout=900)
             print(f'In Browse choose Not now. Load {PROBE}, set global mode=shared, enable logging and quit.', flush=True)
-            panel('local-289')
-            require((state/'rs2b0t-import').read_text().strip() == 'deferred', 'writer did not defer import')
-            label = rename_local_profile(state)
+            panel(PROFILE)
             writer = Pane(sock, state, args.shipped, PROFILE, None, password, work, 'writer', args.cache)
             print('Configure the writer as described in README.md. Detach without quitting.', flush=True)
             subprocess.run([*writer.tmux, 'attach-session', '-t', 'writer'], check=True, timeout=1800)
@@ -459,7 +416,6 @@ def live(args, work):
             deferred_dir.mkdir()
             deferred = fresh_home(deferred_dir)
             copy_stores(state, deferred)
-            deferred_sources = pre_upgrade_sources(deferred)
             before = Pane(sock, deferred, args.candidate, PROFILE, args.shared_account, password,
                           work, 'deferred', args.cache)
             before.script_pane()
@@ -469,13 +425,10 @@ def live(args, work):
             before.until(lambda s: 'script — browse' not in s, 'deferred picker did not close')
             before.probe('shared', 'undefined')
             before.quit()
-            check_pre030_backup(deferred, deferred_sources)
-            require(not any('.pre-0.' in p.name for p in deferred.rglob('*')), 'candidate moved deferred data aside')
+            saved_snapshot(deferred, 9)
             print(f'In the shipped panel import catalog {CATALOG}, then quit.', flush=True)
             panel(PROFILE)
-            require((state/'rs2b0t-path').read_text().strip() == str(CATALOG)
-                    and not (state/'rs2b0t-import').exists(), 'writer did not import the fixture catalog')
-            upgrade_sources = pre_upgrade_sources(state)
+            saved_snapshot(state, 8)
             reader = Pane(sock, state, args.candidate, PROFILE, args.account, password, work, 'candidate', args.cache)
             reader.until(lambda s: label in s, 'custom server name and endpoint not restored')
             reader.logged(hint)
@@ -484,8 +437,7 @@ def live(args, work):
             reader.probe('default', json.dumps(RAW), catalog=True)
             reader.cards()
             reader.quit()
-            check_pre030_backup(state, upgrade_sources)
-            require(not any('.pre-0.' in p.name for p in state.rglob('*')), 'candidate moved data aside')
+            saved_snapshot(state, 9)
             print(f'writer_sha256={shipped}\ncandidate_sha256={candidate}')
         finally:
             close_server(sock)
@@ -494,7 +446,7 @@ def live(args, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest='mode', required=True)
-    historical = modes.add_parser('control', help='offline historical startup and vault check')
+    historical = modes.add_parser('control', help='offline 0.3.0 SQLite and sealed vault upgrade')
     for arg in ('binary', 'snapshot', 'pass-file', 'crc-file'):
         historical.add_argument('--'+arg, type=Path, required=True)
     historical.add_argument('--account', required=True)
@@ -514,10 +466,7 @@ def main():
         work = args.work.resolve()
         work.mkdir(mode=0o700)
         (control if args.mode == 'control' else live)(args, work)
-    except Refused as error:
-        print(f'{args.mode}: FAIL: {error}', file=sys.stderr)
-        return 1
-    except (Failure, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+    except (Failure, OSError, ValueError, KeyError, sqlite3.Error, subprocess.SubprocessError) as error:
         print(f'{args.mode}: FAIL: {error}', file=sys.stderr)
         return 2
     print(f'{args.mode}: PASS')

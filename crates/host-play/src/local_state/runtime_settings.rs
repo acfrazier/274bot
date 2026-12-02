@@ -5,17 +5,15 @@ use super::{
     files::{
         self, ContentDigest, ReadDocument, Rewrite, StoreKey, MAX_SCRIPT_RUNTIME_SETTINGS_BYTES,
     },
-    sql::{self, Commit, Db, Evidence, Ledger, Loaded, SqlFailure, Staging, WaitCause},
-    AuditKind, Cached, FileState, Queued, Rejection, Shared, State, WriteIntent,
+    sql::{self, Commit, Db, Loaded, SqlFailure, Staging, WaitCause},
+    Cached, FileState, Queued, Rejection, Shared, State, WriteIntent,
 };
-use api::hostlog::Level;
 use api::identity::{Cancellation, DurableTimestamp, Settlement};
 use api::local_state::{
     AuditCommit, AuditOrigin, CommitAction, DomainEdit, DurableReceipt, ErrorCode, FailureReason,
     LeaseSnapshot, LocalStateDomain, RuntimeSettingsEdit, StoreVersion, ValidationReason,
 };
 use rusqlite::{params, Connection, TransactionBehavior};
-use std::io;
 use std::time::Instant;
 
 const DOMAIN: LocalStateDomain = LocalStateDomain::ScriptRuntimeSettings;
@@ -58,13 +56,6 @@ impl<'a> Scope<'a> {
             revision: *revision,
             content,
         }
-    }
-
-    fn source(self) -> String {
-        format!(
-            "{}/{}/{}-{}",
-            self.profile, self.account, self.revision, self.content
-        )
     }
 }
 
@@ -213,137 +204,20 @@ impl Db {
         &mut self,
         key: &StoreKey,
         known: Option<&Cached>,
-        clock: Option<StoreVersion>,
-        notices: &mut Vec<(Level, String)>,
     ) -> Result<Option<Cached>, SqlFailure> {
         self.open_for_domain()?;
-        let mut result = self.read_runtime_open(key, known, clock, notices);
+        let mut result = (|| {
+            let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Deferred)
+                .map_err(|error| db_error(error, "starting a runtime settings read"))?;
+            let observed = load(&tx, key, known)?.observed;
+            tx.commit()
+                .map_err(|error| db_error(error, "ending a runtime settings read"))?;
+            Ok(observed)
+        })();
         self.after_failure(&mut result);
         result
-    }
-
-    fn read_runtime_open(
-        &mut self,
-        key: &StoreKey,
-        known: Option<&Cached>,
-        clock: Option<StoreVersion>,
-        notices: &mut Vec<(Level, String)>,
-    ) -> Result<Option<Cached>, SqlFailure> {
-        let scope = Scope::of(key);
-        let mut evidence = Evidence {
-            source: self.root.script_runtime_settings_file(
-                scope.profile,
-                scope.account,
-                scope.revision,
-                scope.content,
-            ),
-            digest: None,
-            domain: DOMAIN.code(),
-            ledger_source: scope.source(),
-            what: "script runtime settings",
-        };
-        let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Deferred)
-            .map_err(|error| db_error(error, "starting a script runtime settings read"))?;
-        let loaded = load(&tx, key, known)?;
-        let ledger = sql::read_ledger_of(&tx, evidence.domain, &evidence.ledger_source)?;
-        if ledger.is_some()
-            || loaded.head != StoreVersion::INITIAL
-            || sql::read_ledger_of(&tx, evidence.domain, "*")?.is_some()
-        {
-            tx.commit()
-                .map_err(|error| db_error(error, "ending a script runtime settings read"))?;
-            if let Some(ledger) = ledger {
-                self.settle_plain_import(&evidence, ledger, notices);
-            }
-            return Ok(loaded.observed);
-        }
-        drop(tx);
-        let guard = self.guard()?;
-        let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
-        let tx = sql::begin_write(
-            conn,
-            &self.root,
-            &guard,
-            "starting a script runtime settings import",
-        )?;
-        if sql::read_ledger_of(&tx, evidence.domain, &evidence.ledger_source)?.is_some()
-            || sql::read_ledger_of(&tx, evidence.domain, "*")?.is_some()
-        {
-            // A competing importer committed before this guard was taken.
-            return Err(SqlFailure::Wait(WaitCause::Busy));
-        }
-        let imported =
-            match vault::read_private_file(&evidence.source, MAX_SCRIPT_RUNTIME_SETTINGS_BYTES) {
-                Ok(raw) => {
-                    let document =
-                        files::decode_runtime_settings(key, &raw, DurableTimestamp::now())
-                            .map_err(|error| {
-                                SqlFailure::refused(
-                                    error.reason(),
-                                    format!(
-                                        "Script runtime settings refused at {}: {error}",
-                                        evidence.source.display()
-                                    ),
-                                )
-                            })?;
-                    let version = sql::next_version(&tx, clock)?;
-                    evidence.digest = Some(document.digest);
-                    write_row(
-                        &tx,
-                        scope,
-                        Body {
-                            version,
-                            bytes: raw.as_bytes(),
-                            digest: document.digest,
-                            omitted: omitted(document.rewrite),
-                        },
-                    )
-                    .map_err(|error| db_error(error, "importing script runtime settings"))?;
-                    tx.execute(
-                        "UPDATE store_meta SET sequence = ?1 WHERE id = 1",
-                        [sql::be(version.get())],
-                    )
-                    .map_err(|error| {
-                        db_error(error, "advancing the script runtime settings version")
-                    })?;
-                    cached(document, version)
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => empty(),
-                Err(error) => {
-                    return Err(SqlFailure::refused(
-                        FailureReason::Io,
-                        format!(
-                            "Script runtime settings refused at {}: {error}",
-                            evidence.source.display()
-                        ),
-                    ))
-                }
-            };
-        sql::insert_import(&tx, &evidence)?;
-        tx.commit()
-            .map_err(|error| db_error(error, "committing the script runtime settings import"))?;
-        drop(guard);
-        if evidence.digest.is_some() {
-            notices.push((
-                Level::Info,
-                format!(
-                    "local state: script-runtime-settings imported version={} source={}",
-                    imported.version,
-                    evidence.source.display()
-                ),
-            ));
-            self.settle_plain_import(
-                &evidence,
-                Ledger {
-                    digest: evidence.digest,
-                    evidence: "pending".into(),
-                },
-                notices,
-            );
-        }
-        Ok(Some(imported))
     }
 }
 
@@ -487,20 +361,17 @@ impl State {
 impl Shared {
     pub(super) fn readback_runtime(&self, db: &mut Db, key: &StoreKey) -> Option<WaitCause> {
         self.stall_read();
-        let (known, clock) = {
-            let state = self.state.lock();
-            let known = state.stores.get(key).and_then(|store| match &store.file {
+        let known = self
+            .state
+            .lock()
+            .stores
+            .get(key)
+            .and_then(|store| match &store.file {
                 FileState::Read(cached) => Some(cached.clone()),
                 _ => None,
             });
-            (known, state.clock)
-        };
-        let mut notices = Vec::new();
-        let result = db.read_runtime_settings(key, known.as_ref(), clock, &mut notices);
+        let result = db.read_runtime_settings(key, known.as_ref());
         let truncate_due = matches!(&result, Ok(Some(_))) && db.wal_truncate_due();
-        for (level, line) in notices {
-            self.notice(level, format_args!("{line}"));
-        }
         let mut state = self.state.lock();
         state.truncate.due |= truncate_due;
         match result {
@@ -626,17 +497,14 @@ impl Shared {
                     }
                 }
                 let identity = edit.identity().clone();
-                self.audit(
-                    AuditCommit::after_commit(
-                        identity.clone(),
-                        CommitAction::ScriptRuntimeSettingsWrite,
-                        staged.previous,
-                        version,
-                        AuditOrigin::Submitted { request },
-                        now,
-                    ),
-                    &AuditKind::Plain,
-                );
+                self.audit(AuditCommit::after_commit(
+                    identity.clone(),
+                    CommitAction::ScriptRuntimeSettingsWrite,
+                    staged.previous,
+                    version,
+                    AuditOrigin::Submitted { request },
+                    now,
+                ));
                 (
                     Settlement::Completed(DurableReceipt::new(
                         identity,

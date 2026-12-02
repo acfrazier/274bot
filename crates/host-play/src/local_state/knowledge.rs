@@ -1110,19 +1110,16 @@ impl Shared {
                                 debug_assert!(adopted, "a checked write adopts its commit");
                             }
                         }
-                        self.audit(
-                            AuditCommit::after_commit(
-                                write.record.identity().clone(),
-                                CommitAction::KnowledgeWrite,
-                                staged.previous,
-                                version,
-                                AuditOrigin::Submitted {
-                                    request: write.request,
-                                },
-                                at,
-                            ),
-                            &AuditKind::Plain,
-                        );
+                        self.audit(AuditCommit::after_commit(
+                            write.record.identity().clone(),
+                            CommitAction::KnowledgeWrite,
+                            staged.previous,
+                            version,
+                            AuditOrigin::Submitted {
+                                request: write.request,
+                            },
+                            at,
+                        ));
                         self.finish_knowledge(
                             write,
                             Settlement::Completed(DurableReceipt::new(
@@ -1207,77 +1204,5 @@ impl Shared {
                 None,
             );
         }
-    }
-}
-
-/// Exact SQL values retained during an explicit preferences-only reset.
-pub(super) struct Carry(Vec<[rusqlite::types::Value; 14]>);
-
-impl Carry {
-    pub(super) fn read(conn: &Connection) -> Result<Self, SqlFailure> {
-        let mut statement = conn.prepare(
-            "SELECT profile,account,revision,content,key,schema,provenance,observed_stamp,
-             status,revocation,expected_version,version,transaction_sequence,payload FROM knowledge_fact"
-        ).map_err(|error| db_error(error, "reading knowledge for recovery"))?;
-        let mut query = statement
-            .query([])
-            .map_err(|error| db_error(error, "reading knowledge for recovery"))?;
-        let mut facts = Vec::new();
-        while let Some(row) = query
-            .next()
-            .map_err(|error| db_error(error, "reading knowledge for recovery"))?
-        {
-            if facts.len() == MAX_KNOWLEDGE_STORES * MAX_KNOWLEDGE_RECORDS {
-                return Err(damaged());
-            }
-            facts.push(
-                (|| -> rusqlite::Result<_> {
-                    Ok([
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                        row.get(7)?,
-                        row.get(8)?,
-                        row.get(9)?,
-                        row.get(10)?,
-                        row.get(11)?,
-                        row.get(12)?,
-                        row.get(13)?,
-                    ])
-                })()
-                .map_err(|error| db_error(error, "decoding knowledge for recovery"))?,
-            );
-        }
-        Ok(Self(facts))
-    }
-
-    pub(super) fn restore(
-        &self,
-        conn: &mut Connection,
-        root: &StateRoot,
-        guard: &files::WriteLock,
-    ) -> Result<(), SqlFailure> {
-        for batch in self.0.chunks(64) {
-            let tx = sql::begin_write(conn, root, guard, "restoring knowledge")?;
-            {
-                let mut statement = tx.prepare(
-                    "INSERT INTO knowledge_fact (profile,account,revision,content,key,schema,provenance,
-                     observed_stamp,status,revocation,expected_version,version,transaction_sequence,payload)
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"
-                ).map_err(|error| db_error(error, "restoring knowledge"))?;
-                for row in batch {
-                    statement
-                        .execute(rusqlite::params_from_iter(row))
-                        .map_err(|error| db_error(error, "restoring a knowledge fact"))?;
-                }
-            }
-            tx.commit()
-                .map_err(|error| db_error(error, "committing restored knowledge"))?;
-        }
-        Ok(())
     }
 }

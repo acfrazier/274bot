@@ -10,6 +10,7 @@ use std::sync::Arc;
 use api::snapshot::WorldTile;
 use host_play::{PlayOptions, SharedClientTemplate, ValidatedTemplate};
 
+pub use host_play::local_state::StateRoot;
 pub use host_play::local_state::{
     LocalStateService, ServerRoster, ServerRosterEdit, ServerRosterError, ServerRosterMutation,
     ServerRosterMutationError,
@@ -1702,10 +1703,6 @@ pub enum UnlockStage {
     Launch,
 }
 
-/// The questions a first vault conversion asks, the operator's answers,
-/// and one answer (S8 R1 repair and secret-spill check).
-pub use host_play::profile_vault::{RepairItem, SpillAction, UnlockDecisions};
-
 /// Why an unlock failed. Owned diagnostics stay behind this seam.
 #[derive(Debug, thiserror::Error)]
 #[error(transparent)]
@@ -1719,8 +1716,7 @@ enum UnlockErrorKind {
         #[source]
         source: vault::VaultError,
     },
-    /// The two stores did not join (a binding check, a pending two-write
-    /// step, or questions only an interactive unlock can answer).
+    /// The two stores did not join.
     #[error("vault: {source}")]
     Join {
         #[source]
@@ -1747,23 +1743,6 @@ impl UnlockError {
         }
     }
 
-    /// The vault error when the unlock failed while opening or creating it.
-    pub fn vault_error(&self) -> Option<&vault::VaultError> {
-        match &self.0 {
-            UnlockErrorKind::Vault { source } => Some(source),
-            UnlockErrorKind::Join { .. } | UnlockErrorKind::Operation { .. } => None,
-        }
-    }
-
-    /// The questions an interactive unlock must ask before the first
-    /// conversion can run (names, reasons and setting categories only).
-    pub fn repair_items(&self) -> Option<&[RepairItem]> {
-        match &self.0 {
-            UnlockErrorKind::Join { source } => source.repair_items(),
-            _ => None,
-        }
-    }
-
     /// The step that failed.
     pub fn stage(&self) -> UnlockStage {
         match &self.0 {
@@ -1773,31 +1752,23 @@ impl UnlockError {
     }
 }
 
-/// Unlock (or, with no file, create) the vault `target` over `service` with
-/// `typed` exactly as typed, joining it with its saved profile rows. A vault
-/// the 0.1.9.1 panel made from input with surrounding spaces only opens with
-/// the trimmed text, so a wrong-passphrase failure retries once with the
-/// trimmed text.
+/// Authenticate a sealed vault or create a new one, then join its saved settings.
 pub(crate) fn open_vault_typed(
     service: &host_play::local_state::LocalStateService,
     target: &host_play::profile_vault::VaultTarget,
     typed: &str,
-    decisions: &UnlockDecisions,
-    interactive: bool,
+    create: bool,
 ) -> Result<vault::Vault, UnlockError> {
-    use host_play::profile_vault::{open_or_create, JoinError};
-    match open_or_create(service, target, typed, decisions, interactive) {
-        Err(JoinError::Vault(vault::VaultError::WrongPassphrase)) if typed.trim() != typed => {
-            open_or_create(service, target, typed.trim(), decisions, interactive)
-        }
-        other => other,
-    }
-    .map_err(UnlockError::from_join)
+    let open = if create {
+        host_play::profile_vault::create
+    } else {
+        host_play::profile_vault::unlock
+    };
+    open(service, target, typed).map_err(UnlockError::from_join)
 }
 
 /// Forgotten-passphrase reset of the vault `target` after the operator
-/// confirmed it: the confirmed file is deleted and its rows retired; the
-/// binding and the closed first import stay.
+/// confirmed it: the file is deleted and its rows retired; the binding stays.
 pub(crate) fn reset_vault(
     service: &host_play::local_state::LocalStateService,
     target: &host_play::profile_vault::VaultTarget,
@@ -1878,18 +1849,6 @@ impl InstancePermit {
             frontend,
             self.root_use(),
         )
-    }
-
-    /// Resolve a startup refusal while this permit still protects the root.
-    pub fn rename_saved_data(
-        &self,
-        root: &crate::saved_data::StateRoot,
-        startup: crate::saved_data::SavedDataStartup,
-    ) -> Result<(), crate::saved_data::SavedDataResolveError> {
-        let lease = self
-            .root_use()
-            .expect("saved-data Rename needs a startup permit");
-        startup.rename(root, &lease)
     }
 }
 

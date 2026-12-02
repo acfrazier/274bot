@@ -42,7 +42,7 @@ fn debug_heartbeat(ready: usize, want: usize) -> bool {
         }
     }
 }
-use vault::{Profile, ProfileSettings, Vault};
+use vault::{Profile, ProfileSettings};
 
 /// rs2b0t-style harness failure: print and exit 1.
 pub fn fail(msg: &str) -> ! {
@@ -55,39 +55,17 @@ pub fn live() -> bool {
     std::env::var("LIVE").as_deref() == Ok("1")
 }
 
-/// A throwaway encrypted vault holding `user`/`pass` profiles with stable
-/// distinct uids. The engine auto-registers unknown accounts.
-pub fn temp_vault(entries: &[(&str, &str)]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "274bot-e2e-{}-{}",
-        std::process::id(),
-        entries.len()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("vault");
-    if path.exists() {
-        std::fs::remove_file(&path).unwrap();
-    }
-    let mut vault = Vault::create(&path, "test-passphrase-01").unwrap();
-    for (i, (user, pass)) in entries.iter().enumerate() {
-        vault
-            .upsert(Profile {
-                username: (*user).into(),
-                password: (*pass).into(),
-                uid: 274_000_001 + i as i32,
-                settings: ProfileSettings::default(),
-            })
-            .unwrap();
-    }
-    path
-}
-
+/// Build the account list for the cache smoke; the engine auto-registers unknown accounts.
 pub fn profiles(entries: &[(&str, &str)]) -> Vec<Profile> {
-    let path = temp_vault(entries);
-    let vault = Vault::unlock(&path, "test-passphrase-01").unwrap();
     entries
         .iter()
-        .map(|(user, _)| vault.get(user).unwrap().clone())
+        .enumerate()
+        .map(|(i, (user, pass))| Profile {
+            username: (*user).into(),
+            password: (*pass).into(),
+            uid: host_play::profile_vault::FIRST_UID + i as i32,
+            settings: ProfileSettings::default(),
+        })
         .collect()
 }
 

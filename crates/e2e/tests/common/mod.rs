@@ -9,12 +9,14 @@
 )]
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use host_play::profile_vault::{self, FIRST_UID};
 use host_play::{Play, PlayOptions};
 use scenario::ScenarioRunner;
-use vault::{Profile, ProfileSettings, Vault};
+use vault::{Profile, ProfileSettings};
 
 /// rs2b0t-style harness failure: print and exit 1.
 pub fn fail(msg: &str) -> ! {
@@ -32,41 +34,37 @@ pub fn live() -> bool {
     }
 }
 
-/// A throwaway encrypted vault holding `user`/`pass` profiles with stable
-/// distinct uids. The engine auto-registers unknown accounts. Accepts
-/// `&str` or `String` entries (live twins mint per-run usernames).
-pub fn temp_vault<S: AsRef<str>>(entries: &[(S, S)]) -> PathBuf {
+/// Round-trip sealed credentials and SQLite settings for the engine account list.
+pub fn profiles<S: AsRef<str>>(entries: &[(S, S)]) -> Vec<Profile> {
+    static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
+    const PASSPHRASE: &str = "test-passphrase-01";
+    let fixture = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!(
-        "274bot-e2e-{}-{}",
+        "274bot-e2e-profiles-{}-{fixture}",
         std::process::id(),
-        entries.len()
     ));
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir(&dir).unwrap();
     let path = dir.join("vault");
-    if path.exists() {
-        std::fs::remove_file(&path).unwrap();
-    }
-    let mut vault = Vault::create(&path, "test-passphrase-01").unwrap();
+    let mut vault = profile_vault::create_fixture(&path, PASSPHRASE).unwrap();
     for (i, (user, pass)) in entries.iter().enumerate() {
         vault
             .upsert(Profile {
                 username: user.as_ref().into(),
                 password: pass.as_ref().into(),
-                uid: 274_000_001 + i as i32,
+                uid: FIRST_UID + i as i32,
                 settings: ProfileSettings::default(),
             })
             .unwrap();
     }
-    path
-}
-
-pub fn profiles<S: AsRef<str>>(entries: &[(S, S)]) -> Vec<Profile> {
-    let path = temp_vault(entries);
-    let vault = Vault::unlock(&path, "test-passphrase-01").unwrap();
-    entries
+    drop(vault);
+    let vault = profile_vault::unlock_fixture(&path, PASSPHRASE).unwrap();
+    let profiles = entries
         .iter()
         .map(|(user, _)| vault.get(user.as_ref()).unwrap().clone())
-        .collect()
+        .collect();
+    drop(vault);
+    std::fs::remove_dir_all(dir).unwrap();
+    profiles
 }
 
 /// Mint `n` per-run usernames for a scenario's seed, arm `runner` with

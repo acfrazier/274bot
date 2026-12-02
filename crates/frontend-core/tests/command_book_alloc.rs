@@ -14,7 +14,7 @@ use frontend_core::command::{
 use frontend_core::surface::{InputEv, InputSender, SlotAttach, SlotSurface, SpawnProfile};
 use frontend_core::{GameInputEvent, MapDesk, Models, OperatorSession, Targets};
 use host_play::{InstancePermit, PlayOptions};
-use vault::{Profile, ProfileSettings, Vault};
+use vault::{Profile, ProfileSettings};
 
 struct Counting;
 
@@ -218,7 +218,9 @@ fn game_input_submitted_through_the_session_allocates_nothing_after_warm_up() {
         |_| (None, None),
         |_, _, _| {},
     );
-    let mut vault = Vault::create(&dir.join("vault"), "test-passphrase-01").expect("vault");
+    let mut vault =
+        host_play::profile_vault::create_fixture(&dir.join("vault"), "test-passphrase-01")
+            .expect("vault");
     vault
         .upsert(Profile {
             username: "alice".into(),

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use frontend_core::{HeadlessSurface, OperatorCommand, OperatorSession, Targets};
 use host_play::{InstancePermit, PlayOptions};
-use vault::{Profile, ProfileSettings, Vault};
+use vault::{Profile, ProfileSettings};
 
 /// Hang guard for every wait in this test, never a pass condition and never a
 /// latency target. Each wait ends on a product signal: the login packet the
@@ -99,7 +99,7 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
     }
     let path = dir.join("vault");
     let _ = std::fs::remove_file(&path);
-    let mut vault = Vault::create(&path, "test-passphrase-01").unwrap();
+    let mut vault = host_play::profile_vault::create_fixture(&path, "test-passphrase-01").unwrap();
     vault
         .upsert(Profile {
             username: "alice".into(),

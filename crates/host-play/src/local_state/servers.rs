@@ -1,22 +1,18 @@
 //! Root-wide launch roster, hydrated by the process writer before selection.
 
 use std::collections::HashSet;
-use std::io;
 use std::sync::mpsc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::profiles::{binding_mismatch, component_taken};
-use super::sql::{self, Db, Evidence, Ledger, SqlFailure, WaitCause};
+use super::sql::{self, Db, SqlFailure, WaitCause};
 use super::*;
 use crate::servers::{LaunchProfile, LaunchTransport, LaunchWorld, LoginKey, Servers};
 const DOMAIN: &str = "servers";
-const PRESET_LEDGER_DOMAIN: &str = "server-presets";
-const SOURCE: &str = "servers.json";
-/// The existing database capacity also bounds legacy input. This is not a new
-/// smaller file-format limit, and a refusal never closes the first import.
-pub(super) const MAX_SOURCE_BYTES: u64 = sql::DB_MAX_PAGES * sql::PAGE_SIZE;
+pub(super) const SEEN_PRESET_SCHEMA: &str =
+    "CREATE TABLE IF NOT EXISTS seen_preset (key TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;";
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE server_profile (
@@ -69,12 +65,6 @@ pub enum ServerRosterError {
     /// The writer has not yet published its first durable snapshot.
     #[error("Server profiles are still loading")]
     NotReady,
-    /// A standalone roster from before the supported saved format.
-    #[error("{path}: saved data is in a format from before 0.2.8", path = .path.display())]
-    UnsupportedSavedFormat { path: PathBuf },
-    /// The legacy source cannot supply a complete admitted roster.
-    #[error("Server profiles refused at {path}: {cause}. Correct the source and restart. No roster was imported.", path = .path.display())]
-    Content { path: PathBuf, cause: String },
     /// The source or database could not supply a complete validated roster.
     #[error("{0}")]
     Refused(String),
@@ -213,7 +203,6 @@ pub(super) struct ServerState {
     pub(super) queued: bool,
     pub(super) retry: Retry,
     pub(super) edits: VecDeque<ServerEditJob>,
-    notices: Vec<String>,
 }
 
 impl ServerState {
@@ -253,22 +242,6 @@ impl LocalStateService {
         Err(ServerRosterError::NotReady)
     }
 
-    /// Retry after the operator moves an unsupported legacy roster aside.
-    /// Other refusals and completed imports retain their disposition.
-    pub fn retry_server_roster(&self) -> Result<ServerRoster, ServerRosterError> {
-        {
-            let mut state = self.shared.state.lock();
-            if matches!(
-                state.servers.refusal,
-                Some(ServerRosterError::UnsupportedSavedFormat { .. })
-            ) {
-                state.servers.refusal = None;
-                state.servers.retry = Retry::default();
-            }
-        }
-        self.server_roster()
-    }
-
     /// Wait only on a startup/control thread, never on a frame or slot thread.
     pub fn wait_server_roster(&self, timeout: Duration) -> Result<ServerRoster, ServerRosterError> {
         let deadline = Instant::now() + timeout;
@@ -286,11 +259,6 @@ impl LocalStateService {
             }
             self.shared.settled.wait_until(&mut state, deadline);
         }
-    }
-
-    /// Drain display notices which the writer already logged and recorded.
-    pub fn take_server_notices(&self) -> Vec<String> {
-        std::mem::take(&mut self.shared.state.lock().servers.notices)
     }
 
     /// Queue one atomic CAS roster edit on the single writer thread without
@@ -465,12 +433,8 @@ impl Shared {
             ))),
         };
         let truncate_due = db.wal_truncate_due();
-        let mut display = Vec::new();
         for (level, notice) in notices {
             self.notice(level, format_args!("{notice}"));
-            if level == Level::Warn {
-                display.push(notice);
-            }
         }
         if let Err(error) = &result {
             self.notice(Level::Warn, format_args!("{error}"));
@@ -479,7 +443,6 @@ impl Shared {
         state.truncate.due |= truncate_due;
         state.servers.queued = false;
         state.servers.retry = Retry::default();
-        state.servers.notices.extend(display);
         match result {
             Ok(snapshot) => {
                 state.clock = state.clock.max(Some(snapshot.version));
@@ -536,7 +499,7 @@ impl Shared {
                     },
                     DurableTimestamp::from_unix_seconds(now_unix),
                 );
-                self.audit(audit, &AuditKind::Plain);
+                self.audit(audit);
                 self.notice(
                     Level::Info,
                     format_args!(
@@ -566,13 +529,6 @@ impl Shared {
     }
 }
 
-fn source_error(path: &Path, error: impl std::fmt::Display) -> ServerRosterError {
-    ServerRosterError::Content {
-        path: path.to_path_buf(),
-        cause: error.to_string(),
-    }
-}
-
 fn db_error(error: rusqlite::Error, what: &str) -> SqlFailure {
     sql::wait_of(&error).map_or_else(|| sql::refused_by(error, what), SqlFailure::Wait)
 }
@@ -594,89 +550,38 @@ impl Db {
         clock: Option<StoreVersion>,
         notices: &mut Vec<(Level, String)>,
     ) -> Result<Result<ServerRoster, ServerRosterError>, SqlFailure> {
-        self.ensure_root_use()?;
-        let mut evidence = Evidence {
-            source: self.root.path().join(SOURCE),
-            digest: None,
-            domain: DOMAIN,
-            ledger_source: SOURCE.into(),
-            what: "server profiles",
-        };
-        #[cfg(test)]
-        let point = self.seams.point.clone();
         let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)
             .map_err(|error| db_error(error, "reading the server roster"))?;
         let version = read_version(&tx)?;
-        let ledger = sql::read_ledger_of(&tx, DOMAIN, SOURCE)?;
         if let Some(version) = version {
             let snapshot = read_roster(&tx, version)?;
             let unseen = unseen_shipped_presets(&tx)?;
             tx.commit()
                 .map_err(|error| db_error(error, "ending the server roster read"))?;
             if unseen.is_empty() {
-                if let Some(ledger) = ledger {
-                    self.settle_plain_import(&evidence, ledger, notices);
-                }
                 return Ok(Ok(snapshot));
             }
             let guard = self.guard()?;
-            let (result, ledger) =
-                self.introduce_unseen_presets_under_guard(&guard, clock, ledger, notices)?;
-            drop(guard);
-            if let Some(ledger) = ledger {
-                self.settle_plain_import(&evidence, ledger, notices);
-            }
-            return Ok(Ok(result));
+            return self
+                .introduce_unseen_presets_under_guard(&guard, clock, notices)
+                .map(Ok);
         }
         drop(tx);
         let guard = self.guard()?;
         let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
-        let tx = sql::begin_write(conn, &self.root, &guard, "importing the server roster")?;
+        let tx = sql::begin_write(conn, &self.root, &guard, "seeding server presets")?;
         if read_version(&tx)?.is_some() {
             return Err(SqlFailure::Wait(WaitCause::Busy));
         }
-        let ledger = sql::read_ledger_of(&tx, DOMAIN, SOURCE)?;
-        if ledger.is_some() || sql::read_ledger_of(&tx, DOMAIN, "*")?.is_some() {
-            return Err(SqlFailure::refused(FailureReason::Schema,
-                "The server roster has a closed import but no head. Restore the paired state backup."));
-        }
-        let servers = match vault::read_private_file(&evidence.source, MAX_SOURCE_BYTES) {
-            Ok(raw) => {
-                evidence.digest = Some(files::digest(raw.as_bytes()));
-                match Servers::decode_legacy(&evidence.source, raw.as_bytes()) {
-                    Ok(servers) => servers,
-                    Err(error) => return Ok(Err(source_error(&evidence.source, error))),
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let worlds = self.root.path().join("worlds.json");
-                match worlds.metadata() {
-                    Ok(metadata) if metadata.is_file() => {
-                        return Ok(Err(ServerRosterError::UnsupportedSavedFormat {
-                            path: worlds,
-                        }))
-                    }
-                    Ok(_) => {}
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                    Err(error) => return Ok(Err(source_error(&worlds, error))),
-                }
-                let defaults = Servers::builtins();
-                if let Err(error) = defaults.validate() {
-                    return Ok(Err(source_error(&evidence.source, error)));
-                }
-                defaults
-            }
-            Err(error) => return Ok(Err(source_error(&evidence.source, error))),
-        };
-        let seeded_defaults = evidence.digest.is_none();
+        let servers = Servers::builtins();
         let version = sql::next_version(&tx, clock)?;
         let Some(mut budget) = self::write_roster(&tx, &servers)? else {
-            return Ok(Err(source_error(
-                &evidence.source,
-                "The complete roster exceeds the existing SQLite row-length limit or 4 MiB transaction page reservation",
-            )));
+            return Err(SqlFailure::refused(
+                FailureReason::Io,
+                "The shipped server roster exceeds the SQLite capacity",
+            ));
         };
         tx.execute(
             "INSERT INTO domain_head (domain, version) VALUES (?1, ?2)",
@@ -688,62 +593,23 @@ impl Db {
             [sql::be(version.get())],
         )
         .map_err(|error| db_error(error, "advancing the server roster version"))?;
-        sql::insert_import(&tx, &evidence)?;
-        if seeded_defaults {
-            for preset in Servers::shipped_presets() {
-                record_seen_preset(&tx, &preset.name.to_ascii_lowercase(), "seeded")
-                    .map_err(|error| db_error(error, "recording a seeded shipped preset"))?;
-            }
+        for preset in Servers::shipped_presets() {
+            record_seen_preset(&tx, &preset.name.to_ascii_lowercase(), "seeded")
+                .map_err(|error| db_error(error, "recording a seeded shipped preset"))?;
         }
         if !budget.admits()? {
-            return Ok(Err(source_error(&evidence.source,
-                "The complete roster and its import receipt exceed the existing transaction page reservation")));
+            return Err(SqlFailure::refused(
+                FailureReason::Io,
+                "The shipped server roster exceeds the SQLite capacity",
+            ));
         }
         drop(budget);
-        #[cfg(test)]
-        if let Some(point) = point {
-            point("before-servers-import-commit");
-        }
         tx.commit()
-            .map_err(|error| db_error(error, "committing the server roster import"))?;
-        self.point("after-servers-import-commit");
-        notices.push((
-            Level::Info,
-            format!(
-                "local state: servers import action={} profiles={} old=0 new={} source={}",
-                if evidence.digest.is_some() {
-                    "imported"
-                } else {
-                    "defaults"
-                },
-                servers.servers.len(),
-                version,
-                evidence.source.display()
-            ),
-        ));
-        let imported = ServerRoster {
+            .map_err(|error| db_error(error, "committing the server presets"))?;
+        Ok(Ok(ServerRoster {
             version,
             servers: Arc::new(servers),
-        };
-        let roster = if seeded_defaults {
-            imported
-        } else {
-            let (updated, _) =
-                self.introduce_unseen_presets_under_guard(&guard, clock, None, notices)?;
-            updated
-        };
-        drop(guard);
-        if evidence.digest.is_some() {
-            self.settle_plain_import(
-                &evidence,
-                Ledger {
-                    digest: evidence.digest,
-                    evidence: "pending".into(),
-                },
-                notices,
-            );
-        }
-        Ok(Ok(roster))
+        }))
     }
 
     /// Best-effort introduction of unseen shipped presets in its own write
@@ -755,9 +621,8 @@ impl Db {
         &mut self,
         guard: &files::WriteLock,
         clock: Option<StoreVersion>,
-        fallback_ledger: Option<Ledger>,
         notices: &mut Vec<(Level, String)>,
-    ) -> Result<(ServerRoster, Option<Ledger>), SqlFailure> {
+    ) -> Result<ServerRoster, SqlFailure> {
         let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
         let tx = sql::begin_write(
             conn,
@@ -769,12 +634,11 @@ impl Db {
             return Err(SqlFailure::Wait(WaitCause::Busy));
         };
         let current = read_roster(&tx, current_version)?;
-        let ledger = sql::read_ledger_of(&tx, DOMAIN, SOURCE)?.or(fallback_ledger);
         let unseen = unseen_shipped_presets(&tx)?;
         if unseen.is_empty() {
             tx.commit()
                 .map_err(|error| db_error(error, "ending the shipped-preset check"))?;
-            return Ok((current, ledger));
+            return Ok(current);
         }
         let mut candidate = current.servers().clone();
         let mut budget = ImportBudget::new(&tx)?;
@@ -791,7 +655,7 @@ impl Db {
                         current.version().get()
                     ),
                 ));
-                return Ok((current, ledger));
+                return Ok(current);
             }
         };
         let final_version = if !summary.added.is_empty() {
@@ -814,7 +678,7 @@ impl Db {
                             current.version().get()
                         ),
                     ));
-                    return Ok((current, ledger));
+                    return Ok(current);
                 }
                 return Err(db_error(error, "updating the server roster head"));
             }
@@ -833,7 +697,7 @@ impl Db {
                             current.version().get()
                         ),
                     ));
-                    return Ok((current, ledger));
+                    return Ok(current);
                 }
                 return Err(db_error(error, "advancing the server roster version"));
             }
@@ -852,7 +716,7 @@ impl Db {
                         current.version().get()
                     ),
                 ));
-                return Ok((current, ledger));
+                return Ok(current);
             }
             return Err(db_error(error, "committing shipped server presets"));
         }
@@ -863,13 +727,10 @@ impl Db {
             current_version.get(),
             final_version.get(),
         );
-        Ok((
-            ServerRoster {
-                version: final_version,
-                servers: Arc::new(candidate),
-            },
-            ledger,
-        ))
+        Ok(ServerRoster {
+            version: final_version,
+            servers: Arc::new(candidate),
+        })
     }
 
     fn mutate_servers(
@@ -1070,18 +931,6 @@ fn binding_owner_of(conn: &Connection, component_key: &str) -> Result<Option<Str
     .map_err(|error| db_error(error, "reading the vault component binding"))
 }
 
-fn has_pending_vault_work(conn: &Connection, server_key: &str) -> Result<bool, SqlFailure> {
-    conn.query_row(
-        "SELECT 1 FROM vault_pending WHERE server = ?1 LIMIT 1",
-        params![server_key],
-        |_| Ok(true),
-    )
-    .optional()
-    .map(|found| found.unwrap_or(false))
-    .map_err(|error| db_error(error, "reading pending server vault writes"))
-}
-
-/// Enforce S8 permanent server-to-vault bindings inside the roster write transaction.
 fn enforce_s8_bindings(
     conn: &Connection,
     edit: &ServerRosterEdit,
@@ -1118,32 +967,17 @@ fn enforce_s8_bindings(
         ServerRosterEdit::Edit { profile, .. } => {
             let old = edited_old.expect("edited profile resolved");
             let old_key = old.name.to_ascii_lowercase();
-            let old_component = old.vault.to_ascii_lowercase();
             let new_key = profile.name.to_ascii_lowercase();
             let new_component = profile.vault.to_ascii_lowercase();
             let old_bound = binding_component_of(conn, &old_key)?;
-            let old_pending = has_pending_vault_work(conn, &old_key)?;
-            if old_bound.is_some() || old_pending {
+            if let Some(bound) = old_bound {
                 if new_key != old_key {
-                    return Ok(Err(format!(
-                        "Server profile {:?} is bound to a vault (or has a pending vault write) \
-                         and cannot be renamed to {:?}. {PERMANENT_REMEDY}",
-                        old.name, profile.name
-                    )));
+                    return Ok(Err(format!("Server profile {:?} is bound to a vault and cannot be renamed to {:?}. {PERMANENT_REMEDY}", old.name, profile.name)));
                 }
-                if let Some(bound) = &old_bound {
-                    if *bound != new_component {
-                        return Ok(Err(format!(
-                            "{} {PERMANENT_REMEDY}",
-                            binding_mismatch(&profile.name, &new_component, bound)
-                        )));
-                    }
-                }
-                if old_pending && new_component != old_component {
+                if bound != new_component {
                     return Ok(Err(format!(
-                        "Server profile {:?} has a pending vault write and cannot change its vault \
-                         component from {old_component:?} to {new_component:?}. {PERMANENT_REMEDY}",
-                        old.name
+                        "{} {PERMANENT_REMEDY}",
+                        binding_mismatch(&profile.name, &new_component, &bound)
                     )));
                 }
             }
@@ -1157,12 +991,6 @@ fn enforce_s8_bindings(
                             profile.name
                         )));
                     }
-                } else if has_pending_vault_work(conn, &new_key)? {
-                    return Ok(Err(format!(
-                        "Server profile {:?} has a pending vault write and cannot be claimed by \
-                         renaming {:?}. {PERMANENT_REMEDY}",
-                        profile.name, old.name
-                    )));
                 }
             }
             if let Some(owner) = binding_owner_of(conn, &new_component)? {
@@ -1306,10 +1134,10 @@ fn is_sqlite_full(error: &rusqlite::Error) -> bool {
 
 fn read_seen_presets(conn: &Connection) -> Result<HashSet<String>, SqlFailure> {
     let mut statement = conn
-        .prepare("SELECT source FROM import_ledger WHERE domain = ?1")
+        .prepare("SELECT key FROM seen_preset")
         .map_err(|error| db_error(error, "preparing the shipped-preset ledger read"))?;
     let rows = statement
-        .query_map([PRESET_LEDGER_DOMAIN], |row| row.get::<_, String>(0))
+        .query_map([], |row| row.get::<_, String>(0))
         .map_err(|error| db_error(error, "reading the shipped-preset ledger"))?;
     let mut seen = HashSet::new();
     for row in rows {
@@ -1332,12 +1160,11 @@ fn unseen_shipped_presets(conn: &Connection) -> Result<Vec<LaunchProfile>, SqlFa
 fn record_seen_preset(
     conn: &Connection,
     preset_key: &str,
-    kind: &str,
+    _kind: &str,
 ) -> Result<(), rusqlite::Error> {
     conn.execute(
-        "INSERT OR IGNORE INTO import_ledger (domain, source, digest, kind, evidence, path)
-         VALUES (?1, ?2, NULL, ?3, 'none', '')",
-        params![PRESET_LEDGER_DOMAIN, preset_key, kind],
+        "INSERT OR IGNORE INTO seen_preset (key) VALUES (?1)",
+        [preset_key],
     )?;
     Ok(())
 }
@@ -1653,7 +1480,7 @@ impl<'conn> ImportBudget<'conn> {
             .query_row(
                 "SELECT count(*) FROM dbstat WHERE name IN (
                 SELECT name FROM sqlite_schema WHERE tbl_name IN
-                ('server_profile','server_world','domain_head','import_ledger','store_meta'))",
+                ('server_profile','server_world','domain_head','seen_preset','store_meta'))",
                 [],
                 |row| row.get::<_, u32>(0).map(u64::from),
             )

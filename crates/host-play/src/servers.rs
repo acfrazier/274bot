@@ -113,18 +113,6 @@ pub struct Servers {
     pub servers: Vec<LaunchProfile>,
 }
 
-/// Failures while decoding a legacy server roster.
-#[derive(Debug, thiserror::Error)]
-pub enum ServersError {
-    #[error("servers {path}: {source}", path = .path.display())]
-    Decode {
-        path: PathBuf,
-        source: serde_json::Error,
-    },
-    #[error("servers {path}: {message}", path = .path.display())]
-    Invalid { path: PathBuf, message: String },
-}
-
 impl Servers {
     /// The shipped preset catalog, kept separate from any saved roster.
     /// Fresh roots seed these validated defaults; existing roots automatically
@@ -219,36 +207,6 @@ impl Servers {
             schema_version: 1,
             servers: Self::shipped_presets(),
         }
-    }
-
-    pub(crate) fn decode_legacy(path: &Path, bytes: &[u8]) -> Result<Self, ServersError> {
-        let raw = std::str::from_utf8(bytes).map_err(|error| ServersError::Invalid {
-            path: path.to_path_buf(),
-            message: format!("saved data is not valid UTF-8: {error}"),
-        })?;
-        let (document, duplicate) =
-            api::json::value_and_duplicate_fields(raw).map_err(|source| ServersError::Decode {
-                path: path.to_path_buf(),
-                source,
-            })?;
-        if let Some(duplicate) = duplicate {
-            return Err(ServersError::Invalid {
-                path: path.to_path_buf(),
-                message: duplicate.to_string(),
-            });
-        }
-        let servers: Self =
-            serde_json::from_value(document).map_err(|source| ServersError::Decode {
-                path: path.to_path_buf(),
-                source,
-            })?;
-        servers
-            .validate()
-            .map_err(|message| ServersError::Invalid {
-                path: path.to_path_buf(),
-                message,
-            })?;
-        Ok(servers)
     }
 
     /// Error message when `name` is absent from the durable server roster,

@@ -1,32 +1,23 @@
-//! Legacy import codecs and the state writer's filesystem guard.
-//!
-//! Paths come only from the explicit [`StateRoot`] and durable identities.
-//! Ordinary writes use SQLite; legacy sources are read once and retained as
-//! evidence. Duplicate JSON members and loadout names refuse the complete
-//! import. Supported loadout mappings remain writable; extra loss produces a
-//! read-only projection until the operator accepts it.
+//! SQLite row codecs and the state writer’s filesystem guard.
 
 use std::collections::HashSet;
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::walk_permissions::WalkGlobals;
-use api::bank_memory::HintRowsError;
 use api::identity::DurableTimestamp;
-use api::loadout::{parse_loadout, Loadout};
+use api::loadout::Loadout;
 use api::local_state::{
-    AccountKey, ContentScope, DomainIdentity, ErrorCode, FailureReason, LeaseSnapshot, LoadoutEdit,
-    LoadoutOp, LocalStateDomain, PreferenceChange, PreferenceRow, RuntimeSettingsEdit,
-    RuntimeSettingsRow, ValidationReason, MAX_RUNTIME_SETTINGS_ROWS,
+    AccountKey, ContentScope, DomainIdentity, ErrorCode, LeaseSnapshot, LoadoutEdit, LoadoutOp,
+    LocalStateDomain, PreferenceChange, PreferenceRow, RuntimeSettingsEdit, RuntimeSettingsRow,
+    ValidationReason, MAX_RUNTIME_SETTINGS_ROWS,
 };
 use script::native::PvpGlobals;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use vault::read_private_file;
 /// The explicit state root, `<home>/.274bot`, resolved once by the
 /// composition root and handed to the service. Nothing below it is
 /// discovered: the service derives every path from this root and a
@@ -104,10 +95,6 @@ impl StateRoot {
 /// unstamped pre-scope documents are unsupported.
 pub const HINT_SCHEMA_VERSION: u32 = 1;
 
-/// The largest hint file read: the row cap at the widest JSON a row takes
-/// plus the header, with room to spare.
-pub const MAX_HINT_BYTES: u64 = 64 * 1024;
-
 /// The largest loadouts file read, and the largest the service writes.
 pub const MAX_LOADOUTS_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -125,19 +112,6 @@ pub const SCRIPT_RUNTIME_SETTINGS_SCHEMA_VERSION: u32 = 1;
 
 /// The largest script runtime settings file read, and the largest written.
 pub const MAX_SCRIPT_RUNTIME_SETTINGS_BYTES: u64 = 1024 * 1024;
-
-/// The fields a schema-1 hint document carries. Any other field is content
-/// the service cannot write back, so a document carrying one is read but
-/// never rewritten.
-const HINT_FIELDS: [&str; 7] = [
-    "schema_version",
-    "profile",
-    "account",
-    "revision",
-    "content",
-    "observed_at_unix",
-    "rows",
-];
 
 const SCRIPT_RUNTIME_SETTINGS_FIELDS: [&str; 6] = [
     "schema_version",
@@ -384,37 +358,19 @@ pub(super) struct ReadDocument {
     pub(super) rewrite: Rewrite,
 }
 
-/// Why a current file was refused. A refused file is never an empty store:
-/// leases and writes refuse with [`ReadError::reason`] until a later read
-/// accepts the file, and the file is never overwritten meanwhile.
+/// Why a saved SQLite body or explicit recovery source was refused.
 #[derive(Debug, thiserror::Error)]
 pub(super) enum ReadError {
-    #[error("io: {0}")]
-    Io(#[from] io::Error),
     #[error("json: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("not a JSON array of loadouts")]
-    NotAnArray,
     #[error("not a JSON object of preferences")]
     NotAnObject,
     #[error("not a JSON object of script runtime settings")]
     NotScriptSettingsObject,
-    #[error("saved data is in a format from before 0.2.8")]
-    UnsupportedSavedFormat,
-    #[error("schema_version {found} (this build reads {HINT_SCHEMA_VERSION})")]
-    Schema { found: u32 },
     #[error("script runtime settings schema_version {found}")]
     ScriptSettingsSchema { found: u32 },
     #[error("file names profile {profile:?} account {account:?}")]
     Identity { profile: String, account: String },
-    #[error(
-        "file records a content scope with only one of its two parts (revision {revision:?}, \
-         content {content:?})"
-    )]
-    Scope {
-        revision: Option<i32>,
-        content: Option<String>,
-    },
     #[error("script runtime settings file identity is invalid")]
     ScriptSettingsIdentity,
     #[error("script runtime settings file scope is invalid")]
@@ -434,63 +390,6 @@ pub(super) enum ReadError {
     /// also names a field twice.
     #[error("field {field:?} is named twice in {object}; edit the file to remove one of them")]
     DuplicateField { object: String, field: String },
-    #[error("rows: {0}")]
-    Rows(#[from] HintRowsError),
-    /// Loadout names key the rows, so no edit can safely identify a row in
-    /// a file whose loadouts share a name. The file remains refused whole.
-    #[error("{rows} loadout row(s) share a name with an earlier row")]
-    SharedNames { rows: usize },
-}
-
-impl ReadError {
-    /// The bounded failure classification a lease or write of the refused
-    /// file reports.
-    pub(super) fn reason(&self) -> FailureReason {
-        match self {
-            ReadError::Io(_) => FailureReason::Io,
-            ReadError::UnsupportedSavedFormat => FailureReason::UnsupportedSavedFormat,
-            ReadError::Json(_)
-            | ReadError::NotAnArray
-            | ReadError::NotAnObject
-            | ReadError::NotScriptSettingsObject
-            | ReadError::Schema { .. }
-            | ReadError::ScriptSettingsSchema { .. }
-            | ReadError::TooManyScriptSettings { .. }
-            | ReadError::ScriptSettingsRow { .. }
-            | ReadError::DuplicateScriptSetting
-            | ReadError::DuplicateField { .. }
-            | ReadError::Rows(_)
-            | ReadError::SharedNames { .. } => FailureReason::Schema,
-            ReadError::Identity { .. }
-            | ReadError::Scope { .. }
-            | ReadError::ScriptSettingsIdentity
-            | ReadError::ScriptSettingsScope => FailureReason::Identity,
-        }
-    }
-}
-
-/// The persisted hint document, schema 1:
-///
-/// ```json
-/// {"schema_version":1,"profile":"local-289","account":"alice",
-///  "revision":289,"content":"lostcity-289",
-///  "observed_at_unix":1759700000,"rows":[[379,12],[995,3400]]}
-/// ```
-///
-/// A schema 1 document without `revision` and `content` is also in the
-/// 0.2.8 format: 0.2.8 read it under the scope that asks and stamped the
-/// scope on its next write. This build does the same.
-#[derive(Debug, Deserialize)]
-struct HintDocument {
-    schema_version: u32,
-    profile: String,
-    account: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    revision: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    content: Option<String>,
-    observed_at_unix: u64,
-    rows: Vec<(i32, i32)>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -576,17 +475,7 @@ pub(super) fn object_without_duplicate_fields(raw: &str) -> Result<Map<String, V
     Ok(document)
 }
 
-/// Decode a complete legacy source before the importer publishes any SQL rows.
-pub(super) fn decode_loadouts(raw: &str) -> Result<(Vec<Loadout>, Rewrite), ReadError> {
-    let (rows, rewrite) = loadout_rows(raw)?;
-    let shared = shared_names(&rows);
-    if shared > 0 {
-        return Err(ReadError::SharedNames { rows: shared });
-    }
-    Ok((rows, rewrite))
-}
-
-/// Decode the bounded legacy body or its verbatim SQLite copy. Raw values are strings, not JSON.
+/// Decode a SQLite runtime settings body. Raw values are strings, not JSON.
 pub(super) fn decode_runtime_settings(
     key: &StoreKey,
     raw: &str,
@@ -687,302 +576,6 @@ pub(super) fn decode_runtime_settings(
             }
         },
     })
-}
-
-/// A schema-1 hint file as the first import reads it, whole.
-pub(super) struct HintSource {
-    /// The rows, under the row contract of a bank hint.
-    pub(super) snapshot: LeaseSnapshot,
-    /// The scope the file records. `None` for a schema-1 file from before
-    /// scopes: 0.2.8 read it under the scope that asked and stamped it on
-    /// its next write, and the import does the same.
-    pub(super) scope: Option<(i32, String)>,
-    /// When the rows were observed: the hint's own stamp.
-    pub(super) observed_at_unix: u64,
-    /// How many fields this build does not know: content a stored hint
-    /// cannot hold, so the hint is stored read-only.
-    pub(super) omitted_fields: usize,
-    /// The digest of the bytes read.
-    pub(super) digest: ContentDigest,
-}
-
-/// Read the hint file of `profile` and `account` at `path` for the first
-/// import: `Ok(None)` only for a file that is confirmed absent. A file that
-/// names a field twice, another account, another schema, a scope with one
-/// half, rows that break the row contract, or a shape from before schema 1,
-/// is refused whole, never read as absent and never changed.
-pub(super) fn read_hint_source(
-    path: &Path,
-    profile: &str,
-    account: &str,
-) -> Result<Option<HintSource>, ReadError> {
-    let raw = match read_private_file(path, MAX_HINT_BYTES) {
-        Ok(raw) => raw,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    let digest = digest(raw.as_bytes());
-    let (value, duplicate) = value_and_duplicate_fields(&raw)?;
-    // Keep strict rejection limited to recognized hint documents so
-    // malformed legacy data retains its existing classification.
-    if value.is_object() {
-        if let Some(duplicate) = duplicate {
-            return Err(duplicate);
-        }
-    }
-    if let Some((found_profile, found_account)) = unversioned_hint_identity(&value) {
-        if found_profile != profile || found_account != account {
-            return Err(ReadError::Identity {
-                profile: found_profile.to_owned(),
-                account: found_account.to_owned(),
-            });
-        }
-        return Err(ReadError::UnsupportedSavedFormat);
-    }
-    let unknown = value.as_object().map_or(0, |fields| {
-        fields
-            .keys()
-            .filter(|field| !HINT_FIELDS.contains(&field.as_str()))
-            .count()
-    });
-    let document: HintDocument = serde_json::from_value(value)?;
-    if document.schema_version != HINT_SCHEMA_VERSION {
-        return Err(ReadError::Schema {
-            found: document.schema_version,
-        });
-    }
-    if document.profile != profile || document.account != account {
-        return Err(ReadError::Identity {
-            profile: document.profile,
-            account: document.account,
-        });
-    }
-    let scope = match (document.revision, document.content) {
-        (Some(revision), Some(content)) => Some((revision, content)),
-        (None, None) => None,
-        (revision, content) => return Err(ReadError::Scope { revision, content }),
-    };
-    Ok(Some(HintSource {
-        snapshot: LeaseSnapshot::bank_hints(document.rows)?,
-        scope,
-        observed_at_unix: document.observed_at_unix,
-        omitted_fields: unknown,
-        digest,
-    }))
-}
-
-/// Whether `raw` is a complete hint document from before schema 1: the
-/// shape [`read`] refuses as [`ReadError::UnsupportedSavedFormat`]. The
-/// startup probe uses this same strict check, so duplicate fields are not
-/// treated as an old-format move-aside request.
-pub(crate) fn hint_has_pre_0_2_8_shape(raw: &str) -> bool {
-    let Ok(fields) = object_without_duplicate_fields(raw) else {
-        return false;
-    };
-    unversioned_hint_identity(&Value::Object(fields)).is_some()
-}
-
-/// Profile and account from a complete pre-schema hint document. This
-/// recognizes the old envelope without copying the JSON tree, so identity
-/// mismatches still take precedence over its unsupported format.
-fn unversioned_hint_identity(value: &Value) -> Option<(&str, &str)> {
-    let fields = value.as_object()?;
-    if fields.contains_key("schema_version")
-        || fields.contains_key("revision")
-        || fields.contains_key("content")
-    {
-        return None;
-    }
-    let profile = fields.get("profile")?.as_str()?;
-    let account = fields.get("account")?.as_str()?;
-    fields.get("observed_at_unix")?.as_u64()?;
-    fields.get("rows")?.as_array()?;
-    Some((profile, account))
-}
-
-/// Supported older shapes use the existing parser without inventing equipment slots.
-fn loadout_rows(raw: &str) -> Result<(Vec<Loadout>, Rewrite), ReadError> {
-    let (document, duplicate) = value_and_duplicate_fields(raw)?;
-    let Value::Array(elements) = document else {
-        return Err(ReadError::NotAnArray);
-    };
-    if let Some(duplicate) = duplicate {
-        return Err(duplicate);
-    }
-    let mut rows = Vec::with_capacity(elements.len());
-    let (mut unreadable, mut lossy) = (0, 0);
-    for element in &elements {
-        match parse_loadout(element) {
-            Some(row) => {
-                if loadout_extra_loss(element) {
-                    lossy += 1;
-                }
-                rows.push(row);
-            }
-            None => unreadable += 1,
-        }
-    }
-    let rewrite = if unreadable == 0 && lossy == 0 {
-        Rewrite::Lossless
-    } else {
-        Rewrite::Refused { unreadable, lossy }
-    };
-    Ok((rows, rewrite))
-}
-
-fn loadout_extra_loss(value: &Value) -> bool {
-    let Some(object) = value.as_object() else {
-        return true;
-    };
-    if object
-        .keys()
-        .any(|key| !matches!(key.as_str(), "name" | "worn" | "carry" | "unassigned"))
-    {
-        return true;
-    }
-    let item = |value: &Value| value.as_str().is_some_and(|item| !item.trim().is_empty());
-    if let Some(worn) = object.get("worn") {
-        let valid = match worn {
-            Value::Array(rows) => rows.iter().all(&item),
-            Value::Object(slots) => slots.values().all(&item),
-            _ => false,
-        };
-        if !valid {
-            return true;
-        }
-    }
-    if let Some(unassigned) = object.get("unassigned") {
-        if !unassigned
-            .as_array()
-            .is_some_and(|rows| rows.iter().all(&item))
-        {
-            return true;
-        }
-    }
-    if let Some(carry) = object.get("carry") {
-        let Some(rows) = carry.as_array() else {
-            return true;
-        };
-        if rows.iter().any(|row| {
-            !item(row)
-                && !row.as_object().is_some_and(|entry| {
-                    entry
-                        .keys()
-                        .all(|key| matches!(key.as_str(), "item" | "qty"))
-                        && entry.get("item").is_some_and(&item)
-                })
-        }) {
-            return true;
-        }
-    }
-    false
-}
-
-/// How many of `rows` have a name an earlier row already has.
-fn shared_names(rows: &[Loadout]) -> usize {
-    let mut seen = HashSet::with_capacity(rows.len());
-    rows.iter()
-        .filter(|row| !seen.insert(row.name.as_str()))
-        .count()
-}
-
-/// The bytes of the preferences file at `path` when its content is
-/// malformed (not UTF-8, not JSON, or JSON that is not an object): the
-/// file a reader may move aside. `None` when there is no file or it reads
-/// as preferences. A file refused for its owner, its mode or its size is
-/// an error here too, as it is to the reader: it is never moved.
-pub(super) fn corrupt_preferences(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    corrupt_json_object(path, MAX_PREFERENCES_BYTES)
-}
-
-fn corrupt_json_object(path: &Path, max_bytes: u64) -> io::Result<Option<Vec<u8>>> {
-    match read_private_file(path, max_bytes) {
-        Ok(text) => Ok(match serde_json::from_str::<Value>(&text) {
-            Ok(Value::Object(_)) => None,
-            _ => Some(text.into_bytes()),
-        }),
-        // Not UTF-8. The owner, mode and size checks passed before the
-        // bytes were read (they refuse as `PermissionDenied`), so these
-        // are the bytes to keep: read them as they are, from a regular
-        // file, within the bound.
-        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
-            let mut options = OpenOptions::new();
-            options.read(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
-            }
-            let file = options.open(path)?;
-            let refused = |what: &str| {
-                io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    format!("{}: {what}", path.display()),
-                )
-            };
-            if !file.metadata()?.is_file() {
-                return Err(refused("not a regular file"));
-            }
-            let mut bytes = Vec::new();
-            file.take(max_bytes.saturating_add(1))
-                .read_to_end(&mut bytes)?;
-            if bytes.len() as u64 > max_bytes {
-                return Err(refused(&format!("larger than {max_bytes} bytes")));
-            }
-            Ok(Some(bytes))
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-/// How many quarantine names one second offers before giving up.
-const QUARANTINE_NAMES: u32 = 100;
-
-/// Keep `bytes`, what `path` holds, in a new file beside it,
-/// `<name>.<kind>-<unix seconds>` (`-<n>` added while that name is taken):
-/// never over an existing file, read back to be sure it holds exactly
-/// `bytes`, and flushed. The caller flushes the directory entry before it
-/// replaces `path`. The quarantine's path.
-pub(super) fn quarantine_copy(path: &Path, bytes: &[u8], kind: &str) -> io::Result<PathBuf> {
-    let name = path
-        .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a file path"))?
-        .to_string_lossy()
-        .into_owned();
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    for attempt in 0..QUARANTINE_NAMES {
-        let candidate = path.with_file_name(match attempt {
-            0 => format!("{name}.{kind}-{stamp}"),
-            n => format!("{name}.{kind}-{stamp}-{n}"),
-        });
-        match vault::create_private_file(&candidate, bytes) {
-            Ok(()) => {
-                let mut file = OpenOptions::new().read(true).write(true).open(&candidate)?;
-                let mut held = Vec::with_capacity(bytes.len());
-                (&mut file)
-                    .take(bytes.len() as u64 + 1)
-                    .read_to_end(&mut held)?;
-                if held != bytes {
-                    return Err(io::Error::other(format!(
-                        "{}: the copy does not hold the file's bytes",
-                        candidate.display()
-                    )));
-                }
-                file.sync_all()?;
-                return Ok(candidate);
-            }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        format!("{name}.{kind}-{stamp}: no free name"),
-    ))
 }
 
 /// The bytes a script settings write publishes in canonical namespace/key order.

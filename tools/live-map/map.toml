@@ -682,10 +682,9 @@ cells = [
   "panel.state-gap-stop-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip MANUAL_LIVE_EVIDENCE=${LIVE_EVIDENCE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} ISOHOME_DIR=${PANEL_LIVE_HOME:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p panel --lib -- --ignored --exact manual_click_live_tests::live_stop_retires_script_walks_and_keeps_the_manual_walk --nocapture --test-threads=1",
 ]
 
-# Saved-format decisions use real files and the actual noninteractive CLI.
 # The vault suite proves encrypted old-shape refusal before any vault is installed.
 [[cover]]
-globs = ["crates/host-play/src/saved_data.rs", "crates/host-play/src/main.rs", "crates/vault/Cargo.toml", "crates/vault/src/lib.rs", "crates/vault/src/compiled_settings.rs", "crates/api/src/loadout.rs", "crates/api/src/local_state.rs", "crates/frontend-core/src/launch.rs", "crates/frontend-core/src/session/vault_rows.rs", "crates/host-play/src/servers.rs", "crates/script/src/settings_store.rs", "crates/script/src/loadouts_store.rs"]
+globs = ["crates/host-play/src/main.rs", "crates/vault/Cargo.toml", "crates/vault/src/lib.rs", "crates/vault/src/compiled_settings.rs", "crates/api/src/loadout.rs", "crates/api/src/local_state.rs", "crates/frontend-core/src/launch.rs", "crates/frontend-core/src/session/vault_rows.rs", "crates/host-play/src/servers.rs", "crates/script/src/settings_store.rs", "crates/script/src/loadouts_store.rs"]
 cells = [
   "vault.saved-format-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p vault --lib -- --nocapture",
 ]
@@ -701,7 +700,7 @@ cells = [
 ]
 
 # The preferences database (T5.3-S4): SQLite WAL state database, root-use
-# lease, legacy import, per-setting writes, `state preferences` maintenance
+# lease, schema upgrade, per-setting writes, `state preferences` maintenance
 # commands run by each binary before startup, private-path checks, and the
 # background-bots preference. The binary cells run the recover command through
 # each real binary entry on an isolated HOME. See README.md "Preferences database".
@@ -715,7 +714,7 @@ cells = [
   "tui.state-recover-binary|BOT_NAV_BUILD=skip ISOHOME_INTERACTIVE=1 ${ISOHOME:?} nice -n 10 cargo run --locked -p tui --bin tui-play -- state preferences recover --defaults|--locked -p host-play --lib local_state::sql_tests::maintenance_command",
 ]
 
-# Catalogue references use one-time private-file conversion and component-local
+# Catalogue references have SQLite component-local versions.
 # versions. Script source reads and compilation stay outside the database.
 [[cover]]
 globs = [
@@ -766,10 +765,8 @@ cells = [
   "script-js.compat-runtime-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --test compat_v1_runtime",
 ]
 
-# S8 vault split: credential-only vault format, profile rows in SQLite, the
-# first conversion with its two-write seal, rename and reset recovery (real
-# child-process stops), the profile writer's rename isolation, and the panel,
-# TUI and headless unlock routes that ask or refuse the conversion questions.
+# Sealed vaults keep credentials separate from SQLite profile settings.
+# The headless suite covers upgrade, commit, rename, and refusal of older files.
 [[cover]]
 globs = [
   "crates/vault/Cargo.toml",
@@ -786,8 +783,12 @@ globs = [
   "crates/host-play/src/local_state.rs",
   "crates/host-play/src/local_state/profiles.rs",
   "crates/host-play/src/local_state/sql.rs",
+  "crates/host-play/src/local_state/version_eight.sql",
   "crates/host-play/src/local_state/sql_tests.rs",
   "crates/host-play/src/local_state/maintenance.rs",
+  # Keep the removed import paths covered in cutover diffs.
+  "crates/host-play/src/local_state/pre030.rs",
+  "crates/host-play/src/saved_data.rs",
   "crates/frontend-core/src/command_census_tests.rs",
   "crates/frontend-core/src/command_census_scan.rs",
   "crates/frontend-core/src/driver_tests.rs",

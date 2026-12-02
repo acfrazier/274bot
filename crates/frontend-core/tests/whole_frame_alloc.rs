@@ -17,7 +17,7 @@ use frontend_core::command::{DrawSwitch, OperatorCommand, RasterMode};
 use frontend_core::surface::{SlotAttach, SlotSurface, SpawnProfile};
 use frontend_core::{FleetModel, Models, OperatorSession, Targets};
 use host_play::{InstancePermit, PlayOptions};
-use vault::{Profile, ProfileSettings, Vault};
+use vault::{Profile, ProfileSettings};
 
 struct Counting;
 
@@ -129,7 +129,9 @@ fn session(label: &str, loaded: usize, unloaded: usize) -> OperatorSession<()> {
         |_| (None, None),
         |_, _, _| {},
     );
-    let mut vault = Vault::create(&dir.join("vault"), "test-passphrase-01").expect("vault");
+    let mut vault =
+        host_play::profile_vault::create_fixture(&dir.join("vault"), "test-passphrase-01")
+            .expect("vault");
     for index in 0..loaded + unloaded {
         vault
             .upsert(Profile {

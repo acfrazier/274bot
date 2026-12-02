@@ -17,7 +17,7 @@ use host::Pump;
 use host_play::{InstancePermit, ProfileOptions, SharedClientTemplate};
 use scenario::{Proof, RunnerStatus, ScenarioRunner, Step, StepKind, Wait};
 use serde_json::json;
-use vault::{Profile, ProfileSettings, RasterMode, Vault};
+use vault::{Profile, ProfileSettings, RasterMode};
 
 fn submit_and_wait(
     session: &mut OperatorSession<()>,
@@ -165,7 +165,8 @@ fn gatherer_parked_status_is_shared_and_controllable() {
     let directory = root.join(format!("gatherer-running-blocked_{account}_{run_stamp}"));
     std::fs::create_dir_all(&directory).unwrap();
     let vault_path = directory.join("vault");
-    let mut vault = Vault::create(&vault_path, "blocked-run-live-pass-01").unwrap();
+    let mut vault =
+        host_play::profile_vault::create_fixture(&vault_path, "blocked-run-live-pass-01").unwrap();
     vault
         .upsert(Profile {
             username: account.clone(),
