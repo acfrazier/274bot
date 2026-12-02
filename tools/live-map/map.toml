@@ -2935,8 +2935,6 @@ globs = [
   "crates/scenario/src/runner.rs",
   "crates/scenario/src/runner_tests.rs",
   "crates/frontend-core/src/live/mod.rs",
-  "crates/e2e/src/suite/receipt.rs",
-  "crates/e2e/src/suite/receipt_tests.rs",
   "crates/host-play/tests/interference_alloc.rs",
   "crates/host-play/tests/revision_377_live.rs",
   "crates/host-play/tests/revision_377_live/interference.rs",

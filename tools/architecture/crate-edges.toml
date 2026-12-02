@@ -497,44 +497,44 @@ reason = "seed-calc inspects quest path schemas."
 [[allow]]
 from = "e2e"
 to = "api"
-kinds = ["normal"]
-reason = "e2e test suite drives api types."
+kinds = ["dev"]
+reason = "e2e live tests drive api types."
 
 [[allow]]
 from = "e2e"
 to = "client"
-kinds = ["normal"]
+kinds = ["dev"]
 reason = "e2e headless twins observe client state."
 
 [[allow]]
 from = "e2e"
 to = "host"
-kinds = ["normal"]
+kinds = ["dev"]
 reason = "e2e polls host slot state."
 
 [[allow]]
 from = "e2e"
 to = "host-play"
-kinds = ["normal", "dev"]
-no_default_features_for = ["normal", "dev"]
-allowed_features = { normal = [], dev = ["test-support"] }
-allowed_forwarded_features = { normal = ["js", "luau", "scenario-luau", "test-support"] }
-reason = "e2e runs Play twins without host-play defaults; its own js, luau, scenario-luau and test-support features forward to the same host-play features; dev enables test-support."
+kinds = ["dev"]
+no_default_features_for = ["dev"]
+allowed_features = { dev = ["test-support"] }
+allowed_forwarded_features = { dev = ["js", "luau", "scenario-luau"] }
+reason = "e2e runs Play twins without host-play defaults; its integration tests enable test-support."
 
 [[allow]]
 from = "e2e"
 to = "nav-planner"
-kinds = ["normal"]
+kinds = ["dev"]
 reason = "e2e nav twins share packed world/router."
 
 [[allow]]
 from = "e2e"
 to = "scenario"
-kinds = ["normal"]
+kinds = ["dev"]
 reason = "e2e runs shared scenario twins."
 
 [[allow]]
 from = "e2e"
 to = "vault"
-kinds = ["normal"]
+kinds = ["dev"]
 reason = "e2e live twins unlock vaulted profiles."

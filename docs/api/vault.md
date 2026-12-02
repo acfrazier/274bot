@@ -215,12 +215,9 @@ that does not repeat the value.
   (`printf` and `echo` are shell builtins, so nothing reaches another
   process's argv).
 - **Launchers and harnesses.** Give a child a pty and type the passphrase at
-  its prompt, or give it a pipe and `--vault-pass-stdin`. The `e2e-suite`
-  launcher removes `BOT_VAULT_PASS` from every child's environment and
-  refuses `--child-arg --vault-pass` (a child's argv is recorded verbatim in
-  the run ledger). `--live` runs need no passphrase: they make a throwaway
-  vault whose passphrase is fixed for a local engine (it protects nothing) and
-  minted per run for the public world.
+  its prompt, or give it a pipe and `--vault-pass-stdin`. `--live` runs need
+  no passphrase: they make a throwaway vault whose passphrase is fixed for
+  a local engine (it protects nothing) and minted per run for the public world.
 
 ## Which vault file
 

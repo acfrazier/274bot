@@ -78,10 +78,7 @@ const CLIPPY_COMMANDS: &[(&str, &str)] = &[
 ];
 
 const TEST_LANES: &[(&str, &str)] = &[
-    (
-        "workspace",
-        "cargo test --workspace --features e2e/test-support",
-    ),
+    ("workspace", "cargo test --workspace"),
     (
         "vendor",
         "cargo test --manifest-path vendor/fr-client-rust/Cargo.toml --workspace",

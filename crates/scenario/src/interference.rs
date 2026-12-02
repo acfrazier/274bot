@@ -3,6 +3,8 @@
 use api::snapshot::{ActorKind, ActorTargetView, GameSnapshot, HitmarksView};
 use serde::Serialize;
 
+const MAX_COMBAT_EVIDENCE: usize = 1024;
+
 /// Combat expected by the cell, never inferred from a step name or death message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -151,7 +153,7 @@ impl CombatObserver {
                         .iter()
                         .filter(|npc| npc.target == Some(target))
                     {
-                        if targets.len() == crate::evidence::MAX_RECEIPT_EVENTS {
+                        if targets.len() == MAX_COMBAT_EVIDENCE {
                             event.targeting_npcs_truncated = true;
                             break;
                         }
@@ -170,7 +172,7 @@ impl CombatObserver {
     }
 
     fn push(&mut self, event: InterferenceEvent) {
-        if self.evidence.events.len() < crate::evidence::MAX_RECEIPT_EVENTS {
+        if self.evidence.events.len() < MAX_COMBAT_EVIDENCE {
             self.evidence.events.push(event);
         } else {
             self.evidence.dropped_events = self.evidence.dropped_events.saturating_add(1);
@@ -269,7 +271,7 @@ impl CombatObserver {
         if !start.ingame || start.scene != 2 || start.hitpoints.is_none() || start.tile.is_none() {
             return Err("measured-window Begin has no ready combat observation");
         }
-        if self.evidence.windows.len() == crate::evidence::MAX_RECEIPT_EVENTS {
+        if self.evidence.windows.len() == MAX_COMBAT_EVIDENCE {
             return Err("measured-window limit exceeded");
         }
         self.active = Some(self.evidence.windows.len());

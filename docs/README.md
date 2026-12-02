@@ -57,7 +57,7 @@ headings to jump to the part you need.
 | Change the Quester guide format or step handlers | [Quest paths for contributors](dev/quest-paths.md) |
 | Learn the terms the code uses | [CONTEXT.md](../CONTEXT.md) |
 | Read the Rust API for reading and acting | [Reference pages in `docs/api`](api/README.md) |
-| Run the end-to-end suite | [e2e suite](dev/e2e-suite.md) |
+| Run end-to-end tests | [Live tests](dev/build-from-source.md#live-tests) |
 | Check which saved formats load | [Upgrading to 0.3.1](../FIRST-START.md#upgrading-to-031) and [CHANGELOG](../CHANGELOG.md) |
 | See open known issues and not-in-release items | [GitHub issues](https://github.com/acfrazier/274bot/issues?q=label%3Aknown-issue) |
 | Write or edit a doc | [Writing docs](dev/writing-docs.md) |

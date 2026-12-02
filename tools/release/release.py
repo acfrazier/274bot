@@ -400,7 +400,7 @@ def validate_verified_catalog(data):
 
 
 def catalog_scripts_digest(catalog_root):
-    """Return the E2E catalog tree digest, or None when the tree is unresolved."""
+    """Return the nightly catalog tree digest, or None when the tree is unresolved."""
     scripts = Path(catalog_root) / "src" / "bot" / "scripts"
     try:
         root_stat = scripts.lstat()
@@ -668,76 +668,6 @@ def read_json_object(path):
     return value if isinstance(value, dict) else None
 
 
-def receipt_payload(line, prefix, name):
-    marker = f"{prefix}{name} "
-    if not isinstance(line, str) or not line.startswith(marker):
-        return None
-    try:
-        payload = json.loads(line[len(marker):])
-    except json.JSONDecodeError:
-        return None
-    return payload if isinstance(payload, dict) else None
-
-
-def qualifies_e2e_attempt(attempt, case):
-    if (not isinstance(attempt, dict) or attempt.get("case_id") != case["id"]
-            or attempt.get("status") != "passed" or attempt.get("exit_code") != 0
-            or attempt.get("signal") is not None):
-        return False
-    identity = attempt.get("case_identity")
-    if not isinstance(identity, dict):
-        return False
-    for key in ("id", "script", "script_key", "scenario", "runner", "core_case", "pair_case"):
-        if identity.get(key) != case.get(key):
-            return False
-    receipts = attempt.get("receipts")
-    if not isinstance(receipts, dict):
-        return False
-    live = case["live"]
-    scenario = receipt_payload(receipts.get("scenario"), "PASS: live ", live)
-    if (scenario is None or scenario.get("scenario") != case["scenario"]
-            or scenario.get("outcome") != "PASS"):
-        return False
-    if case["runner"] == "core":
-        witness = receipt_payload(receipts.get("catalog_core"), "CATALOG_CORE: ", live)
-        return (
-            witness is not None
-            and witness.get("case") == case["core_case"]
-            and receipts.get("paired_core") is None
-        )
-    witness = receipt_payload(receipts.get("paired_core"), "PAIRED_CORE: ", live)
-    return (
-        witness is not None
-        and witness.get("case") == case["pair_case"]
-        and receipts.get("catalog_core") is None
-    )
-
-
-def script_cases_from_manifest(manifest):
-    rows = manifest.get("cases")
-    if not isinstance(rows, list):
-        return None
-    cases = {}
-    scenarios = {}
-    for row in rows:
-        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
-            return None
-        case_id = row["id"]
-        if case_id in cases:
-            return None
-        cases[case_id] = row
-        witness_key = "core_case" if row.get("runner") == "core" else "pair_case"
-        if (row.get("kind") != "native" or row.get("unavailable") is not None
-                or row.get("runner") not in ("core", "pair")
-                or not all(isinstance(row.get(key), str) and row[key]
-                           for key in ("script", "script_key", "scenario"))
-                or not isinstance(row.get(witness_key), str) or not row[witness_key]
-                or row.get("live") != f"script_{row.get('scenario')}"):
-            continue
-        scenarios.setdefault(row["scenario"], []).append(row)
-    return cases, scenarios
-
-
 def exact_catalog_card(value):
     if not isinstance(value, dict) or set(value) != {"name", "sha256"}:
         return None
@@ -749,12 +679,12 @@ def exact_catalog_card(value):
     return name, digest
 
 
-def derive_verified_catalog(qualification_path, nightly_path, repo, catalog_root,
-                            candidate_commit, revision, upstream_e2e_path=None):
+def derive_verified_catalog(nightly_path, repo, catalog_root, candidate_commit, revision,
+                            upstream_e2e_path=None):
     """Return the immutable list and the source identity carried into the worker.
 
-    A script is verified when the qualification/nightly overlap or the
-    upstream rs2b0t e2e V8 oracle passed it, and neither source failed it.
+    A script is verified when nightly or the upstream rs2b0t e2e V8 oracle
+    passed it, and neither source failed it.
     Each row names the first 8 digits of the catalog checkout's commit.
     """
     identity = catalog_source_identity(catalog_root)
@@ -769,29 +699,23 @@ def derive_verified_catalog(qualification_path, nightly_path, repo, catalog_root
         require_clean_checkout(catalog_root, identity["catalog_commit"], "catalog")
     except (OSError, ReleaseError):
         return empty
-    upstream = None
+    verified, failures = {}, set()
+    if nightly_path is not None:
+        nightly = nightly_catalog_outcome(
+            nightly_path, repo, catalog_root, candidate_commit, revision, identity,
+        )
+        if nightly is None:
+            return empty
+        verified, failures = nightly
     if upstream_e2e_path is not None:
         upstream = upstream_e2e_outcome(
-            upstream_e2e_path, repo, catalog_root, candidate_commit,
-            identity["catalog_commit"],
+            upstream_e2e_path, repo, catalog_root, candidate_commit, identity["catalog_commit"],
         )
         if upstream is None:
             return empty
-    if upstream is not None and qualification_path is None and nightly_path is None:
-        verified, failures = {}, set()
-    else:
-        legacy = qualification_nightly_outcome(
-            qualification_path, nightly_path, repo, catalog_root,
-            candidate_commit, revision, identity,
-        )
-        if legacy is None:
-            return empty
-        verified, failures = legacy
-    if upstream is not None:
         upstream_passes, upstream_failures = upstream
-        failures = failures | upstream_failures
-        for name, digest in upstream_passes.items():
-            verified.setdefault(name, digest)
+        verified.update(upstream_passes)
+        failures.update(upstream_failures)
     short_commit = identity["catalog_commit"][:8]
     data = "".join(
         f"{verified[name]}\t{name}\t{short_commit}\n"
@@ -870,48 +794,46 @@ def upstream_e2e_outcome(path, repo, catalog_root, candidate_commit, catalog_com
     return passes, failed
 
 
-def qualification_nightly_outcome(qualification_path, nightly_path, repo, catalog_root,
-                                  candidate_commit, revision, identity):
-    """Return the qualification/nightly overlap `{picker name: entry SHA-256}`
-    and every script either run failed; or None when the receipts do not bind
-    to this candidate and catalog source."""
-    state = read_json_object(qualification_path)
-    nightly = read_json_object(nightly_path)
-    if state is None or nightly is None:
-        return None
+def catalog_scenario_names(repo, candidate_commit):
+    """Read the same canonical scenario and card names as the live core watches."""
+    names = {}
+    for file in ("catalog_case.rs", "pair_case.rs"):
+        try:
+            source = run_git(repo, "show", f"{candidate_commit}:crates/host-play/src/{file}")
+        except (OSError, ReleaseError):
+            return None
+        matches = dict(re.findall(
+            r"(?ms)^    pub fn (scenario_name|card_name)\(self\) -> &'static str \{\n"
+            r"        match self \{\n(.*?)^        \}\n    \}", source,
+        ))
+        if len(matches) != 2:
+            return None
+        scenarios = dict(re.findall(r'Self::(\w+)\s*=>\s*"([a-z0-9_]+)"',
+                                    matches["scenario_name"]))
+        constants = dict(re.findall(r'(?m)^pub const (\w+): &str = ("[^"\n]+");', source))
+        cards = {}
+        for variants, card in re.findall(
+            r'(Self::\w+(?:\s*\|\s*Self::\w+)*)\s*=>\s*(?:\{\s*)?("[^"\n]+"|\w+)',
+            matches["card_name"],
+        ):
+            literal = constants.get(card, card)
+            if not literal.startswith('"'):
+                return None
+            for variant in re.findall(r"Self::(\w+)", variants):
+                cards[variant] = literal[1:-1]
+        if not scenarios or cards.keys() != scenarios.keys():
+            return None
+        for variant, scenario in scenarios.items():
+            if names.setdefault(scenario, cards[variant]) != cards[variant]:
+                return None
+    return names
 
-    state_identity = state.get("identity")
-    host = state_identity.get("host") if isinstance(state_identity, dict) else None
-    profile = state_identity.get("profile") if isinstance(state_identity, dict) else None
-    catalog = profile.get("catalog") if isinstance(profile, dict) else None
-    if (state.get("schema_version") != 1 or state.get("finished_at") is None
-            or not isinstance(host, dict) or host.get("available") is not True
-            or host.get("commit") != candidate_commit or host.get("dirty") is not False
-            or not isinstance(profile, dict) or profile.get("revision") != str(revision)
-            or not isinstance(catalog, dict)
-            or catalog.get("sha256") != identity["catalog_sha256"]
-            or catalog.get("bytes") != identity["catalog_bytes"]
-            or catalog.get("files") != identity["catalog_files"]):
-        return None
-    manifest_path = Path(repo) / "crates/e2e/fixtures/native-suite/suite-manifest.json"
-    try:
-        manifest_bytes = manifest_path.read_bytes()
-    except OSError:
-        return None
-    if hashlib.sha256(manifest_bytes).hexdigest() != state_identity.get("manifest_sha256"):
-        return None
-    try:
-        manifest = json.loads(manifest_bytes)
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return None
-    if (not isinstance(manifest, dict) or manifest.get("schema_version") != 1
-            or manifest.get("suite_id") != state.get("suite_id")):
-        return None
-    manifest_cases = script_cases_from_manifest(manifest)
-    if manifest_cases is None:
-        return None
-    cases, scenarios = manifest_cases
 
+def nightly_catalog_outcome(path, repo, catalog_root, candidate_commit, revision, identity):
+    """Read source-bound catalog results from a matching nightly summary."""
+    nightly = read_json_object(path)
+    if nightly is None:
+        return None
     nightly_commit = nightly.get("commit_full")
     nightly_catalog = nightly.get("catalog_identity")
     if (nightly_commit != candidate_commit or nightly.get("revision") != revision
@@ -934,26 +856,9 @@ def qualification_nightly_outcome(qualification_path, nightly_path, repo, catalo
             or not re.fullmatch(r"[0-9a-f]+", short_candidate)
             or not candidate_commit.startswith(short_candidate)):
         return None
-    script_case_ids = {
-        case["id"] for rows in scenarios.values() for case in rows
-    }
-
-    selection = state.get("selection")
-    attempts = state.get("attempts")
-    if (not isinstance(selection, list) or any(not isinstance(item, str) for item in selection)
-            or len(selection) != len(set(selection)) or not isinstance(attempts, dict)):
+    scenarios = catalog_scenario_names(repo, candidate_commit)
+    if scenarios is None:
         return None
-    qualification_passes = {}
-    qualification_failures = set()
-    for case_id in selection:
-        if case_id not in script_case_ids:
-            continue
-        case = cases[case_id]
-        name = case["script"]
-        if qualifies_e2e_attempt(attempts.get(case_id), case):
-            qualification_passes.setdefault(name, set()).add(case["scenario"])
-        else:
-            qualification_failures.add(name)
 
     nightly_rows = []
     steps = nightly.get("steps")
@@ -973,55 +878,25 @@ def qualification_nightly_outcome(qualification_path, nightly_path, repo, catalo
     nightly_passes = {}
     nightly_failures = set()
     for row, frontend in nightly_rows:
-        matching = scenarios.get(row["cell"], [])
-        if not matching:
+        # The summary stores the bare scenario name from `--live script_<name>`.
+        expected_name = scenarios.get(row["cell"])
+        if expected_name is None or row.get("result") in ("SKIP", "UNAVAILABLE", "NOT_RUN"):
             continue
-        expected_names = {case["script"] for case in matching}
-        if len(expected_names) != 1:
-            nightly_failures.update(expected_names)
+        if (row.get("result") != "PASS" or row.get("exit_code") != 0
+                or row.get("frontend") != frontend or row.get("commit") != short_candidate):
+            nightly_failures.add(expected_name)
             continue
-        expected_name = next(iter(expected_names))
         card = exact_catalog_card(row.get("catalog_card"))
         if expected_name not in entry_sha_by_name:
             entry_sha_by_name[expected_name] = catalog_entry_sha256(
                 catalog_root, expected_name
             )
         source_sha = entry_sha_by_name[expected_name]
-        is_pass = (
-            row.get("result") == "PASS"
-            and row.get("exit_code") == 0
-            and row.get("frontend") == frontend
-            and row.get("commit") == short_candidate
-            and card is not None
-            and card[0] == expected_name
-            and card[1] == source_sha
-        )
-        receipt_root = "cells" if frontend == "tui" else f"{frontend}-cells"
-        receipt = read_json_object(
-            Path(nightly_path).parent / receipt_root / row["cell"] / "receipt.json"
-        )
-        receipt_card = exact_catalog_card(receipt.get("catalog_card")) if receipt else None
-        if (not is_pass or receipt is None or receipt.get("scenario") != row["cell"]
-                or receipt.get("outcome") != "PASS" or receipt_card != card):
+        if card is None or card != (expected_name, source_sha):
             nightly_failures.add(expected_name)
             continue
-        prior = nightly_passes.get(expected_name)
-        if prior is not None and prior[0] != card[1]:
-            nightly_failures.add(expected_name)
-            continue
-        if prior is None:
-            nightly_passes[expected_name] = (card[1], set())
-        nightly_passes[expected_name][1].add(row["cell"])
-
-    verified = {}
-    for name, passed_scenarios in qualification_passes.items():
-        if name in qualification_failures or name in nightly_failures:
-            continue
-        nightly_record = nightly_passes.get(name)
-        if nightly_record is None or passed_scenarios.isdisjoint(nightly_record[1]):
-            continue
-        verified[name] = nightly_record[0]
-    return verified, qualification_failures | nightly_failures
+        nightly_passes[expected_name] = source_sha
+    return nightly_passes, nightly_failures
 
 
 def verified_catalog_record(data, identity):
@@ -1186,7 +1061,7 @@ def render_build_plan(args, commit, client_commit, version):
                 "verify the exact source archive SHA-256 receipt",
                 "extract into a fresh per-commit workspace",
                 "set both revisions' GAME_DATA roots and RS2B0T to the transported local inputs",
-                "derive the qualification/nightly overlap and upstream e2e oracle passes "
+                "derive verified scripts from nightly and upstream e2e oracle passes "
                 "against the exact catalog source",
                 "embed one verified-catalog.txt list into inputs.tar.gz for every worker",
                 "run python tools/local-data/build.py before the product build",
@@ -1240,10 +1115,6 @@ def render_build_plan(args, commit, client_commit, version):
                 "(optional unless 377 game data is given)"
             ),
             "verified_catalog": {
-                "qualification_state": (
-                    str(args.qualification_receipt)
-                    if getattr(args, "qualification_receipt", None) else None
-                ),
                 "nightly_summary": (
                     str(args.nightly_summary)
                     if getattr(args, "nightly_summary", None) else None
@@ -1325,7 +1196,6 @@ def prepare_payload(args, repo, commit, client_commit, version):
         game_data_roots["GAME_DATA_377_ENGINE"] = g377_engine
         game_data_roots["GAME_DATA_377_CONTENT"] = g377_content
     verified_catalog, catalog_identity = derive_verified_catalog(
-        getattr(args, "qualification_receipt", None),
         getattr(args, "nightly_summary", None),
         repo,
         args.rs2b0t,
@@ -3026,17 +2896,12 @@ def parser():
     build.add_argument("--snapshot-377-root", type=Path)
     build.add_argument("--snapshot-377-version")
     build.add_argument(
-        "--qualification-receipt",
-        type=Path,
-        help="qualification e2e state.json used to verify live catalog cells",
-    )
-    build.add_argument(
         "--nightly-summary",
         type=Path,
-        help="nightly summary.json with source-bound catalog cell receipts",
+        help="nightly summary.json with source-bound catalog cell results",
     )
     build.add_argument(
-        "--upstream-e2e-verdict",
+        "--upstream-e2e", "--upstream-e2e-verdict", dest="upstream_e2e_verdict",
         type=Path,
         help="upstream rs2b0t e2e V8 oracle verdict.json run against the --rs2b0t checkout",
     )

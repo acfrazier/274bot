@@ -1,8 +1,6 @@
 //! Runs the registered scenario through the host snapshot pump and 377 client.
 use super::*;
-use host_play::evidence_writer::{
-    record_scenario_sources, EvidenceRequest, EvidenceWriter, PngColor,
-};
+use host_play::evidence_writer::{EvidenceRequest, EvidenceWriter, PngColor, DEFAULT_FLUSH_WAIT};
 use scenario::{RunnerStatus, ScenarioRunner};
 use std::io::Write;
 
@@ -111,7 +109,6 @@ fn cook_377_route_a() -> Result<(), String> {
         writeln!(log, "{}", json!({"account":username, "fixture":"clean mainland relog; no additional seeds", "state":sample(&client, &snapshot)})).map_err(|e| e.to_string())?;
         let cell = scenario::get("cook_377").ok_or("Cook scenario not registered")?;
         let mut runner = ScenarioRunner::with_world(cell, None);
-        record_scenario_sources(&mut runner, Some(client.revision().as_i32()));
         runner.set_live_names(std::slice::from_ref(&username));
         let deadline = Instant::now() + Duration::from_secs(1000);
         let mut last_step = None;
@@ -168,10 +165,12 @@ fn cook_377_route_a() -> Result<(), String> {
                         color: PngColor::Rgba,
                         sidecar: None,
                     });
-                    let manifest = runner
-                        .receipt_manifest_mut()
-                        .ok_or("Cook terminal receipt is unavailable")?;
-                    writer.record_artifacts(std::slice::from_ref(&job), &directory, manifest)?;
+                    let capture = writer
+                        .wait(&job, DEFAULT_FLUSH_WAIT)
+                        .ok_or("Cook capture timed out")?;
+                    if let Some(error) = capture.into_error() {
+                        return Err(error);
+                    }
                     let receipt = runner
                         .evidence()
                         .ok_or("Cook terminal evidence is unavailable")?

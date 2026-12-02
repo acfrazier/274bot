@@ -50,9 +50,8 @@ python3 tools/release/release.py build \
   --game-data-377-engine "$GAME_DATA_377_ENGINE" \
   --game-data-377-content "$GAME_DATA_377_CONTENT" \
   --rs2b0t "$RS2B0T" \
-  --qualification-receipt "$QUALIFICATION_STATE" \
   --nightly-summary "$NIGHTLY_SUMMARY" \
-  --upstream-e2e-verdict "$UPSTREAM_E2E_VERDICT" \
+  --upstream-e2e "$UPSTREAM_E2E_VERDICT" \
   --snapshot-root "$SNAPSHOT_ROOT" --snapshot-version "$SNAPSHOT_VERSION" \
   --snapshot-377-root "$SNAPSHOT_377_ROOT" --snapshot-377-version "$SNAPSHOT_377_VERSION" \
   --sign-identity "$RELEASE_SIGN_IDENTITY" \
@@ -69,15 +68,16 @@ transports all four game-data roots, `RS2B0T`, and the optional snapshot in
 `inputs.tar.gz` without game-input digests or pins. `.git` metadata is excluded
 and symlinks are refused.
 
-The three receipt options are optional. The controller verifies that the
-qualification state belongs to the requested host commit and revision, that
-its manifest and catalog-source digest match the checked-out inputs, and that
-the nightly summary pins the same clean catalog source. From these two it
-includes a picker name only when the same script scenario passed in both runs
-and the nightly cell's `receipt.json` and summary row agree on the exact name
-and entry SHA-256.
+The two evidence options are optional and can be used separately.
+`--nightly-summary` takes the nightly runner's `summary.json`. It must bind
+to the requested host commit and revision and to the same clean catalog
+checkout. A passing catalog cell must name the script selected by that
+scenario's live core or pair watch and match the catalog entry's SHA-256.
+A failed cell excludes that script even if another variant or frontend
+passed it. Skipped, unavailable, and unrun cells do not qualify a script
+and do not count as failures.
 
-`--upstream-e2e-verdict` takes the `verdict.json` of the upstream rs2b0t e2e
+`--upstream-e2e` takes the `verdict.json` of the upstream rs2b0t e2e
 V8 oracle (below). Its `host_commit` must be the requested host commit and its
 `catalog_commit` (`abi_pin` for an older verdict) must be the `RS2B0T`
 checkout's `HEAD`. Every result must name a case of the host commit's
@@ -87,12 +87,10 @@ manifest lists for it ran and passed and no case of the family failed, so a
 partial `UEP_CASES` run verifies no family it did not cover in full. A
 family that is not a registered catalog script (for example
 `Jive`, `RandomEvents` or `nav`) verifies nothing. The list is the union of
-both sources, and a failure in either source removes that script. With only
-`--upstream-e2e-verdict`, the oracle alone decides; with only one of the
-qualification and nightly receipts, nothing is verified.
+both sources, and a failure in either source removes that script.
 
-Missing, stale, malformed, or non-overlapping evidence produces an empty list;
-the build still runs, and no catalog entry is marked verified.
+If neither source is supplied, or if supplied evidence is stale or malformed,
+the build still runs and no catalog entry is marked verified.
 
 The controller writes this deterministic LF-delimited list to
 `verified-catalog.txt` in `inputs.tar.gz`, records its digest and source-tree
@@ -189,7 +187,7 @@ rs2b0t `main`, so the CI pins and the green verified badge share one commit:
    other place that names the old commit (for example the rs2b0t checkout
    `ref` in `.github/workflows/ci.yml`).
 4. Build the release with `--rs2b0t` at that commit and
-   `--upstream-e2e-verdict "$RUN_DIR/verdict.json"`. The passing families'
+   `--upstream-e2e "$RUN_DIR/verdict.json"`. The passing families'
    catalog cards then show the green `verified on 274bot` status, with
    `rs2b0t <8-digit commit>` on hover and in the selected-card details.
 

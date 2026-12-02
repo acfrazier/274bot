@@ -1477,15 +1477,10 @@ dependencies = [
  "client",
  "host",
  "host-play",
- "image",
- "libc",
  "nav-planner",
  "scenario",
- "serde",
  "serde_json",
- "sha2",
  "vault",
- "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4343,6 +4338,7 @@ dependencies = [
  "script",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

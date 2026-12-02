@@ -115,7 +115,7 @@ review requirements, not this checker.
 | `scenario` | Shared headed/headless live scenario runner and Quester fixtures | Panel/TUI chrome |
 | `panel` | Native ImGui UI, winit/wgpu window, game blit | The client 3D renderer or isolate runtime |
 | `tui` | Headless operator view over the same `frontend-core` session | A second kernel or GPU loop |
-| `e2e` | Wide **test orchestration** (library, `e2e-suite` binaries, live tests) | Production UI or script-kernel ownership |
+| `e2e` | Engine-backed integration tests | Production UI or script-kernel ownership |
 | `client` (external) | 274/289 client lib, GPU/CPU raster, last-FBO | Bot action API or 274bot crates in its repo |
 
 Authoritative edges and reasons live in the policy file. The current
@@ -1255,24 +1255,8 @@ has released it.
 
 ### e2e
 
-| module | owns (one reason to change) | notes |
-| --- | --- | --- |
-| `lib.rs` | crate facade | exposes `suite` |
-| `suite/mod.rs` | suite driver facade | selection, launch, validate, ledger |
-| `suite/manifest.rs` | frozen suite manifest | reference rows plus adapter map |
-| `suite/select.rs` | case selection | level and `--only` semantics |
-| `suite/child.rs` | child process ownership | construction, supervision, logging |
-| `suite/child/config.rs` | launch configuration | profile and environment |
-| `suite/cli.rs` | CLI verbs and reporting | list, dry-run, run |
-| `suite/identity.rs` | run identity and resume gate | receipt binding, unchanged resume |
-| `suite/ledger.rs` | run ledger | durable attempt records |
-| `suite/receipt.rs` | receipt parsing and validation | terminal lines and captures |
-| `suite/receipt/external.rs` | external-loader protocol qualification | loader receipts only |
-| `bin/e2e-suite.rs` | suite entrypoint binary | flag list in help |
-| `bin/e2e-suite-fixture.rs` | disposable receipt fixture child | offline verification only |
-
-The crate's `tests/` hold the engine-backed live cells (`nav_*`, `scenario_walk`,
-`panel_view`, `booth_capture`) and the offline `suite_offline` test.
+The crate's `tests/` hold the engine-backed live cells, including `nav_*`,
+`scenario_walk`, `scenario_file`, `panel_view`, and `booth_capture`.
 
 ## Native script machines
 
