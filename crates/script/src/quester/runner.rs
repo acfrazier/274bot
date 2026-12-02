@@ -1,4 +1,4 @@
-//! §3.2 tick loop with colour-first, boundary-triggered journal evidence.
+//! Tick loop with colour-first, boundary-triggered journal evidence.
 use super::compile::{
     AcquisitionTraceOutcome, CompiledPath, CompiledStep, PredicateContext, StepAttemptBudget,
     StepAttemptReceipt, StepContext, StepOutcome, StepRun, StepTraceEvent,
@@ -44,12 +44,10 @@ use std::time::Duration;
 // click). Adoption consumes a transaction too, but never adds a click.
 const JOURNAL_READ_ATTEMPTS: u8 = 3;
 const JOURNAL_RETRY_QUIET_TICKS: u64 = 3;
-/// Completed steps a single tick may carry into the next settle, read and
-/// selection (TICK-FIX #5). Each pass needs a step that completed without
-/// spending the tick's interaction event; the per-tick transition budget
-/// bounds the native work underneath as well.
+/// Completed steps one tick may carry into the next settle, read and selection.
+/// Each pass needs a completion that did not spend the tick's interaction event.
 const SAME_TICK_PASSES: u8 = 3;
-/// Provisioning outcomes one tick may re-plan after (TICK-FIX #7).
+/// Provisioning outcomes one tick may re-plan after.
 const PROVISION_REPLANS: u8 = 3;
 /// Three 8-tick close operations fit within 24 open-page observations.
 /// Refused begins and spent interaction events use the same bound.
@@ -134,12 +132,9 @@ enum Provisioned {
     Landed,
 }
 /// Ticks an advancing combat step's progress read waits for its killed NPC to
-/// leave the scene. The content writes quest progress from the NPC's death
-/// queue after `npc_death` (`skill_combat/scripts/npc/npc_death.rs2:10-25`:
-/// `npc_arrivedelay` up to 2 ticks, the death anim, `npc_delay(1)`,
-/// `npc_del`), e.g. Priest in Peril's guardian dog sets `%priestperil` after
-/// it (`area_mausoleum/scripts/temple_guardian.rs2:1-12`), while the combat
-/// step completes on the observed zero health.
+/// leave the scene. Content writes progress from the death queue after
+/// `npc_death` (`skill_combat/scripts/npc/npc_death.rs2:10-25`), while the step
+/// completes on observed zero health.
 const KILL_READ_BOUND_TICKS: u64 = 6;
 
 /// The NPC an advancing combat step killed, while it is still in the scene.
@@ -228,12 +223,8 @@ fn stage_event_limit(units: usize) -> usize {
     )
 }
 
-/// One distinct trace line of the current stage: two independent 64-bit
-/// digests of the line and how many times it repeated. The line text is not
-/// kept here; only an entry that repeats keeps its text, in
-/// `RunTrace::repeated`. A hit needs both digests, so a collision in one
-/// cannot hide a different line or fold its count into another line's
-/// summary; a real collision in both is accepted rather than checked.
+/// One distinct trace line: two independent 64-bit digests and its repeat
+/// count. Only a repeated entry keeps its text, in `RunTrace::repeated`.
 struct TraceEntry {
     hash: u64,
     /// An FNV-1a digest where `hash` is SipHash-1-3: two functions, so one
@@ -601,9 +592,8 @@ pub struct Quester {
     prayer_cleanup_pending: bool,
     prayer_cleanup_owned: RaisedPrayers,
     last_outcome: Option<StepOutcome>,
-    /// Latest Combat family receipt, kept after later non-combat steps begin
-    /// so Path `combat_end` skip_if can still select the caller walk-out
-    /// (design-combat.md:664).
+    /// Latest Combat family receipt, kept so `combat_end` skip_if can still
+    /// select the caller walk-out.
     last_combat: Option<StepOutcome>,
     published_receipt: Option<Arc<dyn super::compile::FamilyReceipt>>,
     last_attempt_receipt: Option<Arc<dyn super::compile::FamilyReceipt>>,
@@ -645,13 +635,9 @@ pub struct Quester {
     attempts: u8,
     step_attempts: u32,
     attempt_step: Option<FactKey>,
-    /// How many times the server has moved the player during a walk or
-    /// approach since a main step last settled. It is one streak for the run,
-    /// not one per step: it outlives the steps that run in between (a prelude
-    /// jail escape, a re-read) and two steps the server alternately moves the
-    /// player away from still end at the budget of the step moved last. A
-    /// settled non-prelude step clears it (see [`Self::record_step_success`]),
-    /// so does [`Self::cancel_step`]; a survival interruption does not.
+    /// Server moves during a walk or approach since a main step last settled.
+    /// One streak for the run, not per step; a settled step or `cancel_step`
+    /// clears it, a survival interruption does not.
     relocations: u8,
     fail_streak: u8,
     parked: bool,
@@ -1149,11 +1135,9 @@ impl Quester {
         self.trace.terminal_logged = true;
     }
 
-    /// Poll provisioning; `true` once it is Ready. A bank receipt or a
-    /// finished acquisition re-plans on the tick it lands (TICK-FIX #7,
-    /// E-Q7/D5) while the tick's event is unspent: a step that was waiting
-    /// on its predicate scan is polled now, an idle runner plans the next
-    /// bank trip or recipe now.
+    /// Poll provisioning; `true` once Ready. A bank receipt or finished
+    /// acquisition re-plans on the tick it lands while the tick's event is
+    /// unspent: a waiting step is polled, an idle runner plans the next trip.
     fn poll_provision(&mut self, tick: &mut NativeTick<'_>) -> bool {
         for _ in 0..PROVISION_REPLANS {
             let provisioned = self.poll_provision_once(tick);
@@ -1303,8 +1287,7 @@ impl Quester {
             Poll::Ready(Ok(ProvisionEvent::Ready)) => Provisioned::Ready,
             Poll::Ready(Ok(ProvisionEvent::BankReceipt(_))) => {
                 // The open table reached the account's bank memory through the
-                // host's per-frame observe (design-bank-snapshot §1.3); the
-                // step only needs to know its scan is over.
+                // host's per-frame observe; the step only needs its scan over.
                 if let Some(step) = self.step.as_mut() {
                     step.bank_scan_completed();
                 }
@@ -2124,10 +2107,8 @@ impl Quester {
         }
     }
 
-    /// Cancel the work a survival click or park replaces (design A6.5 Quester
-    /// items 3, 5 and 6). A park also ends a settle wait and asks for a fresh
-    /// read, as the un-park's `Interrupt::Resume` shape does: the park can
-    /// outlast the settle deadline.
+    /// Cancel the work a survival click or park replaces. A park also ends a
+    /// settle wait and asks for a fresh read; it can outlast the deadline.
     fn cancel_work_for_survival(&mut self, tick: &mut NativeTick<'_>, park: bool) {
         if self.step.is_some() || park {
             self.cancel_step_for_survival(tick);
@@ -2156,8 +2137,8 @@ impl Quester {
         );
         self.warn_undeclared_hazard(tick);
         if was_parked && self.survival.parked().is_none() {
-            // The un-park resumes the way `Interrupt::Resume` does (design
-            // A6.5 item 2): a fresh read, with no step.
+            // The un-park resumes like `Interrupt::Resume`: a fresh read, no
+            // step.
             self.needs_read = true;
             self.park_page_ticks = 0;
             self.park_page_seen = false;
@@ -2916,14 +2897,10 @@ impl Quester {
         self.clear_last_error();
     }
 
-    /// The guardian hold teleported the player, which clears the player's
-    /// interaction and moves them off the tile the step planned from: drop the
-    /// step handle and its native owners, and read the journal again. Progress
-    /// and the ordered cursor stay, so selection resumes at the same step and
-    /// its own `skip_if`. A step that had already finished (`settling`) keeps
-    /// `settling`, `last_outcome`, `advances` and `settle_deadline`, so it goes
-    /// on from its own settle predicate, not from cursor 0. Partner work
-    /// pending keeps the step: the pair's protocol owns it.
+    /// The guardian hold teleported the player: drop the step handle and its
+    /// native owners, and read the journal again. Progress and the ordered
+    /// cursor stay; a settling step keeps its settle state. Partner work
+    /// pending keeps the step.
     fn drop_step_for_teleport(&mut self) {
         if self.pair_work_pending() {
             api::host_log!(
@@ -3045,17 +3022,9 @@ impl Quester {
     }
 
     /// The server moved the player while this step's walk or approach was in
-    /// flight ([`ActionError::Relocated`]). The step's goal belonged to the
-    /// old position, so it is neither retried toward that goal nor failed as
-    /// unreachable: the step handle is dropped and progress is read again, and
-    /// selection starts from the top (a prelude step, such as the Monkey
-    /// Madness jail escape, comes before the interrupted step; an `Ordered`
-    /// sequence keeps its cursor, as a survival interruption does). Each
-    /// relocation counts in one streak that only a settled main step clears,
-    /// against the moved step's `max_attempts`, or
-    /// [`UNBUDGETED_STEP_FAILURES`] when it declares none, so a server that
-    /// keeps moving the player, also between two steps, ends the run with its
-    /// reason.
+    /// flight. Drop the step handle and read progress again; selection restarts
+    /// from the top (an `Ordered` sequence keeps its cursor). Relocations count
+    /// in one streak against the moved step's attempt budget.
     fn step_relocated(
         &mut self,
         relocation: Arc<crate::native::WalkRelocation>,
@@ -3304,16 +3273,10 @@ impl Quester {
         self.wait_for_read(tick, reason)
     }
 
-    /// Journal `begin` is Busy on a chat continue page (`chat_page_open`).
-    /// While a step or provisioning run is live, that page is its dialogue's
-    /// and the latched-continue Busy rule holds: the owner advances it. With
-    /// no live owner (a zone trigger's player chat, or the tail of a finished
-    /// step's conversation) nothing else will click it, so the read drains it
-    /// with the shared continuation driver, Chat continue clicks only (a menu
-    /// fails strict; a Main scroll, book or modal the page opens ends the
-    /// drain untouched), and retries. A read spends at most `JOURNAL_CONTINUE_DRAINS`
-    /// drains within `JOURNAL_DRAIN_WINDOW`; a page that keeps reopening then
-    /// parks with its root and text. `None`: not drainable, so the caller waits.
+    /// Journal `begin` is Busy on a chat continue page. With a live step or
+    /// provisioning run the owner advances it; otherwise drain it with the
+    /// shared continuation driver, bounded by `JOURNAL_CONTINUE_DRAINS` per
+    /// `JOURNAL_DRAIN_WINDOW`, and retry. `None`: not drainable.
     fn drain_unowned_continue(&mut self, tick: &mut NativeTick<'_>) -> Option<bool> {
         if self.step.is_some() || self.provisioner.run_live() {
             return None;
@@ -3580,8 +3543,8 @@ impl Quester {
                         self.journal_quiet_since = None;
                         self.journal_opened = true;
                         self.dirty = true;
-                        // The quest-row click goes out on the begin tick
-                        // (TICK-FIX #6, E-Q5); the reentry polls the handle.
+                        // The quest-row click goes out on the begin tick; the
+                        // reentry polls the handle.
                         if tick.cx.may_continue_this_tick() {
                             return self.read_stage(tick, retarget);
                         }
@@ -3622,16 +3585,10 @@ impl Quester {
         self.journal_quiet_since = None;
         let mut resume_interrupted = false;
         if self.progress.is_none() {
-            // Progress is dropped on every restart (Start, Resume, session
-            // change, run key change, death), never by a random event, so the
-            // first adoption after a drop replays an ordered sequence from its first step.
-            // The reset precedes storing the read: an Unknown or Partial first
-            // read must not spend it, or the Known read that follows would
-            // resume at the stale cursor.
-            //
-            // A survival interruption also drops progress, but it is not a
-            // restart: the step it cancelled resumes, so the cursor stays at
-            // that step (a stage change below still ends the resume).
+            // Progress drops on every restart (Start, Resume, session or run-key
+            // change, death), never on a random event, so the first adoption
+            // replays an ordered sequence from its first step. A survival
+            // interruption is not a restart: the cancelled step resumes.
             resume_interrupted = std::mem::take(&mut self.survival_resume);
             if !resume_interrupted {
                 self.cursor = 0;
@@ -4077,11 +4034,8 @@ impl Quester {
     }
 
     /// A settle timeout that closes a completed attempt: the step ran to its
-    /// end, the step queued at least one game event during this attempt
-    /// (`attempt_sent`), and the step's declared `failure_signal` holds on the
-    /// chat since the step began. A step that sent nothing (a `wait`), one
-    /// without the signal, and one that never ran stay ordinary unchanged
-    /// observations: an outcome alone does not show that anything happened.
+    /// end, queued at least one game event, and its declared `failure_signal`
+    /// holds on the chat since it began.
     fn completed_attempt_observed(&self, tick: &NativeTick<'_>) -> bool {
         if self.last_outcome.is_none() || !self.attempt_sent {
             return false;
@@ -4111,12 +4065,9 @@ impl Quester {
         })
     }
 
-    /// Counts a real attack that interrupted the current step's conversation
-    /// and tells whether the step may run again. The step's own `max_attempts`
-    /// bounds the count; a step without one uses `DIALOGUE_COMBAT_ATTEMPTS`.
-    /// The Nth interruption is the last: the step then fails with the detail.
-    /// The count survives the fight steps between two tries and ends when this
-    /// step settles.
+    /// Count a real attack that interrupted the step's conversation and return
+    /// whether it may run again. The step's `max_attempts` (or
+    /// `DIALOGUE_COMBAT_ATTEMPTS`) bounds it; the count ends when it settles.
     fn absorb_combat_interrupt(&mut self) -> bool {
         let Some(slot) = self.current_slot() else {
             return false;
@@ -4263,12 +4214,9 @@ impl Quester {
         }
     }
 
-    /// The tick body after the prologue (run change, eligibility, death,
-    /// prayer cleanup, park). A step that completes re-enters this body once
-    /// on the same tick ([`SAME_TICK_PASSES`]) while the tick's interaction
-    /// event is unspent, so its settle, the progress read an advancing step
-    /// owes, the next selection, its begin and its first poll all use the
-    /// snapshot that proved the completion (TICK-FIX #4/#5/#6).
+    /// The tick body after the prologue. A completing step re-enters once on the
+    /// same tick ([`SAME_TICK_PASSES`]) while its interaction event is unspent,
+    /// so settle, read, selection, begin and poll share the proving snapshot.
     fn advance(
         &mut self,
         tick: &mut NativeTick<'_>,
@@ -4330,8 +4278,8 @@ impl Quester {
                 {
                     self.needs_read = true;
                     self.dirty = true;
-                    // An advancing acquire child reads on its completion
-                    // tick, like an advancing root step (TICK-FIX #6).
+                    // An advancing acquire child reads on its completion tick,
+                    // like an advancing root step.
                     if pass < SAME_TICK_PASSES
                         && tick.cx.may_continue_this_tick()
                         && !self.survival_deferred
@@ -4459,9 +4407,8 @@ impl Quester {
                 return SettleAdvance::SelectNow;
             }
             // A boundary that owes a progress read (an advancing step, a
-            // contradicted colour) reads now and selects on its result
-            // (TICK-FIX #6, E-Q3): a colour read is immediate, a journal
-            // read sends its click this tick.
+            // contradicted colour) reads now and selects on its result: a
+            // colour read is immediate, a journal read sends its click now.
             if may_continue && self.needs_read {
                 return SettleAdvance::RereadNow;
             }
@@ -4562,8 +4509,8 @@ impl Quester {
             return Ok(Some(flow));
         }
         self.begin_selected_step(tick, prelude, index);
-        // A begun step is polled on its begin tick unless the begin
-        // already spent the tick's event (TICK-FIX #4, C-BEGIN-NO-POLL).
+        // A begun step is polled on its begin tick unless the begin already
+        // spent the tick's event.
         if self.step.is_none() || !tick.cx.may_continue_this_tick() {
             self.publish(tick.output);
             return Ok(Some(ScriptFlow::Continue));
@@ -4654,7 +4601,7 @@ impl Quester {
                 if requires_bank && !bank_known(tick) {
                     self.start_predicate_bank_scan(tick);
                     self.selection_since = None;
-                    // The scan trip starts on this tick (TICK-FIX #4).
+                    // The scan trip starts on this tick.
                     if tick.cx.may_continue_this_tick() {
                         self.poll_provision(tick);
                     }
@@ -4980,8 +4927,7 @@ impl Quester {
         if let Some(loadout) = self.current_step().and_then(|step| step.loadout.clone()) {
             self.active_loadout = Some(loadout);
         }
-        // The bank's rows are the host's to observe (design-bank-snapshot
-        // §1.3); a bank receipt carries nothing the memory lacks.
+        // The bank's rows are the host's to observe; a receipt adds nothing.
         if outcome
             .receipt
             .as_ref()
@@ -5008,8 +4954,8 @@ impl Quester {
                 .current_step()
                 .map(|step| step.plan.settle_timeout())
                 .unwrap_or_default();
-        // Settle, reread and select on the snapshot that proved the
-        // completion instead of a tick later (TICK-FIX #5/#6, E-Q1/E-Q3).
+        // Settle, reread and select on the snapshot that proved the completion
+        // instead of a tick later.
         if pass < SAME_TICK_PASSES && tick.cx.may_continue_this_tick() && !self.survival_deferred {
             return PollOkOutcome::Reenter;
         }
@@ -5302,14 +5248,13 @@ impl Script for Quester {
             self.publish(tick.output);
             return Ok(ScriptFlow::Continue);
         }
-        // Poll the survival op first: when it settles (a page closed, a drink
-        // applied or one the engine dropped after its lock), the survival poll
-        // below takes this tick's interaction event for the next click instead
-        // of losing a tick (design A6.5 drink bound: tick 0 close, tick 1 drink).
+        // Poll the survival op first: when it settles, the survival poll below
+        // takes this tick's interaction event for the next click (tick 0 close,
+        // tick 1 drink).
         let survival_op_live = self.poll_survival_action(tick);
         if !self.parked {
-            // D8: the walk out and the stand-still run before the survival
-            // poll, so that poll can end them when the need is gone.
+            // The walk out and stand-still run before the survival poll, so
+            // that poll can end them when the need is gone.
             self.poll_poison_retreat(tick);
             self.poll_poison_stand(tick);
             self.poll_survival(tick);
@@ -5548,36 +5493,16 @@ impl Script for Quester {
             Interrupt::Pause | Interrupt::Hold(_) => {}
         }
     }
-    /// A random event keeps the quest's own progress and its in-flight step.
-    /// The engine spawns the event NPC beside the player on a login timer
-    /// (`login.rs2:40` sets `general_macro_events` to 500 ticks;
-    /// `macro_events.rs2:2-12` spawns it), so every bot meets one about 500
-    /// ticks after login, in the middle of whatever step it runs. Dropping the
-    /// step and progress there made the next journal read restart the step
-    /// from cursor 0 with no failure (QUESTER-READ-KEEPS-STEP). The guardian
-    /// holds the script while it answers the event
-    /// (`RandomStatus::hold`, only with `settings.random_events` on), and the
-    /// step's own checks decide what a held tick did, as they already do for
-    /// partner work.
+    /// A random event keeps the quest's progress and in-flight step. The engine
+    /// spawns it about 500 ticks after login (`login.rs2:40`,
+    /// `macro_events.rs2:2-12`), so every bot meets one mid-step; dropping
+    /// progress there made the next read restart at cursor 0.
     ///
-    /// Nothing here depends on the event's name. Two things follow the hold,
-    /// both by observation:
-    /// - A step whose action was interrupted (the guardian sent its own
-    ///   interaction, or the host dropped its queued request during the hold)
-    ///   re-issues that request once, after one observed tick and only if its
-    ///   goal is not already met ([`crate::native::NativeMachine::after_hold`]).
-    /// - If the player was teleported while the hold lasted
-    ///   ([`api::query::is_teleport`]), the step handle is dropped
-    ///   ([`Self::drop_step_for_teleport`]); progress and the ordered cursor
-    ///   stay.
-    ///
-    /// With `settings.random_events` off the guardian neither holds nor acts
-    /// (`guardian.rs`: `hold` and `ours` need the setting), so the event is not
-    /// answered and the guardian does not interrupt the step. The Quester
-    /// keeps the step, progress and cursor exactly as with the setting on and
-    /// no teleport; it does not classify a teleport that no hold surrounds,
-    /// and the step's own checks judge whatever the ignored event does to the
-    /// player (an attack, a content teleport, a trapped square).
+    /// The guardian holds the script while it answers the event, and the step's
+    /// own checks judge a held tick. After the hold, an interrupted action
+    /// re-issues once if its goal is unmet, and a teleport drops the step handle
+    /// while progress and cursor stay. With `settings.random_events` off the
+    /// guardian neither holds nor acts.
     fn on_random(&mut self, event: &DetectedRandom) -> RandomClaim {
         self.watchdog = Watchdog::default();
         self.custom_reader = None;
@@ -5774,13 +5699,10 @@ impl QueuedQuester {
         }
     }
 
-    /// Closes the bank provisioning left open, through the bank kernel's
-    /// close. `true` while the close runs. This runs after the held-tick check
-    /// and before any journal read, Path compile or step, so a resumed or
-    /// restarted run does not read under the bank. It sends nothing at zero
-    /// hitpoints, and nothing unless this frame still shows the leased bank
-    /// open. A close the kernel gives up on is logged and dropped, which
-    /// bounds it.
+    /// Close the bank provisioning left open, after the held-tick check and
+    /// before any journal read, Path compile or step. Sends nothing at zero
+    /// hitpoints or when the leased bank is no longer open; a close the kernel
+    /// gives up on is logged and dropped.
     fn settle_owed_bank(&mut self, tick: &mut NativeTick<'_>) -> bool {
         self.reclaim_bank();
         if self.owed_bank.is_none() && !self.owed_closer.active() {
