@@ -503,37 +503,27 @@ driver as listed above; `tui-play` needs neither.
 
 ## Saved-data upgrade gate
 
-`upgrade_test.py control` tests historical startup without logging in to a game.
-Use tmux and Python with `cryptography`. Supply the preserved **test** snapshot from the
-0.2.8 build. Never supply an operator profile or vault. Run the command once
-with the TUI at `0dd33c2ed` and once with the TUI at `eaff8cbc9`:
+Run the offline control on a disposable snapshot written and closed by the
+shipped 0.3.0 release. Include the revision-289 SQLite database (and any WAL)
+and its sealed vault. Use the test account and passphrase, never operator data.
+The snapshot must contain a saved preference, loadout, scoped bank hint,
+server roster, shared script setting and scoped runtime setting.
 
 ```sh
-python3 upgrade_test.py control --binary "$TUI" --snapshot "$SNAPSHOT_028" \
+python3 upgrade_test.py control --binary "$NEW_TUI" --snapshot "$SNAPSHOT_030" \
   --pass-file "$TEST_PASSPHRASE_FILE" --account "$TEST_ACCOUNT" --cache "$CACHE" \
   --crc-file "$ARCHIVED_CRC" --work "$NEW_DIR"
 ```
 
-Set `ENGINE_DIR` for the historical local profile. Supply the complete revision-289
-client cache and its original 40-byte `/crc` response. The control serves only
-that response on loopback. It does not use a running engine or edit the cache.
-The startup probe checks admission and vault unlock. Startup alone does not
-prove that loadouts or sparse UI preferences were parsed. On the positive run,
-the tool reads the unassigned Bronze axe, Lobster quantity one and the manual
-movement preference in the TUI. The unscoped hint is tested for startup
-admission, not for bank contents. A separate encrypted vault contains sparse
-profile settings, a schema-4 Gatherer entry and an empty compiled envelope.
-The tool supplies existing profile names before an absent name. Only that
-last lookup proves that startup and unlock completed. A timeout is an error.
-The tool also presses Start on the real 0.2.8 Gatherer. It checks the schema-4
-refusal or successful admission and restoration of `Mining`. The old binary
-must return 1 for a format refusal. The fixed binary must return 0. An
-infrastructure failure returns 2 and cannot satisfy the negative control.
-Repeat `control` with the candidate executable and a new work directory. Require
-exit 0. Keep this result and the two historical controls with the live verdict.
-None of these offline results qualifies a live login or bank visit.
+Supply the complete revision-289 cache and its original 40-byte `/crc` response.
+The tool copies committed SQLite data, serves those archived bytes on loopback,
+and runs the candidate with all saved users and then an absent user. The final
+lookup proves the candidate unlocked the vault and found the earlier users.
+The control compares the v8 and v9 data, including reassembled profile settings,
+seen presets, and the original sealed vault bytes. A mismatch or an inconclusive
+startup fails the gate. This control does not qualify a live login or bank visit.
 
-For the release gate, use the **full shipped 0.2.9 package**, not a source
+For the live gate, use the **full shipped 0.3.0 package**, not a source
 build. Verify the package against its published checksum. Obtain both
 executable checksums from that verified package. Start from an interactive
 terminal outside tmux. The tool requires tmux, a display, and the release
@@ -547,14 +537,12 @@ python3 upgrade_test.py live --shipped "$OLD_TUI" --shipped-panel "$OLD_PANEL" \
   --cache "$CACHE" --work "$NEW_DIR"
 ```
 
-1. In the shipped panel, open Browse and choose **Not now** at the catalog
+1. The tool renames the shipped loopback entry to `upgrade-289` with the
+   shipped version's `state servers edit` command before that entry binds a vault.
+2. In the shipped panel, open Browse and choose **Not now** at the catalog
    prompt. Load the `UpgradeProbe.ts` file at the path printed by the tool.
    With no profile focused, set its `mode` to `shared`. Enable session-file
    logging and quit. Do not import the catalog yet.
-2. The tool renames the shipped loopback entry in `servers.json` to `upgrade-289`.
-   In 0.2.9 the user edits that file directly (see `docs/reference/server-profiles.md`).
-   The rename preserves the local endpoints, revision and vault. It creates
-   a name that the candidate cannot resolve from built-in defaults.
 3. In the shipped TUI, create both test accounts. Enable automatic login.
    Do not edit or start a script on the second account. Focus the primary
    account and log in. Disable “Pause script on manual movement.” Create
@@ -581,5 +569,5 @@ preference and catalog card. Its new session log must report the writer's bank
 row count and observation time before another bank visit. The file script must
 read both its profile setting and its scoped raw runtime value on Start. The tool
 also checks the compiled settings and requires each compiled script to reach
-working or waiting. The candidate receives no setting edits. A move-aside or a
-missing observation fails the gate. No candidate database schema is assumed.
+working or waiting. The candidate receives no setting edits. Missing data or a
+missing observation fails the gate.

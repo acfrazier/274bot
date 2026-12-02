@@ -12,7 +12,7 @@ use api::local_state::{
     AccountKey, BankHint, ContentScope, DomainEdit, DomainIdentity, PreferenceChange,
     PreferencesEdit,
 };
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags};
 use script::IsolatedEnv;
 use serde_json::json;
 
@@ -101,29 +101,16 @@ fn head(root: &StateRoot) -> u64 {
     sql::decode_u64(&raw).unwrap()
 }
 
-fn ledger_kind(root: &StateRoot) -> Option<String> {
-    inspect(root)
-        .query_row(
-            "SELECT kind FROM import_ledger
-             WHERE domain = 'preferences' AND source = 'panel-ui.json'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .unwrap()
-}
-
-fn preserved_sets(root: &StateRoot) -> usize {
-    std::fs::read_dir(root.state_dir())
-        .unwrap()
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("preserved-")
-        })
-        .count()
+fn seed_document(root: &StateRoot, document: &[u8]) {
+    let service = LocalStateService::open_process(root.clone());
+    ready(&service.preferences());
+    drop(service);
+    let db = inspect(root);
+    db.execute(
+        "UPDATE preference_document SET body=?1 WHERE id=1",
+        [document],
+    )
+    .unwrap();
 }
 
 /// The stored preferences document, read through the test's own connection.
@@ -150,18 +137,6 @@ fn epoch_of(root: &StateRoot) -> u64 {
         })
         .unwrap();
     sql::decode_u64(&raw).unwrap()
-}
-
-fn evidence_state(root: &StateRoot) -> Option<String> {
-    inspect(root)
-        .query_row(
-            "SELECT evidence FROM import_ledger
-             WHERE domain = 'preferences' AND source = 'panel-ui.json'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .unwrap()
 }
 
 /// A reader that pins the WAL at its current end, so no checkpoint can
@@ -335,7 +310,6 @@ fn a_fresh_root_starts_empty_at_a_database_version_and_writes_no_json() {
     assert_eq!(after.document()["last_focus"], json!("alice"));
     assert!(after.version() > start.version());
     assert_eq!(head(&root), after.version().get());
-    assert_eq!(ledger_kind(&root).as_deref(), Some("absent"));
     assert!(!root.preferences_file().exists(), "no JSON is written");
     #[cfg(unix)]
     {
@@ -770,313 +744,6 @@ fn a_database_locked_at_open_answers_a_wait_not_a_refusal() {
 }
 
 #[test]
-fn first_import_takes_the_whole_object_once_and_keeps_the_source_as_migrated_evidence() {
-    let _state_lease = crate::test_process::state();
-    let scratch = IsolatedEnv::enter("t53s4-import");
-    let root = root_of(&scratch);
-    let legacy = json!({
-        "last_focus": "bob",
-        "nav": {"allow_teleports": true, "hop_labels": false},
-        "zz_unknown_future_member": {"kept": [1, 2, 3]},
-        "version_marker": 7
-    });
-    let bytes = serde_json::to_vec_pretty(&legacy).unwrap();
-    write_private(&root.preferences_file(), &bytes);
-    let service = open(&scratch);
-    let first = ready(&service.preferences());
-    assert_eq!(
-        serde_json::Value::Object((**first.document()).clone()),
-        legacy
-    );
-    assert!(!root.preferences_file().exists());
-    let migrated = root.path().join("panel-ui.json.migrated");
-    assert_eq!(
-        std::fs::read(&migrated).unwrap(),
-        bytes,
-        "exact source bytes kept"
-    );
-    assert_eq!(ledger_kind(&root).as_deref(), Some("imported"));
-    drop(service);
-    // Reopen: no second import, same version.
-    let again = open(&scratch);
-    let second = ready(&again.preferences());
-    assert_eq!(second.version(), first.version());
-    assert_eq!(second.document(), first.document());
-}
-
-/// The domain head row of the preferences, when the database has one.
-fn head_row(root: &StateRoot) -> Option<u64> {
-    inspect(root)
-        .query_row(
-            "SELECT version FROM domain_head WHERE domain = 'preferences'",
-            [],
-            |row| row.get::<_, Vec<u8>>(0),
-        )
-        .optional()
-        .unwrap()
-        .map(|raw| sql::decode_u64(&raw).unwrap())
-}
-
-/// FU:15 (S3a, S1 merge): a legacy `panel-ui.json` that names a field twice
-/// in one object, at the top level or nested, is refused by the first
-/// import as the file reader refuses it: the refusal names the path, the
-/// cause (field and object) and the remedy, the source file keeps every
-/// byte and its name, and the database gets no preference head and no
-/// ledger row. A repaired file imports afterwards.
-#[test]
-fn a_legacy_file_with_a_duplicate_field_is_refused_by_the_import_and_changes_nothing() {
-    let _state_lease = crate::test_process::state();
-    let scratch = IsolatedEnv::enter("s1-import-duplicate");
-    let root = root_of(&scratch);
-    let source = root.preferences_file();
-    for (case, bytes, cause) in [
-        (
-            "top level",
-            br#"{"last_focus":"alice","last_focus":"bob"}"#.to_vec(),
-            r#"field "last_focus" is named twice in the top level; edit the file to remove one of them"#,
-        ),
-        (
-            "nested",
-            br#"{"nav":{"allow_teleports":true,"allow_teleports":false}}"#.to_vec(),
-            r#"field "allow_teleports" is named twice in the object "nav"; edit the file to remove one of them"#,
-        ),
-    ] {
-        write_private(&source, &bytes);
-        let service = open(&scratch);
-        let error = refusal(&service.preferences());
-        let text = error.to_string();
-        assert!(
-            text.contains(&format!("{:?}", source.display().to_string())),
-            "{case}: {text}"
-        );
-        assert!(text.contains(cause), "{case}: {text}");
-        assert!(
-            text.contains("No source ledger or defaults were saved"),
-            "{case}: {text}"
-        );
-        assert!(
-            text.contains("Edit the file as said, or remove it to start empty."),
-            "{case}: {text}"
-        );
-        assert_eq!(
-            std::fs::read(&source).unwrap(),
-            bytes,
-            "{case}: every byte stays"
-        );
-        assert_eq!(
-            kept_copies(&root, "corrupt").len() + kept_copies(&root, "migrated").len(),
-            0,
-            "{case}: no copy, no evidence"
-        );
-        assert!(
-            !root.path().join("panel-ui.json.migrated").exists(),
-            "{case}"
-        );
-        assert_eq!(head_row(&root), None, "{case}: no preference head");
-        assert_eq!(ledger_kind(&root), None, "{case}: no ledger row");
-        assert!(
-            service
-                .preferences()
-                .set("map_bake", serde_json::json!("always"))
-                .is_err(),
-            "{case}: nothing saves over the refused file"
-        );
-        assert_eq!(head_row(&root), None, "{case}: a refused save adds no head");
-        drop(service);
-    }
-    // The repaired file imports at the next start.
-    write_private(&source, br#"{"last_focus":"bob"}"#);
-    let service = open(&scratch);
-    assert_eq!(
-        ready(&service.preferences()).document()["last_focus"],
-        json!("bob")
-    );
-    assert_eq!(ledger_kind(&root).as_deref(), Some("imported"));
-}
-
-/// A valid legacy file, with the same field name in different objects (not
-/// a duplicate), imports with exactly the values a plain `serde_json` read
-/// holds, decided from the fixture before anything reads it.
-#[test]
-fn a_legacy_file_without_duplicate_fields_imports_with_the_values_it_held() {
-    let _state_lease = crate::test_process::state();
-    let scratch = IsolatedEnv::enter("s1-import-valid");
-    let root = root_of(&scratch);
-    let bytes = br#"{
-        "last_focus": "alice",
-        "nav": {"allow_teleports": true},
-        "pvp": {"start_fights": true},
-        "layout": [{"name": "mine"}, {"name": "yours"}],
-        "future": {"same": 1, "other": {"same": 2}}
-    }"#
-    .to_vec();
-    write_private(&root.preferences_file(), &bytes);
-    let expected: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_slice(&bytes).unwrap();
-    let service = open(&scratch);
-    let snapshot = ready(&service.preferences());
-    assert_eq!(**snapshot.document(), expected);
-    assert_eq!(stored_document(&root), serde_json::Value::Object(expected));
-    assert_eq!(ledger_kind(&root).as_deref(), Some("imported"));
-    assert!(head_row(&root).is_some());
-    assert_eq!(
-        std::fs::read(root.path().join("panel-ui.json.migrated")).unwrap(),
-        bytes,
-        "exact source bytes kept"
-    );
-}
-
-/// A non-object root and a truncated file keep their malformed handling
-/// under the duplicate check, whatever duplicates they also hold: kept in
-/// a `.corrupt-` copy, defaults started, a quarantined ledger row.
-#[test]
-fn a_duplicate_in_a_malformed_legacy_file_is_still_the_malformed_file() {
-    let _state_lease = crate::test_process::state();
-    let scratch = IsolatedEnv::enter("s1-import-malformed-duplicate");
-    for (case, bytes) in [
-        ("truncated", br#"{"a":1,"a":"#.to_vec()),
-        ("non-object root", br#"[{"a":1,"a":2}]"#.to_vec()),
-    ] {
-        let root = StateRoot::new(scratch.home.join(case).join(".274bot"));
-        write_private(&root.preferences_file(), &bytes);
-        let service = LocalStateService::open_process(root.clone());
-        assert!(
-            ready(&service.preferences()).document().is_empty(),
-            "{case}"
-        );
-        assert_eq!(ledger_kind(&root).as_deref(), Some("quarantined"), "{case}");
-        let copies = kept_copies(&root, "corrupt");
-        assert_eq!(copies.len(), 1, "{case}");
-        assert_eq!(std::fs::read(&copies[0]).unwrap(), bytes, "{case}");
-    }
-}
-
-#[test]
-fn a_newer_sql_edit_wins_over_the_original_json_still_present() {
-    let _state_lease = crate::test_process::state();
-    let scratch = IsolatedEnv::enter("t53s4-newer-sql");
-    let root = root_of(&scratch);
-    write_private(&root.preferences_file(), br#"{"last_focus":"old"}"#);
-    let service = open(&scratch);
-    let preferences = service.preferences();
-    ready(&preferences);
-    save(&preferences, "last_focus", json!("new")).unwrap();
-    drop(preferences);
-    drop(service);
-    // An older program puts the original file back without an export.
-    write_private(&root.preferences_file(), br#"{"last_focus":"old"}"#);
-    let again = open(&scratch);
-    let snapshot = ready(&again.preferences());
-    assert_eq!(snapshot.document()["last_focus"], json!("new"));
-    assert!(
-        root.preferences_file().exists(),
-        "the file is kept as it is"
-    );
-}
-
-#[test]
-fn malformed_legacy_json_is_kept_byte_for_byte_and_defaults_start_once() {
-    let _state_lease = crate::test_process::state();
-    let scratch = IsolatedEnv::enter("t53s4-malformed");
-    let root = root_of(&scratch);
-    let damaged = b"{\"last_focus\": \"cut off".to_vec();
-    write_private(&root.preferences_file(), &damaged);
-    let service = open(&scratch);
-    let first = ready(&service.preferences());
-    assert!(first.document().is_empty());
-    let copies = || {
-        std::fs::read_dir(root.path())
-            .unwrap()
-            .filter_map(|entry| entry.ok())
-            .filter(|entry| entry.file_name().to_string_lossy().contains(".corrupt-"))
-            .map(|entry| entry.path())
-            .collect::<Vec<_>>()
-    };
-    let kept = copies();
-    assert_eq!(kept.len(), 1);
-    assert_eq!(std::fs::read(&kept[0]).unwrap(), damaged);
-    assert_eq!(ledger_kind(&root).as_deref(), Some("quarantined"));
-    drop(service);
-    let again = open(&scratch);
-    assert_eq!(ready(&again.preferences()).version(), first.version());
-    assert_eq!(copies().len(), 1, "the recovery to defaults runs once");
-}
-
-#[test]
-fn source_read_failures_refuse_without_a_ledger_and_import_after_the_repair() {
-    let _state_lease = crate::test_process::state();
-    let scratch = IsolatedEnv::enter("t53s4-source-failure");
-    let root = root_of(&scratch);
-    let source = root.preferences_file();
-    // A directory at the source path: a wrong type, never "absent".
-    std::fs::create_dir_all(&source).unwrap();
-    let service = open(&scratch);
-    let error = refusal(&service.preferences());
-    let text = error.to_string();
-    assert!(text.contains(&source.display().to_string()), "{text}");
-    assert!(
-        text.contains("No source ledger or defaults were saved"),
-        "{text}"
-    );
-    assert!(
-        text.contains("Restore readable private preferences JSON"),
-        "{text}"
-    );
-    assert_eq!(ledger_kind(&root), None, "no absent ledger");
-    drop(service);
-    std::fs::remove_dir(&source).unwrap();
-    if !running_as_root() {
-        // Group-writable: unsafe mode, with its chmod remedy.
-        write_private(&source, br#"{"last_focus":"carol"}"#);
-        #[cfg(unix)]
-        std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o664)).unwrap();
-        let service = open(&scratch);
-        let text = refusal(&service.preferences()).to_string();
-        assert!(text.contains("chmod 600"), "{text}");
-        assert!(
-            text.contains("No source ledger or defaults were saved"),
-            "{text}"
-        );
-        assert_eq!(ledger_kind(&root), None);
-        drop(service);
-        #[cfg(unix)]
-        std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o600)).unwrap();
-    } else {
-        write_private(&source, br#"{"last_focus":"carol"}"#);
-    }
-    let service = open(&scratch);
-    let snapshot = ready(&service.preferences());
-    assert_eq!(snapshot.document()["last_focus"], json!("carol"));
-    assert_eq!(ledger_kind(&root).as_deref(), Some("imported"));
-}
-
-#[test]
-fn an_over_limit_source_is_refused_with_both_recovery_commands() {
-    let _state_lease = crate::test_process::state();
-    let scratch = IsolatedEnv::enter("t53s4-over-limit");
-    let root = root_of(&scratch);
-    let big = format!("{{\"blob\":\"{}\"}}", "x".repeat(1_100_000));
-    write_private(&root.preferences_file(), big.as_bytes());
-    let service = open(&scratch);
-    let text = refusal(&service.preferences()).to_string();
-    for bin in ["panel-play", "tui-play"] {
-        assert!(
-            text.contains(&format!(
-                "Run '{bin} state preferences recover --source \"<private-valid-json>\"' or \
-                 '{bin} state preferences recover --defaults'."
-            )),
-            "{text}"
-        );
-    }
-    assert!(
-        text.contains("Stop all 274bot processes for this root."),
-        "{text}"
-    );
-    assert!(root.preferences_file().exists(), "the source is untouched");
-    assert_eq!(ledger_kind(&root), None);
-}
-
-#[test]
 fn two_services_on_a_zero_byte_database_initialize_once_and_neither_sees_a_foreign_file() {
     let _state_lease = crate::test_process::state();
     let scratch = IsolatedEnv::enter("t53s4-two-init");
@@ -1088,7 +755,6 @@ fn two_services_on_a_zero_byte_database_initialize_once_and_neither_sees_a_forei
     let a = ready(&first.preferences());
     let b = ready(&second.preferences());
     assert_eq!(a.version(), b.version());
-    assert_eq!(ledger_kind(&root).as_deref(), Some("absent"));
 }
 
 /// A refused database refuses the bank hints it holds too, and a legacy hint
@@ -1158,7 +824,7 @@ fn foreign_and_future_databases_are_refused_and_so_are_bank_hints() {
 }
 
 #[test]
-fn a_damaged_database_names_recovery_and_recover_defaults_preserves_the_set_first() {
+fn preference_recovery_leaves_a_damaged_database_untouched() {
     let _state_lease = crate::test_process::state();
     let scratch = IsolatedEnv::enter("t53s4-damaged");
     let root = root_of(&scratch);
@@ -1185,34 +851,15 @@ fn a_damaged_database_names_recovery_and_recover_defaults_preserves_the_set_firs
         "{busy}"
     );
     drop(service);
-    let report =
+    assert!(
         run_preferences_maintenance(&root, Frontend::Tui, &MaintenanceAction::RecoverDefaults)
-            .unwrap();
-    assert!(report.contains("preferences history restarted"), "{report}");
-    let preserved: Vec<_> = std::fs::read_dir(root.state_dir())
-        .unwrap()
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("preserved-")
-        })
-        .collect();
-    assert_eq!(preserved.len(), 1);
-    assert_eq!(
-        std::fs::read(preserved[0].path().join("state.sqlite3")).unwrap(),
-        garbage,
-        "the old database is preserved byte for byte"
+            .is_err()
     );
-    assert_eq!(head(&root), 1, "a new history starts at version one");
-    assert_eq!(ledger_kind(&root).as_deref(), Some("recovered-defaults"));
-    let reopened = open(&scratch);
-    assert!(ready(&reopened.preferences()).document().is_empty());
+    assert_eq!(std::fs::read(root.database_file()).unwrap(), garbage);
 }
 
 #[test]
-fn recover_from_a_private_source_starts_a_new_history_at_version_one() {
+fn recover_from_a_private_source_replaces_only_preferences() {
     let _state_lease = crate::test_process::state();
     let scratch = IsolatedEnv::enter("t53s4-recover-source");
     let root = root_of(&scratch);
@@ -1222,7 +869,7 @@ fn recover_from_a_private_source_starts_a_new_history_at_version_one() {
     for value in 0..3 {
         save(&preferences, "n", json!(value)).unwrap();
     }
-    assert!(head(&root) > 1);
+    let previous = head(&root);
     drop(preferences);
     drop(service);
     let source = scratch.home.join("chosen.json");
@@ -1241,66 +888,50 @@ fn recover_from_a_private_source_starts_a_new_history_at_version_one() {
         &MaintenanceAction::RecoverSource(source.clone()),
     )
     .unwrap();
-    assert_eq!(head(&root), 1);
+    assert!(head(&root) > previous);
     let reopened = open(&scratch);
     let snapshot = ready(&reopened.preferences());
     assert_eq!(snapshot.document()["last_focus"], json!("dave"));
     assert!(snapshot.document().get("n").is_none());
 }
 
-/// SD1 Q4: conversion is one way. A preference file a downgraded 0.2.9
-/// writes after the import closed never changes the newer SQL, at the next
-/// start or a later one; it only gets the retired-file notice once, and the
-/// 0.2.9 export command is retired.
 #[test]
-fn a_preference_file_written_after_the_import_never_changes_sql() {
+fn preference_recovery_upgrades_v8_with_a_committed_wal() {
     let _state_lease = crate::test_process::state();
-    let scratch = IsolatedEnv::enter("s8-q4-one-way");
+    let scratch = IsolatedEnv::enter("recover-v8-wal");
     let root = root_of(&scratch);
-    let service = open(&scratch);
-    let preferences = service.preferences();
-    ready(&preferences);
-    save(&preferences, "last_focus", json!("erin")).unwrap();
-    let saved = ready(&preferences).version();
-    drop(preferences);
-    drop(service);
-    let downgraded = br#"{"last_focus":"frank"}"#;
-    write_private(&root.preferences_file(), downgraded);
-    for start in 0..2 {
-        let service = open(&scratch);
-        let snapshot = ready(&service.preferences());
-        assert_eq!(
-            snapshot.document()["last_focus"],
-            json!("erin"),
-            "start {start}"
-        );
-        assert_eq!(snapshot.version(), saved, "start {start}: SQL unchanged");
-        drop(service);
-        assert_eq!(evidence_state(&root).as_deref(), Some("retired-noticed"));
+    let db = sql::open_connection(&root).unwrap();
+    for statement in include_str!("version_eight.sql").split_inclusive(';') {
+        db.execute_batch(statement).unwrap();
     }
-    assert_eq!(std::fs::read(root.preferences_file()).unwrap(), downgraded);
-    let words: Vec<String> = ["state", "preferences", "export", "--same-root"]
-        .iter()
-        .map(ToString::to_string)
-        .collect();
-    let refused = maintenance::parse_maintenance(&words, Frontend::Panel)
-        .unwrap()
-        .unwrap_err();
-    assert!(refused.contains("export was retired"), "{refused}");
-}
+    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        .unwrap();
+    db.execute(
+        "INSERT INTO preference_document VALUES (1, ?1)",
+        [br#"{"last_focus":"alice"}"#.as_slice()],
+    )
+    .unwrap();
+    for epoch in 1..=504 {
+        db.execute("UPDATE store_meta SET epoch = ?1", [sql::be(epoch)])
+            .unwrap();
+    }
+    let frames = wal_frames(&db) as u64;
+    assert!(
+        (sql::WAL_MAX_FRAMES - sql::DB_TOTAL_PAGES + 1..=sql::WAL_MAX_FRAMES - sql::MAX_PAGES)
+            .contains(&frames)
+    );
+    drop(db);
 
-fn kept_copies(root: &StateRoot, kind: &str) -> Vec<std::path::PathBuf> {
-    std::fs::read_dir(root.path())
-        .unwrap()
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .contains(&format!(".{kind}-"))
-        })
-        .map(|entry| entry.path())
-        .collect()
+    run_preferences_maintenance(&root, Frontend::Panel, &MaintenanceAction::RecoverDefaults)
+        .unwrap();
+    assert_eq!(stored_document(&root), json!({}));
+    assert_eq!(epoch_of(&root), 504);
+    assert_eq!(
+        inspect(&root)
+            .query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0))
+            .unwrap(),
+        sql::USER_VERSION
+    );
 }
 
 /// A root with saved preferences and no process using it.
@@ -1317,54 +948,6 @@ fn seeded_root(name: &str) -> (IsolatedEnv, StateRoot, u64) {
     (scratch, root, version)
 }
 
-/// SD1 Q4: a changed file after the import is retired, not a refusal: the
-/// saved preferences stay in use. Taking its content is still the explicit
-/// recovery.
-#[test]
-fn a_retired_preference_file_is_taken_only_by_an_explicit_recovery() {
-    let _state_lease = crate::test_process::state();
-    let (scratch, root, version) = seeded_root("t53s4-external-edit");
-    let source = root.preferences_file();
-    let changed = br#"{"last_focus":"outside"}"#;
-    write_private(&source, changed);
-    let service = open(&scratch);
-    assert_eq!(
-        ready(&service.preferences()).document()["last_focus"],
-        json!("erin")
-    );
-    assert_eq!(std::fs::read(&source).unwrap(), changed, "the file stays");
-    assert_eq!(head(&root), version, "no automatic SQL overwrite");
-    drop(service);
-    // Moving the file away keeps the saved preferences.
-    std::fs::remove_file(&source).unwrap();
-    let service = open(&scratch);
-    assert_eq!(
-        ready(&service.preferences()).document()["last_focus"],
-        json!("erin")
-    );
-    drop(service);
-    // Taking its content instead is the explicit recovery, and the file it
-    // leaves in place is accounted for: no second refusal.
-    write_private(&source, changed);
-    run_preferences_maintenance(
-        &root,
-        Frontend::Panel,
-        &MaintenanceAction::RecoverSource(source.clone()),
-    )
-    .unwrap();
-    let service = open(&scratch);
-    assert_eq!(
-        ready(&service.preferences()).document()["last_focus"],
-        json!("outside")
-    );
-    drop(service);
-    write_private(&source, br#"{"last_focus":"stray"}"#);
-    run_preferences_maintenance(&root, Frontend::Tui, &MaintenanceAction::RecoverDefaults).unwrap();
-    let service = open(&scratch);
-    assert!(ready(&service.preferences()).document().is_empty());
-    assert!(source.exists(), "recovery never deletes the file");
-}
-
 /// Plan §5.1: every explicit recovery-source read error refuses with its
 /// exact path, cause and remedy, and changes nothing (no preserved set, no
 /// new history); the repaired source then recovers.
@@ -1373,18 +956,6 @@ fn recover_from_a_source_that_cannot_be_read_refuses_and_changes_nothing() {
     let _state_lease = crate::test_process::state();
     let (scratch, root, version) = seeded_root("t53s4-recover-unreadable");
     let source = scratch.home.join("chosen.json");
-    let preserved = || {
-        std::fs::read_dir(root.state_dir())
-            .unwrap()
-            .filter_map(|entry| entry.ok())
-            .filter(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("preserved-")
-            })
-            .count()
-    };
     for cause in ["over-limit", "directory", "unsafe-mode"] {
         if cause == "unsafe-mode" && (!cfg!(unix) || running_as_root()) {
             continue;
@@ -1393,17 +964,17 @@ fn recover_from_a_source_that_cannot_be_read_refuses_and_changes_nothing() {
             "over-limit" => {
                 let big = format!("{{\"blob\":\"{}\"}}", "x".repeat(1_100_000));
                 write_private(&source, big.as_bytes());
-                "more than preferences may hold"
+                "larger than"
             }
             "directory" => {
                 std::fs::create_dir_all(&source).unwrap();
-                "it is not a regular file"
+                "regular file"
             }
             _ => {
                 write_private(&source, br#"{"last_focus":"dave"}"#);
                 #[cfg(unix)]
                 std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o664)).unwrap();
-                "chmod 600"
+                "writable by other users"
             }
         };
         let error = run_preferences_maintenance(
@@ -1418,8 +989,6 @@ fn recover_from_a_source_that_cannot_be_read_refuses_and_changes_nothing() {
             "{cause}: {error}"
         );
         assert!(error.contains(needle), "{cause}: {error}");
-        assert!(error.contains("Nothing was changed."), "{cause}: {error}");
-        assert_eq!(preserved(), 0, "{cause}: nothing was preserved or removed");
         assert_eq!(head(&root), version, "{cause}: the history is untouched");
         if cause == "directory" {
             std::fs::remove_dir(&source).unwrap();
@@ -1434,8 +1003,7 @@ fn recover_from_a_source_that_cannot_be_read_refuses_and_changes_nothing() {
         &MaintenanceAction::RecoverSource(source),
     )
     .unwrap();
-    assert_eq!(head(&root), 1, "the repaired source recovers");
-    assert_eq!(preserved(), 1);
+    assert!(head(&root) > version, "the repaired source recovers");
 }
 
 /// A compact JSON object of 63,000 short members (review R2-2): below the
@@ -1458,59 +1026,11 @@ fn compact_expansion() -> Vec<u8> {
     bytes
 }
 
-/// What every refusal of a source that cannot be stored names (plan §5.1):
-/// the source path and, for each binary, both full recovery commands.
-fn assert_names_path_and_recovery_commands(text: &str, source: &std::path::Path, case: &str) {
-    assert!(
-        text.contains(&source.display().to_string()),
-        "{case}: {text}"
-    );
-    assert!(
-        text.contains("more than preferences may hold"),
-        "{case}: {text}"
-    );
-    for bin in ["panel-play", "tui-play"] {
-        assert!(
-            text.contains(&format!(
-                "Run '{bin} state preferences recover --source \"<private-valid-json>\"' or \
-                 '{bin} state preferences recover --defaults'."
-            )),
-            "{case}: {text}"
-        );
-    }
-}
-
-/// Plan §5.1: a source below the size bound whose canonical stored form is
-/// above it is unrepresentable on first import: refused untouched with the
-/// source path and the full recovery commands, no ledger, no defaults.
-#[test]
-fn a_first_import_whose_canonical_form_is_over_the_limit_is_refused_untouched() {
-    let _state_lease = crate::test_process::state();
-    let scratch = IsolatedEnv::enter("t53s4-canonical-first-import");
-    let root = root_of(&scratch);
-    let source = root.preferences_file();
-    let compact = compact_expansion();
-    write_private(&source, &compact);
-    let service = open(&scratch);
-    let text = refusal(&service.preferences()).to_string();
-    assert_names_path_and_recovery_commands(&text, &source, "first import");
-    assert!(
-        text.contains("Stop all 274bot processes for this root."),
-        "{text}"
-    );
-    assert_eq!(std::fs::read(&source).unwrap(), compact, "untouched");
-    assert_eq!(ledger_kind(&root), None, "no ledger, no defaults");
-}
-
-/// Plan §5.1, §5.3: recovery validates its source completely before it
-/// preserves or replaces any database file. A source whose canonical form is
-/// over the limit leaves the head, the document and the ledger as they were,
-/// creates no preserved set, and the next start shows the saved preferences.
+/// Validate the canonical preference size before changing the database.
 #[test]
 fn recover_from_a_source_whose_canonical_form_is_over_the_limit_changes_nothing() {
     let _state_lease = crate::test_process::state();
     let (scratch, root, version) = seeded_root("t53s4-canonical-recover");
-    let kind = ledger_kind(&root);
     let source = scratch.home.join("compact.json");
     write_private(&source, &compact_expansion());
     let text = run_preferences_maintenance(
@@ -1520,12 +1040,10 @@ fn recover_from_a_source_whose_canonical_form_is_over_the_limit_changes_nothing(
     )
     .unwrap_err()
     .to_string();
-    assert_eq!(preserved_sets(&root), 0, "no preserved set was created");
     assert_eq!(head(&root), version, "the head is untouched");
     assert_eq!(stored_document(&root)["last_focus"], json!("erin"));
-    assert_eq!(ledger_kind(&root), kind, "the ledger is untouched");
-    assert_names_path_and_recovery_commands(&text, &source, "recover");
-    assert!(text.contains("Nothing was changed."), "{text}");
+    assert!(text.contains(&source.display().to_string()), "{text}");
+    assert!(text.contains("larger than preferences may hold"), "{text}");
     let service = open(&scratch);
     let snapshot = ready(&service.preferences());
     assert_eq!(snapshot.version().get(), version);
@@ -1601,96 +1119,7 @@ fn startup_writes_wait_for_the_idle_reset_while_the_wal_is_past_its_reservation(
     }
 }
 
-/// Plan §4.4, §5.1: the import evidence write takes the guard again and is
-/// admitted against the WAL bound. While another process holds the guard,
-/// or the WAL is past its reservation, the ledger stays `pending` (the
-/// source is already `.migrated`), the open still succeeds, and the next
-/// start records it. The body runs in an ignored child of its own so its
-/// explicit holder is the only competing holder and no unrelated `fork` of
-/// the suite copies either lock (review R3-1).
-#[test]
-fn import_evidence_waits_for_the_guard_and_for_the_wal_reservation() {
-    isolated_child("import_evidence_guard_and_wal_child", &[]);
-}
-
-/// Child of the test above; creates both isolated roots after `exec`.
-#[test]
-#[ignore = "child process of the import evidence test"]
-fn import_evidence_guard_and_wal_child() {
-    for case in ["guard", "wal"] {
-        let scratch = IsolatedEnv::enter(&format!("t53s4-evidence-{case}"));
-        let root = root_of(&scratch);
-        write_private(&root.preferences_file(), br#"{"last_focus":"judy"}"#);
-        let held: Arc<std::sync::Mutex<Option<files::WriteLock>>> = Arc::default();
-        let reader: Arc<std::sync::Mutex<Option<Connection>>> = Arc::default();
-        let (hold, pin) = (Arc::clone(&held), Arc::clone(&reader));
-        let at = root.clone();
-        let guard_case = case == "guard";
-        let point: Arc<dyn Fn(&'static str) + Send + Sync> = Arc::new(move |name| {
-            if name != "before-evidence" {
-                return;
-            }
-            if guard_case {
-                let lock = files::try_lock_for_write(&at.preferences_file())
-                    .unwrap()
-                    .expect("the guard is free between the import and its evidence");
-                *hold.lock().unwrap() = Some(lock);
-            } else {
-                *pin.lock().unwrap() = Some(pin_reader(&at));
-                fill_wal_to(&at, sql::WAL_MAX_FRAMES - sql::MAX_PAGES + 1);
-            }
-        });
-        let service = LocalStateService::open_process_with_seams_for_test(
-            root.clone(),
-            sql::Seams {
-                point: Some(point),
-                ..sql::Seams::default()
-            },
-            None,
-        );
-        let snapshot = ready(&service.preferences());
-        assert_eq!(snapshot.document()["last_focus"], json!("judy"), "{case}");
-        assert!(
-            root.path().join("panel-ui.json.migrated").exists(),
-            "{case}"
-        );
-        assert_eq!(
-            evidence_state(&root).as_deref(),
-            Some("pending"),
-            "{case}: the evidence write waited"
-        );
-        if !guard_case {
-            assert_eq!(
-                wal_frames(&inspect(&root)) as u64,
-                sql::WAL_MAX_FRAMES - sql::MAX_PAGES + 1,
-                "the evidence write did not grow a full WAL"
-            );
-        }
-        drop(service);
-        drop(held.lock().unwrap().take());
-        drop(reader.lock().unwrap().take());
-        let notices: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
-        let sink = Arc::clone(&notices);
-        let service = LocalStateService::open_process_noticed_for_test(
-            root.clone(),
-            Arc::new(move |level, line| {
-                sink.lock().unwrap().push(format!("{level:?}: {line}"));
-            }),
-        );
-        ready(&service.preferences());
-        assert_eq!(
-            evidence_state(&root).as_deref(),
-            Some("completed"),
-            "{case}: the next start records it; its notices: {:?}",
-            notices.lock().unwrap()
-        );
-    }
-}
-
-/// Plan §4.4: a maintenance command's ledger rows are admitted against the
-/// WAL bound too. A reader the idle TRUNCATE cannot get past refuses the
-/// command with the cause and the retry, writing nothing; after the reader
-/// is gone the same command resets the log first.
+/// Recovery does not append to a full WAL. It retries the reset when the reader is gone.
 #[test]
 fn a_maintenance_command_never_grows_a_full_wal() {
     let _state_lease = crate::test_process::state();
@@ -1700,7 +1129,7 @@ fn a_maintenance_command_never_grows_a_full_wal() {
     let frames = sql::WAL_MAX_FRAMES - sql::MAX_PAGES + 1;
     fill_wal_to(&root, frames);
     let bytes = wal_bytes(&root);
-    let action = MaintenanceAction::AcceptLoadoutProjection("operator-presets".into());
+    let action = MaintenanceAction::RecoverDefaults;
     let error = run_preferences_maintenance(&root, Frontend::Panel, &action)
         .unwrap_err()
         .to_string();
@@ -1753,27 +1182,16 @@ fn every_connection_requires_the_expected_page_size() {
         "{text}"
     );
     drop(service);
-    let error = run_preferences_maintenance(
-        &root,
-        Frontend::Panel,
-        &MaintenanceAction::AcceptLoadoutProjection("operator-presets".into()),
-    )
-    .unwrap_err()
-    .to_string();
+    let error =
+        run_preferences_maintenance(&root, Frontend::Panel, &MaintenanceAction::RecoverDefaults)
+            .unwrap_err()
+            .to_string();
     assert!(error.contains("PRAGMA page_size is 8192"), "{error}");
 }
 
 #[test]
 fn maintenance_command_lines_parse_exactly_and_refuse_combinations() {
     let args = |line: &str| line.split(' ').map(String::from).collect::<Vec<_>>();
-    let retired = parse_maintenance(
-        &args("state preferences export --same-root"),
-        Frontend::Panel,
-    );
-    assert!(
-        matches!(&retired, Some(Err(text)) if text.contains("export was retired")),
-        "{retired:?}"
-    );
     assert_eq!(
         parse_maintenance(
             &args("state vault recover --defaults --profile local-274"),
@@ -1812,9 +1230,6 @@ fn maintenance_command_lines_parse_exactly_and_refuse_combinations() {
     );
     let help = maintenance_help(Frontend::Tui);
     assert!(help.contains("tui-play state vault recover --defaults --profile <server>"));
-    assert!(help.contains("export --same-root) is retired"));
-    assert!(help.contains("preserves the whole database set"));
-    assert!(help.contains("new preference history"));
 }
 
 /// Plan §4.5, §5.4: FULL, READONLY, BUSY and IOERR at COMMIT. Each fault is
@@ -2217,13 +1632,11 @@ fn the_front_end_seam_of_an_unknown_outcome_settles_like_an_unresolved_commit() 
     assert_eq!(stored_document(&root)["n"], json!(2));
 }
 
-/// While another connection holds the SQLite write lock, a preference save
-/// fails `Busy` at its deadline. A bank hint is one more job of the same
-/// database: its cold store cannot decide its first import without a write,
-/// so it waits at its own retry delays, never as a preference wait, and the
-/// hint saves once the lock is free.
+/// A WAL reader can still hydrate a cold bank hint while an independent
+/// SQLite write locks out preference saves. The save reports its deadline
+/// and both domains can write once the lock is released.
 #[test]
-fn a_held_sqlite_write_lock_fails_the_save_busy_at_its_deadline_and_bank_hints_wait_too() {
+fn a_held_sqlite_write_lock_fails_the_save_busy_but_allows_bank_reads() {
     let _state_lease = crate::test_process::state();
     let scratch = IsolatedEnv::enter("t53s4-held-lock");
     let root = root_of(&scratch);
@@ -2237,16 +1650,13 @@ fn a_held_sqlite_write_lock_fails_the_save_busy_at_its_deadline_and_bank_hints_w
     let Update::Queued(mut pending) = preferences.begin_set("n", json!(1)).unwrap() else {
         panic!("a change is queued");
     };
+    assert_eq!(
+        service.readback_lease(&bank_identity("bob"), WAIT),
+        Ok(None)
+    );
     let mut saw_wait = false;
     while pending.poll().is_none() {
         saw_wait |= preferences.wait_cause().is_some();
-        assert!(
-            matches!(
-                service.submit(bank_hint("bob", 1_760_000_001)),
-                SubmitReceipt::Refused(ErrorCode::NotReady { .. })
-            ),
-            "a bank hint cannot hydrate while the lock is held"
-        );
         assert!(started.elapsed() < Duration::from_secs(30), "never settled");
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -2254,7 +1664,7 @@ fn a_held_sqlite_write_lock_fails_the_save_busy_at_its_deadline_and_bank_hints_w
     let waited = started.elapsed();
     assert!(waited >= Duration::from_secs(5), "{waited:?}");
     holder.execute_batch("ROLLBACK").unwrap();
-    // The bank hint hydrates and saves after the release.
+    // The bank hint can now write as well as read.
     let hint = submit_hint(&service, "bob", 1_760_000_001);
     assert!(
         matches!(
@@ -2725,113 +2135,6 @@ fn panel_and_tui_processes_share_one_root_in_every_pairing() {
     }
 }
 
-/// A child of the crash tests: open with an abort at `T53_CRASH_AT`.
-#[test]
-#[ignore = "child process of the crash tests"]
-fn crash_child() {
-    let root = StateRoot::new(env_path("T53_ROOT"));
-    let at = std::env::var("T53_CRASH_AT").unwrap();
-    let point: Arc<dyn Fn(&'static str) + Send + Sync> = Arc::new(move |name| {
-        if name == at {
-            std::process::abort();
-        }
-    });
-    let service = LocalStateService::open_process_with_seams_for_test(
-        root,
-        sql::Seams {
-            point: Some(point),
-            ..sql::Seams::default()
-        },
-        None,
-    );
-    let _ = ready(&service.preferences());
-}
-
-fn crash_at(scratch: &IsolatedEnv, point: &str) {
-    let status = std::process::Command::new(crate::test_process::executable())
-        .args([
-            "--ignored",
-            "--exact",
-            "local_state::sql_tests::crash_child",
-        ])
-        .env("T53_ROOT", root_of(scratch).path())
-        .env("T53_CRASH_AT", point)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .unwrap();
-    assert!(!status.success(), "the child crashed at {point}");
-}
-
-#[test]
-fn a_crash_before_the_import_commit_leaves_no_ledger_and_the_next_open_imports() {
-    crate::test_process::isolate_state_test!(
-        a_crash_before_the_import_commit_leaves_no_ledger_and_the_next_open_imports
-    );
-    let scratch = IsolatedEnv::enter("t53s4-crash-before-import");
-    let root = root_of(&scratch);
-    let bytes = br#"{"last_focus":"heidi"}"#;
-    write_private(&root.preferences_file(), bytes);
-    crash_at(&scratch, "before-import-commit");
-    assert_eq!(ledger_kind(&root), None);
-    assert_eq!(std::fs::read(root.preferences_file()).unwrap(), bytes);
-    let service = open(&scratch);
-    assert_eq!(
-        ready(&service.preferences()).document()["last_focus"],
-        json!("heidi")
-    );
-}
-
-#[test]
-fn a_crash_after_the_import_commit_finishes_only_the_evidence_on_reopen() {
-    crate::test_process::isolate_state_test!(
-        a_crash_after_the_import_commit_finishes_only_the_evidence_on_reopen
-    );
-    let scratch = IsolatedEnv::enter("t53s4-crash-after-import");
-    let root = root_of(&scratch);
-    let bytes = br#"{"last_focus":"ivan"}"#;
-    write_private(&root.preferences_file(), bytes);
-    crash_at(&scratch, "before-evidence");
-    assert_eq!(ledger_kind(&root).as_deref(), Some("imported"));
-    let version = head(&root);
-    assert!(
-        root.preferences_file().exists(),
-        "the crash left the source"
-    );
-    let service = open(&scratch);
-    let snapshot = ready(&service.preferences());
-    assert_eq!(snapshot.version().get(), version, "no second import");
-    assert_eq!(snapshot.document()["last_focus"], json!("ivan"));
-    assert!(!root.preferences_file().exists());
-    assert_eq!(
-        std::fs::read(root.path().join("panel-ui.json.migrated")).unwrap(),
-        bytes
-    );
-}
-
-#[test]
-fn a_crash_after_the_malformed_copy_commits_defaults_once_and_never_loses_the_source() {
-    crate::test_process::isolate_state_test!(
-        a_crash_after_the_malformed_copy_commits_defaults_once_and_never_loses_the_source
-    );
-    let scratch = IsolatedEnv::enter("t53s4-crash-quarantine");
-    let root = root_of(&scratch);
-    let damaged = b"not json at all";
-    write_private(&root.preferences_file(), damaged);
-    crash_at(&scratch, "after-quarantine-copy");
-    assert_eq!(ledger_kind(&root), None);
-    assert_eq!(std::fs::read(root.preferences_file()).unwrap(), damaged);
-    let service = open(&scratch);
-    assert!(ready(&service.preferences()).document().is_empty());
-    assert_eq!(ledger_kind(&root).as_deref(), Some("quarantined"));
-    let copies = std::fs::read_dir(root.path())
-        .unwrap()
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_name().to_string_lossy().contains(".corrupt-"))
-        .count();
-    assert!(copies >= 1, "the damaged bytes are kept");
-}
-
 /// A child of [`a_process_that_dies_in_a_save_leaves_all_of_it_or_none_of_it`]:
 /// one save through the service, and the process aborts at the database's
 /// named point `T53_CRASH_AT` (`before-commit`: inside the open write
@@ -3015,10 +2318,7 @@ fn assert_private_live_set(root: &StateRoot) {
     }
 }
 
-/// A child of [`private_files_stay_private_under_both_umasks`]: the live
-/// set, then, after a recovery that preserves it and starts a new history,
-/// the preserved set and the new live set. Every directory is 0700 and every
-/// file 0600 whatever the umask the child runs under.
+/// Check private mode bits under both umasks, before and after recovery.
 #[test]
 #[ignore = "child process of the umask test"]
 fn umask_child() {
@@ -3039,30 +2339,7 @@ fn umask_child() {
     )
     .unwrap();
     #[cfg(unix)]
-    {
-        assert_private_live_set(&root);
-        let preserved: Vec<_> = std::fs::read_dir(root.state_dir())
-            .unwrap()
-            .filter_map(|entry| entry.ok())
-            .filter(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("preserved-")
-            })
-            .collect();
-        assert_eq!(preserved.len(), 1, "the recovery preserved the old set");
-        let preserved = preserved[0].path();
-        assert_eq!(mode_of(&preserved), 0o700, "{}", preserved.display());
-        let copies: Vec<_> = std::fs::read_dir(&preserved)
-            .unwrap()
-            .filter_map(|entry| entry.ok())
-            .collect();
-        assert!(!copies.is_empty(), "the preserved set holds the database");
-        for copy in copies {
-            assert_eq!(mode_of(&copy.path()), 0o600, "{}", copy.path().display());
-        }
-    }
+    assert_private_live_set(&root);
 }
 
 #[cfg(unix)]
@@ -3315,46 +2592,30 @@ fn cold_walk_reads_return_at_once_while_the_writer_is_inside_a_real_sql_call() {
     assert!(preferences.walk_globals().is_ok());
 }
 
-/// A Start through the service readback API waits for the preferences'
-/// first import while it runs. It never queues behind the import on the
-/// shared writer, which cannot preempt a job in flight (operator decision
-/// on the S1 occupancy gate, 2026-11-15). The import is held inside a real
-/// SQL call. The Start's read, as a queue request and as a bounded call,
-/// ends `NotReady` and leaves nothing of itself in the writer's queue; once
-/// the import is released, a Start that waited for it reads, and so does
-/// the composition's Start read of the loadouts.
+/// A Start read waits for an in-flight initial preference read, without queuing behind it.
 #[test]
-fn a_start_readback_waits_for_the_first_import_and_never_queues_behind_it() {
+fn a_start_readback_waits_for_preferences_to_open() {
     let _state_lease = crate::test_process::state();
-    let scratch = IsolatedEnv::enter("t53s4-start-vs-import");
+    let scratch = IsolatedEnv::enter("t53s4-start-vs-initial-read");
     let (entered_tx, entered) = mpsc::channel();
     let (release, released) = mpsc::channel::<()>();
     let released = std::sync::Mutex::new(released);
-    let loadouts_imported = Arc::new(AtomicBool::new(false));
-    let can_stall = Arc::clone(&loadouts_imported);
-    let stalled = AtomicBool::new(false);
-    let stall: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-        if can_stall.load(Ordering::SeqCst) && !stalled.swap(true, Ordering::SeqCst) {
+    let reads = AtomicUsize::new(0);
+    let stall: ReadStall = Arc::new(move || {
+        // Loadouts hydrate ahead of preferences on startup.
+        if reads.fetch_add(1, Ordering::SeqCst) == 1 {
             entered_tx.send(()).unwrap();
             let _ = released.lock().unwrap().recv_timeout(WAIT);
         }
     });
     let service = LocalStateService::open_process_with_seams_for_test(
         root_of(&scratch),
-        sql::Seams {
-            point: Some(Arc::new(move |point| {
-                if point == "after-loadouts-import-commit" {
-                    loadouts_imported.store(true, Ordering::SeqCst);
-                }
-            })),
-            stall_in_sql: Some(stall),
-            ..sql::Seams::default()
-        },
-        None,
+        sql::Seams::default(),
+        Some(stall),
     );
     entered
         .recv_timeout(WAIT)
-        .expect("the first import is in flight");
+        .expect("the initial read is in flight");
     let scope = ContentScope::try_new(client::io::ClientRevision::R289, "test-content").unwrap();
     let composition = StateComposition::new(Arc::clone(&service), "local-289", scope);
     let loadouts = composition
@@ -3374,17 +2635,17 @@ fn a_start_readback_waits_for_the_first_import_and_never_queues_behind_it() {
     };
     assert!(
         !queued(),
-        "the open's own loadouts read ran before the import"
+        "the open's own loadouts read ran before the initial read"
     );
 
     // As a queue request: refused at once, nothing queued.
     assert_eq!(service.start_readback(&loadouts).err(), Some(not_ready));
     assert!(
         !queued(),
-        "the Start's read is not queued behind the import"
+        "the Start's read is not queued behind the initial read"
     );
-    // As the bounded call: the wait for the import counts against its
-    // timeout, and nothing is queued behind the import when it ends.
+    // As the bounded call: the wait for the initial read counts against its
+    // timeout, and nothing is queued behind the initial read when it ends.
     let started = Instant::now();
     assert_eq!(
         service.readback_lease(&loadouts, Duration::from_millis(250)),
@@ -3392,15 +2653,15 @@ fn a_start_readback_waits_for_the_first_import_and_never_queues_behind_it() {
     );
     assert!(
         started.elapsed() >= Duration::from_millis(250),
-        "the Start waited for the import, not for a refusal: {:?}",
+        "the Start waited for the initial read, not for a refusal: {:?}",
         started.elapsed()
     );
     assert!(
         !queued(),
-        "the Start's read is not queued behind the import"
+        "the Start's read is not queued behind the initial read"
     );
 
-    // A Start with room to wait waits for the import, then reads.
+    // A Start with room to wait waits for the initial read, then reads.
     let waiting = {
         let service = Arc::clone(&service);
         let loadouts = loadouts.clone();
@@ -3410,7 +2671,7 @@ fn a_start_readback_waits_for_the_first_import_and_never_queues_behind_it() {
     assert_eq!(
         waiting.join().unwrap(),
         Ok(None),
-        "no loadouts file is no rows"
+        "no saved loadouts means no rows"
     );
     ready(&service.preferences());
     assert!(service
@@ -3856,7 +3117,7 @@ fn sqlite_heap_tripwire_child() {
             .collect::<Vec<_>>()
             .join(",")
     );
-    write_private(&root.preferences_file(), near_d.as_bytes());
+    seed_document(&root, near_d.as_bytes());
     let service = LocalStateService::open_process(root.clone());
     let preferences = service.preferences();
     ready(&preferences);
@@ -3962,7 +3223,7 @@ impl Timeline {
     }
 }
 
-/// A D-sized legacy document (250 members of about 4 KiB).
+/// A D-sized preference document (250 members of about 4 KiB).
 fn d_document(round: usize) -> Vec<u8> {
     let mut bulk = serde_json::Map::new();
     for member in 0..250 {
@@ -4061,9 +3322,8 @@ fn occupancy_class_verdict_uses_p99_and_hard_ceiling() {
 /// one OS process on the root, with eight queued and one active D-sized
 /// preference save in every round, with the bank exit save, the Start loadout
 /// readback and a bank load queued beside them. The classes that run once
-/// (first import, quarantine, hard-maximum WAL recovery on open, uncertain
-/// COMMIT, rollbacks, connection setup, shutdown close, same-root export and
-/// recovery) run on roots of their own while the load runs, except the
+/// (initial reads, WAL recovery on open, uncertain COMMIT, rollbacks,
+/// connection setup, shutdown close and recovery) run on roots of their own, except the
 /// maintenance commands, which need the exclusive root and run after it.
 /// Writes `T53_OCCUPANCY_OUT` (JSON) with per-class max, p99, over_limit
 /// count and verdict; when `T53_JSON_BASELINE` is set, it also reports matching
@@ -4072,12 +3332,7 @@ fn occupancy_class_verdict_uses_p99_and_hard_ceiling() {
 #[test]
 #[ignore = "the S4 occupancy gate; run alone with T53_OCCUPANCY_OUT (and T53_JSON_BASELINE)"]
 fn occupancy_gate_every_sql_job_class() {
-    // First-import jobs run once per state root off the UI thread, so they are diagnostic only.
-    const FIRST_IMPORT_DIAGNOSTIC_CLASSES: &[&str] = &[
-        "first-import/file-readback",
-        "first-import/pref-readback",
-        "first-import/bank-readback",
-    ];
+    const OPEN_DIAGNOSTIC_CLASSES: &[&str] = &["initial-open/pref-readback"];
     let out = env_path("T53_OCCUPANCY_OUT");
     let scratch = IsolatedEnv::enter("t53s4-occupancy-gate");
     let load =
@@ -4086,37 +3341,14 @@ fn occupancy_gate_every_sql_job_class() {
     let mut classes = occupancy_tests::Samples::new();
     let mut fault_jobs = Vec::new();
 
-    // First import of a D-sized legacy file (open, schema, epoch, import,
-    // `.migrated` rename and directory sync, typed view) and the close.
     let mut maintenance_roots = Vec::new();
     for round in 0..3 {
-        let root = phase_root(&scratch, &format!("import-{round}"));
-        write_private(&root.preferences_file(), &d_document(round));
+        let root = phase_root(&scratch, &format!("initial-open-{round}"));
+        seed_document(&root, &d_document(round));
         let (service, timeline) = Timeline::open_timed(&root);
         ready(&service.preferences());
-        // The first import of a bank hint source at the 64 KiB ceiling
-        // (1,024 rows, a recorded scope): strict read, claim, store, evidence.
-        let account = format!("import{round}");
-        let rows: Vec<(i32, i32)> = (1..=1_024).map(|id| (id, 1_000_000)).collect();
-        let source = json!({
-            "schema_version": files::HINT_SCHEMA_VERSION,
-            "profile": "local-289",
-            "account": account,
-            "observed_at_unix": 1_759_700_000_u64,
-            "revision": 289,
-            "content": "test-content",
-            "rows": rows,
-        });
-        write_private(
-            &root.bank_hint_file("local-289", &account),
-            &serde_json::to_vec(&source).unwrap(),
-        );
-        service
-            .readback_lease(&bank_identity(&account), WAIT)
-            .expect("the bank hint source is read")
-            .expect("the bank hint source is imported");
         for (class, took) in timeline.take() {
-            file_under(&mut classes, &format!("first-import/{class}"), vec![took]);
+            file_under(&mut classes, &format!("initial-open/{class}"), vec![took]);
         }
         let closing = Instant::now();
         drop(service);
@@ -4128,28 +3360,11 @@ fn occupancy_gate_every_sql_job_class() {
         maintenance_roots.push(root);
     }
 
-    // A malformed D-sized source: verified quarantine copy, sync, defaults.
-    for round in 0..3 {
-        let root = phase_root(&scratch, &format!("quarantine-{round}"));
-        let mut damaged = b"{ damaged ".to_vec();
-        damaged.extend(std::iter::repeat_n(b'x', 900_000));
-        write_private(&root.preferences_file(), &damaged);
-        let (service, timeline) = Timeline::open_timed(&root);
-        ready(&service.preferences());
-        for (class, took) in timeline.take() {
-            file_under(
-                &mut classes,
-                &format!("malformed-quarantine/{class}"),
-                vec![took],
-            );
-        }
-    }
-
     // Steady commits (the first after the open, then the first after an
     // idle reset) and the idle TRUNCATE.
     {
         let root = phase_root(&scratch, "steady");
-        write_private(&root.preferences_file(), &d_document(0));
+        seed_document(&root, &d_document(0));
         let writer = LocalStateService::open_process(root.clone());
         let writes = Timeline::attach(&writer);
         let wp = writer.preferences();
@@ -4207,7 +3422,7 @@ fn occupancy_gate_every_sql_job_class() {
     // it left, and only then gives its job as a timing sample.
     {
         let root = phase_root(&scratch, "faults");
-        write_private(&root.preferences_file(), &d_document(1));
+        seed_document(&root, &d_document(1));
         let service = LocalStateService::open_process(root.clone());
         let preferences = service.preferences();
         ready(&preferences);
@@ -4246,7 +3461,7 @@ fn occupancy_gate_every_sql_job_class() {
     // the whole log) and the open that follows.
     {
         let root = phase_root(&scratch, "wal-recovery");
-        write_private(&root.preferences_file(), &d_document(2));
+        seed_document(&root, &d_document(2));
         {
             let service = LocalStateService::open_process(root.clone());
             ready(&service.preferences());
@@ -4337,7 +3552,6 @@ fn occupancy_gate_every_sql_job_class() {
         "load/start-loadout-readback-residence",
         "load/bank-load-residence",
         "load/service-close-shutdown",
-        "malformed-quarantine/pref-readback",
         "steady/commit-first",
         "steady/commit-steady",
         "steady/commit-after-reset",
@@ -4363,16 +3577,11 @@ fn occupancy_gate_every_sql_job_class() {
             .is_some_and(|values| !values.is_empty())
     })
     .collect();
-    missing.extend(
-        FIRST_IMPORT_DIAGNOSTIC_CLASSES
-            .iter()
-            .copied()
-            .filter(|required| {
-                !classes
-                    .get(*required)
-                    .is_some_and(|values| !values.is_empty())
-            }),
-    );
+    missing.extend(OPEN_DIAGNOSTIC_CLASSES.iter().copied().filter(|required| {
+        !classes
+            .get(*required)
+            .is_some_and(|values| !values.is_empty())
+    }));
 
     let worst = occupancy_tests::worst_ms(&classes);
     let mut gating_worst = 0.0_f64;
@@ -4389,7 +3598,7 @@ fn occupancy_gate_every_sql_job_class() {
             .get("p99_ms")
             .and_then(serde_json::Value::as_f64)
             .expect("class summary contains p99_ms");
-        let diagnostic = FIRST_IMPORT_DIAGNOSTIC_CLASSES.contains(&class.as_str());
+        let diagnostic = OPEN_DIAGNOSTIC_CLASSES.contains(&class.as_str());
         let verdict = occupancy_class_verdict(p99_ms, max_ms, diagnostic);
         if !diagnostic {
             gating_worst = gating_worst.max(max_ms);
@@ -4454,7 +3663,7 @@ fn occupancy_gate_every_sql_job_class() {
         "classes": class_summaries,
         "diagnostic_classes": {
             "reason": "First import runs once per state root off the UI thread.",
-            "names": FIRST_IMPORT_DIAGNOSTIC_CLASSES,
+            "names": OPEN_DIAGNOSTIC_CLASSES,
         },
         "matching_json_build_jobs": comparison,
     });
@@ -4745,7 +3954,7 @@ fn the_gate_fault_cases_each_run_their_own_commit_branch_on_a_changed_document()
 fn gate_fault_cases_child() {
     let scratch = IsolatedEnv::enter("t53s4-gate-faults");
     let root = root_of(&scratch);
-    write_private(&root.preferences_file(), &d_document(1));
+    seed_document(&root, &d_document(1));
     let service = LocalStateService::open_process(root.clone());
     ready(&service.preferences());
     save_wide(&service.preferences(), 1);

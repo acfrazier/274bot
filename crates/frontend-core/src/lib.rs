@@ -94,7 +94,6 @@ pub use fleet::{
 };
 pub use fleet_plan::{FleetAction, FleetPlan, FleetResult, PlanScope, ResultCounts};
 pub use group_walk::{MarkedWalk, WalkInputs};
-pub use host_play::saved_data;
 pub use map_bake::{
     load_map_bake_choice, MapBakeChoice, MapBakeGate, MapBakePrompt, MAP_BAKE_TITLE,
     MAP_BAKE_WARNING,

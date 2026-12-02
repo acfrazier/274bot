@@ -35,7 +35,7 @@ CREATE TABLE catalogue_piece (
 ) STRICT, WITHOUT ROWID;
 ";
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 enum Part {
     Files = 0,
     Root = 1,
@@ -43,14 +43,6 @@ enum Part {
 }
 
 impl Part {
-    fn source(self) -> &'static str {
-        match self {
-            Self::Files => "js-scripts.json",
-            Self::Root => "rs2b0t-path",
-            Self::Deferred => "rs2b0t-import",
-        }
-    }
-
     fn limit(self) -> usize {
         match self {
             Self::Root => MAX_CATALOGUE_ROOT_BYTES,
@@ -86,13 +78,6 @@ impl LocalStateService {
     }
 }
 
-fn refusal(path: PathBuf, detail: impl std::fmt::Display) -> CatalogueReferenceError {
-    CatalogueReferenceError::LegacySourceRefused {
-        path,
-        detail: Arc::from(format!("{detail}. Correct the source and restart, or move it aside explicitly before retrying. Nothing was overwritten")),
-    }
-}
-
 fn state_error(root: &StateRoot, detail: impl std::fmt::Display) -> CatalogueReferenceError {
     CatalogueReferenceError::Refused {
         path: root.database_file(),
@@ -102,7 +87,9 @@ fn state_error(root: &StateRoot, detail: impl std::fmt::Display) -> CatalogueRef
 
 fn profile_error(root: &StateRoot, error: ProfileSqlError) -> CatalogueReferenceError {
     match error {
-        ProfileSqlError::Refused(detail) => state_error(root, detail),
+        ProfileSqlError::Refused(detail) | ProfileSqlError::NeedsUnlock(detail) => {
+            state_error(root, detail)
+        }
         ProfileSqlError::Unavailable(detail) => {
             CatalogueReferenceError::Unavailable(Arc::from(detail))
         }
@@ -132,18 +119,12 @@ impl Port {
     {
         let shared = Arc::clone(&self.service.shared);
         move |db| {
-            let mut notices = Vec::new();
-            let result = hydrate(db, part, &mut notices)?;
-            for (level, line) in notices {
-                shared.notice(level, format_args!("{line}"));
-            }
+            let result = hydrate(db, part)?;
             let mut state = shared.state.lock();
             state.truncate.due |= db.wal_truncate_due();
-            if let Ok(value) = &result {
-                state.clock = state.clock.max(Some(value.head.version));
-            }
+            state.clock = state.clock.max(Some(result.head.version));
             drop(state);
-            Ok(result.and_then(|packed| decode(packed, &db.root)))
+            Ok(decode(result, &db.root))
         }
     }
 
@@ -254,8 +235,8 @@ impl Port {
                     shared.notice(
                         Level::Info,
                         format_args!(
-                            "local state: catalogue edit component={} request={} version={}",
-                            part.source(),
+                            "local state: catalogue edit component={:?} request={} version={}",
+                            part,
                             request.get(),
                             durable.version
                         ),
@@ -617,139 +598,28 @@ fn write_value(conn: &Connection, part: Part, head: Head, body: &[u8]) -> rusqli
     Ok(())
 }
 
-fn hydrate(
-    db: &mut Db,
-    part: Part,
-    notices: &mut Vec<(Level, String)>,
-) -> Result<Result<Packed, CatalogueReferenceError>, SqlFailure> {
-    let mut evidence = sql::Evidence {
-        source: db.root.path().join(part.source()),
-        digest: None,
-        domain: DOMAIN,
-        ledger_source: part.source().to_string(),
-        what: "catalogue references",
-    };
+fn hydrate(db: &mut Db, part: Part) -> Result<Packed, SqlFailure> {
     let conn = db.conn.as_mut().ok_or_else(sql::closed)?;
     let tx = conn.transaction().map_err(sql_error)?;
-    if let Some(head) = read_head(&tx, part)? {
-        let packed = read_body(&tx, part, head)?;
-        let ledger = sql::read_ledger_of(&tx, DOMAIN, part.source())?;
-        tx.commit().map_err(sql_error)?;
-        if let Some(ledger) = ledger {
-            db.settle_plain_import(&evidence, ledger, notices);
-        }
-        return Ok(Ok(packed));
-    }
-    if sql::read_ledger_of(&tx, DOMAIN, part.source())?.is_some() {
-        return Err(damaged());
-    }
-    drop(tx);
-    let guard = db.guard()?;
-    let raw = match vault::read_private_file(&evidence.source, part.limit() as u64) {
-        Ok(raw) => {
-            evidence.digest = Some(files::digest(raw.as_bytes()));
-            Some(raw)
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => return Ok(Err(refusal(evidence.source, error))),
-    };
-    let mut diagnostic = None;
-    let (body, count) = match part {
-        Part::Files => {
-            let rows: Vec<FileCardReference> = match raw.as_deref() {
-                None => Vec::new(),
-                Some(raw) => {
-                    let document = match api::json::value_and_duplicate_fields(raw) {
-                        Ok((document, None)) => document,
-                        Ok((_, Some(duplicate))) => {
-                            return Ok(Err(refusal(evidence.source, duplicate)))
-                        }
-                        Err(error) => return Ok(Err(refusal(evidence.source, error))),
-                    };
-                    match serde_json::from_value(document) {
-                        Ok(rows) => rows,
-                        Err(error) => return Ok(Err(refusal(evidence.source, error))),
-                    }
-                }
-            };
-            match encode_files(&rows) {
-                Ok(body) => (body, rows.len()),
-                Err(error) => return Ok(Err(refusal(evidence.source, error))),
-            }
-        }
-        Part::Root => {
-            let text = raw.as_deref().unwrap_or("").trim();
-            if !text.is_empty() {
-                if let Err(reason) = checked_root(text) {
-                    diagnostic = Some(format!("{}: {reason}; no saved catalogue root was imported. Choose the checkout again", evidence.source.display()));
-                    (Vec::new(), 0)
-                } else {
-                    (text.as_bytes().to_vec(), 1)
-                }
-            } else {
-                (Vec::new(), 0)
-            }
-        }
-        Part::Deferred => (
-            vec![u8::from(
-                raw.as_deref().is_some_and(|text| text.trim() == "deferred"),
-            )],
-            1,
-        ),
-    };
-    let conn = db.conn.as_mut().ok_or_else(sql::closed)?;
-    let tx = sql::begin_write_reserved(
-        conn,
-        &db.root,
-        &guard,
-        "importing catalogue references",
-        PAGES,
-    )?;
-    if read_head(&tx, part)?.is_some() {
-        return Err(SqlFailure::Wait(sql::WaitCause::Busy));
-    }
-    let version = sql::next_version(&tx, None)?;
-    let head = Head {
-        version,
-        digest: files::digest(&body),
-        bytes: body.len(),
-        rows: count,
-    };
-    write_value(&tx, part, head, &body).map_err(sql_error)?;
-    tx.execute(
-        "UPDATE store_meta SET sequence=?1 WHERE id=1",
-        [sql::be(version.get())],
-    )
-    .map_err(sql_error)?;
-    sql::insert_import(&tx, &evidence)?;
-    tx.commit().map_err(sql_error)?;
-    drop(guard);
-    if let Some(line) = diagnostic {
-        notices.push((Level::Warn, line));
-    }
-    notices.push((
-        Level::Info,
-        format!(
-            "local state: catalogue import source={} version={} disposition={}",
-            part.source(),
-            version,
-            if raw.is_some() { "imported" } else { "absent" }
-        ),
-    ));
-    if evidence.digest.is_some() {
-        db.settle_plain_import(
-            &evidence,
-            sql::Ledger {
-                digest: evidence.digest,
-                evidence: "pending".into(),
+    let packed = if let Some(head) = read_head(&tx, part)? {
+        read_body(&tx, part, head)?
+    } else {
+        let (body, rows): (&[u8], usize) = match part {
+            Part::Files | Part::Root => (&[], 0),
+            Part::Deferred => (&[0], 1),
+        };
+        Packed {
+            head: Head {
+                version: StoreVersion::INITIAL,
+                digest: files::digest(body),
+                bytes: body.len(),
+                rows,
             },
-            notices,
-        );
-    }
-    Ok(Ok(Packed {
-        head,
-        body: body.into(),
-    }))
+            body: body.into(),
+        }
+    };
+    tx.commit().map_err(sql_error)?;
+    Ok(packed)
 }
 
 struct Staged {

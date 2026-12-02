@@ -28,7 +28,9 @@ pub fn start_play_with_vault<Io>(
     launch: PlayLaunch,
     hook: Arc<dyn FrameHook>,
 ) -> Result<(), String> {
-    core.start_play(vault.vault, launch, hook)
+    core.start_play(vault.vault, launch, hook)?;
+    core.adopt_fixture_state();
+    Ok(())
 }
 
 /// `name`'s script lifecycle on a bare `play`; `Idle` without a script.

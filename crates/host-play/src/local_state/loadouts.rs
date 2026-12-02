@@ -8,11 +8,10 @@ use api::local_state::{LoadoutEdit, LoadoutKey};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use super::sql::{self, Commit, Db, Evidence, Ledger, Loaded, SqlFailure, Staging, WaitCause};
+use super::sql::{self, Commit, Db, Loaded, SqlFailure, Staging, WaitCause};
 use super::*;
 
 const DOMAIN: LocalStateDomain = LocalStateDomain::LoadoutsReferences;
-const SOURCE: &str = "loadouts.json";
 const OPERATOR: &str = "operator-presets";
 const MAX_ACCOUNT_LISTS: usize = 256;
 const BODY_CHUNK_BYTES: usize = 32 * 1024;
@@ -83,11 +82,6 @@ impl LoadoutSnapshot {
     pub fn lossy_rows(&self) -> usize {
         self.lossy
     }
-    /// Whether the operator must accept this projection before saving it.
-    pub fn read_only(&self) -> bool {
-        self.unreadable != 0 || self.lossy != 0
-    }
-
     fn of(key: &LoadoutKey, cached: &Cached) -> Self {
         let (unreadable, lossy) = counts(cached.rewrite);
         Self {
@@ -647,11 +641,9 @@ impl Db {
         &mut self,
         key: &StoreKey,
         known: Option<&Cached>,
-        clock: Option<StoreVersion>,
-        notices: &mut Vec<(Level, String)>,
     ) -> Result<Option<Cached>, SqlFailure> {
         self.open_for_domain()?;
-        let mut result = self.read_loadout_open(key, known, clock, notices);
+        let mut result = self.read_loadout_open(key, known);
         self.after_failure(&mut result);
         result
     }
@@ -660,193 +652,28 @@ impl Db {
         &mut self,
         key: &StoreKey,
         known: Option<&Cached>,
-        clock: Option<StoreVersion>,
-        notices: &mut Vec<(Level, String)>,
     ) -> Result<Option<Cached>, SqlFailure> {
-        let name = key.loadout_name();
-        let mut evidence = Evidence {
-            source: self.root.loadouts_file(),
-            digest: None,
-            domain: DOMAIN.code(),
-            ledger_source: SOURCE.into(),
-            what: "loadouts",
-        };
         let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)
             .map_err(|error| db_error(error, "starting a loadout read"))?;
-        let loaded = load(&tx, &name, known)?;
-        let ledger = if key == &StoreKey::Loadouts {
-            sql::read_ledger_of(&tx, DOMAIN.code(), SOURCE)?
-        } else {
-            None
-        };
-        if loaded.head != StoreVersion::INITIAL {
-            tx.commit()
-                .map_err(|error| db_error(error, "ending a loadout read"))?;
-            if let Some(ledger) = ledger {
-                self.settle_plain_import(&evidence, ledger, notices);
-            }
+        let loaded = load(&tx, &key.loadout_name(), known)?;
+        tx.commit()
+            .map_err(|error| db_error(error, "ending a loadout read"))?;
+        if loaded.head != StoreVersion::INITIAL || known.is_some_and(|known| !known.durable) {
             return Ok(loaded.observed);
         }
-
-        if key != &StoreKey::Loadouts {
-            tx.commit()
-                .map_err(|error| db_error(error, "ending an absent account loadout read"))?;
-            if known.is_some_and(|known| {
-                known.version == StoreVersion::INITIAL && known.digest.is_none() && !known.durable
-            }) {
-                return Ok(None);
-            }
-            return Ok(Some(Cached {
-                version: StoreVersion::INITIAL,
-                at: DurableTimestamp::now(),
-                snapshot: LeaseSnapshot::loadouts(Vec::new()),
-                preferences: None,
-                refreshed_at: Instant::now(),
-                digest: None,
-                durable: false,
-                written_len: 0,
-                rewrite: Rewrite::Lossless,
-            }));
-        }
-        if ledger.is_some() {
-            return Err(SqlFailure::refused(FailureReason::Schema, "The loadout import is closed but its head is missing. Restore the paired state backup."));
-        }
-        drop(tx);
-        let guard = self.guard()?;
-        let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
-        let tx = sql::begin_write_reserved(
-            conn,
-            &self.root,
-            &guard,
-            "importing loadouts",
-            sql::DB_MAX_PAGES,
-        )?;
-        if load(&tx, &name, None)?.head != StoreVersion::INITIAL {
-            return Err(SqlFailure::Wait(WaitCause::Busy));
-        }
-        if key == &StoreKey::Loadouts && sql::read_ledger_of(&tx, DOMAIN.code(), SOURCE)?.is_some()
-        {
-            return Err(SqlFailure::Wait(WaitCause::Busy));
-        }
-        let closed =
-            key == &StoreKey::Loadouts && sql::read_ledger_of(&tx, DOMAIN.code(), "*")?.is_some();
-        let document = if key == &StoreKey::Loadouts && !closed {
-            match vault::read_private_file(&evidence.source, MAX_LOADOUTS_BYTES) {
-                Ok(raw) => {
-                    let document = files::decode_loadouts(&raw).map_err(|error| SqlFailure::refused(error.reason(), format!(
-                        "Loadouts refused at {}: {error}; it is neither leased nor written until it reads cleanly. Correct the source and retry. No loadouts were imported.", evidence.source.display())))?;
-                    evidence.digest = Some(files::digest(raw.as_bytes()));
-                    Some(document)
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                Err(error)
-                    if error.kind() == io::ErrorKind::PermissionDenied
-                        && error.to_string().ends_with(&format!(
-                            "larger than {} bytes",
-                            files::MAX_LOADOUTS_BYTES
-                        )) =>
-                {
-                    return Err(SqlFailure::refused(
-                        FailureReason::Io,
-                        format!(
-                            "Loadouts refused at {}: the source exceeds the {}-byte limit. Reduce the source to {} bytes or less, then retry. Nothing was imported.",
-                            evidence.source.display(),
-                            files::MAX_LOADOUTS_BYTES,
-                            files::MAX_LOADOUTS_BYTES
-                        ),
-                    ));
-                }
-                Err(error) => return Err(SqlFailure::refused(FailureReason::Io, format!("Loadouts refused at {}: {error}. Restore a readable private file and retry. Nothing was imported.", evidence.source.display()))),
-            }
-        } else {
-            None
-        };
-        let (snapshot, rewrite) = document.map_or_else(
-            || (LeaseSnapshot::loadouts(Vec::new()), Rewrite::Lossless),
-            |(rows, rewrite)| (LeaseSnapshot::loadouts(rows), rewrite),
-        );
-        let rows = snapshot.as_loadouts().expect("loadout snapshot");
-        let (written_len, canonical_digest) =
-            files::loadouts_fingerprint(rows).map_err(|_| damaged())?;
-        validate_rows(rows).map_err(|error| {
-            let detail = match error {
-                ErrorCode::Validation {
-                    reason: ValidationReason::TooManyRows,
-                    ..
-                } => format!(
-                    "Loadouts refused at {}: the source has {} rows, above the durable limit of {} rows. Remove rows until the source has {} or fewer, then retry. Nothing was imported.",
-                    evidence.source.display(),
-                    rows.len(),
-                    files::MAX_LOADOUT_ROWS,
-                    files::MAX_LOADOUT_ROWS
-                ),
-                error => format!(
-                    "Loadouts refused at {}: {error}. Nothing was imported.",
-                    evidence.source.display()
-                ),
-            };
-            SqlFailure::refused(FailureReason::Schema, detail)
-        })?;
-        let version = sql::next_version(&tx, clock)?;
-        let cached = Cached {
-            version,
+        Ok(Some(Cached {
+            version: StoreVersion::INITIAL,
             at: DurableTimestamp::now(),
-            snapshot,
+            snapshot: LeaseSnapshot::loadouts(Vec::new()),
             preferences: None,
             refreshed_at: Instant::now(),
-            digest: evidence.digest.map(|_| canonical_digest),
-            durable: true,
-            written_len,
-            rewrite,
-        };
-        write_head(&tx, &name, &cached)
-            .map_err(|error| db_error(error, "writing the loadout head"))?;
-        write_rows(
-            &tx,
-            &name,
-            cached.snapshot.as_loadouts().expect("loadout snapshot"),
-            &[],
-        )
-        .map_err(|error| db_error(error, "importing loadout rows"))?;
-        tx.execute(
-            "UPDATE store_meta SET sequence=?1 WHERE id=1",
-            [sql::be(version.get())],
-        )
-        .map_err(|error| db_error(error, "advancing the loadout version"))?;
-        if key == &StoreKey::Loadouts && !closed {
-            sql::insert_import(&tx, &evidence)?;
-        }
-        #[cfg(test)]
-        if let Some(point) = &self.seams.point {
-            point("before-loadouts-import-commit");
-        }
-        tx.commit()
-            .map_err(|error| db_error(error, "committing the loadout import"))?;
-        drop(guard);
-        self.point("after-loadouts-import-commit");
-        let (unreadable, lossy) = counts(rewrite);
-        notices.push((Level::Info, format!("audit domain={} key={name} action=loadout-import origin=import old=0 new={version} rows={} unreadable={unreadable} lossy={lossy}", DOMAIN.code(), cached.snapshot.as_loadouts().expect("loadout snapshot").len())));
-        if unreadable != 0 || lossy != 0 {
-            notices.push((Level::Warn, format!("Loadouts {name} at {version} are a read-only projection: {unreadable} unreadable row(s), {lossy} lossy row(s). Original evidence is kept beside {}. Stop the root and run state loadouts accept-projection {name} to accept only the usable rows.", evidence.source.display())));
-        }
-        if key == &StoreKey::Loadouts && !closed {
-            self.settle_plain_import(
-                &evidence,
-                Ledger {
-                    digest: evidence.digest,
-                    evidence: if evidence.digest.is_some() {
-                        "pending"
-                    } else {
-                        "none"
-                    }
-                    .into(),
-                },
-                notices,
-            );
-        }
-        Ok(Some(cached))
+            digest: None,
+            durable: false,
+            written_len: 0,
+            rewrite: Rewrite::Lossless,
+        }))
     }
 }
 
@@ -934,21 +761,16 @@ impl Staging for LoadoutStaged<'_> {
 impl Shared {
     pub(super) fn readback_loadouts(&self, db: &mut Db, key: &StoreKey) -> Option<WaitCause> {
         self.stall_read();
-        let (known, clock) = {
-            let state = self.state.lock();
-            (
-                state.stores.get(key).and_then(|store| match &store.file {
-                    FileState::Read(cached) => Some(cached.clone()),
-                    _ => None,
-                }),
-                state.clock,
-            )
-        };
-        let mut notices = Vec::new();
-        let result = db.read_loadout_list(key, known.as_ref(), clock, &mut notices);
-        for (level, line) in notices {
-            self.notice(level, format_args!("{line}"));
-        }
+        let known = self
+            .state
+            .lock()
+            .stores
+            .get(key)
+            .and_then(|store| match &store.file {
+                FileState::Read(cached) => Some(cached.clone()),
+                _ => None,
+            });
+        let result = db.read_loadout_list(key, known.as_ref());
         let mut state = self.state.lock();
         state.truncate.due |= db.wal_truncate_due();
         match result {
@@ -1118,19 +940,16 @@ impl Shared {
                         store.file = FileState::Read(durable);
                     }
                 }
-                self.audit(
-                    AuditCommit::after_commit(
-                        queued.intent.identity().clone(),
-                        CommitAction::LoadoutWrite,
-                        staged.staged.previous,
-                        version,
-                        AuditOrigin::Submitted {
-                            request: queued.request,
-                        },
-                        now,
-                    ),
-                    &AuditKind::Plain,
-                );
+                self.audit(AuditCommit::after_commit(
+                    queued.intent.identity().clone(),
+                    CommitAction::LoadoutWrite,
+                    staged.staged.previous,
+                    version,
+                    AuditOrigin::Submitted {
+                        request: queued.request,
+                    },
+                    now,
+                ));
                 (
                     Settlement::Completed(DurableReceipt::new(
                         queued.intent.identity().clone(),
@@ -1163,84 +982,5 @@ impl State {
         {
             cached.refreshed_at = Instant::now();
         }
-    }
-}
-
-pub(super) fn projection_evidence(
-    root: &StateRoot,
-    digest: Option<ContentDigest>,
-) -> Option<PathBuf> {
-    let digest = digest?;
-    (0..100u32)
-        .map(|index| {
-            root.path().join(if index == 0 {
-                "loadouts.json.migrated".into()
-            } else {
-                format!("loadouts.json.migrated-{index}")
-            })
-        })
-        .find(|path| {
-            vault::read_private_file(path, MAX_LOADOUTS_BYTES)
-                .is_ok_and(|raw| files::digest(raw.as_bytes()) == digest)
-        })
-}
-
-impl Db {
-    pub(super) fn loadout_report(
-        &self,
-        name: &str,
-    ) -> Result<Option<(Cached, Ledger)>, SqlFailure> {
-        if name != OPERATOR {
-            return Ok(None);
-        }
-        let conn = self.conn.as_ref().ok_or_else(sql::closed)?;
-        let Some(cached) = load(conn, name, None)?.observed else {
-            return Ok(None);
-        };
-        let Some(ledger) = sql::read_ledger_of(conn, DOMAIN.code(), SOURCE)? else {
-            return Ok(None);
-        };
-        Ok(Some((cached, ledger)))
-    }
-
-    /// The maintenance caller holds the exclusive root lease and product guard.
-    pub(super) fn accept_loadout_projection(
-        &mut self,
-        guard: &files::WriteLock,
-        name: &str,
-        expected: StoreVersion,
-    ) -> Result<StoreVersion, SqlFailure> {
-        if name != OPERATOR {
-            return Err(SqlFailure::refused(
-                FailureReason::Identity,
-                "This key has no imported loadout projection. Nothing was changed.",
-            ));
-        }
-        let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
-        let tx = sql::begin_write(conn, &self.root, guard, "accepting a loadout projection")?;
-        let mut cached = load(&tx, name, None)?.observed.ok_or_else(damaged)?;
-        if cached.version != expected || cached.rewrite == Rewrite::Lossless {
-            return Err(SqlFailure::refused(
-                FailureReason::Dirty,
-                "The loadout head changed or has no projection to accept. Nothing was changed.",
-            ));
-        }
-        let ledger = sql::read_ledger_of(&tx, DOMAIN.code(), SOURCE)?.ok_or_else(damaged)?;
-        if projection_evidence(&self.root, ledger.digest).is_none() {
-            return Err(SqlFailure::refused(FailureReason::Io, "The private loadout evidence is missing. Restore the .migrated evidence or recover from a repaired source. Nothing was changed."));
-        }
-        let version = sql::next_version(&tx, None)?;
-        cached.version = version;
-        cached.rewrite = Rewrite::Lossless;
-        write_head(&tx, name, &cached)
-            .map_err(|error| db_error(error, "clearing the loadout projection refusal"))?;
-        tx.execute(
-            "UPDATE store_meta SET sequence=?1 WHERE id=1",
-            [sql::be(version.get())],
-        )
-        .map_err(|error| db_error(error, "advancing the loadout acceptance version"))?;
-        tx.commit()
-            .map_err(|error| db_error(error, "committing the loadout projection acceptance"))?;
-        Ok(version)
     }
 }

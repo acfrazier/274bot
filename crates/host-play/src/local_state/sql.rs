@@ -42,7 +42,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use api::hostlog::Level;
 use api::identity::RequestId;
 use api::local_state::{ErrorCode, FailureReason, LocalStateDomain, StoreVersion};
 use rusqlite::config::DbConfig;
@@ -57,7 +56,7 @@ use super::root_use::RootUse;
 /// A database with another non-zero ID is foreign and refused.
 pub(super) const APPLICATION_ID: i32 = 0x3237_3453;
 /// The schema version this build writes and reads (`PRAGMA user_version`).
-pub(super) const USER_VERSION: i32 = 8;
+pub(super) const USER_VERSION: i32 = 9;
 /// The database page size: the neutral bound of one preference row value.
 pub(super) const PAGE_SIZE: u64 = 4096;
 /// D: the largest preference document, the old file's bound.
@@ -139,29 +138,12 @@ CREATE TABLE recent_commit (
     digest BLOB NOT NULL CHECK (length(digest) = 32),
     UNIQUE (epoch, request)
 ) STRICT;
-CREATE TABLE export_head (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    export_id BLOB NOT NULL CHECK (length(export_id) = 8),
-    version BLOB NOT NULL CHECK (length(version) = 8),
-    digest BLOB NOT NULL CHECK (length(digest) = 32),
-    state TEXT NOT NULL
-) STRICT;
 INSERT INTO store_meta (id, epoch, sequence)
-    VALUES (1, x'0000000000000000', x'0000000000000000');
+    VALUES (1, x'0000000000000000', x'0000000000000001');
+INSERT INTO domain_head VALUES ('preferences', x'0000000000000001');
+INSERT INTO preference_document VALUES (1, x'7b7d');
 ";
 
-/// The keyed import ledger: one row per domain and legacy source.
-const LEDGER_TABLE: &str = "
-CREATE TABLE import_ledger (
-    domain TEXT NOT NULL CHECK (length(domain) <= 32),
-    source TEXT NOT NULL CHECK (length(source) <= 512),
-    digest BLOB CHECK (digest IS NULL OR length(digest) = 32),
-    kind TEXT NOT NULL,
-    evidence TEXT NOT NULL,
-    path TEXT NOT NULL CHECK (length(path) <= 4096),
-    PRIMARY KEY (domain, source)
-) STRICT, WITHOUT ROWID;
-";
 /// The bank hints: one row per account and content scope.
 const BANK_TABLE: &str = "
 CREATE TABLE bank_hint (
@@ -177,18 +159,6 @@ CREATE TABLE bank_hint (
     UNIQUE (profile, account, revision, content)
 ) STRICT;
 ";
-/// The 0.3.0 schema step from version 1 (preferences only): the keyed import
-/// ledger takes the preferences ledger row, and the bank hints get their
-/// table. Every completed entry is kept.
-const SCHEMA_1_TO_2_COPY: &str = "
-INSERT INTO import_ledger (domain, source, digest, kind, evidence, path)
-    SELECT 'preferences', 'panel-ui.json', digest, kind, evidence, path
-    FROM legacy_source WHERE id = 1;
-DROP TABLE legacy_source;
-";
-/// The import ledger's domain and source of the preferences file.
-const PREFERENCES_LEDGER: (&str, &str) = (PREFERENCES_HEAD, "panel-ui.json");
-
 /// Which shipped frontend runs the service: the refusal texts name its
 /// maintenance commands, and a headless composition names both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -305,13 +275,6 @@ impl Durable {
             len: body.len(),
         })
     }
-}
-
-/// What a hydration found: the durable document and the lines the
-/// operator and the audit need (an import, a quarantine, a reimport).
-pub(super) struct Hydrated {
-    pub(super) durable: Durable,
-    pub(super) notices: Vec<(Level, String)>,
 }
 
 /// How a save's transaction ended.
@@ -450,32 +413,10 @@ impl Db {
         self.conn.is_some()
     }
 
-    /// Open (or reopen) the database, set it up, draw this process's epoch
-    /// once, bring the legacy JSON source in, and read the durable
-    /// document. `clock` is the service's last issued version. Every
-    /// mutating transaction on the way (schema, epoch, import and export
-    /// ledgers, evidence) runs under the product guard and is admitted
-    /// against the WAL bound: a full WAL answers [`WaitCause::Wal`] and the
-    /// open is retried after the idle reset.
-    pub(super) fn hydrate(&mut self, clock: Option<StoreVersion>) -> Result<Hydrated, SqlFailure> {
-        let guard = self.startup_guard()?;
-        let mut result = (|| {
-            self.open_shared(&guard)?;
-            let mut notices = Vec::new();
-            let evidence = self.reconcile_legacy(&guard, clock, &mut notices)?;
-            drop(guard);
-            match evidence {
-                Some((evidence, ledger)) if ledger.evidence == "pending" => {
-                    self.finish_import_evidence(&evidence, &mut notices);
-                }
-                Some((evidence, ledger)) => {
-                    self.settle_plain_import(&evidence, ledger, &mut notices);
-                }
-                None => {}
-            }
-            let durable = self.read_durable()?;
-            Ok(Hydrated { durable, notices })
-        })();
+    /// Open the database and read the durable preferences.
+    pub(super) fn hydrate(&mut self) -> Result<Durable, SqlFailure> {
+        self.open_for_domain()?;
+        let mut result = self.read_durable();
         self.after_failure(&mut result);
         result
     }
@@ -492,7 +433,7 @@ impl Db {
         }
         #[cfg(test)]
         self.stall_in_sql()?;
-        self.init_schema(guard)?;
+        self.init_schema(guard, self.schema_pages()?)?;
         if self.epoch.is_none() {
             self.allocate_epoch(guard)?;
         }
@@ -618,15 +559,15 @@ impl Db {
     /// gets one idle TRUNCATE; when a reader keeps that from completing, the
     /// command refuses with the cause and the full retry, never growing the
     /// log.
-    fn make_wal_room(&mut self, guard: &files::WriteLock, retry: &str) -> Result<(), SqlFailure> {
+    fn make_wal_room(&mut self, guard: &files::WriteLock, pages: u64) -> Result<(), SqlFailure> {
         let conn = self.conn.as_ref().ok_or_else(closed)?;
-        match admit_wal(conn, &self.root, MAX_PAGES) {
+        match admit_wal(conn, &self.root, pages) {
             Err(SqlFailure::Wait(WaitCause::Wal)) => {}
             other => return other,
         }
         let reset = self.truncate_locked(guard)?;
         let conn = self.conn.as_ref().ok_or_else(closed)?;
-        match admit_wal(conn, &self.root, MAX_PAGES) {
+        match admit_wal(conn, &self.root, pages) {
             Err(SqlFailure::Wait(WaitCause::Wal | WaitCause::Busy)) => Err(SqlFailure::refused(
                 FailureReason::Io,
                 format!(
@@ -634,7 +575,7 @@ impl Db {
                          ({} bytes), too many for another transaction ({WAL_MAX_FRAMES} frames \
                          at most), and another program keeps reading the database, so the log \
                          cannot be reset. Close every program that has the database open, then \
-                         {retry}",
+                         retry the same maintenance command.",
                     self.root.database_file().display().to_string(),
                     reset.log,
                     reset.wal_bytes
@@ -642,11 +583,6 @@ impl Db {
             )),
             other => other,
         }
-    }
-
-    /// The retry sentence of a maintenance refusal: the same command again.
-    fn retry_maintenance(&self) -> &'static str {
-        "retry the same maintenance command."
     }
 
     fn commit_locked<S, L, X, B>(
@@ -981,7 +917,7 @@ impl Db {
             Err(error) => Err(SqlFailure::refused(
                 FailureReason::Io,
                 format!(
-                    "Preferences refused at {:?}: {error}. The root-use lock could not be taken.",
+                    "Preferences refused at {:?}: the root-use lock could not be taken: {error}",
                     self.root.instance_lock_file().display().to_string()
                 ),
             )),
@@ -990,19 +926,7 @@ impl Db {
 
     fn startup_guard(&mut self) -> Result<files::WriteLock, SqlFailure> {
         self.ensure_root_use()?;
-        if self.conn.is_none() {
-            self.ensure_pre_030_backup()?;
-        }
         self.guard()
-    }
-
-    pub(super) fn ensure_pre_030_backup(&self) -> Result<(), SqlFailure> {
-        if let Some(lease) = self.root_use.as_ref().filter(|lease| lease.is_exclusive()) {
-            lease
-                .ensure_pre_030_backup(&self.root)
-                .map_err(|error| SqlFailure::refused(FailureReason::Io, error.to_string()))?;
-        }
-        Ok(())
     }
 
     pub(super) fn guard(&self) -> Result<files::WriteLock, SqlFailure> {
@@ -1055,13 +979,25 @@ impl Db {
         Ok(())
     }
 
+    fn schema_pages(&self) -> Result<u64, SqlFailure> {
+        let conn = self.conn.as_ref().ok_or_else(closed)?;
+        let previous: i32 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .map_err(|error| refused_by(error, "reading the schema"))?;
+        Ok(if previous == 8 {
+            DB_TOTAL_PAGES
+        } else {
+            MAX_PAGES
+        })
+    }
+
     /// Create the schema on an uninitialized database, adopt the schema
     /// another process completed, or refuse a foreign or newer one; in one
     /// `BEGIN IMMEDIATE` under the guard.
-    fn init_schema(&mut self, guard: &files::WriteLock) -> Result<(), SqlFailure> {
+    fn init_schema(&mut self, guard: &files::WriteLock, pages: u64) -> Result<(), SqlFailure> {
         let path = self.root.database_file();
         let conn = self.conn.as_mut().ok_or_else(closed)?;
-        let tx = begin_write(conn, &self.root, guard, "opening the schema")?;
+        let tx = begin_write_reserved(conn, &self.root, guard, "opening the schema", pages)?;
         let (application, user_version, tables) = (|| -> rusqlite::Result<(i32, i32, i64)> {
             Ok((
                 tx.query_row("PRAGMA application_id", [], |row| row.get(0))?,
@@ -1078,11 +1014,11 @@ impl Db {
         if application == 0 && user_version == 0 && tables == 0 {
             for schema in [
                 SCHEMA,
-                LEDGER_TABLE,
                 BANK_TABLE,
                 super::operator_settings::SCHEMA,
                 super::runtime_settings::SCHEMA,
                 super::servers::SCHEMA,
+                super::servers::SEEN_PRESET_SCHEMA,
                 super::loadouts::SCHEMA,
                 super::knowledge::SCHEMA,
                 super::profiles::SCHEMA,
@@ -1095,40 +1031,16 @@ impl Db {
                 "PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = {USER_VERSION};"
             ))
             .map_err(|error| refused_by(error, "creating the schema"))?;
-        } else if application == APPLICATION_ID && matches!(user_version, 1..=7) {
-            if user_version == 1 {
-                tx.execute_batch(&format!("{LEDGER_TABLE}{SCHEMA_1_TO_2_COPY}{BANK_TABLE}"))
-                    .map_err(|error| refused_by(error, "moving the schema to version 2"))?;
-            }
-            if user_version <= 2 {
-                tx.execute_batch(&format!(
-                    "{}{}",
-                    super::operator_settings::SCHEMA,
-                    super::runtime_settings::SCHEMA,
-                ))
-                .map_err(|error| refused_by(error, "moving the schema to version 3"))?;
-            }
-            if user_version <= 3 {
-                tx.execute_batch(super::servers::SCHEMA)
-                    .map_err(|error| refused_by(error, "moving the schema to version 4"))?;
-            }
-            if user_version <= 4 {
-                tx.execute_batch(super::loadouts::SCHEMA)
-                    .map_err(|error| refused_by(error, "moving the schema to version 5"))?;
-            }
-            if user_version <= 5 {
-                tx.execute_batch(super::knowledge::SCHEMA)
-                    .map_err(|error| refused_by(error, "moving the schema to version 6"))?;
-            }
-            if user_version <= 6 {
-                tx.execute_batch(super::profiles::SCHEMA)
-                    .map_err(|error| refused_by(error, "moving the schema to version 7"))?;
-            }
+        } else if application == APPLICATION_ID && user_version == 8 {
+            super::profiles::upgrade(&tx, &self.root)?;
+            tx.execute_batch(super::servers::SEEN_PRESET_SCHEMA)
+                .map_err(|error| refused_by(error, "creating the seen-preset table"))?;
             tx.execute_batch(&format!(
-                "{}PRAGMA user_version = {USER_VERSION};",
-                super::catalogue::SCHEMA,
-            ))
-            .map_err(|error| refused_by(error, "moving the schema to version 8"))?;
+                "INSERT INTO seen_preset SELECT DISTINCT lower(source) FROM import_ledger WHERE domain = 'server-presets';
+                 DROP TABLE import_ledger; DROP TABLE export_head; PRAGMA user_version = {USER_VERSION};"
+            )).map_err(|error| refused_by(error, "upgrading the state database to schema 9"))?;
+        } else if application == APPLICATION_ID && user_version < 8 {
+            return Err(older_database(&path, user_version));
         } else if application == APPLICATION_ID && user_version > USER_VERSION {
             return Err(SqlFailure::refused(
                 FailureReason::Schema,
@@ -1186,254 +1098,6 @@ impl Db {
         Ok(())
     }
 
-    /// Bring the legacy `panel-ui.json` in, under the guard: the first
-    /// import or a malformed source's defaults (plan §5.1). Once its import
-    /// is closed the file is retired (SD1 Q4: one-way conversion): a file a
-    /// downgraded 0.2.9 changed is never imported again and only gets the
-    /// retired-file notice, and an old export record authorizes nothing.
-    /// `Some` with the closed ledger when the source still needs its
-    /// `.migrated` evidence or its retired-file check.
-    fn reconcile_legacy(
-        &mut self,
-        guard: &files::WriteLock,
-        clock: Option<StoreVersion>,
-        notices: &mut Vec<(Level, String)>,
-    ) -> Result<Option<(Evidence, Ledger)>, SqlFailure> {
-        let source = self.root.preferences_file();
-        let conn = self.conn.as_ref().ok_or_else(closed)?;
-        match read_ledger(conn)? {
-            None => Ok(self
-                .first_import(guard, &source, clock, notices)?
-                .map(|evidence| {
-                    let digest = evidence.digest;
-                    (
-                        evidence,
-                        Ledger {
-                            digest,
-                            evidence: "pending".into(),
-                        },
-                    )
-                })),
-            Some(ledger) => Ok(Some((Evidence::preferences(source, ledger.digest), ledger))),
-        }
-    }
-
-    fn first_import(
-        &mut self,
-        guard: &files::WriteLock,
-        source: &Path,
-        clock: Option<StoreVersion>,
-        notices: &mut Vec<(Level, String)>,
-    ) -> Result<Option<Evidence>, SqlFailure> {
-        let display = source.display().to_string();
-        match read_legacy(source) {
-            Legacy::Absent => {
-                let version = self.commit_ledger(
-                    guard,
-                    clock,
-                    &files::preferences_bytes(&Map::new()).map_err(|_| closed())?,
-                    LedgerRow {
-                        digest: None,
-                        kind: "absent",
-                        evidence: "none",
-                        path: &display,
-                    },
-                )?;
-                notices.push((
-                    Level::Info,
-                    audit_line(
-                        "preferences-start-empty",
-                        StoreVersion::INITIAL,
-                        version,
-                        &format!("no legacy file at {display}"),
-                    ),
-                ));
-                Ok(None)
-            }
-            Legacy::Valid {
-                bytes,
-                canonical,
-                members,
-            } => {
-                let digest = files::digest(&bytes);
-                self.point("before-import-commit");
-                let version = self.commit_ledger(
-                    guard,
-                    clock,
-                    &canonical,
-                    LedgerRow {
-                        digest: Some(digest),
-                        kind: "imported",
-                        evidence: "pending",
-                        path: &display,
-                    },
-                )?;
-                self.point("after-import-commit");
-                notices.push((
-                    Level::Info,
-                    audit_line(
-                        "preferences-import",
-                        StoreVersion::INITIAL,
-                        version,
-                        &format!(
-                            "imported {members} member(s) from {display} sha256={}",
-                            hex(&digest)
-                        ),
-                    ),
-                ));
-                Ok(Some(Evidence::preferences(
-                    source.to_path_buf(),
-                    Some(digest),
-                )))
-            }
-            Legacy::Malformed(bytes) => {
-                let digest = files::digest(&bytes);
-                let copy = self.quarantine_source(source, &bytes)?;
-                let version = self.commit_ledger(
-                    guard,
-                    clock,
-                    &files::preferences_bytes(&Map::new()).map_err(|_| closed())?,
-                    LedgerRow {
-                        digest: Some(digest),
-                        kind: "quarantined",
-                        evidence: "completed",
-                        path: &copy.display().to_string(),
-                    },
-                )?;
-                notices.push((
-                    Level::Warn,
-                    format!(
-                        "local state: preferences file {display} was not valid preferences \
-                         JSON; its bytes are kept in {} and default preferences were started",
-                        copy.display()
-                    ),
-                ));
-                notices.push((
-                    Level::Info,
-                    audit_line(
-                        "preferences-defaults-after-quarantine",
-                        StoreVersion::INITIAL,
-                        version,
-                        &format!("source {display} kept in {}", copy.display()),
-                    ),
-                ));
-                Ok(None)
-            }
-            Legacy::Refused(failure) => {
-                Err(self.source_failure(&display, failure, SourceUse::FirstImport))
-            }
-        }
-    }
-
-    /// The verified private copy of the bytes of a malformed source, with
-    /// its directory synced (plan §5.1, Q3). A copy that cannot be made or
-    /// reach the disk refuses: the evidence is never discarded.
-    fn quarantine_source(&self, source: &Path, bytes: &[u8]) -> Result<PathBuf, SqlFailure> {
-        let display = source.display().to_string();
-        let copy = files::quarantine_copy(source, bytes, "corrupt").map_err(|error| {
-            SqlFailure::refused(
-                FailureReason::Io,
-                format!(
-                    "Preferences refused at {display:?}: the file is not valid preferences JSON \
-                     and its copy could not be kept ({error}). No source ledger or defaults \
-                     were saved. Free space or fix the directory's permissions, then retry."
-                ),
-            )
-        })?;
-        self.point("after-quarantine-copy");
-        if let Some(dir) = source.parent() {
-            files::sync_directory(dir).map_err(|error| {
-                SqlFailure::refused(
-                    FailureReason::Io,
-                    format!(
-                        "Preferences refused at {display:?}: the copy {} of the malformed file \
-                         did not reach the disk ({error}). No defaults were saved. Retry.",
-                        copy.display()
-                    ),
-                )
-            })?;
-        }
-        Ok(copy)
-    }
-
-    /// The cause-specific refusal of a source that could not be read (plan
-    /// §5.1): the exact path, the cause and the remedy, for the first
-    /// import and an explicit recovery alike.
-    pub(super) fn source_failure(
-        &self,
-        display: &str,
-        failure: SourceFailure,
-        usage: SourceUse,
-    ) -> SqlFailure {
-        let outcome = match usage {
-            SourceUse::FirstImport => "No source ledger or defaults were saved.",
-            SourceUse::Recovery => "Nothing was changed.",
-        };
-        match failure {
-            SourceFailure::Unrepresentable(cause) => match usage {
-                SourceUse::FirstImport => self.recover_refusal_at(display, &cause),
-                SourceUse::Recovery => {
-                    let mut text = format!(
-                        "Preferences refused at {display:?}: {cause}. {outcome} Name a smaller \
-                         private JSON object with --source, or recover with --defaults."
-                    );
-                    for bin in self.frontend.binaries() {
-                        text.push_str(&format!(
-                            " Run '{bin} state preferences recover --source \
-                             \"<private-valid-json>\"' or '{bin} state preferences recover \
-                             --defaults'."
-                        ));
-                    }
-                    SqlFailure::refused(FailureReason::Schema, text)
-                }
-            },
-            SourceFailure::Ambiguous(cause) => {
-                let remedy = match usage {
-                    SourceUse::FirstImport => "Edit the file as said, or remove it to start empty.",
-                    SourceUse::Recovery => {
-                        "Edit the file as said, or name another private JSON object with \
-                         --source."
-                    }
-                };
-                SqlFailure::refused(
-                    FailureReason::Schema,
-                    format!(
-                        "Preferences refused at {display:?}: {cause}. The file was not changed. \
-                         {outcome} {remedy} Retry after fixing this cause."
-                    ),
-                )
-            }
-            SourceFailure::Unsafe(cause) => SqlFailure::refused(
-                FailureReason::Io,
-                format!(
-                    "Preferences refused at {display:?}: {cause}. {outcome} Retry after fixing \
-                     this cause."
-                ),
-            ),
-            SourceFailure::Unreadable(cause) => {
-                let remedy = match usage {
-                    SourceUse::FirstImport => {
-                        "Restore readable private preferences JSON (a regular file, mode 600) \
-                         at that path, or remove it to start empty."
-                    }
-                    SourceUse::Recovery => {
-                        "Name a readable private JSON object (a regular file, mode 600) with \
-                         --source."
-                    }
-                };
-                SqlFailure::refused(
-                    FailureReason::Io,
-                    format!(
-                        "Preferences refused at {display:?}: {cause}. {outcome} {remedy} Retry \
-                         after fixing this cause."
-                    ),
-                )
-            }
-        }
-    }
-
-    /// The refusal of a damaged database or an over-limit source: stop
-    /// every process, then the explicit recovery commands.
     fn recover_refusal(&self, cause: &str) -> SqlFailure {
         self.recover_refusal_at(&self.root.database_file().display().to_string(), cause)
     }
@@ -1445,278 +1109,7 @@ impl Db {
         )
     }
 
-    /// One ledger transaction: the document, a new version, the head and
-    /// the legacy-source row together.
-    fn commit_ledger(
-        &mut self,
-        guard: &files::WriteLock,
-        clock: Option<StoreVersion>,
-        body: &[u8],
-        row: LedgerRow<'_>,
-    ) -> Result<StoreVersion, SqlFailure> {
-        let LedgerRow {
-            digest,
-            kind,
-            evidence,
-            path,
-        } = row;
-        let conn = self.conn.as_mut().ok_or_else(closed)?;
-        let tx = begin_write(conn, &self.root, guard, "starting the import")?;
-        if read_ledger(&tx)?.is_some() {
-            // Another process imported first: adopt its result.
-            return read_head(&tx);
-        }
-        let version = next_version(&tx, clock)?;
-        let path = bounded_path(path);
-        (|| -> rusqlite::Result<()> {
-            tx.execute(
-                "INSERT INTO preference_document (id, body) VALUES (1, ?1)
-                 ON CONFLICT (id) DO UPDATE SET body = excluded.body",
-                params![body],
-            )?;
-            write_head(&tx, version)?;
-            tx.execute(
-                "UPDATE store_meta SET sequence = ?1 WHERE id = 1",
-                params![be(version.get())],
-            )?;
-            tx.execute(
-                "INSERT INTO import_ledger (domain, source, digest, kind, evidence, path)
-                 VALUES (?5, ?6, ?1, ?2, ?3, ?4)",
-                params![
-                    digest.as_ref().map(|d| d.as_slice()),
-                    kind,
-                    evidence,
-                    path,
-                    PREFERENCES_LEDGER.0,
-                    PREFERENCES_LEDGER.1
-                ],
-            )?;
-            Ok(())
-        })()
-        .map_err(|error| refused_by(error, "writing the import"))?;
-        tx.commit().map_err(|error| match wait_of(&error) {
-            Some(cause) => SqlFailure::Wait(cause),
-            None => refused_by(error, "committing the import"),
-        })?;
-        Ok(version)
-    }
-
-    /// After a valid import committed: keep the exact source as private
-    /// `.migrated` evidence (only while it still holds the imported bytes)
-    /// and sync its directory. A failure here is a separate warning, never
-    /// a rollback of the import; the next open retries it. Recording the
-    /// evidence is a mutating transaction: it takes the guard again and is
-    /// admitted against the WAL bound, and when it cannot run now the
-    /// ledger stays `pending` for the next start.
-    pub(super) fn finish_import_evidence(
-        &mut self,
-        evidence: &Evidence,
-        notices: &mut Vec<(Level, String)>,
-    ) {
-        let display = evidence.source.display().to_string();
-        let what = evidence.what;
-        self.point("before-evidence");
-        let moved = (|| -> io::Result<Option<PathBuf>> {
-            let bytes = match fs::read(&evidence.source) {
-                Ok(bytes) => bytes,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-                Err(error) => return Err(error),
-            };
-            if Some(files::digest(&bytes)) != evidence.digest {
-                return Ok(None);
-            }
-            let target = migrated_name(&evidence.source)?;
-            fs::rename(&evidence.source, &target)?;
-            if let Some(dir) = evidence.source.parent() {
-                files::sync_directory(dir)?;
-            }
-            Ok(Some(target))
-        })();
-        match moved {
-            Ok(target) => {
-                if let Err(failure) = self.mark_evidence_complete(evidence) {
-                    let why = match failure {
-                        SqlFailure::Wait(cause) => cause.text().to_string(),
-                        SqlFailure::Refused { detail, .. } => detail.to_string(),
-                    };
-                    notices.push((
-                        Level::Warn,
-                        format!(
-                            "local state: the imported {what} evidence could not be \
-                             recorded now ({why}); the next start records it"
-                        ),
-                    ));
-                }
-                if let Some(target) = target {
-                    notices.push((
-                        Level::Info,
-                        format!(
-                            "local state: imported {what} source {display} is kept as \
-                             {}",
-                            target.display()
-                        ),
-                    ));
-                }
-            }
-            Err(error) => notices.push((
-                Level::Warn,
-                format!(
-                    "local state: {what} were imported into SQLite, but {display} could \
-                     not be kept as .migrated evidence ({error}); the import stands and the \
-                     next start tries again"
-                ),
-            )),
-        }
-    }
-
-    /// Mark the import evidence completed, under the guard and WAL
-    /// admission.
-    fn mark_evidence_complete(&mut self, evidence: &Evidence) -> Result<(), SqlFailure> {
-        let guard = self.guard()?;
-        let conn = self.conn.as_mut().ok_or_else(closed)?;
-        let tx = begin_write(conn, &self.root, &guard, "recording the import evidence")?;
-        tx.execute(
-            "UPDATE import_ledger SET evidence = 'completed' WHERE domain = ?1 AND source = ?2",
-            params![evidence.domain, evidence.ledger_source],
-        )
-        .map_err(|error| refused_by(error, "recording the import evidence"))?;
-        tx.commit().map_err(|error| match wait_of(&error) {
-            Some(cause) => SqlFailure::Wait(cause),
-            None => refused_by(error, "committing the import evidence"),
-        })
-    }
-
-    /// Complete a plain-file import, or report a retired source once for this root.
-    /// Committed SQL rows stand even if the archive or notice cannot be recorded yet.
-    pub(super) fn settle_plain_import(
-        &mut self,
-        evidence: &Evidence,
-        ledger: Ledger,
-        notices: &mut Vec<(Level, String)>,
-    ) {
-        if ledger.evidence == "retired-noticed" {
-            return;
-        }
-        if ledger.evidence != "pending" && evidence.source.symlink_metadata().is_err() {
-            return;
-        }
-        self.point("before-evidence");
-        let settled = (|| {
-            let guard = self.guard()?;
-            let conn = self.conn.as_mut().ok_or_else(closed)?;
-            let tx = begin_write(conn, &self.root, &guard, "settling the retired source")?;
-            let Some(ledger) = read_ledger_of(&tx, evidence.domain, &evidence.ledger_source)?
-            else {
-                return Ok(None);
-            };
-            let io_failure =
-                |error: io::Error| SqlFailure::refused(FailureReason::Io, error.to_string());
-            let exists = match evidence.source.symlink_metadata() {
-                Ok(_) => true,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-                Err(error) => return Err(io_failure(error)),
-            };
-            let mut archived = None;
-            if ledger.evidence == "pending" && exists {
-                let max_bytes = match evidence.domain {
-                    "servers" => super::servers::MAX_SOURCE_BYTES,
-                    "loadouts-references" => files::MAX_LOADOUTS_BYTES,
-                    "catalogue-references" => api::local_state::MAX_CATALOGUE_FILE_BYTES as u64,
-                    _ => DOCUMENT_MAX,
-                };
-                match vault::read_private_file(&evidence.source, max_bytes) {
-                    Ok(raw) if Some(files::digest(raw.as_bytes())) == ledger.digest => {
-                        let target = migrated_name(&evidence.source).map_err(io_failure)?;
-                        fs::rename(&evidence.source, &target).map_err(io_failure)?;
-                        if let Some(dir) = evidence.source.parent() {
-                            files::sync_directory(dir).map_err(io_failure)?;
-                        }
-                        archived = Some(target);
-                    }
-                    // The contents no longer match. Do not archive or import the replacement.
-                    Ok(_) => {}
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                    Err(error) if error.kind() == io::ErrorKind::InvalidData => {}
-                    Err(error) => return Err(io_failure(error)),
-                }
-            }
-            if ledger.evidence == "pending" && !exists {
-                // A prior process may have stopped just after the rename.
-                if let Some(dir) = evidence.source.parent() {
-                    match files::sync_directory(dir) {
-                        Ok(()) => {}
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                        Err(error) => return Err(io_failure(error)),
-                    }
-                }
-            }
-            let retired = exists && archived.is_none() && ledger.evidence != "retired-noticed";
-            if !retired && ledger.evidence != "pending" {
-                return Ok(None);
-            }
-            let disposition = if retired {
-                "retired-noticed"
-            } else {
-                "completed"
-            };
-            let archive_path = archived.as_ref().map(|path| path.to_string_lossy());
-            tx.execute(
-                "UPDATE import_ledger SET evidence = ?1, path = COALESCE(?4, path)
-                 WHERE domain = ?2 AND source = ?3",
-                params![
-                    disposition,
-                    evidence.domain,
-                    evidence.ledger_source,
-                    archive_path.as_deref().map(bounded_path),
-                ],
-            )
-            .map_err(|error| refused_by(error, "recording the retired source"))?;
-            tx.commit()
-                .map_err(|error| refused_by(error, "committing the retired source"))?;
-            Ok(if retired {
-                let remedy = if evidence.domain == "servers" {
-                    "Use the roster editor; this file is no longer used."
-                } else {
-                    "Use the current settings controls; this file is no longer used."
-                };
-                Some((
-                    Level::Warn,
-                    format!(
-                        "local state: retired {} file at {} was ignored. {remedy}",
-                        evidence.what,
-                        evidence.source.display(),
-                    ),
-                ))
-            } else {
-                archived.map(|target| {
-                    (
-                        Level::Info,
-                        format!(
-                            "local state: imported {} source {} is kept as {}",
-                            evidence.what,
-                            evidence.source.display(),
-                            target.display(),
-                        ),
-                    )
-                })
-            })
-        })();
-        match settled {
-            Ok(Some(notice)) => notices.push(notice),
-            Ok(None) => {}
-            Err(failure) => {
-                let why = match failure {
-                    SqlFailure::Wait(cause) => Arc::from(cause.text()),
-                    SqlFailure::Refused { detail, .. } => detail,
-                };
-                notices.push((Level::Warn, format!(
-                    "local state: could not settle {} source {} ({why}). SQLite data is unchanged; the next read can retry.",
-                    evidence.what, evidence.source.display(),
-                )));
-            }
-        }
-    }
-
+    /// Read the durable preferences and their data version from one snapshot.
     fn read_durable(&mut self) -> Result<Durable, SqlFailure> {
         let conn = self.conn.as_mut().ok_or_else(closed)?;
         let tx = conn
@@ -1736,83 +1129,42 @@ impl Db {
         Ok(durable)
     }
 
-    /// Open an existing database for a maintenance command (the caller
-    /// holds the root exclusive and the guard): set it up, make room in the
-    /// WAL for its ledger writes, and check its schema. `Ok(false)` when
-    /// there is no database at the root.
-    pub(super) fn open_for_maintenance(
-        &mut self,
-        guard: &files::WriteLock,
-    ) -> Result<bool, SqlFailure> {
-        if fs::symlink_metadata(self.root.database_file()).is_err() {
-            return Ok(false);
-        }
-        self.conn = Some(open_connection(&self.root)?);
-        let retry = self.retry_maintenance();
-        let mut result = self
-            .make_wal_room(guard, retry)
-            .and_then(|()| self.init_schema(guard));
-        self.after_failure(&mut result);
-        result.map(|()| true)
-    }
-
-    /// Start a new preference history (plan §5.3): the caller already
-    /// preserved the old database set and removed it. Create a fresh
-    /// database, and commit `body` as its first version (one, from a
-    /// sequence and an epoch counter of zero) with the recovery ledger.
-    pub(super) fn start_new_history(
+    /// Replace only preferences, preserving every other domain of an intact database.
+    pub(super) fn recover_preferences(
         &mut self,
         guard: &files::WriteLock,
         body: &[u8],
-        digest: Option<ContentDigest>,
-        kind: &str,
-        evidence_path: &str,
-    ) -> Result<StoreVersion, SqlFailure> {
-        self.conn = Some(open_connection(&self.root)?);
-        let mut result = self.init_schema(guard).and_then(|()| {
-            self.commit_ledger(
-                guard,
-                None,
-                body,
-                LedgerRow {
-                    digest,
-                    kind,
-                    evidence: "completed",
-                    path: evidence_path,
-                },
-            )
-        });
-        self.after_failure(&mut result);
-        result
+    ) -> Result<(StoreVersion, StoreVersion), SqlFailure> {
+        if self.conn.is_none() {
+            self.conn = Some(open_connection(&self.root)?);
+            let pages = self.schema_pages()?;
+            self.make_wal_room(guard, pages)?;
+            self.init_schema(guard, pages)?;
+            if pages > MAX_PAGES {
+                // A large schema upgrade can leave too little room for the recovery write.
+                self.make_wal_room(guard, MAX_PAGES)?;
+            }
+        }
+        let conn = self.conn.as_mut().ok_or_else(closed)?;
+        let tx = begin_write(conn, &self.root, guard, "recovering preferences")?;
+        let previous = read_head(&tx)?;
+        let version = next_version(&tx, None)?;
+        write_preference_rows(&tx, body, version)
+            .map_err(|error| refused_by(error, "recovering preferences"))?;
+        tx.execute(
+            "UPDATE store_meta SET sequence = ?1 WHERE id = 1",
+            [be(version.get())],
+        )
+        .map_err(|error| refused_by(error, "recording the recovered preferences version"))?;
+        tx.commit()
+            .map_err(|error| refused_by(error, "committing recovered preferences"))?;
+        Ok((previous, version))
     }
 
     /// Close the connection (no close-time checkpoint).
     pub(super) fn close(&mut self) {
         self.conn = None;
         self.data_version = None;
-    }
-}
-
-/// The evidence work left after an import commit.
-pub(super) struct Evidence {
-    pub(super) source: PathBuf,
-    pub(super) digest: Option<ContentDigest>,
-    /// The ledger row this evidence completes.
-    pub(super) domain: &'static str,
-    pub(super) ledger_source: String,
-    /// What the operator's notices call the imported store.
-    pub(super) what: &'static str,
-}
-
-impl Evidence {
-    fn preferences(source: PathBuf, digest: Option<ContentDigest>) -> Self {
-        Self {
-            source,
-            digest,
-            domain: PREFERENCES_LEDGER.0,
-            ledger_source: PREFERENCES_LEDGER.1.to_string(),
-            what: "preferences",
-        }
     }
 }
 
@@ -1853,166 +1205,110 @@ pub(super) struct Loaded<D> {
     pub(super) observed: Option<D>,
 }
 
-pub(super) struct Ledger {
-    pub(super) digest: Option<ContentDigest>,
-    pub(super) evidence: String,
-}
-
-/// What the legacy JSON source holds.
-pub(super) enum Legacy {
-    Absent,
-    /// A private JSON object every member of which is representable:
-    /// `bytes` are the file's bytes, `canonical` the stored form (the
-    /// pretty serialization this product always wrote), already checked
-    /// against the document limit.
-    Valid {
-        bytes: Vec<u8>,
-        canonical: Vec<u8>,
-        members: usize,
-    },
-    Malformed(Vec<u8>),
-    Refused(SourceFailure),
-}
-
-/// Why a legacy source cannot be read (never treated as absent).
-pub(super) enum SourceFailure {
-    /// Over the size bound, or a member that cannot be held as a row.
-    Unrepresentable(String),
-    /// Unsafe owner or mode, with its remedy.
-    Unsafe(String),
-    /// A field named twice in one object: which value was meant is
-    /// unknown, so the file is refused whole, and its cause carries the
-    /// field, the object and the edit that removes the duplicate.
-    Ambiguous(String),
-    /// Any other read or metadata failure (I/O, wrong type).
-    Unreadable(String),
-}
-
-/// Read a legacy preferences JSON file privately (owner, mode, type and
-/// size checked on the open file), bounded, and classify it (plan §5.1):
-/// only a confirmed `NotFound` is absent.
-pub(super) fn read_legacy(path: &Path) -> Legacy {
-    match fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_file() && meta.len() > DOCUMENT_MAX => {
-            return Legacy::Refused(SourceFailure::Unrepresentable(format!(
-                "the file holds {} bytes, more than preferences may hold ({DOCUMENT_MAX})",
-                meta.len()
-            )));
-        }
-        Ok(meta) if !meta.is_file() => {
-            return Legacy::Refused(SourceFailure::Unreadable("it is not a regular file".into()));
-        }
-        Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Legacy::Absent,
-        Err(error) => return Legacy::Refused(SourceFailure::Unreadable(error.to_string())),
+pub(super) fn refuse_loose_root(root: &StateRoot) -> Result<(), SqlFailure> {
+    if fs::symlink_metadata(root.database_file()).is_ok_and(|meta| meta.len() > 0) {
+        return Ok(());
     }
-    let text = match vault::read_private_file(path, DOCUMENT_MAX) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Legacy::Absent,
-        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
-            return malformed(path);
-        }
-        Err(error) => return Legacy::Refused(classify_io(&error)),
+    let unreadable = |error: io::Error| {
+        SqlFailure::refused(
+            FailureReason::Io,
+            format!("Cannot inspect saved state at {:?}: {error}", root.path()),
+        )
     };
-    let document = match files::object_without_duplicate_fields(&text) {
-        Ok(document) => document,
-        Err(error @ files::ReadError::DuplicateField { .. }) => {
-            return Legacy::Refused(SourceFailure::Ambiguous(error.to_string()));
-        }
-        Err(_) => return malformed(path),
+    let entries = match fs::read_dir(root.path()) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(unreadable(error)),
     };
-    let (_, unrepresentable) = files::preference_rows(&document);
-    if unrepresentable > 0 {
-        return Legacy::Refused(SourceFailure::Unrepresentable(format!(
-            "{unrepresentable} member(s) cannot be held as preference rows (a name outside the \
-             row alphabet, or a nested value longer than one row)"
-        )));
-    }
-    let canonical = match files::preferences_bytes(&document) {
-        Ok(canonical) if canonical.len() as u64 <= DOCUMENT_MAX => canonical,
-        Ok(canonical) => {
-            return Legacy::Refused(SourceFailure::Unrepresentable(format!(
-                "the file holds {} bytes, but this build stores its {} member(s) as {} bytes, \
-                 more than preferences may hold ({DOCUMENT_MAX})",
-                text.len(),
-                document.len(),
-                canonical.len()
-            )));
+    for entry in entries {
+        let entry = entry.map_err(unreadable)?;
+        let name = entry.file_name();
+        let name = name.as_encoded_bytes();
+        if name.ends_with(b".lock") {
+            continue;
         }
-        Err(error) => {
-            return Legacy::Refused(SourceFailure::Unrepresentable(format!(
-                "the file cannot be stored as preferences ({error})"
-            )));
+        if matches!(
+            name,
+            b"servers.json"
+                | b"panel-ui.json"
+                | b"loadouts.json"
+                | b"script-settings.json"
+                | b"js-scripts.json"
+                | b"worlds.json"
+                | b"rs2b0t-path"
+                | b"rs2b0t-import"
+                | b"bank-hints"
+                | b"script-runtime-settings"
+                | b"vault"
+        ) || name.starts_with(b"vault-")
+        {
+            return Err(SqlFailure::refused(
+                FailureReason::UnsupportedSavedFormat,
+                format!(
+                    "Saved state at {:?} has no SQLite database. Open it in 274bot 0.3.0 before upgrading.",
+                    entry.path(),
+                ),
+            ));
         }
-    };
-    Legacy::Valid {
-        members: document.len(),
-        canonical,
-        bytes: text.into_bytes(),
     }
+    Ok(())
 }
 
-/// The SHA-256 of the whole file at `path`, whatever its size or content,
-/// when it is a readable regular file; else `None`. A recovery records it,
-/// so the file it leaves in place is not taken for a later outside edit.
-pub(super) fn legacy_file_digest(path: &Path) -> Option<ContentDigest> {
-    use sha2::{Digest as _, Sha256};
-    if !fs::symlink_metadata(path).ok()?.is_file() {
-        return None;
+pub(super) fn refuse_unsupported_root(root: &StateRoot) -> Result<(), SqlFailure> {
+    refuse_loose_root(root)?;
+    check_private(&root.state_dir(), vault::PrivateKind::Dir)?;
+    let [path, wal, shm] = database_set(root);
+    for file in [&path, &wal, &shm] {
+        check_private(file, vault::PrivateKind::File)?;
     }
-    let mut file = fs::File::open(path).ok()?;
-    let mut hasher = Sha256::new();
-    io::copy(&mut file, &mut hasher).ok()?;
-    Some(hasher.finalize().into())
+    refuse_older_database(&path)
 }
 
-/// The exact bytes of a malformed source (not UTF-8, not JSON, or not an
-/// object), read again within the same checks.
-fn malformed(path: &Path) -> Legacy {
-    match files::corrupt_preferences(path) {
-        Ok(Some(bytes)) => Legacy::Malformed(bytes),
-        Ok(None) => Legacy::Refused(SourceFailure::Unreadable(
-            "the file changed while it was read".into(),
-        )),
-        Err(error) => Legacy::Refused(classify_io(&error)),
-    }
+fn older_database(path: &Path, version: i32) -> SqlFailure {
+    SqlFailure::refused(
+        FailureReason::UnsupportedSavedFormat,
+        format!(
+            "State database {:?} uses schema {version}. Open it in 274bot 0.3.0 before upgrading.",
+            path.display().to_string(),
+        ),
+    )
 }
 
-fn classify_io(error: &io::Error) -> SourceFailure {
-    let text = error.to_string();
-    if error.kind() == io::ErrorKind::PermissionDenied {
-        if text.contains("larger than") {
-            return SourceFailure::Unrepresentable(text);
-        }
-        if text.contains("owned by") || text.contains("writable by") || text.contains("chmod") {
-            return SourceFailure::Unsafe(text);
-        }
+fn refuse_older_database(path: &Path) -> Result<(), SqlFailure> {
+    #[cfg(unix)]
+    const VFS: &str = "unix-none";
+    #[cfg(windows)]
+    const VFS: &str = "win32-longpath-none";
+    if fs::symlink_metadata(path).map_or(true, |meta| meta.len() == 0) {
+        return Ok(());
     }
-    SourceFailure::Unreadable(text)
-}
-
-/// `<file>.migrated`, or `<file>.migrated-<n>` while that name is taken.
-pub(super) fn migrated_name(source: &Path) -> io::Result<PathBuf> {
-    let name = source
-        .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a file path"))?
-        .to_string_lossy()
-        .into_owned();
-    for attempt in 0..100u32 {
-        let candidate = source.with_file_name(match attempt {
-            0 => format!("{name}.migrated"),
-            n => format!("{name}.migrated-{n}"),
-        });
-        match fs::symlink_metadata(&candidate) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(candidate),
-            Err(error) => return Err(error),
-            Ok(_) => {}
-        }
+    // Read the on-disk version before enabling WAL or changing the file.
+    // A read-only connection can still create a WAL index. The no-lock VFS
+    // and exclusive mode put that index in memory, without ignoring WAL commits.
+    let conn = Connection::open_with_flags_and_vfs(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        VFS,
+    )
+    .map_err(|error| refused_by(error, "reading the state database header"))?;
+    conn.busy_timeout(Duration::ZERO)
+        .map_err(|error| refused_by(error, "reading the state database header"))?;
+    conn.query_row("PRAGMA locking_mode = EXCLUSIVE", [], |_| Ok(()))
+        .map_err(|error| refused_by(error, "reading the state database header"))?;
+    let found: rusqlite::Result<(i32, i32)> = (|| {
+        Ok((
+            conn.query_row("PRAGMA application_id", [], |row| row.get(0))?,
+            conn.query_row("PRAGMA user_version", [], |row| row.get(0))?,
+        ))
+    })();
+    match found {
+        Ok((APPLICATION_ID, version)) if version < 8 => Err(older_database(path, version)),
+        Err(error) if wait_of(&error).is_some() => Err(SqlFailure::Wait(WaitCause::Busy)),
+        // The normal read path classifies malformed or foreign databases.
+        _ => Ok(()),
     }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        format!("{name}.migrated: no free name"),
-    ))
 }
 
 /// Open the database at `root` without creating it through SQLite: the
@@ -2033,6 +1329,7 @@ pub(super) fn open_connection(root: &StateRoot) -> Result<Connection, SqlFailure
             ),
         )
     };
+    refuse_loose_root(root)?;
     vault::create_private_dir(&dir).map_err(|error| io_refusal(&dir, error))?;
     check_private(&dir, vault::PrivateKind::Dir)?;
     match vault::create_private_file(&path, b"") {
@@ -2282,22 +1579,6 @@ struct SaveKey {
     epoch: u64,
     request: RequestId,
     clock: Option<StoreVersion>,
-}
-
-/// What the legacy-source ledger row records for one action.
-struct LedgerRow<'a> {
-    digest: Option<ContentDigest>,
-    kind: &'a str,
-    evidence: &'a str,
-    path: &'a str,
-}
-
-/// Which read of a source a refusal speaks for: the first import or an
-/// explicit recovery.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SourceUse {
-    FirstImport,
-    Recovery,
 }
 
 /// Path-metadata owner, mode and type checks of one file of the set (never
@@ -2599,56 +1880,6 @@ fn read_document(conn: &Connection, version: StoreVersion) -> Result<Durable, Sq
     }
 }
 
-fn read_ledger(conn: &Connection) -> Result<Option<Ledger>, SqlFailure> {
-    read_ledger_of(conn, PREFERENCES_LEDGER.0, PREFERENCES_LEDGER.1)
-}
-
-/// The ledger row of one domain's source, `None` while its first import has
-/// not been decided.
-pub(super) fn read_ledger_of(
-    conn: &Connection,
-    domain: &str,
-    source: &str,
-) -> Result<Option<Ledger>, SqlFailure> {
-    conn.query_row(
-        "SELECT digest, evidence FROM import_ledger
-         WHERE domain = ?1 AND source = ?2",
-        params![domain, source],
-        |row| {
-            let digest: Option<Vec<u8>> = row.get(0)?;
-            Ok(Ledger {
-                digest: digest.and_then(|raw| raw.try_into().ok()),
-                evidence: row.get(1)?,
-            })
-        },
-    )
-    .optional()
-    .map_err(|error| refused_by(error, "reading the import ledger"))
-}
-
-/// Complete the first-import disposition inside the caller's data transaction.
-pub(super) fn insert_import(conn: &Connection, evidence: &Evidence) -> Result<(), SqlFailure> {
-    let (kind, disposition) = if evidence.digest.is_some() {
-        ("imported", "pending")
-    } else {
-        ("absent", "none")
-    };
-    conn.execute(
-        "INSERT INTO import_ledger (domain, source, digest, kind, evidence, path)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            evidence.domain,
-            evidence.ledger_source,
-            evidence.digest.as_ref().map(|digest| digest.as_slice()),
-            kind,
-            disposition,
-            bounded_path(&evidence.source.to_string_lossy()),
-        ],
-    )
-    .map_err(|error| refused_by(error, "writing the script settings import"))?;
-    Ok(())
-}
-
 /// A full u64 as the fixed-width big-endian BLOB the schema stores.
 pub(super) fn be(value: u64) -> [u8; 8] {
     value.to_be_bytes()
@@ -2656,24 +1887,6 @@ pub(super) fn be(value: u64) -> [u8; 8] {
 
 pub(super) fn decode_u64(raw: &[u8]) -> Option<u64> {
     <[u8; 8]>::try_from(raw).ok().map(u64::from_be_bytes)
-}
-
-pub(super) fn hex(digest: &ContentDigest) -> String {
-    digest
-        .iter()
-        .fold(String::with_capacity(64), |mut out, byte| {
-            use std::fmt::Write as _;
-            let _ = write!(out, "{byte:02x}");
-            out
-        })
-}
-
-pub(super) fn bounded_path(path: &str) -> &str {
-    let mut end = path.len().min(4096);
-    while !path.is_char_boundary(end) {
-        end -= 1;
-    }
-    &path[..end]
 }
 
 /// One saved-state info line of a ledger action (import, defaults after a
@@ -2707,7 +1920,7 @@ pub(super) fn recover_text(display: &str, cause: &str, frontend: Frontend) -> St
         ));
     }
     text.push_str(
-        " Recovery preserves the old files first. Defaults recovery discards saved preferences.",
+        " Recovery only replaces preferences in a healthy database. Restore the paired state backup if the database is damaged.",
     );
     text
 }

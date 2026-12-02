@@ -1,13 +1,10 @@
 //! The process local-state service and its nonblocking [`LocalStatePort`].
 //!
-//! One writer thread owns the state root's SQLite connection, legacy import
-//! reads, transactions, checkpoints, and evidence publication. Caller threads
-//! only queue bounded work and read immutable shared snapshots.
+//! One writer thread owns the state root's SQLite connection, transactions
+//! and checkpoints. Callers queue bounded work and read immutable snapshots.
 //!
 //! Leases hold the last observed durable version. Cold stores queue hydration;
-//! refused content is never treated as an empty store. Imports retain complete
-//! source evidence. A partial loadout projection remains read-only until the
-//! operator explicitly accepts its selected version in maintenance.
+//! Refused content is never treated as an empty store.
 //!
 //! Submissions are not durability receipts. The writer checks their expected
 //! versions inside a transaction under the cross-process product guard, and
@@ -22,9 +19,8 @@
 
 use std::any::Any;
 use std::collections::{HashMap, VecDeque};
-use std::fmt::Write as _;
 use std::panic::{self, AssertUnwindSafe};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -50,10 +46,6 @@ mod knowledge;
 mod loadouts;
 mod maintenance;
 mod operator_settings;
-mod pre030;
-#[cfg(test)]
-#[path = "local_state/pre030_tests.rs"]
-mod pre030_tests;
 mod profiles;
 mod root_use;
 mod runtime_settings;
@@ -65,11 +57,8 @@ use bank::BankWatermark;
 #[cfg(any(test, feature = "test-support"))]
 pub use bank::StoredBankHint;
 pub(crate) use bank::{BankHintBinding, BankHydration};
-pub(crate) use files::hint_has_pre_0_2_8_shape;
 use files::{ContentDigest, RenameRefusal, Rewrite, StoreKey};
-pub use files::{
-    StateRoot, HINT_SCHEMA_VERSION, MAX_HINT_BYTES, MAX_LOADOUTS_BYTES, MAX_PREFERENCES_BYTES,
-};
+pub use files::{StateRoot, HINT_SCHEMA_VERSION, MAX_LOADOUTS_BYTES, MAX_PREFERENCES_BYTES};
 #[cfg(any(test, feature = "test-support"))]
 pub use frontend::{transient_wait, wait_outcome, WaitOutcome};
 pub use frontend::{
@@ -86,14 +75,8 @@ use operator_settings::{OperatorJob, OperatorState};
 pub use operator_settings::{
     OperatorScriptSettings, OperatorScriptSettingsEdit, ScriptSettingsError,
 };
-#[cfg(test)]
-pub(crate) use profiles::FAIL_STAGE_AT;
-pub use profiles::{
-    binding_mismatch, component_taken, diff_parts, encode_parts, import_pages, stage_batches,
-    stage_items, stage_pieces, BindingOrigin, BindingRow, NewProfileRow, PartChange, PendingKind,
-    PendingRecord, ProfileSqlError, ProfileState, StageItem, StoredProfile, PIECE_BYTES,
-    STAGE_BATCH_BYTES,
-};
+pub use profiles::{binding_mismatch, component_taken, ProfileSqlError};
+pub(crate) use profiles::{ProfileRowChange, ProfileState, StoredProfile, WriteImage};
 pub use root_use::{RootUse, StateRootLockError};
 pub use servers::{
     ServerRoster, ServerRosterEdit, ServerRosterError, ServerRosterMutation,
@@ -1420,7 +1403,7 @@ impl LocalStateService {
         let key = self.store_key(identity)?;
         let domain = identity.domain();
         let mut state = self.shared.state.lock();
-        while self.shared.behind_first_import(&key, &state) {
+        while self.shared.behind_first_preferences_read(&key, &state) {
             let Some(deadline) = wait_until else {
                 return Err(ErrorCode::NotReady { domain });
             };
@@ -1662,32 +1645,6 @@ impl LocalStateService {
         let state = State {
             hooks: Hooks {
                 job: Some(hook),
-                ..Hooks::default()
-            },
-            ..State::default()
-        };
-        Self::open_with_state(
-            root,
-            &[
-                LocalStateDomain::Preferences,
-                LocalStateDomain::LoadoutsReferences,
-                LocalStateDomain::BankHints,
-                LocalStateDomain::ScriptRuntimeSettings,
-                LocalStateDomain::OperatorScriptSettings,
-                LocalStateDomain::Knowledge,
-            ],
-            Arc::new(RequestIdMinter::new()),
-            state,
-        )
-    }
-
-    /// Open the process stores with `hook` already receiving every notice,
-    /// the first hydration's included.
-    #[cfg(test)]
-    pub(crate) fn open_process_noticed_for_test(root: StateRoot, hook: NoticeHook) -> Arc<Self> {
-        let state = State {
-            hooks: Hooks {
-                notice: Some(hook),
                 ..Hooks::default()
             },
             ..State::default()
@@ -2194,7 +2151,9 @@ fn gate(key: &StoreKey, store: &Store, edit: &DomainEdit, mut growth: Growth) ->
         }
         FileState::Read(cached) => cached,
     };
-    if let Rewrite::Refused { .. } = cached.rewrite {
+    if matches!(key, StoreKey::ScriptRuntimeSettings { .. })
+        && matches!(cached.rewrite, Rewrite::Refused { .. })
+    {
         return Gate::Hydrate(ErrorCode::Failed {
             domain,
             reason: FailureReason::Schema,
@@ -2666,419 +2625,17 @@ struct Staged {
     version: StoreVersion,
     /// Whether these bytes are already durable as the file's content.
     unchanged: bool,
-    /// The one saved-write audit line to emit after durability, if any.
-    audit: Option<AuditKind>,
 }
-
-enum AuditKind {
-    Plain,
-    Preferences(PreferenceAuditSummary),
-}
-
-struct PreferenceAuditSummary {
-    text: String,
-}
-
-impl std::fmt::Display for PreferenceAuditSummary {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.text)
-    }
-}
-
-const PREFERENCE_AUDIT_MAX_BYTES: usize = 4_096;
-const PREFERENCE_AUDIT_MAX_CHANGES: usize = 32;
-
-#[derive(Clone, Copy)]
-enum PreferenceAuditScalarKind {
-    Boolean,
-    MapBake,
-    ServerRevision,
-}
-
-enum PreferenceAuditScalar<'a> {
-    Absent,
-    Boolean(bool),
-    MapBake(&'a str),
-    ServerRevision(u64),
-}
-
-struct PreferenceAuditChange<'a> {
-    path: Vec<&'a str>,
-    old: Option<&'a serde_json::Value>,
-    new: Option<&'a serde_json::Value>,
-    scalar: Option<PreferenceAuditScalarKind>,
-    count: usize,
-}
-
-fn preference_audit_summary(
-    before: &serde_json::Map<String, serde_json::Value>,
-    after: &serde_json::Map<String, serde_json::Value>,
-) -> Option<PreferenceAuditSummary> {
-    let mut changes = Vec::new();
-    let mut total = 0;
-    let mut path = Vec::new();
-    collect_preference_audit_map(before, after, &mut path, &mut changes, &mut total);
-    if total == 0 {
-        return None;
-    }
-    changes.sort_unstable_by(|left, right| compare_audit_paths(&left.path, &right.path));
-
-    let mut text = String::new();
-    let mut entry = String::new();
-    let mut emitted = 0;
-    for change in &changes {
-        entry.clear();
-        write_preference_audit_change(change, &mut entry);
-        let remaining_after = total.saturating_sub(emitted + 1);
-        let suffix_bytes = if remaining_after == 0 {
-            0
-        } else {
-            omitted_audit_suffix_bytes(remaining_after, true)
-        };
-        let separator_bytes = usize::from(emitted > 0) * 2;
-        let next_len = text
-            .len()
-            .saturating_add(separator_bytes)
-            .saturating_add(entry.len())
-            .saturating_add(suffix_bytes);
-        if next_len > PREFERENCE_AUDIT_MAX_BYTES {
-            break;
-        }
-        if emitted > 0 {
-            text.push_str("; ");
-        }
-        text.push_str(&entry);
-        emitted += 1;
-        if emitted == PREFERENCE_AUDIT_MAX_CHANGES {
-            break;
-        }
-    }
-
-    let omitted = total.saturating_sub(emitted);
-    if omitted > 0 {
-        if !text.is_empty() {
-            text.push_str("; ");
-        }
-        write!(text, "+{omitted} omitted").expect("writing to a String cannot fail");
-    }
-    Some(PreferenceAuditSummary { text })
-}
-
-fn omitted_audit_suffix_bytes(count: usize, has_entry: bool) -> usize {
-    let separator = if has_entry { 2 } else { 0 };
-    separator + 1 + count.ilog10() as usize + " omitted".len()
-}
-
-fn collect_preference_audit_map<'a>(
-    before: &'a serde_json::Map<String, serde_json::Value>,
-    after: &'a serde_json::Map<String, serde_json::Value>,
-    path: &mut Vec<&'a str>,
-    changes: &mut Vec<PreferenceAuditChange<'a>>,
-    total: &mut usize,
-) {
-    for (key, old) in before {
-        path.push(key);
-        collect_preference_audit_change(Some(old), after.get(key), path, changes, total);
-        path.pop();
-    }
-    for (key, new) in after {
-        if before.contains_key(key) {
-            continue;
-        }
-        path.push(key);
-        collect_preference_audit_change(None, Some(new), path, changes, total);
-        path.pop();
-    }
-}
-
-fn collect_preference_audit_change<'a>(
-    old: Option<&'a serde_json::Value>,
-    new: Option<&'a serde_json::Value>,
-    path: &mut Vec<&'a str>,
-    changes: &mut Vec<PreferenceAuditChange<'a>>,
-    total: &mut usize,
-) {
-    if old == new {
-        return;
-    }
-    // The first write of the PvP setting adds the whole `pvp` object (and
-    // clearing it removes the object): show the one member's old and new
-    // value, not "set" for the object.
-    if path.as_slice() == ["pvp"] && old.is_none() != new.is_none() {
-        let present = old.or(new).and_then(serde_json::Value::as_object);
-        if present.is_some_and(|object| object.len() == 1 && object.contains_key("start_fights")) {
-            path.push("start_fights");
-            collect_preference_audit_change(
-                old.and_then(|value| value.get("start_fights")),
-                new.and_then(|value| value.get("start_fights")),
-                path,
-                changes,
-                total,
-            );
-            path.pop();
-            return;
-        }
-    }
-    if !(path.len() == 1
-        && matches!(
-            path[0],
-            "collapsed" | "debug_panel" | "profile_order" | "rail_preview"
-        ))
-    {
-        if let (Some(before), Some(after)) = (
-            old.and_then(serde_json::Value::as_object),
-            new.and_then(serde_json::Value::as_object),
-        ) {
-            collect_preference_audit_map(before, after, path, changes, total);
-            return;
-        }
-    }
-    *total = (*total).saturating_add(1);
-    if changes.len() < PREFERENCE_AUDIT_MAX_CHANGES {
-        changes.push(PreferenceAuditChange {
-            path: path.clone(),
-            old,
-            new,
-            scalar: preference_audit_scalar_kind(path),
-            count: count_preference_audit_values(old, new),
-        });
-        return;
-    }
-    let Some((largest, _)) = changes
-        .iter()
-        .enumerate()
-        .max_by(|(_, left), (_, right)| compare_audit_paths(&left.path, &right.path))
-    else {
-        return;
-    };
-    if compare_audit_paths(path, &changes[largest].path).is_lt() {
-        changes[largest] = PreferenceAuditChange {
-            path: path.clone(),
-            old,
-            new,
-            scalar: preference_audit_scalar_kind(path),
-            count: count_preference_audit_values(old, new),
-        };
-    }
-}
-
-fn count_preference_audit_values(
-    old: Option<&serde_json::Value>,
-    new: Option<&serde_json::Value>,
-) -> usize {
-    if old == new {
-        return 0;
-    }
-    match (old, new) {
-        (Some(serde_json::Value::Object(before)), Some(serde_json::Value::Object(after))) => {
-            count_preference_audit_map(before, after)
-        }
-        (Some(serde_json::Value::Array(before)), Some(serde_json::Value::Array(after))) => {
-            let paired = before.iter().zip(after).fold(0usize, |count, (old, new)| {
-                count.saturating_add(count_preference_audit_values(Some(old), Some(new)))
-            });
-            let removed = before[after.len().min(before.len())..]
-                .iter()
-                .fold(0usize, |count, value| {
-                    count.saturating_add(count_preference_audit_payload(value))
-                });
-            let added = after[before.len().min(after.len())..]
-                .iter()
-                .fold(0usize, |count, value| {
-                    count.saturating_add(count_preference_audit_payload(value))
-                });
-            paired.saturating_add(removed).saturating_add(added)
-        }
-        _ => old
-            .map_or(0, count_preference_audit_payload)
-            .max(new.map_or(0, count_preference_audit_payload)),
-    }
-    .max(1)
-}
-
-fn count_preference_audit_map(
-    before: &serde_json::Map<String, serde_json::Value>,
-    after: &serde_json::Map<String, serde_json::Value>,
-) -> usize {
-    let changed_before = before.iter().fold(0usize, |count, (key, old)| {
-        count.saturating_add(count_preference_audit_values(Some(old), after.get(key)))
-    });
-    after
-        .iter()
-        .filter(|(key, _)| !before.contains_key(*key))
-        .fold(changed_before, |count, (_, value)| {
-            count.saturating_add(count_preference_audit_payload(value))
-        })
-}
-
-fn count_preference_audit_payload(value: &serde_json::Value) -> usize {
-    match value {
-        serde_json::Value::Object(members) if !members.is_empty() => {
-            members.values().fold(0usize, |count, value| {
-                count.saturating_add(count_preference_audit_payload(value))
-            })
-        }
-        serde_json::Value::Array(members) if !members.is_empty() => {
-            members.iter().fold(0usize, |count, value| {
-                count.saturating_add(count_preference_audit_payload(value))
-            })
-        }
-        _ => 1,
-    }
-}
-
-fn compare_audit_paths(left: &[&str], right: &[&str]) -> std::cmp::Ordering {
-    left.iter().cmp(right.iter())
-}
-
-fn preference_audit_scalar_kind(path: &[&str]) -> Option<PreferenceAuditScalarKind> {
-    if path.iter().any(|member| sensitive_audit_key(member)) {
-        return None;
-    }
-    match path {
-        [key]
-            if matches!(
-                *key,
-                "background_bots_ack"
-                    | "capture"
-                    | "focused_50"
-                    | "lowmem"
-                    | "raster"
-                    | "render_all_warning_ack"
-                    | "session_log_file"
-                    | "sidecar_50"
-            ) =>
-        {
-            Some(PreferenceAuditScalarKind::Boolean)
-        }
-        ["nav", key]
-            if matches!(
-                *key,
-                "allow_bank_fetch"
-                    | "allow_danger_zones"
-                    | "allow_teleports"
-                    | "allow_wilderness"
-                    | "pause_script_on_manual_walk_abort"
-                    | "script_scope_notice_ack"
-                    | "show_special_areas"
-                    | "survivable_routing"
-            ) =>
-        {
-            Some(PreferenceAuditScalarKind::Boolean)
-        }
-        ["pvp", "start_fights"] => Some(PreferenceAuditScalarKind::Boolean),
-        ["quester_paths", "enabled"] => Some(PreferenceAuditScalarKind::Boolean),
-        ["map_bake"] => Some(PreferenceAuditScalarKind::MapBake),
-        ["server_revision"] => Some(PreferenceAuditScalarKind::ServerRevision),
-        _ => None,
-    }
-}
-
-fn sensitive_audit_key(key: &str) -> bool {
-    [
-        "secret",
-        "password",
-        "passwd",
-        "token",
-        "credential",
-        "auth",
-        "cookie",
-        "bearer",
-    ]
-    .iter()
-    .any(|needle| {
-        key.as_bytes().windows(needle.len()).any(|part| {
-            part.iter()
-                .zip(needle.as_bytes())
-                .all(|(left, right)| left.eq_ignore_ascii_case(right))
-        })
-    })
-}
-
-fn write_preference_audit_change(change: &PreferenceAuditChange<'_>, output: &mut String) {
-    let redacted = change.path.iter().any(|member| sensitive_audit_key(member));
-    let key_bytes = change
-        .path
-        .iter()
-        .map(|member| member.len())
-        .sum::<usize>()
-        .saturating_add(change.path.len().saturating_sub(1));
-    if redacted {
-        output.push_str("<redacted-key>");
-    } else if key_bytes > api::local_state::MAX_PREF_KEY_CHARS {
-        output.push_str("<long-key>");
-    } else {
-        frontend::write_preference_path(&change.path, output);
-    }
-    let old = change
-        .scalar
-        .and_then(|kind| preference_audit_scalar(kind, change.old));
-    let new = change
-        .scalar
-        .and_then(|kind| preference_audit_scalar(kind, change.new));
-    if let (Some(old), Some(new)) = (old, new) {
-        output.push_str(": ");
-        write_preference_audit_scalar(old, output);
-        output.push_str(" -> ");
-        write_preference_audit_scalar(new, output);
-    } else {
-        let action = match (change.old, change.new) {
-            (None, Some(_)) => "set",
-            (Some(_), None) => "removed",
-            _ => "changed",
-        };
-        write!(output, ": {action} (count={})", change.count)
-            .expect("writing to a String cannot fail");
-    }
-}
-
-fn preference_audit_scalar<'a>(
-    kind: PreferenceAuditScalarKind,
-    value: Option<&'a serde_json::Value>,
-) -> Option<PreferenceAuditScalar<'a>> {
-    match (kind, value) {
-        (_, None) => Some(PreferenceAuditScalar::Absent),
-        (PreferenceAuditScalarKind::Boolean, Some(serde_json::Value::Bool(value))) => {
-            Some(PreferenceAuditScalar::Boolean(*value))
-        }
-        (PreferenceAuditScalarKind::MapBake, Some(serde_json::Value::String(value)))
-            if matches!(value.as_str(), "ask" | "always") =>
-        {
-            Some(PreferenceAuditScalar::MapBake(value))
-        }
-        (PreferenceAuditScalarKind::ServerRevision, Some(serde_json::Value::Number(value))) => {
-            value
-                .as_u64()
-                .filter(|revision| *revision <= u16::MAX.into())
-                .map(PreferenceAuditScalar::ServerRevision)
-        }
-        _ => None,
-    }
-}
-
-fn write_preference_audit_scalar(value: PreferenceAuditScalar<'_>, output: &mut String) {
-    match value {
-        PreferenceAuditScalar::Absent => output.push_str("absent"),
-        PreferenceAuditScalar::Boolean(value) => {
-            write!(output, "{value}").expect("writing to a String cannot fail");
-        }
-        PreferenceAuditScalar::MapBake(value) => output.push_str(value),
-        PreferenceAuditScalar::ServerRevision(value) => {
-            write!(output, "{value}").expect("writing to a String cannot fail");
-        }
-    }
-}
-
 impl Shared {
-    /// Whether a read of `key` would queue behind the preferences' first
-    /// import while it runs: `key` is another store, and the preferences are
+    /// Whether a read of `key` would queue behind the first preferences
+    /// read while it runs: `key` is another store, and the preferences are
     /// open, still cold, and their read is in flight on the writer (selected
     /// and not yet ended). A read that is only queued, or put back to retry
     /// because another connection holds the SQL write lock, is no reason to
     /// wait: the writer takes file reads before preference jobs
     /// ([`take_job`]), so a Start keeps running (plan §4.4, §5.4). A read or
     /// refused store has settled and holds nothing back.
-    fn behind_first_import(&self, key: &StoreKey, state: &State) -> bool {
+    fn behind_first_preferences_read(&self, key: &StoreKey, state: &State) -> bool {
         !matches!(key, StoreKey::Preferences)
             && self.open[domain_index(LocalStateDomain::Preferences)]
             && state
@@ -3668,9 +3225,7 @@ impl Shared {
         }
     }
 
-    /// Hydrate the preferences from the database (open, schema, epoch,
-    /// legacy import) or, once open, follow another connection's commit
-    /// (`PRAGMA data_version`). `Some` when the database asked to wait.
+    /// Hydrate preferences from SQLite, or follow a later commit.
     fn readback_preferences(&self, db: &mut sql::Db) -> Option<sql::WaitCause> {
         let key = StoreKey::Preferences;
         #[cfg(any(test, feature = "test-support"))]
@@ -3680,23 +3235,16 @@ impl Shared {
                 stall();
             }
         }
-        let (clock, settled) = {
-            let state = self.state.lock();
-            let settled = state
-                .stores
-                .get(&key)
-                .is_some_and(|store| matches!(store.file, FileState::Read(_)));
-            (state.clock, settled)
-        };
+        let settled = self
+            .state
+            .lock()
+            .stores
+            .get(&key)
+            .is_some_and(|store| matches!(store.file, FileState::Read(_)));
         let read = if settled && db.is_open() {
             db.refresh()
         } else {
-            db.hydrate(clock).map(|hydrated| {
-                for (level, line) in hydrated.notices {
-                    self.notice(level, format_args!("{line}"));
-                }
-                Some(hydrated.durable)
-            })
+            db.hydrate().map(Some)
         };
         // The lease rows of a version the store does not hold are built here,
         // with no service lock held; the swap below only moves them.
@@ -3967,7 +3515,7 @@ impl Shared {
                 }
                 let now = DurableTimestamp::now();
                 let identity = queued.intent.identity().clone();
-                if let Some(audit) = &staged.audit {
+                {
                     let audit_record = AuditCommit::after_commit(
                         identity.clone(),
                         staged.action,
@@ -3986,7 +3534,7 @@ impl Shared {
                             request.get()
                         );
                     }
-                    self.audit(audit_record, audit);
+                    self.audit(audit_record);
                 }
                 self.finish(
                     &key,
@@ -4172,15 +3720,8 @@ impl Shared {
         }
     }
 
-    fn audit(&self, audit: AuditCommit, kind: &AuditKind) {
-        match kind {
-            AuditKind::Plain => host_log!(Category::Lifecycle, Level::Info, "{audit}"),
-            AuditKind::Preferences(summary) => host_log!(
-                Category::Lifecycle,
-                Level::Info,
-                "{audit}; preferences: {summary}"
-            ),
-        }
+    fn audit(&self, audit: AuditCommit) {
+        host_log!(Category::Lifecycle, Level::Info, "{audit}");
         #[cfg(any(test, feature = "test-support"))]
         {
             let hook = self.state.lock().hooks.audit.clone();
@@ -4313,13 +3854,15 @@ fn decide(
             }));
         }
     }
-    if matches!(&cached.rewrite, Rewrite::Refused { .. }) {
+    if domain == LocalStateDomain::ScriptRuntimeSettings
+        && matches!(&cached.rewrite, Rewrite::Refused { .. })
+    {
         return Err(Settlement::Failed(ErrorCode::Failed {
             domain,
             reason: FailureReason::Schema,
         }));
     }
-    let (bytes, fingerprint, snapshot, at, action, preferences, audit) = match &queued.intent {
+    let (bytes, fingerprint, snapshot, at, action, preferences) = match &queued.intent {
         WriteIntent::Port(DomainEdit::Bank(hint)) => {
             let bytes = bank::stored_bytes(hint.rows(), hint.observed_at().unix_seconds());
             let snapshot = LeaseSnapshot::bank_hints(hint.rows().to_vec())
@@ -4331,7 +3874,6 @@ fn decide(
                 hint.observed_at(),
                 CommitAction::BankHintWrite,
                 None,
-                Some(AuditKind::Plain),
             )
         }
         WriteIntent::Port(DomainEdit::Loadout(edit)) => {
@@ -4375,7 +3917,6 @@ fn decide(
                 DurableTimestamp::now(),
                 CommitAction::LoadoutWrite,
                 None,
-                Some(AuditKind::Plain),
             )
         }
         WriteIntent::Port(DomainEdit::Preferences(edit)) => {
@@ -4388,8 +3929,8 @@ fn decide(
                     reason: ValidationReason::Schema,
                 }));
             }
-            let (bytes, snapshot, projection, summary) =
-                stage_preference_document(document, &before, cached, domain)?;
+            let (bytes, snapshot, projection) =
+                stage_preference_document(document, cached, domain)?;
             (
                 bytes,
                 None,
@@ -4397,7 +3938,6 @@ fn decide(
                 DurableTimestamp::now(),
                 CommitAction::PreferencesWrite,
                 Some(projection),
-                summary.map(AuditKind::Preferences),
             )
         }
         WriteIntent::Preference { patch, .. } => {
@@ -4410,8 +3950,8 @@ fn decide(
                     reason: ValidationReason::Schema,
                 }));
             }
-            let (bytes, snapshot, projection, summary) =
-                stage_preference_document(document, &before, cached, domain)?;
+            let (bytes, snapshot, projection) =
+                stage_preference_document(document, cached, domain)?;
             (
                 bytes,
                 None,
@@ -4419,7 +3959,6 @@ fn decide(
                 DurableTimestamp::now(),
                 CommitAction::PreferencesWrite,
                 Some(projection),
-                summary.map(AuditKind::Preferences),
             )
         }
         WriteIntent::Port(DomainEdit::ScriptRuntimeSettings(_) | DomainEdit::Knowledge(_)) => {
@@ -4428,9 +3967,6 @@ fn decide(
     };
     let (written_len, digest) = fingerprint.unwrap_or_else(|| (bytes.len(), files::digest(&bytes)));
     let unchanged = cached.durable && cached.digest == Some(digest);
-    // A semantic no-op can still publish canonical bytes or flush an outside
-    // writer's file. Every such publication needs its saved-state info line.
-    let audit = audit.or_else(|| (!unchanged).then_some(AuditKind::Plain));
     Ok(Staged {
         bytes,
         written_len,
@@ -4442,7 +3978,6 @@ fn decide(
         previous: cached.version,
         version: cached.version,
         unchanged,
-        audit,
     })
 }
 
@@ -4467,20 +4002,10 @@ fn current_preference_document(
 
 fn stage_preference_document(
     document: serde_json::Map<String, serde_json::Value>,
-    before: &Arc<serde_json::Map<String, serde_json::Value>>,
     cached: &CachedDecision,
     domain: LocalStateDomain,
-) -> Result<
-    (
-        Vec<u8>,
-        LeaseSnapshot,
-        files::PreferenceProjection,
-        Option<PreferenceAuditSummary>,
-    ),
-    WriteSettlement,
-> {
+) -> Result<(Vec<u8>, LeaseSnapshot, files::PreferenceProjection), WriteSettlement> {
     let projection = files::project_preferences(document);
-    let summary = preference_audit_summary(before, &projection.document);
     let (rows, unrepresentable) = files::preference_rows(&projection.document);
     if unrepresentable > 0 {
         return Err(Settlement::Failed(ErrorCode::Validation {
@@ -4496,7 +4021,7 @@ fn stage_preference_document(
             reason: ValidationReason::TooLong,
         }));
     }
-    Ok((bytes, LeaseSnapshot::preferences(rows), projection, summary))
+    Ok((bytes, LeaseSnapshot::preferences(rows), projection))
 }
 
 fn apply_preference_patch(

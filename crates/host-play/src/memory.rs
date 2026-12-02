@@ -5051,14 +5051,7 @@ export default class Thiever extends LoopingBot {
             crate::local_state::StateRoot::new(dir.join("state")),
         );
         let target = crate::profile_vault::VaultTarget::new("memory-profile", &run.vault).unwrap();
-        let vault = crate::profile_vault::unlock(
-            &state,
-            &target,
-            &run.pass,
-            &crate::profile_vault::UnlockDecisions::default(),
-            false,
-        )
-        .unwrap();
+        let vault = crate::profile_vault::unlock(&state, &target, &run.pass).unwrap();
         for (name, expected) in run.names.iter().zip([
             vault::RasterMode::Gpu,
             vault::RasterMode::Cpu,
@@ -6225,30 +6218,19 @@ export default class Thiever extends LoopingBot {
 
         let (bytes, _) = vault::read_file(&run.vault).expect("read prepared vault");
         let (key, opened) = vault::authenticate(&bytes, &run.pass).expect("authenticate vault");
-        let credentials = match opened {
-            vault::Opened::Sealed {
-                binding,
-                credentials,
-            } => {
-                assert_eq!(binding.server(), server);
-                assert_eq!(binding.component(), "vault");
-                credentials
-            }
-            vault::Opened::Legacy(_) => panic!("benchmark vault must be credential-only"),
-        };
+        let vault::Opened::Sealed {
+            binding,
+            credentials,
+        } = opened;
+        assert_eq!(binding.server(), server);
+        assert_eq!(binding.component(), "vault");
         assert_eq!(credentials.len(), run.names.len());
         drop((key, credentials));
 
         let target = crate::profile_vault::VaultTarget::new(server, &run.vault)
             .expect("benchmark vault target");
-        let unlocked = crate::profile_vault::unlock(
-            &service,
-            &target,
-            &run.pass,
-            &crate::profile_vault::UnlockDecisions::default(),
-            false,
-        )
-        .expect("unlock benchmark vault with its separate StateRoot");
+        let unlocked = crate::profile_vault::unlock(&service, &target, &run.pass)
+            .expect("unlock benchmark vault with its separate StateRoot");
         for (index, name) in run.names.iter().enumerate() {
             let profile = unlocked.get(name).expect("joined benchmark profile");
             assert!(profile.settings.auto_login);

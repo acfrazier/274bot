@@ -789,7 +789,7 @@ mod tests {
     use serde_json::json;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
-    use vault::{Profile, ProfileSettings, Vault};
+    use vault::{Profile, ProfileSettings};
 
     const PASSPHRASE: &str = "test-passphrase-01";
 
@@ -820,7 +820,8 @@ mod tests {
         crate::test_support::scripts::install_catalog_cards();
         let iso = script::IsolatedEnv::enter(&format!("frontend-core-native-settings-{test}"));
         let dir = iso.dir.clone();
-        let mut vault = Vault::create(&dir.join("vault"), PASSPHRASE).unwrap();
+        let mut vault =
+            host_play::profile_vault::create_fixture(&dir.join("vault"), PASSPHRASE).unwrap();
         for (i, name) in ["alice", "bob"].into_iter().enumerate() {
             vault
                 .upsert(Profile {
@@ -834,7 +835,7 @@ mod tests {
 
         let mut core = OperatorSession::new(InstancePermit::SkipLock);
         core.set_spawn_workers(false);
-        core.start(vault, empty_play());
+        core.start_for_test(vault, empty_play());
         let mut surface = HeadlessSurface::new();
         for name in ["alice", "bob"] {
             core.load(name, &mut surface);

@@ -40,6 +40,8 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::bank_memory::Origin;
+use api::identity::DurableTimestamp;
+use api::local_state::{BankHint, ContentScope, DomainEdit, LocalStateDomain, LocalStatePort};
 use api::snapshot::{GameSnapshot, WorldTile};
 use api::tick_health::{TickHealth, TickHealthReceipt};
 use parking_lot::Mutex;
@@ -50,7 +52,8 @@ use super::bank_core_live::{
     check_prerequisites, count, frame, live_profile, Cell, Prep, CAPTURE_GRACE,
     PREPARATION_DEADLINE,
 };
-use super::{run_with_template, SharedClientTemplate};
+use super::local_state::{Durability, LocalStateService, StateComposition, StateRoot};
+use super::{run_with_template_and_state, SharedClientTemplate};
 
 const FISHING_ROD: i32 = 307;
 const FISHING_BAIT: i32 = 313;
@@ -424,12 +427,10 @@ fn run_cell(variant: Variant) {
     assert_eq!(
         profile.name(),
         PROFILE,
-        "the hint path is keyed by this profile"
+        "the bank hint is keyed by this profile"
     );
-    let account_key = api::local_state::AccountKey::try_new(PROFILE, &account)
-        .expect("a minted live name is a login identity");
-    let hint_path = crate::local_state::StateRoot::new(PathBuf::from(&home).join(".274bot"))
-        .bank_hint_file(PROFILE, account_key.account());
+    let root = StateRoot::new(profile.state_root().to_path_buf());
+    let hint_path = root.database_file();
     assert!(
         hint_path.starts_with(&home),
         "the hint path {} must sit under HOME {home}",
@@ -441,20 +442,43 @@ fn run_cell(variant: Variant) {
         hint_path: Some(hint_path.display().to_string()),
         ..BaitTrace::default()
     }));
+    let service = LocalStateService::open_process(root);
     if variant == Variant::StaleHint {
-        // A new process: the first login finds the memory `Unknown` and
-        // loads this file as `Hint` (design-bank-snapshot §1.4).
+        let scope = ContentScope::try_new(profile.revision(), profile.cache_id()).unwrap();
+        let state = StateComposition::new(Arc::clone(&service), PROFILE, scope);
+        let identity = state
+            .identity(LocalStateDomain::BankHints, &account)
+            .unwrap();
+        assert_eq!(
+            service
+                .readback_lease(&identity, PREPARATION_DEADLINE)
+                .unwrap(),
+            None
+        );
+        let hint = BankHint::try_new(
+            identity,
+            None,
+            vec![(FISHING_BAIT, HINTED_BAIT)],
+            DurableTimestamp::from_unix_seconds(epoch),
+        )
+        .unwrap();
+        let request = service
+            .submit(DomainEdit::Bank(hint))
+            .request()
+            .expect("seed accepted");
+        let result = service.wait_durable(request, PREPARATION_DEADLINE);
+        assert!(
+            matches!(result, Durability::Durable(_)),
+            "stale hint seed: {result:?}"
+        );
         let contents = serde_json::json!({
             "schema_version": 1,
             "profile": PROFILE,
-            "account": account_key.account(),
+            "account": account,
             "observed_at_unix": epoch,
             "rows": [[FISHING_BAIT, HINTED_BAIT]],
         })
         .to_string();
-        let parent = hint_path.parent().expect("hint parent");
-        std::fs::create_dir_all(parent).expect("create the hint directory");
-        vault::write_private_file(&hint_path, contents.as_bytes()).expect("write the stale hint");
         trace.lock().hint_written = Some(contents);
     }
     let _ = api::hostlog::install_sink(&SLOT_LOG);
@@ -487,9 +511,10 @@ fn run_cell(variant: Variant) {
     let frame_cell = Arc::clone(&cell);
     let frame_account = account.clone();
     let frame_trace = Arc::clone(&trace);
-    let play = run_with_template(
+    let play = run_with_template_and_state(
         template,
         true,
+        Some(service),
         vec![Profile {
             username: account.clone(),
             password: account.clone().into(),

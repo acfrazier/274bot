@@ -486,11 +486,6 @@ pub struct TuiSession {
     core: OperatorSession<()>,
     auto_world: Option<u16>,
     pub error: Option<String>,
-    vault_refusal: Option<frontend_core::saved_data::SavedDataRefusal>,
-    /// A first vault conversion's questions the last unlock was refused for.
-    vault_questions: Option<Vec<frontend_core::launch::RepairItem>>,
-    /// The operator's answers the next unlock carries.
-    vault_decisions: Option<frontend_core::launch::UnlockDecisions>,
     /// The banner message's expiry clock ([`Self::expire_error`]).
     error_expiry: frontend_core::ErrorExpiry<ErrorNeed>,
     /// All profile names (for the strip's slot list), in vault order.
@@ -704,7 +699,7 @@ impl TuiSession {
         permit: frontend_core::launch::InstancePermit,
     ) -> Self {
         frontend_core::test_support::IsolatedStores::ensure_thread();
-        let root = frontend_core::saved_data::StateRoot::new(
+        let root = frontend_core::launch::StateRoot::new(
             frontend_core::scripts::paths::bot_home().join(".274bot"),
         );
         let mut core = OperatorSession::open(permit);
@@ -753,9 +748,6 @@ impl TuiSession {
             core,
             auto_world: None,
             error: None,
-            vault_refusal: None,
-            vault_questions: None,
-            vault_decisions: None,
             error_expiry: frontend_core::ErrorExpiry::default(),
             names: Vec::new(),
             mainland: false,
@@ -888,21 +880,10 @@ impl TuiSession {
     /// run, when there is no vault file yet (`CreateVault`), and start the
     /// play.
     fn unlock_at(&mut self, path: &Path, pass: &str) -> Result<(), String> {
-        self.vault_refusal = None;
-        self.vault_questions = None;
         let (launch, hook) = self.play_launch();
         let command = if path.is_file() {
-            match self.vault_decisions.take() {
-                Some(decisions) => self.core.stage_vault_unlock_interactive(
-                    path.to_path_buf(),
-                    pass,
-                    launch,
-                    decisions,
-                ),
-                None => self
-                    .core
-                    .stage_vault_unlock(path.to_path_buf(), pass, launch),
-            }
+            self.core
+                .stage_vault_unlock(path.to_path_buf(), pass, launch);
             OperatorCommand::UnlockVault
         } else {
             self.core
@@ -916,8 +897,6 @@ impl TuiSession {
             .map_err(|error| error.to_string())?;
         let request = submitted.request();
         let failure = self.core.command_failure(request).map(str::to_owned);
-        self.vault_refusal = self.core.take_vault_refusal(request);
-        self.vault_questions = self.core.take_vault_questions(request);
         if let Some(reason) = failure {
             return Err(reason);
         }
@@ -6677,117 +6656,6 @@ fn chat_data_from(s: &api::snapshot::GameSnapshot) -> ChatData {
     }
 }
 
-fn prompt_saved_data(refusal: &str) -> bool {
-    eprintln!("{refusal}");
-    eprint!("Move these files aside and continue? [y/N]: ");
-    let _ = std::io::Write::flush(&mut std::io::stderr());
-    let mut line = String::new();
-    let _ = std::io::stdin().read_line(&mut line);
-    matches!(line.trim(), "y" | "Y" | "yes" | "Yes")
-}
-
-/// Ask a first vault conversion's questions on the terminal: names, reasons
-/// and setting categories only, never a password or a setting value. `None`
-/// when the operator cancels; nothing is changed then.
-fn prompt_vault_questions(
-    items: &[frontend_core::launch::RepairItem],
-) -> Option<frontend_core::launch::UnlockDecisions> {
-    use frontend_core::launch::{RepairItem, SpillAction, UnlockDecisions};
-    let ask = |question: &str| -> String {
-        eprint!("{question}");
-        let _ = std::io::Write::flush(&mut std::io::stderr());
-        let mut line = String::new();
-        let _ = std::io::stdin().read_line(&mut line);
-        line.trim().to_string()
-    };
-    eprintln!(
-        "This vault converts to the credential-only format once. Answer each question; an \
-         empty answer cancels and changes nothing."
-    );
-    let mut decisions = UnlockDecisions::default();
-    for item in items {
-        match item {
-            RepairItem::Collision { account, usernames } => {
-                eprintln!("Usernames that form one login account ({account}):");
-                for (index, name) in usernames.iter().enumerate() {
-                    eprintln!("  {}. {name:?}", index + 1);
-                }
-                let answer = ask("Keep which credential? Number, empty to cancel: ");
-                let index: usize = answer.parse().ok()?;
-                let keep = usernames.get(index.checked_sub(1)?)?;
-                decisions.keep.insert(account.clone(), keep.clone());
-                let losers: Vec<&String> = usernames.iter().filter(|name| *name != keep).collect();
-                let listed = losers
-                    .iter()
-                    .map(|name| format!("{name:?}"))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let answer = ask(&format!(
-                    "Remove the credentials and settings of {listed}? [yes/empty to cancel]: "
-                ));
-                if answer != "yes" {
-                    return None;
-                }
-                decisions
-                    .remove_collided
-                    .extend(losers.into_iter().cloned());
-            }
-            RepairItem::Invalid { username, reason } => {
-                let answer = ask(&format!(
-                    "Username {username:?} cannot form a login account ({reason}). Remove its \
-                     credential and settings? [yes/empty to cancel]: "
-                ));
-                if answer != "yes" {
-                    return None;
-                }
-                decisions.remove_invalid.insert(username.clone());
-            }
-            RepairItem::Spill {
-                id,
-                username,
-                category,
-                clears,
-            } => {
-                let answer = ask(&format!(
-                    "{username}: a {category} equals a stored game password. Type clear \
-                     ({clears}) or confirm (it is not secret), empty to cancel: "
-                ));
-                let action = match answer.as_str() {
-                    "clear" => SpillAction::Clear,
-                    "confirm" => SpillAction::Confirm,
-                    _ => return None,
-                };
-                decisions.spill.insert(id.clone(), action);
-            }
-        }
-    }
-    Some(decisions)
-}
-
-fn resolve_saved_data_refusal(
-    startup: frontend_core::saved_data::SavedDataStartup,
-    interactive: bool,
-    root: &frontend_core::saved_data::StateRoot,
-    permit: &frontend_core::launch::InstancePermit,
-) -> Result<(), String> {
-    let Some(message) = startup.refusal().map(ToString::to_string) else {
-        return Ok(());
-    };
-    if !interactive || !prompt_saved_data(&message) {
-        let error = startup
-            .keep()
-            .expect_err("the preflight found refused saved data");
-        let message = error.to_string();
-        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "tui-play startup: {message}");
-        return Err(message);
-    }
-    permit.rename_saved_data(root, startup).map_err(|error| {
-        let message = error.to_string();
-        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "tui-play startup: {message}");
-        message
-    })
-}
-
 /// Run the interactive (or `--live`) TUI: unlock, load + log in, event loop.
 fn new_app(title: impl Into<String>, preferences: &UiPreferences) -> TuiApp {
     let mut app = TuiApp::new(title);
@@ -6866,41 +6734,13 @@ fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
     if memory && matches!(&mode, RunMode::File) {
         return Err("tui-play: --live-file cannot combine with memory-profile mode".into());
     }
-    // This controls saved-data prompting only. Every mode must acquire the root.
-    let non_interactive = !matches!(mode, RunMode::Interactive) || memory;
-    let interactive_saved_data =
-        !non_interactive && std::io::IsTerminal::is_terminal(&std::io::stdin());
-    let root = frontend_core::saved_data::StateRoot::new(
+    let root = frontend_core::launch::StateRoot::new(
         frontend_core::scripts::paths::bot_home().join(".274bot"),
     );
     let permit =
         frontend_core::launch::acquire_instance_for(&root).map_err(|error| error.to_string())?;
-    let startup = frontend_core::saved_data::SavedDataStartup::check(&root).map_err(|error| {
-        let message = error.to_string();
-        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "tui-play startup: {message}");
-        message
-    })?;
-    resolve_saved_data_refusal(startup, interactive_saved_data, &root, &permit)?;
     let service = permit.open_local_state(&root, frontend_core::prefs::StateFrontend::Tui);
-    match wait_for_server_roster(&service) {
-        Ok(_) => {}
-        Err(error @ frontend_core::launch::ServerRosterError::UnsupportedSavedFormat { .. }) => {
-            let mut startup = frontend_core::saved_data::SavedDataStartup::default();
-            startup.include_server_roster_error(&error);
-            resolve_saved_data_refusal(startup, interactive_saved_data, &root, &permit)?;
-            match service.retry_server_roster() {
-                Ok(_) => {}
-                Err(frontend_core::launch::ServerRosterError::NotReady) => {
-                    wait_for_server_roster(&service).map_err(|error| error.to_string())?;
-                }
-                Err(error) => return Err(error.to_string()),
-            }
-        }
-        Err(error) => {
-            api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "tui-play startup: {error}");
-            return Err(error.to_string());
-        }
-    }
+    wait_for_server_roster(&service).map_err(|error| error.to_string())?;
     let mut launcher = frontend_core::launch::ProfileLauncher::legacy_local();
     launcher
         .configure(
@@ -7049,53 +6889,12 @@ fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
                     return Err(unknown_profile_error(name));
                 }
             }
-            let mut pass =
+            let pass =
                 frontend_core::launch::obtain_passphrase("tui-play", args.pass_stdin, vault_exists)
                     .map_err(|error| error.to_string())?;
-            if let Err(error) = session.unlock_at(&vault_path, &pass) {
-                if let Some(refusal) = session.vault_refusal.take() {
-                    let message = refusal.to_string();
-                    api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "tui-play vault unlock: {message}");
-                    if interactive_saved_data && prompt_saved_data(&message) {
-                        refusal.resolve(frontend_core::saved_data::SavedDataChoice::Rename)
-                            .map_err(|error| {
-                                let message = error.to_string();
-                                api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "tui-play vault unlock: {message}");
-                                message
-                            })?;
-                        pass = frontend_core::launch::obtain_passphrase(
-                            "tui-play",
-                            args.pass_stdin,
-                            false,
-                        )
-                        .map_err(|error| error.to_string())?;
-                        session
-                            .unlock_at(&vault_path, &pass)
-                            .map_err(|error| format!("vault {}: {error}", vault_path.display()))?;
-                    } else {
-                        return Err(refusal
-                            .resolve(frontend_core::saved_data::SavedDataChoice::Keep)
-                            .expect_err("Keep returns the typed vault refusal")
-                            .to_string());
-                    }
-                } else if let Some(items) = session.vault_questions.take() {
-                    if !interactive_saved_data {
-                        return Err(format!("vault {}: {error}", vault_path.display()));
-                    }
-                    let decisions = prompt_vault_questions(&items).ok_or_else(|| {
-                        format!(
-                            "vault {}: the conversion was cancelled; nothing was changed",
-                            vault_path.display()
-                        )
-                    })?;
-                    session.vault_decisions = Some(decisions);
-                    session
-                        .unlock_at(&vault_path, &pass)
-                        .map_err(|error| format!("vault {}: {error}", vault_path.display()))?;
-                } else {
-                    return Err(format!("vault {}: {error}", vault_path.display()));
-                }
-            }
+            session
+                .unlock_at(&vault_path, &pass)
+                .map_err(|error| format!("vault {}: {error}", vault_path.display()))?;
             // The passphrase has done its job; do not keep it through the run.
             drop(pass);
             // A fresh vault starts empty: no seeded `test` profile (M-311),

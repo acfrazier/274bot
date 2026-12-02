@@ -29,12 +29,9 @@ Get the package for your computer from the
 
 You do not need Rust, a game server of your own or any other tool.
 
-> **Upgrading from 0.2.9?** Stop any running 274bot before you start 0.3.0.
-> On its first launch, 0.3.0 automatically copies your 0.2.9 vaults and saved
-> data to `~/.274bot-pre030` and then converts them, one way. 0.2.9 reports a
-> converted vault as corrupt, and you must not use Reset or forgotten-passphrase
-> recovery on it. To go back, replace `~/.274bot` with the backup folder. Read
-> [Upgrading from 0.2.9](FIRST-START.md#upgrading-from-029) first.
+> **Upgrading to 0.3.1?** Close 274bot and back up your 0.3.0 SQLite database
+> together with your sealed vaults. If you are on an older version, run 0.3.0
+> first and unlock each vault there. See [Upgrading to 0.3.1](FIRST-START.md#upgrading-to-031).
 
 ## Your first run
 
@@ -75,7 +72,7 @@ save a profile.
 | Run live navigation checks | [Navigation API](docs/api/nav.md) |
 | Look up a word | [Glossary](docs/manual/glossary.md) |
 | See what changed | [CHANGELOG.md](CHANGELOG.md) |
-| Upgrade from 0.2.9 to 0.3.0 (one-way) | [Upgrading from 0.2.9](FIRST-START.md#upgrading-from-029) |
+| Upgrade saved state to 0.3.1 | [Upgrading to 0.3.1](FIRST-START.md#upgrading-to-031) |
 | Upgrade from 0.1.9.1 | [Upgrade guide](docs/upgrade-0.2.0.md) |
 | Write a script | [Scripts](docs/api/script.md) and [JS API v2](docs/api/js-api-v2.md) |
 | Build 274bot from source | [CONTRIBUTING.md](CONTRIBUTING.md) and [build notes](docs/dev/build-from-source.md) |

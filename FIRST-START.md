@@ -3,6 +3,16 @@
 > **Who this is for:** you downloaded a 274bot package and want to see it run.
 > At the end you have a bot logged in to the public server, ready for a script.
 
+## Upgrading to 0.3.1
+
+Close 274bot and back up the vaults and SQLite files together before starting
+0.3.1. It updates the 0.3.0 database in place. To go back to 0.3.0, restore
+that backup; 0.3.0 cannot read the updated database.
+
+If you are on an older version, [upgrade to 0.3.0 first](#upgrading-from-029).
+Start 0.3.0, unlock each vault you use, and let it finish saving before you
+close it. 0.3.1 does not convert old vaults or import loose saved-data files.
+
 ## Upgrading from 0.2.9
 
 > **Stop any running 274bot before you start 0.3.0 on an existing home.** The
@@ -30,7 +40,7 @@
 
 ### Backing up after you upgrade
 
-To back up a 0.3.0 home, stop 274bot and copy the vaults together with
+To back up your saved state, stop 274bot and copy the vaults together with
 `state/state.sqlite3` and any `-wal` and `-shm` files next to it. Restore them
 together. Each profile's settings now live in the database, not in the vault,
 so restoring a vault alone cannot bring your profile settings back.
@@ -148,8 +158,6 @@ Next time, open the app, type your passphrase, click **Unlock vault** and click
 | `vault-prod` (other servers use `vault`, `vault-*` or a custom name) | Your vault, with the username and password of each account |
 | `unpack-289` | The game files that the first start downloaded |
 | `state/state.sqlite3` | The local-state database, with its `-wal` and `-shm` files. It holds your server list, each profile's settings, your window layout and choices, and other saved data |
-| `servers.json` | The old server list. Only older versions wrote it. After the first start of this version imported it, a change to this file does not change the server list. Edit servers in the app (**Servers**) instead |
-| `panel-ui.json.migrated` | The old preferences file, kept after this version imported it |
 
 ## Troubleshooting
 
@@ -180,8 +188,7 @@ the terminal. See the
 
 ## Upgrading from earlier versions
 
-To upgrade from 0.2.9 to 0.3.0, read [Upgrading from 0.2.9](#upgrading-from-029)
-at the top of this page first.
+For the steps to reach 0.3.1, read [Upgrading to 0.3.1](#upgrading-to-031).
 
 To upgrade from 0.1.9.1 to 0.2.0, read "Upgrading from 0.1.9.1" in the release
 notes. The same text is in `CHANGELOG.md` in the repository and in the

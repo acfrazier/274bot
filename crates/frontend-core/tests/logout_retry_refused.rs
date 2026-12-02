@@ -29,7 +29,7 @@ use frontend_core::launch::{InstancePermit, PlayConfig};
 use frontend_core::{
     FleetAction, HeadlessDriver, LogoutEligibility, OperatorCommand, Phase, Targets,
 };
-use vault::{Profile, ProfileSettings, Vault};
+use vault::{Profile, ProfileSettings};
 
 const FRAME: Duration = Duration::from_millis(20);
 /// The window after Log out is sent. It is longer than the host's second
@@ -184,7 +184,13 @@ fn log_out_stops_a_login_that_keeps_retrying_for_the_single_command_and_the_flee
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("vault");
     let _ = std::fs::remove_file(&path);
-    let mut vault = Vault::create(&path, "logout-retry-test-passphrase").unwrap();
+    let mut vault = host_play::profile_vault::create_fixture_in(
+        &host_play::profile_vault::fixture_service(&dir.join("state/vault")),
+        "local-274",
+        &path,
+        "logout-retry-test-passphrase",
+    )
+    .unwrap();
     for (i, name) in ["alice", "bob"].into_iter().enumerate() {
         vault
             .upsert(Profile {

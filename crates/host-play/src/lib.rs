@@ -28,7 +28,6 @@ pub mod profile_vault;
 pub mod progress;
 pub mod public_worlds;
 pub mod quest_pair;
-pub mod saved_data;
 pub mod servers;
 #[cfg(feature = "test-support")]
 pub mod tick_engine_test_support;
@@ -39,9 +38,7 @@ pub use profile::{
     ProfileClass, ProfileOptions, ProfileSelection, ServerProfile, TemplatePreparation,
     TemplateStep, WorldMembersFact, WorldMembersSource, TEMPLATE_STEP_WAIT,
 };
-pub use servers::{
-    proposed_vault, LaunchProfile, LaunchTransport, LaunchWorld, LoginKey, Servers, ServersError,
-};
+pub use servers::{proposed_vault, LaunchProfile, LaunchTransport, LaunchWorld, LoginKey, Servers};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};

@@ -13,7 +13,7 @@ use frontend_core::launch::{InstancePermit, PlayConfig};
 use frontend_core::scripts::{CompiledCardId, ScriptChoice};
 use frontend_core::test_support::IsolatedStores;
 use frontend_core::{FleetAction, FleetCard, HeadlessDriver, MarkOp, Targets};
-use vault::{Profile, ProfileSettings, Vault};
+use vault::{Profile, ProfileSettings};
 
 struct Counting;
 
@@ -150,7 +150,13 @@ fn driver(label: &str) -> FleetDriver {
     // Hermetic: no world pack from the operator's home (see memory_notice.rs).
     std::env::set_var("NAV_PACK", dir.join("empty.navpack"));
     let vault_path = dir.join("vault");
-    let mut vault = Vault::create(&vault_path, PASSPHRASE).expect("vault");
+    let mut vault = host_play::profile_vault::create_fixture_in(
+        &host_play::profile_vault::fixture_service(&dir.join("state/vault")),
+        "local-274",
+        &vault_path,
+        PASSPHRASE,
+    )
+    .expect("vault");
     let names: Vec<String> = (0..BOTS).map(|index| format!("bot{index:04}")).collect();
     for (index, name) in names.iter().enumerate() {
         vault

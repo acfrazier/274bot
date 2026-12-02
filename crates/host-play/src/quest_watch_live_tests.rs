@@ -34,7 +34,7 @@ use api::snapshot::GameSnapshot;
 use host::Pump;
 use scenario::{RunnerStatus, ScenarioRunner};
 use serde_json::{json, Map, Value};
-use vault::{Profile, ProfileSettings, ScriptAssignment, Vault};
+use vault::{Profile, ProfileSettings, ScriptAssignment};
 
 use super::{run_with_template, ProfileOptions};
 
@@ -364,7 +364,8 @@ fn build_quest_watch_home() {
     if let Some(parent) = vault_path.parent() {
         std::fs::create_dir_all(parent).expect("create vault directory");
     }
-    let mut vault = Vault::create(&vault_path, &spec.passphrase).expect("create fixture vault");
+    let mut vault = crate::profile_vault::create_fixture(&vault_path, &spec.passphrase)
+        .expect("create fixture vault");
     for row in &spec.profiles {
         assert!(
             row.username.len() <= 12,
@@ -425,7 +426,8 @@ fn build_quest_watch_home() {
     }
     drop(vault);
 
-    let reopened = Vault::unlock(&vault_path, &spec.passphrase).expect("reopen fixture vault");
+    let reopened = crate::profile_vault::unlock_fixture(&vault_path, &spec.passphrase)
+        .expect("reopen fixture vault");
     let mut rows = Vec::new();
     for row in &spec.profiles {
         let profile = reopened

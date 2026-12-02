@@ -1,4 +1,4 @@
-//! Root-wide operator defaults. Profile claims remain in the vault until S8.
+//! Root-wide operator defaults stored in SQLite.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -8,11 +8,10 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use script::ScriptSource;
 use serde_json::{Map, Value};
 
-use super::sql::{self, Commit, Db, Evidence, Ledger, Loaded, SqlFailure, Staging, WaitCause};
+use super::sql::{self, Commit, Db, Loaded, SqlFailure, Staging, WaitCause};
 use super::*;
 
 const DOMAIN: LocalStateDomain = LocalStateDomain::OperatorScriptSettings;
-const SOURCE: &str = "script-settings.json";
 pub(super) const MAX_BYTES: usize = 1024 * 1024;
 pub(super) const MAX_CARDS: usize = 8192;
 
@@ -35,30 +34,16 @@ type Cards = BTreeMap<String, Arc<Bag>>;
 /// A typed failure while loading or writing root-wide operator defaults.
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum ScriptSettingsError {
-    /// The legacy source exists but could not be read.
-    #[error("script settings at {path}: {source}")]
-    Read {
-        path: PathBuf,
-        #[source]
-        source: Arc<io::Error>,
-    },
-    /// The legacy source is not a strict map of bags.
-    #[error("script settings at {path}: invalid document: {source}")]
-    Decode {
-        path: PathBuf,
-        #[source]
-        source: Arc<serde_json::Error>,
-    },
     /// The state service cannot load or save these defaults.
     #[error("script settings at {path}: {detail}")]
     State { path: PathBuf, detail: Arc<str> },
 }
 
 impl ScriptSettingsError {
-    /// The legacy source path associated with these settings.
+    /// The state database associated with these settings.
     pub fn path(&self) -> &Path {
         match self {
-            Self::Read { path, .. } | Self::Decode { path, .. } | Self::State { path, .. } => path,
+            Self::State { path, .. } => path,
         }
     }
 }
@@ -72,7 +57,6 @@ pub(super) struct OperatorState {
     queue: VecDeque<Edit>,
     queued_bytes: usize,
     active: bool,
-    notice: Option<String>,
 }
 
 struct Snapshot {
@@ -169,17 +153,6 @@ impl OperatorScriptSettings {
             .map_or_else(Map::new, |bag| (*bag).clone())
     }
 
-    /// Take the notice about a retired file, if the first read found one.
-    pub fn take_notice(&self) -> Option<String> {
-        self.service
-            .shared
-            .state
-            .lock()
-            .operator_settings
-            .notice
-            .take()
-    }
-
     /// Queue one field edit. The returned handle settles after the commit.
     pub fn set_value(
         &self,
@@ -189,7 +162,7 @@ impl OperatorScriptSettings {
         value: Value,
     ) -> Result<OperatorScriptSettingsEdit, ScriptSettingsError> {
         let shared = &self.service.shared;
-        let path = source_path(&shared.root);
+        let path = shared.root.database_file();
         let card = script::card_key(source, name);
         let card_width = encoded_string_len(&card);
         let bytes = card_width
@@ -391,32 +364,19 @@ impl Shared {
     }
 
     fn hydrate_operator_settings(&self, db: &mut Db) -> Option<WaitCause> {
-        let clock = self.state.lock().clock;
-        let mut notices = Vec::new();
-        let result = match db.read_operator_settings(clock, &mut notices) {
-            Ok(result) => result,
+        let result = match db.read_operator_settings() {
+            Ok(snapshot) => Ok(snapshot),
             Err(SqlFailure::Wait(cause)) => return Some(cause),
             Err(SqlFailure::Refused { detail, .. }) => Err(state_error(&self.root, detail)),
         };
         let truncate_due = result.is_ok() && db.wal_truncate_due();
-        let mut retired = None;
-        for (level, notice) in notices {
-            self.notice(level, format_args!("{notice}"));
-            if level == Level::Warn && notice.starts_with("local state: retired ") {
-                retired = Some(notice);
-            }
-        }
         if let Err(error) = &result {
-            self.notice(
-                Level::Warn,
-                format_args!("{error}. Correct the source and restart."),
-            );
+            self.notice(Level::Warn, format_args!("{error}"));
         }
         let mut state = self.state.lock();
         state.truncate.due |= truncate_due;
         state.operator_settings.read_queued = false;
         state.operator_settings.read_retry = Retry::default();
-        state.operator_settings.notice = retired;
         match result {
             Ok(snapshot) => {
                 state.clock = state.clock.max(Some(snapshot.version));
@@ -522,13 +482,9 @@ impl Shared {
     }
 }
 
-fn source_path(root: &StateRoot) -> PathBuf {
-    root.path().join(SOURCE)
-}
-
 fn state_error(root: &StateRoot, detail: impl Into<Arc<str>>) -> ScriptSettingsError {
     ScriptSettingsError::State {
-        path: source_path(root),
+        path: root.database_file(),
         detail: detail.into(),
     }
 }
@@ -538,26 +494,6 @@ fn limit_error(root: &StateRoot) -> ScriptSettingsError {
         root,
         "the settings exceed 1 MiB or 8,192 cards; reduce their size and retry",
     )
-}
-
-fn decode_error(path: &Path, source: serde_json::Error) -> ScriptSettingsError {
-    ScriptSettingsError::Decode {
-        path: path.to_owned(),
-        source: Arc::new(source),
-    }
-}
-
-fn json_error(message: impl std::fmt::Display) -> serde_json::Error {
-    serde::de::Error::custom(message)
-}
-
-fn parse_source(path: &Path, raw: &str) -> Result<BTreeMap<String, Bag>, ScriptSettingsError> {
-    let (value, duplicate) =
-        api::json::value_and_duplicate_fields(raw).map_err(|error| decode_error(path, error))?;
-    if let Some(duplicate) = duplicate {
-        return Err(decode_error(path, json_error(duplicate)));
-    }
-    serde_json::from_value(value).map_err(|error| decode_error(path, error))
 }
 
 #[derive(Clone, Copy)]
@@ -654,144 +590,20 @@ fn decode_bag(bytes: &[u8]) -> rusqlite::Result<Bag> {
 }
 
 impl Db {
-    fn read_operator_settings(
-        &mut self,
-        clock: Option<StoreVersion>,
-        notices: &mut Vec<(Level, String)>,
-    ) -> Result<Result<Snapshot, ScriptSettingsError>, SqlFailure> {
+    fn read_operator_settings(&mut self) -> Result<Snapshot, SqlFailure> {
         self.open_for_domain()?;
-        let mut result = self.read_operator_open(clock, notices);
-        self.after_failure(&mut result);
-        result
-    }
-
-    fn read_operator_open(
-        &mut self,
-        clock: Option<StoreVersion>,
-        notices: &mut Vec<(Level, String)>,
-    ) -> Result<Result<Snapshot, ScriptSettingsError>, SqlFailure> {
-        let mut evidence = Evidence {
-            source: source_path(&self.root),
-            digest: None,
-            domain: DOMAIN.code(),
-            ledger_source: SOURCE.to_owned(),
-            what: "operator script settings",
-        };
-        let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Deferred)
-            .map_err(|error| db_error(error, "reading operator script settings"))?;
-        let observed = read_head(&tx)?;
-        if let Some(head) = observed {
-            let snapshot = read_cards(&tx, head)?;
-            let ledger = sql::read_ledger_of(&tx, DOMAIN.code(), SOURCE)?;
+        let mut result = (|| {
+            let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Deferred)
+                .map_err(|error| db_error(error, "reading operator script settings"))?;
+            let snapshot = read_cards(&tx, read_head(&tx)?.unwrap_or_default())?;
             tx.commit()
                 .map_err(|error| db_error(error, "ending the operator settings read"))?;
-            if let Some(ledger) = ledger {
-                self.settle_plain_import(&evidence, ledger, notices);
-            }
-            return Ok(Ok(snapshot));
-        }
-        drop(tx);
-        let guard = self.guard()?;
-        let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
-        let tx = sql::begin_write(
-            conn,
-            &self.root,
-            &guard,
-            "starting the operator settings import",
-        )?;
-        if read_head(&tx)?.is_some() {
-            // The winning holder published the whole import under the same guard.
-            return Err(SqlFailure::Wait(WaitCause::Busy));
-        }
-        if sql::read_ledger_of(&tx, DOMAIN.code(), SOURCE)?.is_some()
-            || sql::read_ledger_of(&tx, DOMAIN.code(), "*")?.is_some()
-        {
-            return Err(SqlFailure::refused(FailureReason::Schema,
-                "operator defaults have an import receipt but no head; restore the paired state backup"));
-        }
-        let cards = match vault::read_private_file(&evidence.source, MAX_BYTES as u64) {
-            Ok(raw) => {
-                evidence.digest = Some(files::digest(raw.as_bytes()));
-                match parse_source(&evidence.source, &raw) {
-                    Ok(cards) => cards,
-                    Err(error) => return Ok(Err(error)),
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(error) => {
-                return Ok(Err(ScriptSettingsError::Read {
-                    path: evidence.source,
-                    source: Arc::new(error),
-                }))
-            }
-        };
-        if cards.len() > MAX_CARDS {
-            return Ok(Err(limit_error(&self.root)));
-        }
-        let mut head = Head {
-            version: sql::next_version(&tx, clock)?,
-            ..Head::default()
-        };
-        let snapshot = {
-            let mut stmt = tx
-                .prepare("INSERT INTO operator_script_card (card_key, bag) VALUES (?1, ?2)")
-                .map_err(|error| db_error(error, "preparing the operator settings import"))?;
-            let mut durable = BTreeMap::new();
-            for (card, bag) in cards {
-                let bytes = serde_json::to_vec(&bag).map_err(|error| {
-                    SqlFailure::refused(FailureReason::Schema, error.to_string())
-                })?;
-                head.inserted(encoded_string_len(&card), bytes.len());
-                if !head.within_limits() {
-                    return Ok(Err(limit_error(&self.root)));
-                }
-                stmt.execute(params![card, bytes])
-                    .map_err(|error| db_error(error, "importing an operator settings bag"))?;
-                durable.insert(card, Arc::new(bag));
-            }
-            Snapshot {
-                version: head.version,
-                cards: durable,
-            }
-        };
-        write_head(&tx, head)
-            .map_err(|error| db_error(error, "writing the operator settings head"))?;
-        tx.execute(
-            "UPDATE store_meta SET sequence = ?1 WHERE id = 1",
-            [sql::be(head.version.get())],
-        )
-        .map_err(|error| db_error(error, "advancing the operator settings version"))?;
-        sql::insert_import(&tx, &evidence)?;
-        tx.commit()
-            .map_err(|error| db_error(error, "committing the operator settings import"))?;
-        drop(guard);
-        notices.push((
-            Level::Info,
-            format!(
-                "local state: script-settings import {} cards={} version={} source={}",
-                if evidence.digest.is_some() {
-                    "imported"
-                } else {
-                    "absent"
-                },
-                head.count,
-                head.version,
-                evidence.source.display()
-            ),
-        ));
-        if evidence.digest.is_some() {
-            self.settle_plain_import(
-                &evidence,
-                Ledger {
-                    digest: evidence.digest,
-                    evidence: "pending".into(),
-                },
-                notices,
-            );
-        }
-        Ok(Ok(snapshot))
+            Ok(snapshot)
+        })();
+        self.after_failure(&mut result);
+        result
     }
 }
 

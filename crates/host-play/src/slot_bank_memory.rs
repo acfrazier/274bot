@@ -676,23 +676,8 @@ mod tests {
 
     impl TestState {
         fn new(label: &str) -> Self {
-            Self::open(label, None)
-        }
-
-        /// A state whose account has a legacy hint file `legacy` before its
-        /// first read: the read is the import, and is not asserted here.
-        fn with_legacy(label: &str, legacy: &[u8]) -> Self {
-            Self::open(label, Some(legacy))
-        }
-
-        fn open(label: &str, legacy: Option<&[u8]>) -> Self {
             let scratch = IsolatedEnv::enter(label);
             let root = super::super::local_state::StateRoot::new(scratch.home.join(".274bot"));
-            if let Some(legacy) = legacy {
-                let path = root.bank_hint_file(PROFILE, "alice");
-                vault::create_private_dir(path.parent().unwrap()).unwrap();
-                vault::write_private_file(&path, legacy).unwrap();
-            }
             let service = LocalStateService::open(
                 root,
                 &[
@@ -706,9 +691,7 @@ mod tests {
             // test below queues behind a held write on purpose.
             service.set_shutdown_timeout(Duration::from_secs(60));
             let identity = identity("alice");
-            if legacy.is_none() {
-                assert_eq!(service.readback_lease(&identity, WAIT).unwrap(), None);
-            }
+            assert_eq!(service.readback_lease(&identity, WAIT).unwrap(), None);
             Self {
                 scratch,
                 service,
@@ -1339,10 +1322,8 @@ mod tests {
     #[test]
     fn a_live_bank_close_during_cold_hydration_keeps_and_saves_the_live_rows() {
         let _state_lease = crate::test_process::state();
-        let state = TestState::with_legacy(
-            "bank-hints-held-live",
-            br#"{"schema_version":1,"profile":"local-289","account":"alice","revision":289,"content":"test-content","observed_at_unix":100,"rows":[[995,7]]}"#,
-        );
+        let state = TestState::new("bank-hints-held-live");
+        write_hint(&state, "alice", &[(COINS, 7)], 100);
         let slot = state.slot(Arc::default());
         let (entered, release) = gated_reader(&state.service);
         slot.session_started();
@@ -1353,7 +1334,7 @@ mod tests {
         close_bank(&mut frame, 1);
         slot.observe_frame(&frame);
         let before_release = (slot.read().origin(), slot.read().rows().to_vec());
-        // Release this read and any retry from the first import.
+        // Deliver the older persisted hint after the live observation.
         drop(release);
         assert_eq!(before_release, (Origin::Session, vec![(COINS, 99)]));
         assert!(matches!(
@@ -1365,16 +1346,6 @@ mod tests {
         assert_eq!(slot.read().rows(), &[(COINS, 99)]);
         assert!(!slot.read().dirty());
         assert!(rows_on_disk(&state.hint_path()).contains("\"rows\":[[995,99]]"));
-    }
-
-    #[test]
-    fn a_rejected_file_leaves_the_memory_unknown_and_login_unaffected() {
-        let _state_lease = crate::test_process::state();
-        let state = TestState::with_legacy("bank-hints-rejected", b"{\"schema_version\":7}");
-        let slot = state.slot(Arc::default());
-        slot.session_started();
-        wait_for_hint(&slot);
-        assert!(!slot.read().known());
     }
 
     #[test]

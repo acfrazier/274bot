@@ -1964,7 +1964,6 @@ impl Scripts {
             return;
         };
         let readiness = settings.readiness();
-        let notice = settings.take_notice();
         match readiness {
             Ok(true) => self.operator_settings_error = None,
             Ok(false) => {}
@@ -1975,9 +1974,6 @@ impl Scripts {
                     self.show(text);
                 }
             }
-        }
-        if let Some(notice) = notice {
-            self.show(notice);
         }
     }
 

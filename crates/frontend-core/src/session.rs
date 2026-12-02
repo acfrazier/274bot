@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use api::host_log;
 use api::hostlog::{Category, Level, Source};
-use api::identity::{RequestId, SessionKey};
+use api::identity::SessionKey;
 use api::lifecycle::Intent;
 use host::{CapacityEval, FrameBuf, SlotInput};
 use host_play::{InstancePermit, Play, SlotArm, SlotStatus, WalkArms};
@@ -627,12 +627,6 @@ pub struct OperatorSession<Io> {
     /// live in that root, so every write of the vault commits there even if
     /// the session binds another service later.
     vault_state: Option<Arc<host_play::local_state::LocalStateService>>,
-    /// Post-decrypt old-format refusals waiting for the matching frontend
-    /// to resolve the unlock result, keyed by its command request.
-    vault_refusals: HashMap<RequestId, host_play::saved_data::SavedDataRefusal>,
-    /// A first conversion's questions an interactive unlock must ask,
-    /// keyed by the unlock request that was refused for them.
-    pub(crate) vault_questions: HashMap<RequestId, Vec<crate::launch::RepairItem>>,
     play: Option<Play>,
     fleet: Fleet,
     selected: Option<String>,
@@ -730,10 +724,7 @@ pub struct OperatorSession<Io> {
     /// The script library refusal startup reported
     /// ([`Self::report_library_error`]).
     library_error: Option<String>,
-    /// A retired server source notice, shown once by the startup surface.
-    server_notice: Option<String>,
-    /// The startup refusals and retired-source notice standing now, joined
-    /// ([`Self::startup_error`]).
+    /// The combined startup refusals ([`Self::startup_error`]).
     startup_error: Option<String>,
     /// What [`Self::project_startup_error`] last put on a front end's message.
     shown_startup_error: Option<String>,
@@ -820,8 +811,6 @@ impl<Io> OperatorSession<Io> {
         Self {
             vault: None,
             vault_state: None,
-            vault_refusals: HashMap::new(),
-            vault_questions: HashMap::new(),
             play: None,
             fleet: Fleet::default(),
             selected: None,
@@ -876,7 +865,6 @@ impl<Io> OperatorSession<Io> {
             preferences_adopted: false,
             preference_error: None,
             library_error: None,
-            server_notice: None,
             startup_error: None,
             shown_startup_error: None,
             initial_preference_failure: None,
@@ -928,6 +916,15 @@ impl<Io> OperatorSession<Io> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn start_for_test(&mut self, vault: Vault, play: Play) {
         self.start(vault, play);
+        self.adopt_fixture_state();
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn adopt_fixture_state(&mut self) {
+        self.vault_state = self
+            .vault
+            .as_ref()
+            .map(|vault| host_play::profile_vault::fixture_service(vault.path()));
     }
 
     /// Adopt an unlocked vault and its freshly built [`Play`]. No slot is
@@ -1042,8 +1039,7 @@ impl<Io> OperatorSession<Io> {
         typed: &str,
         launch: crate::launch::PlayLaunch,
         hook: Arc<dyn crate::frames::FrameHook>,
-        decisions: &crate::launch::UnlockDecisions,
-        interactive: bool,
+        create: bool,
     ) -> Result<(), crate::launch::UnlockError> {
         use crate::launch::{UnlockError, UnlockStage};
         let service = self.local_state.clone().ok_or_else(|| {
@@ -1054,8 +1050,7 @@ impl<Io> OperatorSession<Io> {
         })?;
         let target = host_play::profile_vault::VaultTarget::new(&launch.vault_server(), path)
             .map_err(UnlockError::from_vault)?;
-        let vault =
-            crate::launch::open_vault_typed(&service, &target, typed, decisions, interactive)?;
+        let vault = crate::launch::open_vault_typed(&service, &target, typed, create)?;
         self.start_play(vault, launch, hook)
             .map_err(|error| UnlockError::new(UnlockStage::Launch, error))
     }
@@ -1123,7 +1118,6 @@ impl<Io> OperatorSession<Io> {
         self.local_state = Some(service);
         self.preferences_adopted = false;
         self.preference_error = None;
-        self.server_notice = None;
         self.refresh_startup_error();
         self.initial_preference_failure = None;
         self.core_version = None;
@@ -1162,14 +1156,6 @@ impl<Io> OperatorSession<Io> {
         self.preference_error.as_deref()
     }
 
-    /// Whether startup is continuing with in-memory defaults because the
-    /// saved preferences use an unsupported pre-0.2.8 format.
-    pub fn preference_refused(&self) -> bool {
-        self.initial_preference_failure
-            .as_ref()
-            .is_some_and(crate::prefs::PreferenceError::is_unsupported_saved_format)
-    }
-
     /// Why the next preference save is waiting, while it is (another
     /// process holds the preferences guard or the database write lock, or a
     /// reader keeps the WAL from its reset): what a pending setting shows
@@ -1188,13 +1174,6 @@ impl<Io> OperatorSession<Io> {
     /// it reads again. The lent models follow the same snapshot in
     /// [`Self::poll_preferences`].
     pub(crate) fn sync_snapshot(&mut self) -> Option<crate::prefs::PreferenceSnapshot> {
-        if let Some(service) = &self.local_state {
-            let notices = service.take_server_notices();
-            if !notices.is_empty() {
-                self.server_notice = Some(notices.join("; "));
-                self.refresh_startup_error();
-            }
-        }
         // The handle is made once at the bind: a per-poll handle would
         // allocate on every frame of a steady session.
         let preferences = self.preference_reader.as_ref()?.share();
@@ -1213,12 +1192,6 @@ impl<Io> OperatorSession<Io> {
             }
             Err(error) if error.is_not_ready() => None,
             Err(error) => {
-                if error.is_unsupported_saved_format() {
-                    // A refused saved shape is a typed startup failure, not
-                    // an empty store. The front end reports it and uses
-                    // defaults only in memory for this run.
-                    self.preferences_adopted = true;
-                }
                 if self.initial_preference_failure.as_ref() != Some(&error) {
                     host_log!(
                         Category::Lifecycle,
@@ -1285,7 +1258,6 @@ impl<Io> OperatorSession<Io> {
         for text in [
             self.library_error.as_deref(),
             self.preference_error.as_deref(),
-            self.server_notice.as_deref(),
         ]
         .into_iter()
         .flatten()
@@ -3605,24 +3577,6 @@ impl<Io> OperatorSession<Io> {
             .map(Some)
     }
 
-    /// Remove the typed saved-format refusal produced by this unlock request.
-    pub fn take_vault_refusal(
-        &mut self,
-        request: RequestId,
-    ) -> Option<host_play::saved_data::SavedDataRefusal> {
-        self.vault_refusals.remove(&request)
-    }
-
-    /// Remove the first-conversion questions this unlock request was
-    /// refused for: an interactive surface asks them and unlocks again with
-    /// the answers ([`Self::stage_vault_unlock_interactive`]).
-    pub fn take_vault_questions(
-        &mut self,
-        request: RequestId,
-    ) -> Option<Vec<crate::launch::RepairItem>> {
-        self.vault_questions.remove(&request)
-    }
-
     /// Whether a vault is open.
     pub fn vault_open(&self) -> bool {
         self.vault.is_some()
@@ -4127,12 +4081,10 @@ impl<Io> OperatorSession<Io> {
         self.writer = None;
         let service = self.vault_state.clone();
         let vault = self.vault_for_write()?;
-        if vault.binding().is_some() {
-            vault.set_fixture_writer(Arc::new(move |store, changes| {
-                host_play::profile_vault::ProfileStore::for_vault(store, service.clone())?
-                    .commit(changes)
-            }));
-        }
+        vault.set_fixture_writer(Arc::new(move |store, changes| {
+            host_play::profile_vault::ProfileStore::for_vault(store, service.clone())?
+                .commit(changes)
+        }));
         Some(vault)
     }
 
@@ -4147,7 +4099,7 @@ impl<Io> OperatorSession<Io> {
     pub(crate) fn set_vault(&mut self, vault: Option<Vault>) {
         self.flush_writes();
         self.vault = vault;
-        self.vault_state = self.local_state.clone();
+        self.adopt_fixture_state();
         self.profiles_generation = self.profiles_generation.wrapping_add(1);
         self.writer = None;
     }
