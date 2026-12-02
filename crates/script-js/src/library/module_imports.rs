@@ -81,14 +81,14 @@ pub fn module_imports(source: &str) -> Vec<ModuleImport> {
                         |spec| matches!(spec, ImportSpecifier::Named(named) if named.is_type_only),
                     );
                 out.push(ModuleImport {
-                    specifier: import.src.value.to_string(),
+                    specifier: import.src.value.to_string_lossy().into_owned(),
                     bindings,
 
                     runtime: !import.type_only && !all_type_only,
                 });
             }
             ModuleDecl::ExportAll(export) => out.push(ModuleImport {
-                specifier: export.src.value.to_string(),
+                specifier: export.src.value.to_string_lossy().into_owned(),
                 bindings: Vec::new(),
 
                 runtime: !export.type_only,
@@ -103,7 +103,7 @@ pub fn module_imports(source: &str) -> Vec<ModuleImport> {
                         |spec| matches!(spec, ExportSpecifier::Named(named) if named.is_type_only),
                     );
                 out.push(ModuleImport {
-                    specifier: src.value.to_string(),
+                    specifier: src.value.to_string_lossy().into_owned(),
                     bindings: Vec::new(),
 
                     runtime: !export.type_only && !all_type_only,

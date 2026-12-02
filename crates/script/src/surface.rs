@@ -146,13 +146,17 @@ pub trait SurfaceFactory: Send + Sync {
     }
 }
 
-/// Receipt returned when the script calls its stop operation.
+/// Receipt of a run that ended itself: the script called its stop
+/// operation, or its runtime failed for good.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptStopReceipt {
     /// The game tick at which the script stopped.
     pub tick: u64,
-    /// The script's stop reason.
+    /// The script's stop reason, or the failure's message.
     pub reason: String,
+    /// The code of the runtime failure that ended the run. `None` when the
+    /// script called its stop operation.
+    pub failure: Option<&'static str>,
 }
 
 /// The result of one script tick.

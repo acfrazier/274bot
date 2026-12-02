@@ -4,7 +4,7 @@
 //! isolate-to-host transport and retains no per-isolate or per-call Rust state.
 
 use super::callback_v8 as cb;
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 
 const HELPER: &str = "__rs2b0t_skills";
 
@@ -19,7 +19,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn skills_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -28,7 +28,7 @@ fn skills_callback<'s>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let operation = args.get(0);
@@ -47,7 +47,7 @@ fn run<'s>(
 }
 
 fn index<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     // The shim's `String(name).toLowerCase()` runs before it reads stats.
@@ -58,7 +58,7 @@ fn index<'s>(
 }
 
 fn stat<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
     operation: &'static str,
     field: &'static str,
@@ -88,7 +88,7 @@ fn stat<'s>(
 }
 
 fn hp_fraction<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     skills: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let hitpoints = cb::string(scope, "hitpoints");
@@ -102,7 +102,7 @@ fn hp_fraction<'s>(
     cb::div(scope, effective, base)
 }
 
-fn stats<'s>(scope: &mut v8::HandleScope<'s>) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+fn stats<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     // Mirror `_kernel.js`: host() || {}, then snapshot || {}, then stats || [].
     let global = scope.get_current_context().global(scope);
     let host = cb::get(scope, global.into(), "__rs2b0t_host")?;
@@ -126,7 +126,7 @@ fn stats<'s>(scope: &mut v8::HandleScope<'s>) -> cb::JsResult<'s, v8::Local<'s, 
 }
 
 fn lower_string<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     // Use the actual global String call (not abstract ToString): String(Symbol)
@@ -145,7 +145,7 @@ fn lower_string<'s>(
 }
 
 fn find_index<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     stats: v8::Local<'s, v8::Value>,
     name: v8::Local<'s, v8::Value>,
     wanted: v8::Local<'s, v8::Value>,
@@ -176,7 +176,7 @@ fn find_index<'s>(
 }
 
 fn skill_row_matches<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {

@@ -7,8 +7,8 @@
 //! warming it.
 
 use super::callback_v8::{self as cb, JsResult};
+use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data;
-use rustyscript::Runtime;
 use script::quester::compat_quests::{compat_quests, CompatQuest, CompatRequirements};
 use std::collections::HashMap;
 
@@ -20,7 +20,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     _args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -30,7 +30,7 @@ fn callback<'s>(
 
 /// Without selected quest content there are no records. The module is evaluated whenever a card's
 /// module graph keeps it, including isolates that run with no content, so this does not throw.
-fn build<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
+fn build<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
     let quests = selected_data::selected_data()
         .and_then(|selected| compat_quests(&selected))
         .unwrap_or_default();
@@ -43,7 +43,7 @@ fn build<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
 }
 
 fn record<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     shapes: &mut Shapes<'s>,
     quest: &CompatQuest,
 ) -> JsResult<'s, Value<'s>> {
@@ -71,7 +71,7 @@ fn record<'s>(
 
 /// Only the requirements the Path states, in the order the catalog's type lists them.
 fn requirements_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     shapes: &mut Shapes<'s>,
     requirements: &CompatRequirements,
 ) -> JsResult<'s, Value<'s>> {
@@ -103,13 +103,13 @@ fn requirements_object<'s>(
     object(scope, shapes, &keys, &values)
 }
 
-fn int<'s>(scope: &mut v8::HandleScope<'s>, value: i64) -> Value<'s> {
+fn int<'s>(scope: &mut v8::PinScope<'s, '_>, value: i64) -> Value<'s> {
     v8::Number::new(scope, value as f64).into()
 }
 
 /// A plain object with these own keys in this order, from the template for the key list.
 fn object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     shapes: &mut Shapes<'s>,
     keys: &[&'static str],
     values: &[Value<'s>],

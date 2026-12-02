@@ -45,7 +45,7 @@ function callOrValue(c, key) {
 export function isHostileAttacker(c, maxDistance) {
     const distance = callOrValue(c, 'distance');
     const actions = callOrValue(c, 'actions');
-    return globalThis.rustyscript.functions.__rs2b0t_is_hostile_attacker({
+    return globalThis.__rs2b0t_is_hostile_attacker({
         name: c == null ? null : c.name,
         inCombat: !!callOrValue(c, 'inCombat'),
         targetsAnotherPlayer: !!callOrValue(c, 'targetsAnotherPlayer'),

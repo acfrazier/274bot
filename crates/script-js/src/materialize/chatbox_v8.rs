@@ -4,8 +4,7 @@
 //! message DTOs in recording order and fixed metadata, without copying text.
 
 use super::callback_v8::{self as cb, JsResult, Throw};
-use rustyscript::deno_core::v8;
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -89,23 +88,23 @@ struct ChatboxState {
 /// Register the single private dispatcher and initialize isolate-owned state.
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     let unary_minus = {
-        let mut scope = runtime.deno_runtime().handle_scope();
-        let source = v8::String::new(&mut scope, NEGATE_SOURCE)
+        crate::runtime::v8_runtime::scope!(scope, runtime);
+        let source = v8::String::new(scope, NEGATE_SOURCE)
             .ok_or_else(|| "GameMessages unary operator source".to_string())?;
-        let script = v8::Script::compile(&mut scope, source, None)
+        let script = v8::Script::compile(scope, source, None)
             .ok_or_else(|| "GameMessages unary operator compile".to_string())?;
         let value = script
-            .run(&mut scope)
+            .run(scope)
             .ok_or_else(|| "GameMessages unary operator run".to_string())?;
         let function = v8::Local::<v8::Function>::try_from(value)
             .map_err(|_| "GameMessages unary operator function".to_string())?;
-        v8::Global::new(&mut scope, function)
+        v8::Global::new(scope, function)
     };
     let state = Rc::new(ChatboxState {
         history: RefCell::new(History::default()),
         unary_minus,
     });
-    if !runtime.deno_runtime().v8_isolate().set_slot(state) {
+    if !runtime.isolate().set_slot(state) {
         return Err("GameMessages state already installed".to_string());
     }
     cb::install(runtime, NAME, game_messages_callback)
@@ -114,34 +113,34 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 /// Ingest the newly materialized posted page. The caller invokes this only
 /// after a successful snapshot materialization that included chat rows.
 pub(crate) fn ingest_posted(runtime: &mut Runtime) -> Result<(), String> {
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let state = state_for_scope(&scope)
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let state = state_for_scope(scope)
         .ok_or_else(|| "GameMessages native state is not installed".to_string())?;
-    let page = current_lines(&mut scope).map_err(host_throw_error)?;
+    let page = current_lines(scope).map_err(host_throw_error)?;
     let page = v8::Local::<v8::Array>::try_from(page)
         .map_err(|_| "GameMessages posted chat page is not an array".to_string())?;
     let mut cursor = state.history.borrow().host_cursor;
     let poll = cb::Poll::default();
 
     for index in (0..page.length()).rev() {
-        poll.check(&mut scope).map_err(host_throw_error)?;
-        let row = cb::get_index(&mut scope, page.into(), index).map_err(host_throw_error)?;
-        let seq = cb::get(&mut scope, row, "seq").map_err(host_throw_error)?;
+        poll.check(scope).map_err(host_throw_error)?;
+        let row = cb::get_index(scope, page.into(), index).map_err(host_throw_error)?;
+        let seq = cb::get(scope, row, "seq").map_err(host_throw_error)?;
         if !seq.is_int32() {
             return Err("GameMessages posted chat sequence is not int32".to_string());
         }
         let host_seq = seq
-            .int32_value(&mut scope)
+            .int32_value(scope)
             .ok_or_else(|| "GameMessages posted chat sequence is unavailable".to_string())?;
         if cursor.is_some_and(|seen| host_seq <= seen) {
             continue;
         }
         // Frozen BotHost.ts:81-84 records MESSAGE_GAME lines only when type === 0.
         // The posted ChatLine carries its numeric type, but not packet provenance.
-        let kind = cb::get(&mut scope, row, "type").map_err(host_throw_error)?;
-        if kind.is_int32() && kind.int32_value(&mut scope) == Some(0) {
-            let text = cb::get(&mut scope, row, "text").map_err(host_throw_error)?;
-            append_record(&mut scope, &state, text).map_err(host_throw_error)?;
+        let kind = cb::get(scope, row, "type").map_err(host_throw_error)?;
+        if kind.is_int32() && kind.int32_value(scope) == Some(0) {
+            let text = cb::get(scope, row, "text").map_err(host_throw_error)?;
+            append_record(scope, &state, text).map_err(host_throw_error)?;
         }
         cursor = Some(host_seq);
         state.history.borrow_mut().host_cursor = cursor;
@@ -152,8 +151,7 @@ pub(crate) fn ingest_posted(runtime: &mut Runtime) -> Result<(), String> {
 /// Clear history and the posted-host cursor at the ResetSession boundary.
 pub(crate) fn reset_session(runtime: &mut Runtime) -> Result<(), String> {
     let state = runtime
-        .deno_runtime()
-        .v8_isolate()
+        .isolate()
         .get_slot::<Rc<ChatboxState>>()
         .cloned()
         .ok_or_else(|| "GameMessages native state is not installed".to_string())?;
@@ -164,16 +162,16 @@ pub(crate) fn reset_session(runtime: &mut Runtime) -> Result<(), String> {
 /// Frozen `GameMessages.mark()` read from Rust: the native history's own
 /// sequence, the one `sawSince` compares (`saw_since` below). An isolate
 /// without the history has the empty history's mark, 0.
-pub(crate) fn native_mark(scope: &v8::HandleScope) -> f64 {
+pub(crate) fn native_mark(scope: &v8::PinScope) -> f64 {
     state_for_scope(scope).map_or(0.0, |state| state.history.borrow().local_seq)
 }
 
-fn state_for_scope(scope: &v8::HandleScope) -> Option<Rc<ChatboxState>> {
+fn state_for_scope(scope: &v8::PinScope) -> Option<Rc<ChatboxState>> {
     scope.get_slot::<Rc<ChatboxState>>().cloned()
 }
 
 fn game_messages_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -182,7 +180,7 @@ fn game_messages_callback<'s>(
 }
 
 fn dispatch<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let opcode = args.get(0);
@@ -216,7 +214,7 @@ fn dispatch<'s>(
 
 /// Read `globalThis.__rs2b0t_host || {}`, then its snapshot and chat page,
 /// with the shim's short-circuiting truthiness and observable property reads.
-fn current_lines<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn current_lines<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let global = scope.get_current_context().global(scope);
     let global_this = cb::get(scope, global.into(), "globalThis")?;
     let host = cb::get(scope, global_this, "__rs2b0t_host")?;
@@ -240,7 +238,7 @@ fn current_lines<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, v8::Local<
 }
 
 fn append_record<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ChatboxState,
     text: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, ()> {
@@ -257,7 +255,7 @@ fn append_record<'s>(
     Ok(())
 }
 
-fn mark<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn mark<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let state = state_for_scope(scope)
         .ok_or_else(|| cb::type_error(scope, "GameMessages state is not installed"))?;
     let sequence = state.history.borrow().local_seq;
@@ -265,7 +263,7 @@ fn mark<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, v8::Local<'s, v8::V
 }
 
 fn since<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     mark: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let state = state_for_scope(scope)
@@ -288,7 +286,7 @@ fn since<'s>(
 }
 
 fn saw_since<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     mark: v8::Local<'s, v8::Value>,
     pattern: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -307,7 +305,7 @@ fn saw_since<'s>(
 }
 
 fn first_since<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     mark: v8::Local<'s, v8::Value>,
     pattern: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -326,7 +324,7 @@ fn first_since<'s>(
 }
 
 fn recent<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     limit: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let state = state_for_scope(scope)
@@ -356,7 +354,7 @@ fn recent<'s>(
 }
 
 fn history_view<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ChatboxState,
 ) -> JsResult<'s, (v8::Local<'s, v8::Array>, u64)> {
     let history = state.history.borrow();
@@ -375,7 +373,7 @@ fn history_view<'s>(
 }
 
 fn refresh_view_if_current<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ChatboxState,
     rows: v8::Local<'s, v8::Array>,
     generation: u64,
@@ -409,7 +407,7 @@ fn refresh_view_if_current<'s>(
 }
 
 fn set_array_data<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     array: v8::Local<'s, v8::Array>,
     index: usize,
     value: v8::Local<'s, v8::Value>,
@@ -430,7 +428,7 @@ fn set_array_data<'s>(
 }
 
 fn pair_data<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     first: v8::Local<'s, v8::Value>,
     second: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Array>> {
@@ -441,7 +439,7 @@ fn pair_data<'s>(
 }
 
 fn history_since_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -455,7 +453,7 @@ fn history_since_callback<'s>(
 }
 
 fn history_match_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -467,7 +465,7 @@ fn history_match_callback<'s>(
 }
 
 fn history_match<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: v8::Local<'s, v8::Value>,
     data: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
@@ -482,7 +480,7 @@ fn history_match<'s>(
 }
 
 fn matches<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     pattern: v8::Local<'s, v8::Value>,
     text: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {

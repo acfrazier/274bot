@@ -1450,3 +1450,348 @@ try {
         ])
     );
 }
+
+/// Sort the `globalThis.__rs2b0t_*` names of one JavaScript source into those
+/// the source assigns and those it only reads.
+fn sort_host_globals<'a>(
+    source: &'a str,
+    read: &mut std::collections::BTreeSet<&'a str>,
+    assigned: &mut std::collections::BTreeSet<&'a str>,
+) {
+    const GLOBAL: &str = "globalThis.";
+    for (at, _) in source.match_indices("globalThis.__rs2b0t_") {
+        let rest = &source[at + GLOBAL.len()..];
+        let end = rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(rest.len());
+        let (name, after) = rest.split_at(end);
+        let after = after.trim_start();
+        let assigns = after.starts_with("||=")
+            || after.starts_with("??=")
+            || (after.starts_with('=') && !after.starts_with("==") && !after.starts_with("=>"));
+        if assigns {
+            assigned.insert(name);
+        } else {
+            read.insert(name);
+        }
+    }
+}
+
+/// A shim module reaches Rust through host functions that the runtime
+/// installs as globals. Every global that the prelude or an embedded shim
+/// module reads and no shim assigns exists in a started isolate, so no shim
+/// call can fail on a binding the runtime does not provide.
+#[test]
+fn every_host_global_a_shim_reads_is_installed() {
+    let modules = script_js::shim::shim_modules();
+    let mut read = std::collections::BTreeSet::new();
+    let mut assigned = std::collections::BTreeSet::new();
+    for source in modules
+        .iter()
+        .map(|module| module.contents())
+        .chain([script_js::shim::PRELUDE])
+    {
+        sort_host_globals(source, &mut read, &mut assigned);
+    }
+    let host: Vec<&str> = read.difference(&assigned).copied().collect();
+    assert!(
+        host.contains(&"__rs2b0t_walk_api") && host.contains(&"__rs2b0t_now"),
+        "the scan finds the host functions the shims call: {host:?}"
+    );
+
+    let iso = spawn("export default class T extends LoopingBot { loop() {} }");
+    let names = serde_json::to_string(&host).expect("host global names are JSON");
+    let missing = iso
+        .probe(&format!(
+            "{names}.filter((name) => typeof globalThis[name] === 'undefined')"
+        ))
+        .expect("read the installed host globals");
+    iso.join();
+    assert_eq!(
+        missing,
+        serde_json::json!([]),
+        "shim modules read host globals the runtime does not install"
+    );
+}
+
+/// A statement that allocates until the isolate's heap cap ends the script.
+const FILL_THE_HEAP: &str =
+    "{ const held = []; for (;;) held.push(new Array(100000).fill(held.length)); }";
+
+/// The names of the `BroadcastChannel`s whose open requests the host holds.
+fn opened_channels(iso: &LoadIsolate) -> Vec<String> {
+    iso.drain_interacts()
+        .into_iter()
+        .filter_map(|req| match req {
+            script::interact::InteractReq::ChannelOpen { name, .. } => Some(name),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Run tick `tick`, which takes the isolate to its V8 heap cap, and check
+/// what the host sees of that tick. The cap is final: the run ended as
+/// failed with the `js-memory` code and serves no later command. The tick
+/// reported its stop and nothing else: it forwarded no batch, left no tick
+/// error, and logged no cut (which would restart the script), no clean stop
+/// and no `onStop` line.
+fn assert_tick_ends_the_run_at_the_heap_cap(iso: &LoadIsolate, tick: u64) {
+    let _ = iso.drain_logs();
+    let _ = iso.take_interact_wire_for_test();
+    iso.on_game_tick(tick);
+    // Commands run in order: this one is refused once the isolate retired.
+    iso.probe("true")
+        .expect_err("a runtime at its heap cap serves no command");
+    assert_eq!(
+        iso.script_stop_receipt(),
+        Some(script::surface::ScriptStopReceipt {
+            tick,
+            reason: "the script used more than 64 MiB of JavaScript heap".into(),
+            failure: Some("js-memory"),
+        })
+    );
+    assert!(iso.stopped(), "the isolate ended its run");
+    assert_eq!(
+        iso.take_interact_wire_for_test(),
+        Vec::<Vec<u8>>::new(),
+        "the capped tick forwards no batch"
+    );
+    assert_eq!(
+        iso.pending_tick_error_count(),
+        0,
+        "the capped tick reports no tick error"
+    );
+    assert_eq!(
+        iso.drain_logs(),
+        [format!(
+            "JavaScript heap limit reached on tick {tick}; isolate stopping"
+        )],
+        "the capped tick reports its stop and nothing else"
+    );
+}
+
+/// A card whose `loop()` reaches the heap cap: the request the tick queued
+/// before the cap is not forwarded, no frame listener runs afterwards, and
+/// `onStop` does not run.
+#[test]
+fn the_heap_cap_ends_the_run_and_admits_no_more_script() {
+    let src = format!(
+        r#"
+import {{ BotHost }} from '../../runtime/BotHost.js';
+export default class T extends LoopingBot {{
+    onStart() {{
+        globalThis.__frames = 0;
+        BotHost.addFrameListener(() => ++globalThis.__frames);
+        new BroadcastChannel('before the cap');
+    }}
+    loop() {{
+        if (!globalThis.__fill) return;
+        new BroadcastChannel('at the cap');
+        {FILL_THE_HEAP}
+    }}
+    onStop() {{ this.log('ON_STOP'); }}
+}}
+"#
+    );
+    let mut iso = spawn(&src);
+    iso.on_game_tick(1);
+    iso.probe("globalThis.__fill = true")
+        .expect("the runtime serves commands below the cap");
+    assert_eq!(
+        opened_channels(&iso),
+        ["before the cap"],
+        "a tick below the cap forwards what it queued"
+    );
+    assert!(iso.test_client_frame(), "the frame listener is registered");
+    assert_eq!(iso.probe("__frames").unwrap(), 1);
+
+    assert_tick_ends_the_run_at_the_heap_cap(&iso, 2);
+    assert!(
+        !iso.test_client_frame(),
+        "no frame listener runs after the cap"
+    );
+    assert_eq!(
+        iso.join(),
+        Vec::<String>::new(),
+        "onStop does not run on a runtime at its heap cap"
+    );
+}
+
+/// `onPaint` runs after the tick's queued requests are read. A tick whose
+/// `onPaint` reaches the heap cap still forwards none of them.
+#[test]
+fn a_tick_capped_in_on_paint_forwards_nothing_it_queued() {
+    let src = format!(
+        r#"
+export default class T extends LoopingBot {{
+    loop() {{
+        if (globalThis.__queue) new BroadcastChannel('queued in loop');
+    }}
+    onPaint() {{
+        if (globalThis.__fill) {FILL_THE_HEAP}
+    }}
+}}
+"#
+    );
+    let iso = spawn(&src);
+    iso.on_game_tick(1);
+    iso.probe("globalThis.__queue = true")
+        .expect("the runtime serves commands below the cap");
+    iso.on_game_tick(2);
+    iso.probe("globalThis.__fill = true")
+        .expect("the runtime serves commands below the cap");
+    assert_eq!(
+        opened_channels(&iso),
+        ["queued in loop"],
+        "below the cap, the tick forwards the request its loop queued"
+    );
+
+    assert_tick_ends_the_run_at_the_heap_cap(&iso, 3);
+    iso.join();
+}
+
+/// `requestFinish` is a clean stop that `script.finish` listeners hear
+/// first. A listener that reaches the heap cap fails the run instead: the
+/// cap outranks the stop the script asked for, `onStop` does not run, and
+/// the frame that tick painted before the listener ran is not published.
+#[test]
+fn a_finish_listener_at_the_heap_cap_fails_the_run_it_was_ending() {
+    let src = format!(
+        r#"
+export default class T extends LoopingBot {{
+    onStart() {{
+        this.on('script.finish', () => {FILL_THE_HEAP});
+    }}
+    loop() {{
+        if (globalThis.__finish) this.requestFinish('finished');
+    }}
+    onPaint(ctx) {{
+        ctx.fillRect(globalThis.__finish ? 2 : 1, 0, 1, 1);
+    }}
+    onStop() {{ this.log('ON_STOP'); }}
+}}
+"#
+    );
+    let iso = spawn(&src);
+    iso.on_game_tick(1);
+    iso.probe("globalThis.__finish = true")
+        .expect("the runtime serves commands below the cap");
+    let painted_before = iso.paint().expect("tick 1 published its frame");
+    assert!(
+        !painted_before.canvas.is_empty(),
+        "tick 1 painted its canvas"
+    );
+
+    assert_tick_ends_the_run_at_the_heap_cap(&iso, 2);
+    assert_eq!(
+        iso.paint(),
+        Some(painted_before),
+        "the capped tick publishes none of its paint"
+    );
+    assert_eq!(
+        iso.join(),
+        Vec::<String>::new(),
+        "onStop does not run on a runtime at its heap cap"
+    );
+}
+
+/// A host function reports a value it cannot read to the calling script as a
+/// `TypeError`. What the script's own getter threw during the read goes on
+/// unchanged.
+#[test]
+fn a_value_the_host_cannot_read_throws_in_the_calling_script() {
+    let iso = spawn("export default class T extends LoopingBot { loop() {} }");
+    iso.on_game_tick(1);
+    let posted = iso
+        .probe(
+            r#"(() => {
+    const channel = new BroadcastChannel('census');
+    const post = (value) => {
+        try {
+            channel.postMessage(value);
+            return 'posted';
+        } catch (error) {
+            return error.constructor.name;
+        }
+    };
+    return [
+        post({ ok: [1, 'two'] }),
+        post(10n),
+        post({ get mine() { throw new RangeError('mine'); } }),
+    ];
+})()"#,
+        )
+        .expect("read the three posts");
+    iso.join();
+    assert_eq!(
+        posted,
+        serde_json::json!(["posted", "TypeError", "RangeError"])
+    );
+}
+
+/// Every rejection of a turn stays a candidate until the turn ends: one left
+/// without a handler is reported however many before it gained one.
+#[test]
+fn an_unhandled_rejection_behind_many_handled_ones_is_reported() {
+    let iso = spawn("export default class T extends LoopingBot { loop() {} }");
+    iso.on_game_tick(1);
+    let reject_200_handle = |handled: usize| {
+        iso.probe(&format!(
+            r#"(() => {{
+    const all = [];
+    for (let i = 0; i < 200; i++) all.push(Promise.reject(new Error('rejection ' + i)));
+    for (let i = 0; i < {handled}; i++) all[i].catch(() => {{}});
+    return all.length;
+}})()"#
+        ))
+    };
+    let all_handled = reject_200_handle(200);
+    let last_unhandled = reject_200_handle(199);
+    iso.join();
+    assert_eq!(all_handled, Ok(serde_json::json!(200)));
+    let error = last_unhandled.expect_err("the 200th rejection has no handler");
+    assert!(error.contains("rejection 199"), "{error}");
+}
+
+/// An embedded module has one URL. The same path behind a host, or spelled
+/// with an escape, names no module: it would otherwise load the source again
+/// as a second module with its own state.
+#[test]
+fn only_its_canonical_url_names_an_embedded_module() {
+    let src = r#"
+import { BotHost } from '../../runtime/BotHost.js';
+export default class T extends LoopingBot {
+    async loop() {
+        if (globalThis.__imports) return;
+        const imports = (globalThis.__imports = {});
+        const here = import.meta.url.split('/');
+        here.splice(-3);
+        const canonical = here.join('/') + '/runtime/BotHost.js';
+        const load = async (url) => {
+            try {
+                return (await import(url)).BotHost === BotHost ? 'same module' : 'second module';
+            } catch (error) {
+                return String(error.message).split(' "')[0];
+            }
+        };
+        imports.canonical = await load(canonical);
+        imports.host = await load(canonical.replace('file:///', 'file://elsewhere/'));
+        imports.escaped = await load(canonical.replace('BotHost', '%42otHost'));
+        imports.done = true;
+    }
+}
+"#;
+    let iso = spawn(src);
+    iso.on_game_tick(1);
+    let imports = iso.probe("__imports").expect("read the three imports");
+    iso.join();
+    assert_eq!(
+        imports,
+        serde_json::json!({
+            "canonical": "same module",
+            "host": "Module not found",
+            "escaped": "Module not found",
+            "done": true,
+        })
+    );
+}

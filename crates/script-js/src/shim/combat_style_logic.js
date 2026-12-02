@@ -7,20 +7,16 @@ const selectedFacts = globalThis.__rs2b0t_selected_facts;
 export const AUTO_CHOOSE_COM = selectedFacts('autocast-component', 'combat_staff_2:auto_choose');
 export const AUTO_TOGGLE_COM = selectedFacts('autocast-component', 'combat_staff_2:auto_toggle');
 
-function hostFn(name) {
-    return globalThis.rustyscript.functions[name];
-}
-
 function marshalled(wielded) {
     return Array.isArray(wielded) ? wielded.map((item) => String(item)) : [];
 }
 
 export function runesPerCast(spellName, wielded) {
-    return hostFn('__rs2b0t_runes_per_cast')(String(spellName || ''), marshalled(wielded));
+    return globalThis.__rs2b0t_runes_per_cast(String(spellName || ''), marshalled(wielded));
 }
 
 export function spellButtonCom(spellName) {
-    return hostFn('__rs2b0t_spell_button_com')(String(spellName || ''));
+    return globalThis.__rs2b0t_spell_button_com(String(spellName || ''));
 }
 
 export function castsAvailable(spellName, wielded, held) {

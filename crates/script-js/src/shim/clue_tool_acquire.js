@@ -11,11 +11,11 @@ export const KOJO = notImplValue('KOJO');
 export const KOJO_EXIT = notImplValue('KOJO_EXIT');
 
 export function trailKit(scrollId) {
-    return globalThis.rustyscript.functions.__rs2b0t_clue({ op: 'trailKit', scrollId });
+    return globalThis.__rs2b0t_clue({ op: 'trailKit', scrollId });
 }
 
 export function nextCoordTool(held) {
-    return globalThis.rustyscript.functions.__rs2b0t_clue({ op: 'nextCoordTool', held });
+    return globalThis.__rs2b0t_clue({ op: 'nextCoordTool', held });
 }
 
 export function extraItemShop(name) {

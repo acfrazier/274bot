@@ -111,7 +111,9 @@ The two features build in four compositions. Build each application separately.
 A build without a feature has none of that surface's crates in its dependency
 graph: no `script-js`, V8 or `flatbuffers` without `js`, and no `script-luau`,
 `mlua` or `luau0-src` without `luau`. `python3 tools/architecture/native_dependencies.py`
-checks every composition of `panel`, `tui` and `host-play`.
+checks every composition of `panel`, `tui` and `host-play`. It also fails if
+any build depends on `rustyscript`, `deno_core` or `serde_v8` (the JS surface
+embeds V8 directly), or if `script-js` depends on `tokio`.
 
 Build each application without both features for the native build:
 

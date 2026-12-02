@@ -6,32 +6,31 @@
 //! numbers, computed in `f64` the same way `Math.abs` would.
 
 use super::callback_v8::{self as cb, Callback};
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_tile", tile_callback)?;
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let name = v8::String::new(&mut scope, "__rs2b0t_distance")
-        .ok_or_else(|| "distance name".to_string())?;
-    let func = v8::Function::new(&mut scope, distance_callback)
-        .ok_or_else(|| "distance fn".to_string())?;
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let name =
+        v8::String::new(scope, "__rs2b0t_distance").ok_or_else(|| "distance name".to_string())?;
+    let func =
+        v8::Function::new(scope, distance_callback).ok_or_else(|| "distance fn".to_string())?;
     global
-        .set(&mut scope, name.into(), func.into())
+        .set(scope, name.into(), func.into())
         .ok_or_else(|| "distance set".to_string())?;
-    let clue_tiles_to_name = v8::String::new(&mut scope, "__rs2b0t_clue_tiles_to")
+    let clue_tiles_to_name = v8::String::new(scope, "__rs2b0t_clue_tiles_to")
         .ok_or_else(|| "clue tiles-to name".to_string())?;
-    let clue_tiles_to = v8::Function::new(&mut scope, tiles_to_callback)
+    let clue_tiles_to = v8::Function::new(scope, tiles_to_callback)
         .ok_or_else(|| "clue tiles-to fn".to_string())?;
     global
-        .set(&mut scope, clue_tiles_to_name.into(), clue_tiles_to.into())
+        .set(scope, clue_tiles_to_name.into(), clue_tiles_to.into())
         .ok_or_else(|| "clue tiles-to set".to_string())?;
     Ok(())
 }
 
 fn distance_callback(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
@@ -52,7 +51,7 @@ fn distance_callback(
 }
 
 fn run_distance<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let from = required_tile(scope, args.get(0), "from")?;
@@ -63,7 +62,7 @@ fn run_distance<'s>(
 
 /// Query a native posted tile without allocating an echoed Tile-like object.
 pub(super) fn planar_from_posted<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     from: crate::scene::observed::Tile,
     to: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -86,7 +85,7 @@ pub(super) fn planar_from_posted<'s>(
 }
 
 fn tiles_to_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -108,7 +107,7 @@ fn tiles_to_callback<'s>(
 }
 
 fn tile_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -117,7 +116,7 @@ fn tile_callback<'s>(
 }
 
 fn run_tile<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let operation = args.get(0);
@@ -164,7 +163,7 @@ fn run_tile<'s>(
 }
 
 fn copy_tile<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     constructor: v8::Local<'s, v8::Value>,
     source: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -180,7 +179,7 @@ fn copy_tile<'s>(
 }
 
 fn posted_tile<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     constructor: v8::Local<'s, v8::Value>,
     value: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -217,7 +216,7 @@ fn posted_tile<'s>(
     }
 }
 
-fn is_safe_integer(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> bool {
+fn is_safe_integer(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> bool {
     value.is_number()
         && value.number_value(scope).is_some_and(|number| {
             number.is_finite() && number.fract() == 0.0 && number.abs() <= 9_007_199_254_740_991.0
@@ -247,7 +246,7 @@ fn js_tile_distance(from: JsTile, to: JsTile, ignore_level: bool) -> f64 {
 }
 
 fn required_tile(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     side: &str,
 ) -> Result<JsTile, String> {
@@ -268,7 +267,7 @@ fn required_tile(
 }
 
 fn optional_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<v8::Value>,
     name: &str,
 ) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
@@ -280,7 +279,7 @@ fn optional_field<'s>(
 }
 
 fn required_number_field(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     side: &str,
     field: &str,
@@ -291,7 +290,7 @@ fn required_number_field(
 }
 
 fn required_number(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     side: &str,
     field: &str,

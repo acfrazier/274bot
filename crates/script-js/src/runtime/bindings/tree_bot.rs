@@ -1,7 +1,6 @@
 //! Native sequencing for the published `TreeBot` contract.
 
-use rustyscript::deno_core::v8;
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 
 use crate::materialize::callback_v8::{self as cb, Flow, JsResult, Poll};
 
@@ -11,7 +10,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn tree_loop<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -20,7 +19,7 @@ fn tree_loop<'s>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     bot: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     if !scene_ready_or_log(scope, bot)? {
@@ -43,9 +42,9 @@ fn run<'s>(
     let mut node = root;
     let leaf = loop {
         let flow = {
-            let mut iteration_scope = v8::EscapableHandleScope::new(scope);
+            v8::escapable_handle_scope!(let iteration_scope, scope);
             let result = iterate(
-                &mut iteration_scope,
+                iteration_scope,
                 node,
                 constructor,
                 validate_key.into(),
@@ -53,7 +52,7 @@ fn run<'s>(
                 failure_key.into(),
                 &poll,
             );
-            cb::iteration(&mut iteration_scope, result)?
+            cb::iteration(iteration_scope, result)?
         };
         match flow {
             Flow::Continue(Some(next)) => node = next,
@@ -68,7 +67,7 @@ fn run<'s>(
 }
 
 fn iterate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     node: v8::Local<'s, v8::Value>,
     constructor: v8::Local<'s, v8::Object>,
     validate_key: v8::Local<'s, v8::Value>,
@@ -92,7 +91,7 @@ fn iterate<'s>(
 }
 
 fn call_cached<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<'s, v8::Value>,
     key: v8::Local<'s, v8::Value>,
     label: &str,
@@ -102,7 +101,7 @@ fn call_cached<'s>(
 }
 
 fn scene_ready_or_log<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     bot: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
     let global = scope.get_current_context().global(scope);

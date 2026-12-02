@@ -8,5 +8,5 @@ export const LOADOUT_SETTING = {
 };
 
 export function selectedLoadout(bag) {
-    return globalThis.rustyscript.functions.__rs2b0t_selected_loadout(bag.str('loadout', ''));
+    return globalThis.__rs2b0t_selected_loadout(bag.str('loadout', ''));
 }

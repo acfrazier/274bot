@@ -290,7 +290,10 @@ fn collect_module_decl(state: &mut ParseState, decl: &ModuleDecl) {
             }
         }
         ModuleDecl::ExportNamed(named) => {
-            let from = named.src.as_ref().map(|s| s.value.to_string());
+            let from = named
+                .src
+                .as_ref()
+                .map(|s| s.value.to_string_lossy().into_owned());
             for spec in &named.specifiers {
                 let ExportSpecifier::Named(n) = spec else {
                     continue;
@@ -334,7 +337,7 @@ fn collect_module_decl(state: &mut ParseState, decl: &ModuleDecl) {
             state.pending.push(PendingReexport {
                 exported: "*".to_string(),
                 orig: "*".to_string(),
-                from: resolve_rel(&state.specifier, &all.src.value),
+                from: resolve_rel(&state.specifier, &all.src.value.to_string_lossy()),
             });
         }
         _ => {}
@@ -342,7 +345,7 @@ fn collect_module_decl(state: &mut ParseState, decl: &ModuleDecl) {
 }
 
 fn record_import(state: &mut ParseState, import: &ImportDecl) {
-    let from = resolve_rel(&state.specifier, &import.src.value);
+    let from = resolve_rel(&state.specifier, &import.src.value.to_string_lossy());
     for spec in &import.specifiers {
         match spec {
             ImportSpecifier::Named(n) => {
@@ -416,7 +419,7 @@ fn collect_local_stmt(state: &mut ParseState, stmt: &Stmt) {
 fn export_name(n: &ModuleExportName) -> String {
     match n {
         ModuleExportName::Ident(i) => i.sym.to_string(),
-        ModuleExportName::Str(s) => s.value.to_string(),
+        ModuleExportName::Str(s) => s.value.to_string_lossy().into_owned(),
     }
 }
 
@@ -952,7 +955,7 @@ fn member_from_local(name: &str, locals: &HashMap<String, CompatExport>) -> Opti
 fn prop_name(name: &PropName) -> Option<String> {
     match name {
         PropName::Ident(id) => Some(id.sym.to_string()),
-        PropName::Str(s) => Some(s.value.to_string()),
+        PropName::Str(s) => Some(s.value.to_string_lossy().into_owned()),
         _ => None,
     }
 }
@@ -2045,7 +2048,7 @@ fn collect_dts_item(
                             format!(
                                 "__reexport__{exported}__{}__{}",
                                 export_name(&n.orig),
-                                src.value
+                                src.value.to_string_lossy()
                             )
                         },
                     );
@@ -2348,7 +2351,7 @@ fn ts_fn_param(p: &TsFnParam) -> FnParam {
 fn expr_key_name(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Ident(id) => Some(id.sym.to_string()),
-        Expr::Lit(Lit::Str(s)) => Some(s.value.to_string()),
+        Expr::Lit(Lit::Str(s)) => Some(s.value.to_string_lossy().into_owned()),
         _ => None,
     }
 }

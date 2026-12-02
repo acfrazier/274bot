@@ -1632,8 +1632,8 @@ unchanged.
   candidates for up to 64 tries, then use the center. `getRandomTile` returns a
   `Tile`.
 - Isolate scripts cannot use browser timer APIs (`setTimeout`, `setInterval`,
-  `clearTimeout`, or `clearInterval`); calls throw a catchable error. Use
-  `Execution.delayTicks` for game-time waits.
+  `setImmediate`, `clearTimeout`, or `clearInterval`); calls throw a catchable
+  error. Use `Execution.delayTicks` for game-time waits.
 - Isolate is its own OS thread; a non-yielding execution has a **600 ms
   runaway horizon** measured from that execution's own start; **64 MB V8 heap
   cap** (`heap_limits(0, 64 MiB)`). A confirmed watchdog, Pause-deadline, or
@@ -1641,9 +1641,11 @@ unchanged.
   after an operator Pause). Three cuts within five minutes stop the script
   with an error instead of restarting forever. The isolate starts small and
   grows with the live set — not 64 MB reserved per card. Over the heap cap,
-  the isolate is terminated. Extra RSS (OS thread, deno/rustyscript, code
-  space) sits on top of JS heap and is **unmeasured** at the 50-slot wall —
-  `rss_ladder` is Null/draw-off clients, not Started JS.
+  the isolate is terminated: the script stops, the card shows `js-memory`
+  and the reason, `onStop` does not run, and the script is not restarted.
+  Extra RSS (OS thread, V8 itself, code space) sits on top of JS heap and is
+  **unmeasured** at the 50-slot wall — `rss_ladder` is Null/draw-off clients,
+  not Started JS.
 
 Hunt Fight and Hold use the same native protection picker and Prayer
 level/points gates as Combat. Each mode handles its outstanding reply before
@@ -1689,13 +1691,14 @@ treats them as untrusted input:
 ### Content-addressed transpile cache
 
 Origin bytes (TS or JS) are hashed with **SHA-256**. Hits under
-`~/.274bot/js-cache/host-compile-v1/{js,ts}/{entry,sibling}/objects/<hex>.js`
+`~/.274bot/js-cache/host-compile-v2/{js,ts}/{entry,sibling}/objects/<hex>.js`
 skip compilation; misses transpile `.ts` (plain `.js` is stored verbatim) and
 update that directory's `manifest.json`. An entry object holds the script with
 its `manifest` (or compat `hostCapabilities`) declaration replaced by a `;` and
 spaces; a sibling object keeps every export. Files left in the older
-`js-cache/objects/` folder are never used. Reload that sees unchanged origin
-bytes reports nothing changed and does not re-transpile.
+`js-cache/objects/` and `js-cache/host-compile-v1/` folders are never used.
+Reload that sees unchanged origin bytes reports nothing changed and does not
+re-transpile.
 Sibling/import dependencies participate in the prepared-card fingerprint
 used by manual reload.
 

@@ -3,7 +3,7 @@
 //! The script-visible records use one cached object template. The shim does not map or clone the table in JavaScript.
 
 use super::callback_v8::{self as cb, JsResult};
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -22,18 +22,14 @@ struct Catalog {
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    if !runtime
-        .deno_runtime()
-        .v8_isolate()
-        .set_slot(Shared::default())
-    {
+    if !runtime.isolate().set_slot(Shared::default()) {
         return Err("walk destination cache already installed".into());
     }
     cb::install(runtime, "__rs2b0t_walk_catalog", catalog_callback)
 }
 
 fn catalog_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -43,23 +39,23 @@ fn catalog_callback<'s>(
     cb::finish(scope, rv, result);
 }
 
-fn shared<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Shared> {
+fn shared<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Shared> {
     scope
         .get_slot::<Shared>()
         .cloned()
         .ok_or_else(|| cb::not_impl(scope, "walk destinations"))
 }
 
-fn string<'s>(scope: &mut v8::HandleScope<'s>, value: &str) -> v8::Local<'s, v8::String> {
+fn string<'s>(scope: &mut v8::PinScope<'s, '_>, value: &str) -> v8::Local<'s, v8::String> {
     v8::String::new_from_utf8(scope, value.as_bytes(), v8::NewStringType::Internalized)
         .unwrap_or_else(|| v8::String::empty(scope))
 }
 
-fn integer<'s>(scope: &mut v8::HandleScope<'s>, value: i32) -> Value<'s> {
+fn integer<'s>(scope: &mut v8::PinScope<'s, '_>, value: i32) -> Value<'s> {
     v8::Integer::new(scope, value).into()
 }
 
-fn template<'s>(scope: &mut v8::HandleScope<'s>) -> v8::Local<'s, v8::ObjectTemplate> {
+fn template<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::ObjectTemplate> {
     let template = v8::ObjectTemplate::new(scope);
     let placeholder: v8::Local<v8::Data> = v8::undefined(scope).into();
     for field in ["name", "tile"] {
@@ -69,7 +65,7 @@ fn template<'s>(scope: &mut v8::HandleScope<'s>) -> v8::Local<'s, v8::ObjectTemp
 }
 
 fn row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::String>,
     tile: Value<'s>,
 ) -> JsResult<'s, Value<'s>> {
@@ -103,7 +99,7 @@ fn row<'s>(
 }
 
 fn materialize<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, Value<'s>> {
     let shared = shared(scope)?;

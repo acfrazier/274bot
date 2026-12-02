@@ -14,7 +14,7 @@
 //! `clear`) and makes one native call per member.
 
 use crate::materialize::callback_v8::{self, JsResult};
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use script::native::recovery_hints::{HintTile, RecoveryHintsCell};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -40,7 +40,7 @@ pub(super) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn recovery_hints_callback<'s, 'cb>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue<'cb>,
 ) {
@@ -49,7 +49,7 @@ fn recovery_hints_callback<'s, 'cb>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let op = callback_v8::to_string(scope, args.get(0))?;
@@ -81,7 +81,7 @@ fn run<'s>(
 }
 
 fn tile_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile: Option<HintTile>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let Some(tile) = tile else {
@@ -95,7 +95,7 @@ fn tile_value<'s>(
 
 /// A tile-shaped value (`x`, `z`, `level`), else no anchor.
 fn read_tile<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Option<HintTile>> {
     if value.is_null_or_undefined() {

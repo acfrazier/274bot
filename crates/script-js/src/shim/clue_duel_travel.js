@@ -1,6 +1,6 @@
 import { notImpl, runMachine } from '../../../shim/_kernel.js';
 
-const call = (payload) => globalThis.rustyscript.functions.__rs2b0t_duel(payload);
+const call = (payload) => globalThis.__rs2b0t_duel(payload);
 const tables = call({ op: 'tables' });
 
 export const DUEL_CLUE_ID = tables.clue.id;

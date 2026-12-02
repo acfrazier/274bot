@@ -1,28 +1,27 @@
 //! Typed local V8 marshalling for the held-step identify helper.
-//! Not a rustyscript `register_function` JSON op and not a clue machine.
+//! Not a clue machine.
 
+use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data;
-use rustyscript::Runtime;
 use serde_json::Value;
 
 const PENDING: &str = "__pending__";
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let name = v8::String::new(&mut scope, "__rs2b0t_clue_logic_v2")
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let name = v8::String::new(scope, "__rs2b0t_clue_logic_v2")
         .ok_or_else(|| "clue logic name".to_string())?;
-    let func = v8::Function::new(&mut scope, clue_logic_callback)
-        .ok_or_else(|| "clue logic fn".to_string())?;
+    let func =
+        v8::Function::new(scope, clue_logic_callback).ok_or_else(|| "clue logic fn".to_string())?;
     global
-        .set(&mut scope, name.into(), func.into())
+        .set(scope, name.into(), func.into())
         .ok_or_else(|| "clue logic set".to_string())?;
     Ok(())
 }
 
 fn clue_logic_callback(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
@@ -37,7 +36,7 @@ fn clue_logic_callback(
 }
 
 fn run_clue_logic<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let op = args.get(0);
@@ -55,7 +54,7 @@ fn run_clue_logic<'s>(
 /// token, then `none-held`, then the landed row. The page is the already
 /// posted `host().snapshot.inv`; nothing here rebuilds the tab or accepts a
 /// caller-supplied page.
-fn held_step_op<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Value>, String> {
+fn held_step_op<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(data) = selected_data::selected_data() else {
         return Err(selected_data::GAME_DATA_UNAVAILABLE.into());
     };
@@ -79,7 +78,7 @@ fn held_step_op<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8:
 /// materializer wrote — including a delta that kept the last rows. A missing
 /// host handle, snapshot, or page is an empty held list, never a second
 /// snapshot error token. A row that is not an `i32` pair cannot be held.
-fn posted_page<'s>(scope: &mut v8::HandleScope<'s>) -> Result<Vec<(i32, i32)>, String> {
+fn posted_page<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<Vec<(i32, i32)>, String> {
     let global = scope.get_current_context().global(scope);
     let snapshot = match optional_field(scope, global.into(), "__rs2b0t_host")? {
         Some(host) => optional_field(scope, host, "snapshot")?,
@@ -119,7 +118,7 @@ fn posted_page<'s>(scope: &mut v8::HandleScope<'s>) -> Result<Vec<(i32, i32)>, S
 /// The host writes page numbers as doubles. A finite integral value in `i32`
 /// range is a pair member; anything else (a string, a bigint, a fraction, a
 /// double out of range) is skipped the same way an unheld pair is.
-fn page_i32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Option<i32> {
+fn page_i32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Option<i32> {
     if !value.is_number() {
         return None;
     }
@@ -134,7 +133,7 @@ fn page_i32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Option<
 }
 
 fn optional_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     name: &str,
 ) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
@@ -151,10 +150,7 @@ fn optional_field<'s>(
     Ok(Some(field))
 }
 
-fn js_to_string(
-    scope: &mut v8::HandleScope,
-    value: v8::Local<v8::Value>,
-) -> Result<String, String> {
+fn js_to_string(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<String, String> {
     match value.to_string(scope) {
         Some(text) => Ok(text.to_rust_string_lossy(scope)),
         None => Err(PENDING.into()),
@@ -162,7 +158,7 @@ fn js_to_string(
 }
 
 fn helper_ok<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let obj = v8::Object::new(scope);
@@ -173,7 +169,7 @@ fn helper_ok<'s>(
 }
 
 fn helper_err<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     error: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let obj = v8::Object::new(scope);
@@ -190,7 +186,7 @@ fn helper_err<'s>(
 }
 
 fn materialize<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: &Value,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     match value {
@@ -227,7 +223,7 @@ fn materialize<'s>(
 }
 
 fn v8_str<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     text: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     v8::String::new(scope, text)
@@ -236,7 +232,7 @@ fn v8_str<'s>(
 }
 
 fn set_key(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     obj: v8::Local<v8::Object>,
     key: &str,
     value: v8::Local<v8::Value>,

@@ -326,7 +326,9 @@ impl ModuleGraph {
                             continue;
                         }
                         if let Some(source) = &export.src {
-                            let Some(target) = entry.targets.get(source.value.as_ref()) else {
+                            let Some(target) =
+                                entry.targets.get(source.value.to_string_lossy().as_ref())
+                            else {
                                 continue;
                             };
                             let imported = match specifier {
@@ -356,7 +358,10 @@ impl ModuleGraph {
                     }
                 }
                 ModuleDecl::ExportAll(export) if !export.type_only => {
-                    if let Some(target) = entry.targets.get(export.src.value.as_ref()) {
+                    if let Some(target) = entry
+                        .targets
+                        .get(export.src.value.to_string_lossy().as_ref())
+                    {
                         if !self.target_origins(target, name).is_empty() {
                             suppliers.push(non_direct_supplier(entry.range(export.span)));
                         }
@@ -439,7 +444,10 @@ impl ModuleGraph {
             };
             match declaration {
                 ModuleDecl::Import(import) if !import.type_only => {
-                    let Some(target) = node.targets.get(import.src.value.as_ref()) else {
+                    let Some(target) = node
+                        .targets
+                        .get(import.src.value.to_string_lossy().as_ref())
+                    else {
                         continue;
                     };
                     for specifier in &import.specifiers {
@@ -475,7 +483,9 @@ impl ModuleGraph {
                 }
                 ModuleDecl::ExportNamed(export) if !export.type_only => {
                     if let Some(source) = &export.src {
-                        if let Some(target) = node.targets.get(source.value.as_ref()) {
+                        if let Some(target) =
+                            node.targets.get(source.value.to_string_lossy().as_ref())
+                        {
                             for specifier in &export.specifiers {
                                 let (leaks_erased_export, specifier_span) = match specifier {
                                     ExportSpecifier::Named(named) if !named.is_type_only => (
@@ -540,7 +550,10 @@ impl ModuleGraph {
                     }
                 }
                 ModuleDecl::ExportAll(export) if !export.type_only => {
-                    if let Some(target) = node.targets.get(export.src.value.as_ref()) {
+                    if let Some(target) = node
+                        .targets
+                        .get(export.src.value.to_string_lossy().as_ref())
+                    {
                         if erased_names
                             .iter()
                             .any(|name| self.target_exports_erased(target, name, erased_names))
@@ -629,7 +642,9 @@ impl ModuleGraph {
                 }
                 ModuleDecl::ExportNamed(export) if !export.type_only => {
                     if let Some(source) = &export.src {
-                        let Some(target) = node.targets.get(source.value.as_ref()) else {
+                        let Some(target) =
+                            node.targets.get(source.value.to_string_lossy().as_ref())
+                        else {
                             continue;
                         };
                         for specifier in &export.specifiers {
@@ -701,7 +716,10 @@ impl ModuleGraph {
                     }
                 }
                 ModuleDecl::ExportAll(export) if !export.type_only && name != "default" => {
-                    if let Some(target) = node.targets.get(export.src.value.as_ref()) {
+                    if let Some(target) = node
+                        .targets
+                        .get(export.src.value.to_string_lossy().as_ref())
+                    {
                         origins.extend(self.target_origins_seen(target, name, visited));
                     }
                 }
@@ -773,10 +791,16 @@ fn runtime_dependencies(node: &ModuleNode) -> Vec<(String, Range<usize>)> {
                             .iter()
                             .any(|specifier| !specifier.is_type_only())) =>
             {
-                dependencies.push((import.src.value.to_string(), node.range(import.span)));
+                dependencies.push((
+                    import.src.value.to_string_lossy().into_owned(),
+                    node.range(import.span),
+                ));
             }
             ModuleDecl::ExportAll(export) if !export.type_only => {
-                dependencies.push((export.src.value.to_string(), node.range(export.span)));
+                dependencies.push((
+                    export.src.value.to_string_lossy().into_owned(),
+                    node.range(export.span),
+                ));
             }
             ModuleDecl::ExportNamed(export)
                 if export.src.is_some()
@@ -792,7 +816,8 @@ fn runtime_dependencies(node: &ModuleNode) -> Vec<(String, Range<usize>)> {
                         .as_ref()
                         .expect("source is present")
                         .value
-                        .to_string(),
+                        .to_string_lossy()
+                        .into_owned(),
                     node.range(export.span),
                 ));
             }
@@ -1002,7 +1027,9 @@ fn import_target<'a>(
             if specifier.is_type_only() || &import_local(specifier).to_id() != id {
                 continue;
             }
-            let target = node.targets.get(import.src.value.as_ref())?;
+            let target = node
+                .targets
+                .get(import.src.value.to_string_lossy().as_ref())?;
             let imported = match specifier {
                 ImportSpecifier::Named(named) => Some(
                     named
@@ -1153,7 +1180,9 @@ impl Visit for CompatMarkers {
         };
         if key.is_some_and(|key| match key {
             deno_ast::swc::ast::PropName::Ident(ident) => ident.sym.as_ref() == "__rs2b0tManifest",
-            deno_ast::swc::ast::PropName::Str(value) => value.value.as_ref() == "__rs2b0tManifest",
+            deno_ast::swc::ast::PropName::Str(value) => {
+                value.value.as_str() == Some("__rs2b0tManifest")
+            }
             _ => false,
         }) {
             self.compat_property = true;
@@ -1189,7 +1218,7 @@ impl Visit for NamespaceReferenceVisitor<'_> {
                         deno_ast::swc::ast::MemberProp::Computed(computed) => {
                             let key = match &*computed.expr {
                                 Expr::Lit(deno_ast::swc::ast::Lit::Str(value)) => {
-                                    Some(value.value.as_ref())
+                                    value.value.as_str()
                                 }
                                 _ => None,
                             };

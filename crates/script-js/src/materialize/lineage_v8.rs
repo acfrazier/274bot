@@ -2,10 +2,9 @@
 
 use crate::machine::{CapturedLineage, Handle};
 use crate::materialize::callback_v8::{self, Throw};
-use rustyscript::deno_core::v8;
-use rustyscript::{Error, Runtime};
+use crate::runtime::module_loader::ModuleSource;
+use crate::runtime::v8_runtime::{CallArgs, JsError, Runtime};
 use serde::de::DeserializeOwned;
-use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::rc::Rc;
@@ -85,24 +84,24 @@ pub(crate) fn install(runtime: &mut Runtime, interact_gate_enabled: bool) -> Res
         api::script_contract::MAX_INTERACT_REQS
     };
     let state = {
-        let mut scope = runtime.deno_runtime().handle_scope();
-        let key = v8::Symbol::new(&mut scope, None);
-        let activity_key = v8::Symbol::new(&mut scope, None);
-        let op_key = v8::String::new(&mut scope, "op")
-            .ok_or_else(|| "lineage interact op key".to_string())?;
-        let request_id_key = v8::String::new(&mut scope, "request_id")
+        crate::runtime::v8_runtime::scope!(scope, runtime);
+        let key = v8::Symbol::new(scope, None);
+        let activity_key = v8::Symbol::new(scope, None);
+        let op_key =
+            v8::String::new(scope, "op").ok_or_else(|| "lineage interact op key".to_string())?;
+        let request_id_key = v8::String::new(scope, "request_id")
             .ok_or_else(|| "lineage interact request id key".to_string())?;
-        let descriptor_value_key = v8::String::new(&mut scope, "value")
+        let descriptor_value_key = v8::String::new(scope, "value")
             .ok_or_else(|| "lineage interact descriptor key".to_string())?;
-        let descriptor_enumerable_key = v8::String::new(&mut scope, "enumerable")
+        let descriptor_enumerable_key = v8::String::new(scope, "enumerable")
             .ok_or_else(|| "lineage interact descriptor enumerable key".to_string())?;
-        let abort_walk = v8::String::new(&mut scope, "abort-walk")
+        let abort_walk = v8::String::new(scope, "abort-walk")
             .ok_or_else(|| "lineage interact abort-walk op".to_string())?;
-        let length_key = v8::String::new(&mut scope, "length")
+        let length_key = v8::String::new(scope, "length")
             .ok_or_else(|| "lineage interact length key".to_string())?;
         Rc::new(CarrierState {
-            key: v8::Global::new(&mut scope, key),
-            activity_key: v8::Global::new(&mut scope, activity_key),
+            key: v8::Global::new(scope, key),
+            activity_key: v8::Global::new(scope, activity_key),
             hooks: RefCell::new(Vec::new()),
             captured_lineages: RefCell::new(Vec::with_capacity(capacity)),
             interact_gate_enabled,
@@ -114,37 +113,30 @@ pub(crate) fn install(runtime: &mut Runtime, interact_gate_enabled: bool) -> Res
             })),
             interact_push_active: Cell::new(false),
             interact_overflow_dropped: Cell::new(0),
-            interact_op_key: v8::Global::new(&mut scope, op_key),
-            interact_request_id_key: v8::Global::new(&mut scope, request_id_key),
-            interact_descriptor_value_key: v8::Global::new(&mut scope, descriptor_value_key),
-            interact_descriptor_enumerable_key: v8::Global::new(
-                &mut scope,
-                descriptor_enumerable_key,
-            ),
-            interact_abort_walk: v8::Global::new(&mut scope, abort_walk),
+            interact_op_key: v8::Global::new(scope, op_key),
+            interact_request_id_key: v8::Global::new(scope, request_id_key),
+            interact_descriptor_value_key: v8::Global::new(scope, descriptor_value_key),
+            interact_descriptor_enumerable_key: v8::Global::new(scope, descriptor_enumerable_key),
+            interact_abort_walk: v8::Global::new(scope, abort_walk),
             active_entries: Cell::new(0),
-            interact_length_key: v8::Global::new(&mut scope, length_key),
+            interact_length_key: v8::Global::new(scope, length_key),
             foreign_reported: Cell::new(false),
             foreign_pending: Cell::new(false),
         })
     };
-    if runtime.deno_runtime().v8_isolate().set_slot(state) {
+    if runtime.isolate().set_slot(state) {
         Ok(())
     } else {
         Err("lineage carrier already installed".into())
     }
 }
 
-fn state_for_scope(scope: &v8::HandleScope) -> Option<Rc<CarrierState>> {
+fn state_for_scope(scope: &v8::PinScope) -> Option<Rc<CarrierState>> {
     scope.get_slot::<Rc<CarrierState>>().cloned()
 }
 
 fn state_for_runtime(runtime: &mut Runtime) -> Option<Rc<CarrierState>> {
-    runtime
-        .deno_runtime()
-        .v8_isolate()
-        .get_slot::<Rc<CarrierState>>()
-        .cloned()
+    runtime.isolate().get_slot::<Rc<CarrierState>>().cloned()
 }
 
 fn mark_foreign(state: &CarrierState) {
@@ -154,7 +146,7 @@ fn mark_foreign(state: &CarrierState) {
 }
 
 /// Read the current slot without applying the synchronous-hook fallback.
-pub(crate) fn read_lineage(scope: &mut v8::HandleScope) -> Lineage {
+pub(crate) fn read_lineage(scope: &mut v8::PinScope) -> Lineage {
     let Some(state) = state_for_scope(scope) else {
         return Lineage::Foreign;
     };
@@ -196,7 +188,7 @@ pub(crate) fn read_lineage(scope: &mut v8::HandleScope) -> Lineage {
 
 /// Resolve a foreign context to the innermost synchronous hook, or to root.
 /// The first foreign value also queues one diagnostic for the isolate run.
-pub(crate) fn resolve_lineage(scope: &mut v8::HandleScope) -> Lineage {
+pub(crate) fn resolve_lineage(scope: &mut v8::PinScope) -> Lineage {
     match read_lineage(scope) {
         Lineage::Foreign => {
             let Some(state) = state_for_scope(scope) else {
@@ -221,12 +213,12 @@ pub(crate) fn take_foreign_diagnostic(runtime: &mut Runtime) -> bool {
 }
 
 /// Assert that a native callback runs inside a root or hook guard.
-pub(crate) fn assert_guarded(scope: &v8::HandleScope) {
+pub(crate) fn assert_guarded(scope: &v8::PinScope) {
     debug_assert!(state_for_scope(scope).is_some_and(|state| state.active_entries.get() != 0));
 }
 
 fn capture_interact_lineage<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     count: usize,
     dropped: usize,
 ) -> Result<(), Throw<'s>> {
@@ -308,7 +300,7 @@ impl Drop for InteractPushGuard<'_> {
 }
 
 fn interaction_data_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     key: &v8::Global<v8::String>,
     descriptor_value_key: &v8::Global<v8::String>,
@@ -342,7 +334,7 @@ fn interaction_data_field<'s>(
 
 /// Read an array slot from its own data descriptor, never via `Get`.
 fn array_data_index<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     array: v8::Local<'s, v8::Array>,
     index: u32,
     descriptor_value_key: &v8::Global<v8::String>,
@@ -379,7 +371,7 @@ const MAX_INTERACT_SNAPSHOT_ITEMS: u32 = 1024;
 /// refuses the entire row; neither a descriptor read nor a property write
 /// calls user code.
 fn snapshot_interact_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     descriptor_value_key: v8::Local<'s, v8::String>,
     descriptor_enumerable_key: v8::Local<'s, v8::String>,
@@ -479,7 +471,7 @@ fn snapshot_interact_value<'s>(
 }
 
 fn snapshot_interact_row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     descriptor_value_key: &v8::Global<v8::String>,
     descriptor_enumerable_key: &v8::Global<v8::String>,
@@ -510,7 +502,7 @@ fn rollback_interact_capture(state: &CarrierState, captured: usize, dropped: usi
 }
 
 fn rollback_interact_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &CarrierState,
     rows: v8::Local<'s, v8::Array>,
     original_len: u32,
@@ -521,7 +513,7 @@ fn rollback_interact_rows<'s>(
 }
 
 fn push_interact_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> Result<v8::Local<'s, v8::Value>, Throw<'s>> {
     let Some(state) = state_for_scope(scope) else {
@@ -707,7 +699,7 @@ fn push_interact_rows<'s>(
 }
 
 fn push_interact_rows_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -765,7 +757,7 @@ pub(crate) fn clear_interact_lineages(runtime: &mut Runtime) {
 }
 
 fn copy_context<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     previous: v8::Local<'s, v8::Value>,
     machine_key: v8::Local<'s, v8::Symbol>,
     activity_key: v8::Local<'s, v8::Symbol>,
@@ -820,9 +812,9 @@ fn copy_context<'s>(
 
 /// Run one held machine hook with its row token in the composed CPED mapping.
 pub(crate) fn enter_hook<'s, R>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     handle: Handle,
-    call: impl FnOnce(&mut v8::HandleScope<'s>) -> R,
+    call: impl FnOnce(&mut v8::PinScope<'s, '_>) -> R,
 ) -> Result<R, Throw<'s>> {
     let Some(state) = state_for_scope(scope) else {
         return Err(Throw::Terminated);
@@ -853,7 +845,7 @@ pub(crate) fn enter_hook<'s, R>(
 }
 
 /// Return the current child activity identity, if this call is inside one.
-pub(crate) fn current_activity_id(scope: &mut v8::HandleScope) -> Option<ActivityId> {
+pub(crate) fn current_activity_id(scope: &mut v8::PinScope) -> Option<ActivityId> {
     let state = state_for_scope(scope)?;
     let current = scope.get_continuation_preserved_embedder_data();
     let Ok(mapping) = v8::Local::<v8::Object>::try_from(current) else {
@@ -878,9 +870,9 @@ pub(crate) fn current_activity_id(scope: &mut v8::HandleScope) -> Option<Activit
 
 /// Run one activity-owned callback while preserving machine lineage in CPED.
 pub(crate) fn enter_activity<'s, R>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     id: ActivityId,
-    call: impl FnOnce(&mut v8::HandleScope<'s>) -> R,
+    call: impl FnOnce(&mut v8::PinScope<'s, '_>) -> R,
 ) -> Result<R, Throw<'s>> {
     let Some(state) = state_for_scope(scope) else {
         return Err(Throw::Terminated);
@@ -902,8 +894,8 @@ pub(crate) fn enter_activity<'s, R>(
 }
 
 fn clear_context(runtime: &mut Runtime) {
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let undefined = v8::undefined(&mut scope);
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let undefined = v8::undefined(scope);
     scope.set_continuation_preserved_embedder_data(undefined.into());
 }
 
@@ -921,51 +913,34 @@ pub(crate) fn enter_root<R>(runtime: &mut Runtime, call: impl FnOnce(&mut Runtim
     }
 }
 
-pub(crate) fn call_function_immediate<T: DeserializeOwned>(
+/// Call the global function `name` as a root entry and read its answer.
+pub(crate) fn call_global<T: DeserializeOwned>(
     runtime: &mut Runtime,
-    module_context: Option<&rustyscript::ModuleHandle>,
     name: &str,
-    args: &impl Serialize,
-) -> Result<T, Error> {
-    enter_root(runtime, |runtime| {
-        runtime.call_function_immediate(module_context, name, args)
-    })
+    args: impl CallArgs,
+) -> Result<T, JsError> {
+    enter_root(runtime, |runtime| runtime.call_global(name, args))
 }
 
+/// Evaluate a classic script as a root entry and read its completion value.
 pub(crate) fn eval<T: DeserializeOwned>(
     runtime: &mut Runtime,
-    expression: impl ToString,
-) -> Result<T, Error> {
+    expression: &str,
+) -> Result<T, JsError> {
     enter_root(runtime, |runtime| runtime.eval(expression))
 }
 
-/// Module resolution, compilation and evaluation get their own
-/// `SETUP_TIMEOUT` (10 s) timer, started when the load starts rather than from
-/// the setup owner's remaining deadline. The timer bounds a load that waits on
-/// a pending host async operation: deno_core rejects a top-level await that
-/// never settles before the timer can fire, and a pending operation sees
-/// termination only when this timer next wakes this future. The 50 ms runtime
-/// budget still bounds a yielding tick, and the setup owner still interrupts
-/// non-yielding V8 execution.
+/// Load the card's modules as a root entry: `side` in order, then `main`.
+///
+/// Nothing here waits. A module whose top-level await is still pending once
+/// the microtask queue is empty cannot settle (host waits are tick-driven and
+/// no tick runs during a load), so it fails the load at once. The setup
+/// owner's deadline (`SETUP_TIMEOUT`) still interrupts non-yielding module
+/// code.
 pub(crate) fn load_modules(
     runtime: &mut Runtime,
-    main: &rustyscript::Module,
-    side: Vec<&rustyscript::Module>,
-) -> Result<(), Error> {
-    enter_root(runtime, |runtime| {
-        let tokio = runtime.tokio_runtime();
-        let heap_exhausted = runtime.heap_exhausted_token();
-        tokio.block_on(async {
-            tokio::select! {
-                result = tokio::time::timeout(crate::runtime::isolate::SETUP_TIMEOUT, async {
-                    let loaded = runtime.load_modules_async(main, side).await;
-                    runtime
-                        .await_event_loop(rustyscript::deno_core::PollEventLoopOptions::default(), None)
-                        .await?;
-                    loaded.map(|_| ())
-                }) => result.map_err(|error| Error::Timeout(error.to_string()))?,
-                () = heap_exhausted.cancelled() => Err(Error::HeapExhausted),
-            }
-        })
-    })
+    side: &[ModuleSource],
+    main: &ModuleSource,
+) -> Result<(), JsError> {
+    enter_root(runtime, |runtime| runtime.load_modules(side, main))
 }

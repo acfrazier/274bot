@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Keep each surface's runtime out of every product build that lacks its feature.
+"""Keep each surface's runtime out of every product build that lacks its feature,
+and the retired JS embedder out of every build.
 
 The products are panel, tui and host-play. Each builds in four compositions:
 both script surfaces (the default features), JS only, Luau only, and neither.
@@ -12,6 +13,10 @@ Script paint needs the raster crates. The front ends get them from either
 surface, through frontend-core, and host-play gets them from JS alone. Panel's
 unchanged Wayland window decorations may also use tiny-skia/ab_glyph, only
 through winit -> sctk-adwaita. No other workspace crate may feed that origin.
+
+The JS surface embeds V8 directly. No product build may have the embedder
+crates it replaced, and script-js itself may not depend on an async runtime:
+an isolate runs on its own thread and waits on game ticks.
 """
 from __future__ import annotations
 
@@ -23,9 +28,13 @@ import sys
 PRODUCTS = ("panel", "tui", "host-play")
 # The crates that only one surface brings in.
 SURFACE_CRATES = {
-    "js": ("script-js", "v8", "rustyscript", "deno_core", "deno_ast", "flatbuffers", "tokio"),
+    "js": ("script-js", "v8", "deno_ast", "flatbuffers"),
     "luau": ("script-luau", "mlua", "mlua-sys", "luau0-src"),
 }
+# The retired JS embedder. No product build has these, with or without JS.
+RETIRED = ("rustyscript", "deno_core", "serde_v8")
+# The async runtime that only the retired embedder used. script-js has none.
+SCRIPT_JS_FORBIDDEN = ("tokio",)
 RASTER = ("tiny-skia", "ab_glyph")
 WINDOW_RASTER = set(RASTER)
 # Composition name -> (cargo feature arguments, the surfaces that it compiles in).
@@ -40,7 +49,7 @@ COMPOSITIONS = {
 def rules(product: str, surfaces: frozenset[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Return the crates that one product must have and must not have."""
     required = tuple(name for surface in sorted(surfaces) for name in SURFACE_CRATES[surface])
-    forbidden = tuple(
+    forbidden = RETIRED + tuple(
         name for surface in sorted(SURFACE_CRATES) if surface not in surfaces for name in SURFACE_CRATES[surface]
     )
     raster_surfaces = {"js", "luau"} if product in ("panel", "tui") else {"js"}
@@ -108,6 +117,16 @@ def count_package(name: str, tree: str) -> int:
     return len(re.findall(r"^" + re.escape(name) + r" v", tree, flags=re.MULTILINE))
 
 
+def check_script_js_closure() -> None:
+    """Fail when script-js, with every feature, depends on a crate it must not have."""
+    for dependency in SCRIPT_JS_FORBIDDEN:
+        inverted = cargo("tree", "--locked", "-p", "script-js", "--all-features", "-e", "normal,build", "--prefix", "depth", "--no-dedupe", "--color", "never", "-i", dependency, absent_ok=True)
+        paths = inverse_paths(inverted)
+        if paths:
+            raise ValueError(f"script-js: disallowed {dependency} origin: {' <- '.join(paths[0])}")
+        print(json.dumps({"package": "script-js", "dependency": dependency, "inverse_paths": paths}), flush=True)
+
+
 def main(compositions: list[str]) -> int:
     # These names come from Cargo, so a future workspace crate is covered too.
     metadata = json.loads(cargo("metadata", "--locked", "--no-deps", "--format-version", "1"))
@@ -115,6 +134,7 @@ def main(compositions: list[str]) -> int:
     workspace = {package["name"] for package in metadata["packages"] if package["id"] in members}
     if not set(PRODUCTS).issubset(workspace):
         raise ValueError("native product is missing from Cargo workspace metadata")
+    check_script_js_closure()
     for composition in compositions:
         features, surfaces = COMPOSITIONS[composition]
         for product in PRODUCTS:
@@ -185,30 +205,43 @@ def self_test() -> int:
                 for product in PRODUCTS:
                     required, forbidden = rules(product, self.surfaces(composition))
                     with self.subTest(composition=composition, product=product):
-                        self.assertEqual(every, set(required) | (set(forbidden) - set(RASTER)))
+                        self.assertEqual(every, set(required) | (set(forbidden) - set(RASTER) - set(RETIRED)))
                         self.assertFalse(set(required) & set(forbidden))
 
-        def test_both_surfaces_forbid_nothing(self):
+        def test_both_surfaces_forbid_only_the_retired_embedder(self):
             for product in PRODUCTS:
-                self.assertEqual(rules(product, self.surfaces("both"))[1], ())
+                self.assertEqual(rules(product, self.surfaces("both"))[1], RETIRED)
+
+        def test_the_retired_embedder_is_forbidden_in_every_cell(self):
+            for composition in COMPOSITIONS:
+                for product in PRODUCTS:
+                    with self.subTest(composition=composition, product=product):
+                        required, forbidden = rules(product, self.surfaces(composition))
+                        self.assertTrue(set(RETIRED) <= set(forbidden))
+                        self.assertFalse(set(RETIRED) & set(required))
+
+        def test_a_retired_crate_is_rejected_under_the_js_surface(self):
+            tree = "0deno_core v0.355.0\n1script-js v0.3.1\n2host-play v0.3.1\n"
+            with self.assertRaises(ValueError):
+                check_origin("host-play", "deno_core", tree, workspace)
 
         def test_js_only_requires_js_and_forbids_every_luau_crate(self):
             required, forbidden = rules("host-play", self.surfaces("js-only"))
             self.assertEqual(required, SURFACE_CRATES["js"])
-            self.assertEqual(forbidden, SURFACE_CRATES["luau"])
+            self.assertEqual(forbidden, RETIRED + SURFACE_CRATES["luau"])
 
         def test_luau_only_forbids_every_js_crate_and_the_host_raster_only(self):
-            self.assertEqual(rules("host-play", self.surfaces("luau-only"))[1], SURFACE_CRATES["js"] + RASTER)
+            self.assertEqual(rules("host-play", self.surfaces("luau-only"))[1], RETIRED + SURFACE_CRATES["js"] + RASTER)
             for product in ("panel", "tui"):
                 required, forbidden = rules(product, self.surfaces("luau-only"))
                 self.assertEqual(required, SURFACE_CRATES["luau"])
-                self.assertEqual(forbidden, SURFACE_CRATES["js"])
+                self.assertEqual(forbidden, RETIRED + SURFACE_CRATES["js"])
 
         def test_neither_forbids_both_surfaces_and_the_raster(self):
             for product in PRODUCTS:
                 required, forbidden = rules(product, self.surfaces("neither"))
                 self.assertEqual(required, ())
-                self.assertEqual(forbidden, SURFACE_CRATES["js"] + SURFACE_CRATES["luau"] + RASTER)
+                self.assertEqual(forbidden, RETIRED + SURFACE_CRATES["js"] + SURFACE_CRATES["luau"] + RASTER)
 
         def test_a_luau_crate_is_rejected_wherever_it_is_forbidden(self):
             tree = "0mlua v0.12.2\n1script-luau v0.2.9\n2tui v0.2.9\n"

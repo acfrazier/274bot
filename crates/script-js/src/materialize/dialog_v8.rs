@@ -4,8 +4,8 @@
 //! passes the option and fragment strings and maps the index back.
 
 use super::callback_v8;
-use rustyscript::deno_core::serde_v8;
-use rustyscript::Runtime;
+use crate::materialize::value_v8;
+use crate::runtime::v8_runtime::Runtime;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     callback_v8::install(runtime, "__rs2b0t_pick_preferred", pick_preferred)?;
@@ -15,12 +15,12 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn pick_preferred<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let options = serde_v8::from_v8::<Vec<String>>(scope, args.get(0));
-    let prefer = serde_v8::from_v8::<Vec<String>>(scope, args.get(1));
+    let options = value_v8::from_v8::<Vec<String>>(scope, args.get(0));
+    let prefer = value_v8::from_v8::<Vec<String>>(scope, args.get(1));
     let result = match (options, prefer) {
         (Ok(options), Ok(prefer)) => {
             let index = crate::compat::dialog::pick_preferred(&options, &prefer);
@@ -35,13 +35,13 @@ fn pick_preferred<'s>(
 }
 
 fn pick_by_line<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let lines = serde_v8::from_v8::<Vec<String>>(scope, args.get(0));
-    let options = serde_v8::from_v8::<Vec<String>>(scope, args.get(1));
-    let rules = serde_v8::from_v8::<Vec<crate::compat::dialog::LineRule>>(scope, args.get(2));
+    let lines = value_v8::from_v8::<Vec<String>>(scope, args.get(0));
+    let options = value_v8::from_v8::<Vec<String>>(scope, args.get(1));
+    let rules = value_v8::from_v8::<Vec<crate::compat::dialog::LineRule>>(scope, args.get(2));
     let result = match (lines, options, rules) {
         (Ok(lines), Ok(options), Ok(rules)) => {
             let value = match crate::compat::dialog::pick_by_line(&lines, &options, &rules) {
@@ -59,7 +59,7 @@ fn pick_by_line<'s>(
 }
 
 fn is_underground<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -69,7 +69,7 @@ fn is_underground<'s>(
 }
 
 fn needs_hop<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {

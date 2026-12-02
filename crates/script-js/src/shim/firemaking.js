@@ -75,9 +75,7 @@ export class NoLightTiles {
 }
 
 function callFire(payload, feature = 'Firemaking.findBurnLane') {
-    const fn = globalThis.rustyscript && globalThis.rustyscript.functions
-        ? globalThis.rustyscript.functions.__rs2b0t_fire
-        : undefined;
+    const fn = globalThis.__rs2b0t_fire;
     if (typeof fn !== 'function') {
         throw notImpl(feature);
     }

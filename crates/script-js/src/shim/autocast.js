@@ -4,7 +4,7 @@
 import { notImpl, runMachine } from '../../shim/_kernel.js';
 
 function call(payload) {
-    return globalThis.rustyscript.functions.__rs2b0t_autocast(payload);
+    return globalThis.__rs2b0t_autocast(payload);
 }
 
 function controls() {

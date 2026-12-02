@@ -13,14 +13,14 @@
 //! first truthy answer, which closes the iterator.
 
 use super::callback_v8::{self as cb, Callback, Flow, ForOf, JsResult};
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_choose_target", choose_target)
 }
 
 fn choose_target<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -29,7 +29,7 @@ fn choose_target<'s>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     candidates: v8::Local<'s, v8::Value>,
     reachable: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -37,7 +37,7 @@ fn run<'s>(
     let null: v8::Local<v8::Value> = v8::null(scope).into();
     let walk = ForOf::open(scope, candidates, "candidatesNearestFirst")?;
     let target = loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = candidate_iteration(scope, &walk, reachable);
         if let Flow::Break(target) = cb::iteration(scope, flow)? {
             break target;
@@ -56,7 +56,7 @@ fn run<'s>(
 }
 
 fn candidate_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     walk: &ForOf<'s>,
     reachable: Callback<'s>,
 ) -> JsResult<'s, Flow<'s>> {

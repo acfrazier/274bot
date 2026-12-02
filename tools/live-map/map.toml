@@ -66,6 +66,32 @@ cells = [
   "host.upstream-e2e-adopted|LIVE=1 BOT_CPU=1 WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 UEP_CASES=${UEP_CASES:?} UEP_UPSTREAM=${UEP_UPSTREAM:?} UEP_OUTPUT=${UEP_OUTPUT:?} UEP_HOST_COMMIT=${UEP_HOST_COMMIT:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture",
 ]
 
+# Each of these shim modules reaches Rust through host functions that the
+# runtime installs as globals. The runtime contract test starts a real isolate
+# and resolves every host global that an embedded shim module reads.
+[[cover]]
+globs = [
+  "crates/script-js/src/shim/autocast.js",
+  "crates/script-js/src/shim/clue_duel.js",
+  "crates/script-js/src/shim/clue_duel_travel.js",
+  "crates/script-js/src/shim/clue_executor.js",
+  "crates/script-js/src/shim/clue_paint.js",
+  "crates/script-js/src/shim/clue_tool_acquire.js",
+  "crates/script-js/src/shim/combat_style.js",
+  "crates/script-js/src/shim/combat_style_logic.js",
+  "crates/script-js/src/shim/duel.js",
+  "crates/script-js/src/shim/keep_list.js",
+  "crates/script-js/src/shim/loadout_plan.js",
+  "crates/script-js/src/shim/prayer.js",
+  "crates/script-js/src/shim/ranged.js",
+  "crates/script-js/src/shim/solve_clue.js",
+  "crates/script-js/src/shim/special.js",
+  "crates/script-js/src/shim/thieving_targets.js",
+]
+cells = [
+  "script-js.compat-runtime-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --test compat_v1_runtime",
+]
+
 # SmithingBot exercises walkOpening's measured crossing callback in the adopted
 # corpus. The isolate regressions cover the shim's native request and callback.
 [[cover]]

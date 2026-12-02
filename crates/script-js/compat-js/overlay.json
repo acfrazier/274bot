@@ -36,7 +36,7 @@
     "module": "api/bot/Bot.js",
     "selector": "$add",
     "reason": "PostedEventMap is the frozen EventMap without varp.changed. The host posts no varp.changed event (no catalog script subscribes at the pin), so events.on('varp.changed') throws 'events.on: unsupported event name', like any unknown name. Posted payloads match EventMap except that an absent chat username is undefined.",
-    "runtime": "crates/script-js/src/runtime/bindings/event_callbacks.rs:186",
+    "runtime": "crates/script-js/src/runtime/bindings/event_callbacks.rs:184",
     "declaration": "export interface PostedEventMap { 'script.finish': { reason: string }; tick: { tick: number }; 'chat.message': Omit<import('../../adapter/ClientAdapter.js').ChatLine, 'username'> & { username: string | undefined }; 'skill.xp': { skill: number; name: string; xp: number; delta: number }; 'skill.level': { skill: number; name: string; level: number; previous: number }; 'inventory.changed': { slot: number; id: number; name: string | null; count: number; previousId: number; previousCount: number }; }"
   },
   {
@@ -52,7 +52,7 @@
     "module": "@rs2b0t/api",
     "selector": "$add",
     "reason": "The host manifest entry is supplied by the prelude, not by a frozen API module.",
-    "runtime": "crates/script-js/src/shim/modules.rs:102",
+    "runtime": "crates/script-js/src/shim/modules.rs:100",
     "declaration": "export function defineBot<T extends {name: string; create: () => unknown}>(manifest: T): T;"
   },
   {
@@ -92,7 +92,7 @@
     "module": "api/bot/Bot.js",
     "selector": "TaskBot",
     "reason": "The prelude's existing task loop publishes the validated task label while it executes and clears it after the turn.",
-    "runtime": "crates/script-js/src/shim/modules.rs:217",
+    "runtime": "crates/script-js/src/shim/modules.rs:215",
     "declaration": "export class TaskBot extends LoopingBot { activeTaskName: string | null; constructor(); add(...tasks: Task[]): void; loop(): Promise<number | void>; }"
   },
   {
@@ -101,7 +101,7 @@
     "selector": "TreeBot",
     "preserveMembers": true,
     "reason": "Native TreeBot.loop traverses BranchTask decisions and awaits the selected LeafTask. Subclasses implement abstract root.",
-    "runtime": "crates/script-js/src/runtime/bindings/tree_bot.rs:30",
+    "runtime": "crates/script-js/src/runtime/bindings/tree_bot.rs:29",
     "declaration": "export abstract class TreeBot extends LoopingBot { lastSceneWaitLogAt: number; abstract root(): TreeNode; }"
   },
   {

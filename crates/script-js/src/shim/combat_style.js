@@ -42,11 +42,11 @@ export function describeCombatStyle(resolution) {
 }
 
 export function resolveCombatStyle(style, offeredModes) {
-    return globalThis.rustyscript.functions.__rs2b0t_resolve_combat_style_modes(style, offeredModes);
+    return globalThis.__rs2b0t_resolve_combat_style_modes(style, offeredModes);
 }
 
 export function parseInterfaceCombatStyle(label) {
-    return globalThis.rustyscript.functions.__rs2b0t_parse_interface_combat_style(String(label));
+    return globalThis.__rs2b0t_parse_interface_combat_style(String(label));
 }
 
 export class CombatStyleController {

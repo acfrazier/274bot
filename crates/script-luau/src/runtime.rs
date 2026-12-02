@@ -1903,6 +1903,7 @@ impl RunState {
             *lock(&self.stop_receipt) = Some(ScriptStopReceipt {
                 tick: self.current_tick.load(Ordering::Relaxed),
                 reason,
+                failure: None,
             });
         }
     }

@@ -2,41 +2,40 @@
 //! (`__rs2b0t_partner_trade(name, …args)`), deciding in `crate::compat::partner_trade`.
 
 use crate::compat::partner_trade::{self as pt, MuleMode, OfferSlot, ReceiverOfferDecision};
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use script::trade_screen::{ScreenKind, StableClosedPoll};
 const PENDING: &str = "__pending__";
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let name = v8::String::new(&mut scope, "__rs2b0t_partner_trade")
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let name = v8::String::new(scope, "__rs2b0t_partner_trade")
         .ok_or_else(|| "partner trade name".to_string())?;
-    let predicate = v8::FunctionTemplate::new(&mut scope, stable_closed_poll_callback)
-        .get_function(&mut scope)
+    let predicate = v8::FunctionTemplate::new(scope, stable_closed_poll_callback)
+        .get_function(scope)
         .ok_or_else(|| "stableClosedPoll predicate template".to_string())?;
-    let bind_name = v8::String::new(&mut scope, "bind")
-        .ok_or_else(|| "stableClosedPoll bind name".to_string())?;
+    let bind_name =
+        v8::String::new(scope, "bind").ok_or_else(|| "stableClosedPoll bind name".to_string())?;
     let bind = predicate
-        .get(&mut scope, bind_name.into())
+        .get(scope, bind_name.into())
         .and_then(|value| v8::Local::<v8::Function>::try_from(value).ok())
         .ok_or_else(|| "stableClosedPoll bind function".to_string())?;
-    let callback_data = v8::Object::new(&mut scope);
-    set_key(&mut scope, callback_data, "predicate", predicate.into());
-    set_key(&mut scope, callback_data, "bind", bind.into());
+    let callback_data = v8::Object::new(scope);
+    set_key(scope, callback_data, "predicate", predicate.into());
+    set_key(scope, callback_data, "bind", bind.into());
     let func = v8::FunctionTemplate::builder(partner_trade_callback)
         .data(callback_data.into())
-        .build(&mut scope)
-        .get_function(&mut scope)
+        .build(scope)
+        .get_function(scope)
         .ok_or_else(|| "partner trade fn".to_string())?;
     global
-        .set(&mut scope, name.into(), func.into())
+        .set(scope, name.into(), func.into())
         .ok_or_else(|| "partner trade set".to_string())?;
     Ok(())
 }
 
 fn partner_trade_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue,
 ) {
@@ -48,7 +47,7 @@ fn partner_trade_callback<'s>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let export = args.get(0).to_rust_string_lossy(scope);
@@ -137,7 +136,7 @@ fn observed_trade_screen_and_tick() -> (ScreenKind, u64) {
 }
 
 fn stable_closed_poll<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     callback_data: v8::Local<'s, v8::Value>,
     min_ms: v8::Local<'s, v8::Value>,
     now_fn: v8::Local<'s, v8::Value>,
@@ -164,7 +163,7 @@ fn stable_closed_poll<'s>(
 }
 
 fn stable_closed_poll_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue,
 ) {
@@ -225,7 +224,7 @@ fn stable_closed_poll_callback<'s>(
 /// `{ partnerHeader, partners, myOfferSlots, theirProductCount }` to the
 /// frozen `{ action, reason? }` shape.
 fn receiver_decision<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     opts: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let header = field(scope, opts, "partnerHeader")?;
@@ -254,7 +253,7 @@ fn receiver_decision<'s>(
 }
 
 /// A non-string mode matches no role, as the frozen `===` checks.
-fn mule_mode(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> MuleMode {
+fn mule_mode(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> MuleMode {
     if !value.is_string() {
         return MuleMode::Off;
     }
@@ -262,7 +261,7 @@ fn mule_mode(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> MuleMo
 }
 
 fn offer_slots(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Vec<OfferSlot>, String> {
     let Ok(array) = v8::Local::<v8::Array>::try_from(value) else {
@@ -283,7 +282,7 @@ fn offer_slots(
 }
 
 fn count_offer_matching<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     items: v8::Local<'s, v8::Value>,
     predicate: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -339,17 +338,17 @@ fn array_len(value: v8::Local<v8::Value>) -> usize {
     v8::Local::<v8::Array>::try_from(value).map_or(0, |array| array.length() as usize)
 }
 
-fn number(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> f64 {
+fn number(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> f64 {
     value.number_value(scope).unwrap_or(f64::NAN)
 }
 
-fn js_string(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Result<String, String> {
+fn js_string(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<String, String> {
     let text = value.to_string(scope).ok_or_else(|| PENDING.to_string())?;
     Ok(text.to_rust_string_lossy(scope))
 }
 
 fn optional_string(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Option<String>, String> {
     if value.is_null_or_undefined() {
@@ -359,7 +358,7 @@ fn optional_string(
 }
 
 fn string_array(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Vec<String>, String> {
     let Ok(array) = v8::Local::<v8::Array>::try_from(value) else {
@@ -376,7 +375,7 @@ fn string_array(
 }
 
 fn string_array_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     values: &[String],
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let array = v8::Array::new(scope, values.len() as i32);
@@ -390,7 +389,7 @@ fn string_array_value<'s>(
 }
 
 fn field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<v8::Value>,
     name: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -403,7 +402,7 @@ fn field<'s>(
 }
 
 fn v8_str<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     s: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     v8::String::new(scope, s)
@@ -412,7 +411,7 @@ fn v8_str<'s>(
 }
 
 fn set_key(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     obj: v8::Local<v8::Object>,
     key: &str,
     value: v8::Local<v8::Value>,
@@ -422,7 +421,7 @@ fn set_key(
     }
 }
 
-fn throw_error(scope: &mut v8::HandleScope, message: &str) {
+fn throw_error(scope: &mut v8::PinScope, message: &str) {
     if message.starts_with("not impl: PartnerTrade.") {
         let error = super::callback_v8::not_implemented_error(scope, message);
         scope.throw_exception(error);

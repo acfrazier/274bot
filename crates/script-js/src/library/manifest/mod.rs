@@ -340,11 +340,11 @@ fn parse_source(path: &Path, source: &str) -> Result<(ParsedSource, usize), Extr
     })
     .map_err(|error| {
         let parser_start = error
-            .range
+            .range()
             .start
             .as_byte_index(StartSourcePos::START_SOURCE_POS);
         let parser_end = error
-            .range
+            .range()
             .end
             .as_byte_index(StartSourcePos::START_SOURCE_POS);
         ScriptDeclarationError::new(
@@ -357,11 +357,11 @@ fn parse_source(path: &Path, source: &str) -> Result<(ParsedSource, usize), Extr
     })?;
     if let Some(diagnostic) = parsed.diagnostics().first() {
         let start = diagnostic
-            .range
+            .range()
             .start
             .as_byte_index(StartSourcePos::START_SOURCE_POS);
         let end = diagnostic
-            .range
+            .range()
             .end
             .as_byte_index(StartSourcePos::START_SOURCE_POS);
         return Err(ScriptDeclarationError::new(

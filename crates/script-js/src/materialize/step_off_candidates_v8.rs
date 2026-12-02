@@ -1,39 +1,38 @@
 //! Native V8 materialization for the fixed eight-tile step-off candidate set.
 use super::callback_v8;
+use crate::runtime::v8_runtime::Runtime;
 use api::WorldTile;
-use rustyscript::Runtime;
 
 const FIELDS: [&str; 3] = ["x", "z", "level"];
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let factory_template = v8::FunctionTemplate::new(&mut scope, row_factory);
-    let shape = factory_template.instance_template(&mut scope);
-    let placeholder: v8::Local<v8::Data> = v8::undefined(&mut scope).into();
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let factory_template = v8::FunctionTemplate::new(scope, row_factory);
+    let shape = factory_template.instance_template(scope);
+    let placeholder: v8::Local<v8::Data> = v8::undefined(scope).into();
     for field in FIELDS {
-        let key = v8::String::new(&mut scope, field)
+        let key = v8::String::new(scope, field)
             .ok_or_else(|| format!("step-off candidate shape: {field}"))?;
         shape.set(key.into(), placeholder);
     }
     let factory = factory_template
-        .get_function(&mut scope)
+        .get_function(scope)
         .ok_or_else(|| "step-off candidate shape: factory".to_string())?;
     let callback = v8::Function::builder(step_off_candidates)
         .data(factory.into())
-        .build(&mut scope)
+        .build(scope)
         .ok_or_else(|| "step-off candidates: callback".to_string())?;
-    let global = context.open(&mut scope).global(&mut scope);
-    let name = v8::String::new(&mut scope, "__rs2b0t_step_off_candidates")
+    let global = scope.get_current_context().global(scope);
+    let name = v8::String::new(scope, "__rs2b0t_step_off_candidates")
         .ok_or_else(|| "step-off candidates: name".to_string())?;
-    match global.set(&mut scope, name.into(), callback.into()) {
+    match global.set(scope, name.into(), callback.into()) {
         Some(true) => Ok(()),
         Some(false) | None => Err("step-off candidates: global".to_string()),
     }
 }
 
 fn int_arg<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
     index: i32,
     name: &str,
@@ -59,14 +58,14 @@ fn int_arg<'s>(
 }
 
 fn row_factory<'s>(
-    _: &mut v8::HandleScope<'s>,
+    _: &mut v8::PinScope<'s, '_>,
     _: v8::FunctionCallbackArguments<'s>,
     _: v8::ReturnValue,
 ) {
 }
 
 fn step_off_candidates<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {

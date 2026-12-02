@@ -2,29 +2,6 @@ use super::teardown::*;
 use super::*;
 use script::native::seat_rows::{MAX_SEAT_GAMEPLAY_ROWS, MAX_SEAT_RESERVED_ROWS};
 
-// Turn browser timer operations into catchable JS errors. Isolates run on
-// plain threads, so deno's timer ops cannot safely enter a Tokio reactor.
-#[rustyscript::deno_core::op2(nofast)]
-fn reject_isolate_timer() -> Result<(), rustyscript::Error> {
-    Err(rustyscript::Error::Runtime(
-        "Timer APIs are unavailable in 274bot isolates; use Execution.delayTicks".to_string(),
-    ))
-}
-
-fn reject_isolate_timer_op(op: rustyscript::deno_core::OpDecl) -> rustyscript::deno_core::OpDecl {
-    match op.name {
-        "op_timer_cancel"
-        | "op_timer_queue"
-        | "op_timer_queue_immediate"
-        | "op_timer_queue_system"
-        | "op_timer_ref"
-        | "op_timer_unref" => op.with_implementation_from(&reject_isolate_timer()),
-        _ => op,
-    }
-}
-
-rustyscript::deno_core::extension!(isolate_timer_guards, middleware = reject_isolate_timer_op,);
-
 struct LocProjectionInterestReset(std::sync::Arc<std::sync::atomic::AtomicBool>);
 
 impl Drop for LocProjectionInterestReset {
@@ -107,7 +84,7 @@ enum HostValue<'a> {
 /// `false` when the host handle is missing or the write failed.
 fn set_host_field(runtime: &mut Runtime, key: &str, value: HostValue<'_>) -> bool {
     crate::materialize::lineage_v8::enter_root(runtime, |runtime| {
-        let scope = &mut runtime.deno_runtime().handle_scope();
+        crate::runtime::v8_runtime::scope!(scope, runtime);
         let global = scope.get_current_context().global(scope);
         let (Ok(host_key), Ok(field)) =
             (key_string(scope, "__rs2b0t_host"), key_string(scope, key))
@@ -181,7 +158,6 @@ pub(super) fn isolate_main(
     game_data: Option<std::sync::Arc<api::game_data::SelectedGameData>>,
     named_banks: std::sync::Arc<api::named_banks::NamedBankFacts>,
     wilderness_rules: std::sync::Arc<dyn script::surface::WildernessLevels>,
-    runtime_handle: tokio::runtime::Handle,
     cmds: CmdQueue,
     out: Sender<ThreadMsg>,
     setup: Sender<SetupMessage>,
@@ -211,19 +187,7 @@ pub(super) fn isolate_main(
     // Declared before `runtime` so the counter decrements only after the
     // Runtime destructor has completed.
     let _runtime_lifetime: RuntimeLifetime;
-    let mut runtime = match Runtime::with_tokio_runtime_handle(
-        RuntimeOptions {
-            extensions: vec![
-                isolate_timer_guards::init(),
-                super::super::crypto_stub::script_crypto::init(),
-            ],
-            timeout: RUNTIME_TIMEOUT,
-            max_heap_size: Some(MAX_HEAP),
-            import_provider: Some(crate::shim::shim_import_provider()),
-            ..Default::default()
-        },
-        runtime_handle,
-    ) {
+    let mut runtime = match Runtime::new(Some(MAX_HEAP)) {
         Ok(runtime) => runtime,
         Err(e) => {
             let _ = setup.send(SetupMessage::Ready(Err(format!("js engine init: {e}"))));
@@ -231,7 +195,7 @@ pub(super) fn isolate_main(
         }
     };
     _runtime_lifetime = RuntimeLifetime::enter();
-    let terminate = runtime.deno_runtime().v8_isolate().thread_safe_handle();
+    let terminate = runtime.isolate().thread_safe_handle();
     let setup_handle = terminate.clone();
     let _ = terminate_cell.set(setup_handle.clone());
     let setup_failed = setup.send(SetupMessage::Interrupt(terminate)).is_err();
@@ -323,6 +287,25 @@ pub(super) fn isolate_main(
     );
 }
 
+/// Report a failed script phase under tick `n`. A runtime at its heap limit
+/// reports none: the limit is the failure, and the isolate's stop reports it
+/// ([`stop_on_heap_exhaustion`]).
+fn tick_error(
+    runtime: &Runtime,
+    out: &Sender<ThreadMsg>,
+    n: u64,
+    generation: u64,
+    message: String,
+) {
+    if !runtime.heap_exhausted() {
+        let _ = out.send(ThreadMsg::TickError {
+            tick: n,
+            generation,
+            message,
+        });
+    }
+}
+
 fn deliver_native_events(
     runtime: &mut Runtime,
     events: &[crate::scene::events::NativeEvent],
@@ -337,11 +320,7 @@ fn deliver_native_events(
     if let Err(e) = call_interruptible(runtime, teardown, |runtime| {
         dispatch_native_events(runtime, events)
     }) {
-        let _ = out.send(ThreadMsg::TickError {
-            tick: n,
-            generation,
-            message: format!("native events: {e}"),
-        });
+        tick_error(runtime, out, n, generation, format!("native events: {e}"));
     }
 }
 
@@ -472,11 +451,7 @@ fn take_tick_output(
     teardown: &Mutex<Teardown>,
 ) -> TickRows {
     match call_interruptible(runtime, teardown, |runtime| {
-        runtime.call_function_immediate::<TickOutput>(
-            None,
-            "__rs2b0t_take_tick_output",
-            json_args!(facts),
-        )
+        runtime.call_global::<TickOutput>("__rs2b0t_take_tick_output", (facts,))
     }) {
         Ok(output) => TickRows {
             rows: output
@@ -489,11 +464,7 @@ fn take_tick_output(
             settled: output.wait_settles,
         },
         Err(e) => {
-            let _ = out.send(ThreadMsg::TickError {
-                tick: n,
-                generation,
-                message: format!("interact queue: {e}"),
-            });
+            tick_error(runtime, out, n, generation, format!("interact queue: {e}"));
             TickRows::default()
         }
     }
@@ -667,50 +638,28 @@ fn log_seat_interact_drops(out: &Sender<ThreadMsg>, dropped: usize) {
     }
 }
 
-/// Run this tick's event loop for up to 10 ms. An unhandled promise
-/// rejection — an un-awaited shim call that failed — surfaces here once
-/// as the drain's error; log it under the tick instead of dropping it.
-fn drain_event_loop(
+/// Run the microtask queue, so continuations queued by the call before it
+/// land in this tick. An unhandled promise rejection — an un-awaited shim
+/// call that failed — surfaces here once; it is logged under the tick
+/// instead of dropped.
+fn run_microtasks(
     runtime: &mut Runtime,
     out: &Sender<ThreadMsg>,
     n: u64,
     generation: u64,
     teardown: &Mutex<Teardown>,
 ) {
-    if let Err(e) = call_interruptible(runtime, teardown, |runtime| {
-        runtime.block_on_event_loop(
-            rustyscript::deno_core::PollEventLoopOptions::default(),
-            Some(Duration::from_millis(10)),
-        )
-    }) {
-        let _ = out.send(ThreadMsg::TickError {
-            tick: n,
-            generation,
-            message: e.to_string(),
-        });
+    if let Some(message) = checkpoint_error(runtime, teardown) {
+        tick_error(runtime, out, n, generation, message);
     }
 }
 
-/// Run one pass of the event loop — the microtask checkpoint and ready ops
-/// every script eval used to run as it returned — so continuations and
-/// rejections queued by the call before it land in this tick. A rejection
-/// is logged under the tick.
-fn pump_event_loop(
-    runtime: &mut Runtime,
-    out: &Sender<ThreadMsg>,
-    n: u64,
-    generation: u64,
-    teardown: &Mutex<Teardown>,
-) {
-    if let Err(e) = call_interruptible(runtime, teardown, |runtime| {
-        runtime.advance_event_loop(rustyscript::deno_core::PollEventLoopOptions::default())
-    }) {
-        let _ = out.send(ThreadMsg::TickError {
-            tick: n,
-            generation,
-            message: e.to_string(),
-        });
-    }
+/// [`run_microtasks`] for a phase that publishes nothing until its tick
+/// ends below the heap limit: the error is returned, not sent.
+fn checkpoint_error(runtime: &mut Runtime, teardown: &Mutex<Teardown>) -> Option<String> {
+    call_interruptible(runtime, teardown, Runtime::checkpoint)
+        .err()
+        .map(|e| e.to_string())
 }
 
 /// What the tick's JS left on the host handle, read by the tick's one
@@ -742,6 +691,11 @@ impl<'de> serde::Deserialize<'de> for PaintRecord {
 /// Finish the tick's one paint/readback pass and forward changed host facts.
 /// Arguments are the explicit tick identity plus the isolate-owned caches;
 /// keeping them borrowed avoids rebuilding an aggregate on every tick.
+///
+/// Returns the stop the script requested. A runtime that reaches its heap
+/// limit in any of these phases — `script.finish` listeners included —
+/// publishes nothing of them and answers `None`: the caller retires it. So
+/// every output is staged and sent only after the last phase.
 #[expect(
     clippy::too_many_arguments,
     reason = "Keep borrowed tick inputs explicit instead of rebuilding an aggregate every tick"
@@ -759,56 +713,53 @@ fn finish_tick(
     paint_generation: &std::sync::atomic::AtomicU64,
     last_ignored: &mut Vec<String>,
 ) -> Option<String> {
+    let send_tick_error = |message: String| {
+        let _ = out.send(ThreadMsg::TickError {
+            tick: n,
+            generation,
+            message,
+        });
+    };
+    let mut paint_microtask_error = None;
     if run_paint {
         let _ = call_interruptible(runtime, teardown, |runtime| {
-            runtime.call_function_immediate::<()>(None, "__rs2b0t_call_on_paint", json_args!())
+            runtime.call_global::<()>("__rs2b0t_call_on_paint", ())
         });
-        pump_event_loop(runtime, out, n, generation, teardown);
+        paint_microtask_error = checkpoint_error(runtime, teardown);
     }
-    let after: Result<AfterTick, rustyscript::Error> =
-        call_interruptible(runtime, teardown, |runtime| {
-            runtime.call_function_immediate(
-                None,
-                "__rs2b0t_after_tick",
-                json_args!(script_paint, !suppress_user_callbacks),
-            )
-        });
+    if runtime.heap_exhausted() {
+        return None;
+    }
+    let after: Result<AfterTick, JsError> = call_interruptible(runtime, teardown, |runtime| {
+        runtime.call_global(
+            "__rs2b0t_after_tick",
+            (script_paint, !suppress_user_callbacks),
+        )
+    });
+    // V8 can hand back the call's value before its automatic microtask
+    // checkpoint reaches the heap limit, so the latch decides, not the
+    // result. (`JsError::HeapExhausted` implies the latch.)
+    if runtime.heap_exhausted() {
+        return None;
+    }
+    let mut after_error = None;
+    let mut after_logs = Vec::new();
+    let mut paint_eval_error = None;
+    let mut ignored_randoms = None;
+    let mut after_tick_error = None;
     let mut paint = None;
     match after {
         Ok(after) => {
-            if let Some(e) = after.error {
-                let _ = out.send(ThreadMsg::TickError {
-                    tick: n,
-                    generation,
-                    message: e,
-                });
-            }
-            for line in after.log {
-                let _ = out.send(ThreadMsg::Log(line));
-            }
+            after_error = after.error;
+            after_logs = after.log;
             match after.paint.0 {
                 Ok(user) => paint = Some(user),
-                Err(e) if script_paint => {
-                    let _ = out.send(ThreadMsg::TickError {
-                        tick: n,
-                        generation,
-                        message: format!("paint eval: {e}"),
-                    });
-                }
+                Err(e) if script_paint => paint_eval_error = Some(format!("paint eval: {e}")),
                 Err(_) => {}
             }
-            if let Some(list) = after.ignored_randoms.filter(|list| list != last_ignored) {
-                last_ignored.clone_from(&list);
-                let _ = out.send(ThreadMsg::IgnoredRandoms(list));
-            }
+            ignored_randoms = after.ignored_randoms.filter(|list| list != last_ignored);
         }
-        Err(e) => {
-            let _ = out.send(ThreadMsg::TickError {
-                tick: n,
-                generation,
-                message: format!("after tick: {e}"),
-            });
-        }
+        Err(e) => after_tick_error = Some(format!("after tick: {e}")),
     }
     // A compat bot that may not paint yet forwards an empty frame instead —
     // rs2b0t clears the script layer while `paintBot` is null
@@ -818,52 +769,82 @@ fn finish_tick(
     } else {
         Some(script::paint::ScriptPaint::default())
     };
+    let final_microtask_error = if suppress_user_callbacks {
+        None
+    } else {
+        checkpoint_error(runtime, teardown)
+    };
+    let foreign_diagnostic = crate::materialize::lineage_v8::take_foreign_diagnostic(runtime);
+    if runtime.heap_exhausted() {
+        return None;
+    }
+    let stop = requested_stop(runtime);
+    let mut script_finish_error = None;
+    let mut finish_microtask_error = None;
+    if let Some((reason, true)) = &stop {
+        let event = crate::scene::events::NativeEvent::ScriptFinish {
+            reason: reason.clone(),
+        };
+        let flushed = super::super::snapshot::dispatch_native_events(runtime, &[event])
+            .map_err(|message| format!("script.finish dispatch: {message}"))
+            .and_then(|()| {
+                call_interruptible(runtime, teardown, |runtime| {
+                    runtime.call_global::<()>("__rs2b0t_flush_native_events", ())
+                })
+                .map_err(|message| format!("script.finish flush: {message}"))
+            });
+        match flushed {
+            Ok(()) => finish_microtask_error = checkpoint_error(runtime, teardown),
+            Err(line) => script_finish_error = Some(line),
+        }
+    }
+    // A `script.finish` listener at the heap limit fails the run it was
+    // ending: the caller retires the runtime.
+    if runtime.heap_exhausted() {
+        return None;
+    }
+    for message in [paint_microtask_error, after_error].into_iter().flatten() {
+        send_tick_error(message);
+    }
+    for line in after_logs {
+        let _ = out.send(ThreadMsg::Log(line));
+    }
+    if let Some(message) = paint_eval_error {
+        send_tick_error(message);
+    }
+    if let Some(list) = ignored_randoms {
+        last_ignored.clone_from(&list);
+        let _ = out.send(ThreadMsg::IgnoredRandoms(list));
+    }
+    if let Some(message) = after_tick_error {
+        send_tick_error(message);
+    }
     if let Some(frame) = frame {
         forward_paint_if_changed(out, n, generation, last_paint, paint_generation, frame);
     }
-    if !suppress_user_callbacks {
-        pump_event_loop(runtime, out, n, generation, teardown);
+    if let Some(message) = final_microtask_error {
+        send_tick_error(message);
     }
-    if crate::materialize::lineage_v8::take_foreign_diagnostic(runtime) {
+    if foreign_diagnostic {
         let _ = out.send(ThreadMsg::Log(
             "foreign async context encountered; interact ancestry falls back to the active hook or root"
                 .to_string(),
         ));
     }
-    if let Some((reason, request_finish)) = requested_stop(runtime) {
-        if request_finish {
-            let event = crate::scene::events::NativeEvent::ScriptFinish {
-                reason: reason.clone(),
-            };
-            if let Err(message) = super::super::snapshot::dispatch_native_events(runtime, &[event])
-            {
-                let _ = out.send(ThreadMsg::Log(format!("script.finish dispatch: {message}")));
-            } else {
-                let flush = call_interruptible(runtime, teardown, |runtime| {
-                    runtime.call_function_immediate::<()>(
-                        None,
-                        "__rs2b0t_flush_native_events",
-                        json_args!(),
-                    )
-                });
-                if let Err(message) = flush {
-                    let _ = out.send(ThreadMsg::Log(format!("script.finish flush: {message}")));
-                } else {
-                    pump_event_loop(runtime, out, n, generation, teardown);
-                }
-            }
-        }
-        Some(reason)
-    } else {
-        None
+    if let Some(line) = script_finish_error {
+        let _ = out.send(ThreadMsg::Log(line));
     }
+    if let Some(message) = finish_microtask_error {
+        send_tick_error(message);
+    }
+    stop.map(|(reason, _)| reason)
 }
 
 /// Read stop reason and whether AbstractBot.requestFinish requested the
 /// stop. ScriptRunner.stop shares the stop flag but does not emit script.finish.
 fn requested_stop(runtime: &mut Runtime) -> Option<(String, bool)> {
     let requested = crate::materialize::lineage_v8::enter_root(runtime, |runtime| {
-        let scope = &mut runtime.deno_runtime().handle_scope();
+        crate::runtime::v8_runtime::scope!(scope, runtime);
         let global = scope.get_current_context().global(scope);
         let host_key = key_string(scope, "__rs2b0t_host").ok()?;
         let host = global.get(scope, host_key.into())?.to_object(scope)?;
@@ -890,28 +871,35 @@ fn requested_stop(runtime: &mut Runtime) -> Option<(String, bool)> {
 
 /// The settle promise of a compat method invoker or a v1 native tick: it
 /// fulfils `null` on success or the error text, and never rejects.
-type Settle = rustyscript::js_value::Promise<Option<String>>;
+type Settle = HeldPromise;
 
 /// Record whether this V8 call consumed the active `TerminateExecution`.
-/// rustyscript may return `Ok` after unwinding an interrupted event-loop
-/// drive and may also cancel V8's termination flag. In that case a no-op
-/// entry is the fence: it succeeds only when this call consumed the request.
-/// If the host fired after the call returned, the no-op consumes the pending
-/// request and this call remains uncut.
+/// V8 clears a termination once the entry it interrupted has unwound, so
+/// the isolate does not report one here. A no-op entry is the fence: it
+/// succeeds only when this call consumed the request. If the host fired
+/// after the call returned, the no-op consumes the pending request and this
+/// call remains uncut.
 fn call_interruptible<T, E>(
     runtime: &mut Runtime,
     teardown: &Mutex<Teardown>,
     call: impl FnOnce(&mut Runtime) -> Result<T, E>,
 ) -> Result<T, E> {
     let result = crate::materialize::lineage_v8::enter_root(runtime, call);
-    let direct_termination = runtime
-        .deno_runtime()
-        .v8_isolate()
-        .is_execution_terminating();
     note_interrupt_consumed(teardown, || {
-        direct_termination || crate::materialize::lineage_v8::eval::<()>(runtime, "void 0").is_ok()
+        crate::materialize::lineage_v8::eval::<()>(runtime, "void 0").is_ok()
     });
     result
+}
+
+/// Whether the active execution must start no further script phase:
+/// teardown or a budget interrupt claimed it ([`machines_halted`]), or its
+/// runtime reached the heap limit, which ends the run
+/// ([`stop_on_heap_exhaustion`]).
+fn execution_halted(
+    heap: &crate::runtime::v8_runtime::HeapLatch,
+    teardown: &Mutex<Teardown>,
+) -> bool {
+    heap.exhausted() || machines_halted(teardown)
 }
 
 struct PendingLifecycle {
@@ -972,8 +960,8 @@ impl Runner {
         generation: u64,
     ) -> bool {
         let (state, is_loop) = match &self.phase {
-            Phase::Starting(pending) => (pending.promise.poll_promise(runtime), false),
-            Phase::Running(pending) => (pending.promise.poll_promise(runtime), true),
+            Phase::Starting(pending) => (pending.promise.poll::<Option<String>>(runtime), false),
+            Phase::Running(pending) => (pending.promise.poll::<Option<String>>(runtime), true),
             Phase::Unstarted | Phase::StartFailed | Phase::Idle => return false,
         };
         let err = match state {
@@ -1004,13 +992,18 @@ impl Runner {
     }
 }
 
+/// Report the cut of a tick, frame or recovery eval. A runtime at its heap
+/// limit reports none: it is retired, and a cut would recreate it.
 fn report_interrupted_execution(
+    runtime: &Runtime,
     interrupt: Option<InterruptedExecution>,
     out: &Sender<ThreadMsg>,
     tick: u64,
     generation: u64,
 ) {
-    let Some(interrupt) = interrupt.filter(|interrupt| interrupt.consumed) else {
+    let Some(interrupt) =
+        interrupt.filter(|interrupt| interrupt.consumed && !runtime.heap_exhausted())
+    else {
         return;
     };
     let message = match interrupt.owner {
@@ -1039,7 +1032,7 @@ fn arm_execution_watchdog(
     teardown: &std::sync::Arc<Mutex<Teardown>>,
     out: &Sender<ThreadMsg>,
 ) {
-    let handle = runtime.deno_runtime().v8_isolate().thread_safe_handle();
+    let handle = runtime.isolate().thread_safe_handle();
     let armed =
         arm_active_execution_deadline(teardown, &handle, ExecutionInterrupt::Watchdog, |id, at| {
             super::register_execution_deadline(
@@ -1055,12 +1048,16 @@ fn arm_execution_watchdog(
     }
 }
 
+/// [`report_interrupted_execution`] for a compat lifecycle hook.
 fn report_interrupted_lifecycle_hook(
+    runtime: &Runtime,
     interrupt: Option<InterruptedExecution>,
     out: &Sender<ThreadMsg>,
     hook: &str,
 ) {
-    let Some(interrupt) = interrupt.filter(|interrupt| interrupt.consumed) else {
+    let Some(interrupt) =
+        interrupt.filter(|interrupt| interrupt.consumed && !runtime.heap_exhausted())
+    else {
         return;
     };
     let reason = match interrupt.owner {
@@ -1093,12 +1090,12 @@ fn fire_compat_lifecycle_hook(
     }
     arm_execution_watchdog(runtime, teardown, out);
     let result = call_interruptible(runtime, teardown, |runtime| {
-        runtime.call_function_immediate::<Option<String>>(None, function, json_args!())
+        runtime.call_global::<Option<String>>(function, ())
     });
     let interrupt = finish_interruptible_execution(runtime, teardown);
     let was_cut = interrupt.is_some_and(|interrupt| interrupt.consumed);
-    report_interrupted_lifecycle_hook(interrupt, out, hook);
-    if !was_cut {
+    report_interrupted_lifecycle_hook(runtime, interrupt, out, hook);
+    if !was_cut && !runtime.heap_exhausted() {
         match result {
             Ok(Some(message)) => {
                 let _ = out.send(ThreadMsg::Log(format!("{hook} threw: {message}")));
@@ -1118,8 +1115,8 @@ fn fire_tick_listeners(runtime: &mut Runtime, teardown: &Mutex<Teardown>) {
             runtime,
             crate::runtime::bindings::event_callbacks::BOT_TICK_EVENT,
         )
-        .map_err(rustyscript::Error::Runtime)?;
-        runtime.advance_event_loop(rustyscript::deno_core::PollEventLoopOptions::default())
+        .map_err(JsError::Host)?;
+        runtime.checkpoint()
     });
 }
 
@@ -1143,12 +1140,18 @@ fn fire_frame_listeners(
     let started = Instant::now();
     let result = call_interruptible(runtime, teardown, |runtime| {
         crate::runtime::bindings::event_callbacks::emit_no_args(runtime, "frame")
-            .map_err(rustyscript::Error::Runtime)
+            .map_err(JsError::Host)
     });
     let interrupt = finish_interruptible_execution(runtime, teardown);
     let was_cut = interrupt.is_some_and(|interrupt| interrupt.consumed);
-    report_interrupted_execution(interrupt, out, super::FRAME_CALLBACK_TICK, generation);
-    if !was_cut {
+    report_interrupted_execution(
+        runtime,
+        interrupt,
+        out,
+        super::FRAME_CALLBACK_TICK,
+        generation,
+    );
+    if !was_cut && !runtime.heap_exhausted() {
         if let Err(error) = result {
             let _ = out.send(ThreadMsg::Log(format!("frame listener dispatch: {error}")));
         }
@@ -1189,7 +1192,8 @@ fn run_tick_phases(
     loop_settled: &mut bool,
     iteration_completed: &mut bool,
     teardown: &Mutex<Teardown>,
-) -> Result<(), rustyscript::Error> {
+) -> Result<(), JsError> {
+    let heap_latch = runtime.heap_latch();
     let settled = runner.poll(runtime, out, n, generation);
     *iteration_completed |= settled;
     *loop_settled |= settled && compat;
@@ -1199,13 +1203,13 @@ fn run_tick_phases(
     // BotHost tick listeners run before waits. Cards without BotHost keep
     // their optional listener entry behavior.
     fire_tick_listeners(runtime, teardown);
-    if machines_halted(teardown) {
+    if execution_halted(&heap_latch, teardown) {
         return Ok(());
     }
     call_interruptible(runtime, teardown, |runtime| {
-        runtime.call_function_immediate::<()>(None, "__rs2b0t_pump", json_args!(n))
+        runtime.call_global::<()>("__rs2b0t_pump", (n,))
     })?;
-    if machines_halted(teardown) {
+    if execution_halted(&heap_latch, teardown) {
         return Ok(());
     }
     match runner.phase {
@@ -1219,7 +1223,7 @@ fn run_tick_phases(
             // failed onStart.
             runner.phase = Phase::StartFailed;
             let start: Settle = call_interruptible(runtime, teardown, |runtime| {
-                runtime.call_function_immediate(None, "__rs2b0t_compat_on_start", json_args!())
+                runtime.call_global_promise("__rs2b0t_compat_on_start", ())
             })?;
             runner.phase = Phase::Starting(PendingLifecycle { promise: start });
             // Microtasks run as the call returns, so a synchronous
@@ -1228,21 +1232,17 @@ fn run_tick_phases(
         }
         Phase::StartFailed | Phase::Idle | Phase::Running(_) => {}
     }
-    if events_consumed && runner.started() && !machines_halted(teardown) {
+    if events_consumed && runner.started() && !execution_halted(&heap_latch, teardown) {
         call_interruptible(runtime, teardown, |runtime| {
-            runtime.call_function_immediate::<()>(
-                None,
-                "__rs2b0t_flush_native_events",
-                json_args!(),
-            )
+            runtime.call_global::<()>("__rs2b0t_flush_native_events", ())
         })?;
     }
-    if machines_halted(teardown) {
+    if execution_halted(&heap_latch, teardown) {
         return Ok(());
     }
     if let Phase::Idle = runner.phase {
         let promise: Settle = call_interruptible(runtime, teardown, |runtime| {
-            runtime.call_function_immediate(None, "__rs2b0t_compat_loop", json_args!())
+            runtime.call_global_promise("__rs2b0t_compat_loop", ())
         })?;
         runner.phase = Phase::Running(PendingLifecycle { promise });
     }
@@ -1251,7 +1251,7 @@ fn run_tick_phases(
 
 /// Sample recoveryAnchor on the isolate thread. Invalid/missing/throw → none.
 fn eval_recovery_anchor(runtime: &mut Runtime) -> Option<(i32, i32, i32)> {
-    let value: Result<Option<Vec<i32>>, rustyscript::Error> = crate::materialize::lineage_v8::eval(
+    let value: Result<Option<Vec<i32>>, JsError> = crate::materialize::lineage_v8::eval(
         runtime,
         r#"(() => {
                 try {
@@ -1374,7 +1374,11 @@ fn stop_on_script_request(
     teardown: &std::sync::Arc<Mutex<Teardown>>,
     proof: &std::sync::Arc<TeardownProofInner>,
 ) {
-    let _ = out.send(ThreadMsg::ScriptStopped { tick: n, reason });
+    let _ = out.send(ThreadMsg::ScriptStopped(ScriptStopReceipt {
+        tick: n,
+        reason,
+        failure: None,
+    }));
     let _ = out.send(ThreadMsg::Completed {
         tick: n,
         generation,
@@ -1385,6 +1389,37 @@ fn stop_on_script_request(
         "script requested stop on tick {n}; isolate stopping"
     )));
     teardown_once(runtime, out, true, teardown, proof);
+}
+
+/// The failure code of a run that V8 ended at its heap limit.
+const HEAP_LIMIT_FAILURE: &str = "js-memory";
+
+/// The heap limit is final. The runtime admits no entry again, so the
+/// isolate stops here: it leaves the execution the limit ended, reports
+/// nothing that execution left queued, runs no `onStop`, and the host fails
+/// the run. The caller breaks.
+fn stop_on_heap_exhaustion(
+    runtime: &mut Runtime,
+    out: &Sender<ThreadMsg>,
+    tick: u64,
+    teardown: &std::sync::Arc<Mutex<Teardown>>,
+    proof: &std::sync::Arc<TeardownProofInner>,
+) {
+    // A watchdog or Pause cut that raced the limit ends with the execution:
+    // the run is over either way.
+    let _ = finish_interruptible_execution(runtime, teardown);
+    let _ = out.send(ThreadMsg::ScriptStopped(ScriptStopReceipt {
+        tick,
+        reason: format!(
+            "the script used more than {} MiB of JavaScript heap",
+            MAX_HEAP / (1024 * 1024)
+        ),
+        failure: Some(HEAP_LIMIT_FAILURE),
+    }));
+    let _ = out.send(ThreadMsg::Log(format!(
+        "JavaScript heap limit reached on tick {tick}; isolate stopping"
+    )));
+    teardown_once(runtime, out, false, teardown, proof);
 }
 
 /// One queued command seen by a slow tick's stale-skip. The per-tick posts
@@ -1541,11 +1576,20 @@ fn tick_loop(
     // Broker deliveries held for the next tick, oldest first.
     let mut channel_events: VecDeque<ChannelEvent> = VecDeque::new();
     let mut runner = Runner::new(compat);
+    // The last tick that entered V8, for a stop no tick reports itself.
+    let mut last_tick = 0;
+    let heap_latch = runtime.heap_latch();
     loop {
+        // Whatever command reached the heap limit has returned. No other
+        // command runs on this runtime.
+        if heap_latch.exhausted() {
+            stop_on_heap_exhaustion(&mut runtime, &out, last_tick, &teardown, &proof);
+            break;
+        }
         #[cfg(feature = "memory-profile")]
         if last_heap_sample.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
             use std::sync::atomic::Ordering::Relaxed;
-            let heap = runtime.deno_runtime().v8_isolate().get_heap_statistics();
+            let heap = runtime.isolate().get_heap_statistics();
             counters
                 .heap_used
                 .store(heap.used_heap_size() as u64, Relaxed);
@@ -1775,6 +1819,7 @@ fn tick_loop(
                         state.executed_seat_pages += 1;
                     }
                 }
+                last_tick = n;
                 let start = Instant::now();
                 let walk_outcome_seq_at_tick = current_observed_walk_outcome_seq();
                 // Every shape records the tick first, so machine callbacks,
@@ -1793,10 +1838,9 @@ fn tick_loop(
                                     channel_id,
                                     data,
                                     sender,
-                                } => runtime.call_function_immediate::<()>(
-                                    None,
+                                } => runtime.call_global::<()>(
                                     "__rs2b0t_channel_deliver",
-                                    json_args!(channel_id, data, sender),
+                                    (channel_id, data, sender),
                                 ),
                                 ChannelEvent::Refused {
                                     channel_id,
@@ -1805,40 +1849,31 @@ fn tick_loop(
                                     let _ = out.send(ThreadMsg::Log(format!(
                                         "[rs2b0t] BroadcastChannel refused: {message}"
                                     )));
-                                    runtime.call_function_immediate::<()>(
-                                        None,
+                                    runtime.call_global::<()>(
                                         "__rs2b0t_channel_refused",
-                                        json_args!(channel_id, message),
+                                        (channel_id, message),
                                     )
                                 }
                             });
                     }
                 }
-                if !wait_only && !machines_halted(&teardown) {
+                if !wait_only && !execution_halted(&heap_latch, &teardown) {
                     // Frozen producers emit `tick` with `{ tick }`
                     // (`producers.ts:58`).
                     let events = serde_json::json!([{ "type": "tick", "payload": { "tick": n } }]);
                     let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
                         // One argument: the event batch.
-                        runtime.call_function_immediate::<()>(
-                            None,
-                            "__rs2b0t_dispatch_native_events",
-                            &(events,),
-                        )
+                        runtime.call_global::<()>("__rs2b0t_dispatch_native_events", (events,))
                     });
                 }
                 // A seat page dispatch runs no script phase: it neither
                 // samples the interrupt flag nor moves the tick's event signal.
                 if seat_page.is_none() {
-                    let script_interrupt = if machines_halted(&teardown) {
+                    let script_interrupt = if execution_halted(&heap_latch, &teardown) {
                         false
                     } else {
                         call_interruptible(&mut runtime, &teardown, |runtime| {
-                            runtime.call_function_immediate::<bool>(
-                                None,
-                                "__rs2b0t_interrupt_pending",
-                                json_args!(),
-                            )
+                            runtime.call_global::<bool>("__rs2b0t_interrupt_pending", ())
                         })
                         .unwrap_or(false)
                     };
@@ -1848,33 +1883,39 @@ fn tick_loop(
                 // rechecks opted-in rows without advancing tick-owned waits;
                 // a seat page steps only the native rows that page changed.
                 let mut stepped = crate::machine::SteppedRows::default();
-                if !machines_halted(&teardown) {
+                if !execution_halted(&heap_latch, &teardown) {
                     let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
                         if seat_page.is_some() {
                             stepped = crate::materialize::machine_v8::seat_step(runtime, &|| {
-                                machines_halted(&teardown)
+                                execution_halted(&heap_latch, &teardown)
                             });
                         } else if wait_only {
                             crate::materialize::machine_v8::snapshot_step(
                                 runtime,
                                 n,
                                 evidence_sequence,
-                                &|| machines_halted(&teardown),
+                                &|| execution_halted(&heap_latch, &teardown),
                             );
                         } else {
                             crate::materialize::machine_v8::step(runtime, &|| {
-                                machines_halted(&teardown)
+                                execution_halted(&heap_latch, &teardown)
                             });
                         }
-                        Ok::<(), rustyscript::Error>(())
+                        Ok::<(), JsError>(())
                     });
+                }
+                // The heap limit ends the tick and the run. The tick reports
+                // nothing, not even its completion.
+                if heap_latch.exhausted() {
+                    stop_on_heap_exhaustion(&mut runtime, &out, n, &teardown, &proof);
+                    break;
                 }
                 // A machine callback may absorb an interrupt. Finish and
                 // cancel under the execution lock before returning to the
                 // command loop, so it cannot leak into Resume or onStop.
                 if machines_halted(&teardown) {
                     let interrupt = finish_interruptible_execution(&mut runtime, &teardown);
-                    report_interrupted_execution(interrupt, &out, n, generation);
+                    report_interrupted_execution(&runtime, interrupt, &out, n, generation);
                     let _ = out.send(ThreadMsg::Completed {
                         tick: n,
                         generation,
@@ -1889,7 +1930,7 @@ fn tick_loop(
                         let _ = out.send(ThreadMsg::Log(diag));
                     }
                     // A machine callback may have absorbed join's terminate.
-                    if !machines_halted(&teardown) {
+                    if !execution_halted(&heap_latch, &teardown) {
                         deliver_native_events(
                             &mut runtime,
                             &observed.events,
@@ -1910,29 +1951,26 @@ fn tick_loop(
                     // module-local `inst` is not visible here.
                     // Pause/watchdog/Stop may have claimed execution through
                     // a machine or event callback: run no more user JS.
-                    let halted = machines_halted(&teardown);
+                    let halted = execution_halted(&heap_latch, &teardown);
                     let script_paint = !compat || compat_may_paint(&runner);
                     if script_paint && !halted {
                         let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
-                            runtime.call_function_immediate::<()>(
-                                None,
-                                "__rs2b0t_call_on_paint",
-                                json_args!(),
-                            )
+                            runtime.call_global::<()>("__rs2b0t_call_on_paint", ())
                         });
-                        pump_event_loop(&mut runtime, &out, n, generation, &teardown);
+                        run_microtasks(&mut runtime, &out, n, generation, &teardown);
                     }
                     if events_consumed && runner.started() && !halted {
                         let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
-                            runtime.call_function_immediate::<()>(
-                                None,
-                                "__rs2b0t_flush_native_events",
-                                json_args!(),
-                            )
+                            runtime.call_global::<()>("__rs2b0t_flush_native_events", ())
                         });
                     }
                     if !halted {
-                        drain_event_loop(&mut runtime, &out, n, generation, &teardown);
+                        run_microtasks(&mut runtime, &out, n, generation, &teardown);
+                    }
+                    // The heap limit ends the tick and the run.
+                    if heap_latch.exhausted() {
+                        stop_on_heap_exhaustion(&mut runtime, &out, n, &teardown, &proof);
+                        break;
                     }
                     // The owner seat drops held gameplay. Execution remains
                     // owned through paint/readback so Pause cannot arm a
@@ -1981,12 +2019,17 @@ fn tick_loop(
                         generation,
                         false,
                         script_paint,
-                        machines_halted(&teardown),
+                        execution_halted(&heap_latch, &teardown),
                         &teardown,
                         &mut last_forwarded_paint,
                         &paint_generation,
                         &mut last_ignored_randoms,
                     );
+                    // A tick capped in `finish_tick` polls no held work.
+                    if heap_latch.exhausted() {
+                        stop_on_heap_exhaustion(&mut runtime, &out, n, &teardown, &proof);
+                        break;
+                    }
                     // Work that fulfils under hold is still scheduler
                     // progress; the owner seat drops gameplay but keeps
                     // lifecycle/releases. Polled after the log read, so a failed loop
@@ -2041,8 +2084,15 @@ fn tick_loop(
                         }
                         legacy_lifecycle = Some(lifecycle);
                     }
+                    // Polling held work was the tick's last script phase. A
+                    // tick that reached the heap limit there forwards
+                    // nothing it queued and ends the run.
+                    if heap_latch.exhausted() {
+                        stop_on_heap_exhaustion(&mut runtime, &out, n, &teardown, &proof);
+                        break;
+                    }
                     let interrupt = finish_interruptible_execution(&mut runtime, &teardown);
-                    report_interrupted_execution(interrupt, &out, n, generation);
+                    report_interrupted_execution(&runtime, interrupt, &out, n, generation);
                     if let Some(rows) = seat_rows {
                         match encode_seat_batch(&mut ipc, &rows, &mut dropped) {
                             Ok(Some((bytes, machine_events))) => {
@@ -2102,7 +2152,7 @@ fn tick_loop(
                 // the drain below.
                 let mut loop_settled = false;
                 let mut iteration_completed = false;
-                let mut result: Result<(), rustyscript::Error> = if machines_halted(&teardown) {
+                let mut result: Result<(), JsError> = if execution_halted(&heap_latch, &teardown) {
                     // A callback or operator action claimed this execution:
                     // no later user phase may start through that boundary.
                     Ok(())
@@ -2111,7 +2161,7 @@ fn tick_loop(
                     Ok(())
                 } else if wait_only {
                     call_interruptible(&mut runtime, &teardown, |runtime| {
-                        runtime.call_function_immediate::<()>(None, "__rs2b0t_pump", json_args!(n))
+                        runtime.call_global::<()>("__rs2b0t_pump", (n,))
                     })
                 } else {
                     run_tick_phases(
@@ -2131,13 +2181,8 @@ fn tick_loop(
                 // Pause/watchdog and this thread's final cancel serialize on
                 // the teardown mutex, so a stale host sample cannot arm
                 // termination for the next tick.
-                if !machines_halted(&teardown) {
-                    let drained = call_interruptible(&mut runtime, &teardown, |runtime| {
-                        runtime.block_on_event_loop(
-                            rustyscript::deno_core::PollEventLoopOptions::default(),
-                            Some(Duration::from_millis(10)),
-                        )
-                    });
+                if !execution_halted(&heap_latch, &teardown) {
+                    let drained = call_interruptible(&mut runtime, &teardown, Runtime::checkpoint);
                     if result.is_ok() {
                         result = drained;
                     }
@@ -2145,56 +2190,54 @@ fn tick_loop(
                 // A machine callback whose promise the pump (or the drain)
                 // settled resumes its row in this tick. Callback JS is
                 // unrelated to the lifecycle single-flight.
-                if !machines_halted(&teardown) {
+                if !execution_halted(&heap_latch, &teardown) {
                     let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
                         if seat_page.is_some() {
                             crate::materialize::machine_v8::resume_callbacks_seat(
                                 runtime,
                                 &stepped,
-                                &|| machines_halted(&teardown),
+                                &|| execution_halted(&heap_latch, &teardown),
                             );
                         } else {
                             crate::materialize::machine_v8::resume_callbacks(runtime, &|| {
-                                machines_halted(&teardown)
+                                execution_halted(&heap_latch, &teardown)
                             });
                         }
-                        Ok::<(), rustyscript::Error>(())
+                        Ok::<(), JsError>(())
                     });
                 }
                 // A row that ended here settles its machine wait in this tick.
-                if !machines_halted(&teardown) {
+                if !execution_halted(&heap_latch, &teardown) {
                     let settled = call_interruptible(&mut runtime, &teardown, |runtime| {
                         match seat_page {
                             Some(release_floor) => {
                                 crate::materialize::machine_v8::settle_waits_seat(
                                     runtime,
                                     release_floor,
-                                    &|| machines_halted(&teardown),
+                                    &|| execution_halted(&heap_latch, &teardown),
                                 )?
                             }
                             None => crate::materialize::machine_v8::settle_waits(runtime, &|| {
-                                machines_halted(&teardown)
+                                execution_halted(&heap_latch, &teardown)
                             })?,
                         }
-                        runtime.block_on_event_loop(
-                            rustyscript::deno_core::PollEventLoopOptions::default(),
-                            Some(Duration::from_millis(10)),
-                        )
+                        runtime.checkpoint()
                     });
                     if let Err(e) = settled {
-                        let _ = out.send(ThreadMsg::TickError {
-                            tick: n,
-                            generation,
-                            message: format!("machines: {e}"),
-                        });
+                        tick_error(&runtime, &out, n, generation, format!("machines: {e}"));
                     }
                 }
-                if seat_page.is_none() && !machines_halted(&teardown) {
+                if seat_page.is_none() && !execution_halted(&heap_latch, &teardown) {
                     // A loop that finished in the drain frees the
                     // single-flight for the next tick.
                     let settled = runner.poll(&mut runtime, &out, n, generation);
                     iteration_completed |= settled;
                     loop_settled |= settled && compat;
+                }
+                // The heap limit ends the tick and the run.
+                if heap_latch.exhausted() {
+                    stop_on_heap_exhaustion(&mut runtime, &out, n, &teardown, &proof);
+                    break;
                 }
                 let elapsed = start.elapsed();
                 #[cfg(feature = "memory-profile")]
@@ -2238,7 +2281,10 @@ fn tick_loop(
                 } else {
                     0
                 };
-                if execution.is_some() {
+                // The batch is encoded here and sent after `finish_tick`,
+                // the tick's last script phase: a tick that reaches the heap
+                // limit there forwards nothing it queued.
+                let batch = if execution.is_some() {
                     let mut rows =
                         match crate::machine::merge_ops_with_lineage(taken.rows, lineages) {
                             Ok(rows) => rows,
@@ -2275,25 +2321,14 @@ fn tick_loop(
                         taken.enqueued,
                         taken.settled,
                     ));
-                    match encode_seat_batch(&mut ipc, &rows, &mut dropped) {
-                        Ok(Some((bytes, machine_events))) => {
-                            let _ = out.send(ThreadMsg::SeatBatch {
-                                bytes,
-                                generation,
-                                observed_walk_outcome_seq: walk_outcome_seq_at_tick,
-                                machine_events,
-                            });
-                        }
-                        Ok(None) => {}
-                        Err(error) => {
-                            let _ = out.send(ThreadMsg::TickError {
-                                tick: n,
-                                generation,
-                                message: format!("seat interact: {error}"),
-                            });
-                        }
-                    }
-                    log_seat_interact_drops(&out, dropped);
+                    encode_seat_batch(&mut ipc, &rows, &mut dropped).map(|encoded| {
+                        encoded.map(|(bytes, machine_events)| ThreadMsg::SeatBatch {
+                            bytes,
+                            generation,
+                            observed_walk_outcome_seq: walk_outcome_seq_at_tick,
+                            machine_events,
+                        })
+                    })
                 } else {
                     let mut reqs = crate::machine::merge_ops(taken.rows);
                     if let Some(policy) = crate::materialize::run_policy_v8::take_pending() {
@@ -2305,14 +2340,12 @@ fn tick_loop(
                         reqs.push(script::interact::InteractReq::LoopSettled);
                     }
                     append_wait_facts(&mut reqs, taken.enqueued, taken.settled);
-                    if !reqs.is_empty() {
-                        let _ = out.send(ThreadMsg::Interact {
-                            bytes: ipc.encode_interact_batch(&reqs),
-                            generation,
-                            observed_walk_outcome_seq: walk_outcome_seq_at_tick,
-                        });
-                    }
-                }
+                    Ok((!reqs.is_empty()).then(|| ThreadMsg::Interact {
+                        bytes: ipc.encode_interact_batch(&reqs),
+                        generation,
+                        observed_walk_outcome_seq: walk_outcome_seq_at_tick,
+                    }))
+                };
                 // The tick's one onPaint pass and everything else it left
                 // on the host handle (`finish_tick`). onPaint is sync and
                 // never waits for `loop()`. A compat bot paints once its
@@ -2321,7 +2354,7 @@ fn tick_loop(
                 // native shapes paint every tick.
                 let script_paint = !compat || compat_may_paint(&runner);
                 // A claimed/paused tick starts no new onPaint work.
-                let halted = machines_halted(&teardown);
+                let halted = execution_halted(&heap_latch, &teardown);
                 let stop = finish_tick(
                     &mut runtime,
                     &out,
@@ -2335,8 +2368,26 @@ fn tick_loop(
                     &paint_generation,
                     &mut last_ignored_randoms,
                 );
+                if heap_latch.exhausted() {
+                    stop_on_heap_exhaustion(&mut runtime, &out, n, &teardown, &proof);
+                    break;
+                }
                 let interrupt = finish_interruptible_execution(&mut runtime, &teardown);
                 let was_cut = interrupt.is_some_and(|interrupt| interrupt.consumed);
+                match batch {
+                    Ok(Some(batch)) => {
+                        let _ = out.send(batch);
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        let _ = out.send(ThreadMsg::TickError {
+                            tick: n,
+                            generation,
+                            message: format!("seat interact: {error}"),
+                        });
+                    }
+                }
+                log_seat_interact_drops(&out, dropped);
                 if !was_cut {
                     if let Some(message) = result_error {
                         let _ = out.send(ThreadMsg::TickError {
@@ -2346,7 +2397,7 @@ fn tick_loop(
                         });
                     }
                 }
-                report_interrupted_execution(interrupt, &out, n, generation);
+                report_interrupted_execution(&runtime, interrupt, &out, n, generation);
                 // ScriptRunner.stop signal: the script flags the host
                 // handle. Fold the completed tick, log the stop, run
                 // exactly-once onStop under the isolate-owned 50 ms
@@ -2661,7 +2712,7 @@ fn tick_loop(
                 let start = Instant::now();
                 let observed_walk_outcome_seq = current_observed_walk_outcome_seq();
                 let req = match call_interruptible(&mut runtime, &teardown, |runtime| {
-                    Ok::<_, rustyscript::Error>(eval_recovery_anchor(runtime))
+                    Ok::<_, JsError>(eval_recovery_anchor(runtime))
                 })
                 .unwrap_or(None)
                 {
@@ -2670,11 +2721,22 @@ fn tick_loop(
                     }
                     None => script::interact::InteractReq::RecoveryAnchorNone,
                 };
+                // The heap limit ends the run: the sample is not answered.
+                if heap_latch.exhausted() {
+                    stop_on_heap_exhaustion(&mut runtime, &out, last_tick, &teardown, &proof);
+                    break;
+                }
                 let interrupt = finish_interruptible_execution(&mut runtime, &teardown);
                 let pause_interrupted = interrupt.is_some_and(|interrupt| {
                     interrupt.consumed && interrupt.owner == ExecutionInterrupt::Pause
                 });
-                report_interrupted_execution(interrupt, &out, RECOVERY_ANCHOR_TICK, generation);
+                report_interrupted_execution(
+                    &runtime,
+                    interrupt,
+                    &out,
+                    RECOVERY_ANCHOR_TICK,
+                    generation,
+                );
                 if start.elapsed() > EXECUTION_WATCHDOG_HORIZON && !pause_interrupted {
                     let _ = out.send(ThreadMsg::Log(format!(
                         "slow recoveryAnchor: {:?}",
@@ -2701,7 +2763,7 @@ fn tick_loop(
             }
             IsolateCmd::Probe(expr, reply) => {
                 let value: Result<serde_json::Value, String> =
-                    crate::materialize::lineage_v8::eval(&mut runtime, expr)
+                    crate::materialize::lineage_v8::eval(&mut runtime, &expr)
                         .map_err(|e| e.to_string());
                 let _ = reply.send(value);
             }
@@ -2709,7 +2771,7 @@ fn tick_loop(
             IsolateCmd::TestNoop => {}
             #[cfg(feature = "test-hooks")]
             IsolateCmd::TestCollectHeap(reply) => {
-                let isolate = runtime.deno_runtime().v8_isolate();
+                let isolate = runtime.isolate();
                 isolate.low_memory_notification();
                 let used_heap_size = isolate.get_heap_statistics().used_heap_size();
                 let _ = reply.send(used_heap_size);

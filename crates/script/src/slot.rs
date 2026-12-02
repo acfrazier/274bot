@@ -5869,30 +5869,46 @@ impl SlotScript {
         self.pending_logs.extend(logs.iter().cloned());
         if stopped {
             let runtime_generation = self.runtime_generation;
-            self.stop();
-            if let Some(receipt) = script_stop {
-                api::host_log!(
-                    api::hostlog::Category::ScriptLifecycle,
-                    api::hostlog::Level::Info,
-                    "script requested stop tick={} reason={}",
-                    receipt.tick,
-                    receipt.reason
-                );
-                self.last_error = Some(format!(
-                    "script requested stop on tick {}: {}",
-                    receipt.tick, receipt.reason
-                ));
-                self.lifecycle_receipt = Some(ScriptLifecycleReceipt {
-                    runtime_generation,
-                    state: ScriptTerminalState::Stopped,
-                    tick: receipt.tick,
-                    reason: receipt.reason,
-                });
-                self.runtime_context.set_stop_reason(
-                    self.lifecycle_receipt
-                        .as_ref()
-                        .map(|receipt| receipt.reason.clone()),
-                );
+            match script_stop {
+                // The runtime ended the run itself: a failed card, not a
+                // stop the script asked for.
+                Some(crate::surface::ScriptStopReceipt {
+                    tick,
+                    reason,
+                    failure: Some(code),
+                }) => self.stop_blocked(
+                    ScriptFailure {
+                        code: Arc::from(code),
+                        message: Arc::from(reason),
+                    },
+                    tick,
+                ),
+                Some(receipt) => {
+                    self.stop();
+                    api::host_log!(
+                        api::hostlog::Category::ScriptLifecycle,
+                        api::hostlog::Level::Info,
+                        "script requested stop tick={} reason={}",
+                        receipt.tick,
+                        receipt.reason
+                    );
+                    self.last_error = Some(format!(
+                        "script requested stop on tick {}: {}",
+                        receipt.tick, receipt.reason
+                    ));
+                    self.lifecycle_receipt = Some(ScriptLifecycleReceipt {
+                        runtime_generation,
+                        state: ScriptTerminalState::Stopped,
+                        tick: receipt.tick,
+                        reason: receipt.reason,
+                    });
+                    self.runtime_context.set_stop_reason(
+                        self.lifecycle_receipt
+                            .as_ref()
+                            .map(|receipt| receipt.reason.clone()),
+                    );
+                }
+                None => self.stop(),
             }
             self.observe_lifecycle();
         }

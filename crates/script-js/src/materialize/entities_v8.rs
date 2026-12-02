@@ -7,8 +7,8 @@
 
 use super::callback_v8::{self as cb, Flow, ForOf, JsResult, Poll};
 use super::entity_pages;
+use crate::runtime::v8_runtime::Runtime;
 use crate::scene::scene_query::{EntityCategory, EntityFacts};
-use rustyscript::Runtime;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     entity_pages::install(runtime)?;
@@ -16,7 +16,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn entities_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -25,7 +25,7 @@ fn entities_callback<'s>(
 }
 
 fn dispatch<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let operation = args.get(0);
@@ -107,24 +107,24 @@ fn dispatch<'s>(
     }
 }
 
-fn boolean<'s>(scope: &mut v8::HandleScope<'s>, value: bool) -> v8::Local<'s, v8::Value> {
+fn boolean<'s>(scope: &mut v8::PinScope<'s, '_>, value: bool) -> v8::Local<'s, v8::Value> {
     v8::Boolean::new(scope, value).into()
 }
 
-fn null<'s>(scope: &mut v8::HandleScope<'s>) -> v8::Local<'s, v8::Value> {
+fn null<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Value> {
     v8::null(scope).into()
 }
 
-fn undefined<'s>(scope: &mut v8::HandleScope<'s>) -> v8::Local<'s, v8::Value> {
+fn undefined<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Value> {
     v8::undefined(scope).into()
 }
 
-fn global<'s>(scope: &mut v8::HandleScope<'s>) -> v8::Local<'s, v8::Object> {
+fn global<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Object> {
     scope.get_current_context().global(scope)
 }
 
 fn string_call<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let global = global(scope);
@@ -134,14 +134,14 @@ fn string_call<'s>(
 }
 
 fn lower_case<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     cb::call_method(scope, value, "toLowerCase", &[], "toLowerCase")
 }
 
 fn own_data<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Object>,
     key: &str,
     value: v8::Local<'s, v8::Value>,
@@ -156,7 +156,7 @@ fn own_data<'s>(
 }
 
 fn data_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     key: &str,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -164,7 +164,7 @@ fn data_object<'s>(
 }
 
 fn build_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     callback: impl v8::MapFnTo<v8::FunctionCallback>,
     data: v8::Local<'s, v8::Value>,
     message: &str,
@@ -179,13 +179,13 @@ const QUERY_CATEGORY: &str = "rs2b0t.entity-query.category";
 const FILTER_DATA: &str = "rs2b0t.entity-query.filter";
 const RANK_DISTANCE: &str = "rs2b0t.entity-query.distance";
 
-fn private_key<'s>(scope: &mut v8::HandleScope<'s>, name: &str) -> v8::Local<'s, v8::Private> {
+fn private_key<'s>(scope: &mut v8::PinScope<'s, '_>, name: &str) -> v8::Local<'s, v8::Private> {
     let name = v8::String::new(scope, name).unwrap_or_else(|| v8::String::empty(scope));
     v8::Private::for_api(scope, Some(name))
 }
 
 fn private_data<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     name: &str,
 ) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
@@ -198,7 +198,7 @@ fn private_data<'s>(
 }
 
 fn set_private_data<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     name: &str,
     data: v8::Local<'s, v8::Value>,
@@ -218,7 +218,7 @@ fn set_private_data<'s>(
 }
 
 fn category<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, EntityCategory> {
     if value.is_int32() {
@@ -234,7 +234,7 @@ fn category<'s>(
 }
 
 fn production_query<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     collection: v8::Local<'s, v8::Value>,
     query_constructor: v8::Local<'s, v8::Value>,
     wrapper_constructor: v8::Local<'s, v8::Value>,
@@ -263,7 +263,7 @@ fn production_query<'s>(
 }
 
 fn supply_native_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -272,7 +272,7 @@ fn supply_native_rows<'s>(
 }
 
 fn native_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     collection: v8::Local<'s, v8::Value>,
     constructor: Option<v8::Local<'s, v8::Value>>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -283,7 +283,7 @@ fn native_rows<'s>(
     let output = v8::Array::new(scope, 0);
     let poll = Poll::default();
     for (index, original) in pages.rows(category).iter().enumerate() {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = (|| -> JsResult<'_, Flow<'_>> {
             poll.check(scope)?;
             let Some(facts) = pages.generation.facts(category, index) else {
@@ -307,7 +307,7 @@ fn native_rows<'s>(
 }
 
 fn build_filter<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     callback: impl v8::MapFnTo<v8::FunctionCallback>,
     kind: i32,
     data: v8::Local<'s, v8::Value>,
@@ -321,7 +321,7 @@ fn build_filter<'s>(
 }
 
 fn ranking_distance<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     entity: v8::Local<'s, v8::Value>,
     native: bool,
     label: &str,
@@ -336,7 +336,7 @@ fn ranking_distance<'s>(
 }
 
 fn set_native_rank_distance<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     entity: v8::Local<'s, v8::Value>,
     facts: EntityFacts<'_>,
     origin: Option<crate::scene::observed::Tile>,
@@ -349,7 +349,7 @@ fn set_native_rank_distance<'s>(
 }
 
 fn native_rankable<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     entity: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
     let Some(distance) = private_data(scope, entity, RANK_DISTANCE)? else {
@@ -362,7 +362,7 @@ fn native_rankable<'s>(
 }
 
 fn native_rankable_predicate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -374,7 +374,7 @@ fn native_rankable_predicate<'s>(
 }
 
 fn object_with_keys<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Object>,
 ) -> JsResult<'s, v8::Local<'s, v8::Array>> {
     let mut options = v8::GetPropertyNamesArgsBuilder::new();
@@ -387,7 +387,7 @@ fn object_with_keys<'s>(
 }
 
 fn entity_snap_view<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     if !cb::truthy(scope, row) {
@@ -429,14 +429,14 @@ fn entity_snap_view<'s>(
 }
 
 fn spread_own_enumerable<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     source: v8::Local<'s, v8::Object>,
     target: v8::Local<'s, v8::Object>,
 ) -> JsResult<'s, ()> {
     let keys = object_with_keys(scope, source)?;
     let poll = Poll::default();
     for index in 0..keys.length() {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = spread_property(scope, source, target, keys, index, &poll);
         if let Flow::Break(_) = cb::iteration(scope, flow)? {
             break;
@@ -446,7 +446,7 @@ fn spread_own_enumerable<'s>(
 }
 
 fn spread_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     source: v8::Local<'s, v8::Object>,
     target: v8::Local<'s, v8::Object>,
     keys: v8::Local<'s, v8::Array>,
@@ -474,7 +474,7 @@ fn spread_property<'s>(
 }
 
 fn present_ops<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     actions: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let actions = if cb::truthy(scope, actions) {
@@ -494,7 +494,7 @@ fn present_ops<'s>(
 }
 
 fn present_ops_predicate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue,
 ) {
@@ -508,7 +508,7 @@ fn present_ops_predicate<'s>(
 }
 
 fn op_index_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     actions: v8::Local<'s, v8::Value>,
     action: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, f64> {
@@ -545,7 +545,7 @@ fn op_index_value<'s>(
 }
 
 fn matches_entity_name<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     actual: v8::Local<'s, v8::Value>,
     configured: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -562,7 +562,7 @@ fn matches_entity_name<'s>(
 }
 
 fn talk_op<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     actions: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let actions = if cb::truthy(scope, actions) {
@@ -582,7 +582,7 @@ fn talk_op<'s>(
 }
 
 fn talk_op_predicate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -603,7 +603,7 @@ fn talk_op_predicate<'s>(
 }
 
 fn entities_all<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     collection: v8::Local<'s, v8::Value>,
     constructor: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -611,7 +611,7 @@ fn entities_all<'s>(
 }
 
 fn wrap_entity_row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -623,7 +623,7 @@ fn wrap_entity_row<'s>(
 }
 
 fn npcs_nearest<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     npcs: v8::Local<'s, v8::Value>,
     count: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -642,7 +642,7 @@ fn npcs_nearest<'s>(
 }
 
 fn distance_compare<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -655,7 +655,7 @@ fn distance_compare<'s>(
 }
 
 fn query_name<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
     names: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -675,7 +675,7 @@ fn query_name<'s>(
 }
 
 fn normalize_query_name<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -687,7 +687,7 @@ fn normalize_query_name<'s>(
 }
 
 fn query_name_predicate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -708,7 +708,7 @@ fn query_name_predicate<'s>(
 }
 
 fn query_action<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
     action: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -726,7 +726,7 @@ fn query_action<'s>(
 }
 
 fn query_action_predicate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -753,7 +753,7 @@ fn query_action_predicate<'s>(
 }
 
 fn query_action_matches<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -775,7 +775,7 @@ fn query_action_matches<'s>(
 }
 
 fn query_within<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
     distance: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -791,7 +791,7 @@ fn query_within<'s>(
 }
 
 fn query_within_predicate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -805,7 +805,7 @@ fn query_within_predicate<'s>(
 }
 
 fn math_radius<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     distance: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let global = global(scope);
@@ -819,7 +819,7 @@ fn math_radius<'s>(
 }
 
 fn query_within_of<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
     origin: v8::Local<'s, v8::Value>,
     distance: v8::Local<'s, v8::Value>,
@@ -837,7 +837,7 @@ fn query_within_of<'s>(
 }
 
 fn query_within_of_predicate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -854,7 +854,7 @@ fn query_within_of_predicate<'s>(
 }
 
 fn planar_distance<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile: v8::Local<'s, v8::Value>,
     origin: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -874,7 +874,7 @@ fn planar_distance<'s>(
 }
 
 fn query_inside<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
     area: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -890,7 +890,7 @@ fn query_inside<'s>(
 }
 
 fn query_inside_predicate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -922,7 +922,7 @@ fn query_inside_predicate<'s>(
 }
 
 fn push_filter<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
     key: &str,
     predicate: v8::Local<'s, v8::Value>,
@@ -933,7 +933,7 @@ fn push_filter<'s>(
 }
 
 fn filter_array_passes<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
     key: &str,
     view: v8::Local<'s, v8::Value>,
@@ -963,7 +963,7 @@ fn filter_array_passes<'s>(
 }
 
 fn invoke_filter<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -976,7 +976,7 @@ fn invoke_filter<'s>(
 }
 
 fn query_for_each_match<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
     seen: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -986,7 +986,7 @@ fn query_for_each_match<'s>(
     let snapshots = cb::call_method(scope, query, "supplySnaps", &[], "this.supplySnaps")?;
     let snapshots = ForOf::open(scope, snapshots, "this.supplySnaps()")?;
     loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = match_entity_iteration(scope, &snapshots, query, seen);
         match cb::iteration(scope, flow)? {
             Flow::Continue(_) => {}
@@ -997,7 +997,7 @@ fn query_for_each_match<'s>(
 }
 
 fn native_query_for_each_match<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
     collection: v8::Local<'s, v8::Value>,
     seen: v8::Local<'s, v8::Value>,
@@ -1008,7 +1008,7 @@ fn native_query_for_each_match<'s>(
     let pages = state.borrow();
     let poll = Poll::default();
     for (index, original) in pages.rows(category).iter().enumerate() {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = (|| -> JsResult<'_, Flow<'_>> {
             poll.check(scope)?;
             let Some(facts) = pages.generation.facts(category, index) else {
@@ -1039,7 +1039,7 @@ fn native_query_for_each_match<'s>(
 }
 
 fn native_filter_array_passes<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
     original: v8::Local<'s, v8::Value>,
     collection: v8::Local<'s, v8::Value>,
@@ -1079,7 +1079,7 @@ fn native_filter_array_passes<'s>(
 }
 
 fn invoke_native_filter<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1118,7 +1118,7 @@ fn invoke_native_filter<'s>(
 }
 
 fn native_filter_matches<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     filter: v8::Local<'s, v8::Value>,
     facts: EntityFacts<'_>,
     origin: Option<crate::scene::observed::Tile>,
@@ -1200,7 +1200,7 @@ fn native_filter_matches<'s>(
 }
 
 fn match_entity_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshots: &ForOf<'s>,
     query: v8::Local<'s, v8::Value>,
     seen: v8::Local<'s, v8::Value>,
@@ -1233,7 +1233,7 @@ fn match_entity_iteration<'s>(
 }
 
 fn query_results<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let output: v8::Local<v8::Value> = v8::Array::new(scope, 0).into();
@@ -1255,7 +1255,7 @@ fn query_results<'s>(
 }
 
 fn collect_result<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1268,7 +1268,7 @@ fn collect_result<'s>(
 }
 
 fn query_nearest<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let empty = null(scope);
@@ -1293,7 +1293,7 @@ fn query_nearest<'s>(
 }
 
 fn set_data<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     data: v8::Local<'s, v8::Value>,
     key: &str,
     value: v8::Local<'s, v8::Value>,
@@ -1312,7 +1312,7 @@ fn set_data<'s>(
     }
 }
 fn rank_nearest<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1339,7 +1339,7 @@ fn rank_nearest<'s>(
 }
 
 fn query_first<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let empty = null(scope);
@@ -1361,7 +1361,7 @@ fn query_first<'s>(
 }
 
 fn capture_first<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1374,7 +1374,7 @@ fn capture_first<'s>(
 }
 
 fn query_exists<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let first = cb::call_method(scope, query, "first", &[], "this.first")?;
@@ -1382,7 +1382,7 @@ fn query_exists<'s>(
 }
 
 fn query_count<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let zero = cb::num(scope, 0.0);
@@ -1399,7 +1399,7 @@ fn query_count<'s>(
 }
 
 fn count_result<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1415,7 +1415,7 @@ fn count_result<'s>(
 }
 
 fn query_nearest_prefer_local<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     query: v8::Local<'s, v8::Value>,
     prefer_radius: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1452,7 +1452,7 @@ fn query_nearest_prefer_local<'s>(
 }
 
 fn local_distance_predicate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1471,14 +1471,14 @@ fn local_distance_predicate<'s>(
 }
 
 fn rank_result_pool<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     pool: v8::Local<'s, v8::Value>,
     native: bool,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let pool = ForOf::open(scope, pool, "pool")?;
     let mut best = null(scope);
     loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = rank_pool_iteration(scope, &pool, best, native);
         match cb::iteration(scope, flow)? {
             Flow::Continue(Some(next)) => best = next,
@@ -1494,7 +1494,7 @@ fn rank_result_pool<'s>(
 }
 
 fn rank_pool_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     pool: &ForOf<'s>,
     best: v8::Local<'s, v8::Value>,
     native: bool,
@@ -1524,14 +1524,14 @@ fn rank_pool_iteration<'s>(
 }
 
 fn entity_instance_snap<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     cb::get(scope, instance, "snap")
 }
 
 fn entity_name<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let row = entity_instance_snap(scope, instance)?;
@@ -1544,7 +1544,7 @@ fn entity_name<'s>(
 }
 
 fn entity_snap_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1553,7 +1553,7 @@ fn entity_snap_field<'s>(
 }
 
 fn entity_boolean_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1562,7 +1562,7 @@ fn entity_boolean_field<'s>(
 }
 
 fn number_is_integer<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let global = global(scope);
@@ -1572,7 +1572,7 @@ fn number_is_integer<'s>(
 }
 
 fn snap_number_is_integer<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1585,7 +1585,7 @@ fn snap_number_is_integer<'s>(
 }
 
 fn npc_level<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let row = entity_instance_snap(scope, instance)?;
@@ -1597,7 +1597,7 @@ fn npc_level<'s>(
 }
 
 fn npc_size<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let first = entity_snap_field(scope, instance, "size")?;
@@ -1617,7 +1617,7 @@ fn npc_size<'s>(
 }
 
 fn npc_network_origin<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     tile_ctor: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1658,7 +1658,7 @@ fn npc_network_origin<'s>(
 }
 
 fn npc_network_tile<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     tile_ctor: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1690,7 +1690,7 @@ fn npc_network_tile<'s>(
 }
 
 fn target_values<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     category: EntityCategory,
 ) -> JsResult<'s, (v8::Local<'s, v8::Value>, v8::Local<'s, v8::Value>, i32)> {
@@ -1726,7 +1726,7 @@ fn target_values<'s>(
 }
 
 fn entity_targets_me<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     category: EntityCategory,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1740,7 +1740,7 @@ fn entity_targets_me<'s>(
 }
 
 fn npc_targets_another_player<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let (kind, index, self_slot) = target_values(scope, instance, EntityCategory::Npcs)?;
@@ -1753,7 +1753,7 @@ fn npc_targets_another_player<'s>(
 }
 
 fn entity_tile<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     tile_ctor: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1773,7 +1773,7 @@ fn entity_tile<'s>(
 }
 
 fn entity_distance<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let first = entity_snap_field(scope, instance, "distance")?;
@@ -1785,7 +1785,7 @@ fn entity_distance<'s>(
 }
 
 fn entity_actions<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let row = entity_instance_snap(scope, instance)?;
@@ -1794,7 +1794,7 @@ fn entity_actions<'s>(
 }
 
 fn player_combat_level<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let row = entity_instance_snap(scope, instance)?;
@@ -1809,7 +1809,7 @@ fn player_combat_level<'s>(
 }
 
 fn ground_item_count<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let first = entity_snap_field(scope, instance, "count")?;
@@ -1821,7 +1821,7 @@ fn ground_item_count<'s>(
 }
 
 fn npc_valid<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let state = entity_pages::state(scope)
@@ -1864,7 +1864,7 @@ fn npc_valid<'s>(
 }
 
 fn interaction_index<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     action: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, f64> {
@@ -1874,7 +1874,7 @@ fn interaction_index<'s>(
 }
 
 fn queue_interaction<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     queue: v8::Local<'s, v8::Value>,
     request: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1883,7 +1883,7 @@ fn queue_interaction<'s>(
 }
 
 fn npc_interact<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     action: v8::Local<'s, v8::Value>,
     queue: v8::Local<'s, v8::Value>,
@@ -1934,7 +1934,7 @@ fn npc_interact<'s>(
 }
 
 fn loc_interact<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     action: v8::Local<'s, v8::Value>,
     queue: v8::Local<'s, v8::Value>,
@@ -1980,7 +1980,7 @@ fn loc_interact<'s>(
 }
 
 fn player_interact<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     action: v8::Local<'s, v8::Value>,
     queue: v8::Local<'s, v8::Value>,
@@ -2005,7 +2005,7 @@ fn player_interact<'s>(
 }
 
 fn ground_item_interact<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Value>,
     action: v8::Local<'s, v8::Value>,
     queue: v8::Local<'s, v8::Value>,
@@ -2050,7 +2050,7 @@ fn ground_item_interact<'s>(
 }
 
 fn input_take_obj<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     lx: v8::Local<'s, v8::Value>,
     lz: v8::Local<'s, v8::Value>,
     id: v8::Local<'s, v8::Value>,

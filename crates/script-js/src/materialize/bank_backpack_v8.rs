@@ -19,8 +19,8 @@
 //! snapshot projection in `bank_tasks_v8`.
 
 use super::callback_v8::{self as cb, JsResult};
+use crate::runtime::v8_runtime::Runtime;
 use crate::scene::observed::ItemRow;
-use rustyscript::Runtime;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -42,7 +42,7 @@ struct BankItemsCache {
 }
 
 impl BankItemsCache {
-    fn new(scope: &mut v8::HandleScope) -> Result<Self, String> {
+    fn new(scope: &mut v8::PinScope) -> Result<Self, String> {
         Ok(Self {
             key: None,
             rows: None,
@@ -61,7 +61,7 @@ impl BankItemsCache {
 }
 
 fn object_template(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     fields: &[&str],
 ) -> Result<v8::Global<v8::ObjectTemplate>, String> {
     let template = v8::ObjectTemplate::new(scope);
@@ -83,11 +83,11 @@ enum BankItemShape {
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     let cache = {
-        let mut scope = runtime.deno_runtime().handle_scope();
-        Rc::new(RefCell::new(BankItemsCache::new(&mut scope)?))
+        crate::runtime::v8_runtime::scope!(scope, runtime);
+        Rc::new(RefCell::new(BankItemsCache::new(scope)?))
     };
 
-    if !runtime.deno_runtime().v8_isolate().set_slot(cache) {
+    if !runtime.isolate().set_slot(cache) {
         return Err("Bank item cache already installed".to_string());
     }
     cb::install(
@@ -98,7 +98,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_bank_items", bank_items)
 }
 fn bank_items<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     _args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -149,7 +149,7 @@ fn bank_items<'s>(
 }
 
 fn materialize_bank_items<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: &[ItemRow],
 ) -> JsResult<'s, v8::Local<'s, v8::Array>> {
     let listed = rows
@@ -174,7 +174,7 @@ fn materialize_bank_items<'s>(
 }
 
 fn bank_item<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: &ItemRow,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let ops = item_ops(scope, row)?;
@@ -185,7 +185,7 @@ fn bank_item<'s>(
 }
 
 pub(super) fn item_ops<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: &ItemRow,
 ) -> JsResult<'s, v8::Local<'s, v8::Array>> {
     let length = i32::try_from(row.ops.len())
@@ -203,7 +203,7 @@ pub(super) fn item_ops<'s>(
 }
 
 pub(super) fn legacy_bank_item<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: &ItemRow,
     ops: v8::Local<'s, v8::Array>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -231,7 +231,7 @@ pub(super) fn legacy_bank_item<'s>(
 }
 
 fn reader_bank_item<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: &ItemRow,
     ops: v8::Local<'s, v8::Array>,
 ) -> JsResult<'s, v8::Local<'s, v8::Object>> {
@@ -258,7 +258,7 @@ fn reader_bank_item<'s>(
 }
 
 fn new_item_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     shape: BankItemShape,
 ) -> JsResult<'s, v8::Local<'s, v8::Object>> {
     let cache = scope
@@ -279,7 +279,7 @@ fn new_item_object<'s>(
 }
 
 fn set_item_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Object>,
     field: &str,
     value: v8::Local<'s, v8::Value>,
@@ -295,7 +295,7 @@ fn set_item_field<'s>(
 }
 
 pub(super) fn freeze<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, ()> {
     let object = cb::catching(scope, |s| value.to_object(s))?;
@@ -312,7 +312,7 @@ pub(super) fn freeze<'s>(
 }
 
 fn normal_backpack_snapshot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     _args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {

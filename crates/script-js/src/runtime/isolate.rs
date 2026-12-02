@@ -1,4 +1,4 @@
-//! LoadIsolate runs rustyscript V8 on its own thread.
+//! LoadIsolate runs one V8 isolate on its own thread.
 
 #[path = "isolate/supervisor.rs"]
 mod supervisor;
@@ -22,8 +22,8 @@ use super::bindings::wire_runtime;
 use super::snapshot::{
     dispatch_native_events, key_string, materialize_settings_bag, materialize_snapshot,
 };
+use super::v8_runtime::{HeldPromise, JsError, Runtime};
 use crate::library::shape::LoadShape;
-use rustyscript::{json_args, Runtime, RuntimeOptions};
 use script::surface::StopCompletion;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
@@ -47,8 +47,6 @@ pub enum LoadIsolateError {
     PlatformNotBootstrapped,
     #[error("V8 platform bootstrap must run on the process main thread")]
     PlatformNotMainThread,
-    #[error("shared isolate bridge: {0}")]
-    Bridge(String),
     #[error("JS deadline supervisor: {0}")]
     Supervisor(String),
     #[error("JS deadline supervisor is at capacity")]
@@ -112,8 +110,6 @@ const LIFECYCLE_HOOK_TICK: u64 = u64::MAX - 2;
 /// final bound also covers a disconnected or otherwise unresponsive isolate.
 const CLIENT_FRAME_ACK_TIMEOUT: Duration = Duration::from_millis(800);
 const CLIENT_FRAME_ACK_POLL: Duration = Duration::from_millis(100);
-/// Hard stop for yielding JS (rustyscript `RuntimeOptions.timeout`).
-const RUNTIME_TIMEOUT: Duration = Duration::from_millis(50);
 /// How long setup waits for V8 creation and startup evaluation before the
 /// owning isolate handle interrupts it.
 pub(crate) const SETUP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -342,12 +338,11 @@ enum ThreadMsg {
         successful: bool,
         report_errors: bool,
     },
-    /// ScriptRunner.stop ended this isolate with its bounded script reason.
-    ScriptStopped {
-        tick: u64,
-        reason: String,
-    },
-    /// ScriptRunner.stop ended this isolate lifetime.
+    /// The isolate ended its own run: ScriptRunner.stop with its bounded
+    /// script reason, or a runtime failure that is final.
+    ScriptStopped(ScriptStopReceipt),
+    /// The isolate's run is over: ScriptRunner.stop, the heap limit, or the
+    /// host's Stop.
     Stopped,
     /// A non-tick isolate command finished; clear matching `in_flight`.
     InFlightDone {
@@ -362,7 +357,7 @@ enum ThreadMsg {
 
 use script::surface::TickOutcome;
 
-/// One JS bot running in its own rustyscript/V8 isolate. Spawned only
+/// One JS bot running in its own V8 isolate. Spawned only
 /// on Start; the Runtime lives on the thread and is reached through a
 /// command channel, so the host never blocks on JS. Ticks run on
 /// observed game-tick edges; stale ticks are skipped.
@@ -884,7 +879,6 @@ impl LoadIsolate {
         super::platform::require_v8_platform()?;
         let supervisor = supervisor::get()?;
         let permit = supervisor.admit()?;
-        let runtime_handle = super::runtime_bridge::handle()?;
         let (tx, rx) = mpsc::channel::<IsolateCmd>();
         let (setup_tx, setup_rx) = mpsc::channel::<SetupMessage>();
         let (msg_tx, msg_rx) = mpsc::channel::<ThreadMsg>();
@@ -942,7 +936,6 @@ impl LoadIsolate {
                     game_data,
                     named_banks,
                     wilderness_rules,
-                    runtime_handle,
                     CmdQueue {
                         rx,
                         queued: thread_queued,
@@ -1636,7 +1629,8 @@ impl LoadIsolate {
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
-    /// Cached ScriptRunner.stop receipt. Reading it never drains logs.
+    /// Cached receipt of a run that ended itself: ScriptRunner.stop, or a
+    /// final runtime failure. Reading it never drains logs.
     pub fn script_stop_receipt(&self) -> Option<ScriptStopReceipt> {
         self.pump_logs();
         self.script_stop
@@ -2241,10 +2235,9 @@ impl LoadIsolate {
                     self.script_cut
                         .store(true, std::sync::atomic::Ordering::Release);
                 }
-                ThreadMsg::ScriptStopped { tick, reason } => {
+                ThreadMsg::ScriptStopped(receipt) => {
                     self.revoke_compat_journal();
-                    *lock_after_isolate_failure(&self.script_stop) =
-                        Some(ScriptStopReceipt { tick, reason });
+                    *lock_after_isolate_failure(&self.script_stop) = Some(receipt);
                 }
                 ThreadMsg::SessionReset { generation } => {
                     let mut fence = lock_after_isolate_failure(&self.held_fence);

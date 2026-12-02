@@ -5,7 +5,7 @@ const config = () => (globalThis.__rs2b0t_host || {}).content?.duel || {};
 const selected = (name) => Number.isInteger(config()[name])
     ? config()[name]
     : notImplValue('Duel.' + name);
-const call = (payload) => globalThis.rustyscript.functions.__rs2b0t_duel(payload);
+const call = (payload) => globalThis.__rs2b0t_duel(payload);
 const facts = () => call({ op: 'facts' }) || {};
 const close = async (kind) => {
     const out = await runMachine('duel_close', { kind });

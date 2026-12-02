@@ -1,5 +1,5 @@
 use super::callback_v8::{self as cb, Callback, JsResult, Poll};
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 
 const FACES: [(i32, i32); 4] = [(-1, 0), (0, 1), (1, 0), (0, -1)];
 const TOWARD_SLACK: f64 = 4.0;
@@ -9,7 +9,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn walk_opening<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -18,7 +18,7 @@ fn walk_opening<'s>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     match args.get(0).to_rust_string_lossy(scope).as_str() {
@@ -34,7 +34,7 @@ fn run<'s>(
 }
 
 fn face_steps<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     door: v8::Local<'s, v8::Value>,
     can_step: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -51,7 +51,7 @@ fn face_steps<'s>(
 }
 
 fn opened_neighbour<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     door: v8::Local<'s, v8::Value>,
     before: v8::Local<'s, v8::Value>,
     after: v8::Local<'s, v8::Value>,
@@ -72,7 +72,7 @@ fn opened_neighbour<'s>(
 }
 
 fn face_tile<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     door: v8::Local<'s, v8::Value>,
     face: usize,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -90,7 +90,7 @@ fn face_tile<'s>(
 }
 
 fn far_side<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     door: v8::Local<'s, v8::Value>,
     across: v8::Local<'s, v8::Value>,
     here: v8::Local<'s, v8::Value>,
@@ -123,7 +123,7 @@ fn far_side<'s>(
 }
 
 fn is_openable_obstacle<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
     actions: v8::Local<'s, v8::Value>,
     obstacles: v8::Local<'s, v8::Value>,
@@ -172,7 +172,7 @@ fn is_openable_obstacle<'s>(
 }
 
 fn first_op<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     actions: v8::Local<'s, v8::Value>,
     pattern: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -193,7 +193,7 @@ fn first_op<'s>(
 }
 
 fn prefix_regex<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     pattern: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let pattern = v8::String::new(scope, pattern).unwrap_or_else(|| v8::String::empty(scope));
@@ -203,7 +203,7 @@ fn prefix_regex<'s>(
 }
 
 fn regex_test<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     regex: v8::Local<'s, v8::Value>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
@@ -212,7 +212,7 @@ fn regex_test<'s>(
 }
 
 fn toward_dest<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     door: v8::Local<'s, v8::Value>,
     here: v8::Local<'s, v8::Value>,
     dest: v8::Local<'s, v8::Value>,
@@ -224,7 +224,7 @@ fn toward_dest<'s>(
 }
 
 fn chebyshev<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     a: v8::Local<'s, v8::Value>,
     b: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, f64> {

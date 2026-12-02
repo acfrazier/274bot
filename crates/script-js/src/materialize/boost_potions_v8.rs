@@ -10,7 +10,7 @@ use super::callback_v8::{
     self as cb, array_length, call, call_method, get, has_index, not_impl, number, Callback, Flow,
     ForOf, JsResult, Poll,
 };
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use script::boost_potions::{
     boost_faded_by, BoostPotion, FadedOperand, BOOST_FLOOR, BOOST_POTIONS, DEFAULT_WANT,
     EMPTY_VIAL, RANGING_POTION, SUPER_SET,
@@ -21,7 +21,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn boost_potions<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -30,7 +30,7 @@ fn boost_potions<'s>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let op = args.get(0).to_rust_string_lossy(scope);
@@ -47,13 +47,13 @@ fn run<'s>(
     }
 }
 
-fn strings<'s>(scope: &mut v8::HandleScope<'s>, items: &[String]) -> v8::Local<'s, v8::Value> {
+fn strings<'s>(scope: &mut v8::PinScope<'s, '_>, items: &[String]) -> v8::Local<'s, v8::Value> {
     let values: Vec<_> = items.iter().map(|item| cb::string(scope, item)).collect();
     v8::Array::new_with_elements(scope, &values).into()
 }
 
 fn potion_row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     potion: &BoostPotion,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let skill = cb::string(scope, potion.skill);
@@ -72,7 +72,7 @@ fn potion_row<'s>(
 }
 
 /// The exported descriptor rows, the floor and the drained flask name.
-fn table<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn table<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let mut rows = Vec::with_capacity(SUPER_SET.len());
     for potion in SUPER_SET {
         rows.push(potion_row(scope, potion)?);
@@ -105,7 +105,7 @@ fn table<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, v8::Local<'s, v8::
 /// BigInt value to a number` where the frozen arithmetic throws `Cannot mix
 /// BigInt and other types` (or, for all-BigInt `base <= 0`, returns `false`).
 fn faded<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     base: v8::Local<'s, v8::Value>,
     effective: v8::Local<'s, v8::Value>,
     floor: v8::Local<'s, v8::Value>,
@@ -121,7 +121,7 @@ fn faded<'s>(
 /// Frozen `plannedPotions(carry, potions = BOOST_POTIONS)`: map each supplied
 /// descriptor to a plan, preserving its identity and array holes.
 fn planned_potions<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     carry: v8::Local<'s, v8::Value>,
     descriptors: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -129,7 +129,7 @@ fn planned_potions<'s>(
     let plans = v8::Array::new(scope, length as i32);
     let poll = Poll::default();
     for index in 0..length {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = planned_iteration(scope, &poll, descriptors, carry, plans, index);
         cb::iteration(scope, flow)?;
     }
@@ -137,7 +137,7 @@ fn planned_potions<'s>(
 }
 
 fn planned_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     poll: &Poll,
     descriptors: v8::Local<'s, v8::Value>,
     carry: v8::Local<'s, v8::Value>,
@@ -155,7 +155,7 @@ fn planned_iteration<'s>(
 }
 
 fn ranging_plan<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     descriptor: v8::Local<'s, v8::Value>,
     carry: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -166,13 +166,13 @@ fn ranging_plan<'s>(
 /// lowercased item matches one of the descriptor's lowercased dose names;
 /// otherwise return the descriptor's flask.
 fn plan_for<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     descriptor: v8::Local<'s, v8::Value>,
     carry: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let entries = ForOf::open(scope, carry, "carry")?;
     let planned = loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = plan_iteration(scope, &entries, descriptor);
         if let Flow::Break(planned) = cb::iteration(scope, flow)? {
             break planned;
@@ -191,7 +191,7 @@ fn plan_for<'s>(
 
 /// One carried entry: the plan on a dose match, else on to the next entry.
 fn plan_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     entries: &ForOf<'s>,
     descriptor: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Flow<'s>> {
@@ -214,7 +214,7 @@ fn plan_iteration<'s>(
 
 /// Frozen `potion.doses.find(d => ...)`, reading the caller's dose values.
 fn matching_dose<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     descriptor: v8::Local<'s, v8::Value>,
     entry: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
@@ -222,7 +222,7 @@ fn matching_dose<'s>(
     let length = array_length(scope, doses)?;
     let poll = Poll::default();
     for index in 0..length {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = matching_dose_iteration(scope, &poll, doses, entry, index);
         if let Flow::Break(matched) = cb::iteration(scope, flow)? {
             return Ok(matched);
@@ -232,7 +232,7 @@ fn matching_dose<'s>(
 }
 
 fn matching_dose_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     poll: &Poll,
     doses: v8::Local<'s, v8::Value>,
     entry: v8::Local<'s, v8::Value>,
@@ -267,13 +267,13 @@ fn matching_dose_iteration<'s>(
 /// return null;
 /// ```
 fn potion_to_sip<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let plans = get(scope, state, "plans")?;
     let plans = ForOf::open(scope, plans, "s.plans")?;
     let chosen = loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = sip_iteration(scope, &plans, state);
         if let Flow::Break(chosen) = cb::iteration(scope, flow)? {
             break chosen;
@@ -283,7 +283,7 @@ fn potion_to_sip<'s>(
 }
 
 fn sip_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     plans: &ForOf<'s>,
     state: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Flow<'s>> {
@@ -299,7 +299,7 @@ fn sip_iteration<'s>(
 }
 
 fn sip_due<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: v8::Local<'s, v8::Value>,
     plan: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
@@ -321,7 +321,7 @@ fn sip_due<'s>(
 /// `const { base, effective } = s.levels(...)`, with the engine's message
 /// for a nullish answer.
 fn destructure_levels<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, (v8::Local<'s, v8::Value>, v8::Local<'s, v8::Value>)> {
     if value.is_null_or_undefined() {

@@ -4,7 +4,7 @@
 //! caller-owned V8 values, and each exported helper makes one native call.
 
 use super::callback_v8::{self as cb, Flow, JsResult};
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use script::gather_locations::{
     self, Axis, Resolution, Resolver, AUTO_LEGACY, DEFAULT_BOOTH_NAME, DEFAULT_BOOTH_OP,
     DEFAULT_CAMP_RADIUS, DEFAULT_CHASE_RADIUS, MAP_SQUARE, NONE_LEGACY, USE_CLOSEST,
@@ -34,7 +34,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn gathering_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -43,7 +43,7 @@ fn gathering_callback<'s>(
 }
 
 fn dispatch<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let operation = args.get(0);
@@ -79,7 +79,7 @@ fn dispatch<'s>(
 /// `Math.max(2, Math.floor(raw))` where `raw` is the input when `input != null && Number.isFinite(input)`
 /// (a finite primitive number) and otherwise the fallback, converted as `Math.floor` converts it.
 fn resolve_radius<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     input: v8::Local<'s, v8::Value>,
     fallback: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -101,7 +101,7 @@ fn resolve_radius<'s>(
 /// Frozen `sameMapSquare`: strict level equality, then floor-divided x and z
 /// chunks. Read only the fields reached before the frozen `&&` short circuit.
 fn same_map_square<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     a: v8::Local<'s, v8::Value>,
     b: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
@@ -119,7 +119,7 @@ fn same_map_square<'s>(
 }
 
 fn floor_chunk<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile: v8::Local<'s, v8::Value>,
     coordinate: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -134,7 +134,7 @@ fn floor_chunk<'s>(
 
 /// Frozen `[...constants, ...table.map(location => location.name)]`.
 pub(super) fn location_options<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     table: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let prefix = gather_locations::OPTION_PREFIX.map(|name| cb::string(scope, name));
@@ -153,7 +153,7 @@ pub(super) fn location_options<'s>(
 
     loop {
         let flow = {
-            let inner = &mut v8::EscapableHandleScope::new(scope);
+            v8::escapable_handle_scope!(let inner, scope);
             let flow = match iterator.step(inner) {
                 Ok(Some(value)) => Ok(Flow::Continue(Some(value))),
                 Ok(None) => Ok(Flow::Break(None)),
@@ -183,7 +183,7 @@ pub(super) fn location_options<'s>(
 }
 
 fn map_name_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -193,7 +193,7 @@ fn map_name_callback<'s>(
 
 /// Frozen `loc?.boothName ?? DEFAULT_BOOTH_NAME` and `loc?.boothOp ?? ...`.
 fn booth_fields<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     location: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let name = if location.is_null_or_undefined() {
@@ -216,7 +216,7 @@ fn booth_fields<'s>(
 /// Frozen `setting.trim().toLowerCase()` and its aliases, pool, stable rank,
 /// or first exact name match. A found row is returned as its original V8 value.
 pub(super) fn resolve_gathering_location<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     setting: v8::Local<'s, v8::Value>,
     start_tile: v8::Local<'s, v8::Value>,
     table: v8::Local<'s, v8::Value>,
@@ -239,7 +239,7 @@ pub(super) fn resolve_gathering_location<'s>(
     Ok(found.unwrap_or_else(|| v8::null(scope).into()))
 }
 
-fn resolution_mode(scope: &mut v8::HandleScope, normalized: v8::Local<v8::Value>) -> Resolution {
+fn resolution_mode(scope: &mut v8::PinScope, normalized: v8::Local<v8::Value>) -> Resolution {
     let Ok(text) = v8::Local::<v8::String>::try_from(normalized) else {
         return Resolution::Named;
     };
@@ -254,7 +254,7 @@ fn resolution_mode(scope: &mut v8::HandleScope, normalized: v8::Local<v8::Value>
 }
 
 fn filtered_same_square<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     table: v8::Local<'s, v8::Value>,
     start_tile: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -273,7 +273,7 @@ fn filtered_same_square<'s>(
 }
 
 fn filter_same_square_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -291,14 +291,14 @@ struct ForeignPool<'s> {
     index: f64,
 }
 
-struct ForeignResolver<'a, 's> {
-    scope: &'a mut v8::HandleScope<'s>,
+struct ForeignResolver<'a, 's, 'i> {
+    scope: &'a mut v8::PinScope<'s, 'i>,
     start_tile: v8::Local<'s, v8::Value>,
     table: v8::Local<'s, v8::Value>,
     normalized: v8::Local<'s, v8::Value>,
 }
 
-impl<'s> Resolver for ForeignResolver<'_, 's> {
+impl<'s> Resolver for ForeignResolver<'_, 's, '_> {
     type Pool = ForeignPool<'s>;
     type Row = v8::Local<'s, v8::Value>;
     type Error = cb::Throw<'s>;
@@ -328,7 +328,7 @@ impl<'s> Resolver for ForeignResolver<'_, 's> {
         pool: &mut Self::Pool,
         prefer: impl FnOnce(f64) -> bool,
     ) -> JsResult<'s, ControlFlow<(), Option<Self::Row>>> {
-        let inner = &mut v8::EscapableHandleScope::new(self.scope);
+        v8::escapable_handle_scope!(let inner, self.scope);
         let result = (|| {
             let length = cb::get(inner, pool.rows, "length")?;
             let index_value = cb::num(inner, pool.index);
@@ -358,7 +358,7 @@ impl<'s> Resolver for ForeignResolver<'_, 's> {
 /// ToPrimitive/ToNumeric, then the shared typed core applies `hypot` to both
 /// deltas. No coordinate object or row is copied into a Rust collection.
 fn bank_distance<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     from: v8::Local<'s, v8::Value>,
     bank: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, f64> {
@@ -376,7 +376,7 @@ fn bank_distance<'s>(
 }
 
 fn find_named_row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     table: v8::Local<'s, v8::Value>,
     normalized: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
@@ -396,7 +396,7 @@ fn find_named_row<'s>(
 }
 
 fn find_named_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {

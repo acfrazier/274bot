@@ -4,7 +4,7 @@
 // walk dest. No invented clue name, leg, attempt, target or distance, and
 // never a silent no-op.
 function cluePaintRows() {
-    const fn = globalThis.rustyscript.functions.__rs2b0t_clue_paint;
+    const fn = globalThis.__rs2b0t_clue_paint;
     return typeof fn === 'function' ? fn() : [];
 }
 

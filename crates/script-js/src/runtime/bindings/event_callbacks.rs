@@ -4,8 +4,7 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use rustyscript::deno_core::v8;
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 
 use crate::materialize::callback_v8;
 use crate::materialize::lineage_v8;
@@ -75,7 +74,7 @@ pub(crate) fn install(
 
 /// Retain a callback unless the event/callback pair already exists.
 pub(crate) fn add_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     event: v8::Local<'s, v8::Value>,
     callback: v8::Local<'s, v8::Value>,
 ) -> u32 {
@@ -126,7 +125,7 @@ pub(crate) fn remove_callback(id: u32) {
 
 /// Remove the event/callback pair used by `events.off`.
 pub(crate) fn remove_callback_for<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     event: v8::Local<'s, v8::Value>,
     callback: v8::Local<'s, v8::Value>,
 ) {
@@ -147,10 +146,9 @@ pub(crate) fn remove_callback_for<'s>(
 
 /// Deliver a no-argument event to all listeners in registration order.
 pub(crate) fn emit_no_args(runtime: &mut Runtime, event: &str) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    emit_value(&mut scope, event, None, global)
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    emit_value(scope, event, None, global)
 }
 
 /// Drop every callback after one loaded script stops while retaining the
@@ -188,12 +186,12 @@ const EVENT_NAMES: [&str; 8] = [
 ];
 
 /// Whether `event` is a string naming one of the events the host delivers.
-fn is_supported_event(scope: &mut v8::HandleScope<'_>, event: v8::Local<v8::Value>) -> bool {
+fn is_supported_event(scope: &mut v8::PinScope<'_, '_>, event: v8::Local<v8::Value>) -> bool {
     event.is_string() && EVENT_NAMES.contains(&event.to_rust_string_lossy(scope).as_str())
 }
 
 fn on<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -211,7 +209,7 @@ fn on<'s>(
 /// `LoopingBot.on(event, callback)`: register the listener and record its unsubscribe function
 /// in the bot's `subscriptions` list. A non-function callback is ignored.
 fn bot_on<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -247,7 +245,7 @@ fn bot_on<'s>(
 
 /// The unsubscribe function `bot_on` records: removes the listener whose id it carries.
 fn unsubscribe<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue,
 ) {
@@ -260,7 +258,7 @@ fn unsubscribe<'s>(
 /// `LoopingBot.disposeSubscriptions()`: call every recorded unsubscribe function in order, then
 /// reset the list. A throwing function stops the loop and leaves the list as it was.
 fn bot_dispose<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -284,7 +282,7 @@ fn bot_dispose<'s>(
 }
 
 fn off<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue,
 ) {
@@ -297,7 +295,7 @@ fn off<'s>(
 }
 
 fn batch_dispatch<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -307,7 +305,7 @@ fn batch_dispatch<'s>(
 }
 
 fn dispatch_batch<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     batch: v8::Local<'s, v8::Value>,
 ) -> Result<(), String> {
     let batch = v8::Local::<v8::Array>::try_from(batch)
@@ -337,7 +335,7 @@ fn dispatch_batch<'s>(
 }
 
 fn emit_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     event: &str,
     payload: Option<v8::Local<'s, v8::Value>>,
     global: v8::Local<'s, v8::Object>,
@@ -357,6 +355,10 @@ fn emit_value<'s>(
     let mut index = 0;
     let _dispatch = DispatchGuard::enter();
     loop {
+        // A runtime at its heap limit runs no more JavaScript.
+        if crate::runtime::v8_runtime::heap_exhausted(scope) {
+            return Err("event listeners skipped: heap exhausted".to_string());
+        }
         let listener = REGISTRY.with(|registry| {
             let registry = registry.borrow();
             while index < registry.listeners.len() {
@@ -391,7 +393,7 @@ fn emit_value<'s>(
     Ok(())
 }
 
-fn callback_id(scope: &mut v8::HandleScope<'_>, value: v8::Local<v8::Value>) -> Option<u32> {
+fn callback_id(scope: &mut v8::PinScope<'_, '_>, value: v8::Local<v8::Value>) -> Option<u32> {
     if !value.is_number() {
         return None;
     }
@@ -400,7 +402,7 @@ fn callback_id(scope: &mut v8::HandleScope<'_>, value: v8::Local<v8::Value>) -> 
         .then_some(id as u32)
 }
 
-fn is_frame_event(scope: &mut v8::HandleScope<'_>, event: v8::Local<v8::Value>) -> bool {
+fn is_frame_event(scope: &mut v8::PinScope<'_, '_>, event: v8::Local<v8::Value>) -> bool {
     event.is_string() && event.to_rust_string_lossy(scope) == "frame"
 }
 

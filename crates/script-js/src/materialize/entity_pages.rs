@@ -1,8 +1,7 @@
 //! Private per-isolate pairing between materialized entity rows and native facts.
 
+use crate::runtime::v8_runtime::Runtime;
 use crate::scene::scene_query::{EntityCategory, EntityGeneration};
-use rustyscript::deno_core::v8;
-use rustyscript::Runtime;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -55,7 +54,7 @@ pub(crate) struct EntityRowShapes {
 
 impl EntityRowShapes {
     /// Build the templates on the isolate thread that will instantiate rows.
-    fn create(scope: &mut v8::HandleScope) -> Result<Self, String> {
+    fn create(scope: &mut v8::PinScope) -> Result<Self, String> {
         Ok(Self {
             common: row_template(scope, COMMON_ROW_FIELDS.iter().copied())?,
             npc_network: row_template(
@@ -76,7 +75,7 @@ impl EntityRowShapes {
 /// properties. The placeholder is never observed: the materializer overwrites
 /// every field before the row reaches JavaScript.
 fn row_template<'a>(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     fields: impl IntoIterator<Item = &'a str>,
 ) -> Result<v8::Global<v8::ObjectTemplate>, String> {
     let template = v8::ObjectTemplate::new(scope);
@@ -198,14 +197,14 @@ impl StagedEntityPages {
 /// Install an empty native mapping in this isolate's private V8 slot.
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     let shapes = {
-        let mut scope = runtime.deno_runtime().handle_scope();
-        EntityRowShapes::create(&mut scope)?
+        crate::runtime::v8_runtime::scope!(scope, runtime);
+        EntityRowShapes::create(scope)?
     };
     let state = Rc::new(RefCell::new(EntityPages {
         shapes: Some(shapes),
         ..EntityPages::default()
     }));
-    if runtime.deno_runtime().v8_isolate().set_slot(state) {
+    if runtime.isolate().set_slot(state) {
         Ok(())
     } else {
         Err("entity page mapping already installed".into())
@@ -213,7 +212,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 /// Read the private mapping slot without exposing it to JavaScript.
-pub(crate) fn state(scope: &v8::HandleScope) -> Option<Rc<RefCell<EntityPages>>> {
+pub(crate) fn state(scope: &v8::PinScope) -> Option<Rc<RefCell<EntityPages>>> {
     scope.get_slot::<Rc<RefCell<EntityPages>>>().cloned()
 }
 
@@ -224,8 +223,7 @@ pub(crate) fn state(scope: &v8::HandleScope) -> Option<Rc<RefCell<EntityPages>>>
 /// same isolate thread.
 pub(crate) fn ensure(runtime: &mut Runtime) -> Result<(), String> {
     let Some(state) = runtime
-        .deno_runtime()
-        .v8_isolate()
+        .isolate()
         .get_slot::<Rc<RefCell<EntityPages>>>()
         .cloned()
     else {
@@ -235,8 +233,8 @@ pub(crate) fn ensure(runtime: &mut Runtime) -> Result<(), String> {
         return Ok(());
     }
     let shapes = {
-        let mut scope = runtime.deno_runtime().handle_scope();
-        EntityRowShapes::create(&mut scope)?
+        crate::runtime::v8_runtime::scope!(scope, runtime);
+        EntityRowShapes::create(scope)?
     };
     state.borrow_mut().shapes = Some(shapes);
     Ok(())
@@ -245,8 +243,7 @@ pub(crate) fn ensure(runtime: &mut Runtime) -> Result<(), String> {
 /// Clear all row roots and native owners while the isolate is still alive.
 pub(crate) fn reset(runtime: &mut Runtime) {
     let Some(state) = runtime
-        .deno_runtime()
-        .v8_isolate()
+        .isolate()
         .get_slot::<Rc<RefCell<EntityPages>>>()
         .cloned()
     else {

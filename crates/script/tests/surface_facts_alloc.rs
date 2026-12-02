@@ -460,3 +460,55 @@ fn slot_size_stays_within_the_measured_linux_parent_layout() {
         "the surface slot grew past its measured size plus 64 B: {actual}"
     );
 }
+
+/// A run that ended itself reports why. One its runtime failed ends Failed
+/// with the failure's code; one whose script asked to stop ends Stopped.
+#[test]
+fn a_run_its_runtime_failed_ends_failed_and_a_requested_stop_ends_stopped() {
+    use script::surface::ScriptStopReceipt;
+    use script::ScriptTerminalState;
+
+    let end = |receipt: ScriptStopReceipt| {
+        let factory = Arc::new(StubSurfaceFactory::new());
+        let mut slot = SlotScript::new();
+        start_slot(&mut slot, &factory);
+        let run = factory.last_run().expect("factory spawned a run");
+        run.set_terminal(true, Some(receipt));
+        slot.drain_logs();
+        assert!(run.stop_called(), "the ended run is retired");
+        let receipt = slot.lifecycle_receipt().expect("the run left a receipt");
+        (
+            receipt.state,
+            receipt.tick,
+            receipt.reason,
+            slot.last_error().map(str::to_owned),
+        )
+    };
+
+    assert_eq!(
+        end(ScriptStopReceipt {
+            tick: 9,
+            reason: "the script used more than 64 MiB of JavaScript heap".into(),
+            failure: Some("js-memory"),
+        }),
+        (
+            ScriptTerminalState::Failed,
+            9,
+            "js-memory: the script used more than 64 MiB of JavaScript heap".into(),
+            Some("js-memory: the script used more than 64 MiB of JavaScript heap".into()),
+        )
+    );
+    assert_eq!(
+        end(ScriptStopReceipt {
+            tick: 4,
+            reason: "out of logs".into(),
+            failure: None,
+        }),
+        (
+            ScriptTerminalState::Stopped,
+            4,
+            "out of logs".into(),
+            Some("script requested stop on tick 4: out of logs".into()),
+        )
+    );
+}

@@ -3,8 +3,8 @@
 //! next FlatBuffer interact batch.
 
 use super::callback_v8::{self, JsResult};
+use crate::runtime::v8_runtime::Runtime;
 use api::run_policy::{RunEnergyMin, RunPolicyOverride};
-use rustyscript::Runtime;
 use std::cell::Cell;
 
 #[derive(Clone, Copy)]
@@ -30,7 +30,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn run_override_callback<'s, 'cb>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue<'cb>,
 ) {
@@ -67,7 +67,7 @@ fn clear() {
 }
 
 fn run_policy_override<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Option<RunPolicyOverride>> {
     if value.is_null() || value.is_undefined() {
@@ -118,7 +118,7 @@ fn clamp_energy_min(number: f64) -> RunEnergyMin {
 }
 
 fn property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Object>,
     name: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {

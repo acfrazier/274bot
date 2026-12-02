@@ -1,5 +1,5 @@
 use super::{js_i32, js_to_string, object_i32, set_key, v8_str, PENDING};
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -142,14 +142,14 @@ struct ClientAdapterObjectShapes {
 
 pub(super) fn install(runtime: &mut Runtime) -> Result<(), String> {
     let shapes = {
-        let mut scope = runtime.deno_runtime().handle_scope();
+        crate::runtime::v8_runtime::scope!(scope, runtime);
         let templates = OBJECT_SHAPE_FIELDS
             .iter()
-            .map(|fields| object_template(&mut scope, fields))
+            .map(|fields| object_template(scope, fields))
             .collect::<Result<Vec<_>, _>>()?;
         Rc::new(RefCell::new(ClientAdapterObjectShapes { templates }))
     };
-    if runtime.deno_runtime().v8_isolate().set_slot(shapes) {
+    if runtime.isolate().set_slot(shapes) {
         Ok(())
     } else {
         Err("ClientAdapter object shape cache already installed".to_string())
@@ -157,7 +157,7 @@ pub(super) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn object_template(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     fields: &[&str],
 ) -> Result<v8::Global<v8::ObjectTemplate>, String> {
     let template = v8::ObjectTemplate::new(scope);
@@ -172,7 +172,7 @@ fn object_template(
 }
 
 pub(crate) fn new_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     shape: ClientAdapterObjectShape,
 ) -> Result<v8::Local<'s, v8::Object>, String> {
     let cache = scope
@@ -210,7 +210,7 @@ fn is_js_space(c: char) -> bool {
     )
 }
 
-fn json_null<'s>(scope: &mut v8::HandleScope<'s>) -> v8::Local<'s, v8::Value> {
+fn json_null<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Value> {
     v8::null(scope).into()
 }
 
@@ -218,7 +218,7 @@ fn json_null<'s>(scope: &mut v8::HandleScope<'s>) -> v8::Local<'s, v8::Value> {
 /// action may be queued and what it carries; the shim only queues the typed
 /// request this returns, or reports `false` for `null`.
 pub(super) fn action<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     method: v8::Local<'s, v8::Value>,
     arg0: v8::Local<'s, v8::Value>,
     arg1: v8::Local<'s, v8::Value>,
@@ -270,7 +270,7 @@ pub(super) fn action<'s>(
 
 /// A modal id as the shim read it: a number, else `-1`.
 fn modal_id<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> Result<f64, String> {
@@ -283,7 +283,7 @@ fn modal_id<'s>(
 }
 
 fn walk_to_tile<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     lx: v8::Local<'s, v8::Value>,
     lz: v8::Local<'s, v8::Value>,
@@ -295,7 +295,7 @@ fn walk_to_tile<'s>(
     if !bool_property(scope, reach, "available")? {
         return Ok(json_null(scope));
     }
-    let field = |scope: &mut v8::HandleScope<'s>, key: &str| -> Result<Option<i32>, String> {
+    let field = |scope: &mut v8::PinScope<'s, '_>, key: &str| -> Result<Option<i32>, String> {
         let value = property(scope, reach, key)?;
         js_i32(scope, value)
     };
@@ -319,7 +319,7 @@ fn walk_to_tile<'s>(
 }
 
 pub(super) fn read<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     method: v8::Local<'s, v8::Value>,
     arg0: v8::Local<'s, v8::Value>,
     arg1: v8::Local<'s, v8::Value>,
@@ -469,7 +469,7 @@ pub(super) fn read<'s>(
 }
 
 /// Raise this isolate's projection demand (read by the slot publisher).
-fn request_projection(scope: &mut v8::HandleScope<'_>) -> Result<(), String> {
+fn request_projection(scope: &mut v8::PinScope<'_, '_>) -> Result<(), String> {
     scope
         .get_slot::<Arc<AtomicBool>>()
         .ok_or_else(|| "loc projection interest is not installed".to_string())?
@@ -477,7 +477,7 @@ fn request_projection(scope: &mut v8::HandleScope<'_>) -> Result<(), String> {
     Ok(())
 }
 
-fn snapshot<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Value>, String> {
+fn snapshot<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::Value>, String> {
     let context = scope.get_current_context();
     let global: v8::Local<v8::Value> = context.global(scope).into();
     let host = property(scope, global, "__rs2b0t_host")?;
@@ -485,7 +485,7 @@ fn snapshot<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Val
 }
 
 fn world_tile<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let context = scope.get_current_context();
@@ -504,7 +504,7 @@ fn world_tile<'s>(
 }
 
 fn property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -521,7 +521,7 @@ fn array(value: v8::Local<v8::Value>) -> Option<v8::Local<v8::Array>> {
 }
 
 fn array_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     index: u32,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -533,17 +533,17 @@ fn array_value<'s>(
         .ok_or_else(|| PENDING.to_string())
 }
 
-fn empty_array<'s>(scope: &mut v8::HandleScope<'s>) -> v8::Local<'s, v8::Array> {
+fn empty_array<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Array> {
     v8::Array::new(scope, 0)
 }
 
-fn set_i32(scope: &mut v8::HandleScope<'_>, object: v8::Local<v8::Object>, key: &str, value: i32) {
+fn set_i32(scope: &mut v8::PinScope<'_, '_>, object: v8::Local<v8::Object>, key: &str, value: i32) {
     let value = v8::Integer::new(scope, value);
     set_key(scope, object, key, value.into());
 }
 
 fn set_bool(
-    scope: &mut v8::HandleScope<'_>,
+    scope: &mut v8::PinScope<'_, '_>,
     object: v8::Local<v8::Object>,
     key: &str,
     value: bool,
@@ -553,7 +553,7 @@ fn set_bool(
 }
 
 fn set_number(
-    scope: &mut v8::HandleScope<'_>,
+    scope: &mut v8::PinScope<'_, '_>,
     object: v8::Local<v8::Object>,
     key: &str,
     value: f64,
@@ -562,7 +562,7 @@ fn set_number(
     set_key(scope, object, key, value.into());
 }
 fn number_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Value>,
     key: &str,
     fallback: i32,
@@ -572,7 +572,7 @@ fn number_property<'s>(
     Ok(v8::Integer::new(scope, value).into())
 }
 fn combat_level<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     if !bool_property(scope, snapshot, "ingame")? {
@@ -582,7 +582,7 @@ fn combat_level<'s>(
 }
 
 fn bool_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> Result<bool, String> {
@@ -590,7 +590,7 @@ fn bool_property<'s>(
 }
 
 fn bool_property_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -599,7 +599,7 @@ fn bool_property_value<'s>(
 }
 
 fn string_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -612,7 +612,7 @@ fn string_property<'s>(
 }
 
 fn nullable_string_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -625,7 +625,7 @@ fn nullable_string_property<'s>(
 }
 
 fn copy_string_array<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     source: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(source) = array(source) else {
@@ -649,7 +649,7 @@ fn copy_string_array<'s>(
 }
 
 fn item_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     source: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(source) = array(source) else {
@@ -695,7 +695,7 @@ fn item_rows<'s>(
 }
 
 fn copy_any_array<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     source: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(source) = array(source) else {
@@ -714,7 +714,7 @@ fn copy_any_array<'s>(
 }
 
 fn item_rows_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -723,7 +723,7 @@ fn item_rows_property<'s>(
 }
 
 fn string_array_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -732,7 +732,7 @@ fn string_array_property<'s>(
 }
 
 fn modals<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let object = new_object(scope, ClientAdapterObjectShape::Modals)?;
@@ -749,7 +749,7 @@ fn modals<'s>(
 }
 
 fn chat_options<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let source = property(scope, snapshot, "chat_options")?;
@@ -775,7 +775,7 @@ fn chat_options<'s>(
 }
 
 fn modal_texts<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     owner: v8::Local<'s, v8::Value>,
     key: &str,
     root_owner: Option<(v8::Local<'s, v8::Value>, &str)>,
@@ -796,7 +796,7 @@ fn modal_texts<'s>(
 }
 
 fn hint_tile<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -822,7 +822,7 @@ fn hint_tile<'s>(
 }
 
 fn tile_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     x: i32,
     z: i32,
     level: i32,
@@ -835,7 +835,7 @@ fn tile_object<'s>(
 }
 
 fn npc_box<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     index: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -891,7 +891,7 @@ fn npc_box<'s>(
 }
 
 fn self_face_entity<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let kind = number_property(scope, snapshot, "self_target_kind", 0)?;
@@ -907,7 +907,7 @@ fn self_face_entity<'s>(
 }
 
 fn varp<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     index: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -931,7 +931,7 @@ fn varp<'s>(
 }
 
 fn stat<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     index: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -968,7 +968,7 @@ fn stat<'s>(
 }
 
 fn skill_used<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     index: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let used = js_i32(scope, index)?
@@ -976,7 +976,7 @@ fn skill_used<'s>(
         .is_some_and(api::snapshot::stat_used);
     Ok(v8::Boolean::new(scope, used).into())
 }
-fn skill_names<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Value>, String> {
+fn skill_names<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::Value>, String> {
     let count = api::snapshot::stat_count();
     let length =
         i32::try_from(count).map_err(|_| "skill count exceeds V8 array limit".to_string())?;
@@ -993,7 +993,7 @@ fn skill_names<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::
 }
 
 fn skill_used_mask<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let count = api::snapshot::stat_count();
     let length =
@@ -1011,7 +1011,7 @@ fn skill_used_mask<'s>(
 }
 
 fn chat<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     count: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1055,7 +1055,7 @@ fn chat<'s>(
 }
 
 fn camera_yaw<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let yaw = object_i32(scope, snapshot, "camera_yaw")?.unwrap_or(0) & 0x7ff;
@@ -1063,7 +1063,7 @@ fn camera_yaw<'s>(
 }
 
 fn bank_snapshot_ready<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1073,7 +1073,7 @@ fn bank_snapshot_ready<'s>(
 }
 
 fn bank_side_snapshot_ready<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let ready = bool_property(scope, snapshot, "bank_side_ready")?;
@@ -1082,7 +1082,7 @@ fn bank_side_snapshot_ready<'s>(
 }
 
 fn bank_snapshot_generation<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1101,7 +1101,7 @@ fn bank_snapshot_generation<'s>(
 }
 
 fn run_controls<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let on = object_i32(scope, facts, "run_on_com_id")?.unwrap_or(-1);
@@ -1116,7 +1116,7 @@ fn run_controls<'s>(
 }
 
 fn map_build_base<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     if !bool_property(scope, facts, "attached")? {
@@ -1136,7 +1136,7 @@ fn map_build_base<'s>(
 }
 
 fn to_world<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
     x: v8::Local<'s, v8::Value>,
@@ -1169,7 +1169,7 @@ fn to_world<'s>(
 }
 
 fn to_local<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     _snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
     x: v8::Local<'s, v8::Value>,
@@ -1203,7 +1203,7 @@ fn to_local<'s>(
 }
 
 fn collision_flags<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
     lx: v8::Local<'s, v8::Value>,
@@ -1250,7 +1250,7 @@ fn collision_flags<'s>(
 }
 
 fn last_walk_path_world<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     snapshot: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1301,7 +1301,7 @@ fn last_walk_path_world<'s>(
 }
 
 fn widgets<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Array>, String> {
     let rows = property(scope, facts, "widgets")?;
@@ -1309,7 +1309,7 @@ fn widgets<'s>(
 }
 
 fn widget_by_id<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     component_id: i32,
 ) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
@@ -1329,7 +1329,7 @@ fn widget_by_id<'s>(
 }
 
 fn widget_rows_under<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     root_id: i32,
 ) -> Result<Vec<v8::Local<'s, v8::Value>>, String> {
@@ -1347,7 +1347,7 @@ fn widget_rows_under<'s>(
 }
 
 fn component_items<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     component_id: i32,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1358,7 +1358,7 @@ fn component_items<'s>(
 }
 
 fn shop_inventory<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     component_id: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1367,7 +1367,7 @@ fn shop_inventory<'s>(
 }
 
 fn puzzle_board_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     field: &str,
     fallback: i32,
@@ -1377,7 +1377,7 @@ fn puzzle_board_field<'s>(
 }
 
 fn puzzle_board_items<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let board = property(scope, snapshot, "puzzle_board")?;
@@ -1385,7 +1385,7 @@ fn puzzle_board_items<'s>(
 }
 
 fn side_tab_interface<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     tab: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1409,7 +1409,7 @@ fn side_tab_interface<'s>(
 }
 
 fn if_text<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     component_id: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1428,7 +1428,7 @@ fn if_text<'s>(
 }
 
 fn close_button<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     root: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1443,7 +1443,7 @@ fn close_button<'s>(
 }
 
 fn if_model_obj_id<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     component: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1460,7 +1460,7 @@ fn if_model_obj_id<'s>(
 }
 
 fn button_by_text<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     root: v8::Local<'s, v8::Value>,
     label: v8::Local<'s, v8::Value>,
@@ -1478,7 +1478,7 @@ fn button_by_text<'s>(
 }
 
 fn target_button_by_base<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     root: v8::Local<'s, v8::Value>,
     base: v8::Local<'s, v8::Value>,
@@ -1505,7 +1505,7 @@ fn target_button_by_base<'s>(
 /// tab whichever tab is shown. Rust posts these rows from the combat tab's own
 /// tree (`host-play` `script_snapshot.rs`, `combat_style_labels`).
 fn combat_tab_style_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     root: i32,
     varp: i32,
@@ -1529,7 +1529,7 @@ const COMBAT_SIDE_TAB: i32 = 0;
 
 /// The combat tab's posted root component, when the tab has loaded.
 fn combat_root<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
 ) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
     let root = side_tab_interface_value(scope, snapshot, COMBAT_SIDE_TAB)?;
@@ -1538,7 +1538,7 @@ fn combat_root<'s>(
 
 /// The posted combat-tab style buttons, or `null` until the tab has loaded.
 fn combat_style_labels<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1555,7 +1555,7 @@ fn combat_style_labels<'s>(
 
 /// The combat-tab button that selects style `mode`, or `null`.
 fn select_combat_mode<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
     mode: v8::Local<'s, v8::Value>,
@@ -1572,7 +1572,7 @@ fn select_combat_mode<'s>(
 }
 
 fn select_button_by_varp<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
     root: v8::Local<'s, v8::Value>,
@@ -1608,7 +1608,7 @@ fn select_button_by_varp<'s>(
 }
 
 fn select_button_labels_by_varp<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
     root: v8::Local<'s, v8::Value>,
@@ -1718,7 +1718,7 @@ fn is_combat_style_label(label: &str) -> bool {
 }
 
 fn main_modal_button_near_text<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
     label: v8::Local<'s, v8::Value>,
@@ -1767,7 +1767,7 @@ fn main_modal_button_near_text<'s>(
 }
 
 fn modal_buttons<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     root: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1813,7 +1813,7 @@ fn modal_buttons<'s>(
 }
 
 fn trade_confirm_offers<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let result = new_object(scope, ClientAdapterObjectShape::TradeConfirmOffers)?;
@@ -1829,7 +1829,7 @@ fn trade_confirm_offers<'s>(
 }
 
 fn concat_arrays<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     left: v8::Local<'s, v8::Value>,
     right: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1856,7 +1856,7 @@ fn concat_arrays<'s>(
 }
 
 fn trade_confirm_ready<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let mine = [3542, 3538];
@@ -1878,7 +1878,7 @@ fn trade_confirm_ready<'s>(
     Ok(v8::Boolean::new(scope, mine_ready && theirs_ready).into())
 }
 fn widget_text_nonempty<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     component_id: i32,
 ) -> Result<bool, String> {
@@ -1890,7 +1890,7 @@ fn widget_text_nonempty<'s>(
 }
 
 fn duel_offers<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1932,7 +1932,7 @@ fn duel_offers<'s>(
     Ok(result.into())
 }
 
-fn trim_string(scope: &mut v8::HandleScope<'_>, value: v8::Local<v8::Value>) -> String {
+fn trim_string(scope: &mut v8::PinScope<'_, '_>, value: v8::Local<v8::Value>) -> String {
     if value.is_string() {
         value.to_rust_string_lossy(scope).trim().to_string()
     } else {
@@ -1941,14 +1941,14 @@ fn trim_string(scope: &mut v8::HandleScope<'_>, value: v8::Local<v8::Value>) -> 
 }
 
 fn main_skill_multi_items<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     item_rows_property(scope, snapshot, "main_make_items")
 }
 
 fn quest_statuses<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1989,7 +1989,7 @@ fn quest_statuses<'s>(
 /// is `[]` while the quest tab is not loaded (`ClientAdapter.ts:1615-1620`), so a snapshot that
 /// posted no rows reads as an empty list here. The v2 page keeps its `null` for that state.
 pub(super) fn posted_quest_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let snapshot = snapshot(scope)?;
     let rows = property(scope, snapshot, "quest_statuses")?;
@@ -2001,7 +2001,7 @@ pub(super) fn posted_quest_rows<'s>(
 }
 
 fn side_tab_interface_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     tab: i32,
 ) -> Result<i32, String> {
@@ -2021,7 +2021,7 @@ fn side_tab_interface_value<'s>(
 }
 
 fn make_products<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let source = property(scope, snapshot, "make_products")?;
@@ -2049,7 +2049,7 @@ fn make_products<'s>(
 }
 
 fn copy_make_buttons<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     source: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(source) = array(source) else {
@@ -2073,7 +2073,7 @@ fn copy_make_buttons<'s>(
 }
 
 fn modal_close_observation<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -2141,7 +2141,7 @@ struct ProjectionContext<'s> {
 }
 
 fn projection_context<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
 ) -> Result<Option<ProjectionContext<'s>>, String> {
     if !bool_property(scope, facts, "attached")? {
@@ -2168,7 +2168,7 @@ fn projection_context<'s>(
 }
 
 fn world_tile_to_scene<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     x: v8::Local<'s, v8::Value>,
     z: v8::Local<'s, v8::Value>,
@@ -2202,7 +2202,7 @@ fn world_tile_to_scene<'s>(
     Ok(Some((scene_x, scene_z)))
 }
 
-fn js_number(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Result<f64, String> {
+fn js_number(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<f64, String> {
     value.number_value(scope).ok_or_else(|| PENDING.to_string())
 }
 
@@ -2216,7 +2216,7 @@ fn scene_fraction(value: f64) -> i32 {
 }
 
 fn overlay_pos_world<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     arguments: [v8::Local<'s, v8::Value>; 5],
     area_game: bool,
@@ -2237,7 +2237,7 @@ fn overlay_pos_world<'s>(
 }
 
 fn project_scene_point<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     context: &ProjectionContext<'s>,
     x: i32,
     z: i32,
@@ -2284,7 +2284,7 @@ fn project_scene_point<'s>(
 }
 
 fn projection_height_at<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     context: &ProjectionContext<'s>,
     x: i32,
     z: i32,
@@ -2336,7 +2336,7 @@ fn projection_height_at<'s>(
 }
 
 fn integer_at<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     source: v8::Local<'s, v8::Value>,
     index: u32,
 ) -> Result<Option<i32>, String> {
@@ -2345,7 +2345,7 @@ fn integer_at<'s>(
 }
 
 fn indexed_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     source: v8::Local<'s, v8::Value>,
     index: u32,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -2364,7 +2364,7 @@ fn indexed_value<'s>(
 }
 
 fn point_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     x: i32,
     y: i32,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -2375,7 +2375,7 @@ fn point_object<'s>(
 }
 
 fn loc_box<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     _snapshot: v8::Local<'s, v8::Value>,
     facts: v8::Local<'s, v8::Value>,
     options: v8::Local<'s, v8::Value>,
@@ -2494,7 +2494,7 @@ struct LocBoxCandidate {
 }
 
 fn loc_box_points<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     context: &ProjectionContext<'s>,
     loc: LocBoxCandidate,
     area_game: bool,
@@ -2540,7 +2540,7 @@ fn loc_box_points<'s>(
 }
 
 fn item_icon_pixels<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: v8::Local<'s, v8::Value>,
     id: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {

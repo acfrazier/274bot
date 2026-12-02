@@ -15,21 +15,21 @@ export const RANDOM_EVENT_CASKET_ID =
     globalThis.__rs2b0t_selected_facts('random-event-casket');
 
 export function matchesCommonBankLoot(name, id = -1) {
-    return globalThis.rustyscript.functions.__rs2b0t_matches_common_bank_loot(
+    return globalThis.__rs2b0t_matches_common_bank_loot(
         String(name ?? ''),
         Number.isSafeInteger(id) ? id : -1,
     );
 }
 
 export function isDisposableGatherJunk(name, id = -1) {
-    return globalThis.rustyscript.functions.__rs2b0t_is_disposable_gather_junk(
+    return globalThis.__rs2b0t_is_disposable_gather_junk(
         String(name ?? ''),
         Number.isSafeInteger(id) ? id : -1,
     );
 }
 
 export function shouldBankNow(strategy, state) {
-    return globalThis.rustyscript.functions.__rs2b0t_should_bank_now(
+    return globalThis.__rs2b0t_should_bank_now(
         strategy,
         {
             lootCount: Number(state.lootCount),

@@ -5,8 +5,8 @@
 //! Neither path retains rows or changes the existing interaction queue.
 
 use super::callback_v8 as cb;
+use crate::runtime::v8_runtime::Runtime;
 use crate::scene::observed::{self, ItemRow};
-use rustyscript::Runtime;
 use script::bank::ops::side_observation;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
@@ -15,7 +15,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn inventory_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -24,7 +24,7 @@ fn inventory_callback<'s>(
 }
 
 fn pack_rules_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -33,7 +33,7 @@ fn pack_rules_callback<'s>(
 }
 
 fn inventory<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let operation = args.get(0);
@@ -64,7 +64,7 @@ fn inventory<'s>(
 }
 
 fn pack_rules<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let operation = args.get(0);
@@ -91,7 +91,7 @@ fn pack_rules<'s>(
 }
 
 fn integer_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: v8::Local<'s, v8::Value>,
     field: &str,
 ) -> cb::JsResult<'s, bool> {
@@ -104,7 +104,7 @@ fn integer_field<'s>(
 }
 
 fn assign_item_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<'s, v8::Value>,
     field: &str,
     value: v8::Local<'s, v8::Value>,
@@ -114,7 +114,7 @@ fn assign_item_field<'s>(
 }
 
 fn inventory_item_init<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<'s, v8::Value>,
     row: v8::Local<'s, v8::Value>,
     identity_key: v8::Local<'s, v8::Value>,
@@ -157,7 +157,7 @@ fn inventory_item_init<'s>(
 }
 
 fn inventory_item_actions<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let global = scope.get_current_context().global(scope);
@@ -174,7 +174,7 @@ fn inventory_item_actions<'s>(
 }
 
 fn inventory_contains<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     inventory: v8::Local<'s, v8::Value>,
     name: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -183,7 +183,7 @@ fn inventory_contains<'s>(
 }
 
 fn global_call<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: &str,
     args: &[v8::Local<'s, v8::Value>],
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -194,14 +194,14 @@ fn global_call<'s>(
 }
 
 fn global_string<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     global_call(scope, "String", &[value])
 }
 
 fn lower_string<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let string = global_string(scope, value)?;
@@ -209,7 +209,7 @@ fn lower_string<'s>(
 }
 
 fn callback_function<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     callback: impl v8::MapFnTo<v8::FunctionCallback>,
     data: v8::Local<'s, v8::Value>,
     length: i32,
@@ -226,7 +226,7 @@ fn callback_function<'s>(
 }
 
 fn callback_without_data<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     callback: impl v8::MapFnTo<v8::FunctionCallback>,
     length: i32,
     label: &str,
@@ -236,7 +236,7 @@ fn callback_without_data<'s>(
 }
 
 fn create_index<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     array: v8::Local<'s, v8::Array>,
     index: u32,
     value: v8::Local<'s, v8::Value>,
@@ -256,7 +256,7 @@ fn create_index<'s>(
 }
 
 fn backpack_snapshot_array<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: &[ItemRow],
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let array = v8::Array::new(scope, rows.len() as i32);
@@ -299,7 +299,7 @@ fn backpack_snapshot_array<'s>(
 }
 
 fn backpack_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     observed::with(|scene| {
         let view = scene.since_login();
@@ -324,7 +324,7 @@ fn backpack_rows<'s>(
 }
 
 fn posted_snapshot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let global = scope.get_current_context().global(scope);
     let host = cb::get(scope, global.into(), "__rs2b0t_host")?;
@@ -342,7 +342,7 @@ fn posted_snapshot<'s>(
 }
 
 fn posted_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     field: &str,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let snapshot = posted_snapshot(scope)?;
@@ -355,19 +355,19 @@ fn posted_rows<'s>(
 }
 
 fn inventory_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     posted_rows(scope, "inv")
 }
 
 fn equipment_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     posted_rows(scope, "equipment")
 }
 
 fn backpack_capacity<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     host: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let bank_open = observed::with(|scene| scene.since_login().bank_open())
@@ -386,7 +386,7 @@ fn backpack_capacity<'s>(
 }
 
 fn inventory_capacity<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     host: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let host_size = cb::get(scope, host, "invSize")?;
@@ -404,7 +404,7 @@ fn inventory_capacity<'s>(
 }
 
 fn array_filter<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     items: v8::Local<'s, v8::Value>,
     callback: v8::Local<'s, v8::Value>,
     label: &str,
@@ -414,7 +414,7 @@ fn array_filter<'s>(
 }
 
 fn array_map<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     items: v8::Local<'s, v8::Value>,
     callback: v8::Local<'s, v8::Value>,
     label: &str,
@@ -424,7 +424,7 @@ fn array_map<'s>(
 }
 
 fn inventory_items<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     constructor: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let rows = inventory_rows(scope)?;
@@ -435,7 +435,7 @@ fn inventory_items<'s>(
 }
 
 fn inventory_named_row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -450,7 +450,7 @@ fn inventory_named_row<'s>(
 }
 
 fn construct_inventory_item<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -460,7 +460,7 @@ fn construct_inventory_item<'s>(
 }
 
 fn inventory_first<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
     constructor: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -482,7 +482,7 @@ fn inventory_first<'s>(
 }
 
 fn inventory_name_matches<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -503,7 +503,7 @@ fn inventory_name_matches<'s>(
 }
 
 fn inventory_used<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let rows = inventory_rows(scope)?;
     let predicate = callback_without_data(scope, inventory_named_row, 1, "Inventory.used filter")?;
@@ -512,7 +512,7 @@ fn inventory_used<'s>(
 }
 
 fn inventory_count<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let wanted = lower_string(scope, name)?;
@@ -529,7 +529,7 @@ fn inventory_count<'s>(
 }
 
 fn inventory_count_by_id<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     id: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let rows = inventory_rows(scope)?;
@@ -561,7 +561,7 @@ fn inventory_count_by_id<'s>(
 }
 
 fn inventory_has_nonzero_id<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -583,7 +583,7 @@ fn inventory_has_nonzero_id<'s>(
 }
 
 fn inventory_id_matches<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -599,7 +599,7 @@ fn inventory_id_matches<'s>(
 }
 
 fn reduce_item_counts<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let reduce = cb::get(scope, rows, "reduce")?;
@@ -609,7 +609,7 @@ fn reduce_item_counts<'s>(
 }
 
 fn add_item_count<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -626,7 +626,7 @@ fn add_item_count<'s>(
 }
 
 fn inventory_is_full<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     inventory: v8::Local<'s, v8::Value>,
     host: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -641,7 +641,7 @@ fn inventory_is_full<'s>(
 }
 
 fn inventory_free<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     inventory: v8::Local<'s, v8::Value>,
     host: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -660,7 +660,7 @@ fn inventory_free<'s>(
 }
 
 fn inventory_used_method<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     inventory: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let used = cb::get(scope, inventory, "used")?;
@@ -668,7 +668,7 @@ fn inventory_used_method<'s>(
 }
 
 fn inventory_interact<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     item: v8::Local<'s, v8::Value>,
     action: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -690,7 +690,7 @@ fn nullish_or<'s>(
 }
 
 fn symbol_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<'s, v8::Value>,
     key: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -705,7 +705,7 @@ fn symbol_property<'s>(
 }
 
 fn optional_identity_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     identity: v8::Local<'s, v8::Value>,
     field: &str,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -717,7 +717,7 @@ fn optional_identity_field<'s>(
 }
 
 fn optional_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -728,7 +728,7 @@ fn optional_property<'s>(
 }
 
 fn inventory_use_on<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     source: v8::Local<'s, v8::Value>,
     target: v8::Local<'s, v8::Value>,
     identity_key: v8::Local<'s, v8::Value>,
@@ -856,7 +856,7 @@ fn inventory_use_on<'s>(
 }
 
 fn equipment_items<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let rows = equipment_rows(scope)?;
     let predicate = callback_without_data(scope, inventory_named_row, 1, "Equipment.items filter")?;
@@ -866,7 +866,7 @@ fn equipment_items<'s>(
 }
 
 fn equipment_item<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -891,7 +891,7 @@ fn equipment_item<'s>(
 }
 
 fn equipment_contains<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let wanted = lower_string(scope, name)?;
@@ -908,7 +908,7 @@ fn equipment_contains<'s>(
 }
 
 fn equipment_equip<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
     equipment: v8::Local<'s, v8::Value>,
     inventory: v8::Local<'s, v8::Value>,
@@ -928,7 +928,7 @@ fn equipment_equip<'s>(
     cb::object(scope, &[("op", op), ("name", name)])
 }
 fn equipment_unequip<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
     equipment: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -943,7 +943,7 @@ fn equipment_unequip<'s>(
 }
 
 fn matches_any<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
     patterns: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -962,7 +962,7 @@ fn matches_any<'s>(
 }
 
 fn pattern_matches<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -982,7 +982,7 @@ fn pattern_matches<'s>(
 }
 
 fn pack_count_filter<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -998,7 +998,7 @@ fn pack_count_filter<'s>(
 }
 
 fn pack_count_reduce<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1015,7 +1015,7 @@ fn pack_count_reduce<'s>(
 }
 
 fn or_empty_array<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> v8::Local<'s, v8::Value> {
     if cb::truthy(scope, value) {
@@ -1026,7 +1026,7 @@ fn or_empty_array<'s>(
 }
 
 fn matching_filter<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     items: v8::Local<'s, v8::Value>,
     patterns: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1037,7 +1037,7 @@ fn matching_filter<'s>(
 }
 
 fn count_matching<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     items: v8::Local<'s, v8::Value>,
     patterns: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1049,7 +1049,7 @@ fn count_matching<'s>(
 }
 
 fn slots_matching<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     items: v8::Local<'s, v8::Value>,
     patterns: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1058,7 +1058,7 @@ fn slots_matching<'s>(
 }
 
 fn should_bank<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     loot_slots: v8::Local<'s, v8::Value>,
     bank_at: v8::Local<'s, v8::Value>,
     inventory_full: v8::Local<'s, v8::Value>,

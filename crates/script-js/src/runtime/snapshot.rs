@@ -8,9 +8,9 @@
 use crate::materialize::selected_facts_v8::client_adapter_v8::{
     new_object, ClientAdapterObjectShape,
 };
+use crate::runtime::v8_runtime::Runtime;
 use crate::scene::scene_query::EntityCategory;
 use flatbuffers::{ForwardsUOffset, Vector};
-use rustyscript::Runtime;
 
 type TableVector<'a, T> = Option<Vector<'a, ForwardsUOffset<T>>>;
 
@@ -31,9 +31,8 @@ pub(crate) fn materialize_snapshot(
     host_hold: bool,
 ) -> Result<(), String> {
     crate::materialize::entity_pages::ensure(runtime)?;
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let pages_state = crate::materialize::entity_pages::state(&scope)
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let pages_state = crate::materialize::entity_pages::state(scope)
         .expect("entity page mapping installed before snapshot materialization");
     // Open the cached templates briefly; rows are instantiated from them
     // while no state borrow is held.
@@ -44,9 +43,9 @@ pub(crate) fn materialize_snapshot(
             .as_ref()
             .expect("entity row templates installed before snapshot materialization");
         (
-            v8::Local::new(&mut scope, &shapes.common),
-            v8::Local::new(&mut scope, &shapes.npc_network),
-            v8::Local::new(&mut scope, &shapes.ground),
+            v8::Local::new(scope, &shapes.common),
+            v8::Local::new(scope, &shapes.npc_network),
+            v8::Local::new(scope, &shapes.ground),
         )
     };
     let generation = if snap.has_npcs()
@@ -84,315 +83,297 @@ pub(crate) fn materialize_snapshot(
         self_slot,
         ..crate::materialize::entity_pages::StagedEntityPages::default()
     };
-    let global = context.open(&mut scope).global(&mut scope);
-    let host_key = js_string(&mut scope, "__rs2b0t_host")?;
+    let global = scope.get_current_context().global(scope);
+    let host_key = js_string(scope, "__rs2b0t_host")?;
     let host = global
-        .get(&mut scope, host_key)
+        .get(scope, host_key)
         .ok_or_else(|| "no __rs2b0t_host global".to_string())?
-        .to_object(&mut scope)
+        .to_object(scope)
         .ok_or_else(|| "__rs2b0t_host is not an object".to_string())?;
 
-    let snap_key = js_string(&mut scope, "snapshot")?;
-    let existing = host.get(&mut scope, snap_key);
+    let snap_key = js_string(scope, "snapshot")?;
+    let existing = host.get(scope, snap_key);
     let had = existing.is_some_and(|v| v.is_object());
     let obj = if had {
         existing
             .expect("checked above")
-            .to_object(&mut scope)
+            .to_object(scope)
             .ok_or_else(|| "snapshot is not an object".to_string())?
     } else {
-        v8::Object::new(&mut scope)
+        v8::Object::new(scope)
     };
     // The fail-closed defaults a keyframe's absent fields materialise
     // to (the same values the shim's `snap()` reads with no snapshot).
-    let empty_rows: v8::Local<v8::Value> = v8::Array::new(&mut scope, 0).into();
-    let none: v8::Local<v8::Value> = v8::null(&mut scope).into();
+    let empty_rows: v8::Local<v8::Value> = v8::Array::new(scope, 0).into();
+    let none: v8::Local<v8::Value> = v8::null(scope).into();
 
     // `tick` is always carried. A field the buffer carries overwrites
     // the object; a field a delta omits keeps its last value. On the
     // keyframe (`had` is false) an absent field fail-closes to the
     // same value the shim's `snap()` reads without a snapshot.
-    let tick = num(&mut scope, snap.tick() as f64);
-    set(&mut scope, obj, "tick", tick)?;
-    let falsy: v8::Local<v8::Value> = v8::Boolean::new(&mut scope, false).into();
+    let tick = num(scope, snap.tick() as f64);
+    set(scope, obj, "tick", tick)?;
+    let falsy: v8::Local<v8::Value> = v8::Boolean::new(scope, false).into();
     if snap.has_here() {
         let here = match snap.here() {
-            Some(tile) => tile_object(&mut scope, &tile)?,
-            None => v8::null(&mut scope).into(),
+            Some(tile) => tile_object(scope, &tile)?,
+            None => v8::null(scope).into(),
         };
-        set(&mut scope, obj, "here", here)?;
+        set(scope, obj, "here", here)?;
         // The reader adapter's `worldTile` reads the host handle
         // directly (not the snapshot blob): mirror `here` there.
-        set(&mut scope, host, "tile", here)?;
+        set(scope, host, "tile", here)?;
     } else if !had {
-        set(&mut scope, obj, "here", none)?;
+        set(scope, obj, "here", none)?;
     }
     // The reader adapter's `inventorySize` reads the host handle too:
     // mirror the inv tab slot count (0 while the inv tab is
     // tutorial-locked — the gate an onStart waits on).
     if snap.has_inv_size() {
-        let inv_size = num(&mut scope, snap.inv_size() as f64);
-        set(&mut scope, host, "invSize", inv_size)?;
-        set(&mut scope, obj, "inv_size", inv_size)?;
+        let inv_size = num(scope, snap.inv_size() as f64);
+        set(scope, host, "invSize", inv_size)?;
+        set(scope, obj, "inv_size", inv_size)?;
     }
     if snap.has_ingame() {
-        let ingame = v8::Boolean::new(&mut scope, snap.ingame());
-        set(&mut scope, obj, "ingame", ingame.into())?;
+        let ingame = v8::Boolean::new(scope, snap.ingame());
+        set(scope, obj, "ingame", ingame.into())?;
     } else if !had {
-        set(&mut scope, obj, "ingame", falsy)?;
+        set(scope, obj, "ingame", falsy)?;
     }
     if snap.has_inv() {
-        let inv = row_array(&mut scope, snap.inv())?;
-        set(&mut scope, obj, "inv", inv)?;
+        let inv = row_array(scope, snap.inv())?;
+        set(scope, obj, "inv", inv)?;
     } else if !had {
-        set(&mut scope, obj, "inv", empty_rows)?;
+        set(scope, obj, "inv", empty_rows)?;
     }
     if snap.has_stats() {
-        let stats = stat_array(&mut scope, snap.stats())?;
-        set(&mut scope, obj, "stats", stats)?;
+        let stats = stat_array(scope, snap.stats())?;
+        set(scope, obj, "stats", stats)?;
     } else if !had {
-        set(&mut scope, obj, "stats", empty_rows)?;
+        set(scope, obj, "stats", empty_rows)?;
     }
     if snap.has_booths() {
-        let booths = tile_array(&mut scope, snap.booths())?;
-        set(&mut scope, obj, "booths", booths)?;
+        let booths = tile_array(scope, snap.booths())?;
+        set(scope, obj, "booths", booths)?;
     } else if !had {
-        set(&mut scope, obj, "booths", empty_rows)?;
+        set(scope, obj, "booths", empty_rows)?;
     }
     if snap.has_nearest_booth() {
-        let nb = nearest_booth_object(&mut scope, &snap.nearest_booth().expect("has flag"))?;
-        set(&mut scope, obj, "nearest_booth", nb)?;
+        let nb = nearest_booth_object(scope, &snap.nearest_booth().expect("has flag"))?;
+        set(scope, obj, "nearest_booth", nb)?;
     } else if !had {
-        set(&mut scope, obj, "nearest_booth", none)?;
+        set(scope, obj, "nearest_booth", none)?;
     }
     if snap.has_banks() {
-        let banks = bank_stand_array(&mut scope, snap.banks())?;
-        set(&mut scope, obj, "banks", banks)?;
+        let banks = bank_stand_array(scope, snap.banks())?;
+        set(scope, obj, "banks", banks)?;
     } else if !had {
-        set(&mut scope, obj, "banks", empty_rows)?;
+        set(scope, obj, "banks", empty_rows)?;
     }
     if snap.has_bank() {
-        let bank = row_array(&mut scope, snap.bank())?;
-        set(&mut scope, obj, "bank", bank)?;
+        let bank = row_array(scope, snap.bank())?;
+        set(scope, obj, "bank", bank)?;
     } else if !had {
-        set(&mut scope, obj, "bank", empty_rows)?;
+        set(scope, obj, "bank", empty_rows)?;
     }
     if snap.has_bank_side() {
-        let bank_side = row_array(&mut scope, snap.bank_side())?;
-        set(&mut scope, obj, "bank_side", bank_side)?;
+        let bank_side = row_array(scope, snap.bank_side())?;
+        set(scope, obj, "bank_side", bank_side)?;
     } else if !had {
-        set(&mut scope, obj, "bank_side", empty_rows)?;
+        set(scope, obj, "bank_side", empty_rows)?;
     }
     if snap.has_bank_open() {
-        let bank_open = v8::Boolean::new(&mut scope, snap.bank_open());
-        set(&mut scope, obj, "bank_open", bank_open.into())?;
+        let bank_open = v8::Boolean::new(scope, snap.bank_open());
+        set(scope, obj, "bank_open", bank_open.into())?;
     } else if !had {
-        set(&mut scope, obj, "bank_open", falsy)?;
+        set(scope, obj, "bank_open", falsy)?;
     }
     if snap.has_bank_loaded() {
-        let bank_loaded = v8::Boolean::new(&mut scope, snap.bank_loaded());
-        set(&mut scope, obj, "bank_loaded", bank_loaded.into())?;
+        let bank_loaded = v8::Boolean::new(scope, snap.bank_loaded());
+        set(scope, obj, "bank_loaded", bank_loaded.into())?;
     } else if !had {
-        set(&mut scope, obj, "bank_loaded", falsy)?;
+        set(scope, obj, "bank_loaded", falsy)?;
     }
     if snap.has_inv_ready() {
-        let inv_ready = v8::Boolean::new(&mut scope, snap.inv_ready());
-        set(&mut scope, obj, "inv_ready", inv_ready.into())?;
+        let inv_ready = v8::Boolean::new(scope, snap.inv_ready());
+        set(scope, obj, "inv_ready", inv_ready.into())?;
     } else if !had {
-        set(&mut scope, obj, "inv_ready", falsy)?;
+        set(scope, obj, "inv_ready", falsy)?;
     }
     if snap.has_stats_ready() {
-        let stats_ready = v8::Boolean::new(&mut scope, snap.stats_ready());
-        set(&mut scope, obj, "stats_ready", stats_ready.into())?;
+        let stats_ready = v8::Boolean::new(scope, snap.stats_ready());
+        set(scope, obj, "stats_ready", stats_ready.into())?;
     } else if !had {
-        set(&mut scope, obj, "stats_ready", falsy)?;
+        set(scope, obj, "stats_ready", falsy)?;
     }
     if snap.has_bank_side_ready() {
-        let bank_side_ready = v8::Boolean::new(&mut scope, snap.bank_side_ready());
-        set(&mut scope, obj, "bank_side_ready", bank_side_ready.into())?;
+        let bank_side_ready = v8::Boolean::new(scope, snap.bank_side_ready());
+        set(scope, obj, "bank_side_ready", bank_side_ready.into())?;
     } else if !had {
-        set(&mut scope, obj, "bank_side_ready", falsy)?;
+        set(scope, obj, "bank_side_ready", falsy)?;
     }
     if snap.has_guardian_active_event() {
         let event = snap.guardian_active_event().unwrap_or("");
         let value = if event.is_empty() {
             none
         } else {
-            js_string(&mut scope, event)?
+            js_string(scope, event)?
         };
-        set(&mut scope, obj, "guardian_active_event", value)?;
+        set(scope, obj, "guardian_active_event", value)?;
     } else if !had {
-        set(&mut scope, obj, "guardian_active_event", none)?;
+        set(scope, obj, "guardian_active_event", none)?;
     }
     if snap.has_bank_generation() {
-        let bank_generation = num(&mut scope, snap.bank_generation() as f64);
-        set(&mut scope, obj, "bank_generation", bank_generation)?;
+        let bank_generation = num(scope, snap.bank_generation() as f64);
+        set(scope, obj, "bank_generation", bank_generation)?;
     } else if !had {
-        let bank_generation = num(&mut scope, 0.0);
-        set(&mut scope, obj, "bank_generation", bank_generation)?;
+        let bank_generation = num(scope, 0.0);
+        set(scope, obj, "bank_generation", bank_generation)?;
     }
     if snap.has_bank_snapshot_generation() {
-        let generation = num(&mut scope, snap.bank_snapshot_generation() as f64);
-        set(&mut scope, obj, "bank_snapshot_generation", generation)?;
+        let generation = num(scope, snap.bank_snapshot_generation() as f64);
+        set(scope, obj, "bank_snapshot_generation", generation)?;
     } else if !had {
-        let generation = num(&mut scope, -1.0);
-        set(&mut scope, obj, "bank_snapshot_generation", generation)?;
+        let generation = num(scope, -1.0);
+        set(scope, obj, "bank_snapshot_generation", generation)?;
     }
     if snap.has_bank_approaches() {
-        let approaches = bank_approach_array(&mut scope, snap.bank_approaches())?;
-        set(&mut scope, obj, "bank_approaches", approaches)?;
+        let approaches = bank_approach_array(scope, snap.bank_approaches())?;
+        set(scope, obj, "bank_approaches", approaches)?;
     } else if !had {
-        set(&mut scope, obj, "bank_approaches", empty_rows)?;
+        set(scope, obj, "bank_approaches", empty_rows)?;
     }
     if snap.has_user_move_intent_seq() {
-        let seq = num(&mut scope, snap.user_move_intent_seq() as f64);
-        set(&mut scope, obj, "user_move_intent_seq", seq)?;
+        let seq = num(scope, snap.user_move_intent_seq() as f64);
+        set(scope, obj, "user_move_intent_seq", seq)?;
     } else if !had {
-        let zero = num(&mut scope, 0.0);
-        set(&mut scope, obj, "user_move_intent_seq", zero)?;
+        let zero = num(scope, 0.0);
+        set(scope, obj, "user_move_intent_seq", zero)?;
     }
 
     if snap.has_walk_outcome_seq() {
-        let seq = num(&mut scope, snap.walk_outcome_seq() as f64);
-        set(&mut scope, obj, "walk_outcome_seq", seq)?;
-        let gen = num(&mut scope, snap.walk_outcome_generation() as f64);
-        set(&mut scope, obj, "walk_outcome_generation", gen)?;
-        let failed = v8::Boolean::new(&mut scope, snap.walk_outcome_failed());
-        set(&mut scope, obj, "walk_outcome_failed", failed.into())?;
-        let x = num(&mut scope, snap.walk_outcome_x() as f64);
-        set(&mut scope, obj, "walk_outcome_x", x)?;
-        let z = num(&mut scope, snap.walk_outcome_z() as f64);
-        set(&mut scope, obj, "walk_outcome_z", z)?;
-        let level = num(&mut scope, snap.walk_outcome_level() as f64);
-        set(&mut scope, obj, "walk_outcome_level", level)?;
-        let radius = num(&mut scope, snap.walk_outcome_radius() as f64);
-        set(&mut scope, obj, "walk_outcome_radius", radius)?;
-        let allow = v8::Boolean::new(&mut scope, snap.walk_outcome_allow_teleports());
-        set(
-            &mut scope,
-            obj,
-            "walk_outcome_allow_teleports",
-            allow.into(),
-        )?;
-        let rid = num(&mut scope, snap.walk_outcome_request_id() as f64);
+        let seq = num(scope, snap.walk_outcome_seq() as f64);
+        set(scope, obj, "walk_outcome_seq", seq)?;
+        let gen = num(scope, snap.walk_outcome_generation() as f64);
+        set(scope, obj, "walk_outcome_generation", gen)?;
+        let failed = v8::Boolean::new(scope, snap.walk_outcome_failed());
+        set(scope, obj, "walk_outcome_failed", failed.into())?;
+        let x = num(scope, snap.walk_outcome_x() as f64);
+        set(scope, obj, "walk_outcome_x", x)?;
+        let z = num(scope, snap.walk_outcome_z() as f64);
+        set(scope, obj, "walk_outcome_z", z)?;
+        let level = num(scope, snap.walk_outcome_level() as f64);
+        set(scope, obj, "walk_outcome_level", level)?;
+        let radius = num(scope, snap.walk_outcome_radius() as f64);
+        set(scope, obj, "walk_outcome_radius", radius)?;
+        let allow = v8::Boolean::new(scope, snap.walk_outcome_allow_teleports());
+        set(scope, obj, "walk_outcome_allow_teleports", allow.into())?;
+        let rid = num(scope, snap.walk_outcome_request_id() as f64);
         let cancel_reason = match snap.walk_outcome_cancel_reason() {
             crate::wire::WalkCancelReason::None => "none",
             crate::wire::WalkCancelReason::UserInput => "user-input",
             _ => return Err("unknown walk outcome cancellation reason".to_string()),
         };
-        let cancel_reason = js_string(&mut scope, cancel_reason)?;
-        set(&mut scope, obj, "walk_outcome_cancel_reason", cancel_reason)?;
-        set(&mut scope, obj, "walk_outcome_request_id", rid)?;
-        let carry = carry_array(&mut scope, snap.walk_missing_carry())?;
-        set(&mut scope, obj, "walk_missing_carry", carry)?;
+        let cancel_reason = js_string(scope, cancel_reason)?;
+        set(scope, obj, "walk_outcome_cancel_reason", cancel_reason)?;
+        set(scope, obj, "walk_outcome_request_id", rid)?;
+        let carry = carry_array(scope, snap.walk_missing_carry())?;
+        set(scope, obj, "walk_missing_carry", carry)?;
     } else if !had {
-        let zero = num(&mut scope, 0.0);
-        set(&mut scope, obj, "walk_outcome_seq", zero)?;
-        set(&mut scope, obj, "walk_outcome_generation", zero)?;
-        set(&mut scope, obj, "walk_outcome_failed", falsy)?;
-        set(&mut scope, obj, "walk_outcome_x", zero)?;
-        set(&mut scope, obj, "walk_outcome_z", zero)?;
-        set(&mut scope, obj, "walk_outcome_level", zero)?;
-        set(&mut scope, obj, "walk_outcome_radius", zero)?;
-        set(&mut scope, obj, "walk_outcome_allow_teleports", falsy)?;
-        set(&mut scope, obj, "walk_outcome_request_id", zero)?;
-        set(&mut scope, obj, "walk_missing_carry", empty_rows)?;
-        let none = js_string(&mut scope, "none")?;
-        set(&mut scope, obj, "walk_outcome_cancel_reason", none)?;
+        let zero = num(scope, 0.0);
+        set(scope, obj, "walk_outcome_seq", zero)?;
+        set(scope, obj, "walk_outcome_generation", zero)?;
+        set(scope, obj, "walk_outcome_failed", falsy)?;
+        set(scope, obj, "walk_outcome_x", zero)?;
+        set(scope, obj, "walk_outcome_z", zero)?;
+        set(scope, obj, "walk_outcome_level", zero)?;
+        set(scope, obj, "walk_outcome_radius", zero)?;
+        set(scope, obj, "walk_outcome_allow_teleports", falsy)?;
+        set(scope, obj, "walk_outcome_request_id", zero)?;
+        set(scope, obj, "walk_missing_carry", empty_rows)?;
+        let none = js_string(scope, "none")?;
+        set(scope, obj, "walk_outcome_cancel_reason", none)?;
     }
     if snap.has_route_inspect_seq() {
-        let seq = num(&mut scope, snap.route_inspect_seq() as f64);
-        set(&mut scope, obj, "route_inspect_seq", seq)?;
-        let gen = num(&mut scope, snap.route_inspect_generation() as f64);
-        set(&mut scope, obj, "route_inspect_generation", gen)?;
-        let rid = num(&mut scope, snap.route_inspect_request_id() as f64);
-        set(&mut scope, obj, "route_inspect_request_id", rid)?;
-        let ok = v8::Boolean::new(&mut scope, snap.route_inspect_ok());
-        set(&mut scope, obj, "route_inspect_ok", ok.into())?;
-        let reason = js_string(&mut scope, snap.route_inspect_reason().unwrap_or_default())?;
-        set(&mut scope, obj, "route_inspect_reason", reason)?;
-        let bank = v8::Boolean::new(&mut scope, snap.route_inspect_bank_planned());
-        set(&mut scope, obj, "route_inspect_bank_planned", bank.into())?;
-        let ticks = num(&mut scope, snap.route_inspect_ticks());
-        set(&mut scope, obj, "route_inspect_ticks", ticks)?;
-        let hops = inspect_hop_array(&mut scope, snap.route_inspect_hops())?;
-        set(&mut scope, obj, "route_inspect_hops", hops)?;
-        let pseq = num(&mut scope, snap.route_inspect_prev_seq() as f64);
-        set(&mut scope, obj, "route_inspect_prev_seq", pseq)?;
-        let pgen = num(&mut scope, snap.route_inspect_prev_generation() as f64);
-        set(&mut scope, obj, "route_inspect_prev_generation", pgen)?;
-        let prid = num(&mut scope, snap.route_inspect_prev_request_id() as f64);
-        set(&mut scope, obj, "route_inspect_prev_request_id", prid)?;
-        let pok = v8::Boolean::new(&mut scope, snap.route_inspect_prev_ok());
-        set(&mut scope, obj, "route_inspect_prev_ok", pok.into())?;
-        let preason = js_string(
-            &mut scope,
-            snap.route_inspect_prev_reason().unwrap_or_default(),
-        )?;
-        set(&mut scope, obj, "route_inspect_prev_reason", preason)?;
-        let pbank = v8::Boolean::new(&mut scope, snap.route_inspect_prev_bank_planned());
-        set(
-            &mut scope,
-            obj,
-            "route_inspect_prev_bank_planned",
-            pbank.into(),
-        )?;
-        let pticks = num(&mut scope, snap.route_inspect_prev_ticks());
-        set(&mut scope, obj, "route_inspect_prev_ticks", pticks)?;
-        let phops = inspect_hop_array(&mut scope, snap.route_inspect_prev_hops())?;
-        set(&mut scope, obj, "route_inspect_prev_hops", phops)?;
-        let run = num(&mut scope, snap.route_inspect_running_id() as f64);
-        set(&mut scope, obj, "route_inspect_running_id", run)?;
-        let pend = num(&mut scope, snap.route_inspect_pending_id() as f64);
-        set(&mut scope, obj, "route_inspect_pending_id", pend)?;
-        let acc = num(&mut scope, snap.route_inspect_accepted_id() as f64);
-        set(&mut scope, obj, "route_inspect_accepted_id", acc)?;
-        let repl = num(&mut scope, snap.route_inspect_replaced_id() as f64);
-        set(&mut scope, obj, "route_inspect_replaced_id", repl)?;
-        let rprev = num(&mut scope, snap.route_inspect_replaced_prev_id() as f64);
-        set(&mut scope, obj, "route_inspect_replaced_prev_id", rprev)?;
-        let ref1 = num(&mut scope, snap.route_inspect_refused_id() as f64);
-        set(&mut scope, obj, "route_inspect_refused_id", ref1)?;
-        let ref2 = num(&mut scope, snap.route_inspect_refused_id_2() as f64);
-        set(&mut scope, obj, "route_inspect_refused_id_2", ref2)?;
-        let ref3 = num(&mut scope, snap.route_inspect_refused_id_3() as f64);
-        set(&mut scope, obj, "route_inspect_refused_id_3", ref3)?;
-        let unobs = num(&mut scope, snap.route_inspect_unobserved() as f64);
-        set(&mut scope, obj, "route_inspect_unobserved", unobs)?;
+        let seq = num(scope, snap.route_inspect_seq() as f64);
+        set(scope, obj, "route_inspect_seq", seq)?;
+        let gen = num(scope, snap.route_inspect_generation() as f64);
+        set(scope, obj, "route_inspect_generation", gen)?;
+        let rid = num(scope, snap.route_inspect_request_id() as f64);
+        set(scope, obj, "route_inspect_request_id", rid)?;
+        let ok = v8::Boolean::new(scope, snap.route_inspect_ok());
+        set(scope, obj, "route_inspect_ok", ok.into())?;
+        let reason = js_string(scope, snap.route_inspect_reason().unwrap_or_default())?;
+        set(scope, obj, "route_inspect_reason", reason)?;
+        let bank = v8::Boolean::new(scope, snap.route_inspect_bank_planned());
+        set(scope, obj, "route_inspect_bank_planned", bank.into())?;
+        let ticks = num(scope, snap.route_inspect_ticks());
+        set(scope, obj, "route_inspect_ticks", ticks)?;
+        let hops = inspect_hop_array(scope, snap.route_inspect_hops())?;
+        set(scope, obj, "route_inspect_hops", hops)?;
+        let pseq = num(scope, snap.route_inspect_prev_seq() as f64);
+        set(scope, obj, "route_inspect_prev_seq", pseq)?;
+        let pgen = num(scope, snap.route_inspect_prev_generation() as f64);
+        set(scope, obj, "route_inspect_prev_generation", pgen)?;
+        let prid = num(scope, snap.route_inspect_prev_request_id() as f64);
+        set(scope, obj, "route_inspect_prev_request_id", prid)?;
+        let pok = v8::Boolean::new(scope, snap.route_inspect_prev_ok());
+        set(scope, obj, "route_inspect_prev_ok", pok.into())?;
+        let preason = js_string(scope, snap.route_inspect_prev_reason().unwrap_or_default())?;
+        set(scope, obj, "route_inspect_prev_reason", preason)?;
+        let pbank = v8::Boolean::new(scope, snap.route_inspect_prev_bank_planned());
+        set(scope, obj, "route_inspect_prev_bank_planned", pbank.into())?;
+        let pticks = num(scope, snap.route_inspect_prev_ticks());
+        set(scope, obj, "route_inspect_prev_ticks", pticks)?;
+        let phops = inspect_hop_array(scope, snap.route_inspect_prev_hops())?;
+        set(scope, obj, "route_inspect_prev_hops", phops)?;
+        let run = num(scope, snap.route_inspect_running_id() as f64);
+        set(scope, obj, "route_inspect_running_id", run)?;
+        let pend = num(scope, snap.route_inspect_pending_id() as f64);
+        set(scope, obj, "route_inspect_pending_id", pend)?;
+        let acc = num(scope, snap.route_inspect_accepted_id() as f64);
+        set(scope, obj, "route_inspect_accepted_id", acc)?;
+        let repl = num(scope, snap.route_inspect_replaced_id() as f64);
+        set(scope, obj, "route_inspect_replaced_id", repl)?;
+        let rprev = num(scope, snap.route_inspect_replaced_prev_id() as f64);
+        set(scope, obj, "route_inspect_replaced_prev_id", rprev)?;
+        let ref1 = num(scope, snap.route_inspect_refused_id() as f64);
+        set(scope, obj, "route_inspect_refused_id", ref1)?;
+        let ref2 = num(scope, snap.route_inspect_refused_id_2() as f64);
+        set(scope, obj, "route_inspect_refused_id_2", ref2)?;
+        let ref3 = num(scope, snap.route_inspect_refused_id_3() as f64);
+        set(scope, obj, "route_inspect_refused_id_3", ref3)?;
+        let unobs = num(scope, snap.route_inspect_unobserved() as f64);
+        set(scope, obj, "route_inspect_unobserved", unobs)?;
     } else if !had {
-        let zero = num(&mut scope, 0.0);
-        set(&mut scope, obj, "route_inspect_seq", zero)?;
-        set(&mut scope, obj, "route_inspect_generation", zero)?;
-        set(&mut scope, obj, "route_inspect_request_id", zero)?;
-        set(&mut scope, obj, "route_inspect_ok", falsy)?;
-        let empty_reason = js_string(&mut scope, "")?;
-        set(&mut scope, obj, "route_inspect_reason", empty_reason)?;
-        set(&mut scope, obj, "route_inspect_bank_planned", falsy)?;
-        set(&mut scope, obj, "route_inspect_ticks", zero)?;
-        set(&mut scope, obj, "route_inspect_hops", empty_rows)?;
-        set(&mut scope, obj, "route_inspect_prev_seq", zero)?;
-        set(&mut scope, obj, "route_inspect_prev_generation", zero)?;
-        set(&mut scope, obj, "route_inspect_prev_request_id", zero)?;
-        set(&mut scope, obj, "route_inspect_prev_ok", falsy)?;
-        let empty_prev_reason = js_string(&mut scope, "")?;
-        set(
-            &mut scope,
-            obj,
-            "route_inspect_prev_reason",
-            empty_prev_reason,
-        )?;
-        set(&mut scope, obj, "route_inspect_prev_bank_planned", falsy)?;
-        set(&mut scope, obj, "route_inspect_prev_ticks", zero)?;
-        set(&mut scope, obj, "route_inspect_prev_hops", empty_rows)?;
-        set(&mut scope, obj, "route_inspect_running_id", zero)?;
-        set(&mut scope, obj, "route_inspect_pending_id", zero)?;
-        set(&mut scope, obj, "route_inspect_accepted_id", zero)?;
-        set(&mut scope, obj, "route_inspect_replaced_id", zero)?;
-        set(&mut scope, obj, "route_inspect_replaced_prev_id", zero)?;
-        set(&mut scope, obj, "route_inspect_refused_id", zero)?;
-        set(&mut scope, obj, "route_inspect_refused_id_2", zero)?;
-        set(&mut scope, obj, "route_inspect_refused_id_3", zero)?;
-        set(&mut scope, obj, "route_inspect_unobserved", zero)?;
+        let zero = num(scope, 0.0);
+        set(scope, obj, "route_inspect_seq", zero)?;
+        set(scope, obj, "route_inspect_generation", zero)?;
+        set(scope, obj, "route_inspect_request_id", zero)?;
+        set(scope, obj, "route_inspect_ok", falsy)?;
+        let empty_reason = js_string(scope, "")?;
+        set(scope, obj, "route_inspect_reason", empty_reason)?;
+        set(scope, obj, "route_inspect_bank_planned", falsy)?;
+        set(scope, obj, "route_inspect_ticks", zero)?;
+        set(scope, obj, "route_inspect_hops", empty_rows)?;
+        set(scope, obj, "route_inspect_prev_seq", zero)?;
+        set(scope, obj, "route_inspect_prev_generation", zero)?;
+        set(scope, obj, "route_inspect_prev_request_id", zero)?;
+        set(scope, obj, "route_inspect_prev_ok", falsy)?;
+        let empty_prev_reason = js_string(scope, "")?;
+        set(scope, obj, "route_inspect_prev_reason", empty_prev_reason)?;
+        set(scope, obj, "route_inspect_prev_bank_planned", falsy)?;
+        set(scope, obj, "route_inspect_prev_ticks", zero)?;
+        set(scope, obj, "route_inspect_prev_hops", empty_rows)?;
+        set(scope, obj, "route_inspect_running_id", zero)?;
+        set(scope, obj, "route_inspect_pending_id", zero)?;
+        set(scope, obj, "route_inspect_accepted_id", zero)?;
+        set(scope, obj, "route_inspect_replaced_id", zero)?;
+        set(scope, obj, "route_inspect_replaced_prev_id", zero)?;
+        set(scope, obj, "route_inspect_refused_id", zero)?;
+        set(scope, obj, "route_inspect_refused_id_2", zero)?;
+        set(scope, obj, "route_inspect_refused_id_3", zero)?;
+        set(scope, obj, "route_inspect_unobserved", zero)?;
     }
     if let Some(selection) = snap.bank_selection() {
         let value = if selection.kind == 0 {
@@ -410,523 +391,503 @@ pub(crate) fn materialize_snapshot(
                 "bank": crate::scene::bank_select::selected(selection.bank_index),
             })
         };
-        let value = rustyscript::deno_core::serde_v8::to_v8(&mut scope, value)
-            .map_err(|e| e.to_string())?;
-        set(&mut scope, obj, "bank_selection", value)?;
+        let value =
+            crate::materialize::value_v8::to_v8(scope, &value).map_err(|e| e.to_string())?;
+        set(scope, obj, "bank_selection", value)?;
     } else if !had {
-        set(&mut scope, obj, "bank_selection", none)?;
+        set(scope, obj, "bank_selection", none)?;
     }
     if snap.has_count_dialog_open() {
-        let count_dialog_open = v8::Boolean::new(&mut scope, snap.count_dialog_open());
-        set(
-            &mut scope,
-            obj,
-            "count_dialog_open",
-            count_dialog_open.into(),
-        )?;
+        let count_dialog_open = v8::Boolean::new(scope, snap.count_dialog_open());
+        set(scope, obj, "count_dialog_open", count_dialog_open.into())?;
     } else if !had {
-        set(&mut scope, obj, "count_dialog_open", falsy)?;
+        set(scope, obj, "count_dialog_open", falsy)?;
     }
     if snap.has_withdraw_x_result_seq() {
-        let seq = num(&mut scope, snap.withdraw_x_result_seq() as f64);
-        set(&mut scope, obj, "withdraw_x_result_seq", seq)?;
+        let seq = num(scope, snap.withdraw_x_result_seq() as f64);
+        set(scope, obj, "withdraw_x_result_seq", seq)?;
     } else if !had {
-        let seq = num(&mut scope, 0.0);
-        set(&mut scope, obj, "withdraw_x_result_seq", seq)?;
+        let seq = num(scope, 0.0);
+        set(scope, obj, "withdraw_x_result_seq", seq)?;
     }
     if snap.has_withdraw_x_result() {
-        let result = v8::Boolean::new(&mut scope, snap.withdraw_x_result());
-        set(&mut scope, obj, "withdraw_x_result", result.into())?;
+        let result = v8::Boolean::new(scope, snap.withdraw_x_result());
+        set(scope, obj, "withdraw_x_result", result.into())?;
     } else if !had {
-        set(&mut scope, obj, "withdraw_x_result", falsy)?;
+        set(scope, obj, "withdraw_x_result", falsy)?;
     }
     if snap.has_bank_op_result_seq() {
-        let seq = num(&mut scope, snap.bank_op_result_seq() as f64);
-        set(&mut scope, obj, "bank_op_result_seq", seq)?;
+        let seq = num(scope, snap.bank_op_result_seq() as f64);
+        set(scope, obj, "bank_op_result_seq", seq)?;
     } else if !had {
-        let seq = num(&mut scope, 0.0);
-        set(&mut scope, obj, "bank_op_result_seq", seq)?;
+        let seq = num(scope, 0.0);
+        set(scope, obj, "bank_op_result_seq", seq)?;
     }
     if snap.has_bank_op_result() {
-        let result = v8::Boolean::new(&mut scope, snap.bank_op_result());
-        set(&mut scope, obj, "bank_op_result", result.into())?;
+        let result = v8::Boolean::new(scope, snap.bank_op_result());
+        set(scope, obj, "bank_op_result", result.into())?;
     } else if !had {
-        set(&mut scope, obj, "bank_op_result", falsy)?;
+        set(scope, obj, "bank_op_result", falsy)?;
     }
     if snap.has_bank_note_on() {
-        let bank_note_on = num(&mut scope, snap.bank_note_on() as f64);
-        set(&mut scope, obj, "bank_note_on", bank_note_on)?;
+        let bank_note_on = num(scope, snap.bank_note_on() as f64);
+        set(scope, obj, "bank_note_on", bank_note_on)?;
     } else if !had {
-        let bank_note_on = num(&mut scope, -1.0);
-        set(&mut scope, obj, "bank_note_on", bank_note_on)?;
+        let bank_note_on = num(scope, -1.0);
+        set(scope, obj, "bank_note_on", bank_note_on)?;
     }
     if snap.has_bank_note_off() {
-        let bank_note_off = num(&mut scope, snap.bank_note_off() as f64);
-        set(&mut scope, obj, "bank_note_off", bank_note_off)?;
+        let bank_note_off = num(scope, snap.bank_note_off() as f64);
+        set(scope, obj, "bank_note_off", bank_note_off)?;
     } else if !had {
-        let bank_note_off = num(&mut scope, -1.0);
-        set(&mut scope, obj, "bank_note_off", bank_note_off)?;
+        let bank_note_off = num(scope, -1.0);
+        set(scope, obj, "bank_note_off", bank_note_off)?;
     }
     if snap.has_scene_state() {
-        let scene_state = num(&mut scope, snap.scene_state() as f64);
-        set(&mut scope, obj, "scene_state", scene_state)?;
+        let scene_state = num(scope, snap.scene_state() as f64);
+        set(scope, obj, "scene_state", scene_state)?;
     } else if !had {
-        let zero = num(&mut scope, 0.0);
-        set(&mut scope, obj, "scene_state", zero)?;
+        let zero = num(scope, 0.0);
+        set(scope, obj, "scene_state", zero)?;
     }
     if snap.has_weight() {
-        let weight = num(&mut scope, snap.weight() as f64);
-        set(&mut scope, obj, "weight", weight)?;
+        let weight = num(scope, snap.weight() as f64);
+        set(scope, obj, "weight", weight)?;
     } else if !had {
-        let zero = num(&mut scope, 0.0);
-        set(&mut scope, obj, "weight", zero)?;
+        let zero = num(scope, 0.0);
+        set(scope, obj, "weight", zero)?;
     }
     if snap.has_combat_level() {
-        let combat_level = num(&mut scope, snap.combat_level() as f64);
-        set(&mut scope, obj, "combat_level", combat_level)?;
+        let combat_level = num(scope, snap.combat_level() as f64);
+        set(scope, obj, "combat_level", combat_level)?;
     } else if !had {
-        let zero = num(&mut scope, 0.0);
-        set(&mut scope, obj, "combat_level", zero)?;
+        let zero = num(scope, 0.0);
+        set(scope, obj, "combat_level", zero)?;
     }
     if snap.has_camera_yaw() {
-        let camera_yaw = num(&mut scope, snap.camera_yaw() as f64);
-        set(&mut scope, obj, "camera_yaw", camera_yaw)?;
+        let camera_yaw = num(scope, snap.camera_yaw() as f64);
+        set(scope, obj, "camera_yaw", camera_yaw)?;
     } else if !had {
-        let zero = num(&mut scope, 0.0);
-        set(&mut scope, obj, "camera_yaw", zero)?;
+        let zero = num(scope, 0.0);
+        set(scope, obj, "camera_yaw", zero)?;
     }
     if snap.has_camera_pitch() {
-        let camera_pitch = num(&mut scope, snap.camera_pitch() as f64);
-        set(&mut scope, obj, "camera_pitch", camera_pitch)?;
+        let camera_pitch = num(scope, snap.camera_pitch() as f64);
+        set(scope, obj, "camera_pitch", camera_pitch)?;
     } else if !had {
-        let zero = num(&mut scope, 0.0);
-        set(&mut scope, obj, "camera_pitch", zero)?;
+        let zero = num(scope, 0.0);
+        set(scope, obj, "camera_pitch", zero)?;
     }
     if snap.has_teleports_enabled() {
-        let teleports_enabled = v8::Boolean::new(&mut scope, snap.teleports_enabled());
-        set(
-            &mut scope,
-            obj,
-            "teleports_enabled",
-            teleports_enabled.into(),
-        )?;
+        let teleports_enabled = v8::Boolean::new(scope, snap.teleports_enabled());
+        set(scope, obj, "teleports_enabled", teleports_enabled.into())?;
     } else if !had {
-        set(&mut scope, obj, "teleports_enabled", falsy)?;
+        set(scope, obj, "teleports_enabled", falsy)?;
     }
     if snap.has_self_slot() {
-        let self_slot = num(&mut scope, snap.self_slot() as f64);
-        set(&mut scope, obj, "self_slot", self_slot)?;
+        let self_slot = num(scope, snap.self_slot() as f64);
+        set(scope, obj, "self_slot", self_slot)?;
     } else if !had {
-        let zero = num(&mut scope, 0.0);
-        set(&mut scope, obj, "self_slot", zero)?;
+        let zero = num(scope, 0.0);
+        set(scope, obj, "self_slot", zero)?;
     }
     if snap.has_trade_offer_open() {
-        let trade_offer_open = v8::Boolean::new(&mut scope, snap.trade_offer_open());
-        set(&mut scope, obj, "trade_offer_open", trade_offer_open.into())?;
+        let trade_offer_open = v8::Boolean::new(scope, snap.trade_offer_open());
+        set(scope, obj, "trade_offer_open", trade_offer_open.into())?;
     } else if !had {
-        set(&mut scope, obj, "trade_offer_open", falsy)?;
+        set(scope, obj, "trade_offer_open", falsy)?;
     }
     if snap.has_trade_confirm_open() {
-        let trade_confirm_open = v8::Boolean::new(&mut scope, snap.trade_confirm_open());
-        set(
-            &mut scope,
-            obj,
-            "trade_confirm_open",
-            trade_confirm_open.into(),
-        )?;
+        let trade_confirm_open = v8::Boolean::new(scope, snap.trade_confirm_open());
+        set(scope, obj, "trade_confirm_open", trade_confirm_open.into())?;
     } else if !had {
-        set(&mut scope, obj, "trade_confirm_open", falsy)?;
+        set(scope, obj, "trade_confirm_open", falsy)?;
     }
     if snap.has_trade_partner() {
         match snap.trade_partner() {
             Some(name) => {
-                let partner = js_string(&mut scope, name)?;
-                set(&mut scope, obj, "trade_partner", partner)?;
+                let partner = js_string(scope, name)?;
+                set(scope, obj, "trade_partner", partner)?;
             }
             None => {
-                let none = v8::null(&mut scope);
-                set(&mut scope, obj, "trade_partner", none.into())?;
+                let none = v8::null(scope);
+                set(scope, obj, "trade_partner", none.into())?;
             }
         }
     } else if !had {
-        let none = v8::null(&mut scope);
-        set(&mut scope, obj, "trade_partner", none.into())?;
+        let none = v8::null(scope);
+        set(scope, obj, "trade_partner", none.into())?;
     }
     if snap.has_trade_mine() {
-        let trade_mine = row_array(&mut scope, snap.trade_mine())?;
-        set(&mut scope, obj, "trade_mine", trade_mine)?;
+        let trade_mine = row_array(scope, snap.trade_mine())?;
+        set(scope, obj, "trade_mine", trade_mine)?;
     } else if !had {
-        set(&mut scope, obj, "trade_mine", empty_rows)?;
+        set(scope, obj, "trade_mine", empty_rows)?;
     }
     if snap.has_trade_theirs() {
-        let trade_theirs = row_array(&mut scope, snap.trade_theirs())?;
-        set(&mut scope, obj, "trade_theirs", trade_theirs)?;
+        let trade_theirs = row_array(scope, snap.trade_theirs())?;
+        set(scope, obj, "trade_theirs", trade_theirs)?;
     } else if !had {
-        set(&mut scope, obj, "trade_theirs", empty_rows)?;
+        set(scope, obj, "trade_theirs", empty_rows)?;
     }
     if snap.has_trade_side() {
-        let trade_side = row_array(&mut scope, snap.trade_side())?;
-        set(&mut scope, obj, "trade_side", trade_side)?;
+        let trade_side = row_array(scope, snap.trade_side())?;
+        set(scope, obj, "trade_side", trade_side)?;
     } else if !had {
-        set(&mut scope, obj, "trade_side", empty_rows)?;
+        set(scope, obj, "trade_side", empty_rows)?;
     }
     if snap.has_trade_accept_id() {
-        let trade_accept_id = num(&mut scope, snap.trade_accept_id() as f64);
-        set(&mut scope, obj, "trade_accept_id", trade_accept_id)?;
+        let trade_accept_id = num(scope, snap.trade_accept_id() as f64);
+        set(scope, obj, "trade_accept_id", trade_accept_id)?;
     } else if !had {
-        let trade_accept_id = num(&mut scope, -1.0);
-        set(&mut scope, obj, "trade_accept_id", trade_accept_id)?;
+        let trade_accept_id = num(scope, -1.0);
+        set(scope, obj, "trade_accept_id", trade_accept_id)?;
     }
     if snap.has_trade_decline_id() {
-        let trade_decline_id = num(&mut scope, snap.trade_decline_id() as f64);
-        set(&mut scope, obj, "trade_decline_id", trade_decline_id)?;
+        let trade_decline_id = num(scope, snap.trade_decline_id() as f64);
+        set(scope, obj, "trade_decline_id", trade_decline_id)?;
     } else if !had {
-        let trade_decline_id = num(&mut scope, -1.0);
-        set(&mut scope, obj, "trade_decline_id", trade_decline_id)?;
+        let trade_decline_id = num(scope, -1.0);
+        set(scope, obj, "trade_decline_id", trade_decline_id)?;
     }
     if snap.has_shop_open() {
-        let shop_open = v8::Boolean::new(&mut scope, snap.shop_open());
-        set(&mut scope, obj, "shop_open", shop_open.into())?;
+        let shop_open = v8::Boolean::new(scope, snap.shop_open());
+        set(scope, obj, "shop_open", shop_open.into())?;
     } else if !had {
-        set(&mut scope, obj, "shop_open", falsy)?;
+        set(scope, obj, "shop_open", falsy)?;
     }
     if snap.has_shop_stock() {
-        let shop_stock = row_array(&mut scope, snap.shop_stock())?;
-        set(&mut scope, obj, "shop_stock", shop_stock)?;
+        let shop_stock = row_array(scope, snap.shop_stock())?;
+        set(scope, obj, "shop_stock", shop_stock)?;
     } else if !had {
-        set(&mut scope, obj, "shop_stock", empty_rows)?;
+        set(scope, obj, "shop_stock", empty_rows)?;
     }
     if snap.has_shop_player_available() {
         let shop_player = if snap.shop_player_available() {
-            row_array(&mut scope, snap.shop_player())?
+            row_array(scope, snap.shop_player())?
         } else {
             empty_rows
         };
-        set(&mut scope, obj, "shop_player", shop_player)?;
+        set(scope, obj, "shop_player", shop_player)?;
     } else if !had {
-        set(&mut scope, obj, "shop_player", empty_rows)?;
+        set(scope, obj, "shop_player", empty_rows)?;
     }
     if snap.has_main_make_available() {
-        let available = v8::Boolean::new(&mut scope, snap.main_make_available());
-        set(&mut scope, obj, "main_make_available", available.into())?;
+        let available = v8::Boolean::new(scope, snap.main_make_available());
+        set(scope, obj, "main_make_available", available.into())?;
         let main_make = if snap.main_make_available() {
-            row_array(&mut scope, snap.main_make())?
+            row_array(scope, snap.main_make())?
         } else {
             empty_rows
         };
-        set(&mut scope, obj, "main_make_items", main_make)?;
+        set(scope, obj, "main_make_items", main_make)?;
     } else if !had {
-        set(&mut scope, obj, "main_make_available", falsy)?;
-        set(&mut scope, obj, "main_make_items", empty_rows)?;
+        set(scope, obj, "main_make_available", falsy)?;
+        set(scope, obj, "main_make_items", empty_rows)?;
     }
     if snap.has_reach() {
-        let reach = reach_object(&mut scope, snap.reach())?;
-        set(&mut scope, obj, "reach", reach)?;
+        let reach = reach_object(scope, snap.reach())?;
+        set(scope, obj, "reach", reach)?;
     } else if !had {
-        let reach = unavailable_reach(&mut scope)?;
-        set(&mut scope, obj, "reach", reach)?;
+        let reach = unavailable_reach(scope)?;
+        set(scope, obj, "reach", reach)?;
     }
     if snap.has_collision() {
-        let collision = collision_object(&mut scope, snap.collision())?;
-        set(&mut scope, obj, "collision", collision)?;
+        let collision = collision_object(scope, snap.collision())?;
+        set(scope, obj, "collision", collision)?;
     } else if !had {
-        let collision = unavailable_collision(&mut scope)?;
-        set(&mut scope, obj, "collision", collision)?;
+        let collision = unavailable_collision(scope)?;
+        set(scope, obj, "collision", collision)?;
     }
     if snap.has_attacked_by_player() {
-        let attacked = v8::Boolean::new(&mut scope, snap.attacked_by_player());
-        set(&mut scope, obj, "attacked_by_player", attacked.into())?;
+        let attacked = v8::Boolean::new(scope, snap.attacked_by_player());
+        set(scope, obj, "attacked_by_player", attacked.into())?;
     } else if !had {
-        set(&mut scope, obj, "attacked_by_player", falsy)?;
+        set(scope, obj, "attacked_by_player", falsy)?;
     }
     if snap.has_self_target_kind() || snap.has_self_target_index() {
-        let kind = num(&mut scope, snap.self_target_kind() as f64);
-        set(&mut scope, obj, "self_target_kind", kind)?;
-        let index = num(&mut scope, snap.self_target_index() as f64);
-        set(&mut scope, obj, "self_target_index", index)?;
+        let kind = num(scope, snap.self_target_kind() as f64);
+        set(scope, obj, "self_target_kind", kind)?;
+        let index = num(scope, snap.self_target_index() as f64);
+        set(scope, obj, "self_target_index", index)?;
     } else if !had {
-        let kind = num(&mut scope, 0.0);
-        set(&mut scope, obj, "self_target_kind", kind)?;
-        let index = num(&mut scope, -1.0);
-        set(&mut scope, obj, "self_target_index", index)?;
+        let kind = num(scope, 0.0);
+        set(scope, obj, "self_target_kind", kind)?;
+        let index = num(scope, -1.0);
+        set(scope, obj, "self_target_index", index)?;
     }
     if snap.has_widgets() {
-        let widgets = widget_text_array(&mut scope, snap.widgets())?;
-        set(&mut scope, obj, "widgets", widgets)?;
+        let widgets = widget_text_array(scope, snap.widgets())?;
+        set(scope, obj, "widgets", widgets)?;
     } else if !had {
-        set(&mut scope, obj, "widgets", empty_rows)?;
+        set(scope, obj, "widgets", empty_rows)?;
     }
     if snap.has_quest_statuses_available() {
         if snap.quest_statuses_available() {
-            let quests = quest_status_array(&mut scope, snap.quest_statuses())?;
-            set(&mut scope, obj, "quest_statuses", quests)?;
+            let quests = quest_status_array(scope, snap.quest_statuses())?;
+            set(scope, obj, "quest_statuses", quests)?;
         } else {
-            set(&mut scope, obj, "quest_statuses", none)?;
+            set(scope, obj, "quest_statuses", none)?;
         }
     } else if snap.has_quest_statuses() {
         // Accept buffers from the additive vector-only draft as available.
-        let quests = quest_status_array(&mut scope, snap.quest_statuses())?;
-        set(&mut scope, obj, "quest_statuses", quests)?;
+        let quests = quest_status_array(scope, snap.quest_statuses())?;
+        set(scope, obj, "quest_statuses", quests)?;
     } else if !had {
-        set(&mut scope, obj, "quest_statuses", none)?;
+        set(scope, obj, "quest_statuses", none)?;
     }
     if snap.has_npc_boxes_available() {
         if snap.npc_boxes_available() {
-            let boxes = npc_box_array(&mut scope, snap.npc_boxes())?;
-            set(&mut scope, obj, "npc_boxes", boxes)?;
+            let boxes = npc_box_array(scope, snap.npc_boxes())?;
+            set(scope, obj, "npc_boxes", boxes)?;
         } else {
-            set(&mut scope, obj, "npc_boxes", none)?;
+            set(scope, obj, "npc_boxes", none)?;
         }
     } else if snap.has_npc_boxes() {
         // Accept buffers from an additive vector-only draft as available.
-        let boxes = npc_box_array(&mut scope, snap.npc_boxes())?;
-        set(&mut scope, obj, "npc_boxes", boxes)?;
+        let boxes = npc_box_array(scope, snap.npc_boxes())?;
+        set(scope, obj, "npc_boxes", boxes)?;
     } else if !had {
-        set(&mut scope, obj, "npc_boxes", none)?;
+        set(scope, obj, "npc_boxes", none)?;
     }
     if snap.has_self_chat() {
         let self_chat = match snap.self_chat() {
-            Some("") | None => v8::null(&mut scope).into(),
-            Some(text) => js_string(&mut scope, text)?,
+            Some("") | None => v8::null(scope).into(),
+            Some(text) => js_string(scope, text)?,
         };
-        set(&mut scope, obj, "self_chat", self_chat)?;
+        set(scope, obj, "self_chat", self_chat)?;
     } else if !had {
-        set(&mut scope, obj, "self_chat", none)?;
+        set(scope, obj, "self_chat", none)?;
     }
     if snap.has_hint_tile() {
         let hint = match snap.hint_tile() {
             Some((x, z)) => {
-                let tile = v8::Object::new(&mut scope);
-                let x = num(&mut scope, x as f64);
-                set(&mut scope, tile, "x", x)?;
-                let z = num(&mut scope, z as f64);
-                set(&mut scope, tile, "z", z)?;
+                let tile = v8::Object::new(scope);
+                let x = num(scope, x as f64);
+                set(scope, tile, "x", x)?;
+                let z = num(scope, z as f64);
+                set(scope, tile, "z", z)?;
                 tile.into()
             }
-            None => v8::null(&mut scope).into(),
+            None => v8::null(scope).into(),
         };
-        set(&mut scope, obj, "hint_tile", hint)?;
+        set(scope, obj, "hint_tile", hint)?;
     } else if !had {
-        set(&mut scope, obj, "hint_tile", none)?;
+        set(scope, obj, "hint_tile", none)?;
     }
     if snap.has_retaliate_controls() {
         let controls = match snap.retaliate_controls() {
             Some((on, off)) => {
-                let controls = v8::Object::new(&mut scope);
-                let on = num(&mut scope, on as f64);
-                set(&mut scope, controls, "onComId", on)?;
-                let off = num(&mut scope, off as f64);
-                set(&mut scope, controls, "offComId", off)?;
+                let controls = v8::Object::new(scope);
+                let on = num(scope, on as f64);
+                set(scope, controls, "onComId", on)?;
+                let off = num(scope, off as f64);
+                set(scope, controls, "offComId", off)?;
                 controls.into()
             }
-            None => v8::null(&mut scope).into(),
+            None => v8::null(scope).into(),
         };
-        set(&mut scope, obj, "retaliate_controls", controls)?;
+        set(scope, obj, "retaliate_controls", controls)?;
     } else if !had {
-        set(&mut scope, obj, "retaliate_controls", none)?;
+        set(scope, obj, "retaliate_controls", none)?;
     }
     if snap.has_hold() {
-        let hold = v8::Boolean::new(&mut scope, snap.hold());
-        set(&mut scope, obj, "hold", hold.into())?;
+        let hold = v8::Boolean::new(scope, snap.hold());
+        set(scope, obj, "hold", hold.into())?;
     } else if !had {
-        set(&mut scope, obj, "hold", falsy)?;
+        set(scope, obj, "hold", falsy)?;
     }
     // Mirror the host-owned gate onto `__rs2b0t_host.hold` every post
     // (hold is re-posted every tick — SEC-004). READ_ONLY so JS cannot
     // overwrite the posted value; tick_loop also gates on `host_hold`.
-    let hold_host = v8::Boolean::new(&mut scope, host_hold);
-    set_readonly(&mut scope, host, "hold", hold_host.into())?;
+    let hold_host = v8::Boolean::new(scope, host_hold);
+    set_readonly(scope, host, "hold", hold_host.into())?;
     if snap.has_canvas_width() && snap.canvas_width() > 0 && snap.canvas_height() > 0 {
         let w = snap.canvas_width();
         let h = snap.canvas_height();
-        let rect = v8::Object::new(&mut scope);
-        let zero = num(&mut scope, 0.0);
-        set(&mut scope, rect, "left", zero)?;
-        set(&mut scope, rect, "top", zero)?;
-        set(&mut scope, rect, "x", zero)?;
-        set(&mut scope, rect, "y", zero)?;
-        let width = num(&mut scope, w as f64);
-        let height = num(&mut scope, h as f64);
-        set(&mut scope, rect, "width", width)?;
-        set(&mut scope, rect, "height", height)?;
-        set(&mut scope, rect, "right", width)?;
-        set(&mut scope, rect, "bottom", height)?;
-        set_readonly(&mut scope, host, "canvasRect", rect.into())?;
+        let rect = v8::Object::new(scope);
+        let zero = num(scope, 0.0);
+        set(scope, rect, "left", zero)?;
+        set(scope, rect, "top", zero)?;
+        set(scope, rect, "x", zero)?;
+        set(scope, rect, "y", zero)?;
+        let width = num(scope, w as f64);
+        let height = num(scope, h as f64);
+        set(scope, rect, "width", width)?;
+        set(scope, rect, "height", height)?;
+        set(scope, rect, "right", width)?;
+        set(scope, rect, "bottom", height)?;
+        set_readonly(scope, host, "canvasRect", rect.into())?;
     } else {
-        delete_key(&mut scope, host, "canvasRect")?;
+        delete_key(scope, host, "canvasRect")?;
     }
     if snap.has_ours() {
-        let ours = v8::Boolean::new(&mut scope, snap.ours());
-        set(&mut scope, obj, "ours", ours.into())?;
-        set_readonly(&mut scope, host, "ours", ours.into())?;
+        let ours = v8::Boolean::new(scope, snap.ours());
+        set(scope, obj, "ours", ours.into())?;
+        set_readonly(scope, host, "ours", ours.into())?;
     } else if !had {
-        set(&mut scope, obj, "ours", falsy)?;
-        set_readonly(&mut scope, host, "ours", falsy)?;
+        set(scope, obj, "ours", falsy)?;
+        set_readonly(scope, host, "ours", falsy)?;
     }
     if snap.has_npcs() {
         let (npcs, rows) = scene_entity_array(
-            &mut scope,
+            scope,
             snap.npcs(),
             EntityCategory::Npcs,
             common_row,
             npc_network_row,
         )?;
         staged_entity_pages.npcs = Some(rows);
-        set(&mut scope, obj, "npcs", npcs)?;
+        set(scope, obj, "npcs", npcs)?;
     } else if !had {
-        set(&mut scope, obj, "npcs", empty_rows)?;
+        set(scope, obj, "npcs", empty_rows)?;
     }
     if snap.has_locs() {
         let (locs, rows) = scene_entity_array(
-            &mut scope,
+            scope,
             snap.locs(),
             EntityCategory::Locs,
             common_row,
             npc_network_row,
         )?;
         staged_entity_pages.locs = Some(rows);
-        set(&mut scope, obj, "locs", locs)?;
+        set(scope, obj, "locs", locs)?;
     } else if !had {
-        set(&mut scope, obj, "locs", empty_rows)?;
+        set(scope, obj, "locs", empty_rows)?;
     }
     if snap.has_players() {
         let (players, rows) = scene_entity_array(
-            &mut scope,
+            scope,
             snap.players(),
             EntityCategory::Players,
             common_row,
             npc_network_row,
         )?;
         staged_entity_pages.players = Some(rows);
-        set(&mut scope, obj, "players", players)?;
+        set(scope, obj, "players", players)?;
     } else if !had {
-        set(&mut scope, obj, "players", empty_rows)?;
+        set(scope, obj, "players", empty_rows)?;
     }
     if snap.has_ground() {
         let (ground, rows) = scene_entity_array(
-            &mut scope,
+            scope,
             snap.ground(),
             EntityCategory::Ground,
             ground_row,
             npc_network_row,
         )?;
         staged_entity_pages.ground = Some(rows);
-        set(&mut scope, obj, "ground", ground)?;
+        set(scope, obj, "ground", ground)?;
     } else if !had {
-        set(&mut scope, obj, "ground", empty_rows)?;
+        set(scope, obj, "ground", empty_rows)?;
     }
     if snap.has_equipment() {
-        let equipment = row_array(&mut scope, snap.equipment())?;
-        set(&mut scope, obj, "equipment", equipment)?;
+        let equipment = row_array(scope, snap.equipment())?;
+        set(scope, obj, "equipment", equipment)?;
     } else if !had {
-        set(&mut scope, obj, "equipment", empty_rows)?;
+        set(scope, obj, "equipment", empty_rows)?;
     }
     if snap.has_chat_open() {
-        let chat_open = v8::Boolean::new(&mut scope, snap.chat_open());
-        set(&mut scope, obj, "chat_open", chat_open.into())?;
+        let chat_open = v8::Boolean::new(scope, snap.chat_open());
+        set(scope, obj, "chat_open", chat_open.into())?;
     } else if !had {
-        set(&mut scope, obj, "chat_open", falsy)?;
+        set(scope, obj, "chat_open", falsy)?;
     }
     if snap.has_chat_continue() {
-        let chat_continue = v8::Boolean::new(&mut scope, snap.chat_continue());
-        set(&mut scope, obj, "chat_continue", chat_continue.into())?;
+        let chat_continue = v8::Boolean::new(scope, snap.chat_continue());
+        set(scope, obj, "chat_continue", chat_continue.into())?;
     } else if !had {
-        set(&mut scope, obj, "chat_continue", falsy)?;
+        set(scope, obj, "chat_continue", falsy)?;
     }
     if snap.has_chat_text() {
         let chat_text = match snap.chat_text() {
-            Some("") | None => v8::null(&mut scope).into(),
-            Some(s) => js_string(&mut scope, s)?,
+            Some("") | None => v8::null(scope).into(),
+            Some(s) => js_string(scope, s)?,
         };
-        set(&mut scope, obj, "chat_text", chat_text)?;
+        set(scope, obj, "chat_text", chat_text)?;
     } else if !had {
-        set(&mut scope, obj, "chat_text", none)?;
+        set(scope, obj, "chat_text", none)?;
     }
     if snap.has_chat_options() {
-        let chat_options = chat_option_array(&mut scope, snap.chat_options())?;
-        set(&mut scope, obj, "chat_options", chat_options)?;
+        let chat_options = chat_option_array(scope, snap.chat_options())?;
+        set(scope, obj, "chat_options", chat_options)?;
     } else if !had {
-        set(&mut scope, obj, "chat_options", empty_rows)?;
+        set(scope, obj, "chat_options", empty_rows)?;
     }
     if snap.has_side_tab() {
-        let side_tab = num(&mut scope, snap.side_tab() as f64);
-        set(&mut scope, obj, "side_tab", side_tab)?;
+        let side_tab = num(scope, snap.side_tab() as f64);
+        set(scope, obj, "side_tab", side_tab)?;
     } else if !had {
-        let neg = num(&mut scope, -1.0);
-        set(&mut scope, obj, "side_tab", neg)?;
+        let neg = num(scope, -1.0);
+        set(scope, obj, "side_tab", neg)?;
     }
     if snap.has_varps() {
-        let varps = varp_array(&mut scope, snap.varps())?;
-        set(&mut scope, obj, "varps", varps)?;
+        let varps = varp_array(scope, snap.varps())?;
+        set(scope, obj, "varps", varps)?;
     } else if !had {
-        set(&mut scope, obj, "varps", empty_rows)?;
+        set(scope, obj, "varps", empty_rows)?;
     }
     if snap.has_combat_styles() {
-        let combat_styles = combat_style_array(&mut scope, snap.combat_styles())?;
-        set(&mut scope, obj, "combat_styles", combat_styles)?;
+        let combat_styles = combat_style_array(scope, snap.combat_styles())?;
+        set(scope, obj, "combat_styles", combat_styles)?;
     } else if !had {
-        set(&mut scope, obj, "combat_styles", empty_rows)?;
+        set(scope, obj, "combat_styles", empty_rows)?;
     }
     if snap.has_run_energy() {
-        let run_energy = num(&mut scope, snap.run_energy() as f64);
-        set(&mut scope, obj, "run_energy", run_energy)?;
+        let run_energy = num(scope, snap.run_energy() as f64);
+        set(scope, obj, "run_energy", run_energy)?;
     } else if !had {
-        let zero = num(&mut scope, 0.0);
-        set(&mut scope, obj, "run_energy", zero)?;
+        let zero = num(scope, 0.0);
+        set(scope, obj, "run_energy", zero)?;
     }
     if snap.has_run_enabled() {
-        let run_enabled = v8::Boolean::new(&mut scope, snap.run_enabled());
-        set(&mut scope, obj, "run_enabled", run_enabled.into())?;
+        let run_enabled = v8::Boolean::new(scope, snap.run_enabled());
+        set(scope, obj, "run_enabled", run_enabled.into())?;
     } else if !had {
-        set(&mut scope, obj, "run_enabled", falsy)?;
+        set(scope, obj, "run_enabled", falsy)?;
     }
     if snap.has_retaliate_enabled() {
-        let retaliate_enabled = v8::Boolean::new(&mut scope, snap.retaliate_enabled());
-        set(
-            &mut scope,
-            obj,
-            "retaliate_enabled",
-            retaliate_enabled.into(),
-        )?;
+        let retaliate_enabled = v8::Boolean::new(scope, snap.retaliate_enabled());
+        set(scope, obj, "retaliate_enabled", retaliate_enabled.into())?;
     } else if !had {
-        set(&mut scope, obj, "retaliate_enabled", falsy)?;
+        set(scope, obj, "retaliate_enabled", falsy)?;
     }
     if snap.has_my_name() {
         let my_name = match snap.my_name() {
-            Some("") | None => v8::null(&mut scope).into(),
-            Some(s) => js_string(&mut scope, s)?,
+            Some("") | None => v8::null(scope).into(),
+            Some(s) => js_string(scope, s)?,
         };
-        set(&mut scope, obj, "my_name", my_name)?;
+        set(scope, obj, "my_name", my_name)?;
     } else if !had {
-        set(&mut scope, obj, "my_name", none)?;
+        set(scope, obj, "my_name", none)?;
     }
     if snap.has_in_combat() {
-        let in_combat = v8::Boolean::new(&mut scope, snap.in_combat());
-        set(&mut scope, obj, "in_combat", in_combat.into())?;
+        let in_combat = v8::Boolean::new(scope, snap.in_combat());
+        set(scope, obj, "in_combat", in_combat.into())?;
     } else if !had {
-        set(&mut scope, obj, "in_combat", falsy)?;
+        set(scope, obj, "in_combat", falsy)?;
     }
     if snap.has_animating() {
-        let animating = v8::Boolean::new(&mut scope, snap.animating());
-        set(&mut scope, obj, "animating", animating.into())?;
+        let animating = v8::Boolean::new(scope, snap.animating());
+        set(scope, obj, "animating", animating.into())?;
     } else if !had {
-        set(&mut scope, obj, "animating", falsy)?;
+        set(scope, obj, "animating", falsy)?;
     }
     // The local player's primary animation id: frozen `reader.selfAnim()`,
     // and `Game.animating()` is `selfAnim() !== -1`.
     if snap.has_self_anim() {
-        let anim = num(&mut scope, f64::from(snap.self_anim()));
-        set(&mut scope, obj, "self_anim", anim)?;
+        let anim = num(scope, f64::from(snap.self_anim()));
+        set(scope, obj, "self_anim", anim)?;
     } else if !had {
-        let idle = num(&mut scope, -1.0);
-        set(&mut scope, obj, "self_anim", idle)?;
+        let idle = num(scope, -1.0);
+        set(scope, obj, "self_anim", idle)?;
     }
     if snap.has_main_modal_id() {
-        let main_modal_id = num(&mut scope, snap.main_modal_id() as f64);
-        set(&mut scope, obj, "main_modal_id", main_modal_id)?;
+        let main_modal_id = num(scope, snap.main_modal_id() as f64);
+        set(scope, obj, "main_modal_id", main_modal_id)?;
     } else if !had {
-        let neg = num(&mut scope, -1.0);
-        set(&mut scope, obj, "main_modal_id", neg)?;
+        let neg = num(scope, -1.0);
+        set(scope, obj, "main_modal_id", neg)?;
     }
     // The main modal's paired text walk. A present table is the walk (empty
     // `texts` stays `[]`: a closed modal, or an open one with no text). An
@@ -934,27 +895,24 @@ pub(crate) fn materialize_snapshot(
     // page's last pair, and on a first post it writes no property at all.
     if snap.has_main_modal_texts() {
         if let Some(pair) = snap.main_modal_texts() {
-            let modal = v8::Object::new(&mut scope);
-            let root = num(&mut scope, pair.root() as f64);
-            set(&mut scope, modal, "root", root)?;
+            let modal = v8::Object::new(scope);
+            let root = num(scope, pair.root() as f64);
+            set(scope, modal, "root", root)?;
             let lines = pair.texts();
-            let texts = v8::Array::new(
-                &mut scope,
-                lines.as_ref().map_or(0, |lines| lines.len()) as i32,
-            );
+            let texts = v8::Array::new(scope, lines.as_ref().map_or(0, |lines| lines.len()) as i32);
             for (i, line) in lines.into_iter().flat_map(|lines| lines.iter()).enumerate() {
-                let line = js_string(&mut scope, line)?;
+                let line = js_string(scope, line)?;
                 texts
-                    .set_index(&mut scope, i as u32, line)
+                    .set_index(scope, i as u32, line)
                     .ok_or_else(|| "v8 array set failed".to_string())?;
             }
-            set(&mut scope, modal, "texts", texts.into())?;
-            set(&mut scope, obj, "main_modal_texts", modal.into())?;
+            set(scope, modal, "texts", texts.into())?;
+            set(scope, obj, "main_modal_texts", modal.into())?;
         }
     }
     if let Some(facts) = snap.client_adapter() {
-        let facts = client_adapter_facts_object(&mut scope, facts)?;
-        set(&mut scope, obj, "client_adapter", facts)?;
+        let facts = client_adapter_facts_object(scope, facts)?;
+        set(scope, obj, "client_adapter", facts)?;
     }
     // The open puzzle board. A present table is the observation — including
     // the closed `{-1, 0, []}` object, which is NOT an omitted slot. An
@@ -964,63 +922,63 @@ pub(crate) fn materialize_snapshot(
     // can never leave the page without a board. The generation is written
     // only here, beside the table, and always with it.
     if snap.has_puzzle_board() {
-        let board = puzzle_board_object(&mut scope, snap.puzzle_board())?;
-        set(&mut scope, obj, "puzzle_board", board)?;
-        let generation = num(&mut scope, snap.puzzle_board_generation() as f64);
-        set(&mut scope, obj, "puzzle_board_generation", generation)?;
+        let board = puzzle_board_object(scope, snap.puzzle_board())?;
+        set(scope, obj, "puzzle_board", board)?;
+        let generation = num(scope, snap.puzzle_board_generation() as f64);
+        set(scope, obj, "puzzle_board_generation", generation)?;
     } else if !had {
-        let board = closed_puzzle_board(&mut scope)?;
-        set(&mut scope, obj, "puzzle_board", board)?;
-        let zero = num(&mut scope, 0.0);
-        set(&mut scope, obj, "puzzle_board_generation", zero)?;
+        let board = closed_puzzle_board(scope)?;
+        set(scope, obj, "puzzle_board", board)?;
+        let zero = num(scope, 0.0);
+        set(scope, obj, "puzzle_board_generation", zero)?;
     }
     if snap.has_chat_modal_id() {
-        let chat_modal_id = num(&mut scope, snap.chat_modal_id() as f64);
-        set(&mut scope, obj, "chat_modal_id", chat_modal_id)?;
+        let chat_modal_id = num(scope, snap.chat_modal_id() as f64);
+        set(scope, obj, "chat_modal_id", chat_modal_id)?;
     } else if !had {
-        let neg = num(&mut scope, -1.0);
-        set(&mut scope, obj, "chat_modal_id", neg)?;
+        let neg = num(scope, -1.0);
+        set(scope, obj, "chat_modal_id", neg)?;
     }
     if snap.has_make_products() {
-        let make_products = make_product_array(&mut scope, snap.make_products())?;
-        set(&mut scope, obj, "make_products", make_products)?;
+        let make_products = make_product_array(scope, snap.make_products())?;
+        set(scope, obj, "make_products", make_products)?;
     } else if !had {
-        set(&mut scope, obj, "make_products", empty_rows)?;
+        set(scope, obj, "make_products", empty_rows)?;
     }
     if snap.has_side_tab_ifaces() {
-        let ifaces = side_tab_iface_array(&mut scope, snap.side_tab_ifaces())?;
-        set(&mut scope, obj, "side_tab_ifaces", ifaces)?;
+        let ifaces = side_tab_iface_array(scope, snap.side_tab_ifaces())?;
+        set(scope, obj, "side_tab_ifaces", ifaces)?;
     } else if !had {
-        set(&mut scope, obj, "side_tab_ifaces", empty_rows)?;
+        set(scope, obj, "side_tab_ifaces", empty_rows)?;
     }
     if snap.has_spell_buttons() {
-        let spell_buttons = combat_style_array(&mut scope, snap.spell_buttons())?;
-        set(&mut scope, obj, "spell_buttons", spell_buttons)?;
+        let spell_buttons = combat_style_array(scope, snap.spell_buttons())?;
+        set(scope, obj, "spell_buttons", spell_buttons)?;
     } else if !had {
-        set(&mut scope, obj, "spell_buttons", empty_rows)?;
+        set(scope, obj, "spell_buttons", empty_rows)?;
     }
     if snap.has_chat_lines() {
-        let chat_lines = chat_line_array(&mut scope, snap.chat_lines())?;
-        set(&mut scope, obj, "chat_lines", chat_lines)?;
+        let chat_lines = chat_line_array(scope, snap.chat_lines())?;
+        set(scope, obj, "chat_lines", chat_lines)?;
     } else if !had {
-        set(&mut scope, obj, "chat_lines", empty_rows)?;
+        set(scope, obj, "chat_lines", empty_rows)?;
     }
     if let Some(side_modal_id) = snap.side_modal_id() {
-        let side_modal_id = num(&mut scope, side_modal_id as f64);
-        set(&mut scope, obj, "side_modal_id", side_modal_id)?;
+        let side_modal_id = num(scope, side_modal_id as f64);
+        set(scope, obj, "side_modal_id", side_modal_id)?;
     } else if !had {
-        let side_modal_id = num(&mut scope, -1.0);
-        set(&mut scope, obj, "side_modal_id", side_modal_id)?;
+        let side_modal_id = num(scope, -1.0);
+        set(scope, obj, "side_modal_id", side_modal_id)?;
     }
     if let Some(taking_damage) = snap.taking_damage() {
-        let taking_damage = v8::Boolean::new(&mut scope, taking_damage);
-        set(&mut scope, obj, "taking_damage", taking_damage.into())?;
+        let taking_damage = v8::Boolean::new(scope, taking_damage);
+        set(scope, obj, "taking_damage", taking_damage.into())?;
     } else if !had {
-        let taking_damage = v8::Boolean::new(&mut scope, false);
-        set(&mut scope, obj, "taking_damage", taking_damage.into())?;
+        let taking_damage = v8::Boolean::new(scope, false);
+        set(scope, obj, "taking_damage", taking_damage.into())?;
     }
     let snapshot = obj.into();
-    set(&mut scope, host, "snapshot", snapshot)?;
+    set(scope, host, "snapshot", snapshot)?;
     staged_entity_pages.commit(&pages_state);
     Ok(())
 }
@@ -1033,30 +991,29 @@ pub(super) fn materialize_settings_bag(
 ) -> Result<(), String> {
     crate::scene::bank_select::settings(bag);
     crate::compat::duel::settings(bag);
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let host_key = js_string(&mut scope, "__rs2b0t_host")?;
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let host_key = js_string(scope, "__rs2b0t_host")?;
     let host = global
-        .get(&mut scope, host_key)
-        .and_then(|host| host.to_object(&mut scope))
+        .get(scope, host_key)
+        .and_then(|host| host.to_object(scope))
         .ok_or_else(|| "settings bag: no __rs2b0t_host object".to_string())?;
-    let card = json_object_without(&mut scope, bag, script::CLUE_DUEL_PARTNER)
+    let card = json_object_without(scope, bag, script::CLUE_DUEL_PARTNER)
         .map_err(|e| format!("settings bag: {e}"))?;
-    set(&mut scope, host, "settingsBag", card)?;
-    let globals = v8::Object::new(&mut scope);
+    set(scope, host, "settingsBag", card)?;
+    let globals = v8::Object::new(scope);
     if let Some(partner) = bag.get(script::CLUE_DUEL_PARTNER) {
         let partner =
-            json_value(&mut scope, partner).map_err(|e| format!("global settings bag: {e}"))?;
-        set(&mut scope, globals, script::CLUE_DUEL_PARTNER, partner)?;
+            json_value(scope, partner).map_err(|e| format!("global settings bag: {e}"))?;
+        set(scope, globals, script::CLUE_DUEL_PARTNER, partner)?;
     }
     for key in ["useMageBank", "useZanarisBank"] {
         if let Some(enabled) = bag.get(key).and_then(serde_json::Value::as_bool) {
-            let value = v8::Boolean::new(&mut scope, enabled);
-            set(&mut scope, globals, key, value.into())?;
+            let value = v8::Boolean::new(scope, enabled);
+            set(scope, globals, key, value.into())?;
         }
     }
-    set(&mut scope, host, "globalSettingsBag", globals.into())
+    set(scope, host, "globalSettingsBag", globals.into())
 }
 
 /// A JSON value as the value `JSON.parse` would give for its text: plain
@@ -1064,7 +1021,7 @@ pub(super) fn materialize_settings_bag(
 /// (a `__proto__` key included), real arrays, and every number a JS Number
 /// (integers past 2^53 round, never a BigInt).
 fn json_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: &serde_json::Value,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     Ok(match value {
@@ -1086,7 +1043,7 @@ fn json_value<'s>(
 }
 
 fn json_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     map: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let obj = v8::Object::new(scope);
@@ -1101,7 +1058,7 @@ fn json_object<'s>(
 }
 
 fn json_object_without<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     map: &serde_json::Map<String, serde_json::Value>,
     omitted: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1120,7 +1077,7 @@ fn json_object_without<'s>(
 }
 
 fn native_event_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     ev: &crate::scene::events::NativeEvent,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let wrapped = v8::Object::new(scope);
@@ -1224,18 +1181,17 @@ pub(super) fn dispatch_native_events(
         return Ok(());
     }
     {
-        let context = runtime.deno_runtime().main_context();
-        let mut scope = runtime.deno_runtime().handle_scope();
-        let global = context.open(&mut scope).global(&mut scope);
-        let arr = v8::Array::new(&mut scope, events.len() as i32);
+        crate::runtime::v8_runtime::scope!(scope, runtime);
+        let global = scope.get_current_context().global(scope);
+        let arr = v8::Array::new(scope, events.len() as i32);
         for (i, ev) in events.iter().enumerate() {
-            let obj = native_event_object(&mut scope, ev)?;
-            arr.set_index(&mut scope, i as u32, obj)
+            let obj = native_event_object(scope, ev)?;
+            arr.set_index(scope, i as u32, obj)
                 .ok_or_else(|| "v8 array set failed".to_string())?;
         }
-        let key = js_string(&mut scope, "__rs2b0t_native_event_batch")?;
+        let key = js_string(scope, "__rs2b0t_native_event_batch")?;
         global
-            .set(&mut scope, key, arr.into())
+            .set(scope, key, arr.into())
             .ok_or_else(|| "v8 set batch failed".to_string())?;
     }
     // Append in a loop rather than with `q.push(...b)`: a large batch
@@ -1258,7 +1214,7 @@ pub(super) fn dispatch_native_events(
 }
 
 fn js_string<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     s: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     v8::String::new(scope, s)
@@ -1266,7 +1222,7 @@ fn js_string<'s>(
         .ok_or_else(|| "v8 string alloc failed".to_string())
 }
 
-fn num<'s>(scope: &mut v8::HandleScope<'s>, n: f64) -> v8::Local<'s, v8::Value> {
+fn num<'s>(scope: &mut v8::PinScope<'s, '_>, n: f64) -> v8::Local<'s, v8::Value> {
     v8::Number::new(scope, n).into()
 }
 
@@ -1275,7 +1231,7 @@ fn num<'s>(scope: &mut v8::HandleScope<'s>, n: f64) -> v8::Local<'s, v8::Value> 
 /// anyway, so asking for the internalized string up front finds the one in
 /// the string table instead of allocating a fresh heap string per write.
 pub(super) fn key_string<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     key: &str,
 ) -> Result<v8::Local<'s, v8::String>, String> {
     v8::String::new_from_utf8(scope, key.as_bytes(), v8::NewStringType::Internalized)
@@ -1283,7 +1239,7 @@ pub(super) fn key_string<'s>(
 }
 
 fn set<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     obj: v8::Local<'s, v8::Object>,
     key: &str,
     value: v8::Local<'s, v8::Value>,
@@ -1294,7 +1250,7 @@ fn set<'s>(
     Ok(())
 }
 fn set_i32<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Object>,
     key: &str,
     value: i32,
@@ -1304,7 +1260,7 @@ fn set_i32<'s>(
 }
 
 fn set_readonly<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     obj: v8::Local<'s, v8::Object>,
     key: &str,
     value: v8::Local<'s, v8::Value>,
@@ -1316,7 +1272,7 @@ fn set_readonly<'s>(
 }
 
 fn delete_key<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     obj: v8::Local<'s, v8::Object>,
     key: &str,
 ) -> Result<(), String> {
@@ -1328,7 +1284,7 @@ fn delete_key<'s>(
 
 /// One `{id, name, ops, count, noted, cert, component_id, slot}` row from ItemView.
 fn row_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: &crate::wire::Row<'_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let o = v8::Object::new(scope);
@@ -1370,7 +1326,7 @@ fn row_object<'s>(
 }
 
 fn row_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: TableVector<'a, crate::wire::Row<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, rows.as_ref().map_or(0, |rows| rows.len()) as i32);
@@ -1383,7 +1339,7 @@ fn row_array<'s, 'a>(
 }
 
 fn widget_fact_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: TableVector<'a, crate::wire::WidgetFact<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let array = v8::Array::new(scope, rows.as_ref().map_or(0, |rows| rows.len()) as i32);
@@ -1436,7 +1392,7 @@ fn widget_fact_array<'s, 'a>(
 }
 
 fn client_adapter_facts_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     facts: crate::wire::ClientAdapterFacts<'_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let object = new_object(scope, ClientAdapterObjectShape::SnapshotFacts)?;
@@ -1542,7 +1498,7 @@ fn client_adapter_facts_object<'s>(
 }
 
 fn projection_scene_object<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     scene: crate::wire::ProjectionScene<'a>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let object = new_object(scope, ClientAdapterObjectShape::SnapshotProjectionScene)?;
@@ -1590,7 +1546,7 @@ fn projection_scene_object<'s, 'a>(
 }
 
 fn stat_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     stats: TableVector<'a, crate::wire::Stat<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, stats.as_ref().map_or(0, |stats| stats.len()) as i32);
@@ -1614,14 +1570,14 @@ fn stat_array<'s, 'a>(
 }
 
 fn tile_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     t: &crate::wire::Tile<'_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     tile_values_object(scope, t.x(), t.z(), t.level())
 }
 
 fn tile_values_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     x_value: i32,
     z_value: i32,
     level_value: i32,
@@ -1637,13 +1593,13 @@ fn tile_values_object<'s>(
 }
 
 fn unavailable_collision<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     collision_from_parts(scope, false, 0, 0, 0, 0, 0, None)
 }
 
 fn collision_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     collision: Option<crate::wire::Collision<'_>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(c) = collision else {
@@ -1666,7 +1622,7 @@ fn collision_object<'s>(
     reason = "Mirror collision plane fields directly into one V8 object"
 )]
 fn collision_from_parts<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     available: bool,
     base_x: i32,
     base_z: i32,
@@ -1695,7 +1651,7 @@ fn collision_from_parts<'s, 'a>(
 }
 
 fn int32_array_view<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     values: Option<Vector<'a, i32>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let len = values.as_ref().map_or(0, |values| values.len());
@@ -1724,7 +1680,7 @@ fn int32_array_view<'s, 'a>(
 }
 
 fn uint8_array_view<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     values: Option<Vector<'a, u8>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let len = values.as_ref().map_or(0, |values| values.len());
@@ -1749,7 +1705,7 @@ fn uint8_array_view<'s, 'a>(
 }
 
 fn collision_flags_view<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     flags: Option<Vector<'_, i32>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let nbytes = flags
@@ -1789,7 +1745,7 @@ fn collision_flags_view<'s>(
 }
 
 fn unavailable_reach<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let o = v8::Object::new(scope);
     let falsy: v8::Local<v8::Value> = v8::Boolean::new(scope, false).into();
@@ -1804,7 +1760,7 @@ fn unavailable_reach<'s>(
 }
 
 fn reach_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reach: Option<crate::wire::Reach<'_>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(r) = reach else {
@@ -1827,7 +1783,7 @@ fn reach_object<'s>(
 }
 
 fn nearest_booth_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     nb: &crate::wire::NearestBooth<'_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let o = v8::Object::new(scope);
@@ -1847,7 +1803,7 @@ fn nearest_booth_object<'s>(
 }
 
 fn tile_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tiles: TableVector<'a, crate::wire::Booth<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, tiles.as_ref().map_or(0, |tiles| tiles.len()) as i32);
@@ -1860,7 +1816,7 @@ fn tile_array<'s, 'a>(
 }
 
 fn scene_entity_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     ent: &crate::wire::SceneEntity<'_>,
     category: EntityCategory,
     base_row: v8::Local<'s, v8::ObjectTemplate>,
@@ -1975,7 +1931,7 @@ fn scene_entity_object<'s>(
     Ok(o)
 }
 fn scene_entity_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     ents: TableVector<'a, crate::wire::SceneEntity<'a>>,
     category: EntityCategory,
     base_row: v8::Local<'s, v8::ObjectTemplate>,
@@ -1994,7 +1950,7 @@ fn scene_entity_array<'s, 'a>(
 }
 
 fn chat_option_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     opts: TableVector<'a, crate::wire::ChatOption<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, opts.as_ref().map_or(0, |opts| opts.len()) as i32);
@@ -2012,7 +1968,7 @@ fn chat_option_array<'s, 'a>(
 }
 
 fn make_product_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     products: TableVector<'a, crate::wire::MakeProduct<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(
@@ -2056,7 +2012,7 @@ fn make_product_array<'s, 'a>(
 }
 
 fn varp_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     varps: TableVector<'a, crate::wire::Varp<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, varps.as_ref().map_or(0, |varps| varps.len()) as i32);
@@ -2074,7 +2030,7 @@ fn varp_array<'s, 'a>(
 }
 
 fn combat_style_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     styles: TableVector<'a, crate::wire::CombatStyle<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(
@@ -2101,7 +2057,7 @@ fn combat_style_array<'s, 'a>(
 }
 
 fn side_tab_iface_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tabs: TableVector<'a, crate::wire::SideTabIface<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, tabs.as_ref().map_or(0, |tabs| tabs.len()) as i32);
@@ -2118,7 +2074,7 @@ fn side_tab_iface_array<'s, 'a>(
 }
 
 fn chat_line_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     lines: TableVector<'a, crate::wire::ChatLine<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, lines.as_ref().map_or(0, |lines| lines.len()) as i32);
@@ -2145,7 +2101,7 @@ fn chat_line_array<'s, 'a>(
 /// written — a closed board is `{ component_id: -1, size: 0, items: [] }`,
 /// never a missing property.
 fn puzzle_board_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     board: Option<crate::wire::PuzzleBoard<'_>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     match board {
@@ -2157,13 +2113,13 @@ fn puzzle_board_object<'s>(
 /// The observed closed board: `{ component_id: -1, size: 0, items: [] }`.
 /// A present object, not an omitted property.
 fn closed_puzzle_board<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     board_object(scope, -1, 0, None)
 }
 
 fn board_object<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     component_id: i32,
     size: i32,
     rows: TableVector<'a, crate::wire::Row<'a>>,
@@ -2179,7 +2135,7 @@ fn board_object<'s, 'a>(
 }
 
 fn widget_text_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: TableVector<'a, crate::wire::WidgetText<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, rows.as_ref().map_or(0, |rows| rows.len()) as i32);
@@ -2205,7 +2161,7 @@ fn widget_text_array<'s, 'a>(
 }
 
 fn quest_status_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: TableVector<'a, crate::wire::QuestStatus<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, rows.as_ref().map_or(0, |rows| rows.len()) as i32);
@@ -2228,7 +2184,7 @@ fn quest_status_array<'s, 'a>(
 }
 
 fn npc_box_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: TableVector<'a, crate::wire::NpcBox<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, rows.as_ref().map_or(0, |rows| rows.len()) as i32);
@@ -2259,7 +2215,7 @@ fn npc_box_array<'s, 'a>(
 }
 
 fn bank_stand_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     stands: TableVector<'a, crate::wire::BankStand<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(
@@ -2305,7 +2261,7 @@ fn bank_stand_array<'s, 'a>(
 /// count, plus the host obj table's display name when it resolved one (`null`
 /// otherwise — the join is the id, and a nameless short is still posted).
 fn carry_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: TableVector<'a, crate::wire::Carry<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, rows.as_ref().map_or(0, |rows| rows.len()) as i32);
@@ -2332,7 +2288,7 @@ fn carry_array<'s, 'a>(
 }
 
 fn bank_approach_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: TableVector<'a, crate::wire::BankApproach<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, rows.as_ref().map_or(0, |rows| rows.len()) as i32);
@@ -2363,7 +2319,7 @@ fn bank_approach_array<'s, 'a>(
 }
 
 fn inspect_hop_array<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: TableVector<'a, crate::wire::InspectHop<'a>>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, rows.as_ref().map_or(0, |rows| rows.len()) as i32);

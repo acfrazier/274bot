@@ -811,7 +811,7 @@ fn cached_preparation_js(
 
 /// Same-folder `./Foo.js` imports beside `card_path`: read the `.ts` twin
 /// (or `.js` origin), cache under `js-cache`, return `(module_url, js)` pairs
-/// for extra rustyscript modules at Start.
+/// for the card's extra modules at Start.
 pub fn resolve_sibling_modules(
     card_path: &Path,
     origin: &str,
@@ -920,8 +920,8 @@ pub fn raw_content_fingerprint(card_path: &Path, origin: &str) -> String {
     script::identity::combine_fingerprints(&entry, &siblings)
 }
 
-/// rustyscript evaluates side modules in vec order. An importer whose
-/// `./dep.js` is later in the list gets "module … is not loaded".
+/// Side modules are evaluated in list order, so a dependency goes before
+/// its importer.
 fn order_siblings_deps_first(
     nodes: Vec<(String, String, String, String)>,
 ) -> Vec<(String, String)> {
