@@ -208,12 +208,11 @@ impl Port {
                     })
                 },
                 |head: &Option<Head>| {
-                    if expected
-                        .is_some_and(|version| head.is_none_or(|head| head.version != version))
-                    {
+                    let found = head.map_or(StoreVersion::INITIAL, |head| head.version);
+                    if expected.is_some_and(|version| found != version) {
                         return Err(ErrorCode::Conflict {
                             expected: expected.expect("checked expected version"),
-                            found: head.map_or(StoreVersion::INITIAL, |head| head.version),
+                            found,
                         });
                     }
                     Ok(Staged {
