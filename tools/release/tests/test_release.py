@@ -2139,7 +2139,6 @@ class ReleaseDryRunTests(unittest.TestCase):
             self.assertFalse(evidence.exists())
 
 class VerifiedCatalogTests(unittest.TestCase):
-    HOST_COMMIT = "a" * 40
     CARD_NAME = "AIO Teleport"
     SCRIPT_KEY = "AIOTeleport"
     SCENARIO = "aio_teleport"

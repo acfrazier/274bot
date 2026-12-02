@@ -490,21 +490,6 @@ impl EvidenceWriter {
         outcome.clone()
     }
 
-    /// Bounded wait until the queue is empty and no capture is in flight.
-    /// True when everything submitted so far is durable.
-    pub fn flush(&self, timeout: Duration) -> bool {
-        let mut state = self.inner.state.lock();
-        let deadline = Instant::now() + timeout;
-        while state.alive && !(state.queue.is_empty() && state.active == 0) {
-            let now = Instant::now();
-            if now >= deadline {
-                return false;
-            }
-            self.inner.changed.wait_for(&mut state, deadline - now);
-        }
-        state.queue.is_empty() && state.active == 0
-    }
-
     pub fn stats(&self) -> WriterStats {
         self.inner.state.lock().stats
     }

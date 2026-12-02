@@ -2901,7 +2901,7 @@ def parser():
         help="nightly summary.json with source-bound catalog cell results",
     )
     build.add_argument(
-        "--upstream-e2e", "--upstream-e2e-verdict", dest="upstream_e2e_verdict",
+        "--upstream-e2e", dest="upstream_e2e_verdict",
         type=Path,
         help="upstream rs2b0t e2e V8 oracle verdict.json run against the --rs2b0t checkout",
     )
