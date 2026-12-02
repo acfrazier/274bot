@@ -87,10 +87,8 @@ use frontend_core::{
 mod live_harness;
 use live_harness::*;
 
-/// Runner configuration: docking on, viewports off, amber CRT, 50 fps cap.
-/// `auto_dockspace` is off so we own the split (game left, 330px panel right).
-/// Default `RedrawMode::Poll` spins the UI thread and starves the
-/// 20 ms slot; WaitUntil matches the client tick.
+/// Docking on, viewports off, amber CRT, 50 fps cap. `auto_dockspace` is off: the panel owns
+/// the game/panel split. `WaitUntil` matches the client tick; `Poll` would starve the 20 ms slot.
 pub fn runner_config() -> window::PanelConfig {
     // Viewports stay off: the panel renders into the single main viewport only.
     window::PanelConfig {
@@ -220,10 +218,8 @@ struct PanelState {
     paint: PaintOverlay,
     /// One cached tile texture per wall member (blitted at TILE_W×TILE_H).
     views: HashMap<String, TileView>,
-    /// Each fleet-model row's cap strings for the rail and the grid,
-    /// parallel to `session.fleet_model.rows()` and rebuilt only when the
-    /// model's rows generation moves (never per frame). The rows themselves
-    /// are the model's: the panel keeps no copy.
+    /// Cap strings for the rail and grid, parallel to `session.fleet_model.rows()`; rebuilt only
+    /// when the rows generation moves.
     fleet_labels: Vec<CapLabels>,
     fleet_generation: Option<u64>,
     /// `Not loaded (N)###not-loaded`, rebuilt when the model's generation
@@ -235,21 +231,15 @@ struct PanelState {
     /// Headed `--live` watch (`null_raster`, `stress50`, `stress50_full`,
     /// `script_<name>`) or `--smoke`; `None` interactive.
     live: Option<LiveHarness>,
-    /// winit window so MultiBox can grow and re-shrink the OS inner size
-    /// when the rail covers or leaves the 765×503 blit.
+    /// OS window: MultiBox resizes its inner size when the rail covers or leaves the 765×503 blit.
     os_window: Option<Arc<dyn OsWindow>>,
-    /// The rail need [`ensure_window_fits`] last fitted and the window has
-    /// not met yet (a work-area clamp keeps it short). The fit runs again
-    /// only when the need changes, so a clamped window is not re-fitted
-    /// (and pinned) every frame.
+    /// Rail need last fitted by [`ensure_window_fits`]. A work-area clamp keeps the window short,
+    /// so the fit runs again only when the need changes.
     last_fit_need: Option<(f32, f32)>,
     /// Whole-window shot coordination: the scenario sink (slot thread)
     /// → the render readback (`window::ShotState`) → the shot files.
     shot_state: Arc<Mutex<crate::window::ShotState>>,
-    /// Per-run shot dir (`~/.274bot/smoke/<runId>`), created when a
-    /// `--live script_*` run starts, when an interactive recording arms,
-    /// or lazily on the first write (the interactive F12 capture has no
-    /// run start to hook).
+    /// Per-run shot dir (`~/.274bot/smoke/<runId>`), created on demand.
     shot_dir: Option<PathBuf>,
     #[cfg(feature = "scenario-luau")]
     file_shots: Vec<frontend_core::launch::FileShotRequest>,
@@ -260,23 +250,13 @@ struct PanelState {
     /// One metadata-only completion handle; the shared writer owns the raw
     /// pixels and process readback permit until durable completion.
     shot_write: Option<PendingShotWrite>,
-    /// Opt-in headed recording (`HEADED_RECORD=1`): periodic whole-window
-    /// frames into `<shot_dir>/record.mp4`, a step/tick sidecar
-    /// (`record.txt`) and a settings-state sidecar (`settings.txt`).
-    /// Finalized on PASS/FAIL (see `ui_frame`) and on window close via
-    /// `Drop`, so the mp4 is always playable.
+    /// Headed recording (`HEADED_RECORD=1`): whole-window frames into `<shot_dir>/record.mp4`,
+    /// with step and settings sidecars. Finalized on PASS/FAIL and on `Drop` (mp4 stays playable).
     record: HeadedRecord,
     /// One application-owned WalkTo map renderer (not per bot).
     walk_map: WalkMapRenderer,
 }
 
-/// Deferred boot work for [`run_panel`]. The unlock / live-harness flows
-/// spawn slot threads, and a slot renderer is built lazily at its first
-/// paint — running these before GPU init would let a slot construct its
-/// own wgpu device ahead of `on_gpu_init`'s `inject_device` (the
-/// shared-device seam's ordering invariant). The first `on_frame` is
-/// guaranteed to run after GPU init, so the boot runs at the top of the
-/// first frame.
 #[cfg(feature = "scenario-luau")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FilePurpose {
@@ -285,6 +265,8 @@ enum FilePurpose {
     Qualify,
 }
 
+/// Deferred boot work for [`run_panel`]. Runs after GPU init: an earlier slot would create its
+/// own wgpu device instead of the shared one injected by `on_gpu_init`.
 #[derive(Debug)]
 enum Boot {
     #[cfg(feature = "memory-profile")]
@@ -393,10 +375,8 @@ fn startup_progress(startup: &StartupPreparation, generation: u64) -> Option<Sta
     })
 }
 
-/// The deferred boot for a [`run_panel`] call, derived from the run mode and
-/// the passphrase read from `--vault-pass-stdin` — pure, so the mapping is
-/// testable (the boot itself runs after GPU init; nothing here spawns or
-/// unlocks).
+/// The deferred boot for a [`run_panel`] call, from the run mode and `--vault-pass-stdin`. Pure,
+/// so the mapping is testable; nothing here spawns or unlocks.
 fn boot_for(mode: &RunMode, vault_pass: Option<Passphrase>) -> Option<Boot> {
     #[cfg(feature = "scenario-luau")]
     match mode {
@@ -431,9 +411,8 @@ fn boot_for(mode: &RunMode, vault_pass: Option<Passphrase>) -> Option<Boot> {
     }
 }
 
-/// Execute a deferred [`Boot`] (slot spawns) after GPU init. Returns the
-/// fatal `FAIL:` message for live-harness failures; the vault unlock
-/// failure is non-fatal (the in-panel prompt covers typing).
+/// Execute a deferred [`Boot`] after GPU init. Returns the fatal `FAIL:` message for live-harness
+/// failures; a vault unlock failure is non-fatal (the in-panel prompt covers typing).
 fn boot_execute(state: &mut PanelState, boot: Boot) -> Result<(), String> {
     state
         .session
@@ -518,9 +497,8 @@ fn fail_startup(session: &mut Session, fatal: bool, error: String) -> Option<win
     }
 }
 
-/// Poll the two sequential WorkAdmission preparations. Resource-heavy phases
-/// run away from the event loop; profile/template installation and all vault,
-/// Play, GPU, JS-store and slot ownership remain on this UI thread.
+/// Poll the two sequential WorkAdmission preparations. Heavy phases run off the event loop;
+/// profile install, vault, GPU, JS-store and slot ownership stay on this UI thread.
 fn drive_startup(
     state: &mut PanelState,
     startup: &mut StartupPreparation,
@@ -742,9 +720,8 @@ struct CapLabels {
     world_tip: String,
 }
 
-/// Drop rail/grid `GameView`s that are not painting (left the wall, or
-/// only-render-selected hid the slot). Unbind-to-owned keeps the panel's
-/// 765×503 texture, which Metal pads to 8 MB — dispose frees it.
+/// Drop rail/grid `GameView`s that are not painting. Dispose, not unbind: unbinding keeps the
+/// 765×503 texture, which Metal pads to 8 MB.
 fn dispose_idle_views(
     views: &mut HashMap<String, TileView>,
     gpu: &mut Gpu,
@@ -807,8 +784,7 @@ impl PanelState {
         state
     }
 
-    /// Rebuild the rail and grid cap strings of the fleet model's rows when
-    /// (and only when) the rows changed; the strings reuse their buffers.
+    /// Rebuild the rail and grid cap strings only when the fleet model's rows changed.
     fn sync_fleet(&mut self) {
         use std::fmt::Write as _;
         let model = &self.session.fleet_model;
@@ -939,9 +915,8 @@ pub struct PanelArgs {
     pub fixture_path: Option<std::path::PathBuf>,
     /// Server engine root for offline prepare (or `BOT_SERVER_ROOT`).
     pub server_root: Option<std::path::PathBuf>,
-    /// `--vault-pass-stdin`: read the vault passphrase from a piped stdin (or
-    /// a hidden terminal prompt) and unlock before the window opens. The
-    /// passphrase is never an argument or an environment variable.
+    /// `--vault-pass-stdin`: read the vault passphrase from piped stdin (or a hidden prompt)
+    /// and unlock before the window opens; never an argument or environment variable.
     pub vault_pass_stdin: bool,
 }
 
@@ -1390,17 +1365,13 @@ impl RunMode {
     }
 }
 
-/// The interactive F12 capture label: `manual-<stamp>` (the 377 stamp so
-/// shot files sort chronologically). Already in the 377 safe alphabet, so
-/// `safe_label` is a no-op on it.
+/// The interactive F12 label `manual-<stamp>`; already in the safe alphabet (`safe_label` no-op).
 fn manual_shot_label(now: SystemTime) -> String {
     format!("manual-{}", frontend_core::live::shot_stamp_utc(now))
 }
 
-/// F12 whole-window shot: pair the pixels with the focused slot's last
-/// published live snapshot, then use the same request/readback/write path
-/// as scenario captures. Without a focused published snapshot, fail closed
-/// instead of writing an invented empty sidecar.
+/// F12 whole-window shot: pairs the pixels with the focused slot's last published live snapshot
+/// and uses the scenario capture path. Fails closed without a snapshot (no invented sidecar).
 fn enqueue_manual_shot(state: &mut PanelState) {
     let label = manual_shot_label(SystemTime::now());
     let focused = state.session.focus.lock().unwrap().focused.clone();
@@ -1434,10 +1405,9 @@ fn enqueue_manual_shot(state: &mut PanelState) {
     }
 }
 
-/// `--live NAME` wins over `BOT_LIVE`. Empty env is ignored. `--smoke`
-/// wins over both. Table scenario IDs accept bare and `script_` names in
-/// every build; File IDs do so only with `scenario-luau`. Unknown names or
-/// flags → `Err((2, msg))`; `--help`/`-h` → `Err((0, usage))`.
+/// `--live NAME` wins over `BOT_LIVE` (empty env ignored); `--smoke` wins over both. Table IDs
+/// accept bare and `script_` names; File IDs only with `scenario-luau`. Unknown names or flags
+/// → `Err((2, msg))`; `--help`/`-h` → `Err((0, usage))`.
 pub fn parse_live_args(
     args: impl IntoIterator<Item = impl AsRef<str>>,
     env_live: Option<&str>,
@@ -1492,9 +1462,8 @@ pub fn parse_live_args(
     Ok(live.map(RunMode::Live).unwrap_or(RunMode::Interactive))
 }
 
-/// The selected slot's script paint, as the shared `Arc` (no copy):
-/// `None` when the slot has no status row, `Some(None)` when it paints
-/// nothing.
+/// The selected slot's script paint as a shared `Arc` (no copy). `None`: no status row;
+/// `Some(None)`: paints nothing.
 fn focused_paint(session: &Session) -> Option<Option<PaintFrame>> {
     let name = session.core.selected()?;
     if !session.core.has_status(name) {
@@ -1503,12 +1472,9 @@ fn focused_paint(session: &Session) -> Option<Option<PaintFrame>> {
     Some(session.core.script_paint(name))
 }
 
-/// Draw the focused slot's script paint over the Game Image and apply
-/// its hit, if any. Returns whether the pointer is inside the drawn
-/// paint panel this frame. The panes give that to the mouse gate,
-/// which decides where a press that starts now belongs: a press on
-/// the paint never also clicks the game under it. A release follows
-/// the press that started it, not this frame's pointer place.
+/// Draw the focused slot's script paint over the Game Image and apply its hit. Returns whether
+/// the pointer is over the paint this frame; the mouse gate uses that so a press on the paint
+/// never also clicks the game beneath it.
 fn overlay_script_paint(
     ui: &Ui,
     gpu: &mut Gpu,
@@ -1546,9 +1512,8 @@ fn overlay_script_paint(
     }
 }
 
-/// Dockspace: no splitter, no extra splits. Tab bar hides on a
-/// single-window leaf. `NO_UNDOCKING` stays off here — it would lock the
-/// panel against config tabs. Game/rail apply it via their window class.
+/// Dockspace: no splitter, no extra splits; the tab bar hides on a single-window leaf.
+/// `NO_UNDOCKING` stays off, which would lock the panel against config tabs.
 fn dock_flags() -> DockNodeFlags {
     DockNodeFlags::AUTO_HIDE_TAB_BAR | DockNodeFlags::NO_RESIZE | DockNodeFlags::NO_DOCKING_SPLIT
 }
@@ -1557,10 +1522,8 @@ fn panel_class_flags() -> WindowClassDockNodeFlags {
     WindowClassDockNodeFlags::NO_RESIZE | WindowClassDockNodeFlags::NO_DOCKING_SPLIT
 }
 
-/// Game leaves: locked in the split, tab bar hidden while they host a
-/// single window. Scripts may still tab onto Game if the operator docks
-/// them; they do not spawn there. The rail has its own class — it needs
-/// a visible tab so the close X can exist.
+/// Game leaves: locked in the split, tab bar hidden while they host one window. Scripts may dock
+/// onto Game but do not spawn there. The rail keeps a visible tab for its close X.
 fn game_window_class() -> WindowClass {
     WindowClass::new(Id::from(1u32))
         .dock_node_flags_override_set(
@@ -1571,17 +1534,15 @@ fn game_window_class() -> WindowClass {
         .docking_always_tab_bar(false)
 }
 
-/// MultiBox sidecar: same lock-in as Game, but the tab bar stays up so
-/// the window `.opened` X is visible. Closing it turns MultiBox off;
-/// [`ensure_window_fits`] then shrinks the OS window.
+/// MultiBox sidecar: locked like Game, but the tab bar stays up so the `.opened` X is visible.
+/// Closing it turns MultiBox off; [`ensure_window_fits`] then shrinks the OS window.
 fn rail_window_class() -> WindowClass {
     WindowClass::new(Id::from(3u32))
         .dock_node_flags_override_set(panel_class_flags() | WindowClassDockNodeFlags::NO_UNDOCKING)
         .docking_always_tab_bar(true)
 }
 
-/// 274bot panel: same fixed width / no splits, but a visible tab bar so
-/// General/Nav config can spawn as sibling tabs.
+/// Panel: fixed width, no splits, visible tab bar so General/Nav config can spawn as sibling tabs.
 fn panel_window_class() -> WindowClass {
     WindowClass::new(Id::from(2u32))
         .dock_node_flags_override_set(panel_class_flags())
@@ -1657,8 +1618,7 @@ fn panel_dock_tree(layout: DockLayout, width: f32, scale: f32) -> ImGuiDockLayou
 trait OsWindow {
     fn set_title(&self, title: &str);
     fn request_redraw(&self);
-    /// Fit the OS frame to a logical inner-size need, clamped into the
-    /// monitor work area (M-003).
+    /// Fit the OS frame to a logical inner-size need, clamped into the monitor work area.
     fn fit_to_work_area(&self, need_logical: (f64, f64));
 }
 
@@ -1674,19 +1634,13 @@ impl OsWindow for winit::window::Window {
     }
 }
 
-/// Grow the OS window when the rail would cover the native blit. Shrink
-/// it back when the strip leaves — MultiBox off, Grid, or the rail tab
-/// X (`set_multibox(false)`). Falling edge of [`DockLayout::Rail`].
+/// Grow the OS window when the rail would cover the native blit; shrink it back when the strip
+/// leaves (MultiBox off, Grid, or the rail tab X). Falling edge of [`DockLayout::Rail`].
 ///
-/// `current_physical` is ImGui `display_size` in framebuffer pixels: the
-/// platform is locked to a 1× framebuffer and DPI is applied to layout.
-/// Do not call `Window::inner_size()` here: that is a per-frame X11
-/// `GetGeometry` round trip and panics with BadDrawable if the drawable
-/// is already gone.
-/// The need is clamped into the current monitor work area (M-003), so
-/// opening the rail on a small screen shrinks and repositions instead of
-/// pushing the frame off the right edge. The fit (and its OS queries)
-/// runs once per change of the need; see [`take_fit_need`].
+/// `current_physical` is ImGui `display_size` in framebuffer pixels (DPI applies to layout).
+/// Do not call `Window::inner_size()` here: it is a per-frame X11 `GetGeometry` round trip that
+/// panics with BadDrawable once the drawable is gone. The need is clamped into the work area, so
+/// a small screen repositions the window instead of pushing it off the right edge.
 fn ensure_window_fits(
     state: &mut PanelState,
     rail_open: bool,
@@ -1707,12 +1661,9 @@ fn ensure_window_fits(
     }
 }
 
-/// Whether [`ensure_window_fits`] fits for `need` this frame. A window
-/// that already meets the need clears `last`. Otherwise the fit runs only
-/// when the need differs from the one last fitted: a work-area clamp (or a
-/// platform that applies the size without a `Resized`, as Wayland does)
-/// leaves the window short of the need for good, and fitting again every
-/// frame would snap back a window the operator drags.
+/// Whether [`ensure_window_fits`] fits for `need` this frame. A window that meets the need clears
+/// `last`. Otherwise the fit runs only when the need changed: a work-area clamp, or a platform
+/// that applies the size without a `Resized` (Wayland), would snap a dragged window back each frame.
 fn take_fit_need(last: &mut Option<(f32, f32)>, need: (f32, f32), current: (f32, f32)) -> bool {
     let close = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() <= 1.0 && (a.1 - b.1).abs() <= 1.0;
     if close(need, current) {
@@ -1726,9 +1677,8 @@ fn take_fit_need(last: &mut Option<(f32, f32)>, need: (f32, f32), current: (f32,
     true
 }
 
-/// Fullscreen dock host: game left, 330 logical px panel at 100% scale,
-/// optional 264 logical px rail. Both widths scale with monitor DPI and stay
-/// fixed as the OS window grows.
+/// Fullscreen dock host: game left, 330 logical px panel, optional 264 px rail. Widths scale with
+/// monitor DPI and stay fixed as the OS window grows.
 fn dock_host(ui: &Ui, state: &mut PanelState) {
     let rail_open = state.session.multibox && !state.session.wall.grid;
     let scale = ui_scale(ui);
@@ -1740,12 +1690,9 @@ fn dock_host(ui: &Ui, state: &mut PanelState) {
     // Until winit applies a grow, lay out against the need so the blit
     // is not parked under the panel/rail for a frame.
     let size = [vs[0].max(need_w * scale), vs[1].max(1.0)];
-    // Zero host padding: the dockspace must span the viewport, because the
-    // split ratio below divides the viewport width. Default 8px padding
-    // narrowed the dockspace by 16px, starving the game leaf below the
-    // 765px blit (778.7px leaf, 762.7 content) so the blit clamped
-    // flush-left: 16px gray left, ~6 right. Docked leaves keep their own
-    // padding; only the host frame goes edge to edge.
+    // Zero host padding: the split ratio divides the viewport width, so the dockspace must span it.
+    // Default 8px padding (16px total) starves the game leaf below the 765px blit, which then
+    // clamps flush-left.
     let _host_pad = ui.push_style_var(StyleVar::WindowPadding(DOCKHOST_PADDING));
     ui.window("##274bot-dockhost")
         .flags(
@@ -2086,13 +2033,10 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
         state.paint.release_canvas(gpu);
     } else if draw {
         let buf = state.session.focused_pixels();
-        // One consumer per `FrameBuf`: `take` moves the stored frame out
-        // (a `FrameOutput::Texture` hands its view off once, no Clone),
-        // and `present` routes either variant — the `Texture` arm binds
-        // the client's frame view directly (the shared-device seam, no
-        // read-back), the `PixMap` arm uploads the CPU pixels. `take`
-        // returning `None` is "no new frame since the last upload", the
-        // same skip the old snapshot path gave.
+        // One consumer per `FrameBuf`: `take` moves the frame out (a `Texture` hands its view off
+        // once). `present` routes either variant: `Texture` binds the client's view directly
+        // (shared device, no read-back); `PixMap` uploads the CPU pixels. `None` from `take` means
+        // no new frame since the last upload.
         let gen = buf.as_ref().map(|p| p.generation()).unwrap_or(0);
         let dirty = state.last_upload.as_ref() != Some(&(name.clone(), gen));
         #[cfg(feature = "scenario-luau")]
@@ -2937,10 +2881,8 @@ fn vault_unlock_prompt(ui: &Ui, session: &mut Session) {
     }
 }
 
-/// The prompt's **Unlock vault** (a vault file exists) or **Create vault**
-/// button, the full content width. A passphrase the command would refuse
-/// greys it out, with a tooltip that says what to type: a greyed-out button
-/// cannot be clicked, so no click is dropped without a refusal.
+/// The prompt's **Unlock vault** or **Create vault** button. A passphrase the command would refuse
+/// greys it out with a tooltip saying what to type, so no click is dropped without a refusal.
 fn vault_pass_button(ui: &Ui, session: &mut Session, exists: bool) {
     let w = ui.content_region_avail()[0];
     let label = if exists {
@@ -3062,12 +3004,9 @@ fn logout_enabled(vault_open: bool, eligibility: Option<LogoutEligibility>) -> b
     vault_open && eligibility.is_some_and(LogoutEligibility::eligible)
 }
 
-/// Log in / Log out above WalkTo. Always drawn; disabled while the vault
-/// is locked or no profile is focused. Log out follows the shared
-/// projection ([`LogoutEligibility`], also Fleet's and the TUI's): a
-/// connected slot, a pending or retrying login, a queued place or a
-/// repeat-guard park. An unloaded or logged-out profile cannot be latched
-/// accidentally.
+/// Log in / Log out above WalkTo, always drawn. Log out follows the shared
+/// [`LogoutEligibility`] projection (also Fleet's and the TUI's), so an unloaded or logged-out
+/// profile cannot be latched accidentally.
 fn login_logout_row(ui: &Ui, session: &mut Session) {
     let avail = ui.content_region_avail()[0];
     let cells = scaled_button_cells(ui, avail, 2);
@@ -3150,11 +3089,8 @@ fn debug_caption(id: &str) -> &str {
     }
 }
 
-/// Local-engine debug cheats. Omitted on rs2b2t. A cheat button draws
-/// disabled, its tooltip naming why, while a Debug command has no bot to go to
-/// ([`Session::debug_send_target`]: no focused bot, no play session; maxme
-/// follows the Debug panel's target scope), so a click always has a target
-/// when it reaches [`Session::cheat_focused`] or the bulk send.
+/// Local-engine debug cheats; omitted on rs2b2t. A cheat button draws disabled, with a tooltip
+/// naming why, while no Debug send target exists ([`Session::debug_send_target`]).
 fn debug_section(ui: &Ui, session: &mut Session) {
     if !session.debug_ui() {
         return;
@@ -3273,11 +3209,9 @@ fn load_script_tooltip(session: &Session) -> &'static str {
     }
 }
 
-/// script: native Browse/Start/Pause/Stop controls with the rs2b0t disable rules.
-/// `active` = Running|Paused|Stopping: Start and Browse are disabled while
-/// a script holds the slot; Pause/Resume is enabled only while Running or
-/// Paused (label switches to "Resume"); Stop is enabled while active but
-/// not already Stopping. JS builds also expose Reload; JS/Luau builds expose Load.
+/// Script controls with the rs2b0t disable rules. `active` = Running|Paused|Stopping: Start and
+/// Browse are disabled while a script holds the slot; Pause/Resume only while Running or Paused;
+/// Stop only while active and not already Stopping. JS builds add Reload; JS/Luau add Load.
 fn script_section(ui: &Ui, session: &mut Session) {
     if !section_open(ui, session, "script") {
         return;
@@ -3747,10 +3681,8 @@ fn browse_script_card(
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 ui.text_wrapped(tags.join(", "));
             }
-            // The selected card shows every detail row (source, path, version,
-            // author, API family, declared capabilities). A card that shares
-            // its name with another shows where it came from, so the pair can
-            // be told apart. Declared capabilities are information only.
+            // The selected card shows every detail row. A card sharing its name with another shows
+            // where it came from, so the pair can be told apart. Capabilities are information only.
             if selected {
                 let _dim = ui.push_style_color(StyleColor::Text, TEXT_DIM);
                 let _wrap = ui.push_text_wrap_pos(0.0);
@@ -3792,10 +3724,8 @@ fn browse_card_grid(
     selected
 }
 
-/// The whole diagnostic of the last refused File Load, wrapped in full: the
-/// source path with line and column, the reason, and the complete migration
-/// example. The banner holds only its first line; this is the detail surface
-/// next to the Load dialog and the Browse list.
+/// The full diagnostic of the last refused File Load (source path, line and column, reason,
+/// migration example). The banner holds only its first line; this is the detail surface.
 #[cfg(any(feature = "js", feature = "luau"))]
 fn load_refusal_detail(ui: &Ui, session: &Session) {
     let Some(refusal) = session.scripts.latest_load_refusal() else {
@@ -3960,9 +3890,8 @@ fn overlay_spawn_pos(ui: &Ui, session: &Session, win: [f32; 2]) -> [f32; 2] {
     overlay_first_pos(vp.pos(), vp.size(), overlay_right_strip(ui, session), win)
 }
 
-/// Browse picker: script cards with category tabs. Non-modal window
-/// (same pattern as Nav config). FirstUseEver sits over the game pane so
-/// it does not spawn as a Game tab; the operator can still dock it later.
+/// Browse picker: script cards with category tabs. Non-modal, like Nav config. FirstUseEver
+/// sits over the game pane so it does not spawn as a Game tab.
 fn browse_window(ui: &Ui, session: &mut Session) {
     if session.script_browse_open {
         let mut open = true;
@@ -4328,10 +4257,8 @@ fn labelled<'a>(scratch: &'a mut String, label: &str, text: &str) -> &'a str {
     scratch
 }
 
-/// Routing group of the Nav config window: global routing permissions and the
-/// Danger routing drop-down. The drop-down spans the full width so its level
-/// names never clip at the docked 330 px panel width. Its tooltip explains the
-/// held middle level. Returns whether a setting changed.
+/// Routing group of the Nav config window: global routing permissions and the Danger routing
+/// drop-down (full width, so level names never clip at the docked 330 px panel).
 fn routing_group(ui: &Ui, nav: &mut crate::nav_settings::NavSettings) -> bool {
     let mut changed = false;
     ui.text_colored(ACCENT, "Routing");
@@ -4416,8 +4343,8 @@ fn routing_group(ui: &Ui, nav: &mut crate::nav_settings::NavSettings) -> bool {
     changed
 }
 
-/// Stores a level picked from the Danger routing drop-down. Returns whether
-/// the stored level changed; the caller persists the Nav config as before.
+/// Stores a level picked from the Danger routing drop-down. Returns whether the stored level
+/// changed; the caller persists the Nav config.
 fn choose_danger_level(
     nav: &mut crate::nav_settings::NavSettings,
     level: frontend_core::DangerLevel,
@@ -4429,10 +4356,9 @@ fn choose_danger_level(
     true
 }
 
-/// Nav config window: Routing, Display, Path paint (only while the path
-/// is shown), and Debug groups. Preference edits write `session.ui.nav`
-/// through the checked shared-preferences writer; the pause toggle also
-/// updates the host policy immediately. Opens as a 274bot panel tab.
+/// Nav config window: Routing, Display, Path paint (only while the path is shown), and Debug.
+/// Preference edits write `session.ui.nav` through the checked shared-preferences writer; the
+/// pause toggle also updates the host policy immediately.
 fn nav_settings_window(ui: &Ui, session: &mut Session) {
     let window = PanelWindow::NavConfig;
     if !session.nav_settings_open {
@@ -5366,11 +5292,9 @@ fn script_parameter_value_issue(
     }
 }
 
-/// Apply to same-card members: copy the focused profile's parameters for
-/// its card to the bots the fleet buttons cover, through the fleet plan
-/// flow. Its confirmation (naming the frozen scope) and its result are the
-/// fleet plan row and result line, drawn by every fleet toolbar; while no
-/// toolbar is on screen they are drawn here, for this action only.
+/// Apply to same-card members: copy the focused profile's parameters for its card to the bots
+/// the fleet buttons cover. Its confirmation and result are the fleet plan row and result line;
+/// with no fleet toolbar on screen they are drawn here, for this action only.
 fn apply_to_all_section(ui: &Ui, session: &mut Session) {
     ui.separator();
     if ui.button("Apply to same-card members…") {
@@ -6522,13 +6446,9 @@ fn slot_capture_section(ui: &Ui, session: &mut Session) {
 /// toolbar gives the tiles the rest.
 const RAIL_TILES_MIN_H: f32 = 120.0;
 
-/// Sidecar rail window: only while MultiBox is on and Grid is off. The fleet
-/// toolbar under its fold header ([`crate::fleet_toolbar`]) stays at the
-/// top; below it one region scrolls on its own: the only-render-selected
-/// checkbox (unchecking needs the render-all confirm), one tile per shown
-/// wall member (cap only while only-render-selected, else cap + 1 fps body
-/// or renderer-off placeholder), the folded "Not loaded" group, Profiles…
-/// and the 1 Hz resource card.
+/// Sidecar rail window: only while MultiBox is on and Grid is off. The fleet toolbar stays at
+/// the top; below it one region scrolls: the only-render-selected checkbox, one tile per shown
+/// wall member, the folded "Not loaded" group, Profiles…, and the 1 Hz resource card.
 fn rail_window(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState) {
     let mut open = true;
     let built = ui
@@ -7344,12 +7264,9 @@ fn on_screen_avail(ui: &Ui, right: f32) -> f32 {
         .max(0.0)
 }
 
-/// Unsaved-changes prompt for a staged leave of the edit form (switch,
-/// close, delete of its profile, MultiBox off): Discard drops the draft and
-/// leaves, Keep editing (or Escape) stays on the current form. Rendered from
-/// the Profiles window while `pending_edit_switch` is set. The prompt goes
-/// when the session retires it (the save it waited on settled), so it never
-/// shows over the result it warned about.
+/// Unsaved-changes prompt for a staged leave of the edit form. Discard drops the draft and leaves;
+/// Keep editing (or Escape) stays. Drawn from the Profiles window until the session retires it,
+/// so it never shows over the result it warned about.
 fn edit_switch_popup(ui: &Ui, session: &mut Session) {
     let open = ui.is_popup_open(PROFILE_EDIT_SWITCH_POPUP);
     if session.profile_editor.pending().is_none() && !open {
@@ -7386,10 +7303,8 @@ fn edit_switch_popup(ui: &Ui, session: &mut Session) {
     });
 }
 
-/// The Profiles editor pane's narrowest width. The edit form is laid out
-/// for the 330 px docked panel, so its content width there (`PANEL_WIDTH`
-/// less the window's 8 px padding on each side) is the narrowest it reads
-/// at.
+/// The Profiles editor pane's narrowest width: the form's content width in the 330 px dock
+/// (`PANEL_WIDTH` less 8 px padding each side).
 const PROFILES_EDITOR_MIN_W: f32 = PANEL_WIDTH - 16.0;
 /// The profile list's narrowest width beside the editor: a short name and
 /// its Edit and ✕.
@@ -7415,15 +7330,10 @@ struct ListPick {
     reorder: Option<ReorderOp>,
 }
 
-/// Profile picker (single-bot and MultiBox), in the one saved order the
-/// Fleet uses. Click a row to focus it (and load onto the wall while
-/// MultiBox is on); drag a row's name to reorder the saved order; Edit
-/// opens the form; ✕ deletes the vault row only. Load all is
-/// MultiBox-only. The list and the editor pane (the edit form or the
-/// rs2b0t import, one at a time) each scroll on their own, side by side
-/// when the window is wide enough ([`PROFILES_SIDE_BY_SIDE_W`]) and
-/// stacked otherwise, with a draggable divider between them; Close stays
-/// at the bottom.
+/// Profile picker (single-bot and MultiBox) in the saved Load order the Fleet uses. Click a row to
+/// focus it (and load it onto the wall in MultiBox); drag a name to reorder; Edit opens the form;
+/// ✕ deletes the vault row only. Load all is MultiBox-only. The list and editor pane scroll on
+/// their own, side by side when wide enough ([`PROFILES_SIDE_BY_SIDE_W`]), stacked otherwise.
 fn chooser_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
     if !session.wall.chooser_open {
         #[cfg(feature = "js")]
@@ -7432,9 +7342,7 @@ fn chooser_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
         }
         return;
     }
-    // An opener asked for Profiles, or a leave prompt was staged from
-    // elsewhere (the tab's ✕, MultiBox) and draws inside this window: bring
-    // the window (its dock tab) forward once.
+    // An opener or a staged leave prompt brings this window (its dock tab) forward once.
     let focus = session.take_window_focus(PanelWindow::Profiles);
     let mut open = true;
     ui.set_next_window_class(&panel_window_class());
@@ -7477,11 +7385,9 @@ fn chooser_window(ui: &Ui, session: &mut Session, panel_dock: Option<Id>) {
                 edit_switch_popup(ui, session);
             }
             ui.spacing();
-            // A Load-order write that is pending or failed (a drag in
-            // this list or in the Fleet) says so here, as it does under
-            // the Fleet table: the core holds the state, so it shows on
-            // reopen too and leaves when a later write resolves it or
-            // the error timeout passes.
+            // A pending or failed Load-order write shows here, as in the Fleet. The core holds the
+            // state, so it also shows on reopen; it clears when a later write resolves it or the
+            // error timeout passes.
             setting_feedback_line(ui, session, Setting::ProfileOrder);
             if let Some(record) = session.core.saves_in_flight().last() {
                 let name = record.destination();
@@ -7724,9 +7630,8 @@ fn profile_list(ui: &Ui, session: &Session, right: f32, size: [f32; 2]) -> ListP
     pick
 }
 
-/// The editor pane in `size`: the edit form or the rs2b0t import. Its body
-/// scrolls on its own; its buttons (and the form's save notice) stay under
-/// it.
+/// The editor pane in `size`: the edit form or the rs2b0t import. Its body scrolls on its own;
+/// buttons stay under it.
 fn profiles_editor(ui: &Ui, session: &mut Session, size: [f32; 2]) {
     let [w, h] = size;
     let min_h = scale_px(ui, PROFILES_REGION_MIN_H) * 0.5;
@@ -7859,11 +7764,9 @@ fn profile_form_bar(ui: &Ui, session: &mut Session, width: f32) {
 #[cfg(feature = "js")]
 const IMPORT_DELETE_POPUP: &str = "Delete the rs2b0t export file?";
 
-/// The rs2b0t profile import in the editor pane (vault unlocked): the
-/// export file's path, then a preview with the choices (nothing is written
-/// until Import), then the report while the writes are saved and after.
-/// The flow is frontend-core's, shared with the TUI. Returns whether Enter
-/// asked for the preview.
+/// The rs2b0t profile import in the editor pane (vault unlocked): export path, then a preview
+/// (nothing is written until Import), then the report. The flow is frontend-core's, shared with
+/// the TUI. Returns whether Enter asked for the preview.
 #[cfg(feature = "js")]
 fn profile_import_body(ui: &Ui, session: &mut Session) -> bool {
     use frontend_core::rs2b0t_import::{ConflictPolicy, Stage, PROFILE_FILE_NAME};
@@ -8179,8 +8082,7 @@ fn debug_panel_window(ui: &Ui, session: &mut Session) {
     }
 }
 
-/// Profile-global clue traversal partner. Unlike card parameters this follows
-/// the account across every script assignment and is persisted by Save.
+/// Profile-global clue traversal partner. Follows the account across every script; saved by Save.
 fn slot_clue_section(ui: &Ui, session: &mut Session) {
     ui.text_disabled("clue duel partner");
     ui.set_next_item_width(-1.0);
@@ -8206,9 +8108,8 @@ fn slot_clue_section(ui: &Ui, session: &mut Session) {
     );
 }
 
-/// Random-event toggles, per-event Guardian policies and lamp reward settings.
-/// Profile choices use the same vault save path as the existing random-event
-/// and lamp controls.
+/// Random-event toggles, per-event Guardian policies and lamp rewards; saved through the shared
+/// vault path.
 fn slot_random_section(ui: &Ui, session: &mut Session) {
     let mut events = session.profile_editor.draft().settings().random_events();
     if ui.checkbox("random events", &mut events) {
@@ -8383,9 +8284,8 @@ fn slot_random_section(ui: &Ui, session: &mut Session) {
     }
 }
 
-/// The Survival and supplies section: the profile's Cure poison row.
-/// The choice uses the same vault save path as the random-event and
-/// lamp controls, and a running slot sees it within one frame.
+/// Survival and supplies: the Cure poison row. Shares the random-event vault save path; a
+/// running slot sees it within one frame.
 fn slot_survival_section(ui: &Ui, session: &mut Session) {
     ui.text_disabled("Survival and supplies");
     ui.text_disabled("Cure poison");
@@ -8537,21 +8437,13 @@ fn lamp_skill_presets() -> Vec<&'static str> {
 }
 
 std::thread_local! {
-    /// One reused buffer for every formatted Profiles row label (the cut
-    /// name, Edit, ✕), built and consumed label by label: a warm frame
-    /// of the list allocates nothing for them.
+    /// Reused for every Profiles row label; warm frames allocate nothing.
     static ROW_LABEL: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-/// One picker row: name (click focuses / loads; drag reorders the saved
-/// order, with the same profile payload as a Fleet drag), Edit, then red
-/// ✕ (vault delete, confirm). Sibling buttons so an Edit/✕ click never
-/// also picks. The row ends at `right` (see [`chooser_right_edge`]), so
-/// Edit and ✕ stay on screen when the docked window runs past the
-/// display. A name too wide for its slot is cut with a visible "…"
-/// (drawn from the reused label buffer; the widget id still carries the
-/// whole name), and its tooltip always shows the whole name.
-/// `edit_waits` disables Edit (an import's writes keep the editor pane).
+/// One picker row: name (click focuses or loads; drag reorders), then Edit and red ✕ as sibling
+/// buttons so their clicks never also pick. Ends at `right` (see [`chooser_right_edge`]). A name
+/// too wide is cut with "…" (the widget id keeps the whole name). `edit_waits` disables Edit.
 /// Returns (picked, removed, edit, dropped-profile-raw).
 fn chooser_row(
     ui: &Ui,
@@ -8862,11 +8754,8 @@ fn wait_for_server_roster(
     }
 }
 
-/// Start the panel. Refuse an occupied root before opening saved state.
-/// `args.mode` selects the normal interactive panel, a legacy `--live NAME`
-/// harness, the registered `render_smoke` File scenario via `--smoke`, or
-/// its marker/receipt wrapper via `--qualify`. `--prepare-fixture` is
-/// offline-only and never opens a window.
+/// Start the panel. Refuses an occupied root before opening saved state. `args.mode` picks the
+/// interactive panel, `--live`, `--smoke` or `--qualify`; `--prepare-fixture` is offline-only.
 pub fn run_panel(args: PanelArgs) -> Result<(), window::PanelError> {
     run_panel_with_refusal(args, show_state_root_lock_refusal)
 }
@@ -9035,8 +8924,8 @@ fn run_panel_inner(
     finish_panel_run(result, failure)
 }
 
-/// Release the panel's textures before their renderer drops. Do not let the
-/// next renderer reuse the previous game upload or texture registrations.
+/// Release textures before their renderer drops, so a new renderer never reuses old
+/// registrations.
 fn panel_gpu_shutdown(
     running: Rc<RefCell<(PanelState, StartupPreparation)>>,
 ) -> impl FnMut(&mut Gpu) + 'static {
@@ -9269,12 +9158,9 @@ fn pump_async_shot_output(state: &mut PanelState) -> usize {
     written
 }
 
-/// Whole-window shots (the 377 harness pattern): write completed captures
-/// to the per-run dir, then hand the scenario sink's new requests to the
-/// next render pass's readback. The per-run dir is created lazily on the
-/// first write (the interactive F12 capture has no run start to hook).
-/// Returns how many shots were written this frame — the `--smoke` watch
-/// exits 0 once its single scene2 shot lands.
+/// Whole-window shots: write completed captures to the run dir, then hand new scenario requests
+/// to the next render pass's readback. The run dir is created lazily on first write (F12 has no
+/// run start). Returns the shots written this frame; `--smoke` exits 0 once its scene2 shot lands.
 #[cfg(feature = "scenario-luau")]
 fn queue_file_shot_requests(state: &mut PanelState) {
     let requests = match state.live.as_ref() {
@@ -9380,14 +9266,8 @@ fn arm_record_output(record: &mut HeadedRecord, directory: &std::path::Path, sce
     }
 }
 
-/// Headed recording (`HEADED_RECORD=1`): arm once the session's shot path
-/// is resolved, stage one whole-window readback when the pacer fires, and move
-/// completed frames into the background encoder. A live run keeps its
-/// harness-created shot dir and scenario name; an interactive session
-/// creates a shot dir of its own and records as `interactive`. When the
-/// switch is off this is a single disabled branch. Each frame also
-/// drains the watched saved-setting transitions into the settings
-/// sidecar (empty, and allocation-free, while nothing changed).
+/// Headed recording (`HEADED_RECORD=1`): arm once the shot path resolves, stage a whole-window
+/// readback when the pacer fires, and hand completed frames to the background encoder.
 fn pump_record(state: &mut PanelState) {
     if state.record.needs_arm() {
         let scenario = state.session.core.live_runner().scenario_name();
@@ -9468,10 +9348,8 @@ fn pump_record(state: &mut PanelState) {
     }
 }
 
-/// Move the watched saved-setting transitions (the core's preference
-/// writes and the panel's own members) into the settings sidecar. Called
-/// only while a recording is active; both queues are empty in a frame
-/// where no setting changed.
+/// Move watched saved-setting transitions into the settings sidecar. Called only while
+/// recording; both queues are empty in a frame where no setting changed.
 fn pump_record_settings(state: &mut PanelState) {
     let (core_events, core_incomplete) = state.session.core.take_setting_events();
     let (panel_events, panel_incomplete) = state.session.take_panel_setting_events();
@@ -9698,12 +9576,9 @@ pub(super) fn finish_recording_for_exit(
     }
 }
 
-/// The ordered, non-drawing front of the per-frame UI body: theme, shots,
-/// recording, the session pump, Quester Paths and the live harness tick.
-/// Returns `true` when the live harness ends the run. `ui_frame` calls it
-/// right after it resets the input staging and before it draws anything; the
-/// order of these calls is the frame's contract (the pump publishes the
-/// status the live tick reads).
+/// Non-drawing front of the per-frame UI body: theme, shots, recording, pumps, live tick.
+/// Returns `true` when the live harness ends the run. Call order is the frame's contract:
+/// the pump publishes the status the live tick reads.
 fn frame_pumps(
     state: &mut PanelState,
     terminal_failure: &Mutex<Option<window::PanelError>>,
@@ -9815,10 +9690,8 @@ fn ui_frame(
     if frame_pumps(state, terminal_failure) {
         return true;
     }
-    // Interactive whole-window capture: F12 enqueues one shot per press
-    // (a rising edge, no repeat) with no scenario involved. Harness runs
-    // keep their own keys — a manual shot during `--smoke` would trip the
-    // "any written shot passes" watch before the scene2 shot lands.
+    // F12 enqueues one shot per rising edge. Harness runs keep their own keys: a manual
+    // shot during `--smoke` would pass the watch early.
     if state.live.is_none() && ui.is_key_pressed_with_repeat(Key::F12, false) {
         enqueue_manual_shot(state);
     }

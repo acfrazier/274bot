@@ -1,15 +1,8 @@
-//! Panel-owned winit + wgpu + dear-imgui window loop.
+//! Panel-owned winit + wgpu + dear-imgui window loop. Device setup runs on a worker while the
+//! event loop keeps pumping; the stack is rebuilt on render errors.
 //!
-//! Instance → window → surface on the UI thread, then the surface-compatible
-//! adapter → device/queue on a worker while the event loop keeps pumping,
-//! then surface config → imgui context (theme/ini) → platform + renderer,
-//! then a per-frame `prepare_frame` → UI body → `prepare_render`
-//! → render pass → present cycle driven by an `ApplicationHandler` event
-//! loop. The window/GPU stack is rebuilt on render errors. An OS-destroyed
-//! window (`WindowEvent::Destroyed` for the current window, or
-//! `CloseRequested`) drops the stack and exits: winit's X11 backend unwraps
-//! `XGetGeometry` (`error_kind: Drawable`, X11 `BadDrawable`) if a later
-//! redraw in the same pump still holds the `Window`. Per-frame sizing uses
+//! An OS-destroyed window drops the stack and exits: winit's X11 backend unwraps `XGetGeometry`
+//! (`BadDrawable`) if a later redraw in the same pump still holds the `Window`. Sizing uses
 //! ImGui's cached display size instead of `Window::inner_size`.
 
 use std::fmt;
@@ -115,9 +108,8 @@ pub enum PanelError {
     SurfaceValidation,
 }
 
-/// A completed whole-window capture: RGBA8 pixels plus the scenario's
-/// sidecar JSON, ready for the panel frame to write (`window.rs` never
-/// touches the filesystem — the loop side stays pure).
+/// A completed whole-window capture: RGBA8 pixels plus the scenario's sidecar JSON. `window.rs`
+/// never touches the filesystem; the panel frame writes it.
 pub struct ShotCapture {
     pub label: String,
     pub snapshot_json: String,
@@ -1928,13 +1920,9 @@ struct AppWindow {
     surface: wgpu::Surface<'static>,
     imgui: ImguiState,
     clear_color: wgpu::Color,
-    /// Present for backends whose surface textures cannot be `COPY_SRC`:
-    /// the imgui pass renders into this private offscreen texture (same
-    /// format as the surface, so the present blit is a legal texture
-    /// copy), the shot readback copies it, and it is blitted to the
-    /// surface for present. Occluded capture reuses this target when it
-    /// already exists; COPY_SRC backends allocate a one-off instead of
-    /// keeping a second framebuffer on every slot.
+    /// Offscreen target for backends whose surface textures cannot be `COPY_SRC`. The imgui pass
+    /// renders here (surface format, so the present blit is a legal copy); readback and present
+    /// read it. Occluded capture reuses it; COPY_SRC backends allocate a one-off instead.
     offscreen: Option<wgpu::Texture>,
     /// One nonblocking process-budgeted readback owned through mapping.
     pending_capture: Option<PendingCapture>,
@@ -2262,9 +2250,8 @@ impl AppWindow {
         };
         #[cfg(feature = "render-diagnostics")]
         diagnostics.window_created(window.id(), cfg.redraw);
-        // Launch fit (M-003): shrink a launch size that exceeds this
-        // work area, and pull a centered or off-screen origin back inside
-        // it, before GPU bring-up shows the frame.
+        // Launch fit: shrink a launch size that exceeds this work area, and pull a centered
+        // or off-screen origin back inside it, before GPU bring-up shows the frame.
         fit_new_window(&window, event_loop);
         #[cfg(feature = "memory-profile")]
         frontend_core::bench::mark_startup(frontend_core::bench::StartupMark::WindowCreated);
@@ -2323,12 +2310,9 @@ impl AppWindow {
             );
         }
 
-        // Surface config. Whole-window shots (the 377 harness pattern)
-        // copy the just-rendered frame back before present, so the
-        // surface asks for `COPY_SRC`. Some backends reject that on a
-        // surface texture: then the loop renders into a private offscreen
-        // texture (see `offscreen`) and the surface only needs `COPY_DST`
-        // for the present blit.
+        // Surface config. Whole-window shots copy the frame back before present, so the
+        // surface asks for `COPY_SRC`. Backends that reject it render into `offscreen` and
+        // need only `COPY_DST` for the present blit.
         let physical_size = window.inner_size();
         let caps = surface.get_capabilities(&adapter);
         let preferred_srgb = [
@@ -2503,9 +2487,8 @@ impl AppWindow {
             .prepare_frame(&mut self.imgui.context, &self.window)?;
         let ui = self.imgui.context.frame();
 
-        // Optional fullscreen dockspace host. Off for the panel (we own the
-        // game-left / panel-right split in `app::dock_host`), kept for parity
-        // with the original scaffold.
+        // Optional fullscreen dockspace host. Off for the panel: the game-left / panel-right
+        // split lives in `app::dock_host`.
         if docking.enable && docking.auto_dockspace {
             let viewport = ui.main_viewport();
             // Host window always covering the main viewport
@@ -2716,10 +2699,8 @@ fn submit_queued_uploads(queue: &wgpu::Queue) {
     queue.submit([]);
 }
 
-/// What one acquired frame recorded. `Skipped` is the occluded no-draw path
-/// (no promoted capture): no target allocated, no draw, no readback, and no
-/// present. Queued uploads still submit. `Submitted` records capture state
-/// for polling after the surface frame is presented.
+/// What one acquired frame recorded. `Skipped` (occluded, no promoted capture) allocates no
+/// target and presents nothing; queued uploads still submit. `Submitted` is polled after present.
 enum FrameSubmission {
     Skipped,
     Submitted,
@@ -2741,23 +2722,15 @@ struct CaptureOwners<'a> {
     paint_sequence: Option<u64>,
 }
 
-/// Production draw/capture path for one acquired frame: rasterizes the
-/// current UI draw data into `target` and blits onto the presentable image
-/// when the frame has one. Draw and blit share one submission; a promoted
-/// capture orders its bounded staging copy from the same target afterward
-/// on the same queue.
+/// Draw/capture path for one acquired frame: rasterizes into `target` and blits onto the
+/// presentable image when there is one. Draw, blit, and any promoted capture copy share one
+/// submission on the same queue.
 ///
-/// Target selection: the persistent offscreen when the backend keeps one
-/// (the blit then carries the frame to the surface); otherwise the acquired
-/// image itself; otherwise — occluded, with nothing presentable — a one-off
-/// offscreen allocated here and dropped with this frame, so `COPY_SRC`
-/// backends never keep a second always-on framebuffer.
-///
-/// The pending readback is polled after presentation so a slow map never
-/// holds the drawable. An occluded frame passes no present image, never
-/// blits, and never presents; with nothing promoted it returns
-/// [`FrameSubmission::Skipped`] before any allocation, draw, or readback,
-/// while still flushing queued CPU uploads.
+/// Target: the persistent offscreen when the backend keeps one, else the acquired image, else a
+/// one-off offscreen dropped with this frame so `COPY_SRC` backends keep no second framebuffer.
+/// An occluded frame with nothing promoted returns `Skipped` before any allocation, draw, or
+/// readback, still flushing queued uploads. The readback is polled after presentation so a slow
+/// map never holds the drawable.
 fn submit_acquired_frame(
     renderer: &mut imgui_wgpu::WgpuRenderer,
     frame: PendingFrame<'_>,
@@ -3247,13 +3220,9 @@ where
                 };
 
                 if let WindowEvent::KeyboardInput { event, .. } = &event {
-                    // The backend queues event.text for text widgets, but
-                    // shifted punctuation has no ImGui key identity there.
-                    // Add only the missing key lifecycle and record the
-                    // produced/named capture ch in event order: text must
-                    // not be queued a second time, and key-repeat must not
-                    // extra-deliver. The frame owner handles releases
-                    // before hover-gating new presses in `capture_keys`.
+                    // The backend queues event.text for text widgets, but shifted punctuation has
+                    // no ImGui key identity there: add only the missing key lifecycle. Text and
+                    // key-repeat must not be delivered twice; the frame owner handles releases.
                     if !event.repeat {
                         crate::input_capture::add_shifted_key_event(
                             window.imgui.context.io_mut(),

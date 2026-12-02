@@ -1,13 +1,7 @@
-//! WalkTo picker: native map window over the baked nav world.
-//!
-//! Terrain and optional grid/collision/reach layers are drawn by the app-owned
-//! [`crate::walk_map::WalkMapRenderer`]. Click, search, **Walk**, and **Teleport**
-//! go through the frontend core's `WalkMap` on `Session`; confirmation
-//! consumes the pending selection once. Walk needs a snapped target; debug
-//! Teleport uses the requested tile when Local+loopback is authorized.
-//! Missing origin or focus still refuse.
-//! The world is the session's [`Play`] world, injected once via [`set_pack`] — the
-//! picker never decodes the pack itself.
+//! WalkTo picker: native map window over the session's baked nav world.
+//! Click, search, Walk and Teleport go through the frontend core's `WalkMap`.
+//! Walk needs a snapped target; debug Teleport needs Local+loopback authorization.
+//! The world is injected once via `set_pack`; the picker never decodes the pack.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -39,38 +33,28 @@ use crate::walk_map::{
     PoiMarkers, WalkMapRenderer, MAX_LABELS, NSEW_PPT,
 };
 
-/// Default picker centre: the Lumbridge courtyard when the player's tile is
-/// unknown.
+/// Default picker centre (Lumbridge courtyard) when the player's tile is unknown.
 const DEFAULT_CENTRE: (i32, i32) = (3220, 3220);
-/// Zoom steps in pixels per tile. Coarse pyramid steps (0.25/0.5/1) sit in
-/// front of the existing fine 2/4/8/16 choices. Default remains 2 px/tile.
+/// Zoom levels in pixels per tile; `DEFAULT_ZOOM` indexes 2 px/tile.
 const ZOOMS: [f32; 7] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
 const DEFAULT_ZOOM: i32 = 3;
 
-/// The baked world shared with the session's [`Play`], injected by
-/// [`set_pack`]; `None` when no play world is attached (the picker then
-/// shows the run-nav-pack hint).
+/// Baked world shared with the session's `Play`; `None` shows the run-nav-pack hint.
 static PACK: Mutex<Option<Arc<NavWorld>>> = Mutex::new(None);
 /// Persistent picker view state (survives frames, not the process).
 static CENTRE_X: AtomicI32 = AtomicI32::new(DEFAULT_CENTRE.0);
 static CENTRE_Z: AtomicI32 = AtomicI32::new(DEFAULT_CENTRE.1);
-/// Sub-tile pan remainder in millitiles, carried between drag/wheel frames
-/// so a slow drag never loses its fractional tiles.
+/// Sub-tile pan remainder in millitiles, carried across drag/wheel frames.
 static PAN_REM_X: AtomicI32 = AtomicI32::new(0);
 static PAN_REM_Z: AtomicI32 = AtomicI32::new(0);
 static LEVEL: AtomicI32 = AtomicI32::new(0);
 static ZOOM: AtomicI32 = AtomicI32::new(DEFAULT_ZOOM);
-/// True while the picker window was drawn last frame; drives the view reset
-/// when it opens fresh.
+/// Picker was drawn last frame; a freshly opened picker resets the view.
 static PREV_OPEN: AtomicBool = AtomicBool::new(false);
 const ROUTE_THROUGH_ZONES_TOOLTIP: &str = "Allows routes past monsters that may kill your bot.";
 
-/// Attach the session's nav world (one `Arc` shared with [`Play`]'s slots);
-/// `None` detaches when the play is dropped. The picker never decodes the
-/// pack itself — this is the only source of the world it maps. Any mapped
-/// flags sidecar is dropped: the next collision paint re-decodes for the
-/// new world's grid instead of indexing stale geometry. The reach bake is
-/// dropped too — it answers the new world's transport network.
+/// Attach or detach the session's nav world (one `Arc` shared with `Play`).
+/// Drops the flags sidecar and reach bake, which belong to the previous world.
 pub fn set_pack(world: Option<Arc<NavWorld>>) {
     let _nav = lock_nav_statics();
     let detaching = world.is_none();
@@ -85,20 +69,13 @@ pub fn set_pack(world: Option<Arc<NavWorld>>) {
     }
 }
 
-/// The attached nav world; `None` when no play world is set. The returned
-/// `Arc` keeps the world alive for the caller, so the picker and the
-/// session paint the same bake without a second decode.
+/// The attached nav world, shared so the picker and session paint the same bake.
 pub(crate) fn pack() -> Option<Arc<NavWorld>> {
     lock_data(&PACK).clone()
 }
 
-/// The raw baked collision flags decoded from the `.navflags` sidecar,
-/// plus the grid header they were decoded for. Loaded once while a
-/// collision paint toggle (`collision_fill`/`nsew_labels`) is on **and** a
-/// surface actually draws them; dropped when the last drawer stops or both
-/// toggles go off. The paint only applies them to a `WorldCollision` with
-/// the same geometry. A side table so the shared [`NavWorld`] `Arc` stays
-/// immutable for the router and the walk grid is never cloned.
+/// Raw collision flags from the `.navflags` sidecar, with the grid they were decoded for.
+/// Loaded while a collision paint is on, dropped when it stops; applied only to the same geometry.
 struct FlagSidecar {
     origin: WorldTile,
     width: usize,
@@ -106,7 +83,6 @@ struct FlagSidecar {
     flags: Arc<Vec<u32>>,
 }
 
-/// The session's decoded flags sidecar; `Unloaded` until paint-on.
 enum FlagsSlot {
     Unloaded,
     Missing,
@@ -114,8 +90,7 @@ enum FlagsSlot {
     Loaded(FlagSidecar),
 }
 
-/// The session's decoded flags sidecar; `Unloaded` while no collision paint
-/// is on (see [`FlagSidecar`]).
+/// Decoded flags sidecar; `Unloaded` while no collision paint is on.
 static FLAGS: Mutex<FlagsSlot> = Mutex::new(FlagsSlot::Unloaded);
 /// Immutable process-profile path installed before any panel session starts.
 static BOUND_NAV_FLAGS: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -131,10 +106,8 @@ static BOUND_NAV_FLAGS: Mutex<Option<PathBuf>> = Mutex::new(None);
 // `lock_nav_statics` first (see `lock_route_path`). Production keeps only the
 // data mutexes; the nav lock and the order checks compile away.
 
-/// Serialize every test (and every cfg(test) mutator) that touches
-/// process-static picker nav debug state: flags binding/slot, reach binding,
-/// flood cache, pack. Reentrant so tests may hold the lock across ensure/drop
-/// while the APIs themselves also take it (Session drop → set_pack included).
+/// Serialize tests (and cfg(test) mutators) touching process-static picker nav state.
+/// Reentrant, so tests may hold it across ensure/drop while the APIs also lock it.
 #[cfg(test)]
 pub(crate) static FLAGS_TEST_LOCK: parking_lot::ReentrantMutex<()> =
     parking_lot::ReentrantMutex::new(());
@@ -145,17 +118,14 @@ thread_local! {
     static HELD_DATA_GUARDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// RAII holder for the process-global nav-statics lock (tests only).
-/// The guard field is only held so Drop releases the mutex; it is never read.
+/// RAII guard for the process-global nav-statics lock (tests only).
 pub(crate) struct NavStaticsGuard {
     #[cfg(test)]
     _guard: parking_lot::ReentrantMutexGuard<'static, ()>,
 }
 
-/// Take the process-global nav-statics lock. No-op outside tests. Panics
-/// when this thread holds a picker data mutex without already owning the
-/// nav lock: that inversion deadlocks against a nav holder waiting on the
-/// same data mutex.
+/// Take the nav-statics lock; no-op outside tests. Panics if this thread holds a
+/// picker data mutex without the nav lock, since that inversion deadlocks.
 #[cfg(test)]
 pub(crate) fn lock_nav_statics() -> NavStaticsGuard {
     assert!(
@@ -173,8 +143,7 @@ fn lock_nav_statics() -> NavStaticsGuard {
     NavStaticsGuard {}
 }
 
-/// A held picker nav data mutex; tests count it per thread for the lock
-/// order check in [`lock_nav_statics`].
+/// A held picker nav data mutex; tests count it per thread for the lock order check.
 #[cfg(test)]
 pub(crate) struct DataGuard<'a, T>(std::sync::MutexGuard<'a, T>);
 
@@ -268,8 +237,7 @@ pub(crate) fn bind_profile_nav(profile: Option<&frontend_core::launch::BoundProf
     );
 }
 
-/// The flags sidecar path: `$NAV_FLAGS`, else the pack path with its
-/// extension swapped to `.navflags` (the `nav-pack` write target).
+/// Flags sidecar path: the profile binding, else `$NAV_FLAGS`, else the default walk path.
 pub(crate) fn navflags_path() -> PathBuf {
     if let Some(path) = lock_data(&BOUND_NAV_FLAGS).clone() {
         return path;
@@ -280,9 +248,7 @@ pub(crate) fn navflags_path() -> PathBuf {
     }
 }
 
-/// Decode the sidecar once while collision paint is on and a surface draws it.
-/// Missing or malformed data stays unavailable until the sidecar is dropped.
-/// Disk loading retains one shared word buffer, not the raw file bytes.
+/// Decode the sidecar once; missing or malformed data stays unavailable until it is dropped.
 pub(crate) fn ensure_flags_sidecar() {
     let _nav = lock_nav_statics();
     if !matches!(*lock_data(&FLAGS), FlagsSlot::Unloaded) {
@@ -309,8 +275,7 @@ pub(crate) fn ensure_flags_sidecar() {
     }
 }
 
-/// Drop the decoded sidecar (both collision toggles off); the next
-/// paint-on re-decodes.
+/// Drop the decoded sidecar; the next collision paint-on re-decodes.
 pub(crate) fn drop_flags_sidecar() {
     let _nav = lock_nav_statics();
     *lock_data(&FLAGS) = FlagsSlot::Unloaded;
@@ -330,8 +295,6 @@ pub(crate) fn flags_sidecar_for(
     }
 }
 
-/// The sidecar's flags only when its decoded grid header matches the
-/// world it would be painted onto.
 fn sidecar_for_grid(
     s: &FlagSidecar,
     origin: WorldTile,
@@ -359,9 +322,8 @@ enum ReachBinding {
 static REACH: Mutex<Option<ReachCache>> = Mutex::new(None);
 static REACH_BINDING: Mutex<ReachBinding> = Mutex::new(ReachBinding::Unbound);
 
-/// Bind a lazy paint-reach source. An unavailable profile sidecar is not
-/// replaced by a runtime flood. Only an unbound legacy 3D paint can bake once.
-/// The map never bakes.
+/// Bind the lazy paint-reach source; a missing profile sidecar is never replaced by a runtime
+/// flood. Only an unbound legacy 3D paint may bake once.
 pub(crate) fn set_reach_binding(
     source: Option<Arc<frontend_core::walk_map::WalkReachSource>>,
     origin: WorldTile,
@@ -416,9 +378,8 @@ pub(crate) fn map_reach_bitset(world: &NavWorld) -> Option<Arc<[u64]>> {
     bound_reach(world)
 }
 
-/// 3D paint-reach: verified sidecar, else one cached legacy `bake_reach`.
-/// A sidecar for a different world or a failed sidecar is never replaced by a
-/// runtime flood. The map must not call this.
+/// 3D paint-reach: verified sidecar, else one cached legacy `bake_reach`. Never flooded at
+/// runtime; the map must not call this.
 pub(crate) fn reach_bitset(world: &NavWorld) -> Option<Arc<[u64]>> {
     let _nav = lock_nav_statics();
     if let Some(bits) = bound_reach(world) {
@@ -444,10 +405,8 @@ pub(crate) fn reach_bitset(world: &NavWorld) -> Option<Arc<[u64]>> {
     Some(bits)
 }
 
-/// Levels with a baked plane: level 0 is the ground plane and always
-/// exists; every level 1..=3 whose plane carries any collision flag (MAP
-/// blocks, loc footprints, walls) is listed too. Empty planes are not —
-/// this is the WalkTo level dropdown's option list.
+/// Baked planes with content: level 0 always, levels 1..=3 when they carry a collision flag.
+/// Feeds the WalkTo level dropdown.
 pub fn available_levels(world: &NavWorld) -> Vec<i32> {
     let c = &world.collision;
     let plane = c.width * c.height;
@@ -458,9 +417,7 @@ pub fn available_levels(world: &NavWorld) -> Vec<i32> {
         if c.walk.len() < base + plane {
             continue;
         }
-        // A plane has content when any face byte or any packed blocked
-        // bit is set (planes can share a bit-plane word at small sizes,
-        // so the word range alone cannot answer this).
+        // Any face byte or packed blocked bit counts; a word range alone misleads at small sizes.
         let content = (base..base + plane)
             .any(|i| c.walk[i] != 0 || (c.blocked[i >> 6] >> (i & 63)) & 1 != 0);
         if content {
@@ -470,11 +427,8 @@ pub fn available_levels(world: &NavWorld) -> Vec<i32> {
     levels
 }
 
-/// The nearest walkable tile on the world's `level` plane to the float
-/// point `(x, z)`, or the click's own tile when it is already walkable.
-/// Uses A's radius-16 Chebyshev/Manhattan snap. `None` when the level is
-/// not one of the baked planes (see [`available_levels`]) or has no
-/// walkable tile inside the snap radius.
+/// Nearest walkable tile to `(x, z)` on `level` (radius-16 snap); the tile itself when walkable.
+/// `None` when the level is not baked (see [`available_levels`]) or nothing is walkable in range.
 pub fn snap(world: &NavWorld, x: f32, z: f32, level: i32) -> Option<Tile> {
     if !(0..4).contains(&level) || !available_levels(world).contains(&level) {
         return None;
@@ -584,9 +538,8 @@ fn map_layers(map: &WalkMapRenderer, view: nav_planner::map::spatial::View) -> O
     }
 }
 fn persist_special_area_toggle(session: &mut Session, map: &mut WalkMapRenderer) {
-    // A choice whose write ended (failed, or landed) leaves the saved value
-    // showing: the map's own toggle follows it, and nothing is submitted
-    // again for the stale choice.
+    // A write that ended (failed or landed) leaves the saved value showing; the map follows
+    // it and the stale choice is not submitted again.
     if session.take_special_areas_dropped() {
         map.show_special_areas = session.ui.nav.show_special_areas;
         return;
@@ -640,11 +593,8 @@ fn poi_anchor(poi: &nav_planner::map::poi::PoiRecord) -> Tile {
     }
 }
 
-/// Apply a pixel pan. `rem` is the leftover tile fraction in (-1, 1) from
-/// previous pans, which keeps sub-tile movement instead of rounding it away.
-/// Negative px moves the view the way the mouse dragged (content follows the
-/// cursor): a positive `dx_px` decreases `centre.0`, matching the existing
-/// `CENTRE_X -= delta/scale` sign.
+/// Apply a pixel pan; `rem` is the carried sub-tile fraction in (-1, 1).
+/// Content follows the cursor: a positive `dx_px` decreases `centre.0`.
 pub(crate) fn pan_by(
     centre: (i32, i32),
     rem: (f32, f32),
@@ -675,9 +625,7 @@ pub(crate) fn pan_by(
     ((cx, cz), (rx, rz))
 }
 
-/// WalkTo window flags: no docking, and the imgui window must not steal
-/// wheel (that zooms the map). `NO_SCROLLBAR` hides the bar; without
-/// `NO_SCROLL_WITH_MOUSE` the window still scrolls once content overflows.
+/// No docking. The window must not take the wheel (it zooms the map); the bar is hidden.
 /// `.opened` supplies the title-bar ✕.
 fn walkto_window_flags() -> WindowFlags {
     WindowFlags::NO_DOCKING
@@ -686,9 +634,7 @@ fn walkto_window_flags() -> WindowFlags {
         | WindowFlags::NO_COLLAPSE
 }
 
-/// Canvas child: same wheel capture. A default child grows a scrollbar
-/// when its content rect exceeds the view (the pack-map draw list does
-/// not, but an InvisibleButton fills the child so hover is the grid).
+/// Canvas child: wheel capture, no scrollbar; the InvisibleButton fills it for hover.
 fn walkto_canvas_flags() -> WindowFlags {
     WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
 }
@@ -743,9 +689,8 @@ pub(crate) fn ellipsize_to_width(ui: &Ui, text: &str, max_w: f32) -> String {
     out
 }
 
-/// Append `text` to `out`, cut to `max_w` with a trailing "…" when it is
-/// too wide (nothing at all when even the "…" does not fit). The buffer
-/// is the caller's, so a warm frame reuses it.
+/// Append `text` to `out`, cut to `max_w` with a trailing "…" when too wide (nothing when even
+/// "…" does not fit). The caller's buffer is reused across frames.
 pub(crate) fn ellipsize_into(ui: &Ui, text: &str, max_w: f32, out: &mut String) {
     if max_w <= 0.0 {
         return;
@@ -912,14 +857,11 @@ fn draw_walkto_toolbar(
 
 /// Rows the town list shows before it scrolls.
 const TOWN_ROWS_VISIBLE: usize = 14;
-/// Logical width of the town list.
 const TOWN_LIST_W: f32 = 280.0;
 const TOWNS_POPUP: &str = "##walkto-towns";
 
-/// The WalkTo town list: the map catalogue's place labels, the same list
-/// and order as the TUI's `/` with an empty query. A row selects the town
-/// through the shared map model, which arms Walk only on a walkable label.
-/// Returns whether the list is open this frame.
+/// The WalkTo town list (TUI `/` order, empty query). Rows select through the shared map model,
+/// which arms Walk only on a walkable label. Returns whether the list is open this frame.
 fn draw_towns_control(ui: &Ui, session: &mut Session, map: &mut WalkMapRenderer) -> bool {
     let block = walk_towns_unavailable(session.map_catalogue.as_deref());
     {
@@ -973,15 +915,11 @@ fn button_w(ui: &Ui, label: &str) -> f32 {
     text + 2.0 * ui.clone_style().frame_padding()[0]
 }
 
-/// Cached flood components for a seed pair. The whole-world BFS spans
-/// hundreds of thousands of tiles on the real pack (~20 ms per component),
-/// so a picker frame must never re-flood; only a changed seed pair or world
-/// recomputes. Geometry alone is not identity — a different pack with the
-/// same origin/size must not reuse stale components.
+/// Flood components per seed pair. A frame must never re-flood (~20 ms per component on the real
+/// pack), so only a changed seed pair or world recomputes. Geometry alone is not identity: a
+/// different pack with the same origin/size must not reuse stale components.
 struct FloodCache {
-    /// Weak identity of the `NavWorld` the sets were flooded on. Distinct
-    /// Arc allocations never share a cache entry even when origin/dims match;
-    /// a dropped world fails the upgrade check and forces a recompute.
+    /// Weak identity of the `NavWorld`; a dropped world fails the upgrade and forces a recompute.
     world: std::sync::Weak<NavWorld>,
     /// The collision grid the sets were computed from (origin + dims).
     key: (i32, i32, usize, usize),
@@ -1009,10 +947,8 @@ pub fn release_map_leases() {
     *lock_data(&ROUTE_TILES) = None;
 }
 
-/// The step-ok reachable sets for `seeds`, computed once per seed pair and
-/// world identity and cached; a cache hit only bumps `Arc` refcounts. Empty
-/// demand clears the cache so turning component-flood off releases ownership
-/// without waiting for WalkTo close.
+/// Flood sets for `seeds`, cached per seed pair and world. A hit only bumps `Arc` refcounts.
+/// Empty demand clears the cache so flood ownership releases without waiting for WalkTo close.
 fn flood_sets_for(world: &Arc<NavWorld>, seeds: &[WorldTile]) -> Vec<Arc<HashSet<WorldTile>>> {
     let _nav = lock_nav_statics();
     if seeds.is_empty() {
@@ -1062,16 +998,10 @@ fn flood_sets_for_ref(world: &NavWorld, seeds: &[WorldTile]) -> Vec<Arc<HashSet<
         .collect()
 }
 
-/// Last `nav-flood` line reported on stderr, keyed by the arm generation
-/// (each new arm re-reports even for the same tiles), the seed pair, and
-/// the component sizes (which change when the player steps into the
-/// dest's component).
+/// Last `nav-flood` line reported on stderr. A new arm re-reports even for the same tiles.
 type FloodKey = (u64, WorldTile, WorldTile, usize, usize);
 static FLOOD_REPORT: Mutex<Option<FloodKey>> = Mutex::new(None);
 
-/// The `nav-flood` line to print this frame, `None` when nothing changed
-/// since the last report. The arm generation is part of the key, so a
-/// second arm with the same tiles still reports.
 fn flood_report_line(
     last: Option<(u64, WorldTile, WorldTile, usize, usize)>,
     arm_gen: u64,
@@ -1086,9 +1016,7 @@ fn flood_report_line(
     Some(format!("nav-flood: player {n} dest {m}"))
 }
 
-/// The `(n, m)` report sizes from the cached component sets: the player
-/// component size and the dest component size. Connected seeds (the dest
-/// inside the player's flood) share one size.
+/// `(n, m)` for the player and dest components; connected seeds share one size.
 fn flood_report_sizes(comps: &[Arc<HashSet<WorldTile>>], dest: WorldTile) -> (usize, usize) {
     let n = comps[0].len();
     let m = if comps.len() > 1 && !comps[0].contains(&dest) {
@@ -1099,9 +1027,8 @@ fn flood_report_sizes(comps: &[Arc<HashSet<WorldTile>>], dest: WorldTile) -> (us
     (n, m)
 }
 
-/// `nav-flood: player {n} dest {m}` on stderr, once per arm or when the
-/// component sizes change. The sizes come from the cached flood sets, so
-/// an arm never runs a second world BFS.
+/// `nav-flood: player {n} dest {m}` on stderr, once per arm or when the sizes change.
+/// Uses the cached flood sets, so an arm never runs a second world BFS.
 fn report_flood_sizes(world: &NavWorld, player: WorldTile, dest: WorldTile, arm_gen: u64) {
     let comps = flood_sets_for_ref(world, &[player, dest]);
     let (n, m) = flood_report_sizes(&comps, dest);
@@ -1277,11 +1204,8 @@ fn update_route_cache(
     });
 }
 
-/// Remaining path tiles for the focused slot. Delegate live > script > manual
-/// precedence and the script/manual lock order to `Play::with_map_route`.
-/// The core lends its route only for projection, avoiding a cloned path.
-/// Cached by `(source, route generation)`; `here` advances a monotonic start
-/// index using [`remaining_path_tiles`] leg semantics without flattening again.
+/// Remaining route tiles for the focused slot, cached by `(source, generation)`. `here`
+/// advances a monotonic start index. Source precedence lives in `Play::with_map_route`.
 fn bind_focused_route_cache(session: &Session, here: Option<WorldTile>) {
     let Some(name) = session.focused_name() else {
         update_route_cache(None, here);
@@ -1319,10 +1243,8 @@ fn bind_focused_route_cache(session: &Session, here: Option<WorldTile>) {
     session.core.with_walk_route(&name, None, read);
 }
 
-/// The remaining route tiles, borrowed across the canvas draw. The draw floods
-/// and reads reach while holding it, and those take the nav-statics lock, so
-/// the guard takes that lock first (test lock order: nav, then `ROUTE_TILES`).
-/// Fields drop in order: the path unlocks before the nav lock.
+/// Borrowed remaining route tiles for the canvas draw. Lock order: nav statics, then
+/// `ROUTE_TILES`; fields drop in declaration order so the path unlocks first.
 struct RoutePathGuard {
     path: DataGuard<'static, Option<RouteTileCache>>,
     _nav: NavStaticsGuard,
@@ -1385,10 +1307,8 @@ pub fn draw_picker(
     }
 }
 
-/// Why WalkTo has no map. The world is attached when the vault is unlocked
-/// (`start_vault` attaches the play session), so before that the map is
-/// simply not loaded yet; only an attached session without a world means
-/// the pack is missing.
+/// Before the vault unlocks the map is not loaded yet; an attached session with no world
+/// means the nav pack is missing.
 pub(crate) fn walkto_unavailable_text(play_attached: bool) -> &'static str {
     if play_attached {
         "no nav pack — run nav-pack"
@@ -1397,10 +1317,8 @@ pub(crate) fn walkto_unavailable_text(play_attached: bool) -> &'static str {
     }
 }
 
-/// The local terrain-bake warning while asking, or the Bake control after
-/// Not now (the map stays catalogue-only meanwhile). Wording and decision
-/// are frontend-core's [`frontend_core::MapBakeGate`], which the TUI's map
-/// demand also goes through.
+/// Terrain-bake prompt while asking, or the Bake control after Not now. Wording and the
+/// decision live in `frontend_core::MapBakeGate`.
 fn draw_map_bake_banner(ui: &Ui, session: &mut Session) {
     match session.map_desk.bake_gate().prompt() {
         MapBakePrompt::None => {}
@@ -1594,14 +1512,11 @@ fn picker_map_body(
 
 /// Fixed width of the Send window at scale 1.
 const WALK_SEND_W: f32 = 320.0;
-/// Share of the screen's height the Send window may take before its list
-/// scrolls; the rest keeps its title bar and bottom edge on screen.
+/// Max Send window height as a share of the work area; the list scrolls beyond it.
 const WALK_SEND_MAX_H: f32 = 0.8;
 
-/// The Send window: pick the focused bot or a group, and check the bots to
-/// walk. It opens on screen (top centre of the work area, never past its
-/// bottom) and grows to show the whole list, scrolling only once the list is
-/// taller than the screen. The checks are the shared marked-bots set.
+/// Send window: walk the focused bot or a checked group. Grows to fit the list and
+/// scrolls only once it is taller than the screen.
 fn draw_walk_send_window(ui: &Ui, session: &mut Session) {
     if !session.walk_send.open {
         return;
@@ -1677,8 +1592,7 @@ fn draw_walk_send_window(ui: &Ui, session: &mut Session) {
     session.walk_send.open = open;
 }
 
-/// Write a search-row caption (display name, then tile) into `out`, which the
-/// caller reuses across frames, so a row costs no allocation after warm-up.
+/// Writes a search-row caption (name, then tile) into the reused `out` buffer.
 pub(crate) fn search_hit_caption_into(out: &mut String, name: &str, x: i32, z: i32, level: i32) {
     use std::fmt::Write as _;
     out.clear();
@@ -1862,8 +1776,8 @@ fn draw_canvas(
             } else {
                 Vec::new()
             };
-            // Empty demand (layer off or no seeds) releases the process-static
-            // flood cache via flood_sets_for; close still uses release_map_leases.
+            // Empty demand (layer off or no seeds) releases the flood cache; close uses
+            // `release_map_leases`.
             let floods = flood_sets_for_ref(world, &seeds);
             if layers.flood {
                 if let (Some(h), Some(d)) = (here, dest) {

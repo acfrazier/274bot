@@ -1,16 +1,11 @@
 //! Panel session: the native adapter over the shared operator core
-//! ([`frontend_core::OperatorSession`], which owns the vault, the play,
-//! fleet membership, the selected bot, removals and operation results).
-//! The panel keeps the render `Focus` mirror the slot threads read, the
-//! per-slot frame/input channels ([`SlotIo`] via [`PanelSurface`]), audio,
-//! nav paint, WalkTo and the proof harness state.
+//! ([`frontend_core::OperatorSession`]). The panel keeps the render `Focus`
+//! mirror, per-slot frame/input channels ([`SlotIo`] via [`PanelSurface`]),
+//! audio, nav paint, WalkTo and proof-harness state.
 //!
-//! Flat slot model (M2 Task 2b): every wall member is its own full `Client`
-//! on its own slot thread — there is no channel head and no lean baton.
-//! Clicking a member is [`Session::select`]: the core selects it and the
-//! Game pane samples that slot's `FrameBuf`. The single-client boot still
-//! holds: unlock spawns **one** Client (the focused profile); MultiBox spawns
-//! the rest.
+//! Every wall member is its own `Client` on its own slot thread; clicking one
+//! is [`Session::select`]. Unlock spawns one Client (the focused profile);
+//! MultiBox spawns the rest.
 
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -66,11 +61,8 @@ use frontend_core::{
 /// Maximum panel-owned setting events retained between drains.
 const PANEL_SETTING_EVENTS_CAP: usize = 256;
 
-/// The refusal a native panel gives for a card that only the JavaScript
-/// runtime can run: the core's own text, so the panel and the core refuse in
-/// the same words. It is exactly what
-/// `script::surface::SurfaceError::NoFactory(SurfaceKind::Js)` displays; the
-/// command census refuses a new public frontend-core helper for it.
+/// Refusal for a card only the JS runtime can run: the core's own text
+/// (`SurfaceError::NoFactory(SurfaceKind::Js)`), so both refuse identically.
 #[cfg(not(feature = "js"))]
 const JS_SURFACE_REFUSAL: &str = "no surface factory for Js";
 
@@ -90,7 +82,6 @@ pub struct DebugDest {
 
 /// Debug heading buttons. TutSkip is omitted once the profile is known
 /// skipped or still unknown (a `getvar` is in flight).
-/// Debug controls use the same resolved class displayed in the panel heading.
 pub fn debug_main_buttons_for(class: ProfileClass, show_tutskip: bool) -> Vec<&'static str> {
     if class != ProfileClass::Local {
         return vec!["DebugPanel"];
@@ -251,10 +242,9 @@ pub fn default_vault_path() -> PathBuf {
     frontend_core::scripts::paths::bot_file("vault")
 }
 
-/// Panel-side per-slot IO: the frame mailbox the slot stores each rendered
-/// `FrameOutput` into while its renderer is on (the panel `take`s it and
-/// packs the `PixMap` or reads the `Texture` back at the consume site),
-/// and the input channel it drains only while capture is on.
+/// Panel-side per-slot IO: the frame mailbox each rendered `FrameOutput` is
+/// stored into (taken at the consume site), and the input channel drained
+/// only while capture is on.
 pub struct SlotIo {
     pub input: Arc<SlotInput>,
     pub pixels: Arc<FrameBuf>,
@@ -1339,9 +1329,8 @@ struct PanelWriteError {
     owner: FeedbackOwner,
     request: u64,
     text: String,
-    /// The save's outcome is unknown: its COMMIT ended in a disk error that
-    /// the database could not settle (plan §4.2). The text says so, and so
-    /// does the General config's heading.
+    /// The save's outcome is unknown: a COMMIT disk error the database could
+    /// not settle.
     outcome_unknown: bool,
     since: Instant,
 }
@@ -1442,7 +1431,7 @@ pub struct Session {
     /// Profiles leave prompt, which must come to the front even from a
     /// hidden tab): the named window's next `Begin` takes it once.
     pub window_focus: Option<PanelWindow>,
-    /// WalkTo picker open flag; the picker window lands in Task 10.
+    /// WalkTo picker open flag.
     pub walkto_open: bool,
     /// WalkTo-only opt-out, reset when the picker opens; never persisted.
     pub route_through_zones: bool,
@@ -1664,8 +1653,7 @@ pub struct Session {
     /// Script Browse text filter: every term must appear in a card's name,
     /// description, category or tags (empty lists every card).
     pub browse_text_filter: String,
-    /// Parameters editor modal open.
-    /// Modal typed editors moved to Script prefs window (0.1.6).
+    /// Script prefs window open flag.
     pub script_prefs_open: bool,
     /// Search input for a searchable script-parameter combo while it is open.
     pub script_parameter_filter: String,
@@ -1699,7 +1687,7 @@ pub struct Session {
     /// one, its draft and the status line the loadout rows of the command
     /// seam act on.
     pub loadouts: LoadoutForm,
-    /// Server roster CRUD window (non-modal, S9e).
+    /// Server roster window (non-modal).
     pub servers_open: bool,
     /// Form buffers for the panel Servers window.
     pub servers_ui: crate::servers::ServerEditorUi,
@@ -2448,10 +2436,8 @@ impl Session {
             .danger_this_walk(self.route_through_zones);
     }
 
-    /// The global "Start fights with players" setting, through
-    /// `SetPvpStartFights`. The row shows the new value at once; a refused
-    /// command or a failed save (at once or later) shows its reason and the
-    /// saved value again ([`Self::follow_pvp_start_fights`]).
+    /// The "Start fights with players" setting via `SetPvpStartFights`: the row shows the new
+    /// value at once; a refused or failed save shows its reason and the saved value again.
     pub(crate) fn set_pvp_start_fights(&mut self, on: bool) {
         self.pvp_start_fights.begin(on);
         let Some(submitted) = self.submit(
@@ -2486,14 +2472,8 @@ impl Session {
         }
     }
 
-    /// One reconciliation of the saved operator settings: the core settles
-    /// every accepted write by its request and lets every lent model follow
-    /// the latest durable snapshot ([`OperatorSession::poll_preferences`]),
-    /// calling back through the surface when a saved draw switch changes;
-    /// the panel's own mirrors, drafts and capture devices then follow. A
-    /// startup refusal (the catalogue-reference source or store, the
-    /// preferences store) shows on the banner with its path and cause, and
-    /// leaves it when the refusal clears.
+    /// Reconciles saved operator settings into the lent models and the panel's mirrors, drafts
+    /// and capture devices. A startup refusal shows on the banner until it clears.
     fn follow_core_preferences(&mut self) {
         {
             let (core, mut surface) = self.core_and_surface();
@@ -2593,11 +2573,8 @@ impl Session {
         self.settle_notice_windows();
     }
 
-    /// A notice window that waits for its durable acknowledgement closes
-    /// when the saved value holds it; a failed write leaves it open with
-    /// the failure beside "Don't show again" / "Got it". The render-all
-    /// warning's "Don't show again" renders every wall member only then: a
-    /// pending or failed acknowledgement changes nothing.
+    /// A notice window closes once its acknowledgement is durable; a failed write leaves it open
+    /// with the failure beside its buttons. Render-all's "Don't show again" applies only then.
     fn settle_notice_windows(&mut self) {
         use frontend_core::{OperatorNotice, Setting, SettingStatus};
         if self.background_ack_open
@@ -2703,12 +2680,9 @@ impl Session {
         if let Ok(document) = self.preferences.document() {
             self.clear_cached_nav_members(&document);
             self.adopt_panel_preferences(&document);
-            // Every later durable version (another process's save, or this
-            // panel's own landing) rebases the panel-owned members over the
-            // new document, keeping the previews of requests still pending.
-            // So does the end (or start) of focus: with no bot focused, the
-            // raster and memory controls show the saved document at once,
-            // without a later version.
+            // Every later durable version rebases the panel-owned members over the new document,
+            // keeping pending previews. Focus changes rebase too, so the controls show the saved
+            // document at once.
             if self.preferences_ready {
                 let version = self
                     .preferences
@@ -2784,10 +2758,8 @@ impl Session {
             .any(|member| member.owner.shows_for(focused) && under_prefix(&member.path, prefix))
     }
 
-    /// Record saved-setting transitions (the core's and this session's
-    /// panel-owned members) for the headed recorder's settings sidecar.
-    /// Called once when the recorder is enabled; while not called, a
-    /// transition costs one bool check and records nothing.
+    /// Starts recording saved-setting transitions for the headed recorder's settings sidecar;
+    /// until then a transition costs one bool check and records nothing.
     pub(crate) fn watch_setting_events(&mut self) {
         self.record_setting_events = true;
         self.core.watch_setting_events(true);
@@ -2852,11 +2824,9 @@ impl Session {
         self.submit_panel_member(path, value, None).map(|_| ())
     }
 
-    /// Submit one remembered launch choice: it takes effect (`effect`) only
-    /// when its write is durable, and the control shows it meanwhile. A run
-    /// that saves nothing has no write to wait for: the effect is applied
-    /// at once. `false` when the write was refused before it was accepted
-    /// (the failure shows at the setting).
+    /// Submits a remembered launch choice, which takes effect only once its write is durable
+    /// (at once when the run saves nothing). `false` when the write was refused; the failure
+    /// shows at the setting.
     fn choose_launch(
         &mut self,
         path: &[&str],
@@ -3041,10 +3011,8 @@ impl Session {
         }
     }
 
-    /// The saved panel preferences while no durable document was adopted
-    /// (the store is not read yet, or it is refused): what an unreadable
-    /// store loads, the defaults this panel started with, which are the
-    /// values in effect.
+    /// Saved panel preferences while no durable document is adopted (the store is unread or
+    /// refused): the defaults this panel started with, which are the values in effect.
     fn unadopted_panel_state(
         &self,
     ) -> Result<crate::ui_state::PanelUiState, crate::ui_state::PanelUiStateError> {
@@ -3134,11 +3102,8 @@ impl Session {
         self.clear_cached_nav_members(document);
     }
 
-    /// A panel-owned write became durable: its request ends (the document
-    /// holds its value, and a newer request of the same member keeps
-    /// previewing its own) and an older request's failure shown at the
-    /// setting is resolved; a newer request's failure stays. Requests are
-    /// matched by identity, never by the value they carry.
+    /// A panel-owned write became durable: its request ends and an older failure at the setting
+    /// is resolved. Requests are matched by identity, never by the value they carry.
     fn clear_succeeded_panel_members(&mut self, members: &[PanelPreferenceMember]) {
         for member in members {
             self.launch_previews.settle(member.request);
@@ -3159,11 +3124,9 @@ impl Session {
         self.rebase_panel_members();
     }
 
-    /// A panel-owned write was refused or failed: its request ends, the
-    /// control shows the latest durable value (and the preview of any other
-    /// request still pending) again, and the failure stays at the setting
-    /// until a later write of it lands or the error timeout passes. Every
-    /// request has its own outcome, whatever the others carried.
+    /// A panel-owned write was refused or failed: its request ends and the control shows the
+    /// latest durable value again. The failure stays at the setting until a later write lands
+    /// or the error timeout passes.
     fn fail_panel_members(&mut self, members: &[PanelPreferenceMember], error: &PreferenceError) {
         let now = Instant::now();
         let text = error.to_string();
@@ -3181,14 +3144,8 @@ impl Session {
         self.rebase_panel_members();
     }
 
-    /// The panel view after a request settled: the saved panel preferences
-    /// with the previews of the requests still pending laid over them
-    /// ([`crate::ui_state::rebased`]). The saved preferences are the latest
-    /// durable document once one is adopted, and before that (the store is
-    /// not read yet, or it is refused) what an unreadable store loads, so a
-    /// failed save shows the value in effect again. A run that saves
-    /// nothing has nothing to rebase; a first snapshot that arrived is
-    /// adopted next, not rebased onto.
+    /// Rebases the panel view over the saved preferences, with the previews of pending requests
+    /// laid on top. Before a document is adopted the base is the defaults in effect.
     fn rebase_panel_members(&mut self) {
         if !self.persist_ui {
             return;
@@ -3239,10 +3196,9 @@ impl Session {
         }
     }
 
-    /// Show the failure of a panel-owned write at its setting. A save whose
-    /// outcome is unknown (its COMMIT ended in a disk error that the
-    /// database could not settle, plan §4.2) may be stored: it is worded as
-    /// unknown, never as not saved.
+    /// Shows a panel-owned write's failure at its setting. A save whose COMMIT ended in a disk
+    /// error the database could not settle may be stored, so it is worded as unknown, never as
+    /// not saved.
     fn set_preference_write_error(
         &mut self,
         member: &PanelPreferenceMember,
@@ -3392,8 +3348,7 @@ impl Session {
         );
     }
 
-    /// Install production launch inputs while the locked panel still exposes
-    /// its saved revision selector. Resolution is deferred until unlock/live boot.
+    /// Installs production launch inputs; resolution is deferred until unlock or live boot.
     pub fn configure_profile(&mut self, args: ProfileArgs) -> Result<(), ProfileError> {
         self.configure_profile_with_env(
             args,
@@ -3433,10 +3388,8 @@ impl Session {
         completion
     }
 
-    /// The panel's side of a newly bound profile: walk-map and Debug state
-    /// from the previous binding are released and the nav bindings follow
-    /// the new profile; the banner drops an earlier action's message
-    /// ([`Self::clear_message`]).
+    /// Releases the previous binding's walk-map and Debug state and rebinds nav to the new
+    /// profile. Also drops an earlier action's banner message.
     fn on_profile_installed(&mut self) {
         self.release_walk_map();
         crate::picker::bind_profile_nav(self.launcher.bound());
@@ -3444,11 +3397,8 @@ impl Session {
         self.clear_message();
     }
 
-    /// Drop the banner's message when startup moves on (a profile
-    /// preparation or validation starts, the vault unlocks, a profile is
-    /// bound) or an action succeeds, unless it is a startup refusal that
-    /// still stands (the preferences or catalogue-reference source/store):
-    /// neither fixes it, and it is projected once.
+    /// Drops the banner message as startup moves on or an action succeeds. A standing startup
+    /// refusal (preferences, catalogue-reference source or store) stays: it is projected once.
     pub(crate) fn clear_message(&mut self) {
         if self.error.as_deref() != self.core.startup_error() {
             self.error = None;
@@ -3515,11 +3465,8 @@ impl Session {
             .map_or(Ok(()), BoundProfile::require_bot_operation)
     }
 
-    /// Choose the server revision for the next session. It is a remembered
-    /// launch choice, so it takes effect only when its write is durable: the
-    /// preparation and the binding read the durable value
-    /// ([`Self::apply_launch_effect`]), and the revision control shows the
-    /// choice meanwhile ([`Self::revision_choice_label`]).
+    /// A remembered launch choice: it takes effect once its write is durable, and the revision
+    /// control shows it until then.
     pub fn set_server_revision(&mut self, revision: u16) -> Result<(), String> {
         if self.launcher.bound().is_some() {
             return Err("server profile is already bound; restart to change revision".into());
@@ -3554,8 +3501,7 @@ impl Session {
         self.launcher.revision_label(self.ui.server_revision)
     }
 
-    /// The revision the revision control shows: the operator's choice while
-    /// its save is pending, else the effective one.
+    /// The revision control's value: the pending operator choice, else the effective revision.
     pub fn revision_choice_label(&self) -> Result<String, ProfileError> {
         let shown = self
             .launch_previews
@@ -3613,8 +3559,7 @@ impl Session {
         self.vault_path().map(|path| path.is_file())
     }
 
-    /// Delete `path` while locked. Refuses if a vault is open so a running
-    /// session cannot clobber the file. Forgotten-password recovery.
+    /// Deletes `path` while locked; refuses while a vault is open so a running session keeps it.
     pub fn reset_vault_at(&mut self, path: &Path) -> bool {
         if self.core.vault_open() {
             self.refuse_command(
@@ -3671,9 +3616,7 @@ impl Session {
         self.reset_vault_at(&path)
     }
 
-    /// Open the vault and attach an empty [`Play`]. Does **not** spawn a
-    /// slot — the boot spawns the focused profile after this; MultiBox
-    /// spawns the wall members.
+    /// Opens the vault and attaches an empty [`Play`]; the caller spawns the slots.
     fn start_vault(&mut self, path: &Path, pass: &str) -> bool {
         if let Err(msg) = self
             .ensure_profile_bound()
@@ -3721,8 +3664,7 @@ impl Session {
         }
         self.set_multibox(true);
         self.scatter.store(false, Ordering::Relaxed);
-        // First MultiBox-on opens the chooser; live already loaded both
-        // names. Leave the window usable (operator may click the rail).
+        // Live already loaded both names; keep the chooser closed so the rail stays usable.
         self.wall.chooser_open = false;
         self.load("test");
         self.load("test2");
@@ -3789,22 +3731,14 @@ impl Session {
         crate::focus::memory_draw_policy(&mut focus, names, run.render_policy());
     }
 
-    /// Live `stress50` RAM watch: temp vault `s00`…`s49` (password =
-    /// username, uids `274_000_100 + i`). Every member is a full `Client`
-    /// (flat model — no lean extras / channel-head). `s00` is FIFO head +
-    /// focus, MultiBox rail with only-render-selected (cap-only: Game
-    /// paints at focused 50 fps, rail skip-paint so 50 blits do not melt
-    /// RAM/GPU), scatter-seed after scene 2, chooser closed, `login_all`.
-    /// Run headed with `cargo run --release` — debug 50-heads spike RAM.
+    /// Live `stress50` RAM watch: 50 profiles on a MultiBox wall; only the focused pane paints.
+    /// Run with `--release`; debug builds spike RAM with 50 heads.
     pub fn live_prepare_stress50(&mut self) -> Result<(), String> {
         warn_stress50_debug();
         self.live_prepare_stress(50, false)
     }
 
-    /// Live `stress50_full`: same 50-head wall as [`live_prepare_stress50`],
-    /// but every wall member draws (only-render-selected off) at the live
-    /// full-rate overlay (Game + sidecar 50 fps). RAM/GPU explosion check
-    /// after `stress50` holds. Still `--release`.
+    /// Live `stress50_full`: the `stress50` wall with every member at the full-rate overlay.
     pub fn live_prepare_stress50_full(&mut self) -> Result<(), String> {
         warn_stress50_debug();
         self.live_prepare_stress(50, true)
@@ -3825,24 +3759,18 @@ impl Session {
                 .clone()
                 .unwrap_or_else(|| "start_vault failed".into()));
         }
-        // RAM watch: only s00 (Game pane) may grow a GPU head. Rail members
-        // stay raster Off so a flipped only-render-selected cannot attach
-        // 49 extra RenderWorlds (~1 GB of loc Model clones each). Full-rate
-        // keeps Gpu on every member on purpose.
+        // Only s00 may grow a GPU head in the RAM watch. Rail members stay raster Off: one flipped
+        // only-render-selected would attach ~49 RenderWorlds. Full-rate keeps Gpu on every member.
         self.core
             .prepare_live_stress_profiles(profiles.entries(), full_rate);
-        // Harness setup, not a frame path: the spawns below read the durable
-        // rows, so the raster prefs must be on disk first.
+        // Harness setup: spawns read the durable rows, so raster prefs must be on disk first.
         self.core.flush_writes();
         self.set_multibox(true);
         self.scatter.store(true, Ordering::Relaxed);
         self.wall.chooser_open = false;
         self.set_render_all(full_rate);
-        // Spawn every member onto the wall without applying focus on each
-        // load (that would demote/promote raster/mem and join `maininit`
-        // on the UI thread — the window never presents). Raster switches
-        // reattach the renderer; memory stays queued until the next login.
-        // s00 is focused last so it is FIFO head.
+        // Load without focusing each member: a focus per load would join `maininit` on the UI
+        // thread and the window would never present. s00 is focused last, so it is FIFO head.
         for name in profiles.names() {
             self.submit_reporting(OperatorCommand::Load, Targets::Profile(name));
         }
@@ -3858,9 +3786,7 @@ impl Session {
     }
 
     #[cfg(feature = "js")]
-    /// Live setup runs before the interactive event loop. Keep its catalogue
-    /// receipt off the UI path's synchronous scan, then consume it before the
-    /// scenario selects a card from that catalogue.
+    /// Fills the catalogue before the scenario selects a card; keeps the scan off the UI path.
     fn fill_live_catalog(&mut self) -> Result<(), String> {
         let root = self
             .catalog_root()
@@ -4248,17 +4174,11 @@ impl Session {
         })
     }
 
-    /// Empty `Play` (shared cache + FIFO + per-frame hook) then spawn the
-    /// first focused profile only. Parked names are started from [`select`].
-    ///
-    /// The vault opens through `UnlockVault` (or `CreateVault` on first
-    /// run, when no vault file exists yet).
+    /// Empty `Play`, then spawn only the first focused profile; parked names start from [`select`].
+    /// The vault opens through `UnlockVault`, or `CreateVault` when no vault file exists yet.
     fn start_play(&mut self, path: &Path, pass: &str) -> Result<(), (UnlockStage, String)> {
-        // Host opt-in, before any slot exists: the SoundFont loads once on a
-        // background thread, so the first song (the title song, requested
-        // inside `maininit`) never reads the file on a slot thread. Every
-        // panel launch path (interactive, `--live`, `--smoke`) starts its
-        // play here. Later calls are no-ops.
+        // Preload before any slot exists, so the title song never reads the SoundFont
+        // on a slot thread.
         client::sound::midi::preload_sound_font_async(self.launcher.play_config().cache_dir());
         let hook = self.panel_frame_hook();
         let launch = self.launcher.take_launch().keeping_world_state();
@@ -4335,11 +4255,8 @@ impl Session {
             .observe(&mut self.error, self.core.refusals(), now);
     }
 
-    /// Refuse `command` before the panel can submit it (no focused bot, a bot
-    /// with no card). The refusal logs at the shared command boundary like
-    /// every other refused command, shows on the banner, and the banner clears
-    /// when the action that supplies `need` happens
-    /// ([`Self::clear_resolved_error`]).
+    /// Refuse `command` before submit (no focused bot, or no card); logged at the command
+    /// boundary and shown on the banner until [`Self::clear_resolved_error`] sees `need` met.
     pub(crate) fn refuse_command(
         &mut self,
         command: OperatorCommand,
@@ -4354,10 +4271,7 @@ impl Session {
         }
     }
 
-    /// Clear the banner message when the need it waits for now holds: the
-    /// action that resolves a message clears it at once, whichever action it
-    /// was (a focus change, a focused bot's card, a finished save).
-    /// Called after a focus change and once per frame.
+    /// Clear the banner once the need it waits for holds (focus change, card, finished save).
     pub(crate) fn clear_resolved_error(&mut self) {
         let Some(need) = self.error_expiry.waiting_need() else {
             return;
@@ -4372,22 +4286,17 @@ impl Session {
         self.error_expiry.resolve(&mut self.error, |_| met);
     }
 
-    /// Poll slot statuses and append log lines for transitions (slot up,
-    /// login errors, ingame, scene changes). Call once per UI frame.
+    /// Poll slot statuses and log transitions. Call once per UI frame.
     pub fn pump_status(&mut self) {
         self.expire_error(Instant::now());
         self.clear_resolved_error();
         self.core.advance_removals(Instant::now());
-        // The fleet model follows the core's rows and the vault at this
-        // sync, whether or not a fleet surface is drawn (two integer
-        // comparisons when nothing moved).
+        // The fleet model follows the core's rows and the vault at each sync, drawn or not.
         self.fleet_model.refresh(&self.core);
         if self.background_ack_open && self.background_bot_count() == 0 {
             self.background_ack_open = false;
         }
-        // Per-frame mirrors that must not lag a focus/renderer/wall change:
-        // sidecar-50 cadence, focused-render ownership, and speaker teardown
-        // when the owning slot is no longer running.
+        // Per-frame mirrors: sidecar-50 cadence, focused-render ownership, speaker teardown.
         self.sync_sidecar_cadence();
         self.sync_render_focus();
         self.sync_nav_publish();
@@ -4405,10 +4314,8 @@ impl Session {
             self.poll_scripts();
             return;
         }
-        // Start/Stop return before the isolate is up or reaped: the core
-        // resolves them for every slot (an offline or queued slot has no
-        // observe of its own), refreshes rows and records transitions; the
-        // panel then commits the Starts that settled.
+        // Start/Stop return before the isolate is up or reaped; the core resolves them for every
+        // slot, then the panel commits the Starts that settled.
         self.core.poll_host();
         self.core.poll_map_demand(&mut self.map_desk);
         self.surface_write_failures();
@@ -4430,8 +4337,7 @@ impl Session {
         self.settle_walk_dest();
     }
 
-    /// Clear [`Session::walk_dest`] once the focused walk ended (the core's
-    /// slot frame flags it when a route arrives, stalls or is refused).
+    /// Clear [`Session::walk_dest`] once the focused walk ends.
     fn settle_walk_dest(&mut self) {
         if !self.core.take_walk_clear() {
             return;
@@ -4498,10 +4404,8 @@ impl Session {
         profile.debug_catalog()
     }
 
-    /// Decode and retain the catalog for an open Debug window. A failed
-    /// attachment is retained as exact text until the app releases this
-    /// session's Debug state, so a bad provenance check is not retried every
-    /// frame.
+    /// Decode and retain the catalog for an open Debug window. A failed attachment is kept as
+    /// exact text, so a bad provenance check is not retried every frame.
     pub(crate) fn ensure_debug_catalog(&mut self) -> Result<(), String> {
         let profile_key = self.server_profile().map(BoundProfile::key);
         if self.debug_panel.catalog_profile() != profile_key {
@@ -4533,11 +4437,10 @@ impl Session {
         self.debug_panel.release_catalog();
     }
 
-    /// Send one Debug command to the displayed focused bot. Marked sends use
-    /// [`send_debug_command_marked_snapshot`] so every shared mark is counted.
-    /// The host queue and client encoder retain final cheat admission. The
-    /// Debug panel draws Send disabled with the reason
-    /// [`Self::debug_send_target`] gives, so a click never gets an `Err` here.
+    /// Send one Debug command to the focused bot; marked sends use
+    /// [`send_debug_command_marked_snapshot`].
+    /// The host queue and client encoder keep final cheat admission; Send is drawn disabled with
+    /// [`Self::debug_send_target`]'s reason.
     pub fn send_debug_command(&mut self, cmd: &str) -> Result<(), String> {
         let name = self
             .debug_send_target()
@@ -4557,9 +4460,8 @@ impl Session {
         Ok(())
     }
 
-    /// Snapshot every visible profile row with its stable marked-selection
-    /// identity. The owned snapshot keeps a bulk send from retargeting after
-    /// a profile rename/removal or a status poll.
+    /// Snapshot every visible profile row by its stable marked-selection identity, so a bulk send
+    /// does not retarget after a rename, removal, or status poll.
     pub(crate) fn debug_target_snapshot(&self) -> Vec<(frontend_core::ProfileIdentity, String)> {
         self.core
             .profile_names()
@@ -4571,10 +4473,8 @@ impl Session {
             .collect()
     }
 
-    /// Admit one formatted command against the supplied marked snapshot
-    /// through the same host admission path used by focused sends. The shared
-    /// selection stays identity-keyed; the adapter reports marks whose row
-    /// disappeared instead of silently dropping them.
+    /// Admit one formatted command against the marked snapshot, via the focused-send host path.
+    /// Marks whose row disappeared are reported, not silently dropped.
     pub(crate) fn send_debug_command_marked_snapshot(
         &mut self,
         cmd: &str,
@@ -4595,14 +4495,9 @@ impl Session {
         self.profile_class() == ProfileClass::Local
     }
 
-    /// The focused bot a Debug command goes to, or why it has none: a Local
-    /// profile, a focused bot and a play session. The Debug controls draw
-    /// disabled with that reason (the rail's Lumbridge and Teles
-    /// destinations, the Debug panel's Send and the maxme button; TutSkip
-    /// draws from [`Self::tutorial_skip`]), and their
-    /// handlers ([`Self::cheat_focused`], [`Self::send_debug_command`]) take
-    /// the bot from this same answer, so a click never reaches their early
-    /// exits.
+    /// The focused bot a Debug command goes to, or why it has none (Local profile, no focus,
+    /// no play session).
+    /// Debug controls draw disabled with that reason; handlers use this same answer.
     pub(crate) fn debug_send_target(&self) -> Result<&str, &'static str> {
         if !self.debug_ui() {
             return Err("Debug commands require a Local profile");
@@ -4642,10 +4537,9 @@ impl Session {
         self.core.tutorial_skip(self.profile_class())
     }
 
-    /// TutSkip: one `SkipTutorial` for the bot [`Self::tutorial_skip`]
-    /// names. The button draws disabled while it has a reason, so the refusal
-    /// branch is a guard; it still logs at the command boundary and shows the
-    /// core's line. A refused submission or cheat shows on the banner.
+    /// Submit `SkipTutorial` for the bot [`Self::tutorial_skip`] names. The button is disabled
+    /// while it has a reason; a refusal here is a guard, logged at the command boundary and
+    /// shown on the banner.
     pub fn skip_tutorial(&mut self) {
         let name = match self.tutorial_skip() {
             Ok(name) => name.to_owned(),
@@ -4671,9 +4565,7 @@ impl Session {
         }
     }
 
-    /// Frames for the Game pane (the focused slot's mailbox). Every
-    /// wall member owns its own `FrameBuf` in the flat model; fall back to
-    /// the first spawned slot when nothing is focused.
+    /// Frames for the Game pane: the focused slot's mailbox, else the first spawned slot.
     pub fn focused_pixels(&self) -> Option<Arc<FrameBuf>> {
         if let Some(slot) = self.focused_slot() {
             return Some(Arc::clone(&slot.pixels));
@@ -4685,8 +4577,7 @@ impl Session {
             .map(|s| Arc::clone(&s.pixels))
     }
 
-    /// Username of the focused slot (the sampled one, the old TV). Falls
-    /// back to the first spawned slot when the focus has no slot yet.
+    /// Username of the focused slot, else the first spawned slot.
     pub fn tv_name(&self) -> Option<String> {
         self.focused_name()
             .filter(|n| self.core.slots().contains_key(n))
@@ -4708,16 +4599,12 @@ impl Session {
         Ok(())
     }
 
-    /// Switch the focused profile. A parked vault name is spawned on first
-    /// select (login FIFO); already-running slots stay up so the picker can
-    /// change focus. Capture follows the new focus when the single capture
-    /// toggle is on (never two keyboards). The profile editor's fields do
-    /// not follow: they stay on the profile being edited.
-    /// New slots inherit the vault profile's auto-login (and logout latch).
+    /// Switch the focused profile. A parked vault name spawns on first select (login FIFO);
+    /// running slots stay up. Capture follows focus when the capture toggle is on. The profile
+    /// editor stays on the profile being edited.
+    /// New slots inherit the vault profile's auto-login and logout latch.
     ///
-    /// Flat model: clicking a member is pure focus — the Game pane samples
-    /// that slot's `FrameBuf`. No socket is swapped (the channel-head baton
-    /// is gone); every slot keeps running.
+    /// Clicking a member is pure focus: no socket is swapped and every slot keeps running.
     pub fn select(&mut self, name: &str) {
         if self.refuse_saving(OperatorCommand::Select, name) {
             return;
@@ -4753,10 +4640,7 @@ impl Session {
         self.background_ack_open = true;
     }
 
-    /// Submit "Got it, don't show again" for the background-bots notice.
-    /// The acknowledgement is durable-only: the dialog stays, saying
-    /// "Saving…" or the failure beside the button, and closes when the saved
-    /// value holds it ([`Self::settle_notice_windows`]).
+    /// Persist "don't show again" for the background-bots notice; the dialog closes once saved.
     pub fn ack_background_bots(&mut self) {
         if self.persist_ui {
             self.core
@@ -4842,20 +4726,16 @@ impl Session {
         // Detach before waking the outgoing worker: its first disabled
         // drain releases held input even if the UI has not run ownership.
         self.submit(OperatorCommand::Select, Targets::Profile(name));
-        // The General config mirrors the profile's raster/mem so the pane
-        // shows what the slot actually runs (display only — no write-back,
-        // no re-role). The profile editor's fields stay on the profile
-        // being edited: a focus change never rewrites them.
+        // The General config mirrors the profile's raster/mem for display only; the profile
+        // editor's fields stay put.
         if let Some(p) = self.core.profile(name) {
             self.ui.raster = p.raster();
             self.ui.lowmem = p.lowmem();
         }
     }
 
-    /// Renderer checkbox: the focused member's game renderer
-    /// ([`DrawSwitch::GameRenderer`]); the surface mirrors it onto
-    /// `Focus.renderer` and `renderer_by[focused]`, which the slot threads
-    /// read in their per-frame hook, and the core wakes the focused slot.
+    /// Focused member's game renderer ([`DrawSwitch::GameRenderer`]); mirrored onto
+    /// `Focus.renderer`, read by the slot's frame hook.
     pub fn set_renderer(&mut self, on: bool) {
         self.submit(
             OperatorCommand::SetDraw(DrawSwitch::GameRenderer, on),
@@ -4863,11 +4743,8 @@ impl Session {
         );
     }
 
-    /// Sidecar-50 pref: wall/grid members render at 50 fps instead of the
-    /// 1 fps watch cadence (a render-cadence knob, not the idle park).
-    /// `pump_status` mirrors it onto each slot's frame-loop latch within a
-    /// frame; the core wakes the parked members so the raise is not held
-    /// up by the 1 s watch bound, and saves the preference.
+    /// Sidecar-50 pref: wall/grid members render at 50 fps instead of the 1 fps watch cadence.
+    /// The core wakes parked members so the raise is not held up by the 1 s watch bound.
     pub fn set_sidecar_50(&mut self, on: bool) {
         self.submit_draw(DrawSwitch::SidecarFullRate, on);
     }
@@ -4878,9 +4755,8 @@ impl Session {
         self.submit_draw(DrawSwitch::FocusedFullRate, on);
     }
 
-    /// Submit a saved draw switch. The control shows the operator's choice
-    /// while the write is pending ([`Self::setting_drafts`]); the policy and
-    /// the render mirror change only when the saved value does.
+    /// Submit a saved draw switch. The checkbox shows the pending draft
+    /// ([`Self::setting_drafts`]); policy and render mirror change once the saved value does.
     fn submit_draw(&mut self, switch: DrawSwitch, on: bool) {
         match switch {
             DrawSwitch::CaptureInput => self.setting_drafts.capture = Some(on),
@@ -4909,15 +4785,9 @@ impl Session {
         }
     }
 
-    /// Confirm the render-all warning. Without `remember` (OK), wall members
-    /// draw from now on (this launch only) and the confirm closes. With
-    /// `remember` ("Don't show again"), submit the acknowledgement, after
-    /// which unchecking "only render focused" applies at once. That is
-    /// durable-only, and so is its effect: the confirm stays open saying
-    /// "Saving…" or the failure beside the button, the box and the render
-    /// policy stay at "only render focused", and only when the saved
-    /// acknowledgement holds it do the members draw and the confirm close
-    /// ([`Self::settle_notice_windows`]).
+    /// Confirm the render-all warning. OK draws wall members for this launch only. "Don't show
+    /// again" submits the acknowledgement; members draw and the confirm closes only once the
+    /// saved value holds ([`Self::settle_notice_windows`]).
     pub fn confirm_render_all(&mut self, remember: bool) {
         if remember && self.persist_ui {
             self.core
@@ -4938,26 +4808,20 @@ impl Session {
         }
     }
 
-    /// Render every wall member (`all`) or only the focused one: the core
-    /// records the policy (the capacity warning reads it); the panel's
-    /// render mirror follows and every slot is woken.
+    /// Render every wall member (`all`) or only the focused one; the core records the policy and
+    /// wakes every slot.
     pub(crate) fn set_render_all(&mut self, all: bool) {
         self.submit(OperatorCommand::SetRenderAll(all), Targets::Application);
         self.focus.lock().unwrap().only_render_selected = !all;
         self.core.wake_all_slots();
     }
 
-    /// Ephemeral live overlay: every drawing slot at 50 fps, focused
-    /// included (the scenario's `full_rate` knob). Not sidecar-50, not
-    /// persisted; the core wakes every slot so a parked member re-reads
-    /// it within a frame.
+    /// Ephemeral: every drawing slot at 50 fps, focused included. Not sidecar-50, not persisted.
     pub fn set_live_full_rate(&mut self, on: bool) {
         self.submit_draw(DrawSwitch::LiveFullRate, on);
     }
 
-    /// Mirror the sidecar-50 pref onto every slot's frame-cadence latch
-    /// (`SlotInput::set_full_rate`). Runs every UI frame so a focus,
-    /// renderer, or wall-policy change lands within a frame.
+    /// Mirror the sidecar-50 pref onto every slot's frame-cadence latch each UI frame.
     fn sync_sidecar_cadence(&mut self) {
         let focus = self.focus.lock().unwrap();
         for (name, slot) in self.core.slots() {
@@ -5005,9 +4869,8 @@ impl Session {
         self.sync_nav_publish();
     }
 
-    /// Game window `.build()` Some/None. Closing the pane drops the live
-    /// drain but leaves the capture pref (`should_capture` is draw-gated).
-    /// Reopening with capture on re-attaches the channel.
+    /// Game window open/close. Closing drops the live drain but keeps the capture pref;
+    /// reopening re-attaches it.
     pub fn set_game_pane_open(&mut self, open: bool) {
         let mut focus = self.focus.lock().unwrap();
         let was = focus.game_pane_open;
@@ -5031,12 +4894,9 @@ impl Session {
         }
     }
 
-    /// Capture checkbox ([`DrawSwitch::CaptureInput`]): submits the saved
-    /// choice. The input devices follow the saved value
-    /// ([`Self::sync_capture_devices`]): on attaches a fresh channel and
-    /// enables the focused slot's drain, off detaches user input (the
-    /// consumer releases its own held keys/buttons even without queued ups
-    /// or before reattachment).
+    /// Capture checkbox ([`DrawSwitch::CaptureInput`]). On attaches a fresh channel and enables
+    /// the focused slot's drain; off detaches user input, and the consumer releases its own held
+    /// keys even without queued ups.
     pub fn set_capture(&mut self, on: bool) {
         self.submit_draw(DrawSwitch::CaptureInput, on);
     }
@@ -5140,10 +5000,8 @@ impl Session {
         }
     }
 
-    /// Reorder the one saved Load order: stage `op` from the list it came
-    /// from, then submit `ReorderProfiles` (the core decides; a Fleet-list
-    /// reorder refuses outside Load order, a Profiles-list move does not).
-    /// A refusal or a failed write shows on the banner.
+    /// Reorder the saved Load order: stage `op`, then submit `ReorderProfiles`. The core decides
+    /// whether the move is allowed; a refusal or failed write shows on the banner.
     pub(crate) fn reorder_profiles(
         &mut self,
         op: frontend_core::ReorderOp,
@@ -5168,10 +5026,8 @@ impl Session {
         self.select(name);
     }
 
-    /// Log out one member (the credentials Log out button): latch it so
-    /// auto-login is blocked until [`Session::login_all`], then arm a clean
-    /// IF logout. The slot stays up and focused; only the login intent
-    /// changes.
+    /// Log out one member: latch it so auto-login is blocked until [`Session::login_all`], then
+    /// arm a clean IF logout. The slot stays up and focused.
     pub fn logout(&mut self, name: &str) {
         self.scripts.stage_cancel_queued("logged out");
         self.submit(OperatorCommand::CancelQueuedStart, Targets::Profile(name));
@@ -5213,11 +5069,9 @@ impl Session {
         }
     }
 
-    /// Persist the focused profile's guardian settings (`random_events`,
-    /// `lamp_skill`, `lamp_auto`) to the vault — the same upsert path as
-    /// auto-login — and mirror `random_events`, `lamp_auto`, and
-    /// `lamp_skill` onto a running slot's arm so toggle-off never
-    /// acts/holds without a respawn. Never spawns or stops a slot.
+    /// Persist the focused profile's guardian settings (same upsert as auto-login) and mirror
+    /// them onto a running slot's arm, so toggle-off never acts or holds without a respawn.
+    /// Never spawns or stops a slot.
     pub fn set_random_settings(
         &mut self,
         name: &str,
@@ -5243,10 +5097,9 @@ impl Session {
         self.apply_result(result)
     }
 
-    /// Persist the focused profile's Cure poison setting to the vault
-    /// and mirror it onto a running slot's arm once the write is
-    /// durable, so the slot sees the change within one frame. Never
-    /// spawns or stops a slot.
+    /// Persist the Cure poison setting and mirror it onto a running slot's arm once the write
+    /// is durable.
+    /// Never spawns or stops a slot.
     pub fn set_survival(&mut self, name: &str, cure_poison: CurePoison) -> bool {
         self.core
             .stage_survival(SurvivalEdit::cure_poison(cure_poison));
@@ -5254,12 +5107,8 @@ impl Session {
         self.apply_result(result)
     }
 
-    /// What the Game pane's memory control shows: the operator's choice for
-    /// the focused bot while its save is pending, else the queued mode for
-    /// the focused bot's next login (including a session override). The mode
-    /// itself changes only when the choice is durable
-    /// ([`Self::apply_lowmem_choice`]). Another bot's pending choice never
-    /// shows here.
+    /// Memory control: the pending choice for the focused bot, else the queued next-login mode.
+    /// The mode changes only once the choice is durable ([`Self::apply_lowmem_choice`]).
     pub fn focused_lowmem(&self) -> bool {
         let focused = self.core.selected();
         self.launch_previews
@@ -5268,21 +5117,16 @@ impl Session {
             .unwrap_or(self.ui.lowmem)
     }
 
-    /// What the Game-pane none/GPU/CPU control shows (General config): the
-    /// operator's choice for the focused bot while its save is pending, else
-    /// the applied mode. Another bot's pending choice never shows here.
-    /// Rail members stay GPU (CPU/none only as fallback via `set_draw` /
-    /// `prefer_cpu`).
+    /// Game-pane none/GPU/CPU control: pending choice for the focused bot, else the applied mode.
+    /// Rail members stay GPU (CPU/none only as fallback via `set_draw` / `prefer_cpu`).
     pub fn focused_raster(&self) -> RasterMode {
         self.launch_previews
             .raster(self.core.selected())
             .unwrap_or(self.ui.raster)
     }
 
-    /// Choose the Game-pane raster. A remembered launch choice takes effect
-    /// only when its write is durable ([`Self::apply_raster_choice`]); until
-    /// then the control shows the choice and nothing else changes, and a
-    /// failed write changes nothing. Returns whether the choice was accepted.
+    /// Choose the Game-pane raster. A launch choice takes effect only once its write is durable
+    /// ([`Self::apply_raster_choice`]). Returns whether the choice was accepted.
     pub fn set_focused_raster(&mut self, raster: RasterMode) -> bool {
         let effect = LaunchEffect::Raster {
             raster,
@@ -5291,13 +5135,10 @@ impl Session {
         self.choose_launch(&["raster"], serde_json::to_value(raster).ok(), effect)
     }
 
-    /// Apply a durable Game-pane raster. Off is `set_draw` on the focused
-    /// client only. Gpu↔Cpu flips the slot's `prefer_cpu` latch; the host drops
-    /// the `Renderer` and reattaches the right backend on the **same**
-    /// client — never a restart. Rail members are not touched. `profile` is
-    /// the bot that was focused when the choice was made: its saved raster
-    /// and latch change, and the focused client follows only while it is
-    /// still the focused one.
+    /// Apply a durable raster. Off is `set_draw` on the focused client; Gpu↔Cpu flips
+    /// `prefer_cpu` and reattaches the backend on the same client, never a restart.
+    /// Rail members are untouched. `profile` is the bot focused when the choice was made; the
+    /// focused client follows only while it is still focused.
     fn apply_raster_choice(&mut self, raster: RasterMode, profile: Option<String>) {
         let focused = self.focused_name() == profile;
         if focused {
@@ -5323,8 +5164,8 @@ impl Session {
         }
     }
 
-    /// Choose the Game pane's memory mode for its next login. Durable-only
-    /// like [`Self::set_focused_raster`] ([`Self::apply_lowmem_choice`]).
+    /// Choose the Game pane's memory mode for its next login. Durable-only, like
+    /// [`Self::set_focused_raster`].
     pub fn set_focused_lowmem(&mut self, lowmem: bool) -> bool {
         self.clear_message();
         let effect = LaunchEffect::Lowmem {
@@ -5334,10 +5175,9 @@ impl Session {
         self.choose_launch(&["lowmem"], Some(serde_json::Value::Bool(lowmem)), effect)
     }
 
-    /// Apply a durable memory choice: the shared command queues the next
-    /// login mode of `profile`, the bot that was focused when it was made.
-    /// Neither the client nor its speaker changes while this setting is
-    /// saved.
+    /// Apply a durable memory choice: queue the next login mode of `profile`, the bot focused
+    /// when it was made.
+    /// Neither the client nor its speaker changes while the setting is saved.
     fn apply_lowmem_choice(&mut self, lowmem: bool, profile: Option<String>) {
         if self.focused_name() == profile {
             self.ui.lowmem = lowmem;
@@ -5372,11 +5212,9 @@ impl Session {
         self.core.memory_relog_warning(&name) || self.scripts.start_waiting(&name)
     }
 
-    /// Explicit Relog-now through the login FIFO. Running or queued script
-    /// work requires a second confirming click. The button is drawn only for a
-    /// focused bot with a memory notice ([`Self::focused_memory_notice`]
-    /// needs the focus), so a click always has one and the early return is
-    /// not reachable by a click.
+    /// Explicit Relog-now through the login FIFO. Running or queued script work needs a second
+    /// confirming click. The button is drawn only for a focused bot with a memory notice, so the
+    /// early return is not clickable.
     pub fn request_focused_memory_relog(&mut self) -> bool {
         let Some(name) = self.focused_name() else {
             return false;
@@ -5441,9 +5279,7 @@ impl Session {
         let added = self
             .submit_reporting(OperatorCommand::Load, Targets::Profile(name))
             .is_some_and(|submitted| submitted.added() > 0);
-        // Load all / chooser rows spawn onto the rail and focus the member
-        // (the flat model's "click" — the Game pane samples this slot). The
-        // script card follows the focused profile, as in `select`.
+        // Load all and chooser rows focus the member (the Game pane samples this slot).
         self.apply_focus(name);
         self.restore_script_heading(name);
         self.sync_wall_focus();
@@ -5461,7 +5297,7 @@ impl Session {
             None
         };
         self.core.set_focus_hint(last.as_deref());
-        // Nothing left to load is not an error for Load all, as before.
+        // Nothing left to load is not an error for Load all.
         let added = {
             let (core, mut surface) = self.core_and_surface();
             core.submit(OperatorCommand::Load, Targets::Everyone, &mut surface)
@@ -5479,10 +5315,8 @@ impl Session {
                 0
             }
         };
-        // Never steal an existing focus. When nothing was focused, the core
-        // already picked with `pick_focus`; mirror that onto the Game pane
-        // so the chosen bot draws. Applying last-member focus here used to
-        // turn A's `set_draw` off.
+        // Never steal an existing focus; mirror the core's `pick_focus` onto the Game pane only
+        // when nothing was focused.
         if !had_focus {
             if let Some(name) = self.core.selected().map(str::to_owned) {
                 self.select(&name);
@@ -5544,9 +5378,8 @@ impl Session {
         }
     }
 
-    /// Mirror `wall.members` into `Focus.wall` so `draw_for_slot` can paint
-    /// unfocused tiles when only-render-selected is off. Call whenever
-    /// membership changes: load, load_all, rail_remove, or the seed path.
+    /// Mirror `wall.members` into `Focus.wall` so `draw_for_slot` can paint unfocused tiles.
+    /// Call on every membership change.
     fn sync_wall_focus(&mut self) {
         let members = self.core.members().to_vec();
         self.focus.lock().unwrap().wall = members;
@@ -5559,14 +5392,11 @@ impl Session {
         self.core.wake_all_slots();
     }
 
-    /// Log in every wall member: clear their latches, cancel pending removal,
-    /// and arm a login so title-screen slots handshake. A finished worker is
-    /// reaped and recreated with its retained IO, matching explicit Log in.
-    /// One-shot unless the profile's auto-login is set (which keeps the arm
-    /// armed after the handshake). Queue membership follows worker arrival at
-    /// Queueing; the focused slot is the sole priority exception.
+    /// Log in every wall member: clear latches, cancel pending removal, and arm a login so
+    /// title-screen slots handshake. A finished worker is reaped and recreated with its
+    /// retained IO. One-shot unless auto-login is set.
     pub fn login_all(&mut self) {
-        // An empty fleet logs in nobody; that is not an error, as before.
+        // An empty fleet logs in nobody; not an error.
         let submitted = {
             let (core, mut surface) = self.core_and_surface();
             core.submit(OperatorCommand::Login, Targets::Everyone, &mut surface)
@@ -5582,23 +5412,19 @@ impl Session {
         }
     }
 
-    /// Log out every wall member: record the latch (blocks auto-login
-    /// until the next [`Session::login_all`]) and arm a clean IF logout.
-    /// `want_login` is cleared too so a title-screen member does not
-    /// handshake right back in.
+    /// Log out every wall member: latch them (blocks auto-login until [`Session::login_all`])
+    /// and arm a clean IF logout. `want_login` is cleared too, so a title-screen member does not
+    /// handshake back in.
     pub fn logout_all(&mut self) {
         let (core, mut surface) = self.core_and_surface();
         // Nobody to log out is not an error.
         let _ = core.submit(OperatorCommand::Logout, Targets::Everyone, &mut surface);
     }
 
-    /// MultiBox toggle. On: seed the wall with every already-running slot
-    /// (first on this process opens the chooser) and open the wall draw
-    /// policy (`Focus.wall_open`), which stays true for rail **or** grid.
-    /// Off: clear the grid and any open chooser and stop extra rasters
-    /// (`wall_open = false`) without logging anyone out. Off closes Profiles
-    /// and its form, so while the form's save has not settled it waits: the
-    /// Discard / Keep editing prompt is staged and MultiBox stays on.
+    /// MultiBox toggle. On seeds the wall with every running slot and opens the wall draw
+    /// policy (`Focus.wall_open`). Off clears the grid and chooser and stops extra rasters
+    /// without logging anyone out. Off is staged while the Profiles form's save is unsettled;
+    /// the Discard / Keep editing prompt is shown and MultiBox stays on.
     /// Returns whether the toggle was applied.
     pub fn set_multibox(&mut self, on: bool) -> bool {
         let Some(submitted) = self.submit(OperatorCommand::SetMultiBox(on), Targets::Application)
@@ -5634,12 +5460,10 @@ impl Session {
         let turning_off = self.multibox && !on;
         self.multibox = on;
         if on {
-            // `SetMultiBox(true)` re-seeded the fleet with every live
-            // lifetime (the core cancels their rail teardown and restores
-            // any retained IO) before this presentation step.
+            // `SetMultiBox(true)` re-seeds the fleet (cancelling rail teardown, restoring
+            // retained IO) first.
             self.wall.on_multibox_on();
-            // After seed: if focus is missing or not a wall member, restore
-            // last_focus when it is on the wall, else the first member.
+            // After the seed, restore `last_focus` when it is on the wall, else the first member.
             let focused = self.focused_name();
             let need = match focused.as_deref() {
                 None => true,
@@ -5776,9 +5600,8 @@ impl Session {
                 self.bind_ready_catalogue(world.clone(), catalogue);
             }
         } else if self.map_catalogue.is_none() || !self.map_catalogue_named {
-            // The catalogue publishes before the terrain bake ends; look
-            // for it at a coarse cadence (descriptor + directory probe),
-            // not on every frame of the bake.
+            // The catalogue publishes before the bake ends; probe it at a coarse cadence, not
+            // every frame.
             let now = Instant::now();
             if let Some(Some(ready)) =
                 probe_published_catalogue(&mut self.map_catalogue_probe, now, || {
@@ -5812,10 +5635,8 @@ impl Session {
         self.submit(OperatorCommand::DeclineMapBake, Targets::Application);
     }
 
-    /// Remembered bake choice. Durable-only: the bake gate takes it from the
-    /// saved value, the control shows the choice while its write is pending
-    /// ([`Self::map_bake_shown`]), and a failed write shows the saved choice
-    /// again with the failure beside the control.
+    /// Remembered bake choice, durable-only: the bake gate reads the saved value, and a failed
+    /// write shows it again with the failure beside the control ([`Self::map_bake_shown`]).
     pub fn set_map_bake_choice(&mut self, choice: MapBakeChoice) {
         self.setting_drafts.map_bake = Some(choice);
         self.submit(
@@ -5825,8 +5646,7 @@ impl Session {
         self.settle_setting_drafts();
     }
 
-    /// The remembered bake choice a control shows: the operator's choice
-    /// while its write is pending, else the saved choice.
+    /// Bake choice a control shows: the pending operator choice, else the saved one.
     pub fn map_bake_shown(&self) -> MapBakeChoice {
         self.setting_drafts
             .map_bake
@@ -6164,11 +5984,8 @@ impl Session {
         self.walk_send.sync_walk_label(self.fleet_model.marks());
     }
 
-    /// Focused or Group. Entering Group with no walker marked marks the
-    /// bots a fleet action covers while nothing is marked (the loaded,
-    /// shown ones) that can walk; a bot the fleet filter hides is not
-    /// added. "All eligible" ([`Self::walk_send_all_eligible`]) marks every
-    /// row of the Send list.
+    /// Focused or Group. Entering Group with nothing marked marks the loaded, shown walkers
+    /// that can walk.
     pub fn set_walk_send_mode(&mut self, mode: WalkSendMode) {
         self.walk_send.mode = mode;
         if mode == WalkSendMode::Group
@@ -6202,13 +6019,9 @@ impl Session {
         self.walk_send.sync_walk_label(self.fleet_model.marks());
     }
 
-    /// The fleet toolbar's Walk: open (or bring forward) the WalkTo picker in
-    /// Group mode over the toolbar's scope. With bots marked, the Send list
-    /// is checked from the marks and no mark is added. With nothing marked,
-    /// Group mode marks the loaded, shown bots that can walk (the button
-    /// counts every loaded, shown bot; a bot that cannot walk is skipped),
-    /// so the Send list names who walks before the operator picks a tile; a
-    /// bot the fleet filter hides is not added.
+    /// Fleet toolbar Walk: open the WalkTo picker in Group mode over the toolbar scope.
+    /// With nothing marked, Group mode marks the loaded, shown walkers; filter-hidden bots
+    /// are not added.
     pub fn open_walkto_for_fleet(&mut self) {
         self.open_window(PanelWindow::WalkTo);
         self.refresh_walk_send();
@@ -6225,8 +6038,8 @@ impl Session {
         self.walk_send.sync_walk_label(self.fleet_model.marks());
     }
 
-    /// Mark or unmark the Send list's bot at `index` in the shared set. A bot
-    /// that cannot walk stays as it is.
+    /// Toggle the Send list's bot at `index` in the shared mark set; a bot that cannot walk
+    /// is left as is.
     pub fn set_walk_send_checked(&mut self, index: usize, checked: bool) {
         let name = self
             .walk_send
@@ -6240,8 +6053,8 @@ impl Session {
         self.walk_send.sync_walk_label(self.fleet_model.marks());
     }
 
-    /// Walk every marked bot to the confirmed destination through the typed
-    /// GroupWalk row. Each bot routes from its own published state.
+    /// Walk every marked bot to the confirmed destination (typed GroupWalk row); each routes
+    /// from its own state.
     pub fn confirm_picker_group_walk(&mut self, world: &NavWorld) -> bool {
         let context = self.picker_context(world);
         let options = self.walk_find_options();
@@ -6308,24 +6121,21 @@ impl Session {
         applied
     }
 
-    /// The focused slot's valid observed tile `(x, z, level)`. A disconnected
-    /// or not-ready slot and negative/out-of-plane producer sentinels have no
-    /// routing origin.
+    /// The focused slot's observed tile `(x, z, level)`; disconnected slots and sentinel values
+    /// have no routing origin.
     pub fn focused_tile(&self) -> Option<(i32, i32, i32)> {
         let name = self.focused_name()?;
         self.statuses.get(&name).and_then(|s| s.ready_tile())
     }
 
-    /// The named slot's login-queue place from the shared fleet row (a
-    /// member's, or the selected slot's), else `None`: a grant, a missing
-    /// row or an invalid published place clears that slot's card.
+    /// The named slot's login-queue place from the shared fleet row, else `None` (a grant,
+    /// missing row, or invalid place clears the card).
     pub fn queue_for(&self, name: &str) -> Option<frontend_core::QueuePlace> {
         self.core.fleet_view().row(name).and_then(|row| row.queue())
     }
 
-    /// Whether Log out acts on the focused slot: the shared projection's
-    /// answer, the same one Fleet Log out and the TUI use. `None` without a
-    /// focused slot.
+    /// Whether Log out acts on the focused slot (the shared projection, as Fleet and the TUI use);
+    /// `None` without a focus.
     pub fn focused_logout_eligibility(&self) -> Option<frontend_core::LogoutEligibility> {
         let name = self.focused_name()?;
         Some(
@@ -6338,8 +6148,7 @@ impl Session {
         )
     }
 
-    /// Whether the focused slot has a scene/player observation safe for game
-    /// actions.
+    /// Whether the focused slot has a scene/player observation safe for game actions.
     pub fn focused_ingame(&self) -> bool {
         let Some(name) = self.focused_name() else {
             return false;
@@ -6353,12 +6162,9 @@ impl Session {
         profile.game_data()
     }
 
-    /// Submit a Quest Paths form change. The folder field is used only in
-    /// the frame the operator commits it; a checkbox toggle keeps the folder
-    /// last submitted (or saved). Durable-only: the controller applies and
-    /// reloads the source when the saved value holds it, the checkbox shows
-    /// the choice and the field keeps its text while the write is pending,
-    /// and a failed write shows the saved source again with the failure.
+    /// Submit a Quest Paths form change. The folder is read only on commit; a checkbox toggle
+    /// keeps the last submitted (or saved) folder. Durable-only: a failed write restores the
+    /// saved source.
     pub(crate) fn persist_quester_paths_change(
         &mut self,
         enabled: bool,
@@ -6396,8 +6202,7 @@ impl Session {
         }
     }
 
-    /// What the Quest Paths checkbox shows: the operator's choice while its
-    /// write is pending, else the saved source's switch.
+    /// Quest Paths checkbox state: the operator's pending choice, else the saved switch.
     pub(crate) fn quester_enabled_shown(&self) -> bool {
         self.setting_drafts
             .quester_enabled
@@ -6425,9 +6230,7 @@ impl Session {
             .advance_quester_paths(&mut self.quester_paths, selected);
     }
 
-    /// The focused slot's script lifecycle state; `Idle` when nothing is
-    /// focused or the slot has no script. The script section's disable
-    /// rules key off this.
+    /// The focused slot's script state; `Idle` when nothing is focused or there is no script.
     pub fn focused_script_state(&self) -> ScriptRunState {
         let Some(name) = self.focused_name() else {
             return ScriptRunState::Idle;
@@ -6443,16 +6246,14 @@ impl Session {
         self.core.live_script_self_stop_observed(&name, needle)
     }
 
-    /// The focused slot's script `last_error`; `None` when the slot has no
-    /// script error (or nothing is focused).
+    /// The focused slot's script `last_error`; `None` when there is none or nothing is focused.
     pub fn focused_script_last_error(&self) -> Option<String> {
         let name = self.focused_name()?;
         self.core.script_last_error(&name)
     }
 
     #[cfg(feature = "js")]
-    /// Merged operator bag for the Browse-selected JS card (schema defaults,
-    /// persisted overrides, optional scenario inject).
+    /// Merged operator bag for the Browse-selected JS card (schema, overrides, scenario inject).
     pub fn merged_settings_bag(
         &self,
         source: CardSource,
@@ -6461,7 +6262,7 @@ impl Session {
     ) -> serde_json::Map<String, serde_json::Value> {
         self.scripts.operator_bag(source, name, schema)
     }
-    /// Inject overrides merged last when the selected script Starts (live gold).
+    /// Scenario inject overrides, merged last when the selected script starts.
     pub fn set_script_settings_inject(
         &mut self,
         inject: Option<serde_json::Map<String, serde_json::Value>>,
@@ -6470,9 +6271,8 @@ impl Session {
     }
 
     #[cfg(feature = "js")]
-    /// Schema defaults + overrides + inject. Empty schema still keeps
-    /// inject keys (Thiever `target: Guard`). `None` only when the merged
-    /// bag is empty.
+    /// Schema defaults, then overrides, then inject; inject keys survive an empty schema.
+    /// `None` only when the merged bag is empty.
     fn pending_settings_bag(
         &self,
         source: CardSource,
@@ -6498,10 +6298,8 @@ impl Session {
         self.pending_settings_bag(source, lookup, card.schema())
     }
 
-    /// Start the Browse-selected script (compiled or loaded JS) on the
-    /// focused slot. The rs2b0t rule is enforced here too: while the slot's
-    /// script is active the call is refused (the Start button is disabled,
-    /// so this is the no-call backstop). Errors set [`Session::error`].
+    /// Start the Browse-selected script on the focused slot. Refused while the slot's script is
+    /// already active (backstop for the disabled Start button); errors set [`Session::error`].
     pub fn script_start_selected(&mut self) {
         let Some(name) = self.focused_name() else {
             self.refuse_command(
@@ -6518,12 +6316,8 @@ impl Session {
         }
     }
 
-    /// Pause the focused slot's script, or Resume when it is Paused (the
-    /// button label follows [`script_pause_enabled`]). The button is enabled
-    /// only for a state `script_pause_enabled` accepts, and
-    /// [`Self::focused_script_state`] is `Idle` with no focused bot or no play
-    /// session, so a click always has both and neither early exit is
-    /// reachable by a click.
+    /// Pause the focused slot's script, or Resume when it is Paused; the button label follows
+    /// [`script_pause_enabled`].
     pub fn script_toggle_pause(&mut self) {
         let Some(name) = self.focused_name() else {
             return;
@@ -6538,11 +6332,8 @@ impl Session {
         }
     }
 
-    /// Stop the focused slot's script (teardown hook, instance dropped). The
-    /// Stop button is enabled for an active state (which needs a focused bot
-    /// and a play session) or for a Start still queued for the selected bot,
-    /// so a click always has a focused bot; without a play session the queued
-    /// Start is still cancelled.
+    /// Stop the focused slot's script (teardown hook). A queued Start for the selected bot is
+    /// cancelled even without a play session.
     pub fn script_stop(&mut self) {
         let Some(name) = self.focused_name() else {
             return;
@@ -6555,15 +6346,8 @@ impl Session {
         }
     }
 
-    /// The `index`-th button of the paint `frame` drawn for the focused
-    /// slot. The core decides what it does: a script-local one-shot click,
-    /// or a host Pause/Resume/Stop control bound to the profile and run the
-    /// frame was read for (a control shown for another profile or an ended
-    /// run is refused, not retargeted). The paint is drawn only for the
-    /// focused bot, a button reports a hit only while it is enabled (the check
-    /// `PaintView::activate` repeats on the same frame), and the index comes
-    /// from that frame's own button list, so neither early return is
-    /// reachable by a click.
+    /// The `index`-th button of the paint `frame` for the focused slot. The core decides the
+    /// action; a control bound to another profile or an ended run is refused, not retargeted.
     pub fn script_paint_activate(&mut self, frame: &PaintFrame, index: usize) {
         let Some(name) = self.focused_name() else {
             return;
@@ -6575,8 +6359,7 @@ impl Session {
         self.submit(OperatorCommand::ScriptPaintInput, Targets::Profile(&name));
     }
 
-    /// Persistent strip/rail/tabs selection on the focused slot. The paint is
-    /// drawn only for the focused bot, so a click always has one.
+    /// Persistent strip/rail/tabs selection; the paint exists only for the focused bot.
     pub fn script_paint_select(&mut self, key: &str, select_name: &str, generation: u64) {
         let Some(name) = self.focused_name() else {
             return;
@@ -6595,8 +6378,7 @@ impl Session {
         self.route_gen
     }
 
-    /// The status-row walk cell: `"—"` when nothing is queued, else the
-    /// queued dest as `"x z level"`.
+    /// Status-row walk cell: `"—"` when nothing is queued, else the dest as `"x z level"`.
     pub fn walk_status_text(&self) -> String {
         match self.map_desk.walk_dest() {
             Some(d) => format!("{} {} {}", d.x, d.z, d.level),
@@ -6605,9 +6387,8 @@ impl Session {
     }
 }
 
-/// 50-head watches are a release RAM/GPU check. Debug cargo run looks
-/// frozen and spikes RSS; do not FAIL unit tests that call the shared
-/// helper at N=2/3.
+/// 50-head watches are a release RAM/GPU check; debug builds look frozen and spike RSS.
+/// Unit tests calling the shared helper at N=2/3 must not FAIL on it.
 fn warn_stress50_debug() {
     if cfg!(debug_assertions) {
         eprintln!(
@@ -6628,13 +6409,11 @@ impl Session {
     }
 }
 
-/// Detach the picker's nav world only after the play's slot threads are
-/// joined, so no live observe can read a cleared `pack()`.
+/// Detach the nav world only after slot threads join, so no live observe reads a cleared `pack()`.
 impl Drop for Session {
     fn drop(&mut self) {
         self.release_walk_map();
-        // Window close is Quit. Terminal frames also call retire_play before
-        // returning, while the GPU window is still open.
+        // Window close is Quit. Terminal frames retire_play while the GPU window is still open.
         self.retire_play();
         crate::picker::set_pack(None);
     }
