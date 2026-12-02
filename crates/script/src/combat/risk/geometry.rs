@@ -1,5 +1,6 @@
 use super::{
     drive_synchronously, CrossingGeom, RiskInput, RiskTables, RoutePlan, UnknownWhy, ZoneInterval,
+    ZoneIntervalSpec,
 };
 use api::WorldTile;
 use nav_planner::contract::{
@@ -310,10 +311,10 @@ where
     let e = envelope_first.unwrap_or(a);
     let f = envelope_last.unwrap_or(a);
     let b = last_after.unwrap_or(a);
-    ZoneInterval::new(
-        zone.key(),
-        kind.npc_id().unwrap_or(-1),
-        WorldTile {
+    ZoneInterval::new(ZoneIntervalSpec {
+        zone: zone.key(),
+        ident: kind.npc_id().unwrap_or(-1),
+        spawn: WorldTile {
             x: spawn_x,
             z: spawn_z,
             level: i32::from(zone.plane()),
@@ -322,15 +323,15 @@ where
         b,
         e,
         f,
-        risk.r,
-        risk.reach,
-        risk.max_hit,
-        risk.rate,
-        risk.style,
-        risk.unknown_for(),
-        risk.ap(),
-        kind.npc_id().is_none_or(|id| id < 0),
-    )
+        r: risk.r,
+        reach: risk.reach,
+        max_hit: risk.max_hit,
+        rate: risk.rate,
+        style: risk.style,
+        unknown: risk.unknown_for(),
+        ap: risk.ap(),
+        hazard: kind.npc_id().is_none_or(|id| id < 0),
+    })
 }
 
 /// Retains every interval/crossing, not just the eight display witnesses.

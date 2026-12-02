@@ -20,8 +20,7 @@ fn walking_class(body: &str) -> String {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_walking__walk_destinations__contract() {
+fn compat_v1_walking_walk_destinations_contract() {
     let source = format!(
         "import {{ WALK_DESTINATIONS }} from '../../api/map/WalkDestinations.js';\n{}",
         walking_class(
@@ -63,8 +62,7 @@ fn walk_via_declared_surface_uses_imported_shim_closure() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_walking__walk_options__contract() {
+fn compat_v1_walking_walk_options_contract() {
     let source = format!(
         "import {{ WALK_OPTIONS }} from '../../api/map/WalkDestinations.js';\n{}",
         walking_class("globalThis.__names = WALK_OPTIONS;")
@@ -90,8 +88,7 @@ fn compat_v1_walking__walk_options__contract() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_walking__resolvedestination__contract() {
+fn compat_v1_walking_resolvedestination_contract() {
     let source = format!(
         "import {{ resolveDestination }} from '../../api/map/WalkDestinations.js';\n{}",
         walking_class(
@@ -105,8 +102,7 @@ fn compat_v1_walking__resolvedestination__contract() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_walking__inessmine__contract() {
+fn compat_v1_walking_inessmine_contract() {
     let source = format!(
         "import {{ inEssMine }} from '../../api/map/regions.js';\n{}",
         walking_class(
@@ -139,8 +135,7 @@ impl script::surface::WildernessLevels for OneZone {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_walking__wildernesslevelat__contract() {
+fn compat_v1_walking_wildernesslevelat_contract() {
     let source = format!(
         "import {{ wildernessLevelAt }} from '../../event/webwalk/wilderness.js';\n{}",
         walking_class(

@@ -265,24 +265,30 @@ pub fn path_bounds(segs: &[PathSeg]) -> Option<(f32, f32, f32, f32)> {
     }
 }
 
+/// Centre, radius, sweep angles and direction of one HTML `arc` call.
+#[derive(Clone, Copy)]
+pub struct ArcSpec {
+    pub cx: f32,
+    pub cy: f32,
+    pub r: f32,
+    pub start: f32,
+    pub end: f32,
+    pub ccw: bool,
+}
+
 /// Append an HTML `arc`. Sweep follows WHATWG direction and full-circle rules:
 /// CW full circle iff `end − start ≥ 2π`; CCW full circle iff `start − end ≥ 2π`;
 /// equal angles are a connecting segment only. Zero radius still connects.
 /// Returns `false` if a segment would exceed `max_len` (path stays ≤ `max_len`).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "public HTML-canvas arc primitive: centre, radius, sweep, direction, and path cap stay explicit scalars so callers and tests keep the current signature"
-)]
-pub fn append_arc(
-    path: &mut Vec<PathSeg>,
-    cx: f32,
-    cy: f32,
-    r: f32,
-    start: f32,
-    end: f32,
-    ccw: bool,
-    max_len: usize,
-) -> bool {
+pub fn append_arc(path: &mut Vec<PathSeg>, arc: ArcSpec, max_len: usize) -> bool {
+    let ArcSpec {
+        cx,
+        cy,
+        r,
+        start,
+        end,
+        ccw,
+    } = arc;
     if !(cx.is_finite() && cy.is_finite() && r.is_finite() && start.is_finite() && end.is_finite())
     {
         return true;
@@ -395,15 +401,32 @@ fn append_arc_cubic(
 }
 
 #[cfg(feature = "canvas-raster")]
+/// Start/end circles of a recorded radial fill. Copy-only grouping of the
+/// six scalars already stored on `FillPaint::Radial`.
+#[derive(Clone, Copy)]
+pub struct RadialCircles {
+    pub x0: f32,
+    pub y0: f32,
+    pub r0: f32,
+    pub x1: f32,
+    pub y1: f32,
+    pub r1: f32,
+}
+
+#[cfg(feature = "canvas-raster")]
 /// Two-circle conical parameter `t` for point `(px,py)`.
 ///
 /// Circle(t) has centre `C0 + t (C1-C0)` and radius `r0 + t (r1-r0)`.
 /// tiny-skia's `RadialGradient` drops the start radius; this keeps it.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "public two-circle sample: query point plus start/end centre and radius stay explicit scalars matching Radial geometry; grouping would change the published math signature"
-)]
-pub fn conical_t(px: f32, py: f32, x0: f32, y0: f32, r0: f32, x1: f32, y1: f32, r1: f32) -> f32 {
+pub fn conical_t(px: f32, py: f32, circles: RadialCircles) -> f32 {
+    let RadialCircles {
+        x0,
+        y0,
+        r0,
+        x1,
+        y1,
+        r1,
+    } = circles;
     let dx = x1 - x0;
     let dy = y1 - y0;
     let dr = r1 - r0;

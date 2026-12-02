@@ -9,7 +9,7 @@ use tiny_skia::{
 
 use super::geom::{
     conical_t, path_bounds, sample_stops, segs_to_skia, ClipPath, DrawExtras, FillPaint,
-    LineJoinKind, PathSeg, Shadow, TextAlign, TextBaseline, MAX_SHADOW_BLUR,
+    LineJoinKind, PathSeg, RadialCircles, Shadow, TextAlign, TextBaseline, MAX_SHADOW_BLUR,
 };
 use super::{
     clip_to_applet, font_for, measure_with, normalize_rect, unpack_rgba, CanvasOp, DirtyRect,
@@ -79,11 +79,7 @@ fn expand_bounds(
     if shadow.active() {
         // f32::clamp(NaN) is NaN; max/min ignore NaN and yield 0 here.
         // Wire decode can still deliver NaN blur; keep the dirty-rect pad finite.
-        #[expect(
-            clippy::manual_clamp,
-            reason = "NaN blur must stay 0 after max/min; clamp would propagate NaN and skip the finite-r expansion"
-        )]
-        let r = 3.0 * shadow.blur.max(0.0).min(MAX_SHADOW_BLUR);
+        let r = 3.0 * f32::min(shadow.blur.max(0.0), MAX_SHADOW_BLUR);
         let ox = shadow.offset_x;
         let oy = shadow.offset_y;
         if ox.is_finite() && oy.is_finite() && r.is_finite() {
@@ -157,20 +153,26 @@ pub(crate) fn text_pen(
     (px, py)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "private dirty-rect helper lists FillText layout fields plus extras; a one-off layout struct would only rename the same scalars"
-)]
-fn text_dirty(
+/// Anchor, face and alignment of one recorded `FillText`.
+#[derive(Clone, Copy)]
+struct TextFace {
     x: i32,
     y: i32,
     font_px: u16,
     mono: bool,
-    text: &str,
     align: TextAlign,
     baseline: TextBaseline,
-    extras: &DrawExtras,
-) -> Option<DirtyRect> {
+}
+
+fn text_dirty(text: &str, face: TextFace, extras: &DrawExtras) -> Option<DirtyRect> {
+    let TextFace {
+        x,
+        y,
+        font_px,
+        mono,
+        align,
+        baseline,
+    } = face;
     if font_px == 0 || font_px > MAX_FONT_PX {
         return None;
     }
@@ -219,7 +221,18 @@ fn op_dirty(op: &CanvasOp) -> Option<DirtyRect> {
             baseline,
             extras,
             ..
-        } => text_dirty(*x, *y, *font_px, *mono, text, *align, *baseline, extras),
+        } => text_dirty(
+            text,
+            TextFace {
+                x: *x,
+                y: *y,
+                font_px: *font_px,
+                mono: *mono,
+                align: *align,
+                baseline: *baseline,
+            },
+            extras,
+        ),
         CanvasOp::FillPath { segs, extras, .. } => {
             let (minx, miny, maxx, maxy) = path_bounds(segs)?;
             let dirty = expand_bounds(minx, miny, maxx, maxy, 1.0, extras.shadow)?;
@@ -354,18 +367,6 @@ fn blend_premul(pixmap: &mut Pixmap, i: usize, sr: f32, sg: f32, sb: f32, sa: f3
     }
 }
 
-/// Start/end circles of a recorded radial fill. Copy-only grouping of the
-/// six scalars already stored on `FillPaint::Radial`.
-#[derive(Clone, Copy)]
-struct RadialCircles {
-    x0: f32,
-    y0: f32,
-    r0: f32,
-    x1: f32,
-    y1: f32,
-    r1: f32,
-}
-
 fn fill_radial_coverage(
     pixmap: &mut Pixmap,
     dirty: DirtyRect,
@@ -390,9 +391,7 @@ fn fill_radial_coverage(
             }
             let px = dirty.x as f32 + x as f32 + 0.5;
             let py = dirty.y as f32 + y as f32 + 0.5;
-            let t = conical_t(
-                px, py, circles.x0, circles.y0, circles.r0, circles.x1, circles.y1, circles.r1,
-            );
+            let t = conical_t(px, py, circles);
             let color = sample_stops(stops, t);
             let [sr, sg, sb, sa] = unpack_rgba(color);
             let src_a = (sa as f32 / 255.0) * (a as f32 / 255.0);
@@ -609,20 +608,23 @@ fn fill_path_op(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "private stroke raster lists pixmap, dirty, path, width/join, extras, and clip in StrokePath field order"
-)]
+/// Colour, width and join of one recorded `StrokePath`.
+#[derive(Clone, Copy)]
+struct StrokeLook {
+    color: u32,
+    width: f32,
+    join: LineJoinKind,
+}
+
 fn stroke_path_op(
     pixmap: &mut Pixmap,
     dirty: DirtyRect,
     segs: &[PathSeg],
-    color: u32,
-    width: f32,
-    join: LineJoinKind,
+    look: StrokeLook,
     extras: &DrawExtras,
     clip: Option<&Mask>,
 ) {
+    let StrokeLook { color, width, join } = look;
     let Some(path) = segs_to_skia(segs) else {
         return;
     };
@@ -639,21 +641,24 @@ fn stroke_path_op(
     pixmap.stroke_path(&path, &paint, &stroke, pixmap_ts(dirty), clip);
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "private rect raster lists pixmap, dirty, i64 x/y/w/h, color, extras, and clip in FillRect field order; grouping would add a one-off rect type"
-)]
-fn fill_rect_op(
-    pixmap: &mut Pixmap,
-    dirty: DirtyRect,
+/// A normalized `FillRect` rectangle.
+#[derive(Clone, Copy)]
+struct RectI64 {
     x: i64,
     y: i64,
     w: i64,
     h: i64,
+}
+
+fn fill_rect_op(
+    pixmap: &mut Pixmap,
+    dirty: DirtyRect,
+    rect: RectI64,
     color: u32,
     extras: &DrawExtras,
     clip: Option<&Mask>,
 ) {
+    let RectI64 { x, y, w, h } = rect;
     let Some(rect) = Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) else {
         return;
     };
@@ -705,24 +710,23 @@ fn fill_rect_op(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "private text raster lists pixmap, dirty, FillText layout/face/color, extras, and clip; a layout bag would only rename the recorded fields"
-)]
 fn fill_text_op(
     pixmap: &mut Pixmap,
     dirty: DirtyRect,
     text: &str,
-    x: i32,
-    y: i32,
+    face: TextFace,
     color: u32,
-    font_px: u16,
-    mono: bool,
-    align: TextAlign,
-    baseline: TextBaseline,
     extras: &DrawExtras,
     clip: Option<&Mask>,
 ) {
+    let TextFace {
+        x,
+        y,
+        font_px,
+        mono,
+        align,
+        baseline,
+    } = face;
     if font_px == 0 || font_px > MAX_FONT_PX || text.len() > MAX_PAINT_TEXT {
         return;
     }
@@ -735,7 +739,17 @@ fn fill_text_op(
         }
     }
     draw_glyphs_color(
-        pixmap, dirty, text, pen_x, pen_y, color, font_px, mono, clip,
+        pixmap,
+        dirty,
+        GlyphRun {
+            text,
+            pen_x,
+            pen_y,
+            font_px,
+            mono,
+        },
+        color,
+        clip,
     );
 }
 
@@ -778,21 +792,30 @@ fn draw_glyphs_coverage(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "private glyph blit takes pixmap, dirty, pen, face, color, and clip as the low-level draw inputs"
-)]
+/// One line of text at its pen origin and face.
+#[derive(Clone, Copy)]
+struct GlyphRun<'a> {
+    text: &'a str,
+    pen_x: f32,
+    pen_y: f32,
+    font_px: u16,
+    mono: bool,
+}
+
 fn draw_glyphs_color(
     pixmap: &mut Pixmap,
     dirty: DirtyRect,
-    text: &str,
-    pen_x: f32,
-    pen_y: f32,
+    run: GlyphRun<'_>,
     color: u32,
-    font_px: u16,
-    mono: bool,
     clip: Option<&Mask>,
 ) {
+    let GlyphRun {
+        text,
+        pen_x,
+        pen_y,
+        font_px,
+        mono,
+    } = run;
     let font = font_for(mono);
     let scale = ab_glyph::PxScale::from(font_px as f32);
     let scaled = font.as_scaled(scale);
@@ -897,10 +920,7 @@ pub fn rasterize(ops: &[CanvasOp]) -> Option<Raster> {
                     fill_rect_op(
                         &mut pixmap,
                         dirty,
-                        x,
-                        y,
-                        w,
-                        h,
+                        RectI64 { x, y, w, h },
                         *color,
                         extras,
                         clip.as_ref(),
@@ -922,13 +942,15 @@ pub fn rasterize(ops: &[CanvasOp]) -> Option<Raster> {
                     &mut pixmap,
                     dirty,
                     text,
-                    *x,
-                    *y,
+                    TextFace {
+                        x: *x,
+                        y: *y,
+                        font_px: *font_px,
+                        mono: *mono,
+                        align: *align,
+                        baseline: *baseline,
+                    },
                     *color,
-                    *font_px,
-                    *mono,
-                    *align,
-                    *baseline,
                     extras,
                     clip.as_ref(),
                 );
@@ -951,9 +973,11 @@ pub fn rasterize(ops: &[CanvasOp]) -> Option<Raster> {
                     &mut pixmap,
                     dirty,
                     segs,
-                    *color,
-                    *line_width,
-                    *line_join,
+                    StrokeLook {
+                        color: *color,
+                        width: *line_width,
+                        join: *line_join,
+                    },
                     extras,
                     clip.as_ref(),
                 );

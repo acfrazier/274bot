@@ -118,11 +118,20 @@ fn wanted_protect_with<'a>(
         return incoming;
     }
     let protect_styles = [StyleObs::Melee, StyleObs::Ranged, StyleObs::Magic];
-    let mut scores = [0i64; 3];
-    let mut unknown = [0u8; 3];
-    let mut newest = [u16::MAX; 3];
+    let mut acc = StyleScores {
+        scores: [0i64; 3],
+        unknown: [0u8; 3],
+        newest: [u16::MAX; 3],
+        largest_known: 0i64,
+    };
+    let inputs = ScoreInputs {
+        tick,
+        tables,
+        shield,
+        antifire,
+        protect_styles: &protect_styles,
+    };
     let mut any_threat = false;
-    let mut largest_known = 0i64;
 
     for threat in threats.iter(tick) {
         any_threat = true;
@@ -144,20 +153,7 @@ fn wanted_protect_with<'a>(
                 }
             }
             if best_mag > i32::MIN {
-                score_style(
-                    threat,
-                    best_style,
-                    1,
-                    tick,
-                    tables,
-                    shield,
-                    antifire,
-                    &protect_styles,
-                    &mut scores,
-                    &mut unknown,
-                    &mut newest,
-                    &mut largest_known,
-                );
+                score_style(threat, best_style, 1, &inputs, &mut acc);
             }
             continue;
         }
@@ -188,26 +184,19 @@ fn wanted_protect_with<'a>(
             if count == 0 {
                 continue;
             }
-            score_style(
-                threat,
-                style,
-                count,
-                tick,
-                tables,
-                shield,
-                antifire,
-                &protect_styles,
-                &mut scores,
-                &mut unknown,
-                &mut newest,
-                &mut largest_known,
-            );
+            score_style(threat, style, count, &inputs, &mut acc);
         }
     }
     if !any_threat {
         return None;
     }
 
+    let StyleScores {
+        scores,
+        unknown,
+        newest,
+        largest_known,
+    } = acc;
     let proxy = largest_known.max(1);
     let best = (0..3).max_by_key(|index| {
         let score = scores[*index].saturating_add(i64::from(unknown[*index]).saturating_mul(proxy));
@@ -219,24 +208,43 @@ fn wanted_protect_with<'a>(
         .flatten()
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the threat, style, counts and per-style accumulators stay explicit rather than bundled into a context struct"
-)]
+/// Per-protect-style accumulators of one `wanted_protect_with` pass.
+struct StyleScores {
+    scores: [i64; 3],
+    unknown: [u8; 3],
+    newest: [u16; 3],
+    largest_known: i64,
+}
+
+/// The borrowed per-pass inputs every `score_style` call shares.
+struct ScoreInputs<'a> {
+    tick: u16,
+    tables: &'a CombatTables,
+    shield: bool,
+    antifire: bool,
+    protect_styles: &'a [StyleObs; 3],
+}
+
 fn score_style(
     threat: &Threat,
     style: StyleObs,
     count: u8,
-    tick: u16,
-    tables: &CombatTables,
-    shield: bool,
-    antifire: bool,
-    protect_styles: &[StyleObs; 3],
-    scores: &mut [i64; 3],
-    unknown: &mut [u8; 3],
-    newest: &mut [u16; 3],
-    largest_known: &mut i64,
+    inputs: &ScoreInputs<'_>,
+    acc: &mut StyleScores,
 ) {
+    let ScoreInputs {
+        tick,
+        tables,
+        shield,
+        antifire,
+        protect_styles,
+    } = *inputs;
+    let StyleScores {
+        scores,
+        unknown,
+        newest,
+        largest_known,
+    } = acc;
     let age = tick.wrapping_sub(threat.last_seen);
     let event_age = age.saturating_mul(8).saturating_add(u16::from(
         threat

@@ -63,6 +63,23 @@ pub struct KindRisk {
 
 const _: () = assert!(std::mem::size_of::<KindRisk>() <= 12);
 
+/// Every field [`KindRisk::new`] packs into one compact fact.
+#[derive(Debug, Clone, Copy)]
+pub struct KindRiskSpec {
+    pub max_hit: u8,
+    pub rate: u8,
+    pub r: u8,
+    pub reach: u8,
+    pub style: Style,
+    pub unknown: UnknownKind,
+    pub poison: u8,
+    pub attack_roll: u32,
+    pub shared_attack: bool,
+    pub forcemulti: bool,
+    pub ap: bool,
+    pub hazard: bool,
+}
+
 impl KindRisk {
     const SHARED_ATTACK: u8 = 1;
     const FORCEMULTI: u8 = 1 << 1;
@@ -71,24 +88,21 @@ impl KindRisk {
     const ON_HIT_ONLY: u8 = 1 << 4;
 
     /// Build a compact fact for synthetic fixtures and focused callers.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit compact fields let fixtures construct the complete combat fact."
-    )]
-    pub const fn new(
-        max_hit: u8,
-        rate: u8,
-        r: u8,
-        reach: u8,
-        style: Style,
-        unknown: UnknownKind,
-        poison: u8,
-        attack_roll: u32,
-        shared_attack: bool,
-        forcemulti: bool,
-        ap: bool,
-        hazard: bool,
-    ) -> Self {
+    pub const fn new(spec: KindRiskSpec) -> Self {
+        let KindRiskSpec {
+            max_hit,
+            rate,
+            r,
+            reach,
+            style,
+            unknown,
+            poison,
+            attack_roll,
+            shared_attack,
+            forcemulti,
+            ap,
+            hazard,
+        } = spec;
         Self {
             max_hit,
             rate,
@@ -148,20 +162,20 @@ impl KindRisk {
         };
 
         let (r, reach) = range.unwrap_or((0, 0));
-        Self::new(
-            max_hit.unwrap_or(0),
+        Self::new(KindRiskSpec {
+            max_hit: max_hit.unwrap_or(0),
             rate,
             r,
             reach,
             style,
             unknown,
-            poison.unwrap_or(u8::MAX),
-            attack_roll.unwrap_or(0),
-            !row.bespoke && row.forced_max_hit.is_none(),
-            row.forcemulti,
-            row.ap_attack,
-            false,
-        )
+            poison: poison.unwrap_or(u8::MAX),
+            attack_roll: attack_roll.unwrap_or(0),
+            shared_attack: !row.bespoke && row.forced_max_hit.is_none(),
+            forcemulti: row.forcemulti,
+            ap: row.ap_attack,
+            hazard: false,
+        })
         .with_on_hit_only(row.combat_vars_on_hit)
     }
 
@@ -207,20 +221,20 @@ impl KindRisk {
     }
 
     fn missing_facts() -> Self {
-        Self::new(
-            0,
-            0,
-            0,
-            0,
-            Style::Unknown,
-            UnknownKind::MissingFacts,
-            0,
-            0,
-            false,
-            false,
-            false,
-            false,
-        )
+        Self::new(KindRiskSpec {
+            max_hit: 0,
+            rate: 0,
+            r: 0,
+            reach: 0,
+            style: Style::Unknown,
+            unknown: UnknownKind::MissingFacts,
+            poison: 0,
+            attack_roll: 0,
+            shared_attack: false,
+            forcemulti: false,
+            ap: false,
+            hazard: false,
+        })
     }
 
     fn from_hazard(damage: Option<u8>) -> Self {
@@ -228,20 +242,20 @@ impl KindRisk {
             Some(damage) => (damage, UnknownKind::Known),
             None => (0, UnknownKind::HazardDamage),
         };
-        Self::new(
+        Self::new(KindRiskSpec {
             max_hit,
-            1,
-            0,
-            0,
-            Style::Unknown,
+            rate: 1,
+            r: 0,
+            reach: 0,
+            style: Style::Unknown,
             unknown,
-            0,
-            0,
-            false,
-            false,
-            false,
-            true,
-        )
+            poison: 0,
+            attack_roll: 0,
+            shared_attack: false,
+            forcemulti: false,
+            ap: false,
+            hazard: true,
+        })
     }
 }
 

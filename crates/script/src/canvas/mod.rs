@@ -28,7 +28,7 @@ pub use style::font_for;
 pub use style::measure_with;
 pub use style::{font_px_allowed, pack_rgba, parse_color, parse_font, unpack_rgba};
 
-use geom::{append_arc, finite_f32};
+use geom::{append_arc, finite_f32, ArcSpec};
 
 /// Client applet width in pixels (bound to `api::native_input::APPLET_W`).
 pub const APPLET_W: i32 = api::native_input::APPLET_W;
@@ -690,12 +690,14 @@ impl CanvasRecorder {
         if !self.overflow
             && !append_arc(
                 &mut self.path,
-                x,
-                y,
-                r,
-                start,
-                end,
-                ccw,
+                ArcSpec {
+                    cx: x,
+                    cy: y,
+                    r,
+                    start,
+                    end,
+                    ccw,
+                },
                 MAX_PATH_SEGS_PER_OP,
             )
         {

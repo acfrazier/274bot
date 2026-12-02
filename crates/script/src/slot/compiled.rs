@@ -1174,6 +1174,15 @@ pub(super) fn destroy_run(mut run: Box<CompiledRun>, reason: StopReason) -> Opti
     })
 }
 
+/// The captured inputs of one compiled-card Start.
+struct CompiledStartInputs {
+    id: crate::CompiledId,
+    bag: Arc<SettingsBag>,
+    selected: Arc<api::game_data::SelectedGameData>,
+    banks: Arc<api::named_banks::NamedBankFacts>,
+    nav: Option<nav_planner::contract::NavLease>,
+}
+
 impl SlotScript {
     /// Bind once to the owning host worker lifetime. A replaced profile gets a
     /// different incarnation even when its visible name is reused.
@@ -1198,7 +1207,18 @@ impl SlotScript {
         banks: Arc<api::named_banks::NamedBankFacts>,
         nav: Option<nav_planner::contract::NavLease>,
     ) -> Result<(), StartError> {
-        self.start_compiled_inner(account, id, bag, selected, banks, nav, None, None)
+        self.start_compiled_inner(
+            account,
+            CompiledStartInputs {
+                id,
+                bag,
+                selected,
+                banks,
+                nav,
+            },
+            None,
+            None,
+        )
     }
 
     /// Admit a native Start while its immutable loadout lease is still loading.
@@ -1216,7 +1236,18 @@ impl SlotScript {
         nav: Option<nav_planner::contract::NavLease>,
         loadouts: Box<dyn crate::loadouts_store::StartLoadouts>,
     ) -> Result<(), StartError> {
-        self.start_compiled_inner(account, id, bag, selected, banks, nav, None, Some(loadouts))
+        self.start_compiled_inner(
+            account,
+            CompiledStartInputs {
+                id,
+                bag,
+                selected,
+                banks,
+                nav,
+            },
+            None,
+            Some(loadouts),
+        )
     }
 
     pub fn start_manual_walk_handover(
@@ -1229,31 +1260,32 @@ impl SlotScript {
     ) -> Result<(), StartError> {
         self.start_compiled_inner(
             account,
-            crate::CompiledId("WalkTo"),
-            Arc::new(SettingsBag::new()),
-            selected,
-            banks,
-            None,
+            CompiledStartInputs {
+                id: crate::CompiledId("WalkTo"),
+                bag: Arc::new(SettingsBag::new()),
+                selected,
+                banks,
+                nav: None,
+            },
             Some((handover, route_run)),
             None,
         )
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Preserve private manual-handover/route lineage alongside captured navigation and compiled-start inputs without an artificial options object."
-    )]
     fn start_compiled_inner(
         &mut self,
         account: &str,
-        id: crate::CompiledId,
-        bag: Arc<SettingsBag>,
-        selected: Arc<api::game_data::SelectedGameData>,
-        banks: Arc<api::named_banks::NamedBankFacts>,
-        nav: Option<nav_planner::contract::NavLease>,
+        inputs: CompiledStartInputs,
         manual_handover: Option<(WalkHandover, Option<RunKey>)>,
         loadouts: Option<Box<dyn crate::loadouts_store::StartLoadouts>>,
     ) -> Result<(), StartError> {
+        let CompiledStartInputs {
+            id,
+            bag,
+            selected,
+            banks,
+            nav,
+        } = inputs;
         let (handover, route_run) = match manual_handover {
             Some((handover, route_run)) => (Some(handover), route_run),
             None => (None, None),

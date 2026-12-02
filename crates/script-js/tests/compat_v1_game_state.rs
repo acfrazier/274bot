@@ -106,8 +106,7 @@ fn mentions(text: &str, name: &str) -> bool {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_game_state__game_castonnpc__contract() {
+fn compat_v1_game_state_game_castonnpc_contract() {
     if !api::test_support::game_data_available() {
         return;
     }
@@ -254,8 +253,7 @@ fn compat_v1_game_state__game_castonnpc__contract() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this removal test")]
-fn compat_v1_game_state__game_autoretaliate__removed() {
+fn compat_v1_game_state_game_autoretaliate_removed() {
     let iso = spawn(REMOVAL_SRC);
     let mut snapshot = common::ingame_snapshot();
     snapshot.retaliate_enabled = true;

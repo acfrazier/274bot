@@ -39,17 +39,12 @@ pub(crate) fn with_tick_snapshots<R>(
     tick: u64,
     f: impl for<'a> FnOnce(&mut NativeTick<'a>, &'a GameSnapshot) -> R,
 ) -> R {
-    with_tick_output_reach(
+    with_tick_output_pair(
         snapshot,
-        None,
-        Truth::Unknown,
+        next_snapshot,
         ledger,
         tick,
         &mut Output,
-        None,
-        None,
-        next_snapshot,
-        None,
         |native, later, _| f(native, later),
     )
 }
@@ -61,19 +56,9 @@ pub(crate) fn with_tick_output<R>(
     output: &mut dyn NativeOutput,
     f: impl FnOnce(&mut NativeTick<'_>) -> R,
 ) -> R {
-    with_tick_output_reach(
-        snapshot,
-        None,
-        Truth::Unknown,
-        ledger,
-        tick,
-        output,
-        None,
-        None,
-        snapshot,
-        None,
-        |native, _, _| f(native),
-    )
+    with_tick_output_pair(snapshot, snapshot, ledger, tick, output, |native, _, _| {
+        f(native)
+    })
 }
 
 pub(crate) fn scene_reach(snapshot: &GameSnapshot) -> api::query::ReachQueryView {
@@ -136,39 +121,32 @@ pub(crate) fn seed_prereq_crossing(
     snapshot.seed_scene(scene);
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit fixture inputs share one builder for same-tick world observations."
-)]
-fn with_tick_output_reach<R>(
+/// A fixture tick with no reach query, bank, shop or collision, over the
+/// revision-289 content, observing `snapshot` now and `next_snapshot` next.
+fn with_tick_output_pair<R>(
     snapshot: &GameSnapshot,
-    reach: Option<&api::query::ReachQueryView>,
-    world_members: Truth,
+    next_snapshot: &GameSnapshot,
     ledger: &mut Option<Box<ledger::Ledger>>,
     tick: u64,
     output: &mut dyn NativeOutput,
-    bank: Option<&api::bank_memory::BankMemory>,
-    shop_keepers: Option<&Arc<api::service_pick::ShopKeeperFacts>>,
-    next_snapshot: &GameSnapshot,
-    collision: Option<nav_planner::contract::CollisionView<'_>>,
     f: impl for<'a> FnOnce(&mut NativeTick<'a>, &'a GameSnapshot, SnapshotView<'a>) -> R,
 ) -> R {
     let selected = api::game_data::for_revision(ClientRevision::R289).unwrap();
     with_tick_output_reach_selected(
         TickReachInputs {
             snapshot,
-            reach,
-            world_members,
+            reach: None,
+            world_members: Truth::Unknown,
             next_snapshot,
-            collision,
+            collision: None,
             nav: None,
             selected: Some(selected),
         },
         ledger,
         tick,
         output,
-        bank,
-        shop_keepers,
+        None,
+        None,
         f,
     )
 }

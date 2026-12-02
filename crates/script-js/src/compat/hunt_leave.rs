@@ -200,14 +200,10 @@ enum Phase {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::enum_variant_names,
-    reason = "After* names encode the proof checkpoint"
-)]
 enum ProofKind {
-    AfterCast,
-    AfterExit,
-    AfterGate,
+    Cast,
+    Exit,
+    Gate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,7 +248,7 @@ impl LeaveRuntime {
             phase: Phase::Start,
             cont: Phase::Start,
             family: Family::Undecided,
-            proof: ProofKind::AfterCast,
+            proof: ProofKind::Cast,
             walk_purpose: WalkPurpose::GatelessOut,
             casts: 0,
             saw_sustain: false,
@@ -595,7 +591,7 @@ fn begin_proof(
 }
 
 fn ack_teleport(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGameData>) -> Value {
-    begin_proof(rt, proj, data, ProofKind::AfterCast)
+    begin_proof(rt, proj, data, ProofKind::Cast)
 }
 
 fn proof_step(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGameData>) -> Value {
@@ -619,8 +615,8 @@ fn proof_step(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGam
 
 fn proved_out(rt: &mut LeaveRuntime, proj: &LeaveProj) -> Value {
     match rt.proof {
-        ProofKind::AfterCast | ProofKind::AfterExit => rt.yield_value(true),
-        ProofKind::AfterGate => {
+        ProofKind::Cast | ProofKind::Exit => rt.yield_value(true),
+        ProofKind::Gate => {
             let Some(dest) = proj.walk_out else {
                 return rt.yield_value(true);
             };
@@ -631,8 +627,8 @@ fn proved_out(rt: &mut LeaveRuntime, proj: &LeaveProj) -> Value {
 
 fn proof_failed(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGameData>) -> Value {
     match rt.proof {
-        ProofKind::AfterCast => cast_failed(rt, proj, data),
-        ProofKind::AfterExit | ProofKind::AfterGate => rt.yield_value(false),
+        ProofKind::Cast => cast_failed(rt, proj, data),
+        ProofKind::Exit | ProofKind::Gate => rt.yield_value(false),
     }
 }
 
@@ -812,9 +808,9 @@ fn ack_loc(
         return rt.yield_value(false);
     }
     let kind = if rt.family == Family::Exit {
-        ProofKind::AfterExit
+        ProofKind::Exit
     } else {
-        ProofKind::AfterGate
+        ProofKind::Gate
     };
     begin_proof(rt, proj, data, kind)
 }

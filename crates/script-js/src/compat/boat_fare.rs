@@ -52,7 +52,7 @@ use crate::compat::reach_entity::{
 use crate::compat::walk::{
     avoid_refusal, here, interrupted, last_outcome, outcome_for_walk, reset_executor_status,
     resolve_teleports, set_last_outcome, teleport_span_allows, Resilient, Walk,
-    WalkExecutorOutcome,
+    WalkExecutorOutcome, WalkOptions,
 };
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::{observed, selected_data};
@@ -1351,10 +1351,7 @@ impl Recover {
                 2,
                 TALK_WALK_MS,
                 false,
-                Vec::new(),
-                Vec::new(),
-                None,
-                None,
+                WalkOptions::default(),
                 cx,
             ) {
                 Ok(walk) => {
@@ -1425,10 +1422,7 @@ impl Recover {
                 0,
                 TALK_WALK_MS,
                 false,
-                Vec::new(),
-                Vec::new(),
-                None,
-                None,
+                WalkOptions::default(),
                 cx,
             ) {
                 Ok(walk) => {
@@ -1861,10 +1855,12 @@ impl Family for WalkTo {
             radius,
             timeout_ms,
             allow_teleports,
-            avoid.clone(),
-            cross.clone(),
-            args.allow_prereq_dialogue,
-            args.allow_quest_start,
+            WalkOptions {
+                avoid: avoid.clone(),
+                cross: cross.clone(),
+                allow_prereq_dialogue: args.allow_prereq_dialogue,
+                allow_quest_start: args.allow_quest_start,
+            },
             cx,
         ) {
             Ok(walk) => Begin::Run(Self {
@@ -2023,10 +2019,12 @@ impl WalkTo {
                     self.radius,
                     self.timeout_ms,
                     self.allow_teleports,
-                    self.avoid.clone(),
-                    self.cross.clone(),
-                    self.allow_prereq_dialogue,
-                    self.allow_quest_start,
+                    WalkOptions {
+                        avoid: self.avoid.clone(),
+                        cross: self.cross.clone(),
+                        allow_prereq_dialogue: self.allow_prereq_dialogue,
+                        allow_quest_start: self.allow_quest_start,
+                    },
                     cx,
                 ) {
                     Ok(walk) => {

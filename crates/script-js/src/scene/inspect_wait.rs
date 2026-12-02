@@ -126,21 +126,6 @@ struct HostInspect {
     prev_seq: u64,
     prev_id: u64,
     prev_generation: u64,
-    #[expect(
-        dead_code,
-        reason = "snapshot mirror of the running inspect id; tracked but not yet gated"
-    )]
-    running_id: u64,
-    #[expect(
-        dead_code,
-        reason = "snapshot mirror of the pending inspect id; tracked but not yet gated"
-    )]
-    pending_id: u64,
-    #[expect(
-        dead_code,
-        reason = "snapshot mirror of the accepted inspect id; tracked but not yet gated"
-    )]
-    accepted_id: u64,
     replaced_id: u64,
     replaced_prev_id: u64,
     refused_id: u64,
@@ -270,9 +255,6 @@ impl InspectSlot {
                 prev_seq: 0,
                 prev_id: 0,
                 prev_generation: 0,
-                running_id: 0,
-                pending_id: 0,
-                accepted_id: 0,
                 replaced_id: 0,
                 replaced_prev_id: 0,
                 refused_id: 0,
@@ -317,9 +299,6 @@ impl InspectSlot {
             prev_seq: snap.route_inspect_prev_seq(),
             prev_id: snap.route_inspect_prev_request_id(),
             prev_generation: snap.route_inspect_prev_generation(),
-            running_id: snap.route_inspect_running_id(),
-            pending_id: snap.route_inspect_pending_id(),
-            accepted_id: snap.route_inspect_accepted_id(),
             replaced_id: snap.route_inspect_replaced_id(),
             replaced_prev_id: snap.route_inspect_replaced_prev_id(),
             refused_id: snap.route_inspect_refused_id(),

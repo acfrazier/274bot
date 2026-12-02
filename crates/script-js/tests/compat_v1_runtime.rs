@@ -164,8 +164,7 @@ fn run_with_local_state(src: &str, expr: &str, state: Arc<SlotState>) -> serde_j
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__stepoffcandidates__contract() {
+fn compat_v1_runtime_stepoffcandidates_contract() {
     let src = bot(
         "import { stepOffCandidates } from '../../runtime/randomevents/eventEvade.js';",
         r#"
@@ -212,8 +211,7 @@ globalThis.__facts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__settingsstore_save__contract() {
+fn compat_v1_runtime_settingsstore_save_contract() {
     let src = bot(
         "import { SettingsStore } from '../../runtime/Settings.js';",
         r#"
@@ -307,8 +305,7 @@ globalThis.__settings = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__settingsstore_onchange__contract() {
+fn compat_v1_runtime_settingsstore_onchange_contract() {
     let src = bot(
         "import { SettingsStore } from '../../runtime/Settings.js';",
         r#"
@@ -348,8 +345,7 @@ globalThis.__settings = { firstSave, secondSave: seen.slice(firstSave.length) };
     );
 }
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptregistry__contract() {
+fn compat_v1_runtime_scriptregistry_contract() {
     let src = bot(
         "import { ScriptRegistry } from '../../runtime/ScriptRegistry.js';",
         r#"
@@ -473,92 +469,77 @@ globalThis.__facts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__resolverunpolicy__removed() {
+fn compat_v1_runtime_resolverunpolicy_removed() {
     assert_export_removed("../../runtime/RunManager.js", "resolveRunPolicy");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__shouldenablerun__removed() {
+fn compat_v1_runtime_shouldenablerun_removed() {
     assert_export_removed("../../runtime/RunManager.js", "shouldEnableRun");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__loopreadyordetached__removed() {
+fn compat_v1_runtime_loopreadyordetached_removed() {
     assert_export_removed("../../runtime/ScriptRunner.js", "loopReadyOrDetached");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__stopreasonof__removed() {
+fn compat_v1_runtime_stopreasonof_removed() {
     assert_export_removed("../../runtime/ScriptRunner.js", "stopReasonOf");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__settingoptionlabel__removed() {
+fn compat_v1_runtime_settingoptionlabel_removed() {
     assert_export_removed("../../runtime/Settings.js", "settingOptionLabel");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__global_settings_core__removed() {
+fn compat_v1_runtime_global_settings_core_removed() {
     assert_export_removed("../../runtime/Settings.js", "GLOBAL_SETTINGS_CORE");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__nav_settings__removed() {
+fn compat_v1_runtime_nav_settings_removed() {
     assert_export_removed("../../runtime/Settings.js", "NAV_SETTINGS");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__global_settings__removed() {
+fn compat_v1_runtime_global_settings_removed() {
     assert_export_removed("../../runtime/Settings.js", "GLOBAL_SETTINGS");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__map_picker_settings_ns__removed() {
+fn compat_v1_runtime_map_picker_settings_ns_removed() {
     assert_export_removed("../../runtime/Settings.js", "MAP_PICKER_SETTINGS_NS");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__map_picker_settings__removed() {
+fn compat_v1_runtime_map_picker_settings_removed() {
     assert_export_removed("../../runtime/Settings.js", "MAP_PICKER_SETTINGS");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__loadout_settings_ns__removed() {
+fn compat_v1_runtime_loadout_settings_ns_removed() {
     assert_export_removed("../../runtime/Settings.js", "LOADOUT_SETTINGS_NS");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__loadout_settings__removed() {
+fn compat_v1_runtime_loadout_settings_removed() {
     assert_export_removed("../../runtime/Settings.js", "LOADOUT_SETTINGS");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__price_book_settings_ns__removed() {
+fn compat_v1_runtime_price_book_settings_ns_removed() {
     assert_export_removed("../../runtime/Settings.js", "PRICE_BOOK_SETTINGS_NS");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this removal test")]
-fn compat_v1_runtime__price_book_settings__removed() {
+fn compat_v1_runtime_price_book_settings_removed() {
     assert_export_removed("../../runtime/Settings.js", "PRICE_BOOK_SETTINGS");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__bothost_addframelistener__contract() {
+fn compat_v1_runtime_bothost_addframelistener_contract() {
     let no_listener = bot(
         "import { BotHost } from '../../runtime/BotHost.js';",
         "globalThis.__frames = 0;",
@@ -636,8 +617,7 @@ globalThis.__stop = () => ScriptRunner.stop('frame census stop');
     iso.join();
 }
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptrunner_state__contract() {
+fn compat_v1_runtime_scriptrunner_state_contract() {
     let src = bot(
         "import { ScriptRunner } from '../../runtime/ScriptRunner.js';",
         r#"
@@ -661,8 +641,7 @@ globalThis.__stateFacts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptrunner_pause__contract() {
+fn compat_v1_runtime_scriptrunner_pause_contract() {
     let src = bot(
         "import { ScriptRunner } from '../../runtime/ScriptRunner.js';",
         r#"
@@ -688,8 +667,7 @@ globalThis.__pauseFacts = { state: ScriptRunner.state };
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptrunner_resume__contract() {
+fn compat_v1_runtime_scriptrunner_resume_contract() {
     let src = bot(
         "import { ScriptRunner } from '../../runtime/ScriptRunner.js';",
         r#"
@@ -757,8 +735,7 @@ export default class T extends LoopingBot {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptrunner_ctx__contract() {
+fn compat_v1_runtime_scriptrunner_ctx_contract() {
     let src = bot(
         "import { ScriptRunner } from '../../runtime/ScriptRunner.js';",
         r#"
@@ -825,8 +802,7 @@ globalThis.__contextFacts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptrunner_meta__contract() {
+fn compat_v1_runtime_scriptrunner_meta_contract() {
     let src = bot(
         r#"
 import { ScriptRunner } from '../../runtime/ScriptRunner.js';
@@ -862,8 +838,7 @@ globalThis.__metaFacts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scheduler__contract() {
+fn compat_v1_runtime_scheduler_contract() {
     let src = bot(
         "import { Scheduler } from '../../runtime/Scheduler.js';",
         "globalThis.__schedulerAbsent = Scheduler.active === null;",
@@ -876,8 +851,7 @@ fn compat_v1_runtime__scheduler__contract() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scheduler_active__contract() {
+fn compat_v1_runtime_scheduler_active_contract() {
     let src = bot(
         r#"
 import { Scheduler } from '../../runtime/Scheduler.js';
@@ -909,8 +883,7 @@ globalThis.__schedulerActive = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scheduler_active_abortwaiters__contract() {
+fn compat_v1_runtime_scheduler_active_abortwaiters_contract() {
     let src = async_bot(
         r#"
 import { ScriptActivity } from '../../runtime/ScriptActivity.js';
@@ -966,8 +939,7 @@ globalThis.__waiterFacts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scheduler_active_aborted__contract() {
+fn compat_v1_runtime_scheduler_active_aborted_contract() {
     let src = bot(
         "import { Scheduler } from '../../runtime/Scheduler.js';",
         "globalThis.__activeAborted = { present: Scheduler.active !== null, aborted: Scheduler.active.aborted, state: Scheduler.active.state };",
@@ -983,8 +955,7 @@ fn compat_v1_runtime__scheduler_active_aborted__contract() {
     );
 }
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptactivity__contract() {
+fn compat_v1_runtime_scriptactivity_contract() {
     let src = bot(
         "import { ScriptActivity } from '../../runtime/ScriptActivity.js';",
         r#"
@@ -1008,8 +979,7 @@ globalThis.__scriptActivitySurface = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptactivity_constructor__contract() {
+fn compat_v1_runtime_scriptactivity_constructor_contract() {
     let src = bot(
         "import { ScriptActivity } from '../../runtime/ScriptActivity.js';",
         r#"
@@ -1033,8 +1003,7 @@ globalThis.__activityConstructorFacts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptactivity_start__contract() {
+fn compat_v1_runtime_scriptactivity_start_contract() {
     let src = async_bot(
         "import { ScriptActivity } from '../../runtime/ScriptActivity.js';",
         r#"
@@ -1100,8 +1069,7 @@ globalThis.__activityStartFacts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptactivity_loop__contract() {
+fn compat_v1_runtime_scriptactivity_loop_contract() {
     let src = async_bot(
         r#"
 import { ScriptActivity } from '../../runtime/ScriptActivity.js';
@@ -1145,8 +1113,7 @@ globalThis.__activityLoopFacts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptactivity_stop__contract() {
+fn compat_v1_runtime_scriptactivity_stop_contract() {
     let src = async_bot(
         "import { ScriptActivity } from '../../runtime/ScriptActivity.js';",
         r#"
@@ -1180,8 +1147,7 @@ globalThis.__activityStopFacts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptactivity_interrupt__contract() {
+fn compat_v1_runtime_scriptactivity_interrupt_contract() {
     let src = async_bot(
         "import { ScriptActivity } from '../../runtime/ScriptActivity.js';",
         r#"
@@ -1218,8 +1184,7 @@ globalThis.__activityInterruptFacts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptactivity_outcome__contract() {
+fn compat_v1_runtime_scriptactivity_outcome_contract() {
     let src = async_bot(
         "import { ScriptActivity } from '../../runtime/ScriptActivity.js';",
         r#"
@@ -1256,8 +1221,7 @@ globalThis.__activityOutcomeFacts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptactivity_child__contract() {
+fn compat_v1_runtime_scriptactivity_child_contract() {
     let src = async_bot(
         "import { ScriptActivity } from '../../runtime/ScriptActivity.js';",
         r#"
@@ -1288,8 +1252,7 @@ globalThis.__activityChildFacts = {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the runtime census names this contract test")]
-fn compat_v1_runtime__scriptactivity_currenttask__contract() {
+fn compat_v1_runtime_scriptactivity_currenttask_contract() {
     let src = async_bot(
         "import { ScriptActivity } from '../../runtime/ScriptActivity.js';",
         r#"

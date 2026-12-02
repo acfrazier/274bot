@@ -204,28 +204,44 @@ pub struct ZoneInterval {
     pub style: Style,
     flags: u8,
 }
+/// Every field [`ZoneInterval::new`] validates and packs.
+#[derive(Debug, Clone, Copy)]
+pub struct ZoneIntervalSpec {
+    pub zone: BoundZoneKey,
+    pub ident: i32,
+    pub spawn: WorldTile,
+    pub a: u16,
+    pub b: u16,
+    pub e: u16,
+    pub f: u16,
+    pub r: u8,
+    pub reach: u8,
+    pub max_hit: u8,
+    pub rate: u8,
+    pub style: Style,
+    pub unknown: Option<UnknownKind>,
+    pub ap: bool,
+    pub hazard: bool,
+}
 impl ZoneInterval {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit compact fields preserve the complete engaged-zone geometry."
-    )]
-    pub fn new(
-        zone: BoundZoneKey,
-        ident: i32,
-        spawn: WorldTile,
-        a: u16,
-        b: u16,
-        e: u16,
-        f: u16,
-        r: u8,
-        reach: u8,
-        max_hit: u8,
-        rate: u8,
-        style: Style,
-        unknown: Option<UnknownKind>,
-        ap: bool,
-        hazard: bool,
-    ) -> Result<Self, UnknownWhy> {
+    pub fn new(spec: ZoneIntervalSpec) -> Result<Self, UnknownWhy> {
+        let ZoneIntervalSpec {
+            zone,
+            ident,
+            spawn,
+            a,
+            b,
+            e,
+            f,
+            r,
+            reach,
+            max_hit,
+            rate,
+            style,
+            unknown,
+            ap,
+            hazard,
+        } = spec;
         if ident < -1 || a > b || e > b || f < b || (a == 0 && e > 0) {
             return Err(UnknownWhy::Overflow);
         }

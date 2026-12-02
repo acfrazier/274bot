@@ -691,29 +691,32 @@ pub fn replay(
 ) -> Result<ReplayResult, UnknownWhy> {
     let mut checkpoint = || std::future::ready(());
     super::drive_synchronously(replay_cooperative(
-        path,
-        plan,
-        input,
-        tables,
-        allow,
-        extra,
+        ReplayInputs {
+            path,
+            plan,
+            input,
+            tables,
+            allow,
+            extra,
+        },
         observe,
         &mut checkpoint,
     ))
 }
 
 /// Replays the public, complete route plan and never skips crossing physics.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The replay borrows its independent route, combat inputs, observer and checkpoint."
-)]
-async fn replay_cooperative<F, U>(
-    path: RoutePath<'_>,
-    plan: &RoutePlan,
-    input: &RiskInput,
-    tables: &CombatTables,
+/// The independent route and combat inputs one replay borrows.
+struct ReplayInputs<'a> {
+    path: RoutePath<'a>,
+    plan: &'a RoutePlan,
+    input: &'a RiskInput,
+    tables: &'a CombatTables,
     allow: WalkAllow,
     extra: Option<(i32, u8)>,
+}
+
+async fn replay_cooperative<F, U>(
+    inputs: ReplayInputs<'_>,
     mut observe: impl FnMut(i32, u16, i32, i32, Option<i32>),
     checkpoint: &mut F,
 ) -> Result<ReplayResult, UnknownWhy>
@@ -721,6 +724,14 @@ where
     F: FnMut() -> U,
     U: Future<Output = ()>,
 {
+    let ReplayInputs {
+        path,
+        plan,
+        input,
+        tables,
+        allow,
+        extra,
+    } = inputs;
     if let Some(why) = input_problem(input, tables) {
         return Err(why);
     }

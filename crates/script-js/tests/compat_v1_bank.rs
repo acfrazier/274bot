@@ -142,8 +142,7 @@ globalThis.__facts = {{
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this removal test")]
-fn compat_v1_bank__bankpaceticks__removed() {
+fn compat_v1_bank_bankpaceticks_removed() {
     assert_export_removed("../../api/bank/Banking.js", "bankPaceTicks");
     // The supported sibling stays importable.
     let value = run(
@@ -157,14 +156,12 @@ fn compat_v1_bank__bankpaceticks__removed() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this removal test")]
-fn compat_v1_bank__nearestwalkablebank__removed() {
+fn compat_v1_bank_nearestwalkablebank_removed() {
     assert_export_removed("../../api/bank/BankLocations.js", "nearestWalkableBank");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this removal test")]
-fn compat_v1_bank__nearestwalkablebankasync__removed() {
+fn compat_v1_bank_nearestwalkablebankasync_removed() {
     assert_export_removed(
         "../../api/bank/BankLocations.js",
         "nearestWalkableBankAsync",
@@ -172,14 +169,12 @@ fn compat_v1_bank__nearestwalkablebankasync__removed() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this removal test")]
-fn compat_v1_bank__bankcostforfinder__removed() {
+fn compat_v1_bank_bankcostforfinder_removed() {
     assert_export_removed("../../api/bank/BankLocations.js", "bankCostForFinder");
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this removal test")]
-fn compat_v1_bank__bankcostfornavigator__removed() {
+fn compat_v1_bank_bankcostfornavigator_removed() {
     assert_export_removed("../../api/bank/BankLocations.js", "bankCostForNavigator");
     let value = run(
         &bot(
@@ -192,8 +187,7 @@ fn compat_v1_bank__bankcostfornavigator__removed() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this removal test")]
-fn compat_v1_bank__bank_depositallexcept__removed() {
+fn compat_v1_bank_bank_depositallexcept_removed() {
     assert_bank_member_removed("depositAllExcept");
     // `Banking.depositAllExcept` (the supported predicate builder) stays.
     let value = run(
@@ -207,8 +201,7 @@ fn compat_v1_bank__bank_depositallexcept__removed() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this removal test")]
-fn compat_v1_bank__bank_opennearestworld__removed() {
+fn compat_v1_bank_bank_opennearestworld_removed() {
     assert_bank_member_removed("openNearestWorld");
     // The clue adapter that used it keeps its export through the private
     // typed request.
@@ -223,8 +216,7 @@ fn compat_v1_bank__bank_opennearestworld__removed() {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_bank__findquestjunk__contract() {
+fn compat_v1_bank_findquestjunk_contract() {
     if !api::test_support::game_data_available() {
         return;
     }
@@ -324,8 +316,7 @@ fn post(iso: &LoadIsolate, input: &SnapshotInput<'_>, inv_ready: bool) {
 }
 
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_bank__bank_normalbackpacksnapshot__contract() {
+fn compat_v1_bank_bank_normalbackpacksnapshot_contract() {
     let src = bot(
         "import { Bank } from '../../api/bank/Bank.js';",
         "globalThis.__done = false; globalThis.__snap = Bank.normalBackpackSnapshot();",
@@ -374,8 +365,7 @@ fn compat_v1_bank__bank_normalbackpacksnapshot__contract() {
 /// rows and is empty while the bank is closed. The client-adapter census row
 /// lives here because the bank unit needs it first.
 #[test]
-#[expect(non_snake_case, reason = "the census names this contract test")]
-fn compat_v1_client_adapter__reader_bankitems__contract() {
+fn compat_v1_client_adapter_reader_bankitems_contract() {
     let src = bot(
         "import { reader } from '../../adapter/ClientAdapter.js';",
         "globalThis.__done = false; globalThis.__snap = reader.bankItems().map(row => [row.slot, row.id, row.name, row.count]);",

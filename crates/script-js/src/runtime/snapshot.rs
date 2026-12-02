@@ -1595,7 +1595,18 @@ fn tile_values_object<'s>(
 fn unavailable_collision<'s>(
     scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
-    collision_from_parts(scope, false, 0, 0, 0, 0, 0, None)
+    collision_from_parts(
+        scope,
+        CollisionParts {
+            available: false,
+            base_x: 0,
+            base_z: 0,
+            level: 0,
+            width: 0,
+            height: 0,
+            flags: None,
+        },
+    )
 }
 
 fn collision_object<'s>(
@@ -1607,22 +1618,20 @@ fn collision_object<'s>(
     };
     collision_from_parts(
         scope,
-        c.available(),
-        c.base_x(),
-        c.base_z(),
-        c.level(),
-        c.width(),
-        c.height(),
-        c.flags(),
+        CollisionParts {
+            available: c.available(),
+            base_x: c.base_x(),
+            base_z: c.base_z(),
+            level: c.level(),
+            width: c.width(),
+            height: c.height(),
+            flags: c.flags(),
+        },
     )
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Mirror collision plane fields directly into one V8 object"
-)]
-fn collision_from_parts<'s, 'a>(
-    scope: &mut v8::PinScope<'s, '_>,
+/// One collision plane's fields, mirrored into a V8 object.
+struct CollisionParts<'a> {
     available: bool,
     base_x: i32,
     base_z: i32,
@@ -1630,7 +1639,21 @@ fn collision_from_parts<'s, 'a>(
     width: i32,
     height: i32,
     flags: Option<Vector<'a, i32>>,
+}
+
+fn collision_from_parts<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    parts: CollisionParts<'_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
+    let CollisionParts {
+        available,
+        base_x,
+        base_z,
+        level,
+        width,
+        height,
+        flags,
+    } = parts;
     let o = v8::Object::new(scope);
     let available_v = v8::Boolean::new(scope, available).into();
     set(scope, o, "available", available_v)?;

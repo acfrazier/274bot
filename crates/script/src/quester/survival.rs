@@ -1193,18 +1193,18 @@ fn damage_food_count(twice_damage: u64, max_hit: u64, hp_max: u8, heal: i32) -> 
 }
 
 fn unknown_kind() -> risk::KindRisk {
-    risk::KindRisk::new(
-        0,
-        1,
-        0,
-        0,
-        risk::Style::Melee,
-        risk::UnknownKind::MissingFacts,
-        0,
-        0,
-        false,
-        false,
-        false,
-        false,
-    )
+    risk::KindRisk::new(risk::KindRiskSpec {
+        max_hit: 0,
+        rate: 1,
+        r: 0,
+        reach: 0,
+        style: risk::Style::Melee,
+        unknown: risk::UnknownKind::MissingFacts,
+        poison: 0,
+        attack_roll: 0,
+        shared_attack: false,
+        forcemulti: false,
+        ap: false,
+        hazard: false,
+    })
 }

@@ -20,7 +20,7 @@
 //! ladder run `Sustain.run()` each iteration (`WalkExecutor.ts:853`,
 //! `Traversal.ts:130`). Frozen `execute` resolves `void`.
 
-use crate::compat::walk::{here, interrupted, Resilient, Walk, WalkOpening};
+use crate::compat::walk::{here, interrupted, Resilient, Walk, WalkOpening, WalkOptions};
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use api::snapshot::WorldTile;
 use serde::Deserialize;
@@ -288,10 +288,7 @@ impl ReturnToAnchor {
             self.arrive_radius,
             self.timeout_ms,
             false,
-            Vec::new(),
-            Vec::new(),
-            None,
-            None,
+            WalkOptions::default(),
             cx,
         ) {
             Ok(walk) => {

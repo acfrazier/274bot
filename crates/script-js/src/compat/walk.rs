@@ -253,14 +253,6 @@ struct WalkResilientOpts {
     attempts: Option<u32>,
     #[serde(default)]
     timeout_ms: Option<u64>,
-    /// Retained for the caller API; compat does not apply PathFinder's budget
-    /// to Rust routing.
-    #[expect(
-        dead_code,
-        reason = "the accepted caller budget is not applied under F1"
-    )]
-    #[serde(default)]
-    max_budget: Option<u64>,
     #[serde(default)]
     scene_radius: Option<i32>,
     #[serde(default)]
@@ -775,11 +767,33 @@ fn shut_obstacle_at(door: WorldTile, obstacles: &[String]) -> Option<SceneRow> {
         .min_by_key(|loc| loc.distance)
 }
 
-struct WalkOptions {
-    avoid: Vec<InspectAvoidWire>,
-    cross: Vec<String>,
-    allow_prereq_dialogue: Option<bool>,
-    allow_quest_start: Option<bool>,
+/// Request-level walk overrides: avoid/cross zones and the two consent overrides.
+#[derive(Default)]
+pub(crate) struct WalkOptions {
+    pub(crate) avoid: Vec<InspectAvoidWire>,
+    pub(crate) cross: Vec<String>,
+    pub(crate) allow_prereq_dialogue: Option<bool>,
+    pub(crate) allow_quest_start: Option<bool>,
+}
+
+impl WalkOptions {
+    fn is_empty(&self) -> bool {
+        self.avoid.is_empty()
+            && self.cross.is_empty()
+            && self.allow_prereq_dialogue.is_none()
+            && self.allow_quest_start.is_none()
+    }
+}
+
+/// Everything one native walk request is armed with, short of the context.
+struct WalkBegin {
+    dest: WorldTile,
+    radius: i32,
+    timeout_ms: u64,
+    allow_teleports: bool,
+    options: WalkOptions,
+    compat_tile_intent: bool,
+    track_door_crossing: bool,
 }
 
 /// One native walk: arrival check, then the settled outcome. Frozen
@@ -796,32 +810,24 @@ pub(crate) struct Walk {
 
 impl Walk {
     /// Compat `Traversal` walks preserve a walkable requested tile as route end.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Preserve the original routing policy and both request-level consent overrides"
-    )]
     pub(crate) fn begin_compat_avoiding(
         dest: WorldTile,
         radius: i32,
         timeout_ms: u64,
         allow_teleports: bool,
-        avoid: Vec<InspectAvoidWire>,
-        cross: Vec<String>,
-        allow_prereq_dialogue: Option<bool>,
-        allow_quest_start: Option<bool>,
+        options: WalkOptions,
         cx: &mut Cx<'_>,
     ) -> Result<Self, bool> {
         Self::begin_with_intent(
-            dest,
-            radius,
-            timeout_ms,
-            allow_teleports,
-            avoid,
-            cross,
-            allow_prereq_dialogue,
-            allow_quest_start,
-            true,
-            false,
+            WalkBegin {
+                dest,
+                radius,
+                timeout_ms,
+                allow_teleports,
+                options,
+                compat_tile_intent: true,
+                track_door_crossing: false,
+            },
             cx,
         )
     }
@@ -833,38 +839,31 @@ impl Walk {
         compat_tile_intent: bool,
         cx: &mut Cx<'_>,
     ) -> Result<Self, bool> {
+        let track_door_crossing = cx.has(LOG);
         Self::begin_with_intent(
-            dest,
-            radius,
-            timeout_ms,
-            false,
-            Vec::new(),
-            Vec::new(),
-            None,
-            None,
-            compat_tile_intent,
-            cx.has(LOG),
+            WalkBegin {
+                dest,
+                radius,
+                timeout_ms,
+                allow_teleports: false,
+                options: WalkOptions::default(),
+                compat_tile_intent,
+                track_door_crossing,
+            },
             cx,
         )
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Keep the walk request fields explicit at the compatibility boundary"
-    )]
-    fn begin_with_intent(
-        dest: WorldTile,
-        radius: i32,
-        timeout_ms: u64,
-        allow_teleports: bool,
-        avoid: Vec<InspectAvoidWire>,
-        cross: Vec<String>,
-        allow_prereq_dialogue: Option<bool>,
-        allow_quest_start: Option<bool>,
-        compat_tile_intent: bool,
-        track_door_crossing: bool,
-        cx: &mut Cx<'_>,
-    ) -> Result<Self, bool> {
+    fn begin_with_intent(begin: WalkBegin, cx: &mut Cx<'_>) -> Result<Self, bool> {
+        let WalkBegin {
+            dest,
+            radius,
+            timeout_ms,
+            allow_teleports,
+            options,
+            compat_tile_intent,
+            track_door_crossing,
+        } = begin;
         walk_wait::take_repath();
         if here().is_none() {
             return Err(false);
@@ -885,20 +884,7 @@ impl Walk {
         }))
         .as_u64()
         .unwrap_or(0);
-        let options = if avoid.is_empty()
-            && cross.is_empty()
-            && allow_prereq_dialogue.is_none()
-            && allow_quest_start.is_none()
-        {
-            None
-        } else {
-            Some(Box::new(WalkOptions {
-                avoid,
-                cross,
-                allow_prereq_dialogue,
-                allow_quest_start,
-            }))
-        };
+        let options = (!options.is_empty()).then(|| Box::new(options));
         let walk = Self {
             token,
             dest,
@@ -1398,10 +1384,12 @@ impl Resilient {
             self.radius,
             self.timeout_ms,
             allow_teleports,
-            self.avoid.clone(),
-            self.cross.to_vec(),
-            self.allow_prereq_dialogue,
-            self.allow_quest_start,
+            WalkOptions {
+                avoid: self.avoid.clone(),
+                cross: self.cross.to_vec(),
+                allow_prereq_dialogue: self.allow_prereq_dialogue,
+                allow_quest_start: self.allow_quest_start,
+            },
             cx,
         ) {
             Ok(walk) => {

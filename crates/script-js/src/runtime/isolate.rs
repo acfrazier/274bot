@@ -16,9 +16,9 @@ pub use validation::{
 
 use teardown::Teardown;
 pub use teardown::TeardownProof;
-use thread::isolate_main;
+use thread::{isolate_main, IsolateHost};
 
-use super::bindings::wire_runtime;
+use super::bindings::{wire_runtime, WireInputs};
 use super::snapshot::{
     dispatch_native_events, key_string, materialize_settings_bag, materialize_snapshot,
 };
@@ -660,38 +660,31 @@ fn interrupt_slow_execution_shared(
     }
 }
 
+/// The per-run inputs one isolate is created from.
+pub(crate) struct IsolateLoad {
+    pub(crate) js: String,
+    pub(crate) card_name: std::sync::Arc<str>,
+    pub(crate) checked: crate::library::prepare::CheckedLoad,
+    pub(crate) siblings: Vec<(String, String)>,
+    pub(crate) game_data: Option<std::sync::Arc<api::game_data::SelectedGameData>>,
+    pub(crate) named_banks: std::sync::Arc<api::named_banks::NamedBankFacts>,
+    pub(crate) wilderness_rules: std::sync::Arc<dyn script::surface::WildernessLevels>,
+    pub(crate) execution: Option<api::identity::ExecutionId>,
+    pub(crate) local_state: Option<std::sync::Arc<script::local_state::SlotState>>,
+}
+
 /// The only production gameplay construction path is the slot-owned factory.
 /// UI and control callers cannot create an isolate with this crate-private type.
 #[derive(Default)]
 pub(crate) struct GameplayFactory;
 
 impl GameplayFactory {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "The slot's per-run inputs and local state stay explicit at isolate creation"
-    )]
     pub(crate) fn spawn_with_content_and_state(
-        js: String,
-        card_name: std::sync::Arc<str>,
-        checked: crate::library::prepare::CheckedLoad,
-        siblings: Vec<(String, String)>,
-        game_data: Option<std::sync::Arc<api::game_data::SelectedGameData>>,
-        named_banks: std::sync::Arc<api::named_banks::NamedBankFacts>,
-        wilderness_rules: std::sync::Arc<dyn script::surface::WildernessLevels>,
-        execution: Option<api::identity::ExecutionId>,
-        local_state: Option<std::sync::Arc<script::local_state::SlotState>>,
+        load: IsolateLoad,
         #[cfg(feature = "memory-profile")] profile_account: Option<std::sync::Arc<str>>,
     ) -> Result<LoadIsolate, LoadIsolateError> {
         LoadIsolate::spawn_inner(
-            js,
-            card_name,
-            checked,
-            siblings,
-            game_data,
-            named_banks,
-            wilderness_rules,
-            execution,
-            local_state,
+            load,
             #[cfg(feature = "memory-profile")]
             profile_account,
         )
@@ -714,15 +707,17 @@ impl LoadIsolate {
     ) -> Result<Self, LoadIsolateError> {
         let (js, checked) = prepare_test_origin(&origin, shape, &siblings)?;
         Self::spawn_inner(
-            js,
-            "test card".into(),
-            checked,
-            siblings,
-            None,
-            std::sync::Arc::new(api::named_banks::NamedBankFacts::empty()),
-            script::surface::no_wilderness(),
-            None,
-            None,
+            IsolateLoad {
+                js,
+                card_name: "test card".into(),
+                checked,
+                siblings,
+                game_data: None,
+                named_banks: std::sync::Arc::new(api::named_banks::NamedBankFacts::empty()),
+                wilderness_rules: script::surface::no_wilderness(),
+                execution: None,
+                local_state: None,
+            },
             #[cfg(feature = "memory-profile")]
             None,
         )
@@ -737,15 +732,17 @@ impl LoadIsolate {
     ) -> Result<Self, LoadIsolateError> {
         let (js, checked) = prepare_test_origin(&origin, shape, &siblings)?;
         Self::spawn_inner(
-            js,
-            "test card".into(),
-            checked,
-            siblings,
-            None,
-            std::sync::Arc::new(api::named_banks::NamedBankFacts::empty()),
-            wilderness_rules,
-            None,
-            None,
+            IsolateLoad {
+                js,
+                card_name: "test card".into(),
+                checked,
+                siblings,
+                game_data: None,
+                named_banks: std::sync::Arc::new(api::named_banks::NamedBankFacts::empty()),
+                wilderness_rules,
+                execution: None,
+                local_state: None,
+            },
             #[cfg(feature = "memory-profile")]
             None,
         )
@@ -761,15 +758,17 @@ impl LoadIsolate {
     ) -> Result<Self, LoadIsolateError> {
         let (js, checked) = prepare_test_origin(&origin, shape, &siblings)?;
         Self::spawn_inner(
-            js,
-            "test card".into(),
-            checked,
-            siblings,
-            None,
-            std::sync::Arc::new(api::named_banks::NamedBankFacts::empty()),
-            script::surface::no_wilderness(),
-            Some(execution),
-            None,
+            IsolateLoad {
+                js,
+                card_name: "test card".into(),
+                checked,
+                siblings,
+                game_data: None,
+                named_banks: std::sync::Arc::new(api::named_banks::NamedBankFacts::empty()),
+                wilderness_rules: script::surface::no_wilderness(),
+                execution: Some(execution),
+                local_state: None,
+            },
             #[cfg(feature = "memory-profile")]
             None,
         )
@@ -785,15 +784,17 @@ impl LoadIsolate {
     ) -> Result<Self, LoadIsolateError> {
         let (js, checked) = prepare_test_origin(&origin, shape, &siblings)?;
         Self::spawn_inner(
-            js,
-            "test card".into(),
-            checked,
-            siblings,
-            Some(game_data),
-            std::sync::Arc::new(api::named_banks::NamedBankFacts::empty()),
-            script::surface::no_wilderness(),
-            None,
-            None,
+            IsolateLoad {
+                js,
+                card_name: "test card".into(),
+                checked,
+                siblings,
+                game_data: Some(game_data),
+                named_banks: std::sync::Arc::new(api::named_banks::NamedBankFacts::empty()),
+                wilderness_rules: script::surface::no_wilderness(),
+                execution: None,
+                local_state: None,
+            },
             #[cfg(feature = "memory-profile")]
             None,
         )
@@ -810,15 +811,17 @@ impl LoadIsolate {
     ) -> Result<Self, LoadIsolateError> {
         let (js, checked) = prepare_test_origin(&origin, shape, &siblings)?;
         Self::spawn_inner(
-            js,
-            "test card".into(),
-            checked,
-            siblings,
-            game_data,
-            named_banks,
-            script::surface::no_wilderness(),
-            None,
-            None,
+            IsolateLoad {
+                js,
+                card_name: "test card".into(),
+                checked,
+                siblings,
+                game_data,
+                named_banks,
+                wilderness_rules: script::surface::no_wilderness(),
+                execution: None,
+                local_state: None,
+            },
             #[cfg(feature = "memory-profile")]
             None,
         )
@@ -835,15 +838,17 @@ impl LoadIsolate {
     ) -> Result<Self, LoadIsolateError> {
         let (js, checked) = prepare_test_origin(&origin, shape, &siblings)?;
         Self::spawn_inner(
-            js,
-            "test card".into(),
-            checked,
-            siblings,
-            None,
-            std::sync::Arc::new(api::named_banks::NamedBankFacts::empty()),
-            script::surface::no_wilderness(),
-            None,
-            Some(local_state),
+            IsolateLoad {
+                js,
+                card_name: "test card".into(),
+                checked,
+                siblings,
+                game_data: None,
+                named_banks: std::sync::Arc::new(api::named_banks::NamedBankFacts::empty()),
+                wilderness_rules: script::surface::no_wilderness(),
+                execution: None,
+                local_state: Some(local_state),
+            },
             #[cfg(feature = "memory-profile")]
             None,
         )
@@ -860,22 +865,21 @@ impl LoadIsolate {
         validation::validate_batch(cards, game_data, named_banks)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "isolate per-run inputs cross this constructor together"
-    )]
     fn spawn_inner(
-        js: String,
-        card_name: std::sync::Arc<str>,
-        checked: crate::library::prepare::CheckedLoad,
-        siblings: Vec<(String, String)>,
-        game_data: Option<std::sync::Arc<api::game_data::SelectedGameData>>,
-        named_banks: std::sync::Arc<api::named_banks::NamedBankFacts>,
-        wilderness_rules: std::sync::Arc<dyn script::surface::WildernessLevels>,
-        execution: Option<api::identity::ExecutionId>,
-        local_state: Option<std::sync::Arc<script::local_state::SlotState>>,
+        load: IsolateLoad,
         #[cfg(feature = "memory-profile")] profile_account: Option<std::sync::Arc<str>>,
     ) -> Result<Self, LoadIsolateError> {
+        let IsolateLoad {
+            js,
+            card_name,
+            checked,
+            siblings,
+            game_data,
+            named_banks,
+            wilderness_rules,
+            execution,
+            local_state,
+        } = load;
         super::platform::require_v8_platform()?;
         let supervisor = supervisor::get()?;
         let permit = supervisor.admit()?;
@@ -929,34 +933,38 @@ impl LoadIsolate {
             .spawn(move || {
                 let _permit = permit;
                 isolate_main(
-                    js,
-                    card_name,
-                    checked,
-                    siblings,
-                    game_data,
-                    named_banks,
-                    wilderness_rules,
-                    CmdQueue {
-                        rx,
-                        queued: thread_queued,
+                    IsolateLoad {
+                        js,
+                        card_name,
+                        checked,
+                        siblings,
+                        game_data,
+                        named_banks,
+                        wilderness_rules,
+                        execution,
+                        local_state,
                     },
-                    msg_tx,
-                    setup_tx,
-                    thread_generation,
-                    thread_walking_ownership,
-                    thread_compat_journal,
-                    thread_paint_generation,
-                    thread_teardown,
-                    thread_frame_interest,
-                    thread_frame_ready,
-                    thread_loc_projection_interest,
-                    frame_ack_tx,
-                    thread_terminate,
-                    thread_proof,
-                    execution,
-                    local_state,
-                    #[cfg(feature = "memory-profile")]
-                    thread_counters,
+                    IsolateHost {
+                        cmds: CmdQueue {
+                            rx,
+                            queued: thread_queued,
+                        },
+                        out: msg_tx,
+                        setup: setup_tx,
+                        work_generation: thread_generation,
+                        walking_ownership: thread_walking_ownership,
+                        compat_journal: thread_compat_journal,
+                        paint_generation: thread_paint_generation,
+                        teardown: thread_teardown,
+                        frame_interest: thread_frame_interest,
+                        frame_ready: thread_frame_ready,
+                        loc_projection_interest: thread_loc_projection_interest,
+                        frame_ack_tx,
+                        terminate_cell: thread_terminate,
+                        proof: thread_proof,
+                        #[cfg(feature = "memory-profile")]
+                        counters: thread_counters,
+                    },
                 )
             })
             .map_err(LoadIsolateError::ThreadSpawn)?;
