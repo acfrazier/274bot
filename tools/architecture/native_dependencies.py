@@ -170,7 +170,7 @@ def self_test() -> int:
                 check_origin("panel", "v8", csd.replace("tiny-skia", "v8"), workspace)
 
         def test_incomplete_tree_is_rejected(self):
-            for text in ("0tiny-skia v0.11.4\n2winit v0.30.13\n", csd.replace("v0.15.1", "v0.15.1 (*)")):
+            for text in ("0tiny-skia v0.11.4\n2winit v0.30.13\n", csd.replace("v0.23.0", "v0.23.0 (*)")):
                 with self.subTest(text=text), self.assertRaises(ValueError):
                     check_origin("panel", "tiny-skia", text, workspace)
 

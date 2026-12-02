@@ -9368,14 +9368,22 @@ fn run_panel_inner(
     finish_panel_run(result, failure)
 }
 
-/// The window's GPU shutdown hook: release the walk map's textures while
-/// the renderer that registered them is still live.
+/// Release the panel's textures before their renderer drops. Do not let the
+/// next renderer reuse the previous game upload or texture registrations.
 fn panel_gpu_shutdown(
     running: Rc<RefCell<Option<(PanelState, StartupPreparation)>>>,
 ) -> impl FnMut(&mut Gpu) + 'static {
     move |gpu| {
         if let Some((state, _)) = running.borrow_mut().as_mut() {
+            if let Some(view) = state.game_view.take() {
+                view.dispose(gpu);
+            }
+            for (_, tile) in state.views.drain() {
+                tile.view.dispose(gpu);
+            }
+            state.paint.release_canvas(gpu);
             state.walk_map.release(Some(gpu));
+            state.last_upload = None;
         }
     }
 }
