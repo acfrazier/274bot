@@ -1042,8 +1042,7 @@ fn run_guard_cure_live(
             };
             let start = match start {
                 Ok(start) => start,
-                Err(error) => {
-                    let message = error.to_string();
+                Err(message) => {
                     trace.lock().script_start_error = Some(message.clone());
                     return Err(format!("start native Walk script: {message}"));
                 }

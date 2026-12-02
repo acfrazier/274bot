@@ -75,7 +75,12 @@ impl<Io> OperatorSession<Io> {
         let Some(play) = self.play.as_ref() else {
             return read(live);
         };
-        let manual = self.walk_arms().lock().unwrap().get(name).cloned();
+        let manual = self
+            .walk_arms()
+            .lock()
+            .expect("lock poisoned")
+            .get(name)
+            .cloned();
         play.with_map_route(
             name,
             manual.as_deref(),
@@ -100,8 +105,13 @@ impl<Io> OperatorSession<Io> {
     /// Share the focused manual walk route with a renderer without cloning
     /// its tile or leg buffers.
     pub fn manual_walk_route(&self, name: &str) -> Option<Arc<nav_planner::router::Route>> {
-        let arm = self.walk_arms().lock().unwrap().get(name).cloned()?;
-        let route = arm.lock().unwrap().route.clone();
+        let arm = self
+            .walk_arms()
+            .lock()
+            .expect("lock poisoned")
+            .get(name)
+            .cloned()?;
+        let route = arm.lock().expect("lock poisoned").route.clone();
         route
     }
 

@@ -78,13 +78,16 @@ fn is_lower_hex(text: &str) -> bool {
 
 fn lookup(name: &str, sha: &str) -> Proof {
     #[cfg(any(test, feature = "test-support"))]
-    if let Some(proof) = OVERRIDE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(&std::thread::current().id())
-        .map(|catalog| catalog.proof(name, sha))
     {
-        return proof;
+        let overrides = OVERRIDE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(proof) = overrides
+            .get(&std::thread::current().id())
+            .map(|catalog| catalog.proof(name, sha))
+        {
+            return proof;
+        }
     }
     VERIFIED.proof(name, sha)
 }

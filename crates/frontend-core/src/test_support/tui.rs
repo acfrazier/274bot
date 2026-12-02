@@ -55,7 +55,7 @@ pub fn start_script_source(
 /// The response `arm` applies to the hostile random `event`. Panics when the
 /// arm holds none for it: a fixture bug.
 pub fn arm_random_event_policy(arm: &SlotArm, event: &str) -> GuardianPolicy {
-    let policies = arm.random_event_policies.lock().unwrap();
+    let policies = arm.random_event_policies.lock().expect("lock poisoned");
     GuardianPolicy::from_vault(policies[event])
 }
 

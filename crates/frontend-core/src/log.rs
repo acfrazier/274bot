@@ -188,7 +188,10 @@ enum LogScopeKind {
 #[derive(Debug, PartialEq, Eq)]
 pub struct LogScope(LogScopeKind);
 
-#[allow(non_upper_case_globals)]
+#[expect(
+    non_upper_case_globals,
+    reason = "the scope constants read as enum variants at call sites (`LogScope::Process`)"
+)]
 impl LogScope {
     /// Lines no slot owns (vault, catalog, process-wide errors).
     pub const Process: Self = Self(LogScopeKind::Process);
@@ -729,7 +732,8 @@ impl LogStore {
     /// The cause the open session file's writer failed with, if it failed
     /// (allocates only then).
     pub fn file_failure(&self) -> Option<String> {
-        match self.inner.lock().file.as_ref()?.state() {
+        let state = self.inner.lock().file.as_ref()?.state();
+        match state {
             crate::log_file::SinkState::Failed(cause) => Some(cause),
             crate::log_file::SinkState::Opening | crate::log_file::SinkState::Open => None,
         }
@@ -827,9 +831,11 @@ fn local_now() -> LocalTime {
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default();
     let secs = now.as_secs() as libc::time_t;
-    // SAFETY: `localtime_r` writes only into the `tm` we own and reads the
-    // `time_t` we pass; it is the re-entrant variant.
+    // SAFETY: `libc::tm` is plain old data for which all-zero bytes are a
+    // valid value.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: same contract as above: `secs` and `tm` are live locals, and the
+    // returned pointer is only compared to null, never dereferenced.
     let ok = unsafe { !libc::localtime_r(&secs, &mut tm).is_null() };
     if !ok {
         return utc_from(now);

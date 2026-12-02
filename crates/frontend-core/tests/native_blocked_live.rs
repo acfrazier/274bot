@@ -304,7 +304,8 @@ fn gatherer_parked_status_is_shared_and_controllable() {
                 }
             }
             session.poll();
-            match state.lock().unwrap().runner.status() {
+            let status = state.lock().unwrap().runner.status();
+            match status {
                 RunnerStatus::Passed => break,
                 RunnerStatus::Failed(reason) => return Err(reason),
                 _ => {}
@@ -410,7 +411,8 @@ fn gatherer_parked_status_is_shared_and_controllable() {
         state.lock().unwrap().capture = Some((directory.clone(), receipt));
         loop {
             session.poll();
-            if let Some(result) = state.lock().unwrap().capture_result.take() {
+            let capture_result = state.lock().unwrap().capture_result.take();
+            if let Some(result) = capture_result {
                 let path = result?;
                 println!("running-blocked capture={}", path.display());
                 break;

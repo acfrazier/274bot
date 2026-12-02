@@ -984,7 +984,7 @@ impl Scripts {
         {
             return None;
         }
-        let result = self.async_work.transpile_result.take().unwrap();
+        let result = self.async_work.transpile_result.take()?;
         Some((
             CardSource::from_script(result.source),
             result.lookup,
@@ -1008,7 +1008,14 @@ impl Scripts {
                     && result.source == source
                     && result.lookup == lookup
             });
-        matches.then(|| self.async_work.transpile_result.take().unwrap().result)
+        if matches {
+            self.async_work
+                .transpile_result
+                .take()
+                .map(|result| result.result)
+        } else {
+            None
+        }
     }
 
     /// Synchronous receipt for non-interactive live setup before its session
@@ -2646,7 +2653,7 @@ impl Scripts {
                 self.finish_reload(ReloadOutcome::NOTHING_CHANGED);
             }
             script_js::CardPreparationOutcome::Prepared(prepared) => {
-                manual.fingerprint = prepared.fingerprint.clone();
+                manual.fingerprint.clone_from(&prepared.fingerprint);
                 match self.spawn_validation(vec![prepared], ValidationKind::Manual(manual)) {
                     Ok(()) => self.clear_notice(),
                     Err(error) => self.fail_reload("reload", error),
