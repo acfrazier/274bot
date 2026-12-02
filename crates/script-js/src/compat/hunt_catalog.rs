@@ -293,7 +293,7 @@ fn attack_range(style: &str) -> Value {
 /// `CLUE_DB[id] !== undefined || CASKET_IDS[id] !== undefined`: the
 /// selected trail facts are this revision's clue scrolls and caskets.
 fn is_clue_obj(id: i32) -> bool {
-    crate::scene::supply_v2::selected_data()
+    crate::scene::selected_data::selected_data()
         .and_then(|data| {
             data.trails().map(|facts| {
                 facts.rows.iter().any(|row| row.id == id)
@@ -514,7 +514,7 @@ pub(crate) fn call(name: &str, args: &[Value]) -> Result<Value, String> {
                 listed
                     || (flag(field(f, "bankCommon"))
                         && api::content::matches_common_bank_loot(
-                            crate::scene::supply_v2::random_event_casket_id(),
+                            crate::scene::selected_data::random_event_casket_id(),
                             name,
                             id,
                         ))
@@ -532,7 +532,7 @@ pub(crate) fn call(name: &str, args: &[Value]) -> Result<Value, String> {
         "escapeRunesFor" => {
             let id = text(0);
             match script::escape_runes::escape_runes_for_optional(
-                crate::scene::supply_v2::selected_data().as_deref(),
+                crate::scene::selected_data::selected_data().as_deref(),
                 &id,
             ) {
                 Ok(fact) => json!({

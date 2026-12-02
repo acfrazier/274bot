@@ -9,7 +9,7 @@ use api::identity::{RequestId, Settlement};
 #[cfg(any(feature = "js", feature = "luau"))]
 use serde_json::Map;
 use serde_json::Value;
-#[cfg(any(feature = "js", feature = "luau"))]
+#[cfg(feature = "luau")]
 pub(super) fn validate_manifest_profile_settings_for_schema<Io>(
     core: &OperatorSession<Io>,
     schema: &[script::SettingDef],
@@ -89,7 +89,7 @@ pub(super) fn validate_manifest_profile_settings_for_schema<Io>(
     Ok(())
 }
 
-#[cfg(any(feature = "js", feature = "luau"))]
+#[cfg(feature = "luau")]
 fn validate_manifest_setting_value_for_schema<Io>(
     core: &OperatorSession<Io>,
     schema: &[script::SettingDef],
@@ -1329,36 +1329,16 @@ impl Scripts {
                 return validate_manifest_setting_value_for_schema(core, schema, field, value);
             }
         }
+        #[cfg(not(feature = "luau"))]
+        let _ = (core, field, value);
         #[cfg(feature = "js")]
         if let script::ScriptSel::Loaded(source, lookup) = selection {
-            let card = self
-                .js
+            self.js
                 .get(*source, lookup)
                 .ok_or_else(|| "parameters unavailable".to_string())?;
-            if card.manifest.is_none() {
-                return Ok(());
-            }
-            return validate_manifest_setting_value_for_schema(
-                core,
-                &card.settings_schema,
-                field,
-                value,
-            );
-        }
-        Err("parameters unavailable".to_string())
-    }
-
-    #[cfg(feature = "js")]
-    pub(crate) fn validate_manifest_profile_settings<Io>(
-        &self,
-        core: &OperatorSession<Io>,
-        card: &script_js::JsCard,
-        overrides: &Map<String, Value>,
-    ) -> Result<(), script::StartLoadError> {
-        if card.manifest.is_none() {
             return Ok(());
         }
-        validate_manifest_profile_settings_for_schema(core, &card.settings_schema, overrides)
+        Err("parameters unavailable".to_string())
     }
 
     pub fn parameter_text_error(&self, key: &ParameterEditKey) -> Option<&str> {

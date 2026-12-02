@@ -49,8 +49,6 @@ impl SurfaceKind {
 pub enum SurfaceFamily {
     /// Version 1 of the JavaScript API.
     JsV1,
-    /// Version 2 of the JavaScript API.
-    JsV2,
     /// Version 2 of the Luau API.
     LuauV2,
 }

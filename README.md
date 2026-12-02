@@ -77,7 +77,7 @@ save a profile.
 | See what changed | [CHANGELOG.md](CHANGELOG.md) |
 | Upgrade from 0.2.9 to 0.3.0 (one-way) | [Upgrading from 0.2.9](FIRST-START.md#upgrading-from-029) |
 | Upgrade from 0.1.9.1 | [Upgrade guide](docs/upgrade-0.2.0.md) |
-| Write a script | [Scripts](docs/api/script.md) and [JS API v2](docs/api/js-api-v2.md) |
+| Write a script | [Scripts](docs/api/script.md), [Writing Luau scripts](docs/api/writing-luau-scripts.md) and [Luau API v2](docs/api/luau-api-v2.md) |
 | Build 274bot from source | [CONTRIBUTING.md](CONTRIBUTING.md) and [build notes](docs/dev/build-from-source.md) |
 
 ## Build from source

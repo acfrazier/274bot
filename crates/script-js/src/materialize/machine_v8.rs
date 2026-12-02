@@ -623,8 +623,6 @@ fn thrown(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Thrown {
 mod tests {
     use super::*;
     use rustyscript::RuntimeOptions;
-    use script::api_combat::{CombatEnd, CombatSummary, ReportEnd};
-    use script::combat::PvpSource;
 
     /// V8 used heap after a full collection.
     fn collected_used_heap(runtime: &mut Runtime) -> usize {
@@ -633,41 +631,37 @@ mod tests {
         isolate.get_heap_statistics().used_heap_size()
     }
 
-    fn summary(index: u64) -> CombatSummary {
-        CombatSummary {
-            end: ReportEnd::Killed,
-            reason: None,
-            npc_type: 81,
-            ticks: 40,
-            swings: 9,
-            casts: 0,
-            damage_taken: 3,
-            food: 1,
-            prayer_doses: 0,
-            boost_doses: 0,
-            antifire_doses: 0,
-            protect_switches: 0,
-            pvp_source: match index % 4 {
-                0 => None,
-                1 => Some(PvpSource::Request),
-                2 => Some(PvpSource::Global),
-                _ => Some(PvpSource::Both),
-            },
-        }
+    fn summary(index: u64) -> Value {
+        let pvp_source = match index % 4 {
+            0 => Value::Null,
+            1 => Value::from("request"),
+            2 => Value::from("global"),
+            _ => Value::from("both"),
+        };
+        serde_json::json!({
+            "end": "fought",
+            "token": index + 1,
+            "report": {
+                "end": "killed",
+                "reason": Value::Null,
+                "npcType": 81,
+                "ticks": 40,
+                "swings": 9,
+                "casts": 0,
+                "damageTaken": 3,
+                "food": 1,
+                "prayerDoses": 0,
+                "boostDoses": 0,
+                "antifireDoses": 0,
+                "protectSwitches": 0,
+                "pvpSource": pvp_source,
+            }
+        })
     }
 
-    /// PVP-DESIGN-1026 §9.6: 1 000 `api.combat.fight` summaries, built by the
-    /// host's own `outcome_envelope` from the same JSON the host publishes and
-    /// retained in one array, grow the collected V8 used heap by no more than
-    /// the bound, and every one carries all thirteen report fields (`pvpSource`
-    /// is present, as `null`, when no player fight was started).
     #[test]
-    fn a_thousand_combat_summaries_bound_the_collected_v8_heap() {
+    fn a_thousand_machine_outcomes_bound_the_collected_v8_heap() {
         const SUMMARIES: u64 = 1_000;
-        // Measured: 359 424 bytes (about 351 KiB; each summary is three
-        // fast-property objects built from cached templates), down from
-        // 1 341 024 bytes when the shared `serde_v8` path built them in
-        // dictionary mode; the bound is 1.5x of the measure.
         const HEAP_GROWTH_LIMIT: usize = 512 * 1024;
         crate::runtime::platform::bootstrap_test_v8_platform();
         let mut runtime = Runtime::new(RuntimeOptions::default()).unwrap();
@@ -681,11 +675,7 @@ mod tests {
             let global = context.open(&mut scope).global(&mut scope);
             let kept = v8::Array::new(&mut scope, 0);
             for index in 0..SUMMARIES {
-                let end = CombatEnd::Fought {
-                    token: index + 1,
-                    report: summary(index),
-                };
-                let envelope = outcome_envelope(&mut scope, Outcome::Done(Value::from(end)))
+                let envelope = outcome_envelope(&mut scope, Outcome::Done(summary(index)))
                     .unwrap_or_else(|_| panic!("summary {index} materializes"));
                 kept.set_index(&mut scope, index as u32, envelope);
             }
@@ -694,9 +684,6 @@ mod tests {
         }
         let after = collected_used_heap(&mut runtime);
         let growth = after.saturating_sub(baseline);
-        println!(
-            "combat summary heap: summaries={SUMMARIES} baseline={baseline} after={after} growth={growth} limit={HEAP_GROWTH_LIMIT}"
-        );
         assert!(
             growth <= HEAP_GROWTH_LIMIT,
             "{SUMMARIES} retained summaries grew the collected V8 heap by {growth} bytes (limit {HEAP_GROWTH_LIMIT})"

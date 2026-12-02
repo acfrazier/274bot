@@ -1,7 +1,7 @@
 //! Typed local V8 marshalling for the held-step identify helper.
 //! Not a rustyscript `register_function` JSON op and not a clue machine.
 
-use crate::scene::supply_v2;
+use crate::scene::selected_data;
 use rustyscript::Runtime;
 use serde_json::Value;
 
@@ -56,8 +56,8 @@ fn run_clue_logic<'s>(
 /// posted `host().snapshot.inv`; nothing here rebuilds the tab or accepts a
 /// caller-supplied page.
 fn held_step_op<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Value>, String> {
-    let Some(data) = supply_v2::selected_data() else {
-        return Err(supply_v2::GAME_DATA_UNAVAILABLE.into());
+    let Some(data) = selected_data::selected_data() else {
+        return Err(selected_data::GAME_DATA_UNAVAILABLE.into());
     };
     let held = posted_page(scope)?;
     match api::clue_logic::identify_step(&held, data.trails()) {
@@ -180,7 +180,7 @@ fn helper_err<'s>(
     let ok = v8::Boolean::new(scope, false);
     set_key(scope, obj, "ok", ok.into());
     let error = if error == "missing-selected-data" {
-        supply_v2::GAME_DATA_UNAVAILABLE
+        selected_data::GAME_DATA_UNAVAILABLE
     } else {
         error
     };

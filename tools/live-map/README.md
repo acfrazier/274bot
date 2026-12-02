@@ -906,16 +906,15 @@ The canonical host declaration, declared catalog producer and generated runtime
 surface use the same script-load, runtime-load and Jive cells.
 The runtime cells exercise the consumer boundary.
 They do not replace declaration freshness checks.
-The full `script-js` suite owns `host_js_dts_is_fresh` and
-`declared_surface_matches_generator`.
+The full `script-js` suite owns `declared_surface_matches_generator`.
 
 | Cell | Call path |
 |---|---|
-| `host.script-runtime-load` | `script_api_live::runtime_cell` starts through `Play::script_start_load`, `SlotScript::start_surface` and `JsSurfaceFactory::spawn` in `script-js/src/surface.rs`. It observes a real tick, then Stop and physical retirement. |
-| `host.api-gather-wire-shadow` | The v2 Gatherer request enters `SlotScript::start_api_gather`. The real reconnect and wire-shadow checks cross the shared native fact and seat rows. |
+| `host.script-runtime-load` | `script_api_live::runtime_cell` starts a compat `LoopingBot` through `Play::script_start_load`, `SlotScript::start_surface` and `JsSurfaceFactory::spawn` in `script-js/src/surface.rs`. It observes a real tick, then Stop and physical retirement. |
+| `host.api-gather-wire-shadow` | The Luau Gatherer request enters `SlotScript::start_api_gather`. The real reconnect and wire-shadow checks cross the shared native fact and seat rows. |
 | `scenario.auto-fighter-mage-live` | The registered `auto_fighter_mage` scenario starts the catalog AutoFighter with Fire Strike. Its `Autocast.arm` call enters the Rust `Autocast` family and its observation accessor. |
-| `host.script-progress-journal` | `journal_cell` reads Romeo & Juliet twice. The second read uses `script_api_live_read_again`; the progress requests enter `SlotScript::start_api_progress`. The cell compares the closed-journal stamps and verifies that the quiet paint lease ends. |
-| `host.script-compat-journal-twice` | `compat_journal_twice_cell` loads a v2 script that calls `api.questJournalBegin` and `api.questJournalRun` for Romeo & Juliet twice in a row. The second begin runs in the tick the first read settles. The reads go through the compatibility journal machine and `CompatJournalLease`; each read's token and work generation are the key of its auto-run hold (`SlotScript::script_interaction_wait`). |
+| `host.script-progress-journal` | `journal_cell` runs a Luau script that reads Romeo & Juliet twice via `api.questProgress`. The second read is triggered by `script_post_settings_fenced`; the progress requests enter `SlotScript::start_api_progress`. The cell compares the closed-journal stamps and verifies that the quiet paint lease ends. |
+| `host.script-compat-journal-twice` | `compat_journal_twice_cell` loads a compat `LoopingBot` that awaits `Quests.journal('Romeo & Juliet')` twice in a row. The reads go through the compatibility journal machine and `CompatJournalLease`; each read's token and work generation are the key of its auto-run hold (`SlotScript::script_interaction_wait`). |
 | `host.script-compat-teleport` | `compat_teleport_cell` loads a compat class that awaits `Game.teleport('Varrock')`. The seed is Magic 25 with one fire and three air runes. With no law rune the call answers false and the Driver trace holds no cast request. After the cell gives one law rune, the call answers true: Magic XP rises, the tile changes, the three runes are spent, and the trace holds exactly one `IfButton` for component 1164. It crosses `Teleport::begin`, `spell_check::proved_unmet`, the shared `api::spell_requirements` core, and the world type the slot posts at `JsSurfaceFactory::spawn`. |
 
 Classify compiler-only or test-only changed hunks in the task report when

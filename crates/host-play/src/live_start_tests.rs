@@ -1,10 +1,12 @@
 use super::*;
 use crate::catalog_core::{CoreCase, Observation};
 #[cfg(feature = "js")]
-fn prepared_native(body: &str) -> (String, script_js::CheckedLoad) {
-    let origin = script_js::native_fixture(body);
+fn prepared_compat(setup_prefix: &str) -> (String, script_js::CheckedLoad) {
+    let origin = format!(
+        "{setup_prefix}export default class TestBot extends LoopingBot {{\n  loop() {{}}\n}}\n"
+    );
     let prepared = script_js::prepare_raw_origin_for_test("live-start.ts", &origin, &[])
-        .expect("native live-start fixture prepares");
+        .expect("compat live-start fixture prepares");
     (prepared.js, prepared.checked)
 }
 
@@ -57,7 +59,7 @@ fn catalog_start_waits_without_arming_or_failing_current_session_witness() {
         catalog: Some(watch.clone()),
         ..Default::default()
     };
-    let (js, checked) = prepared_native("export function tick() {}");
+    let (js, checked) = prepared_compat("");
     let mut pending = vec![PendingCatalogStart::load(
         "catalogtest",
         js,
@@ -107,7 +109,7 @@ fn blank_loadout_without_saved_rows_starts_script() {
     };
     let mut bag = Map::new();
     bag.insert("loadout".into(), Value::String(String::new()));
-    let (js, checked) = prepared_native("export function tick() {}");
+    let (js, checked) = prepared_compat("");
     let mut pending = vec![PendingCatalogStart::load(
         "catalogtest",
         js,
@@ -147,7 +149,7 @@ fn null_loadout_setting_uses_upstream_blank_default() {
     };
     let mut bag = Map::new();
     bag.insert("loadout".into(), Value::Null);
-    let (js, checked) = prepared_native("export function tick() {}");
+    let (js, checked) = prepared_compat("");
     let mut pending = vec![PendingCatalogStart::load(
         "catalogtest",
         js,
@@ -221,7 +223,7 @@ fn catalog_start_waits_for_pre_start_publication() {
         catalog: Some(watch.clone()),
         ..Default::default()
     };
-    let (js, checked) = prepared_native("export function tick() {}");
+    let (js, checked) = prepared_compat("");
     let mut pending = vec![PendingCatalogStart::load(
         "catalogtest",
         js,
@@ -283,7 +285,7 @@ fn catalog_start_refuses_wrong_account_baseline() {
         catalog: Some(watch.clone()),
         ..Default::default()
     };
-    let (js, checked) = prepared_native("export function tick() {}");
+    let (js, checked) = prepared_compat("");
     let mut pending = vec![PendingCatalogStart::load(
         "catalogtest",
         js,
@@ -419,7 +421,7 @@ fn unknown_loadout_refusal_fails_start() {
     };
     let mut bag = Map::new();
     bag.insert("loadout".into(), Value::String("missing".into()));
-    let (js, checked) = prepared_native("export function tick() {}");
+    let (js, checked) = prepared_compat("");
     let mut pending = vec![PendingCatalogStart::load(
         "catalogtest",
         js,
@@ -452,7 +454,7 @@ fn empty_loadout_store_fails_the_start_fast() {
     };
     let mut bag = Map::new();
     bag.insert("loadout".into(), Value::String("missing".into()));
-    let (js, checked) = prepared_native("export function tick() {}");
+    let (js, checked) = prepared_compat("");
     let mut pending = vec![PendingCatalogStart::load(
         "catalogtest",
         js,
@@ -493,8 +495,7 @@ fn js_setup_failure_settles_as_a_failed_pump() {
         catalog: Some(watch.clone()),
         ..Default::default()
     };
-    let (js, checked) =
-        prepared_native("throw new Error('zz-setup-proof');\nexport function tick() {}");
+    let (js, checked) = prepared_compat("throw new Error('zz-setup-proof');\n");
     let mut pending = vec![PendingCatalogStart::load(
         "catalogtest",
         js,
@@ -539,8 +540,7 @@ fn js_setup_failure_consumed_by_frontend_still_fails_catalog_start() {
         catalog: Some(watch.clone()),
         ..Default::default()
     };
-    let (js, checked) =
-        prepared_native("throw new Error('zz-consumed-setup-proof');\nexport function tick() {}");
+    let (js, checked) = prepared_compat("throw new Error('zz-consumed-setup-proof');\n");
     let mut pending = vec![PendingCatalogStart::load(
         "catalogtest",
         js,
@@ -601,7 +601,7 @@ fn table_stop_retains_each_ticketed_end_across_restart_without_duplicate_stop() 
         table_stop_ordinal: step_ordinal / 2,
         ..Default::default()
     };
-    let (js, checked) = prepared_native("export function tick() {}");
+    let (js, checked) = prepared_compat("");
     let mut pending = vec![PendingCatalogStart::load(
         "catalogtest",
         js,

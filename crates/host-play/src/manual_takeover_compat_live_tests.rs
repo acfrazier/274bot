@@ -18,6 +18,7 @@
 use super::*;
 use crate::profile::ProfileEnvironment;
 use api::snapshot::GameSnapshot;
+use host::Pump;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -640,7 +641,6 @@ fn catalog_start(
             kind: card.kind,
             source: card.source,
             shape: None,
-            api_family: Some(card.api_family().as_str().into()),
         },
     )?;
     let loadouts = scenario

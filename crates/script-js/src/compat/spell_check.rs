@@ -11,7 +11,7 @@
 //!
 //! The world type is the host fact the native cast step reads: the slot's
 //! bound profile truth, posted to the isolate when it spawns
-//! ([`crate::scene::supply_v2::world_members`]). A known world gets the full
+//! ([`crate::scene::selected_data::world_members`]). A known world gets the full
 //! check. An unknown one is not refused for that alone (the rs2b0t API
 //! contract): the core still checks every other requirement. A members staff
 //! that may pay a rune on a members world is not proof of a missing rune, so
@@ -34,7 +34,7 @@ impl SpellObserver for SceneObserver<'_> {
     }
 
     fn members_world(&self) -> Truth {
-        crate::scene::supply_v2::world_members()
+        crate::scene::selected_data::world_members()
     }
 
     fn pack_count(&self, id: i32) -> Option<i32> {

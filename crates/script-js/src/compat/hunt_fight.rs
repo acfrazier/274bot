@@ -89,7 +89,7 @@ thread_local! {
     static ANTIFIRE: RefCell<HuntAntifire> = RefCell::new(HuntAntifire::default());
 }
 fn hunt_combat_tables() -> Result<Arc<CombatTables>, ActionError> {
-    crate::scene::supply_v2::combat_tables()
+    crate::scene::selected_data::combat_tables()
 }
 
 /// Shared across Hunt Fight/Hold tokens, like the account's potion effect.

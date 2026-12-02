@@ -279,15 +279,6 @@ impl Scripts {
     }
 
     #[cfg(feature = "js")]
-    /// A recorded load failure's API family (`v1`, `v2`), when the failed
-    /// candidate established one.
-    pub fn load_failure_api_family(&self, identity_key: &str) -> Option<String> {
-        self.js()
-            .load_failure(identity_key)
-            .and_then(|failure| failure.api_family.map(|family| family.as_str().to_owned()))
-    }
-
-    #[cfg(feature = "js")]
     /// Register the rs2b0t catalog at `root` (tests). Synchronous: the
     /// transpile tests must not settle async work.
     pub fn register_catalog(&mut self, root: &Path) -> Result<usize, String> {
@@ -854,54 +845,6 @@ pub fn assign_compiled<Io>(
     scripts.persist_assignment(core, profile, Assignment::compiled(id).into_assignment())
 }
 
-#[cfg(feature = "js")]
-/// Manifest-form native source for a test `body` with empty settings, so
-/// panel and TUI tests build native fixtures without naming the script crate.
-pub fn native_fixture(body: &str) -> String {
-    script_js::native_fixture(body)
-}
-
-#[cfg(feature = "js")]
-/// Manifest-form native source named `name` with the `settings` object
-/// literal of its manifest.
-pub fn native_fixture_with(name: &str, settings: &str, body: &str) -> String {
-    script_js::NativeFixture::new(name)
-        .settings(settings)
-        .source(body)
-}
-
-#[cfg(feature = "js")]
-/// The `settings` literal of a manifest that uses every strict setting kind
-/// and field: boolean, number with bounds, string with options and option
-/// labels, `string[]`, tile, a dynamic `loadouts` choice, groups, help and a
-/// `showIf`. One fixture for the shared form model and both front ends.
-pub const ALL_KINDS_SETTINGS: &str = "{ \
-    enabled: { type: 'boolean', default: true, label: 'Enabled', group: 'General', \
-        help: 'Turns the script on' }, \
-    count: { type: 'number', default: 12.5, min: 2, max: 64, label: 'Ore count', \
-        group: 'Mining', help: 'How many ores per trip' }, \
-    ore: { type: 'string', default: 'copper', label: 'Ore', group: 'Mining', \
-        options: ['copper', 'tin', 'rune'], \
-        optionLabels: { copper: 'Copper ore', tin: 'Tin ore', rune: 'Runite ore' } }, \
-    veins: { type: 'string[]', default: ['tin'], label: 'Veins', group: 'Mining', \
-        options: ['copper', 'tin', 'rune'], \
-        optionLabels: { copper: 'Copper vein', tin: 'Tin vein', rune: 'Rune vein' } }, \
-    spot: { type: 'tile', default: { x: 3200, z: 3200, level: 0 }, label: 'Spot', \
-        group: 'Mining' }, \
-    runeNote: { type: 'string', default: 'careful', label: 'Rune note', group: 'Mining', \
-        showIf: { key: 'ore', anyOf: ['rune'] } }, \
-    loadout: { type: 'string', default: '', optionsFrom: 'loadouts', label: 'Loadout', \
-        group: 'Supplies' } }";
-
-#[cfg(feature = "js")]
-/// A manifest-form source named `All kinds` over [`ALL_KINDS_SETTINGS`].
-pub fn all_kinds_native_fixture() -> String {
-    native_fixture_with(
-        "All kinds",
-        ALL_KINDS_SETTINGS,
-        "export function tick(api) {}",
-    )
-}
 #[cfg(feature = "js")]
 /// Prepare raw test `source` through the common origin check and require the
 /// expected loader `shape`. A native source needs a manifest; `siblings` are

@@ -4,7 +4,6 @@ use std::sync::LazyLock;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScriptKind {
     Compat,
-    NativeTick,
     Compiled,
 }
 

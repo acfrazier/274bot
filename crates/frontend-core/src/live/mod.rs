@@ -1286,36 +1286,6 @@ impl RunnerHandle {
         })
     }
 
-    #[cfg(feature = "js")]
-    /// Exercise the installed Start handle without exposing its adapter type.
-    #[cfg(feature = "test-support")]
-    /// Start a native manifest-form source through the installed Start handle.
-    /// The raw source is prepared first, so a source without a manifest is
-    /// refused with `manifest-required` before any isolate exists.
-    pub fn start_native_tick_for_test(
-        &self,
-        name: &str,
-        source: String,
-        settings_bag: Option<Map<String, Value>>,
-    ) -> Result<(), String> {
-        let handle = self
-            .0
-            .lock()
-            .unwrap()
-            .start_handle
-            .clone()
-            .ok_or_else(|| "no live Start handle installed".to_string())?;
-        let (js, checked) = script_js::compile_origin(std::path::Path::new("native.js"), &source)
-            .map_err(|refusal| refusal.to_string())?;
-        if checked.shape() != script_js::LoadShape::NativeTick {
-            return Err(format!(
-                "expected a native tick source, prepared {:?}",
-                checked.shape()
-            ));
-        }
-        handle.start_load(name, js, checked, settings_bag, Vec::new())
-    }
-
     /// Current scenario failure reason, if the runner failed.
     pub fn failure_message(&self) -> Option<String> {
         self.0

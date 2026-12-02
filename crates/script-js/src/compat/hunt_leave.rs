@@ -1004,7 +1004,7 @@ impl HuntKind for Leave {
             next_effect(
                 rt,
                 proj,
-                crate::scene::supply_v2::selected_data().as_deref(),
+                crate::scene::selected_data::selected_data().as_deref(),
                 reply,
             )
         })

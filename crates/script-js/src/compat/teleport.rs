@@ -62,8 +62,8 @@ impl Family for Teleport {
     /// Arrival observed (Magic XP gained and tile changed).
     type Output = bool;
     fn begin(args: TeleportArgs, cx: &mut Cx<'_>) -> Begin<Self> {
-        let Some(selected) = crate::scene::supply_v2::selected_data() else {
-            return Begin::Refuse(crate::scene::supply_v2::GAME_DATA_UNAVAILABLE.into());
+        let Some(selected) = crate::scene::selected_data::selected_data() else {
+            return Begin::Refuse(crate::scene::selected_data::GAME_DATA_UNAVAILABLE.into());
         };
         if selected.teleports().is_empty() {
             return Begin::Refuse("missing selected teleports".into());

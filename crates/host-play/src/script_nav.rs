@@ -5346,9 +5346,6 @@ pub(crate) struct NavBot {
     pub(crate) walk_outcome_detail: Option<Arc<str>>,
     pub(crate) inspect: route_inspect::InspectNav,
     pub(crate) bank_pick: super::bank::BankPickState,
-    /// The game requests this slot's script sent, as dispatched here. Host
-    /// data the catalog hunt watch reads; not an isolate wire.
-    pub(crate) acts: crate::catalog_core::ScriptActLedger,
     /// A held script walk, or receipt-only identity while the watchdog replaces
     /// its route. Only a held walk is eligible for automatic carry dispatch.
     /// Boxed only while held or recovering; idle slots retain no wire payload.

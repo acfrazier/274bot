@@ -1,7 +1,7 @@
 //! Typed local V8 marshalling for selected compatibility facts.
 //! This is isolate-local calculation, not an isolate-to-host transport.
 
-use crate::scene::supply_v2;
+use crate::scene::selected_data;
 use api::snapshot::WorldTile;
 use rustyscript::Runtime;
 use std::cell::RefCell;
@@ -198,7 +198,7 @@ fn world_number<'s>(
 fn random_event_casket<'s>(
     scope: &mut v8::HandleScope<'s>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
-    let id = supply_v2::random_event_casket_id().unwrap_or(-1);
+    let id = selected_data::random_event_casket_id().unwrap_or(-1);
     Ok(v8::Integer::new(scope, id).into())
 }
 fn autocast_component<'s>(
@@ -206,7 +206,7 @@ fn autocast_component<'s>(
     alias: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let alias = js_to_string(scope, alias)?;
-    let component = supply_v2::selected_data()
+    let component = selected_data::selected_data()
         .as_deref()
         .and_then(api::game_data::SelectedGameData::autocast_controls)
         .and_then(|controls| match alias.as_str() {
@@ -227,7 +227,7 @@ fn worth_stocking<'s>(
 }
 
 fn item_db<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Value>, String> {
-    let Some(data) = supply_v2::selected_data() else {
+    let Some(data) = selected_data::selected_data() else {
         return Ok(v8::Array::new(scope, 0).into());
     };
     let rows: Vec<_> = data
@@ -257,7 +257,7 @@ fn fixed_food_heals<'s>(
     scope: &mut v8::HandleScope<'s>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let array = v8::Array::new(scope, 0);
-    let Some(data) = supply_v2::selected_data() else {
+    let Some(data) = selected_data::selected_data() else {
         return Ok(array.into());
     };
     for (index, name) in data.fixed_food_options_best_first().into_iter().enumerate() {
@@ -274,7 +274,7 @@ fn food_forms<'s>(
     food_name: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let food_name = js_to_string(scope, food_name)?;
-    let data = supply_v2::selected_data();
+    let data = selected_data::selected_data();
     let forms = script::food_policy::food_forms_for(data.as_deref(), &food_name);
     string_array(scope, &forms)
 }
@@ -286,7 +286,7 @@ fn range_loadout<'s>(
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let weapon = js_to_string(scope, weapon)?;
     let ammo = js_to_string(scope, ammo)?;
-    let data = supply_v2::selected_data();
+    let data = selected_data::selected_data();
     let loadout = script::ranged::range_loadout_of_items(
         data.as_deref()
             .map_or(&[], api::game_data::SelectedGameData::items),
@@ -320,7 +320,7 @@ fn ranged_item<'s>(
 }
 
 fn cert_maps<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Value>, String> {
-    let Some(data) = supply_v2::selected_data() else {
+    let Some(data) = selected_data::selected_data() else {
         let row = v8::Object::new(scope);
         let noted = v8::Array::new(scope, 0);
         set_key(scope, row, "notedOf", noted.into());
@@ -350,7 +350,7 @@ fn cert_link<'s>(
     direction: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let direction = js_to_string(scope, direction)?;
-    let Some(data) = supply_v2::selected_data() else {
+    let Some(data) = selected_data::selected_data() else {
         return Ok(v8::undefined(scope).into());
     };
     let Some(id) = js_i32(scope, id)? else {
@@ -432,7 +432,7 @@ fn obj_resolve_by_name<'s>(
     query: v8::Local<'s, v8::Value>,
     exact_only: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
-    let Some(data) = supply_v2::selected_data() else {
+    let Some(data) = selected_data::selected_data() else {
         return Ok(v8::Array::new(scope, 0).into());
     };
     let query = js_to_string(scope, query)?;
@@ -477,7 +477,7 @@ fn obj_record_rows<'s>(
         .get_slot::<Rc<SelectedFactsObjectShapes>>()
         .cloned()
         .ok_or_else(|| "selected facts object shape cache is not installed".to_string())?;
-    let Some(data) = supply_v2::selected_data() else {
+    let Some(data) = selected_data::selected_data() else {
         return Ok(v8::Array::new(scope, 0));
     };
     {
@@ -522,7 +522,7 @@ fn obj_catalog<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::
     let catalog = selected_facts_object(scope, SelectedFactsObjectShape::Catalog)?;
     let by_id = v8::Map::new(scope);
     let aliases = v8::Map::new(scope);
-    let Some(data) = supply_v2::selected_data() else {
+    let Some(data) = selected_data::selected_data() else {
         set_key(scope, catalog, "byId", by_id.into());
         let items = v8::Array::new(scope, 0);
         set_key(scope, catalog, "items", items.into());
@@ -580,7 +580,7 @@ fn item_tradeable<'s>(
     scope: &mut v8::HandleScope<'s>,
     id: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
-    let Some(data) = supply_v2::selected_data() else {
+    let Some(data) = selected_data::selected_data() else {
         return Ok(v8::undefined(scope).into());
     };
     let tradeable =
@@ -596,7 +596,7 @@ fn item_name<'s>(
     which: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let which = js_to_string(scope, which)?;
-    let Some(data) = supply_v2::selected_data() else {
+    let Some(data) = selected_data::selected_data() else {
         return Ok(v8::undefined(scope).into());
     };
     match (which.as_str(), js_i32(scope, id)?) {
@@ -956,7 +956,7 @@ fn required_thieving<'s>(
     target: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let target = js_to_string(scope, target)?;
-    let Some(data) = supply_v2::selected_data() else {
+    let Some(data) = selected_data::selected_data() else {
         return Ok(v8::undefined(scope).into());
     };
     let level = data.required_thieving(&target).unwrap_or(1);
@@ -979,7 +979,7 @@ fn thieving_ready<'s>(
     let Some(npc_id) = js_i32(scope, npc_id)? else {
         return Ok(v8::Boolean::new(scope, true).into());
     };
-    let Some(data) = supply_v2::selected_data() else {
+    let Some(data) = selected_data::selected_data() else {
         return Ok(v8::Boolean::new(scope, true).into());
     };
     let required = data.required_thieving_npc(npc_id).unwrap_or(1);
@@ -1002,7 +1002,7 @@ fn thieving_ready<'s>(
 /// family is never decoded or held for it). `undefined` without the slice, which the shim turns into its
 /// fail-closed `not impl`.
 fn gas_rock_ids<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Value>, String> {
-    let Some(data) = supply_v2::selected_data() else {
+    let Some(data) = selected_data::selected_data() else {
         return Ok(v8::undefined(scope).into());
     };
     let Ok(ids) = api::gather_methods::gas_rock_ids(data.as_ref(), data.mining_hazards()) else {

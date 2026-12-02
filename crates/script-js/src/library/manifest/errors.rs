@@ -11,12 +11,10 @@ pub enum DeclarationReason {
     Export(ExportReason),
     /// A literal value or property violates the closed grammar.
     Literal(LiteralReason),
-    /// A manifest field is absent or invalid.
+    /// A JS v2 declaration is unsupported or invalid.
     Manifest(ManifestReason),
     /// A host capability is invalid for this declaration.
     Capability(CapabilityReason),
-    /// A setting definition is invalid.
-    Setting(SettingReason),
 }
 
 /// Invalid forms of the reserved `manifest` or `hostCapabilities` exports.
@@ -146,56 +144,22 @@ pub enum LiteralReason {
     LoneSurrogate,
 }
 
-/// Manifest-level validation failures.
+/// Unsupported JS v2 declaration markers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ManifestReason {
-    MissingDeclaration,
-    MissingField(&'static str),
-    UnknownField(String),
+    UnsupportedNativeJs,
     WrongType(&'static str),
-    Empty,
-    Whitespace,
-    ControlCharacter,
-    DuplicateTag(String),
-    UnsupportedApiVersion(u32),
-    MalformedApiVersion,
-    ConflictingExport(String),
-    WrongShape,
-    MissingTick,
 }
 
-/// Capability declaration failures.
+/// Host capability declaration errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CapabilityReason {
+    /// `hostCapabilities` is present outside compat v1.
     WrongFamily,
+    /// Unknown host capability name.
     Unknown(String),
+    /// Repeated host capability name.
     Duplicate(String),
-}
-
-/// Strict setting-schema validation failures.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SettingReason {
-    InvalidId,
-    MissingType,
-    UnknownType(String),
-    MissingDefault,
-    UnknownField(String),
-    WrongType(&'static str),
-    FieldNotAllowed(Box<(String, String)>),
-    NonFinite,
-    InvertedRange,
-    DefaultOutsideRange,
-    EmptyOptions,
-    DuplicateOption(String),
-    DefaultNotOption(String),
-    UnknownOptionLabel(String),
-    UnknownReference(String),
-    InvalidReference,
-    EmptyCondition,
-    DuplicateCondition(String),
-    UnknownOptionSource(String),
-    CompetingOptions,
-    InvalidTile,
 }
 
 /// Structured source location and stable diagnostic for a rejected declaration.
@@ -273,33 +237,8 @@ impl ScriptDeclarationError {
             DeclarationReason::Literal(LiteralReason::LoneSurrogate) => {
                 "script-declaration-lone-surrogate"
             }
-            DeclarationReason::Manifest(ManifestReason::MissingDeclaration) => "manifest-required",
-            DeclarationReason::Manifest(ManifestReason::MissingField(_)) => {
-                "manifest-required-field"
-            }
-            DeclarationReason::Manifest(ManifestReason::UnknownField(_)) => {
-                "manifest-unknown-field"
-            }
+            DeclarationReason::Manifest(ManifestReason::UnsupportedNativeJs) => "js-v2-unsupported",
             DeclarationReason::Manifest(ManifestReason::WrongType(_)) => "manifest-field-type",
-            DeclarationReason::Manifest(ManifestReason::Empty) => "manifest-empty-field",
-            DeclarationReason::Manifest(ManifestReason::Whitespace) => "manifest-field-whitespace",
-            DeclarationReason::Manifest(ManifestReason::ControlCharacter) => {
-                "manifest-field-control"
-            }
-            DeclarationReason::Manifest(ManifestReason::DuplicateTag(_)) => {
-                "manifest-duplicate-tag"
-            }
-            DeclarationReason::Manifest(ManifestReason::UnsupportedApiVersion(_)) => {
-                "api-version-unsupported"
-            }
-            DeclarationReason::Manifest(ManifestReason::MalformedApiVersion) => {
-                "api-version-malformed"
-            }
-            DeclarationReason::Manifest(ManifestReason::ConflictingExport(_)) => {
-                "manifest-conflicting-export"
-            }
-            DeclarationReason::Manifest(ManifestReason::WrongShape) => "api-version-conflict",
-            DeclarationReason::Manifest(ManifestReason::MissingTick) => "api-version-missing-tick",
             DeclarationReason::Capability(CapabilityReason::WrongFamily) => {
                 "host-capabilities-api-conflict"
             }
@@ -309,47 +248,6 @@ impl ScriptDeclarationError {
             DeclarationReason::Capability(CapabilityReason::Duplicate(_)) => {
                 "host-capability-duplicate"
             }
-            DeclarationReason::Setting(SettingReason::InvalidId) => "setting-id-invalid",
-            DeclarationReason::Setting(SettingReason::MissingType) => "setting-required-type",
-            DeclarationReason::Setting(SettingReason::UnknownType(_)) => "setting-unknown-type",
-            DeclarationReason::Setting(SettingReason::MissingDefault) => "setting-required-default",
-            DeclarationReason::Setting(SettingReason::UnknownField(_)) => "setting-unknown-field",
-            DeclarationReason::Setting(SettingReason::WrongType(_)) => "setting-field-type",
-            DeclarationReason::Setting(SettingReason::FieldNotAllowed(_)) => {
-                "setting-field-not-allowed"
-            }
-            DeclarationReason::Setting(SettingReason::NonFinite) => "setting-number-nonfinite",
-            DeclarationReason::Setting(SettingReason::InvertedRange) => "setting-range-inverted",
-            DeclarationReason::Setting(SettingReason::DefaultOutsideRange) => {
-                "setting-default-range"
-            }
-            DeclarationReason::Setting(SettingReason::EmptyOptions) => "setting-options-empty",
-            DeclarationReason::Setting(SettingReason::DuplicateOption(_)) => {
-                "setting-option-duplicate"
-            }
-            DeclarationReason::Setting(SettingReason::DefaultNotOption(_)) => {
-                "setting-default-option"
-            }
-            DeclarationReason::Setting(SettingReason::UnknownOptionLabel(_)) => {
-                "setting-option-label-key"
-            }
-            DeclarationReason::Setting(SettingReason::UnknownReference(_)) => {
-                "setting-reference-missing"
-            }
-            DeclarationReason::Setting(SettingReason::InvalidReference) => {
-                "setting-reference-invalid"
-            }
-            DeclarationReason::Setting(SettingReason::EmptyCondition) => "setting-condition-empty",
-            DeclarationReason::Setting(SettingReason::DuplicateCondition(_)) => {
-                "setting-condition-duplicate"
-            }
-            DeclarationReason::Setting(SettingReason::UnknownOptionSource(_)) => {
-                "setting-option-source-unknown"
-            }
-            DeclarationReason::Setting(SettingReason::CompetingOptions) => {
-                "setting-options-conflict"
-            }
-            DeclarationReason::Setting(SettingReason::InvalidTile) => "setting-tile-invalid",
         }
     }
 
@@ -400,47 +298,12 @@ impl ScriptDeclarationError {
             DeclarationReason::Literal(LiteralReason::LoneSurrogate) => {
                 "unpaired surrogate escape is not allowed".into()
             }
-            DeclarationReason::Manifest(ManifestReason::MissingDeclaration) => {
-                "native JavaScript and TypeScript scripts require a manifest.\n\
-                 Remove separate apiVersion, SETTINGS, and hostCapabilities exports.\n\
-                 Add this named export:\n\
-                 export const manifest = { apiVersion: 2, name: 'My script', version: '1', author: 'Your name', description: 'What it does', category: 'Examples', tags: [], settings: {}, capabilities: [] };\n\
-                 Move your old SETTINGS object into manifest.settings. Keep export function tick(api) or export async function tick(api). Remove a native default export. Do not reference manifest at runtime."
+            DeclarationReason::Manifest(ManifestReason::UnsupportedNativeJs) => {
+                "JS v2 native scripts are no longer supported; write native scripts in Luau (.luau) or use a compat v1 export"
                     .into()
-            }
-            DeclarationReason::Manifest(ManifestReason::MissingField(field)) => {
-                format!("required field {} is missing", quote(field))
-            }
-            DeclarationReason::Manifest(ManifestReason::UnknownField(field)) => {
-                format!("unknown field {}", quote(field))
             }
             DeclarationReason::Manifest(ManifestReason::WrongType(expected)) => {
                 format!("expected {expected}")
-            }
-            DeclarationReason::Manifest(ManifestReason::Empty) => "value must not be empty".into(),
-            DeclarationReason::Manifest(ManifestReason::Whitespace) => {
-                "leading or trailing whitespace is not allowed".into()
-            }
-            DeclarationReason::Manifest(ManifestReason::ControlCharacter) => {
-                "forbidden display character is not allowed".into()
-            }
-            DeclarationReason::Manifest(ManifestReason::DuplicateTag(tag)) => {
-                format!("duplicate tag {}", quote(tag))
-            }
-            DeclarationReason::Manifest(ManifestReason::UnsupportedApiVersion(version)) => {
-                format!("unsupported apiVersion {version}")
-            }
-            DeclarationReason::Manifest(ManifestReason::MalformedApiVersion) => {
-                "apiVersion must be an integer numeric literal".into()
-            }
-            DeclarationReason::Manifest(ManifestReason::ConflictingExport(name)) => {
-                format!("manifest must not be combined with export {}", quote(name))
-            }
-            DeclarationReason::Manifest(ManifestReason::WrongShape) => {
-                "manifest requires the native v2 tick shape".into()
-            }
-            DeclarationReason::Manifest(ManifestReason::MissingTick) => {
-                "manifest requires an exported tick function".into()
             }
             DeclarationReason::Capability(CapabilityReason::WrongFamily) => {
                 "hostCapabilities is a compat v1 extension only".into()
@@ -450,72 +313,6 @@ impl ScriptDeclarationError {
             }
             DeclarationReason::Capability(CapabilityReason::Duplicate(name)) => {
                 format!("duplicate host capability {}", quote(name))
-            }
-            DeclarationReason::Setting(SettingReason::InvalidId) => {
-                "setting id must be a nonempty single-line string without surrounding whitespace"
-                    .into()
-            }
-            DeclarationReason::Setting(SettingReason::MissingType) => {
-                "setting type is missing".into()
-            }
-            DeclarationReason::Setting(SettingReason::UnknownType(name)) => {
-                format!("unknown setting type {}", quote(name))
-            }
-            DeclarationReason::Setting(SettingReason::MissingDefault) => {
-                "setting default is missing".into()
-            }
-            DeclarationReason::Setting(SettingReason::UnknownField(name)) => {
-                format!("unknown setting field {}", quote(name))
-            }
-            DeclarationReason::Setting(SettingReason::WrongType(expected)) => {
-                format!("expected {expected}")
-            }
-            DeclarationReason::Setting(SettingReason::FieldNotAllowed(fields)) => {
-                format!(
-                    "{} is not allowed for setting type {}",
-                    quote(&fields.0),
-                    quote(&fields.1)
-                )
-            }
-            DeclarationReason::Setting(SettingReason::NonFinite) => "number must be finite".into(),
-            DeclarationReason::Setting(SettingReason::InvertedRange) => {
-                "min must not exceed max".into()
-            }
-            DeclarationReason::Setting(SettingReason::DefaultOutsideRange) => {
-                "default is outside min and max".into()
-            }
-            DeclarationReason::Setting(SettingReason::EmptyOptions) => {
-                "options must not be empty".into()
-            }
-            DeclarationReason::Setting(SettingReason::DuplicateOption(value)) => {
-                format!("duplicate option {}", quote(value))
-            }
-            DeclarationReason::Setting(SettingReason::DefaultNotOption(value)) => {
-                format!("default value {} is not an option", quote(value))
-            }
-            DeclarationReason::Setting(SettingReason::UnknownOptionLabel(value)) => {
-                format!("option label key {} is not an option", quote(value))
-            }
-            DeclarationReason::Setting(SettingReason::UnknownReference(key)) => {
-                format!("referenced setting {} does not exist", quote(key))
-            }
-            DeclarationReason::Setting(SettingReason::InvalidReference) => {
-                "reference has the wrong type or refers to itself".into()
-            }
-            DeclarationReason::Setting(SettingReason::EmptyCondition) => {
-                "showIf.anyOf must not be empty".into()
-            }
-            DeclarationReason::Setting(SettingReason::DuplicateCondition(value)) => {
-                format!("duplicate showIf value {}", quote(value))
-            }
-            DeclarationReason::Setting(SettingReason::UnknownOptionSource(name)) => {
-                format!("unknown option source {}", quote(name))
-            }
-            DeclarationReason::Setting(SettingReason::CompetingOptions) => {
-                "options and optionsFrom must not be combined".into()
-            }
-            DeclarationReason::Setting(SettingReason::InvalidTile) => {
-                "tile requires bounded integer x, z, and level".into()
             }
         }
     }

@@ -11,11 +11,10 @@ pub use catalog::{
 pub use catalog::{CatalogSnapshotError, CatalogWorkerError};
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::library::js_cache::{default_js_cache_root, CacheMeta, CacheRole, CachedJs, JsCache};
-use crate::library::prepare::{check_origin, checked_family, CheckedLoad, CheckedOrigin};
-use script::manifest::ScriptManifest;
-use std::sync::Arc;
+use crate::library::prepare::{check_origin, CheckedLoad, CheckedOrigin};
 
 use api::local_state::{
     CatalogueComponent, CatalogueReferenceError, CatalogueReferenceStore, FileCardReference,
@@ -31,7 +30,7 @@ use script::card::{ScriptKind, ScriptSource, SettingDef};
 use super::shape::{
     first_unloadable_for_card, first_unloadable_for_card_bounded, is_reserved,
     raw_content_fingerprint, raw_content_fingerprint_bounded, resolve_sibling_modules_bounded,
-    ApiFamily, FirstUnloadableWork, LoadShape, PreparationFingerprintWork, SiblingCompilationWork,
+    FirstUnloadableWork, LoadShape, PreparationFingerprintWork, SiblingCompilationWork,
     UnloadReason, MAX_PREPARATION_RESULT_BYTES, MAX_PREPARATION_SIBLINGS,
     MAX_PREPARATION_SOURCE_BYTES, MAX_SOURCE_BYTES,
 };
@@ -43,10 +42,8 @@ use super::shape::{
 pub struct JsCard {
     pub name: String,
     pub path: PathBuf,
-    /// Shape, API family and declared capabilities from static preparation.
+    /// Shape and declared capabilities from static preparation.
     pub checked: CheckedLoad,
-    /// The checked native manifest of a manifest-form card.
-    pub manifest: Option<Arc<ScriptManifest>>,
     pub origin: String,
     pub js: String,
     pub kind: ScriptKind,
@@ -93,7 +90,6 @@ pub struct LoadFailure {
     pub column: Option<u32>,
     pub sibling: Option<String>,
     pub fingerprint: String,
-    pub api_family: Option<ApiFamily>,
 }
 
 impl LoadFailure {
@@ -103,12 +99,11 @@ impl LoadFailure {
         name: &str,
         diagnostic: &str,
         origin: Option<&str>,
-        api_family: Option<ApiFamily>,
     ) -> Self {
         let fingerprint = origin
             .map(|text| raw_content_fingerprint(path, text))
             .unwrap_or_default();
-        Self::capture_with_fingerprint(source, path, name, diagnostic, fingerprint, api_family)
+        Self::capture_with_fingerprint(source, path, name, diagnostic, fingerprint)
     }
 
     fn capture_bounded(
@@ -117,12 +112,11 @@ impl LoadFailure {
         name: &str,
         diagnostic: &str,
         origin: &str,
-        api_family: Option<ApiFamily>,
         source_limit: usize,
     ) -> Self {
         let fingerprint =
             raw_content_fingerprint_bounded(path, origin, source_limit).unwrap_or_default();
-        Self::capture_with_fingerprint(source, path, name, diagnostic, fingerprint, api_family)
+        Self::capture_with_fingerprint(source, path, name, diagnostic, fingerprint)
     }
 
     fn capture_with_fingerprint(
@@ -131,7 +125,6 @@ impl LoadFailure {
         name: &str,
         diagnostic: &str,
         fingerprint: String,
-        api_family: Option<ApiFamily>,
     ) -> Self {
         let (line, column) = extract_line_column(diagnostic);
         let sibling = extract_sibling(diagnostic);
@@ -146,7 +139,6 @@ impl LoadFailure {
             column,
             sibling,
             fingerprint,
-            api_family,
         }
     }
 
@@ -174,9 +166,6 @@ impl LoadFailure {
 
     pub fn copyable_text(&self) -> String {
         let mut out = self.named_line();
-        if let Some(family) = self.api_family {
-            out.push_str(&format!("\napi_family: {}", family.as_str()));
-        }
         out.push_str(&format!("\nidentity: {}", self.identity_key));
         if !self.fingerprint.is_empty() {
             out.push_str(&format!("\nfingerprint: {}", self.fingerprint));
@@ -214,11 +203,6 @@ impl JsCard {
     pub fn shape(&self) -> LoadShape {
         self.checked.shape()
     }
-
-    /// The checked API family.
-    pub fn api_family(&self) -> ApiFamily {
-        self.checked.family()
-    }
 }
 
 /// One checked entry origin and its cached execution JavaScript.
@@ -230,10 +214,6 @@ struct CompiledEntry {
 impl CompiledEntry {
     fn checked(&self) -> CheckedLoad {
         self.origin.checked()
-    }
-
-    fn manifest(&self) -> Option<Arc<ScriptManifest>> {
-        self.origin.manifest().cloned()
     }
 }
 
@@ -287,16 +267,9 @@ fn compile_entry(
     })
 }
 
-/// A File card's settings schema: its manifest settings, or the compat
-/// `SETTINGS` export.
-fn file_settings_schema(
-    manifest: Option<&ScriptManifest>,
-    origin: &str,
-) -> Result<Vec<SettingDef>, String> {
-    match manifest {
-        Some(manifest) => Ok(manifest.settings_schema().to_vec()),
-        None => crate::library::rs2b0t_registry::try_settings_schema_from_source(origin),
-    }
+/// A File card's settings schema from the compat `SETTINGS` export.
+fn file_settings_schema(origin: &str) -> Result<Vec<SettingDef>, String> {
+    crate::library::rs2b0t_registry::try_settings_schema_from_source(origin)
 }
 
 #[derive(Clone)]
@@ -600,7 +573,6 @@ impl JsLibrary {
                         &entry.name,
                         &diagnostic,
                         None,
-                        None,
                     );
                     continue;
                 }
@@ -610,14 +582,7 @@ impl JsLibrary {
                 StoredSource::Gone => continue,
                 StoredSource::Refused(reason) => {
                     let diagnostic = format!("not restored: {reason}");
-                    self.note_err(
-                        ScriptSource::File,
-                        &path,
-                        &entry.name,
-                        &diagnostic,
-                        None,
-                        None,
-                    );
+                    self.note_err(ScriptSource::File, &path, &entry.name, &diagnostic, None);
                     continue;
                 }
             };
@@ -636,45 +601,39 @@ impl JsLibrary {
                             &entry.name,
                             &refusal.message(&entry.name),
                             Some(&origin),
-                            None,
                         );
                     }
                     continue;
                 }
             };
-            let settings_schema =
-                match file_settings_schema(compiled.manifest().as_deref(), &origin) {
-                    Ok(schema) => schema,
-                    Err(reason) => {
-                        self.note_err(
-                            ScriptSource::File,
-                            &path,
-                            &entry.name,
-                            &reason,
-                            Some(&origin),
-                            Some(compiled.checked().family()),
-                        );
-                        continue;
-                    }
-                };
+            let settings_schema = match file_settings_schema(&origin) {
+                Ok(schema) => schema,
+                Err(reason) => {
+                    self.note_err(
+                        ScriptSource::File,
+                        &path,
+                        &entry.name,
+                        &reason,
+                        Some(&origin),
+                    );
+                    continue;
+                }
+            };
             let unloadable =
                 first_unloadable_for_card(&origin, &path).map(UnloadReason::UnsupportedImport);
-            let manifest = compiled.manifest();
-            let (description, category, tags) = card_metadata(manifest.as_deref(), "", "", &[]);
             let checked = compiled.checked();
             self.cards.push(JsCard {
                 name: entry.name.clone(),
                 path,
                 checked,
-                manifest,
                 origin,
                 js: compiled.cached.js,
                 kind: shape_to_kind(checked.shape()),
                 source: ScriptSource::File,
                 sha256: compiled.cached.sha256,
-                description,
-                category,
-                tags,
+                description: String::new(),
+                category: String::new(),
+                tags: Vec::new(),
                 settings_schema,
                 unloadable,
             });
@@ -702,7 +661,7 @@ impl JsLibrary {
                 .file_stem()
                 .and_then(|stem| stem.to_str())
                 .unwrap_or("");
-            self.note_err(ScriptSource::File, path, name, &error, None, None);
+            self.note_err(ScriptSource::File, path, name, &error, None);
             return Err(error);
         }
         self.load_cleaned(path, true)
@@ -729,17 +688,7 @@ impl JsLibrary {
                     .unwrap_or("")
                     .to_string();
                 let origin = std::fs::read_to_string(path).ok();
-                let family = origin
-                    .as_deref()
-                    .and_then(|text| checked_family(path, text));
-                self.note_err(
-                    ScriptSource::File,
-                    path,
-                    &name,
-                    &e,
-                    origin.as_deref(),
-                    family,
-                );
+                self.note_err(ScriptSource::File, path, &name, &e, origin.as_deref());
                 Err(e)
             }
         }
@@ -759,26 +708,22 @@ impl JsLibrary {
         }
         let compiled = compile_entry(&self.cache, path, &origin, ScriptSource::File)
             .map_err(|refusal| refusal.message(&name))?;
-        let manifest = compiled.manifest();
-        let settings_schema = file_settings_schema(manifest.as_deref(), &origin)
-            .map_err(|e| format!("{name}: {e}"))?;
+        let settings_schema = file_settings_schema(&origin).map_err(|e| format!("{name}: {e}"))?;
         let unloadable =
             first_unloadable_for_card(&origin, path).map(UnloadReason::UnsupportedImport);
-        let (description, category, tags) = card_metadata(manifest.as_deref(), "", "", &[]);
         let checked = compiled.checked();
         let card = JsCard {
             name,
             path: path.to_path_buf(),
             checked,
-            manifest,
             origin,
             js: compiled.cached.js,
             kind: shape_to_kind(checked.shape()),
             source: ScriptSource::File,
             sha256: compiled.cached.sha256,
-            description,
-            category,
-            tags,
+            description: String::new(),
+            category: String::new(),
+            tags: Vec::new(),
             settings_schema,
             unloadable,
         };
@@ -863,7 +808,6 @@ impl JsLibrary {
                     &card.name,
                     &diagnostic,
                     Some(&card.origin),
-                    Some(card.api_family()),
                 );
                 // The typed spawn boundary, not diagnostic text, owns the stage.
                 failure.stage = LoadStage::RuntimeLoad;
@@ -891,11 +835,8 @@ impl JsLibrary {
         name: &str,
         diagnostic: &str,
         origin: Option<&str>,
-        api_family: Option<ApiFamily>,
     ) {
-        self.record_failure(LoadFailure::capture(
-            source, path, name, diagnostic, origin, api_family,
-        ));
+        self.record_failure(LoadFailure::capture(source, path, name, diagnostic, origin));
     }
 
     fn note_card_outcome(&mut self, card: &JsCard) {
@@ -911,7 +852,6 @@ impl JsLibrary {
                     &card.name,
                     &diagnostic,
                     Some(card.origin.as_str()),
-                    Some(card.api_family()),
                 ));
             }
             None => self.clear_failure(&card.identity_key()),
@@ -927,7 +867,7 @@ impl JsLibrary {
     pub fn refresh(&mut self, source: ScriptSource, name: &str) -> Result<(), String> {
         let prior = self
             .get(source, name)
-            .map(|c| (c.path.clone(), c.name.clone(), c.api_family()));
+            .map(|c| (c.path.clone(), c.name.clone()));
         match self.refresh_unrecorded(source, name) {
             Ok(()) => {
                 if let Some(card) = self.get(source, name).cloned() {
@@ -936,16 +876,9 @@ impl JsLibrary {
                 Ok(())
             }
             Err(e) => {
-                if let Some((path, card_name, family)) = prior {
+                if let Some((path, card_name)) = prior {
                     let origin = std::fs::read_to_string(&path).ok();
-                    self.note_err(
-                        source,
-                        &path,
-                        &card_name,
-                        &e,
-                        origin.as_deref(),
-                        Some(family),
-                    );
+                    self.note_err(source, &path, &card_name, &e, origin.as_deref());
                 }
                 Err(e)
             }
@@ -955,15 +888,15 @@ impl JsLibrary {
     fn candidate_settings_schema(
         &self,
         card: &JsCard,
-        manifest: Option<&ScriptManifest>,
         origin: &str,
     ) -> Result<Vec<SettingDef>, String> {
         match card.source {
             ScriptSource::Catalog => {
                 self.resolve_catalog_settings_schema(&card.name, &card.path, origin)
             }
-            ScriptSource::File | ScriptSource::Builtin => file_settings_schema(manifest, origin)
-                .map_err(|error| format!("{}: {error}", card.name)),
+            ScriptSource::File | ScriptSource::Builtin => {
+                file_settings_schema(origin).map_err(|error| format!("{}: {error}", card.name))
+            }
         }
     }
 
@@ -977,28 +910,18 @@ impl JsLibrary {
             .map_err(|e| format!("refresh {}: {e}", path.display()))?;
         let compiled = compile_entry(&self.cache, &path, &origin, source)
             .map_err(|refusal| refusal.message(&original.name))?;
-        let manifest = compiled.manifest();
-        let settings_schema =
-            self.candidate_settings_schema(&original, manifest.as_deref(), &origin)?;
+        let settings_schema = self.candidate_settings_schema(&original, &origin)?;
         let unloadable =
             first_unloadable_for_card(&origin, &path).map(UnloadReason::UnsupportedImport);
-        // Catalog metadata comes from the registry; a File card's metadata
-        // comes only from its own manifest.
         let (description, category, tags) = if source == ScriptSource::Catalog {
-            card_metadata(
-                manifest.as_deref(),
-                &original.description,
-                &original.category,
-                &original.tags,
-            )
+            (original.description, original.category, original.tags)
         } else {
-            card_metadata(manifest.as_deref(), "", "", &[])
+            (String::new(), String::new(), Vec::new())
         };
         let checked = compiled.checked();
         let card = &mut self.cards[idx];
         card.path = path;
         card.checked = checked;
-        card.manifest = manifest;
         card.origin = origin;
         card.js = compiled.cached.js;
         card.kind = shape_to_kind(checked.shape());
@@ -1146,7 +1069,6 @@ impl JsLibrary {
             &prepared.card.name,
             diagnostic,
             prepared.fingerprint.clone(),
-            Some(prepared.card.api_family()),
         );
         // Validation batches are the typed runtime boundary; diagnostic
         // wording does not decide whether this was a transpile failure.
@@ -1341,7 +1263,6 @@ struct CardPreparationTemplate {
     tags: Vec<String>,
     settings_schema: Vec<SettingDef>,
     unloadable: Option<UnloadReason>,
-    api_family: Option<ApiFamily>,
 }
 
 impl CardPreparationTemplate {
@@ -1355,7 +1276,6 @@ impl CardPreparationTemplate {
             tags: card.tags.clone(),
             settings_schema: card.settings_schema.clone(),
             unloadable: card.unloadable.clone(),
-            api_family: Some(card.api_family()),
         }
     }
 
@@ -1369,7 +1289,6 @@ impl CardPreparationTemplate {
             tags: card.tags.clone(),
             settings_schema: card.settings_schema.clone(),
             unloadable: None,
-            api_family: None,
         }
     }
 
@@ -1407,24 +1326,21 @@ impl CardPreparationTemplate {
         unloadable: Option<UnloadReason>,
     ) -> JsCard {
         let checked = compiled.checked();
-        let manifest = compiled.manifest();
-        // Catalog metadata comes from the registry; a File card's metadata
-        // comes only from its own manifest.
+        // Catalog metadata comes from the registry; a File card leaves
+        // picker metadata empty.
         let (description, category, tags) = if self.source == ScriptSource::Catalog {
-            card_metadata(
-                manifest.as_deref(),
-                &self.description,
-                &self.category,
-                &self.tags,
+            (
+                self.description.clone(),
+                self.category.clone(),
+                self.tags.clone(),
             )
         } else {
-            card_metadata(manifest.as_deref(), "", "", &[])
+            (String::new(), String::new(), Vec::new())
         };
         JsCard {
             name: self.name.clone(),
             path: self.path.clone(),
             checked,
-            manifest,
             origin,
             js: compiled.cached.js,
             kind: shape_to_kind(checked.shape()),
@@ -1539,27 +1455,20 @@ impl CardPreparationSnapshot {
         let source_limit = match self.source_limit() {
             Ok(limit) => limit,
             Err(error) => {
-                return Ok(self.failed_outcome(error, None, None, MAX_PREPARATION_SOURCE_BYTES));
+                return Ok(self.failed_outcome(error, None, MAX_PREPARATION_SOURCE_BYTES));
             }
         };
         let origin = match self.read_origin(source_limit) {
             Ok(origin) => origin,
             Err(error) => {
-                return Ok(self.failed_outcome(
-                    error,
-                    None,
-                    self.template.api_family,
-                    source_limit,
-                ));
+                return Ok(self.failed_outcome(error, None, source_limit));
             }
         };
         let fingerprint =
             match raw_content_fingerprint_bounded(&self.template.path, &origin, source_limit) {
                 Ok(fingerprint) => fingerprint,
                 Err(error) => {
-                    let family =
-                        checked_family(&self.template.path, &origin).or(self.template.api_family);
-                    return Ok(self.failed_outcome(error, Some(&origin), family, source_limit));
+                    return Ok(self.failed_outcome(error, Some(&origin), source_limit));
                 }
             };
         if self.confirmation_fingerprint.as_deref() == Some(fingerprint.as_str()) {
@@ -1570,9 +1479,7 @@ impl CardPreparationSnapshot {
         }
         match self.prepare_candidate(origin, source_limit) {
             Ok(prepared) => Ok(CardPreparationOutcome::Prepared(prepared)),
-            Err((error, origin, family)) => {
-                Ok(self.failed_outcome(error, Some(&origin), family, source_limit))
-            }
+            Err((error, origin)) => Ok(self.failed_outcome(error, Some(&origin), source_limit)),
         }
     }
 
@@ -1580,7 +1487,6 @@ impl CardPreparationSnapshot {
         &self,
         error: String,
         origin: Option<&str>,
-        family: Option<ApiFamily>,
         source_limit: usize,
     ) -> CardPreparationOutcome {
         let failure = if let Some(origin) = origin {
@@ -1590,7 +1496,6 @@ impl CardPreparationSnapshot {
                 &self.template.name,
                 &error,
                 origin,
-                family,
                 source_limit,
             )
         } else {
@@ -1600,7 +1505,6 @@ impl CardPreparationSnapshot {
                 &self.template.name,
                 &error,
                 None,
-                family,
             )
         };
         CardPreparationOutcome::Failed { error, failure }
@@ -1616,15 +1520,11 @@ impl CardPreparationSnapshot {
         &self,
         origin: String,
         source_limit: usize,
-    ) -> Result<PreparedCard, (String, String, Option<ApiFamily>)> {
-        let fallback_family = self.template.api_family;
+    ) -> Result<PreparedCard, (String, String)> {
         let prepared = self.prepare_candidate_inner(&origin, source_limit);
         match prepared {
             Ok(prepared) => Ok(prepared),
-            Err(error) => {
-                let family = checked_family(&self.template.path, &origin).or(fallback_family);
-                Err((error, origin, family))
-            }
+            Err(error) => Err((error, origin)),
         }
     }
 
@@ -1646,10 +1546,8 @@ impl CardPreparationSnapshot {
                     origin,
                     source_limit,
                 )?,
-                ScriptSource::File | ScriptSource::Builtin => {
-                    file_settings_schema(checked.manifest().map(|m| m.as_ref()), origin)
-                        .map_err(|error| format!("{}: {error}", self.template.name))?
-                }
+                ScriptSource::File | ScriptSource::Builtin => file_settings_schema(origin)
+                    .map_err(|error| format!("{}: {error}", self.template.name))?,
             }
         };
         let cache = JsCache::new(self.cache_root.clone());
@@ -1831,11 +1729,10 @@ pub(crate) struct CardPreparationTask {
     origin: Option<String>,
     fingerprint_work: Option<PreparationFingerprintWork>,
     failure_work: Option<PreparationFingerprintWork>,
-    pending_failure: Option<(String, Option<ApiFamily>)>,
+    pending_failure: Option<String>,
     settings_schema: Option<Vec<SettingDef>>,
     has_catalog_settings_schema: bool,
     checked: Option<CheckedOrigin>,
-    api_family: Option<ApiFamily>,
     meta: Option<CacheMeta>,
     cached: Option<CachedJs>,
     result_bytes: usize,
@@ -1868,7 +1765,6 @@ impl CardPreparationTask {
             settings_schema: None,
             has_catalog_settings_schema,
             checked: None,
-            api_family: None,
             meta: None,
             cached: None,
             result_bytes: 0,
@@ -1885,7 +1781,7 @@ impl CardPreparationTask {
             CardPreparationPhase::SourceLimit => {
                 self.source_limit = match self.snapshot.source_limit() {
                     Ok(source_limit) => source_limit,
-                    Err(error) => return self.begin_failure(error, None),
+                    Err(error) => return self.begin_failure(error),
                 };
                 self.phase = CardPreparationPhase::ReadOrigin;
             }
@@ -1893,7 +1789,7 @@ impl CardPreparationTask {
                 self.origin = match self.snapshot.read_origin(self.source_limit) {
                     Ok(origin) => Some(origin),
                     Err(error) => {
-                        return self.begin_failure(error, self.snapshot.template.api_family);
+                        return self.begin_failure(error);
                     }
                 };
                 self.phase = CardPreparationPhase::FingerprintStart;
@@ -1907,8 +1803,7 @@ impl CardPreparationTask {
                 ) {
                     Ok(work) => Some(work),
                     Err(error) => {
-                        let family = self.failure_family();
-                        return self.begin_failure(error, family);
+                        return self.begin_failure(error);
                     }
                 };
                 self.phase = CardPreparationPhase::Fingerprint;
@@ -1923,8 +1818,7 @@ impl CardPreparationTask {
                 {
                     Ok(None) => return Ok(None),
                     Err(error) => {
-                        let family = self.failure_family();
-                        return self.begin_failure(error, family);
+                        return self.begin_failure(error);
                     }
                     Ok(Some(fingerprint)) => {
                         self.fingerprint_work = None;
@@ -1960,21 +1854,12 @@ impl CardPreparationTask {
                             origin,
                             self.source_limit,
                         ),
-                        ScriptSource::File | ScriptSource::Builtin => file_settings_schema(
-                            self.checked
-                                .as_ref()
-                                .and_then(CheckedOrigin::manifest)
-                                .map(|manifest| manifest.as_ref()),
-                            origin,
-                        )
-                        .map_err(|error| format!("{}: {error}", self.snapshot.template.name)),
+                        ScriptSource::File | ScriptSource::Builtin => file_settings_schema(origin)
+                            .map_err(|error| format!("{}: {error}", self.snapshot.template.name)),
                     };
                     match result {
                         Ok(schema) => Some(schema),
-                        Err(error) => {
-                            let family = self.failure_family();
-                            return self.begin_failure(error, family);
-                        }
+                        Err(error) => return self.begin_failure(error),
                     }
                 };
                 self.phase = CardPreparationPhase::Cache;
@@ -1986,18 +1871,15 @@ impl CardPreparationTask {
                     Err(refusal) => {
                         let error =
                             EntryRefusal::Origin(refusal).message(&self.snapshot.template.name);
-                        let family = self.snapshot.template.api_family;
-                        return self.begin_failure(error, family);
+                        return self.begin_failure(error);
                     }
                 };
-                self.api_family = Some(checked.checked().family());
                 self.checked = Some(checked);
                 self.phase = CardPreparationPhase::Settings;
             }
             CardPreparationPhase::Cache => {
                 let origin = self.origin.as_deref().expect("origin was read");
                 let checked = self.checked.as_ref().expect("origin was checked");
-                let api_family = checked.checked().family();
                 let cache = JsCache::new(self.snapshot.cache_root.clone());
                 let meta = cache_meta(checked.checked(), self.snapshot.template.source);
                 let object = cache.object_path(
@@ -2008,10 +1890,8 @@ impl CardPreparationTask {
                 if std::fs::metadata(&object)
                     .is_ok_and(|metadata| metadata.len() > MAX_PREPARATION_RESULT_BYTES as u64)
                 {
-                    return self.begin_failure(
-                        "cached JavaScript exceeds the 16 MiB result limit".into(),
-                        Some(api_family),
-                    );
+                    return self
+                        .begin_failure("cached JavaScript exceeds the 16 MiB result limit".into());
                 }
                 let cached = match cache.get_or_compile(
                     CacheRole::Entry,
@@ -2023,7 +1903,7 @@ impl CardPreparationTask {
                     Ok(cached) => cached,
                     Err(error) => {
                         let error = format!("{}: {error}", self.snapshot.template.name);
-                        return self.begin_failure(error, Some(api_family));
+                        return self.begin_failure(error);
                     }
                 };
                 let result_bytes = self
@@ -2035,7 +1915,7 @@ impl CardPreparationTask {
                     .ok_or_else(|| "prepared card exceeds the 16 MiB result limit".to_string());
                 let mut result_bytes = match result_bytes {
                     Ok(bytes) => bytes,
-                    Err(error) => return self.begin_failure(error, Some(api_family)),
+                    Err(error) => return self.begin_failure(error),
                 };
                 if self.has_catalog_settings_schema {
                     if let Some(schema) = &self.settings_schema {
@@ -2043,16 +1923,13 @@ impl CardPreparationTask {
                         {
                             return self.begin_failure(
                                 "prepared card exceeds the 16 MiB result limit".into(),
-                                Some(api_family),
                             );
                         }
                     }
                 }
                 if result_bytes > MAX_PREPARATION_RESULT_BYTES {
-                    return self.begin_failure(
-                        "prepared card exceeds the 16 MiB result limit".into(),
-                        Some(api_family),
-                    );
+                    return self
+                        .begin_failure("prepared card exceeds the 16 MiB result limit".into());
                 }
                 self.result_bytes = result_bytes;
                 self.meta = Some(meta);
@@ -2068,8 +1945,7 @@ impl CardPreparationTask {
                 ) {
                     Ok(work) => Some(work),
                     Err(error) => {
-                        let family = self.failure_family();
-                        return self.begin_failure(error, family);
+                        return self.begin_failure(error);
                     }
                 };
                 self.phase = CardPreparationPhase::Unloadable;
@@ -2084,14 +1960,13 @@ impl CardPreparationTask {
                     Ok(None) => return Ok(None),
                     Ok(Some(first_unloadable)) => first_unloadable,
                     Err(error) => {
-                        let family = self.failure_family();
-                        return self.begin_failure(error, family);
+                        return self.begin_failure(error);
                     }
                 };
                 let unloadable = first_unloadable.map(UnloadReason::UnsupportedImport);
                 if !self.snapshot.allow_unloadable {
                     if let Some(reason) = &unloadable {
-                        return self.begin_failure(reason.failure_diagnostic(), self.api_family);
+                        return self.begin_failure(reason.failure_diagnostic());
                     }
                 }
                 self.unloadable = unloadable;
@@ -2110,8 +1985,7 @@ impl CardPreparationTask {
                 ) {
                     Ok(work) => work,
                     Err(error) => {
-                        let family = self.failure_family();
-                        return self.begin_failure(error, family);
+                        return self.begin_failure(error);
                     }
                 };
                 self.siblings_work = Some(work);
@@ -2131,8 +2005,7 @@ impl CardPreparationTask {
                         self.phase = CardPreparationPhase::FinalFingerprintStart;
                     }
                     Err(error) => {
-                        let family = self.failure_family();
-                        return self.begin_failure(error, family);
+                        return self.begin_failure(error);
                     }
                 }
             }
@@ -2145,8 +2018,7 @@ impl CardPreparationTask {
                 ) {
                     Ok(work) => Some(work),
                     Err(error) => {
-                        let family = self.failure_family();
-                        return self.begin_failure(error, family);
+                        return self.begin_failure(error);
                     }
                 };
                 self.phase = CardPreparationPhase::FinalFingerprint;
@@ -2161,8 +2033,7 @@ impl CardPreparationTask {
                 {
                     Ok(None) => return Ok(None),
                     Err(error) => {
-                        let family = self.failure_family();
-                        return self.begin_failure(error, family);
+                        return self.begin_failure(error);
                     }
                     Ok(Some(fingerprint)) => {
                         let Some(result_bytes) =
@@ -2170,13 +2041,11 @@ impl CardPreparationTask {
                         else {
                             return self.begin_failure(
                                 "prepared card exceeds the 16 MiB result limit".into(),
-                                self.api_family,
                             );
                         };
                         if result_bytes > MAX_PREPARATION_RESULT_BYTES {
                             return self.begin_failure(
                                 "prepared card exceeds the 16 MiB result limit".into(),
-                                self.api_family,
                             );
                         }
                         self.result_bytes = result_bytes;
@@ -2196,14 +2065,12 @@ impl CardPreparationTask {
                 {
                     Ok(None) => return Ok(None),
                     Ok(Some(fingerprint)) => {
-                        let (error, family) =
-                            self.pending_failure.take().expect("failure is pending");
-                        return Ok(Some(self.finish_failure(error, fingerprint, family)));
+                        let error = self.pending_failure.take().expect("failure is pending");
+                        return Ok(Some(self.finish_failure(error, fingerprint)));
                     }
                     Err(_) => {
-                        let (error, family) =
-                            self.pending_failure.take().expect("failure is pending");
-                        return Ok(Some(self.finish_failure(error, String::new(), family)));
+                        let error = self.pending_failure.take().expect("failure is pending");
+                        return Ok(Some(self.finish_failure(error, String::new())));
                     }
                 }
             }
@@ -2238,23 +2105,12 @@ impl CardPreparationTask {
         Ok(None)
     }
 
-    /// The family named in a failure notice: the one this candidate checked,
-    /// else the previous accepted card's. Never a new classification.
-    fn failure_family(&self) -> Option<ApiFamily> {
-        self.api_family.or(self.snapshot.template.api_family)
-    }
-
-    fn begin_failure(
-        &mut self,
-        error: String,
-        family: Option<ApiFamily>,
-    ) -> Result<Option<CardPreparationOutcome>, String> {
+    fn begin_failure(&mut self, error: String) -> Result<Option<CardPreparationOutcome>, String> {
         let Some(origin) = self.origin.as_deref() else {
             self.phase = CardPreparationPhase::Complete;
             return Ok(Some(self.snapshot.failed_outcome(
                 error,
                 None,
-                family,
                 self.source_limit,
             )));
         };
@@ -2264,28 +2120,22 @@ impl CardPreparationTask {
             self.source_limit,
         ) {
             Ok(work) => {
-                self.pending_failure = Some((error, family));
+                self.pending_failure = Some(error);
                 self.failure_work = Some(work);
                 self.phase = CardPreparationPhase::FailureFingerprint;
                 Ok(None)
             }
-            Err(_) => Ok(Some(self.finish_failure(error, String::new(), family))),
+            Err(_) => Ok(Some(self.finish_failure(error, String::new()))),
         }
     }
 
-    fn finish_failure(
-        &mut self,
-        error: String,
-        fingerprint: String,
-        family: Option<ApiFamily>,
-    ) -> CardPreparationOutcome {
+    fn finish_failure(&mut self, error: String, fingerprint: String) -> CardPreparationOutcome {
         let failure = LoadFailure::capture_with_fingerprint(
             self.snapshot.template.source,
             &self.snapshot.template.path,
             &self.snapshot.template.name,
             &error,
             fingerprint,
-            family,
         );
         self.phase = CardPreparationPhase::Complete;
         CardPreparationOutcome::Failed { error, failure }
@@ -2302,9 +2152,9 @@ pub struct PreparedCard {
 
 fn shape_to_kind(shape: LoadShape) -> ScriptKind {
     match shape {
-        LoadShape::NativeTick => ScriptKind::NativeTick,
-        LoadShape::CompatDefineBot | LoadShape::CompatClass => ScriptKind::Compat,
-        LoadShape::Reject => ScriptKind::Compat,
+        LoadShape::CompatDefineBot | LoadShape::CompatClass | LoadShape::Reject => {
+            ScriptKind::Compat
+        }
     }
 }
 
@@ -2312,7 +2162,6 @@ fn shape_label(shape: LoadShape) -> &'static str {
     match shape {
         LoadShape::CompatDefineBot => "CompatDefineBot",
         LoadShape::CompatClass => "CompatClass",
-        LoadShape::NativeTick => "NativeTick",
         LoadShape::Reject => "Reject",
     }
 }
@@ -2322,25 +2171,6 @@ fn cache_meta(checked: CheckedLoad, source: ScriptSource) -> CacheMeta {
         kind: shape_to_kind(checked.shape()),
         source,
         shape: Some(shape_label(checked.shape()).into()),
-        api_family: Some(checked.family().as_str().into()),
-    }
-}
-
-/// Picker metadata: a manifest-form card reads its own manifest; other cards
-/// keep the metadata that their source already supplies.
-fn card_metadata(
-    manifest: Option<&ScriptManifest>,
-    description: &str,
-    category: &str,
-    tags: &[String],
-) -> (String, String, Vec<String>) {
-    match manifest {
-        Some(manifest) => (
-            manifest.description().to_owned(),
-            manifest.category().to_owned(),
-            manifest.tags().to_vec(),
-        ),
-        None => (description.to_owned(), category.to_owned(), tags.to_vec()),
     }
 }
 

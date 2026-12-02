@@ -6,7 +6,7 @@
 mod test_executable;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,6 +17,7 @@ use client::client::Client;
 use host_play::{
     mint_live_entries, mint_live_names, run_with_template, Play, ProfileOptions, SlotArm,
 };
+#[cfg(feature = "luau")]
 use script::native::{ScriptStatus, StatusValue};
 use serde_json::{json, Value};
 use vault::{Profile, ProfileSettings};
@@ -27,6 +28,7 @@ const TREE_TILE: WorldTile = WorldTile {
     level: 0,
 };
 
+#[cfg(feature = "luau")]
 const WALK_START_TILE: WorldTile = WorldTile {
     x: 2895,
     z: 3450,
@@ -34,22 +36,78 @@ const WALK_START_TILE: WorldTile = WorldTile {
 };
 const CATHERBY: (i32, i32, i32, i32) = (2791, 3438, 2814, 3475);
 
-const WALK_OPTIONS_SOURCE: &str = r#"
-let started = false;
-export function tick(api) {
-  if (!started) {
-    started = true;
-    const run = api.gather.run({
-      skill: 'Woodcutting',
-      woodcuttingResources: ['normal'],
-      disposition: 'Power',
-      location: 'Site',
-      site: 'woodcutting.catherby',
-      allowTeleports: false,
-      allowWilderness: false,
-    });
-    run.then(value => api.log('walk option outcome: ' + JSON.stringify(value)));
-  }
+#[cfg(feature = "luau")]
+const LUAU_JSON_ENCODE: &str = r#"
+local function json_str(s)
+    local out = '"'
+    for i = 1, #s do
+        local c = string.sub(s, i, i)
+        if c == '\\' then
+            out = out .. '\\\\'
+        elseif c == '"' then
+            out = out .. '\\"'
+        elseif c == '\n' then
+            out = out .. '\\n'
+        elseif c == '\r' then
+            out = out .. '\\r'
+        elseif c == '\t' then
+            out = out .. '\\t'
+        else
+            out = out .. c
+        end
+    end
+    return out .. '"'
+end
+
+local function json_encode(v)
+    local t = type(v)
+    if v == nil then
+        return "null"
+    elseif t == "boolean" then
+        return v and "true" or "false"
+    elseif t == "number" then
+        return tostring(v)
+    elseif t == "string" then
+        return json_str(v)
+    elseif t == "table" then
+        local n = #v
+        if n > 0 then
+            local parts = {}
+            for i = 1, n do
+                parts[i] = json_encode(v[i])
+            end
+            return "[" .. table.concat(parts, ",") .. "]"
+        end
+        local parts = {}
+        for k, val in pairs(v) do
+            if type(k) == "string" then
+                parts[#parts + 1] = json_str(k) .. ":" .. json_encode(val)
+            end
+        end
+        return "{" .. table.concat(parts, ",") .. "}"
+    end
+    return "null"
+end
+"#;
+
+#[cfg(feature = "luau")]
+const WALK_OPTIONS_LUAU_SOURCE: &str = r#"
+local started = false
+return {
+    tick = function(api)
+        if started then return end
+        started = true
+        local out = api.gather.run({
+            skill = "Woodcutting",
+            woodcuttingResources = { "normal" },
+            disposition = "Power",
+            location = "Site",
+            site = "woodcutting.catherby",
+            allowTeleports = false,
+            allowWilderness = false,
+        })
+        api.log("walk option outcome: " .. out.kind)
+    end,
 }
 "#;
 
@@ -62,22 +120,29 @@ fn in_walk_target_site(tile: WorldTile) -> bool {
 const AXE: i32 = 1351;
 const LOGS: i32 = 1511;
 const JOURNAL_ROOT: i32 = 8134;
-const JOURNAL_SCRIPT: &str = r#"
-let first = false;
-let second = false;
-export async function tick(api) {
-  if (!first) {
-    first = true;
-    api.log('quest paths: ' + JSON.stringify(api.questPaths()));
-    api.log('journal 30: ' + JSON.stringify(await api.questProgress({quest:'romeojuliet'})));
-    return;
-  }
-  if (!second && globalThis.__script_api_read_again) {
-    second = true;
-    api.log('journal 40: ' + JSON.stringify(await api.questProgress({quest:'romeojuliet'})));
-  }
+#[cfg(feature = "luau")]
+fn luau_journal_script() -> String {
+    format!(
+        r#"{LUAU_JSON_ENCODE}
+local first = false
+local second = false
+return {{
+    tick = function(api)
+        if not first then
+            first = true
+            api.log("quest paths: " .. json_encode(api.questPaths()))
+            api.log("journal 30: " .. json_encode(api.questProgress("romeojuliet")))
+            return
+        end
+        if not second and api.settings.bool("read_again", false) then
+            second = true
+            api.log("journal 40: " .. json_encode(api.questProgress("romeojuliet")))
+        end
+    end,
+}}
+"#
+    )
 }
-"#;
 
 #[derive(Default)]
 struct AdmissionLog(Mutex<Vec<(String, String)>>);
@@ -698,6 +763,7 @@ fn start_fixture(journal: bool) -> (Play, String, Arc<Mutex<Fixture>>) {
     start_fixture_with_options(journal, None, false)
 }
 
+#[cfg(feature = "luau")]
 fn start_fixture_at(
     journal: bool,
     start_tile: Option<WorldTile>,
@@ -835,6 +901,7 @@ fn wait_for(
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+#[cfg(feature = "luau")]
 fn field(status: &ScriptStatus, key: &str) -> i64 {
     status
         .fields
@@ -873,12 +940,6 @@ fn save(name: &str, value: &Value) {
     println!("receipt={}\n{value}", path.display());
 }
 
-fn prepared_native(source: &str) -> script_js::PreparedTestOrigin {
-    let origin = script_js::native_fixture(source);
-    script_js::prepare_raw_origin_for_test("script-api-live.js", &origin, &[])
-        .expect("native script API fixture prepares")
-}
-
 /// The nearby Giant spider zone is a LevelRule zone with combat cap 4.
 const GATHER_ZONE_COMBAT_CAP: i32 = 4;
 
@@ -887,28 +948,57 @@ const GATHER_ZONE_COMBAT_CAP: i32 = 4;
 /// ceil(56 * 1,116 / 58) = 1,078 ticks and 54 drops need
 /// ceil(54 * 1,116 / 58) = 1,040 ticks, leaving 422 and 460 ticks of
 /// headroom. The sample keeps its 56-log stop target; require 54 drops.
+#[cfg(feature = "luau")]
 const GATHER_LOG_TARGET: i64 = 56;
+#[cfg(feature = "luau")]
 const GATHER_DROP_TARGET: i64 = 54;
 
+#[cfg(feature = "luau")]
+fn luau_gather_source() -> &'static str {
+    r#"
+local started = false
+return {
+    tick = function(api)
+        if started then return end
+        started = true
+        api.gather.run({
+            skill = "Woodcutting",
+            woodcuttingResources = { "normal" },
+            location = "Start",
+            radius = 12,
+            disposition = "Power",
+        })
+    end,
+}
+"#
+}
+
+#[cfg(feature = "luau")]
+fn luau_quest_cook_source() -> String {
+    format!(
+        r#"{LUAU_JSON_ENCODE}
+local started = false
+return {{
+    tick = function(api)
+        if started then return end
+        started = true
+        local paths = api.questPaths()
+        api.log("quest paths: " .. json_encode(paths))
+        local out = api.questProgress("cook")
+        api.log("quest progress: " .. json_encode(out))
+        api.stop("done")
+    end,
+}}
+"#
+    )
+}
+
+#[cfg(feature = "luau")]
 fn gather_cell() {
     let (play, account, fixture) = start_fixture_with_options(false, None, true);
     fixture.lock().unwrap().started = true;
-    let source = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../script-js/examples/gather_quest_v2.ts"),
-    )
-    .expect("runnable sample");
-    let prepared = script_js::prepare_raw_origin_for_test("gather_quest_v2.ts", &source, &[])
-        .expect("manifest-bearing gather sample prepares");
-    let mut settings_bag = serde_json::Map::new();
-    settings_bag.insert("logs".to_owned(), json!(GATHER_LOG_TARGET));
-    play.script_start_load(
-        &account,
-        prepared.js,
-        prepared.checked,
-        Some(settings_bag),
-        vec![],
-    )
-    .expect("Load authoritative sample");
+    play.script_start_luau(&account, luau_gather_source().to_owned(), None)
+        .expect("start Luau gather session");
     let mut running_seen = false;
     let mut gathering_seen = false;
     let mut status_yielded = 0;
@@ -951,25 +1041,46 @@ fn gather_cell() {
                     }
                 }
             }
-            if let Some(receipt) = play.script_lifecycle_receipt(&account) {
-                assert_eq!(
-                    receipt.reason, "done",
-                    "sample stopped early: {receipt:?}; logs={logs:?}"
-                );
-                return play.script_state(&account) == script::RunState::Idle;
-            }
             assert_ne!(
                 play.script_state(&account),
                 script::RunState::Error,
                 "sample failed: {:?}; logs={logs:?}",
                 play.script_last_error(&account)
             );
-            false
+            running_seen
+                && gathering_seen
+                && status_yielded >= GATHER_LOG_TARGET
+                && status_dropped >= GATHER_DROP_TARGET
         },
     );
+    play.script_stop(&account);
+    wait_for(&play, &account, &fixture, Duration::from_secs(30), |play| {
+        if let Some(status) = play.script_native_status(&account) {
+            status_yielded = status_yielded.max(field(&status, "yielded"));
+            status_dropped = status_dropped.max(field(&status, "dropped"));
+        }
+        play.script_state(&account) == script::RunState::Idle
+    });
+    let after = play.script_api_live_probe(&account);
+    assert_eq!(
+        after["seat_present"], false,
+        "script stop must remove the API seat"
+    );
+    assert_eq!(after["foreground"], false);
+    play.script_start_luau(&account, luau_quest_cook_source(), None)
+        .expect("start Luau quest cook check");
+    wait_for(&play, &account, &fixture, Duration::from_secs(30), |play| {
+        take_logs(play, &account, &mut logs);
+        assert_ne!(
+            play.script_state(&account),
+            script::RunState::Error,
+            "quest check failed: {:?}; logs={logs:?}",
+            play.script_last_error(&account)
+        );
+        play.script_state(&account) == script::RunState::Idle
+            && logs.iter().any(|line| line.starts_with("quest progress: "))
+    });
     take_logs(&play, &account, &mut logs);
-    let stopped = logged(&logs, "gather stop: ");
-    let terminal = logged(&logs, "gather outcome: ");
     let paths = logged(&logs, "quest paths: ");
     let progress = logged(&logs, "quest progress: ");
     assert!(
@@ -980,11 +1091,6 @@ fn gather_cell() {
         status_yielded >= GATHER_LOG_TARGET && status_dropped >= GATHER_DROP_TARGET,
         "measured-rate targets: yielded>={GATHER_LOG_TARGET}, dropped>={GATHER_DROP_TARGET}; observed {status_yielded}/{status_dropped}"
     );
-    assert_eq!(stopped, json!({"ok":true,"value":null}));
-    assert_eq!(terminal["kind"], "done");
-    assert_eq!(terminal["value"]["end"], "stopped");
-    assert!(terminal["value"]["counts"]["yielded"].as_u64().unwrap() >= GATHER_LOG_TARGET as u64);
-    assert!(terminal["value"]["counts"]["dropped"].as_u64().unwrap() >= GATHER_DROP_TARGET as u64);
     assert_eq!(progress["kind"], "done");
     assert_eq!(progress["value"]["end"], "done");
     let row = &progress["value"]["row"];
@@ -992,19 +1098,18 @@ fn gather_cell() {
     assert_eq!(row["stage"], json!({"state":"known","value":"cook:0"}));
     assert_eq!(row["complete"], "false");
     assert_eq!(row["journal_read"], false);
-    assert_eq!(paths["ok"], true);
-    let after = play.script_api_live_probe(&account);
-    assert_eq!(
-        after["seat_present"], false,
-        "script stop must remove the API seat"
+    assert!(
+        paths
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["id"] == "cook")),
+        "quest paths must include cook: {paths}"
     );
-    assert_eq!(after["foreground"], false);
     no_drops(&account);
     let state = fixture.lock().unwrap();
-    assert_eq!(
-        state.emptied.len() as u64,
-        terminal["value"]["counts"]["dropped"].as_u64().unwrap(),
-        "every dropped log slot must be observed empty"
+    assert!(
+        state.emptied.len() as u64 >= GATHER_DROP_TARGET as u64,
+        "dropped log slots must reach target: observed {}",
+        state.emptied.len()
     );
     let receipt = json!({
         "cell": "script_api_gather_and_quest",
@@ -1019,8 +1124,6 @@ fn gather_cell() {
         "status_dropped": status_dropped,
         "phases": phases,
         "empty_slots": state.emptied,
-        "stop": stopped,
-        "gather_outcome": terminal,
         "paths": paths,
         "progress": progress,
         "after_stop": after,
@@ -1031,6 +1134,7 @@ fn gather_cell() {
     save("script-api-gather-and-quest-receipt.json", &receipt);
 }
 
+#[cfg(feature = "luau")]
 fn assert_journal(out: &Value, ordinal: u32, probe: &Value) {
     assert_eq!(out["kind"], "done");
     assert_eq!(out["value"]["end"], "done");
@@ -1055,19 +1159,20 @@ fn assert_journal(out: &Value, ordinal: u32, probe: &Value) {
     );
     assert_eq!(probe["foreground"], false);
 }
+#[cfg(feature = "luau")]
 fn journal_cell() {
     let (play, account, fixture) = start_fixture(true);
     fixture.lock().unwrap().started = true;
-    let prepared = prepared_native(JOURNAL_SCRIPT);
-    play.script_start_load(&account, prepared.js, prepared.checked, None, vec![])
-        .expect("Load public journal consumer");
+    play.script_start_luau(&account, luau_journal_script(), None)
+        .expect("start Luau journal consumer");
+    play.script_attach_identity(&account, "journal-probe");
     let mut logs = Vec::new();
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |play| {
         take_logs(play, &account, &mut logs);
         logs.iter().any(|line| line.starts_with("journal 30: "))
     });
     let paths = logged(&logs, "quest paths: ");
-    let romeo = paths["value"]["rows"]
+    let romeo = paths
         .as_array()
         .unwrap()
         .iter()
@@ -1106,7 +1211,15 @@ fn journal_cell() {
     wait_for(&play, &account, &fixture, Duration::from_secs(20), |_| {
         fixture.lock().unwrap().advance_ready
     });
-    play.script_api_live_read_again(&account).unwrap();
+    let generation = play
+        .script_runtime_generation(&account)
+        .expect("active Luau runtime generation");
+    let mut bag = serde_json::Map::new();
+    bag.insert("read_again".to_owned(), json!(true));
+    assert!(
+        play.script_post_settings_fenced(&account, &bag, "journal-probe", generation),
+        "post read_again setting to active Luau journal script"
+    );
     wait_for(&play, &account, &fixture, Duration::from_secs(30), |play| {
         take_logs(play, &account, &mut logs);
         logs.iter().any(|line| line.starts_with("journal 40: "))
@@ -1134,29 +1247,33 @@ fn journal_cell() {
     save("script-api-progress-journal-receipt.json", &receipt);
 }
 
-/// R4S-2 live: the compatibility journal (`api.questJournalBegin` and
-/// `api.questJournalRun`) reads the real Romeo & Juliet journal twice in a
-/// row. The second begin runs in the same isolate tick in which the first
-/// read settles, so the host can see the second read's lease without a free
-/// sample between them. Each read must own its own hold.
+/// R4S-2 live: the compatibility `Quests.journal` helper reads the real
+/// Romeo & Juliet journal twice in a row. Each read must own its own hold
+/// and emit one open and one close.
 const COMPAT_JOURNAL_TWICE_SCRIPT: &str = r#"
-let started = false;
-export async function tick(api) {
-  if (started) return;
-  started = true;
-  for (const read of [1, 2]) {
-    const begin = api.questJournalBegin({ name: 'Romeo & Juliet' });
-    api.log('compat journal ' + read + ' begin: ' + JSON.stringify(begin));
-    if (!begin.ok) return;
-    api.log('compat journal ' + read + ': ' + JSON.stringify(await api.questJournalRun(begin.value)));
-  }
+import { Quests } from '../../api/ui/questlog/Quests.js';
+export default class CompatJournalTwice extends LoopingBot {
+    started = false;
+    async loop() {
+        if (this.started) return;
+        this.started = true;
+        for (const read of [1, 2]) {
+            const lines = await Quests.journal('Romeo & Juliet');
+            this.log('compat journal ' + read + ': ' + JSON.stringify({ lines }));
+        }
+    }
 }
 "#;
 
 fn compat_journal_twice_cell() {
     let (play, account, fixture) = start_fixture(true);
     fixture.lock().unwrap().started = true;
-    let prepared = prepared_native(COMPAT_JOURNAL_TWICE_SCRIPT);
+    let prepared = script_js::prepare_raw_origin_for_test(
+        "compat-journal-twice.js",
+        COMPAT_JOURNAL_TWICE_SCRIPT,
+        &[],
+    )
+    .expect("compatibility journal fixture prepares");
     play.script_start_load(&account, prepared.js, prepared.checked, None, vec![])
         .expect("Load the compatibility journal consumer");
     let mut logs = Vec::new();
@@ -1164,30 +1281,15 @@ fn compat_journal_twice_cell() {
         take_logs(play, &account, &mut logs);
         logs.iter()
             .any(|line| line.starts_with("compat journal 2: "))
-            || logs
-                .iter()
-                .any(|line| line.contains(" begin: ") && line.contains("\"ok\":false"))
     });
     let reads = [1, 2].map(|read| {
-        let begin = logged(&logs, &format!("compat journal {read} begin: "));
-        assert_eq!(begin["ok"], true, "read {read} begin: {begin}");
         let outcome = logged(&logs, &format!("compat journal {read}: "));
-        assert_eq!(outcome["kind"], "done", "read {read}: {outcome}");
-        assert_eq!(outcome["value"]["kind"], "done", "read {read}: {outcome}");
-        let lines = outcome["value"]["lines"].as_array().expect("journal lines");
+        let lines = outcome["lines"].as_array().expect("journal lines");
         assert!(!lines.is_empty(), "read {read} returned no journal lines");
-        assert_eq!(
-            outcome["value"]["token"], begin["value"]["token"],
-            "read {read} settled its own token"
-        );
         outcome
     });
-    assert_ne!(
-        reads[0]["value"]["token"], reads[1]["value"]["token"],
-        "each read is its own transaction"
-    );
     assert_eq!(
-        reads[0]["value"]["lines"], reads[1]["value"]["lines"],
+        reads[0]["lines"], reads[1]["lines"],
         "both reads saw the same quest stage"
     );
     wait_for(&play, &account, &fixture, Duration::from_secs(5), |_| {
@@ -1333,13 +1435,16 @@ fn compat_teleport_cell() {
 }
 
 const RUNTIME_SOURCE: &str = r#"
-let ticks = 0;
-export function tick(api) {
-  if (++ticks === 1) {
-    const keep = api.combatKeepNames({ food: 'Trout', style: 'melee', extra: ['Coins'] });
-    api.log('runtime-keep: ' + JSON.stringify(keep));
-    api.log('runtime-started');
-  }
+import { combatKeepNames } from '../../api/combat/keepList.js';
+export default class RuntimeLoadWitness extends LoopingBot {
+    started = false;
+    loop() {
+        if (this.started) return;
+        this.started = true;
+        const keep = combatKeepNames({ food: 'Trout', style: 'melee', extra: ['Coins'] });
+        this.log('runtime-keep: ' + JSON.stringify({ ok: true, value: keep }));
+        this.log('runtime-started');
+    }
 }
 "#;
 
@@ -1347,7 +1452,9 @@ fn runtime_cell(restart: bool) {
     let (play, account, fixture) = start_fixture(false);
     let mut generations = Vec::new();
     let mut observed_logs = Vec::new();
-    let prepared = prepared_native(RUNTIME_SOURCE);
+    let prepared =
+        script_js::prepare_raw_origin_for_test("runtime-load-compat.js", RUNTIME_SOURCE, &[])
+            .expect("compatibility runtime fixture prepares");
     for _ in 0..if restart { 2 } else { 1 } {
         play.script_start_load(
             &account,
@@ -2775,11 +2882,10 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
             .flatten()
             .filter(|&&opcode| opcode == drop_opcode)
             .count();
+        let empty_slots = receipt["empty_slots"].as_array().unwrap().len() as u64;
         assert_eq!(
-            drops as u64,
-            receipt["gather_outcome"]["value"]["counts"]["dropped"]
-                .as_u64()
-                .unwrap()
+            drops as u64, empty_slots,
+            "every dropped packet must correspond to an emptied log slot"
         );
         assert!(drops >= 54 && !drop_batches.is_empty());
         receipt["driver"] = json!({"trace":trace,"accepted_requests":requests,"drop_packets":drops,"drop_batches":drop_batches,"max_packets_on_drop_tick":packets.values().filter(|rows| rows.contains(&drop_opcode)).map(Vec::len).max()});
@@ -2992,6 +3098,7 @@ fn script_api_start_during_catalogue_refresh() {
     );
 }
 
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1, disposable HOME/cache, local R289 engine and baked WORLD_NAV_PACK"]
 fn script_api_gather_and_quest() {
@@ -3001,6 +3108,7 @@ fn script_api_gather_and_quest() {
         gather_cell,
     );
 }
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1, disposable HOME/cache and released R289 Romeo & Juliet journal rules"]
 fn script_api_progress_journal() {
@@ -3021,10 +3129,10 @@ fn script_api_compat_journal_twice() {
     );
 }
 
+#[cfg(feature = "luau")]
 fn gather_walk_default(play: &Play, account: &str, fixture: &Arc<Mutex<Fixture>>) -> Value {
-    let prepared = prepared_native(WALK_OPTIONS_SOURCE);
-    play.script_start_load(account, prepared.js, prepared.checked, None, vec![])
-        .expect("start Load Gather walk-options proof");
+    play.script_start_luau(account, WALK_OPTIONS_LUAU_SOURCE.to_owned(), None)
+        .expect("start Luau Gather walk-options proof");
 
     wait_for(play, account, fixture, Duration::from_secs(300), |_| {
         fixture.lock().unwrap().walk_arrival.is_some()
@@ -3050,6 +3158,7 @@ fn gather_walk_default(play: &Play, account: &str, fixture: &Arc<Mutex<Fixture>>
     })
 }
 
+#[cfg(feature = "luau")]
 fn gather_walk_options_cell() {
     let (play, account, fixture) = start_fixture_at(false, Some(WALK_START_TILE));
     fixture.lock().unwrap().started = true;
@@ -3065,6 +3174,7 @@ fn gather_walk_options_cell() {
     save("script-api-gather-walk-options-receipt.json", &receipt);
 }
 
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1, disposable HOME/cache, Engine A and the real R289 nav pack"]
 fn script_api_gather_walk_options() {

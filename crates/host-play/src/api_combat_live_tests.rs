@@ -17,32 +17,41 @@ use std::thread;
 use std::time::{Duration, Instant};
 use vault::{Profile, ProfileSettings};
 
+#[cfg(feature = "luau")]
 #[path = "api_pvp_live_tests.rs"]
 mod pvp;
 
+#[cfg(feature = "luau")]
 #[path = "pvp_switch_live_tests.rs"]
 mod pvp_switch;
 
 /// A cow spawn tile inside the Lumbridge east cow field (selected
 /// `npc_placements`: cow at 3255,3278).
+#[cfg(feature = "luau")]
 const COW_FIELD: WorldTile = WorldTile {
     x: 3255,
     z: 3278,
     level: 0,
 };
 /// The field's cow spawns (3243..3261, 3258..3295) with a margin.
-const COW_AREA: &str = "{ min_x: 3240, min_z: 3254, max_x: 3266, max_z: 3299, level: 0 }";
+#[cfg(feature = "luau")]
+const COW_AREA: &str = "{ min_x = 3240, min_z = 3254, max_x = 3266, max_z = 3299, level = 0 }";
 /// Inside the Lumbridge pen, north of the south fence. The gate tile
 /// 3235,3295 can see a chicken across that fence, and the machine keeps
 /// clicking it.
-const CHICKEN_AREA: &str = "{ min_x: 3226, min_z: 3296, max_x: 3238, max_z: 3302, level: 0 }";
+#[cfg(feature = "luau")]
+const CHICKEN_AREA: &str = "{ min_x = 3226, min_z = 3296, max_x = 3238, max_z = 3302, level = 0 }";
+#[cfg(feature = "luau")]
 const CHICKEN_STANDS: [(i32, i32); 3] = [(3231, 3298), (3233, 3298), (3232, 3299)];
 /// Thick Skin, the user's own prayer (varp `prayer0`).
+#[cfg(feature = "luau")]
 const THICK_SKIN_VARP: i32 = 83;
 const SHRIMP_ID: i32 = 315;
 /// The whole cell, from login to verdict.
+#[cfg(feature = "luau")]
 const CELL_DEADLINE: Duration = Duration::from_secs(420);
-/// The fight itself, from Load Running to the settled outcome.
+/// The fight itself, from Luau Running to the settled outcome.
+#[cfg(feature = "luau")]
 const FIGHT_DEADLINE: Duration = Duration::from_secs(240);
 
 fn env_path(key: &str) -> PathBuf {
@@ -337,41 +346,121 @@ fn wait_until(label: &str, deadline: Instant, mut ready: impl FnMut() -> bool) {
     }
 }
 
-fn probe(play: &Play, name: &str, expression: &str) -> serde_json::Value {
-    script_slot(&play.scripts, name)
-        .expect("live script slot")
-        .lock()
-        .expect("live script slot lock")
-        .probe(expression)
-        .expect("live Load probe")
-}
-
-/// The Load consumer: one fight, its phases from `api.snapshot.combat`, and
-/// the settled outcome.
-fn consumer(request: &str) -> String {
+#[cfg(feature = "luau")]
+fn luau_combat_script(request: &str) -> String {
     format!(
         r#"
-export function tick(api) {{
-  const page = api.snapshot.combat;
-  const label = page ? `${{page.phase}}:${{page.status ? page.status.stage : '-'}}` : 'idle';
-  if (label !== globalThis.__last) {{
-    globalThis.__last = label;
-    (globalThis.__phases ||= []).push(label);
-  }}
-  if (!globalThis.__fight) {{
-    globalThis.__fight = api.combat.fight({request});
-    globalThis.__fight.then((value) => {{ globalThis.__outcome = value; }});
-  }}
-}}"#
+local function json_str(s)
+    local out = '"'
+    for i = 1, #s do
+        local c = string.sub(s, i, i)
+        if c == '\\' then
+            out = out .. '\\\\'
+        elseif c == '"' then
+            out = out .. '\\"'
+        elseif c == '\n' then
+            out = out .. '\\n'
+        elseif c == '\r' then
+            out = out .. '\\r'
+        elseif c == '\t' then
+            out = out .. '\\t'
+        else
+            out = out .. c
+        end
+    end
+    return out .. '"'
+end
+
+local function json_encode(v)
+    local t = type(v)
+    if v == nil then
+        return "null"
+    elseif t == "boolean" then
+        return v and "true" or "false"
+    elseif t == "number" then
+        return tostring(v)
+    elseif t == "string" then
+        return json_str(v)
+    elseif t == "table" then
+        local n = #v
+        if n > 0 then
+            local parts = {{}}
+            for i = 1, n do
+                parts[i] = json_encode(v[i])
+            end
+            return "[" .. table.concat(parts, ",") .. "]"
+        end
+        local parts = {{}}
+        for k, val in pairs(v) do
+            if type(k) == "string" then
+                parts[#parts + 1] = json_str(k) .. ":" .. json_encode(val)
+            end
+        end
+        return "{{" .. table.concat(parts, ",") .. "}}"
+    end
+    return "null"
+end
+
+local started = false
+return {{
+    tick = function(api)
+        if started then return end
+        started = true
+        local out = api.combat.fight({request})
+        api.log("COMBAT_OUTCOME\t" .. json_encode(out))
+    end,
+}}
+"#
     )
 }
 
-fn prepared_native(body: &str) -> script_js::PreparedTestOrigin {
-    let origin = script_js::native_fixture(body);
-    script_js::prepare_raw_origin_for_test("combat.ts", &origin, &[])
-        .expect("native combat fixture prepares")
+#[cfg(feature = "luau")]
+fn start_luau_fight(play: &Play, account: &str, request: &str) {
+    if play.script_state(account) != script::RunState::Idle {
+        play.script_stop(account);
+        wait_until(
+            "previous Luau fight idle",
+            Instant::now() + Duration::from_secs(30),
+            || play.script_state(account) == script::RunState::Idle,
+        );
+    }
+    let _ = play.script_take_pending_logs(account);
+    play.script_start_luau(account, luau_combat_script(request), None)
+        .expect("start the api.combat Luau consumer");
+    wait_until("Luau Running", Instant::now() + FIGHT_DEADLINE, || {
+        play.script_state(account) == script::RunState::Running
+    });
 }
 
+#[cfg(feature = "luau")]
+fn poll_luau_outcome(
+    play: &Play,
+    account: &str,
+    phases: &mut Vec<String>,
+) -> Option<serde_json::Value> {
+    if let Some(status) = play.script_native_status(account) {
+        if let Some(stage) = status.fields.iter().find_map(|field| match &field.value {
+            script::native::StatusValue::Text(value) if field.key == "stage" => {
+                Some(format!("running:{value}"))
+            }
+            _ => None,
+        }) {
+            if phases.last() != Some(&stage) {
+                phases.push(stage);
+            }
+        }
+    } else if phases.is_empty() {
+        phases.push("idle".to_owned());
+    }
+    for line in play.script_take_pending_logs(account) {
+        if let Some(rest) = line.strip_prefix("COMBAT_OUTCOME\t") {
+            return Some(serde_json::from_str(rest).expect("Luau combat outcome JSON"));
+        }
+    }
+    None
+}
+
+#[cfg(feature = "luau")]
 struct Cell {
     play: Play,
     account: String,
@@ -380,6 +469,7 @@ struct Cell {
     started: Instant,
 }
 
+#[cfg(feature = "luau")]
 fn start_cell(
     label: &str,
     uid: i32,
@@ -456,32 +546,30 @@ fn start_cell(
     cell
 }
 
+#[cfg(feature = "luau")]
 impl Cell {
     fn fight(
         &mut self,
         request: &str,
     ) -> (serde_json::Value, serde_json::Value, Observed, Observed) {
         let before = self.observed.lock().expect("observed lock").clone();
-        let source = consumer(request);
-        let prepared = prepared_native(&source);
-        self.play
-            .script_start_load(&self.account, prepared.js, prepared.checked, None, vec![])
-            .expect("start the api.combat Load consumer");
+        start_luau_fight(&self.play, &self.account, request);
         let deadline = Instant::now() + FIGHT_DEADLINE;
-        wait_until("Load Running", deadline, || {
-            self.play.script_state(&self.account) == script::RunState::Running
-        });
+        let mut phases = Vec::new();
+        let mut outcome = None;
         wait_until("api.combat outcome", deadline, || {
-            !probe(&self.play, &self.account, "globalThis.__outcome || null").is_null()
+            outcome = poll_luau_outcome(&self.play, &self.account, &mut phases);
+            outcome.is_some()
         });
-        // The settled session releases the foreground; let the frame hook
-        // observe the post-fight prayer state for a few frames.
         let settle = Instant::now() + Duration::from_secs(3);
         wait_until("post-fight frames", deadline, || Instant::now() >= settle);
-        let outcome = probe(&self.play, &self.account, "globalThis.__outcome");
-        let phases = probe(&self.play, &self.account, "globalThis.__phases || []");
         let after = self.observed.lock().expect("observed lock").clone();
-        (outcome, phases, before, after)
+        (
+            outcome.unwrap(),
+            serde_json::Value::from(phases),
+            before,
+            after,
+        )
     }
 
     /// Start the consumer, wait until `trigger` holds while the session is
@@ -499,35 +587,35 @@ impl Cell {
         Observed,
         Observed,
     ) {
-        let source = consumer(request);
-        let prepared = prepared_native(&source);
-        self.play
-            .script_start_load(&self.account, prepared.js, prepared.checked, None, vec![])
-            .expect("start the api.combat Load consumer");
+        start_luau_fight(&self.play, &self.account, request);
         let deadline = Instant::now() + FIGHT_DEADLINE;
-        wait_until("Load Running", deadline, || {
-            self.play.script_state(&self.account) == script::RunState::Running
-        });
+        let mut phases = Vec::new();
         wait_until("interruption trigger", deadline, || {
-            let outcome = probe(&self.play, &self.account, "globalThis.__outcome || null");
+            let outcome = poll_luau_outcome(&self.play, &self.account, &mut phases);
             assert!(
-                outcome.is_null(),
-                "the fight settled before the interruption: {outcome}"
+                outcome.is_none(),
+                "the fight settled before the interruption: {outcome:?}"
             );
             let state = self.observed.lock().expect("observed lock").clone();
             trigger(&state, &self.play, &self.account)
         });
         let at = self.observed.lock().expect("observed lock").clone();
         let evidence = act(&self.play, &self.account, &at);
+        let mut outcome = None;
         wait_until("api.combat outcome", deadline, || {
-            !probe(&self.play, &self.account, "globalThis.__outcome || null").is_null()
+            outcome = poll_luau_outcome(&self.play, &self.account, &mut phases);
+            outcome.is_some()
         });
         let settle = Instant::now() + Duration::from_secs(3);
         wait_until("post-fight frames", deadline, || Instant::now() >= settle);
-        let outcome = probe(&self.play, &self.account, "globalThis.__outcome");
-        let phases = probe(&self.play, &self.account, "globalThis.__phases || []");
         let after = self.observed.lock().expect("observed lock").clone();
-        (outcome, phases, evidence, at, after)
+        (
+            outcome.unwrap(),
+            serde_json::Value::from(phases),
+            evidence,
+            at,
+            after,
+        )
     }
 
     fn receipt(&self, name: &str, receipt: serde_json::Value) {
@@ -605,6 +693,7 @@ impl Cell {
     }
 }
 
+#[cfg(feature = "luau")]
 fn xp(observed: &Observed, index: i32) -> i32 {
     observed
         .xp
@@ -613,6 +702,7 @@ fn xp(observed: &Observed, index: i32) -> i32 {
         .map_or(0, |(_, xp)| *xp)
 }
 
+#[cfg(feature = "luau")]
 fn latest_varp(observed: &Observed, index: i32) -> i32 {
     observed
         .prayers
@@ -623,6 +713,7 @@ fn latest_varp(observed: &Observed, index: i32) -> i32 {
 
 /// A long fight a cow keeps fighting back in: low offence, Prayer for
 /// Protect from Melee, the user's own Thick Skin on before Start.
+#[cfg(feature = "luau")]
 fn interruptible_cell(label: &str, uid: i32, protect: i32) -> Cell {
     start_cell(
         label,
@@ -647,6 +738,7 @@ fn interruptible_cell(label: &str, uid: i32, protect: i32) -> Cell {
     )
 }
 
+#[cfg(feature = "luau")]
 fn protect_from_melee() -> i32 {
     api::game_data::for_revision(api::selected::ClientRevision::R289)
         .unwrap()
@@ -658,20 +750,23 @@ fn protect_from_melee() -> i32 {
 /// Operator Pause mid-fight, once the bot's own protection is on: the fight
 /// is cancelled, and after Resume the bot clears only its raise and the
 /// session settles `interrupted` / `pause`.
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1 and the shared local R289 engine"]
 fn live_api_combat_pause_mid_fight_settles_interrupted_and_clears_only_the_bot_prayer() {
     let protect = protect_from_melee();
     let mut cell = interruptible_cell("pause", 274_279_216, protect);
     let (outcome, phases, evidence, at, after) = cell.fight_and_interrupt(
-        &format!("{{ target: {{ npc: 'Cow' }}, area: {COW_AREA}, budgetTicks: 600 }}"),
+        &format!("{{ target = {{ npc = 'Cow' }}, area = {COW_AREA}, budgetTicks = 600 }}"),
         |state, _, _| state.seen_on.contains(&protect) && latest_varp(state, protect) == 1,
         |play, account, _| {
             play.script_pause(account);
             let paused = play.script_state(account);
             // Four game ticks paused: a Pause settles only after Resume.
             thread::sleep(Duration::from_millis(2_400));
-            let while_paused = probe(play, account, "globalThis.__outcome || null");
+            let mut ignored_phases = Vec::new();
+            let while_paused = poll_luau_outcome(play, account, &mut ignored_phases)
+                .unwrap_or(serde_json::Value::Null);
             play.script_resume(account);
             serde_json::json!({
                 "state_after_pause": format!("{paused:?}"),
@@ -720,6 +815,7 @@ fn live_api_combat_pause_mid_fight_settles_interrupted_and_clears_only_the_bot_p
 /// TUI Manual step (the real host intent path) cancels it, the bot clears
 /// only its raise, and the promise settles `aborted` with reason `user-input`
 /// (the seat revokes the Combat entry; `434376ff05`).
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1 and the shared local R289 engine"]
 fn live_api_combat_manual_movement_mid_fight_settles_interrupted_user_input() {
@@ -747,7 +843,7 @@ fn live_api_combat_manual_movement_mid_fight_settles_interrupted_user_input() {
             .map_or(0, |bot| bot.user_move_intent_seq)
     };
     let (outcome, phases, evidence, at, after) = cell.fight_and_interrupt(
-        &format!("{{ target: {{ npc: 'Cow' }}, area: {COW_AREA}, budgetTicks: 600 }}"),
+        &format!("{{ target = {{ npc = 'Cow' }}, area = {COW_AREA}, budgetTicks = 600 }}"),
         |state, play, account| {
             state.seen_on.contains(&protect)
                 && latest_varp(state, protect) == 1
@@ -814,6 +910,7 @@ fn live_api_combat_manual_movement_mid_fight_settles_interrupted_user_input() {
     );
 }
 
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1 and the shared local R289 engine"]
 fn live_api_combat_melee_kills_a_lumbridge_cow_for_xp() {
@@ -834,7 +931,7 @@ fn live_api_combat_melee_kills_a_lumbridge_cow_for_xp() {
         },
     );
     let (outcome, phases, before, after) = cell.fight(&format!(
-        "{{ target: {{ npc: 'Cow' }}, area: {COW_AREA}, meleeMode: 'aggressive', budgetTicks: 300 }}"
+        "{{ target = {{ npc = 'Cow' }}, area = {COW_AREA}, meleeMode = 'aggressive', budgetTicks = 300 }}"
     ));
     let strength = xp(&after, 2) - xp(&before, 2);
     let hitpoints = xp(&after, 3) - xp(&before, 3);
@@ -865,6 +962,7 @@ fn live_api_combat_melee_kills_a_lumbridge_cow_for_xp() {
     );
 }
 
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1 and the shared local R289 engine"]
 fn live_api_combat_raises_and_clears_its_prayer_keeps_the_users_and_eats() {
@@ -916,7 +1014,7 @@ fn live_api_combat_raises_and_clears_its_prayer_keeps_the_users_and_eats() {
         );
     }
     let (outcome, phases, before, after) = cell.fight(&format!(
-        "{{ target: {{ npc: 'Cow' }}, area: {COW_AREA}, prayer: true, food: true, budgetTicks: 400 }}"
+        "{{ target = {{ npc = 'Cow' }}, area = {COW_AREA}, prayer = true, food = true, budgetTicks = 400 }}"
     ));
     let latest = |index: i32| {
         after
@@ -955,253 +1053,11 @@ fn live_api_combat_raises_and_clears_its_prayer_keeps_the_users_and_eats() {
     );
 }
 
-/// Test-only wrapper around the unmodified showcase: `api.log` lines are also
-/// kept in the isolate, and the closing `api.stop` is recorded instead of
-/// tearing the isolate down, so the cell can read the log back.
-const SHOWCASE_HARNESS: &str = r#"
-export function tick(api) {
-  const wrapped = new Proxy(api, {
-    get(target, key) {
-      if (key === 'log') {
-        return (message) => {
-          (globalThis.__showcaseLog ||= []).push(String(message));
-          target.log(message);
-        };
-      }
-      if (key === 'stop') {
-        return (reason) => { globalThis.__showcaseStop ??= String(reason); };
-      }
-      const value = target[key];
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
-  if (globalThis.__showcaseStop == null) {
-    __showcaseTick(wrapped);
-  }
-}
-"#;
-
-/// One number after `label` in a showcase line (`ate 1`, `prayer doses 1`).
-fn count_after(line: &str, label: &str) -> i64 {
-    line.split(label)
-        .nth(1)
-        .and_then(|rest| {
-            rest.trim_start()
-                .split(|c: char| !c.is_ascii_digit())
-                .next()
-        })
-        .and_then(|digits| digits.parse().ok())
-        .unwrap_or(-1)
-}
-
-/// One number before `label` in a showcase line (`9 casts`).
-fn count_before(line: &str, label: &str) -> i64 {
-    line.split(label)
-        .next()
-        .and_then(|head| head.trim_end().rsplit(|c: char| !c.is_ascii_digit()).next())
-        .and_then(|digits| digits.parse().ok())
-        .unwrap_or(-1)
-}
-
-/// Cow eat line: `2 × danger + 1` with danger 1 (`select.rs`, js-api-v2).
+/// Cow eat line: `2 × danger + 1` with danger 1 (`select.rs`).
 const COW_EAT_LINE: i64 = 3;
-/// One shrimp heals 3. An eat at the line therefore finishes at 6 or below.
-const SHRIMP_HEAL: i64 = 3;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EatVerdict {
-    /// The fight started at or below the eat line, the bot ate, and
-    /// hitpoints finished above the line but not above one shrimp.
-    AteAtLine,
-    /// The fight started above the eat line and the bot did not eat.
-    NoEatAboveLine,
-}
-
-/// Hitpoints in a showcase line (`HP 3/40` → 3). `-1` when the line has none.
-fn hp_of(line: &str) -> i64 {
-    line.split("HP ")
-        .nth(1)
-        .and_then(|rest| rest.split('/').next())
-        .and_then(|digits| digits.trim().parse().ok())
-        .unwrap_or(-1)
-}
-
-/// The documented eat rule for one showcase phase.
-///
-/// `eat_line` is `2 × danger + 1`. A receipt passes when the fight started
-/// at or below that line, the bot ate at least once, and hitpoints finished
-/// above the line and at or below one shrimp over it. It fails when the bot
-/// never ate at or below the line, when the end line has no `ate` count,
-/// when hitpoints did not finish above the line, when they finished above
-/// one shrimp, or when the bot ate while already above the line.
-fn showcase_eat_verdict(
-    start_line: &str,
-    end_line: &str,
-    eat_line: i64,
-) -> Result<EatVerdict, &'static str> {
-    let start_hp = hp_of(start_line);
-    let end_hp = hp_of(end_line);
-    let ate = count_after(end_line, "ate");
-    if start_hp < 0 || end_hp < 0 || ate < 0 {
-        return Err("eat receipt is missing ate or hitpoints");
-    }
-    if start_hp > eat_line {
-        return if ate == 0 {
-            Ok(EatVerdict::NoEatAboveLine)
-        } else {
-            Err("ate while above the eat line")
-        };
-    }
-    if ate < 1 {
-        return Err("never ate at or below the eat line");
-    }
-    if end_hp <= eat_line {
-        return Err("end hitpoints are not above the eat line");
-    }
-    if end_hp > eat_line + SHRIMP_HEAL {
-        return Err("end hitpoints are above one shrimp");
-    }
-    Ok(EatVerdict::AteAtLine)
-}
-
-/// The external-path showcase (`examples/combat_showcase_v2.ts`) end to end,
-/// seeded exactly as its header says.
-#[test]
-#[ignore = "requires LIVE=1 and the shared local R289 engine"]
-fn live_api_combat_showcase_script_runs_every_phase() {
-    let transpiled = script_js::transpile_ts(include_str!(
-        "../../script-js/examples/combat_showcase_v2.ts"
-    ))
-    .expect("transpile the showcase");
-    assert!(transpiled.contains("export function tick("));
-    let source = transpiled.replacen("export function tick(", "function __showcaseTick(", 1)
-        + SHOWCASE_HARNESS;
-    let cell = start_cell(
-        "showcase",
-        274_279_213,
-        [
-            "setstat attack 40",
-            "setstat strength 40",
-            "setstat defence 40",
-            "setstat hitpoints 40",
-            "setstat ranged 30",
-            "setstat magic 30",
-            "setstat prayer 43",
-            "give bronze_scimitar 1",
-            "give shortbow 1",
-            "give bronze_arrow 300",
-            "give airrune 300",
-            "give mindrune 300",
-            "give shrimp 20",
-            "give 3doseprayerrestore 2",
-            "setvar prayer0 1",
-            "~stat_drain hitpoints 37 0",
-            "~stat_drain prayer 17 0",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect(),
-        vec![THICK_SKIN_VARP],
-        |snapshot| {
-            let stat = |index: i32| snapshot.stats().iter().find(|stat| stat.index == index);
-            stat(3).is_some_and(|stat| stat.base == 40 && stat.effective == 3)
-                && stat(5).is_some_and(|stat| stat.base == 43 && stat.effective <= 26)
-                && snapshot
-                    .inventory()
-                    .iter()
-                    .any(|item| item.def.id == SHRIMP_ID)
-                && varp(snapshot, THICK_SKIN_VARP) == 1
-        },
-    );
-    let prepared = script_js::prepare_raw_origin_for_test("combat-showcase.js", &source, &[])
-        .expect("manifest-bearing combat showcase prepares");
-    cell.play
-        .script_start_load(&cell.account, prepared.js, prepared.checked, None, vec![])
-        .expect("start the showcase");
-    let deadline = Instant::now() + Duration::from_secs(600);
-    let finished = loop {
-        let stop = probe(
-            &cell.play,
-            &cell.account,
-            "globalThis.__showcaseStop ?? null",
-        );
-        if !stop.is_null() {
-            break true;
-        }
-        if Instant::now() >= deadline {
-            break false;
-        }
-        thread::sleep(Duration::from_millis(200));
-    };
-    let stop = probe(
-        &cell.play,
-        &cell.account,
-        "globalThis.__showcaseStop ?? null",
-    );
-    let lines: Vec<String> = serde_json::from_value(probe(
-        &cell.play,
-        &cell.account,
-        "globalThis.__showcaseLog ?? []",
-    ))
-    .expect("showcase log lines");
-    cell.receipt(
-        "api-combat-showcase-receipt.json",
-        serde_json::json!({
-            "cell": "live_api_combat_showcase_script_runs_every_phase",
-            "account": cell.account,
-            "script": "crates/script-js/examples/combat_showcase_v2.ts",
-            "finished_within_deadline": finished,
-            "stop_reason": stop,
-            "log": lines,
-        }),
-    );
-    assert!(finished, "showcase did not finish within 600 s: {lines:#?}");
-    assert_eq!(stop, "combat showcase complete", "{lines:#?}");
-    let end = |phase: &str| {
-        lines
-            .iter()
-            .rfind(|line| line.contains(&format!("[showcase] {phase} end: ")))
-            .cloned()
-            .unwrap_or_else(|| panic!("no {phase} end line: {lines:#?}"))
-    };
-    let eat_start = lines
-        .iter()
-        .rfind(|line| line.contains("[showcase] eat start:"))
-        .cloned()
-        .unwrap_or_else(|| panic!("no eat start line: {lines:#?}"));
-    let eat = end("eat");
-    assert_eq!(
-        showcase_eat_verdict(&eat_start, &eat, COW_EAT_LINE),
-        Ok(EatVerdict::AteAtLine),
-        "start={eat_start} end={eat}"
-    );
-    let prayer = end("prayer");
-    assert!(count_after(&prayer, "protect switches") >= 1, "{prayer}");
-    assert!(count_after(&prayer, "prayer doses") >= 1, "{prayer}");
-    assert!(
-        prayer.contains("Thick Skin on, Protect from Melee off"),
-        "{prayer}"
-    );
-    for phase in ["aggressive", "defensive", "ranged"] {
-        let line = end(phase);
-        assert!(line.contains("fought → killed"), "{line}");
-    }
-    let magic = end("magic");
-    assert!(count_before(&magic, "casts") >= 1, "{magic}");
-    let stop = end("stop");
-    assert!(stop.contains("stop end: stopped"), "{stop}");
-    let done = lines
-        .iter()
-        .find(|line| line.contains("[showcase] done;"))
-        .expect("showcase done line");
-    assert!(
-        done.contains("Thick Skin on, Protect from Melee off"),
-        "{done}"
-    );
-}
-
 /// Ranged on its own: a fresh account carrying a bow and arrows. Combat
 /// wields them in Prep and must land hits on a real cow.
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1 and the shared local R289 engine"]
 fn live_api_combat_ranged_wields_and_kills_a_cow() {
@@ -1227,7 +1083,7 @@ fn live_api_combat_ranged_wields_and_kills_a_cow() {
         },
     );
     let (outcome, phases, before, after) = cell.fight(&format!(
-        "{{ target: {{ npc: 'Cow' }}, area: {COW_AREA}, radius: 30, style: 'ranged', rangedMode: 'rapid', budgetTicks: 300 }}"
+        "{{ target = {{ npc = 'Cow' }}, area = {COW_AREA}, radius = 30, style = 'ranged', rangedMode = 'rapid', budgetTicks = 300 }}"
     ));
     let ranged = xp(&after, 4) - xp(&before, 4);
     cell.receipt(
@@ -1251,6 +1107,7 @@ fn live_api_combat_ranged_wields_and_kills_a_cow() {
 
 /// The tutorial guard can leave a worn bow bound to the unarmed root. Prep
 /// must explain that readiness failure instead of spending the full budget.
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1 and the shared local R289 engine"]
 fn live_api_combat_ranged_unready_tutorial_aborts_with_readiness_reason() {
@@ -1284,7 +1141,7 @@ fn live_api_combat_ranged_unready_tutorial_aborts_with_readiness_reason() {
         },
     );
     let (outcome, phases, before, after) = cell.fight(&format!(
-        "{{ target: {{ npc: 'Cow' }}, area: {COW_AREA}, radius: 30, style: 'ranged', rangedMode: 'rapid', budgetTicks: 300 }}"
+        "{{ target = {{ npc = 'Cow' }}, area = {COW_AREA}, radius = 30, style = 'ranged', rangedMode = 'rapid', budgetTicks = 300 }}"
     ));
     let report = &outcome["value"]["report"];
     let reason = report["reason"].as_str().unwrap_or("").to_owned();
@@ -1322,6 +1179,7 @@ fn live_api_combat_ranged_unready_tutorial_aborts_with_readiness_reason() {
 }
 
 /// Magic on its own: one manual spell from carried runes.
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1 and the shared local R289 engine"]
 fn live_api_combat_magic_casts_wind_strike_on_a_cow() {
@@ -1345,7 +1203,7 @@ fn live_api_combat_magic_casts_wind_strike_on_a_cow() {
         },
     );
     let (outcome, phases, before, after) = cell.fight(&format!(
-        "{{ target: {{ npc: 'Cow' }}, area: {COW_AREA}, radius: 30, style: 'magic', spells: ['wind_strike'], budgetTicks: 300 }}"
+        "{{ target = {{ npc = 'Cow' }}, area = {COW_AREA}, radius = 30, style = 'magic', spells = {{ 'wind_strike' }}, budgetTicks = 300 }}"
     ));
     let magic = xp(&after, 6) - xp(&before, 6);
     cell.receipt(
@@ -1364,85 +1222,6 @@ fn live_api_combat_magic_casts_wind_strike_on_a_cow() {
         "{outcome}"
     );
     assert!(magic > 0, "magic XP: {magic}");
-}
-
-#[test]
-fn showcase_line_counts_read_the_logged_numbers() {
-    let line = "[showcase] magic end: fought → killed: 44 ticks, 0 swings, 9 casts, \
-                0 damage taken, ate 2, prayer doses 1, protect switches 3; HP 24/40";
-    assert_eq!(count_before(line, "casts"), 9);
-    assert_eq!(count_after(line, "ate"), 2);
-    assert_eq!(count_after(line, "prayer doses"), 1);
-    assert_eq!(count_after(line, "protect switches"), 3);
-    let none = "[showcase] magic end: fought → budget: 400 ticks, 0 swings, 0 casts, \
-                0 damage taken, ate 0, prayer doses 0, protect switches 0; HP 24/40";
-    assert_eq!(count_before(none, "casts"), 0);
-    assert_eq!(count_after(none, "ate"), 0);
-    assert_eq!(count_before("[showcase] stop end: stopped", "casts"), -1);
-    assert_eq!(count_after("[showcase] stop end: stopped", "ate"), -1);
-}
-
-fn eat_lines(start_hp: i64, end_hp: i64, ate: i64) -> (String, String) {
-    (
-        format!("[showcase] eat start: HP {start_hp}/40; Thick Skin on"),
-        format!(
-            "[showcase] eat end: fought → killed: 12 ticks, 4 swings, 0 casts, \
-             0 damage taken, ate {ate}, prayer doses 0, protect switches 0; HP {end_hp}/40"
-        ),
-    )
-}
-
-#[test]
-fn showcase_eat_oracle_accepts_an_eat_at_the_line() {
-    let (start, end) = eat_lines(COW_EAT_LINE, 6, 1);
-    assert_eq!(
-        showcase_eat_verdict(&start, &end, COW_EAT_LINE),
-        Ok(EatVerdict::AteAtLine)
-    );
-}
-
-#[test]
-fn showcase_eat_oracle_rejects_a_receipt_that_never_eats_below_the_line() {
-    let (start, end) = eat_lines(2, 2, 0);
-    assert_eq!(
-        showcase_eat_verdict(&start, &end, COW_EAT_LINE),
-        Err("never ate at or below the eat line")
-    );
-    let (at_line, still) = eat_lines(COW_EAT_LINE, COW_EAT_LINE, 0);
-    assert_eq!(
-        showcase_eat_verdict(&at_line, &still, COW_EAT_LINE),
-        Err("never ate at or below the eat line")
-    );
-}
-
-#[test]
-fn showcase_eat_oracle_rejects_an_eat_above_the_line_and_a_missing_count() {
-    let (start, end) = eat_lines(4, 7, 1);
-    assert_eq!(
-        showcase_eat_verdict(&start, &end, COW_EAT_LINE),
-        Err("ate while above the eat line")
-    );
-    let (above, stayed) = eat_lines(4, 4, 0);
-    assert_eq!(
-        showcase_eat_verdict(&above, &stayed, COW_EAT_LINE),
-        Ok(EatVerdict::NoEatAboveLine)
-    );
-    let (low, unfinished) = eat_lines(COW_EAT_LINE, COW_EAT_LINE, 1);
-    assert_eq!(
-        showcase_eat_verdict(&low, &unfinished, COW_EAT_LINE),
-        Err("end hitpoints are not above the eat line")
-    );
-    let missing = "[showcase] eat end: fought → killed: 12 ticks; HP 6/40";
-    assert_eq!(
-        showcase_eat_verdict(&start, missing, COW_EAT_LINE),
-        Err("eat receipt is missing ate or hitpoints")
-    );
-    // The old half-max line ate six shrimps from 3 HP and finished at 21.
-    let (low, over_ate) = eat_lines(COW_EAT_LINE, 21, 6);
-    assert_eq!(
-        showcase_eat_verdict(&low, &over_ate, COW_EAT_LINE),
-        Err("end hitpoints are above one shrimp")
-    );
 }
 
 /// Cow emergency line: danger 1 + 1. The old unknown-danger line for 40 HP is 20.
@@ -1541,31 +1320,7 @@ fn stops_for_no_food(danger: Option<i32>, hp: i32, hp_max: i32, food: bool) -> b
     danger != Some(0) && hp <= emergency && !food
 }
 
-/// One Load script, several fights. The test arms `__request` and reads `__outcome`.
-const PHASED_CONSUMER: &str = r#"
-export function tick(api) {
-  const page = api.snapshot.combat;
-  const label = page ? `${page.phase}:${page.status ? page.status.stage : '-'}` : 'idle';
-  if (label !== globalThis.__last) {
-    globalThis.__last = label;
-    (globalThis.__phases ||= []).push(label);
-  }
-  if (globalThis.__stopNow && globalThis.__fight && !globalThis.__stopSent) {
-    globalThis.__stopSent = true;
-    api.combat.stop();
-  }
-  if (!globalThis.__fight && globalThis.__request) {
-    const request = globalThis.__request;
-    globalThis.__request = null;
-    globalThis.__fight = api.combat.fight(request);
-    globalThis.__fight.then((value) => {
-      globalThis.__outcome = value;
-      globalThis.__fight = null;
-    });
-  }
-}
-"#;
-
+#[cfg(feature = "luau")]
 fn combat_xp(before: &Observed, after: &Observed) -> i32 {
     [0, 1, 2, 3]
         .into_iter()
@@ -1573,10 +1328,12 @@ fn combat_xp(before: &Observed, after: &Observed) -> i32 {
         .sum()
 }
 
+#[cfg(feature = "luau")]
 fn report_flag(outcome: &serde_json::Value, field: &str) -> u64 {
     outcome["value"]["report"][field].as_u64().unwrap_or(0)
 }
 
+#[cfg(feature = "luau")]
 fn aborted_no_food(outcome: &serde_json::Value) -> bool {
     outcome["kind"] == "done"
         && outcome["value"]["end"] == "fought"
@@ -1584,6 +1341,7 @@ fn aborted_no_food(outcome: &serde_json::Value) -> bool {
         && outcome["value"]["report"]["reason"] == "no-food"
 }
 
+#[cfg(feature = "luau")]
 fn killed_report(outcome: &serde_json::Value) -> bool {
     outcome["kind"] == "done"
         && outcome["value"]["end"] == "fought"
@@ -1593,6 +1351,7 @@ fn killed_report(outcome: &serde_json::Value) -> bool {
 /// Chickens at 3/40 with food, then a cow at 3/40 with none, then a cow at
 /// 2/40 with none. Real NPCs. Only this account's stats, food and position
 /// are seeded.
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1 and the shared local R289 engine"]
 fn live_api_combat_native_lines_skip_zero_danger_and_hold_the_cow_food_line() {
@@ -1623,15 +1382,6 @@ fn live_api_combat_native_lines_skip_zero_danger_and_hold_the_cow_food_line() {
                     .any(|item| item.def.id == SHRIMP_ID)
         },
     );
-    let prepared = prepared_native(PHASED_CONSUMER);
-    cell.play
-        .script_start_load(&cell.account, prepared.js, prepared.checked, None, vec![])
-        .expect("start the phased combat consumer");
-    let deadline = Instant::now() + FIGHT_DEADLINE;
-    wait_until("phased consumer running", deadline, || {
-        cell.play.script_state(&cell.account) == script::RunState::Running
-    });
-
     // The protection and food facts are judged over every attempt, so a
     // discarded attempt cannot hide a violation (seen_on is cumulative).
     let start = cell.snapshot();
@@ -1650,7 +1400,7 @@ fn live_api_combat_native_lines_skip_zero_danger_and_hold_the_cow_food_line() {
         let proof = cell.phase(
             "zero-danger",
             &format!(
-                "{{ target: {{ npc: 'Chicken' }}, area: {CHICKEN_AREA}, meleeMode: 'aggressive', prayer: true, food: true, budgetTicks: 80 }}"
+                "{{ target = {{ npc = 'Chicken' }}, area = {CHICKEN_AREA}, meleeMode = 'aggressive', prayer = true, food = true, budgetTicks = 80 }}"
             ),
             protect,
         );
@@ -1677,7 +1427,7 @@ fn live_api_combat_native_lines_skip_zero_danger_and_hold_the_cow_food_line() {
     let open = cell.phase(
         "no-food-open",
         &format!(
-            "{{ target: {{ npc: 'Cow' }}, area: {COW_AREA}, meleeMode: 'aggressive', prayer: true, food: true, budgetTicks: 300 }}"
+            "{{ target = {{ npc = 'Cow' }}, area = {COW_AREA}, meleeMode = 'aggressive', prayer = true, food = true, budgetTicks = 300 }}"
         ),
         protect,
     );
@@ -1687,26 +1437,23 @@ fn live_api_combat_native_lines_skip_zero_danger_and_hold_the_cow_food_line() {
     // the measured one while the cow is still on us.
     cell.seed_hitpoints(40, |_| true);
     let aggro_request = format!(
-        "{{ target: {{ npc: 'Cow' }}, area: {COW_AREA}, meleeMode: 'aggressive', food: true, budgetTicks: 80 }}"
+        "{{ target = {{ npc = 'Cow' }}, area = {COW_AREA}, meleeMode = 'aggressive', food = true, budgetTicks = 80 }}"
     );
-    cell.arm(&aggro_request);
+    start_luau_fight(&cell.play, &cell.account, &aggro_request);
     let aggro_deadline = Instant::now() + Duration::from_secs(90);
+    let mut aggro_phases = Vec::new();
     wait_until("cow attacks us", aggro_deadline, || {
-        let settled = probe(&cell.play, &cell.account, "globalThis.__outcome || null");
+        let settled = poll_luau_outcome(&cell.play, &cell.account, &mut aggro_phases);
         assert!(
-            settled.is_null(),
-            "the aggro fight settled before a cow attacked: {settled}"
+            settled.is_none(),
+            "the aggro fight settled before a cow attacked: {settled:?}"
         );
         cell.snapshot().npc_on_us
     });
-    probe(
-        &cell.play,
-        &cell.account,
-        "globalThis.__stopNow = true; true",
-    );
+    cell.play.script_stop(&cell.account);
     let stop_deadline = Instant::now() + Duration::from_secs(30);
     wait_until("aggro fight stopped", stop_deadline, || {
-        !probe(&cell.play, &cell.account, "globalThis.__outcome || null").is_null()
+        cell.play.script_state(&cell.account) == script::RunState::Idle
     });
     // A new machine counts a playing attack animation as its own swing, and
     // auto-retaliate starts another in the gap. Turn retaliate off while the
@@ -1747,7 +1494,7 @@ fn live_api_combat_native_lines_skip_zero_danger_and_hold_the_cow_food_line() {
     let stop = cell.phase(
         "no-food-stop",
         &format!(
-            "{{ target: {{ npc: 'Cow' }}, area: {COW_AREA}, prayer: true, food: true, retaliate: false, budgetTicks: 40 }}"
+            "{{ target = {{ npc = 'Cow' }}, area = {COW_AREA}, prayer = true, food = true, retaliate = false, budgetTicks = 40 }}"
         ),
         protect,
     );
@@ -1783,35 +1530,29 @@ fn live_api_combat_native_lines_skip_zero_danger_and_hold_the_cow_food_line() {
     );
 }
 
+#[cfg(feature = "luau")]
 struct PhaseProof {
     facts: NativeReceipt,
     receipt: serde_json::Value,
 }
 
+#[cfg(feature = "luau")]
 impl Cell {
-    fn arm(&self, request: &str) {
-        let expr = format!(
-            "globalThis.__outcome = null; globalThis.__phases = []; globalThis.__last = null; \
-             globalThis.__stopNow = false; globalThis.__stopSent = false; \
-             globalThis.__fight = null; globalThis.__request = {request}; true"
-        );
-        let armed = probe(&self.play, &self.account, &expr);
-        assert_eq!(armed, true, "arm probe failed: {armed}");
-    }
-
     fn phase(&self, label: &str, request: &str, protect: i32) -> PhaseProof {
         let before = self.snapshot();
-        self.arm(request);
+        start_luau_fight(&self.play, &self.account, request);
         let deadline = Instant::now() + FIGHT_DEADLINE;
+        let mut phases = Vec::new();
+        let mut outcome = None;
         wait_until(&format!("{label} outcome"), deadline, || {
-            !probe(&self.play, &self.account, "globalThis.__outcome || null").is_null()
+            outcome = poll_luau_outcome(&self.play, &self.account, &mut phases);
+            outcome.is_some()
         });
+        let outcome = outcome.expect("settled combat outcome");
         let settle = Instant::now() + Duration::from_secs(2);
         wait_until(&format!("{label} frames"), deadline, || {
             Instant::now() >= settle
         });
-        let outcome = probe(&self.play, &self.account, "globalThis.__outcome");
-        let phases = probe(&self.play, &self.account, "globalThis.__phases || []");
         let after = self.snapshot();
         let xp_gained = combat_xp(&before, &after) > 0;
         let facts = NativeReceipt {

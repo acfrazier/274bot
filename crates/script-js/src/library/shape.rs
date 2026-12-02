@@ -30,29 +30,8 @@ pub enum LoadShape {
     /// Catalog shape: default-export `LoopingBot`/`TaskBot`/`TreeBot`
     /// subclass (TS, transpiled at Load and at isolate spawn).
     CompatClass,
-    /// Modern source exporting a `tick` function.
-    NativeTick,
     /// Not a recognized bot shape.
     Reject,
-}
-
-/// The checked public JS API of a card, fixed by static preparation.
-/// Not part of identity or the cache key.
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub enum ApiFamily {
-    /// rs2b0t compatibility load path.
-    V1,
-    /// Native host authoring: a manifest-form `tick` module.
-    V2,
-}
-
-impl ApiFamily {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::V1 => "v1",
-            Self::V2 => "v2",
-        }
-    }
 }
 
 /// Named load diagnostic for an explicit `apiVersion` declaration.
@@ -260,13 +239,7 @@ pub fn live_file_fixture_stem(name: &str) -> Option<&'static str> {
 /// Lookup is by file name including extension so `.ts` and `.js` stay distinct.
 pub fn live_example_path(file_name: &str) -> Option<PathBuf> {
     match file_name {
-        "bone_burier_v2.ts"
-        | "guardian_claim_toggle.js"
-        | "route_inspect_brimhaven_v2.ts"
-        | "prayer_v2.ts"
-        | "boat_fare_v1.ts"
-        | "walk_spot_v2.ts"
-        | "bank_v2.ts" => {
+        "guardian_claim_toggle.js" | "boat_fare_v1.ts" => {
             let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("examples")
                 .join(file_name);

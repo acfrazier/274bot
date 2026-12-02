@@ -1,4 +1,3 @@
-use super::production::HITPOINTS_STAT;
 use super::script_basics::script_live_seed_steps;
 use crate::*;
 
@@ -16,15 +15,6 @@ pub(crate) const BRIMHAVEN_PIER: WorldTile = WorldTile {
 /// Bank-cycle return can exceed ordinary script gold deadlines.
 const BRIMHAVEN_INSPECT_V1_DEADLINE: Duration = Duration::from_secs(900);
 const BRIMHAVEN_INSPECT_V1_PIER_WATCH: u32 = 3600;
-
-/// Matches `route_inspect_brimhaven_v2.ts` `STOP_OK`.
-pub(crate) const ROUTE_INSPECT_BRIMHAVEN_V2_STOP: &str =
-    "route inspect brimhaven qualification complete";
-
-const ROUTE_INSPECT_V2_DEADLINE: Duration = Duration::from_secs(360);
-const ROUTE_INSPECT_V2_WATCH: u32 = 240;
-/// Melee and Hitpoints seeded to 99 before the v2 Start: combat 113.
-const BRIMHAVEN_V2_COMBAT_SKILLS: [&str; 4] = ["attack", "strength", "defence", "hitpoints"];
 
 /// Headed catalog witness for frozen `BrimhavenMossGiants` Travel→Bank→
 /// `sailToField` / `Navigator.findPath`.
@@ -122,125 +112,6 @@ pub(crate) fn brimhaven_moss_inspect_v1_scenario() -> Scenario {
             deadline: BRIMHAVEN_INSPECT_V1_DEADLINE,
             start_script: Some("BrimhavenMossGiants"),
             terminal_shot: Some("brimhaven_moss_inspect_v1"),
-            nav: gold_script_nav(),
-            ..Default::default()
-        },
-    }
-}
-
-/// Headed File-card v2 witness on the same pier→field inspect geometry.
-///
-/// PRESTART carries coins ≥ 30 and `setstat agility 10` (verified coins
-/// before Start). Inspect `ok` + Barnaby `locName` and snapshot
-/// `request_id:0` consumption are validated inside the example (paint +
-/// self-stop) together with an actual bank-tile check. Membership stays
-/// the selected profile's `map_members` fact; this fixture does not flip
-/// a global option.
-pub(crate) fn route_inspect_brimhaven_v2_scenario() -> Scenario {
-    let bank_arrival = Proof::ArrivedNear {
-        x: BRIMHAVEN_BANK.x,
-        z: BRIMHAVEN_BANK.z,
-        level: BRIMHAVEN_BANK.level,
-        radius: 6,
-    };
-    let watch = |name, arm| Step {
-        name,
-        kind: StepKind::Perform {
-            send: Box::new(|_, _| true),
-        },
-        wait: Wait {
-            budget_ticks: ROUTE_INSPECT_V2_WATCH,
-            arm,
-        },
-    };
-    let mut steps = script_live_seed_steps();
-    // This scenario's Never routing overlay refuses the Karamja leg for a
-    // level-3 account: Jungle spiders (L44), Snakes and Poison Scorpions hunt
-    // (`check_nottoostrong=outside_wilderness`) players up to twice their
-    // level. v2 walk and inspect ops follow this overlay. Seed the account's
-    // own melee stats to 99 (combat 113, above the spiders' 88) so the route
-    // the card inspects is safe under Never, then drain the level-up dialogs.
-    steps.push(Step {
-        name: "set melee stats to 99 before Start so the Karamja hunters ignore the account",
-        kind: StepKind::Perform {
-            send: Box::new(|c, _| {
-                for skill in BRIMHAVEN_V2_COMBAT_SKILLS {
-                    cheat(c, &format!("setstat {skill} 99"));
-                }
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::Stat {
-                id: HITPOINTS_STAT,
-                min: 99,
-            },
-            budget_ticks: 60,
-        },
-    });
-    steps.push(drain_setstat_levelups_before_hostile_tele());
-    steps.push(Step {
-        name: "carry coins 30 and setstat agility 10 before Start",
-        kind: StepKind::Perform {
-            send: Box::new(|c, _| {
-                cheat(c, "~clearinv");
-                cheat(c, "setstat agility 10");
-                cheat(c, "give coins 30");
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::Item {
-                name: "Coins",
-                count: 30,
-            },
-            budget_ticks: 120,
-        },
-    });
-    steps.push(Step {
-        name: "tele to Captain Barnaby pier before Start",
-        kind: StepKind::Perform {
-            send: Box::new(|c, _| {
-                cheat(
-                    c,
-                    &tele_args(BRIMHAVEN_PIER.level, BRIMHAVEN_PIER.x, BRIMHAVEN_PIER.z),
-                );
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::ArrivedNear {
-                x: BRIMHAVEN_PIER.x,
-                z: BRIMHAVEN_PIER.z,
-                level: BRIMHAVEN_PIER.level,
-                radius: 4,
-            },
-            budget_ticks: 120,
-        },
-    });
-    steps.push(start_catalog_step());
-    steps.push(watch(
-        "watch arrival at the Ardougne pier bank stand after inspect walk",
-        bank_arrival,
-    ));
-
-    Scenario {
-        name: "route_inspect_brimhaven_v2_ts",
-        seed: Seed {
-            profiles: vec![("test", "test")],
-            mainland: true,
-        },
-        steps,
-        proof: bank_arrival,
-        companions: vec![],
-        settings: ScenarioSettings {
-            full_rate: true,
-            require_mainland_base: true,
-            deadline: ROUTE_INSPECT_V2_DEADLINE,
-            start_script: None,
-            start_file: Some("route_inspect_brimhaven_v2.ts"),
-            wait_script_stop: Some(ROUTE_INSPECT_BRIMHAVEN_V2_STOP),
-            terminal_shot: Some("route_inspect_brimhaven_v2_ts"),
             nav: gold_script_nav(),
             ..Default::default()
         },

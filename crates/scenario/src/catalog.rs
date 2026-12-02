@@ -90,11 +90,6 @@ const REGISTRY: &[Entry] = &[
         "brimhaven_moss_inspect_v1",
         scenarios::brimhaven_moss_inspect_v1_scenario,
     ),
-    Entry::new(
-        "route_inspect_brimhaven_v2_ts",
-        scenarios::route_inspect_brimhaven_v2_scenario,
-    ),
-    Entry::new("prayer_v2_ts", scenarios::prayer_v2_scenario),
     Entry::new("boat_fare_v1_ts", scenarios::boat_fare_v1_scenario),
     Entry::new(
         "boat_fare_far_start_v1_ts",
@@ -106,11 +101,8 @@ const REGISTRY: &[Entry] = &[
     ),
     Entry::new("gatherer", scenarios::gatherer_scenario),
     Entry::new("survival_need", scenarios::survival_need_scenario),
-    Entry::new("walk_spot_v2_ts", scenarios::walk_spot_v2_scenario),
-    Entry::new("bank_v2_ts", scenarios::bank_v2_scenario),
     Entry::new("bone_burier", scenarios::bone_burier_scenario),
     Entry::new("lamp_redemption", scenarios::lamp_redemption_scenario),
-    Entry::new("bone_burier_v2_ts", bone_burier_v2_ts_scenario),
     Entry::new(
         "strange_plant_owned",
         scenarios::strange_plant_owned_scenario,
@@ -697,8 +689,4 @@ pub fn names() -> Vec<&'static str> {
 /// Registered table names only; File ids have no factory.
 pub(crate) fn registered_names() -> impl Iterator<Item = &'static str> {
     REGISTRY.iter().map(|entry| entry.name)
-}
-
-fn bone_burier_v2_ts_scenario() -> Scenario {
-    scenarios::bone_burier_v2_scenario("bone_burier_v2_ts", "bone_burier_v2.ts")
 }

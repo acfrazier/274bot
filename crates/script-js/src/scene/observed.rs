@@ -27,16 +27,14 @@
 //! the side-tab and bank-stand tables keep the one fact read from each.
 
 use crate::wire::{
-    ApiCombatOutcome, ApiGather, ApiGatherOutcome, ApiProgress, CombatStyle, DoorCrossing,
-    JournalEvidence as JournalEvidenceWire, QuestProgressRow, QuestStatus, Row, SceneEntity,
-    Snapshot, Stat,
+    ApiProgress, CombatStyle, DoorCrossing, JournalEvidence as JournalEvidenceWire,
+    QuestProgressRow, QuestStatus, Row, SceneEntity, Snapshot, Stat,
 };
 use api::line_of_sight::CollisionQuery;
 use api::quest_progress::{EvidenceStamp, ProgressFlag};
 use api::selected::{FactKey, Gap, Knowledge, RunKey, Truth};
 use api::snapshot::QuestListStatus;
 use flatbuffers::{ForwardsUOffset, Vector};
-use script::api_gather::{GatherCounts, GatherEnd, GatherFailure};
 use script::api_progress::{
     JournalEvidence as ApiJournalEvidence, ProgressPage, QuestProgressRow as ApiQuestProgressRow,
 };
@@ -647,24 +645,6 @@ impl DoorCrossingRow {
     }
 }
 
-/// The latest posted live Gatherer page, retained only for request identity.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GatherObservation {
-    pub request_id: u64,
-}
-/// The retained terminal result of the latest Gatherer session.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GatherOutcomeObservation {
-    pub request_id: u64,
-    pub end: GatherEnd,
-}
-/// The retained terminal result of the latest combat session.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CombatOutcomeObservation {
-    pub request_id: u64,
-    pub end: script::api_combat::CombatEnd,
-}
-
 /// Which post carried a page, in which scene. Equal stamps are the same
 /// posted table; a new table or a `ResetSession` changes the stamp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -852,11 +832,6 @@ scene_pages! {
         reach: Reach,
         puzzle_board: PuzzlePage,
         walk_missing_carry: Vec<CarryRow>,
-        api_gather: GatherObservation,
-        api_gather_outcome: GatherOutcomeObservation,
-        /// The live combat page identity (gather page shape).
-        api_combat: GatherObservation,
-        api_combat_outcome: CombatOutcomeObservation,
         api_progress: ProgressPage,
         /// The latest measured row. Native machines read it from
         /// `since_login().door_crossing()` and match the request id.
@@ -949,99 +924,6 @@ fn read_buttons<'a>(
         .flat_map(|rows| rows.iter())
         .map(|row| ButtonRow::read(&row, strings))
         .collect()
-}
-fn read_gather_page(page: ApiGather<'_>) -> GatherObservation {
-    GatherObservation {
-        request_id: page.request_id(),
-    }
-}
-
-fn read_gather_outcome(page: ApiGatherOutcome<'_>) -> Option<GatherOutcomeObservation> {
-    use script::api_gather::GatherEnd;
-    let request_id = page.request_id();
-    if request_id == 0 {
-        return None;
-    }
-    let counts = GatherCounts {
-        yielded: page.yielded(),
-        dropped: page.dropped(),
-        deposited: page.deposited(),
-        trips: page.trips(),
-        xp: page.xp(),
-    };
-    let message = page.message().unwrap_or_default();
-    let end = match page.end() {
-        1 => GatherEnd::Stopped {
-            token: request_id,
-            counts,
-        },
-        2 => GatherEnd::Blocked {
-            token: request_id,
-            failure: GatherFailure {
-                code: page.code().unwrap_or_default().into(),
-                message: message.into(),
-            },
-            counts,
-        },
-        3 => GatherEnd::Refused {
-            token: request_id,
-            reason: message.into(),
-        },
-        4 => GatherEnd::Failed {
-            token: request_id,
-            reason: message.into(),
-            counts,
-        },
-        _ => return None,
-    };
-    Some(GatherOutcomeObservation { request_id, end })
-}
-
-fn read_combat_outcome(page: ApiCombatOutcome<'_>) -> Option<CombatOutcomeObservation> {
-    use script::api_combat::{CombatEnd, CombatSummary, InterruptCause, ReportEnd};
-    let request_id = page.request_id();
-    if request_id == 0 {
-        return None;
-    }
-    let reason = page.reason();
-    let end = match page.end() {
-        1 => {
-            let end = ReportEnd::from_code(page.report_end())?;
-            CombatEnd::Fought {
-                token: request_id,
-                report: CombatSummary {
-                    end,
-                    reason: (end == ReportEnd::Aborted).then(|| reason.unwrap_or_default().into()),
-                    npc_type: page.npc_type(),
-                    ticks: page.ticks(),
-                    swings: page.swings(),
-                    casts: page.casts(),
-                    damage_taken: page.damage_taken(),
-                    food: page.food(),
-                    prayer_doses: page.prayer_doses(),
-                    boost_doses: page.boost_doses(),
-                    antifire_doses: page.antifire_doses(),
-                    protect_switches: page.protect_switches(),
-                    pvp_source: script::combat::PvpSource::from_code(page.pvp_source()),
-                },
-            }
-        }
-        2 => CombatEnd::Stopped { token: request_id },
-        3 => CombatEnd::Interrupted {
-            token: request_id,
-            cause: InterruptCause::parse(reason?)?,
-        },
-        4 => CombatEnd::Refused {
-            token: request_id,
-            reason: reason.unwrap_or_default().into(),
-        },
-        5 => CombatEnd::Failed {
-            token: request_id,
-            reason: reason.unwrap_or_default().into(),
-        },
-        _ => return None,
-    };
-    Some(CombatOutcomeObservation { request_id, end })
 }
 fn read_api_progress(page: ApiProgress<'_>) -> Option<ProgressPage> {
     let token = page.request_id();
@@ -1759,20 +1641,6 @@ impl Scene {
         }
         if let Some(crossing) = snap.door_crossing() {
             p.door_crossing(DoorCrossingRow::read(&crossing, strings));
-        }
-        if let Some(page) = snap.api_gather() {
-            p.api_gather(read_gather_page(page));
-        }
-        if let Some(page) = snap.api_gather_outcome() {
-            if let Some(outcome) = read_gather_outcome(page) {
-                p.api_gather_outcome(outcome);
-            }
-        }
-        if let Some(page) = snap.api_combat() {
-            p.api_combat(read_gather_page(page));
-        }
-        if let Some(outcome) = snap.api_combat_outcome().and_then(read_combat_outcome) {
-            p.api_combat_outcome(outcome);
         }
         if let Some(page) = snap.api_progress().and_then(read_api_progress) {
             p.api_progress(page);

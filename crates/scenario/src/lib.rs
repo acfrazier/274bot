@@ -132,7 +132,7 @@ pub struct ScenarioSettings {
     /// harness. Unlike `inject_companion_as`, this can select a different
     /// card per slot and can start all four members of a party.
     pub fleet_start: Option<FleetStart>,
-    /// Exact in-tree example file name (`bone_burier_v2.ts` / `.js`). When
+    /// Exact in-tree example file name (`boat_fare_v1.ts` / `.luau`). When
     /// set, live prepare Loads that path as a File card and selects it by
     /// canonical-path `identity_id()` — never a shared stem. Distinct from
     /// [`Self::start_script`] catalog / TradeBot fixture names.

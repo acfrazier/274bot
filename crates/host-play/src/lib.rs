@@ -126,8 +126,6 @@ pub mod scenario_luau;
 mod test_process;
 #[cfg(test)]
 use api::snapshot::{GameSnapshot, WorldTile};
-#[cfg(all(test, feature = "live-harness"))]
-use host::Pump;
 use host::{FrameBuf, SlotInput, SlotWake};
 pub use host::{ManualMoveIntent, MouseOwner};
 pub use instance_lock::{resolve_instance_permit, resolve_instance_permit_for, InstancePermit};
@@ -611,7 +609,7 @@ mod walk_guard_live_tests;
 #[path = "lib_tests.rs"]
 mod tests;
 
-#[cfg(all(test, feature = "js"))]
+#[cfg(all(test, feature = "luau"))]
 mod api_combat_live_tests;
 #[cfg(test)]
 mod api_gather_live_tests;

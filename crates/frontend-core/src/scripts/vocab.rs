@@ -100,8 +100,6 @@ impl CardSource {
 pub enum CardRuntime {
     /// An rs2b0t compat script.
     Compat,
-    /// A native-tick JS script.
-    NativeTick,
     /// A compiled (native) card.
     Compiled,
     /// A native Luau script.
@@ -113,7 +111,6 @@ impl CardRuntime {
     pub(crate) fn from_script(kind: script::ScriptKind) -> Self {
         match kind {
             script::ScriptKind::Compat => Self::Compat,
-            script::ScriptKind::NativeTick => Self::NativeTick,
             script::ScriptKind::Compiled => Self::Compiled,
         }
     }
@@ -127,8 +124,6 @@ pub enum LoadShape {
     CompatDefineBot,
     /// Catalogue shape: a default-export bot subclass.
     CompatClass,
-    /// Modern source exporting a `tick` function.
-    NativeTick,
     /// Not a recognised bot shape.
     Reject,
 }
@@ -139,7 +134,6 @@ impl LoadShape {
         match shape {
             ScriptLoadShape::CompatDefineBot => Self::CompatDefineBot,
             ScriptLoadShape::CompatClass => Self::CompatClass,
-            ScriptLoadShape::NativeTick => Self::NativeTick,
             ScriptLoadShape::Reject => Self::Reject,
         }
     }
@@ -505,13 +499,9 @@ impl<'a> LoadedCard<'a> {
         &self.0.name
     }
 
-    /// The name pickers show: the manifest name of a manifest-form card,
-    /// otherwise the registry name. Presentation only.
+    /// The registry name. Presentation only.
     pub fn display_name(&self) -> &'a str {
-        self.0
-            .manifest
-            .as_deref()
-            .map_or(self.0.name.as_str(), script::manifest::ScriptManifest::name)
+        self.0.name.as_str()
     }
 
     /// The card's identity token, the one selection, assignment, Params,
@@ -519,27 +509,6 @@ impl<'a> LoadedCard<'a> {
     /// card's name.
     pub fn identity_id(&self) -> String {
         self.0.identity_id()
-    }
-
-    /// The manifest's release label, for a manifest-form card.
-    pub fn version(&self) -> Option<&'a str> {
-        self.0
-            .manifest
-            .as_deref()
-            .map(script::manifest::ScriptManifest::version)
-    }
-
-    /// The manifest's author attribution, for a manifest-form card.
-    pub fn author(&self) -> Option<&'a str> {
-        self.0
-            .manifest
-            .as_deref()
-            .map(script::manifest::ScriptManifest::author)
-    }
-
-    /// The checked API family: `v1` (rs2b0t compat) or `v2` (native).
-    pub fn api_family(&self) -> &'static str {
-        self.0.api_family().as_str()
     }
 
     /// The host capabilities the card declares, by their display name.

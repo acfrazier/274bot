@@ -7,6 +7,6 @@ pub mod line_of_sight;
 /// One decoded snapshot scene per isolate thread, read by the step machines.
 pub mod observed;
 pub(crate) mod scene_query;
-pub(crate) mod supply_v2;
+pub(crate) mod selected_data;
 pub(crate) mod task_clock;
 pub(crate) mod walk_wait;

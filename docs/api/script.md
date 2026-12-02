@@ -245,7 +245,7 @@ value applies; omission is not proof of no requirement.
 | --- | --- | --- |
 | When V8 exists | Never | JS/TS Start or isolated catalog validation only |
 | Wake | PLAYER_INFO advances the observed tick; changed evidence can re-poll machines at the same tick | same, with eligible compat rows/condition waits pumped without another JS game tick |
-| House API | Rust `tick(&mut NativeTick) -> Result<ScriptFlow, ScriptFailure>` | `export const manifest` plus `export function tick` (JS API v2, [writing-scripts.md](writing-scripts.md), [js-api-v2.md](js-api-v2.md)) **or** an rs2b0t `defineBot`/`default-export class` |
+| House API | Rust `tick(&mut NativeTick) -> Result<ScriptFlow, ScriptFailure>` | Luau `manifest { ... }` + `tick(api)` ([writing-luau-scripts.md](writing-luau-scripts.md), [luau-api-v2.md](luau-api-v2.md)) **or** an rs2b0t `defineBot`/`default-export class` |
 
 Idle = no isolate. Stop tears down V8. Pause / not `is_up` keeps the
 instance; `want_run` distinguishes operator Pause from offline.
@@ -309,12 +309,8 @@ Held reconnect walks and the host's carried walk are discarded while the seat
 owns the slot, not saved for replay after it ends: an old route must not regain
 foreground authority after a native session. The carried host walk is not counted as a
 dropped script row. When the session ends ordinary game dispatch resumes.
-The Load-slot seat's worked example is
-`crates/script-js/examples/gather_quest_v2.ts`: one Power-mode gather session
-to a drop quota, then one read-only `questProgress` check, with no script game
-actions. See [js-api-v2.md](js-api-v2.md) "Worked example: GatherQuest v2".
-The combat seat's example is `combat_showcase_v2.ts` (melee, ranged and magic
-fights, prayer, eating and a clean stop); see "Combat sessions" there.
+See [luau-api-v2.md](luau-api-v2.md) for the native Luau `api.gather.run`,
+`api.combat.fight`, and `api.questProgress` surfaces.
 
 An offline slot logs in while a login is wanted (auto-login or a Log in) or a
 script is running or paused on it (rs2b0t's `autoLogin || scriptActive()`,
@@ -1620,9 +1616,8 @@ unchanged.
    carries the walk-permission opt-ins (`allow_teleports`, `allow_wilderness`,
    `allow_danger_zones`, `allow_prereq_dialogue`, `allow_quest_start`).
    These differ from unavailable metadata or an unsupported saved schema.
-   Compiled names remain reserved. Native v2 scripts use the
-   typed declarations in `crates/script-js/host-js/index.d.ts`
-   ([js-api-v2.md](js-api-v2.md)).
+   Compiled names remain reserved. Native user scripts use Luau
+   ([writing-luau-scripts.md](writing-luau-scripts.md)).
 - Catalog cards are **Catalog** source: static parse of
   `src/bot/scripts/index.ts` (no V8 at registration). Browse fills both
   panel and TUI pickers.
@@ -1881,7 +1876,7 @@ raised may already have switched off a user's protection, which it does not
 restore. It clears its own raises before settling a fight cancelled by Pause,
 reconnect or manual movement — at any point after admission, including before
 Combat begins — retires them on death, and hands them to the host on any Stop
-([js-api-v2.md](js-api-v2.md) "Combat sessions").
+([luau-api-v2.md](luau-api-v2.md)).
 
 ## Nav vs scripts
 

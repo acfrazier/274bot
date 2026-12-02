@@ -9,7 +9,6 @@ use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::rc::Rc;
-use std::time::Duration;
 const MAX_CAPTURED_INTERACT_ROWS: usize =
     api::script_contract::MAX_INTERACT_REQS + api::script_contract::MAX_RELEASES;
 
@@ -938,16 +937,6 @@ pub(crate) fn eval<T: DeserializeOwned>(
     expression: impl ToString,
 ) -> Result<T, Error> {
     enter_root(runtime, |runtime| runtime.eval(expression))
-}
-
-pub(crate) fn block_on_event_loop(
-    runtime: &mut Runtime,
-    options: rustyscript::deno_core::PollEventLoopOptions,
-    timeout: Option<Duration>,
-) -> Result<(), Error> {
-    enter_root(runtime, |runtime| {
-        runtime.block_on_event_loop(options, timeout)
-    })
 }
 
 /// Module resolution, compilation and evaluation get their own

@@ -60,9 +60,6 @@ pub struct CoreWitness {
     pub ranging_guild_bank_cycle: RangingGuildBankCycle,
     pub ranging_guild_full_cycle: RangingGuildFullCycle,
     pub brimhaven_moss_inspect_cycle: BrimhavenMossInspectCycle,
-    pub route_inspect_brimhaven_v2_cycle: RouteInspectBrimhavenV2Cycle,
-    pub prayer_delivery_cycle: PrayerDeliveryCycle,
-    pub hunt_cycle: HuntDeliveryCycle,
     pub ordered_first_exhausted: bool,
 }
 impl CoreWitness {
@@ -135,9 +132,6 @@ impl CoreWitness {
             ranging_guild_bank_cycle: RangingGuildBankCycle::default(),
             ranging_guild_full_cycle: RangingGuildFullCycle::default(),
             brimhaven_moss_inspect_cycle: BrimhavenMossInspectCycle::default(),
-            route_inspect_brimhaven_v2_cycle: RouteInspectBrimhavenV2Cycle::default(),
-            prayer_delivery_cycle: PrayerDeliveryCycle::default(),
-            hunt_cycle: HuntDeliveryCycle::default(),
             ordered_first_exhausted: false,
         }
     }
@@ -358,16 +352,6 @@ impl CoreWitness {
         if matches!(self.case, CoreCase::BrimhavenMossInspectV1) {
             self.brimhaven_moss_inspect_cycle
                 .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::RouteInspectBrimhavenV2) {
-            self.route_inspect_brimhaven_v2_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::PrayerV2) {
-            self.prayer_delivery_cycle.observe(observation);
-        }
-        if let Some(cell) = self.case.hunt_cell() {
-            self.hunt_cycle.observe(cell, &self.baseline, observation);
         }
         if matches!(self.case, CoreCase::Superheater) {
             self.superheater_cycle.observe(
@@ -599,18 +583,6 @@ impl CoreWitness {
             CoreCase::RangingGuildFull => self
                 .ranging_guild_full_cycle
                 .observe_script_lifecycle(receipt),
-            CoreCase::PrayerV2 => {
-                if let Some(expected) = self.case.prayer_stop_reason() {
-                    self.prayer_delivery_cycle
-                        .observe_script_lifecycle(receipt, expected);
-                }
-            }
-            CoreCase::WalkSpotV2 | CoreCase::BankV2 => {
-                if let Some(cell) = self.case.hunt_cell() {
-                    self.hunt_cycle
-                        .observe_script_lifecycle(receipt, cell.stop_reason());
-                }
-            }
             _ => {}
         }
     }
@@ -825,12 +797,6 @@ impl CoreWitness {
             CoreCase::RangingGuildBank => self.ranging_guild_bank_cycle.qualified(),
             CoreCase::RangingGuildFull => self.ranging_guild_full_cycle.qualified(),
             CoreCase::BrimhavenMossInspectV1 => self.brimhaven_moss_inspect_cycle.qualified(),
-            CoreCase::RouteInspectBrimhavenV2 => self.route_inspect_brimhaven_v2_cycle.qualified(),
-            CoreCase::PrayerV2 => self.prayer_delivery_cycle.qualified(),
-            CoreCase::WalkSpotV2 | CoreCase::BankV2 => self
-                .case
-                .hunt_cell()
-                .is_some_and(|cell| self.hunt_cycle.qualified(cell)),
             CoreCase::ChaosDruid
             | CoreCase::ChaosDruidTower
             | CoreCase::ChaosDruidYanille
@@ -926,9 +892,6 @@ impl CoreWitness {
             "ranging_guild_bank_cycle": self.ranging_guild_bank_cycle,
             "ranging_guild_full_cycle": self.ranging_guild_full_cycle,
             "brimhaven_moss_inspect_cycle": self.brimhaven_moss_inspect_cycle,
-            "route_inspect_brimhaven_v2_cycle": self.route_inspect_brimhaven_v2_cycle,
-            "prayer_delivery_cycle": self.prayer_delivery_cycle,
-            "hunt_cycle": self.hunt_cycle,
             "ordered_first_exhausted": self.ordered_first_exhausted,
         }))
     }

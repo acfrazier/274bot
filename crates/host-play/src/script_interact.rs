@@ -13,7 +13,6 @@ use nav_planner::WorldState;
 use parking_lot::RwLock;
 
 use super::{route_inspect, NavBot, ScriptRouteExclusions, ScriptWalkArm};
-use crate::catalog_core::ScriptAct;
 #[cfg(feature = "memory-profile")]
 use crate::memory_diagnostics;
 /// The host's fail-closed accept gate for a clue duel `DuelAccept`: the
@@ -90,9 +89,6 @@ pub(crate) fn validated_duel_accept(
         return None;
     }
     Some(accept)
-}
-fn act_tile(x: i32, z: i32, level: i32) -> crate::catalog_core::LineOfSightTile {
-    crate::catalog_core::LineOfSightTile { x, z, level }
 }
 
 fn route_exclusions(
@@ -188,20 +184,6 @@ fn already_following(
             .unwrap()
             .get(name)
             .is_some_and(|bot| bot.compat_walk_is_following(request_id, key, exclusions))
-}
-
-/// Note one game request host-play dispatched for `slot`'s script. The
-/// catalog hunt watch reads this record; the isolate never sees it.
-fn record_script_act(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    slot: &str,
-    act: ScriptAct,
-) {
-    let mut navs = navs.lock().unwrap();
-    match navs.get_mut(slot) {
-        Some(bot) => bot.acts.record(act),
-        None => navs.entry(slot.to_string()).or_default().acts.record(act),
-    }
 }
 
 pub(crate) struct BankDepositDispatch {
@@ -1083,22 +1065,13 @@ fn dispatch_walk_nearest_bank(context: &InteractContext<'_>) -> bool {
 
 fn dispatch_walk_to(
     ix: &mut api::interact::Interactions<'_>,
-    context: &InteractContext<'_>,
+    _context: &InteractContext<'_>,
     dest: WorldTile,
 ) -> bool {
     let sent = matches!(
         ix.walk_nearest(dest),
         api::interact::SendResult::Sent { .. }
     );
-    if sent {
-        record_script_act(
-            context.navs,
-            context.name,
-            ScriptAct::WalkTo {
-                dest: act_tile(dest.x, dest.z, dest.level),
-            },
-        );
-    }
     sent
 }
 
@@ -1254,17 +1227,6 @@ fn dispatch_npc(
         ),
         api::interact::SendResult::Sent { .. }
     );
-    if sent {
-        record_script_act(
-            context.navs,
-            context.name,
-            ScriptAct::Npc {
-                name: npc.name.clone().unwrap_or_default(),
-                action,
-                index: npc.index as i32,
-            },
-        );
-    }
     sent
 }
 
@@ -1293,17 +1255,6 @@ fn dispatch_loc(
         ),
         api::interact::SendResult::Sent { .. }
     );
-    if sent {
-        record_script_act(
-            context.navs,
-            context.name,
-            ScriptAct::Loc {
-                tile: act_tile(loc.tile.x, loc.tile.z, loc.tile.level),
-                id: loc.id,
-                action,
-            },
-        );
-    }
     sent
 }
 
@@ -1601,19 +1552,6 @@ fn dispatch_walk_request(
                 );
             }
         }
-        record_script_act(
-            navs,
-            name,
-            ScriptAct::Walk {
-                dest: act_tile(args.dest.x, args.dest.z, args.dest.level),
-                radius: args.radius,
-                exact: args.exact,
-                allow_teleports,
-                allow_wilderness,
-                allow_bank_fetch,
-                request_id: args.request_id,
-            },
-        );
     }
     queued
 }
@@ -1902,7 +1840,7 @@ fn dispatch_use_on(
     context: &InteractContext<'_>,
     args: UseOnArgs<'_>,
 ) -> bool {
-    use api::interact::{OpTarget, SendResult};
+    use api::interact::SendResult;
     let Some(item) = resolve_inventory_item(
         context.snapshot,
         context.obj_names,
@@ -1931,25 +1869,7 @@ fn dispatch_use_on(
     ) else {
         return false;
     };
-    let on_loc = match &target {
-        OpTarget::Loc(loc) => Some(act_tile(loc.tile.x, loc.tile.z, loc.tile.level)),
-        _ => None,
-    };
-    let item_name = context
-        .obj_names
-        .and_then(|names| names.name(item.def.id))
-        .map_or_else(|| args.name.to_owned(), str::to_string);
     let sent = matches!(ix.use_item_on(item, target), SendResult::Sent { .. });
-    if let (true, Some(tile)) = (sent, on_loc) {
-        record_script_act(
-            context.navs,
-            context.name,
-            ScriptAct::UseOnLoc {
-                item: item_name,
-                tile,
-            },
-        );
-    }
     sent
 }
 

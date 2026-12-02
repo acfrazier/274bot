@@ -37,19 +37,7 @@ impl CardDetails {
         }
         #[cfg(feature = "js")]
         if let Some(loaded) = card.loaded() {
-            if let Some(version) = loaded.version() {
-                rows.push((DETAIL_VERSION, version.to_owned()));
-            }
-            if let Some(author) = loaded.author() {
-                rows.push((DETAIL_AUTHOR, author.to_owned()));
-            }
-            rows.push((
-                DETAIL_API,
-                match loaded.api_family() {
-                    "v2" => "v2 (native)".to_owned(),
-                    other => format!("{other} (rs2b0t compat)"),
-                },
-            ));
+            rows.push((DETAIL_API, "v1 (rs2b0t compat)".to_owned()));
             let declared = loaded.declared_capabilities();
             rows.push((
                 DETAIL_DECLARES,

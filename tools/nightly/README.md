@@ -1050,11 +1050,11 @@ Enable it on malbec (orchestrator only, never during a run):
    service file.
 3. Dry-check the cell list first:
    `python3 /srv/nightly/runner/tools/nightly/run_nightly.py --list --tree /srv/nightly/runner --latency-bands 50,100,150`.
-   The last lines name the 13 cells and the 3 bands. An unknown name makes
+   The last lines name the 11 cells and the 3 bands. An unknown name makes
    the command exit 1.
 4. Optional hand run of two cells at one band, as user `bot` outside the
    unit (same shape as "Run one night by hand"), from `/srv/nightly`:
-   `PATH=$HOME/.cargo/bin:$PATH python3 runner/tools/nightly/run_nightly.py --branch dev --cells walk,bank_v2_ts --latency-bands 150`.
+   `PATH=$HOME/.cargo/bin:$PATH python3 runner/tools/nightly/run_nightly.py --branch dev --cells walk,bank_fletcher --latency-bands 150`.
    Read `measured` in each `latency.json`. The p50 values must sit within
    10 ms of 75 ms.
 

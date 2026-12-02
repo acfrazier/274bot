@@ -41,7 +41,9 @@ impl Reason {
             Self::UnknownSpell => Some(format!(
                 "'{spell}' is not an autocastable spell — see SPELL_DB (Wind Strike … Fire Wave)"
             )),
-            Self::MissingGameData => Some(crate::scene::supply_v2::GAME_DATA_UNAVAILABLE.into()),
+            Self::MissingGameData => {
+                Some(crate::scene::selected_data::GAME_DATA_UNAVAILABLE.into())
+            }
             Self::MissingControls => Some(format!(
                 "not impl: Autocast.arm needs posted coms for '{spell}'"
             )),
@@ -82,7 +84,7 @@ impl ArmOutcome {
             ok: reason == Reason::Armed,
             message: reason.log(spell).unwrap_or_default(),
             reason: (reason == Reason::MissingGameData)
-                .then(|| crate::scene::supply_v2::GAME_DATA_UNAVAILABLE.to_string()),
+                .then(|| crate::scene::selected_data::GAME_DATA_UNAVAILABLE.to_string()),
             not_impl: reason.not_impl(),
         }
     }
@@ -122,7 +124,7 @@ impl Family for Autocast {
     type Output = ArmOutcome;
 
     fn begin(args: ArmArgs, cx: &mut Cx<'_>) -> Begin<Self> {
-        let data = crate::scene::supply_v2::selected_data();
+        let data = crate::scene::selected_data::selected_data();
         if data.is_none() {
             return Begin::Done(ArmOutcome::of(Reason::MissingGameData, &args.spell));
         }
@@ -160,7 +162,7 @@ impl Family for Autocast {
     }
 
     fn step(&mut self, cx: &mut Cx<'_>) -> Step<ArmOutcome> {
-        let data = crate::scene::supply_v2::selected_data();
+        let data = crate::scene::selected_data::selected_data();
         if data.is_none() {
             return Step::Done(ArmOutcome::of(Reason::MissingGameData, &self.spell));
         }

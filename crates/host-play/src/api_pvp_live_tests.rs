@@ -105,6 +105,7 @@ struct Pair {
     accounts: [String; 2],
     observed: [Arc<Mutex<Observed>>; 2],
     drives: [Arc<Mutex<DuelDrive>>; 2],
+    phases: [Mutex<Vec<String>>; 2],
     evidence: PathBuf,
     started: Instant,
 }
@@ -262,6 +263,7 @@ fn start_pair(
         accounts: [names[0].clone(), names[1].clone()],
         observed,
         drives,
+        phases: Default::default(),
         evidence,
         started,
     };
@@ -544,13 +546,12 @@ fn duel_cell(label: &str, uids: [i32; 2], global: bool, source: &str) {
     );
     pair.wait_mutually_visible(label);
     let victim = pair.display_name(1);
-    pair.load(0);
-    let pvp = if global { "" } else { "pvp: true, " };
+    let pvp = if global { "" } else { "pvp = true, " };
     pair.arm(
         0,
         &format!(
-            "{{ target: {{ player: {} }}, {pvp}meleeMode: 'aggressive', budgetTicks: {PEN_BUDGET_TICKS} }}",
-            js_name(&victim)
+            "{{ target = {{ player = {} }}, {pvp}meleeMode = 'aggressive', budgetTicks = {PEN_BUDGET_TICKS} }}",
+            luau_str(&victim)
         ),
     );
     let mut attack_op_seen = false;
@@ -662,33 +663,9 @@ impl Pair {
         }
     }
 
-    /// Load the phased consumer on account `index` and wait until it runs.
-    fn load(&self, index: usize) {
-        let origin = script_js::native_fixture(PHASED_CONSUMER);
-        let prepared = script_js::prepare_raw_origin_for_test("pvp.ts", &origin, &[])
-            .expect("native PvP consumer prepares");
-        self.play
-            .script_start_load(
-                &self.accounts[index],
-                prepared.js,
-                prepared.checked,
-                None,
-                vec![],
-            )
-            .expect("start the api.combat Load consumer");
-        wait_until("Load Running", Instant::now() + FIGHT_DEADLINE, || {
-            self.play.script_state(&self.accounts[index]) == script::RunState::Running
-        });
-    }
-
     fn arm(&self, index: usize, request: &str) {
-        let expr = format!(
-            "globalThis.__outcome = null; globalThis.__phases = []; globalThis.__last = null; \
-             globalThis.__stopNow = false; globalThis.__stopSent = false; \
-             globalThis.__fight = null; globalThis.__request = {request}; true"
-        );
-        let armed = probe(&self.play, &self.accounts[index], &expr);
-        assert_eq!(armed, true, "arm probe failed: {armed}");
+        *self.phases[index].lock().expect("phases lock") = Vec::new();
+        start_luau_fight(&self.play, &self.accounts[index], request);
     }
 
     /// Wait for account `index`'s `api.combat.fight` outcome, calling `sample`
@@ -713,25 +690,19 @@ impl Pair {
         let deadline = Instant::now() + limit;
         loop {
             sample(&self.snapshot(0), &self.snapshot(1));
-            let outcome = probe(
-                &self.play,
-                &self.accounts[index],
-                "globalThis.__outcome || null",
-            );
-            if !outcome.is_null() {
+            let mut phases = self.phases[index].lock().expect("phases lock");
+            if let Some(outcome) = poll_luau_outcome(&self.play, &self.accounts[index], &mut phases)
+            {
                 return outcome;
             }
+            drop(phases);
             assert!(Instant::now() < deadline, "{label}: fight deadline passed");
             thread::sleep(Duration::from_millis(50));
         }
     }
 
     fn phases(&self, index: usize) -> Value {
-        probe(
-            &self.play,
-            &self.accounts[index],
-            "globalThis.__phases || []",
-        )
+        serde_json::Value::from(self.phases[index].lock().expect("phases lock").clone())
     }
 
     fn receipt(&self, name: &str, receipt: Value) {
@@ -749,7 +720,7 @@ impl Pair {
     }
 }
 
-fn js_name(name: &str) -> String {
+fn luau_str(name: &str) -> String {
     serde_json::to_string(name).expect("a name is a JSON string")
 }
 
@@ -800,14 +771,13 @@ fn pvp_no_combat_state_and_no_combat_xp_is_not_observed() {
 fn opt_in_cell(label: &str, uids: [i32; 2], global: bool, source: &str) {
     let pair = start_pair(label, uids, WILDERNESS, true, global, false);
     let victim = pair.display_name(1);
-    pair.load(0);
-    let pvp = if global { "" } else { "pvp: true, " };
+    let pvp = if global { "" } else { "pvp = true, " };
     let before_xp = combat_xp(&pair.observed[0].lock().expect("observed lock").xp);
     pair.arm(
         0,
         &format!(
-            "{{ target: {{ player: {} }}, {pvp}meleeMode: 'aggressive', budgetTicks: 400 }}",
-            js_name(&victim)
+            "{{ target = {{ player = {} }}, {pvp}meleeMode = 'aggressive', budgetTicks = 400 }}",
+            luau_str(&victim)
         ),
     );
     let mut attack_op_seen = false;
@@ -890,15 +860,12 @@ fn live_pvp_without_the_opt_in_refuses_not_opted_in_and_still_fights_back() {
     );
     let them = pair.display_name(1);
     let us = pair.display_name(0);
-    pair.load(0);
-    pair.load(1);
-
     // 1. No request field and the setting off: the start is refused, typed.
     pair.arm(
         0,
         &format!(
-            "{{ target: {{ player: {} }}, meleeMode: 'aggressive', budgetTicks: 200 }}",
-            js_name(&them)
+            "{{ target = {{ player = {} }}, meleeMode = 'aggressive', budgetTicks = 200 }}",
+            luau_str(&them)
         ),
     );
     let refused = pair.outcome(0, "refusal", |_, _| {});
@@ -916,13 +883,13 @@ fn live_pvp_without_the_opt_in_refuses_not_opted_in_and_still_fights_back() {
     //    other account starts a fight with us (its own request field).
     pair.arm(
         0,
-        "{ target: { attackers: 'players' }, meleeMode: 'aggressive', budgetTicks: 80 }",
+        "{ target = { attackers = 'players' }, meleeMode = 'aggressive', budgetTicks = 80 }",
     );
     pair.arm(
         1,
         &format!(
-            "{{ target: {{ player: {} }}, pvp: true, meleeMode: 'aggressive', budgetTicks: 40 }}",
-            js_name(&us)
+            "{{ target = {{ player = {} }}, pvp = true, meleeMode = 'aggressive', budgetTicks = 40 }}",
+            luau_str(&us)
         ),
     );
     let mut we_were_in_combat = false;
@@ -990,13 +957,12 @@ fn live_pvp_outside_a_pvp_zone_refuses_with_the_zone_reason() {
         false,
     );
     let them = pair.display_name(1);
-    pair.load(0);
     // Even with the script's own opt-in the game does not allow it here.
     pair.arm(
         0,
         &format!(
-            "{{ target: {{ player: {} }}, pvp: true, meleeMode: 'aggressive', budgetTicks: 200 }}",
-            js_name(&them)
+            "{{ target = {{ player = {} }}, pvp = true, meleeMode = 'aggressive', budgetTicks = 200 }}",
+            luau_str(&them)
         ),
     );
     let refused = pair.outcome(0, "zone refusal", |_, _| {});

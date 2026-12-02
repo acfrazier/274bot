@@ -689,7 +689,7 @@ impl<'a> BrowseCard<'a> {
         match self.0 {
             BrowseCardKind::Compiled(_) => false,
             #[cfg(feature = "js")]
-            BrowseCardKind::Loaded(card, _) => card.manifest.is_some(),
+            BrowseCardKind::Loaded(..) => false,
             #[cfg(feature = "luau")]
             BrowseCardKind::Luau(_) => true,
         }

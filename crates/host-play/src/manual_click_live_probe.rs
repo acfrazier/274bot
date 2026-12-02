@@ -15,9 +15,6 @@ impl Play {
                 "walk_result": slot
                     .probe("globalThis.__manual_walk_result")
                     .unwrap_or(serde_json::Value::Null),
-                "v2_reason": slot
-                    .probe("globalThis.__manual_v2_reason ?? null")
-                    .unwrap_or(serde_json::Value::Null),
                 "watchdog_state": format!("{:?}", slot.watchdog().state()),
                 "sustain_eats": slot
                     .probe("globalThis.__manual_sustain_eats ?? 0")

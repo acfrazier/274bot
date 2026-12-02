@@ -7,19 +7,17 @@
 
 use std::fmt;
 use std::path::Path;
-use std::sync::Arc;
 
-use script::manifest::{DeclaredHostCapabilities, ScriptManifest};
+use script::manifest::DeclaredHostCapabilities;
 
 use crate::library::manifest::{self, CompatShape, ExtractionError, ModuleSources, ScriptAnalysis};
-use crate::library::shape::{ApiFamily, LoadShape};
+use crate::library::shape::LoadShape;
 
-/// The checked load identity of a prepared script: its loader shape, API
-/// family and declared host capabilities. Only preparation creates one.
+/// The checked load identity of a prepared compat script: its loader shape
+/// and declared host capabilities. Only preparation creates one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CheckedLoad {
     shape: LoadShape,
-    family: ApiFamily,
     capabilities: DeclaredHostCapabilities,
 }
 
@@ -29,19 +27,9 @@ impl CheckedLoad {
         self.shape
     }
 
-    /// The checked API family.
-    pub fn family(self) -> ApiFamily {
-        self.family
-    }
-
     /// The host capabilities that the origin declares.
     pub fn capabilities(self) -> DeclaredHostCapabilities {
         self.capabilities
-    }
-
-    /// A manifest-form native card: it ticks through the v2 native API.
-    pub fn v2_native(self) -> bool {
-        self.shape == LoadShape::NativeTick && self.family == ApiFamily::V2
     }
 }
 
@@ -81,22 +69,17 @@ impl fmt::Display for OriginRefusal {
 
 impl std::error::Error for OriginRefusal {}
 
-/// One checked origin: its load identity, the native manifest, and the
-/// execution source when declarations were erased.
+/// One checked origin: its load identity, and the execution source when
+/// declarations were erased.
 #[derive(Debug, Clone)]
 pub struct CheckedOrigin {
     checked: CheckedLoad,
-    manifest: Option<Arc<ScriptManifest>>,
     erased: Option<String>,
 }
 
 impl CheckedOrigin {
     pub fn checked(&self) -> CheckedLoad {
         self.checked
-    }
-
-    pub fn manifest(&self) -> Option<&Arc<ScriptManifest>> {
-        self.manifest.as_ref()
     }
 
     /// The source that the host compiles: `origin` with each compile-time
@@ -120,19 +103,6 @@ fn check_origin_with(
         .map_err(OriginRefusal::Declaration)?;
     match analysis {
         ScriptAnalysis::NotBotShape => Err(OriginRefusal::NotBotShape),
-        ScriptAnalysis::Native {
-            manifest,
-            erased_spans,
-            ..
-        } => Ok(CheckedOrigin {
-            checked: CheckedLoad {
-                shape: LoadShape::NativeTick,
-                family: ApiFamily::V2,
-                capabilities: manifest.capabilities(),
-            },
-            manifest: Some(Arc::new(manifest)),
-            erased: Some(manifest::erase_declarations(origin, &erased_spans)),
-        }),
         ScriptAnalysis::Compat {
             shape,
             capabilities,
@@ -145,30 +115,20 @@ fn check_origin_with(
                         CompatShape::DefineBot => LoadShape::CompatDefineBot,
                         CompatShape::Class => LoadShape::CompatClass,
                     },
-                    family: ApiFamily::V1,
                     capabilities,
                 },
-                manifest: None,
                 erased: (!erased_spans.is_empty())
                     .then(|| manifest::erase_declarations(origin, &erased_spans)),
             })
         }
     }
 }
-
-/// The API family of an origin that checks, for failure notices only.
-pub(crate) fn checked_family(path: &Path, origin: &str) -> Option<ApiFamily> {
-    check_origin(path, origin)
-        .ok()
-        .map(|checked| checked.checked.family)
-}
-
 /// A compat script keeps its optional explicit `apiVersion = 1` export.
 fn check_compat_version(origin: &str) -> Result<(), OriginRefusal> {
     match crate::library::shape::compat_declared_api_version(origin) {
         Ok(None | Some(1)) => Ok(()),
         Ok(Some(2)) => Err(OriginRefusal::CompatVersion(
-            "api-version-conflict: v2 with compatibility shape".into(),
+            "api-version-conflict: JS v2 native scripts are no longer supported; use apiVersion = 1 for compat or write native scripts in Luau (.luau)".into(),
         )),
         Ok(Some(other)) => Err(OriginRefusal::CompatVersion(format!(
             "api-version-unsupported: {other}"
@@ -220,57 +180,4 @@ pub fn prepare_raw_origin_for_test(
         js,
         checked: checked.checked,
     })
-}
-
-/// A test fixture manifest builder. It names the fixture, its settings
-/// object literal and its declared capabilities, and returns manifest-form
-/// native source. It never repairs a rejected module: the body must not carry
-/// its own `manifest`, `apiVersion`, `SETTINGS` or `hostCapabilities` export.
-#[cfg(any(test, feature = "test-hooks"))]
-#[derive(Debug, Clone)]
-pub struct NativeFixture<'a> {
-    name: &'a str,
-    settings: &'a str,
-    capabilities: &'a str,
-}
-
-#[cfg(any(test, feature = "test-hooks"))]
-impl<'a> NativeFixture<'a> {
-    pub fn new(name: &'a str) -> Self {
-        Self {
-            name,
-            settings: "{}",
-            capabilities: "[]",
-        }
-    }
-
-    /// The manifest `settings` object literal.
-    pub fn settings(mut self, settings: &'a str) -> Self {
-        self.settings = settings;
-        self
-    }
-
-    /// The manifest `capabilities` array literal.
-    pub fn capabilities(mut self, capabilities: &'a str) -> Self {
-        self.capabilities = capabilities;
-        self
-    }
-
-    /// The manifest declaration followed by `body`.
-    pub fn source(&self, body: &str) -> String {
-        format!(
-            "export const manifest = {{ apiVersion: 2, name: '{name}', version: 'test', \
-             author: 'test', description: 'Test fixture {name}', category: 'Tests', \
-             tags: [], settings: {settings}, capabilities: {capabilities} }};\n{body}",
-            name = self.name,
-            settings = self.settings,
-            capabilities = self.capabilities,
-        )
-    }
-}
-
-/// Manifest-form native source for a test body with empty settings.
-#[cfg(any(test, feature = "test-hooks"))]
-pub fn native_fixture(body: &str) -> String {
-    NativeFixture::new("fixture").source(body)
 }

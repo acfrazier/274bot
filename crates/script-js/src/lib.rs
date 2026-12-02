@@ -5,7 +5,6 @@
 //! Nothing here embeds a catalog script tree; catalog sources come from the
 //! operator's rs2b0t checkout.
 
-mod api_v2;
 pub mod compat;
 pub mod library;
 /// Per-isolate step-machine host: families Rust begins, steps and aborts.
@@ -34,8 +33,7 @@ pub use library::shape::{
     collect_raw_sibling_hashes, first_unloadable_for_card, first_unloadable_specifier,
     live_example_path, live_file_fixture_path, live_file_fixture_stem, raw_content_fingerprint,
     resolve_sibling_path, scan_import_specifiers, scan_same_folder_js_imports,
-    scan_scripts_sibling_js_imports, sibling_module_url, ApiFamily, LoadShape, UnloadReason,
-    VersionDiag,
+    scan_scripts_sibling_js_imports, sibling_module_url, LoadShape, UnloadReason, VersionDiag,
 };
 
 pub use library::prepare::{
@@ -44,9 +42,7 @@ pub use library::prepare::{
 
 #[cfg(feature = "test-hooks")]
 #[doc(hidden)]
-pub use library::prepare::{
-    native_fixture, prepare_raw_origin_for_test, NativeFixture, PreparedTestOrigin,
-};
+pub use library::prepare::{prepare_raw_origin_for_test, PreparedTestOrigin};
 
 pub use library::shape::{resolve_sibling_modules, transpile_ts};
 

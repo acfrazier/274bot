@@ -88,7 +88,7 @@ const BONES: i32 = 526;
 const FARE: i32 = 30;
 const PROFILE: &str = "local-289";
 const SEED: &[&str] = &["givebank coins 100", "givebank bones 5"];
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 const HERO_GUILD_SEED: &[&str] = &[
     "givebank coins 100",
     "setstat attack 30",
@@ -123,7 +123,7 @@ const KARAMJA: WorldTile = WorldTile {
     level: 0,
 };
 /// West of the selected guild doors; incoming mainland travel must cross one.
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 const HEROES_GUILD_INSIDE: WorldTile = WorldTile {
     x: 2899,
     z: 3510,
@@ -152,7 +152,7 @@ fn standable_near(world: &NavWorld, around: WorldTile) -> WorldTile {
         .expect("a standable tile near Musa Point")
 }
 
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 /// The solid tile nearest `around` that something can stand beside and
 /// reach: a radius walk-near there takes the host's solid-target search.
 fn solid_near(world: &NavWorld, around: WorldTile) -> WorldTile {
@@ -171,60 +171,52 @@ fn solid_near(world: &NavWorld, around: WorldTile) -> WorldTile {
         .expect("a solid tile with an arrival stand near Musa Point")
 }
 
-#[cfg(feature = "js")]
-/// The Load script of the solid-radius cell: one isolate `walk-near` with
-/// BankBudget on, then it only keeps the slot's script running.
+#[cfg(feature = "luau")]
+/// The Luau script of the solid-radius cell: one `walk.near` with
+/// BankBudget on, then it keeps the slot's script running.
 fn solid_walk_script(target: WorldTile) -> String {
-    let body = format!(
-        r#"export function tick(api) {{
-  if (globalThis.__sent) return;
-  if (api.snapshot.ingame !== true || api.snapshot.here == null) return;
-  globalThis.__sent = true;
-  api.request({{
-    op: 'walk-near',
-    x: {x},
-    z: {z},
-    level: {level},
-    radius: {SOLID_RADIUS},
-    allow_teleports: false,
-    allow_wilderness: false,
-    allow_bank_fetch: true,
-  }});
+    format!(
+        r#"local started = false
+return {{
+    tick = function(api)
+        if started then return end
+        started = true
+        api.walk.near({x}, {z}, {level}, {SOLID_RADIUS}, {{
+            allow_teleports = false,
+            allow_wilderness = false,
+            allow_bank_fetch = true,
+        }})
+    end,
 }}
 "#,
         x = target.x,
         z = target.z,
         level = target.level,
-    );
-    script_js::native_fixture(&body)
+    )
 }
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 fn hero_guild_walk_script(target: WorldTile) -> String {
-    let body = format!(
-        r#"export function tick(api) {{
-  if (globalThis.__sent) return;
-  if (api.snapshot.ingame !== true || api.snapshot.here == null) return;
-  globalThis.__sent = true;
-  api.request({{
-    op: 'walk-near',
-    x: {x},
-    z: {z},
-    level: {level},
-    radius: 0,
-    allow_teleports: false,
-    allow_wilderness: false,
-    allow_bank_fetch: true,
-  }});
+    format!(
+        r#"local started = false
+return {{
+    tick = function(api)
+        if started then return end
+        started = true
+        api.walk.near({x}, {z}, {level}, 0, {{
+            allow_teleports = false,
+            allow_wilderness = false,
+            allow_bank_fetch = true,
+        }})
+    end,
 }}
 "#,
         x = target.x,
         z = target.z,
         level = target.level,
-    );
-    script_js::native_fixture(&body)
+    )
 }
 
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 /// The solid-radius cell's walk-near radius.
 const SOLID_RADIUS: i32 = 1;
 
@@ -234,10 +226,10 @@ enum Variant {
     Session,
     /// The memory is the edited hint file, loaded by this new process.
     StaleNegative,
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     /// The edited hint again, and a script `walk-near` to a solid tile.
     StaleSolidRadius,
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     /// A bank fetch followed by a route replan through the real Heroes' Guild gate.
     HeroGuildPostBank,
 }
@@ -248,15 +240,15 @@ impl Variant {
         match self {
             Self::Session => false,
             Self::StaleNegative => true,
-            #[cfg(feature = "js")]
+            #[cfg(feature = "luau")]
             Self::StaleSolidRadius => true,
-            #[cfg(feature = "js")]
+            #[cfg(feature = "luau")]
             Self::HeroGuildPostBank => false,
         }
     }
 
     fn expected_withdraw(self) -> i32 {
-        #[cfg(feature = "js")]
+        #[cfg(feature = "luau")]
         if self == Self::HeroGuildPostBank {
             return nav_planner::transport::SHILO_CART_ROUTES
                 .iter()
@@ -325,7 +317,7 @@ struct FetchTrace {
 struct Pump {
     state: Option<WorldState>,
     hero_quest_green: bool,
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     hero_seed_readback: bool,
     /// The panel's walk risk input for this frame (S2b `admission::capture`).
     risk_input: Option<crate::admission::RiskInput>,
@@ -459,20 +451,20 @@ enum Stage {
     Arm {
         settled: Option<Instant>,
     },
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     QuestSeedAck {
         since: Instant,
     },
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     QuestLogout {
         since: Instant,
     },
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     QuestLogin {
         since: Instant,
         settled: Option<Instant>,
     },
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     /// The script's walk-near is routing off-pump.
     AwaitPlan {
         since: Instant,
@@ -592,7 +584,7 @@ fn leg_lines(route: nav_planner::contract::RouteView<'_>) -> Vec<String> {
 /// legs and a compact plan resolves them through its lease. A route whose view
 /// cannot be produced is traced as unreadable instead of aborting the cell;
 /// the walk itself reports that failure.
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 pub(crate) fn final_route_lines(
     route: &crate::walk_plan::RoutePath,
     world: &NavWorld,
@@ -602,7 +594,7 @@ pub(crate) fn final_route_lines(
         leg_lines,
     )
 }
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 fn hero_guild_window_edges(
     world: &NavWorld,
 ) -> impl Iterator<Item = &nav_planner::transport::TransportEdge> {
@@ -622,7 +614,7 @@ fn hero_guild_window_edges(
     })
 }
 
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 /// The slot's script walk as the host's own pump holds it (the solid-radius
 /// cell): the session's remaining steps and post-session route, whether a
 /// route is followed, and whether the walk ended failed.
@@ -638,7 +630,7 @@ struct ScriptWalk {
     failure_detail: Option<Arc<str>>,
 }
 
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 fn script_walk(play: &super::Play, account: &str, world: &NavWorld) -> ScriptWalk {
     let navs = play.navs.lock().unwrap();
     let bot = navs.get(account);
@@ -698,7 +690,7 @@ fn fare_trip(steps: &[BankStep], fare: i32) -> (bool, Option<i32>) {
         && steps.last() == Some(&BankStep::Close);
     (shape && withdraw == Some(fare), withdraw)
 }
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 fn selected_fetch_bank(world: &NavWorld, steps: &[BankStep]) -> Option<String> {
     let access = steps.iter().find_map(|step| match step {
         BankStep::Walk { x, z, level } => Some(WorldTile {
@@ -742,7 +734,7 @@ fn pump_frame(
     guard.hero_quest_green = snapshot.quest_statuses().iter().any(|row| {
         row.name == "Hero's Quest" && row.status() == api::snapshot::QuestListStatus::Complete
     });
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     {
         guard.hero_seed_readback |= snapshot
             .chat_lines()
@@ -811,14 +803,14 @@ fn run_cell(variant: Variant) {
     let home = std::env::var("HOME").expect("HOME is the throwaway isohome directory");
     let account = match variant {
         Variant::Session => super::mint_live_names(1).pop().expect("one live account"),
-        #[cfg(feature = "js")]
+        #[cfg(feature = "luau")]
         Variant::HeroGuildPostBank => super::mint_live_names(1).pop().expect("one live account"),
         _ => std::env::var("S5_LIVE_ACCOUNT")
             .expect("S5_LIVE_ACCOUNT names the account the earlier cells left"),
     };
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     let hero_guild = variant == Variant::HeroGuildPostBank;
-    #[cfg(not(feature = "js"))]
+    #[cfg(not(feature = "luau"))]
     let hero_guild = false;
     let hint = hint_path(&account);
     assert!(
@@ -844,9 +836,9 @@ fn run_cell(variant: Variant) {
     let label = match variant {
         Variant::Session => "l-fetch-closed",
         Variant::StaleNegative => "l-fetch-closed-stale",
-        #[cfg(feature = "js")]
+        #[cfg(feature = "luau")]
         Variant::StaleSolidRadius => "l-fetch-closed-solid",
-        #[cfg(feature = "js")]
+        #[cfg(feature = "luau")]
         Variant::HeroGuildPostBank => "l-fetch-closed-hero-guild",
     };
     let evidence_dir = root.join(format!("{label}_{account}_utc-{}Z", unix_now()));
@@ -874,9 +866,9 @@ fn run_cell(variant: Variant) {
     }
     let facts = Arc::clone(world.named_bank_facts().expect("named bank facts"));
     let karamja = standable_near(&world, KARAMJA);
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     let solid = solid_near(&world, KARAMJA);
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     if variant == Variant::StaleSolidRadius {
         assert!(
             !world.collision.standable(solid),
@@ -886,15 +878,15 @@ fn run_cell(variant: Variant) {
         guard.solid_target = Some([solid.x, solid.z, solid.level]);
         guard.solid_radius = Some(SOLID_RADIUS);
     }
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     let shilo_cart_origin = nav_planner::transport::SHILO_CART_ROUTES
         .iter()
         .find(|route| route.npc_id() == 511)
         .expect("the selected Shilo cart route")
         .origin();
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     let shilo_start = standable_near(&world, shilo_cart_origin);
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     if variant == Variant::HeroGuildPostBank {
         assert!(
             world.collision.standable(HEROES_GUILD_INSIDE),
@@ -906,14 +898,14 @@ fn run_cell(variant: Variant) {
         trace.lock().content_gate = Some(format!("{edge:?}"));
     }
     let start_tile = match variant {
-        #[cfg(feature = "js")]
+        #[cfg(feature = "luau")]
         Variant::HeroGuildPostBank => shilo_start,
         _ => PORT_SARIM,
     };
     let goal = match variant {
-        #[cfg(feature = "js")]
+        #[cfg(feature = "luau")]
         Variant::StaleSolidRadius => solid,
-        #[cfg(feature = "js")]
+        #[cfg(feature = "luau")]
         Variant::HeroGuildPostBank => HEROES_GUILD_INSIDE,
         _ => karamja,
     };
@@ -927,27 +919,27 @@ fn run_cell(variant: Variant) {
     );
     let seed: &'static [&'static str] = match variant {
         Variant::Session => SEED,
-        #[cfg(feature = "js")]
+        #[cfg(feature = "luau")]
         Variant::HeroGuildPostBank => HERO_GUILD_SEED,
         _ => &[],
     };
     let request = match variant {
-        #[cfg(feature = "js")]
+        #[cfg(feature = "luau")]
         Variant::StaleSolidRadius => serde_json::json!({
             "walk_near": [solid.x, solid.z, solid.level],
             "radius": SOLID_RADIUS,
             "from": [start_tile.x, start_tile.z, start_tile.level],
             "allow_bank_fetch": true,
-            "owner": "Load script (apiVersion 2) isolate walk-near; the slot's script walk pump",
+            "owner": "Luau script walk.near; the slot's script walk pump",
             "script": solid_walk_script(solid),
         }),
-        #[cfg(feature = "js")]
+        #[cfg(feature = "luau")]
         Variant::HeroGuildPostBank => serde_json::json!({
             "walk_near": [goal.x, goal.z, goal.level],
             "radius": 0,
             "from": [start_tile.x, start_tile.z, start_tile.level],
             "allow_bank_fetch": true,
-            "owner": "Load script (apiVersion 2) isolate walk-near; the post-bank route replan",
+            "owner": "Luau script walk.near; the post-bank route replan",
             "script": hero_guild_walk_script(goal),
         }),
         Variant::Session | Variant::StaleNegative => serde_json::json!({
@@ -957,12 +949,12 @@ fn run_cell(variant: Variant) {
             "owner": "WalkArm (panel/TUI)",
         }),
     };
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     let watch: &'static [i32] = match variant {
         Variant::HeroGuildPostBank => &[COINS],
         _ => &[COINS, BONES],
     };
-    #[cfg(not(feature = "js"))]
+    #[cfg(not(feature = "luau"))]
     let watch: &'static [i32] = &[COINS, BONES];
     let cell = Cell::new(
         CELL_BOUND,
@@ -1030,16 +1022,16 @@ fn run_cell(variant: Variant) {
     let mut stage = Stage::Prepare;
     // The solid-radius cell watches the slot's own script walk: the front
     // step it last traced, and whether a session was latched last poll.
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     let mut script_front: Option<Option<BankStep>> = None;
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     let mut script_session = false;
-    #[cfg(feature = "js")]
+    #[cfg(feature = "luau")]
     let mut script_outcome_after = 0;
     // Where the walk must end, as selected from the real profile pack.
     let arrived = |tile: Option<[i32; 3]>| match (variant, tile) {
         (_, None) => false,
-        #[cfg(feature = "js")]
+        #[cfg(feature = "luau")]
         (Variant::StaleSolidRadius, Some([x, z, level])) => {
             level == solid.level && (x - solid.x).abs().max((z - solid.z).abs()) <= SOLID_RADIUS
         }
@@ -1122,7 +1114,7 @@ fn run_cell(variant: Variant) {
                 Stage::OpenClose => {
                     let done = variant.stale() || trace.lock().open_close_done;
                     if done {
-                        #[cfg(feature = "js")]
+                        #[cfg(feature = "luau")]
                         if variant == Variant::HeroGuildPostBank {
                             match play.cheat(&account, "getvar heroquest") {
                                 Ok(()) => {
@@ -1146,7 +1138,7 @@ fn run_cell(variant: Variant) {
                         }
                     }
                 }
-                #[cfg(feature = "js")]
+                #[cfg(feature = "luau")]
                 Stage::QuestSeedAck { since } => {
                     if pump.lock().hero_seed_readback {
                         slot_arm.request_logout();
@@ -1158,7 +1150,7 @@ fn run_cell(variant: Variant) {
                         fail("the seeded Heroes' Quest stage was not acknowledged".into());
                     }
                 }
-                #[cfg(feature = "js")]
+                #[cfg(feature = "luau")]
                 Stage::QuestLogout { since } => {
                     if !play.slot_connected(&account) {
                         slot_arm.arm_explicit_login();
@@ -1171,7 +1163,7 @@ fn run_cell(variant: Variant) {
                         fail("the Heroes' Quest seed relog did not disconnect".into());
                     }
                 }
-                #[cfg(feature = "js")]
+                #[cfg(feature = "luau")]
                 Stage::QuestLogin { since, settled } => {
                     let ready = status_tile(&play, &account).is_some_and(|(ready, _)| ready);
                     let green = pump.lock().hero_quest_green;
@@ -1273,7 +1265,7 @@ fn run_cell(variant: Variant) {
                         ));
                         continue;
                     }
-                    #[cfg(feature = "js")]
+                    #[cfg(feature = "luau")]
                     if matches!(
                         variant,
                         Variant::StaleSolidRadius | Variant::HeroGuildPostBank
@@ -1283,9 +1275,6 @@ fn run_cell(variant: Variant) {
                             Variant::HeroGuildPostBank => hero_guild_walk_script(goal),
                             _ => unreachable!("only script-walk variants enter this arm"),
                         };
-                        let prepared =
-                            script_js::prepare_raw_origin_for_test("bank-fetch.ts", &script, &[])
-                                .expect("native bank-fetch script prepares");
                         let previous = script_walk(&play, &account, &world);
                         script_outcome_after = previous.outcome_seq;
                         {
@@ -1294,20 +1283,14 @@ fn run_cell(variant: Variant) {
                             guard.arm_walk_outcome_failed = Some(previous.failed);
                             guard.arm_walk_outcome_target = previous.outcome_target;
                         }
-                        match play.script_start_load(
-                            &account,
-                            prepared.js,
-                            prepared.checked,
-                            None,
-                            vec![],
-                        ) {
-                            Ok(_) => {
+                        match play.script_start_luau(&account, script, None) {
+                            Ok(()) => {
                                 play.wake(&account);
                                 stage = Stage::AwaitPlan {
                                     since: Instant::now(),
                                 };
                             }
-                            Err(error) => fail(format!("Play refused the Load script: {error}")),
+                            Err(error) => fail(format!("Play refused the Luau script: {error}")),
                         }
                         continue;
                     }
@@ -1384,7 +1367,7 @@ fn run_cell(variant: Variant) {
                         since: Instant::now(),
                     };
                 }
-                #[cfg(feature = "js")]
+                #[cfg(feature = "luau")]
                 Stage::AwaitPlan { since } => {
                     let walk = script_walk(&play, &account, &world);
                     if let Some(steps) = walk.steps {
@@ -1427,7 +1410,7 @@ fn run_cell(variant: Variant) {
                     }
                 }
                 Stage::Walking { since } => {
-                    #[cfg(feature = "js")]
+                    #[cfg(feature = "luau")]
                     if matches!(
                         variant,
                         Variant::StaleSolidRadius | Variant::HeroGuildPostBank
@@ -1489,7 +1472,7 @@ fn run_cell(variant: Variant) {
                             .map(|&(_, count)| count);
                         let want_banked = BANKED_AFTER[variant as usize];
                         let expected_withdraw = variant.expected_withdraw();
-                        #[cfg(feature = "js")]
+                        #[cfg(feature = "luau")]
                         let hero_gate_in_route = if hero_guild {
                             guard.resumed_route_legs.as_ref().is_some_and(|legs| {
                                 hero_guild_window_edges(&world)
@@ -1510,7 +1493,7 @@ fn run_cell(variant: Variant) {
                         } else {
                             true
                         };
-                        #[cfg(not(feature = "js"))]
+                        #[cfg(not(feature = "luau"))]
                         let hero_gate_in_route = true;
                         let problem = if guard.held_after_session != Some(expected_withdraw) {
                             Some(format!(
@@ -1643,14 +1626,14 @@ fn live_fetch_closed_stale_negative_hint() {
     run_cell(Variant::StaleNegative);
 }
 
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1, S5_LIVE_ACCOUNT after the stale cell under the same HOME, and a local 289 engine"]
 fn live_fetch_closed_stale_solid_radius() {
     run_cell(Variant::StaleSolidRadius);
 }
 
-#[cfg(feature = "js")]
+#[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1 and a local Engine A/R289 pack/catalog"]
 fn live_fetch_closed_hero_guild_post_bank() {
