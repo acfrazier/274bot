@@ -101,6 +101,31 @@ fn legacy_unlock_refuses_before_opening_the_database() {
 }
 
 #[test]
+fn startup_refuses_vault_only_legacy_roots_without_writing() {
+    let _lease = crate::test_process::state();
+    let scratch = IsolatedEnv::enter("legacy-vault-startup");
+    let legacy = include_bytes!("../../vault/tests/fixtures/legacy-0.1.9.vault");
+    for name in ["vault", "vault-289"] {
+        let root = StateRoot::new(scratch.home.join(name));
+        vault::create_private_dir(root.path()).unwrap();
+        let path = root.path().join(name);
+        vault::create_new(&path, legacy).unwrap();
+
+        let error = crate::local_state::RootUse::acquire(&root)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Open it in 274bot 0.3.0"), "{error}");
+        assert_eq!(error.lines().count(), 1);
+        let entries: Vec<_> = std::fs::read_dir(root.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(entries, [std::ffi::OsString::from(name)]);
+        assert_eq!(std::fs::read(path).unwrap(), legacy);
+    }
+}
+
+#[test]
 fn published_profile_transaction_can_finish_after_a_vault_write_error() {
     let _lease = crate::test_process::state();
     let scratch = IsolatedEnv::enter("sealed-profile-recovery");
@@ -138,6 +163,12 @@ fn version_eight_profile_parts_join_the_original_sealed_vault() {
     let db = rusqlite::Connection::open(root.database_file()).unwrap();
     db.execute_batch(include_str!("local_state/version_eight.sql"))
         .unwrap();
+    db.execute_batch(
+        "INSERT INTO import_ledger VALUES ('server-presets', 'local-289', NULL, 'removed', 'none', '');
+         INSERT INTO vault_binding VALUES ('local-274', 'vault', 'import', 1, 0, 274000001);
+         INSERT INTO profile_row VALUES (1, 'local-274', 'alice', 'alice', 1, 'active', 274000001);",
+    )
+    .unwrap();
     let mut alice = profile("alice", FIRST_UID);
     alice.settings.world = Some(323);
     let base = serde_json::to_vec(&alice.settings).unwrap();
@@ -156,7 +187,6 @@ fn version_eight_profile_parts_join_the_original_sealed_vault() {
         )
         .unwrap();
     }
-    drop(db);
 
     let key = VaultKey::create(PASS).unwrap();
     let image = vault::seal(
@@ -172,11 +202,33 @@ fn version_eight_profile_parts_join_the_original_sealed_vault() {
     )
     .unwrap();
     vault::create_new(target.path(), &image).unwrap();
+    let digest = vault::current_digest(target.path()).unwrap().unwrap();
+    db.execute(
+        "INSERT INTO vault_pending (server, kind, old_digest) VALUES ('local-274', 'reset', ?1)",
+        [digest],
+    )
+    .unwrap();
+    drop(db);
     let service = LocalStateService::open_process(root.clone());
+    let pending_reset = || {
+        service
+            .profile_state("local-274", "vault")
+            .unwrap()
+            .binding
+            .unwrap()
+            .reset_image
+    };
+    assert_eq!(pending_reset(), Some(digest));
+    assert!(matches!(
+        unlock(&service, &target, "wrong-passphrase"),
+        Err(JoinError::Vault(VaultError::WrongPassphrase))
+    ));
+    assert_eq!(pending_reset(), Some(digest));
     assert_eq!(
         unlock(&service, &target, PASS).unwrap().get("alice"),
         Some(&alice)
     );
+    assert_eq!(pending_reset(), None);
     drop(service);
     assert_eq!(std::fs::read(target.path()).unwrap(), image);
     let db = rusqlite::Connection::open(root.database_file()).unwrap();
@@ -216,6 +268,7 @@ fn older_database_is_not_changed_on_refusal() {
     drop(service);
     assert!(error.contains("0.3.0"), "{error}");
     assert_eq!(error.lines().count(), 1);
+    assert!(!error.contains("upgrading.."), "{error}");
     assert_eq!(std::fs::read(path).unwrap(), before);
     assert_eq!(std::fs::read_dir(root.state_dir()).unwrap().count(), 1);
 }

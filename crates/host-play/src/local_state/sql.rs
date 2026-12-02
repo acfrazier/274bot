@@ -433,7 +433,7 @@ impl Db {
         }
         #[cfg(test)]
         self.stall_in_sql()?;
-        self.init_schema(guard)?;
+        self.init_schema(guard, self.schema_pages()?)?;
         if self.epoch.is_none() {
             self.allocate_epoch(guard)?;
         }
@@ -559,15 +559,15 @@ impl Db {
     /// gets one idle TRUNCATE; when a reader keeps that from completing, the
     /// command refuses with the cause and the full retry, never growing the
     /// log.
-    fn make_wal_room(&mut self, guard: &files::WriteLock, retry: &str) -> Result<(), SqlFailure> {
+    fn make_wal_room(&mut self, guard: &files::WriteLock, pages: u64) -> Result<(), SqlFailure> {
         let conn = self.conn.as_ref().ok_or_else(closed)?;
-        match admit_wal(conn, &self.root, MAX_PAGES) {
+        match admit_wal(conn, &self.root, pages) {
             Err(SqlFailure::Wait(WaitCause::Wal)) => {}
             other => return other,
         }
         let reset = self.truncate_locked(guard)?;
         let conn = self.conn.as_ref().ok_or_else(closed)?;
-        match admit_wal(conn, &self.root, MAX_PAGES) {
+        match admit_wal(conn, &self.root, pages) {
             Err(SqlFailure::Wait(WaitCause::Wal | WaitCause::Busy)) => Err(SqlFailure::refused(
                 FailureReason::Io,
                 format!(
@@ -575,7 +575,7 @@ impl Db {
                          ({} bytes), too many for another transaction ({WAL_MAX_FRAMES} frames \
                          at most), and another program keeps reading the database, so the log \
                          cannot be reset. Close every program that has the database open, then \
-                         {retry}",
+                         retry the same maintenance command.",
                     self.root.database_file().display().to_string(),
                     reset.log,
                     reset.wal_bytes
@@ -917,7 +917,7 @@ impl Db {
             Err(error) => Err(SqlFailure::refused(
                 FailureReason::Io,
                 format!(
-                    "Preferences refused at {:?}: {error}. The root-use lock could not be taken.",
+                    "Preferences refused at {:?}: the root-use lock could not be taken: {error}",
                     self.root.instance_lock_file().display().to_string()
                 ),
             )),
@@ -979,20 +979,24 @@ impl Db {
         Ok(())
     }
 
-    /// Create the schema on an uninitialized database, adopt the schema
-    /// another process completed, or refuse a foreign or newer one; in one
-    /// `BEGIN IMMEDIATE` under the guard.
-    fn init_schema(&mut self, guard: &files::WriteLock) -> Result<(), SqlFailure> {
-        let path = self.root.database_file();
-        let conn = self.conn.as_mut().ok_or_else(closed)?;
+    fn schema_pages(&self) -> Result<u64, SqlFailure> {
+        let conn = self.conn.as_ref().ok_or_else(closed)?;
         let previous: i32 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(|error| refused_by(error, "reading the schema"))?;
-        let pages = if previous == 8 {
+        Ok(if previous == 8 {
             DB_TOTAL_PAGES
         } else {
             MAX_PAGES
-        };
+        })
+    }
+
+    /// Create the schema on an uninitialized database, adopt the schema
+    /// another process completed, or refuse a foreign or newer one; in one
+    /// `BEGIN IMMEDIATE` under the guard.
+    fn init_schema(&mut self, guard: &files::WriteLock, pages: u64) -> Result<(), SqlFailure> {
+        let path = self.root.database_file();
+        let conn = self.conn.as_mut().ok_or_else(closed)?;
         let tx = begin_write_reserved(conn, &self.root, guard, "opening the schema", pages)?;
         let (application, user_version, tables) = (|| -> rusqlite::Result<(i32, i32, i64)> {
             Ok((
@@ -1133,8 +1137,13 @@ impl Db {
     ) -> Result<(StoreVersion, StoreVersion), SqlFailure> {
         if self.conn.is_none() {
             self.conn = Some(open_connection(&self.root)?);
-            self.make_wal_room(guard, "retry the same maintenance command.")?;
-            self.init_schema(guard)?;
+            let pages = self.schema_pages()?;
+            self.make_wal_room(guard, pages)?;
+            self.init_schema(guard, pages)?;
+            if pages > MAX_PAGES {
+                // A large schema upgrade can leave too little room for the recovery write.
+                self.make_wal_room(guard, MAX_PAGES)?;
+            }
         }
         let conn = self.conn.as_mut().ok_or_else(closed)?;
         let tx = begin_write(conn, &self.root, guard, "recovering preferences")?;
@@ -1200,26 +1209,45 @@ pub(super) fn refuse_loose_root(root: &StateRoot) -> Result<(), SqlFailure> {
     if fs::symlink_metadata(root.database_file()).is_ok_and(|meta| meta.len() > 0) {
         return Ok(());
     }
-    for name in [
-        "servers.json",
-        "panel-ui.json",
-        "loadouts.json",
-        "script-settings.json",
-        "js-scripts.json",
-        "worlds.json",
-        "rs2b0t-path",
-        "rs2b0t-import",
-        "bank-hints",
-        "script-runtime-settings",
-    ] {
-        let path = root.path().join(name);
-        if fs::symlink_metadata(&path).is_ok() {
+    let unreadable = |error: io::Error| {
+        SqlFailure::refused(
+            FailureReason::Io,
+            format!("Cannot inspect saved state at {:?}: {error}", root.path()),
+        )
+    };
+    let entries = match fs::read_dir(root.path()) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(unreadable(error)),
+    };
+    for entry in entries {
+        let entry = entry.map_err(unreadable)?;
+        let name = entry.file_name();
+        let name = name.as_encoded_bytes();
+        if name.ends_with(b".lock") {
+            continue;
+        }
+        if matches!(
+            name,
+            b"servers.json"
+                | b"panel-ui.json"
+                | b"loadouts.json"
+                | b"script-settings.json"
+                | b"js-scripts.json"
+                | b"worlds.json"
+                | b"rs2b0t-path"
+                | b"rs2b0t-import"
+                | b"bank-hints"
+                | b"script-runtime-settings"
+                | b"vault"
+        ) || name.starts_with(b"vault-")
+        {
             return Err(SqlFailure::refused(
                 FailureReason::UnsupportedSavedFormat,
                 format!(
-                "Saved state at {:?} predates SQLite. Open it in 274bot 0.3.0 before upgrading.",
-                path.display().to_string(),
-            ),
+                    "Saved state at {:?} has no SQLite database. Open it in 274bot 0.3.0 before upgrading.",
+                    entry.path(),
+                ),
             ));
         }
     }

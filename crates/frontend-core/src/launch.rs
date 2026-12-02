@@ -1759,12 +1759,17 @@ pub(crate) fn open_vault_typed(
     typed: &str,
     create: bool,
 ) -> Result<vault::Vault, UnlockError> {
-    let open = if create {
-        host_play::profile_vault::create
-    } else {
-        host_play::profile_vault::unlock
-    };
-    open(service, target, typed).map_err(UnlockError::from_join)
+    use host_play::profile_vault::{self, JoinError};
+    if create {
+        return profile_vault::create(service, target, typed).map_err(UnlockError::from_join);
+    }
+    match profile_vault::unlock(service, target, typed) {
+        Err(JoinError::Vault(vault::VaultError::WrongPassphrase)) if typed.trim() != typed => {
+            profile_vault::unlock(service, target, typed.trim())
+        }
+        other => other,
+    }
+    .map_err(UnlockError::from_join)
 }
 
 /// Forgotten-passphrase reset of the vault `target` after the operator
@@ -1863,4 +1868,21 @@ pub fn acquire_instance_for(
     root: &host_play::local_state::StateRoot,
 ) -> Result<InstancePermit, StateRootLockError> {
     host_play::resolve_instance_permit_for(root).map(InstancePermit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sealed_vault_opens_with_the_trimmed_legacy_passphrase() {
+        let scratch = script::IsolatedEnv::enter("trimmed-vault-passphrase");
+        let root = StateRoot::new(scratch.home.join(".274bot"));
+        let target =
+            host_play::profile_vault::VaultTarget::new("local-274", &root.path().join("vault"))
+                .unwrap();
+        let service = LocalStateService::open_process(root);
+        open_vault_typed(&service, &target, "example-passphrase", true).unwrap();
+        open_vault_typed(&service, &target, "  example-passphrase \t", false).unwrap();
+    }
 }

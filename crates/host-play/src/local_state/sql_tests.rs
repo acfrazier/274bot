@@ -895,6 +895,45 @@ fn recover_from_a_private_source_replaces_only_preferences() {
     assert!(snapshot.document().get("n").is_none());
 }
 
+#[test]
+fn preference_recovery_upgrades_v8_with_a_committed_wal() {
+    let _state_lease = crate::test_process::state();
+    let scratch = IsolatedEnv::enter("recover-v8-wal");
+    let root = root_of(&scratch);
+    let db = sql::open_connection(&root).unwrap();
+    for statement in include_str!("version_eight.sql").split_inclusive(';') {
+        db.execute_batch(statement).unwrap();
+    }
+    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        .unwrap();
+    db.execute(
+        "INSERT INTO preference_document VALUES (1, ?1)",
+        [br#"{"last_focus":"alice"}"#.as_slice()],
+    )
+    .unwrap();
+    for epoch in 1..=504 {
+        db.execute("UPDATE store_meta SET epoch = ?1", [sql::be(epoch)])
+            .unwrap();
+    }
+    let frames = wal_frames(&db) as u64;
+    assert!(
+        (sql::WAL_MAX_FRAMES - sql::DB_TOTAL_PAGES + 1..=sql::WAL_MAX_FRAMES - sql::MAX_PAGES)
+            .contains(&frames)
+    );
+    drop(db);
+
+    run_preferences_maintenance(&root, Frontend::Panel, &MaintenanceAction::RecoverDefaults)
+        .unwrap();
+    assert_eq!(stored_document(&root), json!({}));
+    assert_eq!(epoch_of(&root), 504);
+    assert_eq!(
+        inspect(&root)
+            .query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0))
+            .unwrap(),
+        sql::USER_VERSION
+    );
+}
+
 /// A root with saved preferences and no process using it.
 fn seeded_root(name: &str) -> (IsolatedEnv, StateRoot, u64) {
     let scratch = IsolatedEnv::enter(name);

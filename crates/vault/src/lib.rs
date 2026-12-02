@@ -286,6 +286,9 @@ pub enum VaultError {
     NotFound(PathBuf),
     #[error("wrong passphrase")]
     WrongPassphrase,
+    /// A recognized vault format older than the SQLite migration release.
+    #[error("vault format predates 0.3.0; open it with 0.3.0 before upgrading")]
+    LegacyFormat,
     #[error("invalid compiled settings envelope")]
     InvalidCompiledSettingsEnvelope,
     #[error("invalid compiled settings schema version")]
@@ -485,9 +488,7 @@ fn refuse_old_version(bytes: &[u8]) -> Result<(), VaultError> {
             .get(MAGIC.len())
             .is_some_and(|version| *version < SEALED_FORMAT_VERSION)
     {
-        Err(VaultError::Corrupt(
-            "vault format predates 0.3.0; open it with 0.3.0 before upgrading".into(),
-        ))
+        Err(VaultError::LegacyFormat)
     } else {
         Ok(())
     }
@@ -1289,7 +1290,7 @@ mod tests {
         let path = tmp_path("legacy.vault");
         std::fs::write(&path, LEGACY_VAULT).unwrap();
         let error = unlock(&path, "bot").err().unwrap().to_string();
-        assert!(error.contains("predates 0.3.0") && !error.contains('\n'));
+        assert!(error.starts_with("vault format predates 0.3.0") && !error.contains('\n'));
         assert_eq!(std::fs::read(&path).unwrap(), LEGACY_VAULT);
     }
 

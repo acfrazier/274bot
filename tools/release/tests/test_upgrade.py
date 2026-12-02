@@ -29,19 +29,13 @@ class UpgradeEvidence(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.db.executescript(V8.read_text())
         self.db.executescript('''
-            CREATE TABLE preference_document (id INTEGER PRIMARY KEY, body BLOB);
-            CREATE TABLE loadout_row (store, position, name, chunk, body);
-            CREATE TABLE operator_script_card (card_key PRIMARY KEY, bag);
-            CREATE TABLE bank_hint (profile, account, revision, content, observed_at, rows);
-            CREATE TABLE script_runtime_settings (profile, account, revision, content, body);
             INSERT INTO server_profile VALUES ('local-289', 'local-289', 0, 289, 'tcp',
-                'vault-289', 'served', NULL, NULL, NULL, 0);
-            UPDATE vault_binding SET server='local-289', component='vault-289';
-            UPDATE profile_row SET server='local-289';
+                CAST('"served"' AS BLOB), 'vault-289', NULL, 0);
+            INSERT INTO import_ledger VALUES ('server-presets', 'local-289', NULL, 'removed', 'none', '');
+            INSERT INTO vault_binding VALUES ('local-289', 'vault-289', 'import', 1, 0, 274000001);
+            INSERT INTO profile_row VALUES (1, 'local-289', 'alice', 'alice', 1, 'active', 274000001);
+            INSERT INTO loadout_head VALUES ('operator-presets', x'0000000000000001', NULL, 0, 0);
         ''')
-        for table in ('server_world', 'loadout_head', 'operator_script_head',
-                      'catalogue_head', 'catalogue_piece', 'knowledge_fact'):
-            self.db.execute(f'CREATE TABLE {table} (id INTEGER PRIMARY KEY)')
         self.settings = {'auto_login': True, 'script_settings': {'probe': {'mode': 'saved'}}}
         self.db.executemany('INSERT INTO profile_setting VALUES (1, ?, ?, ?)', [
             ('', 0, b'{"auto_'), ('', 1, b'login":true}'),
@@ -49,16 +43,19 @@ class UpgradeEvidence(unittest.TestCase):
         ])
         self.db.execute('INSERT INTO preference_document VALUES (1, ?)', (json.dumps({
             'nav': {'pause_script_on_manual_walk_abort': False}, 'session_log_file': True,
-        }),))
-        self.db.executemany('INSERT INTO loadout_row VALUES (\'operator-presets\', 0, \'upgrade\', ?, ?)', [
-            (0, b'{"carry":[{"item":"Lobster",'), (1, b'"qty":7}]}'),
+        }).encode(),))
+        self.db.executemany("INSERT INTO loadout_row VALUES ('operator-presets', 0, ?, ?, ?)", [
+            (0, 'upgrade', b'{"carry":[{"item":"Lobster",'), (1, None, b'"qty":7}]}'),
         ])
-        self.db.execute("INSERT INTO operator_script_card VALUES ('file:UpgradeProbe', '{\"mode\":\"shared\"}')")
-        self.db.execute("INSERT INTO bank_hint VALUES ('local-289', 'alice', 289, 'test-content', 101, ?)",
+        self.db.execute("INSERT INTO operator_script_card VALUES ('file:UpgradeProbe', ?)",
+                        (b'{"mode":"shared"}',))
+        self.db.execute("INSERT INTO bank_hint (profile, account, revision, content, version, observed_at, rows)"
+                        " VALUES ('local-289', 'alice', 289, 'test-content', x'0000000000000001', 101, ?)",
                         (bytes.fromhex('0000017b00000007'),))
-        self.db.execute("INSERT INTO script_runtime_settings VALUES ('local-289', 'alice', 289, 'test-content', ?)",
+        self.db.execute("INSERT INTO script_runtime_settings VALUES"
+                        " ('local-289', 'alice', 289, 'test-content', x'0000000000000001', ?, zeroblob(32), 0)",
                         (json.dumps({'rows': [{'namespace': 'UpgradeProbe', 'key': 'sentinel',
-                                               'raw': upgrade.RAW}]}),))
+                                               'raw': upgrade.RAW}]}).encode(),))
         self.db.commit()
         logs = self.state / 'logs'
         logs.mkdir()
@@ -88,7 +85,7 @@ class UpgradeEvidence(unittest.TestCase):
                 self.db.commit()
 
     def test_writer_requires_exact_raw_value_and_shared_card(self):
-        self.db.execute('UPDATE script_runtime_settings SET body=replace(body, ?, ?)',
+        self.db.execute('UPDATE script_runtime_settings SET body=CAST(replace(body, ?, ?) AS BLOB)',
                         (upgrade.RAW, upgrade.RAW.strip()))
         self.db.commit()
         with self.assertRaisesRegex(upgrade.Failure, 'missing scoped runtime setting'):
