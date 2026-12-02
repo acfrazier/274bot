@@ -12770,7 +12770,7 @@
       "module": "api/bot/Bot.js",
       "selector": "$add",
       "reason": "PostedEventMap is the frozen EventMap without varp.changed. The host posts no varp.changed event (no catalog script subscribes at the pin), so events.on('varp.changed') throws 'events.on: unsupported event name', like any unknown name. Posted payloads match EventMap except that an absent chat username is undefined.",
-      "runtime": "crates/script-js/src/runtime/bindings/event_callbacks.rs:186",
+      "runtime": "crates/script-js/src/runtime/bindings/event_callbacks.rs:184",
       "declaration": "export interface PostedEventMap { 'script.finish': { reason: string }; tick: { tick: number }; 'chat.message': Omit<import('../../adapter/ClientAdapter.js').ChatLine, 'username'> & { username: string | undefined }; 'skill.xp': { skill: number; name: string; xp: number; delta: number }; 'skill.level': { skill: number; name: string; level: number; previous: number }; 'inventory.changed': { slot: number; id: number; name: string | null; count: number; previousId: number; previousCount: number }; }",
       "family_id": "bot",
       "nav_consuming": false
@@ -12790,7 +12790,7 @@
       "module": "@rs2b0t/api",
       "selector": "$add",
       "reason": "The host manifest entry is supplied by the prelude, not by a frozen API module.",
-      "runtime": "crates/script-js/src/shim/modules.rs:102",
+      "runtime": "crates/script-js/src/shim/modules.rs:100",
       "declaration": "export function defineBot<T extends {name: string; create: () => unknown}>(manifest: T): T;",
       "family_id": "compat-runtime",
       "nav_consuming": false
@@ -12840,7 +12840,7 @@
       "module": "api/bot/Bot.js",
       "selector": "TaskBot",
       "reason": "The prelude's existing task loop publishes the validated task label while it executes and clears it after the turn.",
-      "runtime": "crates/script-js/src/shim/modules.rs:217",
+      "runtime": "crates/script-js/src/shim/modules.rs:215",
       "declaration": "export class TaskBot extends LoopingBot { activeTaskName: string | null; constructor(); add(...tasks: Task[]): void; loop(): Promise<number | void>; }",
       "family_id": "bot",
       "nav_consuming": false
@@ -12851,7 +12851,7 @@
       "selector": "TreeBot",
       "preserveMembers": true,
       "reason": "Native TreeBot.loop traverses BranchTask decisions and awaits the selected LeafTask. Subclasses implement abstract root.",
-      "runtime": "crates/script-js/src/runtime/bindings/tree_bot.rs:30",
+      "runtime": "crates/script-js/src/runtime/bindings/tree_bot.rs:29",
       "declaration": "export abstract class TreeBot extends LoopingBot { lastSceneWaitLogAt: number; abstract root(): TreeNode; }",
       "family_id": "bot",
       "nav_consuming": false
@@ -13195,7 +13195,7 @@
       "module": "api/ai/clues/SolveClue.js",
       "selector": "SolveClue",
       "reason": "The Rust session exposes host, token, status and hooks; retry returns its native acknowledgement rather than upstream void.",
-      "runtime": "crates/script-js/src/shim/solve_clue.js:21",
+      "runtime": "crates/script-js/src/shim/solve_clue.js:19",
       "declaration": "export class SolveClue implements Task { host: Partial<SolveClueHost>; token: number | null; status: string; constructor(host?: Partial<SolveClueHost>); ownsEquipment(): boolean; clueStatus(): string; noteDeath(): void; retry(): boolean; enabled(): boolean; hooks(): { enabled(): boolean; log(message: unknown): void; setStatus(message: unknown): void }; validate(): boolean; execute(): Promise<void>; }",
       "family_id": "clues",
       "nav_consuming": true
@@ -13336,7 +13336,7 @@
         "canStep"
       ],
       "reason": "Native lane search defaults want and never calls the legacy walkable or canStep predicates.",
-      "runtime": "crates/script-js/src/shim/firemaking.js:108",
+      "runtime": "crates/script-js/src/shim/firemaking.js:106",
       "family_id": "firemaking",
       "nav_consuming": false
     },

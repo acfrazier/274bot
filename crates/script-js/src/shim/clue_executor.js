@@ -4,7 +4,7 @@ import { notImpl } from '../../../shim/_kernel.js';
 import { reader } from '../../../adapter/ClientAdapter.js';
 export class ClueExecutor {
     static setTeleports(enabled) {
-        globalThis.rustyscript.functions.__rs2b0t_clue({ op: 'setTeleports', on: !!enabled });
+        globalThis.__rs2b0t_clue({ op: 'setTeleports', on: !!enabled });
     }
 }
 

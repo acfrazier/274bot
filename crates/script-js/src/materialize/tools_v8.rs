@@ -8,7 +8,7 @@
 use super::callback_v8::{
     self as cb, get, not_impl, number, Callback, Flow, ForOf, JsResult, Poll,
 };
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use script::gather_tools::{self, ToolKind};
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
@@ -16,7 +16,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn tools<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -25,7 +25,7 @@ fn tools<'s>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let op = args.get(0).to_rust_string_lossy(scope);
@@ -63,7 +63,7 @@ fn run<'s>(
 }
 
 fn nullable<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: Option<&'static str>,
 ) -> v8::Local<'s, v8::Value> {
     match name {
@@ -72,7 +72,7 @@ fn nullable<'s>(
     }
 }
 fn tool_tiers<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     kind: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let kind = cb::to_string(scope, kind)?;
@@ -85,7 +85,7 @@ fn tool_tiers<'s>(
     let tiers = v8::Array::new(scope, rows.len() as i32);
     let poll = Poll::default();
     for (index, tool) in rows.iter().enumerate() {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = project_tool_tier_iteration(scope, &poll, tool, tiers, index as u32);
         cb::iteration(scope, flow)?;
     }
@@ -93,7 +93,7 @@ fn tool_tiers<'s>(
 }
 
 fn project_tool_tier_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     poll: &Poll,
     tool: &api::gather_tools::GatherTool,
     tiers: v8::Local<'s, v8::Array>,
@@ -119,7 +119,7 @@ fn project_tool_tier_iteration<'s>(
 /// caller's level is converted at each gated candidate and `available(name)`
 /// is truthy-tested.
 fn best<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     kind: ToolKind,
     level: v8::Local<'s, v8::Value>,
     available: v8::Local<'s, v8::Value>,
@@ -132,7 +132,7 @@ fn best<'s>(
 /// Frozen `bestFromTiers(level, tiers, available)`:
 /// `for (const t of tiers) if (level >= t.level && available(t.name)) return t.name;`
 fn best_from_tiers<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     level: v8::Local<'s, v8::Value>,
     tiers: v8::Local<'s, v8::Value>,
     available: v8::Local<'s, v8::Value>,
@@ -153,7 +153,7 @@ enum TierAvailability<'s> {
 }
 
 fn tier_available<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
     availability: TierAvailability<'s>,
 ) -> JsResult<'s, bool> {
@@ -176,7 +176,7 @@ fn tier_available<'s>(
     }
 }
 fn native_best_tool<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     kind: ToolKind,
     level: v8::Local<'s, v8::Value>,
     availability: TierAvailability<'s>,
@@ -196,14 +196,14 @@ fn native_best_tool<'s>(
 }
 
 fn best_from_tiers_with<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     level: v8::Local<'s, v8::Value>,
     tiers: v8::Local<'s, v8::Value>,
     availability: TierAvailability<'s>,
 ) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
     let tiers = ForOf::open(scope, tiers, "tiers")?;
     let hit = loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = tier_iteration(scope, &tiers, level, availability);
         if let Flow::Break(hit) = cb::iteration(scope, flow)? {
             break hit;
@@ -213,7 +213,7 @@ fn best_from_tiers_with<'s>(
 }
 
 fn tier_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tiers: &ForOf<'s>,
     level: v8::Local<'s, v8::Value>,
     availability: TierAvailability<'s>,
@@ -232,7 +232,7 @@ fn tier_iteration<'s>(
 }
 
 fn tier_hit<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     level: v8::Local<'s, v8::Value>,
     tier: v8::Local<'s, v8::Value>,
     availability: TierAvailability<'s>,
@@ -251,7 +251,7 @@ fn tier_hit<'s>(
 /// Frozen `canWieldTool(name, attack)`: compare against the case-insensitive
 /// native `toolAttackLevel` table, including its level-1 unknown default.
 fn can_wield<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
     attack: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -263,7 +263,7 @@ fn can_wield<'s>(
 
 /// Frozen `toolAttackLevel(name)` from the native gather-tool table.
 fn tool_attack_level<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let name = cb::to_string(scope, name)?;
@@ -273,7 +273,7 @@ fn tool_attack_level<'s>(
 
 /// Frozen `exactTool(name, opts)`; the shim performs only string coercion.
 fn exact_tool<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
     opts: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -310,7 +310,7 @@ fn exact_tool<'s>(
 
 /// Frozen `toolsNeedingEquip`; Rust keeps the callback order and exits early.
 fn tools_needing_equip<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: v8::Local<'s, v8::Value>,
     skill_level: v8::Local<'s, v8::Value>,
     count: v8::Local<'s, v8::Value>,
@@ -324,7 +324,7 @@ fn tools_needing_equip<'s>(
     let out = v8::Array::new(scope, 0);
     let reqs = ForOf::open(scope, reqs, "reqs")?;
     loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow =
             tools_needing_equip_iteration(scope, &reqs, out, attack, skill_level, count, worn);
         if let Flow::Break(_) = cb::iteration(scope, flow)? {
@@ -335,7 +335,7 @@ fn tools_needing_equip<'s>(
 }
 
 fn tools_needing_equip_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: &ForOf<'s>,
     out: v8::Local<'s, v8::Array>,
     attack: v8::Local<'s, v8::Value>,
@@ -352,7 +352,7 @@ fn tools_needing_equip_iteration<'s>(
 }
 
 fn tools_needing_equip_row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     req: v8::Local<'s, v8::Value>,
     out: v8::Local<'s, v8::Array>,
     attack: v8::Local<'s, v8::Value>,
@@ -394,7 +394,7 @@ fn tools_needing_equip_row<'s>(
 }
 
 fn can_wield_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
     attack: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
@@ -406,7 +406,7 @@ fn can_wield_value<'s>(
 /// Frozen `hasAllTools(reqs, skillLevel, count)`:
 /// `reqs.every(r => hasToolReq(r, skillLevel, count))`.
 fn has_all<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: v8::Local<'s, v8::Value>,
     skill_level: v8::Local<'s, v8::Value>,
     count: v8::Local<'s, v8::Value>,
@@ -428,7 +428,7 @@ fn has_all<'s>(
     let poll = Poll::default();
     let mut every = true;
     for index in 0..length {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = every_iteration(scope, &poll, reqs, index, skill_level, count);
         if let Flow::Break(_) = cb::iteration(scope, flow)? {
             every = false;
@@ -441,7 +441,7 @@ fn has_all<'s>(
 /// One `every` index: a hole is skipped (no JS runs, hence the [`Poll`]); a
 /// failing requirement breaks.
 fn every_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     poll: &Poll,
     reqs: v8::Local<'s, v8::Value>,
     index: u32,
@@ -463,7 +463,7 @@ fn every_iteration<'s>(
 
 /// Frozen `hasToolReq(req, skillLevel, count)` for exact and native tiered rows.
 fn has_tool_req<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     req: v8::Local<'s, v8::Value>,
     skill_level: Callback<'s>,
     count: Callback<'s>,
@@ -489,11 +489,11 @@ fn has_tool_req<'s>(
     cb::ge(scope, have, min)
 }
 
-fn is_tiered(scope: &mut v8::HandleScope, kind: v8::Local<v8::Value>) -> bool {
+fn is_tiered(scope: &mut v8::PinScope, kind: v8::Local<v8::Value>) -> bool {
     kind.is_string() && kind.to_rust_string_lossy(scope) == "tiered"
 }
 
-fn tiered_tool_kind(scope: &mut v8::HandleScope, skill: v8::Local<v8::Value>) -> Option<ToolKind> {
+fn tiered_tool_kind(scope: &mut v8::PinScope, skill: v8::Local<v8::Value>) -> Option<ToolKind> {
     if !skill.is_string() {
         return None;
     }
@@ -502,13 +502,13 @@ fn tiered_tool_kind(scope: &mut v8::HandleScope, skill: v8::Local<v8::Value>) ->
 }
 
 fn tool_keep_names<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let names = v8::Array::new(scope, 0);
     let reqs = ForOf::open(scope, reqs, "reqs")?;
     loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = keep_names_iteration(scope, &reqs, names);
         if let Flow::Break(_) = cb::iteration(scope, flow)? {
             break;
@@ -518,7 +518,7 @@ fn tool_keep_names<'s>(
 }
 
 fn keep_names_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: &ForOf<'s>,
     names: v8::Local<'s, v8::Array>,
 ) -> JsResult<'s, Flow<'s>> {
@@ -531,7 +531,7 @@ fn keep_names_iteration<'s>(
 }
 
 fn keep_names_row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     req: v8::Local<'s, v8::Value>,
     names: v8::Local<'s, v8::Array>,
 ) -> JsResult<'s, ()> {
@@ -543,7 +543,7 @@ fn keep_names_row<'s>(
     let iterable = get(scope, req, "tiers")?;
     let tiers = ForOf::open(scope, iterable, "tiers")?;
     loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = keep_names_tier_iteration(scope, &tiers, names);
         if let Flow::Break(_) = cb::iteration(scope, flow)? {
             break;
@@ -553,7 +553,7 @@ fn keep_names_row<'s>(
 }
 
 fn keep_names_tier_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tiers: &ForOf<'s>,
     names: v8::Local<'s, v8::Array>,
 ) -> JsResult<'s, Flow<'s>> {
@@ -568,7 +568,7 @@ fn keep_names_tier_iteration<'s>(
     Ok(Flow::Continue(None))
 }
 fn push_unique<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     names: v8::Local<'s, v8::Array>,
     name: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, ()> {
@@ -584,7 +584,7 @@ fn push_unique<'s>(
 }
 
 fn missing_labels<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: v8::Local<'s, v8::Value>,
     skill_level: v8::Local<'s, v8::Value>,
     count: v8::Local<'s, v8::Value>,
@@ -594,7 +594,7 @@ fn missing_labels<'s>(
     let labels = v8::Array::new(scope, 0);
     let reqs = ForOf::open(scope, reqs, "reqs")?;
     loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = missing_label_iteration(scope, &reqs, labels, skill_level, count);
         if let Flow::Break(_) = cb::iteration(scope, flow)? {
             break;
@@ -604,7 +604,7 @@ fn missing_labels<'s>(
 }
 
 fn missing_label_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: &ForOf<'s>,
     labels: v8::Local<'s, v8::Array>,
     skill_level: Callback<'s>,
@@ -632,7 +632,7 @@ fn missing_label_iteration<'s>(
 }
 
 fn best_held_names<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: v8::Local<'s, v8::Value>,
     skill_level: v8::Local<'s, v8::Value>,
     count: v8::Local<'s, v8::Value>,
@@ -642,7 +642,7 @@ fn best_held_names<'s>(
     let names = v8::Array::new(scope, 0);
     let reqs = ForOf::open(scope, reqs, "reqs")?;
     loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = best_held_iteration(scope, &reqs, names, skill_level, count);
         if let Flow::Break(_) = cb::iteration(scope, flow)? {
             break;
@@ -652,7 +652,7 @@ fn best_held_names<'s>(
 }
 
 fn best_held_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: &ForOf<'s>,
     names: v8::Local<'s, v8::Array>,
     skill_level: Callback<'s>,
@@ -689,7 +689,7 @@ fn best_held_iteration<'s>(
 }
 
 fn surplus_held_names<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: v8::Local<'s, v8::Value>,
     skill_level: v8::Local<'s, v8::Value>,
     count: v8::Local<'s, v8::Value>,
@@ -699,7 +699,7 @@ fn surplus_held_names<'s>(
     let names = v8::Array::new(scope, 0);
     let reqs = ForOf::open(scope, reqs, "reqs")?;
     loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = surplus_held_iteration(scope, &reqs, names, skill_level, count);
         if let Flow::Break(_) = cb::iteration(scope, flow)? {
             break;
@@ -709,7 +709,7 @@ fn surplus_held_names<'s>(
 }
 
 fn surplus_held_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: &ForOf<'s>,
     names: v8::Local<'s, v8::Array>,
     skill_level: Callback<'s>,
@@ -734,7 +734,7 @@ fn surplus_held_iteration<'s>(
         let best_key = best.to_rust_string_lossy(scope).to_lowercase();
         let tiers = ForOf::open(scope, tiers, "tiers")?;
         loop {
-            let scope = &mut v8::EscapableHandleScope::new(scope);
+            v8::escapable_handle_scope!(let scope, scope);
             let flow = surplus_tier_iteration(scope, &tiers, names, count, &best_key);
             if let Flow::Break(_) = cb::iteration(scope, flow)? {
                 break;
@@ -747,7 +747,7 @@ fn surplus_held_iteration<'s>(
 }
 
 fn surplus_tier_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tiers: &ForOf<'s>,
     names: v8::Local<'s, v8::Array>,
     count: Callback<'s>,
@@ -774,7 +774,7 @@ fn surplus_tier_iteration<'s>(
 }
 
 fn tool_kit_label<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: v8::Local<'s, v8::Value>,
     skill_level: v8::Local<'s, v8::Value>,
     count: v8::Local<'s, v8::Value>,
@@ -793,7 +793,7 @@ fn tool_kit_label<'s>(
     let labels = v8::Array::new(scope, 0);
     let poll = Poll::default();
     for index in 0..length {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = tool_kit_label_iteration(scope, &poll, reqs, index, labels, skill_level, count);
         cb::iteration(scope, flow)?;
     }
@@ -802,7 +802,7 @@ fn tool_kit_label<'s>(
 }
 
 fn tool_kit_label_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     poll: &Poll,
     reqs: v8::Local<'s, v8::Value>,
     index: u32,
@@ -841,7 +841,7 @@ fn tool_kit_label_iteration<'s>(
 /// `toolRestockPlan(reqs, skillLevel, invCount, bankCount)` preserves the
 /// frozen per-row callback order for exact and tiered requirements.
 fn restock_plan<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: v8::Local<'s, v8::Value>,
     skill_level: v8::Local<'s, v8::Value>,
     inv_count: v8::Local<'s, v8::Value>,
@@ -852,7 +852,7 @@ fn restock_plan<'s>(
 }
 
 fn restock_plan_with_better<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: v8::Local<'s, v8::Value>,
     skill_level: v8::Local<'s, v8::Value>,
     inv_count: v8::Local<'s, v8::Value>,
@@ -865,7 +865,7 @@ fn restock_plan_with_better<'s>(
     let rows = ForOf::open(scope, reqs, "reqs")?;
     let mut better = false;
     loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = restock_iteration(
             scope,
             &rows,
@@ -883,7 +883,7 @@ fn restock_plan_with_better<'s>(
 }
 
 fn restock_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: &ForOf<'s>,
     plan: v8::Local<'s, v8::Array>,
     skill_level: Callback<'s>,
@@ -905,7 +905,7 @@ fn restock_iteration<'s>(
 }
 
 fn restock_row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     req: v8::Local<'s, v8::Value>,
     skill_level: Callback<'s>,
     inv_count: Callback<'s>,
@@ -962,7 +962,7 @@ fn restock_row<'s>(
 }
 
 fn tiered_restock_row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     req: v8::Local<'s, v8::Value>,
     skill_level: Callback<'s>,
     inv_count: Callback<'s>,
@@ -1004,7 +1004,7 @@ fn tiered_restock_row<'s>(
     )?))
 }
 fn bank_has_better_tool<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reqs: v8::Local<'s, v8::Value>,
     skill_level: v8::Local<'s, v8::Value>,
     inv_count: v8::Local<'s, v8::Value>,

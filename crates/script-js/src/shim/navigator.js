@@ -2,7 +2,7 @@ import { queue, proxy } from '../../shim/_kernel.js';
 import { Execution } from '../../api/execution/Execution.js';
 
 function inspectNative(payload) {
-    return globalThis.rustyscript.functions.__rs2b0t_inspect(payload);
+    return globalThis.__rs2b0t_inspect(payload);
 }
 
 export const Navigator = proxy('Navigator', {

@@ -15,8 +15,8 @@ use crate::compat::hunt::{self, Host, Kind, HOOKS};
 use crate::compat::hunt_fight::{FightKind, HoldKind, RetreatKind, WalkSpotKind};
 use crate::compat::hunt_lair::Enter;
 use crate::machine::Ended;
-use rustyscript::deno_core::serde_v8;
-use rustyscript::Runtime;
+use crate::materialize::value_v8;
+use crate::runtime::v8_runtime::Runtime;
 use serde_json::Value;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
@@ -29,7 +29,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 /// `__rs2b0t_hunt_logic(name, ...args)`: one frozen hunting function
 /// (`crate::compat::hunt_catalog::call`) over the caller's plain arguments.
 fn logic_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -40,11 +40,11 @@ fn logic_callback<'s>(
         values.push(if arg.is_undefined() {
             Value::Null
         } else {
-            serde_v8::from_v8(scope, arg).unwrap_or(Value::Null)
+            value_v8::from_v8(scope, arg).unwrap_or(Value::Null)
         });
     }
     let result = match crate::compat::hunt_catalog::call(&name, &values) {
-        Ok(value) => match serde_v8::to_v8(scope, &value) {
+        Ok(value) => match value_v8::to_v8(scope, &value) {
             Ok(value) => Ok(value),
             Err(e) => Err(callback_v8::type_error(scope, &e.to_string())),
         },
@@ -59,7 +59,7 @@ fn logic_callback<'s>(
 /// Frozen `enclaveTargets(site, mode)`: the Rust adapter owns the enclave
 /// decision and returns the caller's original object for every other site.
 fn enclave_targets<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -68,7 +68,7 @@ fn enclave_targets<'s>(
 }
 
 fn enclave_target_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     site: v8::Local<'s, v8::Value>,
     mode: v8::Local<'s, v8::Value>,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -107,7 +107,7 @@ fn enclave_target_value<'s>(
 }
 
 fn set_enclave_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<'s, v8::Object>,
     name: &str,
     value: v8::Local<'s, v8::Value>,
@@ -119,12 +119,12 @@ fn set_enclave_property<'s>(
 /// Frozen `doseToDrink(count, doses)`: the smallest held dose form, the
 /// caller's `count` asked in the frozen order (last dose form first).
 fn dose_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
     let count = args.get(0);
-    let doses: Vec<String> = serde_v8::from_v8(scope, args.get(1)).unwrap_or_default();
+    let doses: Vec<String> = value_v8::from_v8(scope, args.get(1)).unwrap_or_default();
     let recv = v8::undefined(scope).into();
     let mut result = Ok(v8::null(scope).into());
     for name in doses.iter().rev() {
@@ -147,7 +147,7 @@ fn dose_callback<'s>(
 }
 
 fn hunt_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -175,7 +175,7 @@ fn hunt_callback<'s>(
     callback_v8::finish(scope, rv, result);
 }
 
-fn token(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> u64 {
+fn token(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> u64 {
     value
         .number_value(scope)
         .filter(|n| n.is_finite() && *n >= 0.0)
@@ -183,11 +183,11 @@ fn token(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> u64 {
 }
 
 fn begin<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     family: &str,
     site: v8::Local<'s, v8::Value>,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let site: Value = match serde_v8::from_v8(scope, site) {
+    let site: Value = match value_v8::from_v8(scope, site) {
         Ok(site @ Value::Object(_)) => site,
         _ => {
             return Err(callback_v8::type_error(
@@ -213,7 +213,7 @@ fn begin<'s>(
 }
 
 fn read<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     op: &str,
     family: &str,
     token: v8::Local<'s, v8::Value>,
@@ -257,14 +257,14 @@ fn validate<K: Kind>(token: u64, host: &mut dyn Host) -> Option<Result<bool, End
 
 /// The class's `hooks` object as the hunt host: each hook is read once,
 /// when first needed, and called with `this = hooks`.
-struct V8Host<'a, 's> {
-    scope: &'a mut v8::HandleScope<'s>,
+struct V8Host<'a, 's, 'i> {
+    scope: &'a mut v8::PinScope<'s, 'i>,
     hooks: v8::Local<'s, v8::Value>,
     held: Vec<Option<v8::Local<'s, v8::Value>>>,
     thrown: Option<Throw<'s>>,
 }
 
-impl<'s> V8Host<'_, 's> {
+impl<'s> V8Host<'_, 's, '_> {
     fn hook(&mut self, hook: usize) -> Result<v8::Local<'s, v8::Value>, Ended> {
         if let Some(func) = self.held.get(hook).copied().flatten() {
             return Ok(func);
@@ -285,7 +285,7 @@ impl<'s> V8Host<'_, 's> {
     }
 }
 
-impl Host for V8Host<'_, '_> {
+impl Host for V8Host<'_, '_, '_> {
     fn has(&mut self, hook: usize) -> bool {
         self.thrown.is_none()
             && self
@@ -301,7 +301,7 @@ impl Host for V8Host<'_, '_> {
         let name = HOOKS.get(hook).copied().unwrap_or("hook");
         let mut argv = Vec::with_capacity(args.len());
         for arg in args {
-            match serde_v8::to_v8(self.scope, arg) {
+            match value_v8::to_v8(self.scope, arg) {
                 Ok(value) => argv.push(value),
                 Err(e) => {
                     self.thrown = Some(callback_v8::type_error(self.scope, &e.to_string()));
@@ -321,6 +321,6 @@ impl Host for V8Host<'_, '_> {
             self.thrown = Some(callback_v8::not_impl(self.scope, &feature));
             return Err(Ended);
         }
-        Ok(serde_v8::from_v8(self.scope, value).unwrap_or(Value::Null))
+        Ok(value_v8::from_v8(self.scope, value).unwrap_or(Value::Null))
     }
 }

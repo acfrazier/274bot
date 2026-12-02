@@ -6,9 +6,8 @@
 
 use crate::materialize::callback_v8::{self as cb, JsResult};
 use crate::materialize::lineage_v8;
+use crate::runtime::v8_runtime::Runtime;
 use api::local_state::{DomainEdit, LocalStateDomain, RuntimeSettingsEdit, SubmitReceipt};
-use rustyscript::deno_core::v8;
-use rustyscript::Runtime;
 use script::local_state::SlotState;
 use script::surface::{RuntimeRunState, ScriptRuntimeContext};
 use std::cell::{Cell, RefCell};
@@ -51,7 +50,7 @@ pub(crate) fn install(
     local_state: Option<Arc<SlotState>>,
 ) -> Result<(), String> {
     let registry = Rc::new(RegistryState::default());
-    if !runtime.deno_runtime().v8_isolate().set_slot(registry) {
+    if !runtime.isolate().set_slot(registry) {
         return Err("runtime registry state already installed".into());
     }
     cb::install(runtime, REGISTRY_DISPATCHER, registry_callback)?;
@@ -61,7 +60,7 @@ pub(crate) fn install(
         next_order: Cell::new(0),
         listeners: RefCell::new(Vec::new()),
     });
-    if !runtime.deno_runtime().v8_isolate().set_slot(settings) {
+    if !runtime.isolate().set_slot(settings) {
         return Err("runtime settings state already installed".into());
     }
     cb::install(runtime, SETTINGS_DISPATCHER, settings_callback)?;
@@ -73,20 +72,20 @@ pub(crate) fn bind_runtime_context(
     runtime: &mut Runtime,
     context: Arc<ScriptRuntimeContext>,
 ) -> Result<(), String> {
-    let scope = runtime.deno_runtime().handle_scope();
-    let state = scope
+    let state = runtime
+        .isolate()
         .get_slot::<Rc<RegistryState>>()
         .cloned()
         .ok_or_else(|| "runtime registry state is not installed".to_string())?;
     *state.runtime_context.borrow_mut() = Some(context);
     Ok(())
 }
-fn state_for_scope(scope: &v8::HandleScope) -> Option<Rc<RegistryState>> {
+fn state_for_scope(scope: &v8::PinScope) -> Option<Rc<RegistryState>> {
     scope.get_slot::<Rc<RegistryState>>().cloned()
 }
 
 fn registry_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -95,7 +94,7 @@ fn registry_callback<'s>(
 }
 
 fn dispatch<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let op = args.get(0);
@@ -171,7 +170,7 @@ fn dispatch<'s>(
     }
 }
 fn register_metadata<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &RegistryState,
     metadata: v8::Local<'s, v8::Object>,
     origin: Option<String>,
@@ -222,7 +221,7 @@ fn register_metadata<'s>(
 }
 
 fn register_script<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &RegistryState,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -272,7 +271,7 @@ fn register_script<'s>(
 }
 
 fn is_bot_manifest<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
     if !value.is_object() || value.is_null() || value.is_function() {
@@ -282,7 +281,7 @@ fn is_bot_manifest<'s>(
     Ok(marker.is_number() && marker.number_value(scope) == Some(1.0))
 }
 fn runtime_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -291,7 +290,7 @@ fn runtime_callback<'s>(
 }
 
 fn dispatch_runtime<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let operation = args.get(0);
@@ -308,7 +307,7 @@ fn dispatch_runtime<'s>(
 /// One ScriptRunner runtime operation. `arg1` is the run generation the
 /// caller holds (a BigInt) when it holds one; `arg2` is a setter's value.
 fn runtime_op<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     operation: &str,
     arg1: v8::Local<'s, v8::Value>,
     arg2: v8::Local<'s, v8::Value>,
@@ -456,7 +455,7 @@ fn generation_arg(value: v8::Local<v8::Value>) -> Option<u64> {
 /// `ScriptRunner.ctx` and `Scheduler.active` return the same identity until the
 /// generation changes. `null` when no run context is bound.
 fn context_view<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &RegistryState,
     generation: Option<u64>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -478,7 +477,7 @@ fn context_view<'s>(
 /// `watchdogHold` accessors and its `abortWaiters` method. Each reads the live
 /// run through the runtime dispatcher, bound to this generation.
 fn build_context_view<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     generation: u64,
 ) -> JsResult<'s, v8::Local<'s, v8::Object>> {
     let view = v8::Object::new(scope);
@@ -509,7 +508,7 @@ fn build_context_view<'s>(
 }
 
 fn define_view_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     view: v8::Local<'s, v8::Object>,
     key: &str,
     descriptor: &v8::PropertyDescriptor,
@@ -531,7 +530,7 @@ fn define_view_property<'s>(
 
 /// A native function that runs `operation` for the generation `token`.
 fn view_function<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     operation: &str,
     token: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Function>> {
@@ -544,7 +543,7 @@ fn view_function<'s>(
 }
 
 fn context_view_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -559,7 +558,7 @@ fn context_view_callback<'s>(
 
 /// The Guardian event the host posted, or `null`.
 fn posted_active_event<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let global = scope.get_current_context().global(scope);
     let host = cb::get(scope, global.into(), "__rs2b0t_host")?;
@@ -586,7 +585,7 @@ enum WaiterScope {
 }
 
 fn abort_waiters<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: WaiterScope,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let global = scope.get_current_context().global(scope);
@@ -654,7 +653,7 @@ fn abort_waiters<'s>(
 }
 
 pub(crate) fn abort_activity_waiters<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     generation: u64,
     child_id: u64,
 ) -> JsResult<'s, ()> {
@@ -676,7 +675,7 @@ pub(crate) fn abort_activity_waiters<'s>(
 }
 
 fn runtime_metadata<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &RegistryState,
     context: Option<&Arc<ScriptRuntimeContext>>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -700,12 +699,12 @@ fn runtime_metadata<'s>(
     Ok(v8::Local::new(scope, &entry.metadata).into())
 }
 
-fn settings_state_for_scope(scope: &v8::HandleScope) -> Option<Rc<SettingsState>> {
+fn settings_state_for_scope(scope: &v8::PinScope) -> Option<Rc<SettingsState>> {
     scope.get_slot::<Rc<SettingsState>>().cloned()
 }
 
 fn settings_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -714,7 +713,7 @@ fn settings_callback<'s>(
 }
 
 fn dispatch_settings<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let operation = args.get(0);
@@ -845,7 +844,7 @@ fn dispatch_settings<'s>(
 }
 
 fn resolve_settings<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &SettingsState,
     name: &str,
     schema: v8::Local<'s, v8::Value>,
@@ -892,7 +891,7 @@ fn resolve_settings<'s>(
 }
 
 fn setting_options<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     definition: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Option<v8::Local<'s, v8::Array>>> {
     let options = cb::get(scope, definition, "options")?;
@@ -905,7 +904,7 @@ fn setting_options<'s>(
 }
 
 fn trimmed_setting_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     raw: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let raw = v8::String::new(scope, raw)
@@ -914,7 +913,7 @@ fn trimmed_setting_value<'s>(
 }
 
 fn find_setting_option<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     options: v8::Local<'s, v8::Array>,
     wanted: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
@@ -935,7 +934,7 @@ fn find_setting_option<'s>(
 }
 
 fn parse_setting_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     definition: v8::Local<'s, v8::Value>,
     raw: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1003,7 +1002,7 @@ fn parse_setting_value<'s>(
 }
 
 fn parse_string_list<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     definition: v8::Local<'s, v8::Value>,
     raw: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1050,7 +1049,7 @@ fn parse_string_list<'s>(
 }
 
 fn parse_tile_setting<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     definition: v8::Local<'s, v8::Value>,
     raw: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1110,7 +1109,7 @@ fn setting_math_min(left: f64, right: f64) -> f64 {
 }
 
 fn settings_string_arg<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     label: &str,
 ) -> JsResult<'s, String> {
@@ -1120,7 +1119,7 @@ fn settings_string_arg<'s>(
     Ok(value.to_rust_string_lossy(scope))
 }
 
-fn settings_error<'s>(scope: &mut v8::HandleScope<'s>, message: &str) -> cb::Throw<'s> {
+fn settings_error<'s>(scope: &mut v8::PinScope<'s, '_>, message: &str) -> cb::Throw<'s> {
     let message = v8::String::new(scope, message).unwrap_or_else(|| v8::String::empty(scope));
     cb::Throw::Value(v8::Exception::error(scope, message))
 }
@@ -1128,7 +1127,7 @@ fn settings_error<'s>(scope: &mut v8::HandleScope<'s>, message: &str) -> cb::Thr
 const MAX_SETTINGS_LISTENERS: usize = 256;
 
 fn notify_settings_listeners<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &SettingsState,
     name: &str,
     key: &str,
@@ -1179,14 +1178,13 @@ fn notify_settings_listeners<'s>(
 
 /// Release callback handles and registry metadata before the isolate exits.
 pub(crate) fn clear_all(runtime: &mut Runtime) {
-    let scope = runtime.deno_runtime().handle_scope();
-    if let Some(registry) = scope.get_slot::<Rc<RegistryState>>().cloned() {
+    if let Some(registry) = runtime.isolate().get_slot::<Rc<RegistryState>>().cloned() {
         registry.entries.borrow_mut().clear();
         registry.by_name.borrow_mut().clear();
         registry.by_origin.borrow_mut().clear();
         registry.runtime_context.borrow_mut().take();
     }
-    if let Some(settings) = scope.get_slot::<Rc<SettingsState>>().cloned() {
+    if let Some(settings) = runtime.isolate().get_slot::<Rc<SettingsState>>().cloned() {
         settings.listeners.borrow_mut().clear();
         settings.next_order.set(0);
     }

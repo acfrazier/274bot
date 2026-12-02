@@ -6,24 +6,23 @@
 //! buffer, no extra JSON op, no `__rs2b0t_shop` planner payload.
 
 use crate::compat::shop::{BuyoutPlanRequest, BuyoutPlanResult};
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let name = v8::String::new(&mut scope, "__rs2b0t_buyout_plan")
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let name = v8::String::new(scope, "__rs2b0t_buyout_plan")
         .ok_or_else(|| "buyout plan name".to_string())?;
-    let func = v8::Function::new(&mut scope, buyout_plan_callback)
+    let func = v8::Function::new(scope, buyout_plan_callback)
         .ok_or_else(|| "buyout plan function".to_string())?;
     global
-        .set(&mut scope, name.into(), func.into())
+        .set(scope, name.into(), func.into())
         .ok_or_else(|| "buyout plan set".to_string())?;
     Ok(())
 }
 
 fn buyout_plan_callback(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
@@ -37,7 +36,7 @@ fn buyout_plan_callback(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let inv = js_string_arg(scope, args.get(0));
@@ -62,7 +61,7 @@ fn run<'s>(
 }
 
 fn materialize_result<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     result: &BuyoutPlanResult,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let obj = v8::Object::new(scope);
@@ -90,7 +89,7 @@ fn materialize_result<'s>(
 }
 
 fn fail_obj<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     reason: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let obj = v8::Object::new(scope);
@@ -103,7 +102,7 @@ fn fail_obj<'s>(
     Ok(obj.into())
 }
 
-fn js_string_arg(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> String {
+fn js_string_arg(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> String {
     if value.is_null_or_undefined() {
         return String::new();
     }
@@ -113,7 +112,7 @@ fn js_string_arg(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> St
         .unwrap_or_default()
 }
 
-fn js_i64(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> i64 {
+fn js_i64(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> i64 {
     value
         .number_value(scope)
         .filter(|n| n.is_finite())
@@ -122,7 +121,7 @@ fn js_i64(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> i64 {
 }
 
 fn js_string_array(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Vec<String>, String> {
     if value.is_null_or_undefined() {
@@ -143,10 +142,7 @@ fn js_string_array(
     Ok(out)
 }
 
-fn js_i32_array(
-    scope: &mut v8::HandleScope,
-    value: v8::Local<v8::Value>,
-) -> Result<Vec<i32>, String> {
+fn js_i32_array(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<Vec<i32>, String> {
     if value.is_null_or_undefined() {
         return Ok(Vec::new());
     }
@@ -167,7 +163,7 @@ fn js_i32_array(
 }
 
 fn js_string<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     s: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     v8::String::new(scope, s)
@@ -175,12 +171,12 @@ fn js_string<'s>(
         .ok_or_else(|| "v8 string alloc failed".to_string())
 }
 
-fn num<'s>(scope: &mut v8::HandleScope<'s>, n: f64) -> v8::Local<'s, v8::Value> {
+fn num<'s>(scope: &mut v8::PinScope<'s, '_>, n: f64) -> v8::Local<'s, v8::Value> {
     v8::Number::new(scope, n).into()
 }
 
 fn set<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     obj: v8::Local<'s, v8::Object>,
     key: &str,
     value: v8::Local<'s, v8::Value>,

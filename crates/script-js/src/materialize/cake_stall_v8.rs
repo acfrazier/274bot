@@ -1,18 +1,18 @@
 //! Direct V8 binding for cake-stall facts held by the Rust snapshot observer.
 //!
 //! These synchronous helpers use the same native callback boundary as the other
-//! typed v8 helpers. They do not register a rustyscript JSON function or copy
-//! the inventory through a JS/Rust JSON value.
+//! typed v8 helpers. They do not copy the inventory through a JS/Rust JSON
+//! value.
 
 use super::callback_v8::{self as cb, JsResult};
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_cake_stall", cake_stall)
 }
 
 fn cake_stall<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -21,7 +21,7 @@ fn cake_stall<'s>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     match args.get(0).to_rust_string_lossy(scope).as_str() {
@@ -47,7 +47,7 @@ fn run<'s>(
     }
 }
 
-fn cake_data<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn cake_data<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let items: Vec<_> = script::cake_stall::CAKE_ITEMS
         .iter()
         .map(|name| cb::string(scope, name))
@@ -66,7 +66,7 @@ fn cake_data<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, v8::Local<'s, 
 }
 
 fn classify_steal<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     signals: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let gained = cb::get(scope, signals, "gained")?;
@@ -96,7 +96,7 @@ fn classify_steal<'s>(
 }
 
 fn should_reset<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     consecutive_refusals: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let consecutive_refusals = cb::number(scope, consecutive_refusals)?;

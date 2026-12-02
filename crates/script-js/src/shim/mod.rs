@@ -1,4 +1,4 @@
-//! rs2b0t import-remap shim: extra rustyscript modules that stand in for
+//! rs2b0t import-remap shim: extra modules that stand in for
 //! the rs2b0t api tree. Their names (`../../api/...`, `../../paint/...`,
 //! `../../runtime/...`) and the `@rs2b0t/api` bundle resolve to these
 //! modules; the rs2b0t sources are never executed. Missing members throw
@@ -9,8 +9,9 @@ mod modules;
 mod rows;
 mod source_catalog;
 
+pub use crate::runtime::module_loader::ModuleSource;
 pub use content::content_json;
-pub(crate) use modules::{filter_gated_modules_for_card, shim_import_provider};
+pub(crate) use modules::{embedded_source, filter_gated_modules_for_card};
 #[cfg(feature = "test-hooks")]
 #[doc(hidden)]
 pub use modules::{filter_gated_modules_for_card_test, filter_gated_modules_for_test};

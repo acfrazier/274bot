@@ -62,7 +62,7 @@ thread_local! {
 }
 
 fn with_latch<'s, R>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Object>,
     f: impl FnOnce(&mut Latch) -> R,
 ) -> R {
@@ -91,7 +91,7 @@ pub(crate) struct Observed {
 
 /// `DeathRecovery.validate`'s first half: observe the posted chat for one task.
 pub(crate) fn observe<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Object>,
 ) -> Observed {
     let (died, here, latched) = observed::with(|scene| {
@@ -144,13 +144,13 @@ pub(crate) fn normalized_radius(radius: Option<f64>) -> i32 {
 }
 
 /// Frozen `this.died = false` (the caller then fires `onRecovered`).
-pub(crate) fn recover<'s>(scope: &mut v8::HandleScope<'s>, instance: v8::Local<'s, v8::Object>) {
+pub(crate) fn recover<'s>(scope: &mut v8::PinScope<'s, '_>, instance: v8::Local<'s, v8::Object>) {
     with_latch(scope, instance, |latch| latch.latched = false);
 }
 
 /// `return this.died`, while no recovery run is live.
 pub(crate) fn due<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Object>,
 ) -> bool {
     due_while_idle(with_latch(scope, instance, |latch| latch.latched))

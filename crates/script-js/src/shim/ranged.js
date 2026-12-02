@@ -27,7 +27,7 @@ function bridgeRelationalNumber(value) {
 }
 
 export function rangeSupplyEmpty(equipped, carried, ground) {
-    return globalThis.rustyscript.functions.__rs2b0t_range_supply_empty(
+    return globalThis.__rs2b0t_range_supply_empty(
         bridgeRelationalNumber(equipped),
         bridgeRelationalNumber(carried),
         bridgeRelationalNumber(ground),

@@ -4,7 +4,7 @@
 //! The engine allows five per player tick (`ClientGameProtCategory.ts:6`), and
 //! `NetworkPlayer.ts:69,141-143` counts successfully handled USER_EVENT packets.
 use super::callback_v8::{self as cb, JsResult};
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 
 const USER_EVENT_OPS_PER_TICK: u32 = 5;
 const SHOP_STEPS: [i32; 3] = [10, 5, 1];
@@ -16,7 +16,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn shop_op_batch<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -25,7 +25,7 @@ fn shop_op_batch<'s>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let ops = args.get(0);
@@ -66,7 +66,7 @@ fn run<'s>(
 }
 
 fn shop_price<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -75,7 +75,7 @@ fn shop_price<'s>(
 }
 
 fn run_price<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let export = cb::to_string(scope, args.get(0))?;
@@ -163,7 +163,7 @@ fn price_stock(value: f64) -> Option<i32> {
 }
 
 fn has_shop_op<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     ops: v8::Local<'s, v8::Array>,
     verb: &str,
     size: i32,
@@ -183,7 +183,7 @@ fn has_shop_op<'s>(
 }
 
 fn shop_op_index<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     ops: v8::Local<'s, v8::Array>,
     verb: &str,
     size: i32,
@@ -200,7 +200,7 @@ fn shop_op_index<'s>(
 }
 
 fn shop_op_matches<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     op: v8::Local<'s, v8::Value>,
     expected: &str,
 ) -> JsResult<'s, bool> {

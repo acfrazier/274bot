@@ -1641,7 +1641,7 @@ unchanged.
   after an operator Pause). Three cuts within five minutes stop the script
   with an error instead of restarting forever. The isolate starts small and
   grows with the live set — not 64 MB reserved per card. Over the heap cap,
-  the isolate is terminated. Extra RSS (OS thread, deno/rustyscript, code
+  the isolate is terminated. Extra RSS (OS thread, V8 itself, code
   space) sits on top of JS heap and is **unmeasured** at the 50-slot wall —
   `rss_ladder` is Null/draw-off clients, not Started JS.
 

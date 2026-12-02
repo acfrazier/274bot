@@ -11,7 +11,7 @@
 //! that does not decode is an error the ctx throws, never a silently dropped
 //! frame.
 
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use std::cell::RefCell;
 
 const SET: i64 = 1;
@@ -54,21 +54,20 @@ thread_local! {
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let name = v8::String::new(&mut scope, "__rs2b0t_canvas_submit")
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let name = v8::String::new(scope, "__rs2b0t_canvas_submit")
         .ok_or_else(|| "canvas tape name".to_string())?;
-    let func = v8::Function::new(&mut scope, submit_callback)
-        .ok_or_else(|| "canvas tape fn".to_string())?;
+    let func =
+        v8::Function::new(scope, submit_callback).ok_or_else(|| "canvas tape fn".to_string())?;
     global
-        .set(&mut scope, name.into(), func.into())
+        .set(scope, name.into(), func.into())
         .ok_or_else(|| "canvas tape set".to_string())?;
     Ok(())
 }
 
 fn submit_callback(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
@@ -81,7 +80,7 @@ fn submit_callback(
     }
 }
 
-fn run(scope: &mut v8::HandleScope, args: &v8::FunctionCallbackArguments) -> Result<(), String> {
+fn run(scope: &mut v8::PinScope, args: &v8::FunctionCallbackArguments) -> Result<(), String> {
     let strs = string_table(scope, args.get(1))?;
     let view = v8::Local::<v8::ArrayBufferView>::try_from(args.get(0))
         .map_err(|_| "canvas tape: expected a Float64Array".to_string())?;
@@ -111,7 +110,7 @@ fn run(scope: &mut v8::HandleScope, args: &v8::FunctionCallbackArguments) -> Res
 
 /// The ctx's deduplicated string table: prop names, text and colors.
 fn string_table(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Vec<String>, String> {
     let arr = v8::Local::<v8::Array>::try_from(value)

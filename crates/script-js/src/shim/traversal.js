@@ -1,6 +1,6 @@
 import { snap, proxy, notImpl, runMachine } from '../../shim/_kernel.js';
 import { Sustain } from '../sustain/Sustain.js';
-const walkApi = globalThis.rustyscript.functions.__rs2b0t_walk_api;
+const walkApi = globalThis.__rs2b0t_walk_api;
 
 const whole = (value) => (typeof value === 'number' ? { value: Math.floor(value) } : null);
 const count = (value) => (Array.isArray(value) ? value.length : 0);

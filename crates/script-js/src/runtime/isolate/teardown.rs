@@ -40,9 +40,7 @@ pub(super) trait CancelTerminate {
 
 impl CancelTerminate for Runtime {
     fn cancel_terminate(&mut self) {
-        self.deno_runtime()
-            .v8_isolate()
-            .cancel_terminate_execution();
+        self.isolate().cancel_terminate_execution();
     }
 }
 
@@ -835,13 +833,8 @@ pub(super) fn finish_teardown_hook(teardown: &Mutex<Teardown>) {
 }
 
 pub(super) fn drain_bot_log(runtime: &mut Runtime, out: &Sender<ThreadMsg>) {
-    let bot_log: Result<Vec<String>, rustyscript::Error> =
-        crate::materialize::lineage_v8::call_function_immediate(
-            runtime,
-            None,
-            "__rs2b0t_drain_log",
-            json_args!(),
-        );
+    let bot_log: Result<Vec<String>, JsError> =
+        crate::materialize::lineage_v8::call_global(runtime, "__rs2b0t_drain_log", ());
     if let Ok(rows) = bot_log {
         for line in rows {
             let _ = out.send(ThreadMsg::Log(line));
@@ -878,7 +871,7 @@ pub(super) fn arm_hook_deadline(
         return false;
     };
     runtime.cancel_terminate();
-    let handle = runtime.deno_runtime().v8_isolate().thread_safe_handle();
+    let handle = runtime.isolate().thread_safe_handle();
     if super::supervisor::get()
         .and_then(|service| service.arm_hook(teardown.clone(), handle, deadline))
         .is_err()
@@ -936,13 +929,8 @@ pub(super) fn teardown_once(
     proof
         .invoked
         .store(true, std::sync::atomic::Ordering::SeqCst);
-    let threw: Result<Option<String>, rustyscript::Error> =
-        crate::materialize::lineage_v8::call_function_immediate(
-            runtime,
-            None,
-            "__rs2b0t_invoke_on_stop",
-            json_args!(),
-        );
+    let threw: Result<Option<String>, JsError> =
+        crate::materialize::lineage_v8::call_global(runtime, "__rs2b0t_invoke_on_stop", ());
     match threw {
         Ok(Some(msg)) => {
             let _ = out.send(ThreadMsg::Log(format!("onStop threw: {msg}")));

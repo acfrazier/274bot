@@ -19,9 +19,8 @@
 
 use super::callback_v8::{self, Callback, HeldCallback, Throw};
 use crate::machine::{self, Called, Hook, Outcome, Pending, Reply, Started, Take, Thrown};
-use rustyscript::deno_core::error::JsError;
-use rustyscript::deno_core::serde_v8;
-use rustyscript::{json_args, Runtime};
+use crate::materialize::value_v8;
+use crate::runtime::v8_runtime::{JsError, Runtime};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -30,8 +29,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     // An existing cache stays; it holds shapes only, never a materialized
     // value.
     runtime
-        .deno_runtime()
-        .v8_isolate()
+        .isolate()
         .set_slot(Rc::new(RefCell::new(ValueShapes::default())));
     callback_v8::install(runtime, "__rs2b0t_machine_start", start_callback)?;
     #[cfg(feature = "test-hooks")]
@@ -42,7 +40,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 /// Test seam: the machine host as JSON text, for the seat page tests.
 #[cfg(feature = "test-hooks")]
 fn test_host_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     _args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue,
 ) {
@@ -95,14 +93,9 @@ pub(crate) fn resume_callbacks(runtime: &mut Runtime, claimed: &dyn Fn() -> bool
 pub(crate) fn settle_waits(
     runtime: &mut Runtime,
     claimed: &dyn Fn() -> bool,
-) -> Result<(), rustyscript::Error> {
+) -> Result<(), JsError> {
     if machine::any_settled() && !claimed() {
-        super::lineage_v8::call_function_immediate::<()>(
-            runtime,
-            None,
-            "__rs2b0t_settle_machines",
-            json_args!(),
-        )?;
+        super::lineage_v8::call_global::<()>(runtime, "__rs2b0t_settle_machines", ())?;
     }
     Ok(())
 }
@@ -116,22 +109,17 @@ pub(crate) fn settle_waits_seat(
     runtime: &mut Runtime,
     release_floor: u64,
     claimed: &dyn Fn() -> bool,
-) -> Result<(), rustyscript::Error> {
+) -> Result<(), JsError> {
     let released = machine::settled_above(release_floor);
     let handles = released.as_slice();
     if !handles.is_empty() && !claimed() {
-        super::lineage_v8::call_function_immediate::<()>(
-            runtime,
-            None,
-            "__rs2b0t_settle_machines",
-            &(handles,),
-        )?;
+        super::lineage_v8::call_global::<()>(runtime, "__rs2b0t_settle_machines", (handles,))?;
     }
     Ok(())
 }
 
 fn start_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -151,7 +139,7 @@ fn start_callback<'s>(
         Err(throw) => return callback_v8::finish(scope, rv, Err(throw)),
     };
     let at = js_queue_len(scope);
-    let started = match serde_v8::from_v8::<Value>(scope, args.get(1)) {
+    let started = match value_v8::from_v8::<Value>(scope, args.get(1)) {
         Ok(value) => machine::start_with_parent(&family, value, hooks, at, parent),
         Err(e) => Started::Refused(format!("{family} arguments: {e}")),
     };
@@ -177,7 +165,7 @@ fn start_callback<'s>(
 /// `hooks[name]` for each declared callback, read once now and called as
 /// `hooks.name(...)`. A family without callbacks never reads `hooks`.
 fn hold_hooks<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     family: &str,
     hooks: v8::Local<'s, v8::Value>,
 ) -> Result<Vec<Hook>, Throw<'s>> {
@@ -194,7 +182,7 @@ fn hold_hooks<'s>(
 }
 
 fn take_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -207,7 +195,7 @@ fn take_callback<'s>(
 }
 
 fn outcome_envelope<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     outcome: Outcome,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
     match outcome {
@@ -243,7 +231,7 @@ fn outcome_envelope<'s>(
 
 /// `{ kind, [field]: value }`.
 fn envelope<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     kind: &str,
     field: &str,
     value: v8::Local<'s, v8::Value>,
@@ -256,13 +244,13 @@ fn envelope<'s>(
 const MAX_VALUE_SHAPES: usize = 64;
 /// Most keys an object may have to get a cached shape.
 const MAX_SHAPE_KEYS: usize = 32;
-/// Deepest nesting built natively; a deeper value goes through `serde_v8`.
+/// Deepest nesting built natively; a deeper value goes through `value_v8`.
 const MAX_VALUE_DEPTH: usize = 8;
 
 /// Per-isolate templates that give a machine's `Done` value objects fast
 /// properties.
 ///
-/// `serde_v8` builds every JSON object with a null prototype, which V8 keeps in
+/// `value_v8` builds every JSON object with a null prototype, which V8 keeps in
 /// dictionary mode. A template installs the object's complete key list once;
 /// V8 migrates the cached instantiation to fast properties and copies that
 /// layout into every instance, so writing the values afterwards updates
@@ -293,7 +281,7 @@ impl ValueShapes {
 /// is full: the caller then builds the object from `v8::Object::new`, which
 /// still has fast properties and `Object.prototype`.
 fn shape_template<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     map: &serde_json::Map<String, Value>,
 ) -> Option<v8::Local<'s, v8::ObjectTemplate>> {
     if map.is_empty() || map.len() > MAX_SHAPE_KEYS {
@@ -320,18 +308,18 @@ fn shape_template<'s>(
     Some(template)
 }
 
-/// `value` as a V8 value, the same data `serde_v8::to_v8` builds but with
+/// `value` as a V8 value, the same data `value_v8::to_v8` builds but with
 /// objects that carry fast properties (see [`ValueShapes`]) and
 /// `Object.prototype`, also when the shape cache is full or the object is
 /// wide. Numbers outside `i32`, and values nested deeper than
-/// [`MAX_VALUE_DEPTH`], go through `serde_v8`.
+/// [`MAX_VALUE_DEPTH`], go through `value_v8`.
 fn value_to_v8<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: &Value,
     depth: usize,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let fallback =
-        |scope: &mut v8::HandleScope<'s>| serde_v8::to_v8(scope, value).map_err(|e| e.to_string());
+        |scope: &mut v8::PinScope<'s, '_>| value_v8::to_v8(scope, value).map_err(|e| e.to_string());
     Ok(match value {
         Value::Null => v8::null(scope).into(),
         Value::Bool(on) => v8::Boolean::new(scope, *on).into(),
@@ -376,7 +364,7 @@ fn value_to_v8<'s>(
 
 /// Length of `__rs2b0t_host.interact`: where machine ops sit in the tick
 /// batch relative to the rows JS queued.
-fn js_queue_len(scope: &mut v8::HandleScope) -> usize {
+fn js_queue_len(scope: &mut v8::PinScope) -> usize {
     let context = scope.get_current_context();
     let global = context.global(scope);
     let Some(host_key) = v8::String::new(scope, "__rs2b0t_host") else {
@@ -409,11 +397,11 @@ fn js_queue_len(scope: &mut v8::HandleScope) -> usize {
 }
 
 /// Drive a just-started row from the start callback's own scope.
-struct ScopeJs<'s, 'i> {
-    scope: &'s mut v8::HandleScope<'i>,
+struct ScopeJs<'a, 's, 'i> {
+    scope: &'a mut v8::PinScope<'s, 'i>,
 }
 
-impl machine::Js for ScopeJs<'_, '_> {
+impl machine::Js for ScopeJs<'_, '_, '_> {
     fn queue_len(&mut self) -> usize {
         js_queue_len(self.scope)
     }
@@ -458,8 +446,8 @@ struct RuntimeJs<'r> {
 
 impl machine::Js for RuntimeJs<'_> {
     fn queue_len(&mut self) -> usize {
-        let mut scope = self.runtime.deno_runtime().handle_scope();
-        js_queue_len(&mut scope)
+        crate::runtime::v8_runtime::scope!(scope, self.runtime);
+        js_queue_len(scope)
     }
 
     fn call(&mut self, _hook: Option<&HeldCallback>, _args: &[Value]) -> Called {
@@ -474,7 +462,7 @@ impl machine::Js for RuntimeJs<'_> {
         args: &[Value],
     ) -> Called {
         let called = {
-            let scope = &mut self.runtime.deno_runtime().handle_scope();
+            crate::runtime::v8_runtime::scope!(scope, self.runtime);
             call_hook(scope, handle, hook, args, true)
         };
         // `drive` found the pass unhalted just before this call. A
@@ -488,7 +476,7 @@ impl machine::Js for RuntimeJs<'_> {
     }
 
     fn poll(&mut self, pending: &Pending) -> Option<Reply> {
-        let scope = &mut self.runtime.deno_runtime().handle_scope();
+        crate::runtime::v8_runtime::scope!(scope, self.runtime);
         poll_promise(scope, pending)
     }
 
@@ -497,13 +485,13 @@ impl machine::Js for RuntimeJs<'_> {
     }
 
     fn game_messages_mark(&mut self) -> f64 {
-        let scope = &mut self.runtime.deno_runtime().handle_scope();
+        crate::runtime::v8_runtime::scope!(scope, self.runtime);
         super::chatbox_v8::native_mark(scope)
     }
 }
 
 fn call_hook(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     handle: machine::Handle,
     hook: Option<&HeldCallback>,
     args: &[Value],
@@ -522,7 +510,7 @@ fn call_hook(
 }
 
 fn call_hook_inner(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     hook: &HeldCallback,
     args: &[Value],
     drain_microtasks: bool,
@@ -530,7 +518,7 @@ fn call_hook_inner(
     let callback = hook.open(scope);
     let mut argv = Vec::with_capacity(args.len());
     for arg in args {
-        match serde_v8::to_v8(scope, arg) {
+        match value_v8::to_v8(scope, arg) {
             Ok(value) => argv.push(value),
             Err(e) => {
                 let failure = Thrown::new(format!("callback argument: {e}"));
@@ -558,7 +546,7 @@ fn call_hook_inner(
     // The host observes the rejection; it is not an unhandled one.
     if let Some(noop) = v8::Function::new(
         scope,
-        |_: &mut v8::HandleScope, _: v8::FunctionCallbackArguments, _: v8::ReturnValue| {},
+        |_: &mut v8::PinScope, _: v8::FunctionCallbackArguments, _: v8::ReturnValue| {},
     ) {
         promise.catch(scope, noop);
     }
@@ -582,14 +570,14 @@ fn call_hook_inner(
 /// continuation runs later, in the caller's microtasks, so its
 /// termination is not seen here. At the outermost level V8 consumes it;
 /// [`RuntimeJs`] reports that case from the host's halt flag.
-fn checkpoint_terminated(scope: &mut v8::HandleScope, drain_microtasks: bool) -> bool {
+fn checkpoint_terminated(scope: &mut v8::PinScope, drain_microtasks: bool) -> bool {
     if drain_microtasks {
         scope.perform_microtask_checkpoint();
     }
     scope.is_execution_terminating()
 }
 
-fn poll_promise(scope: &mut v8::HandleScope, pending: &Pending) -> Option<Reply> {
+fn poll_promise(scope: &mut v8::PinScope, pending: &Pending) -> Option<Reply> {
     let promise = v8::Local::new(scope, pending);
     match promise.state() {
         v8::PromiseState::Pending => None,
@@ -604,8 +592,8 @@ fn poll_promise(scope: &mut v8::HandleScope, pending: &Pending) -> Option<Reply>
     }
 }
 
-fn settled_value(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Reply {
-    match serde_v8::from_v8::<Value>(scope, value) {
+fn settled_value(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Reply {
+    match value_v8::from_v8::<Value>(scope, value) {
         Ok(value) => Reply::Value(value),
         Err(e) => Reply::Threw(Thrown::new(format!("callback result: {e}"))),
     }
@@ -613,20 +601,19 @@ fn settled_value(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Re
 
 /// The thrown value itself, with its message (`new Error('x')` → `x`,
 /// else V8's text).
-fn thrown(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Thrown {
-    let error = JsError::from_v8_exception(scope, value);
-    let message = error.message.unwrap_or(error.exception_message);
+fn thrown(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Thrown {
+    let message = crate::runtime::v8_runtime::error_message(scope, value)
+        .unwrap_or_else(|| crate::runtime::v8_runtime::exception_message(scope, value));
     Thrown::js(message, v8::Global::new(scope, value))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustyscript::RuntimeOptions;
 
     /// V8 used heap after a full collection.
     fn collected_used_heap(runtime: &mut Runtime) -> usize {
-        let isolate = runtime.deno_runtime().v8_isolate();
+        let isolate = runtime.isolate();
         isolate.low_memory_notification();
         isolate.get_heap_statistics().used_heap_size()
     }
@@ -664,23 +651,22 @@ mod tests {
         const SUMMARIES: u64 = 1_000;
         const HEAP_GROWTH_LIMIT: usize = 512 * 1024;
         crate::runtime::platform::bootstrap_test_v8_platform();
-        let mut runtime = Runtime::new(RuntimeOptions::default()).unwrap();
+        let mut runtime = Runtime::new(None).unwrap();
         callback_v8::install_ops(&mut runtime).unwrap();
         install(&mut runtime).unwrap();
         runtime.eval::<()>("globalThis.__kept = null;").unwrap();
         let baseline = collected_used_heap(&mut runtime);
         {
-            let context = runtime.deno_runtime().main_context();
-            let mut scope = runtime.deno_runtime().handle_scope();
-            let global = context.open(&mut scope).global(&mut scope);
-            let kept = v8::Array::new(&mut scope, 0);
+            crate::runtime::v8_runtime::scope!(scope, &mut runtime);
+            let global = scope.get_current_context().global(scope);
+            let kept = v8::Array::new(scope, 0);
             for index in 0..SUMMARIES {
-                let envelope = outcome_envelope(&mut scope, Outcome::Done(summary(index)))
+                let envelope = outcome_envelope(scope, Outcome::Done(summary(index)))
                     .unwrap_or_else(|_| panic!("summary {index} materializes"));
-                kept.set_index(&mut scope, index as u32, envelope);
+                kept.set_index(scope, index as u32, envelope);
             }
-            let key = callback_v8::string(&mut scope, "__kept");
-            global.set(&mut scope, key, kept.into());
+            let key = callback_v8::string(scope, "__kept");
+            global.set(scope, key, kept.into());
         }
         let after = collected_used_heap(&mut runtime);
         let growth = after.saturating_sub(baseline);

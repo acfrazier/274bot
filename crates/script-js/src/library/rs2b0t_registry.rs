@@ -1,6 +1,5 @@
 //! `$RS2B0T` registry parse: static scan of `src/bot/scripts/index.ts`.
-//! The catalog is never executed here — no rustyscript, no V8 Runtime, no
-//! isolate. Register names become the picker names (they may differ from
+//! The catalog is never executed here — no V8 runtime, no isolate. Register names become the picker names (they may differ from
 //! the folder); the matched `import … from './…'` path is the file to read
 //! A successful explicit selection persists the root so later boots can
 //! find the catalog without `$RS2B0T` set.

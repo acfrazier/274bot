@@ -1,7 +1,6 @@
 //! Materialize the runecrafting compatibility catalog from the Rust route roster.
 use super::callback_v8;
-use rustyscript::deno_core::v8;
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use script::content::RUNE_ROUTES;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
@@ -9,7 +8,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn catalog<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -18,7 +17,7 @@ fn catalog<'s>(
 }
 
 fn materialize<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile_constructor: v8::Local<'s, v8::Value>,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
     let runes = v8::Object::new(scope);

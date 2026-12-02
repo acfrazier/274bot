@@ -10,12 +10,12 @@
 
 use super::callback_v8::{self as cb, JsResult};
 use crate::compat::cook_locations as cook_pairing;
+use crate::runtime::v8_runtime::Runtime;
 use api::cook_locations::{self as cook, CookRole, FishCookSurface};
 use api::fishing_gear::{self, FishingShop, FishingVendor};
 use api::gather_camps::{self, CampKey, GatherCamp};
 use api::selected::FactError;
 use api::snapshot::WorldTile;
-use rustyscript::Runtime;
 use script::fishing_gear::{self as gear, BuyPlan, Count, GearHost, Item};
 use script::gather_locations::js_max;
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
@@ -79,18 +79,14 @@ struct Catalog {
 type Shared = Rc<RefCell<Catalog>>;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    if !runtime
-        .deno_runtime()
-        .v8_isolate()
-        .set_slot(Shared::default())
-    {
+    if !runtime.isolate().set_slot(Shared::default()) {
         return Err("gather catalog cache already installed".into());
     }
     cb::install(runtime, "__rs2b0t_gather_catalog", catalog_callback)
 }
 
 fn catalog_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -98,7 +94,7 @@ fn catalog_callback<'s>(
     cb::finish(scope, rv, result);
 }
 
-fn shared<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Shared> {
+fn shared<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Shared> {
     match scope.get_slot::<Shared>().cloned() {
         Some(shared) => Ok(shared),
         None => Err(cb::not_impl(scope, "gather catalog")),
@@ -107,24 +103,24 @@ fn shared<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Shared> {
 
 type Value<'s> = v8::Local<'s, v8::Value>;
 
-fn undefined<'s>(scope: &mut v8::HandleScope<'s>) -> Value<'s> {
+fn undefined<'s>(scope: &mut v8::PinScope<'s, '_>) -> Value<'s> {
     v8::undefined(scope).into()
 }
 
-fn int<'s>(scope: &mut v8::HandleScope<'s>, value: i32) -> Value<'s> {
+fn int<'s>(scope: &mut v8::PinScope<'s, '_>, value: i32) -> Value<'s> {
     v8::Integer::new(scope, value).into()
 }
 
-fn boolean<'s>(scope: &mut v8::HandleScope<'s>, value: bool) -> Value<'s> {
+fn boolean<'s>(scope: &mut v8::PinScope<'s, '_>, value: bool) -> Value<'s> {
     v8::Boolean::new(scope, value).into()
 }
 
-fn array<'s>(scope: &mut v8::HandleScope<'s>, items: &[Value<'s>]) -> Value<'s> {
+fn array<'s>(scope: &mut v8::PinScope<'s, '_>, items: &[Value<'s>]) -> Value<'s> {
     v8::Array::new_with_elements(scope, items).into()
 }
 
 fn strings<'s, 'a>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     items: impl IntoIterator<Item = &'a str>,
 ) -> Value<'s> {
     let items: Vec<Value<'s>> = items
@@ -135,9 +131,9 @@ fn strings<'s, 'a>(
 }
 
 fn optional<'s, T>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: Option<T>,
-    build: impl FnOnce(&mut v8::HandleScope<'s>, T) -> Value<'s>,
+    build: impl FnOnce(&mut v8::PinScope<'s, '_>, T) -> Value<'s>,
 ) -> Value<'s> {
     match value {
         Some(value) => build(scope, value),
@@ -145,14 +141,14 @@ fn optional<'s, T>(
     }
 }
 
-fn key<'s>(scope: &mut v8::HandleScope<'s>, name: &str) -> v8::Local<'s, v8::String> {
+fn key<'s>(scope: &mut v8::PinScope<'s, '_>, name: &str) -> v8::Local<'s, v8::String> {
     v8::String::new_from_utf8(scope, name.as_bytes(), v8::NewStringType::Internalized)
         .unwrap_or_else(|| v8::String::empty(scope))
 }
 
 /// A plain object with these own keys in this order, built from the cached template for the key list.
 fn object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     keys: &[&'static str],
     values: &[Value<'s>],
 ) -> JsResult<'s, Value<'s>> {
@@ -176,7 +172,7 @@ fn object<'s>(
 }
 
 /// An object template whose own keys are these names, in this order.
-fn shape<'s>(scope: &mut v8::HandleScope<'s>, keys: &[&str]) -> v8::Local<'s, v8::ObjectTemplate> {
+fn shape<'s>(scope: &mut v8::PinScope<'s, '_>, keys: &[&str]) -> v8::Local<'s, v8::ObjectTemplate> {
     let template = v8::ObjectTemplate::new(scope);
     let placeholder: v8::Local<v8::Data> = v8::undefined(scope).into();
     for name in keys {
@@ -188,7 +184,7 @@ fn shape<'s>(scope: &mut v8::HandleScope<'s>, keys: &[&str]) -> v8::Local<'s, v8
 
 /// One instance of `template`, each own key defined as a data property (the way a spread defines them).
 fn populate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     template: v8::Local<'s, v8::ObjectTemplate>,
     keys: &[&str],
     values: &[Value<'s>],
@@ -211,7 +207,7 @@ fn populate<'s>(
     Ok(row.into())
 }
 
-fn remember_tile<'s>(scope: &mut v8::HandleScope<'s>, ctor: Value<'s>) -> JsResult<'s, ()> {
+fn remember_tile<'s>(scope: &mut v8::PinScope<'s, '_>, ctor: Value<'s>) -> JsResult<'s, ()> {
     if v8::Local::<v8::Function>::try_from(ctor).is_err() {
         return Ok(());
     }
@@ -220,7 +216,7 @@ fn remember_tile<'s>(scope: &mut v8::HandleScope<'s>, ctor: Value<'s>) -> JsResu
     Ok(())
 }
 
-fn tile<'s>(scope: &mut v8::HandleScope<'s>, at: WorldTile) -> JsResult<'s, Value<'s>> {
+fn tile<'s>(scope: &mut v8::PinScope<'s, '_>, at: WorldTile) -> JsResult<'s, Value<'s>> {
     let ctor = {
         let shared = shared(scope)?;
         let held = shared
@@ -240,7 +236,7 @@ fn tile<'s>(scope: &mut v8::HandleScope<'s>, at: WorldTile) -> JsResult<'s, Valu
     cb::construct(scope, ctor, &args, "Tile")
 }
 
-fn tiles<'s>(scope: &mut v8::HandleScope<'s>, rows: &[WorldTile]) -> JsResult<'s, Value<'s>> {
+fn tiles<'s>(scope: &mut v8::PinScope<'s, '_>, rows: &[WorldTile]) -> JsResult<'s, Value<'s>> {
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         out.push(tile(scope, *row)?);
@@ -250,9 +246,9 @@ fn tiles<'s>(scope: &mut v8::HandleScope<'s>, rows: &[WorldTile]) -> JsResult<'s
 
 /// One materialized value per slot and isolate, returned by identity afterwards.
 fn cached<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     slot: usize,
-    build: impl FnOnce(&mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>>,
+    build: impl FnOnce(&mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>>,
 ) -> JsResult<'s, Value<'s>> {
     let shared = shared(scope)?;
     let held = shared.borrow().values[slot]
@@ -277,7 +273,7 @@ struct RowView<'a> {
 }
 
 fn bait_vendor<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     vendor: &gather_camps::BaitVendor,
 ) -> JsResult<'s, Value<'s>> {
     let values = [
@@ -290,14 +286,14 @@ fn bait_vendor<'s>(
 }
 
 /// A table the build lacks (no local game data) refuses as a `TypeError` naming the table.
-fn facts<'s, T>(scope: &mut v8::HandleScope<'s>, result: Result<T, FactError>) -> JsResult<'s, T> {
+fn facts<'s, T>(scope: &mut v8::PinScope<'s, '_>, result: Result<T, FactError>) -> JsResult<'s, T> {
     result.map_err(|error| cb::type_error(scope, &format!("gather catalog: {error:?}")))
 }
 
 /// One camp object. `banks` shares one `Tile` per distinct bank stand within a table, as the upstream `BANK`
 /// constants do.
 fn camp_row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     banks: &mut Vec<(WorldTile, Value<'s>)>,
     row: &RowView<'_>,
 ) -> JsResult<'s, Value<'s>> {
@@ -376,7 +372,7 @@ fn camp_row<'s>(
 }
 
 fn camp_table<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: &[RowView<'_>],
 ) -> JsResult<'s, Value<'s>> {
     let mut banks = Vec::new();
@@ -400,21 +396,21 @@ fn plain_rows(camps: &'static [GatherCamp]) -> Vec<RowView<'static>> {
         .collect()
 }
 
-fn woodcutting_table<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
+fn woodcutting_table<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
     cached(scope, SLOT_WOODCUTTING, |scope| {
         let camps = facts(scope, gather_camps::woodcutting_camps())?;
         camp_table(scope, &plain_rows(camps))
     })
 }
 
-fn mining_table<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
+fn mining_table<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
     cached(scope, SLOT_MINING, |scope| {
         let camps = facts(scope, gather_camps::mining_camps())?;
         camp_table(scope, &plain_rows(camps))
     })
 }
 
-fn fishing_table<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
+fn fishing_table<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
     cached(scope, SLOT_FISHING, |scope| {
         let fishing = facts(scope, gather_camps::fishing_rows())?;
         let rows: Vec<RowView<'_>> = fishing
@@ -431,7 +427,7 @@ fn fishing_table<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>>
     })
 }
 
-fn surface_array<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
+fn surface_array<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
     cached(scope, SLOT_COOK_SURFACES, |scope| {
         let surfaces = facts(scope, cook::fish_camp_cook_surfaces())?;
         let mut out = Vec::with_capacity(surfaces.len());
@@ -444,7 +440,7 @@ fn surface_array<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>>
 
 /// One curated cook surface object: `approach` first only where the literal wrote it first.
 fn surface_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     surface: &FishCookSurface,
 ) -> JsResult<'s, Value<'s>> {
     let mut names: Vec<&'static str> = Vec::with_capacity(7);
@@ -477,12 +473,12 @@ fn surface_object<'s>(
 }
 
 /// The cached object of a surface by index (the one `CATHERBY_RANGE` shared by two roles stays one object).
-fn surface_by_index<'s>(scope: &mut v8::HandleScope<'s>, index: usize) -> JsResult<'s, Value<'s>> {
+fn surface_by_index<'s>(scope: &mut v8::PinScope<'s, '_>, index: usize) -> JsResult<'s, Value<'s>> {
     let surfaces = surface_array(scope)?;
     cb::get_index(scope, surfaces, index as u32)
 }
 
-fn methods_table<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
+fn methods_table<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
     cached(scope, SLOT_METHODS, |scope| {
         let methods = facts(scope, fishing_gear::fishing_methods())?;
         let mut out = Vec::with_capacity(methods.len());
@@ -509,7 +505,7 @@ fn methods_table<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>>
 }
 
 fn vendor_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     shop: FishingShop,
 ) -> JsResult<'s, Value<'s>> {
     let slot = match shop {
@@ -528,7 +524,7 @@ fn vendor_object<'s>(
     })
 }
 
-fn shilo_vendor<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
+fn shilo_vendor<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
     cached(scope, SLOT_SHILO, |scope| {
         let vendor = facts(scope, gather_camps::shilo_water_vendor())?;
         let values = [
@@ -540,7 +536,7 @@ fn shilo_vendor<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> 
     })
 }
 
-fn mining_labels<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
+fn mining_labels<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
     let labels = facts(scope, gather_camps::mining_option_labels())?;
     let rows: Vec<(&'static str, String)> = labels.collect();
     let names: Vec<&'static str> = rows.iter().map(|(name, _)| *name).collect();
@@ -551,14 +547,14 @@ fn mining_labels<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>>
     object(scope, &names, &values)
 }
 
-fn shop_costs<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
+fn shop_costs<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
     let costs = facts(scope, fishing_gear::fishing_shop_costs())?;
     let names: Vec<&'static str> = costs.iter().map(|(name, _)| *name).collect();
     let values: Vec<Value<'s>> = costs.iter().map(|(_, cost)| int(scope, *cost)).collect();
     object(scope, &names, &values)
 }
 
-fn set_of<'s>(scope: &mut v8::HandleScope<'s>, items: &[Value<'s>]) -> JsResult<'s, Value<'s>> {
+fn set_of<'s>(scope: &mut v8::PinScope<'s, '_>, items: &[Value<'s>]) -> JsResult<'s, Value<'s>> {
     let set = v8::Set::new(scope);
     for item in items {
         cb::catching(scope, |s| set.add(s, *item))?;
@@ -567,7 +563,7 @@ fn set_of<'s>(scope: &mut v8::HandleScope<'s>, items: &[Value<'s>]) -> JsResult<
 }
 
 /// `WHIRLPOOL_IDS` from the selected content's NPC records; `undefined` (the shim then refuses) without them.
-fn whirlpool_ids<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>> {
+fn whirlpool_ids<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
     let Some(ids) = crate::scene::selected_data::selected_data()
         .and_then(|data| fishing_gear::whirlpool_ids(&data))
     else {
@@ -578,7 +574,7 @@ fn whirlpool_ids<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, Value<'s>>
 }
 
 /// The constant table `op` as a build without local game data publishes it.
-fn unavailable_table<'s>(scope: &mut v8::HandleScope<'s>, op: i32) -> Value<'s> {
+fn unavailable_table<'s>(scope: &mut v8::PinScope<'s, '_>, op: i32) -> Value<'s> {
     match op {
         SHILO_VENDOR | GERRANT_VENDOR | HARRY_VENDOR | WHIRLPOOL_IDS => undefined(scope),
         MINING_LABELS | SHOP_COSTS => v8::Object::new(scope).into(),
@@ -588,7 +584,7 @@ fn unavailable_table<'s>(scope: &mut v8::HandleScope<'s>, op: i32) -> Value<'s> 
 }
 
 fn dispatch<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, Value<'s>> {
     let operation = args.get(0);
@@ -669,7 +665,7 @@ fn dispatch<'s>(
 
 /// Frozen `miningLocationLabel` (`miningLocations.ts:55-59`): the row's own `name` value, or the formatted label
 /// when `recommendedCombat != null`.
-fn mining_label<'s>(scope: &mut v8::HandleScope<'s>, loc: Value<'s>) -> JsResult<'s, Value<'s>> {
+fn mining_label<'s>(scope: &mut v8::PinScope<'s, '_>, loc: Value<'s>) -> JsResult<'s, Value<'s>> {
     let recommended = cb::get(scope, loc, "recommendedCombat")?;
     if recommended.is_null_or_undefined() {
         return cb::get(scope, loc, "name");
@@ -686,7 +682,10 @@ fn mining_label<'s>(scope: &mut v8::HandleScope<'s>, loc: Value<'s>) -> JsResult
 
 /// Frozen `resolveFishMethod` (`fishingMethods.ts:90-92`): the exact-name method, else the first, as the one
 /// materialized method object.
-fn resolve_method<'s>(scope: &mut v8::HandleScope<'s>, name: Value<'s>) -> JsResult<'s, Value<'s>> {
+fn resolve_method<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    name: Value<'s>,
+) -> JsResult<'s, Value<'s>> {
     let methods = methods_table(scope)?;
     let index = match name.is_string() {
         true => {
@@ -712,19 +711,19 @@ enum Counts<'s> {
 }
 
 /// The caller's gear array and count functions, read the way the frozen loops read them.
-struct V8Gear<'a, 's> {
-    scope: &'a mut v8::HandleScope<'s>,
+struct V8Gear<'a, 's, 'i> {
+    scope: &'a mut v8::PinScope<'s, 'i>,
     pieces: Vec<Value<'s>>,
     names: Vec<Option<Value<'s>>>,
     counts: Counts<'s>,
     opts: Option<Value<'s>>,
 }
 
-impl<'a, 's> V8Gear<'a, 's> {
+impl<'a, 's, 'i> V8Gear<'a, 's, 'i> {
     /// `gear` is the caller's array; `iterate` names the array method the frozen code calls on it (empty for a
     /// `for...of`), for the `TypeError` a non-array earns.
     fn open(
-        scope: &'a mut v8::HandleScope<'s>,
+        scope: &'a mut v8::PinScope<'s, 'i>,
         gear: Value<'s>,
         iterate: &str,
         counts: Counts<'s>,
@@ -773,7 +772,7 @@ impl<'a, 's> V8Gear<'a, 's> {
     }
 }
 
-impl<'s> GearHost for V8Gear<'_, 's> {
+impl<'s> GearHost for V8Gear<'_, 's, '_> {
     type Error = cb::Throw<'s>;
 
     fn facts(&mut self, error: FactError) -> cb::Throw<'s> {
@@ -842,14 +841,14 @@ impl<'s> GearHost for V8Gear<'_, 's> {
 }
 
 /// `value.toLowerCase()` as text; a value without the method earns the engine's `TypeError`.
-fn lowercase<'s>(scope: &mut v8::HandleScope<'s>, value: Value<'s>) -> JsResult<'s, String> {
+fn lowercase<'s>(scope: &mut v8::PinScope<'s, '_>, value: Value<'s>) -> JsResult<'s, String> {
     let lowered = cb::call_method(scope, value, "toLowerCase", &[], "name.toLowerCase")?;
     cb::to_string(scope, lowered)
 }
 
 /// `Math.hypot(near.x - stand.x, near.z - stand.z)` for Harry then Gerrant, or `None` when `near` is falsy.
 fn near_distances<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     near: Value<'s>,
     harry: &FishingVendor,
     gerrant: &FishingVendor,
@@ -857,7 +856,7 @@ fn near_distances<'s>(
     if !cb::truthy(scope, near) {
         return Ok(None);
     }
-    let distance = |scope: &mut v8::HandleScope<'s>, stand: WorldTile| -> JsResult<'s, f64> {
+    let distance = |scope: &mut v8::PinScope<'s, '_>, stand: WorldTile| -> JsResult<'s, f64> {
         let x = cb::get(scope, near, "x")?;
         let stand_x = int(scope, stand.x);
         let dx = cb::sub(scope, x, stand_x)?;
@@ -873,11 +872,11 @@ fn near_distances<'s>(
     Ok(Some((to_harry, to_gerrant)))
 }
 
-fn method_gear<'s>(scope: &mut v8::HandleScope<'s>, method: Value<'s>) -> JsResult<'s, Value<'s>> {
+fn method_gear<'s>(scope: &mut v8::PinScope<'s, '_>, method: Value<'s>) -> JsResult<'s, Value<'s>> {
     cb::get(scope, method, "gear")
 }
 
-fn keep_names<'s>(scope: &mut v8::HandleScope<'s>, method: Value<'s>) -> JsResult<'s, Value<'s>> {
+fn keep_names<'s>(scope: &mut v8::PinScope<'s, '_>, method: Value<'s>) -> JsResult<'s, Value<'s>> {
     let gear = method_gear(scope, method)?;
     let mut host = V8Gear::open(scope, gear, "map", Counts::Plain(gear), None)?;
     let mut names = Vec::with_capacity(host.pieces());
@@ -888,7 +887,7 @@ fn keep_names<'s>(scope: &mut v8::HandleScope<'s>, method: Value<'s>) -> JsResul
 }
 
 /// `method.gear.map(g => g.name).join(' + ')`: a nullish name joins as the empty string.
-fn gear_label<'s>(scope: &mut v8::HandleScope<'s>, method: Value<'s>) -> JsResult<'s, Value<'s>> {
+fn gear_label<'s>(scope: &mut v8::PinScope<'s, '_>, method: Value<'s>) -> JsResult<'s, Value<'s>> {
     let gear = method_gear(scope, method)?;
     let mut host = V8Gear::open(scope, gear, "map", Counts::Plain(gear), None)?;
     let mut parts = Vec::with_capacity(host.pieces());
@@ -904,7 +903,7 @@ fn gear_label<'s>(scope: &mut v8::HandleScope<'s>, method: Value<'s>) -> JsResul
 }
 
 fn has_gear<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     method: Value<'s>,
     count: Value<'s>,
 ) -> JsResult<'s, Value<'s>> {
@@ -915,7 +914,7 @@ fn has_gear<'s>(
 }
 
 fn missing_gear<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     method: Value<'s>,
     count: Value<'s>,
 ) -> JsResult<'s, Value<'s>> {
@@ -930,7 +929,7 @@ fn missing_gear<'s>(
 }
 
 fn shopable_missing<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     pieces: Value<'s>,
     count: Value<'s>,
 ) -> JsResult<'s, Value<'s>> {
@@ -944,7 +943,7 @@ fn shopable_missing<'s>(
 }
 
 fn restock_plan<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     method: Value<'s>,
     inv: Value<'s>,
     bank: Value<'s>,
@@ -963,7 +962,7 @@ fn restock_plan<'s>(
 
 /// Frozen `spotMatchesMethod` (`fishingMethods.ts:137-149`): lowercase every action, then the method's actions.
 fn spot_matches<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     actions: Value<'s>,
     method: Value<'s>,
 ) -> JsResult<'s, Value<'s>> {
@@ -1004,7 +1003,7 @@ fn spot_matches<'s>(
     Ok(boolean(scope, matches))
 }
 
-fn shop_cost<'s>(scope: &mut v8::HandleScope<'s>, name: Value<'s>) -> JsResult<'s, Value<'s>> {
+fn shop_cost<'s>(scope: &mut v8::PinScope<'s, '_>, name: Value<'s>) -> JsResult<'s, Value<'s>> {
     let lowered = lowercase(scope, name)?;
     let cost = facts(scope, fishing_gear::shop_cost(&lowered))?;
     Ok(match cost {
@@ -1014,7 +1013,7 @@ fn shop_cost<'s>(scope: &mut v8::HandleScope<'s>, name: Value<'s>) -> JsResult<'
 }
 
 fn vendor_for<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: Value<'s>,
     near: Value<'s>,
 ) -> JsResult<'s, Value<'s>> {
@@ -1026,7 +1025,7 @@ fn vendor_for<'s>(
     vendor_object(scope, shop)
 }
 
-fn is_bait<'s>(scope: &mut v8::HandleScope<'s>, piece: Value<'s>) -> JsResult<'s, Value<'s>> {
+fn is_bait<'s>(scope: &mut v8::PinScope<'s, '_>, piece: Value<'s>) -> JsResult<'s, Value<'s>> {
     let restock = cb::get(scope, piece, "restock")?;
     let restock = cb::number(scope, restock)?;
     let bait = fishing_gear::is_bait_piece(restock, || {
@@ -1039,7 +1038,7 @@ fn is_bait<'s>(scope: &mut v8::HandleScope<'s>, piece: Value<'s>) -> JsResult<'s
 /// Frozen `withBaitTarget`: `{ gear }` where a bait piece is a copy of the caller's piece with `restock` set to
 /// the target and every other piece is the caller's own object.
 fn with_bait<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     method: Value<'s>,
     bait_qty: Value<'s>,
 ) -> JsResult<'s, Value<'s>> {
@@ -1072,7 +1071,7 @@ const PIECE_KEYS: [&str; 3] = ["name", "min", "restock"];
 /// (including an own `__proto__`, which stays an own data property), is copied by spread semantics onto a plain
 /// object: nothing about a caller's key list is cached, so callers cannot grow the catalog's per-isolate state.
 fn copy_with_restock<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     piece: Value<'s>,
     target: f64,
 ) -> JsResult<'s, Value<'s>> {
@@ -1142,7 +1141,7 @@ enum PlanShape {
 }
 
 fn plan_buys<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     method: Value<'s>,
     world: Value<'s>,
     opts: Value<'s>,
@@ -1182,7 +1181,7 @@ fn plan_buys<'s>(
 }
 
 /// `{ kind: 'buy', name, cost, qty, vendor, equip: false, reason }`.
-fn plan_object<'s>(host: &mut V8Gear<'_, 's>, plan: &BuyPlan) -> JsResult<'s, Value<'s>> {
+fn plan_object<'s>(host: &mut V8Gear<'_, 's, '_>, plan: &BuyPlan) -> JsResult<'s, Value<'s>> {
     let name = host.name_value(plan.piece)?;
     let scope = &mut *host.scope;
     let vendor = vendor_object(scope, plan.shop)?;
@@ -1206,7 +1205,7 @@ fn plan_object<'s>(host: &mut V8Gear<'_, 's>, plan: &BuyPlan) -> JsResult<'s, Va
 }
 
 /// Frozen `buyPlansCost`: `plans.reduce((sum, p) => sum + p.cost, 0)` over the caller's array, skipping holes.
-fn plans_cost<'s>(scope: &mut v8::HandleScope<'s>, plans: Value<'s>) -> JsResult<'s, Value<'s>> {
+fn plans_cost<'s>(scope: &mut v8::PinScope<'s, '_>, plans: Value<'s>) -> JsResult<'s, Value<'s>> {
     if !plans.is_array() {
         let message = if plans.is_null_or_undefined() {
             "Cannot read properties of undefined (reading 'reduce')"
@@ -1229,14 +1228,14 @@ fn plans_cost<'s>(scope: &mut v8::HandleScope<'s>, plans: Value<'s>) -> JsResult
 }
 
 /// The property key `FISH_CAMP_COOK_PLANS[campName]` reads. A symbol key names no camp.
-fn plan_key<'s>(scope: &mut v8::HandleScope<'s>, camp: Value<'s>) -> JsResult<'s, Option<String>> {
+fn plan_key<'s>(scope: &mut v8::PinScope<'s, '_>, camp: Value<'s>) -> JsResult<'s, Option<String>> {
     if camp.is_symbol() {
         return Ok(None);
     }
     cb::to_string(scope, camp).map(Some)
 }
 
-fn role_of<'s>(scope: &mut v8::HandleScope<'s>, role: Value<'s>) -> CookRole {
+fn role_of<'s>(scope: &mut v8::PinScope<'s, '_>, role: Value<'s>) -> CookRole {
     let bank = cb::string(scope, "bank");
     if role.strict_equals(bank) {
         CookRole::Bank
@@ -1248,7 +1247,7 @@ fn role_of<'s>(scope: &mut v8::HandleScope<'s>, role: Value<'s>) -> CookRole {
 /// Frozen `cookSurfaceForFishCamp` (`cookingRanges.ts:169-181`): the camp's curated surface for the role, as the
 /// one cached object, or `null`.
 fn cook_surface_for_camp<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     camp: Value<'s>,
     role: Value<'s>,
 ) -> JsResult<'s, Value<'s>> {
@@ -1267,7 +1266,7 @@ fn cook_surface_for_camp<'s>(
 /// Frozen `resolveFishCampCookSurface` (`cookingRanges.ts:184-197`): the curated surface when the camp name is
 /// truthy and has one, else the nearest selected `Range`.
 fn resolve_cook_surface<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     camp: Value<'s>,
     spot: Value<'s>,
     max_cheb: Value<'s>,
@@ -1285,7 +1284,7 @@ fn resolve_cook_surface<'s>(
 /// Frozen `nearestCookingRange` (`cookingRanges.ts:50-71`) over the selected `Range` placements: the nearest on
 /// the origin's plane within `maxCheb` (first wins a tie), as a fresh surface object.
 fn nearest_cooking_range<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     origin: Value<'s>,
     max_cheb: Value<'s>,
 ) -> JsResult<'s, Value<'s>> {

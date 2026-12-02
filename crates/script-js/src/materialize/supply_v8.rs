@@ -1,38 +1,22 @@
 //! Typed local V8 marshalling for v1 food supply helpers.
-//! Not a rustyscript `register_function` JSON op.
 
 use super::callback_v8;
+use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data;
-use rustyscript::Runtime;
 use script::food_policy::{self, InvItemName};
 const PENDING: &str = "__pending__";
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let count_name = v8::String::new(&mut scope, "__rs2b0t_food_count")
-        .ok_or_else(|| "supply name food_count".to_string())?;
-    let count_fn = v8::Function::new(&mut scope, food_count_v1_callback)
-        .ok_or_else(|| "supply fn food_count".to_string())?;
-    global
-        .set(&mut scope, count_name.into(), count_fn.into())
-        .ok_or_else(|| "supply set food_count".to_string())?;
-    let heal_name = v8::String::new(&mut scope, "__rs2b0t_food_heal_amount")
-        .ok_or_else(|| "supply name food_heal".to_string())?;
-    let heal_fn = v8::Function::new(&mut scope, food_heal_v1_callback)
-        .ok_or_else(|| "supply fn food_heal".to_string())?;
-    global
-        .set(&mut scope, heal_name.into(), heal_fn.into())
-        .ok_or_else(|| "supply set food_heal".to_string())?;
-    drop(scope);
-    callback_v8::install(
-        runtime,
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    callback_v8::install_in(scope, "__rs2b0t_food_count", food_count_v1_callback)?;
+    callback_v8::install_in(scope, "__rs2b0t_food_heal_amount", food_heal_v1_callback)?;
+    callback_v8::install_in(
+        scope,
         "__rs2b0t_should_eat_to_use_food",
         should_eat_to_use_food,
     )?;
-    callback_v8::install(runtime, "__rs2b0t_eat_at_hp_threshold", eat_at_hp_threshold)?;
-    callback_v8::install(runtime, "__rs2b0t_food_is_edible", food_is_edible)
+    callback_v8::install_in(scope, "__rs2b0t_eat_at_hp_threshold", eat_at_hp_threshold)?;
+    callback_v8::install_in(scope, "__rs2b0t_food_is_edible", food_is_edible)
 }
 
 /// JS `Math.max(a, b)`: NaN wins, and `+0` beats `-0`.
@@ -69,7 +53,7 @@ fn js_min(a: f64, b: f64) -> f64 {
 /// (`api/combat/food.ts:112-118`): `minHp` as given when `maxHp <= 0`; else
 /// the HP a full heal fits under, kept below `maxHp` and at least `minHp`.
 fn eat_at_hp_threshold<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -148,7 +132,7 @@ fn eat_at_hp_threshold<'s>(
 /// zero or less never eats (`:138-141`); else only when the full heal fits
 /// (`:142`).
 fn should_eat_to_use_food<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -191,7 +175,7 @@ fn should_eat_to_use_food<'s>(
 }
 
 fn food_count_v1_callback(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
@@ -207,7 +191,7 @@ fn food_count_v1_callback(
 /// Frozen v1 `foodHealAmount`: the heal as a number, or the explicit
 /// "game data unavailable" error when the answer needs selected facts.
 fn food_heal_v1_callback(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
@@ -229,7 +213,7 @@ fn food_heal_v1_callback(
 }
 
 fn run_food_count_v1(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: &v8::FunctionCallbackArguments,
 ) -> Result<usize, String> {
     let items_val = args.get(0);
@@ -249,7 +233,7 @@ fn run_food_count_v1(
 }
 
 fn food_is_edible(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
@@ -281,7 +265,7 @@ fn food_is_edible(
 }
 
 fn parse_v1_items(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Vec<InvItemName>, String> {
     let Some(obj) = value.to_object(scope) else {
@@ -302,7 +286,7 @@ fn parse_v1_items(
     Ok(out)
 }
 
-fn item_noted(scope: &mut v8::HandleScope, item: v8::Local<v8::Value>) -> Result<bool, String> {
+fn item_noted(scope: &mut v8::PinScope, item: v8::Local<v8::Value>) -> Result<bool, String> {
     let Some(obj) = item.to_object(scope) else {
         return Ok(false);
     };
@@ -314,7 +298,7 @@ fn item_noted(scope: &mut v8::HandleScope, item: v8::Local<v8::Value>) -> Result
 }
 
 fn item_name(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     item: v8::Local<v8::Value>,
 ) -> Result<Option<String>, String> {
     let Some(obj) = item.to_object(scope) else {
@@ -330,7 +314,7 @@ fn item_name(
     Ok(Some(js_to_string(scope, name)?))
 }
 
-fn js_is_falsy(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> bool {
+fn js_is_falsy(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> bool {
     if value.is_null_or_undefined() || value.is_false() {
         return true;
     }
@@ -344,7 +328,7 @@ fn js_is_falsy(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> bool
     false
 }
 
-fn js_array_is_array(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> bool {
+fn js_array_is_array(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> bool {
     if value.is_array() {
         return true;
     }
@@ -374,7 +358,7 @@ fn js_array_is_array(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -
     result.boolean_value(scope)
 }
 
-fn array_len(scope: &mut v8::HandleScope, obj: v8::Local<v8::Object>) -> Result<u32, String> {
+fn array_len(scope: &mut v8::PinScope, obj: v8::Local<v8::Object>) -> Result<u32, String> {
     let key = v8::String::new(scope, "length").ok_or_else(|| "string".to_string())?;
     let Some(len) = obj.get(scope, key.into()) else {
         return Err(PENDING.into());
@@ -389,17 +373,14 @@ fn array_len(scope: &mut v8::HandleScope, obj: v8::Local<v8::Object>) -> Result<
 }
 
 fn index_at<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     obj: v8::Local<'s, v8::Object>,
     i: u32,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     obj.get_index(scope, i).ok_or_else(|| PENDING.to_string())
 }
 
-fn js_to_string(
-    scope: &mut v8::HandleScope,
-    value: v8::Local<v8::Value>,
-) -> Result<String, String> {
+fn js_to_string(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<String, String> {
     if value.is_null() {
         return Ok("null".into());
     }
@@ -412,7 +393,7 @@ fn js_to_string(
     }
 }
 
-fn throw_error(scope: &mut v8::HandleScope, message: &str) {
+fn throw_error(scope: &mut v8::PinScope, message: &str) {
     if let Some(s) = v8::String::new(scope, message) {
         let exc = v8::Exception::error(scope, s);
         scope.throw_exception(exc);

@@ -1,8 +1,8 @@
 //! Typed V8 marshalling for `api.lineOfSight` and v1 `Reachability.lineOfSight`.
 
+use crate::runtime::v8_runtime::Runtime;
 use api::line_of_sight::LineOfSightError;
 use api::snapshot::WorldTile;
-use rustyscript::Runtime;
 
 const PENDING: &str = "__pending__";
 
@@ -29,20 +29,19 @@ globalThis.__rs2b0t_flags_view = function (u8) {
 "#,
     )
     .map_err(|e| format!("flags view: {e}"))?;
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let name = v8::String::new(&mut scope, "__rs2b0t_line_of_sight")
-        .ok_or_else(|| "los name".to_string())?;
-    let func = v8::Function::new(&mut scope, los_callback).ok_or_else(|| "los fn".to_string())?;
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let name =
+        v8::String::new(scope, "__rs2b0t_line_of_sight").ok_or_else(|| "los name".to_string())?;
+    let func = v8::Function::new(scope, los_callback).ok_or_else(|| "los fn".to_string())?;
     global
-        .set(&mut scope, name.into(), func.into())
+        .set(scope, name.into(), func.into())
         .ok_or_else(|| "los set".to_string())?;
     Ok(())
 }
 
 fn los_callback(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
@@ -57,7 +56,7 @@ fn los_callback(
 }
 
 fn run_los<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let kind = js_to_string(scope, args.get(0))?;
@@ -69,7 +68,7 @@ fn run_los<'s>(
 }
 
 fn v2<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     input: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     if !input.is_object() || input.is_null() || input.is_undefined() {
@@ -87,7 +86,7 @@ fn v2<'s>(
 }
 
 fn v1<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     from: v8::Local<v8::Value>,
     to: v8::Local<v8::Value>,
     size: v8::Local<v8::Value>,
@@ -115,14 +114,14 @@ fn v1<'s>(
 }
 
 fn required_tile(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<WorldTile, String> {
     tile_or_none(scope, value)?.ok_or_else(|| LineOfSightError::InvalidArgs.as_str().to_string())
 }
 
 fn tile_or_none(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Option<WorldTile>, String> {
     if value.is_null() || value.is_undefined() || !value.is_object() {
@@ -135,7 +134,7 @@ fn tile_or_none(
 }
 
 fn optional_size(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     input: v8::Local<v8::Value>,
 ) -> Result<Option<i32>, String> {
     let v = field(scope, input, "size")?;
@@ -146,7 +145,7 @@ fn optional_size(
 }
 
 fn required_i32_field(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     name: &str,
 ) -> Result<i32, String> {
@@ -154,7 +153,7 @@ fn required_i32_field(
     required_i32(scope, v)
 }
 
-fn required_i32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Result<i32, String> {
+fn required_i32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<i32, String> {
     if !value.is_number() {
         return Err(LineOfSightError::InvalidArgs.as_str().into());
     }
@@ -171,7 +170,7 @@ fn required_i32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Res
 }
 
 fn field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<v8::Value>,
     name: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -183,10 +182,7 @@ fn field<'s>(
         .ok_or_else(|| PENDING.to_string())
 }
 
-fn js_to_string(
-    scope: &mut v8::HandleScope,
-    value: v8::Local<v8::Value>,
-) -> Result<String, String> {
+fn js_to_string(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<String, String> {
     match value.to_string(scope) {
         Some(s) => Ok(s.to_rust_string_lossy(scope)),
         None => Err(PENDING.into()),
@@ -194,7 +190,7 @@ fn js_to_string(
 }
 
 fn helper_ok_bool<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: bool,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let obj = v8::Object::new(scope);
@@ -206,7 +202,7 @@ fn helper_ok_bool<'s>(
 }
 
 fn helper_err<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     error: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let obj = v8::Object::new(scope);
@@ -218,14 +214,14 @@ fn helper_err<'s>(
 }
 
 fn bool_val<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: bool,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     Ok(v8::Boolean::new(scope, value).into())
 }
 
 fn set_key<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     obj: v8::Local<'s, v8::Object>,
     key: &str,
     value: v8::Local<'s, v8::Value>,

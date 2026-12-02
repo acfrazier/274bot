@@ -20,7 +20,7 @@
     "module": "api/ai/clues/SolveClue.js",
     "selector": "SolveClue",
     "reason": "The Rust session exposes host, token, status and hooks; retry returns its native acknowledgement rather than upstream void.",
-    "runtime": "crates/script-js/src/shim/solve_clue.js:21",
+    "runtime": "crates/script-js/src/shim/solve_clue.js:19",
     "declaration": "export class SolveClue implements Task { host: Partial<SolveClueHost>; token: number | null; status: string; constructor(host?: Partial<SolveClueHost>); ownsEquipment(): boolean; clueStatus(): string; noteDeath(): void; retry(): boolean; enabled(): boolean; hooks(): { enabled(): boolean; log(message: unknown): void; setStatus(message: unknown): void }; validate(): boolean; execute(): Promise<void>; }"
   },
   {
@@ -131,7 +131,7 @@
     "operation": "optional",
     "parameters": ["want", "walkable", "canStep"],
     "reason": "Native lane search defaults want and never calls the legacy walkable or canStep predicates.",
-    "runtime": "crates/script-js/src/shim/firemaking.js:108"
+    "runtime": "crates/script-js/src/shim/firemaking.js:106"
   },
   {
 

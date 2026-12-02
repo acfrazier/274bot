@@ -26,7 +26,7 @@ use super::callback_v8::{self as cb, Callback, JsResult};
 use crate::compat::periodic_bank::{
     minutes_since_last_bank, parse_bank_strategy, should_bank_now, suppressed,
 };
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use script::bank::ops::same_name;
 use script::bank::sort::{self as bank_sort, BankCategory};
 
@@ -48,7 +48,7 @@ struct BankItemsCache {
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     let cache = Rc::new(RefCell::new(BankItemsCache::default()));
-    if !runtime.deno_runtime().v8_isolate().set_slot(cache) {
+    if !runtime.isolate().set_slot(cache) {
         return Err("Bank item snapshot cache already installed".to_string());
     }
     cb::install(
@@ -93,7 +93,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 /// posted label matching the amount, `null` when none does, `undefined` for
 /// an amount outside the frozen cases (the `switch` falls through).
 fn withdraw_op<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -129,7 +129,7 @@ fn withdraw_op<'s>(
 }
 
 fn next_withdraw_chunk<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -152,7 +152,7 @@ fn next_withdraw_chunk<'s>(
 
 /// `opts[key]()` when it is a function (receiver `opts`), else `None`.
 fn call_option<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     opts: v8::Local<'s, v8::Value>,
     key: &'static str,
 ) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
@@ -164,7 +164,7 @@ fn call_option<'s>(
 }
 
 fn number_option<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     opts: v8::Local<'s, v8::Value>,
     key: &'static str,
     absent: f64,
@@ -177,7 +177,7 @@ fn number_option<'s>(
 
 /// The strategy string, or `None` for a non-string or an absent option.
 fn strategy<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     opts: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Option<String>> {
     Ok(call_option(scope, opts, "strategy")?
@@ -186,7 +186,7 @@ fn strategy<'s>(
 }
 
 fn periodic_due<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     opts: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
     // The shim's absent strategy is 'off'.
@@ -215,7 +215,7 @@ fn periodic_due<'s>(
 }
 
 fn periodic_bank_rules<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -241,7 +241,7 @@ fn periodic_bank_rules<'s>(
 }
 
 fn periodic_bank_validate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -250,7 +250,7 @@ fn periodic_bank_validate<'s>(
 }
 
 fn death_due<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Object>,
     opts: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
@@ -296,7 +296,7 @@ fn death_due<'s>(
 }
 
 fn death_recovery_validate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -309,7 +309,7 @@ fn death_recovery_validate<'s>(
     cb::finish(scope, rv, result);
 }
 fn bank_sort_category_order<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     _args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -320,7 +320,7 @@ fn bank_sort_category_order<'s>(
 }
 
 fn bank_sort_category_of<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -332,7 +332,7 @@ fn bank_sort_category_of<'s>(
 }
 
 fn bank_sort_is_unmatched<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -344,7 +344,7 @@ fn bank_sort_is_unmatched<'s>(
 }
 
 fn bank_sort_rule<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     item: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Option<BankCategory>> {
     let name_value = cb::get(scope, item, "name")?;
@@ -381,7 +381,7 @@ fn bank_sort_rule<'s>(
 }
 
 fn bank_snapshot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -477,7 +477,7 @@ fn bank_snapshot<'s>(
     cb::finish(scope, rv, result);
 }
 
-fn bank_items<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn bank_items<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let cache = scope
         .get_slot::<Rc<RefCell<BankItemsCache>>>()
         .cloned()
@@ -514,7 +514,7 @@ fn bank_items<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, v8::Local<'s,
 }
 
 fn materialize_bank_items<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     rows: &[crate::scene::observed::ItemRow],
 ) -> JsResult<'s, v8::Local<'s, v8::Array>> {
     let length = i32::try_from(rows.len())
@@ -535,7 +535,7 @@ fn materialize_bank_items<'s>(
     Ok(items)
 }
 fn deposit_matcher<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -570,7 +570,7 @@ fn deposit_matcher<'s>(
 }
 
 fn deposit_matcher_predicate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -595,7 +595,7 @@ fn deposit_matcher_predicate<'s>(
 }
 
 fn deposit_all_except<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -631,7 +631,7 @@ fn deposit_all_except<'s>(
 }
 
 fn lower_string<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -646,7 +646,7 @@ fn lower_string<'s>(
 }
 
 fn deposit_all_except_predicate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -668,11 +668,11 @@ fn deposit_all_except_predicate<'s>(
 }
 
 fn periodic_bank_settings<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     _args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = rustyscript::deno_core::serde_v8::to_v8(scope, &script::bank::PERIODIC_SETTINGS)
+    let result = crate::materialize::value_v8::to_v8(scope, &script::bank::PERIODIC_SETTINGS)
         .map_err(|error| cb::type_error(scope, &format!("periodic bank settings: {error}")));
     cb::finish(scope, rv, result);
 }

@@ -6,8 +6,8 @@
 //! matched table entry in table order. Nothing is dropped.
 
 use super::callback_v8::{self as cb, JsResult};
+use crate::runtime::v8_runtime::Runtime;
 use api::quest_junk::quest_junk;
-use rustyscript::Runtime;
 
 /// Most banked rows one call accepts: the 289 bank holds
 /// `^bank_total_slots = 288` rows (`interface_bank/configs/bank.constant:1`).
@@ -21,7 +21,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 /// The published `QUEST_JUNK` rows `{ id, name, quest }` in table order. The
 /// shim evaluates this once per isolate and exports that one array.
 fn quest_junk_table<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     _args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -45,7 +45,7 @@ fn quest_junk_table<'s>(
 /// then `{ ...entry, status, droppable: status === 'complete' }` for every
 /// table entry whose id is held, in table order.
 fn find_quest_junk<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -54,7 +54,7 @@ fn find_quest_junk<'s>(
 }
 
 fn find<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     banked: v8::Local<'s, v8::Value>,
     status_of: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {

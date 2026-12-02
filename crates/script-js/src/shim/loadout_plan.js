@@ -5,19 +5,19 @@ export function foodOf(loadout, fallback) {
     if (loadout && Array.isArray(loadout.carry) && loadout.carry.some(entry => !entry || typeof entry.item !== 'string')) {
         throw notImpl('foodOf');
     }
-    return globalThis.rustyscript.functions.__rs2b0t_food_of(loadout, fallback == null ? '' : String(fallback));
+    return globalThis.__rs2b0t_food_of(loadout, fallback == null ? '' : String(fallback));
 }
 
 export function gearOf(loadout) {
-    return globalThis.rustyscript.functions.__rs2b0t_gear_of(loadout == null ? null : loadout);
+    return globalThis.__rs2b0t_gear_of(loadout == null ? null : loadout);
 }
 
 export function suppliesOf(loadout) {
-    return globalThis.rustyscript.functions.__rs2b0t_supplies_of(loadout == null ? null : loadout);
+    return globalThis.__rs2b0t_supplies_of(loadout == null ? null : loadout);
 }
 
 export function weaponOf(loadout, fallback = null) {
-    return globalThis.rustyscript.functions.__rs2b0t_weapon_of(
+    return globalThis.__rs2b0t_weapon_of(
         loadout == null ? null : loadout,
         fallback == null ? null : String(fallback),
     );

@@ -5,11 +5,10 @@ mod catalogue_state;
 
 use std::collections::BTreeSet;
 
-use rustyscript::Module;
 use script::{ScriptKind, ScriptSource};
 use script_js::shim::{
-    filter_gated_modules_for_card_test, filter_gated_modules_for_test, shim_modules, BOT_MODULE,
-    MAIN_MODULE,
+    filter_gated_modules_for_card_test, filter_gated_modules_for_test, shim_modules,
+    ModuleSource as Module, BOT_MODULE, MAIN_MODULE,
 };
 use script_js::{CacheMeta, JsCache};
 const SIBLING_MODULE: &str = "/rs2b0t/bot/scripts/bot/sibling.js";
@@ -240,9 +239,9 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
 
         let mut modules = shim_modules();
         for (url, source) in &siblings {
-            modules.push(Module::new(url, source));
+            modules.push(Module::new(url.clone(), source.clone()));
         }
-        modules.push(Module::new(BOT_MODULE, source.as_str()));
+        modules.push(Module::new(BOT_MODULE, source.clone()));
         modules.push(script_js::main_module_for_import_gate_test(card.shape()));
         let before = modules.len();
         let roots = siblings

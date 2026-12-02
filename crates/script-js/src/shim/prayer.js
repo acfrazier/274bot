@@ -4,7 +4,7 @@
 import { runMachine } from '../../shim/_kernel.js';
 
 function call(payload) {
-    return globalThis.rustyscript.functions.__rs2b0t_prayer(payload);
+    return globalThis.__rs2b0t_prayer(payload);
 }
 
 export const PROTECT_FROM_MAGIC = 'Protect from Magic';

@@ -15,7 +15,7 @@ use super::callback_v8::{
     self as cb, get, not_impl, number, Callback, Flow, ForOf, JsResult, Poll,
 };
 use crate::compat::fire;
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use std::collections::HashSet;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
@@ -23,7 +23,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn firemaking<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -32,7 +32,7 @@ fn firemaking<'s>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let op = args.get(0).to_rust_string_lossy(scope);
@@ -116,7 +116,7 @@ fn run<'s>(
 ///          x0: origin.x - h, x1: origin.x + h, z0: origin.z - h, z1: origin.z + h };
 /// ```
 fn local_fire_plot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile_class: v8::Local<'s, v8::Value>,
     origin: v8::Local<'s, v8::Value>,
     half: v8::Local<'s, v8::Value>,
@@ -152,7 +152,7 @@ fn local_fire_plot<'s>(
 }
 
 fn normalized_string<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     trim_label: &'static str,
     lower_label: &'static str,
@@ -169,7 +169,7 @@ fn normalized_string<'s>(
 }
 
 fn burn_mode_options<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let array = v8::Array::new(scope, fire::BURN_MODE_OPTIONS.len() as i32);
     for (index, mode) in fire::BURN_MODE_OPTIONS.iter().enumerate() {
@@ -182,7 +182,7 @@ fn burn_mode_options<'s>(
 }
 
 fn parse_burn_mode<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     label: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let label = normalized_string(
@@ -195,7 +195,7 @@ fn parse_burn_mode<'s>(
 }
 
 fn logs_for_tree<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tree_name: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let tree_name = normalized_string(
@@ -208,7 +208,7 @@ fn logs_for_tree<'s>(
 }
 
 fn firemaking_level_for_logs<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     log_name: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let log_name = cb::to_string(scope, log_name)?;
@@ -219,7 +219,7 @@ fn firemaking_level_for_logs<'s>(
 }
 
 fn should_burn_full_load<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     mode: v8::Local<'s, v8::Value>,
     inventory_full: v8::Local<'s, v8::Value>,
     log_count: v8::Local<'s, v8::Value>,
@@ -241,7 +241,7 @@ fn should_burn_full_load<'s>(
 }
 
 fn resolve_fire_spot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
     fire_spots: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -260,7 +260,7 @@ fn resolve_fire_spot<'s>(
 }
 
 fn nearest_fire_spot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     from: v8::Local<'s, v8::Value>,
     fire_spots: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -277,7 +277,7 @@ fn nearest_fire_spot<'s>(
 }
 
 fn expand_local_fire_plot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile_class: v8::Local<'s, v8::Value>,
     plot: v8::Local<'s, v8::Value>,
     grow_by: v8::Local<'s, v8::Value>,
@@ -366,12 +366,12 @@ struct BurnLaneContext<'s> {
 /// }
 /// return n;
 /// ```
-fn run_in_dir<'s>(scope: &mut v8::HandleScope<'s>, a: RunArgs<'s>) -> JsResult<'s, f64> {
+fn run_in_dir<'s>(scope: &mut v8::PinScope<'s, '_>, a: RunArgs<'s>) -> JsResult<'s, f64> {
     let mut n = 0.0;
     let mut cur = a.from;
     let poll = Poll::default();
     loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = lane_iteration(scope, &a, &poll, cur, &mut n);
         match cb::iteration(scope, flow)? {
             Flow::Continue(Some(next)) => cur = next,
@@ -381,7 +381,7 @@ fn run_in_dir<'s>(scope: &mut v8::HandleScope<'s>, a: RunArgs<'s>) -> JsResult<'
     Ok(n)
 }
 fn find_burn_lane<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: FindBurnLaneArgs<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let need = burn_lane_need(scope, args.want)?;
@@ -401,7 +401,7 @@ fn find_burn_lane<'s>(
     let mut best = None;
 
     loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = find_burn_lane_iteration(scope, &directions, &context, best);
         match cb::iteration(scope, flow)? {
             Flow::Continue(next) => best = next,
@@ -421,7 +421,7 @@ fn find_burn_lane<'s>(
     cb::object(scope, &[("start", start), ("run", run), ("dir", dir)])
 }
 fn find_burn_lane_from_snapshot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: FindBurnLaneArgs<'s>,
     need: f64,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -450,7 +450,7 @@ fn find_burn_lane_from_snapshot<'s>(
 }
 
 fn snapshot_plot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     plot: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, fire::Plot> {
     let x0 = get(scope, plot, "x0")?;
@@ -478,7 +478,7 @@ fn snapshot_plot<'s>(
 }
 
 fn snapshot_tile<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Option<api::snapshot::WorldTile>> {
     if tile.is_null_or_undefined() {
@@ -498,13 +498,13 @@ fn snapshot_tile<'s>(
 }
 
 fn snapshot_occupied<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     occupied: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, HashSet<(i32, i32)>> {
     let keys = ForOf::open(scope, occupied, "occupied")?;
     let mut refused = HashSet::new();
     loop {
-        let scope = &mut v8::EscapableHandleScope::new(scope);
+        v8::escapable_handle_scope!(let scope, scope);
         let flow = snapshot_occupied_iteration(scope, &keys, &mut refused);
         if let Flow::Break(_) = cb::iteration(scope, flow)? {
             break;
@@ -514,7 +514,7 @@ fn snapshot_occupied<'s>(
 }
 
 fn snapshot_occupied_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     keys: &ForOf<'s>,
     refused: &mut HashSet<(i32, i32)>,
 ) -> JsResult<'s, Flow<'s>> {
@@ -532,7 +532,7 @@ fn snapshot_occupied_iteration<'s>(
 }
 
 fn snapshot_directions<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     directions: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Vec<(i32, i32)>> {
     let directions = v8::Local::<v8::Array>::try_from(directions)
@@ -552,7 +552,7 @@ fn snapshot_directions<'s>(
 }
 
 fn integer_coordinate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, i32> {
     let value = number(scope, value)?;
@@ -567,7 +567,7 @@ fn integer_coordinate<'s>(
 }
 
 fn find_burn_lane_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     directions: &ForOf<'s>,
     context: &BurnLaneContext<'s>,
     best: Option<v8::Local<'s, v8::Value>>,
@@ -580,7 +580,7 @@ fn find_burn_lane_iteration<'s>(
 }
 
 fn burn_lane_need<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     want: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, f64> {
     let floor = number(scope, want)?.floor();
@@ -593,7 +593,7 @@ fn burn_lane_need<'s>(
 }
 
 fn find_burn_lane_direction<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     context: &BurnLaneContext<'s>,
     dir: v8::Local<'s, v8::Value>,
     mut best: Option<v8::Local<'s, v8::Value>>,
@@ -618,7 +618,7 @@ fn find_burn_lane_direction<'s>(
                 break;
             }
 
-            let scope = &mut v8::EscapableHandleScope::new(scope);
+            v8::escapable_handle_scope!(let scope, scope);
             let outcome = burn_lane_candidate(scope, context, dir, x, z, best);
             match cb::iteration(scope, outcome)? {
                 Flow::Continue(next) => best = next,
@@ -632,7 +632,7 @@ fn find_burn_lane_direction<'s>(
 }
 
 fn burn_lane_candidate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     context: &BurnLaneContext<'s>,
     dir: v8::Local<'s, v8::Value>,
     x: f64,
@@ -700,7 +700,7 @@ fn burn_lane_candidate<'s>(
 }
 
 fn better_burn_lane<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     run: f64,
     distance: f64,
     dir: v8::Local<'s, v8::Value>,
@@ -736,7 +736,7 @@ fn better_burn_lane<'s>(
 }
 
 fn is_burn_west<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     dir: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
     let dx = get(scope, dir, "dx")?;
@@ -750,7 +750,7 @@ fn is_burn_west<'s>(
 /// One lane tile: `Continue(next)` to step on, `Break` to stop. `walkable` /
 /// `canStep` may be builtins, so the loop polls for termination.
 fn lane_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     a: &RunArgs<'s>,
     poll: &Poll,
     cur: v8::Local<'s, v8::Value>,
@@ -785,7 +785,7 @@ fn lane_iteration<'s>(
 /// Frozen `inFirePlot(t, plot)`:
 /// `t.x >= plot.x0 && t.x <= plot.x1 && t.z >= plot.z0 && t.z <= plot.z1 && t.level === plot.bank.level`.
 fn in_fire_plot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     t: v8::Local<'s, v8::Value>,
     plot: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
@@ -814,7 +814,7 @@ fn in_fire_plot<'s>(
 
 /// Frozen `tileKey(t)`: `` `${t.x},${t.z}` `` (V8 strings, no UTF-8 round trip).
 fn tile_key<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     t: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let x = get(scope, t, "x")?;
@@ -828,7 +828,7 @@ fn tile_key<'s>(
 
 /// The registry key for a tile (the frozen `Set<string>` key).
 fn registry_key<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     t: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, String> {
     let key = tile_key(scope, t)?;
@@ -836,7 +836,7 @@ fn registry_key<'s>(
 }
 
 fn slot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, usize> {
     let slot = number(scope, value)?;
@@ -847,13 +847,13 @@ fn slot<'s>(
     }
 }
 
-fn bad_slot<'s>(scope: &mut v8::HandleScope<'s>) -> cb::Throw<'s> {
+fn bad_slot<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::Throw<'s> {
     not_impl(scope, "Firemaking.NoLightTiles")
 }
 
 /// Frozen `merge(occupied)`: `new Set(occupied)`, then every refused key.
 fn no_light_merge<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     slot_value: v8::Local<'s, v8::Value>,
     occupied: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -862,7 +862,7 @@ fn no_light_merge<'s>(
     if !occupied.is_null_or_undefined() {
         let keys = ForOf::open(scope, occupied, "occupied")?;
         loop {
-            let scope = &mut v8::EscapableHandleScope::new(scope);
+            v8::escapable_handle_scope!(let scope, scope);
             let flow = merge_iteration(scope, &keys, all);
             if let Flow::Break(_) = cb::iteration(scope, flow)? {
                 break;
@@ -879,7 +879,7 @@ fn no_light_merge<'s>(
 
 /// `all.add(key)` for one key of the caller's `occupied` iterable.
 fn merge_iteration<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     keys: &ForOf<'s>,
     all: v8::Local<'s, v8::Set>,
 ) -> JsResult<'s, Flow<'s>> {

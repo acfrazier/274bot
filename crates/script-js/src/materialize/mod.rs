@@ -39,5 +39,6 @@ pub(crate) mod step_off_candidates_v8;
 pub(crate) mod supply_v8;
 pub(crate) mod targets_v8;
 pub(crate) mod tools_v8;
+pub(crate) mod value_v8;
 pub(crate) mod walk_destinations_v8;
 pub(crate) mod walk_opening_v8;

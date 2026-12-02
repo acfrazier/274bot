@@ -4,9 +4,9 @@
 //! The isolate caches the last posted [`ReachQueryView`]. Helpers read it;
 //! JS does not re-implement bit math or arrival.
 
+use crate::runtime::v8_runtime::Runtime;
 use api::query::{ReachQueryView, SceneReachOptions};
 use api::snapshot::WorldTile;
-use rustyscript::Runtime;
 use std::cell::RefCell;
 
 use crate::wire::{Reach, Snapshot};
@@ -175,21 +175,18 @@ fn view_from_reader(r: Reach<'_>) -> ReachQueryView {
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let name =
-        v8::String::new(&mut scope, "__rs2b0t_reach").ok_or_else(|| "reach name".to_string())?;
-    let func =
-        v8::Function::new(&mut scope, reach_callback).ok_or_else(|| "reach fn".to_string())?;
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let name = v8::String::new(scope, "__rs2b0t_reach").ok_or_else(|| "reach name".to_string())?;
+    let func = v8::Function::new(scope, reach_callback).ok_or_else(|| "reach fn".to_string())?;
     global
-        .set(&mut scope, name.into(), func.into())
+        .set(scope, name.into(), func.into())
         .ok_or_else(|| "reach set".to_string())?;
     Ok(())
 }
 
 fn reach_callback(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
@@ -204,7 +201,7 @@ fn reach_callback(
 }
 
 fn run_reach<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let kind = js_to_string(scope, args.get(0))?;
@@ -222,7 +219,7 @@ fn run_reach<'s>(
 }
 
 fn v1_probeable<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(tile) = tile_or_none(scope, tile)? else {
@@ -232,7 +229,7 @@ fn v1_probeable<'s>(
 }
 
 fn v1_walkable<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(tile) = tile_or_none(scope, tile)? else {
@@ -242,7 +239,7 @@ fn v1_walkable<'s>(
 }
 
 fn v1_can_step<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     from: v8::Local<v8::Value>,
     to: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -256,7 +253,7 @@ fn v1_can_step<'s>(
 }
 
 fn v1_can_reach<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile: v8::Local<v8::Value>,
     opts: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -274,7 +271,7 @@ fn v1_can_reach<'s>(
 /// `dest.level` (absent: 0; any other type is never equal).
 /// A missing dest is not arrived.
 fn v1_arrived<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     dest: v8::Local<v8::Value>,
     radius: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -303,14 +300,14 @@ fn v1_arrived<'s>(
 }
 
 /// JS `ToNumber` (`undefined` → NaN, `null` → 0); a failed read is NaN.
-fn to_number(scope: &mut v8::HandleScope, value: Option<v8::Local<v8::Value>>) -> f64 {
+fn to_number(scope: &mut v8::PinScope, value: Option<v8::Local<v8::Value>>) -> f64 {
     value
         .and_then(|value| value.number_value(scope))
         .unwrap_or(f64::NAN)
 }
 
 fn v2_walkable<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     input: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let tile = v2_tile_arg(scope, input, "tile")?;
@@ -335,7 +332,7 @@ fn v2_walkable<'s>(
 }
 
 fn v2_can_step<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     input: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     if !input.is_object() || input.is_null() || input.is_undefined() {
@@ -358,7 +355,7 @@ fn v2_can_step<'s>(
 }
 
 fn v2_can_reach<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     input: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let tile = v2_tile_arg(scope, input, "tile")?;
@@ -376,7 +373,7 @@ fn v2_can_reach<'s>(
 }
 
 fn v2_tile_arg(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     input: v8::Local<v8::Value>,
     name: &str,
 ) -> Result<WorldTile, String> {
@@ -392,7 +389,7 @@ fn v2_tile_arg(
 }
 
 fn v1_reach_options(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     opts: v8::Local<v8::Value>,
 ) -> Result<Option<SceneReachOptions>, String> {
     if opts.is_null() || opts.is_undefined() {
@@ -424,7 +421,7 @@ fn v1_reach_options(
 }
 
 fn v2_reach_options(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     input: v8::Local<v8::Value>,
 ) -> Result<SceneReachOptions, String> {
     let adjacent_ok = match optional_field(scope, input, "adjacentOk")? {
@@ -444,14 +441,14 @@ fn v2_reach_options(
 }
 
 fn required_tile(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<WorldTile, String> {
     tile_or_none(scope, value)?.ok_or_else(|| "invalid-args".to_string())
 }
 
 fn tile_or_none(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Option<WorldTile>, String> {
     if value.is_null() || value.is_undefined() || !value.is_object() {
@@ -477,7 +474,7 @@ fn tile_or_none(
 }
 
 fn optional_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<v8::Value>,
     name: &str,
 ) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
@@ -489,7 +486,7 @@ fn optional_field<'s>(
 }
 
 fn field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<v8::Value>,
     name: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -497,7 +494,7 @@ fn field<'s>(
 }
 
 fn required_i32_field(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     name: &str,
 ) -> Result<i32, String> {
@@ -505,7 +502,7 @@ fn required_i32_field(
     required_i32(scope, v)
 }
 
-fn required_i32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Result<i32, String> {
+fn required_i32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<i32, String> {
     if !value.is_number() {
         return Err("invalid-args".into());
     }
@@ -522,7 +519,7 @@ fn required_i32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Res
 }
 
 fn optional_u32(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Option<u32>, String> {
     if !value.is_number() {
@@ -537,14 +534,11 @@ fn optional_u32(
     Ok(Some(n as u32))
 }
 
-fn required_u32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Result<u32, String> {
+fn required_u32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<u32, String> {
     optional_u32(scope, value)?.ok_or_else(|| "invalid-args".to_string())
 }
 
-fn js_to_string(
-    scope: &mut v8::HandleScope,
-    value: v8::Local<v8::Value>,
-) -> Result<String, String> {
+fn js_to_string(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<String, String> {
     match value.to_string(scope) {
         Some(s) => Ok(s.to_rust_string_lossy(scope)),
         None => Err(PENDING.into()),
@@ -552,7 +546,7 @@ fn js_to_string(
 }
 
 fn helper_ok_bool<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: bool,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let obj = v8::Object::new(scope);
@@ -564,7 +558,7 @@ fn helper_ok_bool<'s>(
 }
 
 fn helper_err<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     error: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let obj = v8::Object::new(scope);
@@ -576,14 +570,14 @@ fn helper_err<'s>(
 }
 
 fn bool_val<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: bool,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     Ok(v8::Boolean::new(scope, value).into())
 }
 
 fn set_key<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     obj: v8::Local<'s, v8::Object>,
     key: &str,
     value: v8::Local<'s, v8::Value>,

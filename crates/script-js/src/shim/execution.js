@@ -34,7 +34,7 @@ function trySettle(wait, tick, now) {
 // Parked waits in enqueue order. Time waits and timeouts are measured on
 // the host's wait clock, which stands still while the script is paused
 // (rs2b0t ScriptContext.resume shifts them by the paused span).
-const waitNow = () => globalThis.rustyscript.functions.__rs2b0t_wait_now();
+const waitNow = () => globalThis.__rs2b0t_wait_now();
 const park = {
     waits: [],
 

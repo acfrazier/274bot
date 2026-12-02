@@ -1,17 +1,38 @@
-use deno_core::{op2, v8};
+//! The isolate's `crypto`: `randomUUID` and `getRandomValues`, nothing else.
+
 use rand::RngCore;
 
 const MAX_RANDOM_VALUES_BYTES: usize = 65_536;
 
-deno_core::extension!(
-    script_crypto,
-    ops = [op_crypto_random_uuid, op_crypto_get_random_values],
-    esm_entry_point = "ext:script_crypto/crypto_stub.js",
-    esm = [dir "src/runtime", "crypto_stub.js"],
-);
+/// `globalThis.crypto = { randomUUID, getRandomValues }`.
+pub(super) fn install(scope: &mut v8::PinScope) -> Result<(), String> {
+    let crypto = v8::Object::new(scope);
+    for (name, function) in [
+        ("randomUUID", v8::Function::new(scope, random_uuid)),
+        (
+            "getRandomValues",
+            v8::Function::new(scope, get_random_values),
+        ),
+    ] {
+        let key = v8::String::new(scope, name).ok_or("crypto: name")?;
+        let function = function.ok_or("crypto: function")?;
+        crypto
+            .set(scope, key.into(), function.into())
+            .ok_or("crypto: set")?;
+    }
+    let global = scope.get_current_context().global(scope);
+    let key = v8::String::new(scope, "crypto").ok_or("crypto: global name")?;
+    global
+        .set(scope, key.into(), crypto.into())
+        .ok_or("crypto: global set")?;
+    Ok(())
+}
 
-#[op2]
-fn op_crypto_random_uuid<'s>(scope: &mut v8::HandleScope<'s>) -> v8::Local<'s, v8::Value> {
+fn random_uuid<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    _args: v8::FunctionCallbackArguments<'s>,
+    mut rv: v8::ReturnValue,
+) {
     let mut bytes = [0; 16];
     let mut rng = rand::rngs::OsRng;
     if rng.try_fill_bytes(&mut bytes).is_err() {
@@ -35,20 +56,21 @@ fn op_crypto_random_uuid<'s>(scope: &mut v8::HandleScope<'s>) -> v8::Local<'s, v
     }
 
     let uuid = std::str::from_utf8(&uuid).expect("UUID bytes are ASCII");
-    v8::String::new(scope, uuid)
-        .expect("V8 can allocate the UUID string")
-        .into()
+    let uuid = v8::String::new(scope, uuid).expect("V8 can allocate the UUID string");
+    rv.set(uuid.into());
 }
 
-#[op2]
-fn op_crypto_get_random_values<'s>(
-    scope: &mut v8::HandleScope<'s>,
-    value: v8::Local<'s, v8::Value>,
-    #[anybuffer] bytes: &mut [u8],
-) -> v8::Local<'s, v8::Value> {
-    if !value.is_array_buffer_view() {
+/// Fill the caller's integer typed array in place, through its own view of
+/// its buffer (byte offset and length), and return that same array.
+fn get_random_values<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: v8::FunctionCallbackArguments<'s>,
+    mut rv: v8::ReturnValue,
+) {
+    let value = args.get(0);
+    let Ok(view) = v8::Local::<v8::ArrayBufferView>::try_from(value) else {
         return throw_type_error(scope, "The argument must be an ArrayBufferView");
-    }
+    };
     if !is_integer_typed_array(value) {
         return throw_dom_exception(
             scope,
@@ -56,19 +78,32 @@ fn op_crypto_get_random_values<'s>(
             "The provided ArrayBufferView is not an integer array type",
         );
     }
-    if bytes.len() > MAX_RANDOM_VALUES_BYTES {
+    let length = view.byte_length();
+    if length > MAX_RANDOM_VALUES_BYTES {
         let message = format!(
-            "The ArrayBufferView's byte length ({}) exceeds the number of bytes of entropy available via this API ({MAX_RANDOM_VALUES_BYTES})",
-            bytes.len(),
+            "The ArrayBufferView's byte length ({length}) exceeds the number of bytes of entropy available via this API ({MAX_RANDOM_VALUES_BYTES})",
         );
         return throw_dom_exception(scope, "QuotaExceededError", &message);
     }
-
-    let mut rng = rand::rngs::OsRng;
-    if rng.try_fill_bytes(bytes).is_err() {
-        return throw_error(scope, "Secure random number generation failed");
+    // A zero-length or detached view has nothing to fill.
+    if let Some(store) = view.get_backing_store().filter(|_| length != 0) {
+        let offset = view.byte_offset();
+        let Some(target) = store.get(offset..offset + length) else {
+            return throw_error(scope, "Secure random number generation failed");
+        };
+        let mut rng = rand::rngs::OsRng;
+        let mut random = [0; 256];
+        for cells in target.chunks(random.len()) {
+            let random = &mut random[..cells.len()];
+            if rng.try_fill_bytes(random).is_err() {
+                return throw_error(scope, "Secure random number generation failed");
+            }
+            for (cell, byte) in cells.iter().zip(random.iter()) {
+                cell.set(*byte);
+            }
+        }
     }
-    value
+    rv.set(value);
 }
 
 fn is_integer_typed_array(value: v8::Local<v8::Value>) -> bool {
@@ -83,23 +118,8 @@ fn is_integer_typed_array(value: v8::Local<v8::Value>) -> bool {
         || value.is_big_uint64_array()
 }
 
-fn throw_dom_exception<'s>(
-    scope: &mut v8::HandleScope<'s>,
-    name: &str,
-    message: &str,
-) -> v8::Local<'s, v8::Value> {
-    let global = scope.get_current_context().global(scope);
-    let key = v8::String::new(scope, "DOMException")
-        .expect("V8 can allocate the DOMException property name");
-    let constructor = global.get(scope, key.into()).and_then(|value| {
-        if let Ok(constructor) = v8::Local::<v8::Function>::try_from(value) {
-            return Some(constructor);
-        }
-        let namespace = v8::Local::<v8::Object>::try_from(value).ok()?;
-        let key = v8::String::new(scope, "DOMException")?;
-        let value = namespace.get(scope, key.into())?;
-        v8::Local::<v8::Function>::try_from(value).ok()
-    });
+fn throw_dom_exception(scope: &mut v8::PinScope, name: &str, message: &str) {
+    let constructor = super::host_globals::dom_exception(scope);
     if let Some(constructor) = constructor {
         let message =
             v8::String::new(scope, message).expect("V8 can allocate the crypto exception message");
@@ -107,27 +127,22 @@ fn throw_dom_exception<'s>(
         let arguments: [v8::Local<v8::Value>; 2] = [message.into(), name.into()];
         if let Some(exception) = constructor.new_instance(scope, &arguments) {
             scope.throw_exception(exception.into());
-            return v8::undefined(scope).into();
+            return;
         }
     }
-    throw_error(scope, "DOMException is unavailable")
+    throw_error(scope, "DOMException is unavailable");
 }
 
-fn throw_type_error<'s>(
-    scope: &mut v8::HandleScope<'s>,
-    message: &str,
-) -> v8::Local<'s, v8::Value> {
+fn throw_type_error(scope: &mut v8::PinScope, message: &str) {
     let message =
         v8::String::new(scope, message).expect("V8 can allocate the crypto error message");
     let exception = v8::Exception::type_error(scope, message);
     scope.throw_exception(exception);
-    v8::undefined(scope).into()
 }
 
-fn throw_error<'s>(scope: &mut v8::HandleScope<'s>, message: &str) -> v8::Local<'s, v8::Value> {
+fn throw_error(scope: &mut v8::PinScope, message: &str) {
     let message =
         v8::String::new(scope, message).expect("V8 can allocate the crypto error message");
     let exception = v8::Exception::error(scope, message);
     scope.throw_exception(exception);
-    v8::undefined(scope).into()
 }

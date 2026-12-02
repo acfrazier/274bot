@@ -5,7 +5,7 @@
 //! calls onto this typed callback. Not a FlatBuffer RPC and not a host
 //! game-action wire.
 
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -91,7 +91,7 @@ impl ChromeState {
 
     fn begin(
         &mut self,
-        scope: &mut v8::HandleScope,
+        scope: &mut v8::PinScope,
         panel: PanelRect,
         char_w: f64,
     ) -> Result<(), String> {
@@ -130,7 +130,7 @@ impl ChromeState {
 
     fn resolve(
         &self,
-        scope: &mut v8::HandleScope,
+        scope: &mut v8::PinScope,
         key: &str,
         names: &[String],
     ) -> Result<String, String> {
@@ -144,7 +144,7 @@ impl ChromeState {
 
     fn resolve_rail(
         &self,
-        scope: &mut v8::HandleScope,
+        scope: &mut v8::PinScope,
         key: &str,
         names: &[String],
     ) -> Result<String, String> {
@@ -157,7 +157,7 @@ impl ChromeState {
 
 /// The exported singleton's owner, recorded at `stateNew`.
 fn singleton_owner<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<Option<v8::Local<'s, v8::Object>>, String> {
     let shapes = scope
         .get_slot::<Rc<PaintChromeShapes>>()
@@ -173,7 +173,7 @@ fn singleton_owner<'s>(
 
 /// The singleton paint store. Every chrome key lives here, and the exported
 /// `paintState` reads and writes the same map, so the V8 heap cap bounds it.
-fn chrome_store<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Map>, String> {
+fn chrome_store<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::Map>, String> {
     let shapes = scope
         .get_slot::<Rc<PaintChromeShapes>>()
         .cloned()
@@ -185,7 +185,7 @@ fn chrome_store<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8:
 /// The store for one owner: the chrome store for the recorded singleton,
 /// otherwise the owner's own map in the WeakMap.
 fn owner_store<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     owner: v8::Local<'s, v8::Value>,
     create: bool,
 ) -> Result<Option<v8::Local<'s, v8::Map>>, String> {
@@ -199,7 +199,7 @@ fn owner_store<'s>(
 
 /// Read one singleton key. The store is the V8 `Map` that `paintState.get` and
 /// `paintState.set` use, so the heap cap bounds it.
-fn chrome_get(scope: &mut v8::HandleScope, key: &str) -> Result<Option<String>, String> {
+fn chrome_get(scope: &mut v8::PinScope, key: &str) -> Result<Option<String>, String> {
     let store = chrome_store(scope)?;
     let key = js_string(scope, key)?;
     let value = store
@@ -212,7 +212,7 @@ fn chrome_get(scope: &mut v8::HandleScope, key: &str) -> Result<Option<String>, 
     }
 }
 
-fn chrome_set(scope: &mut v8::HandleScope, key: &str, value: &str) -> Result<(), String> {
+fn chrome_set(scope: &mut v8::PinScope, key: &str, value: &str) -> Result<(), String> {
     let store = chrome_store(scope)?;
     let key = js_string(scope, key)?;
     let value = js_string(scope, value)?;
@@ -224,7 +224,7 @@ fn chrome_set(scope: &mut v8::HandleScope, key: &str, value: &str) -> Result<(),
 
 /// Host paint selections wait for a handle scope; apply them before the call
 /// that reads the store.
-fn apply_pending_store_selections(scope: &mut v8::HandleScope) -> Result<(), String> {
+fn apply_pending_store_selections(scope: &mut v8::PinScope) -> Result<(), String> {
     let pending = STATE.with(|s| std::mem::take(&mut s.borrow_mut().pending_store));
     for (key, name) in pending {
         chrome_set(scope, &key, &name)?;
@@ -250,7 +250,7 @@ pub(crate) fn store_select(key: &str, name: &str) {
 /// records the frame itself (`paint_jive`'s frame plan) instead of marshalling
 /// the call.
 pub(super) fn strip_select(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     id: &str,
     names: &[String],
 ) -> Result<String, String> {
@@ -264,7 +264,7 @@ pub(super) fn strip_select(
 /// Resolve a rail band's selection. The rail is vertical, so it spends no
 /// dock rows.
 pub(super) fn rail_select(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     id: &str,
     names: &[String],
 ) -> Result<String, String> {
@@ -272,7 +272,7 @@ pub(super) fn rail_select(
 }
 
 fn object_template(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     fields: &[&str],
 ) -> Result<v8::Global<v8::ObjectTemplate>, String> {
     let template = v8::ObjectTemplate::new(scope);
@@ -287,60 +287,58 @@ fn object_template(
 }
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     let shapes = {
-        let context = runtime.deno_runtime().main_context();
-        let mut scope = runtime.deno_runtime().handle_scope();
-        let global = context.open(&mut scope).global(&mut scope);
+        crate::runtime::v8_runtime::scope!(scope, runtime);
+        let global = scope.get_current_context().global(scope);
         let lowercase_method_key =
-            v8::String::new_from_utf8(&mut scope, b"toLowerCase", v8::NewStringType::Internalized)
+            v8::String::new_from_utf8(scope, b"toLowerCase", v8::NewStringType::Internalized)
                 .ok_or_else(|| "paint stepper lowercase key".to_string())?;
         let weak_map_ctor =
-            v8::Local::<v8::Function>::try_from(js_property(&mut scope, global.into(), "WeakMap")?)
+            v8::Local::<v8::Function>::try_from(js_property(scope, global.into(), "WeakMap")?)
                 .map_err(|_| "paint state weak map constructor".to_string())?;
-        let weak_map_prototype = js_property(&mut scope, weak_map_ctor.into(), "prototype")?
-            .to_object(&mut scope)
+        let weak_map_prototype = js_property(scope, weak_map_ctor.into(), "prototype")?
+            .to_object(scope)
             .ok_or_else(|| "paint state weak map prototype".to_string())?;
         let state_store_get = v8::Local::<v8::Function>::try_from(js_property(
-            &mut scope,
+            scope,
             weak_map_prototype.into(),
             "get",
         )?)
         .map_err(|_| "paint state weak map get method".to_string())?;
         let state_store_set = v8::Local::<v8::Function>::try_from(js_property(
-            &mut scope,
+            scope,
             weak_map_prototype.into(),
             "set",
         )?)
         .map_err(|_| "paint state weak map set method".to_string())?;
-        let state_stores = new_state_store_weak_map(&mut scope, weak_map_ctor)?;
-        let chrome_store = v8::Map::new(&mut scope);
+        let state_stores = new_state_store_weak_map(scope, weak_map_ctor)?;
+        let chrome_store = v8::Map::new(scope);
         Rc::new(PaintChromeShapes {
-            stepper_button: object_template(&mut scope, &["id", "label"])?,
-            lowercase_method_key: v8::Global::new(&mut scope, lowercase_method_key),
-            state_store_weak_map_ctor: v8::Global::new(&mut scope, weak_map_ctor),
-            state_store_get: v8::Global::new(&mut scope, state_store_get),
-            state_store_set: v8::Global::new(&mut scope, state_store_set),
-            state_stores: RefCell::new(v8::Global::new(&mut scope, state_stores)),
-            chrome_store: RefCell::new(v8::Global::new(&mut scope, chrome_store)),
+            stepper_button: object_template(scope, &["id", "label"])?,
+            lowercase_method_key: v8::Global::new(scope, lowercase_method_key),
+            state_store_weak_map_ctor: v8::Global::new(scope, weak_map_ctor),
+            state_store_get: v8::Global::new(scope, state_store_get),
+            state_store_set: v8::Global::new(scope, state_store_set),
+            state_stores: RefCell::new(v8::Global::new(scope, state_stores)),
+            chrome_store: RefCell::new(v8::Global::new(scope, chrome_store)),
             singleton_owner: RefCell::new(None),
         })
     };
-    if !runtime.deno_runtime().v8_isolate().set_slot(shapes) {
+    if !runtime.isolate().set_slot(shapes) {
         return Err("paint chrome object shape cache already installed".to_string());
     }
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let name = v8::String::new(&mut scope, "__rs2b0t_paint_chrome")
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let name = v8::String::new(scope, "__rs2b0t_paint_chrome")
         .ok_or_else(|| "paint chrome name".to_string())?;
-    let func = v8::Function::new(&mut scope, paint_chrome_callback)
+    let func = v8::Function::new(scope, paint_chrome_callback)
         .ok_or_else(|| "paint chrome function".to_string())?;
     global
-        .set(&mut scope, name.into(), func.into())
+        .set(scope, name.into(), func.into())
         .ok_or_else(|| "paint chrome set".to_string())?;
     Ok(())
 }
 fn new_state_store_weak_map<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     constructor: v8::Local<'s, v8::Function>,
 ) -> Result<v8::Local<'s, v8::Object>, String> {
     constructor
@@ -348,7 +346,7 @@ fn new_state_store_weak_map<'s>(
         .ok_or_else(|| "paint state weak map allocation failed".to_string())
 }
 
-fn apply_pending_state_store_reset(scope: &mut v8::HandleScope) -> Result<(), String> {
+fn apply_pending_state_store_reset(scope: &mut v8::PinScope) -> Result<(), String> {
     let pending = STATE.with(|s| std::mem::take(&mut s.borrow_mut().reset_instance_stores));
     if !pending {
         return Ok(());
@@ -366,7 +364,7 @@ fn apply_pending_state_store_reset(scope: &mut v8::HandleScope) -> Result<(), St
 }
 
 fn paint_state_store<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     owner: v8::Local<'s, v8::Value>,
     create: bool,
 ) -> Result<Option<v8::Local<'s, v8::Map>>, String> {
@@ -400,7 +398,7 @@ fn paint_state_store<'s>(
 }
 
 fn paint_chrome_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue,
 ) {
@@ -417,7 +415,7 @@ fn paint_chrome_callback<'s>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     apply_pending_state_store_reset(scope)?;
@@ -643,7 +641,7 @@ fn run<'s>(
 }
 
 fn js_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     name: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -661,7 +659,7 @@ fn js_property<'s>(
 }
 
 fn set_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'s, v8::Object>,
     name: &str,
     value: v8::Local<'s, v8::Value>,
@@ -674,7 +672,7 @@ fn set_property<'s>(
     Ok(())
 }
 fn paint_click_matches(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     click: v8::Local<v8::Value>,
     expected: &str,
 ) -> bool {
@@ -682,7 +680,7 @@ fn paint_click_matches(
 }
 
 fn clear_paint_click<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     host: v8::Local<'s, v8::Object>,
 ) -> Result<(), String> {
     let null = v8::null(scope).into();
@@ -690,7 +688,7 @@ fn clear_paint_click<'s>(
 }
 
 fn consume_paint_click<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     host: v8::Local<'s, v8::Value>,
     expected: &str,
 ) -> Result<bool, String> {
@@ -705,7 +703,7 @@ fn consume_paint_click<'s>(
 }
 
 fn panel_rect<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     dock: v8::Local<'s, v8::Value>,
 ) -> Result<PanelRect, String> {
     if dock.is_null_or_undefined() || dock.is_string() {
@@ -728,7 +726,7 @@ fn panel_rect<'s>(
     })
 }
 
-fn measure_char_width<'s>(scope: &mut v8::HandleScope<'s>, ctx: v8::Local<'s, v8::Value>) -> f64 {
+fn measure_char_width<'s>(scope: &mut v8::PinScope<'s, '_>, ctx: v8::Local<'s, v8::Value>) -> f64 {
     if ctx.is_null_or_undefined() {
         return DEFAULT_CHAR_W;
     }
@@ -755,12 +753,12 @@ fn measure_char_width<'s>(scope: &mut v8::HandleScope<'s>, ctx: v8::Local<'s, v8
     }
 }
 
-fn js_number(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> f64 {
+fn js_number(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> f64 {
     value.number_value(scope).unwrap_or(f64::NAN)
 }
 
 fn js_string_units(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Vec<u16>, String> {
     let string = value
@@ -772,7 +770,7 @@ fn js_string_units(
 }
 
 fn string_from_units<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     units: &[u16],
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     v8::String::new_from_two_byte(scope, units, v8::NewStringType::Normal)
@@ -900,7 +898,7 @@ fn push_wrapped_segment(lines: &mut Vec<Vec<u16>>, text: &[u16], pad: &[u16]) {
 }
 
 fn clip_text_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     text: v8::Local<'s, v8::Value>,
     cols: v8::Local<'s, v8::Value>,
     trim: bool,
@@ -913,7 +911,7 @@ fn clip_text_value<'s>(
 }
 
 fn as_array<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     name: &str,
 ) -> Result<v8::Local<'s, v8::Array>, String> {
@@ -924,7 +922,7 @@ fn as_array<'s>(
 }
 
 fn record_lines<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     record: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Array>, String> {
     let value = js_property(scope, record, "lines")?;
@@ -932,7 +930,7 @@ fn record_lines<'s>(
 }
 
 fn push_units(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     lines: v8::Local<v8::Array>,
     units: &[u16],
 ) -> Result<(), String> {
@@ -944,7 +942,7 @@ fn push_units(
 }
 
 fn push_line(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     lines: v8::Local<v8::Array>,
     text: &str,
 ) -> Result<(), String> {
@@ -955,7 +953,7 @@ fn push_line(
     Ok(())
 }
 
-fn js_truthy(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> bool {
+fn js_truthy(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> bool {
     value.boolean_value(scope)
 }
 
@@ -980,7 +978,7 @@ fn parse_number(text: Option<&str>, fallback: f64) -> f64 {
 }
 
 fn list_scroll(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     key: &str,
     len: usize,
     rows: f64,
@@ -1013,7 +1011,7 @@ fn list_scroll(
 }
 
 fn fill_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ChromeState,
     total: f64,
     options: v8::Local<'s, v8::Value>,
@@ -1037,7 +1035,7 @@ fn fill_rows<'s>(
 }
 
 fn append_paint_line<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     item: v8::Local<'s, v8::Value>,
     cols: f64,
     units: &mut Vec<u16>,
@@ -1086,7 +1084,7 @@ fn slice_index(index: f64, len: usize) -> usize {
 }
 
 fn append_counter(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     rec_lines: v8::Local<v8::Array>,
     state: &mut ChromeState,
     from: f64,
@@ -1120,7 +1118,7 @@ fn append_counter(
     Ok(())
 }
 
-fn pending_rows(scope: &mut v8::HandleScope, pending: v8::Local<v8::Value>) {
+fn pending_rows(scope: &mut v8::PinScope, pending: v8::Local<v8::Value>) {
     let count = js_opt_i32(scope, pending, 0);
     STATE.with(|s| {
         let mut state = s.borrow_mut();
@@ -1131,7 +1129,7 @@ fn pending_rows(scope: &mut v8::HandleScope, pending: v8::Local<v8::Value>) {
 }
 
 fn wrap<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     record: v8::Local<'s, v8::Value>,
     text: v8::Local<'s, v8::Value>,
     indent: v8::Local<'s, v8::Value>,
@@ -1157,7 +1155,7 @@ fn wrap<'s>(
 }
 
 fn list<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     record: v8::Local<'s, v8::Value>,
     id: v8::Local<'s, v8::Value>,
     values: v8::Local<'s, v8::Value>,
@@ -1183,7 +1181,7 @@ fn list<'s>(
 }
 
 fn list_impl<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     record: v8::Local<'s, v8::Value>,
     id: &str,
     lines: v8::Local<'s, v8::Array>,
@@ -1254,7 +1252,7 @@ fn list_impl<'s>(
 }
 
 fn fill<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     record: v8::Local<'s, v8::Value>,
     id: v8::Local<'s, v8::Value>,
     values: v8::Local<'s, v8::Value>,
@@ -1283,7 +1281,7 @@ fn fill<'s>(
 }
 
 fn grid<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     record: v8::Local<'s, v8::Value>,
     id: v8::Local<'s, v8::Value>,
     values: v8::Local<'s, v8::Value>,
@@ -1392,7 +1390,7 @@ fn grid<'s>(
 }
 
 fn new_stepper_button<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     template: v8::Local<'s, v8::ObjectTemplate>,
     id: &str,
     label: &str,
@@ -1408,7 +1406,7 @@ fn new_stepper_button<'s>(
 }
 
 fn js_lowercase<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::String>,
     method_key: v8::Local<'s, v8::String>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1431,7 +1429,7 @@ fn js_lowercase<'s>(
     reason = "Each field is one argument supplied to the native paint stepper operation."
 )]
 fn stepper<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     record: v8::Local<'s, v8::Value>,
     id: v8::Local<'s, v8::Value>,
     label: v8::Local<'s, v8::Value>,
@@ -1513,14 +1511,14 @@ fn stepper<'s>(
 }
 
 fn record_buttons<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     record: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Array>, String> {
     let value = js_property(scope, record, "buttons")?;
     as_array(scope, value, "record buttons")
 }
 
-fn js_string_arg(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> String {
+fn js_string_arg(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> String {
     if value.is_null_or_undefined() {
         return String::new();
     }
@@ -1530,7 +1528,7 @@ fn js_string_arg(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> St
         .unwrap_or_default()
 }
 
-fn js_opt_i32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>, default: i32) -> i32 {
+fn js_opt_i32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>, default: i32) -> i32 {
     if value.is_null_or_undefined() {
         return default;
     }
@@ -1542,7 +1540,7 @@ fn js_opt_i32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>, default:
 }
 
 fn stepper_options_array<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> Result<Option<v8::Local<'s, v8::Array>>, String> {
     if value.is_null_or_undefined() {
@@ -1556,7 +1554,7 @@ fn stepper_options_array<'s>(
 }
 
 fn stepper_option<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     options: v8::Local<'s, v8::Array>,
     index: u32,
 ) -> Result<v8::Local<'s, v8::String>, String> {
@@ -1572,7 +1570,7 @@ fn stepper_option<'s>(
         .ok_or_else(|| "paint stepper option string allocation failed".to_string())
 }
 fn js_string_array(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Vec<String>, String> {
     if value.is_null_or_undefined() {
@@ -1594,7 +1592,7 @@ fn js_string_array(
 }
 
 fn js_cell_rows(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Vec<Vec<String>>, String> {
     if value.is_null_or_undefined() {
@@ -1616,7 +1614,7 @@ fn js_cell_rows(
 }
 
 fn js_cell_row(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Vec<String>, String> {
     if value.is_null_or_undefined() {
@@ -1637,7 +1635,7 @@ fn js_cell_row(
     Ok(out)
 }
 
-fn js_cell_text(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> String {
+fn js_cell_text(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> String {
     if value.is_null_or_undefined() {
         return String::new();
     }
@@ -1657,7 +1655,7 @@ fn js_cell_text(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Str
 }
 
 fn js_string<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     s: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     v8::String::new(scope, s)
@@ -1666,7 +1664,7 @@ fn js_string<'s>(
 }
 
 fn js_string_array_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     lines: &[String],
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, lines.len() as i32);

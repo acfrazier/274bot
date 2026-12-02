@@ -4,7 +4,7 @@
 //! scriptFrame/jiveFrame branding live here. JS only marshals reader
 //! callbacks and applies returned paint ops. Not a FlatBuffer RPC.
 
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -57,21 +57,20 @@ pub(crate) fn reset() {
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let name = v8::String::new(&mut scope, "__rs2b0t_paint_jive")
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let name = v8::String::new(scope, "__rs2b0t_paint_jive")
         .ok_or_else(|| "paint jive name".to_string())?;
-    let func = v8::Function::new(&mut scope, paint_jive_callback)
+    let func = v8::Function::new(scope, paint_jive_callback)
         .ok_or_else(|| "paint jive function".to_string())?;
     global
-        .set(&mut scope, name.into(), func.into())
+        .set(scope, name.into(), func.into())
         .ok_or_else(|| "paint jive set".to_string())?;
     Ok(())
 }
 
 fn paint_jive_callback(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
@@ -88,7 +87,7 @@ fn paint_jive_callback(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let op = js_string_arg(scope, args.get(0));
@@ -201,7 +200,7 @@ fn run<'s>(
 /// before the frame begins, because the strip spends a dock row and `begin`
 /// resets the budget.
 fn frame_cfg<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     opts: v8::Local<v8::Value>,
     jive: bool,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -266,7 +265,7 @@ fn frame_cfg<'s>(
 /// The strip and rail selections are resolved here (the chrome store is Rust
 /// state), so JS applies the plan without a decision of its own.
 fn frame_plan<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     cfg: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let key = js_obj_string(scope, cfg, "key", "");
@@ -333,7 +332,7 @@ fn frame_plan<'s>(
 /// One `{ m, a }` entry of a frame plan: the frame method to call and its
 /// arguments, in the order the caller applies them.
 fn push_frame_op<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     ops: v8::Local<'s, v8::Array>,
     index: u32,
     method: &str,
@@ -354,7 +353,7 @@ fn push_frame_op<'s>(
 }
 
 fn collect_progress(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: &v8::FunctionCallbackArguments,
 ) -> Result<Vec<SkillGain>, String> {
     let id = js_opt_i32(scope, args.get(1), 0) as u32;
@@ -765,7 +764,7 @@ fn paint_skill_short(skill: &str) -> &str {
     }
 }
 
-fn js_string_arg(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> String {
+fn js_string_arg(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> String {
     if value.is_null_or_undefined() {
         return String::new();
     }
@@ -775,7 +774,7 @@ fn js_string_arg(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> St
         .unwrap_or_default()
 }
 
-fn js_opt_i32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>, default: i32) -> i32 {
+fn js_opt_i32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>, default: i32) -> i32 {
     if value.is_null_or_undefined() {
         return default;
     }
@@ -789,7 +788,7 @@ fn js_opt_i32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>, default:
 /// A formatter argument: JS `Number(v)` — `null` reads 0, `undefined` reads
 /// `NaN`, and a non-finite number is preserved so the frozen formats' NaN and
 /// Infinity branches are reached instead of being rounded to the default.
-fn js_f64(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>, default: f64) -> f64 {
+fn js_f64(scope: &mut v8::PinScope, value: v8::Local<v8::Value>, default: f64) -> f64 {
     if value.is_null() {
         return default;
     }
@@ -800,7 +799,7 @@ fn js_f64(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>, default: f64
 }
 
 fn js_string_array(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Vec<String>, String> {
     if value.is_null_or_undefined() {
@@ -821,10 +820,7 @@ fn js_string_array(
     Ok(out)
 }
 
-fn js_i32_array(
-    scope: &mut v8::HandleScope,
-    value: v8::Local<v8::Value>,
-) -> Result<Vec<i32>, String> {
+fn js_i32_array(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<Vec<i32>, String> {
     if value.is_null_or_undefined() {
         return Ok(Vec::new());
     }
@@ -843,7 +839,7 @@ fn js_i32_array(
     Ok(out)
 }
 
-fn js_gain(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Result<SkillGain, String> {
+fn js_gain(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<SkillGain, String> {
     Ok(SkillGain {
         skill: js_obj_string(scope, value, "skill", ""),
         level: js_obj_i32(scope, value, "level", 1),
@@ -853,7 +849,7 @@ fn js_gain(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Result<S
 }
 
 fn js_gain_array(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Vec<SkillGain>, String> {
     if value.is_null_or_undefined() {
@@ -875,7 +871,7 @@ fn js_gain_array(
 }
 
 fn js_obj_opt_string(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     key: &str,
 ) -> Option<String> {
@@ -889,7 +885,7 @@ fn js_obj_opt_string(
 }
 
 fn js_obj_string(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     key: &str,
     default: &str,
@@ -900,7 +896,7 @@ fn js_obj_string(
 }
 
 fn js_obj_i32(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     key: &str,
     default: i32,
@@ -918,7 +914,7 @@ fn js_obj_i32(
 }
 
 fn js_string<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     s: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     v8::String::new(scope, s)
@@ -927,7 +923,7 @@ fn js_string<'s>(
 }
 
 fn js_string_array_value<'s, S: AsRef<str>>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     lines: &[S],
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, lines.len() as i32);
@@ -940,7 +936,7 @@ fn js_string_array_value<'s, S: AsRef<str>>(
 }
 
 fn set<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     obj: v8::Local<'s, v8::Object>,
     key: &str,
     value: v8::Local<'s, v8::Value>,
@@ -952,7 +948,7 @@ fn set<'s>(
 }
 
 fn js_progress<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     progress: &Progress,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let obj = v8::Object::new(scope);
@@ -966,7 +962,7 @@ fn js_progress<'s>(
 }
 
 fn js_obj_string_array(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     key: &str,
 ) -> Result<Vec<String>, String> {
@@ -983,7 +979,7 @@ fn js_obj_string_array(
 }
 
 fn js_gains<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     gains: &[SkillGain],
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, gains.len() as i32);
@@ -1004,7 +1000,7 @@ fn js_gains<'s>(
 }
 
 fn js_level_row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: &LevelRow,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let obj = v8::Object::new(scope);
@@ -1024,7 +1020,7 @@ fn js_level_row<'s>(
 }
 
 fn js_paint_ops<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     ops: &[PaintOp],
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let arr = v8::Array::new(scope, ops.len() as i32);

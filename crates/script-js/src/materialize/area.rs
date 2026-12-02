@@ -1,6 +1,6 @@
 use super::callback_v8 as cb;
+use crate::runtime::v8_runtime::Runtime;
 use rand::random;
-use rustyscript::Runtime;
 
 const RECTANGULAR: f64 = 0.0;
 const CIRCULAR: f64 = 1.0;
@@ -142,21 +142,19 @@ fn js_max(a: f64, b: f64) -> f64 {
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let name =
-        v8::String::new(&mut scope, "__rs2b0t_area").ok_or_else(|| "area name".to_string())?;
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let name = v8::String::new(scope, "__rs2b0t_area").ok_or_else(|| "area name".to_string())?;
     let func =
-        v8::Function::new(&mut scope, area_callback).ok_or_else(|| "area function".to_string())?;
+        v8::Function::new(scope, area_callback).ok_or_else(|| "area function".to_string())?;
     global
-        .set(&mut scope, name.into(), func.into())
+        .set(scope, name.into(), func.into())
         .ok_or_else(|| "area set".to_string())?;
     Ok(())
 }
 
 fn area_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -164,13 +162,13 @@ fn area_callback<'s>(
     cb::finish(scope, rv, result);
 }
 
-fn area_error<'s>(scope: &mut v8::HandleScope<'s>, error: String) -> cb::Throw<'s> {
+fn area_error<'s>(scope: &mut v8::PinScope<'s, '_>, error: String) -> cb::Throw<'s> {
     let message = v8::String::new(scope, &error).unwrap_or_else(|| v8::String::empty(scope));
     cb::Throw::Value(v8::Exception::error(scope, message))
 }
 
 fn run_area<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let operation = args
@@ -229,7 +227,7 @@ fn run_area<'s>(
 }
 
 fn area_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     area: Area,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let value = v8::Object::new(scope);
@@ -259,7 +257,7 @@ fn area_value<'s>(
     Ok(value.into())
 }
 
-fn required_area(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Result<Area, String> {
+fn required_area(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<Area, String> {
     if value.is_null() || value.is_undefined() || !value.is_object() {
         return Err("invalid area: expected an Area value".to_string());
     }
@@ -287,7 +285,7 @@ fn required_area(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Re
 }
 
 fn required_tile(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     side: &str,
 ) -> Result<Tile, String> {
@@ -301,7 +299,7 @@ fn required_tile(
     })
 }
 fn contains_tile(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     side: &str,
 ) -> Result<Option<Tile>, String> {
@@ -325,7 +323,7 @@ fn contains_tile(
 }
 
 fn optional_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<v8::Value>,
     name: &str,
 ) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
@@ -337,7 +335,7 @@ fn optional_field<'s>(
 }
 
 fn required_number_field(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     side: &str,
     field: &str,
@@ -352,7 +350,7 @@ fn required_number_field(
         .ok_or_else(|| format!("invalid area: {side}.{field} must be a number"))
 }
 fn required_number(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     field: &str,
 ) -> Result<f64, String> {
@@ -365,7 +363,7 @@ fn required_number(
 }
 
 fn set_number_field(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     object: v8::Local<v8::Object>,
     field: &str,
     value: f64,
@@ -382,7 +380,7 @@ fn set_number_field(
 }
 
 fn tile_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     constructor: v8::Local<'s, v8::Value>,
     tile: Tile,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {

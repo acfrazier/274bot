@@ -4,7 +4,7 @@
 import { snap, notImpl, proxy, runMachine } from '../../shim/_kernel.js';
 
 function call(payload) {
-    return globalThis.rustyscript.functions.__rs2b0t_special(payload);
+    return globalThis.__rs2b0t_special(payload);
 }
 
 function controls() {

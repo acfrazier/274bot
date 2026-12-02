@@ -1,9 +1,9 @@
 //! Typed local V8 marshalling for selected compatibility facts.
 //! This is isolate-local calculation, not an isolate-to-host transport.
 
+use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data;
 use api::snapshot::WorldTile;
-use rustyscript::Runtime;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
@@ -45,41 +45,36 @@ pub(crate) fn install(
     runtime: &mut Runtime,
     loc_projection_interest: Arc<AtomicBool>,
 ) -> Result<(), String> {
-    if !runtime
-        .deno_runtime()
-        .v8_isolate()
-        .set_slot(loc_projection_interest)
-    {
+    if !runtime.isolate().set_slot(loc_projection_interest) {
         return Err("loc projection interest already installed".to_string());
     }
     let object_shapes = {
-        let mut scope = runtime.deno_runtime().handle_scope();
+        crate::runtime::v8_runtime::scope!(scope, runtime);
         Rc::new(SelectedFactsObjectShapes {
-            catalog: object_template(&mut scope, OBJ_CATALOG_FIELDS)?,
-            record: object_template(&mut scope, OBJ_RECORD_FIELDS)?,
-            alias: object_template(&mut scope, OBJ_ALIAS_FIELDS)?,
+            catalog: object_template(scope, OBJ_CATALOG_FIELDS)?,
+            record: object_template(scope, OBJ_RECORD_FIELDS)?,
+            alias: object_template(scope, OBJ_ALIAS_FIELDS)?,
             obj_records: RefCell::new(None),
         })
     };
-    if !runtime.deno_runtime().v8_isolate().set_slot(object_shapes) {
+    if !runtime.isolate().set_slot(object_shapes) {
         return Err("selected facts object shape cache already installed".to_string());
     }
     client_adapter_v8::install(runtime)?;
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let name = v8::String::new(&mut scope, "__rs2b0t_selected_facts")
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let name = v8::String::new(scope, "__rs2b0t_selected_facts")
         .ok_or_else(|| "selected facts name".to_string())?;
-    let func = v8::Function::new(&mut scope, selected_facts_callback)
+    let func = v8::Function::new(scope, selected_facts_callback)
         .ok_or_else(|| "selected facts function".to_string())?;
     global
-        .set(&mut scope, name.into(), func.into())
+        .set(scope, name.into(), func.into())
         .ok_or_else(|| "selected facts set".to_string())?;
     Ok(())
 }
 
 fn selected_facts_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue,
 ) {
@@ -91,7 +86,7 @@ fn selected_facts_callback<'s>(
 }
 
 fn run_selected_facts<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let op = js_to_string(scope, args.get(0))?;
@@ -151,7 +146,7 @@ fn run_selected_facts<'s>(
 }
 
 fn anchor_predicate<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     distance: v8::Local<'s, v8::Value>,
     threshold: v8::Local<'s, v8::Value>,
     soft_home: bool,
@@ -166,7 +161,7 @@ fn anchor_predicate<'s>(
     Ok(v8::Boolean::new(scope, allowed).into())
 }
 
-fn finite_number(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Option<f64> {
+fn finite_number(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Option<f64> {
     value
         .is_number()
         .then(|| value.number_value(scope))
@@ -175,7 +170,7 @@ fn finite_number(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Op
 }
 
 fn world_number<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     hostname: v8::Local<'s, v8::Value>,
     value_count: v8::Local<'s, v8::Value>,
     value: v8::Local<'s, v8::Value>,
@@ -196,13 +191,13 @@ fn world_number<'s>(
 }
 
 fn random_event_casket<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let id = selected_data::random_event_casket_id().unwrap_or(-1);
     Ok(v8::Integer::new(scope, id).into())
 }
 fn autocast_component<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     alias: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let alias = js_to_string(scope, alias)?;
@@ -219,14 +214,14 @@ fn autocast_component<'s>(
 }
 
 fn worth_stocking<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let name = js_to_string(scope, name)?;
     Ok(v8::Boolean::new(scope, crate::compat::market_catalog::worth_stocking(&name)).into())
 }
 
-fn item_db<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Value>, String> {
+fn item_db<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(data) = selected_data::selected_data() else {
         return Ok(v8::Array::new(scope, 0).into());
     };
@@ -254,7 +249,7 @@ fn item_db<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Valu
 }
 
 fn fixed_food_heals<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let array = v8::Array::new(scope, 0);
     let Some(data) = selected_data::selected_data() else {
@@ -270,7 +265,7 @@ fn fixed_food_heals<'s>(
 }
 
 fn food_forms<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     food_name: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let food_name = js_to_string(scope, food_name)?;
@@ -280,7 +275,7 @@ fn food_forms<'s>(
 }
 
 fn range_loadout<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     weapon: v8::Local<v8::Value>,
     ammo: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -304,7 +299,7 @@ fn range_loadout<'s>(
 }
 
 fn ranged_item<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     selected: v8::Local<v8::Value>,
     custom: v8::Local<v8::Value>,
     fallback: v8::Local<v8::Value>,
@@ -319,7 +314,7 @@ fn ranged_item<'s>(
     v8_str(scope, resolved)
 }
 
-fn cert_maps<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Value>, String> {
+fn cert_maps<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(data) = selected_data::selected_data() else {
         let row = v8::Object::new(scope);
         let noted = v8::Array::new(scope, 0);
@@ -345,7 +340,7 @@ fn cert_maps<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Va
 /// Frozen `notedId(cat, id)` (the note or `null`) and `unnotedId(cat, id)`
 /// (the base item or the id itself). `undefined` without selected data.
 fn cert_link<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     id: v8::Local<v8::Value>,
     direction: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -368,7 +363,7 @@ fn cert_link<'s>(
 }
 
 fn object_template(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     fields: &[&str],
 ) -> Result<v8::Global<v8::ObjectTemplate>, String> {
     let template = v8::ObjectTemplate::new(scope);
@@ -383,7 +378,7 @@ fn object_template(
 }
 
 fn selected_facts_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     shape: SelectedFactsObjectShape,
 ) -> Result<v8::Local<'s, v8::Object>, String> {
     let shapes = scope
@@ -401,7 +396,7 @@ fn selected_facts_object<'s>(
 }
 
 fn obj_record_row<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     item: &api::game_data::GameItem,
     name: &str,
 ) -> Result<v8::Local<'s, v8::Object>, String> {
@@ -427,7 +422,7 @@ fn obj_record_row<'s>(
 /// Resolve against the selected revision and return the caller catalog's rows
 /// so object identity matches the JavaScript catalog contract.
 fn obj_resolve_by_name<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     catalog: v8::Local<'s, v8::Value>,
     query: v8::Local<'s, v8::Value>,
     exact_only: v8::Local<'s, v8::Value>,
@@ -463,7 +458,7 @@ fn obj_resolve_by_name<'s>(
 }
 
 /// Frozen adapter `reader.objCatalog()`: every named object, or a fresh empty array before data.
-fn obj_records<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Value>, String> {
+fn obj_records<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::Value>, String> {
     Ok(obj_record_rows(scope)?.into())
 }
 
@@ -471,7 +466,7 @@ fn obj_records<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::
 /// A script can reorder or empty the array it receives, so the catalog keys
 /// each entry by the row's own id and a length change rebuilds the array.
 fn obj_record_rows<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Array>, String> {
     let shapes = scope
         .get_slot::<Rc<SelectedFactsObjectShapes>>()
@@ -504,7 +499,7 @@ fn obj_record_rows<'s>(
 
 /// The row's own `id`, the key the frozen `buildCatalog` uses.
 fn obj_row_id<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let row = row
@@ -518,7 +513,7 @@ fn obj_row_id<'s>(
 /// Frozen `buildCatalog` minus the cert maps: `byId` holds every named obj
 /// as an `ObjRecord`, `items` the listed subset (the same record objects) and
 /// `aliases` the derived same-name labels. Empty without selected data.
-fn obj_catalog<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Value>, String> {
+fn obj_catalog<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::Value>, String> {
     let catalog = selected_facts_object(scope, SelectedFactsObjectShape::Catalog)?;
     let by_id = v8::Map::new(scope);
     let aliases = v8::Map::new(scope);
@@ -577,7 +572,7 @@ fn obj_catalog<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::
 
 /// Frozen `tradeable(id)`. `undefined` without selected data.
 fn item_tradeable<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     id: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(data) = selected_data::selected_data() else {
@@ -591,7 +586,7 @@ fn item_tradeable<'s>(
 /// Frozen `clientName(cat, id)` (`null` when unnamed) and
 /// `displayName(cat, id)`. `undefined` without selected data.
 fn item_name<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     id: v8::Local<v8::Value>,
     which: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -618,7 +613,7 @@ fn item_name<'s>(
 }
 
 fn cow_locations<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile_constructor: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let banks = CowBankTiles {
@@ -679,7 +674,7 @@ fn cow_locations<'s>(
 }
 
 fn cow_resolve<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     setting: v8::Local<'s, v8::Value>,
     start: v8::Local<'s, v8::Value>,
     locations: v8::Local<'s, v8::Value>,
@@ -697,7 +692,7 @@ fn cow_resolve<'s>(
 }
 
 fn cow_nearest<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile: v8::Local<'s, v8::Value>,
     locations: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -711,7 +706,7 @@ fn cow_nearest<'s>(
 }
 
 fn cow_loot_tile<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     anchor: v8::Local<'s, v8::Value>,
     leash_radius: v8::Local<'s, v8::Value>,
     tile: v8::Local<'s, v8::Value>,
@@ -730,7 +725,7 @@ fn cow_loot_tile<'s>(
 }
 
 fn cow_needs_toll<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     location: v8::Local<'s, v8::Value>,
     enabled: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -743,7 +738,7 @@ fn cow_needs_toll<'s>(
 }
 
 fn cow_bank_destination<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     location: v8::Local<'s, v8::Value>,
     toll_enabled: v8::Local<'s, v8::Value>,
     al_kharid_bank: v8::Local<'s, v8::Value>,
@@ -770,7 +765,7 @@ fn cow_bank_destination<'s>(
 }
 
 fn cow_bootstrap_toll<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     location: v8::Local<'s, v8::Value>,
     start: v8::Local<'s, v8::Value>,
     coins: v8::Local<'s, v8::Value>,
@@ -799,7 +794,7 @@ fn cow_bootstrap_toll<'s>(
 }
 
 fn cow_location_uses_al_kharid_toll<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     location: v8::Local<'s, v8::Value>,
 ) -> Result<bool, String> {
     if location.is_null() || location.is_undefined() {
@@ -809,7 +804,7 @@ fn cow_location_uses_al_kharid_toll<'s>(
 }
 
 fn cow_object_property<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -821,7 +816,7 @@ fn cow_object_property<'s>(
 }
 
 fn cow_location_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     locations: v8::Local<'s, v8::Value>,
     field: &script::content::CowField,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -856,7 +851,7 @@ impl<'s> CowBankTiles<'s> {
 }
 
 fn cow_bank_tile_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile_constructor: v8::Local<'s, v8::Value>,
     name: &str,
     fallback: WorldTile,
@@ -866,7 +861,7 @@ fn cow_bank_tile_value<'s>(
 }
 
 fn cow_bank_destination_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     destination: script::content::CowBankDestination,
     banks: &CowBankTiles<'s>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -881,7 +876,7 @@ fn cow_bank_destination_value<'s>(
 }
 
 fn cow_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     field: &script::content::CowField,
     tile_constructor: v8::Local<'s, v8::Value>,
     banks: &CowBankTiles<'s>,
@@ -913,7 +908,7 @@ fn cow_field<'s>(
 }
 
 fn tile_instance<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile_constructor: v8::Local<'s, v8::Value>,
     tile: WorldTile,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -931,7 +926,7 @@ fn tile_instance<'s>(
 }
 
 fn pickpocket_spot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let target = js_to_string(scope, target)?;
@@ -952,7 +947,7 @@ fn pickpocket_spot<'s>(
 /// NPC named `target`, and the frozen `?? 1` for a name no pickpocket row
 /// lists. `undefined` without selected data.
 fn required_thieving<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let target = js_to_string(scope, target)?;
@@ -966,7 +961,7 @@ fn required_thieving<'s>(
 /// Frozen `Npc.interact` admission is kept on the host: only a known
 /// insufficient effective Thieving level refuses the queued NPC op.
 fn thieving_ready<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     npc_id: v8::Local<v8::Value>,
     action: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -1001,7 +996,7 @@ fn thieving_ready<'s>(
 /// selected core's `mining_hazards` slice (the gathering family's gas rocks, carried by the pinned core so the
 /// family is never decoded or held for it). `undefined` without the slice, which the shim turns into its
 /// fail-closed `not impl`.
-fn gas_rock_ids<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8::Value>, String> {
+fn gas_rock_ids<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::Value>, String> {
     let Some(data) = selected_data::selected_data() else {
         return Ok(v8::undefined(scope).into());
     };
@@ -1018,7 +1013,7 @@ fn gas_rock_ids<'s>(scope: &mut v8::HandleScope<'s>) -> Result<v8::Local<'s, v8:
 }
 
 fn mining_rock_data<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let data = v8::Object::new(scope);
     let rock_types = v8::Object::new(scope);
@@ -1049,7 +1044,7 @@ fn mining_rock_data<'s>(
 }
 
 fn selected_rock_tier_by_id<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     id: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let tier = js_i32(scope, id)?
@@ -1059,7 +1054,7 @@ fn selected_rock_tier_by_id<'s>(
 }
 
 fn selected_resolve_rock_ids<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     names: v8::Local<'s, v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let names = v8::Local::<v8::Array>::try_from(names)
@@ -1088,7 +1083,7 @@ fn selected_resolve_rock_ids<'s>(
 }
 
 fn int_array<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     values: &[i32],
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let array = v8::Array::new(scope, i32::try_from(values.len()).unwrap_or(i32::MAX));
@@ -1102,7 +1097,7 @@ fn int_array<'s>(
 }
 
 fn string_array<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     values: &[String],
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let array = v8::Array::new(scope, i32::try_from(values.len()).unwrap_or(i32::MAX));
@@ -1116,7 +1111,7 @@ fn string_array<'s>(
 }
 
 fn static_string_array<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     values: impl ExactSizeIterator<Item = &'static str>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let array = v8::Array::new(scope, i32::try_from(values.len()).unwrap_or(i32::MAX));
@@ -1130,7 +1125,7 @@ fn static_string_array<'s>(
 }
 
 fn int_pairs<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     pairs: impl ExactSizeIterator<Item = (i32, i32)>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let array = v8::Array::new(scope, i32::try_from(pairs.len()).unwrap_or(i32::MAX));
@@ -1149,27 +1144,24 @@ fn int_pairs<'s>(
     Ok(array.into())
 }
 
-fn set_i32(scope: &mut v8::HandleScope, row: v8::Local<v8::Object>, key: &str, value: i32) {
+fn set_i32(scope: &mut v8::PinScope, row: v8::Local<v8::Object>, key: &str, value: i32) {
     let value = v8::Integer::new(scope, value);
     set_key(scope, row, key, value.into());
 }
 
-fn set_bool(scope: &mut v8::HandleScope, row: v8::Local<v8::Object>, key: &str, value: bool) {
+fn set_bool(scope: &mut v8::PinScope, row: v8::Local<v8::Object>, key: &str, value: bool) {
     let value = v8::Boolean::new(scope, value);
     set_key(scope, row, key, value.into());
 }
 
-fn js_to_string(
-    scope: &mut v8::HandleScope,
-    value: v8::Local<v8::Value>,
-) -> Result<String, String> {
+fn js_to_string(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<String, String> {
     match value.to_string(scope) {
         Some(text) => Ok(text.to_rust_string_lossy(scope)),
         None => Err(PENDING.into()),
     }
 }
 
-fn js_i32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Result<Option<i32>, String> {
+fn js_i32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<Option<i32>, String> {
     if value.is_null() || value.is_undefined() || !value.is_number() {
         return Ok(None);
     }
@@ -1186,7 +1178,7 @@ fn js_i32(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> Result<Op
 }
 
 fn js_tile(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Option<WorldTile>, String> {
     if value.is_null() || value.is_undefined() || !value.is_object() {
@@ -1203,7 +1195,7 @@ fn js_tile(
 }
 
 fn object_i32(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     key: &str,
 ) -> Result<Option<i32>, String> {
@@ -1216,7 +1208,7 @@ fn object_i32(
 }
 
 fn v8_str<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: &str,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     v8::String::new(scope, value)
@@ -1225,7 +1217,7 @@ fn v8_str<'s>(
 }
 
 fn set_key(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     obj: v8::Local<v8::Object>,
     key: &str,
     value: v8::Local<v8::Value>,
@@ -1235,7 +1227,7 @@ fn set_key(
     }
 }
 
-fn throw_error(scope: &mut v8::HandleScope, message: &str) {
+fn throw_error(scope: &mut v8::PinScope, message: &str) {
     let error = if message.starts_with("not impl: ") {
         super::callback_v8::not_implemented_error(scope, message)
     } else {
@@ -1248,7 +1240,7 @@ fn throw_error(scope: &mut v8::HandleScope, message: &str) {
 }
 
 fn hostile_attacker_names<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let names = script::content::HOSTILE_ATTACKER_NAMES;
     let array = v8::Array::new(scope, i32::try_from(names.len()).unwrap_or(i32::MAX));

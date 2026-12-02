@@ -2,7 +2,7 @@
 
 use crate::materialize::callback_v8::{self as cb, JsResult, Throw};
 use crate::materialize::lineage_v8::{self, ActivityId};
-use rustyscript::{deno_core::v8, Runtime};
+use crate::runtime::v8_runtime::Runtime;
 use script::surface::ScriptRuntimeContext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -48,7 +48,7 @@ impl ActivityState {
 /// Install the isolate-local activity dispatcher.
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     let state = Rc::new(ActivityState::new());
-    if !runtime.deno_runtime().v8_isolate().set_slot(state) {
+    if !runtime.isolate().set_slot(state) {
         return Err("activity state already installed".into());
     }
     cb::install(runtime, DISPATCHER, activity_callback)
@@ -59,8 +59,8 @@ pub(crate) fn bind_runtime_context(
     runtime: &mut Runtime,
     context: Arc<ScriptRuntimeContext>,
 ) -> Result<(), String> {
-    let scope = runtime.deno_runtime().handle_scope();
-    let state = scope
+    let state = runtime
+        .isolate()
         .get_slot::<Rc<ActivityState>>()
         .cloned()
         .ok_or_else(|| "activity state is not installed".to_string())?;
@@ -73,8 +73,7 @@ pub(crate) fn bind_runtime_context(
 
 /// Release V8 handles before the isolate is retired.
 pub(crate) fn clear_all(runtime: &mut Runtime) {
-    let scope = runtime.deno_runtime().handle_scope();
-    if let Some(state) = scope.get_slot::<Rc<ActivityState>>().cloned() {
+    if let Some(state) = runtime.isolate().get_slot::<Rc<ActivityState>>().cloned() {
         state.active.borrow_mut().take();
         state.last_owner.borrow_mut().take();
         state.pending_outer.borrow_mut().take();
@@ -83,7 +82,7 @@ pub(crate) fn clear_all(runtime: &mut Runtime) {
     }
 }
 
-fn state_for_scope(scope: &v8::HandleScope) -> Option<Rc<ActivityState>> {
+fn state_for_scope(scope: &v8::PinScope) -> Option<Rc<ActivityState>> {
     scope.get_slot::<Rc<ActivityState>>().cloned()
 }
 
@@ -102,7 +101,7 @@ fn generation_arg(value: v8::Local<v8::Value>) -> Option<u64> {
 }
 
 fn owner_arg<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Object>> {
     if value.is_null_or_undefined() {
@@ -115,7 +114,7 @@ fn owner_arg<'s>(
         .map_err(|_| cb::type_error(scope, "ScriptActivity receiver is not an object"))
 }
 fn instance_of<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
     constructor: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
@@ -125,7 +124,7 @@ fn instance_of<'s>(
 }
 
 fn activity_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -144,7 +143,7 @@ fn activity_callback<'s>(
 }
 
 fn dispatch<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let operation = args.get(0);
@@ -178,7 +177,7 @@ fn dispatch<'s>(
 }
 
 fn new_promise<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> JsResult<
     's,
     (
@@ -193,7 +192,7 @@ fn new_promise<'s>(
 }
 
 fn settle_resolver<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     resolver: v8::Local<'s, v8::PromiseResolver>,
     value: v8::Local<'s, v8::Value>,
     reject: bool,
@@ -207,7 +206,7 @@ fn settle_resolver<'s>(
 }
 
 fn error_value<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     message: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let global = scope.get_current_context().global(scope);
@@ -217,7 +216,7 @@ fn error_value<'s>(
 }
 
 fn start_promise<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Promise>> {
     let (resolver, promise) = new_promise(scope)?;
@@ -232,7 +231,7 @@ fn start_promise<'s>(
 }
 
 fn start_inner<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     outer_resolver: v8::Local<'s, v8::PromiseResolver>,
 ) -> JsResult<'s, ()> {
@@ -430,7 +429,7 @@ fn start_inner<'s>(
 }
 
 fn loop_promise<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Promise>> {
     let (resolver, promise) = new_promise(scope)?;
@@ -445,7 +444,7 @@ fn loop_promise<'s>(
 }
 
 fn loop_inner<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     outer_resolver: v8::Local<'s, v8::PromiseResolver>,
 ) -> JsResult<'s, ()> {
@@ -584,7 +583,7 @@ struct RunData<'s> {
 }
 
 fn run_data<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     data: RunData<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let generation_value = v8::BigInt::new_from_u64(scope, data.generation).into();
@@ -611,7 +610,7 @@ fn run_data<'s>(
     )
 }
 fn activity_log_data<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     owner: v8::Local<'s, v8::Object>,
     log: v8::Local<'s, v8::Value>,
     meta: v8::Local<'s, v8::Value>,
@@ -631,7 +630,7 @@ fn activity_log_data<'s>(
 }
 
 fn activity_finish_data<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     owner: v8::Local<'s, v8::Object>,
     generation: v8::Local<'s, v8::Value>,
     child_id: v8::Local<'s, v8::Value>,
@@ -649,7 +648,7 @@ fn activity_finish_data<'s>(
 }
 
 fn build_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     callback: impl v8::MapFnTo<v8::FunctionCallback>,
     data: v8::Local<'s, v8::Value>,
     message: &str,
@@ -662,7 +661,7 @@ fn build_callback<'s>(
 }
 
 fn activity_run_fulfilled<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue,
 ) {
@@ -671,7 +670,7 @@ fn activity_run_fulfilled<'s>(
 }
 
 fn activity_run_rejected<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue,
 ) {
@@ -680,7 +679,7 @@ fn activity_run_rejected<'s>(
 }
 
 fn completion_callback_result<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     resolver: Option<v8::Local<'s, v8::PromiseResolver>>,
     result: JsResult<'s, ()>,
     rv: &mut v8::ReturnValue,
@@ -697,7 +696,7 @@ fn completion_callback_result<'s>(
 }
 
 fn complete_run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     data: v8::Local<'s, v8::Value>,
     fulfilled: Option<v8::Local<'s, v8::Value>>,
     rejected: Option<v8::Local<'s, v8::Value>>,
@@ -810,7 +809,7 @@ fn complete_run<'s>(
 }
 
 fn reject_run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     resolver: v8::Local<'s, v8::PromiseResolver>,
     error: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, ()> {
@@ -818,7 +817,7 @@ fn reject_run<'s>(
 }
 
 fn settle_outer<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     resolver: v8::Local<'s, v8::PromiseResolver>,
     error: Option<v8::Local<'s, v8::Value>>,
 ) -> JsResult<'s, ()> {
@@ -832,7 +831,7 @@ fn settle_outer<'s>(
 }
 
 fn set_pending_resolver<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     child_id: u64,
     resolver: v8::Local<'s, v8::PromiseResolver>,
@@ -859,7 +858,7 @@ fn clear_pending_resolver(state: &ActivityState, child_id: u64) {
 }
 
 fn take_pending_resolver<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     child_id: u64,
 ) -> Option<v8::Local<'s, v8::PromiseResolver>> {
@@ -878,7 +877,7 @@ fn take_pending_resolver<'s>(
 }
 
 fn classify_run_error<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     data: v8::Local<'s, v8::Value>,
     error: v8::Local<'s, v8::Value>,
     child_id: u64,
@@ -938,7 +937,7 @@ fn classify_run_error<'s>(
 }
 
 fn settle_loop_result<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     data: v8::Local<'s, v8::Value>,
     loop_result: v8::Local<'s, v8::Value>,
     child_id: u64,
@@ -992,7 +991,7 @@ fn settle_loop_result<'s>(
 }
 
 fn resolve_cadence<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     delay: v8::Local<'s, v8::Value>,
     override_value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1015,7 +1014,7 @@ fn resolve_cadence<'s>(
 }
 
 fn math_max<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     left: v8::Local<'s, v8::Value>,
     right: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1024,14 +1023,14 @@ fn math_max<'s>(
     cb::call_method(scope, math, "max", &[left, right], "Math.max")
 }
 
-fn performance_now<'s>(scope: &mut v8::HandleScope<'s>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn performance_now<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let global = scope.get_current_context().global(scope);
     let performance = cb::get(scope, global.into(), "performance")?;
     cb::call_method(scope, performance, "now", &[], "performance.now")
 }
 
 fn activity_log_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1056,7 +1055,7 @@ fn activity_log_callback<'s>(
 }
 
 fn log_child<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     data: v8::Local<'s, v8::Value>,
     message: v8::Local<'s, v8::Value>,
     child_id: u64,
@@ -1083,7 +1082,7 @@ fn log_child<'s>(
 }
 
 fn activity_finish_callback<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1108,7 +1107,7 @@ fn activity_finish_callback<'s>(
 }
 
 fn finish_child<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     data: v8::Local<'s, v8::Value>,
     reason: v8::Local<'s, v8::Value>,
     child_id: u64,
@@ -1136,7 +1135,7 @@ fn finish_child<'s>(
 }
 
 fn child<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1151,7 +1150,7 @@ fn child<'s>(
 }
 
 fn outcome<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1174,7 +1173,7 @@ fn outcome<'s>(
 }
 
 fn current_task<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1195,7 +1194,7 @@ fn current_task<'s>(
 }
 
 fn stop<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1224,7 +1223,7 @@ fn stop<'s>(
 }
 
 fn stop_child<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     owner: v8::Local<'s, v8::Object>,
     generation: u64,
@@ -1283,7 +1282,7 @@ fn stop_child<'s>(
 }
 
 fn cleanup_child<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     sustain: v8::Local<'s, v8::Value>,
     event_signal: v8::Local<'s, v8::Value>,
     run_manager: v8::Local<'s, v8::Value>,
@@ -1316,7 +1315,7 @@ fn cleanup_child<'s>(
 }
 
 fn interrupt<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1330,7 +1329,7 @@ fn interrupt<'s>(
 }
 
 fn interrupt_impl<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     owner: v8::Local<'s, v8::Object>,
     generation: u64,
@@ -1357,7 +1356,7 @@ fn interrupt_impl<'s>(
 }
 
 fn ignored_randoms<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     if !state.randoms_override.get() {
@@ -1399,7 +1398,7 @@ type ActiveChild<'s> = (
 );
 
 fn active_for_owner<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     generation: u64,
     owner: v8::Local<'s, v8::Object>,
@@ -1422,7 +1421,7 @@ fn active_for_owner<'s>(
 }
 
 fn active_child_id<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     generation: u64,
     owner: v8::Local<'s, v8::Object>,
@@ -1431,7 +1430,7 @@ fn active_child_id<'s>(
 }
 
 fn is_active_owner<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     generation: u64,
     owner: v8::Local<'s, v8::Object>,
@@ -1440,7 +1439,7 @@ fn is_active_owner<'s>(
 }
 
 fn is_last_owner<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     state: &ActivityState,
     owner: v8::Local<'s, v8::Object>,
 ) -> bool {
@@ -1452,7 +1451,7 @@ fn is_last_owner<'s>(
 }
 
 fn clear_active(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     state: &ActivityState,
     generation: u64,
     child_id: u64,
@@ -1469,7 +1468,7 @@ fn clear_active(
 }
 
 fn settings_bag<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     meta: v8::Local<'s, v8::Value>,
     overrides: v8::Local<'s, v8::Value>,
     constructor: v8::Local<'s, v8::Value>,
@@ -1503,7 +1502,7 @@ fn settings_bag<'s>(
 }
 
 fn settings_default_entry<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1527,7 +1526,7 @@ fn settings_default_entry<'s>(
 }
 
 fn spread_copy<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<'s, v8::Object>,
     source: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, ()> {

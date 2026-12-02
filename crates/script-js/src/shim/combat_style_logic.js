@@ -8,7 +8,7 @@ export const AUTO_CHOOSE_COM = selectedFacts('autocast-component', 'combat_staff
 export const AUTO_TOGGLE_COM = selectedFacts('autocast-component', 'combat_staff_2:auto_toggle');
 
 function hostFn(name) {
-    return globalThis.rustyscript.functions[name];
+    return globalThis[name];
 }
 
 function marshalled(wielded) {

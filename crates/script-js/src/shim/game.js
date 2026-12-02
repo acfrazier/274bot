@@ -9,14 +9,14 @@ const RUN_VARP = 173;
 export const RETALIATE_VARP = 172;
 const MAGIC_TAB = 6;
 export const PLAYER_FACE_BASE =
-    globalThis.rustyscript.functions.__rs2b0t_player_face_base();
+    globalThis.__rs2b0t_player_face_base();
 
 export function retaliateOnFromVarp(value) {
-    return globalThis.rustyscript.functions.__rs2b0t_retaliate_on_from_varp(value);
+    return globalThis.__rs2b0t_retaliate_on_from_varp(value);
 }
 
 export function facingPlayer(faceEntity) {
-    return globalThis.rustyscript.functions.__rs2b0t_facing_player(Number(faceEntity));
+    return globalThis.__rs2b0t_facing_player(Number(faceEntity));
 }
 
 const clientFacts = (kind, method, ...args) =>
@@ -29,7 +29,7 @@ function offeredCombatModes() {
 
 /** The isolate's registered Rust functions. */
 function hostFn(name) {
-    return globalThis.rustyscript.functions[name];
+    return globalThis[name];
 }
 
 /**

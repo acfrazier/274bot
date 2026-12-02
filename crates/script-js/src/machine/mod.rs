@@ -54,8 +54,8 @@
 //!   after the caller continues, and an already-settled callback promise
 //!   is observed by polling it. The kick ignores pause and
 //!   guardian hold on purpose: the frozen driver ran whenever the caller
-//!   ran (a held tick still runs paint, native events and the event-loop
-//!   drain), and ops emitted on a held tick are dropped with the JS queue
+//!   ran (a held tick still runs paint, native events and the microtask
+//!   queue), and ops emitted on a held tick are dropped with the JS queue
 //!   there too ([`drop_ops`]). Only later steps are held back.
 //! - **Step**: the isolate thread records the tick number, then calls
 //!   [`step`] once per eligible tick, before any other of that tick's JS

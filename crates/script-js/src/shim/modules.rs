@@ -1,12 +1,11 @@
-use std::{borrow::Cow, collections::VecDeque, path::Path, sync::LazyLock};
+use std::{collections::VecDeque, path::Path, sync::LazyLock};
 
+use crate::runtime::module_loader::{module_path, module_url, resolve_import, ModuleSource};
 use deno_ast::swc::{
     ast::{CallExpr, Callee, Expr, Lit, ModuleDecl, ModuleItem},
     ecma_visit::{Visit, VisitWith},
 };
 use deno_ast::{MediaType, ParseParams, ProgramRef};
-use rustyscript::module_loader::ImportProvider;
-use rustyscript::Module;
 
 /// Canonical path of the user's bot module. Fixed for every card so
 /// relative rs2b0t imports (`../../api/...`) resolve to the same shim
@@ -39,7 +38,7 @@ globalThis.BroadcastChannel = class BroadcastChannel {
     }
     postMessage(value) {
         if (this._closed) throw new Error('BroadcastChannel is closed');
-        const data = globalThis.rustyscript.functions.__rs2b0t_channel_encode(value);
+        const data = globalThis.__rs2b0t_channel_encode(value);
         const h = globalThis.__rs2b0t_host;
         const interact = h.interact ?? (h.interact = []);
         interact.push({ op: 'channel-post', channel_id: this._id, name: this.name, data });
@@ -93,11 +92,10 @@ globalThis.__rs2b0t_interrupt_pending = () => {
     if (typeof callback !== 'function') return false;
     try { return callback() === true; } catch (_) { return false; }
 };
-// Monotonic isolate clock (rustyscript's default extensions have no
-// `performance`): elapsed ms since the isolate thread started, from the
-// host-registered `__rs2b0t_now`. Execution delay/delayUntil use it.
+// Monotonic isolate clock: elapsed ms since the isolate thread started,
+// from the host function `__rs2b0t_now`. Execution delay/delayUntil use it.
 globalThis.performance = {
-    now: () => globalThis.rustyscript.functions.__rs2b0t_now(),
+    now: () => globalThis.__rs2b0t_now(),
 };
 globalThis.defineBot = (manifest) => {
     if (!manifest || typeof manifest.name !== 'string' || manifest.name.length === 0 || typeof manifest.create !== 'function') {
@@ -264,7 +262,7 @@ globalThis.__rs2b0t_refused = (reason) =>
 // so it flushes first; style getters answer from the ctx's own state and never
 // cross.
 globalThis.__rs2b0t_make_paint_ctx = () => {
-    const fn = globalThis.rustyscript.functions;
+    const fn = globalThis;
     fn.__rs2b0t_canvas_begin();
     const SET = 1, SET_NUM = 2, FILL_GRADIENT = 3, FILL_RECT = 4, FILL_TEXT = 5,
         SAVE = 6, RESTORE = 7, BEGIN_PATH = 8, CLOSE_PATH = 9, MOVE_TO = 10,
@@ -463,7 +461,7 @@ globalThis.__rs2b0t_make_paint_ctx = () => {
 globalThis.__rs2b0t_call_on_paint = (bot) => {
     bot = bot || globalThis.__rs_bot;
     const h = globalThis.__rs2b0t_host;
-    const fn = globalThis.rustyscript.functions;
+    const fn = globalThis;
     if (!bot || typeof bot.onPaint !== 'function') {
         fn.__rs2b0t_canvas_begin();
         fn.__rs2b0t_canvas_onpaint_done(1);
@@ -548,10 +546,10 @@ const EAGER_MODULE_PATHS: [&str; 4] = [
     "/rs2b0t/bot/runtime/ScriptRunner.js",
 ];
 
-pub fn shim_modules() -> Vec<Module> {
+pub fn shim_modules() -> Vec<ModuleSource> {
     super::source_catalog::SHIM_MODULE_SOURCES
         .iter()
-        .map(|(filename, source)| Module::new(*filename, *source))
+        .map(|(filename, source)| ModuleSource::new(*filename, *source))
         .collect()
 }
 
@@ -591,7 +589,7 @@ fn build_shim_import_graph() -> ShimImportGraph {
         ..ShimImportGraph::default()
     };
     for module in &modules {
-        let Some(url) = module_specifier(module.filename()) else {
+        let Some(url) = module_url(module.filename()) else {
             graph.complete = false;
             continue;
         };
@@ -610,15 +608,10 @@ fn is_eager_module(path: &Path) -> bool {
         .any(|eager| Path::new(eager) == path)
 }
 
-fn module_specifier(path: &Path) -> Option<deno_ast::ModuleSpecifier> {
-    let path = rustyscript::deno_core::normalize_path(Cow::Borrowed(path));
-    rustyscript::deno_core::url::Url::from_file_path(path.as_ref()).ok()
-}
-
 fn module_edges(
     source: &str,
     referrer: &deno_ast::ModuleSpecifier,
-    modules: &[Module],
+    modules: &[ModuleSource],
 ) -> Option<ModuleEdges> {
     let (source, _) = crate::library::ast::strip_bom(source);
     let parsed = deno_ast::parse_module(ParseParams {
@@ -645,14 +638,14 @@ fn module_edges(
         match decl {
             ModuleDecl::Import(import) => add_import_edge(
                 &mut edges,
-                import.src.value.as_ref(),
+                &import.src.value.to_string_lossy(),
                 false,
                 referrer,
                 modules,
             ),
             ModuleDecl::ExportAll(export) => add_import_edge(
                 &mut edges,
-                export.src.value.as_ref(),
+                &export.src.value.to_string_lossy(),
                 false,
                 referrer,
                 modules,
@@ -661,7 +654,7 @@ fn module_edges(
                 if let Some(specifier) = export.src.as_ref() {
                     add_import_edge(
                         &mut edges,
-                        specifier.value.as_ref(),
+                        &specifier.value.to_string_lossy(),
                         false,
                         referrer,
                         modules,
@@ -699,12 +692,15 @@ impl Visit for DynamicDependencyVisitor {
                 .map(|argument| &*argument.expr)
             {
                 Some(Expr::Lit(Lit::Str(specifier))) => {
-                    self.dynamic_imports.push(specifier.value.to_string());
+                    self.dynamic_imports
+                        .push(specifier.value.to_string_lossy().into_owned());
                 }
                 Some(Expr::Tpl(template)) if template.exprs.is_empty() => {
                     match template.quasis.as_slice() {
                         [quasi] => match &quasi.cooked {
-                            Some(specifier) => self.dynamic_imports.push(specifier.to_string()),
+                            Some(specifier) => self
+                                .dynamic_imports
+                                .push(specifier.to_string_lossy().into_owned()),
                             None => self.has_unknown_dependency = true,
                         },
                         _ => self.has_unknown_dependency = true,
@@ -746,26 +742,20 @@ fn add_import_edge(
     specifier: &str,
     dynamic: bool,
     referrer: &deno_ast::ModuleSpecifier,
-    modules: &[Module],
+    modules: &[ModuleSource],
 ) {
-    match rustyscript::deno_core::resolve_import(specifier, referrer.as_str()) {
-        Ok(url) => match url.to_file_path() {
-            Ok(path) => match modules
+    let index = resolve_import(specifier, referrer.as_str())
+        .ok()
+        .and_then(|url| {
+            let path = module_path(&url)?;
+            modules
                 .iter()
-                .position(|module| module.filename() == path.as_path())
-            {
-                Some(index) => {
-                    if dynamic {
-                        edges.dynamic_imports.push(index);
-                    } else {
-                        edges.imports.push(index);
-                    }
-                }
-                None => edges.has_unknown_dependency = true,
-            },
-            Err(_) => edges.has_unknown_dependency = true,
-        },
-        Err(_) => edges.has_unknown_dependency = true,
+                .position(|module| module.filename() == Path::new(path.as_ref()))
+        });
+    match index {
+        Some(index) if dynamic => edges.dynamic_imports.push(index),
+        Some(index) => edges.imports.push(index),
+        None => edges.has_unknown_dependency = true,
     }
 }
 
@@ -791,7 +781,7 @@ fn log_import_gate_disabled(card_name: &str, reason: &str) {
 }
 
 pub(crate) fn filter_gated_modules_for_card<'a>(
-    modules: &mut Vec<Module>,
+    modules: &mut Vec<ModuleSource>,
     roots: impl IntoIterator<Item = &'a str>,
     card_name: &str,
 ) {
@@ -849,7 +839,7 @@ pub(crate) fn filter_gated_modules_for_card<'a>(
             edges
         } else {
             let module = &modules[index];
-            let Some(referrer) = module_specifier(module.filename()) else {
+            let Some(referrer) = module_url(module.filename()) else {
                 log_import_gate_disabled(card_name, "module URL could not be resolved");
                 return;
             };
@@ -880,7 +870,7 @@ pub(crate) fn filter_gated_modules_for_card<'a>(
 #[cfg(feature = "test-hooks")]
 #[doc(hidden)]
 pub fn filter_gated_modules_for_test<'a>(
-    modules: &mut Vec<Module>,
+    modules: &mut Vec<ModuleSource>,
     roots: impl IntoIterator<Item = &'a str>,
 ) {
     filter_gated_modules_for_card(modules, roots, "test card");
@@ -889,61 +879,26 @@ pub fn filter_gated_modules_for_test<'a>(
 #[cfg(feature = "test-hooks")]
 #[doc(hidden)]
 pub fn filter_gated_modules_for_card_test<'a>(
-    modules: &mut Vec<Module>,
+    modules: &mut Vec<ModuleSource>,
     roots: impl IntoIterator<Item = &'a str>,
     card_name: &str,
 ) {
     filter_gated_modules_for_card(modules, roots, card_name);
 }
 
-fn shim_source(specifier: &rustyscript::deno_core::ModuleSpecifier) -> Option<&'static str> {
-    let path = specifier.to_file_path().ok()?;
+/// The embedded source served at `path` in the synthetic module tree. The
+/// loader compiles it on first import, so a module the import-closure gate
+/// left out of the eager set still loads when dynamic code reaches it.
+pub(crate) fn embedded_source(path: &str) -> Option<&'static str> {
     super::source_catalog::SHIM_MODULE_SOURCES
         .iter()
-        .find_map(|(served_path, source)| {
-            (Path::new(served_path) == path.as_path()).then_some(*source)
-        })
-}
-
-#[derive(Default)]
-struct ShimImportProvider;
-
-impl ImportProvider for ShimImportProvider {
-    fn resolve(
-        &mut self,
-        specifier: &rustyscript::deno_core::ModuleSpecifier,
-        _referrer: &str,
-        _kind: rustyscript::deno_core::ResolutionKind,
-    ) -> Option<
-        Result<
-            rustyscript::deno_core::ModuleSpecifier,
-            rustyscript::deno_core::error::ModuleLoaderError,
-        >,
-    > {
-        shim_source(specifier)?;
-        Some(Ok(specifier.clone()))
-    }
-
-    fn import(
-        &mut self,
-        specifier: &rustyscript::deno_core::ModuleSpecifier,
-        _referrer: Option<&rustyscript::deno_core::ModuleSpecifier>,
-        _is_dyn_import: bool,
-        _requested_module_type: rustyscript::deno_core::RequestedModuleType,
-    ) -> Option<Result<String, rustyscript::deno_core::error::ModuleLoaderError>> {
-        shim_source(specifier).map(|source| Ok(source.to_owned()))
-    }
-}
-
-pub(crate) fn shim_import_provider() -> Box<dyn ImportProvider> {
-    Box::<ShimImportProvider>::default()
+        .find_map(|(served_path, source)| (*served_path == path).then_some(*source))
 }
 
 /// Rewrite bare `@rs2b0t/api` import specifiers (quoted) to
-/// `./rs2b0t-api.js`, which resolves to our bundle module. rustyscript
-/// 0.12's loader cannot resolve bare specifiers — `resolve_import` fails
-/// before any import provider runs — so the source is remapped instead of
-/// an import map. Only exact quoted `@rs2b0t/api` specifiers are touched.
+/// `./rs2b0t-api.js`, which resolves to our bundle module. The loader
+/// refuses bare specifiers (there is no import map), so the source is
+/// remapped instead. Only exact quoted `@rs2b0t/api` specifiers are touched.
 pub(crate) fn remap_rs2b0t_api(source: &str) -> String {
     const BARE: &str = "@rs2b0t/api";
     let mut out = String::with_capacity(source.len());
@@ -964,7 +919,7 @@ pub(crate) fn remap_rs2b0t_api(source: &str) -> String {
 }
 
 /// Rewrite quoted `#/bot/` import prefixes to the absolute shim URLs
-/// rustyscript can resolve (`/rs2b0t/bot/...`). The unloadable scan already
+/// the loader resolves (`/rs2b0t/bot/...`). The unloadable scan already
 /// treats hash paths as remapped; Start still has to rewrite the source or
 /// the loader rejects the specifier as a relative path.
 pub(crate) fn remap_hash_bot(source: &str) -> String {
@@ -986,7 +941,7 @@ pub(crate) fn remap_hash_bot(source: &str) -> String {
     out
 }
 
-/// Catalog import rewrites that must happen before rustyscript resolves
+/// Catalog import rewrites that must happen before the loader resolves
 /// the bot (and any scripts-folder siblings).
 pub fn remap_catalog_imports(source: &str) -> String {
     remap_hash_bot(&remap_rs2b0t_api(source))

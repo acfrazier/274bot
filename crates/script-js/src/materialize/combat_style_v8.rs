@@ -16,8 +16,8 @@
 //! ```
 
 use super::callback_v8::{self as cb, not_impl, number, Callback, JsResult};
+use crate::runtime::v8_runtime::Runtime;
 use api::game_data::RemainingRuneCost;
-use rustyscript::Runtime;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_combat_style", combat_style)?;
@@ -47,7 +47,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 
 /// A JS number argument as the frozen clock compares it (`!==` / `===`): a
 /// non-number never equals a number, which NaN reproduces.
-fn js_number(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> f64 {
+fn js_number(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> f64 {
     if value.is_number() {
         value.number_value(scope).unwrap_or(f64::NAN)
     } else {
@@ -57,7 +57,7 @@ fn js_number(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> f64 {
 
 /// An `AttackClock` instance slot; an unknown or malformed one is `not impl`.
 fn clock_slot<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, usize> {
     let slot = number(scope, value)?;
@@ -68,13 +68,13 @@ fn clock_slot<'s>(
     }
 }
 
-fn unknown_clock<'s>(scope: &mut v8::HandleScope<'s>) -> cb::Throw<'s> {
+fn unknown_clock<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::Throw<'s> {
     not_impl(scope, "AttackClock")
 }
 
 /// Frozen `swingStartedThisTick()` (`fightUpkeep.ts:16-19`): the module clock.
 fn swing_started<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     _args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue,
 ) {
@@ -84,7 +84,7 @@ fn swing_started<'s>(
 
 /// `new AttackClock()` (`eatTiming.ts:27-29`): the new instance's slot.
 fn clock_new<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     _args: v8::FunctionCallbackArguments<'s>,
     mut rv: v8::ReturnValue,
 ) {
@@ -96,7 +96,7 @@ fn clock_new<'s>(
 
 /// `clock.observe(anim, tick)` (`eatTiming.ts:31-39`) with the caller's anim.
 fn clock_observe<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -112,7 +112,7 @@ fn clock_observe<'s>(
 
 /// `clock.attackedThisTick(tick)` (`eatTiming.ts:42-44`).
 fn clock_attacked<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -127,7 +127,7 @@ fn clock_attacked<'s>(
 
 /// `clock.reset()` (`eatTiming.ts:46-49`).
 fn clock_reset<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -163,7 +163,7 @@ fn range_mode(name: &str) -> Option<f64> {
 
 /// Frozen `parseCombatStyle` (`CombatStyle.ts:39-41`): unknown is `strength`.
 fn parse_combat_style<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -174,7 +174,7 @@ fn parse_combat_style<'s>(
 
 /// Frozen `tryParseCombatStyle` (`CombatStyle.ts:47-49`): unknown is `null`.
 fn try_parse_combat_style<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -187,7 +187,7 @@ fn try_parse_combat_style<'s>(
 
 /// Frozen `parseRangeStyle` (`CombatStyle.ts:181-183`): unknown is mode 1.
 fn parse_range_style<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -201,7 +201,7 @@ fn parse_range_style<'s>(
 /// `:150-163`), with `; <requested> unavailable` when the requested style
 /// fell back (`:165-167`).
 fn describe_combat_style<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -242,7 +242,7 @@ fn describe_combat_style<'s>(
 }
 
 fn combat_style<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -251,7 +251,7 @@ fn combat_style<'s>(
 }
 
 fn run<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let op = args.get(0).to_rust_string_lossy(scope);
@@ -264,7 +264,7 @@ fn run<'s>(
 }
 
 fn remaining_costs<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     spell: v8::Local<'s, v8::Value>,
     wielded: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, Option<Vec<RemainingRuneCost>>> {
@@ -281,7 +281,7 @@ fn remaining_costs<'s>(
 }
 
 fn casts_available<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     costs: Option<Vec<RemainingRuneCost>>,
     held: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -308,7 +308,7 @@ fn casts_available<'s>(
 }
 
 fn rune_withdraw_list<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     costs: Option<Vec<RemainingRuneCost>>,
     casts: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -323,7 +323,7 @@ fn rune_withdraw_list<'s>(
 }
 
 fn combat_style_controller<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -332,7 +332,7 @@ fn combat_style_controller<'s>(
 }
 
 fn run_combat_style_controller<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let op = args.get(0).to_rust_string_lossy(scope);
@@ -367,7 +367,7 @@ fn run_combat_style_controller<'s>(
 }
 
 fn controller_resolution<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     backend: v8::Local<'s, v8::Value>,
     style: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -411,7 +411,7 @@ fn controller_resolution<'s>(
 }
 
 fn controller_modes<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     offered: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, serde_json::Value> {
     let Ok(rows) = v8::Local::<v8::Array>::try_from(offered) else {

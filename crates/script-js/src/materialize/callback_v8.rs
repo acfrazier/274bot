@@ -57,7 +57,7 @@
 //! the script that awaits the machine). The host is `crate::machine`; the V8
 //! side is `load/machine_v8.rs`.
 
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use std::cell::Cell;
 
 /// Why a JS-observable step did not produce a value.
@@ -77,20 +77,28 @@ pub(crate) fn install(
     name: &str,
     callback: impl v8::MapFnTo<v8::FunctionCallback>,
 ) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let key = v8::String::new(&mut scope, name).ok_or_else(|| format!("{name}: name"))?;
-    let func = v8::Function::new(&mut scope, callback).ok_or_else(|| format!("{name}: fn"))?;
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    install_in(scope, name, callback)
+}
+
+/// [`install`] from a scope the caller already holds.
+pub(crate) fn install_in(
+    scope: &mut v8::PinScope,
+    name: &str,
+    callback: impl v8::MapFnTo<v8::FunctionCallback>,
+) -> Result<(), String> {
+    let global = scope.get_current_context().global(scope);
+    let key = v8::String::new(scope, name).ok_or_else(|| format!("{name}: name"))?;
+    let func = v8::Function::new(scope, callback).ok_or_else(|| format!("{name}: fn"))?;
     global
-        .set(&mut scope, key.into(), func.into())
+        .set(scope, key.into(), func.into())
         .ok_or_else(|| format!("{name}: set"))?;
     Ok(())
 }
 
 /// The helper boundary: return the value, or rethrow what was thrown.
 pub(crate) fn finish<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     mut rv: v8::ReturnValue,
     result: JsResult<'s, v8::Local<'s, v8::Value>>,
 ) {
@@ -105,10 +113,10 @@ pub(crate) fn finish<'s>(
 
 /// Run one JS-observable V8 operation, turning a throw into [`Throw`].
 pub(crate) fn catching<'s, T>(
-    scope: &mut v8::HandleScope<'s>,
-    f: impl FnOnce(&mut v8::HandleScope<'s>) -> Option<T>,
+    scope: &mut v8::PinScope<'s, '_>,
+    f: impl FnOnce(&mut v8::PinScope<'s, '_>) -> Option<T>,
 ) -> JsResult<'s, T> {
-    let tc = &mut v8::TryCatch::new(scope);
+    v8::tc_scope!(let tc, scope);
     if let Some(value) = f(tc) {
         return Ok(value);
     }
@@ -127,14 +135,14 @@ pub(crate) fn catching<'s, T>(
 }
 
 /// A `TypeError` the frozen body itself would raise.
-pub(crate) fn type_error<'s>(scope: &mut v8::HandleScope<'s>, message: &str) -> Throw<'s> {
+pub(crate) fn type_error<'s>(scope: &mut v8::PinScope<'s, '_>, message: &str) -> Throw<'s> {
     let message = v8::String::new(scope, message).unwrap_or_else(|| v8::String::empty(scope));
     Throw::Value(v8::Exception::type_error(scope, message))
 }
 
 /// Add the shared not-implemented kind to a Rust-raised compatibility error.
 pub(crate) fn not_implemented_error<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     message: &str,
 ) -> v8::Local<'s, v8::Value> {
     let message = v8::String::new(scope, message).unwrap_or_else(|| v8::String::empty(scope));
@@ -150,7 +158,7 @@ pub(crate) fn not_implemented_error<'s>(
 }
 
 /// The shim's explicit `notImpl(feature)` error (`not impl: <feature>`).
-pub(crate) fn not_impl<'s>(scope: &mut v8::HandleScope<'s>, feature: &str) -> Throw<'s> {
+pub(crate) fn not_impl<'s>(scope: &mut v8::PinScope<'s, '_>, feature: &str) -> Throw<'s> {
     let text = format!("not impl: {feature}");
     Throw::Value(not_implemented_error(scope, &text))
 }
@@ -166,7 +174,7 @@ fn nullish_name(value: v8::Local<v8::Value>) -> &'static str {
 /// `target[key]`: getters run; `undefined`/`null` targets throw the engine's
 /// `Cannot read properties of …` `TypeError`.
 pub(crate) fn get<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<'s, v8::Value>,
     key: &str,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -183,7 +191,7 @@ pub(crate) fn get<'s>(
 
 /// `target[index]`.
 pub(crate) fn get_index<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<'s, v8::Value>,
     index: u32,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -200,7 +208,7 @@ pub(crate) fn get_index<'s>(
 /// `func.call(recv, ...args)`. A non-callable `func` is the frozen call site's
 /// `<label> is not a function` `TypeError`, raised only when the call is reached.
 pub(crate) fn call<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     func: v8::Local<'s, v8::Value>,
     recv: v8::Local<'s, v8::Value>,
     args: &[v8::Local<'s, v8::Value>],
@@ -214,7 +222,7 @@ pub(crate) fn call<'s>(
 
 /// `target.key(...args)`: one property read, then a call with `this = target`.
 pub(crate) fn call_method<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<'s, v8::Value>,
     key: &str,
     args: &[v8::Local<'s, v8::Value>],
@@ -226,7 +234,7 @@ pub(crate) fn call_method<'s>(
 
 /// `new ctor(...args)`.
 pub(crate) fn construct<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     ctor: v8::Local<'s, v8::Value>,
     args: &[v8::Local<'s, v8::Value>],
     label: &str,
@@ -252,7 +260,7 @@ pub(crate) struct Callback<'s> {
 impl<'s> Callback<'s> {
     /// `label(...)` called as a plain function (`this` is `undefined`).
     pub(crate) fn plain(
-        scope: &mut v8::HandleScope<'s>,
+        scope: &mut v8::PinScope<'s, '_>,
         func: v8::Local<'s, v8::Value>,
         label: &'static str,
     ) -> Self {
@@ -274,7 +282,7 @@ impl<'s> Callback<'s> {
 
     pub(crate) fn call(
         &self,
-        scope: &mut v8::HandleScope<'s>,
+        scope: &mut v8::PinScope<'s, '_>,
         args: &[v8::Local<'s, v8::Value>],
     ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
         call(scope, self.func, self.recv, args, self.label)
@@ -283,7 +291,7 @@ impl<'s> Callback<'s> {
     /// The call's JS truthiness (`if (cb(x))`, `!!cb(x)`, `a && cb(x)`).
     pub(crate) fn truthy(
         &self,
-        scope: &mut v8::HandleScope<'s>,
+        scope: &mut v8::PinScope<'s, '_>,
         args: &[v8::Local<'s, v8::Value>],
     ) -> JsResult<'s, bool> {
         let value = self.call(scope, args)?;
@@ -291,7 +299,7 @@ impl<'s> Callback<'s> {
     }
 
     /// Keep this callback (function and receiver) past the native call.
-    pub(crate) fn hold(&self, scope: &mut v8::HandleScope<'s>) -> HeldCallback {
+    pub(crate) fn hold(&self, scope: &mut v8::PinScope<'s, '_>) -> HeldCallback {
         HeldCallback {
             func: v8::Global::new(scope, self.func),
             recv: v8::Global::new(scope, self.recv),
@@ -309,7 +317,7 @@ pub(crate) struct HeldCallback {
 
 impl HeldCallback {
     /// The callback again, in the current scope.
-    pub(crate) fn open<'s>(&self, scope: &mut v8::HandleScope<'s>) -> Callback<'s> {
+    pub(crate) fn open<'s>(&self, scope: &mut v8::PinScope<'s, '_>) -> Callback<'s> {
         Callback {
             func: v8::Local::new(scope, &self.func),
             recv: v8::Local::new(scope, &self.recv),
@@ -319,13 +327,13 @@ impl HeldCallback {
 }
 
 /// JS `ToBoolean` (never throws).
-pub(crate) fn truthy(scope: &mut v8::HandleScope, value: v8::Local<v8::Value>) -> bool {
+pub(crate) fn truthy(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> bool {
     value.boolean_value(scope)
 }
 
 /// JS `ToNumber` (runs `valueOf`/`toString`).
 pub(crate) fn number<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, f64> {
     if value.is_number() {
@@ -336,7 +344,7 @@ pub(crate) fn number<'s>(
 
 /// JS `ToString`.
 pub(crate) fn to_string<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, String> {
     let s = catching(scope, |s| value.to_string(s))?;
@@ -370,22 +378,21 @@ const OPS_KEY: &str = "rs2b0t.callback_v8.ops";
 /// Compile the operator table into the main context. Installed before any
 /// helper that uses [`ge`] … [`div`] or [`Poll`].
 pub(crate) fn install_ops(runtime: &mut Runtime) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let source = v8::String::new(&mut scope, OPS_SOURCE).ok_or("callback ops: source")?;
-    let script = v8::Script::compile(&mut scope, source, None).ok_or("callback ops: compile")?;
-    let table = script.run(&mut scope).ok_or("callback ops: run")?;
-    let name = v8::String::new(&mut scope, OPS_KEY).ok_or("callback ops: key")?;
-    let key = v8::Private::for_api(&mut scope, Some(name));
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let source = v8::String::new(scope, OPS_SOURCE).ok_or("callback ops: source")?;
+    let script = v8::Script::compile(scope, source, None).ok_or("callback ops: compile")?;
+    let table = script.run(scope).ok_or("callback ops: run")?;
+    let name = v8::String::new(scope, OPS_KEY).ok_or("callback ops: key")?;
+    let key = v8::Private::for_api(scope, Some(name));
     global
-        .set_private(&mut scope, key, table)
+        .set_private(scope, key, table)
         .ok_or("callback ops: set")?;
     Ok(())
 }
 
 fn op<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     op: Op,
     args: &[v8::Local<'s, v8::Value>],
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -406,7 +413,7 @@ fn op<'s>(
 
 /// Strict `target[key] = value`, including setters and read-only failures.
 pub(crate) fn assign<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     target: v8::Local<'s, v8::Value>,
     key: v8::Local<'s, v8::Value>,
     value: v8::Local<'s, v8::Value>,
@@ -415,7 +422,7 @@ pub(crate) fn assign<'s>(
 }
 
 fn relation<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     which: Op,
     left: v8::Local<'s, v8::Value>,
     right: v8::Local<'s, v8::Value>,
@@ -426,7 +433,7 @@ fn relation<'s>(
 
 /// `left >= right`.
 pub(crate) fn ge<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     left: v8::Local<'s, v8::Value>,
     right: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
@@ -435,7 +442,7 @@ pub(crate) fn ge<'s>(
 
 /// `left <= right`.
 pub(crate) fn le<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     left: v8::Local<'s, v8::Value>,
     right: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
@@ -444,7 +451,7 @@ pub(crate) fn le<'s>(
 
 /// `left > right`.
 pub(crate) fn gt<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     left: v8::Local<'s, v8::Value>,
     right: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
@@ -453,7 +460,7 @@ pub(crate) fn gt<'s>(
 
 /// `left < right`.
 pub(crate) fn lt<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     left: v8::Local<'s, v8::Value>,
     right: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
@@ -462,7 +469,7 @@ pub(crate) fn lt<'s>(
 
 /// `left + right`.
 pub(crate) fn add<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     left: v8::Local<'s, v8::Value>,
     right: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -471,7 +478,7 @@ pub(crate) fn add<'s>(
 
 /// `left - right`.
 pub(crate) fn sub<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     left: v8::Local<'s, v8::Value>,
     right: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -480,7 +487,7 @@ pub(crate) fn sub<'s>(
 
 /// `left * right`.
 pub(crate) fn mul<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     left: v8::Local<'s, v8::Value>,
     right: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -489,7 +496,7 @@ pub(crate) fn mul<'s>(
 
 /// `left / right`.
 pub(crate) fn div<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     left: v8::Local<'s, v8::Value>,
     right: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -510,7 +517,7 @@ pub(crate) const POLL_EVERY: u32 = 256;
 pub(crate) struct Poll(Cell<u32>);
 
 impl Poll {
-    pub(crate) fn check<'s>(&self, scope: &mut v8::HandleScope<'s>) -> JsResult<'s, ()> {
+    pub(crate) fn check<'s>(&self, scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, ()> {
         let count = self.0.get().wrapping_add(1);
         self.0.set(count);
         if count.is_multiple_of(POLL_EVERY) {
@@ -534,13 +541,13 @@ pub(crate) enum Flow<'s> {
 ///
 /// ```text
 /// loop {
-///     let scope = &mut v8::EscapableHandleScope::new(scope);
+///     v8::escapable_handle_scope!(let scope, scope);
 ///     let flow = one_iteration(scope, ...);
 ///     match cb::iteration(scope, flow)? { ... }
 /// }
 /// ```
 pub(crate) fn iteration<'i, 'e>(
-    scope: &mut v8::EscapableHandleScope<'i, 'e>,
+    scope: &mut v8::PinnedRef<'i, v8::EscapableHandleScope<'_, 'e>>,
     result: JsResult<'i, Flow<'i>>,
 ) -> JsResult<'e, Flow<'e>> {
     match result {
@@ -552,19 +559,19 @@ pub(crate) fn iteration<'i, 'e>(
 }
 
 /// A V8 string value (an over-long string degrades to `""`).
-pub(crate) fn string<'s>(scope: &mut v8::HandleScope<'s>, s: &str) -> v8::Local<'s, v8::Value> {
+pub(crate) fn string<'s>(scope: &mut v8::PinScope<'s, '_>, s: &str) -> v8::Local<'s, v8::Value> {
     v8::String::new(scope, s)
         .unwrap_or_else(|| v8::String::empty(scope))
         .into()
 }
 
-pub(crate) fn num<'s>(scope: &mut v8::HandleScope<'s>, n: f64) -> v8::Local<'s, v8::Value> {
+pub(crate) fn num<'s>(scope: &mut v8::PinScope<'s, '_>, n: f64) -> v8::Local<'s, v8::Value> {
     v8::Number::new(scope, n).into()
 }
 
 /// A plain object literal `{ key: value, ... }` in field order.
 pub(crate) fn object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     fields: &[(&str, v8::Local<'s, v8::Value>)],
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let obj = v8::Object::new(scope);
@@ -586,7 +593,7 @@ impl<'s> ForOf<'s> {
     /// `GetIterator(iterable)`; `label` names the iterable in the frozen
     /// `<label> is not iterable` `TypeError`.
     pub(crate) fn open(
-        scope: &mut v8::HandleScope<'s>,
+        scope: &mut v8::PinScope<'s, '_>,
         iterable: v8::Local<'s, v8::Value>,
         label: &str,
     ) -> JsResult<'s, Self> {
@@ -619,7 +626,7 @@ impl<'s> ForOf<'s> {
     /// termination ([`Poll`]) because a builtin `next` never services one.
     pub(crate) fn step(
         &self,
-        scope: &mut v8::HandleScope<'s>,
+        scope: &mut v8::PinScope<'s, '_>,
     ) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
         self.poll.check(scope)?;
         let result = self.call_method(scope, self.next)?;
@@ -641,7 +648,7 @@ impl<'s> ForOf<'s> {
     /// `<type> <value> is not a function` `TypeError`.
     fn call_method(
         &self,
-        scope: &mut v8::HandleScope<'s>,
+        scope: &mut v8::PinScope<'s, '_>,
         method: v8::Local<'s, v8::Value>,
     ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
         if !method.is_function() {
@@ -660,7 +667,7 @@ impl<'s> ForOf<'s> {
     }
 
     /// Leaving the loop with a `return`/`break`: `IteratorClose` (normal).
-    pub(crate) fn close(&self, scope: &mut v8::HandleScope<'s>) -> JsResult<'s, ()> {
+    pub(crate) fn close(&self, scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, ()> {
         let ret = get(scope, self.iterator, "return")?;
         if ret.is_null_or_undefined() {
             return Ok(());
@@ -681,7 +688,7 @@ impl<'s> ForOf<'s> {
     /// the body's throw is what propagates.
     pub(crate) fn body<T>(
         &self,
-        scope: &mut v8::HandleScope<'s>,
+        scope: &mut v8::PinScope<'s, '_>,
         outcome: JsResult<'s, T>,
     ) -> JsResult<'s, T> {
         let thrown = match outcome {
@@ -703,7 +710,7 @@ impl<'s> ForOf<'s> {
     }
 }
 pub(crate) fn array_length<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     array: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, u32> {
     let length = get(scope, array, "length")?;
@@ -716,7 +723,7 @@ pub(crate) fn array_length<'s>(
 }
 
 pub(crate) fn has_index<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     array: v8::Local<'s, v8::Value>,
     index: u32,
 ) -> JsResult<'s, bool> {

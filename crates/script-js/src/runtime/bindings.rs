@@ -1,10 +1,11 @@
 //! Runtime binding registration and bootstrap wrappers (feature `load` only).
 //!
-//! Owns capability `register_function` order, shim prelude/content eval, and
-//! the native/compat main wrappers. Called from the isolate thread (and the
+//! Owns host-function installation order, shim prelude/content eval, and
+//! the compat main wrappers. Called from the isolate thread (and the
 //! throwaway validate Runtime on Start) — not a separate state machine.
 
-use rustyscript::Runtime;
+use crate::runtime::module_loader::ModuleSource;
+use crate::runtime::v8_runtime::Runtime;
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -12,10 +13,11 @@ use crate::library::shape::LoadShape;
 
 #[path = "bindings/event_callbacks.rs"]
 pub(crate) mod event_callbacks;
+#[path = "bindings/host_functions.rs"]
+mod host_functions;
 #[path = "bindings/tree_bot.rs"]
 pub(crate) mod tree_bot;
-/// Monotonic clock backing the prelude's `performance.now()` shim
-/// (rustyscript's default extensions define no `performance`). First
+/// Monotonic clock backing the prelude's `performance.now()` shim. First
 /// call anchors at isolate-thread start.
 static CLOCK_START: OnceLock<Instant> = OnceLock::new();
 
@@ -47,16 +49,12 @@ fn interface_style(label: &str) -> Option<&'static str> {
 
 const PLAYER_FACE_BASE: i32 = 32_768;
 
-fn retaliate_on_from_varp(value: Option<&serde_json::Value>) -> bool {
-    value
-        .and_then(serde_json::Value::as_f64)
-        .is_some_and(|value| value == 0.0)
+fn retaliate_on_from_varp(value: Option<f64>) -> bool {
+    value.is_some_and(|value| value == 0.0)
 }
 
-fn facing_player(value: Option<&serde_json::Value>) -> bool {
-    value
-        .and_then(serde_json::Value::as_f64)
-        .is_some_and(|value| value >= f64::from(PLAYER_FACE_BASE))
+fn facing_player(value: Option<f64>) -> bool {
+    value.is_some_and(|value| value >= f64::from(PLAYER_FACE_BASE))
 }
 
 /// The frozen `tryParseCombatStyle` aliases: a known token resolves to its
@@ -237,565 +235,12 @@ pub(super) fn wire_runtime(
     card_name: &str,
 ) -> Result<(), String> {
     let source = crate::shim::remap_catalog_imports(source);
-    runtime
-        .register_function(
-            "__rs2b0t_now",
-            |_args: &[rustyscript::serde_json::Value]| {
-                let start = CLOCK_START.get_or_init(Instant::now);
-                Ok(rustyscript::serde_json::Value::from(
-                    start.elapsed().as_millis() as f64,
-                ))
-            },
-        )
-        .map_err(|e| format!("register now: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_wait_now",
-            |_args: &[rustyscript::serde_json::Value]| {
-                let start = CLOCK_START.get_or_init(Instant::now);
-                Ok(rustyscript::serde_json::Value::from(
-                    super::wait_clock::now_ms(*start, Instant::now()),
-                ))
-            },
-        )
-        .map_err(|e| format!("register wait now: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_range_supply_empty",
-            |args: &[serde_json::Value]| {
-                Ok(serde_json::Value::Bool(
-                    script::ranged::range_supply_empty_args(args),
-                ))
-            },
-        )
-        .map_err(|e| format!("register range supply empty: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_matches_common_bank_loot",
-            |args: &[serde_json::Value]| {
-                let name = args.first().and_then(|v| v.as_str()).unwrap_or("");
-                let id = args.get(1).and_then(|v| v.as_i64()).unwrap_or(-1);
-                Ok(serde_json::Value::Bool(i32::try_from(id).ok().is_some_and(
-                    |id| {
-                        api::content::matches_common_bank_loot(
-                            crate::scene::selected_data::random_event_casket_id(),
-                            name,
-                            id,
-                        )
-                    },
-                )))
-            },
-        )
-        .map_err(|e| format!("register common bank loot: {e}"))?;
-
-    runtime
-        .register_function(
-            "__rs2b0t_should_bank_now",
-            |args: &[serde_json::Value]| {
-                let strategy = args.first().and_then(|v| v.as_str()).unwrap_or("");
-                let state = args.get(1).and_then(|v| v.as_object());
-                let number = |key: &str| {
-                    state
-                        .and_then(|state| state.get(key))
-                        .and_then(serde_json::Value::as_f64)
-                        .unwrap_or(f64::NAN)
-                };
-                let Some(strategy) =
-                    crate::compat::periodic_bank::parse_bank_strategy_token(strategy)
-                else {
-                    return Ok(serde_json::Value::Bool(false));
-                };
-                Ok(serde_json::Value::Bool(
-                    crate::compat::periodic_bank::should_bank_now(
-                        strategy,
-                        number("lootCount"),
-                        number("itemsThreshold"),
-                        number("minutesSinceLastBank"),
-                        number("minutesThreshold"),
-                    ),
-                ))
-            },
-        )
-        .map_err(|e| format!("register should bank now: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_is_disposable_gather_junk",
-            |args: &[serde_json::Value]| {
-                let name = args.first().and_then(|v| v.as_str()).unwrap_or("");
-                let id = args
-                    .get(1)
-                    .and_then(|v| v.as_i64())
-                    .and_then(|id| i32::try_from(id).ok())
-                    .unwrap_or(-1);
-                Ok(serde_json::Value::Bool(
-                    api::content::is_disposable_gather_junk(
-                        crate::scene::selected_data::random_event_casket_id(),
-                        name,
-                        id,
-                    ),
-                ))
-            },
-        )
-        .map_err(|e| format!("register disposable gather junk: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_channel_encode", |args: &[serde_json::Value]| {
-            let value = args.first().unwrap_or(&serde_json::Value::Null);
-            script::channel::encode(value)
-                .map(|bytes| {
-                    serde_json::Value::Array(
-                        bytes.into_iter().map(serde_json::Value::from).collect(),
-                    )
-                })
-                .map_err(|error| rustyscript::Error::Runtime(error.to_string()))
-        })
-        .map_err(|e| format!("register BroadcastChannel codec: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_inspect", |args: &[serde_json::Value]| {
-            Ok(crate::scene::inspect_wait::dispatch(
-                args.first().unwrap_or(&serde_json::Value::Null),
-            ))
-        })
-        .map_err(|e| format!("register inspect: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_walk_api", move |args: &[serde_json::Value]| {
-            let op = args
-                .first()
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            match op {
-                "resolve-destination" => {
-                    let index = args
-                        .get(1)
-                        .and_then(serde_json::Value::as_str)
-                        .and_then(script::native::walk::resolve_destination)
-                        .and_then(|resolved| {
-                            script::native::walk::walk_destinations()
-                                .iter()
-                                .position(|destination| std::ptr::eq(destination, resolved))
-                        });
-                    Ok(serde_json::json!(index))
-                }
-                "wilderness-level-at" => {
-                    let level =
-                        json_tile(args.get(1)).map_or(0, |tile| wilderness_rules.level(tile));
-                    Ok(serde_json::json!(level))
-                }
-                "in-ess-mine" => Ok(serde_json::json!(json_i32(args.get(1))
-                    .zip(json_i32(args.get(2)))
-                    .is_some_and(|(x, z)| script::native::walk::in_ess_mine(x, z)))),
-                "remaining" => Ok(serde_json::json!(crate::scene::walk_wait::remaining())),
-                "request-repath" => {
-                    crate::scene::walk_wait::request_repath();
-                    Ok(serde_json::Value::Null)
-                }
-                "last-outcome" => Ok(serde_json::json!(crate::compat::walk::last_outcome())),
-                _ => Err(rustyscript::Error::Runtime(format!(
-                    "unsupported walking API operation: {op}"
-                ))),
-            }
-        })
-        .map_err(|e| format!("register walking API: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_selected_loadout",
-            |args: &[serde_json::Value]| {
-                crate::materialize::loadout_v8::selected_compat(
-                    args.first().and_then(|v| v.as_str()).unwrap_or(""),
-                )
-                .map_err(rustyscript::Error::Runtime)
-            },
-        )
-        .map_err(|e| format!("register loadout: {e}"))?;
-    let selected_food = game_data.clone();
-    runtime
-        .register_function("__rs2b0t_food_of", move |args: &[serde_json::Value]| {
-            let fallback = args.get(1).cloned().unwrap_or(serde_json::json!(""));
-            let names = args
-                .first()
-                .and_then(|v| v.get("carry"))
-                .and_then(|v| v.as_array())
-                .into_iter()
-                .flatten()
-                .filter_map(|row| row.get("item").and_then(|v| v.as_str()));
-            Ok(
-                match script::loadout_plan::food_of_name(selected_food.as_deref(), names) {
-                    Some(name) => serde_json::json!(name),
-                    None => fallback,
-                },
-            )
-        })
-        .map_err(|e| format!("register food: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_gear_of", |args: &[serde_json::Value]| {
-            Ok(serde_json::to_value(script::loadouts_store::gear_of(
-                args.first().unwrap_or(&serde_json::Value::Null),
-            ))
-            .unwrap_or(serde_json::json!([])))
-        })
-        .map_err(|e| format!("register gear: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_supplies_of", |args: &[serde_json::Value]| {
-            Ok(serde_json::to_value(script::loadouts_store::supplies_of(
-                args.first().unwrap_or(&serde_json::Value::Null),
-            ))
-            .unwrap_or(serde_json::json!([])))
-        })
-        .map_err(|e| format!("register supplies: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_weapon_of", |args: &[serde_json::Value]| {
-            let fallback = args
-                .get(1)
-                .and_then(|v| if v.is_null() { None } else { v.as_str() });
-            Ok(script::loadouts_store::weapon_of(
-                args.first().unwrap_or(&serde_json::Value::Null),
-                fallback,
-            ))
-        })
-        .map_err(|e| format!("register weapon: {e}"))?;
-    let selected_keep_names = game_data.clone();
-    runtime
-        .register_function(
-            "__rs2b0t_combat_keep_names",
-            move |args: &[serde_json::Value]| {
-                let data = selected_keep_names.as_deref().ok_or_else(|| {
-                    rustyscript::Error::Runtime(
-                        "combatKeepNames requires selected game data".to_string(),
-                    )
-                })?;
-                let options = crate::compat::keep_list::from_args(args);
-                Ok(serde_json::json!(script::keep_list::combat_keep_names(
-                    data, &options
-                )))
-            },
-        )
-        .map_err(|e| format!("register combat keep names: {e}"))?;
-    let selected_spells = game_data.clone();
-    runtime
-        .register_function(
-            "__rs2b0t_runes_per_cast",
-            move |args: &[serde_json::Value]| {
-                let spell = args.first().and_then(|v| v.as_str()).unwrap_or("");
-                let wielded: Vec<String> = args
-                    .get(1)
-                    .and_then(|v| v.as_array())
-                    .map(|rows| {
-                        rows.iter()
-                            .filter_map(|row| row.as_str().map(str::to_string))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                Ok(match selected_spells.as_deref() {
-                    Some(data) => match data.runes_per_cast(spell, &wielded) {
-                        Some(costs) => serde_json::json!(costs
-                            .into_iter()
-                            .map(|cost| serde_json::json!({
-                                "rune": cost.rune,
-                                "count": cost.count
-                            }))
-                            .collect::<Vec<_>>()),
-                        None => serde_json::Value::Null,
-                    },
-                    None => serde_json::Value::Null,
-                })
-            },
-        )
-        .map_err(|e| format!("register runes per cast: {e}"))?;
-    let selected_spell_buttons = game_data.clone();
-    runtime
-        .register_function(
-            "__rs2b0t_spell_button_com",
-            move |args: &[serde_json::Value]| {
-                let spell = args.first().and_then(|v| v.as_str()).unwrap_or("");
-                Ok(serde_json::json!(selected_spell_buttons
-                    .as_deref()
-                    .map(|data| data.spell_button_com(spell))
-                    .unwrap_or(-1)))
-            },
-        )
-        .map_err(|e| format!("register spell button: {e}"))?;
-    let selected_cast_rows = game_data.clone();
-    runtime
-        .register_function(
-            "__rs2b0t_spell_button_row",
-            move |args: &[serde_json::Value]| {
-                let spell = args.first().and_then(|v| v.as_str()).unwrap_or("");
-                Ok(serde_json::json!(posted_spell_button_com(
-                    spell,
-                    selected_cast_rows.as_deref()
-                )))
-            },
-        )
-        .map_err(|e| format!("register spell button row: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_combat_style_row",
-            |args: &[serde_json::Value]| {
-                let style = args.first().and_then(|v| v.as_str()).unwrap_or("");
-                Ok(resolve_combat_style(style))
-            },
-        )
-        .map_err(|e| format!("register combat style row: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_retaliate_on_from_varp",
-            |args: &[serde_json::Value]| {
-                Ok(serde_json::json!(retaliate_on_from_varp(args.first())))
-            },
-        )
-        .map_err(|e| format!("register retaliate varp helper: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_player_face_base", |_: &[serde_json::Value]| {
-            Ok(serde_json::json!(PLAYER_FACE_BASE))
-        })
-        .map_err(|e| format!("register player face base: {e}"))?;
-
-    runtime
-        .register_function("__rs2b0t_facing_player", |args: &[serde_json::Value]| {
-            Ok(serde_json::json!(facing_player(args.first())))
-        })
-        .map_err(|e| format!("register player face helper: {e}"))?;
-    crate::materialize::step_off_candidates_v8::install(runtime)?;
-    runtime
-        .register_function(
-            "__rs2b0t_parse_interface_combat_style",
-            |args: &[serde_json::Value]| {
-                let label = args.first().and_then(|v| v.as_str()).unwrap_or("");
-                Ok(serde_json::json!(interface_style(label)))
-            },
-        )
-        .map_err(|e| format!("register combat style parser: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_resolve_combat_style_modes",
-            |args: &[serde_json::Value]| {
-                let style = args
-                    .first()
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
-                let offered_modes = args.get(1).unwrap_or(&serde_json::Value::Null);
-                Ok(resolve_combat_style_modes(style, offered_modes))
-            },
-        )
-        .map_err(|e| format!("register offered combat style resolver: {e}"))?;
     crate::compat::shop::configure(game_data.clone());
     crate::scene::selected_data::configure(game_data.clone());
     crate::compat::duel::configure(game_data.as_deref());
-    runtime
-        .register_function("__rs2b0t_duel", |args: &[serde_json::Value]| {
-            Ok(crate::compat::duel::dispatch(
-                args.first().unwrap_or(&serde_json::Value::Null),
-            ))
-        })
-        .map_err(|e| format!("register duel: {e}"))?;
-    let selected_autocast = game_data.clone();
-    runtime
-        .register_function("__rs2b0t_autocast", move |args: &[serde_json::Value]| {
-            Ok(crate::compat::autocast::dispatch(
-                selected_autocast.as_deref(),
-                args.first().unwrap_or(&serde_json::Value::Null),
-            ))
-        })
-        .map_err(|e| format!("register autocast: {e}"))?;
-    let selected_prayer = game_data.clone();
-    runtime
-        .register_function("__rs2b0t_prayer", move |args: &[serde_json::Value]| {
-            Ok(crate::compat::prayer::dispatch(
-                selected_prayer.as_deref(),
-                args.first().unwrap_or(&serde_json::Value::Null),
-            ))
-        })
-        .map_err(|e| format!("register prayer: {e}"))?;
-    let selected_special = game_data.clone();
-    runtime
-        .register_function("__rs2b0t_special", move |args: &[serde_json::Value]| {
-            Ok(crate::compat::special::dispatch(
-                selected_special.as_deref(),
-                args.first().unwrap_or(&serde_json::Value::Null),
-            ))
-        })
-        .map_err(|e| format!("register special: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_quest_journal", |args: &[serde_json::Value]| {
-            Ok(crate::compat::quest_journal::dispatch(
-                args.first().unwrap_or(&serde_json::Value::Null),
-            ))
-        })
-        .map_err(|e| format!("register quest journal: {e}"))?;
-    let selected_clue = game_data.clone();
-    runtime
-        .register_function("__rs2b0t_clue", move |args: &[serde_json::Value]| {
-            Ok(crate::compat::clue::dispatch(
-                selected_clue.as_deref(),
-                args.first().unwrap_or(&serde_json::Value::Null),
-            ))
-        })
-        .map_err(|e| format!("register clue: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_clue_paint", |_args: &[serde_json::Value]| {
-            Ok(crate::compat::clue::dispatch(
-                None,
-                &serde_json::json!({ "op": "paint" }),
-            ))
-        })
-        .map_err(|e| format!("register clue paint: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_fire", move |args: &[serde_json::Value]| {
-            Ok(crate::compat::fire::dispatch(
-                args.first().unwrap_or(&serde_json::Value::Null),
-            ))
-        })
-        .map_err(|e| format!("register fire: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_is_hostile_attacker",
-            |args: &[serde_json::Value]| {
-                let payload = args.first().unwrap_or(&serde_json::Value::Null);
-                let as_i32 = |v: Option<&serde_json::Value>| {
-                    v.and_then(|value| {
-                        value
-                            .as_i64()
-                            .or_else(|| {
-                                value.as_f64().and_then(|n| {
-                                    (n.is_finite() && n.fract() == 0.0).then_some(n as i64)
-                                })
-                            })
-                            .and_then(|n| i32::try_from(n).ok())
-                    })
-                };
-                let Some(distance) = as_i32(payload.get("distance")) else {
-                    return Ok(serde_json::Value::Bool(false));
-                };
-                let Some(max_distance) = as_i32(payload.get("maxDistance")) else {
-                    return Ok(serde_json::Value::Bool(false));
-                };
-                let actions: Vec<&str> = payload
-                    .get("actions")
-                    .and_then(|v| v.as_array())
-                    .map(|rows| rows.iter().filter_map(|row| row.as_str()).collect())
-                    .unwrap_or_default();
-                Ok(serde_json::Value::Bool(
-                    script::content::is_hostile_attacker(
-                        payload.get("name").and_then(|v| v.as_str()),
-                        payload
-                            .get("inCombat")
-                            .and_then(|v| v.as_bool())
-                            .unwrap_or(false),
-                        payload
-                            .get("targetsAnotherPlayer")
-                            .and_then(|v| v.as_bool())
-                            .unwrap_or(false),
-                        distance,
-                        &actions,
-                        max_distance,
-                    ),
-                ))
-            },
-        )
-        .map_err(|e| format!("register hostile attacker: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_ent_npc_ids", |_args: &[serde_json::Value]| {
-            Ok(serde_json::json!(api::ent::ENT_NPC_IDS))
-        })
-        .map_err(|e| format!("register ent npc ids: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_machine_live", |args: &[serde_json::Value]| {
-            let family = args.first().and_then(|v| v.as_str()).unwrap_or("");
-            Ok(serde_json::Value::Bool(crate::machine::live(family)))
-        })
-        .map_err(|e| format!("register machine live: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_ent_life_ticks",
-            |_args: &[serde_json::Value]| Ok(serde_json::json!(api::ent::ENT_LIFE_TICKS)),
-        )
-        .map_err(|e| format!("register ent life ticks: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_is_ent_npc_id", |args: &[serde_json::Value]| {
-            Ok(serde_json::Value::Bool(
-                json_i32(args.first()).is_some_and(api::ent::is_ent_npc_id),
-            ))
-        })
-        .map_err(|e| format!("register is ent npc id: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_ent_npc_on_tile",
-            |args: &[serde_json::Value]| {
-                let npcs = args
-                    .first()
-                    .and_then(serde_json::Value::as_array)
-                    .map(|rows| {
-                        rows.iter()
-                            .filter_map(|row| {
-                                Some((json_i32(row.get("id"))?, json_tile(row.get("tile"))?))
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
-                Ok(serde_json::Value::Bool(json_tile(args.get(1)).is_some_and(
-                    |tile| script::ent::ent_npc_on_tile(npcs, tile),
-                )))
-            },
-        )
-        .map_err(|e| format!("register ent npc on tile: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_canvas_begin", |_args: &[serde_json::Value]| {
-            script::canvas::begin();
-            Ok(serde_json::Value::Null)
-        })
-        .map_err(|e| format!("register canvas begin: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_canvas_get", |args: &[serde_json::Value]| {
-            let prop = args
-                .first()
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            Ok(serde_json::Value::String(script::canvas::get_style(prop)))
-        })
-        .map_err(|e| format!("register canvas get: {e}"))?;
-    runtime
-        .register_function("__rs2b0t_canvas_get_num", |args: &[serde_json::Value]| {
-            let prop = args
-                .first()
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            Ok(serde_json::json!(script::canvas::get_number(prop)))
-        })
-        .map_err(|e| format!("register canvas get num: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_canvas_fill_gradient_id",
-            |_args: &[serde_json::Value]| Ok(serde_json::json!(script::canvas::fill_gradient_id())),
-        )
-        .map_err(|e| format!("register canvas fill gradient id: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_canvas_measure_text",
-            |args: &[serde_json::Value]| {
-                let text = args
-                    .first()
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
-                match script::canvas::measure_text(text) {
-                    Ok(w) => Ok(serde_json::json!(w)),
-                    Err(msg) => Err(rustyscript::Error::Runtime(msg.to_string())),
-                }
-            },
-        )
-        .map_err(|e| format!("register canvas measureText: {e}"))?;
-    runtime
-        .register_function(
-            "__rs2b0t_canvas_onpaint_done",
-            |args: &[serde_json::Value]| {
-                let kind = args
-                    .first()
-                    .and_then(serde_json::Value::as_i64)
-                    .unwrap_or(0);
-                let msg = args.get(1).and_then(serde_json::Value::as_str);
-                script::canvas::onpaint_done(kind, msg);
-                Ok(serde_json::Value::Null)
-            },
-        )
-        .map_err(|e| format!("register canvas onpaint done: {e}"))?;
+    host_functions::install(runtime, game_data.clone(), wilderness_rules)
+        .map_err(|e| format!("host functions: {e}"))?;
+    crate::materialize::step_off_candidates_v8::install(runtime)?;
     event_callbacks::install(runtime, frame_interest)
         .map_err(|error| format!("event callbacks: {error}"))?;
     tree_bot::install(runtime).map_err(|error| format!("tree bot: {error}"))?;
@@ -871,26 +316,18 @@ pub(super) fn wire_runtime(
     let content = format!("globalThis.__rs2b0t_host.content = {content_json};");
     crate::materialize::lineage_v8::eval::<()>(runtime, content.as_str())
         .map_err(|e| format!("content: {e}"))?;
-    let bot = rustyscript::Module::new(crate::shim::BOT_MODULE, source);
     let main = main_module(checked.shape());
     // Side modules load in order, so the shim modules (which the bot imports)
     // must precede the bot's own module.
     let mut side = crate::shim::shim_modules();
-    let siblings: Vec<(String, String)> = siblings
-        .iter()
-        .map(|(url, src)| (url.clone(), crate::shim::remap_catalog_imports(src)))
-        .collect();
-    for (url, src) in &siblings {
-        side.push(rustyscript::Module::new(url, src));
-    }
-    side.push(bot);
+    side.extend(siblings.iter().map(|(url, source)| {
+        ModuleSource::new(url.clone(), crate::shim::remap_catalog_imports(source))
+    }));
+    side.push(ModuleSource::new(crate::shim::BOT_MODULE, source));
     // Keep gated modules if the bot, its siblings, or the shape main module
-    // imports them. The main module is analyzed as a root but is not supplied
-    // to `load_modules`, which loads it separately.
-    side.push(rustyscript::Module::new(
-        crate::shim::MAIN_MODULE,
-        main.contents(),
-    ));
+    // imports them. The main module is analyzed as a root but is not a side
+    // module: it loads last, on its own.
+    side.push(main);
     crate::shim::filter_gated_modules_for_card(
         &mut side,
         siblings
@@ -900,12 +337,13 @@ pub(super) fn wire_runtime(
             .chain(std::iter::once(crate::shim::MAIN_MODULE)),
         card_name,
     );
-    side.pop();
-    let side: Vec<&rustyscript::Module> = side.iter().collect();
+    let Some(main) = side.pop() else {
+        return Err("load: the import gate dropped the main module".into());
+    };
     // Loading evaluates the modules, so a missing `tick`/default
     // export, an unresolvable import, or a syntax error surfaces
     // here, before any tick runs.
-    crate::materialize::lineage_v8::load_modules(runtime, &main, side)
+    crate::materialize::lineage_v8::load_modules(runtime, &side, &main)
         .map_err(|e| format!("load: {e}"))?;
     Ok(())
 }
@@ -960,8 +398,8 @@ function host() {
       interact = instrumentInteractQueue([]);
     },
   });
-  // serde_v8 cannot deserialize a Proxy as an array. Take the real,
-  // instrumented backing array only after detaching it from the host queue.
+  // A Proxy does not read as an array. Take the real, instrumented backing
+  // array only after detaching it from the host queue.
   Object.defineProperty(globalThis, '__rs2b0t_take_interact_rows', {
     value() {
       const rows = interactTargets.get(interact) ?? interact;
@@ -1040,22 +478,17 @@ globalThis.__rs2b0t_compat_on_resume = () => __rs2b0t_invoke_sync('onResume');
 "#;
 /// The host main module for a checked compat shape; preparation never yields a
 /// `Reject` load.
-fn main_module(shape: LoadShape) -> rustyscript::Module {
-    match shape {
-        LoadShape::CompatDefineBot => rustyscript::Module::new(
-            crate::shim::MAIN_MODULE,
-            format!("{COMPAT_MAIN}{COMPAT_RUNNER}"),
-        ),
-        LoadShape::CompatClass => rustyscript::Module::new(
-            crate::shim::MAIN_MODULE,
-            format!("{COMPAT_CLASS_MAIN}{COMPAT_RUNNER}"),
-        ),
+fn main_module(shape: LoadShape) -> ModuleSource {
+    let entry = match shape {
+        LoadShape::CompatDefineBot => COMPAT_MAIN,
+        LoadShape::CompatClass => COMPAT_CLASS_MAIN,
         LoadShape::Reject => unreachable!("a checked load is never Reject"),
-    }
+    };
+    ModuleSource::new(crate::shim::MAIN_MODULE, format!("{entry}{COMPAT_RUNNER}"))
 }
 
 #[cfg(feature = "test-hooks")]
 #[doc(hidden)]
-pub fn main_module_for_import_gate_test(shape: LoadShape) -> rustyscript::Module {
+pub fn main_module_for_import_gate_test(shape: LoadShape) -> ModuleSource {
     main_module(shape)
 }

@@ -9,9 +9,7 @@ import { Traversal } from '../../walking/Traversal.js';
 
 
 function clueCall(payload) {
-    const fn = globalThis.rustyscript && globalThis.rustyscript.functions
-        ? globalThis.rustyscript.functions.__rs2b0t_clue
-        : undefined;
+    const fn = globalThis.__rs2b0t_clue;
     if (typeof fn !== 'function') return null;
     return fn(payload);
 }

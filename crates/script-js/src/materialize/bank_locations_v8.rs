@@ -2,10 +2,10 @@
 //! Rust loop; no route search or selection policy runs in JavaScript.
 use super::callback_v8;
 use crate::compat::cook_locations::{self, CookLocation};
+use crate::materialize::value_v8;
+use crate::runtime::v8_runtime::Runtime;
 use crate::scene::bank_select::{self, FromTile};
 use api::snapshot::WorldTile;
-use rustyscript::deno_core::serde_v8;
-use rustyscript::Runtime;
 use serde::Deserialize;
 use serde_json::json;
 use std::{cell::RefCell, rc::Rc};
@@ -71,9 +71,9 @@ struct BankResultShapeLocals<'s> {
 }
 
 impl BankResultKeys {
-    fn create(scope: &mut v8::HandleScope) -> Result<Self, String> {
+    fn create(scope: &mut v8::PinScope) -> Result<Self, String> {
         fn key(
-            scope: &mut v8::HandleScope,
+            scope: &mut v8::PinScope,
             name: &'static str,
         ) -> Result<v8::Global<v8::String>, String> {
             let value =
@@ -103,7 +103,7 @@ impl BankResultKeys {
 
     fn local<'s>(
         &self,
-        scope: &mut v8::HandleScope<'s>,
+        scope: &mut v8::PinScope<'s, '_>,
         field: &str,
     ) -> Option<v8::Local<'s, v8::String>> {
         let key = match field {
@@ -125,7 +125,7 @@ impl BankResultKeys {
         Some(v8::Local::new(scope, key))
     }
 
-    fn locals<'s>(&self, scope: &mut v8::HandleScope<'s>) -> BankResultKeyLocals<'s> {
+    fn locals<'s>(&self, scope: &mut v8::PinScope<'s, '_>) -> BankResultKeyLocals<'s> {
         BankResultKeyLocals {
             name: v8::Local::new(scope, &self.name),
             tile: v8::Local::new(scope, &self.tile),
@@ -146,7 +146,7 @@ impl BankResultKeys {
 
 impl BankResultShape {
     fn create(
-        scope: &mut v8::HandleScope,
+        scope: &mut v8::PinScope,
         keys: &BankResultKeys,
         value: &serde_json::Value,
     ) -> Result<Self, String> {
@@ -178,7 +178,7 @@ impl BankResultShape {
         })
     }
 
-    fn locals<'s>(&self, scope: &mut v8::HandleScope<'s>) -> BankResultShapeLocals<'s> {
+    fn locals<'s>(&self, scope: &mut v8::PinScope<'s, '_>) -> BankResultShapeLocals<'s> {
         BankResultShapeLocals {
             row: v8::Local::new(scope, &self.row),
             access: self
@@ -202,7 +202,7 @@ impl BankResultShape {
 }
 
 impl BankResultShapes {
-    fn create(scope: &mut v8::HandleScope) -> Result<Self, String> {
+    fn create(scope: &mut v8::PinScope) -> Result<Self, String> {
         Ok(Self {
             keys: BankResultKeys::create(scope)?,
             shapes: std::array::from_fn(|_| None),
@@ -211,7 +211,7 @@ impl BankResultShapes {
 
     fn shape<'s>(
         &mut self,
-        scope: &mut v8::HandleScope<'s>,
+        scope: &mut v8::PinScope<'s, '_>,
         value: &serde_json::Value,
         index: usize,
     ) -> Result<(BankResultShapeLocals<'s>, BankResultKeyLocals<'s>), String> {
@@ -229,7 +229,7 @@ impl BankResultShapes {
 }
 
 fn bank_result_template(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: &serde_json::Value,
     keys: &BankResultKeys,
 ) -> Result<v8::Global<v8::ObjectTemplate>, String> {
@@ -320,10 +320,10 @@ fn bank_result_shape_index(value: &serde_json::Value) -> Result<usize, String> {
 
 fn install_bank_result_shapes(runtime: &mut Runtime) -> Result<(), String> {
     let shapes = {
-        let mut scope = runtime.deno_runtime().handle_scope();
-        Rc::new(RefCell::new(BankResultShapes::create(&mut scope)?))
+        crate::runtime::v8_runtime::scope!(scope, runtime);
+        Rc::new(RefCell::new(BankResultShapes::create(scope)?))
     };
-    if runtime.deno_runtime().v8_isolate().set_slot(shapes) {
+    if runtime.isolate().set_slot(shapes) {
         Ok(())
     } else {
         Err("bank result shape cache already installed".into())
@@ -388,10 +388,10 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn origin<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> callback_v8::JsResult<'s, WorldTile> {
-    let from = serde_v8::from_v8::<FromTile>(scope, value)
+    let from = value_v8::from_v8::<FromTile>(scope, value)
         .map_err(|e| callback_v8::type_error(scope, &format!("bank origin: {e}")))?;
     Ok(WorldTile {
         x: from.x,
@@ -401,7 +401,7 @@ fn origin<'s>(
 }
 
 fn bank_materialize<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -410,7 +410,7 @@ fn bank_materialize<'s>(
 }
 
 fn bank_approach<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -427,7 +427,7 @@ fn bank_approach<'s>(
 }
 
 fn materialize_bank<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile_constructor: v8::Local<'s, v8::Value>,
     bank: v8::Local<'s, v8::Value>,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -448,7 +448,7 @@ fn materialize_bank<'s>(
 }
 
 fn tile_instance<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile_constructor: v8::Local<'s, v8::Value>,
     tile: v8::Local<'s, v8::Value>,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -464,7 +464,7 @@ fn tile_instance<'s>(
 }
 
 fn set_bank_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: v8::Local<'s, v8::Object>,
     key: &str,
     value: v8::Local<'s, v8::Value>,
@@ -481,7 +481,7 @@ fn set_bank_field<'s>(
 }
 
 fn bank_json_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     value: &serde_json::Value,
     field: &str,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -514,7 +514,7 @@ fn bank_json_field<'s>(
 }
 
 fn bank_tile_instance<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile_constructor: v8::Local<'s, v8::Value>,
     tile: &serde_json::Value,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -534,7 +534,7 @@ fn bank_tile_instance<'s>(
 }
 
 fn set_bank_result_field<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     row: v8::Local<'s, v8::Object>,
     key: v8::Local<'s, v8::String>,
     value: v8::Local<'s, v8::Value>,
@@ -549,7 +549,7 @@ fn set_bank_result_field<'s>(
 }
 
 fn new_bank_result_object<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     template: Option<v8::Local<'s, v8::ObjectTemplate>>,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Object>> {
     let Some(template) = template else {
@@ -564,7 +564,7 @@ fn new_bank_result_object<'s>(
 }
 
 fn bank_value_v8<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile_constructor: v8::Local<'s, v8::Value>,
     value: serde_json::Value,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -681,7 +681,7 @@ fn bank_value_v8<'s>(
 }
 
 fn bank_array<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     tile_constructor: v8::Local<'s, v8::Value>,
     banks: Vec<api::named_banks::NamedBank>,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -707,7 +707,7 @@ fn bank_array<'s>(
 }
 
 fn catalog<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -716,7 +716,7 @@ fn catalog<'s>(
 }
 
 fn unlocked<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -729,7 +729,7 @@ fn unlocked<'s>(
         level: i32,
     }
     let result = (|| {
-        let bank = serde_v8::from_v8::<Identity>(scope, args.get(0))
+        let bank = value_v8::from_v8::<Identity>(scope, args.get(0))
             .map_err(|e| callback_v8::type_error(scope, &format!("bank identity: {e}")))?;
         Ok(v8::Boolean::new(
             scope,
@@ -748,7 +748,7 @@ fn unlocked<'s>(
 }
 
 fn locked_at<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -762,7 +762,7 @@ fn locked_at<'s>(
 /// Frozen `bankDistance` and pure `resolveBankOpenRoute` share Euclidean x/z
 /// distance, independent of plane.
 fn bank_distance<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -789,7 +789,7 @@ fn from_tile(tile: &FromTile) -> WorldTile {
 }
 
 fn resolve_bank_open_route<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -798,9 +798,9 @@ fn resolve_bank_open_route<'s>(
         if input.is_string() && input.to_rust_string_lossy(scope) == "nearbyRadius" {
             return Ok(v8::Number::new(scope, NEARBY_BANK_RADIUS).into());
         }
-        let input = serde_v8::from_v8::<OpenRouteInput>(scope, input)
+        let input = value_v8::from_v8::<OpenRouteInput>(scope, input)
             .map_err(|e| callback_v8::type_error(scope, &format!("bank route input: {e}")))?;
-        serde_v8::to_v8(scope, select_open_route(&input))
+        value_v8::to_v8(scope, &select_open_route(&input))
             .map_err(|e| callback_v8::type_error(scope, &format!("bank route result: {e}")))
     })();
     callback_v8::finish(scope, rv, result);
@@ -841,7 +841,7 @@ fn select_open_route(input: &OpenRouteInput) -> &'static str {
 }
 
 fn nearest<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -853,7 +853,7 @@ fn nearest<'s>(
 }
 
 fn ranked<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -865,7 +865,7 @@ fn ranked<'s>(
 }
 
 fn usable<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -920,7 +920,7 @@ fn cook_roster() -> Result<Option<CookRoster>, api::selected::FactError> {
 /// roster bank, `bank` its index in `BANK_LOCATIONS`. Without selected game
 /// data the table stays empty, and `resolveCookLocation` reports missing data.
 fn cook_catalog<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     _args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -929,7 +929,7 @@ fn cook_catalog<'s>(
             callback_v8::type_error(scope, &format!("cook locations: {error:?}"))
         })?
         else {
-            return serde_v8::to_v8(scope, Vec::<serde_json::Value>::new())
+            return value_v8::to_v8(scope, &Vec::<serde_json::Value>::new())
                 .map_err(|e| callback_v8::type_error(scope, &format!("cook locations: {e}")));
         };
         let obstacles = api::cook_locations::default_obstacles().map_err(|error| {
@@ -962,7 +962,7 @@ fn cook_catalog<'s>(
                 })
             })
             .collect();
-        serde_v8::to_v8(scope, rows)
+        value_v8::to_v8(scope, &rows)
             .map_err(|e| callback_v8::type_error(scope, &format!("cook locations: {e}")))
     })();
     callback_v8::finish(scope, rv, result);
@@ -970,7 +970,7 @@ fn cook_catalog<'s>(
 
 /// Native projection of `['Auto', ...locations.map(l => l.name), custom]`.
 fn cook_location_options<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -993,7 +993,7 @@ fn cook_location_options<'s>(
 }
 
 fn set_array_data<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     array: v8::Local<'s, v8::Array>,
     index: u32,
     value: v8::Local<'s, v8::Value>,
@@ -1015,14 +1015,14 @@ fn set_array_data<'s>(
 }
 
 fn string_constructor<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
     let global = scope.get_current_context().global(scope);
     callback_v8::get(scope, global.into(), "String")
 }
 
 fn call_string<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     constructor: v8::Local<'s, v8::Value>,
     value: v8::Local<'s, v8::Value>,
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
@@ -1033,7 +1033,7 @@ fn call_string<'s>(
 /// Preserve the frozen `String` conversions and caller-owned `find` method;
 /// the row-matching predicate itself runs in this native callback.
 fn find_cook_location<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1072,7 +1072,7 @@ fn find_cook_location<'s>(
 }
 
 fn cook_location_matches<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1097,7 +1097,7 @@ fn cook_location_matches<'s>(
 }
 
 fn nearest_cook_surface<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
@@ -1131,7 +1131,7 @@ fn nearest_cook_surface<'s>(
             "debugname": surface.debugname,
             "kind": surface.kind.as_str(),
         });
-        serde_v8::to_v8(scope, value)
+        value_v8::to_v8(scope, &value)
             .map_err(|e| callback_v8::type_error(scope, &format!("cook surface: {e}")))
     })();
     callback_v8::finish(scope, rv, result);
@@ -1143,7 +1143,7 @@ fn nearest_cook_surface<'s>(
 /// predicate is called with the location's index, which the shim maps to
 /// its `CookLocation`. Answers that index or `null`.
 fn resolve_cook<'s>(
-    scope: &mut v8::HandleScope<'s>,
+    scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {

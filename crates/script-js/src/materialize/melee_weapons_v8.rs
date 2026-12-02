@@ -2,27 +2,26 @@
 //! (`__rs2b0t_melee_weapon('best' | 'known', …)`), deciding in
 //! `crate::melee_weapons` over the selected `melee_weapons` family.
 
-use rustyscript::Runtime;
+use crate::runtime::v8_runtime::Runtime;
 use script::melee_weapons::{self, WeaponPick};
 
 const PENDING: &str = "__pending__";
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let context = runtime.deno_runtime().main_context();
-    let mut scope = runtime.deno_runtime().handle_scope();
-    let global = context.open(&mut scope).global(&mut scope);
-    let name = v8::String::new(&mut scope, "__rs2b0t_melee_weapon")
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let global = scope.get_current_context().global(scope);
+    let name = v8::String::new(scope, "__rs2b0t_melee_weapon")
         .ok_or_else(|| "melee weapon name".to_string())?;
-    let func = v8::Function::new(&mut scope, melee_weapon_callback)
+    let func = v8::Function::new(scope, melee_weapon_callback)
         .ok_or_else(|| "melee weapon fn".to_string())?;
     global
-        .set(&mut scope, name.into(), func.into())
+        .set(scope, name.into(), func.into())
         .ok_or_else(|| "melee weapon set".to_string())?;
     Ok(())
 }
 
 fn melee_weapon_callback(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
@@ -39,7 +38,7 @@ fn melee_weapon_callback(
 
 /// `best`: (available, attack, preferStab, unusable[]); `known`: (names).
 fn run(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     args: &v8::FunctionCallbackArguments,
 ) -> Result<Option<String>, String> {
     let op = args.get(0).to_rust_string_lossy(scope);
@@ -75,7 +74,7 @@ fn run(
 
 /// Array elements coerced with `String(x)`; anything else is empty.
 fn string_array(
-    scope: &mut v8::HandleScope,
+    scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
 ) -> Result<Vec<String>, String> {
     let Ok(array) = v8::Local::<v8::Array>::try_from(value) else {
@@ -92,7 +91,7 @@ fn string_array(
     Ok(out)
 }
 
-fn throw_error(scope: &mut v8::HandleScope, message: &str) {
+fn throw_error(scope: &mut v8::PinScope, message: &str) {
     if message.starts_with("not impl: meleeWeapons.") {
         let error = super::callback_v8::not_implemented_error(scope, message);
         scope.throw_exception(error);
