@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use api::interact::{cheat, logout, Interactions, SendResult};
+use api::interact::{cheat, logout, Interactions};
 use api::obj_names::ObjNames;
 use api::random::FightOutcome;
 use api::snapshot::{varbit_value, VarbitObservation, VarbitUnavailable};
@@ -18,9 +18,9 @@ use nav_planner::router::{FindOptions, Route};
 use nav_planner::world::NavWorld;
 
 use crate::evidence::{
-    Evidence, GroundGuardEvidence, GroundGuardItem, ReceiptEvent, ReceiptManifest, RunReceipt,
-    SeedDepositEvidence, TableExecutionEvidence, TableExecutionTrace, TableNaturalStopEvidence,
-    TableProofWitness, TableRetirement, TableRetirementEvidence, TableSlotObservation,
+    Evidence, GroundGuardEvidence, GroundGuardItem, SeedDepositEvidence, TableExecutionEvidence,
+    TableExecutionTrace, TableNaturalStopEvidence, TableProofWitness, TableRetirement,
+    TableRetirementEvidence, TableSlotObservation,
 };
 use crate::interference::CombatObserver;
 use crate::proof::{DeltaBaseline, Proof};
@@ -491,8 +491,6 @@ pub struct ScenarioRunner {
     #[allow(clippy::type_complexity)]
     shot_sink: Option<Box<dyn FnMut(&str, &GameSnapshot) + Send>>,
     terminal_cleanup: Option<TerminalCleanup>,
-    /// A scenario requests a receipt by default. Disarming drops the entire owner.
-    run_receipt: Option<Box<RunReceipt>>,
     /// Allocated only for scenarios that explicitly request measured windows.
     combat_observer: Option<Box<CombatObserver>>,
     key_run: Option<Box<crate::keys::KeyRun>>,
@@ -654,7 +652,6 @@ impl ScenarioRunner {
             }),
             shot_sink: None,
             terminal_cleanup: None,
-            run_receipt: Some(Box::default()),
             combat_observer,
             key_run,
             actor_observer: None,
@@ -665,105 +662,25 @@ impl ScenarioRunner {
         runner
     }
 
-    /// Stop or start dispatch recording without changing any gameplay predicate.
-    /// Ordinary ticks/paints allocate nothing for this observer while disarmed.
-    pub fn set_receipt_recording(&mut self, enabled: bool) {
-        if enabled {
-            if self.run_receipt.is_none() && !matches!(self.phase, Phase::Done) {
-                self.run_receipt = Some(Box::default());
-            }
-        } else {
-            self.run_receipt = None;
-        }
-    }
-
-    /// Supply identities/hashes that only the host knows, including after the
-    /// terminal receipt moves into evidence. No inspection occurs in the observer.
-    pub fn receipt_manifest_mut(&mut self) -> Option<&mut ReceiptManifest> {
-        self.run_receipt
-            .as_mut()
-            .or_else(|| self.evidence.as_mut()?.run_receipt.as_mut())
-            .map(|receipt| &mut receipt.manifest)
-    }
-
-    fn bind_receipt(&mut self, client: &Client) {
-        let Some(receipt) = self.run_receipt.as_mut() else {
-            return;
-        };
-        receipt.manifest.revision = Some(client.revision().as_i32());
-        if receipt.manifest.actor.is_empty() {
-            receipt.manifest.actor = self
-                .live_names
-                .first()
-                .map(String::as_str)
-                .unwrap_or_else(|| {
-                    self.scenario
-                        .seed
-                        .profiles
-                        .first()
-                        .map_or("unbound", |profile| profile.0)
-                })
-                .to_owned();
-        }
-        if receipt.manifest.sessions.last() != Some(&client.gens.session) {
-            if receipt.manifest.sessions.len() < crate::evidence::MAX_RECEIPT_EVENTS {
-                receipt.manifest.sessions.push(client.gens.session);
-            } else {
-                receipt.manifest.complete = false;
-                // Retain the active identity even when the history is partial.
-                *receipt
-                    .manifest
-                    .sessions
-                    .last_mut()
-                    .expect("full session history") = client.gens.session;
-            }
-        }
-    }
-
-    fn receipt_event(
-        &mut self,
-        event: &'static str,
-        kind: &'static str,
-        result: Option<&'static str>,
-        detail: Option<&str>,
-    ) {
-        let Some(receipt) = self.run_receipt.as_mut() else {
-            return;
-        };
-        let step = self.scenario.steps.get(self.step);
-        let name = step.map_or("terminal cleanup", |step| step.name);
-        let why_source = if step.is_some() {
-            "step-name"
-        } else {
-            "runner-phase"
-        };
-        if matches!(event, "STEP" | "INTERVENTION") {
-            api::host_log!(
-                api::hostlog::Category::ScriptLifecycle,
-                api::hostlog::Level::Info,
-                "STEP {}: {} WHY={} why_source={} kind={} intervention={:?}",
-                self.step + 1,
-                name,
-                name,
-                why_source,
-                kind,
-                detail,
-            );
-        }
-        receipt.push(ReceiptEvent {
-            event,
-            ordinal: self.step + 1,
+    fn log_step(&self, kind: &'static str, detail: Option<&str>) {
+        let (name, why_source) = self
+            .scenario
+            .steps
+            .get(self.step)
+            .map_or(("terminal cleanup", "runner-phase"), |step| {
+                (step.name, "step-name")
+            });
+        api::host_log!(
+            api::hostlog::Category::ScriptLifecycle,
+            api::hostlog::Level::Info,
+            "STEP {}: {} WHY={} why_source={} kind={} intervention={:?}",
+            self.step + 1,
             name,
-            why: name,
+            name,
             why_source,
             kind,
-            tick: self.snapshot.tick(),
-            elapsed_ms: self.started.elapsed().as_millis() as u64,
-            session: receipt.manifest.sessions.last().copied().unwrap_or(0),
-            tile: self.snapshot.tile().map(|(x, z, level)| [x, z, level]),
-            result,
-            detail: detail.map(str::to_owned),
-        });
+            detail,
+        );
     }
 
     /// Install the whole-window shot sink (headed: the panel's window
@@ -1697,7 +1614,6 @@ impl ScenarioRunner {
         if matches!(self.phase, Phase::Done) {
             return;
         }
-        self.bind_receipt(client);
         self.delta_baselines
             .retain(|baseline| baseline.session == client.gens.session);
         let dirty = self.snapshot.rebuild(client);
@@ -1820,19 +1736,8 @@ impl ScenarioRunner {
                     // it, so a matching line already in the ring is stale.
                     self.speed_chat_baseline =
                         Some(crate::quest_fast::chat_baseline(&self.snapshot));
-                    self.receipt_event("INTERVENTION", "world-speed", None, None);
-                    let result = crate::quest_fast::send_tick_speed(client, ms);
-                    self.receipt_event(
-                        "DISPATCH",
-                        "world-speed",
-                        Some(if result.is_ok() {
-                            "accepted"
-                        } else {
-                            "refused"
-                        }),
-                        result.as_ref().err().map(String::as_str),
-                    );
-                    if let Err(error) = result {
+                    self.log_step("world-speed", None);
+                    if let Err(error) = crate::quest_fast::send_tick_speed(client, ms) {
                         self.finish_fail(&error);
                         return;
                     }
@@ -1863,15 +1768,8 @@ impl ScenarioRunner {
             let repeat_ready = !repeat || self.repeat_sent_game_tick != Some(self.snapshot.tick());
             if !self.step_sent && repeat_ready {
                 self.fire_nav_step_sustains(client);
-                self.receipt_event("STEP", self.dispatch_kind(), None, None);
-                let result = self.send_current(client);
-                self.receipt_event(
-                    "DISPATCH",
-                    self.dispatch_kind(),
-                    Some(result.as_ref().map_or("refused", |result| *result)),
-                    result.as_ref().err().map(String::as_str),
-                );
-                if let Err(msg) = result {
+                self.log_step(self.dispatch_kind(), None);
+                if let Err(msg) = self.send_current(client) {
                     self.finish_fail(&format!(
                         "step {} ({}): {msg}",
                         self.step + 1,
@@ -2945,18 +2843,8 @@ impl ScenarioRunner {
             })
             .collect();
         for cmd in cheats {
-            self.receipt_event("INTERVENTION", "sustain", None, Some(cmd));
-            let result = cheat(client, cmd);
-            self.receipt_event(
-                "DISPATCH",
-                "sustain",
-                Some(if result.is_sent() {
-                    "accepted"
-                } else {
-                    "refused"
-                }),
-                None,
-            );
+            self.log_step("sustain", Some(cmd));
+            cheat(client, cmd);
         }
     }
 
@@ -2974,27 +2862,13 @@ impl ScenarioRunner {
             let s = &self.scenario.settings.sustains[index];
             if matches!(s.when, SustainWhen::EachNavStep) {
                 let cmd = s.cheat;
-                self.receipt_event("INTERVENTION", "sustain", None, Some(cmd));
-                let result = cheat(client, cmd);
-                self.receipt_event(
-                    "DISPATCH",
-                    "sustain",
-                    Some(if result.is_sent() {
-                        "accepted"
-                    } else {
-                        "refused"
-                    }),
-                    None,
-                );
+                self.log_step("sustain", Some(cmd));
+                cheat(client, cmd);
             }
         }
     }
 
     fn advance_step(&mut self, session: u64) {
-        if self.run_receipt.is_some() {
-            let predicate = self.current_predicate_name();
-            self.receipt_event("OBSERVED", "predicate", Some("held"), Some(&predicate));
-        }
         self.step += 1;
         if self.step >= self.scenario.steps.len() {
             if !matches!(self.scenario.proof, Proof::FreshStatXpGain { .. }) {
@@ -3067,41 +2941,37 @@ impl ScenarioRunner {
     /// closes it (re-sent every client cycle — a refusal with nothing up is
     /// fine); `Shot` sends nothing (the step only waits for its arm to capture
     /// it).
-    fn send_current(&mut self, client: &mut Client) -> Result<&'static str, String> {
+    fn send_current(&mut self, client: &mut Client) -> Result<(), String> {
         match &self.scenario.steps[self.step].kind {
-            StepKind::BeginMeasuredWindow { name, expectation } => {
-                self.combat_observer
-                    .as_mut()
-                    .ok_or("measured-window observer was not armed")?
-                    .begin(name, *expectation)
-                    .map_err(str::to_owned)?;
-                Ok("no-send")
-            }
-            StepKind::EndMeasuredWindow { name } => {
-                self.combat_observer
-                    .as_mut()
-                    .ok_or("measured-window observer was not armed")?
-                    .end(name)
-                    .map_err(str::to_owned)?;
-                Ok("no-send")
-            }
+            StepKind::BeginMeasuredWindow { name, expectation } => self
+                .combat_observer
+                .as_mut()
+                .ok_or("measured-window observer was not armed")?
+                .begin(name, *expectation)
+                .map_err(str::to_owned),
+            StepKind::EndMeasuredWindow { name } => self
+                .combat_observer
+                .as_mut()
+                .ok_or("measured-window observer was not armed")?
+                .end(name)
+                .map_err(str::to_owned),
             StepKind::Perform { send } | StepKind::Repeat { send } => {
                 if send(client, &self.snapshot) {
-                    Ok("accepted")
+                    Ok(())
                 } else {
                     Err("driver rejected the send".into())
                 }
             }
-            StepKind::RepeatInteraction { send } => send(client, &self.snapshot)
-                .map(|()| "accepted")
-                .map_err(|reason| reason.to_string()),
+            StepKind::RepeatInteraction { send } => {
+                send(client, &self.snapshot).map_err(|reason| reason.to_string())
+            }
             StepKind::NativeSeedDeposit {
                 unnoted_id,
                 quantity,
                 note_id,
             } => {
                 let (unnoted_id, quantity, note_id) = (*unnoted_id, *quantity, *note_id);
-                self.receipt_event("INTERVENTION", "fixture-deposit", None, None);
+                self.log_step("fixture-deposit", None);
                 let result = crate::native_seed_deposit_attempt(
                     client,
                     &self.snapshot,
@@ -3119,24 +2989,22 @@ impl ScenarioRunner {
                 };
                 self.trace_seed_deposit(outcome);
                 match result {
-                    Ok(crate::SeedDepositProgress::DepositSent) => {
+                    Ok(
+                        crate::SeedDepositProgress::DepositSent
+                        | crate::SeedDepositProgress::AlreadyDeposited,
+                    ) => {
                         self.step_sent = true;
-                        Ok("accepted")
+                        Ok(())
                     }
-                    Ok(crate::SeedDepositProgress::AlreadyDeposited) => {
-                        self.step_sent = true;
-                        Ok("already-observed")
-                    }
-                    Ok(crate::SeedDepositProgress::BankPending) => Ok("pending"),
+                    Ok(crate::SeedDepositProgress::BankPending) => Ok(()),
                     Err(failure) => Err(failure.to_string()),
                 }
             }
             StepKind::MakeProduct { product_id } => {
                 crate::ui_actions::make_product(&self.snapshot, client, *product_id)
-                    .map(|()| "accepted")
             }
             StepKind::EnterAmount { value } => {
-                crate::ui_actions::enter_amount(&self.snapshot, client, *value).map(|()| "accepted")
+                crate::ui_actions::enter_amount(&self.snapshot, client, *value)
             }
             StepKind::KeyGesture { key, duration_ms } => {
                 let gesture = api::native_input::KeyGesture::new(*key, *duration_ms)
@@ -3144,38 +3012,32 @@ impl ScenarioRunner {
                 self.key_run
                     .as_mut()
                     .ok_or("key input was not armed")?
-                    .begin(gesture, &self.snapshot, client.gens.session)?;
-                Ok("accepted")
+                    .begin(gesture, &self.snapshot, client.gens.session)
             }
             StepKind::DrainDialogs { choice } => {
                 let mut ix = Interactions::new(&self.snapshot, client);
-                let result = if self.snapshot.chat_continue_component_id() != -1 {
-                    ix.continue_dialog(None)
+                if self.snapshot.chat_continue_component_id() != -1 {
+                    ix.continue_dialog(None);
                 } else if !self.snapshot.chat_options().is_empty() {
-                    ix.answer_choice(*choice)
+                    ix.answer_choice(*choice);
                 } else {
                     let m = self.snapshot.modals();
-                    if m.main == -1 && m.side == -1 && m.chat == -1 && m.tutorial == -1 {
-                        return Ok("no-send");
+                    if m.main != -1 || m.side != -1 || m.chat != -1 || m.tutorial != -1 {
+                        ix.close_modal();
                     }
-                    ix.close_modal()
-                };
-                Ok(if matches!(result, SendResult::Sent { .. }) {
-                    "accepted"
-                } else {
-                    "refused"
-                })
+                }
+                Ok(())
             }
             StepKind::ObserveMazeCompletion { trigger, .. } => {
                 if let Some(cmd) = *trigger {
-                    self.receipt_event("INTERVENTION", "maze-trigger", None, Some(cmd));
+                    self.log_step("maze-trigger", Some(cmd));
                     if cheat(client, cmd).is_sent() {
-                        Ok("accepted")
+                        Ok(())
                     } else {
                         Err("driver rejected the send".into())
                     }
                 } else {
-                    Ok("no-send")
+                    Ok(())
                 }
             }
             StepKind::ObserveActor { actor } => {
@@ -3184,8 +3046,7 @@ impl ScenarioRunner {
                 crate::actor::ActorObserver::observe(Some(observer), client, None)
                     .map_err(str::to_owned)?;
                 crate::actor::ActorObserver::observe(Some(observer), client, Some(*actor))
-                    .map_err(str::to_owned)?;
-                Ok("no-send")
+                    .map_err(str::to_owned)
             }
             StepKind::Shot { .. }
             | StepKind::StartScript
@@ -3197,7 +3058,7 @@ impl ScenarioRunner {
             | StepKind::ObserveCombatAcrossBankReturns { .. }
             | StepKind::ObserveRandomEvent { .. }
             | StepKind::ObserveVarbit { .. }
-            | StepKind::ObserveMenu => Ok("no-send"),
+            | StepKind::ObserveMenu => Ok(()),
             StepKind::Relog => {
                 self.relog_session.get_or_insert(client.gens.session);
                 if client.ingame && !self.relog_logout_sent {
@@ -3212,18 +3073,13 @@ impl ScenarioRunner {
                     // command that covers this relog; an unlatched slot with
                     // auto-login would also reconnect by itself.
                     self.relog_login_wanted = true;
-                    return Ok("accepted");
                 }
-                Ok("no-send")
+                Ok(())
             }
             StepKind::Walk { dest }
             | StepKind::Follow { dest }
-            | StepKind::FollowWhen { dest, .. } => self
-                .arm_route(*dest, self.nav_find_opts(false))
-                .map(|()| "armed"),
-            StepKind::FollowTele { dest } => self
-                .arm_route(*dest, self.nav_find_opts(true))
-                .map(|()| "armed"),
+            | StepKind::FollowWhen { dest, .. } => self.arm_route(*dest, self.nav_find_opts(false)),
+            StepKind::FollowTele { dest } => self.arm_route(*dest, self.nav_find_opts(true)),
         }
     }
 
@@ -3534,19 +3390,8 @@ impl ScenarioRunner {
         );
         let command = episode.next_send(&frame);
         if let Some(command) = command {
-            self.receipt_event("INTERVENTION", "random-event-trigger", None, Some(&command));
-            let result = cheat(client, &command);
-            self.receipt_event(
-                "DISPATCH",
-                "random-event-trigger",
-                Some(if result.is_sent() {
-                    "accepted"
-                } else {
-                    "refused"
-                }),
-                None,
-            );
-            if !result.is_sent() {
+            self.log_step("random-event-trigger", Some(&command));
+            if !cheat(client, &command).is_sent() {
                 return Verdict::Fail(format!("driver rejected `{command}`"));
             }
         }
@@ -3591,19 +3436,8 @@ impl ScenarioRunner {
             if let Some(cleanup) = self.terminal_cleanup.as_mut() {
                 cleanup.baseline = Some(mark);
             }
-            self.receipt_event("INTERVENTION", "world-speed-cleanup", None, None);
-            let result = crate::quest_fast::send_tick_speed(client, speed_ms);
-            self.receipt_event(
-                "DISPATCH",
-                "world-speed-cleanup",
-                Some(if result.is_ok() {
-                    "accepted"
-                } else {
-                    "refused"
-                }),
-                result.as_ref().err().map(String::as_str),
-            );
-            if let Err(error) = result {
+            self.log_step("world-speed-cleanup", None);
+            if let Err(error) = crate::quest_fast::send_tick_speed(client, speed_ms) {
                 self.fail_terminal_cleanup(&error);
                 return;
             }
@@ -3812,13 +3646,6 @@ impl ScenarioRunner {
             .map(|observer| Box::new((*observer).into_evidence()));
         evidence.table_executions = self.table_execution_evidence();
         evidence.table_proof_witness = self.host_script.table_proof_witness.clone();
-        self.receipt_event(
-            "TERMINAL",
-            "predicate",
-            Some("PASS"),
-            Some(&evidence.predicate),
-        );
-        evidence.run_receipt = self.run_receipt.take();
         api::host_log!(
             api::hostlog::Category::ScriptLifecycle,
             api::hostlog::Level::Info,
@@ -3914,13 +3741,6 @@ impl ScenarioRunner {
             .actor_observer
             .take()
             .map(|observer| Box::new((*observer).into_evidence()));
-        self.receipt_event(
-            "TERMINAL",
-            "predicate",
-            Some(outcome),
-            evidence.message.as_deref(),
-        );
-        evidence.run_receipt = self.run_receipt.take();
         api::host_log!(
             api::hostlog::Category::ScriptLifecycle,
             api::hostlog::Level::Info,

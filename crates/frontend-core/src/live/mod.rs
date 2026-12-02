@@ -519,11 +519,6 @@ impl Runner {
             self.0
                 .set_quest_catalog(play.game_data().and_then(|data| data.try_quests()));
         }
-        let revision = session
-            .play()
-            .and_then(|play| play.game_data())
-            .map(|data| data.revision());
-        host_play::evidence_writer::record_scenario_sources(&mut self.0, revision);
     }
 }
 

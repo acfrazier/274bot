@@ -13,11 +13,9 @@ external catalog scripts are included in this repository.
 are written, run and claimed for it. Revision 274 cells run best-effort and
 are neither tested nor claimed.
 
-For ordered multi-case native runs with ledgers, receipts and process-tree
-ownership, prefer the tracked suite entrypoint
-[`e2e-suite`](e2e-suite.md). A green child or zero exit is an observation
-record — not automatic script qualification. Captures that require human
-readback stay `pending_visual_review`; raw failures stay preserved.
+Run individual Cargo integration tests or frontend scenarios as described in
+[Live tests](build-from-source.md#live-tests). The [nightly runner](../../tools/nightly/README.md)
+runs batches of frontend scenarios.
 
 ## Revision 377 Cook's Assistant (Route A)
 
@@ -263,7 +261,7 @@ cargo test --release --locked -p host-play --features test-support \
 | --- | --- |
 | `LIVE_EVIDENCE_DIR` | Receipts, CPU-rendered PNGs and captures for `host-play` live cells. Always outside the throwaway HOME. |
 | `BOT_EVIDENCE_DIR` | Receipt root for the `script_api_live` cells; the test's `HOME` must be a disposable directory under it. |
-| `274BOT_SMOKE_DIR` | Capture root the `e2e-suite` runner points at its run's `shots/` directory. |
+| `274BOT_SMOKE_DIR` | Capture root for scenario screenshots; defaults to `~/.274bot/smoke`. |
 
 Live cells run under a throwaway `HOME` (`env HOME="$(mktemp -d)"`) with an
 ephemeral vault and minted `live<token>_<i>` accounts, so a run never

@@ -189,7 +189,7 @@ The nav-bake CLI writes all default sidecars beside the pack. Regenerate game
 data and navigation with the canonical builder when the engine checkout
 changes.
 
-## Live tests and suite runner
+## Live tests
 
 `-p e2e`, `null_raster` and `rss_ladder` connect to a **local-274** engine on `127.0.0.1:43594`; the panel/TUI `--live` runs and the 289-gated host-play tests use the selected profile. Quiet unless `BOT_DEBUG=1`. Failures print `FAIL:` and `exit(1)`. Wait `ingame && scene_state == 2`.
 
@@ -197,7 +197,10 @@ changes.
 LIVE=1 cargo test -p e2e -- --ignored --test-threads=1
 ```
 
-Without `LIVE=1`, ignored tests stay skipped. Ordered multi-case runs use the native suite runner ([docs/dev/e2e-suite.md](e2e-suite.md)): runner completion is not script qualification; captures that need human readback stay `pending_visual_review`.
+Without `--ignored`, Cargo leaves the live tests skipped. Use `--test <name>` to
+select an integration target; `--test scenario_file` also needs `--features scenario-luau`.
+See the [nightly runner](../../tools/nightly/README.md) for batched panel and TUI
+scenario runs.
 
 ### Navigation qualification and paired live runs
 

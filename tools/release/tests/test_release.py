@@ -2162,31 +2162,28 @@ class VerifiedCatalogTests(unittest.TestCase):
             digest.update(b"\0")
         return digest.hexdigest(), total, len(paths)
 
-    def make_receipts(self, root, *, candidate_commit=None, revision=289,
-                      qualification_status="passed", nightly_result="PASS",
-                      source_bound=True, extra_scripts=()):
-        candidate_commit = candidate_commit or self.HOST_COMMIT
+    @staticmethod
+    def commit_checkout(path):
+        subprocess.run(["git", "init", "-q", str(path)], check=True)
+        subprocess.run(["git", "-C", str(path), "add", "."], check=True)
+        subprocess.run([
+            "git", "-C", str(path), "-c", "user.name=Test",
+            "-c", "user.email=test@example.invalid", "commit", "-qm", "source",
+        ], check=True)
+        return subprocess.check_output(
+            ["git", "-C", str(path), "rev-parse", "HEAD"], text=True
+        ).strip()
+
+    def make_receipts(self, root, *, revision=289, source_bound=True, extra_scripts=()):
         repo = root / "source"
-        manifest_path = repo / "crates/e2e/fixtures/native-suite/suite-manifest.json"
-        manifest_path.parent.mkdir(parents=True)
-        manifest = {
-            "schema_version": 1,
-            "suite_id": "native-suite-test",
-            "cases": [{
-                "id": self.SCENARIO,
-                "kind": "native",
-                "script": self.CARD_NAME,
-                "script_key": self.SCRIPT_KEY,
-                "runner": "core",
-                "live": f"script_{self.SCENARIO}",
-                "scenario": self.SCENARIO,
-                "core_case": self.SCENARIO,
-                "pair_case": None,
-                "unavailable": None,
-            }],
-        }
-        manifest_bytes = (json.dumps(manifest, separators=(",", ":")) + "\n").encode()
-        manifest_path.write_bytes(manifest_bytes)
+        for relative in (
+            "crates/host-play/src/catalog_case.rs",
+            "crates/host-play/src/pair_case.rs",
+        ):
+            destination = repo / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(TOOLS.parents[1] / relative, destination)
+        candidate_commit = self.commit_checkout(repo)
 
         catalog = root / "rs2b0t"
         scripts = catalog / "src" / "bot" / "scripts"
@@ -2213,113 +2210,23 @@ class VerifiedCatalogTests(unittest.TestCase):
                 f"ScriptRegistry.register({{ name: '{name}', create: () => new {name}() }});\n"
             )
         (scripts / "index.ts").write_text(index)
-        subprocess.run(["git", "init", "-q", str(catalog)], check=True)
-        subprocess.run(["git", "-C", str(catalog), "add", "."], check=True)
-        subprocess.run([
-            "git", "-C", str(catalog), "-c", "user.name=Test",
-            "-c", "user.email=test@example.invalid", "commit", "-qm", "catalog",
-        ], check=True)
-        catalog_commit = subprocess.check_output(
-            ["git", "-C", str(catalog), "rev-parse", "HEAD"], text=True
-        ).strip()
-        catalog_sha, catalog_bytes, catalog_files = self.catalog_digest(catalog)
+        catalog_commit = self.commit_checkout(catalog)
+        catalog_sha, _, _ = self.catalog_digest(catalog)
         entry_sha = hashlib.sha256(entry_bytes).hexdigest()
         card = {"name": self.CARD_NAME, "sha256": entry_sha}
-        outcome = "PASS" if qualification_status == "passed" else "FAIL"
-        scenario_receipt = {
-            "scenario": self.SCENARIO,
-            "outcome": outcome,
-        }
-        witness_receipt = {
-            "scenario": self.SCENARIO,
-            "case": self.SCENARIO,
-            "outcome": outcome,
-        }
-        attempt = {
-            "case_id": self.SCENARIO,
-            "attempt": 1,
-            "status": qualification_status,
-            "reason": "",
-            "requested_operation": f"core:script_{self.SCENARIO}:budget=720s",
-            "completed_operation": f"core:script_{self.SCENARIO}:exit=0:receipts=scenario+catalog_core",
-            "command": [],
-            "env_keys": [],
-            "exit_code": 0 if qualification_status == "passed" else 1,
-            "signal": None,
-            "log": f"logs/{self.SCENARIO}.log",
-            "log_truncated": False,
-            "receipts": {
-                "scenario": f"PASS: live script_{self.SCENARIO} "
-                            f"{json.dumps(scenario_receipt, separators=(',', ':'))}",
-                "catalog_core": f"CATALOG_CORE: script_{self.SCENARIO} "
-                                f"{json.dumps(witness_receipt, separators=(',', ':'))}",
-                "paired_core": None,
-                "external": None,
-                "shot_lines": 0,
-            },
-            "captures": [],
-            "case_identity": {
-                "id": self.SCENARIO,
-                "script": self.CARD_NAME,
-                "script_key": self.SCRIPT_KEY,
-                "scenario": self.SCENARIO,
-                "runner": "core",
-                "core_case": self.SCENARIO,
-                "pair_case": None,
-            },
-            "started_at": 1,
-            "elapsed_ms": 1000,
-            "cleanup": None,
-        }
-        qualification = {
-            "schema_version": 1,
-            "suite_id": "native-suite-test",
-            "identity": {
-                "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
-                "host": {
-                    "available": True,
-                    "commit": candidate_commit,
-                    "branch": "release/0.2.9",
-                    "dirty": False,
-                    "content_sha256": "b" * 64,
-                    "note": None,
-                },
-                "profile": {
-                    "revision": str(revision),
-                    "catalog": {
-                        "target": "rs2b0t/src/bot/scripts",
-                        "sha256": catalog_sha,
-                        "bytes": catalog_bytes,
-                        "files": catalog_files,
-                        "note": None,
-                    },
-                },
-            },
-            "selection": [self.SCENARIO],
-            "attempts": {self.SCENARIO: attempt},
-            "finished_at": 2,
-        }
-        qualification_path = root / "qualification-state.json"
-        qualification_path.write_text(json.dumps(qualification))
-
         row = {
             "cell": self.SCENARIO,
-            "result": nightly_result,
+            "result": "PASS",
             "branch": "release/0.2.9",
             "commit": candidate_commit[:9],
             "platform": "linux-x86_64",
             "frontend": "tui",
-            "exit_code": 0 if nightly_result == "PASS" else 1,
+            "exit_code": 0,
             "reason": None,
             "gate": None,
         }
-        nightly_receipt = {
-            "scenario": self.SCENARIO,
-            "outcome": nightly_result,
-        }
         if source_bound:
             row["catalog_card"] = card
-            nightly_receipt["catalog_card"] = card
         nightly = {
             "job": "main",
             "run": "2026-11-25-release-0.2.9-test",
@@ -2328,7 +2235,7 @@ class VerifiedCatalogTests(unittest.TestCase):
             "commit_full": candidate_commit,
             "revision": revision,
             "platform": "linux-x86_64",
-            "host": "malbec",
+            "host": "host",
             "catalog_commit": catalog_commit[:9],
             "cells": [row],
             "panel_cells": [],
@@ -2342,9 +2249,7 @@ class VerifiedCatalogTests(unittest.TestCase):
                 "sha256": catalog_sha,
             }
         nightly_dir = root / "nightly"
-        receipt_dir = nightly_dir / "cells" / self.SCENARIO
-        receipt_dir.mkdir(parents=True)
-        (receipt_dir / "receipt.json").write_text(json.dumps(nightly_receipt))
+        nightly_dir.mkdir()
         nightly_path = nightly_dir / "summary.json"
         nightly_path.write_text(json.dumps(nightly))
         return {
@@ -2354,26 +2259,21 @@ class VerifiedCatalogTests(unittest.TestCase):
             "catalog_commit": catalog_commit,
             "entry_sha": entry_sha,
             "extra_shas": extra_shas,
-            "manifest": manifest_path,
             "nightly": nightly_path,
-            "qualification": qualification_path,
             "repo": repo,
             "revision": revision,
         }
 
-    def test_qualification_nightly_overlap_is_embedded_for_every_worker(self):
+    def test_nightly_summary_alone_is_embedded_for_every_worker(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             fixture = self.make_receipts(root)
 
-            verified = release.derive_verified_catalog(
-                fixture["qualification"],
-                fixture["nightly"],
-                fixture["repo"],
-                fixture["catalog"],
-                fixture["candidate_commit"],
-                fixture["revision"],
-            )[0]
+            args = release.parser().parse_args([
+                "build", "--commit", fixture["candidate_commit"], "--platform", "all",
+                "--nightly-summary", str(fixture["nightly"]),
+            ])
+            verified = self.derive(fixture, nightly=args.nightly_summary)
 
             expected = (
                 f"{fixture['entry_sha']}\t{self.CARD_NAME}\t{fixture['catalog_commit'][:8]}\n"
@@ -2419,63 +2319,59 @@ class VerifiedCatalogTests(unittest.TestCase):
                     )
                     self.assertEqual(environment["BOT_VERIFIED_CATALOG"], expected.decode())
 
-    def test_qualification_only_variant_does_not_negate_shared_pass(self):
+    def test_nightly_failure_before_start_vetoes_a_passing_variant_and_upstream(self):
         with tempfile.TemporaryDirectory() as temporary:
-            fixture = self.make_receipts(Path(temporary))
-            variant = "aio_teleport_falador"
-            manifest = json.loads(fixture["manifest"].read_text())
-            manifest["cases"].append({
-                **manifest["cases"][0], "id": variant, "live": f"script_{variant}",
-                "scenario": variant, "core_case": variant,
-            })
-            manifest_bytes = json.dumps(manifest).encode()
-            fixture["manifest"].write_bytes(manifest_bytes)
-            qualification = json.loads(fixture["qualification"].read_text())
-            qualification["identity"]["manifest_sha256"] = hashlib.sha256(
-                manifest_bytes
-            ).hexdigest()
-            qualification["selection"].append(variant)
-            source_attempt = qualification["attempts"][self.SCENARIO]
-            qualification["attempts"][variant] = json.loads(
-                json.dumps(source_attempt).replace(self.SCENARIO, variant)
-            )
-            fixture["qualification"].write_text(json.dumps(qualification))
+            root = Path(temporary)
+            fixture = self.make_receipts(root, extra_scripts=("FlaxRunner",))
+            nightly = json.loads(fixture["nightly"].read_text())
+            nightly["panel_cells"] = [
+                {"cell": "aio_teleport_falador", "frontend": "panel", "result": "FAIL",
+                 "commit": nightly["commit"], "exit_code": 1},
+                {**nightly["cells"][0], "cell": "flax_runner", "frontend": "panel",
+                 "catalog_card": {"name": "FlaxRunner", "sha256": fixture["extra_shas"]["FlaxRunner"]}},
+            ]
+            fixture["nightly"].write_text(json.dumps(nightly))
+            upstream = self.write_upstream_verdict(root, fixture, [
+                self.upstream_case("aio-live", self.CARD_NAME),
+            ])
 
-            verified, _ = release.derive_verified_catalog(
-                fixture["qualification"], fixture["nightly"], fixture["repo"],
-                fixture["catalog"], fixture["candidate_commit"], fixture["revision"],
-            )
+            verified = self.derive_with_upstream(fixture, upstream)
 
             self.assertEqual(
                 verified,
-                f"{fixture['entry_sha']}\t{self.CARD_NAME}\t{fixture['catalog_commit'][:8]}\n"
-                .encode(),
+                f"{fixture['extra_shas']['FlaxRunner']}\tFlaxRunner\t"
+                f"{fixture['catalog_commit'][:8]}\n".encode(),
             )
+
+    def test_nightly_skip_does_not_veto_a_passing_variant(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = self.make_receipts(Path(temporary))
+            nightly = json.loads(fixture["nightly"].read_text())
+            nightly["cells"].append({"cell": "aio_teleport_falador", "result": "SKIP"})
+            fixture["nightly"].write_text(json.dumps(nightly))
+
+            self.assertIn(b"\tAIO Teleport\t", self.derive(fixture, nightly=fixture["nightly"]))
+
+    def test_nightly_cannot_verify_an_unrelated_catalog_card(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = self.make_receipts(Path(temporary), extra_scripts=("Woodcutter",))
+            nightly = json.loads(fixture["nightly"].read_text())
+            nightly["cells"][0]["catalog_card"] = {
+                "name": "Woodcutter", "sha256": fixture["extra_shas"]["Woodcutter"],
+            }
+            fixture["nightly"].write_text(json.dumps(nightly))
+
+            self.assertEqual(self.derive(fixture, nightly=fixture["nightly"]), b"")
 
     def test_nightly_card_sha256_must_match_source_entry(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             fixture = self.make_receipts(root)
-            wrong_sha = "f" * 64
-
             nightly = json.loads(fixture["nightly"].read_text())
-            nightly["cells"][0]["catalog_card"]["sha256"] = wrong_sha
+            nightly["cells"][0]["catalog_card"]["sha256"] = "f" * 64
             fixture["nightly"].write_text(json.dumps(nightly))
-            receipt_path = (
-                fixture["nightly"].parent / "cells" / self.SCENARIO / "receipt.json"
-            )
-            receipt = json.loads(receipt_path.read_text())
-            receipt["catalog_card"]["sha256"] = wrong_sha
-            receipt_path.write_text(json.dumps(receipt))
 
-            verified = release.derive_verified_catalog(
-                fixture["qualification"],
-                fixture["nightly"],
-                fixture["repo"],
-                fixture["catalog"],
-                fixture["candidate_commit"],
-                fixture["revision"],
-            )[0]
+            verified = self.derive(fixture, nightly=fixture["nightly"])
 
             self.assertEqual(verified, b"")
 
@@ -2484,55 +2380,29 @@ class VerifiedCatalogTests(unittest.TestCase):
             root = Path(temporary)
             fixture = self.make_receipts(root, source_bound=False)
 
-            verified = release.derive_verified_catalog(
-                fixture["qualification"],
-                fixture["nightly"],
-                fixture["repo"],
-                fixture["catalog"],
-                fixture["candidate_commit"],
-                fixture["revision"],
-            )[0]
+            verified = self.derive(fixture, nightly=fixture["nightly"])
 
             self.assertEqual(verified, b"")
 
     def test_candidate_or_revision_mismatch_emits_empty_list(self):
-        for candidate_commit, revision in (("d" * 40, 289), (self.HOST_COMMIT, 274)):
-            with self.subTest(candidate_commit=candidate_commit, revision=revision):
+        for overrides in ({"candidate_commit": "d" * 40}, {"revision": 274}):
+            with self.subTest(overrides=overrides):
                 with tempfile.TemporaryDirectory() as temporary:
-                    root = Path(temporary)
-                    fixture = self.make_receipts(root)
-
-                    verified = release.derive_verified_catalog(
-                        fixture["qualification"],
-                        fixture["nightly"],
-                        fixture["repo"],
-                        fixture["catalog"],
-                        candidate_commit,
-                        revision,
-                    )[0]
+                    fixture = self.make_receipts(Path(temporary))
+                    verified = self.derive(fixture, nightly=fixture["nightly"], **overrides)
 
                     self.assertEqual(verified, b"")
 
-    def test_failed_qualification_or_nightly_cell_is_not_verified(self):
-        for fixture_options in (
-            {"qualification_status": "failed"},
-            {"nightly_result": "FAIL"},
-        ):
-            with self.subTest(fixture_options=fixture_options):
+    def test_nightly_requires_the_same_clean_catalog_identity(self):
+        for overrides in ({"clean": False}, {"commit": "d" * 40}, {"sha256": "d" * 64}):
+            with self.subTest(overrides=overrides):
                 with tempfile.TemporaryDirectory() as temporary:
-                    root = Path(temporary)
-                    fixture = self.make_receipts(root, **fixture_options)
+                    fixture = self.make_receipts(Path(temporary))
+                    nightly = json.loads(fixture["nightly"].read_text())
+                    nightly["catalog_identity"].update(overrides)
+                    fixture["nightly"].write_text(json.dumps(nightly))
 
-                    verified, _identity = release.derive_verified_catalog(
-                        fixture["qualification"],
-                        fixture["nightly"],
-                        fixture["repo"],
-                        fixture["catalog"],
-                        fixture["candidate_commit"],
-                        fixture["revision"],
-                    )
-
-                    self.assertEqual(verified, b"")
+                    self.assertEqual(self.derive(fixture, nightly=fixture["nightly"]), b"")
 
     @staticmethod
     def upstream_case(case_id, family, verdict="PASS", eligibility="adopted"):
@@ -2570,16 +2440,17 @@ class VerifiedCatalogTests(unittest.TestCase):
         path.write_text(json.dumps(verdict))
         return path
 
-    def derive_with_upstream(self, fixture, upstream, *, legacy=True):
+    def derive(self, fixture, *, nightly=None, upstream=None, **overrides):
         return release.derive_verified_catalog(
-            fixture["qualification"] if legacy else None,
-            fixture["nightly"] if legacy else None,
-            fixture["repo"],
-            fixture["catalog"],
-            fixture["candidate_commit"],
-            fixture["revision"],
-            upstream_e2e_path=upstream,
+            nightly, fixture["repo"], fixture["catalog"], upstream_e2e_path=upstream,
+            **{"candidate_commit": fixture["candidate_commit"], "revision": fixture["revision"],
+               **overrides},
         )[0]
+
+    def derive_with_upstream(self, fixture, upstream, *, nightly=True):
+        return self.derive(
+            fixture, nightly=fixture["nightly"] if nightly else None, upstream=upstream,
+        )
 
     def test_upstream_e2e_pass_verifies_catalog_script_families_only(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -2593,7 +2464,11 @@ class VerifiedCatalogTests(unittest.TestCase):
                 self.upstream_case("nav-gate-live", "nav", "UNSUPPORTED", "excluded"),
             ])
 
-            verified = self.derive_with_upstream(fixture, upstream, legacy=False)
+            args = release.parser().parse_args([
+                "build", "--commit", fixture["candidate_commit"], "--platform", "all",
+                "--upstream-e2e", str(upstream),
+            ])
+            verified = self.derive(fixture, upstream=args.upstream_e2e_verdict)
 
             self.assertEqual(
                 verified,
@@ -2601,7 +2476,7 @@ class VerifiedCatalogTests(unittest.TestCase):
                 f"{fixture['catalog_commit'][:8]}\n".encode(),
             )
 
-    def test_upstream_e2e_passes_join_the_qualification_overlap(self):
+    def test_upstream_e2e_passes_join_the_nightly_passes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             fixture = self.make_receipts(root, extra_scripts=("Woodcutter",))
@@ -2673,7 +2548,7 @@ class VerifiedCatalogTests(unittest.TestCase):
 
             # A pinned verdict without catalog_commit binds through abi_pin.
             self.assertIn(
-                b"\tWoodcutter\t", self.derive_with_upstream(fixture, upstream, legacy=False)
+                b"\tWoodcutter\t", self.derive_with_upstream(fixture, upstream, nightly=False)
             )
 
     def test_upstream_e2e_partial_run_does_not_verify_the_family(self):
@@ -2687,13 +2562,13 @@ class VerifiedCatalogTests(unittest.TestCase):
             )
 
             # Only 1 of HillGiant's 2 adopted cases ran (UEP_CASES subset).
-            self.assertEqual(self.derive_with_upstream(fixture, upstream, legacy=False), b"")
+            self.assertEqual(self.derive_with_upstream(fixture, upstream, nightly=False), b"")
 
             upstream = self.write_upstream_verdict(
                 root, fixture, [first, second], manifest=[first, second]
             )
             self.assertEqual(
-                self.derive_with_upstream(fixture, upstream, legacy=False),
+                self.derive_with_upstream(fixture, upstream, nightly=False),
                 f"{fixture['extra_shas']['HillGiant']}\tHillGiant\t"
                 f"{fixture['catalog_commit'][:8]}\n".encode(),
             )
@@ -2717,13 +2592,6 @@ class VerifiedCatalogTests(unittest.TestCase):
                     )
 
                     self.assertEqual(self.derive_with_upstream(fixture, upstream), b"")
-
-    def test_build_accepts_an_upstream_e2e_verdict(self):
-        args = release.parser().parse_args([
-            "build", "--commit", self.HOST_COMMIT, "--platform", "macos",
-            "--upstream-e2e-verdict", "evidence/verdict.json",
-        ])
-        self.assertEqual(args.upstream_e2e_verdict, Path("evidence/verdict.json"))
 
     def test_verified_catalog_accepts_two_and_three_column_rows(self):
         sha = "a" * 64

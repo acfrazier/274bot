@@ -2,9 +2,7 @@
 use super::*;
 use api::native_input::{GestureKey, KeyPhase};
 use host::{KeyOwner, SlotInput};
-use host_play::evidence_writer::{
-    record_scenario_sources, EvidenceRequest, EvidenceWriter, PngColor,
-};
+use host_play::evidence_writer::{EvidenceRequest, EvidenceWriter, PngColor, DEFAULT_FLUSH_WAIT};
 use scenario::{
     Proof, RunnerStatus, Scenario, ScenarioRunner, ScenarioSettings, Seed, Step, StepKind, Wait,
 };
@@ -77,7 +75,6 @@ fn native_key_duration_377() -> Result<(), String> {
         runner.set_live_names(std::slice::from_ref(&name));
         runner.set_scene_settle(Duration::ZERO);
         runner.set_key_input(input.authority());
-        record_scenario_sources(&mut runner, Some(client.revision().as_i32()));
         let writer = EvidenceWriter::new(2);
         let mut renderer = client::render::Renderer::new_prefer(false, false);
         let mut jobs = Vec::new();
@@ -146,10 +143,14 @@ fn native_key_duration_377() -> Result<(), String> {
             host::publish_snapshot(&mut snapshot, &client, pump.drain_client(&client));
             std::thread::sleep(Duration::from_millis(20));
         }
-        let manifest = runner
-            .receipt_manifest_mut()
-            .ok_or("key receipt manifest missing")?;
-        writer.record_artifacts(&jobs, &directory, manifest)?;
+        for job in jobs {
+            let capture = writer
+                .wait(&job, DEFAULT_FLUSH_WAIT)
+                .ok_or("key capture timed out")?;
+            if let Some(error) = capture.into_error() {
+                return Err(error);
+            }
+        }
         let evidence = runner.evidence().ok_or("key receipt missing")?;
         fs::write(directory.join("runner.json"), evidence.to_json())
             .map_err(|error| error.to_string())?;

@@ -6823,7 +6823,7 @@ best-effort and untested in this release.
 - Native ordered suite runner `e2e-suite` (profile/catalog selection,
   content-bound identity, process-tree ownership, capture contracts).
   Runner completion is not script qualification; visual captures remain
-  `pending_visual_review` until readback. See [docs/e2e-suite.md](docs/e2e-suite.md).
+  `pending_visual_review` until readback.
 
 ### Release startup and panel fixes
 

@@ -3791,7 +3791,7 @@ def git_worktree_identity(root: Path) -> dict[str, object] | None:
 
 
 def catalog_proof_identity(root: Path) -> dict | None:
-    """Bind a clean Git catalog to the suite's src/bot/scripts digest."""
+    """Bind a clean Git catalog to the release tool's src/bot/scripts digest."""
     try:
         def git(*args: str) -> str:
             return run(git_cmd("-C", str(root), *args), env=git_env(), timeout=5).stdout
@@ -3805,7 +3805,7 @@ def catalog_proof_identity(root: Path) -> dict | None:
         scripts = root.resolve() / "src" / "bot" / "scripts"
         if scripts.resolve(strict=True) != scripts:
             return None
-        # Match InputDigest::catalog in crates/e2e/src/suite/identity.rs.
+        # Match catalog_scripts_digest in tools/release/release.py.
         files = []
         dirs = [scripts]
         total = 0

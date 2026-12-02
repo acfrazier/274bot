@@ -130,9 +130,8 @@ The rules for writing one:
 5. **Use a throwaway `HOME`** (as above), so a test never touches your own vault
    or profiles.
 
-A failing live test prints `FAIL:` and exits with status 1. The harness, the
-suite runner and the other live commands are in
-[Build from source](docs/dev/build-from-source.md#live-tests-and-suite-runner)
+A failing live test prints `FAIL:` and exits with status 1. The live commands
+are in [Build from source](docs/dev/build-from-source.md#live-tests)
 and the [live harness guide](docs/dev/harness.md).
 
 ## The client submodule
