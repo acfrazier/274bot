@@ -35,13 +35,13 @@ impl NativeEvents {
     }
 
     fn capture(&self, account: Option<&str>) {
-        let mut capture = self.0.lock().unwrap();
+        let mut capture = self.0.lock().expect("value mutex poisoned");
         capture.account = account.map(str::to_owned);
         capture.rows.clear();
     }
 
     fn snapshot(&self) -> Value {
-        json!(self.0.lock().unwrap().rows)
+        json!(self.0.lock().expect("value mutex poisoned").rows)
     }
 }
 
@@ -50,7 +50,7 @@ impl api::hostlog::Sink for NativeEvents {
         let Some(account) = record.slot else {
             return;
         };
-        let mut capture = self.0.lock().unwrap();
+        let mut capture = self.0.lock().expect("value mutex poisoned");
         if capture.account.as_deref() != Some(account) {
             return;
         }
@@ -189,7 +189,10 @@ fn shot_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
 
 fn frame_call(queue: &FrameQueue, action: FrameAction) -> Reply {
     let (tx, rx) = mpsc::channel();
-    queue.lock().unwrap().push_back((action, tx));
+    queue
+        .lock()
+        .expect("queue mutex poisoned")
+        .push_back((action, tx));
     rx.recv_timeout(Duration::from_secs(20))
         .map_err(|e| format!("client frame: {e}"))?
 }
@@ -497,7 +500,12 @@ impl Adapter {
         let result = self.probe(&source)?;
         let commands = self.probe("globalThis.__e2eCommands.splice(0)")?;
         for command in commands.as_array().ok_or("invalid facade commands")? {
-            let account = self.session.as_ref().unwrap().account.clone();
+            let account = self
+                .session
+                .as_ref()
+                .expect("as_ref failed")
+                .account
+                .clone();
             match command["op"].as_str() {
                 Some("start") => {
                     self.start_script(command["name"].as_str().ok_or("missing card")?)?;
@@ -700,7 +708,7 @@ impl Adapter {
                     )
                     .map_err(|e| e.to_string())?;
                 }
-                self.queue.lock().unwrap().clear();
+                self.queue.lock().expect("queue mutex poisoned").clear();
                 Ok(Value::Null)
             }
             op => Err(format!("unsupported adapter operation: {op}")),
@@ -862,7 +870,10 @@ fn run_corpus() -> Result<(), String> {
         vec![],
         |_| (None, None),
         move |client, _, _| {
-            let pending = frame_queue.lock().unwrap().pop_front();
+            let pending = frame_queue
+                .lock()
+                .expect("frame_queue mutex poisoned")
+                .pop_front();
             if let Some((action, reply)) = pending {
                 let _ = reply.send(action(client));
             }

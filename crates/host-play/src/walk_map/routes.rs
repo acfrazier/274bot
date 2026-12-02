@@ -102,7 +102,7 @@ impl ScriptNavPaint {
         name: &str,
         read: impl FnOnce(Option<RouteProjection<'_>>) -> R,
     ) -> R {
-        let all = self.navs.lock().unwrap();
+        let all = self.navs.lock().expect("navs mutex poisoned");
         read(all.get(name).and_then(RouteProjection::script))
     }
 }
@@ -128,12 +128,12 @@ impl Play {
             return read(Some(live));
         }
         {
-            let scripts = self.navs.lock().unwrap();
+            let scripts = self.navs.lock().expect("navs mutex poisoned");
             if let Some(script) = scripts.get(name).and_then(RouteProjection::script) {
                 return read(Some(script));
             }
         }
-        let manual = manual.map(|arm| arm.lock().unwrap());
+        let manual = manual.map(|arm| arm.lock().expect("arm mutex poisoned"));
         read(manual.as_deref().and_then(RouteProjection::manual))
     }
 }

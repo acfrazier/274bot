@@ -52,12 +52,16 @@ impl<S> AudioGate<S> {
 
     /// The slot that currently owns the speaker, if any.
     pub fn owner(&self) -> Option<String> {
-        self.inner.lock().unwrap().owner.clone()
+        self.inner
+            .lock()
+            .expect("inner mutex poisoned")
+            .owner
+            .clone()
     }
 
     /// Tear down the speaker if `name` owns it (a slot stopped/removed).
     pub fn release(&self, name: &str) -> AudioChange {
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock().expect("inner mutex poisoned");
         if g.owner.as_deref() == Some(name) {
             g.speaker = None;
             g.owner = None;
@@ -77,7 +81,7 @@ impl<S> AudioGate<S> {
         music_on: bool,
         open: impl FnOnce() -> Option<S>,
     ) -> AudioChange {
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock().expect("inner mutex poisoned");
         if should_own(name, focused, music_on) {
             if g.owner.as_deref() != Some(name) {
                 // Retarget: any open speaker belonged to a slot that lost

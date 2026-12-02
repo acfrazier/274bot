@@ -379,7 +379,7 @@ impl ProfileSelection {
             rsa_modulus,
             rsa_exponent,
             expected_crc: Some(crcs),
-            content_id: cache_id.clone(),
+            content_id: cache_id,
             file_store_dir: runtime_cache.as_ref().and_then(|p| p.store_dir.clone()),
             ondemand_persist_dir: runtime_cache.as_ref().map(|p| p.persist_dir.clone()),
             map_archive: runtime_cache.as_ref().map(|p| Arc::clone(&p.map_archive)),

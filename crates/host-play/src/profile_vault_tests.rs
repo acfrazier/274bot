@@ -40,7 +40,7 @@ fn commit_and_rename_keep_credentials_and_settings_joined() {
     store.commit(&[VaultChange::Upsert(alice.clone())]).unwrap();
     assert_eq!(std::fs::read(target.path()).unwrap(), image);
 
-    let mut bob_rename = bob.clone();
+    let mut bob_rename = bob;
     bob_rename.username = "Alice".into();
     assert!(store.commit_rename("bob", &bob_rename).is_err());
     assert_eq!(std::fs::read(target.path()).unwrap(), image);

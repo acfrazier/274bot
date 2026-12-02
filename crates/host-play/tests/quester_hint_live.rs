@@ -653,7 +653,7 @@ fn live_quester_hint() {
     write_json(
         &evidence.join("hint-before.json"),
         &json!({
-            "path": path.display().to_string(),
+            "path": path.display(),
             "found": hint_before,
             "launched_with": hint_prepared,
         }),
@@ -685,7 +685,7 @@ fn live_quester_hint() {
     write_json(
         &evidence.join("hint-after.json"),
         &json!({
-            "path": path.display().to_string(),
+            "path": path.display(),
             "document": hint_after.as_ref().ok().cloned().flatten(),
             "error": hint_after.as_ref().err(),
         }),

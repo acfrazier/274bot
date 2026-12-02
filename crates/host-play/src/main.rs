@@ -113,7 +113,7 @@ fn main() -> ExitCode {
     let state = LocalStateService::open_process_with(
         root.clone(),
         host_play::local_state::Frontend::Headless,
-        Some(state_root_lock.clone()),
+        Some(state_root_lock),
     );
     let roster = match state.wait_server_roster(Duration::from_secs(30)) {
         Ok(roster) => roster,

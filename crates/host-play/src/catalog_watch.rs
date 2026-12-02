@@ -26,7 +26,7 @@ pub enum CoreWatchStatus {
 impl CoreWatch {
     /// Replace any previous run with one ready to collect its pre-Start baseline.
     pub fn configure(&self, case: CoreCase, account: impl Into<String>) {
-        *self.inner.lock().unwrap() = CoreWatchState::Ready {
+        *self.inner.lock().expect("inner mutex poisoned") = CoreWatchState::Ready {
             case,
             account: account.into(),
             latest: None,
@@ -38,7 +38,7 @@ impl CoreWatch {
     /// Disable and drop all bounded witness state.
     pub fn clear(&self) {
         self.active.store(false, Ordering::Release);
-        *self.inner.lock().unwrap() = CoreWatchState::Disabled;
+        *self.inner.lock().expect("inner mutex poisoned") = CoreWatchState::Disabled;
     }
 
     /// Mark the exact instant immediately before the catalog isolate is started.
@@ -47,7 +47,7 @@ impl CoreWatch {
     /// publication or preparation is retryable; a wrong account or case-baseline
     /// mismatch refuses Start.
     pub fn begin_start(&self, account: &str) -> Result<(), script::StartLoadError> {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         let current = std::mem::take(&mut *state);
         match current {
             CoreWatchState::Disabled => {
@@ -135,7 +135,7 @@ impl CoreWatch {
 
     /// Preserve an isolate-start refusal as a terminal core failure.
     pub fn fail_start(&self, account: &str, error: impl Into<String>) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         let current = std::mem::take(&mut *state);
         *state = match current {
             CoreWatchState::Running {
@@ -155,7 +155,7 @@ impl CoreWatch {
 
     /// Restore a core Start baseline after a retryable host Start refusal.
     pub fn retry_start(&self, account: &str) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         let current = std::mem::take(&mut *state);
         *state = match current {
             CoreWatchState::Running {
@@ -179,7 +179,7 @@ impl CoreWatch {
     /// A session boundary after Start is terminal: relogged/stale rows cannot be
     /// combined with the original baseline to manufacture progress.
     pub fn observe(&self, account: &str, observation: Observation, session_boundary: bool) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         Self::observe_locked(&mut state, account, observation, session_boundary);
     }
 
@@ -292,7 +292,7 @@ impl CoreWatch {
         if !self.active.load(Ordering::Acquire) {
             return;
         }
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             &*state,
             CoreWatchState::Ready { account: expected, .. }
@@ -321,7 +321,7 @@ impl CoreWatch {
         if !self.active.load(Ordering::Acquire) {
             return false;
         }
-        match &*self.inner.lock().unwrap() {
+        match &*self.inner.lock().expect("inner mutex poisoned") {
             CoreWatchState::Ready { case, .. } | CoreWatchState::Failed { case, .. } => {
                 case.copies_route_inspect()
             }
@@ -336,7 +336,7 @@ impl CoreWatch {
         if !self.active.load(Ordering::Acquire) {
             return CoreWatchStatus::Disabled;
         }
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         let should_cache = matches!(
             &*state,
             CoreWatchState::Running { witness, .. } if witness.qualified()
@@ -365,7 +365,7 @@ impl CoreWatch {
     }
 
     pub fn failure(&self) -> Option<String> {
-        match &*self.inner.lock().unwrap() {
+        match &*self.inner.lock().expect("inner mutex poisoned") {
             CoreWatchState::Failed { error, .. } => Some(error.clone()),
             _ => None,
         }
@@ -373,7 +373,7 @@ impl CoreWatch {
 
     /// Return full core evidence only after the unchanged witness qualifies.
     pub fn qualify(&self) -> Result<Arc<Value>, String> {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         let current = std::mem::take(&mut *state);
         match current {
             CoreWatchState::Running {
@@ -424,7 +424,7 @@ impl CoreWatch {
 
     /// Compact failure/timeout receipt; never serializes the world snapshot.
     pub fn evidence(&self) -> Value {
-        match &*self.inner.lock().unwrap() {
+        match &*self.inner.lock().expect("inner mutex poisoned") {
             CoreWatchState::Disabled => json!({"phase": "disabled"}),
             CoreWatchState::Ready {
                 case,

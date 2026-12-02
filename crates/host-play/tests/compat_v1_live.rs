@@ -314,7 +314,7 @@ fn session<'a>(cell: &str, receipt: &'a mut Receipt) -> Result<LiveSession<'a>, 
     let temp = isolated.home.join("compat-v1-live").join(account);
     std::fs::create_dir_all(&temp)
         .map_err(|error| format!("create per-account cache {}: {error}", temp.display()))?;
-    let template = selected_template(nav_pack, engine_dir, catalog_root.clone(), cache_dir, &temp)?;
+    let template = selected_template(nav_pack, engine_dir, catalog_root, cache_dir, &temp)?;
     let state = Arc::new(Mutex::new(FrameState::new()));
     let callback_state = Arc::clone(&state);
     let callback_account = account.clone();
@@ -1373,7 +1373,7 @@ fn run_events_cell(receipt: &mut Receipt) -> Result<(), String> {
     let first_chat_at = logs
         .iter()
         .position(|line| line.starts_with("CHAT:FIRST:"))
-        .unwrap();
+        .expect("position failed");
     let second_chat_at: Vec<_> = logs
         .iter()
         .enumerate()
@@ -1387,7 +1387,7 @@ fn run_events_cell(receipt: &mut Receipt) -> Result<(), String> {
     let inventory_off_at = logs
         .iter()
         .position(|line| line.starts_with("INV:OFF:"))
-        .unwrap();
+        .expect("position failed");
     let inventory_at: Vec<_> = logs
         .iter()
         .enumerate()
@@ -1396,23 +1396,23 @@ fn run_events_cell(receipt: &mut Receipt) -> Result<(), String> {
     let stop_first_at = logs
         .iter()
         .position(|line| line == "EVENTS:STOP:1")
-        .unwrap();
+        .expect("position failed");
     let ready_second_at = logs
         .iter()
         .position(|line| line == "EVENTS:READY:2")
-        .unwrap();
+        .expect("position failed");
     let restarted_chat_at = logs
         .iter()
         .position(|line| line.starts_with("RESTART:CHAT:"))
-        .unwrap();
+        .expect("position failed");
     let restarted_instance_at = logs
         .iter()
         .position(|line| line.starts_with("RESTART:INSTANCE:"))
-        .unwrap();
+        .expect("position failed");
     let stop_second_at = logs
         .iter()
         .position(|line| line == "EVENTS:STOP:2")
-        .unwrap();
+        .expect("position failed");
     if !(first_chat_at < second_chat_at[0]
         && second_chat_at[0] < instance_chat_at[0]
         && instance_chat_at[0] < second_chat_at[1]

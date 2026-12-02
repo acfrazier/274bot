@@ -477,7 +477,7 @@ impl BankChoiceState {
             return;
         }
         if self.arrival_status_key.is_none() {
-            self.arrival_status_key = Some(key.clone());
+            self.arrival_status_key = Some(key);
             self.arrival_status = Some(status_json(&status));
             if matches!(status.phase, NativePhase::Blocked | NativePhase::Complete) {
                 self.record_after_bank(
@@ -1362,11 +1362,13 @@ fn run_quester_recovery_live() -> Result<(), String> {
             if username != frame_account {
                 return;
             }
-            let mut frame_snapshot = frame_snapshot.lock().unwrap();
+            let mut frame_snapshot = frame_snapshot
+                .lock()
+                .expect("frame_snapshot mutex poisoned");
             let (snapshot, pump) = &mut *frame_snapshot;
             host::publish_snapshot(snapshot, client, pump.drain_client(client));
-            let mut runner = frame_runner.lock().unwrap();
-            let mut witness = frame_witness.lock().unwrap();
+            let mut runner = frame_runner.lock().expect("frame_runner mutex poisoned");
+            let mut witness = frame_witness.lock().expect("frame_witness mutex poisoned");
             witness.latest_tile = observed_tile(snapshot);
             witness.latest_hitpoints = snapshot
                 .stats()
@@ -1378,7 +1380,7 @@ fn run_quester_recovery_live() -> Result<(), String> {
             {
                 let result = frame_handle
                     .lock()
-                    .unwrap()
+                    .expect("frame_handle mutex poisoned")
                     .as_ref()
                     .ok_or_else(|| "recovery Start handle not installed".to_owned())
                     .and_then(|handle| {
@@ -1496,22 +1498,25 @@ fn run_quester_recovery_live() -> Result<(), String> {
             }
         },
     )?;
-    runner.lock().unwrap().set_obj_names(play.obj_names());
-    *start_handle.lock().unwrap() = Some(play.script_start_handle());
+    runner
+        .lock()
+        .expect("runner mutex poisoned")
+        .set_obj_names(play.obj_names());
+    *start_handle.lock().expect("start_handle mutex poisoned") = Some(play.script_start_handle());
     play.try_spawn_slot(mint_profile(&account, &password, 1)?, None, None, None)?;
     play.focus(&account);
     let result = loop {
         let status = play.script_native_status(&account);
         let run_state = play.script_state(&account);
-        let mut runner = runner.lock().unwrap();
+        let mut runner = runner.lock().expect("runner mutex poisoned");
         if runner.take_relog_login() {
             if let Some(arm) = play.arm(&account) {
                 arm.arm_explicit_login();
             }
         }
-        let mut witness = witness.lock().unwrap();
+        let mut witness = witness.lock().expect("witness mutex poisoned");
         if status.is_some() {
-            witness.latest_status = status.clone();
+            witness.latest_status.clone_from(&status);
         }
         if let Some(error) = witness.error.as_ref() {
             break Err(error.clone());
@@ -1563,7 +1568,7 @@ fn run_quester_recovery_live() -> Result<(), String> {
         drop(witness);
         std::thread::sleep(POLL_INTERVAL);
     };
-    let witness = witness.lock().unwrap();
+    let witness = witness.lock().expect("witness mutex poisoned");
     let receipt = json!({
         "request": "RECOVERY-R2-1",
         "result": format!("{result:?}"),

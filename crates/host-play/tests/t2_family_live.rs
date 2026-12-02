@@ -100,7 +100,7 @@ fn send_cheat(client: &mut Client, command: &str) -> Result<(), String> {
 }
 
 fn seed_frame(client: &mut Client, held: bool, seed: &GatherSeed, shared: &Mutex<SeedPrep>) {
-    let mut prep = shared.lock().unwrap();
+    let mut prep = shared.lock().expect("shared mutex poisoned");
     if prep.error.is_some() || prep.phase == Some(PrepPhase::Ready) {
         return;
     }

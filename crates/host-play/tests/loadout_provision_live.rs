@@ -804,14 +804,14 @@ fn run_cell() -> Result<(), String> {
         |_| (None, None),
         move |client, username, frame| {
             let hold = frame.hold;
-            let mut state = frame_state.lock().unwrap();
+            let mut state = frame_state.lock().expect("frame_state mutex poisoned");
             if username == state.account {
                 state.frame(client, hold);
             }
         },
     )?;
     {
-        let mut state = state.lock().unwrap();
+        let mut state = state.lock().expect("state mutex poisoned");
         state.start_handle = Some(play.script_start_handle());
     }
     println!(
@@ -849,7 +849,7 @@ fn run_cell() -> Result<(), String> {
         if let Some(error) = play.script_last_error(&account) {
             break Err(format!("script error: {error}"));
         }
-        let mut state = state.lock().unwrap();
+        let mut state = state.lock().expect("state mutex poisoned");
         if state.relogger.take_relog_login() {
             if let Some(arm) = play.arm(&account) {
                 arm.arm_explicit_login();

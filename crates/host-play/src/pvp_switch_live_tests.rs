@@ -587,7 +587,8 @@ fn partner_step(
 }
 
 fn pvp_prayer(name: &str) -> (i32, i32) {
-    let data = api::game_data::for_revision(api::selected::ClientRevision::R289).unwrap();
+    let data = api::game_data::for_revision(api::selected::ClientRevision::R289)
+        .expect("revision 289 game data is embedded");
     let row = data.prayer_by_name(name).expect("prayer fact");
     (row.varp, row.button_com)
 }
@@ -637,9 +638,9 @@ fn holder_ready(snapshot: &api::snapshot::GameSnapshot) -> bool {
 fn fighter_ready(snapshot: &api::snapshot::GameSnapshot) -> bool {
     let held = |name: &str| {
         let id = api::game_data::for_revision(api::selected::ClientRevision::R289)
-            .unwrap()
+            .expect("revision 289 game data is embedded")
             .item_by_alias(name)
-            .unwrap()
+            .expect("item alias exists in game data")
             .id;
         snapshot.inventory().iter().any(|item| item.def.id == id)
     };

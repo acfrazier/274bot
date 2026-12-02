@@ -357,7 +357,7 @@ fn observe(
     if !query.matches(decoded) || !query_matches || wrong_player_query == Some(true) {
         return Err(format!(
             "product menu decode mismatch: {}",
-            checks.last().unwrap()
+            checks.last().expect("last failed")
         ));
     }
     let proof = Proof::MenuHasEntry {
@@ -395,7 +395,7 @@ fn observe(
         runner.tick(&mut peers[0].client);
         match runner.status() {
             RunnerStatus::Passed => {
-                checks.last_mut().unwrap()["runner_outcome"] = json!("PASS");
+                checks.last_mut().expect("last_mut failed")["runner_outcome"] = json!("PASS");
                 return Ok(());
             }
             RunnerStatus::Failed(reason) => {

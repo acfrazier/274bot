@@ -178,7 +178,10 @@ fn steps(inside: bool, escape: Arc<Mutex<EscapeWitness>>) -> Vec<Step> {
             kind: StepKind::Perform {
                 send: Box::new(move |client, snapshot| {
                     hitpoints(snapshot).is_some_and(|hp| hp > 0 && hp <= 8)
-                        && walk_escape.lock().unwrap().send(client, snapshot)
+                        && walk_escape
+                            .lock()
+                            .expect("walk_escape mutex poisoned")
+                            .send(client, snapshot)
                 }),
             },
             wait: Wait {
@@ -197,7 +200,7 @@ fn steps(inside: bool, escape: Arc<Mutex<EscapeWitness>>) -> Vec<Step> {
                 evidence: "own sting observed; escaped and quiet for four full game ticks",
                 ready: Box::new(move |snapshot| {
                     hitpoints(snapshot).is_some_and(|hp| hp > 0 && hp <= 8)
-                        && escape.lock().unwrap().quiet.ready()
+                        && escape.lock().expect("escape mutex poisoned").quiet.ready()
                 }),
                 summary: None,
             },
@@ -428,7 +431,10 @@ fn run_case(inside: bool, directory: &Path, mode: &str) -> Result<(), String> {
             let started = Instant::now();
             client.mainloop();
             host::publish_snapshot(&mut snapshot, &client, pump.drain_client(&client));
-            transit_escape.lock().unwrap().observe(&snapshot);
+            transit_escape
+                .lock()
+                .expect("transit_escape mutex poisoned")
+                .observe(&snapshot);
             runner.tick(&mut client);
             if matches!(
                 runner.status(),
@@ -475,7 +481,7 @@ fn run_case(inside: bool, directory: &Path, mode: &str) -> Result<(), String> {
     fs::write(
         directory.join(format!("{mode}-escape.json")),
         json!({
-            "before_begin":transit_escape.lock().unwrap().receipt(),
+            "before_begin":transit_escape.lock().expect("transit_escape mutex poisoned").receipt(),
             "cleanup":cleanup_escape.receipt(),
         })
         .to_string(),
@@ -754,7 +760,7 @@ fn recorded_fresh_hitmark_can_precede_the_stat_packet() {
             Err(DisturbanceFixture::NettleNotObserved)
         );
     }
-    let mut stale = event.clone();
+    let mut stale = event;
     stale["sample"]["hitmarks"]["marks"][0]["cycle"] = json!(0);
     assert_eq!(
         nettle_disturbance(&stale, &next, "interference"),

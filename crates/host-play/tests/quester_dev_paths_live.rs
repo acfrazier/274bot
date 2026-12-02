@@ -20,7 +20,7 @@ struct StartLogSink(Mutex<Vec<String>>);
 impl api::hostlog::Sink for StartLogSink {
     fn record(&self, record: &api::hostlog::Record<'_>) {
         if record.message.starts_with("Quester Start: Path cook ") {
-            self.0.lock().unwrap().push(format!(
+            self.0.lock().expect("value mutex poisoned").push(format!(
                 "[{}] {}",
                 record.slot.unwrap_or("-"),
                 record.message

@@ -439,7 +439,7 @@ fn live_bank_memory_hint_and_relog_at_draynor() {
         hint_path.display()
     );
     let trace = Arc::new(Mutex::new(MemoryTrace {
-        home: Some(home.clone()),
+        home: Some(home),
         hint_path: Some(hint_path.display().to_string()),
         ..MemoryTrace::default()
     }));

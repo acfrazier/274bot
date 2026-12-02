@@ -521,11 +521,8 @@ impl ProfileStore {
         let mut removes = Vec::new();
         let mut upserts = Vec::new();
         let mut credentials_changed = false;
-        for name in changes
-            .iter()
-            .map(VaultChange::username)
-            .collect::<BTreeSet<_>>()
-        {
+        let changed_names: BTreeSet<_> = changes.iter().map(VaultChange::username).collect();
+        for name in changed_names {
             match (self.vault.get(name), next.get(name)) {
                 (None, Some(new)) => {
                     credentials_changed = true;

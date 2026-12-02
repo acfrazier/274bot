@@ -365,7 +365,7 @@ impl Observation {
         let local_animation = local
             .map(|player| player.player.actor.animation)
             .unwrap_or(0);
-        let npc_facts = snapshot
+        let nearby_npc_facts = snapshot
             .npcs()
             .iter()
             .filter(|npc| {
@@ -380,8 +380,7 @@ impl Observation {
                         || local_target_npc == Some(npc.index))
             })
             .take(8)
-            .map(|npc| bounded_combat_npc(npc, self_slot))
-            .collect::<Vec<_>>();
+            .map(|npc| bounded_combat_npc(npc, self_slot));
         // Dormant RockCrab `Rocks` are outside that combat window by
         // construction (no target, not in combat, parked far from the player),
         // yet their real index/tile identity is what the activation witness
@@ -398,8 +397,7 @@ impl Observation {
         dormant_rocks.truncate(DORMANT_ROCK_FACTS_MAX);
         // The field boolean is this projection, not a second sweep.
         let dormant_rocks_seen = !dormant_rocks.is_empty();
-        let npc_facts = npc_facts
-            .into_iter()
+        let npc_facts = nearby_npc_facts
             .chain(
                 dormant_rocks
                     .into_iter()

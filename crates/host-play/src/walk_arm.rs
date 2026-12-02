@@ -167,7 +167,10 @@ pub struct WalkRoute {
 /// item/worn reqs, a [`PendingBankFetch`] is latched and the post-session
 /// route is armed. Returns `Err(NoPath)` when no path (and no session)
 /// exists.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "arming a walk takes the world, endpoints, requirements and policy flags as separate inputs"
+)]
 pub fn arm_walk_on(
     world: &NavWorld,
     from: Tile,
@@ -426,8 +429,8 @@ pub(crate) fn arm_walk_on_with_prereq(
                         arm.route_generation = admission.generation;
                         arm.admission_pending = false;
                     }
-                    arm.refusal = admitted.refusal.clone();
-                    arm.refusal_detail = detail.clone();
+                    arm.refusal.clone_from(&admitted.refusal);
+                    arm.refusal_detail.clone_from(&detail);
                 }
             }
             Err(NoPath {
@@ -569,12 +572,12 @@ fn replace_walk_arm(
     };
     let arm = travellers
         .lock()
-        .unwrap()
+        .expect("travellers mutex poisoned")
         .entry(name.to_string())
         .or_insert_with(|| Arc::new(Mutex::new(WalkArm::default())))
         .clone();
     let replaced = {
-        let mut arm = arm.lock().unwrap();
+        let mut arm = arm.lock().expect("arm mutex poisoned");
         let replaced =
             walk_destination(&arm).map(|destination| (destination, arm.route_generation));
         // A fresh arm replaces any in-flight follow run and its prior
@@ -943,9 +946,9 @@ pub fn cancel_walk_arm_on_manual_input(
     if frame.manual_move_count() == 0 {
         return false;
     }
-    let Some(arm) = arms.lock().unwrap().get(slot).cloned() else {
+    let Some(arm) = arms.lock().expect("arms mutex poisoned").get(slot).cloned() else {
         return false;
     };
-    let mut owned = arm.lock().unwrap();
+    let mut owned = arm.lock().expect("arm mutex poisoned");
     cancel_walk_arm(Some(slot), &mut owned, at, "UserInput")
 }

@@ -191,11 +191,17 @@ impl BrimhavenAgilityCycle {
             return;
         }
         if self.moved.is_none() {
-            let (entered_platform, entered) = self.entered.as_ref().unwrap();
+            let (entered_platform, entered) = self
+                .entered
+                .as_ref()
+                .expect("entered is set before the moved phase");
             if platform.is_some_and(|platform| platform != *entered_platform)
                 && now.skill_xp("agility") > entered.skill_xp("agility")
             {
-                self.moved = Some((platform.unwrap(), now.clone()));
+                self.moved = Some((
+                    platform.expect("platform checked by is_some_and above"),
+                    now.clone(),
+                ));
             }
             return;
         }
@@ -225,7 +231,10 @@ impl BrimhavenAgilityCycle {
             }
             return;
         }
-        let (ticket_platform, ticket) = self.ticket.as_ref().unwrap();
+        let (ticket_platform, ticket) = self
+            .ticket
+            .as_ref()
+            .expect("ticket is set before the subsequent-work phase");
         self.subsequent_work |= platform.is_some_and(|platform| platform != *ticket_platform)
             || now.skill_xp("agility") > ticket.skill_xp("agility");
     }

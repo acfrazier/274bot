@@ -241,7 +241,7 @@ pub(crate) fn abort_script_walk(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     name: &str,
 ) {
-    if let Some(bot) = navs.lock().unwrap().get_mut(name) {
+    if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
         abort_walk_on_bot(bot);
     }
 }
@@ -877,7 +877,9 @@ pub(crate) fn take_manual_walk_ownership(
         return false;
     }
     let script = super::script_slot(scripts, name);
-    let mut slot = script.as_ref().map(|slot| slot.lock().unwrap());
+    let mut slot = script
+        .as_ref()
+        .map(|slot| slot.lock().expect("slot mutex poisoned"));
     let eligible = client_active
         && slot
             .as_ref()
@@ -895,7 +897,7 @@ pub(crate) fn take_manual_walk_ownership(
             || live_walking_operation
             || live_native_owner
             || (pause_owner && load_active));
-    let mut all = navs.lock().unwrap();
+    let mut all = navs.lock().expect("navs mutex poisoned");
     if !all.contains_key(name) {
         all.insert(name.to_owned(), NavBot::default());
     }
@@ -1048,7 +1050,7 @@ pub(super) fn recovery_walk_idle(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     name: &str,
 ) -> bool {
-    let all = navs.lock().unwrap();
+    let all = navs.lock().expect("navs mutex poisoned");
     let Some(bot) = all.get(name) else {
         return true;
     };
@@ -1381,7 +1383,7 @@ fn lock_navs<'a>(
 ) -> crate::SharedMutexGuard<'a, HashMap<String, NavBot>> {
     #[cfg(test)]
     STEP_NAV_LOCK_COUNT.with(|count| count.set(count.get() + 1));
-    navs.lock().unwrap()
+    navs.lock().expect("navs mutex poisoned")
 }
 
 /// Shared host inputs for one `step_nav_bot` tick.

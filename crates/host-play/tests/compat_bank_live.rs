@@ -791,7 +791,7 @@ fn prepare_local_gathering_source(root: &Path) -> Result<(Value, String), String
         "script_name": "GatheringBotStartPathProbe",
         "source_sha256": script_js::JsCache::origin_sha(GATHERING_PROBE_SOURCE.as_bytes()),
         "load_shape": "CompatClass",
-        "reference_catalog_commit": catalog_commit.clone(),
+        "reference_catalog_commit": catalog_commit,
         "reference_source_path": reference_source.display().to_string(),
         "reference_source_sha256": reference_sha,
         "probe_options": {
@@ -969,7 +969,7 @@ fn bank_sort_result(receipt: &mut Receipt) -> Result<(), String> {
             "bank fixture was already in planner order; sort proof would be vacuous".into(),
         );
     }
-    receipt.bank_before_sort = Some(initial.clone());
+    receipt.bank_before_sort = Some(initial);
 
     let summary = receipt
         .logs
@@ -1065,7 +1065,7 @@ fn bank_sort_result(receipt: &mut Receipt) -> Result<(), String> {
         ));
     }
     check_no_error_logs(&receipt.logs)?;
-    receipt.bank_after_sort = Some(after.clone());
+    receipt.bank_after_sort = Some(after);
     receipt.result = Some(json!({
         "sorted": true,
         "moves": moves,
@@ -1566,11 +1566,12 @@ fn run_cell(cell: Cell, receipt: &mut Receipt) -> Result<(), String> {
             return Err("GatheringBot did not stop within the cleanup deadline".into());
         }
     }
-    receipt.observations = frame_state
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .samples
-        .clone();
+    receipt.observations.clone_from(
+        &frame_state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .samples,
+    );
     if cell == Cell::BankSorter {
         receipt.bank_before_sort = receipt
             .observations

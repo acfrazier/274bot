@@ -290,12 +290,15 @@ impl Play {
 
     /// Applies to new manual and compiled-native walks; compat wiring is unchanged.
     pub fn set_walk_globals(&self, globals: WalkGlobals) {
-        *self.walk_globals.lock().unwrap() = globals;
+        *self
+            .walk_globals
+            .lock()
+            .expect("walk_globals mutex poisoned") = globals;
     }
 
     /// Bind the cached preferences view shared by every walk admission.
     pub fn set_walk_globals_store(&mut self, preferences: local_state::Preferences) {
-        for bot in self.navs.lock().unwrap().values_mut() {
+        for bot in self.navs.lock().expect("navs mutex poisoned").values_mut() {
             bot.walk_globals_store = Some(preferences.clone());
         }
         self.walk_globals_store = Some(preferences);
@@ -304,7 +307,12 @@ impl Play {
     /// Return the cached worker-built walk preferences, or fail closed if cold or refused.
     pub fn walk_globals(&self) -> WalkGlobals {
         self.walk_globals_store.as_ref().map_or_else(
-            || *self.walk_globals.lock().unwrap(),
+            || {
+                *self
+                    .walk_globals
+                    .lock()
+                    .expect("walk_globals mutex poisoned")
+            },
             |preferences| {
                 preferences
                     .walk_globals()
@@ -353,7 +361,7 @@ impl Play {
     pub fn script_walk_cancelled_by_user(&self, name: &str) -> bool {
         self.navs
             .lock()
-            .unwrap()
+            .expect("navs mutex poisoned")
             .get(name)
             .is_some_and(|bot| bot.manual_walk_cancelled_detail)
     }

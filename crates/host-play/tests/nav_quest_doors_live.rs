@@ -881,18 +881,24 @@ fn run_brimhaven_black_arm_kitchen_refusal() {
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
     assert_eq!(std::env::var("BOT_LIVE_NAME_PREFIX").as_deref(), Ok("npr2"));
     let evidence = required_path("NAV_KITCHEN_EVIDENCE");
-    fs::create_dir_all(&evidence).unwrap();
+    fs::create_dir_all(&evidence).expect("create_dir_all failed");
     let serial = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .expect("duration_since failed")
         .as_millis();
-    let (account, password) = mint_live_entries(&mint_live_names(1)).pop().unwrap();
+    let (account, password) = mint_live_entries(&mint_live_names(1))
+        .pop()
+        .expect("pop failed");
     let mut options = live_profile_options();
     options.port = Some(47594);
     options.http_port = Some(3080);
-    let profile = options.resolve_preset(None).unwrap().bind().unwrap();
-    let template = SharedClientTemplate::load(profile).unwrap();
-    let world = template.world().unwrap();
+    let profile = options
+        .resolve_preset(None)
+        .expect("resolve_preset failed")
+        .bind()
+        .expect("bind failed");
+    let template = SharedClientTemplate::load(profile).expect("load failed");
+    let world = template.world().expect("world failed");
     let edge = world
         .graph
         .edges
@@ -908,7 +914,7 @@ fn run_brimhaven_black_arm_kitchen_refusal() {
     let crossing = edge.crossing_id().expect("kitchen door crossing identity");
     let mut client = template
         .prepare_client((serial % i32::MAX as u128) as i32, true)
-        .unwrap();
+        .expect("prepare_client failed");
     client.draw = false;
     client.maininit();
     assert!(!client.error_loading);
@@ -1003,7 +1009,7 @@ fn run_brimhaven_black_arm_kitchen_refusal() {
             .locs()
             .iter()
             .find(|loc| loc.id == 2628 && loc.tile == crossing.at)
-            .unwrap();
+            .expect("find failed");
         let sent = matches!(
             Interactions::new(&snapshot, &mut client).interact(
                 api::interact::OpTarget::Loc(loc),
@@ -1640,7 +1646,8 @@ fn wait_for_kitchen_crossing(
 ) -> Option<Value> {
     let deadline = Instant::now() + timeout;
     loop {
-        if let Some(result) = control.lock().crossing_result.clone() {
+        let crossing_result = control.lock().crossing_result.clone();
+        if let Some(result) = crossing_result {
             return Some(result);
         }
         if Instant::now() >= deadline {
@@ -1693,7 +1700,7 @@ fn seed_phoenix_kitchen_account(
     let mut client = match template.prepare_client(uid, true) {
         Ok(client) => client,
         Err(error) => {
-            return (json!({"error": error.clone()}), false, Some(error));
+            return (json!({"error": error}), false, Some(error));
         }
     };
     client.draw = false;
@@ -2200,7 +2207,7 @@ fn run_phoenix_native_and_crossing(
         Err(error) => (
             json!({
                 "partial": receipt["prerequisite_and_crossing"].clone(),
-                "error": error.clone(),
+                "error": error,
                 "logout_observed": logout_observed,
             }),
             Some(error),
@@ -2221,12 +2228,14 @@ fn run_brimhaven_phoenix_kitchen_journal() {
         "use an owned three-character lowercase account namespace"
     );
     let evidence = required_path("NAV_KITCHEN_EVIDENCE");
-    fs::create_dir_all(&evidence).unwrap();
+    fs::create_dir_all(&evidence).expect("create_dir_all failed");
     let serial = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .expect("duration_since failed")
         .as_millis();
-    let (account, password) = mint_live_entries(&mint_live_names(1)).pop().unwrap();
+    let (account, password) = mint_live_entries(&mint_live_names(1))
+        .pop()
+        .expect("pop failed");
     let uid = (serial % i32::MAX as u128) as i32;
     let receipt_path = evidence.join(format!("kitchen-phoenix-{account}-{serial}.json"));
     let mut receipt = json!({

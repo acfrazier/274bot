@@ -317,7 +317,11 @@ fn exif_description(size: usize) -> Vec<u8> {
     tiff[8..10].copy_from_slice(&1u16.to_le_bytes());
     tiff[10..12].copy_from_slice(&270u16.to_le_bytes());
     tiff[12..14].copy_from_slice(&2u16.to_le_bytes());
-    tiff[14..18].copy_from_slice(&u32::try_from(size - 26).unwrap().to_le_bytes());
+    tiff[14..18].copy_from_slice(
+        &u32::try_from(size - 26)
+            .expect("try_from failed")
+            .to_le_bytes(),
+    );
     tiff[18..22].copy_from_slice(&26u32.to_le_bytes());
     let text_end = size - 1;
     tiff[26..text_end].fill(b'x');
@@ -350,7 +354,10 @@ fn expect_bounded_decode(label: &str, png: Vec<u8>, expected_pixels: &[u8]) {
     let keep_input_alive = Arc::clone(&input);
     let actual_charge = declared_charge(input.len());
     assert!(
-        actual_charge.total_bytes().unwrap() <= maximum_declared_charge().total_bytes().unwrap(),
+        actual_charge.total_bytes().expect("total_bytes failed")
+            <= maximum_declared_charge()
+                .total_bytes()
+                .expect("total_bytes failed"),
         "{label} decode exceeds maximum WorkAdmission charge"
     );
     let mut job = WalkMapDecodeJob::new(input);

@@ -438,7 +438,7 @@ fn run_cell(variant: Variant) {
     );
     let trace = Arc::new(Mutex::new(BaitTrace {
         variant: Some(variant),
-        home: Some(home.clone()),
+        home: Some(home),
         hint_path: Some(hint_path.display().to_string()),
         ..BaitTrace::default()
     }));

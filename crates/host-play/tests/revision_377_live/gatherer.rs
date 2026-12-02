@@ -80,7 +80,7 @@ impl Case {
             "allowDangerZones": false,
         })
         .as_object()
-        .unwrap()
+        .expect("as_object failed")
         .clone()
     }
 
@@ -433,7 +433,7 @@ fn run(case: Case) -> Result<(), String> {
         |_| (None, None),
         move |client, username, frame| {
             if username == frame_account {
-                let mut state = frame_state.lock().unwrap();
+                let mut state = frame_state.lock().expect("frame_state mutex poisoned");
                 if state.error.is_none() {
                     if let Err(error) = state.frame(client, frame.hold) {
                         state.error = Some(error);
@@ -595,7 +595,7 @@ fn bank_witness_requires_an_empty_live_page_and_fresh_yield_after_return() {
         bank_loaded: true,
         bank_products: 27,
         bank_primary_product: 20,
-        ..baseline.clone()
+        ..baseline
     };
     let mut witness = Witness::default();
     witness.observe(&bank);
@@ -613,7 +613,7 @@ fn bank_witness_requires_an_empty_live_page_and_fresh_yield_after_return() {
         tick: 3,
         xp: 2100,
         held_products: 1,
-        ..baseline.clone()
+        ..baseline
     };
     assert!(!witness.returned(&region, &baseline, &returned, 0));
     assert!(witness.returned(&region, &baseline, &returned, 1));

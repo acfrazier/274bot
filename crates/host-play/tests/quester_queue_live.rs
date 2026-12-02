@@ -441,7 +441,10 @@ fn run_quester_queue() -> Result<(), String> {
         |_| (None, None),
         move |client, username, hold| {
             if username == frame_account {
-                frame_state.lock().unwrap().frame(client, hold.hold);
+                frame_state
+                    .lock()
+                    .expect("frame_state mutex poisoned")
+                    .frame(client, hold.hold);
             }
         },
     )?;

@@ -1750,7 +1750,7 @@ fn run_cells(
             else {
                 return;
             };
-            let mut guard = frame_shared.lock().unwrap();
+            let mut guard = frame_shared.lock().expect("frame_shared mutex poisoned");
             let initial_ready = guard.start_handles_ready
                 && guard
                     .actors
@@ -1963,9 +1963,8 @@ fn run_cells(
                         .chat_lines()
                         .iter()
                         .filter(|line| line.sequence > baseline)
-                        .map(|line| (line.sequence, line.text.clone()))
-                        .collect::<Vec<_>>();
-                    for (sequence, text) in fresh.into_iter().take(8 - plan.chat_logged) {
+                        .map(|line| (line.sequence, line.text.clone()));
+                    for (sequence, text) in fresh.take(8 - plan.chat_logged) {
                         plan.chat_logged += 1;
                         plan.chat_baseline = plan.chat_baseline.max(sequence);
                         actor.transitions.push(json!({

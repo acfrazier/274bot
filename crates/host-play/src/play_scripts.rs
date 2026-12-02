@@ -103,7 +103,7 @@ pub(crate) fn notify_guard_action_for_test(account: &str, snapshot: &GameSnapsho
 }
 
 fn invalidate_bank_pick(navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>, name: &str) {
-    if let Some(bot) = navs.lock().unwrap().get_mut(name) {
+    if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
         bot.bank_pick.reset();
     }
 }
@@ -826,12 +826,20 @@ impl Play {
     /// Offline configuration fixtures use real generated facts without loading
     /// a client cache. Production only receives facts through ServerProfile.
     pub fn bind_script_test_data(&mut self, data: Arc<api::game_data::SelectedGameData>) {
-        assert!(self.scripts.lock().unwrap().is_empty());
+        assert!(self
+            .scripts
+            .lock()
+            .expect("scripts mutex poisoned")
+            .is_empty());
         self.game_data = Some(data);
     }
     /// Bind a synthetic navigation world and selected bank facts to a test Play.
     pub fn bind_script_test_world(&mut self, world: Arc<nav_planner::world::NavWorld>) {
-        assert!(self.scripts.lock().unwrap().is_empty());
+        assert!(self
+            .scripts
+            .lock()
+            .expect("scripts mutex poisoned")
+            .is_empty());
         let data = Arc::clone(
             self.game_data
                 .as_ref()
@@ -849,7 +857,11 @@ impl Play {
     }
     /// Clear the selected navigation world and its bank facts in a test Play.
     pub fn clear_script_test_world(&mut self) {
-        assert!(self.scripts.lock().unwrap().is_empty());
+        assert!(self
+            .scripts
+            .lock()
+            .expect("scripts mutex poisoned")
+            .is_empty());
         self.world = None;
         self.named_banks = Arc::new(api::named_banks::NamedBankFacts::empty());
     }
@@ -961,7 +973,10 @@ impl Play {
     /// confirmations and accepted native copies share it, so replacing a
     /// prompt cannot bypass a copy whose durable write is still in flight.
     pub fn hold_script_starts(&self, reason: String) -> Arc<String> {
-        let mut hold = self.script_start_hold.lock().unwrap();
+        let mut hold = self
+            .script_start_hold
+            .lock()
+            .expect("script_start_hold mutex poisoned");
         if let Some(token) = hold.upgrade() {
             return token;
         }
@@ -973,7 +988,10 @@ impl Play {
     /// Current copy/confirmation hold for control-thread witnesses. This is
     /// only an observation; actual Start admission still takes the hold lock.
     pub fn script_start_wait_reason(&self) -> Option<Arc<String>> {
-        self.script_start_hold.lock().unwrap().upgrade()
+        self.script_start_hold
+            .lock()
+            .expect("script_start_hold mutex poisoned")
+            .upgrade()
     }
 
     /// A profile preparer has only shared pinned resources, no slot or game
@@ -1628,7 +1646,13 @@ impl Play {
     /// the panel and the TUI. A slot its own thread holds is skipped: that
     /// thread is observing it right now.
     pub fn pump_script_lifecycles(&self) {
-        let slots: Vec<_> = self.scripts.lock().unwrap().values().cloned().collect();
+        let slots: Vec<_> = self
+            .scripts
+            .lock()
+            .expect("scripts mutex poisoned")
+            .values()
+            .cloned()
+            .collect();
         for slot in slots {
             if let Ok(mut slot) = slot.try_lock() {
                 slot.observe_lifecycle();

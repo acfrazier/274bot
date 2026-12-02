@@ -105,8 +105,8 @@ fn cache_live() {
             "WORLD_HTTP_PORT",
             if revision == 289 { 1080 } else { 80 },
         )),
-        cache_dir: Some(cache.clone()),
-        unpack_dir: Some(unpack.clone()),
+        cache_dir: Some(cache),
+        unpack_dir: Some(unpack),
         engine_dir: std::env::var_os("BOT_CACHE_LIVE_ENGINE_DIR").map(PathBuf::from),
         ..ProfileOptions::default()
     };

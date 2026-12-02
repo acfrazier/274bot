@@ -363,7 +363,7 @@ fn run_nav(
     let revision = profile.revision().as_i32();
     let serial = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .expect("duration_since failed")
         .as_millis();
     let name = format!("w{}{}", revision, serial % 100_000_000);
     let mut client = template
@@ -576,7 +576,7 @@ fn run_bank_return(template: Arc<SharedClientTemplate>, profile: Arc<host_play::
     );
     let serial = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .expect("duration_since failed")
         .as_millis();
     let name = format!("b{}{}", profile.revision().as_i32(), serial % 100_000_000);
     let mut client = template
@@ -700,7 +700,7 @@ fn run_bank_return(template: Arc<SharedClientTemplate>, profile: Arc<host_play::
 fn run_guardian(template: Arc<SharedClientTemplate>, profile: Arc<host_play::ServerProfile>) {
     let serial = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .expect("duration_since failed")
         .as_millis();
     let name = format!("g{}{}", profile.revision().as_i32(), serial % 100_000_000);
     let mut client = template
@@ -745,7 +745,7 @@ fn run_guardian(template: Arc<SharedClientTemplate>, profile: Arc<host_play::Ser
         pump_once(&mut client, &mut snapshot, &mut pump);
         let now_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap()
+            .expect("duration_since failed")
             .as_millis() as u64;
         let status = guardian.tick(&mut client, &snapshot, &settings, now_ms, None);
         saw_hold |= status.hold && status.ours;
@@ -826,7 +826,7 @@ fn run_guardian_lamp_pair(
     const SKILL: &str = "attack";
     let serial = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .expect("duration_since failed")
         .as_millis();
     let name = format!("lp{}{}", profile.revision().as_i32(), serial % 10_000_000);
     let mut client = template
@@ -867,7 +867,7 @@ fn run_guardian_lamp_pair(
         pump_once(&mut client, &mut snapshot, &mut pump);
         let now_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap()
+            .expect("duration_since failed")
             .as_millis() as u64;
         let status = guardian.tick(&mut client, &snapshot, &settings, now_ms, None);
         let open = snapshot.modals().main == LAMP_IF_ROOT;
@@ -929,7 +929,7 @@ fn run_guardian_maze(template: Arc<SharedClientTemplate>, profile: Arc<host_play
     };
     let serial = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .expect("duration_since failed")
         .as_millis();
     let name = format!("mz{}{}", profile.revision().as_i32(), serial % 10_000_000);
     let mut client = template
@@ -969,7 +969,7 @@ fn run_guardian_maze(template: Arc<SharedClientTemplate>, profile: Arc<host_play
         pump_once(&mut client, &mut snapshot, &mut pump);
         let now_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap()
+            .expect("duration_since failed")
             .as_millis() as u64;
         let status = guardian.tick(&mut client, &snapshot, &settings, now_ms, None);
         saw_hold |= status.hold;

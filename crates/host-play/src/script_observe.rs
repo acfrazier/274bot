@@ -214,7 +214,7 @@ pub(crate) fn post_script_snapshot(
 ) -> bool {
     let accepted = post(slot);
     if accepted {
-        if let Some(bot) = navs.lock().unwrap().get_mut(name) {
+        if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
             bot.mark_walk_outcome_posted(walk_seq);
         }
     }
@@ -307,7 +307,7 @@ fn emit_script_paint_title(slot: &SlotScript, name: &str) {
     let Some(paint) = slot.paint() else {
         return;
     };
-    let mut last = LAST.lock().unwrap();
+    let mut last = LAST.lock().expect("LAST mutex poisoned");
     if last
         .get(name)
         .is_some_and(|title| title.as_deref() == paint.title.as_deref())
@@ -832,7 +832,7 @@ where
     // machines in the compiled tick below.
     let cure_poison = service_arm.map(SlotArm::cure_poison).unwrap_or_default();
     {
-        let mut navs = navs.lock().unwrap();
+        let mut navs = navs.lock().expect("navs mutex poisoned");
         if let Some(bot) = navs.get_mut(name) {
             bot.cure_poison = cure_poison;
         }
@@ -1093,7 +1093,7 @@ fn observe_script_slot(
         .or_else(|| slot.native_walk_permissions());
     if wake != ObserveWake::None && (slot.surface_active() || slot.native_run().is_some()) {
         let globals = {
-            let navs = frame.navs.lock().unwrap();
+            let navs = frame.navs.lock().expect("navs mutex poisoned");
             super::walk_permissions::globals_for(navs.get(frame.name))
         };
         let allow_wilderness = globals.allow_wilderness
@@ -1201,7 +1201,7 @@ fn apply_prayer_cleanup(
     let Some(snapshot) = snapshot.filter(|_| frame.up) else {
         return false;
     };
-    let mut bots = frame.navs.lock().unwrap();
+    let mut bots = frame.navs.lock().expect("navs mutex poisoned");
     if !stop_prayers.is_empty() {
         // The bot exists on every steady frame; `entry` would build
         // an owned key per call. Borrow it first, and pay for the
@@ -1225,7 +1225,7 @@ fn retire_terminal_slot(frame: &ObserveFrame<'_>, slot: &mut SlotScript) {
         if frame
             .navs
             .lock()
-            .unwrap()
+            .expect("navs mutex poisoned")
             .get(frame.name)
             .is_some_and(|bot| bot.compat_walk_request_id().is_some())
         {
@@ -1243,7 +1243,7 @@ fn retire_terminal_slot(frame: &ObserveFrame<'_>, slot: &mut SlotScript) {
     } else if frame
         .navs
         .lock()
-        .unwrap()
+        .expect("navs mutex poisoned")
         .get(frame.name)
         .is_some_and(|bot| bot.script_walk_armed() || bot.compat_walk_request_id().is_some())
     {
@@ -1267,7 +1267,12 @@ fn deliver_slot_nav_outcomes(
     // Deliver only the terminal belonging to this still-live native owner.
     // The slot repeats the run/action fence before accepting the receipt.
     let mut host_results_dirty = false;
-    if let Some(bot) = frame.navs.lock().unwrap().get_mut(frame.name) {
+    if let Some(bot) = frame
+        .navs
+        .lock()
+        .expect("navs mutex poisoned")
+        .get_mut(frame.name)
+    {
         host_results_dirty |= host_completion_changed(slot, bot, bank_selection);
         let native_terminal = bot
             .native_end
@@ -1475,7 +1480,7 @@ fn snapshot_nav_state(
     name: &str,
     bank_selection: script::native::snapshot_source::BankSelectionInput,
 ) -> PostedNavState {
-    let mut all = navs.lock().unwrap();
+    let mut all = navs.lock().expect("navs mutex poisoned");
     match all.get_mut(name) {
         Some(b) => {
             #[cfg(feature = "js")]
@@ -1809,7 +1814,7 @@ fn tick_running_slot(
         .map(PackWilderness);
     // Copy only the small fact, not the slot owner or its tables.
     let (condition, poison_unknown_pulse, pvp_globals) = {
-        let navs = frame.navs.lock().unwrap();
+        let navs = frame.navs.lock().expect("navs mutex poisoned");
         let bot = navs.get(frame.name);
         (
             bot.and_then(|bot| bot.condition.current().copied()),
@@ -2122,7 +2127,7 @@ fn step_guardian_fight_child(
         return false;
     };
     let (condition, pulse) = {
-        let navs = frame.navs.lock().unwrap();
+        let navs = frame.navs.lock().expect("navs mutex poisoned");
         let bot = navs.get(frame.name);
         (
             bot.and_then(|bot| bot.condition.current().copied()),
@@ -2192,7 +2197,7 @@ fn step_guardian_fight_child(
 }
 
 fn sync_nav_bot_slot_state(frame: &ObserveFrame<'_>, slot: &SlotScript, for_dispatch: bool) {
-    let mut navs = frame.navs.lock().unwrap();
+    let mut navs = frame.navs.lock().expect("navs mutex poisoned");
     // The bot exists on every steady frame; `entry` would build an
     // owned key per observe. Borrow it first, and pay for the key
     // only on the one path that inserts.
@@ -2413,7 +2418,7 @@ fn drain_slot_interacts(
                 observed_walk_outcome_seq: frame
                     .navs
                     .lock()
-                    .unwrap()
+                    .expect("navs mutex poisoned")
                     .get(frame.name)
                     .map_or(0, |bot| bot.walk_outcome_seq),
             }
@@ -2543,14 +2548,12 @@ fn dispatch_observed_slot_actions(
                     matches!(queued.req, script::interact::InteractReq::AbortWalk { .. })
                 });
             pass.interact = remaining;
+            let release_reqs: Vec<_> = releases.into_iter().map(|queued| queued.req).collect();
             pass.wrote |= dispatch_script_interact_cached_scoped(
                 driver,
                 &frame.interact_context(snapshot, compatibility_work_scope),
                 Some(&mut slot),
-                releases
-                    .into_iter()
-                    .map(|queued| queued.req)
-                    .collect::<Vec<_>>(),
+                release_reqs,
             );
         }
         // Count observed server ticks of an armed approach watch
@@ -2657,7 +2660,7 @@ fn dispatch_native_actions(
         let current = frame
             .navs
             .lock()
-            .unwrap()
+            .expect("navs mutex poisoned")
             .get(frame.name)
             .is_none_or(|bot| bot.walking_decision_is_current(action.observed_walk_outcome_seq));
         if !current
@@ -3263,7 +3266,7 @@ fn dispatch_queued_interacts(
             && frame
                 .navs
                 .lock()
-                .unwrap()
+                .expect("navs mutex poisoned")
                 .get(frame.name)
                 .is_some_and(|bot| {
                     !bot.walking_decision_is_current(queued.observed_walk_outcome_seq)
@@ -3433,7 +3436,7 @@ fn dispatch_queued_cheats(
     wrote: &mut bool,
 ) {
     let cmds = {
-        let mut all = cheats.lock().unwrap();
+        let mut all = cheats.lock().expect("cheats mutex poisoned");
         all.get_mut(frame.name)
             .map(std::mem::take)
             .unwrap_or_default()

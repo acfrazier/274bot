@@ -885,7 +885,7 @@ fn recover_from_a_private_source_replaces_only_preferences() {
     run_preferences_maintenance(
         &root,
         Frontend::Panel,
-        &MaintenanceAction::RecoverSource(source.clone()),
+        &MaintenanceAction::RecoverSource(source),
     )
     .unwrap();
     assert!(head(&root) > previous);
@@ -2664,7 +2664,6 @@ fn a_start_readback_waits_for_preferences_to_open() {
     // A Start with room to wait waits for the initial read, then reads.
     let waiting = {
         let service = Arc::clone(&service);
-        let loadouts = loadouts.clone();
         std::thread::spawn(move || service.readback_lease(&loadouts, WAIT))
     };
     release.send(()).unwrap();
@@ -3118,7 +3117,7 @@ fn sqlite_heap_tripwire_child() {
             .join(",")
     );
     seed_document(&root, near_d.as_bytes());
-    let service = LocalStateService::open_process(root.clone());
+    let service = LocalStateService::open_process(root);
     let preferences = service.preferences();
     ready(&preferences);
     reset_sqlite_highwater();

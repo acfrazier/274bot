@@ -269,10 +269,12 @@ impl MapCacheRoot {
 
     pub fn from_root(root: impl Into<PathBuf>) -> Self {
         let path = root.into();
+        #[cfg(test)]
+        let cleanup = Arc::new(TestCleanup(Some(path.clone())));
         Self(
-            path.clone(),
+            path,
             #[cfg(test)]
-            Arc::new(TestCleanup(Some(path))),
+            cleanup,
         )
     }
 
@@ -4744,7 +4746,8 @@ impl MapDemandManager {
     }
 
     fn fail_pending(&self, message: String) {
-        if let Some(pending) = self.inner.jobs.lock().pending.take() {
+        let pending = self.inner.jobs.lock().pending.take();
+        if let Some(pending) = pending {
             *pending.active.status.lock() = MapJobStatus::Failed(message);
             pending.active.ready.lock().take();
         }

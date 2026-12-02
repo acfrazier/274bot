@@ -1491,7 +1491,7 @@ mod tests {
             .contains("post-relog stand"));
         facts.tile = Some(SHEEP_START_STAND);
 
-        let mut bad_bank = bank.clone();
+        let mut bad_bank = bank;
         bad_bank.wool = 19;
         assert!(validate_start_gate(&facts, &bad_bank)
             .unwrap_err()

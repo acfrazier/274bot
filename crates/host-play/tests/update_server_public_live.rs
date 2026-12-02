@@ -34,7 +34,10 @@ fn public_readers(host: &str) {
         client::io::Packet::getcrc(&title, 0, title.len()),
         checksums[1]
     );
-    assert_eq!(std::fs::read(root.join("title")).unwrap(), title);
+    assert_eq!(
+        std::fs::read(root.join("title")).expect("read failed"),
+        title
+    );
     let key = key.expect("the public client.js must provide a complete login key");
     assert_eq!(key.len(), 309);
     assert!(key.bytes().all(|byte| byte.is_ascii_digit()));

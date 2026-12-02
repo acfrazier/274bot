@@ -775,7 +775,7 @@ fn run_quest(q: Quest) -> Result<(), String> {
         |_| (None, None),
         move |c, u, f| {
             if u == name {
-                let mut s = frame.lock().unwrap();
+                let mut s = frame.lock().expect("frame mutex poisoned");
                 if s.error.is_none() {
                     if let Err(e) = s.frame(c, f.hold) {
                         s.error = Some(e)

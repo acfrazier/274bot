@@ -287,7 +287,7 @@ fn family_path(
     let mut document: PathDocument =
         serde_json::from_str(COOK_PATH_JSON).expect("decode released Cook Path source");
     document.id = FactKey::new(path_id);
-    document.display_name = display_name.to_owned();
+    display_name.clone_into(&mut document.display_name);
     document.required.clear();
     document.tested_stats = None;
     let quest = document.quest.as_mut().expect("released Cook quest header");
@@ -336,7 +336,7 @@ fn family_path(
         colour: ProgressColourDocument {
             not_started: stage_key.clone(),
             in_progress: stage_key.clone(),
-            complete: stage_key.clone(),
+            complete: stage_key,
         },
         // Like the released Cook Path, use journal colour when no text rule is
         // needed. Every colour maps to this fixture's single authored stage.
@@ -3444,10 +3444,10 @@ impl PrereqFailureOracle {
         let catalog = api::selected::FamilyPreparation::run(move |worker| {
             selected.prepare_prereq_steps(worker)
         })
-        .unwrap()
+        .expect("run failed")
         .join()
-        .unwrap()
-        .unwrap();
+        .expect("join failed")
+        .expect("unwrap failed");
         let id = match expected {
             "FreeSlots" => "priestperil:drezel-advice",
             "quest_start is not allowed" => "druidspirit:drezel-start",

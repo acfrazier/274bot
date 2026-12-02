@@ -1081,24 +1081,18 @@ fn run_cell(case: PairCase) -> Result<(), String> {
         PairCase::Air => new_slot(
             SlotKind::AirMaster,
             names[0].clone(),
-            screen_b.clone(),
+            screen_b,
             &card,
             weapon,
         )?,
         PairCase::Mule => new_slot(
             SlotKind::MuleCrafter,
             names[0].clone(),
-            screen_b.clone(),
+            screen_b,
             &card,
             weapon,
         )?,
-        PairCase::Duel => new_slot(
-            SlotKind::Duel,
-            names[0].clone(),
-            screen_b.clone(),
-            &card,
-            weapon,
-        )?,
+        PairCase::Duel => new_slot(SlotKind::Duel, names[0].clone(), screen_b, &card, weapon)?,
         PairCase::Flax => {
             return Err(
                 "flax LIVE prep remains root-owned; offline FlaxPairWitness is the 157 fixture"
@@ -1110,24 +1104,18 @@ fn run_cell(case: PairCase) -> Result<(), String> {
         PairCase::Air => new_slot(
             SlotKind::AirRunner,
             names[1].clone(),
-            screen_a.clone(),
+            screen_a,
             &card,
             weapon,
         )?,
         PairCase::Mule => new_slot(
             SlotKind::MuleMule,
             names[1].clone(),
-            screen_a.clone(),
+            screen_a,
             &card,
             weapon,
         )?,
-        PairCase::Duel => new_slot(
-            SlotKind::Duel,
-            names[1].clone(),
-            screen_a.clone(),
-            &card,
-            weapon,
-        )?,
+        PairCase::Duel => new_slot(SlotKind::Duel, names[1].clone(), screen_a, &card, weapon)?,
         PairCase::Flax => {
             return Err(
                 "flax LIVE prep remains root-owned; offline FlaxPairWitness is the 157 fixture"
@@ -1144,7 +1132,7 @@ fn run_cell(case: PairCase) -> Result<(), String> {
         |_| (None, None),
         move |client, username, frame| {
             let hold = frame.hold;
-            let mut pair = frame_state.lock().unwrap();
+            let mut pair = frame_state.lock().expect("frame_state mutex poisoned");
             if username == pair.0.account {
                 match case {
                     PairCase::Air | PairCase::Mule => pair.0.frame_air(client, hold),
@@ -1162,7 +1150,7 @@ fn run_cell(case: PairCase) -> Result<(), String> {
     )?;
     {
         let handle = play.script_start_handle();
-        let mut pair = state.lock().unwrap();
+        let mut pair = state.lock().expect("state mutex poisoned");
         pair.0.start_handle = Some(handle.clone());
         pair.1.start_handle = Some(handle);
     }
@@ -1210,7 +1198,7 @@ fn run_cell(case: PairCase) -> Result<(), String> {
             break Err(format!("script error on {}: {error}", names[1]));
         }
         let snapshot = {
-            let mut pair = state.lock().unwrap();
+            let mut pair = state.lock().expect("state mutex poisoned");
             if let Some(error) = pair.0.start_error.take() {
                 break Err(format!("slot {}: {error}", pair.0.account));
             }
@@ -1281,7 +1269,7 @@ fn run_cell(case: PairCase) -> Result<(), String> {
                 }
             }
         } else {
-            let pair = state.lock().unwrap();
+            let pair = state.lock().expect("state mutex poisoned");
             match case {
                 PairCase::Air => {
                     if let (Some(master), Some(runner)) = (pair.0.air.clone(), pair.1.air.clone()) {
@@ -1374,7 +1362,7 @@ fn run_cell(case: PairCase) -> Result<(), String> {
     };
 
     {
-        let pair = state.lock().unwrap();
+        let pair = state.lock().expect("state mutex poisoned");
         println!(
             "{}",
             json!({
@@ -2391,7 +2379,7 @@ mod tests {
         short.bank_essence_unnoted = 1;
         assert!(!bank_seed_acknowledged(&short, BANK_SEED_ESSENCE));
 
-        let mut ruins_open = ruins.clone();
+        let mut ruins_open = ruins;
         ruins_open.bank_open = true;
         ruins_open.bank_loaded = true;
         ruins_open.bank_essence_unnoted = BANK_SEED_ESSENCE;
@@ -2531,7 +2519,7 @@ mod tests {
     fn air_prepared_current_rejects_master_essence_and_runner_short_load() {
         let master = air_obs("alice", 0, 0, 0);
         air_prepared_current(AirRole::Master, "alice", &master).unwrap();
-        let mut with_essence = master.clone();
+        let mut with_essence = master;
         with_essence.essence_unnoted = 1;
         assert!(air_prepared_current(AirRole::Master, "alice", &with_essence).is_err());
 
@@ -2552,7 +2540,7 @@ mod tests {
         let mut empty = crafter.clone();
         empty.essence_unnoted = 0;
         assert!(mule_prepared_current(MuleRole::Crafter, "alice", &empty).is_err());
-        let mut surplus = crafter.clone();
+        let mut surplus = crafter;
         surplus.essence_unnoted = MULE_TRADE_CAP + 1;
         assert!(mule_prepared_current(MuleRole::Crafter, "alice", &surplus).is_err());
 

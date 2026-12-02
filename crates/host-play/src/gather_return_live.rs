@@ -291,7 +291,7 @@ fn live_draynor_small_net_waits_out_exclusion_then_catches() {
         serde_json::to_vec_pretty(&serde_json::json!({
             "request": "LEDGER-0202-GATHER",
             "account": account,
-            "outcome": outcome.clone(),
+            "outcome": outcome,
             "saw_exclusion_wait": saw_exclusion_wait,
             "statuses": receipts,
             "settings": bag,

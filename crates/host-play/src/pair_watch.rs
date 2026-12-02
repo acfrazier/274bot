@@ -65,7 +65,7 @@ impl PairWatch {
     ) {
         let a = account_a.into();
         let b = account_b.into();
-        *self.inner.lock().unwrap() = PairWatchState::Ready {
+        *self.inner.lock().expect("inner mutex poisoned") = PairWatchState::Ready {
             case,
             a: Box::new(SlotReady {
                 account: a.clone(),
@@ -98,7 +98,7 @@ impl PairWatch {
         account_b: &str,
         bag_b: Map<String, Value>,
     ) -> Result<(), String> {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         match &mut *state {
             PairWatchState::Ready { case, a, b }
                 if a.account == account_a && b.account == account_b =>
@@ -124,7 +124,7 @@ impl PairWatch {
         if weapon_id <= 0 {
             return Err("Duel weapon id must come from the selected cache".into());
         }
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         match &mut *state {
             PairWatchState::Ready {
                 case: PairCase::Duel,
@@ -144,7 +144,7 @@ impl PairWatch {
 
     pub fn clear(&self) {
         self.active.store(false, Ordering::Release);
-        *self.inner.lock().unwrap() = PairWatchState::Disabled;
+        *self.inner.lock().expect("inner mutex poisoned") = PairWatchState::Disabled;
     }
 
     pub fn configured(&self) -> bool {
@@ -152,7 +152,7 @@ impl PairWatch {
     }
 
     pub fn barrier(&self) -> StartBarrier {
-        let state = self.inner.lock().unwrap();
+        let state = self.inner.lock().expect("inner mutex poisoned");
         match &*state {
             PairWatchState::Disabled => StartBarrier::Wait,
             PairWatchState::Ready { case, a, b } => {
@@ -184,7 +184,7 @@ impl PairWatch {
     ) -> Result<(), script::StartLoadError> {
         use script::StartLoadError::Refused;
 
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         let current = std::mem::take(&mut *state);
         match current {
             PairWatchState::Disabled => {
@@ -228,7 +228,7 @@ impl PairWatch {
 
     /// Restore the prepared pair after a retryable first-slot Start refusal.
     pub fn retry_start(&self) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         let current = std::mem::take(&mut *state);
         *state = match current {
             PairWatchState::Running {
@@ -243,14 +243,14 @@ impl PairWatch {
     pub fn accept_start(&self) {
         if let PairWatchState::Running {
             ready_for_retry, ..
-        } = &mut *self.inner.lock().unwrap()
+        } = &mut *self.inner.lock().expect("inner mutex poisoned")
         {
             *ready_for_retry = None;
         }
     }
 
     pub fn fail_start(&self, error: impl Into<String>) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         let current = std::mem::take(&mut *state);
         *state = match current {
             PairWatchState::Running { witness, .. } => PairWatchState::Failed {
@@ -265,7 +265,7 @@ impl PairWatch {
         if !self.active.load(Ordering::Acquire) {
             return;
         }
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         observe_air_locked(&mut state, account, observation, session_boundary);
     }
 
@@ -278,7 +278,7 @@ impl PairWatch {
         if !self.active.load(Ordering::Acquire) {
             return;
         }
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         observe_flax_locked(&mut state, account, observation, session_boundary);
     }
 
@@ -291,7 +291,7 @@ impl PairWatch {
         if !self.active.load(Ordering::Acquire) {
             return;
         }
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         observe_duel_locked(&mut state, account, observation, session_boundary);
     }
 
@@ -299,7 +299,7 @@ impl PairWatch {
         if !self.active.load(Ordering::Acquire) {
             return;
         }
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         let dispatch = match &*state {
             PairWatchState::Ready { case, a, b }
                 if a.account == account || b.account == account =>
@@ -370,7 +370,7 @@ impl PairWatch {
         if !self.active.load(Ordering::Acquire) {
             return PairWatchStatus::Disabled;
         }
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         let should_cache = match &*state {
             PairWatchState::Running { witness, .. } => runtime_full_cycle(witness).is_ok(),
             _ => false,
@@ -393,14 +393,14 @@ impl PairWatch {
     }
 
     pub fn failure(&self) -> Option<String> {
-        match &*self.inner.lock().unwrap() {
+        match &*self.inner.lock().expect("inner mutex poisoned") {
             PairWatchState::Failed { error, .. } => Some(error.clone()),
             _ => None,
         }
     }
 
     pub fn qualify(&self) -> Result<Arc<Value>, String> {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock().expect("inner mutex poisoned");
         let current = std::mem::take(&mut *state);
         match current {
             PairWatchState::Running {
@@ -453,7 +453,7 @@ impl PairWatch {
     }
 
     pub fn evidence(&self) -> Value {
-        match &*self.inner.lock().unwrap() {
+        match &*self.inner.lock().expect("inner mutex poisoned") {
             PairWatchState::Disabled => json!({"phase": "disabled"}),
             PairWatchState::Ready { case, a, b } => json!({
                 "phase": "ready",

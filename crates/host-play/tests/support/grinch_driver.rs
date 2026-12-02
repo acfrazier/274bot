@@ -2090,7 +2090,7 @@ impl Runtime {
             let helper_seed = self.actors[index]
                 .seed_observation
                 .as_ref()
-                .unwrap()
+                .expect("as_ref failed")
                 .observation_sequence;
             let main_latest = self.actors[self.main_index].latest.as_ref();
             if !main_latest.is_some_and(|frame| frame.observation_sequence > helper_seed) {
@@ -2388,7 +2388,7 @@ impl Runtime {
         if actor.competitor_sent_on_presence {
             return Ok(());
         }
-        let ground = pumpkin.unwrap();
+        let ground = pumpkin.expect("pumpkin failed");
         let label = ground
             .actions
             .iter()
@@ -2982,7 +2982,7 @@ fn live_inputs() -> Result<LiveInputs, String> {
             ));
         }
     }
-    let case_dir = evidence_dir.clone();
+    let case_dir = evidence_dir;
     fs::create_dir_all(&case_dir)
         .map_err(|error| format!("create evidence directory {}: {error}", case_dir.display()))?;
     if let Some(path) = &server_log_path {
@@ -3871,7 +3871,7 @@ fn capture_live_inner(case: Case, inputs: &LiveInputs) -> Result<SessionData, St
         Err(_) => {}
     }
     if runtime_error.is_none() {
-        runtime_error = report.setup_error.clone();
+        runtime_error.clone_from(&report.setup_error);
     }
     Ok(SessionData {
         runtime: report,
@@ -4999,13 +4999,13 @@ fn capture_condition(
                 && latest.tick.saturating_sub(last_delta) >= 40
         }
         Case::ANegativeCandidates => {
-            let last_drop = runtime.actors[runtime.helper_index.unwrap()]
+            let last_drop = runtime.actors[runtime.helper_index.expect("helper_index failed")]
                 .drop_actions
                 .iter()
                 .map(|drop| drop.tick)
                 .max()
                 .unwrap_or(first_state.tick);
-            let rows_visible = runtime.actors[runtime.helper_index.unwrap()]
+            let rows_visible = runtime.actors[runtime.helper_index.expect("helper_index failed")]
                 .drop_actions
                 .iter()
                 .all(|drop| {
@@ -5016,7 +5016,7 @@ fn capture_condition(
             status.pickup_units == 0 && rows_visible && latest.tick.saturating_sub(last_drop) >= 40
         }
         Case::APrivateUntradeableDrops => {
-            let helper = &runtime.actors[runtime.helper_index.unwrap()];
+            let helper = &runtime.actors[runtime.helper_index.expect("helper_index failed")];
             let Some(post_drop) = helper.helper_post_drop.as_ref() else {
                 return (false, Some((first_state.tick, 160)));
             };
@@ -6931,8 +6931,8 @@ fn build_case_trace(
                     let trace = helper_drop_trace(
                         session,
                         identity.clone(),
-                        pre_start_inventory.clone(),
-                        seed_actions.clone(),
+                        pre_start_inventory,
+                        seed_actions,
                         frames.clone(),
                         takes,
                         authority,
@@ -6947,8 +6947,8 @@ fn build_case_trace(
                     let trace = helper_drop_trace(
                         session,
                         identity.clone(),
-                        pre_start_inventory.clone(),
-                        seed_actions.clone(),
+                        pre_start_inventory,
+                        seed_actions,
                         frames.clone(),
                         takes,
                         authority,
@@ -6963,8 +6963,8 @@ fn build_case_trace(
                     let trace = negative_drop_trace(
                         session,
                         identity.clone(),
-                        pre_start_inventory.clone(),
-                        seed_actions.clone(),
+                        pre_start_inventory,
+                        seed_actions,
                         frames.clone(),
                         takes,
                         authority,
@@ -6980,8 +6980,8 @@ fn build_case_trace(
                     let trace = helper_drop_trace(
                         session,
                         identity.clone(),
-                        pre_start_inventory.clone(),
-                        seed_actions.clone(),
+                        pre_start_inventory,
+                        seed_actions,
                         frames.clone(),
                         takes,
                         authority,
@@ -7012,8 +7012,8 @@ fn build_case_trace(
             let trace = build_bank_flow(
                 session,
                 identity.clone(),
-                pre_start_inventory.clone(),
-                seed_actions.clone(),
+                pre_start_inventory,
+                seed_actions,
                 frames.clone(),
                 takes,
                 helper,
@@ -9677,7 +9677,7 @@ mod tests {
         };
         let respawn = ObjectLifecycleReceipt {
             cycle: 160,
-            ..removal.clone()
+            ..removal
         };
         let mut logs = ObservedLogs::default();
         logs.ingest_server_text(&format!(
