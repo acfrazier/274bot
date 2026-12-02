@@ -1450,3 +1450,66 @@ try {
         ])
     );
 }
+
+/// Sort the `globalThis.__rs2b0t_*` names of one JavaScript source into those
+/// the source assigns and those it only reads.
+fn sort_host_globals<'a>(
+    source: &'a str,
+    read: &mut std::collections::BTreeSet<&'a str>,
+    assigned: &mut std::collections::BTreeSet<&'a str>,
+) {
+    const GLOBAL: &str = "globalThis.";
+    for (at, _) in source.match_indices("globalThis.__rs2b0t_") {
+        let rest = &source[at + GLOBAL.len()..];
+        let end = rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(rest.len());
+        let (name, after) = rest.split_at(end);
+        let after = after.trim_start();
+        let assigns = after.starts_with("||=")
+            || after.starts_with("??=")
+            || (after.starts_with('=') && !after.starts_with("==") && !after.starts_with("=>"));
+        if assigns {
+            assigned.insert(name);
+        } else {
+            read.insert(name);
+        }
+    }
+}
+
+/// A shim module reaches Rust through host functions that the runtime
+/// installs as globals. Every global that the prelude or an embedded shim
+/// module reads and no shim assigns exists in a started isolate, so no shim
+/// call can fail on a binding the runtime does not provide.
+#[test]
+fn every_host_global_a_shim_reads_is_installed() {
+    let modules = script_js::shim::shim_modules();
+    let mut read = std::collections::BTreeSet::new();
+    let mut assigned = std::collections::BTreeSet::new();
+    for source in modules
+        .iter()
+        .map(|module| module.contents())
+        .chain([script_js::shim::PRELUDE])
+    {
+        sort_host_globals(source, &mut read, &mut assigned);
+    }
+    let host: Vec<&str> = read.difference(&assigned).copied().collect();
+    assert!(
+        host.contains(&"__rs2b0t_walk_api") && host.contains(&"__rs2b0t_now"),
+        "the scan finds the host functions the shims call: {host:?}"
+    );
+
+    let iso = spawn("export default class T extends LoopingBot { loop() {} }");
+    let names = serde_json::to_string(&host).expect("host global names are JSON");
+    let missing = iso
+        .probe(&format!(
+            "{names}.filter((name) => typeof globalThis[name] === 'undefined')"
+        ))
+        .expect("read the installed host globals");
+    iso.join();
+    assert_eq!(
+        missing,
+        serde_json::json!([]),
+        "shim modules read host globals the runtime does not install"
+    );
+}

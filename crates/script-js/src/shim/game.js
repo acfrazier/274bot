@@ -27,18 +27,13 @@ function offeredCombatModes() {
     return clientFacts('client-adapter-reader', 'combatStyleLabels');
 }
 
-/** The isolate's registered Rust functions. */
-function hostFn(name) {
-    return globalThis[name];
-}
-
 /**
  * One Rust call: the frozen `resolveCombatStyle` over the posted rows (the
  * style vocabulary, the duplicate-mode rule and the defensive fallback are
  * Rust's). `null` when the tab offers no usable row.
  */
 function matchCombatRow(style) {
-    return hostFn('__rs2b0t_combat_style_row')(String(style ?? ''));
+    return globalThis.__rs2b0t_combat_style_row(String(style ?? ''));
 }
 
 function selectCombatMode(mode) {
@@ -54,7 +49,7 @@ function selectCombatMode(mode) {
  */
 const SPELL_UNMET = -2;
 function spellButtonComponent(spell) {
-    return hostFn('__rs2b0t_spell_button_row')(String(spell ?? ''));
+    return globalThis.__rs2b0t_spell_button_row(String(spell ?? ''));
 }
 
 export const Game = new Proxy(

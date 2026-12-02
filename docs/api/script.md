@@ -1689,13 +1689,14 @@ treats them as untrusted input:
 ### Content-addressed transpile cache
 
 Origin bytes (TS or JS) are hashed with **SHA-256**. Hits under
-`~/.274bot/js-cache/host-compile-v1/{js,ts}/{entry,sibling}/objects/<hex>.js`
+`~/.274bot/js-cache/host-compile-v2/{js,ts}/{entry,sibling}/objects/<hex>.js`
 skip compilation; misses transpile `.ts` (plain `.js` is stored verbatim) and
 update that directory's `manifest.json`. An entry object holds the script with
 its `manifest` (or compat `hostCapabilities`) declaration replaced by a `;` and
 spaces; a sibling object keeps every export. Files left in the older
-`js-cache/objects/` folder are never used. Reload that sees unchanged origin
-bytes reports nothing changed and does not re-transpile.
+`js-cache/objects/` and `js-cache/host-compile-v1/` folders are never used.
+Reload that sees unchanged origin bytes reports nothing changed and does not
+re-transpile.
 Sibling/import dependencies participate in the prepared-card fingerprint
 used by manual reload.
 

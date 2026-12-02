@@ -1,8 +1,8 @@
 //! Content-addressed JS cache under `~/.274bot/js-cache`. Origin bytes
 //! (TS or JS) are SHA-256 hashed; hits return the cached object without
-//! compiling again. Objects live under the `host-compile-v1` namespace, split
+//! compiling again. Objects live under the `host-compile-v2` namespace, split
 //! by origin media and module role:
-//! `host-compile-v1/{js,ts}/{entry,sibling}/objects/<origin-sha>.js`, each
+//! `host-compile-v2/{js,ts}/{entry,sibling}/objects/<origin-sha>.js`, each
 //! directory with its own provenance `manifest.json`. An entry object holds
 //! the execution source with compile-time declarations erased; a sibling
 //! object keeps every export. Objects outside the namespace are never hits.
@@ -66,8 +66,10 @@ impl CacheRole {
     }
 }
 
-/// The host transform namespace. A future incompatible transform changes it.
-const HOST_COMPILE_NAMESPACE: &str = "host-compile-v1";
+/// The host transform namespace. A change of the transform or of the
+/// TypeScript compiler that lowers the objects changes it, so no object an
+/// earlier compiler wrote is a hit.
+const HOST_COMPILE_NAMESPACE: &str = "host-compile-v2";
 
 /// SHA-256 content cache for compiled JS.
 #[derive(Debug)]
