@@ -8,9 +8,9 @@ undocumented_unsafe_blocks = "warn"
 unwrap_used = "warn"
 # Suppression hygiene: `allow_attributes` forces `#[expect]` (an expectation
 # that stops firing is an error), and `allow_attributes_without_reason`
-# requires every suppression to justify itself. These crates opt in to the
-# lints below: `vault`, `nav-planner`, `nav-bake`, and `rs2vm`
-# (`[lints] workspace = true` in their manifests). A refactored crate stays opted in.
+# requires every suppression to justify itself. All 16 workspace crates under
+# `crates/*` opt in to the lints below (`[lints] workspace = true` in every
+# manifest).
 # These denies apply to test code too: clippy 1.98 offers no per-lint
 # `allow-*-in-tests` knob for any of them (only `unwrap_used` is scoped to
 # non-test code, via `allow-unwrap-in-tests` in clippy.toml), so opted-in

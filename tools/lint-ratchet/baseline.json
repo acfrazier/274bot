@@ -27,10 +27,6 @@
       "clippy::too_many_arguments": {
         "non_test": 2,
         "test": 0
-      },
-      "unsafe_code": {
-        "non_test": 5,
-        "test": 0
       }
     },
     "host-play": {
