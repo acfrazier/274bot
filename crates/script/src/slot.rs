@@ -108,12 +108,8 @@ fn seat_walk_id(req: &crate::interact::InteractReq, owner: Option<RequestId>) ->
     }
 }
 
-/// Most lane rows, plus one row for each replacement key, that one guardian
-/// hold carries before the fold refuses a later `ChannelPost`: the
-/// gameplay/lifecycle capacity of one seat take (§28.5 line 179). The fold
-/// refuses no other row. Resume pages the folded batch into the seat
-/// (`SlotScript::consume_held_fold`), so `GameplaySeat::take` drops none of
-/// its rows, however many opens, closes and inspections it carries.
+/// One guardian hold's capacity: lane rows plus one row per replacement key.
+/// Resume pages the fold into the seat, so `take` drops none of them.
 const HELD_LIFECYCLE_ROWS: usize = api::script_contract::MAX_ENCODED_GAMEPLAY;
 
 /// Lifecycle rows of which the host applies only the latest value. The fold
@@ -187,11 +183,8 @@ fn seat_interact_class(
     }
 }
 
-/// Rows that `GameplaySeat::take` moves before its 141 other rows: the
-/// releases and the one run-policy control. A held tick of a scene load, of
-/// the welcome modal or of a watchdog recovery keeps these rows (operator
-/// decision 2026-10-16: aborts are never dropped, and the newest run policy
-/// is delivered after the hold).
+/// Rows `GameplaySeat::take` moves before its other rows: the releases and the
+/// one run-policy control. A held tick keeps them (aborts are never dropped).
 fn seat_reserved_row(req: &crate::interact::InteractReq) -> bool {
     matches!(
         req,
@@ -202,57 +195,15 @@ fn seat_reserved_row(req: &crate::interact::InteractReq) -> bool {
     )
 }
 
-/// A second guardian hold folds over a retained batch whose pages still
-/// wait, and whose controls the seat has not applied. Keep those controls
-/// ahead of the newer batch's controls, in order, so each control class
-/// applies in the order of the waiting and then the newer controls. The isolate repeats
-/// every unacknowledged control in each batch, and keeps one control for
-/// each key, so a newer control with the key of a kept control is that
-/// control's repeat. Applied after it, the repeat is a duplicate or a late
-/// control, so it is carried once:
-/// - a start by its id (`Host::carry_typed_start` replaces the arguments of
-///   a pending start, and ids are never reused),
-/// - a decision by its request and prompt sequence,
-/// - a cancel by its target (`Host::queue_cancel` raises the reason of a
-///   pending cancel),
-/// - a mirror revoke by its owner (`validate_mirror_revokes` refuses one
-///   owner twice),
-/// - a terminal machine event by its id and kind.
+/// Keep a waiting batch's controls ahead of a newer batch's, in order.
 ///
-/// A machine phase is the current value of its id, which the isolate
-/// replaces (`Host::queue_machine_event`). It repeats only the last kept
-/// phase of its id. A phase that returns to an earlier value is a new
-/// transition and is kept. The watermark is the higher of the two, which
-/// the seat's monotone watermark gives when it applies both in order. Rows
-/// fold as for every held batch.
-///
-/// Accepted limit (R8-M1, T13B-R10, T13B-MERGE): the order is kept inside
-/// each control class, not between classes. `apply_seat_batch` applies
-/// every start before every machine event. If one fold holds a terminal
-/// event of request A from an older batch and a new start of request B from
-/// a newer batch, resume tries B before A ends. The seat then refuses a
-/// Session B as busy, and the script sees `Refused(Busy)` for B. Serial
-/// apply would end A first and admit B. The fold does not change.
-///
-/// The sequence is reachable through a callback start, but it is rare. It
-/// needs one guardian hold and both conditions below
-/// (`TRACK-T1/T1.3b/review-sol-final/review.md`, "Decision 3"):
-/// - The isolate emits the terminal of A before the guardian hold, and the
-///   host does not drain that batch before the hold starts. While the
-///   guardian holds, the seat does not complete or start a native:
-///   `GameplaySeat::complete` and `GameplaySeat::start` return early
-///   (`native/seat.rs:790-793`, `:1016-1018`). The isolate's machines do not
-///   step (`machine::pass` returns while the host is held), so no native
-///   gets a new terminal during the hold. The test
-///   `guardian_hold_neither_completes_nor_starts_a_native` asserts this.
-/// - An `onPaint` or event callback starts B during the hold. The script's
-///   `loop()` does not run during the hold (`load/isolate/thread.rs:1709`).
-///
-/// A fold from two guardian holds does not occur: one player has at most
-/// one active random event (`macro_events.rs2:73-75`), and the next general
-/// event waits for the 500-tick event timer (`login.rs2:40`,
-/// `macro_events.rs2:2-12`). So a second guardian hold does not start while
-/// the pages of the first fold wait.
+/// The isolate repeats every unacknowledged control, so a newer row repeating a
+/// kept one is carried once: starts by id, decisions by request and sequence,
+/// cancels by target, mirror revokes by owner, machine phases against their
+/// id's last kept phase, and terminal events by id and kind. The watermark is
+/// the higher of the two. Accepted limit: order is kept inside each class, not
+/// between classes, so a start may be tried before an older terminal applies
+/// and the seat then refuses it `Busy`.
 fn carry_waiting_controls(
     waiting: &mut crate::native::seat_rows::QueuedSeatBatch,
     newer: &mut crate::native::seat_rows::QueuedSeatBatch,
@@ -547,8 +498,7 @@ pub enum StartOutcome {
     /// Setup finished; the runtime is live (Running, or Paused by the
     /// operator or the gate).
     Ready,
-    /// Setup failed. The slot is Idle and `last_error` holds this
-    /// diagnostic — the one Start used to return synchronously.
+    /// Setup failed. The slot is Idle and `last_error` holds this diagnostic.
     Failed(String),
     /// Stopped before setup finished; nothing ran.
     Cancelled,
@@ -633,12 +583,11 @@ pub struct SlotScript {
     guardian_held: bool,
     /// The slot loop holds the frame for a reason that is not the guardian:
     /// the scene is not ready, the welcome modal is up, or a session boundary
-    /// applies. That is a held tick (`28-seat-sg.md:64`), not the guardian's
-    /// `SessionHeld` (`28-seat-sg.md:65`), so the seat is not frozen.
+    /// applies. A held tick, not the guardian's `SessionHeld`, so the seat is
+    /// not frozen.
     seat_host_held: bool,
-    /// Walk aborts that the script sent while the frame was held, oldest
-    /// first, for the first frame after the hold (operator decision
-    /// 2026-10-16). One for each walk request, at most `MAX_WALK_RELEASES`.
+    /// Walk aborts the script sent while the frame was held, oldest first, for
+    /// the first frame after the hold. At most `MAX_WALK_RELEASES`.
     held_aborts: Vec<crate::interact::QueuedInteract>,
     /// Lazily allocated compatibility baseline and effective-policy receipt.
     run_policy_output: Option<Box<RunPolicyOutput>>,
@@ -662,9 +611,8 @@ pub struct SlotScript {
     retained: Option<Arc<std::sync::Mutex<RetainedMemory>>>,
     native_runtime: crate::native::ledger::Runtime,
     quest_pairs: Option<Arc<dyn crate::quester::pair::QuestPairPort>>,
-    /// The slot's local-state capability (T5.2), bound by the composition
-    /// root beside the quest-pair port; `None` when the composition opened
-    /// no state service for this slot.
+    /// The slot's local-state capability, bound by the composition root;
+    /// `None` when the composition opened no state service.
     local_state: Option<Arc<crate::local_state::SlotState>>,
     pair_evidence: Option<api::quest_progress::EvidenceStamp>,
     /// The latest compiled run that declared itself safely waiting for
@@ -672,10 +620,8 @@ pub struct SlotScript {
     evidence_wait_run: Option<api::selected::RunKey>,
     /// Host-side Stop cleanup outlives the revoked native action owner.
     stop_prayer_cleanup: crate::combat::RaisedPrayers,
-    /// The one Guardian Fight child (design V11D 4.1). It lives in the slot,
-    /// not in a card or its run, so a slot that never loaded a card has a
-    /// home for it. It has its own ledger and active clock, and no
-    /// ordinary run's poll or emission touches it.
+    /// The one Guardian Fight child. It lives in the slot, with its own ledger
+    /// and clock; no ordinary run's poll or emission touches it.
     guardian: Option<Box<crate::combat::guardian::GuardianChild>>,
     incarnation: u64,
     /// The bound server profile's world type, bound by the host on spawn.
@@ -894,9 +840,8 @@ impl SlotScript {
         self.quest_pairs = Some(port);
     }
 
-    /// Install the slot's local-state capability (T5.2): the process
-    /// service plus the account and content identity this slot reads and
-    /// writes under. Native cards receive it on every tick
+    /// Install the slot's local-state capability with its account and content
+    /// identity. Native cards receive it on every tick
     /// ([`crate::native::NativeTick::state`]).
     pub fn bind_local_state(&mut self, state: Arc<crate::local_state::SlotState>) {
         self.local_state = Some(state);
@@ -1101,12 +1046,9 @@ impl SlotScript {
         }
     }
 
-    /// One host frame's observed player position, for the teleport rule
-    /// ([`api::query::is_teleport`]). The host calls it on every frame,
-    /// after [`Self::seat_guardian_hold`], held or not: the script does not run
-    /// while the guardian holds the slot, and the guardian's Maze and Mime
-    /// events move the player and return it to the tile it left, so only the
-    /// frames of the hold itself can show the jump.
+    /// One host frame's observed player position for the teleport rule. Read
+    /// held or not: the guardian's Maze and Mime moves happen when the script
+    /// cannot see them.
     pub fn observe_player_fix(
         &mut self,
         tick: u64,
@@ -1118,23 +1060,10 @@ impl SlotScript {
         self.native_runtime.budget.observe_fix(tick, tile);
     }
 
-    /// The slot loop's frame hold that is not the guardian's: the scene is
-    /// not ready, the welcome modal is up, or a session boundary applies.
-    /// Only the guardian freezes the seat (`28-seat-sg.md:65`, §27 §6 of
-    /// `27-decision-r5.md`). This hold is a held tick (`28-seat-sg.md:64`):
-    /// the seat keeps applying controls, and gameplay of the held frames is
-    /// dropped. The operator decision of 2026-10-16 amends that row: a held
-    /// tick keeps `AbortWalk` and the newest `RunPolicyOverride` for the
-    /// first frame after the hold. That frame dispatches the aborts in the
-    /// order the script sent them, and the kept policy applies in the same
-    /// frame ([`Self::seat_held_tick`], [`Self::keep_held_aborts`]). The
-    /// drain applies a `GatherStop` or `CombatStop` at once, so the order
-    /// across these kinds is not kept. A watchdog recovery hold keeps the
-    /// same rows. Accepted limit (T13B-MERGE): if the host observes a scene
-    /// load in one frame only, no drain runs while this flag is set. A batch
-    /// that the isolate emitted before the load then keeps its gameplay, and
-    /// the first frame after the load delivers it. This path did the same
-    /// before T1.3b.
+    /// The slot loop's frame hold that is not the guardian's: the scene is not
+    /// ready, the welcome modal is up, or a session boundary applies. The seat
+    /// keeps applying controls and drops held gameplay, except abort releases
+    /// and the newest run policy for the first frame after the hold.
     pub fn seat_host_hold(&mut self, held: bool) {
         self.seat_host_held = held;
         if held {
@@ -1197,14 +1126,8 @@ impl SlotScript {
         api::identity::SlotKey::from_incarnation(self.incarnation)
     }
 
-    /// A non-guardian held tick discards one-shot script effects. Guardian
-    /// SessionHeld takes a different path: it keeps reserved releases. A
-    /// held tick of a frame that the slot loop holds (the scene is not
-    /// ready, the welcome modal is up) or of a watchdog recovery keeps the
-    /// abort releases and the newest run policy too (operator decision
-    /// 2026-10-16, [`Self::seat_host_hold`]). The seat keeps at most one
-    /// release row for each reserved release slot and one policy row
-    /// (`GameplaySeat::held_tick_keeping_releases`).
+    /// A non-guardian held tick discards one-shot script effects, keeping the
+    /// abort releases and the newest run policy (one row per reserved slot).
     pub fn seat_held_tick(&mut self) {
         let keep = self.seat_host_held || self.watchdog.holds_script_actions();
         let Some(seat) = self.seat.as_mut() else {
@@ -1383,12 +1306,8 @@ impl SlotScript {
         self.admit_compiled_owner(run, card);
     }
 
-    /// Admit the owner of a compiled run that waited for a hold to release.
-    /// A seat that is held (the Guardian's `SessionHeld`, or no ready session)
-    /// keeps a Start in its producer's custody (`Admission::Deferred`,
-    /// `tools/seat-model`: no Start step is enabled while held). The compiled
-    /// run installs at once and its owner is admitted here, on the first
-    /// frame the seat is not held.
+    /// Admit a compiled run that waited for a hold to release: a held seat
+    /// keeps its Start deferred until the first unheld frame.
     fn admit_waiting_compiled_owner(&mut self) {
         if self.seat_compiled_owner.is_some() {
             return;
@@ -2012,9 +1931,8 @@ impl SlotScript {
         self.sync_runtime_state();
     }
 
-    /// A setup that never reached Ready: no runtime ran, so the slot goes
-    /// back to Idle with the diagnostic Start used to return, and the
-    /// generation that setup took is given back.
+    /// A setup that never reached Ready: no runtime ran, so the slot returns
+    /// to Idle with the diagnostic and gives back the generation it took.
     fn fail_setup(&mut self, e: String) {
         if let Some(state) = &self.local_state {
             state.clear_operator_loadouts();
@@ -2255,14 +2173,9 @@ impl SlotScript {
         self.evidence_wait_run = None;
         self.retained = None;
         self.revoke_native_input();
-        // The compiled clue machine's abort belongs to the pump thread (its
-        // runtime is thread-local, and Stop may arrive on the control thread):
-        // mark it here, and `sync_compiled_clue` applies it on the slot's next
-        // observed frame. A Load slot's isolate thread owns that machine.
-        // Stop is a fresh task instance — the machine's step, its strip list
-        // and its abandon latch all start over — which is the marker
-        // `reset_session_work` must not make: that one is a connection
-        // boundary and drops the step alone.
+        // The compiled clue machine's abort belongs to the pump thread: mark it
+        // here and let `sync_compiled_clue` apply it. Stop is a fresh task
+        // instance; `reset_session_work` is only a connection boundary.
         if !self.surface_active() && self.state != RunState::Stopping {
             self.card_stop_owed = true;
             self.card_abort_owed = false;
@@ -2341,15 +2254,9 @@ impl SlotScript {
         self.session_boundary(false);
     }
 
-    /// The connection dropped unexpectedly: as
-    /// [`SlotScript::reset_session_work`], except that a Load script's work
-    /// is held whole for the next session, whether automatic relog proceeds
-    /// or a repeat guard waits for explicit Log in
-    /// ([`SurfaceRun::reconnect_session_work`]); a compiled script's live
-    /// step still ends. Returns whether the host should re-arm, on the new
-    /// session, the script walk it was following: the script's work was held
-    /// and the walk is not the watchdog's own recovery walk, which the
-    /// boundary ends.
+    /// The connection dropped unexpectedly: like `reset_session_work`, but a
+    /// Load script's work is held whole for the next session. Returns whether
+    /// the host should re-arm the script walk on the new session.
     pub fn reconnect_session_work(&mut self) -> bool {
         self.session_boundary(true)
     }
@@ -3056,25 +2963,10 @@ impl SlotScript {
         }
     }
 
-    /// The script's own wait for the result of its own interaction, read once
-    /// per host frame with that frame's observed game tick. While it is
-    /// `Some`, the host holds its auto-run press. The key changes with each
-    /// new wait. Three owner-fenced leases count: a native modal wait
-    /// (`Dialogue`), the native quiet read (the journal machine, from before
-    /// its click to its observed close) and the compatibility journal. Stop,
-    /// replacement and a session boundary revoke the native leases. The
-    /// native quiet read also ends at its own 10 s wall bound, from its begin
-    /// and renewed at each window its owner arms (its click, its capture, its
-    /// close); the compatibility journal's hold ends at its own 10 s wall
-    /// bound from its begin, renewed at its click.
-    ///
-    /// Each wait carries the deadline its owner enforces itself, as an
-    /// observed tick, in the owner's own clock at this sample. A native
-    /// active-clock bound is read against the runtime's active clock at
-    /// `now`, which Pause, hold, not-ready and Blocked stop: it is not due
-    /// until that clock reaches it, and the first sample that sees it reached
-    /// fixes the deadline at that tick. A wall bound is not due until it has
-    /// passed.
+    /// The script's own wait for its interaction result, read once per host
+    /// frame. While `Some`, the host holds its auto-run press; the key changes
+    /// per wait. Native leases end on Stop, replacement or a session boundary,
+    /// and each wait carries its owner's own observed-tick deadline.
     pub fn script_interaction_wait(
         &mut self,
         now: std::time::Instant,
@@ -3992,26 +3884,12 @@ impl SlotScript {
             return batches;
         };
         // The isolate repeats unacknowledged starts, cancels, mirror revokes,
-        // machine events and terminal watermarks. The newest batch supersedes
-        // those pages. A retained batch that still waits for its pages
-        // (`held_fold`) is different: the seat has not applied its controls,
-        // so they stay first, in order (`carry_waiting_controls`). The order
-        // between control classes (every start before every machine event at
-        // resume) is an accepted limit: `carry_waiting_controls` states the
-        // condition and why guardian-only holds do not reach it.
-        // `SessionHeld` discards gameplay only (§28.4), so the fold bounds
-        // the other rows by exact summaries:
-        // - Releases are never dropped. A repeated release of the same target
-        //   and id is idempotent and is carried once. Walk releases keep the
-        //   16-handle reservation (§28.5).
-        // - Replacements keep the newest value of each key.
-        // - Wait facts fold into one exact `HeldWaitFacts` summary.
-        // - Channel and inspect rows stay in one ordered lane. Only a
-        //   `ChannelPost` that does not fit one seat take is refused; the
-        //   sender gets a channel status and the refusal is counted.
-        // The folded batch is releases, the policy row, the lane, then the
-        // replacements. Resume pages it into the seat
-        // (`consume_held_fold`), so the replacements land after the lane.
+        // machine events and terminal watermarks; the newest batch supersedes
+        // those pages. A batch still waiting in the seat keeps its controls
+        // first, in order (`carry_waiting_controls`). Releases are never dropped
+        // (a repeat of the same target and id is carried once), replacements
+        // keep the newest value per key, and wait facts fold to one summary.
+        // Channel and inspect rows stay in one ordered lane.
         use crate::interact::InteractReq;
         for waiting in batches.iter_mut().rev().filter(|batch| batch.held_fold) {
             carry_waiting_controls(waiting, &mut latest);
@@ -4088,29 +3966,11 @@ impl SlotScript {
         vec![latest]
     }
 
-    /// Hand the retained guardian-hold batch to the seat in pages. A page
-    /// holds no more non-reserved rows than the next `take` moves (§28.5
-    /// line 179), so `take` clears none of them. Releases and the policy
-    /// row lead the folded batch, and they go to the seat with the first
-    /// page whatever the room: `take` moves reserved rows before its 141
-    /// other rows, so they never cause its clear, and a release that frees
-    /// a walk slot is never withheld behind a queue that waits for that
-    /// slot (§28.5 lines 177-183). The replacements close the batch and go
-    /// with the last page, after the lane. The seat takes and dispatches
-    /// each page before the next is pushed. The batch's controls apply
-    /// with the last page, after all of its rows are pushed, as for one
-    /// batch.
-    ///
-    /// An early page's take also moves rows that already wait in the seat,
-    /// before the batch's controls apply. The retained rows are lifecycle
-    /// and release rows, whose dispatch does not read those controls.
-    /// Native gameplay captured before this drain relies on the host's
-    /// final authority fence (`authority.live()` in
-    /// `host-play/src/script_observe.rs`), which runs after the drain.
-    ///
-    /// Returns the rest of the batch when the seat has no room for its
-    /// next page in this frame. The caller keeps it, and every later batch
-    /// behind it, for the next frame.
+    /// Hand a retained guardian-hold batch to the seat in pages. A page holds no
+    /// more non-reserved rows than the next `take` moves, so `take` clears none.
+    /// Releases and the policy row lead on the first page; replacements close
+    /// the batch after the lane. Returns the rest when the seat has no room this
+    /// frame.
     fn consume_held_fold(
         &mut self,
         mut queued: crate::native::seat_rows::QueuedSeatBatch,
@@ -4186,11 +4046,8 @@ impl SlotScript {
     }
 
     /// Hand a held batch's wait summary to the watchdog lane before the seat
-    /// consumes the batch. Wait facts carry no authority and never dispatch,
-    /// so they skip the seat's row limit, as `dispatch_seat_rows` routes
-    /// them. The replay gives the watchdog count that the held facts give in
-    /// event order, for every starting count. The hold has ended, so the
-    /// channel refusal notices of the hold end too.
+    /// consumes it. Wait facts carry no authority and skip the seat's row limit.
+    /// The hold ended, so its channel refusal notices end too.
     fn release_held_fold(&mut self, batch: &mut crate::native::seat_rows::QueuedSeatBatch) {
         self.held_channel_refusals.clear();
         let waits = std::mem::take(&mut batch.held_waits);
@@ -4262,22 +4119,10 @@ impl SlotScript {
             .map_or(0, |surface| surface.held_fold_len())
     }
 
-    /// An expired hold makes its queued interaction stale (finding N1 of
-    /// `HOLD-MODEL-AB`). This drain is the one place where the isolate's
-    /// output reaches dispatch, so the rule applies here, by identity: the
-    /// surface names the in-isolate owners whose interaction hold has expired
-    /// now, and every row of theirs that is not dispatched yet is dropped,
-    /// in the drained batches (also a batch that a closed dispatch carries
-    /// back) and in the seat's custody. No other row is touched, also not an
-    /// equal request of another family. The owner fails at its own next step
-    /// (the compatibility journal: `modal-timeout`) and its script's retry
-    /// applies. The drain reads the clock after the frame's hold sample, so a
-    /// hold that the sample saw expired is expired here too.
-    ///
-    /// The raw queue ([`Self::drain_interacts_stamped`]) carries no owner. An
-    /// execution-bound isolate (every production surface) sends all of its
-    /// tick output as seat batches; only an isolate without an execution,
-    /// which test hooks create, sends raw gameplay rows.
+    /// An expired hold makes its queued interaction stale: drop every
+    /// undispatched row of the owners whose hold expired now, by identity, in
+    /// the drained batches and in the seat's custody. The owner fails at its
+    /// next step and its script's retry applies.
     fn drop_expired_hold_rows(
         &mut self,
         batches: &mut [crate::native::seat_rows::QueuedSeatBatch],
@@ -4438,10 +4283,8 @@ impl SlotScript {
                 continue;
             }
             if self.seat_host_held {
-                // A held tick of a frame that the slot loop holds
-                // (`28-seat-sg.md:64`): the frame's gameplay is dropped and
-                // counted, never dispatched after the hold. The seat is not
-                // frozen, so the batch's controls and other rows apply now.
+                // Held tick: drop and count this frame's gameplay. The seat is
+                // not frozen, so controls and other rows apply now.
                 self.drop_batch_gameplay_rows(&mut queued);
                 if queued.held_fold {
                     // The guardian's retained pages wait for the hold to
@@ -4454,13 +4297,10 @@ impl SlotScript {
             if self.watchdog.holds_script_actions() {
                 self.seat_held_tick();
                 // A watchdog recovery hold keeps the batch's controls for
-                // after the hold and drops its other rows. Operator decision
-                // 2026-10-16 (aborts are never dropped): the releases and the
-                // run-policy row join this frame's rows in the order the
-                // script sent them. As for a held tick of a scene load, the
-                // drain applies a Gather or Combat Stop at once, and
-                // `keep_held_aborts` keeps the walk aborts and the newest
-                // policy for the first frame after the hold.
+                // after the hold and drops its other rows. Aborts are never
+                // dropped: releases and the run-policy row join this frame in
+                // send order; walk aborts and the newest policy wait for the
+                // first frame after the hold.
                 let mut dropped = queued.rows();
                 let observed_walk_outcome_seq = queued.observed_walk_outcome_seq;
                 for row in queued.batch.reqs.drain(..) {
@@ -4560,20 +4400,9 @@ impl SlotScript {
         }
     }
 
-    /// While the frame is held, the host dispatches no script row: the slot
-    /// loop's hold closes the `up && !hold` gate (`script_observe.rs`), and
-    /// a watchdog recovery hold drops the drained rows unless an API session
-    /// owns the foreground. A walk abort or a run-policy update that reached
-    /// this drain would be lost. Operator decision 2026-10-16 amends
-    /// `28-seat-sg.md:64`: aborts are never dropped. Keep each walk abort
-    /// here, in order, and the newest policy update, and give them to the
-    /// first frame after the hold: the aborts in front of that frame's rows,
-    /// and the policy as that frame's update unless the frame has a newer
-    /// one. `GatherStop` and `CombatStop` never reach this point: the drain
-    /// applies them in the slot at once (`consume_api_release`). The seat
-    /// reserves one release slot for each walk (`MAX_WALK_RELEASES`), so this
-    /// keeps one abort for each walk request and at most
-    /// `MAX_WALK_RELEASES`. The drain counts a further abort as dropped.
+    /// While the frame is held, no script row dispatches, so keep each walk
+    /// abort and the newest run policy for the first frame after the hold;
+    /// aborts are never dropped. The seat reserves one release slot per walk.
     fn keep_held_aborts(
         &mut self,
         policy: &mut Option<Option<api::run_policy::RunPolicyOverride>>,
@@ -5252,16 +5081,9 @@ impl SlotScript {
         })
     }
 
-    /// Call only on observed server tick. Dispatches the JS isolate's
-    /// `on_game_tick` (compiled path) only while Running && want_run. A
-    /// compiled panic is caught: the slot goes Error with the message, the
-    /// instance is dropped, the run is over.
-    ///
-    /// Around a compiled tick this installs the slot's own interact queue as
-    /// the ctx's enqueue sink, so the verbs the tick dispatches land on the
-    /// same drain the isolate's forwarded requests ride; the queue is taken
-    /// back whatever the tick does. A panic also marks the clue machine's
-    /// abort, which the slot's next observed frame applies.
+    /// Call only on observed server tick. Dispatch the compiled `on_game_tick`
+    /// only while Running && want_run; a panic goes Error and drops the run.
+    /// The slot's own interact queue is installed as the tick's enqueue sink.
     pub fn on_game_tick(&mut self, ctx: &mut ScriptCtx<'_>) {
         let held = ctx.compiled.hold;
         let _ = self.on_game_tick_with_input(ctx, held, None);
@@ -5626,9 +5448,8 @@ impl SlotScript {
         }
     }
 
-    /// Offer a Guardian Fight to this slot (design V11D 4.1): the shared
-    /// Combat core against one exact event actor. Any child held before is
-    /// replaced. A slot that never loaded a card can host the child.
+    /// Offer a Guardian Fight to this slot: the shared Combat core against one
+    /// event actor. Any prior child is replaced.
     pub fn guardian_offer(
         &mut self,
         offer: FightOffer,
@@ -5959,12 +5780,9 @@ impl Drop for SlotScript {
     }
 }
 
-/// An unheld running script standing on a random event's trap square (the Maze
-/// or the Mime stage). Only that event's own solution leads off the square,
-/// and an unheld frame means the host guardian is not running one (it gave
-/// up, was explicitly ignored, or random events are off). Native and Load
-/// scripts take the same terminal Blocked Stop rather than running against
-/// a world they cannot leave through ordinary work.
+/// An unheld running script on a random event's trap square (Maze or Mime): no
+/// host guardian is solving it, so the script takes a Blocked Stop rather than
+/// run against a world it cannot leave.
 fn trapped_failure(ctx: &ScriptCtx<'_>) -> Option<ScriptFailure> {
     if ctx.compiled.hold {
         return None;
