@@ -99,7 +99,9 @@ pub(crate) fn observe_cost_profile_enabled() -> bool {
 }
 
 pub(crate) fn register(username: &str) -> Arc<SlotTiming> {
-    let mut slots = SLOTS.lock().unwrap();
+    let mut slots = SLOTS
+        .lock()
+        .expect("slot timing registry lock is never poisoned");
     let totals = slots
         .iter()
         .find(|entry| entry.username == username)
@@ -206,7 +208,9 @@ fn record_observe_cost(username: &str, totals: &CumulativeTiming) {
 /// Re-registering a username after a relog preserves its retired slot's
 /// counters, while the returned row still represents one active slot.
 pub fn snapshots() -> Vec<TimingSnapshot> {
-    let slots = SLOTS.lock().unwrap();
+    let slots = SLOTS
+        .lock()
+        .expect("slot timing registry lock is never poisoned");
     slots
         .iter()
         .filter(|entry| entry.active.upgrade().is_some())

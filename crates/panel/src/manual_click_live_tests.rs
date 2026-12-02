@@ -911,7 +911,7 @@ fn run_scene_target_capture(target: &str) -> Result<(), String> {
     let (x, y, menu) = selected.ok_or_else(|| {
         format!(
             "no real {target} world menu in the live scene: {}",
-            current_probe(&session, &name).unwrap()
+            current_probe(&session, &name).expect("current_probe succeeds in the live scenario")
         )
     })?;
     assert_eq!(menu["nav"]["route"], true, "right-click must not cancel");
@@ -963,7 +963,8 @@ fn run_scene_target_capture(target: &str) -> Result<(), String> {
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_npc_loc_and_cancel() {
     for target in ["npc", "loc", "cancel"] {
-        run_scene_target_capture(target).unwrap();
+        run_scene_target_capture(target)
+            .expect("run_scene_target_capture succeeds in the live scenario");
     }
 }
 
@@ -1127,35 +1128,35 @@ fn run_pause_click_resume() -> Result<(), String> {
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_cpu() {
-    run_manual_click(false, false).unwrap();
+    run_manual_click(false, false).expect("run_manual_click succeeds in the live scenario");
 }
 
 #[cfg(feature = "js")]
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_pause_manual_click_resume_carry() {
-    run_pause_click_resume().unwrap();
+    run_pause_click_resume().expect("run_pause_click_resume succeeds in the live scenario");
 }
 
 #[cfg(feature = "js")]
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_pause_on() {
-    run_manual_click(true, false).unwrap();
+    run_manual_click(true, false).expect("run_manual_click succeeds in the live scenario");
 }
 
 #[cfg(feature = "js")]
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_recovery_pause_resume() {
-    run_manual_click(true, true).unwrap();
+    run_manual_click(true, true).expect("run_manual_click succeeds in the live scenario");
 }
 
 #[cfg(feature = "js")]
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_recovery_pause_off() {
-    run_manual_click(false, true).unwrap();
+    run_manual_click(false, true).expect("run_manual_click succeeds in the live scenario");
 }
 
 #[cfg(feature = "js")]
@@ -1349,19 +1350,20 @@ fn run_group_capture() -> Result<(), String> {
 #[test]
 #[ignore = "requires LIVE=1, two local R289 accounts/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_group_capture() {
-    run_group_capture().unwrap();
+    run_group_capture().expect("run_group_capture succeeds in the live scenario");
 }
 
 #[cfg(feature = "js")]
 fn run_route_less_resilient(pause_owner: bool) {
-    let inputs = live_inputs().unwrap();
-    let (mut session, name) = prepare_session(&inputs, pause_owner).unwrap();
-    let here = player_tile(&session, &name).unwrap();
+    let inputs = live_inputs().expect("live_inputs succeeds in the live scenario");
+    let (mut session, name) = prepare_session(&inputs, pause_owner)
+        .expect("prepare_session succeeds in the live scenario");
+    let here = player_tile(&session, &name).expect("player_tile succeeds in the live scenario");
     let world = session
         .core
         .play_for_test()
         .and_then(host_play::Play::world)
-        .unwrap();
+        .expect("the play world is available");
     // A real blocked terrain target makes the normal baked → scene ladder
     // enter a live walking phase with no host route.
     let destination = (12..=24)
@@ -1387,17 +1389,19 @@ fn run_route_less_resilient(pause_owner: bool) {
         None,
         vec![],
     )
-    .unwrap();
+    .expect("play_start_load succeeds");
     let scenario = if pause_owner {
         "panel-route-less-resilient-pause-resume"
     } else {
         "panel-route-less-resilient"
     };
-    let (stamp, dir) = prepare_evidence(&inputs, scenario, &name).unwrap();
+    let (stamp, dir) = prepare_evidence(&inputs, scenario, &name)
+        .expect("prepare_evidence succeeds in the live scenario");
     let deadline = Instant::now() + TERMINAL_WAIT;
     let before = loop {
         session.pump_status();
-        let proof = current_probe(&session, &name).unwrap();
+        let proof =
+            current_probe(&session, &name).expect("current_probe succeeds in the live scenario");
         if proof["script"]["live_walking_operation"] == true
             && proof["script"]["terminal_count"] == 0
             && proof["nav"]["failed"] == true
@@ -1420,8 +1424,8 @@ fn run_route_less_resilient(pause_owner: bool) {
         "01-live-family-no-host-route",
         &before,
     )
-    .unwrap();
-    send_minimap_click(&mut session).unwrap();
+    .expect("capture succeeds");
+    send_minimap_click(&mut session).expect("send_minimap_click succeeds in the live scenario");
     if pause_owner {
         let expected_intent = before["nav"]["user_move_intent_seq"]
             .as_u64()
@@ -1429,7 +1433,8 @@ fn run_route_less_resilient(pause_owner: bool) {
         let deadline = Instant::now() + TERMINAL_WAIT;
         let paused = loop {
             session.pump_status();
-            let proof = current_probe(&session, &name).unwrap();
+            let proof = current_probe(&session, &name)
+                .expect("current_probe succeeds in the live scenario");
             if proof["script"]["run_state"] == "Paused"
                 && proof["nav"]["user_move_intent_seq"].as_u64() == expected_intent
             {
@@ -1448,13 +1453,14 @@ fn run_route_less_resilient(pause_owner: bool) {
             "02-route-less-takeover-paused",
             &paused,
         )
-        .unwrap();
+        .expect("capture succeeds");
         toggle_pause(&mut session, &name);
     }
     let deadline = Instant::now() + TERMINAL_WAIT;
     let after = loop {
         session.pump_status();
-        let proof = current_probe(&session, &name).unwrap();
+        let proof =
+            current_probe(&session, &name).expect("current_probe succeeds in the live scenario");
         if proof["script"]["walk_result"] == false && proof["script"]["terminal_count"] == 1 {
             break proof;
         }
@@ -1486,13 +1492,14 @@ fn run_route_less_resilient(pause_owner: bool) {
         "02-route-less-false-terminal",
         &after,
     )
-    .unwrap();
+    .expect("capture succeeds");
     let stable_until = Instant::now() + SETTLE_WAIT;
     while Instant::now() < stable_until {
         session.pump_status();
         std::thread::sleep(Duration::from_millis(20));
     }
-    let settled = current_probe(&session, &name).unwrap();
+    let settled =
+        current_probe(&session, &name).expect("current_probe succeeds in the live scenario");
     assert_eq!(
         settled["nav"], after["nav"],
         "no automatic resilient recovery or next leg"
@@ -1502,7 +1509,8 @@ fn run_route_less_resilient(pause_owner: bool) {
         settled["script"]["runtime_generation"],
         before["script"]["runtime_generation"]
     );
-    capture(&session, &dir, &stamp, "03-route-less-stable", &settled).unwrap();
+    capture(&session, &dir, &stamp, "03-route-less-stable", &settled)
+        .expect("capture succeeds in the live scenario");
     println!(
         "PASS route-less resilient account={name} before={before} after={after} settled={settled}"
     );
@@ -1526,8 +1534,9 @@ fn live_manual_click_panel_route_less_resilient_pause_resume() {
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_gatherer_skill_sync_restart_through_panel_fleet_action() {
-    let inputs = live_inputs().unwrap();
-    let (mut session, source) = prepare_session_n(&inputs, false, 2).unwrap();
+    let inputs = live_inputs().expect("live_inputs succeeds in the live scenario");
+    let (mut session, source) = prepare_session_n(&inputs, false, 2)
+        .expect("prepare_session_n succeeds in the live scenario");
     let target = session
         .statuses
         .iter()
@@ -1535,8 +1544,12 @@ fn live_gatherer_skill_sync_restart_through_panel_fleet_action() {
         .expect("second live profile")
         .username()
         .to_string();
-    let id = CompiledCardId::lookup("Gatherer").unwrap();
-    let target_uid = session.core.profile(&target).unwrap().uid();
+    let id = CompiledCardId::lookup("Gatherer").expect("lookup succeeds in the live scenario");
+    let target_uid = session
+        .core
+        .profile(&target)
+        .expect("profile succeeds in the live scenario")
+        .uid();
     session
         .fleet_model
         .set_mark_for_test(frontend_core::ProfileIdentity::uid(target_uid), true);
@@ -1555,7 +1568,10 @@ fn live_gatherer_skill_sync_restart_through_panel_fleet_action() {
     session.poll_scripts();
     session.core.stage_plan_card(ScriptChoice::compiled(id));
     session.plan_fleet_action(frontend_core::FleetAction::CopySettings);
-    let first_scope = session.scripts.prepared_settings_sync().unwrap();
+    let first_scope = session
+        .scripts
+        .prepared_settings_sync()
+        .expect("prepared_settings_sync succeeds in the live scenario");
     assert_eq!(first_scope.targets(), std::slice::from_ref(&target));
     session.confirm_fleet_plan();
     session.core.flush_writes();
@@ -1564,7 +1580,7 @@ fn live_gatherer_skill_sync_restart_through_panel_fleet_action() {
         session
             .scripts
             .compiled_bag(&session.core, &target, id)
-            .unwrap()["skill"],
+            .expect("the compiled bag exists")["skill"],
         "Fishing"
     );
 
@@ -1668,7 +1684,10 @@ fn live_gatherer_skill_sync_restart_through_panel_fleet_action() {
     session.poll_scripts();
 
     let (saved_count, restart_required, sync_summary) = {
-        let report = session.scripts.last_settings_sync().unwrap();
+        let report = session
+            .scripts
+            .last_settings_sync()
+            .expect("last_settings_sync succeeds in the live scenario");
         (
             report.saved(),
             report.restart_required(),
@@ -1678,7 +1697,7 @@ fn live_gatherer_skill_sync_restart_through_panel_fleet_action() {
     let saved = session
         .scripts
         .compiled_bag(&session.core, &target, id)
-        .unwrap();
+        .expect("the compiled bag exists");
     let status =
         frontend_core::test_support::scripts::NativeSnapshot::capture(&session.core, &target)
             .expect("running Gatherer status after sync");
@@ -1724,11 +1743,11 @@ fn live_gatherer_skill_sync_restart_through_panel_fleet_action() {
     let proof = serde_json::json!({
         "source": source,
         "target": target,
-        "first_active_skill": fishing.text_field("skill").unwrap(),
+        "first_active_skill": fishing.text_field("skill").expect("text_field succeeds in the live scenario"),
         "saved_skill_after_sync": saved["skill"],
         "live_skill_before_restart": live_skill,
-        "live_skill_after_restart": restarted.text_field("skill").unwrap(),
-        "source_active_skill_after_restart": source_restarted.text_field("skill").unwrap(),
+        "live_skill_after_restart": restarted.text_field("skill").expect("text_field succeeds in the live scenario"),
+        "source_active_skill_after_restart": source_restarted.text_field("skill").expect("text_field succeeds in the live scenario"),
         "restart_required": restart_required,
         "sync_summary": sync_summary,
         "active_settings_revision": status.active_settings(),
@@ -1740,9 +1759,9 @@ fn live_gatherer_skill_sync_restart_through_panel_fleet_action() {
         inputs
             .evidence
             .join("panel-gatherer-skill-sync-restart.json"),
-        serde_json::to_vec_pretty(&proof).unwrap(),
+        serde_json::to_vec_pretty(&proof).expect("to_vec_pretty succeeds in the live scenario"),
     )
-    .unwrap();
+    .expect("evidence file is written");
     println!("PASS panel Gatherer restart prompt witness: {proof}");
 
     session.select(&target);
@@ -1968,7 +1987,7 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
         .map(|result| result.text().to_owned())
         .unwrap_or_default();
     assert!(result.starts_with("Stop: done 3"), "{result}");
-    receipt.insert("stop_result".into(), result.clone().into());
+    receipt.insert("stop_result".into(), result.into());
 
     // Check at once and again after the host has had time to publish more.
     for (label, wait) in [("after_stop", 0), ("after_stop_settled", 3)] {
@@ -2065,5 +2084,7 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
 #[test]
 #[ignore = "requires LIVE=1, four local R289 accounts/nav pack and a throwaway HOME"]
 fn live_stop_retires_script_walks_and_keeps_the_manual_walk() {
-    run_stop_retires_script_walks_and_keeps_the_manual_walk().unwrap();
+    run_stop_retires_script_walks_and_keeps_the_manual_walk().expect(
+        "run_stop_retires_script_walks_and_keeps_the_manual_walk succeeds in the live scenario",
+    );
 }

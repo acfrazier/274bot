@@ -48,7 +48,6 @@ pub(crate) const MAX_WAIT_HANDLES: usize = 2;
 /// Stack-only: fixed `[pollfd|WSAPOLLFD; MAX_WAIT_HANDLES]` + `[bool; N]`.
 /// Unix: `poll(2)`. Windows: `WSAPoll` on pointer-width `SOCKET` values —
 /// never truncates to 32-bit fds and never busy-spins.
-#[allow(unsafe_code)]
 pub(crate) fn wait_readable(handles: &[WaitHandle], timeout: Duration) -> [bool; MAX_WAIT_HANDLES] {
     debug_assert!(
         handles.len() <= MAX_WAIT_HANDLES,
@@ -76,6 +75,9 @@ pub(crate) fn wait_readable(handles: &[WaitHandle], timeout: Duration) -> [bool;
                 revents: 0,
             };
         }
+        // SAFETY: `fds` is a live stack array whose first `n` entries are
+        // initialized `pollfd`s (`n <= MAX_WAIT_HANDLES`); `poll` only writes
+        // `revents` within that range.
         let rc = unsafe { libc::poll(fds.as_mut_ptr(), n as libc::nfds_t, ms) };
         if rc > 0 {
             let mask = libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL;
@@ -102,6 +104,9 @@ pub(crate) fn wait_readable(handles: &[WaitHandle], timeout: Duration) -> [bool;
                 revents: 0,
             };
         }
+        // SAFETY: `fds` is a live stack array whose first `n` entries are
+        // initialized `WSAPOLLFD`s (`n <= MAX_WAIT_HANDLES`); `WSAPoll` only
+        // writes `revents` within that range.
         let rc = unsafe { WSAPoll(fds.as_mut_ptr(), n as u32, ms) };
         if rc > 0 {
             let mask = POLLIN | POLLHUP | POLLERR | POLLNVAL;
@@ -474,7 +479,10 @@ impl FrameBuf {
         head: HeadIdentity,
         fault: Option<client::render::backend::RenderFault>,
     ) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         if inner.head == Some(head) {
             inner.render_fault = fault;
         }
@@ -493,7 +501,10 @@ impl FrameBuf {
             Self::record_journal_error(queue, error);
         }
         {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = self
+                .inner
+                .lock()
+                .expect("frame mailbox lock is never poisoned");
             if inner.head != Some(head) {
                 drop(inner);
                 return Self::refuse_journal_proof(
@@ -528,7 +539,10 @@ impl FrameBuf {
         stamp: Option<JournalPaintStamp>,
         status: FramePaintStatus,
     ) -> bool {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         if inner.head != Some(head) {
             drop(inner);
             return Self::refuse_journal_proof(
@@ -612,7 +626,13 @@ impl FrameBuf {
         };
         drop(old_registration);
 
-        if self.inner.lock().unwrap().head != Some(head) {
+        if self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned")
+            .head
+            != Some(head)
+        {
             return Self::refuse_journal_proof(
                 queue,
                 client::render::backend::ReadbackError::Retired,
@@ -624,7 +644,10 @@ impl FrameBuf {
                 Ok(registration) => registration,
                 Err(error) => return Self::refuse_journal_proof(queue, error),
             };
-            let inner = self.inner.lock().unwrap();
+            let inner = self
+                .inner
+                .lock()
+                .expect("frame mailbox lock is never poisoned");
             if inner.head != Some(head) {
                 drop(inner);
                 drop(registration);
@@ -722,7 +745,10 @@ impl FrameBuf {
             token,
             geometry,
         };
-        let inner = self.inner.lock().unwrap();
+        let inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         if inner.head != Some(head) {
             drop(inner);
             drop(pending);
@@ -774,7 +800,10 @@ impl FrameBuf {
         };
         match pending.readback.poll(std::time::Instant::now()) {
             Ok(None) => {
-                let inner = self.inner.lock().unwrap();
+                let inner = self
+                    .inner
+                    .lock()
+                    .expect("frame mailbox lock is never poisoned");
                 let mut queue_state = queue.lock();
                 if inner.head == Some(pending.head)
                     && queue_state.resolving_head == Some(pending.head)
@@ -832,7 +861,13 @@ impl FrameBuf {
                 client::render::backend::ReadbackError::Limit,
             ));
         }
-        if self.inner.lock().unwrap().head != Some(pending.head) {
+        if self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned")
+            .head
+            != Some(pending.head)
+        {
             drop(rgba);
             drop(permit);
             return Err(self.finish_journal_readback_error(
@@ -860,7 +895,10 @@ impl FrameBuf {
             },
             _readback_permit: Some(permit),
         };
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         let mut queue_state = queue.lock();
         let error = if inner.head != Some(pending.head)
             || queue_state.resolving_head != Some(pending.head)
@@ -988,7 +1026,10 @@ impl FrameBuf {
         head: HeadIdentity,
         error: client::render::backend::ReadbackError,
     ) -> client::render::backend::ReadbackError {
-        let inner = self.inner.lock().unwrap();
+        let inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         let mut queue_state = queue.lock();
         let error = if inner.head == Some(head) {
             error
@@ -1063,7 +1104,10 @@ impl FrameBuf {
         if let Some(queue) = &self.proof_frames {
             return self.publish_proof(queue, head, frame, None, status);
         }
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         if inner.head != Some(head) {
             return false;
         }
@@ -1101,7 +1145,10 @@ impl FrameBuf {
     /// `head` attached: from now on its frames are accepted, and a refusal
     /// shown for this slot is over.
     pub(crate) fn attach_head(&self, head: HeadIdentity) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         #[cfg(feature = "journal-paint-proof")]
         if inner.head != Some(head) {
             if let Some(queue) = &self.proof_frames {
@@ -1126,7 +1173,10 @@ impl FrameBuf {
     /// mailbox (the frame is dropped before the head's backend). One critical
     /// section, so the drain cannot take a frame a later head published.
     pub(crate) fn retire_head(&self, head: HeadIdentity) -> Option<FrameOutput> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         if inner.head == Some(head) {
             #[cfg(feature = "journal-paint-proof")]
             if let Some(queue) = &self.proof_frames {
@@ -1146,7 +1196,10 @@ impl FrameBuf {
     /// `head` ended with its slot loop: stop accepting its frames, but keep
     /// the last one for the consumer.
     pub(crate) fn release_head(&self, head: HeadIdentity) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         if inner.head == Some(head) {
             #[cfg(feature = "journal-paint-proof")]
             if let Some(queue) = &self.proof_frames {
@@ -1164,30 +1217,45 @@ impl FrameBuf {
 
     /// Record why the slot's draw request has no head, or clear it.
     pub(crate) fn set_refusal(&self, refusal: Option<RenderRefusal>) {
-        self.inner.lock().unwrap().refused = refusal;
+        self.inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned")
+            .refused = refusal;
     }
 
     /// The attached head whose frames this mailbox accepts, if any.
     pub fn head(&self) -> Option<HeadIdentity> {
-        self.inner.lock().unwrap().head
+        self.inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned")
+            .head
     }
 
     /// Why this slot draws no picture though its draw policy is on: the
     /// render service refused its head. Shown in the slot's own cell.
     pub fn refusal(&self) -> Option<RenderRefusal> {
-        self.inner.lock().unwrap().refused
+        self.inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned")
+            .refused
     }
 
     /// A failed paint leaves the previous picture and its generation intact.
     pub fn render_fault(&self) -> Option<client::render::backend::RenderFault> {
-        self.inner.lock().unwrap().render_fault
+        self.inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned")
+            .render_fault
     }
 
     /// Request an allocation-free owner census on the slot thread. A request
     /// supersedes older in-flight samples; a detached slot owns no renderer.
     #[cfg(feature = "draw-memory-profile")]
     pub fn request_render_bytes_sample(&self) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         inner.render_bytes_sample = None;
         inner.render_bytes_request = None;
         let Some(request) = inner.next_render_bytes_request else {
@@ -1203,12 +1271,21 @@ impl FrameBuf {
 
     #[cfg(feature = "draw-memory-profile")]
     pub fn render_bytes_sample(&self) -> Option<client::render::budget::RenderBytes> {
-        self.inner.lock().unwrap().render_bytes_sample
+        self.inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned")
+            .render_bytes_sample
     }
 
     #[cfg(feature = "draw-memory-profile")]
     pub(crate) fn render_output_storage_bytes(&self) -> usize {
-        match self.inner.lock().unwrap().frame.as_ref() {
+        match self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned")
+            .frame
+            .as_ref()
+        {
             Some(PresentedFrame {
                 output: FrameOutput::PixMap(pixmap),
                 ..
@@ -1219,7 +1296,10 @@ impl FrameBuf {
 
     #[cfg(feature = "draw-memory-profile")]
     pub(crate) fn render_bytes_request(&self, head: HeadIdentity) -> Option<u64> {
-        let inner = self.inner.lock().unwrap();
+        let inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         (inner.head == Some(head))
             .then_some(inner.render_bytes_request)
             .flatten()
@@ -1232,7 +1312,10 @@ impl FrameBuf {
         request: u64,
         sample: client::render::budget::RenderBytes,
     ) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         if inner.head == Some(head) && inner.render_bytes_request == Some(request) {
             inner.render_bytes_request = None;
             inner.render_bytes_sample = Some(sample);
@@ -1242,13 +1325,19 @@ impl FrameBuf {
     /// The latest fixed-size sample for this mailbox's render generation.
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     pub fn fair_stats(&self) -> Option<crate::render_head::HeadFairStats> {
-        self.inner.lock().unwrap().fair_stats
+        self.inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned")
+            .fair_stats
     }
 
     /// Start diagnostic gap accounting without changing the actual consume timestamp.
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     pub fn begin_scene_gap_window(&self, start: std::time::Instant) -> bool {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         let Some(sample) = inner.fair_stats.as_mut() else {
             return false;
         };
@@ -1258,7 +1347,10 @@ impl FrameBuf {
 
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     pub(crate) fn publish_fair_stats(&self, mut sample: crate::render_head::HeadFairStats) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         if inner.head == Some(sample.identity()) {
             if let Some(previous) = inner.fair_stats {
                 sample.inherit_scene_gap_window(previous);
@@ -1270,7 +1362,11 @@ impl FrameBuf {
     /// Move output, stamp and ROI together. A subsequent publish cannot
     /// replace any part of this accepted frame.
     pub fn take_presented(&self) -> Option<PresentedFrame> {
-        self.inner.lock().unwrap().frame.take()
+        self.inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned")
+            .frame
+            .take()
     }
 
     /// Output-only convenience for callers that do not claim scene-proof
@@ -1288,7 +1384,10 @@ impl FrameBuf {
     /// is not full-applet sized.
     pub fn snapshot(&self) -> Vec<u32> {
         let n = (APPLET_W * APPLET_H) as usize;
-        let inner = self.inner.lock().unwrap();
+        let inner = self
+            .inner
+            .lock()
+            .expect("frame mailbox lock is never poisoned");
         let mut out = Vec::with_capacity(n);
         if let Some(PresentedFrame {
             output: FrameOutput::PixMap(pix),
@@ -1543,7 +1642,10 @@ impl SlotInput {
         self.host_consume_allowed.store(on, Ordering::Release);
     }
     pub fn set_enabled(&self, on: bool) {
-        let mut user = self.rx.lock().unwrap();
+        let mut user = self
+            .rx
+            .lock()
+            .expect("user input queue lock is never poisoned");
         if !on || !self.enabled.load(Ordering::Relaxed) {
             user.detach();
         }
@@ -1558,7 +1660,10 @@ impl SlotInput {
     /// works while new keys are gated. No queued synthetic ups are needed.
     /// Re-enable latches that release without discarding undrained click-through.
     pub fn set_keyboard_enabled(&self, on: bool) {
-        let mut user = self.rx.lock().unwrap();
+        let mut user = self
+            .rx
+            .lock()
+            .expect("user input queue lock is never poisoned");
         if user.keyboard_enabled != on {
             if on {
                 user.release_pending = true;
@@ -1590,12 +1695,18 @@ impl SlotInput {
     /// Replace the user receiver. Releases keys this channel held and does
     /// not re-press a key the operator is still holding.
     pub fn connect_rx(&self, rx: Receiver<InputEv>) {
-        let mut user = self.rx.lock().unwrap();
+        let mut user = self
+            .rx
+            .lock()
+            .expect("user input queue lock is never poisoned");
         user.detach();
         user.rx = Some(rx);
     }
     pub fn disconnect_rx(&self) {
-        let mut user = self.rx.lock().unwrap();
+        let mut user = self
+            .rx
+            .lock()
+            .expect("user input queue lock is never poisoned");
         user.detach();
         user.rx = None;
     }
@@ -1617,8 +1728,14 @@ impl SlotInput {
     fn apply_user(&self, shell: &mut GameShell, discard: bool) {
         // Hold both locks through apply: a detach cannot race a batch of
         // already-collected downs back into the shell after its release.
-        let mut user = self.rx.lock().unwrap();
-        let mut mouse = self.mouse.lock().unwrap();
+        let mut user = self
+            .rx
+            .lock()
+            .expect("user input queue lock is never poisoned");
+        let mut mouse = self
+            .mouse
+            .lock()
+            .expect("user mouse state lock is never poisoned");
         if user.release_pending {
             user.release_held_keys(shell);
             Self::release_user_mouse(shell, &mut mouse);
@@ -1705,7 +1822,10 @@ impl SlotInput {
         let Some((ax, ay, java_btn)) = Self::map_script_mouse(x, y, button) else {
             return;
         };
-        let mut mouse = self.mouse.lock().unwrap();
+        let mut mouse = self
+            .mouse
+            .lock()
+            .expect("user mouse state lock is never poisoned");
         let pair = if down {
             if !permit.eligible() || identity != permit.identity() {
                 return;
@@ -1761,7 +1881,10 @@ impl SlotInput {
         self.consume_script_key(shell, &mut permit, Instant::now());
         self.consume_script_mouse(shell, &permit);
         shell.latch_click();
-        let mut mouse = self.mouse.lock().unwrap();
+        let mut mouse = self
+            .mouse
+            .lock()
+            .expect("user mouse state lock is never poisoned");
         let owner = mouse.pending;
         mouse.pending = MouseOwner::None;
         mouse.manual_move_intent = None;
@@ -1774,19 +1897,29 @@ impl SlotInput {
         owner: MouseOwner,
     ) {
         if let Some(intent) = ManualMoveIntent::classify(client, owner) {
-            self.mouse.lock().unwrap().manual_move_intent = Some(intent);
+            self.mouse
+                .lock()
+                .expect("user mouse state lock is never poisoned")
+                .manual_move_intent = Some(intent);
         }
     }
 
     /// Take the pre-mainloop click fact once, before frontend and script follow.
     /// A subsequent native frame replaces an untaken fact rather than replaying it.
     pub fn take_manual_move_intent(&self) -> Option<ManualMoveIntent> {
-        self.mouse.lock().unwrap().manual_move_intent.take()
+        self.mouse
+            .lock()
+            .expect("user mouse state lock is never poisoned")
+            .manual_move_intent
+            .take()
     }
 
     /// Current physical-input owner, without allocating an observer.
     pub fn key_owner(&self, ch: i32) -> KeyOwner {
-        let user = self.rx.lock().unwrap();
+        let user = self
+            .rx
+            .lock()
+            .expect("user input queue lock is never poisoned");
         if user.held_keys.get(ch as usize).copied().unwrap_or(false) {
             KeyOwner::User
         } else if let Some((ticket, _)) = user.script_key.filter(|(_, key)| *key == ch) {
@@ -1805,7 +1938,12 @@ impl SlotInput {
 
     pub(crate) fn key_input_active(&self) -> bool {
         self.authority.lock().pending_key().is_some()
-            || self.rx.lock().unwrap().script_key.is_some()
+            || self
+                .rx
+                .lock()
+                .expect("user input queue lock is never poisoned")
+                .script_key
+                .is_some()
     }
 
     fn consume_script_key(
@@ -1814,7 +1952,10 @@ impl SlotInput {
         permit: &mut NativeInputPermit,
         now: Instant,
     ) {
-        let mut user = self.rx.lock().unwrap();
+        let mut user = self
+            .rx
+            .lock()
+            .expect("user input queue lock is never poisoned");
         if permit.pending_key().is_some_and(|(_, key)| {
             let ch = key.shell_char();
             user.held_keys[ch as usize] || user.user_key_down & (1_u128 << ch) != 0
@@ -1839,7 +1980,10 @@ impl SlotInput {
     }
 
     fn consume_script_mouse(&self, shell: &mut GameShell, permit: &NativeInputPermit) {
-        let mut mouse = self.mouse.lock().unwrap();
+        let mut mouse = self
+            .mouse
+            .lock()
+            .expect("user mouse state lock is never poisoned");
         let host_ok = self.host_consume_allowed.load(Ordering::Acquire);
         let script_ok = permit.eligible() && host_ok;
 

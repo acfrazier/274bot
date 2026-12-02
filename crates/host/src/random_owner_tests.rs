@@ -3136,7 +3136,7 @@ fn a_stalled_maze_is_released_by_its_active_event_alone() {
     assert!(enablement(&rig).trapped && enablement(&rig).detected_ours);
     let derived = derive_publication(Some(&active), enablement(&rig));
     assert!(!derived.hold && !derived.ours && !derived.acting);
-    let mut unstalled = active.clone();
+    let mut unstalled = active;
     unstalled.family = super::Family::None;
     assert!(derive_publication(Some(&unstalled), enablement(&rig)).hold);
     // Leaving the square ends the visit and its active event.
@@ -3640,7 +3640,7 @@ fn the_saved_policy_gives_a_hostile_event_its_owner_as_the_model_says() {
         vec![
             GuardianStep::PolicyFlee,
             claiming.clone(),
-            excluded.clone(),
+            excluded,
             tick(),
             tick(),
         ],

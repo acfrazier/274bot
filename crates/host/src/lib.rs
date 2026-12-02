@@ -462,7 +462,10 @@ impl Host {
     /// active runtime and applies decoded FlatBuffer updates through its final
     /// [`ScriptRunPolicy`] argument. The caller passes the returned state into
     /// the next login loop so a live script run preserves its policy on relog.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the login loop threads every collaborator explicitly; a bundle struct would only rename the arguments"
+    )]
     pub fn run_client<F, P, K>(
         client: &mut Client,
         username: &str,
@@ -505,7 +508,10 @@ impl Host {
 
     /// Like [`Host::run_client`], with a shared live policy map and selected
     /// game data from host-play's bound connection profile.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the login loop threads every collaborator explicitly; a bundle struct would only rename the arguments"
+    )]
     pub fn run_client_with_event_policies<F, P, K>(
         client: &mut Client,
         username: &str,
@@ -756,7 +762,7 @@ impl Host {
         slot.settings.random_events = slot.random_events.load(Ordering::Relaxed);
         slot.settings.lamp_auto = slot.lamp_auto.load(Ordering::Relaxed);
         if let Ok(skill) = slot.lamp_skill.lock() {
-            slot.settings.lamp_skill = skill.clone();
+            slot.settings.lamp_skill.clone_from(&skill);
         }
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1149,8 +1155,9 @@ impl TitleWait {
         let started = Instant::now();
         let now = self.slot.pacing_now(started);
         if let Some(since) = self.last_frame.map(|last| now.duration_since(last)) {
-            if since < interval {
-                return interval - since;
+            let remaining = interval.saturating_sub(since);
+            if !remaining.is_zero() {
+                return remaining;
             }
         }
         self.last_frame = Some(now);
@@ -1265,7 +1272,6 @@ fn buffered_socket_ready(client: &mut Client, poll_socket: bool) -> bool {
 /// Unix production body is stack `[pollfd; 2]` + inline `libc::poll` (no
 /// heap). Windows counterpart uses fixed `[WSAPOLLFD; 2]` + `WSAPoll`.
 #[cfg(unix)]
-#[allow(unsafe_code)]
 fn park(
     client: &mut Client,
     ctl: Option<&SlotPark>,
@@ -1311,17 +1317,22 @@ fn park(
         return ParkWake::Timeout;
     }
     let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
+    // SAFETY: `fds` is a live stack array of at least `n` initialized `pollfd`
+    // entries (`n <= 2`), and `poll` only writes `revents` within that range.
     let rc = unsafe { libc::poll(fds.as_mut_ptr(), n as libc::nfds_t, ms) };
     if rc > 0 {
         let fired = |i: usize| {
             fds[i].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
         };
-        let control_fired = ctl.is_some() && fired(0);
-        if control_fired {
-            // Consume the kick bytes: an undrained control fd stays
-            // readable and would re-fire every park (busy loop).
-            ctl.unwrap().drain();
-        }
+        let control_fired = match ctl {
+            Some(ctl) if fired(0) => {
+                // Consume the kick bytes: an undrained control fd stays
+                // readable and would re-fire every park (busy loop).
+                ctl.drain();
+                true
+            }
+            _ => false,
+        };
         if let Some(i) = socket {
             if fired(i) {
                 return ParkWake::Socket;
@@ -1337,7 +1348,6 @@ fn park(
 /// Windows park: fixed-size stack `WSAPoll` arrays (max 2 handles), same
 /// control-drain / socket-priority / timeout semantics as the Unix body.
 #[cfg(windows)]
-#[allow(unsafe_code)]
 fn park(
     client: &mut Client,
     ctl: Option<&SlotPark>,
@@ -1386,15 +1396,20 @@ fn park(
         return ParkWake::Timeout;
     }
     let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
+    // SAFETY: `fds` is a live stack array of at least `n` initialized `WSAPOLLFD`
+    // entries (`n <= 2`), and `WSAPoll` only writes `revents` within that range.
     let rc = unsafe { WSAPoll(fds.as_mut_ptr(), n as u32, ms) };
     if rc > 0 {
         let fired = |i: usize| fds[i].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL) != 0;
-        let control_fired = ctl.is_some() && fired(0);
-        if control_fired {
-            // Consume the kick bytes: an undrained control handle stays
-            // readable and would re-fire every park (busy loop).
-            ctl.unwrap().drain();
-        }
+        let control_fired = match ctl {
+            Some(ctl) if fired(0) => {
+                // Consume the kick bytes: an undrained control handle stays
+                // readable and would re-fire every park (busy loop).
+                ctl.drain();
+                true
+            }
+            _ => false,
+        };
         if let Some(i) = socket {
             if fired(i) {
                 return ParkWake::Socket;

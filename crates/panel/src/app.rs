@@ -1374,12 +1374,21 @@ fn manual_shot_label(now: SystemTime) -> String {
 /// and uses the scenario capture path. Fails closed without a snapshot (no invented sidecar).
 fn enqueue_manual_shot(state: &mut PanelState) {
     let label = manual_shot_label(SystemTime::now());
-    let focused = state.session.focus.lock().unwrap().focused.clone();
+    let focused = state
+        .session
+        .focus
+        .lock()
+        .expect("focus lock is never poisoned")
+        .focused
+        .clone();
     let Some(focused) = focused else {
         eprintln!("[panel] F12: no focused slot has a live snapshot");
         return;
     };
-    let mut shots = state.shot_state.lock().unwrap();
+    let mut shots = state
+        .shot_state
+        .lock()
+        .expect("shot_state lock is never poisoned");
     let result = state
         .session
         .core
@@ -1768,7 +1777,11 @@ fn game_window(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, title: &str) {
             if state.session.walkto_open {
                 picker::draw_picker(ui, Some(gpu), &mut state.session, &mut state.walk_map);
                 let (capture_enabled, capture_keys) = {
-                    let focus = state.session.focus.lock().unwrap();
+                    let focus = state
+                        .session
+                        .focus
+                        .lock()
+                        .expect("focus lock is never poisoned");
                     (focus.capture, should_capture(&focus))
                 };
                 let slot = state.session.core.selected();
@@ -1934,7 +1947,7 @@ fn present_actor_frame(
     }
     let pending = shots
         .lock()
-        .unwrap()
+        .expect("shots lock is never poisoned")
         .pending_actor_request()
         .and_then(|request| request.actor.as_deref())
         == Some(actor);
@@ -1957,7 +1970,7 @@ fn present_actor_frame(
                     .and_then(|fence| {
                         shots
                             .lock()
-                            .unwrap()
+                            .expect("shots lock is never poisoned")
                             .accept_actor_frame(actor, sidecar, fence)
                     });
             if let Err(error) = accepted {
@@ -1967,7 +1980,11 @@ fn present_actor_frame(
                         | crate::window::CaptureError::StaleHead
                         | crate::window::CaptureError::InvalidScene
                 ) {
-                    if let Err(failure) = shots.lock().unwrap().fail_actor_frame(actor, error) {
+                    let refused = shots
+                        .lock()
+                        .expect("shots lock is never poisoned")
+                        .fail_actor_frame(actor, error);
+                    if let Err(failure) = refused {
                         api::host_log!(
                             api::hostlog::Category::Lifecycle,
                             api::hostlog::Level::Error,
@@ -1987,7 +2004,11 @@ fn present_actor_frame(
                     | ReadbackError::Retired
             ) {
                 let refusal = crate::window::CaptureError::Readback(error);
-                if let Err(failure) = shots.lock().unwrap().fail_actor_frame(actor, refusal) {
+                let refused = shots
+                    .lock()
+                    .expect("shots lock is never poisoned")
+                    .fail_actor_frame(actor, refusal);
+                if let Err(failure) = refused {
                     api::host_log!(
                         api::hostlog::Category::Lifecycle,
                         api::hostlog::Level::Error,
@@ -2015,7 +2036,11 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
         state.game_view = Some(GameView::init(gpu));
     }
     let (draw, capture, capture_enabled) = {
-        let focus = state.session.focus.lock().unwrap();
+        let focus = state
+            .session
+            .focus
+            .lock()
+            .expect("focus lock is never poisoned");
         (should_draw(&focus), should_capture(&focus), focus.capture)
     };
     let name = state.session.focused_name().unwrap_or_default();
@@ -2046,7 +2071,12 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
             .is_some_and(|(request, _)| request.account == name);
         #[cfg(not(feature = "scenario-luau"))]
         let file_held = false;
-        let held = file_held || state.shot_state.lock().unwrap().holds_actor_frame(&name);
+        let held = file_held
+            || state
+                .shot_state
+                .lock()
+                .expect("shot_state lock is never poisoned")
+                .holds_actor_frame(&name);
         if dirty && !held {
             if let (Some(mailbox), Some(view)) = (buf.as_ref(), state.game_view.as_mut()) {
                 if let Some(frame) = mailbox.take_presented() {
@@ -2061,7 +2091,7 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
                     let pending_file = state
                         .shot_state
                         .lock()
-                        .unwrap()
+                        .expect("shot_state lock is never poisoned")
                         .pending_actor_request()
                         .and_then(|shot| {
                             state.file_shots.iter().find(|request| {
@@ -2104,7 +2134,12 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
                     #[cfg(feature = "scenario-luau")]
                     {
                         state.file_presented = file_frame;
-                        if state.shot_state.lock().unwrap().holds_actor_frame(&name) {
+                        if state
+                            .shot_state
+                            .lock()
+                            .expect("shot_state lock is never poisoned")
+                            .holds_actor_frame(&name)
+                        {
                             state.file_promoted = pending_file.and_then(|request| {
                                 state.file_presented.as_ref().map(|frame| (request, *frame))
                             });
@@ -2115,7 +2150,10 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
         }
         let view = state.game_view.as_ref().expect("game view initialized");
         ui.image(view.texture_id(), size);
-        let mut shots = state.shot_state.lock().unwrap();
+        let mut shots = state
+            .shot_state
+            .lock()
+            .expect("shot_state lock is never poisoned");
         if shots.holds_actor_frame(&name) {
             if let Err(error) = shots.confirm_actor_display(&name, view.presented_stamp()) {
                 api::host_log!(
@@ -2190,7 +2228,11 @@ fn grid_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
     state.sync_fleet();
     let shown = state.session.fleet_model.counts().shown_loaded();
     let (capture, capture_enabled, only_selected) = {
-        let focus = state.session.focus.lock().unwrap();
+        let focus = state
+            .session
+            .focus
+            .lock()
+            .expect("focus lock is never poisoned");
         (
             should_capture(&focus),
             focus.capture,
@@ -2241,7 +2283,11 @@ fn grid_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
     let labels = std::mem::take(&mut state.fleet_labels);
     let cells = grid_cells(shown, avail);
     {
-        let focus = state.session.focus.lock().unwrap();
+        let focus = state
+            .session
+            .focus
+            .lock()
+            .expect("focus lock is never poisoned");
         dispose_idle_views(&mut state.views, gpu, |name| {
             tile_shown(&model, name) && draw_for_slot(&focus, name)
         });
@@ -2264,7 +2310,11 @@ fn grid_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
         let labels = &labels[index];
         let name = row.name();
         let (is_focused, draw) = {
-            let focus = state.session.focus.lock().unwrap();
+            let focus = state
+                .session
+                .focus
+                .lock()
+                .expect("focus lock is never poisoned");
             (
                 focus.focused.as_deref() == Some(name),
                 draw_for_slot(&focus, name),
@@ -2799,7 +2849,7 @@ fn heading_dnd(ui: &Ui, session: &mut Session, id: &str) {
 fn reorder_heading(session: &mut Session, from: &str, onto: &str) {
     let mut order = resolve_heading_order(&session.ui.section_order);
     move_heading(&mut order, from, onto);
-    session.ui.section_order = order.clone();
+    session.ui.section_order.clone_from(&order);
     let _ = session.persist_panel_serializable(&["section_order"], &order);
 }
 
@@ -3511,7 +3561,7 @@ fn script_category_chips(ui: &Ui, session: &mut Session, order: &[String]) {
         let _a = selected.then(|| ui.push_style_color(StyleColor::ButtonActive, ACCENT));
         let _t = ui.push_style_color(StyleColor::Text, chip_text_color(selected));
         if ui.button(&label) {
-            session.browse_category_filter = cat.clone();
+            session.browse_category_filter.clone_from(&cat);
         }
         if let Some(cat) = cat.as_deref() {
             category_chip_dnd(ui, session, cat);
@@ -3553,7 +3603,7 @@ fn reorder_category(session: &mut Session, from: &str, onto: &str) {
     let present = card_categories(&cards);
     let mut order = resolve_category_order(&session.ui.script_category_order, &present);
     move_category(&mut order, from, onto);
-    session.ui.script_category_order = order.clone();
+    session.ui.script_category_order.clone_from(&order);
     let _ = session.persist_panel_serializable(&["script_category_order"], &order);
 }
 
@@ -4025,9 +4075,9 @@ fn file_dialog_body(ui: &Ui, session: &mut Session, mode: DialogMode) {
                 let label = format!("{}  {}", place.glyph, place.label);
                 if ui.button_with_size(&label, [-1.0, 0.0]) {
                     match mode {
-                        DialogMode::File => session.script_load_dir = place.path.clone(),
+                        DialogMode::File => session.script_load_dir.clone_from(&place.path),
                         #[cfg(feature = "js")]
-                        DialogMode::Folder => session.rs2b0t_catalog_dir = place.path.clone(),
+                        DialogMode::Folder => session.rs2b0t_catalog_dir.clone_from(&place.path),
                     }
                     persist_dialog_cwd(session, mode);
                 }
@@ -4050,9 +4100,9 @@ fn file_dialog_body(ui: &Ui, session: &mut Session, mode: DialogMode) {
                 let id = format!("{label}##crumb{i}");
                 if ui.small_button(&id) {
                     match mode {
-                        DialogMode::File => session.script_load_dir = prefix.clone(),
+                        DialogMode::File => session.script_load_dir.clone_from(prefix),
                         #[cfg(feature = "js")]
-                        DialogMode::Folder => session.rs2b0t_catalog_dir = prefix.clone(),
+                        DialogMode::Folder => session.rs2b0t_catalog_dir.clone_from(prefix),
                     }
                     persist_dialog_cwd(session, mode);
                 }
@@ -4859,7 +4909,7 @@ fn script_parameter_text_input(
             key,
             selection,
             &initial_text,
-            current.clone(),
+            current,
             def,
             options,
         );
@@ -6207,14 +6257,22 @@ fn global_config_section(ui: &Ui, session: &mut Session) {
     }
     setting_feedback_line(ui, session, Setting::Draw(DrawSwitch::SidecarFullRate));
     ui.text_wrapped("all rail/grid members; all-or-nothing");
-    let current = session.focus.lock().unwrap().only_render_selected;
+    let current = session
+        .focus
+        .lock()
+        .expect("focus lock is never poisoned")
+        .only_render_selected;
     let mut only = current;
     if ui.checkbox("only render focused", &mut only) {
         only_render_selected_clicked(session, only);
     }
     let live = session.core.live_runner().status().is_some();
     if live {
-        let mut full = session.focus.lock().unwrap().live_full_rate;
+        let mut full = session
+            .focus
+            .lock()
+            .expect("focus lock is never poisoned")
+            .live_full_rate;
         if ui.checkbox("full rate (this run)", &mut full) {
             session.set_live_full_rate(full);
         }
@@ -6511,7 +6569,11 @@ pub fn apply_only_render_selected(current: bool, checked: bool, acked: bool) -> 
 /// flips every wall member's draw state, so the slots are kicked and parked
 /// threads apply the change within a frame (slot threads read it every frame).
 fn only_render_selected_clicked(session: &mut Session, checked: bool) {
-    let current = session.focus.lock().unwrap().only_render_selected;
+    let current = session
+        .focus
+        .lock()
+        .expect("focus lock is never poisoned")
+        .only_render_selected;
     let (next, open_warn) =
         apply_only_render_selected(current, checked, session.ui.render_all_warning_ack);
     if next != current {
@@ -6527,7 +6589,11 @@ fn only_render_selected_clicked(session: &mut Session, checked: bool) {
 /// the render-all warning is accepted; re-checking on is immediate (slot
 /// threads apply `set_draw` from it every frame).
 fn render_gate(ui: &Ui, session: &mut Session) {
-    let current = session.focus.lock().unwrap().only_render_selected;
+    let current = session
+        .focus
+        .lock()
+        .expect("focus lock is never poisoned")
+        .only_render_selected;
     let mut only = current;
     if ui.checkbox("only render focused", &mut only) {
         only_render_selected_clicked(session, only);
@@ -6743,9 +6809,18 @@ fn rail_tiles(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState) {
     let labels = std::mem::take(&mut state.fleet_labels);
     let debug_actions = state.session.debug_ui();
     let switch_world = state.session.can_switch_world();
-    let only_selected = state.session.focus.lock().unwrap().only_render_selected;
+    let only_selected = state
+        .session
+        .focus
+        .lock()
+        .expect("focus lock is never poisoned")
+        .only_render_selected;
     {
-        let focus = state.session.focus.lock().unwrap();
+        let focus = state
+            .session
+            .focus
+            .lock()
+            .expect("focus lock is never poisoned");
         dispose_idle_views(&mut state.views, gpu, |name| {
             tile_shown(&model, name) && draw_for_slot(&focus, name)
         });
@@ -6758,7 +6833,11 @@ fn rail_tiles(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState) {
         let labels = &labels[index];
         let name = row.name();
         let (is_focused, draw) = {
-            let focus = state.session.focus.lock().unwrap();
+            let focus = state
+                .session
+                .focus
+                .lock()
+                .expect("focus lock is never poisoned");
             (
                 focus.focused.as_deref() == Some(name),
                 draw_for_slot(&focus, name),
@@ -7114,7 +7193,12 @@ fn cell_body(
         .is_some_and(|(request, _)| request.account == name);
     #[cfg(not(feature = "scenario-luau"))]
     let file_held = false;
-    let held = file_held || state.shot_state.lock().unwrap().holds_actor_frame(name);
+    let held = file_held
+        || state
+            .shot_state
+            .lock()
+            .expect("shot_state lock is never poisoned")
+            .holds_actor_frame(name);
     if !game_pane_owns && !held {
         if let Some(slot) = state.session.core.slot_io(name) {
             if let Some(frame) = slot.pixels.take_presented() {
@@ -7129,7 +7213,7 @@ fn cell_body(
                 let pending_file = state
                     .shot_state
                     .lock()
-                    .unwrap()
+                    .expect("shot_state lock is never poisoned")
                     .pending_actor_request()
                     .and_then(|shot| {
                         state
@@ -7174,7 +7258,12 @@ fn cell_body(
                 #[cfg(feature = "scenario-luau")]
                 if sequence > 0 {
                     state.file_presented = file_frame.filter(|frame| frame.generation == sequence);
-                    if state.shot_state.lock().unwrap().holds_actor_frame(name) {
+                    if state
+                        .shot_state
+                        .lock()
+                        .expect("shot_state lock is never poisoned")
+                        .holds_actor_frame(name)
+                    {
                         state.file_promoted = pending_file.and_then(|request| {
                             state.file_presented.as_ref().map(|frame| (request, *frame))
                         });
@@ -7185,7 +7274,10 @@ fn cell_body(
     }
     ui.image(tv.view.texture_id(), size);
     if state.session.wall.grid && state.session.focused_name().as_deref() == Some(name) {
-        let mut shots = state.shot_state.lock().unwrap();
+        let mut shots = state
+            .shot_state
+            .lock()
+            .expect("shot_state lock is never poisoned");
         if shots.holds_actor_frame(name) {
             if let Err(error) = shots.confirm_actor_display(name, tv.view.presented_stamp()) {
                 api::host_log!(
@@ -8250,11 +8342,12 @@ fn slot_random_section(ui: &Ui, session: &mut Session) {
         .lamp_skill()
         .to_string();
     if lamp_skill_combo(ui, &mut skill) {
-        *session
+        session
             .profile_editor
             .draft_mut()
             .settings_mut()
-            .lamp_skill_mut() = skill.clone();
+            .lamp_skill_mut()
+            .clone_from(&skill);
         if let Some(name) = session
             .profile_editor
             .target()
@@ -8877,7 +8970,9 @@ fn run_panel_inner(
         amber_style,
         move |window, device, queue, _| {
             inject_client_gpu(device, queue);
-            *os_window_init.lock().unwrap() = Some(Arc::clone(window));
+            *os_window_init
+                .lock()
+                .expect("os_window_init lock is never poisoned") = Some(Arc::clone(window));
         },
         panel_gpu_shutdown(Rc::clone(&running)),
         Arc::clone(&shot_state),
@@ -8887,13 +8982,19 @@ fn run_panel_inner(
             let first_frame = !presented;
             if !first_frame {
                 if let Some(error) = drive_startup(state, startup) {
-                    *terminal_failure_frame.lock().unwrap() = Some(error);
+                    *terminal_failure_frame
+                        .lock()
+                        .expect("terminal_failure_frame lock is never poisoned") = Some(error);
                     return true;
                 }
             }
             presented = true;
             if state.os_window.is_none() {
-                if let Some(window) = os_window.lock().unwrap().clone() {
+                let bound_window = os_window
+                    .lock()
+                    .expect("os_window lock is never poisoned")
+                    .clone();
+                if let Some(window) = bound_window {
                     state.os_window = Some(window);
                     state.last_fit_need = None;
                 }
@@ -8914,7 +9015,10 @@ fn run_panel_inner(
             ui_frame(ui, gpu, state, progress, &terminal_failure_frame)
         },
     );
-    let failure = terminal_failure.lock().unwrap().take();
+    let failure = terminal_failure
+        .lock()
+        .expect("terminal_failure lock is never poisoned")
+        .take();
     #[cfg(feature = "scenario-luau")]
     let failure = failure.or_else(|| {
         (file_mode
@@ -8961,12 +9065,12 @@ fn fail_shot_output(state: &PanelState, label: &str, error: crate::window::Captu
         api::hostlog::Level::Error,
         "shot {label} output refused: {error}"
     );
-    if let Err(failure) = state
+    let refused = state
         .shot_state
         .lock()
-        .unwrap()
-        .mark_failed_capture(label, error)
-    {
+        .expect("shot_state lock is never poisoned")
+        .mark_failed_capture(label, error);
+    if let Err(failure) = refused {
         api::host_log!(
             api::hostlog::Category::Lifecycle,
             api::hostlog::Level::Error,
@@ -9011,7 +9115,7 @@ fn pump_async_shot_output(state: &mut PanelState) -> usize {
             state
                 .shot_state
                 .lock()
-                .unwrap()
+                .expect("shot_state lock is never poisoned")
                 .mark_written(&pending.label);
             println!("[panel] shot {} written", pending.label);
             written += 1;
@@ -9030,7 +9134,12 @@ fn pump_async_shot_output(state: &mut PanelState) -> usize {
             complete_file_shot(state, request, frame.tick, output);
         }
     }
-    let Some(mut capture) = state.shot_state.lock().unwrap().take_done_for_write() else {
+    let Some(mut capture) = state
+        .shot_state
+        .lock()
+        .expect("shot_state lock is never poisoned")
+        .take_done_for_write()
+    else {
         return written;
     };
     #[cfg(feature = "scenario-luau")]
@@ -9048,7 +9157,10 @@ fn pump_async_shot_output(state: &mut PanelState) -> usize {
     }
     let output_paths = {
         let directory = &mut state.shot_dir;
-        let mut shots = state.shot_state.lock().unwrap();
+        let mut shots = state
+            .shot_state
+            .lock()
+            .expect("shot_state lock is never poisoned");
         shots.with_pending_output_paths(&capture.label, |max_path_bytes| {
             let candidate = if directory.is_none() {
                 Some(
@@ -9122,7 +9234,10 @@ fn pump_async_shot_output(state: &mut PanelState) -> usize {
     let ((png_path, sidecar_path),) = output_paths;
     #[cfg(feature = "render-diagnostics")]
     let diagnostic_label = {
-        let mut shots = state.shot_state.lock().unwrap();
+        let mut shots = state
+            .shot_state
+            .lock()
+            .expect("shot_state lock is never poisoned");
         shots.try_clone_pending_diagnostic_label(&capture.label)
     };
     #[cfg(feature = "render-diagnostics")]
@@ -9171,11 +9286,15 @@ fn queue_file_shot_requests(state: &mut PanelState) {
         if state.file_shots.contains(&request) {
             continue;
         }
-        let queued = state.shot_state.lock().unwrap().enqueue_for_actor(
-            request.label.clone(),
-            String::new(),
-            request.account.clone(),
-        );
+        let queued = state
+            .shot_state
+            .lock()
+            .expect("shot_state lock is never poisoned")
+            .enqueue_for_actor(
+                request.label.clone(),
+                String::new(),
+                request.account.clone(),
+            );
         if let Err(error) = queued {
             let tick = request.tick;
             complete_file_shot(state, request, tick, Err(error.to_string()));
@@ -9224,7 +9343,10 @@ fn pump_shots(state: &mut PanelState) -> usize {
     #[cfg(feature = "scenario-luau")]
     loop {
         let failed = {
-            let shots = state.shot_state.lock().unwrap();
+            let shots = state
+                .shot_state
+                .lock()
+                .expect("shot_state lock is never poisoned");
             state.file_shots.iter().find_map(|request| {
                 let error = match shots.status(&request.label) {
                     ShotStatus::Failed(error) => error,
@@ -9242,7 +9364,12 @@ fn pump_shots(state: &mut PanelState) -> usize {
     }
     #[cfg(feature = "scenario-luau")]
     let file_capture_in_flight = state.live.as_ref().is_some_and(|live| live.is_file())
-        && (state.file_promoted.is_some() || state.shot_state.lock().unwrap().capture_in_flight());
+        && (state.file_promoted.is_some()
+            || state
+                .shot_state
+                .lock()
+                .expect("shot_state lock is never poisoned")
+                .capture_in_flight());
     #[cfg(not(feature = "scenario-luau"))]
     let file_capture_in_flight = false;
     let hold = file_capture_in_flight
@@ -9252,7 +9379,11 @@ fn pump_shots(state: &mut PanelState) -> usize {
             .is_some_and(|h| h.holds_shot_promotion(&state.session, Instant::now()));
     if !hold {
         drive_pair_capture_focus(state);
-        state.shot_state.lock().unwrap().promote_requests();
+        state
+            .shot_state
+            .lock()
+            .expect("shot_state lock is never poisoned")
+            .promote_requests();
     }
     written
 }
@@ -9273,13 +9404,14 @@ fn pump_record(state: &mut PanelState) {
         let scenario = state.session.core.live_runner().scenario_name();
         if state.live.is_none() || scenario.is_some() {
             if state.shot_dir.is_none() {
-                let result = state.shot_state.lock().unwrap().replace_output_directory(
-                    &mut state.shot_dir,
-                    |maximum| {
+                let result = state
+                    .shot_state
+                    .lock()
+                    .expect("shot_state lock is never poisoned")
+                    .replace_output_directory(&mut state.shot_dir, |maximum| {
                         frontend_core::live::shot_run_dir_path(maximum)
                             .map_err(|_| crate::window::CaptureError::TooLarge)
-                    },
-                );
+                    });
                 if let Err(error) = result {
                     crate::headed_record::log_diagnostic(
                         api::hostlog::Level::Warn,
@@ -9307,9 +9439,13 @@ fn pump_record(state: &mut PanelState) {
             Some(deadline) => state
                 .shot_state
                 .lock()
-                .unwrap()
+                .expect("shot_state lock is never poisoned")
                 .arm_record_with_deadline(deadline),
-            None => state.shot_state.lock().unwrap().arm_record(),
+            None => state
+                .shot_state
+                .lock()
+                .expect("shot_state lock is never poisoned")
+                .arm_record(),
         };
         if let Err(error) = arm_result {
             state.record.note_capture_drop();
@@ -9320,7 +9456,10 @@ fn pump_record(state: &mut PanelState) {
         }
     }
     let (captures, refused) = {
-        let mut shots = state.shot_state.lock().unwrap();
+        let mut shots = state
+            .shot_state
+            .lock()
+            .expect("shot_state lock is never poisoned");
         (shots.take_record(), shots.take_record_drops())
     };
     state.record.note_capture_drops(refused);
@@ -9407,7 +9546,10 @@ fn record_step_info(session: &Session) -> StepInfo {
 /// actor-tagged job remains.
 fn drive_pair_capture_focus(state: &mut PanelState) {
     let (next, in_flight) = {
-        let shots = state.shot_state.lock().unwrap();
+        let shots = state
+            .shot_state
+            .lock()
+            .expect("shot_state lock is never poisoned");
         (
             shots
                 .pending_actor_request()
@@ -9424,7 +9566,10 @@ fn drive_pair_capture_focus(state: &mut PanelState) {
         }
         if let Err(error) = state.session.focus_existing(&actor) {
             let labels = {
-                let shots = state.shot_state.lock().unwrap();
+                let shots = state
+                    .shot_state
+                    .lock()
+                    .expect("shot_state lock is never poisoned");
                 shots
                     .requests
                     .iter()
@@ -9435,7 +9580,7 @@ fn drive_pair_capture_focus(state: &mut PanelState) {
             state
                 .shot_state
                 .lock()
-                .unwrap()
+                .expect("shot_state lock is never poisoned")
                 .fail_labels(&labels, &error);
         }
         return;
@@ -9566,11 +9711,14 @@ pub(super) fn finish_recording_for_exit(
         RecordFinish::Finalizing => false,
         RecordFinish::Idle | RecordFinish::Complete => true,
         status @ (RecordFinish::TimedOut | RecordFinish::Failed) => {
-            terminal_failure.lock().unwrap().get_or_insert_with(|| {
-                window::PanelError::LiveHarnessFailure(format!(
-                    "headed recording finalization failed: {status:?}"
-                ))
-            });
+            terminal_failure
+                .lock()
+                .expect("terminal_failure lock is never poisoned")
+                .get_or_insert_with(|| {
+                    window::PanelError::LiveHarnessFailure(format!(
+                        "headed recording finalization failed: {status:?}"
+                    ))
+                });
             true
         }
     }
@@ -9594,7 +9742,7 @@ fn frame_pumps(
     state
         .shot_state
         .lock()
-        .unwrap()
+        .expect("shot_state lock is never poisoned")
         .set_ui_work_deadline(deadline);
     exit
 }
@@ -9610,7 +9758,12 @@ fn frame_pumps_inner(
     state.session.pump_status();
     // Memory completion retires Play before the asynchronous encoder finishes.
     // Keep polling that owner even when no benchmark or live runner can tick.
-    if state.record.is_finalizing() || terminal_failure.lock().unwrap().is_some() {
+    if state.record.is_finalizing()
+        || terminal_failure
+            .lock()
+            .expect("terminal_failure lock is never poisoned")
+            .is_some()
+    {
         return finish_recording_for_exit(&mut state.record, terminal_failure);
     }
     #[cfg(feature = "memory-profile")]
@@ -9639,7 +9792,9 @@ fn frame_pumps_inner(
             Err(error) => {
                 state.session.retire_play();
                 eprintln!("FAIL: memory panel: {error}");
-                *terminal_failure.lock().unwrap() =
+                *terminal_failure
+                    .lock()
+                    .expect("terminal_failure lock is never poisoned") =
                     Some(window::PanelError::MemoryRunFailure(error.to_string()));
                 return finish_recording_for_exit(&mut state.record, terminal_failure);
             }
@@ -9652,7 +9807,13 @@ fn frame_pumps_inner(
             .core
             .live_runner()
             .terminal_shot()
-            .map(|label| state.shot_state.lock().unwrap().status(label))
+            .map(|label| {
+                state
+                    .shot_state
+                    .lock()
+                    .expect("shot_state lock is never poisoned")
+                    .status(label)
+            })
             .unwrap_or(ShotStatus::Missing);
         let failure = live.tick(
             &mut state.session,
@@ -9666,7 +9827,9 @@ fn frame_pumps_inner(
             if code == 1 {
                 if let Some(msg) = failure.as_deref().or_else(|| live.failure()) {
                     eprintln!("FAIL: {msg}");
-                    *terminal_failure.lock().unwrap() =
+                    *terminal_failure
+                        .lock()
+                        .expect("terminal_failure lock is never poisoned") =
                         Some(window::PanelError::LiveHarnessFailure(msg.to_owned()));
                 }
             }
@@ -9707,7 +9870,11 @@ fn ui_frame(
     }
     crate::fleet::window(ui, &mut state.session);
     {
-        let focus = state.session.focus.lock().unwrap();
+        let focus = state
+            .session
+            .focus
+            .lock()
+            .expect("focus lock is never poisoned");
         if let Some(slot) = focus
             .focused
             .as_deref()

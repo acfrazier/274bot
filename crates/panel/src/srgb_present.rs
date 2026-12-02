@@ -150,7 +150,7 @@ fn render_swatches(
         .map(|(index, _)| {
             let x = index as u32 * CELL + CELL / 2;
             let offset = ((CELL / 2 * WIDTH + x) * 4) as usize;
-            rgba[offset..offset + 4].try_into().unwrap()
+            rgba[offset..offset + 4].try_into().expect("a 4-byte slice")
         })
         .collect()
 }
