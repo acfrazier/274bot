@@ -1233,7 +1233,7 @@ cells = [
 # The tracked producer compiles both JSON catalogs into borrowed static tables.
 # Pure decoding and real-data allocation proofs complement the bank game cells.
 [[cover]]
-globs = ["crates/api/Cargo.toml", "crates/api/build.rs", "crates/api/build_support/catalog_codegen.rs", "crates/api/src/named_banks.rs", "crates/api/src/cook_locations.rs", "crates/api/data/game-data/bank-catalog.json", "crates/api/data/game-data/cook-catalog.json"]
+globs = ["crates/api/Cargo.toml", "crates/api/build.rs", "crates/api/build_support/catalog_codegen.rs", "crates/api/src/family_cache.rs", "crates/api/src/named_banks.rs", "crates/api/src/cook_locations.rs", "crates/api/data/game-data/bank-catalog.json", "crates/api/data/game-data/cook-catalog.json"]
 cells = [
   "api.static-catalog-memory-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p api --test prereq_catalog_alloc -- --nocapture --test-threads=1",
 ]
@@ -1250,7 +1250,6 @@ globs = [
   "crates/api/src/cook_locations.rs",
   "crates/api/src/debug_commands.rs",
   "crates/api/src/ent.rs",
-  "crates/api/src/family_cache.rs",
   "crates/api/src/gather_methods/cache.rs",
   "crates/api/src/gather_methods/catalog.rs",
   "crates/api/src/gather_methods/wire.rs",

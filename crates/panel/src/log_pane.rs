@@ -84,7 +84,7 @@ impl LogPane {
     /// Point the view at the focused bot (Bot scope) and pull new lines.
     /// Steady state: one atomic load, no allocation.
     pub fn refresh(&mut self, focused: Option<&str>) {
-        self.scope.refresh(&mut self.view, focused);
+        self.scope.refresh(&mut self.view, focused, false);
         if let Some(result) = self.save.finished() {
             self.status = Some(match result {
                 Ok(path) => (true, format!("saved {}", path.display())),

@@ -22,7 +22,7 @@ use ratatui::Frame;
 use api::snapshot::{ChatLineView, ChatOptionView, WorldTile};
 use frontend_core::quester_paths::QuesterPathsView;
 #[cfg(any(feature = "js", feature = "luau"))]
-use frontend_core::scripts::paths::{load_browse_entries, LoadBrowseEntry};
+use frontend_core::scripts::paths::{load_browse_entries, LoadBrowseEntry, LoadRuntimes};
 use frontend_core::scripts::{
     LoadoutForm, Loadouts, OwnedSchema, PaintFrame, ScriptChoice, ScriptRunState,
 };
@@ -1792,8 +1792,41 @@ impl TuiApp {
     /// after the last entry.
     #[cfg(any(feature = "js", feature = "luau"))]
     fn load_entries(&self) -> Vec<LoadBrowseEntry> {
-        let luau_enabled = cfg!(feature = "luau") && self.luau_setting.enabled();
-        load_browse_entries(&self.script_load_dir, luau_enabled)
+        let runtimes = LoadRuntimes {
+            js: cfg!(feature = "js"),
+            luau: cfg!(feature = "luau") && self.luau_setting.enabled(),
+        };
+        load_browse_entries(&self.script_load_dir, runtimes)
+    }
+
+    /// Activate the selected Load row of `entries` (the listing the caller
+    /// already read): descend, go up, pick a file, or close on `[Cancel]`.
+    #[cfg(any(feature = "js", feature = "luau"))]
+    fn load_enter(&mut self, entries: &[LoadBrowseEntry]) -> AppAction {
+        match entries.get(self.script_load_sel) {
+            None if self.script_load_sel == entries.len() => {
+                self.script_load_open = false;
+                AppAction::None
+            }
+            Some(LoadBrowseEntry::Up) => {
+                if let Some(parent) = self.script_load_dir.parent() {
+                    self.script_load_dir = parent.to_path_buf();
+                    self.script_load_sel = 0;
+                }
+                AppAction::None
+            }
+            Some(LoadBrowseEntry::Subdir(name)) => {
+                self.script_load_dir.push(name.clone());
+                self.script_load_sel = 0;
+                AppAction::None
+            }
+            Some(LoadBrowseEntry::File(name)) => {
+                let path = self.script_load_dir.join(name);
+                self.script_load_open = false;
+                AppAction::ScriptLoad(path)
+            }
+            _ => AppAction::None,
+        }
     }
 
     #[cfg(any(feature = "js", feature = "luau"))]
@@ -1816,30 +1849,7 @@ impl TuiApp {
                 self.script_load_open = false;
                 AppAction::None
             }
-            KeyCode::Enter => match entries.get(self.script_load_sel) {
-                None if self.script_load_sel == entries.len() => {
-                    self.script_load_open = false;
-                    AppAction::None
-                }
-                Some(LoadBrowseEntry::Up) => {
-                    if let Some(parent) = self.script_load_dir.parent() {
-                        self.script_load_dir = parent.to_path_buf();
-                        self.script_load_sel = 0;
-                    }
-                    AppAction::None
-                }
-                Some(LoadBrowseEntry::Subdir(name)) => {
-                    self.script_load_dir.push(name.clone());
-                    self.script_load_sel = 0;
-                    AppAction::None
-                }
-                Some(LoadBrowseEntry::File(name)) => {
-                    let path = self.script_load_dir.join(name);
-                    self.script_load_open = false;
-                    AppAction::ScriptLoad(path)
-                }
-                _ => AppAction::None,
-            },
+            KeyCode::Enter => self.load_enter(&entries),
             _ => AppAction::None,
         }
     }
@@ -2353,7 +2363,7 @@ impl TuiApp {
         let entries = self.load_entries();
         if usize::from(line) == self.script_load_sel && self.script_load_sel <= entries.len() {
             self.script_load_sel = usize::from(line);
-            return self.load_on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            return self.load_enter(&entries);
         }
         if usize::from(line) <= entries.len() {
             self.script_load_sel = usize::from(line);

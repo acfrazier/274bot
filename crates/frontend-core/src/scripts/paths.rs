@@ -38,17 +38,27 @@ pub fn resolve_category_order(saved: &[String], present: &[String]) -> Vec<Strin
     out
 }
 
-/// Whether `name` is a script file the Load pickers offer: `.ts`/`.js` with
-/// the `js` feature, `.luau` with the `luau` feature and its runtime setting.
+/// The script runtimes a front end's Load picker offers: its own build
+/// features (frontend-core's are unified across the workspace, so they say
+/// nothing about the caller) and its runtime settings.
 #[cfg(any(feature = "js", feature = "luau"))]
-pub fn is_load_script_file(name: &str, luau_enabled: bool) -> bool {
-    (cfg!(feature = "js") && (name.ends_with(".ts") || name.ends_with(".js")))
-        || (cfg!(feature = "luau") && luau_enabled && name.ends_with(".luau"))
+#[derive(Debug, Clone, Copy)]
+pub struct LoadRuntimes {
+    pub js: bool,
+    pub luau: bool,
 }
 
-/// One row in the out-of-tree Load file browser.
+/// Whether `name` is a script file the Load pickers offer for `runtimes`.
 #[cfg(any(feature = "js", feature = "luau"))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+pub fn is_load_script_file(name: &str, runtimes: LoadRuntimes) -> bool {
+    (runtimes.js && (name.ends_with(".ts") || name.ends_with(".js")))
+        || (runtimes.luau && name.ends_with(".luau"))
+}
+
+/// One row in the out-of-tree Load file browser. Declaration order is the
+/// listing order: `Up`, subdirectories, files.
+#[cfg(any(feature = "js", feature = "luau"))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LoadBrowseEntry {
     Up,
     Subdir(String),
@@ -59,9 +69,8 @@ pub enum LoadBrowseEntry {
 /// subdirectories, then the sorted script files. An unreadable directory
 /// lists only `Up`.
 #[cfg(any(feature = "js", feature = "luau"))]
-pub fn load_browse_entries(dir: &Path, luau_enabled: bool) -> Vec<LoadBrowseEntry> {
-    let mut subdirs = Vec::new();
-    let mut files = Vec::new();
+pub fn load_browse_entries(dir: &Path, runtimes: LoadRuntimes) -> Vec<LoadBrowseEntry> {
+    let mut entries = vec![LoadBrowseEntry::Up];
     if let Ok(read) = std::fs::read_dir(dir) {
         for entry in read.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -69,16 +78,12 @@ pub fn load_browse_entries(dir: &Path, luau_enabled: bool) -> Vec<LoadBrowseEntr
                 continue;
             }
             if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-                subdirs.push(name);
-            } else if is_load_script_file(&name, luau_enabled) {
-                files.push(name);
+                entries.push(LoadBrowseEntry::Subdir(name));
+            } else if is_load_script_file(&name, runtimes) {
+                entries.push(LoadBrowseEntry::File(name));
             }
         }
     }
-    subdirs.sort();
-    files.sort();
-    std::iter::once(LoadBrowseEntry::Up)
-        .chain(subdirs.into_iter().map(LoadBrowseEntry::Subdir))
-        .chain(files.into_iter().map(LoadBrowseEntry::File))
-        .collect()
+    entries[1..].sort_unstable();
+    entries
 }

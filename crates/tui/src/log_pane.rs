@@ -86,8 +86,9 @@ impl LogPaneState {
     /// Point the view at the selected bot and pull new lines (one atomic
     /// load when nothing changed).
     pub fn refresh(&mut self, focused: Option<&str>) {
-        let added = self.scope.refresh(&mut self.view, focused);
-        if !self.view.follow() {
+        let paused = !self.view.follow();
+        let added = self.scope.refresh(&mut self.view, focused, paused);
+        if paused {
             // Keep a paused view on the rows it shows.
             self.scroll = (self.scroll + added).min(self.view.len().saturating_sub(1));
         }

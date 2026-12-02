@@ -993,17 +993,18 @@ impl PaneScope {
     }
 
     /// Point `view` at this scope (the focused bot for `Bot`) and pull new
-    /// rows from the store. Returns how many rows were appended after the
-    /// newest the view held, `0` when nothing changed (one atomic load, no
-    /// allocation).
-    pub fn refresh(self, view: &mut LogView, focused: Option<&str>) -> usize {
+    /// rows from the store. With `count_appended`, returns how many rows were
+    /// appended after the newest the view held (a paused view keeps its
+    /// place by that many); otherwise, and when nothing changed, `0`
+    /// without scanning rows (one atomic load, no allocation).
+    pub fn refresh(self, view: &mut LogView, focused: Option<&str>, count_appended: bool) -> usize {
         match self {
             Self::Bot => view.follow_slot(focused),
             Self::Process => view.set_scope(LogScope::Process),
             Self::All => view.set_scope(LogScope::All),
         }
         let newest = view.rows().back().map(LogEntry::seq);
-        if !global().refresh(view) {
+        if !global().refresh(view) || !count_appended {
             return 0;
         }
         view.rows()

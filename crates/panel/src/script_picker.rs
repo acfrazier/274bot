@@ -218,6 +218,10 @@ pub fn dialog_rows(
     luau_enabled: bool,
 ) -> Vec<DialogRow> {
     let mut rows = Vec::new();
+    let runtimes = paths::LoadRuntimes {
+        js: cfg!(feature = "js"),
+        luau: cfg!(feature = "luau") && luau_enabled,
+    };
     let Ok(read) = std::fs::read_dir(dir) else {
         return rows;
     };
@@ -236,7 +240,7 @@ pub fn dialog_rows(
                 is_dir: true,
                 mtime: entry.metadata().ok().and_then(|m| m.modified().ok()),
             });
-        } else if mode == DialogMode::File && paths::is_load_script_file(&name, luau_enabled) {
+        } else if mode == DialogMode::File && paths::is_load_script_file(&name, runtimes) {
             rows.push(DialogRow {
                 name,
                 is_dir: false,
