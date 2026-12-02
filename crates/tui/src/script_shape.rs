@@ -11,6 +11,7 @@ use ratatui::style::{Color, Modifier};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Widget, Wrap};
 
+use frontend_core::scripts::paths::resolve_category_order;
 #[cfg(feature = "js")]
 use frontend_core::scripts::CardStatus;
 use frontend_core::scripts::{
@@ -274,23 +275,6 @@ pub fn categories_present(cards: &[BrowseCard]) -> Vec<String> {
         let cat = card_category(card);
         if !out.iter().any(|c| c == &cat) {
             out.push(cat);
-        }
-    }
-    out
-}
-
-/// Merge persisted category order with categories present on cards. Unknown
-/// categories from cards append after the saved order.
-pub fn resolve_category_order(saved: &[String], present: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for cat in saved {
-        if present.iter().any(|p| p == cat) && !out.iter().any(|x| x == cat) {
-            out.push(cat.clone());
-        }
-    }
-    for cat in present {
-        if !out.iter().any(|x| x == cat) {
-            out.push(cat.clone());
         }
     }
     out

@@ -200,6 +200,36 @@ pub(crate) fn section(line: &str) -> Option<&str> {
     line.strip_prefix("==== ")?.strip_suffix(" ====")
 }
 
+/// `m<x>_<z>.jm2` → `(x, z)`.
+pub(crate) fn mapsquare_coords(name: &str) -> Option<(i32, i32)> {
+    let rest = name.strip_prefix('m')?.strip_suffix(".jm2")?;
+    let (x, z) = rest.split_once('_')?;
+    Some((x.parse().ok()?, z.parse().ok()?))
+}
+
+/// Parse an `NPC` row `<plane> <x> <z>: <id>` into `(plane, local x, local z,
+/// id)`; extra tokens, an out-of-range plane or tile, or a negative id skip it.
+pub(crate) fn parse_npc_row(line: &str) -> Option<(u8, i32, i32, i32)> {
+    let (coords, data) = line.split_once(':')?;
+    let mut c = coords.split_whitespace();
+    let plane: i32 = c.next()?.parse().ok()?;
+    let lx: i32 = c.next()?.parse().ok()?;
+    let lz: i32 = c.next()?.parse().ok()?;
+    if c.next().is_some()
+        || !(0..=3).contains(&plane)
+        || !(0..=63).contains(&lx)
+        || !(0..=63).contains(&lz)
+    {
+        return None;
+    }
+    let mut d = data.split_whitespace();
+    let id: i32 = d.next()?.parse().ok()?;
+    if d.next().is_some() || id < 0 {
+        return None;
+    }
+    Some((plane as u8, lx, lz, id))
+}
+
 /// Parse a MAP line into `(level, x, z, flags)`, levels 0..=3 only.
 pub(crate) fn parse_map_line(line: &str) -> Option<(i32, usize, usize, u32)> {
     let (coords, rest) = line.split_once(':')?;

@@ -20,6 +20,7 @@ pub mod cook_locations;
 pub mod crossing_dialogue;
 pub mod debug_commands;
 pub mod ent;
+mod family_cache;
 pub mod fishing_gear;
 pub mod game_data;
 pub mod gather_camps;

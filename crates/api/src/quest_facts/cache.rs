@@ -2,9 +2,9 @@
 
 use super::catalog::QuestCatalog;
 use super::wire;
+use crate::family_cache::RevisionFamilyCache;
 use crate::game_data::SelectedGameData;
 use crate::selected::{ClientRevision, FactError, FamilyPreparation, QUESTS_FAMILY};
-use parking_lot::Mutex;
 use std::sync::Arc;
 
 #[cfg(all(feature = "embedded-game-data", not(no_local_game_data)))]
@@ -35,81 +35,19 @@ fn embedded(_revision: ClientRevision) -> Option<&'static [u8]> {
     None
 }
 
-struct Slot {
-    revision: ClientRevision,
-    catalog: Arc<QuestCatalog>,
-}
-
-/// One process-shared catalog slot per supported selected revision.
-struct Cache {
-    slots: Mutex<[Option<Slot>; 3]>,
-    preparing: Mutex<()>,
-}
-
-impl Cache {
-    const fn new() -> Self {
-        Self {
-            slots: Mutex::new([None, None, None]),
-            preparing: Mutex::new(()),
-        }
-    }
-
-    fn slot(revision: ClientRevision) -> usize {
-        match revision {
-            ClientRevision::R274 => 0,
-            ClientRevision::R289 => 1,
-            ClientRevision::R377 => 2,
-        }
-    }
-
-    fn lookup(&self, revision: ClientRevision) -> Option<Arc<QuestCatalog>> {
-        self.slots.lock()[Self::slot(revision)]
-            .as_ref()
-            .filter(|slot| slot.revision == revision)
-            .map(|slot| Arc::clone(&slot.catalog))
-    }
-
-    fn prepare(
-        &self,
-        revision: ClientRevision,
-        load: impl FnOnce() -> Result<QuestCatalog, FactError>,
-    ) -> Result<Arc<QuestCatalog>, FactError> {
-        if let Some(hit) = self.lookup(revision) {
-            return Ok(hit);
-        }
-        let _single_flight = self.preparing.lock();
-        if let Some(hit) = self.lookup(revision) {
-            return Ok(hit);
-        }
-        let catalog = Arc::new(load()?);
-        self.slots.lock()[Self::slot(revision)] = Some(Slot {
-            revision,
-            catalog: Arc::clone(&catalog),
-        });
-        Ok(catalog)
-    }
-}
-
-static CACHE: Cache = Cache::new();
-
-fn unavailable() -> FactError {
-    FactError::FamilyUnavailable((*QUESTS_FAMILY).clone())
-}
+static CACHE: RevisionFamilyCache<QuestCatalog> = RevisionFamilyCache::new();
 
 /// Prepare or share the selected revision's quest catalog off-pump.
 pub(crate) fn prepare(
     data: &SelectedGameData,
     _worker: &mut FamilyPreparation,
 ) -> Result<Arc<QuestCatalog>, FactError> {
-    let revision = data.selected_revision().ok_or_else(unavailable)?;
-    CACHE.prepare(revision, || {
-        let bytes = embedded(revision).ok_or_else(unavailable)?;
-        let facts = wire::decode(bytes)?;
-        QuestCatalog::from_identity(Some(&facts))
+    CACHE.prepare(data, &QUESTS_FAMILY, embedded, |bytes| {
+        QuestCatalog::from_identity(Some(&wire::decode(bytes)?))
     })
 }
 
 /// Return the already-prepared catalog without decoding or waiting.
 pub(crate) fn cached(data: &SelectedGameData) -> Option<Arc<QuestCatalog>> {
-    CACHE.lookup(data.selected_revision()?)
+    CACHE.cached(data)
 }

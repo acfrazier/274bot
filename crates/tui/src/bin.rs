@@ -60,10 +60,11 @@ use crate::overlay::{ConfirmKind, Modal};
 use crate::profile_import::ImportAction;
 #[cfg(feature = "js")]
 use crate::script_shape::rs2b0t_root_has_index;
-use crate::script_shape::{card_selection, categories_present, resolve_category_order, BrowseCard};
+use crate::script_shape::{card_selection, categories_present, BrowseCard};
 use crate::servers::ServersIntent;
 #[cfg(feature = "js")]
 use frontend_core::rs2b0t_import::Stage;
+use frontend_core::scripts::paths::resolve_category_order;
 
 /// TUI retry cadence after a failed map-catalogue bind.
 const MAP_CATALOGUE_RETRY: Duration = Duration::from_secs(1);

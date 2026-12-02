@@ -18,7 +18,9 @@ pub use sidecars::{encode_canlight_sidecar, encode_flags_sidecar, encode_reach_s
 
 #[cfg(test)]
 pub(crate) use mapsquare::parse_mapsquare_text;
-pub(crate) use mapsquare::{parse_loc_fields, parse_map_line, section, SQUARE};
+pub(crate) use mapsquare::{
+    mapsquare_coords, parse_loc_fields, parse_map_line, parse_npc_row, section, SQUARE,
+};
 
 #[cfg(test)]
 #[path = "pack_tests.rs"]

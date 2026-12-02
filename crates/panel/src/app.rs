@@ -30,8 +30,7 @@ use crate::script_picker::card_transpile_label;
 use crate::script_picker::{
     self, card_columns, card_desc_height, card_kind_source, card_rect_activated, card_width,
     chip_frame_padding, chip_text_color, chip_wraps, display_category, move_category,
-    overlay_first_pos, resolve_category_order, title_clip_width, CARD_GAP, CARD_MIN_W,
-    SCRIPTS_FIRST_H, SCRIPTS_FIRST_W,
+    overlay_first_pos, title_clip_width, CARD_GAP, CARD_MIN_W, SCRIPTS_FIRST_H, SCRIPTS_FIRST_W,
 };
 #[cfg(any(feature = "js", feature = "luau"))]
 use crate::script_picker::{
@@ -55,6 +54,7 @@ use frontend_core::launch::{
 };
 use frontend_core::lock_order::Mutex;
 use frontend_core::process::debug_enabled;
+use frontend_core::scripts::paths::resolve_category_order;
 use frontend_core::surface::map_image_to_applet;
 
 use crate::input_capture::{

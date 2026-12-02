@@ -338,7 +338,7 @@ fn ordered_world(revision: u16, engine: &Path, content: &Path) -> (NavWorld, Vec
         let Some((mx, mz)) = path
             .file_name()
             .and_then(|name| name.to_str())
-            .and_then(super::index::mapsquare_coords)
+            .and_then(crate::pack::mapsquare_coords)
         else {
             continue;
         };
