@@ -184,13 +184,17 @@ pub(crate) fn rock_crab_scenario() -> Scenario {
 
 pub(crate) fn rock_crab_range_scenario() -> Scenario {
     let mut scenario = combat_range_scenario(
-        "rock_crab_range",
-        "RockCrab",
-        ROCK_CRAB_SAFE_STAND,
-        2,
-        "lobster",
-        LOBSTER_ID,
-        ROCK_CRAB_FOOD,
+        CombatSite {
+            name: "rock_crab_range",
+            card: "RockCrab",
+            tele: ROCK_CRAB_SAFE_STAND,
+            radius: 2,
+        },
+        CombatFood {
+            food_alias: "lobster",
+            food_id: LOBSTER_ID,
+            food_count: ROCK_CRAB_FOOD,
+        },
         ROCK_CRAB_RANGE_INJECT,
         true,
     );
@@ -227,20 +231,26 @@ fn acknowledge_dormant_rocks_before_start(scenario: &mut Scenario) {
 /// deposits that cargo, closes the bank, and returns toward the crabs.
 pub(crate) fn rock_crab_bank_seeded_scenario() -> Scenario {
     let mut scenario = combat_bank_scenario(
-        "rock_crab_bank_seeded",
-        "RockCrab",
-        ROCK_CRAB_SAFE_STAND,
-        2,
-        "lobster",
-        LOBSTER_ID,
-        ROCK_CRAB_FOOD,
-        "adamant_scimitar",
-        COMBAT_SCIMITAR_ID,
-        &[("uncut_sapphire", UNCUT_SAPPHIRE_ID, 1)],
-        &[NOTED_UNCUT_SAPPHIRE_ID, NOTED_CASKET_ID],
-        ROCK_CRAB_BANK_INJECT,
-        0,
-        "",
+        CombatSite {
+            name: "rock_crab_bank_seeded",
+            card: "RockCrab",
+            tele: ROCK_CRAB_SAFE_STAND,
+            radius: 2,
+        },
+        CombatFood {
+            food_alias: "lobster",
+            food_id: LOBSTER_ID,
+            food_count: ROCK_CRAB_FOOD,
+        },
+        CombatKit {
+            weapon_alias: "adamant_scimitar",
+            weapon_id: COMBAT_SCIMITAR_ID,
+            extra_give: &[("uncut_sapphire", UNCUT_SAPPHIRE_ID, 1)],
+            loot_empty: &[NOTED_UNCUT_SAPPHIRE_ID, NOTED_CASKET_ID],
+            inject: ROCK_CRAB_BANK_INJECT,
+            bank_alias: "",
+            bank_food_count: 0,
+        },
         0,
         &[
             (

@@ -505,23 +505,38 @@ fn update_nav_debug_flags(flags_owner: bool, drawing: bool, settings: &NavSettin
     }
 }
 
-/// Build one complete, scene-local nav paint candidate without copying
-/// route facts that the client cannot draw.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one frame owns the source facts and the scene bounds"
-)]
-fn try_build_nav_debug_paint(
-    world: &NavWorld,
-    route: Option<WalkRoutePath<'_>>,
+/// The source facts one frame paints: route, position, trail, run state and click.
+struct NavPaintFacts<'a> {
+    route: Option<WalkRoutePath<'a>>,
     here: Option<WorldTile>,
-    trail: &[(i32, i32)],
+    trail: &'a [(i32, i32)],
     run_on: bool,
     click: Option<WorldTile>,
-    settings: &NavSettings,
+}
+
+/// The scene's south-west base tile.
+#[derive(Clone, Copy)]
+struct SceneBounds {
     base_x: i32,
     base_z: i32,
+}
+
+/// Build one complete, scene-local nav paint candidate without copying
+/// route facts that the client cannot draw.
+fn try_build_nav_debug_paint(
+    world: &NavWorld,
+    facts: NavPaintFacts<'_>,
+    settings: &NavSettings,
+    scene: SceneBounds,
 ) -> Result<(NavDebugPaint, Option<BudgetCharge>), RenderLimit> {
+    let NavPaintFacts {
+        route,
+        here,
+        trail,
+        run_on,
+        click,
+    } = facts;
+    let SceneBounds { base_x, base_z } = scene;
     let route = route.and_then(|route| route_view_for_paint(world, route));
     let first_leg = route.map_or(0, |route| first_remaining_leg(route, here));
     let show_collision = settings.collision_fill;
@@ -1885,14 +1900,15 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
                                 active.then(|| {
                                     try_build_nav_debug_paint(
                                         &world,
-                                        route_path,
-                                        here,
-                                        &c.try_move_path,
-                                        run_on,
-                                        click,
+                                        NavPaintFacts {
+                                            route: route_path,
+                                            here,
+                                            trail: &c.try_move_path,
+                                            run_on,
+                                            click,
+                                        },
                                         &layers,
-                                        base_x,
-                                        base_z,
+                                        SceneBounds { base_x, base_z },
                                     )
                                 })
                             } else {

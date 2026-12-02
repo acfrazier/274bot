@@ -95,20 +95,33 @@ fn collision_at(scene: &SceneView, lx: i32, lz: i32) -> i32 {
         .unwrap_or(CollisionFlag::SQ_BLOCKED)
 }
 
+/// The scene-local tile an interaction starts from.
+#[derive(Clone, Copy)]
+struct SrcTile {
+    src_x: i32,
+    src_z: i32,
+}
+
+/// The scene-local south-west tile of the footprint being approached.
+#[derive(Clone, Copy)]
+struct DstTile {
+    dst_x: i32,
+    dst_z: i32,
+}
+
 /// Whether `src` can interact with the footprint `dst..dst+size`:
 /// standing inside it, or adjacent on a side whose wall flag and
 /// force-approach bit are clear (the m8aq `testLoc`).
-#[allow(clippy::too_many_arguments)]
 fn test_loc(
-    src_x: i32,
-    src_z: i32,
-    dst_x: i32,
-    dst_z: i32,
+    src: SrcTile,
+    dst: DstTile,
     size_x: i32,
     size_z: i32,
     force_approach: i32,
     scene: &SceneView,
 ) -> bool {
+    let SrcTile { src_x, src_z } = src;
+    let DstTile { dst_x, dst_z } = dst;
     let (Ok(width), Ok(length)) = (u8::try_from(size_x), u8::try_from(size_z)) else {
         return false;
     };
@@ -151,10 +164,8 @@ pub fn can_operate_from(loc: &LocView, scene: &SceneView, from: WorldTile) -> Op
     let dst_z = loc.tile.z - scene.base_z;
     let force_approach = rotate_force_approach(loc.force_approach, loc.angle);
     Some(test_loc(
-        src_x,
-        src_z,
-        dst_x,
-        dst_z,
+        SrcTile { src_x, src_z },
+        DstTile { dst_x, dst_z },
         loc.footprint_width,
         loc.footprint_length,
         force_approach,
@@ -316,7 +327,17 @@ fn operable_tiles_iter<'a>(
         ((dst_x - 1).max(0)..=(dst_x + size_x).min(scene.width - 1)).flat_map(move |lx| {
             ((dst_z - 1).max(0)..=(dst_z + size_z).min(scene.height - 1)).filter_map(move |lz| {
                 (collision_at(scene, lx, lz) & CollisionFlag::SQ_BLOCKED == 0
-                    && test_loc(lx, lz, dst_x, dst_z, size_x, size_z, force_approach, scene))
+                    && test_loc(
+                        SrcTile {
+                            src_x: lx,
+                            src_z: lz,
+                        },
+                        DstTile { dst_x, dst_z },
+                        size_x,
+                        size_z,
+                        force_approach,
+                        scene,
+                    ))
                 .then_some(WorldTile {
                     x: scene.base_x + lx,
                     z: scene.base_z + lz,

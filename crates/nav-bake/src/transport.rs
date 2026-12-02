@@ -192,6 +192,22 @@ fn derive_transports_with_skips(
     (graph, skipped)
 }
 
+/// The content indexes every loc-backed door producer reads.
+#[derive(Clone, Copy)]
+struct DoorContent<'a> {
+    content_root: &'a Path,
+    ids: &'a HashMap<String, i32>,
+    positions: &'a HashMap<i32, Vec<Placement>>,
+    loc_defs: &'a LocDefs,
+}
+
+/// The collision and observable gates a door producer checks crossings against.
+#[derive(Clone, Copy)]
+struct DoorGates<'a> {
+    collision: &'a WorldCollision,
+    observable: &'a ObservableGates,
+}
+
 fn derive_transports_with_audit(
     content_root: &Path,
     loc_defs: &LocDefs,
@@ -210,14 +226,18 @@ fn derive_transports_with_audit(
     let positions = loc_positions(content_root);
 
     door_edges(
-        content_root,
-        &ids,
-        &positions,
-        loc_defs,
+        DoorContent {
+            content_root,
+            ids: &ids,
+            positions: &positions,
+            loc_defs,
+        },
+        DoorGates {
+            collision,
+            observable: &gates,
+        },
         &mut graph,
         &mut skipped,
-        collision,
-        &gates,
         &mut audit,
         preloaded_doors,
     );
@@ -348,14 +368,18 @@ fn derive_transports_with_audit(
     // After every other loc-backed producer: a named wall or ladder opener
     // no producer above admitted is evaluated per crossing.
     stage_door_edges(
-        content_root,
-        &ids,
-        &positions,
-        loc_defs,
+        DoorContent {
+            content_root,
+            ids: &ids,
+            positions: &positions,
+            loc_defs,
+        },
+        DoorGates {
+            collision,
+            observable: &gates,
+        },
         &mut graph,
-        collision,
         &mut skipped,
-        &gates,
         &mut audit,
         quests,
         shadow,

@@ -20,7 +20,7 @@ use nav_planner::pack::{
     MAGIC_FLAGS, MAX_GRID, VERSION, VERSION_FLAGS,
 };
 use nav_planner::quest_gates::QuestGates;
-use nav_planner::reachability::{CellRun, Chunk, ReachabilityAtlas};
+use nav_planner::reachability::{AtlasTables, CellRun, Chunk, ReachabilityAtlas};
 use nav_planner::router::AvoidRect;
 use nav_planner::tile::Tile;
 use nav_planner::transport::{
@@ -2939,25 +2939,27 @@ fn encoder_refuses_an_atlas_with_an_empty_chunk_directory() {
     let collision = narrow_collision();
     let atlas = ReachabilityAtlas::from_bake(
         &collision,
-        Box::from([]),
-        Box::from([0]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([0]),
-        Box::from([]),
-        Box::from([0]),
-        Box::from([]),
-        Box::from([0]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
+        AtlasTables {
+            chunks: Box::from([]),
+            palette: Box::from([0]),
+            indexes: Box::from([]),
+            coverage: Box::from([]),
+            exceptional: Box::from([]),
+            legacy_paint: Box::from([]),
+            scatter: Box::from([]),
+            base_to_condensed: Box::from([]),
+            base_sizes: Box::from([]),
+            movement_offsets: Box::from([0]),
+            movement_runs: Box::from([]),
+            transport_offsets: Box::from([0]),
+            transport_runs: Box::from([]),
+            conditional_offsets: Box::from([0]),
+            conditional_joins: Box::from([]),
+            teleports: Box::from([]),
+            sessions: Box::from([]),
+            placements: Box::from([]),
+            stands: Box::from([]),
+        },
     )
     .unwrap();
     let error = crate::pack::encode_with_atlas(&collision, &TransportGraph::default(), &[], &atlas)
@@ -3023,25 +3025,27 @@ fn atlas_with_chunks_and_paint(
 ) -> ReachabilityAtlas {
     ReachabilityAtlas::from_bake(
         collision,
-        chunks,
-        Box::from([0]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
-        paint,
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([0]),
-        Box::from([]),
-        Box::from([0]),
-        Box::from([]),
-        Box::from([0]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
-        Box::from([]),
+        AtlasTables {
+            chunks,
+            palette: Box::from([0]),
+            indexes: Box::from([]),
+            coverage: Box::from([]),
+            exceptional: Box::from([]),
+            legacy_paint: paint,
+            scatter: Box::from([]),
+            base_to_condensed: Box::from([]),
+            base_sizes: Box::from([]),
+            movement_offsets: Box::from([0]),
+            movement_runs: Box::from([]),
+            transport_offsets: Box::from([0]),
+            transport_runs: Box::from([]),
+            conditional_offsets: Box::from([0]),
+            conditional_joins: Box::from([]),
+            teleports: Box::from([]),
+            sessions: Box::from([]),
+            placements: Box::from([]),
+            stands: Box::from([]),
+        },
     )
     .unwrap()
 }

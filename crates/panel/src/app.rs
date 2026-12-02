@@ -58,8 +58,8 @@ use frontend_core::scripts::paths::resolve_category_order;
 use frontend_core::surface::map_image_to_applet;
 
 use crate::input_capture::{
-    discard_unconsumed_native_capture, stream_capture, KeyboardOwner, MouseButtons, MouseFrame,
-    MouseTarget, PaintMouseGate,
+    discard_unconsumed_native_capture, stream_capture, CaptureButtons, ImageHover, KeyboardOwner,
+    MouseButtons, MouseFrame, MouseTarget, PaintMouseGate,
 };
 use crate::session::{
     debug_dest_cheats, debug_main_buttons_for, debug_maxme_cheats, script_active,
@@ -1909,14 +1909,13 @@ fn capture_game_mouse(
     if image_hovered {
         stream_capture(
             map_desk,
-            mouse[0] - image_min[0],
-            mouse[1] - image_min[1],
-            image_size[0],
-            image_size[1],
-            false,
-            false,
-            false,
-            false,
+            ImageHover {
+                lx: mouse[0] - image_min[0],
+                ly: mouse[1] - image_min[1],
+                w: image_size[0],
+                h: image_size[1],
+            },
+            CaptureButtons::default(),
             &[],
         );
     }

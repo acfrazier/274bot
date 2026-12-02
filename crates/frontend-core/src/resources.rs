@@ -46,10 +46,9 @@ pub struct Metric {
     stat: Option<&'static str>,
 }
 
-#[allow(non_upper_case_globals)]
 impl Metric {
     /// A rate that needs a second sample (or a re-baseline) first.
-    pub const Measuring: Self = Self {
+    pub const MEASURING: Self = Self {
         kind: MetricKind::Measuring,
         owned: None,
         stat: None,
@@ -138,9 +137,9 @@ impl Default for ResourceView {
             bots: 0,
             ingame: 0,
             background: 0,
-            cpu: Metric::Measuring,
-            ram: Metric::Measuring,
-            traffic: Metric::Measuring,
+            cpu: Metric::MEASURING,
+            ram: Metric::MEASURING,
+            traffic: Metric::MEASURING,
             brief: String::from("cpu … ram … net …"),
         }
     }
@@ -368,7 +367,7 @@ fn process_metrics(
                 });
             let (cpu, cpu_figure) = match cpu {
                 Some((text, figure)) => (Metric::available(text), figure),
-                None => (Metric::Measuring, String::new()),
+                None => (Metric::MEASURING, String::new()),
             };
             let (ram, ram_figure) = match (resident, peak) {
                 (Some(resident), peak) => {
@@ -435,17 +434,17 @@ impl Traffic {
             return Metric::unavailable(NO_LIVE_SLOTS);
         }
         let Some(then) = previous else {
-            return Metric::Measuring;
+            return Metric::MEASURING;
         };
         let dt = now.saturating_duration_since(then).as_secs_f64();
         if dt <= 0.0 || sample.len() != before.len() {
-            return Metric::Measuring;
+            return Metric::MEASURING;
         }
         let mut bytes = 0u64;
         for (now, then) in sample.iter().zip(before) {
             if now.lifetime != then.lifetime || now.stream != then.stream || now.bytes < then.bytes
             {
-                return Metric::Measuring;
+                return Metric::MEASURING;
             }
             bytes = bytes.saturating_add(now.bytes - then.bytes);
         }
@@ -495,7 +494,7 @@ impl Resources {
                 requested: AtomicBool::new(false),
                 stop: AtomicBool::new(false),
                 finished: AtomicU64::new(0),
-                latest: Mutex::new(ProcessMetrics::without_figures(Metric::Measuring)),
+                latest: Mutex::new(ProcessMetrics::without_figures(Metric::MEASURING)),
             }),
             worker: None,
             in_flight: false,

@@ -1467,9 +1467,11 @@ impl Scripts {
                     core,
                     profile,
                     super::CardSource::from_script(*source),
-                    &name,
-                    &path,
-                    field,
+                    super::SettingRef {
+                        name: &name,
+                        path: &path,
+                        id: field,
+                    },
                     value.clone(),
                 )
                 .map(ParameterSave::Profile)

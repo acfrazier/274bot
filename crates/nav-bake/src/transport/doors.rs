@@ -32,22 +32,24 @@ use super::*;
 /// generic one — and closed door members declared outside the door
 /// configs likewise through [`generic_closed_doors`]. In-place swap doors
 /// (curtains, fur doors: [`swap_doors`]) cross like a straight door.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Derivation needs content indexes, collision, observable gates, and audit outputs."
-)]
 pub(super) fn door_edges(
-    content_root: &Path,
-    ids: &HashMap<String, i32>,
-    positions: &HashMap<i32, Vec<Placement>>,
-    loc_defs: &LocDefs,
+    content: DoorContent<'_>,
+    gates: DoorGates<'_>,
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
-    collision: &WorldCollision,
-    observable: &ObservableGates,
     audit: &mut VarpGateAudit,
     preloaded_doors: Option<(&HashSet<i32>, &[PathBuf])>,
 ) {
+    let DoorContent {
+        content_root,
+        ids,
+        positions,
+        loc_defs,
+    } = content;
+    let DoorGates {
+        collision,
+        observable,
+    } = gates;
     let configs = content_root.join("scripts").join("doors").join("configs");
     let preloaded_paths = preloaded_doors.map_or(&[][..], |(_, paths)| paths);
     let mut extra_door_ids = HashSet::new();

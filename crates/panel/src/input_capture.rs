@@ -571,23 +571,39 @@ pub fn maybe_send_click(map_desk: &mut MapDesk, lx: f32, ly: f32, w: f32, h: f32
     let _ = map_desk.stage_game_input(GameInputEvent::Captured(InputEv::Down { button: 1, x, y }));
 }
 
+/// The pointer's local position inside the Game Image and the Image widget size.
+#[derive(Clone, Copy)]
+pub struct ImageHover {
+    pub lx: f32,
+    pub ly: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Which mouse buttons went down or up during the captured frame.
+#[derive(Clone, Copy, Default)]
+pub struct CaptureButtons {
+    pub left_down: bool,
+    pub right_down: bool,
+    pub left_up: bool,
+    pub right_up: bool,
+}
+
 /// Stream one hovered capture frame: `Move` first, then `Down` (left=1,
 /// right=2), then `Up`, then keys. No-op when capture is off.
-// All capture state arrives flattened from the applet; a param struct would
-// only shuffle names across the one call site.
-#[allow(clippy::too_many_arguments)]
 pub fn stream_capture(
     map_desk: &mut MapDesk,
-    lx: f32,
-    ly: f32,
-    w: f32,
-    h: f32,
-    left_down: bool,
-    right_down: bool,
-    left_up: bool,
-    right_up: bool,
+    hover: ImageHover,
+    buttons: CaptureButtons,
     keys: &[(bool, i32)],
 ) {
+    let ImageHover { lx, ly, w, h } = hover;
+    let CaptureButtons {
+        left_down,
+        right_down,
+        left_up,
+        right_up,
+    } = buttons;
     if !map_desk.input_connected() {
         return;
     }

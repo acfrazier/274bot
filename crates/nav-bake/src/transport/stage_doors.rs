@@ -1724,36 +1724,27 @@ fn names_terminal(src: &Sources, block: &Block) -> bool {
 /// is not an opener and is not counted. A handler declared twice, a loc
 /// whose names carry more than one block, or an opener that crosses
 /// nowhere is counted and left out.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Derivation needs content indexes, collision, quest facts, and audit outputs."
-)]
 pub(super) fn stage_door_edges(
-    content_root: &Path,
-    ids: &HashMap<String, i32>,
-    positions: &HashMap<i32, Vec<Placement>>,
-    loc_defs: &LocDefs,
+    content: DoorContent<'_>,
+    gates: DoorGates<'_>,
     graph: &mut TransportGraph,
-    collision: &WorldCollision,
     skipped: &mut HashMap<&'static str, usize>,
-    observable: &ObservableGates,
     audit: &mut VarpGateAudit,
     quests: Option<&QuestSource<'_>>,
     mut shadow: Option<&mut super::nav_shadow::NavShadow>,
 ) {
-    let src = Sources::read(content_root, ids, quests);
-    let motion_facts = forced::forced_move_edges(
+    let DoorContent {
         content_root,
-        &src,
         ids,
         positions,
         loc_defs,
-        graph,
+    } = content;
+    let DoorGates {
         collision,
-        skipped,
         observable,
-        audit,
-    );
+    } = gates;
+    let src = Sources::read(content_root, ids, quests);
+    let motion_facts = forced::forced_move_edges(content, &src, gates, graph, skipped, audit);
     let supported = src.supported_procs();
     if !OPEN_PROCS.iter().any(|p| supported.contains(p.name)) {
         bump(skipped, SKIP_STAGE_DOOR_PROCS, 1);

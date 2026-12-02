@@ -894,14 +894,9 @@ fn local_now() -> LocalTime {
     )
 }
 
-/// UTC fallback when the local conversion is unavailable.
-#[cfg_attr(
-    windows,
-    expect(
-        dead_code,
-        reason = "UTC fallback unused on Windows; unix failure path and unknown platforms use it"
-    )
-)]
+/// UTC fallback when the local conversion is unavailable; Windows always has
+/// a local time.
+#[cfg(not(windows))]
 fn utc_from(since_epoch: std::time::Duration) -> LocalTime {
     let secs = since_epoch.as_secs();
     let days = secs / 86_400;

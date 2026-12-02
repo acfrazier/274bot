@@ -652,20 +652,54 @@ pub(super) fn select_strength_combat_style_step() -> Step {
     }
 }
 
-/// Prepared bow/quiver branch. The frozen script owns combat-mode selection,
-/// target engagement, ammunition use and (for RockCrab) projectile recovery.
-#[allow(clippy::too_many_arguments)]
-fn combat_range_scenario(
+/// Where a combat scenario teleports to fight and what it is called.
+#[derive(Clone, Copy)]
+struct CombatSite {
     name: &'static str,
     card: &'static str,
     tele: WorldTile,
     radius: i32,
+}
+
+/// The food a combat scenario seeds.
+#[derive(Clone, Copy)]
+struct CombatFood {
     food_alias: &'static str,
     food_id: i32,
     food_count: i32,
+}
+
+/// The weapon, extra gear, loot and bank settings of a banking combat scenario.
+#[derive(Clone, Copy)]
+struct CombatKit {
+    weapon_alias: &'static str,
+    weapon_id: i32,
+    extra_give: &'static [(&'static str, i32, i32)],
+    loot_empty: &'static [i32],
+    inject: &'static [ScriptSettingInject],
+    bank_alias: &'static str,
+    bank_food_count: i32,
+}
+
+/// Prepared bow/quiver branch. The frozen script owns combat-mode selection,
+/// target engagement, ammunition use and (for RockCrab) projectile recovery.
+fn combat_range_scenario(
+    site: CombatSite,
+    food: CombatFood,
     inject: &'static [ScriptSettingInject],
     dormant_rocks: bool,
 ) -> Scenario {
+    let CombatSite {
+        name,
+        card,
+        tele,
+        radius,
+    } = site;
+    let CombatFood {
+        food_alias,
+        food_id,
+        food_count,
+    } = food;
     let ranged_xp = Proof::StatXpGain {
         id: RANGED_STAT,
         min: 1,
@@ -802,66 +836,44 @@ fn combat_range_scenario(
 /// has to draw from, the scoped weapon itself (seeded, acknowledged carried,
 /// then worn — never a card stash: the card's own deposit must not be able to
 /// stash it), and the bank/return watch chain after Start.
-#[allow(clippy::too_many_arguments)]
 fn combat_bank_scenario(
-    name: &'static str,
-    card: &'static str,
-    tele: WorldTile,
-    radius: i32,
-    food_alias: &'static str,
-    food_id: i32,
-    food_count: i32,
-    weapon_alias: &'static str,
-    weapon_id: i32,
-    extra_give: &'static [(&'static str, i32, i32)],
-    loot_empty: &'static [i32],
-    inject: &'static [ScriptSettingInject],
+    site: CombatSite,
+    food: CombatFood,
+    kit: CombatKit,
     thieving: i32,
-    bank_alias: &'static str,
-    bank_food_count: i32,
     watches: &[(&'static str, Proof)],
 ) -> Scenario {
-    combat_bank_scenario_with_preparation(
+    combat_bank_scenario_with_preparation(site, food, kit, thieving, watches, None)
+}
+
+fn combat_bank_scenario_with_preparation(
+    site: CombatSite,
+    food: CombatFood,
+    kit: CombatKit,
+    thieving: i32,
+    watches: &[(&'static str, Proof)],
+    preparation: Option<PreparedCombatPlan>,
+) -> Scenario {
+    let CombatSite {
         name,
         card,
         tele,
         radius,
+    } = site;
+    let CombatFood {
         food_alias,
         food_id,
         food_count,
+    } = food;
+    let CombatKit {
         weapon_alias,
         weapon_id,
         extra_give,
         loot_empty,
         inject,
-        thieving,
         bank_alias,
         bank_food_count,
-        watches,
-        None,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn combat_bank_scenario_with_preparation(
-    name: &'static str,
-    card: &'static str,
-    tele: WorldTile,
-    radius: i32,
-    food_alias: &'static str,
-    food_id: i32,
-    food_count: i32,
-    weapon_alias: &'static str,
-    weapon_id: i32,
-    extra_give: &'static [(&'static str, i32, i32)],
-    loot_empty: &'static [i32],
-    inject: &'static [ScriptSettingInject],
-    thieving: i32,
-    bank_alias: &'static str,
-    bank_food_count: i32,
-    watches: &[(&'static str, Proof)],
-    preparation: Option<PreparedCombatPlan>,
-) -> Scenario {
+    } = kit;
     let xp = Proof::StatXpGain {
         id: STRENGTH_STAT,
         min: 1,
@@ -1085,43 +1097,20 @@ fn combat_bank_scenario_with_preparation(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn remaining_prepared_combat_bank_scenario(
-    name: &'static str,
-    card: &'static str,
-    tele: WorldTile,
-    radius: i32,
-    food_alias: &'static str,
-    food_id: i32,
-    food_count: i32,
-    weapon_alias: &'static str,
-    weapon_id: i32,
-    extra_give: &'static [(&'static str, i32, i32)],
-    loot_empty: &'static [i32],
-    inject: &'static [ScriptSettingInject],
-    bank_alias: &'static str,
-    bank_food_count: i32,
+    site: CombatSite,
+    food: CombatFood,
+    kit: CombatKit,
     prepared_level: i32,
     deadline: Duration,
     watch_ticks: u32,
     watches: &[(&'static str, Proof)],
 ) -> Scenario {
     let mut scenario = combat_bank_scenario_with_preparation(
-        name,
-        card,
-        tele,
-        radius,
-        food_alias,
-        food_id,
-        food_count,
-        weapon_alias,
-        weapon_id,
-        extra_give,
-        loot_empty,
-        inject,
+        site,
+        food,
+        kit,
         0,
-        bank_alias,
-        bank_food_count,
         watches,
         Some(PreparedCombatPlan {
             level: prepared_level,

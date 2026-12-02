@@ -35,11 +35,13 @@ pub(crate) fn leather_crafter_scenario() -> Scenario {
         "leather_crafter",
         LEATHER_CRAFTER_INJECT,
         1,
-        "leather",
-        "cert_leather",
-        SOFT_LEATHER_ID,
-        LEATHER_CERT_ID,
-        28,
+        LeatherSupply {
+            leather_alias: "leather",
+            leather_note_alias: "cert_leather",
+            leather_id: SOFT_LEATHER_ID,
+            leather_note: LEATHER_CERT_ID,
+            leather_qty: 28,
+        },
         LEATHER_GLOVES_ID,
         HARDLEATHER_BODY_ID,
     )
@@ -50,11 +52,13 @@ pub(crate) fn leather_crafter_hard_body_scenario() -> Scenario {
         "leather_crafter_hard_body",
         LEATHER_CRAFTER_HARD_INJECT,
         28,
-        "hard_leather",
-        "cert_hard_leather",
-        HARD_LEATHER_ID,
-        HARD_LEATHER_CERT_ID,
-        28,
+        LeatherSupply {
+            leather_alias: "hard_leather",
+            leather_note_alias: "cert_hard_leather",
+            leather_id: HARD_LEATHER_ID,
+            leather_note: HARD_LEATHER_CERT_ID,
+            leather_qty: 28,
+        },
         HARDLEATHER_BODY_ID,
         LEATHER_GLOVES_ID,
     )
@@ -67,11 +71,13 @@ pub(crate) fn leather_crafter_green_body_scenario() -> Scenario {
         "leather_crafter_green_body",
         LEATHER_CRAFTER_GREEN_INJECT,
         63,
-        "dragon_leather",
-        "cert_dragon_leather",
-        GREEN_DRAGON_LEATHER_ID,
-        GREEN_DRAGON_LEATHER_CERT_ID,
-        LEATHER_CRAFTER_TWO_TRIP_SEED,
+        LeatherSupply {
+            leather_alias: "dragon_leather",
+            leather_note_alias: "cert_dragon_leather",
+            leather_id: GREEN_DRAGON_LEATHER_ID,
+            leather_note: GREEN_DRAGON_LEATHER_CERT_ID,
+            leather_qty: LEATHER_CRAFTER_TWO_TRIP_SEED,
+        },
         DRAGONHIDE_BODY_ID,
         DRAGONHIDE_CHAPS_ID,
     )
@@ -83,11 +89,13 @@ pub(crate) fn leather_crafter_chaps_scenario() -> Scenario {
         "leather_crafter_chaps",
         LEATHER_CRAFTER_INJECT,
         18,
-        "leather",
-        "cert_leather",
-        SOFT_LEATHER_ID,
-        LEATHER_CERT_ID,
-        LEATHER_CRAFTER_TWO_TRIP_SEED,
+        LeatherSupply {
+            leather_alias: "leather",
+            leather_note_alias: "cert_leather",
+            leather_id: SOFT_LEATHER_ID,
+            leather_note: LEATHER_CERT_ID,
+            leather_qty: LEATHER_CRAFTER_TWO_TRIP_SEED,
+        },
         LEATHER_CHAPS_ID,
         LEATHER_GLOVES_ID,
     )
@@ -414,19 +422,31 @@ pub(crate) fn leather_crafter_thread_shop_scenario() -> Scenario {
     }
 }
 
-#[allow(clippy::too_many_arguments)] // scenario factory bundles inject/skills/products
-fn leather_crafter_variant(
-    name: &'static str,
-    inject: &'static [ScriptSettingInject],
-    crafting: i32,
+/// The leather and its note a variant seeds.
+#[derive(Clone, Copy)]
+struct LeatherSupply {
     leather_alias: &'static str,
     leather_note_alias: &'static str,
     leather_id: i32,
     leather_note: i32,
     leather_qty: i32,
+}
+
+fn leather_crafter_variant(
+    name: &'static str,
+    inject: &'static [ScriptSettingInject],
+    crafting: i32,
+    leather: LeatherSupply,
     product_id: i32,
     wrong_id: i32,
 ) -> Scenario {
+    let LeatherSupply {
+        leather_alias,
+        leather_note_alias,
+        leather_id,
+        leather_note,
+        leather_qty,
+    } = leather;
     let product = Proof::ItemId {
         id: product_id,
         count: 1,

@@ -1524,6 +1524,15 @@ struct BankAnalysis {
     unresolved: BTreeMap<String, Vec<String>>,
 }
 
+/// The NPC and loc name indexes and configs a handler's targets resolve through.
+#[derive(Clone, Copy)]
+struct HandlerIndexes<'a> {
+    npc_ids: &'a HashMap<String, i32>,
+    loc_ids: &'a HashMap<String, i32>,
+    npc_cfg: &'a HashMap<String, NamedConfig>,
+    loc_cfg: &'a HashMap<String, NamedConfig>,
+}
+
 #[derive(Clone)]
 struct HandlerService {
     reference: String,
@@ -1587,10 +1596,12 @@ fn analyse_bank_handlers(
                         &block.kind,
                         &block.name,
                         service,
-                        npc_ids,
-                        loc_ids,
-                        npc_cfg,
-                        loc_cfg,
+                        HandlerIndexes {
+                            npc_ids,
+                            loc_ids,
+                            npc_cfg,
+                            loc_cfg,
+                        },
                         &mut analysis,
                     );
                 }
@@ -1601,20 +1612,19 @@ fn analyse_bank_handlers(
     analysis
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps NPC and loc identities and configs explicit while recording a handler."
-)]
 fn record_handler(
     kind: &str,
     name: &str,
     service: HandlerService,
-    npc_ids: &HashMap<String, i32>,
-    loc_ids: &HashMap<String, i32>,
-    npc_cfg: &HashMap<String, NamedConfig>,
-    loc_cfg: &HashMap<String, NamedConfig>,
+    handlers: HandlerIndexes<'_>,
     analysis: &mut BankAnalysis,
 ) {
+    let HandlerIndexes {
+        npc_ids,
+        loc_ids,
+        npc_cfg,
+        loc_cfg,
+    } = handlers;
     let npc = kind.contains("npc");
     let ids = if npc { npc_ids } else { loc_ids };
     let cfgs = if npc { npc_cfg } else { loc_cfg };
@@ -2018,23 +2028,19 @@ struct LocHit {
     link_below: bool,
 }
 
-#[expect(
-    clippy::type_complexity,
-    reason = "The scan returns both counters and both content-indexed hit collections."
-)]
+/// Both scan counters, then the NPC and loc hits indexed by content id.
+type MapScan = (
+    usize,
+    usize,
+    BTreeMap<i32, Vec<NpcHit>>,
+    BTreeMap<i32, Vec<LocHit>>,
+);
+
 fn scan_maps(
     content_root: &Path,
     interesting_npcs: &HashSet<i32>,
     interesting_locs: &HashSet<i32>,
-) -> Result<
-    (
-        usize,
-        usize,
-        BTreeMap<i32, Vec<NpcHit>>,
-        BTreeMap<i32, Vec<LocHit>>,
-    ),
-    String,
-> {
+) -> Result<MapScan, String> {
     let dir = content_root.join("maps");
     let entries = match std::fs::read_dir(&dir) {
         Ok(entries) => entries,

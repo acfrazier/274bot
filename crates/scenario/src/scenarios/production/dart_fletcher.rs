@@ -44,14 +44,20 @@ pub(crate) fn dart_fletcher_scenario() -> Scenario {
         "dart_fletcher",
         DART_FLETCHER_INJECT,
         1,
-        "bronze_dart_tip",
-        BRONZE_DART_TIP_ID,
-        BRONZE_DART_ID,
-        IRON_DART_ID,
+        DartTip {
+            tip_alias: "bronze_dart_tip",
+            tip_id: BRONZE_DART_TIP_ID,
+        },
+        DartProducts {
+            product_id: BRONZE_DART_ID,
+            wrong_product_id: IRON_DART_ID,
+        },
         100,
-        20,
-        2,
-        SCRIPT_GOLD_WATCH_TICKS,
+        DartSustain {
+            sustained_darts: 20,
+            sustained_xp: 2,
+            sustained_watch_ticks: SCRIPT_GOLD_WATCH_TICKS,
+        },
     )
 }
 
@@ -60,14 +66,20 @@ pub(crate) fn dart_fletcher_iron_scenario() -> Scenario {
         "dart_fletcher_iron",
         DART_FLETCHER_IRON_INJECT,
         22,
-        "iron_dart_tip",
-        IRON_DART_TIP_ID,
-        IRON_DART_ID,
-        BRONZE_DART_ID,
+        DartTip {
+            tip_alias: "iron_dart_tip",
+            tip_id: IRON_DART_TIP_ID,
+        },
+        DartProducts {
+            product_id: IRON_DART_ID,
+            wrong_product_id: BRONZE_DART_ID,
+        },
         100,
-        20,
-        2,
-        SCRIPT_GOLD_WATCH_TICKS,
+        DartSustain {
+            sustained_darts: 20,
+            sustained_xp: 2,
+            sustained_watch_ticks: SCRIPT_GOLD_WATCH_TICKS,
+        },
     )
 }
 
@@ -84,14 +96,20 @@ pub(crate) fn dart_fletcher_rune_scenario() -> Scenario {
         "dart_fletcher_rune",
         DART_FLETCHER_RUNE_INJECT,
         99,
-        "rune_dart_tip",
-        RUNE_DART_TIP_ID,
-        RUNE_DART_ID,
-        BRONZE_DART_ID,
+        DartTip {
+            tip_alias: "rune_dart_tip",
+            tip_id: RUNE_DART_TIP_ID,
+        },
+        DartProducts {
+            product_id: RUNE_DART_ID,
+            wrong_product_id: BRONZE_DART_ID,
+        },
         RUNE_DART_SUPPLY,
-        RUNE_DART_SUSTAINED_DARTS,
-        RUNE_DART_SUSTAINED_XP,
-        RUNE_DART_SUSTAINED_WATCH_TICKS,
+        DartSustain {
+            sustained_darts: RUNE_DART_SUSTAINED_DARTS,
+            sustained_xp: RUNE_DART_SUSTAINED_XP,
+            sustained_watch_ticks: RUNE_DART_SUSTAINED_WATCH_TICKS,
+        },
     )
 }
 
@@ -105,21 +123,48 @@ fn dart_watch(name: &'static str, arm: Proof, budget_ticks: u32) -> Step {
     }
 }
 
+/// The dart tip a variant fletches onto.
+#[derive(Clone, Copy)]
+struct DartTip {
+    tip_alias: &'static str,
+    tip_id: i32,
+}
+
+/// The dart a variant must produce and the wrong one it must not.
+#[derive(Clone, Copy)]
+struct DartProducts {
+    product_id: i32,
+    wrong_product_id: i32,
+}
+
+/// The sustained-run thresholds a variant proves after the first dart.
+#[derive(Clone, Copy)]
+struct DartSustain {
+    sustained_darts: i32,
+    sustained_xp: i32,
+    sustained_watch_ticks: u32,
+}
+
 /// No bank. Spam Feather on the selected tip; one action is 10 darts.
-#[allow(clippy::too_many_arguments)]
 fn dart_fletcher_variant(
     name: &'static str,
     inject: &'static [ScriptSettingInject],
     level: i32,
-    tip_alias: &'static str,
-    tip_id: i32,
-    product_id: i32,
-    wrong_product_id: i32,
+    tip: DartTip,
+    products: DartProducts,
     supply: i32,
-    sustained_darts: i32,
-    sustained_xp: i32,
-    sustained_watch_ticks: u32,
+    sustain: DartSustain,
 ) -> Scenario {
+    let DartTip { tip_alias, tip_id } = tip;
+    let DartProducts {
+        product_id,
+        wrong_product_id,
+    } = products;
+    let DartSustain {
+        sustained_darts,
+        sustained_xp,
+        sustained_watch_ticks,
+    } = sustain;
     let first_xp = Proof::StatXpGain {
         id: FLETCHING_STAT,
         min: 1,

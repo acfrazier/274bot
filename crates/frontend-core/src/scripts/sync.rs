@@ -968,17 +968,17 @@ fn fold(report: &mut SyncReport, write: &SettingsWrite) -> Outcome {
                 return Outcome::failed(format!("saved, live rejected: {error}"));
             }
         }
-        Outcome::Completed
+        Outcome::COMPLETED
     } else if write.result.is_superseded() {
         report.superseded += 1;
-        Outcome::Cancelled
+        Outcome::CANCELLED
     } else if let Some(error) = write.result.error() {
         report
             .failed
             .push((write.profile.clone(), error.to_string()));
         Outcome::failed(error.to_string())
     } else {
-        Outcome::Cancelled
+        Outcome::CANCELLED
     }
 }
 
@@ -1289,7 +1289,7 @@ impl Scripts {
             core.set_outcome(op, member, Outcome::failed(error.clone()));
         }
         for member in pending.iter().map(|(_, member)| member).chain(&remaining) {
-            core.set_outcome(op, member, Outcome::Pending);
+            core.set_outcome(op, member, Outcome::PENDING);
         }
         let queued = (!remaining.is_empty()).then(|| {
             Box::new(CopyQueue {

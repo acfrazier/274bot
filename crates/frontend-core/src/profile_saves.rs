@@ -163,17 +163,16 @@ pub struct SaveResult {
     failure: Option<WriteFailure>,
 }
 
-#[allow(non_upper_case_globals)]
 impl SaveResult {
     /// The profile is durable.
-    pub const Saved: Self = Self {
+    pub const SAVED: Self = Self {
         kind: SaveResultKind::Saved,
         failure: None,
     };
 
     /// The commit succeeded, but the profile is no longer in the file: a
     /// later write removed it.
-    pub const Gone: Self = Self {
+    pub const GONE: Self = Self {
         kind: SaveResultKind::Gone,
         failure: None,
     };

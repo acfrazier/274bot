@@ -5,7 +5,7 @@ use crate::collision::{
     pack_walk, WorldCollision, WALK_SCENERY, WALL_EAST, WALL_NORTH, WALL_SOUTH, WALL_WEST,
 };
 use crate::named_banks::{AccessReach, Footprint};
-use crate::router::{FindOptions, SearchRequest};
+use crate::router::{FindOptions, SearchEnv, SearchRequest};
 use crate::service_pick::{
     nearest_service_air, nearest_service_routed, routed_request, service_access_tiles, Sides,
 };
@@ -199,13 +199,15 @@ fn routed_pick_chooses_cheaper_route_than_air_nearest_candidate() {
     let graph = transport_to(from, cheap);
     let targets = [near, cheap];
     let result = nearest_service_routed(
-        &wc,
-        &graph,
+        SearchEnv {
+            collision: &wc,
+            graph: &graph,
+            state: &WorldState::empty(),
+            avoid: &[],
+        },
         from,
         &targets,
         FindOptions::default(),
-        &WorldState::empty(),
-        &[],
         (100, 100),
     );
     assert_eq!(result.route().expect("reachable candidate").dest, cheap);
@@ -231,13 +233,15 @@ fn routed_pick_skips_isolated_keeper_access_in_the_complete_target_set() {
     let isolated = tile(3, 3);
     let reachable = tile(8, 1);
     let result = nearest_service_routed(
-        &wc,
-        &TransportGraph::default(),
+        SearchEnv {
+            collision: &wc,
+            graph: &TransportGraph::default(),
+            state: &WorldState::empty(),
+            avoid: &[],
+        },
         tile(1, 1),
         &[isolated, reachable],
         FindOptions::default(),
-        &WorldState::empty(),
-        &[],
         (1000, 1000),
     );
     assert_eq!(
@@ -261,13 +265,15 @@ fn routed_pick_searches_all_72_targets_and_air_pick_remains_air_nearest() {
     targets.push(last_by_air);
     let graph = transport_to(from, last_by_air);
     let search = nearest_service_routed(
-        &wc,
-        &graph,
+        SearchEnv {
+            collision: &wc,
+            graph: &graph,
+            state: &WorldState::empty(),
+            avoid: &[],
+        },
         from,
         &targets,
         FindOptions::default(),
-        &WorldState::empty(),
-        &[],
         (1000, 1000),
     );
     assert_eq!(
@@ -304,13 +310,15 @@ fn routed_search_does_not_choose_a_quest_gated_last_target() {
         .push(String::from("Unfinished quest"));
     let targets = [near, gated_last];
     let search = nearest_service_routed(
-        &wc,
-        &graph,
+        SearchEnv {
+            collision: &wc,
+            graph: &graph,
+            state: &WorldState::empty(),
+            avoid: &[],
+        },
         from,
         &targets,
         FindOptions::default(),
-        &WorldState::empty(),
-        &[],
         (1000, 1000),
     );
     assert_eq!(
@@ -498,13 +506,15 @@ fn reference_pack_routes_harpoon_to_harry_from_catherby_and_gerrant_from_port_sa
     ] {
         let started = std::time::Instant::now();
         let result = nearest_service_routed(
-            &world.collision,
-            &world.graph,
+            SearchEnv {
+                collision: &world.collision,
+                graph: &world.graph,
+                state: &state,
+                avoid: &[],
+            },
             from,
             &targets,
             FindOptions::default(),
-            &state,
-            &[],
             (
                 crate::router::BANK_TARGET_BUDGET,
                 crate::router::NODE_BUDGET,

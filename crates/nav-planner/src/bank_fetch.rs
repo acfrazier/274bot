@@ -27,7 +27,8 @@ use crate::named_banks::{AccessReach, Footprint};
 use crate::pack::BankStand;
 use crate::router::{
     find_blocking_zones, find_first_with_avoid_budgets, find_with_avoid, AvoidRect, FindOptions,
-    MissingReq, MissingReqView, MissingRequirements, RouteError, FIRST_TARGET_BUDGET, NODE_BUDGET,
+    MissingReq, MissingReqView, MissingRequirements, RouteError, SearchEnv, FIRST_TARGET_BUDGET,
+    NODE_BUDGET,
 };
 use crate::service_pick::{service_access_tiles, Sides};
 use crate::transport::TransportGraph;
@@ -344,34 +345,35 @@ pub fn plan_bank_fetch<M: MissingRequirementsView + ?Sized>(
 ) -> Result<BankFetch, BankFetchError> {
     plan_bank_fetch_with_budgets(
         missing,
-        state,
         bank,
         stands,
+        SearchEnv {
+            collision,
+            graph,
+            state,
+            avoid,
+        },
         from,
-        collision,
-        graph,
         options,
-        avoid,
         (FIRST_TARGET_BUDGET, NODE_BUDGET),
     )
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The bounded search budgets are test controls for the same planning adapter."
-)]
 fn plan_bank_fetch_with_budgets<M: MissingRequirementsView + ?Sized>(
     missing: &M,
-    state: &WorldState,
     bank: &[(i32, i32)],
     stands: &[BankStand],
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
-    collision: &WorldCollision,
-    graph: &TransportGraph,
     options: FindOptions,
-    avoid: &[AvoidRect],
     goal_budgets: (usize, usize),
 ) -> Result<BankFetch, BankFetchError> {
+    let SearchEnv {
+        collision,
+        graph,
+        state,
+        avoid,
+    } = env;
     let mut cursor = BankFetchCursor::new().with_preferences(options.bank_preferences);
     while !cursor.advance(missing, state, bank, stands, from, collision) {}
     let strict = FindOptions {
@@ -381,13 +383,15 @@ fn plan_bank_fetch_with_budgets<M: MissingRequirementsView + ?Sized>(
     };
     if let Some(first) = cursor.planned_access() {
         let search = find_first_with_avoid_budgets(
-            collision,
-            graph,
+            SearchEnv {
+                collision,
+                graph,
+                state,
+                avoid,
+            },
             from,
             cursor.access_targets(),
             strict,
-            state,
-            avoid,
             goal_budgets.0,
             goal_budgets.1,
         )

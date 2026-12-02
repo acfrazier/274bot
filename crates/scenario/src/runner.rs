@@ -20,7 +20,7 @@ use nav_planner::world::NavWorld;
 use crate::evidence::{
     Evidence, GroundGuardEvidence, GroundGuardItem, SeedDepositEvidence, TableExecutionEvidence,
     TableExecutionTrace, TableNaturalStopEvidence, TableProofWitness, TableRetirement,
-    TableRetirementEvidence, TableSlotObservation,
+    TableRetirementEvidence, TableSlotObservation, TerminalObservation, TerminalVerdict,
 };
 use crate::interference::CombatObserver;
 use crate::proof::{DeltaBaseline, Proof};
@@ -342,6 +342,9 @@ fn next_table_plan_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed).max(1)
 }
 
+/// Receives each captured shot's name and the snapshot it was taken from.
+pub type ShotSink = dyn FnMut(&str, &GameSnapshot) + Send;
+
 /// The machine both runners drive. One instance per scenario run.
 pub struct ScenarioRunner {
     scenario: Scenario,
@@ -488,8 +491,7 @@ pub struct ScenarioRunner {
     /// arm holds, with the label and the terminal snapshot. The headed
     /// panel fills this with its window capture; the headless twin keeps
     /// the default no-op.
-    #[allow(clippy::type_complexity)]
-    shot_sink: Option<Box<dyn FnMut(&str, &GameSnapshot) + Send>>,
+    shot_sink: Option<Box<ShotSink>>,
     terminal_cleanup: Option<TerminalCleanup>,
     /// Allocated only for scenarios that explicitly request measured windows.
     combat_observer: Option<Box<CombatObserver>>,
@@ -686,8 +688,7 @@ impl ScenarioRunner {
     /// Install the whole-window shot sink (headed: the panel's window
     /// capture bridge; headless: a no-op). Fired when a `Shot` step's
     /// arm holds.
-    #[allow(clippy::type_complexity)]
-    pub fn set_shot_sink(&mut self, sink: Box<dyn FnMut(&str, &GameSnapshot) + Send>) {
+    pub fn set_shot_sink(&mut self, sink: Box<ShotSink>) {
         self.shot_sink = Some(sink);
     }
 
@@ -3617,12 +3618,16 @@ impl ScenarioRunner {
         let mut evidence = Evidence::terminal(
             self.scenario.name,
             "PASS",
-            self.scenario.proof.name(),
-            self.reached_terminal_summary(self.scenario.steps.len()),
-            self.total_game_ticks,
-            &self.snapshot,
-            self.obj_names.as_deref(),
-            self.started,
+            TerminalVerdict {
+                predicate: self.scenario.proof.name(),
+                message: self.reached_terminal_summary(self.scenario.steps.len()),
+                ticks: self.total_game_ticks,
+            },
+            TerminalObservation {
+                snap: &self.snapshot,
+                names: self.obj_names.as_deref(),
+                started: self.started,
+            },
         );
         evidence.receipt = self.host_script.script_receipts.first().cloned();
         evidence.protect_window = self
@@ -3712,12 +3717,16 @@ impl ScenarioRunner {
         let mut evidence = Evidence::terminal(
             self.scenario.name,
             outcome,
-            self.current_predicate_name(),
-            Some(msg),
-            self.total_game_ticks,
-            &self.snapshot,
-            self.obj_names.as_deref(),
-            self.started,
+            TerminalVerdict {
+                predicate: self.current_predicate_name(),
+                message: Some(msg),
+                ticks: self.total_game_ticks,
+            },
+            TerminalObservation {
+                snap: &self.snapshot,
+                names: self.obj_names.as_deref(),
+                started: self.started,
+            },
         );
         evidence.receipt = self.host_script.script_receipts.first().cloned();
         evidence.table_executions = self.table_execution_evidence();

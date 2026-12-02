@@ -99,6 +99,7 @@ impl Default for OverlayColors {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct OverlayPaint<'a> {
     pub world: &'a NavWorld,
     pub layers: OverlayLayers,

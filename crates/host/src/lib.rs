@@ -578,8 +578,10 @@ impl Host {
                     client,
                     &mut slot,
                     username,
-                    input.as_deref(),
-                    render.as_ref(),
+                    FrameIo {
+                        input: input.as_deref(),
+                        render: render.as_ref(),
+                    },
                     &mut run_sends,
                     &mut observe,
                     Some(&mut knock as &mut dyn RandomClaimSource),
@@ -627,8 +629,10 @@ impl Host {
                 client,
                 &mut slot,
                 username,
-                input.as_deref(),
-                render.as_ref(),
+                FrameIo {
+                    input: input.as_deref(),
+                    render: render.as_ref(),
+                },
                 &mut run_sends,
                 &mut observe,
                 Some(&mut knock as &mut dyn RandomClaimSource),
@@ -652,14 +656,11 @@ impl Host {
     /// Apply packets and refresh the guardian before observing this frame.
     /// Observation still precedes paint, so draw/focus changes affect this
     /// frame. Returns the observer's busy flag and the fresh guardian status.
-    #[allow(private_interfaces)]
-    #[allow(clippy::too_many_arguments)]
-    pub fn client_tick<F>(
+    pub(crate) fn client_tick<F>(
         client: &mut Client,
         slot: &mut SlotLoop,
         username: &str,
-        input: Option<&SlotInput>,
-        render: Option<&SlotRender>,
+        io: FrameIo<'_, '_>,
         run_sends: &mut u32,
         observe: &mut F,
         knock: Option<&mut dyn RandomClaimSource>,
@@ -668,9 +669,7 @@ impl Host {
         F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
     {
         let _profile_tick = client::profiling::CLIENT_TICK.start();
-        Self::client_frame_observed(
-            client, slot, username, input, render, run_sends, knock, observe,
-        )
+        Self::client_frame_observed(client, slot, username, io, run_sends, knock, observe)
     }
 
     /// One 20 ms frame: drain optional input into the shell, latch the
@@ -685,42 +684,14 @@ impl Host {
     /// `FrameOutput` off (the `Texture` binds / reads back at the panel, the
     /// `PixMap` packs via [`FrameBuf::snapshot`]). `run_sends` is
     /// overwritten with the slot's running count of accepted auto-run
-    /// sends. Returns the [`RandomStatus`] the guardian published this
-    /// frame. `knock` is
-    /// the script's rising-edge `on_random` arm; `None` (no scripts on
-    /// the slot) keeps the claim Host.
-    /// `SlotLoop` stays module-private (tests live in this module); the
-    /// pub surface exists so `run_client` and the tests share the frame.
-    #[allow(private_interfaces)]
-    pub fn client_frame(
-        client: &mut Client,
-        slot: &mut SlotLoop,
-        username: &str,
-        input: Option<&SlotInput>,
-        render: Option<&SlotRender>,
-        run_sends: &mut u32,
-        knock: Option<&mut dyn RandomClaimSource>,
-    ) -> RandomStatus {
-        Self::client_frame_observed(
-            client,
-            slot,
-            username,
-            input,
-            render,
-            run_sends,
-            knock,
-            &mut |_, _, _, _, _| false,
-        )
-        .1
-    }
-
-    #[allow(clippy::too_many_arguments)]
+    /// sends. Returns the observer's busy flag and the [`RandomStatus`] the
+    /// guardian published this frame. `knock` is the script's rising-edge
+    /// `on_random` arm; `None` (no scripts on the slot) keeps the claim Host.
     fn client_frame_observed<F>(
         client: &mut Client,
         slot: &mut SlotLoop,
         username: &str,
-        input: Option<&SlotInput>,
-        render: Option<&SlotRender>,
+        io: FrameIo<'_, '_>,
         run_sends: &mut u32,
         knock: Option<&mut dyn RandomClaimSource>,
         observe: &mut F,
@@ -728,6 +699,7 @@ impl Host {
     where
         F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
     {
+        let FrameIo { input, render } = io;
         let _render_budget_scope = if client.draw || slot.head.is_some() {
             render_head::slot_budget_scope(slot.head.as_ref())
         } else {
@@ -1187,8 +1159,10 @@ impl TitleWait {
             client,
             &mut self.slot,
             username,
-            input,
-            self.render.as_ref(),
+            FrameIo {
+                input,
+                render: self.render.as_ref(),
+            },
             &mut run_sends,
             None,
             &mut |c, _, _, _, _| {
@@ -1506,6 +1480,13 @@ fn nav_overlay_refresh_due(
     backend_kind: Option<BackendKind>,
 ) -> bool {
     nav_paint_removed && draw && !backend_flip && backend_kind == Some(BackendKind::Gpu)
+}
+
+/// The slot's optional input drain and render head for one frame.
+#[derive(Clone, Copy)]
+struct FrameIo<'i, 'r> {
+    input: Option<&'i SlotInput>,
+    render: Option<&'r SlotRender>,
 }
 
 /// Per-login post-drain state: snapshot, auto-run echo, the full-rate switch,

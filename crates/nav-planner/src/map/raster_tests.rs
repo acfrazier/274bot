@@ -81,8 +81,7 @@ fn native_l_walls_turn_clockwise_and_wall_decor_does_not_stamp_mapscene() {
     let mut rgba = vec![0; TILE_RGBA_BYTES];
     draw_location(
         &mut rgba,
-        0,
-        1,
+        RasterOrigin { west: 0, north: 1 },
         0,
         0,
         placement(2, 0),
@@ -106,8 +105,7 @@ fn native_l_walls_turn_clockwise_and_wall_decor_does_not_stamp_mapscene() {
     rgba.fill(0);
     draw_location(
         &mut rgba,
-        0,
-        1,
+        RasterOrigin { west: 0, north: 1 },
         0,
         0,
         placement(4, 0),
@@ -119,8 +117,7 @@ fn native_l_walls_turn_clockwise_and_wall_decor_does_not_stamp_mapscene() {
 
     draw_location(
         &mut rgba,
-        0,
-        1,
+        RasterOrigin { west: 0, north: 1 },
         0,
         0,
         placement(10, 0),
@@ -1183,21 +1180,29 @@ mod native_map_unit_qualification {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one measurement case needs its input values and measured action"
-    )]
-    fn measure_case(
-        case: &str,
-        kind: &str,
-        revision: &str,
+    /// One measurement case's identity and the bounds its run must meet.
+    struct MeasuredCase<'a> {
+        case: &'a str,
+        kind: &'a str,
+        revision: &'a str,
         native_input_bytes: usize,
         archive_bytes: usize,
-        counts: &str,
+        counts: &'a str,
         format_bound_bytes: u64,
         source_peak_bound_bytes: Option<u64>,
-        run: impl FnOnce(),
-    ) {
+    }
+
+    fn measure_case(meta: MeasuredCase<'_>, run: impl FnOnce()) {
+        let MeasuredCase {
+            case,
+            kind,
+            revision,
+            native_input_bytes,
+            archive_bytes,
+            counts,
+            format_bound_bytes,
+            source_peak_bound_bytes,
+        } = meta;
         let started = Instant::now();
         let allocations = allocation_counter::measure(run);
         let elapsed_ns = started.elapsed().as_nanos();
@@ -1334,18 +1339,20 @@ mod native_map_unit_qualification {
             loc_type_extra_per_record(),
         );
         measure_case(
-            "loc_type_unpack",
-            "real",
-            &format!("r{}", cache.revision),
-            loc_input_bytes,
-            archive_bytes,
-            &format!(
-                "definitions={loc_count};count_cap={count_bound};dat_bytes={};idx_bytes={}",
-                loc_dat.len(),
-                loc_idx.len()
-            ),
-            U24_MAX as u64,
-            Some(loc_bound),
+            MeasuredCase {
+                case: "loc_type_unpack",
+                kind: "real",
+                revision: &format!("r{}", cache.revision),
+                native_input_bytes: loc_input_bytes,
+                archive_bytes,
+                counts: &format!(
+                    "definitions={loc_count};count_cap={count_bound};dat_bytes={};idx_bytes={}",
+                    loc_dat.len(),
+                    loc_idx.len()
+                ),
+                format_bound_bytes: U24_MAX as u64,
+                source_peak_bound_bytes: Some(loc_bound),
+            },
             || {
                 let jag = cache.open_jag("config");
                 let decoded = load_raster_locs(&jag).expect("real LocType unpack");
@@ -1366,18 +1373,20 @@ mod native_map_unit_qualification {
         drop(config);
         let npc_bound = type_unpack_bound::<NpcType>(count_bound, 0, npc_type_extra_per_record());
         measure_case(
-            "npc_type_unpack",
-            "real",
-            &format!("r{}", cache.revision),
-            npc_input_bytes,
-            archive_bytes,
-            &format!(
-                "definitions={npc_count};count_cap={count_bound};dat_bytes={};idx_bytes={}",
-                npc_dat.len(),
-                npc_idx.len()
-            ),
-            U24_MAX as u64,
-            Some(npc_bound),
+            MeasuredCase {
+                case: "npc_type_unpack",
+                kind: "real",
+                revision: &format!("r{}", cache.revision),
+                native_input_bytes: npc_input_bytes,
+                archive_bytes,
+                counts: &format!(
+                    "definitions={npc_count};count_cap={count_bound};dat_bytes={};idx_bytes={}",
+                    npc_dat.len(),
+                    npc_idx.len()
+                ),
+                format_bound_bytes: U24_MAX as u64,
+                source_peak_bound_bytes: Some(npc_bound),
+            },
             || {
                 let jag = cache.open_jag("config");
                 let decoded = NpcType::unpack(&jag);
@@ -1398,17 +1407,19 @@ mod native_map_unit_qualification {
         let flo_bound =
             type_unpack_bound::<FloType>(count_bound, std::mem::size_of::<FloorDefinition>(), 0);
         measure_case(
-            "flo_type_unpack",
-            "real",
-            &format!("r{}", cache.revision),
-            flo_input_bytes,
-            archive_bytes,
-            &format!(
-                "definitions={flo_count};count_cap={count_bound};dat_bytes={}",
-                flo_dat.len()
-            ),
-            U24_MAX as u64,
-            Some(flo_bound),
+            MeasuredCase {
+                case: "flo_type_unpack",
+                kind: "real",
+                revision: &format!("r{}", cache.revision),
+                native_input_bytes: flo_input_bytes,
+                archive_bytes,
+                counts: &format!(
+                    "definitions={flo_count};count_cap={count_bound};dat_bytes={}",
+                    flo_dat.len()
+                ),
+                format_bound_bytes: U24_MAX as u64,
+                source_peak_bound_bytes: Some(flo_bound),
+            },
             || {
                 let jag = cache.open_jag("config");
                 let decoded = load_floor_definitions(&jag).expect("real FloType unpack");
@@ -1435,18 +1446,9 @@ mod native_map_unit_qualification {
             std::mem::size_of::<RasterLocDefinition>(),
             loc_type_extra_per_record(),
         );
-        measure_case(
-            "loc_type_unpack",
-            "format_max",
-            "synthetic",
-            loc_native_bytes,
-            archive_bytes,
-            &format!(
+        measure_case(MeasuredCase { case: "loc_type_unpack", kind: "format_max", revision: "synthetic", native_input_bytes: loc_native_bytes, archive_bytes, counts: &format!(
                 "definitions={definition_count};count_cap={definition_count};aggregate_member_bytes={aggregate_bytes};dat_bytes={loc_dat_bytes};idx_bytes={loc_idx_bytes}"
-            ),
-            U24_MAX as u64,
-            Some(bound),
-            || {
+            ), format_bound_bytes: U24_MAX as u64, source_peak_bound_bytes: Some(bound) }, || {
                 let jag = read_jag(path, "max config").unwrap();
                 assert_eq!(jag.file_count, 6);
                 let decoded = load_raster_locs(&jag).expect("maximum LocType unpack");
@@ -1456,24 +1458,14 @@ mod native_map_unit_qualification {
                 }));
                 drop(decoded);
                 drop(jag);
-            },
-        );
+            });
 
         let npc_dat_bytes = definition_count + 2;
         let npc_native_bytes = npc_dat_bytes + npc_idx_bytes;
         let bound = type_unpack_bound::<NpcType>(definition_count, 0, npc_type_extra_per_record());
-        measure_case(
-            "npc_type_unpack",
-            "format_max",
-            "synthetic",
-            npc_native_bytes,
-            archive_bytes,
-            &format!(
+        measure_case(MeasuredCase { case: "npc_type_unpack", kind: "format_max", revision: "synthetic", native_input_bytes: npc_native_bytes, archive_bytes, counts: &format!(
                 "definitions={definition_count};count_cap={definition_count};aggregate_member_bytes={aggregate_bytes};dat_bytes={npc_dat_bytes};idx_bytes={npc_idx_bytes}"
-            ),
-            U24_MAX as u64,
-            Some(bound),
-            || {
+            ), format_bound_bytes: U24_MAX as u64, source_peak_bound_bytes: Some(bound) }, || {
                 let jag = read_jag(path, "max config").unwrap();
                 let decoded = NpcType::unpack(&jag);
                 assert_eq!(decoded.len(), definition_count);
@@ -1484,26 +1476,16 @@ mod native_map_unit_qualification {
                 );
                 drop(decoded);
                 drop(jag);
-            },
-        );
+            });
 
         let bound = type_unpack_bound::<FloType>(
             definition_count,
             std::mem::size_of::<FloorDefinition>(),
             0,
         );
-        measure_case(
-            "flo_type_unpack",
-            "format_max",
-            "synthetic",
-            flo_dat_bytes,
-            archive_bytes,
-            &format!(
+        measure_case(MeasuredCase { case: "flo_type_unpack", kind: "format_max", revision: "synthetic", native_input_bytes: flo_dat_bytes, archive_bytes, counts: &format!(
                 "definitions={definition_count};count_cap={definition_count};aggregate_member_bytes={aggregate_bytes};dat_bytes={flo_dat_bytes}"
-            ),
-            U24_MAX as u64,
-            Some(bound),
-            || {
+            ), format_bound_bytes: U24_MAX as u64, source_peak_bound_bytes: Some(bound) }, || {
                 let jag = read_jag(path, "max config").unwrap();
                 let decoded = load_floor_definitions(&jag).expect("maximum FloType unpack");
                 assert_eq!(decoded.len(), definition_count);
@@ -1512,8 +1494,7 @@ mod native_map_unit_qualification {
                     .all(|floor| floor.colour == 0 && floor.texture.is_none()));
                 drop(decoded);
                 drop(jag);
-            },
-        );
+            });
     }
 
     struct MemberPick {
@@ -1578,14 +1559,16 @@ mod native_map_unit_qualification {
         let expected_count = cache.open_jag(largest_archive).file_count;
         let path = cache.path(largest_archive);
         measure_case(
-            "guarded_jag_open",
-            "real",
-            &format!("r{}", cache.revision),
-            archive_bytes,
-            archive_bytes,
-            &format!("archive={largest_archive};member_count={expected_count}"),
-            MAX_JAG_BYTES,
-            Some(MAX_JAG_OPEN_PEAK_BYTES),
+            MeasuredCase {
+                case: "guarded_jag_open",
+                kind: "real",
+                revision: &format!("r{}", cache.revision),
+                native_input_bytes: archive_bytes,
+                archive_bytes,
+                counts: &format!("archive={largest_archive};member_count={expected_count}"),
+                format_bound_bytes: MAX_JAG_BYTES,
+                source_peak_bound_bytes: Some(MAX_JAG_OPEN_PEAK_BYTES),
+            },
             || {
                 let jag = read_jag(&path, "real JAG qualification").expect("guarded real JAG open");
                 assert_eq!(jag.file_count, expected_count);
@@ -1603,14 +1586,16 @@ mod native_map_unit_qualification {
             "archive={archive_name};member={member_name};member_unpacked_bytes={expected_bytes}"
         );
         measure_case(
-            "jag_member_read",
-            "real",
-            &format!("r{}", cache.revision),
-            expected_bytes,
-            archive_bytes,
-            &counts,
-            U24_MAX as u64,
-            Some(MAX_JAG_MEMBER_PEAK_BYTES),
+            MeasuredCase {
+                case: "jag_member_read",
+                kind: "real",
+                revision: &format!("r{}", cache.revision),
+                native_input_bytes: expected_bytes,
+                archive_bytes,
+                counts: &counts,
+                format_bound_bytes: U24_MAX as u64,
+                source_peak_bound_bytes: Some(MAX_JAG_MEMBER_PEAK_BYTES),
+            },
             || {
                 let jag = cache.open_jag(&picked.archive);
                 let bytes = jag.read(&member).expect("largest real JAG member read");
@@ -1651,16 +1636,18 @@ mod native_map_unit_qualification {
         let native_input_bytes = bytes.len();
         let bound = map_index_peak_bound();
         measure_case(
-            "map_index_decode",
-            "real",
-            &format!("r{}", cache.revision),
-            native_input_bytes,
-            archive_bytes,
-            &format!(
-                "rows={row_count};row_bytes={MAP_INDEX_ROW_BYTES};row_cap={MAX_MAP_INDEX_ROWS}"
-            ),
-            (MAX_MAP_INDEX_ROWS * MAP_INDEX_ROW_BYTES) as u64,
-            Some(bound),
+            MeasuredCase {
+                case: "map_index_decode",
+                kind: "real",
+                revision: &format!("r{}", cache.revision),
+                native_input_bytes,
+                archive_bytes,
+                counts: &format!(
+                    "rows={row_count};row_bytes={MAP_INDEX_ROW_BYTES};row_cap={MAX_MAP_INDEX_ROWS}"
+                ),
+                format_bound_bytes: (MAX_MAP_INDEX_ROWS * MAP_INDEX_ROW_BYTES) as u64,
+                source_peak_bound_bytes: Some(bound),
+            },
             || {
                 let decoded = decode_map_index(&bytes).expect("real map-index decode");
                 assert_eq!(decoded.len(), row_count);
@@ -1676,14 +1663,18 @@ mod native_map_unit_qualification {
         let bytes = make_max_map_index();
         let count = MAX_MAP_INDEX_ROWS;
         measure_case(
-            "map_index_decode",
-            "format_max",
-            "synthetic",
-            bytes.len(),
-            0,
-            &format!("rows={count};row_bytes={MAP_INDEX_ROW_BYTES};row_cap={MAX_MAP_INDEX_ROWS}"),
-            (MAX_MAP_INDEX_ROWS * MAP_INDEX_ROW_BYTES) as u64,
-            Some(map_index_peak_bound()),
+            MeasuredCase {
+                case: "map_index_decode",
+                kind: "format_max",
+                revision: "synthetic",
+                native_input_bytes: bytes.len(),
+                archive_bytes: 0,
+                counts: &format!(
+                    "rows={count};row_bytes={MAP_INDEX_ROW_BYTES};row_cap={MAX_MAP_INDEX_ROWS}"
+                ),
+                format_bound_bytes: (MAX_MAP_INDEX_ROWS * MAP_INDEX_ROW_BYTES) as u64,
+                source_peak_bound_bytes: Some(map_index_peak_bound()),
+            },
             || {
                 let decoded = decode_map_index(&bytes).expect("maximum map-index decode");
                 assert_eq!(decoded.len(), count);
@@ -1797,19 +1788,10 @@ mod native_map_unit_qualification {
         .unwrap();
         let output_bound =
             u64::try_from(LAND_CELL_COUNT * std::mem::size_of::<GroundCell>()).unwrap();
-        measure_case(
-            "land_decode",
-            "real",
-            &format!("r{}", cache.revision),
-            input_bytes,
-            archive_bytes,
-            &format!(
+        measure_case(MeasuredCase { case: "land_decode", kind: "real", revision: &format!("r{}", cache.revision), native_input_bytes: input_bytes, archive_bytes, counts: &format!(
                 "record_bytes={input_bytes};cells={LAND_CELL_COUNT};planes={MAP_PLANES};square_cells={}",
                 usize::from(MAP_SQUARE_SIZE) * usize::from(MAP_SQUARE_SIZE)
-            ),
-            MAX_MAP_RECORD_BYTES as u64,
-            Some(MAX_MAP_RECORD_BYTES as u64 + output_bound),
-            || {
+            ), format_bound_bytes: MAX_MAP_RECORD_BYTES as u64, source_peak_bound_bytes: Some(MAX_MAP_RECORD_BYTES as u64 + output_bound) }, || {
                 let decoded =
                     LandSquare::decode(square_x, square_z, &record.bytes).expect("real land decode");
                 assert_eq!(decoded.square_x, square_x);
@@ -1818,8 +1800,7 @@ mod native_map_unit_qualification {
                 assert_eq!(land_signature(decoded.cell(0, 0, 0)), first);
                 assert_eq!(land_signature(decoded.cell(3, 63, 63)), last);
                 drop(decoded);
-            },
-        );
+            });
     }
 
     fn qualify_max_land(fixture: &NativeFixture) {
@@ -1842,19 +1823,10 @@ mod native_map_unit_qualification {
         .unwrap();
         let output_bound =
             u64::try_from(LAND_CELL_COUNT * std::mem::size_of::<GroundCell>()).unwrap();
-        measure_case(
-            "land_decode",
-            "format_max",
-            "synthetic",
-            input_bytes,
-            archive_bytes,
-            &format!(
+        measure_case(MeasuredCase { case: "land_decode", kind: "format_max", revision: "synthetic", native_input_bytes: input_bytes, archive_bytes, counts: &format!(
                 "record_bytes={input_bytes};record_cap={MAX_MAP_RECORD_BYTES};cells={LAND_CELL_COUNT};planes={MAP_PLANES};square_cells={}",
                 usize::from(MAP_SQUARE_SIZE) * usize::from(MAP_SQUARE_SIZE)
-            ),
-            MAX_MAP_RECORD_BYTES as u64,
-            Some(MAX_MAP_RECORD_BYTES as u64 + output_bound),
-            || {
+            ), format_bound_bytes: MAX_MAP_RECORD_BYTES as u64, source_peak_bound_bytes: Some(MAX_MAP_RECORD_BYTES as u64 + output_bound) }, || {
                 let decoded = LandSquare::decode(
                     i32::from(entry.square_x),
                     i32::from(entry.square_z),
@@ -1865,8 +1837,7 @@ mod native_map_unit_qualification {
                 assert_eq!(land_signature(decoded.cell(0, 0, 0)), first);
                 assert_eq!(land_signature(decoded.cell(3, 63, 63)), last);
                 drop(decoded);
-            },
-        );
+            });
     }
 
     fn visit_location_stats(bytes: &[u8]) -> (usize, Option<LocPlacement>, Option<LocPlacement>) {
@@ -1902,24 +1873,14 @@ mod native_map_unit_qualification {
         assert!(record.bytes.len() <= MAX_MAP_RECORD_BYTES);
         let (expected_count, expected_first, expected_last) = visit_location_stats(&record.bytes);
         let input_bytes = record.bytes.len();
-        measure_case(
-            "location_decode",
-            "real",
-            &format!("r{}", cache.revision),
-            input_bytes,
-            input_bytes,
-            &format!(
+        measure_case(MeasuredCase { case: "location_decode", kind: "real", revision: &format!("r{}", cache.revision), native_input_bytes: input_bytes, archive_bytes: input_bytes, counts: &format!(
                 "record_bytes={input_bytes};placements={expected_count};placement_cap={MAX_MAP_LOC_PLACEMENTS_PER_RECORD}"
-            ),
-            MAX_MAP_RECORD_BYTES as u64,
-            Some(0),
-            || {
+            ), format_bound_bytes: MAX_MAP_RECORD_BYTES as u64, source_peak_bound_bytes: Some(0) }, || {
                 let (count, first, last) = visit_location_stats(&record.bytes);
                 assert_eq!(count, expected_count);
                 assert_eq!(first, expected_first);
                 assert_eq!(last, expected_last);
-            },
-        );
+            });
     }
 
     fn qualify_max_locations() {
@@ -1933,25 +1894,15 @@ mod native_map_unit_qualification {
             rotation: 0,
         };
         let placement_count = 131_070;
-        measure_case(
-            "location_decode",
-            "format_max",
-            "synthetic",
-            bytes.len(),
-            0,
-            &format!(
+        measure_case(MeasuredCase { case: "location_decode", kind: "format_max", revision: "synthetic", native_input_bytes: bytes.len(), archive_bytes: 0, counts: &format!(
                 "record_bytes={};record_cap={MAX_MAP_RECORD_BYTES};placements={placement_count};placement_cap={MAX_MAP_LOC_PLACEMENTS_PER_RECORD};one_object=true",
                 bytes.len()
-            ),
-            MAX_MAP_RECORD_BYTES as u64,
-            Some(0),
-            || {
+            ), format_bound_bytes: MAX_MAP_RECORD_BYTES as u64, source_peak_bound_bytes: Some(0) }, || {
                 let (count, first, last) = visit_location_stats(&bytes);
                 assert_eq!(count, placement_count);
                 assert_eq!(first, Some(expected));
                 assert_eq!(last, Some(expected));
-            },
-        );
+            });
     }
 
     #[derive(Clone, Copy)]
@@ -2123,19 +2074,10 @@ mod native_map_unit_qualification {
         let mapscene_dat_bytes = cache.member_len("media", "mapscene.dat");
         let mapscene_index_bytes = cache.member_len("media", "index.dat");
         let media_bytes = cache.archive_bytes("media");
-        measure_case(
-            "pix8_mapscene_load",
-            "real",
-            &format!("r{}", cache.revision),
-            mapscene_dat_bytes + mapscene_index_bytes,
-            media_bytes,
-            &format!(
+        measure_case(MeasuredCase { case: "pix8_mapscene_load", kind: "real", revision: &format!("r{}", cache.revision), native_input_bytes: mapscene_dat_bytes + mapscene_index_bytes, archive_bytes: media_bytes, counts: &format!(
                 "sprite_id={};sprite_pixels={};aggregate_sprite_pixels={};sprites={};dat_bytes={mapscene_dat_bytes};index_bytes={mapscene_index_bytes}",
                 mapscene.id, mapscene.pixels, mapscene.aggregate_pixels, mapscene.sprite_count
-            ),
-            U24_MAX as u64,
-            Some(sprite_peak_bound()),
-            || {
+            ), format_bound_bytes: U24_MAX as u64, source_peak_bound_bytes: Some(sprite_peak_bound()) }, || {
                 let jag = cache.open_jag("media");
                 let decoded = depack_mapscene(&jag, mapscene.id)
                     .expect("real mapscene load")
@@ -2153,26 +2095,16 @@ mod native_map_unit_qualification {
                 );
                 drop(decoded);
                 drop(jag);
-            },
-        );
+            });
 
         let texture = largest_real_texture(cache);
         let texture_dat_bytes = cache.member_len("textures", &format!("{}.dat", texture.id));
         let texture_index_bytes = cache.member_len("textures", "index.dat");
         let textures_bytes = cache.archive_bytes("textures");
-        measure_case(
-            "pix8_texture_load",
-            "real",
-            &format!("r{}", cache.revision),
-            texture_dat_bytes + texture_index_bytes,
-            textures_bytes,
-            &format!(
+        measure_case(MeasuredCase { case: "pix8_texture_load", kind: "real", revision: &format!("r{}", cache.revision), native_input_bytes: texture_dat_bytes + texture_index_bytes, archive_bytes: textures_bytes, counts: &format!(
                 "texture_id={};sprite_pixels={};aggregate_sprite_pixels={};sprites={};dat_bytes={texture_dat_bytes};index_bytes={texture_index_bytes}",
                 texture.id, texture.pixels, texture.aggregate_pixels, texture.sprite_count
-            ),
-            U24_MAX as u64,
-            Some(sprite_peak_bound()),
-            || {
+            ), format_bound_bytes: U24_MAX as u64, source_peak_bound_bytes: Some(sprite_peak_bound()) }, || {
                 let jag = cache.open_jag("textures");
                 let decoded = depack_texture(&jag, texture.id)
                     .expect("real texture load")
@@ -2190,8 +2122,7 @@ mod native_map_unit_qualification {
                 );
                 drop(decoded);
                 drop(jag);
-            },
-        );
+            });
     }
 
     fn qualify_max_sprites(fixture: &NativeFixture) {
@@ -2201,19 +2132,10 @@ mod native_map_unit_qualification {
         let media_archive_bytes = media.len();
         drop(media);
         let sprite_bound = sprite_peak_bound();
-        measure_case(
-            "pix8_mapscene_load",
-            "format_max",
-            "synthetic",
-            mapscene_dat_bytes + mapscene_index_bytes,
-            media_archive_bytes,
-            &format!(
+        measure_case(MeasuredCase { case: "pix8_mapscene_load", kind: "format_max", revision: "synthetic", native_input_bytes: mapscene_dat_bytes + mapscene_index_bytes, archive_bytes: media_archive_bytes, counts: &format!(
                 "sprite_id=0;sprite_pixels={};aggregate_sprite_pixels={mapscene_pixels};sprites={MAPSCENE_COUNT};dat_bytes={mapscene_dat_bytes};index_bytes={mapscene_index_bytes}",
                 65_534usize * 256
-            ),
-            U24_MAX as u64,
-            Some(sprite_bound),
-            || {
+            ), format_bound_bytes: U24_MAX as u64, source_peak_bound_bytes: Some(sprite_bound) }, || {
                 let jag = read_jag(&media_path, "max media").unwrap();
                 assert_eq!(jag.file_count, 2);
                 let decoded = depack_mapscene(&jag, 0)
@@ -2226,27 +2148,17 @@ mod native_map_unit_qualification {
                 assert_eq!(decoded.bpal.get(1), Some(&0x123456));
                 drop(decoded);
                 drop(jag);
-            },
-        );
+            });
 
         let (textures, texture_pixels, texture_member_bytes, index_bytes) = maximum_texture_jag();
         let textures_path = fixture.write("max-textures.jag", &textures);
         let textures_archive_bytes = textures.len();
         drop(textures);
         let max_texture_input_bytes = 2 + 65_535usize * 255 + index_bytes;
-        measure_case(
-            "pix8_texture_load",
-            "format_max",
-            "synthetic",
-            max_texture_input_bytes,
-            textures_archive_bytes,
-            &format!(
+        measure_case(MeasuredCase { case: "pix8_texture_load", kind: "format_max", revision: "synthetic", native_input_bytes: max_texture_input_bytes, archive_bytes: textures_archive_bytes, counts: &format!(
                 "texture_id=0;sprite_pixels={};aggregate_sprite_pixels={texture_pixels};textures={TEXTURE_COUNT};aggregate_member_bytes={texture_member_bytes};index_bytes={index_bytes}",
                 65_535usize * 255
-            ),
-            U24_MAX as u64,
-            Some(sprite_bound),
-            || {
+            ), format_bound_bytes: U24_MAX as u64, source_peak_bound_bytes: Some(sprite_bound) }, || {
                 let jag = read_jag(&textures_path, "max textures").unwrap();
                 assert_eq!(jag.file_count, TEXTURE_COUNT as i32 + 1);
                 let decoded = depack_texture(&jag, 0)
@@ -2259,8 +2171,7 @@ mod native_map_unit_qualification {
                 assert_eq!(decoded.bpal.get(1), Some(&0x123456));
                 drop(decoded);
                 drop(jag);
-            },
-        );
+            });
     }
 
     fn cache_reader_from_input(input: ClientMapInput<'_>) -> CacheReader {
@@ -2431,17 +2342,19 @@ mod native_map_unit_qualification {
         let png_bytes = encoded_for_decode.len();
         assert!(png_bytes <= MAX_PNG_BYTES as usize);
         measure_case(
-            "png_encode",
-            "real",
-            &format!("r{}", cache.revision),
-            rgba.len(),
-            0,
-            &format!(
-                "width={TILE_PIXELS};height={TILE_PIXELS};rgba_bytes={};square={square}",
-                rgba.len()
-            ),
-            TILE_RGBA_BYTES as u64,
-            None,
+            MeasuredCase {
+                case: "png_encode",
+                kind: "real",
+                revision: &format!("r{}", cache.revision),
+                native_input_bytes: rgba.len(),
+                archive_bytes: 0,
+                counts: &format!(
+                    "width={TILE_PIXELS};height={TILE_PIXELS};rgba_bytes={};square={square}",
+                    rgba.len()
+                ),
+                format_bound_bytes: TILE_RGBA_BYTES as u64,
+                source_peak_bound_bytes: None,
+            },
             || {
                 let encoded = encode_png(rgba).expect("real tile PNG encode");
                 assert!(encoded.len() <= MAX_PNG_BYTES as usize);
@@ -2449,45 +2362,37 @@ mod native_map_unit_qualification {
                 drop(encoded);
             },
         );
-        measure_case(
-            "png_decode",
-            "real",
-            &format!("r{}", cache.revision),
-            png_bytes,
-            0,
-            &format!(
+        measure_case(MeasuredCase { case: "png_decode", kind: "real", revision: &format!("r{}", cache.revision), native_input_bytes: png_bytes, archive_bytes: 0, counts: &format!(
                 "width={TILE_PIXELS};height={TILE_PIXELS};rgba_bytes={};png_bytes={png_bytes};square={square}",
                 rgba.len()
-            ),
-            MAX_PNG_BYTES as u64,
-            Some(
+            ), format_bound_bytes: MAX_PNG_BYTES as u64, source_peak_bound_bytes: Some(
                 PNG_DECODER_DEFAULT_LIMIT_BYTES
                     + TILE_RGBA_BYTES as u64
                     + PNG_DECODER_INITIAL_DATA_BYTES
                     + PNG_DECODER_CHUNK_BUFFER_BYTES,
-            ),
-            || {
+            ) }, || {
                 let decoded = decode_png(&encoded_for_decode).expect("real tile PNG decode");
                 assert_eq!(decoded, rgba);
                 drop(decoded);
-            },
-        );
+            });
     }
 
     fn qualify_max_png() {
         let rgba = random_tile_rgba();
         measure_case(
-            "png_encode",
-            "format_max",
-            "synthetic",
-            rgba.len(),
-            0,
-            &format!(
-                "width={TILE_PIXELS};height={TILE_PIXELS};rgba_bytes={}",
-                rgba.len()
-            ),
-            TILE_RGBA_BYTES as u64,
-            None,
+            MeasuredCase {
+                case: "png_encode",
+                kind: "format_max",
+                revision: "synthetic",
+                native_input_bytes: rgba.len(),
+                archive_bytes: 0,
+                counts: &format!(
+                    "width={TILE_PIXELS};height={TILE_PIXELS};rgba_bytes={}",
+                    rgba.len()
+                ),
+                format_bound_bytes: TILE_RGBA_BYTES as u64,
+                source_peak_bound_bytes: None,
+            },
             || {
                 let encoded = encode_png(&rgba).expect("maximum tile PNG encode");
                 assert!(encoded.len() <= MAX_PNG_BYTES as usize);
@@ -2499,60 +2404,47 @@ mod native_map_unit_qualification {
         let padded = pad_png_to_limit(&encoded);
         drop(encoded);
         assert_eq!(padded.len(), MAX_PNG_BYTES as usize);
-        measure_case(
-            "png_decode",
-            "format_max",
-            "synthetic",
-            padded.len(),
-            0,
-            &format!(
+        measure_case(MeasuredCase { case: "png_decode", kind: "format_max", revision: "synthetic", native_input_bytes: padded.len(), archive_bytes: 0, counts: &format!(
                 "width={TILE_PIXELS};height={TILE_PIXELS};rgba_bytes={};png_bytes={};png_cap={MAX_PNG_BYTES}",
                 rgba.len(),
                 padded.len()
-            ),
-            MAX_PNG_BYTES as u64,
-            Some(
+            ), format_bound_bytes: MAX_PNG_BYTES as u64, source_peak_bound_bytes: Some(
                 PNG_DECODER_DEFAULT_LIMIT_BYTES
                     + TILE_RGBA_BYTES as u64
                     + PNG_DECODER_INITIAL_DATA_BYTES
                     + PNG_DECODER_CHUNK_BUFFER_BYTES,
-            ),
-            || {
+            ) }, || {
                 let decoded = decode_png(&padded).expect("maximum-size valid PNG decode");
                 assert_eq!(decoded, rgba);
                 drop(decoded);
-            },
-        );
+            });
     }
 
     #[test]
     #[ignore = "release-only native-unit qualification; requires matching prepared 274/289 cache inputs"]
-    #[expect(
-        clippy::assertions_on_constants,
-        reason = "release-only qualification must reject debug builds"
-    )]
     fn native_map_producer_release_qualification() {
-        assert!(
-            !cfg!(debug_assertions),
-            "native map producer allocation qualification requires --release"
-        );
+        if cfg!(debug_assertions) {
+            panic!("native map producer allocation qualification requires --release");
+        }
         let real = [RealCache::new(274), RealCache::new(289)];
         let fixture = NativeFixture::new();
 
         let max_open_path = fixture.write("max-open.jag", &maximum_open_jag());
         let max_open_bytes = usize::try_from(fs::metadata(&max_open_path).unwrap().len()).unwrap();
         measure_case(
-            "guarded_jag_open",
-            "format_max",
-            "synthetic",
-            max_open_bytes,
-            max_open_bytes,
-            &format!(
-                "archive_file_bytes={max_open_bytes};member_count={}",
-                u16::MAX
-            ),
-            MAX_JAG_BYTES,
-            Some(MAX_JAG_OPEN_PEAK_BYTES),
+            MeasuredCase {
+                case: "guarded_jag_open",
+                kind: "format_max",
+                revision: "synthetic",
+                native_input_bytes: max_open_bytes,
+                archive_bytes: max_open_bytes,
+                counts: &format!(
+                    "archive_file_bytes={max_open_bytes};member_count={}",
+                    u16::MAX
+                ),
+                format_bound_bytes: MAX_JAG_BYTES,
+                source_peak_bound_bytes: Some(MAX_JAG_OPEN_PEAK_BYTES),
+            },
             || {
                 let jag =
                     read_jag(&max_open_path, "maximum JAG").expect("maximum guarded JAG open");
@@ -2569,26 +2461,16 @@ mod native_map_unit_qualification {
         drop(member_data);
         let member = "payload".to_owned();
         let packed_member_bytes = max_member_archive_bytes - 18;
-        measure_case(
-            "jag_member_read",
-            "format_max",
-            "synthetic",
-            U24_MAX,
-            max_member_archive_bytes,
-            &format!(
+        measure_case(MeasuredCase { case: "jag_member_read", kind: "format_max", revision: "synthetic", native_input_bytes: U24_MAX, archive_bytes: max_member_archive_bytes, counts: &format!(
                 "members=1;member_unpacked_bytes={U24_MAX};member_packed_bytes={packed_member_bytes}"
-            ),
-            U24_MAX as u64,
-            Some(MAX_JAG_MEMBER_PEAK_BYTES),
-            || {
+            ), format_bound_bytes: U24_MAX as u64, source_peak_bound_bytes: Some(MAX_JAG_MEMBER_PEAK_BYTES) }, || {
                 let jag = read_jag(&max_member_path, "maximum member").unwrap();
                 let bytes = jag.read(&member).expect("maximum valid JAG member read");
                 assert_eq!(bytes.len(), U24_MAX);
                 assert!(bytes.iter().all(|byte| *byte == 0x5a));
                 drop(bytes);
                 drop(jag);
-            },
-        );
+            });
 
         let (max_config, loc_idx_bytes, npc_idx_bytes, flo_dat_bytes, aggregate_member_bytes) =
             maximum_config_jag();

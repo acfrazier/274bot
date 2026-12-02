@@ -202,7 +202,7 @@ impl<Io> OperatorSession<Io> {
             self.settings_writes.push(SettingsWrite {
                 op,
                 profile: name,
-                result: SettingsResult::saved(LiveDelivery::Stale),
+                result: SettingsResult::saved(LiveDelivery::STALE),
             });
             return;
         }
@@ -336,10 +336,10 @@ impl<Io> OperatorSession<Io> {
                 let delivery =
                     if !self.native_edit_current(&pending.name, &pending.live.identity, pending.op)
                     {
-                        LiveDelivery::Stale
+                        LiveDelivery::STALE
                     } else if let Some(play) = &self.play {
                         if play.script_native_run(&pending.name) != pending.live.run {
-                            LiveDelivery::Stale
+                            LiveDelivery::STALE
                         } else {
                             match prepared.and_then(|config| {
                                 config.commit(identity).map_err(|error| error.to_string())
@@ -352,7 +352,7 @@ impl<Io> OperatorSession<Io> {
                             }
                         }
                     } else {
-                        LiveDelivery::Stale
+                        LiveDelivery::STALE
                     };
                 self.settings_writes.push(SettingsWrite {
                     op: pending.op,
@@ -496,7 +496,7 @@ impl<Io> OperatorSession<Io> {
                 }
             }
         }
-        self.operations.set(op, &profile.username, Outcome::Pending);
+        self.operations.set(op, &profile.username, Outcome::PENDING);
         // Supersession must not admit a queued Start on the pre-copy bag.
         // Move the accepted copy's token, deadline and cancellation together;
         // replacing its draft does not restart the bounded wait.
@@ -634,12 +634,12 @@ impl<Io> OperatorSession<Io> {
                 // Invalid drafts remain failed even if an unrelated durable write
                 // overtook them. They were never eligible for persistence.
                 if !current && result.is_ok() {
-                    self.operations.set(op, &name, Outcome::Cancelled);
+                    self.operations.set(op, &name, Outcome::CANCELLED);
                     if pending.mirror.is_native_settings() {
                         self.settings_writes.push(SettingsWrite {
                             op,
                             profile: name.clone(),
-                            result: SettingsResult::Superseded,
+                            result: SettingsResult::SUPERSEDED,
                         });
                     }
                     continue;

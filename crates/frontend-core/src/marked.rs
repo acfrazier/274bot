@@ -278,7 +278,7 @@ pub fn assign_marked<Io>(
             match scripts.defer_pending_catalog_assignment(action) {
                 Ok(()) => {
                     rows.extend(names.iter().map(|name| {
-                        BulkRow::new(name, BulkOutcome::Pending).with_detail("catalog scan pending")
+                        BulkRow::new(name, BulkOutcome::PENDING).with_detail("catalog scan pending")
                     }));
                     BulkReport::new(LABEL, DONE, rows, None)
                 }
@@ -330,7 +330,7 @@ fn assign_ready_names<Io>(
             BulkOutcome::skipped("script active: use Assign & restart")
         } else if scripts.persist_assignment_with_action(core, name, assignment.clone(), "Assign") {
             scripts.clear_pending_browse(name);
-            BulkOutcome::Done
+            BulkOutcome::DONE
         } else {
             BulkOutcome::failed("could not save")
         };

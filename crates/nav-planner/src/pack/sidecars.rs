@@ -34,13 +34,7 @@ pub fn decode_flags_sidecar(
 /// one `Arc<Vec<u32>>` so the payload is not copied into an `Arc<[u32]>`
 /// layout. Prefer [`read_flags_sidecar`] when loading from disk so the raw
 /// file buffer is never retained beside the decoded payload.
-#[expect(
-    clippy::type_complexity,
-    reason = "Returns grid geometry with the shared flags payload, without copying that payload."
-)]
-pub fn decode_flags_sidecar_arc(
-    bytes: &[u8],
-) -> Result<(WorldTile, usize, usize, Arc<Vec<u32>>), PackError> {
+pub fn decode_flags_sidecar_arc(bytes: &[u8]) -> Result<SharedFlagsSidecar, PackError> {
     let (origin, width, height, payload) = flags_header_and_payload(bytes)?;
     Ok((origin, width, height, Arc::new(decode_u32le_words(payload))))
 }
@@ -91,6 +85,10 @@ pub fn read_flags_sidecar(path: &Path) -> Result<FlagsSidecarLoad, PackError> {
         flags,
     })
 }
+
+/// Grid origin, width, height and the shared flags payload, which is not
+/// copied into a second allocation.
+pub type SharedFlagsSidecar = (WorldTile, usize, usize, Arc<Vec<u32>>);
 
 /// Decoded flags sidecar loaded from disk (see [`read_flags_sidecar`]).
 #[derive(Debug, Clone)]

@@ -35,8 +35,8 @@ use crate::game_view::FrameGpu;
 use crate::session::Session;
 use crate::theme::{scale_px, ERROR};
 use crate::walk_map::{
-    overlay_colors, snap_tile, view_from_canvas, OverlayLayers, WalkMapRenderer, MAX_LABELS,
-    NSEW_PPT,
+    overlay_colors, snap_tile, view_from_canvas, MapCanvas, OverlayLayers, OverlayPaint,
+    PoiMarkers, WalkMapRenderer, MAX_LABELS, NSEW_PPT,
 };
 
 /// Default picker centre: the Lumbridge courtyard when the player's tile is
@@ -147,14 +147,10 @@ thread_local! {
 
 /// RAII holder for the process-global nav-statics lock (tests only).
 /// The guard field is only held so Drop releases the mutex; it is never read.
-pub(crate) struct NavStaticsGuard(
+pub(crate) struct NavStaticsGuard {
     #[cfg(test)]
-    #[expect(
-        dead_code,
-        reason = "guard held only so Drop releases the mutex; never read"
-    )]
-    parking_lot::ReentrantMutexGuard<'static, ()>,
-);
+    _guard: parking_lot::ReentrantMutexGuard<'static, ()>,
+}
 
 /// Take the process-global nav-statics lock. No-op outside tests. Panics
 /// when this thread holds a picker data mutex without already owning the
@@ -166,13 +162,15 @@ pub(crate) fn lock_nav_statics() -> NavStaticsGuard {
         FLAGS_TEST_LOCK.is_owned_by_current_thread() || HELD_DATA_GUARDS.with(|n| n.get()) == 0,
         "lock order: lock_nav_statics taken while holding a picker nav data mutex"
     );
-    NavStaticsGuard(FLAGS_TEST_LOCK.lock())
+    NavStaticsGuard {
+        _guard: FLAGS_TEST_LOCK.lock(),
+    }
 }
 
 #[cfg(not(test))]
 #[inline]
 fn lock_nav_statics() -> NavStaticsGuard {
-    NavStaticsGuard()
+    NavStaticsGuard {}
 }
 
 /// A held picker nav data mutex; tests count it per thread for the lock
@@ -1880,18 +1878,20 @@ fn draw_canvas(
             map.present(
                 ui,
                 gpu,
-                origin,
-                size,
-                view,
-                world,
-                layers,
-                colors,
-                path.as_slice(),
-                &floods,
-                reach_bits.as_deref(),
-                pending_highlight(session),
-                here_tile,
-                dest_tile,
+                MapCanvas { origin, size, view },
+                OverlayPaint {
+                    world,
+                    layers,
+                    colors,
+                    path: path.as_slice(),
+                    floods: &floods,
+                    reach: reach_bits.as_deref(),
+                },
+                PoiMarkers {
+                    sel: pending_highlight(session),
+                    here: here_tile,
+                    dest: dest_tile,
+                },
                 overlay_zoom_in,
             );
         });

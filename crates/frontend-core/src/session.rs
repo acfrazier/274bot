@@ -94,15 +94,14 @@ pub struct Transition {
     text: Option<String>,
 }
 
-#[allow(non_upper_case_globals)]
 impl Transition {
-    pub const SlotUp: Self = Self {
+    pub const SLOT_UP: Self = Self {
         kind: TransitionKind::SlotUp,
         error: None,
         state: None,
         text: None,
     };
-    pub const Ingame: Self = Self {
+    pub const INGAME: Self = Self {
         kind: TransitionKind::Ingame,
         error: None,
         state: None,
@@ -206,9 +205,8 @@ pub struct Selection {
     previous: Option<String>,
 }
 
-#[allow(non_upper_case_globals)]
 impl Selection {
-    pub const Unchanged: Self = Self {
+    pub const UNCHANGED: Self = Self {
         kind: SelectionKind::Unchanged,
         previous: None,
     };
@@ -1808,7 +1806,7 @@ impl<Io> OperatorSession<Io> {
     /// its draw state within a frame.
     pub(crate) fn select(&mut self, name: &str) -> Selection {
         if self.selected.as_deref() == Some(name) || self.profile_saving(name) {
-            return Selection::Unchanged;
+            return Selection::UNCHANGED;
         }
         let previous = self.selected.replace(name.to_string());
         if let Some(play) = self.play.as_mut() {
@@ -1929,7 +1927,7 @@ impl<Io> OperatorSession<Io> {
     /// no longer tell once the replacement arm exists).
     fn old_lifetime_retired(&mut self, name: &str) {
         self.operations
-            .resolve_pending(ActionKind::Remove, name, Outcome::Completed);
+            .resolve_pending(ActionKind::Remove, name, Outcome::COMPLETED);
     }
 
     /// Cancel a pending removal in response to an operator action. The
@@ -1941,7 +1939,7 @@ impl<Io> OperatorSession<Io> {
         let Some(mut pending) = self.removals.remove(name) else {
             return false;
         };
-        self.operations.set(pending.op, name, Outcome::Cancelled);
+        self.operations.set(pending.op, name, Outcome::CANCELLED);
         let current = self.play.as_ref().and_then(|play| play.arm(name));
         let owns_cancelled_removal = current
             .as_ref()
@@ -2120,7 +2118,7 @@ impl<Io> OperatorSession<Io> {
             {
                 Outcome::failed(format!("no profile {name}"))
             }
-            Ok(()) => Outcome::Pending,
+            Ok(()) => Outcome::PENDING,
         };
         self.operations.set(op, name, outcome);
     }
@@ -2149,7 +2147,7 @@ impl<Io> OperatorSession<Io> {
             // Not spawned yet: it starts on the title, held logged out.
             self.post(name, &arm, Intent::HoldLoggedOut);
         }
-        self.operations.set(op, name, Outcome::Pending);
+        self.operations.set(op, name, Outcome::PENDING);
     }
 
     /// The queued memory mode, including any session-only spawn override.
@@ -2426,7 +2424,7 @@ impl<Io> OperatorSession<Io> {
         self.post(name, &arm, Intent::RelogNow);
         self.mem_relog.insert(name.to_string(), previous);
         self.operations.cancel_pending(ActionKind::Logout, name);
-        self.operations.set(op, name, Outcome::Pending);
+        self.operations.set(op, name, Outcome::PENDING);
         if let Some(play) = self.play.as_ref() {
             play.wake(name);
         }
@@ -2525,7 +2523,7 @@ impl<Io> OperatorSession<Io> {
                 self.removals.remove(name);
             }
         }
-        self.operations.set(op, name, Outcome::Pending);
+        self.operations.set(op, name, Outcome::PENDING);
         let walk_was_armed = self.frames.end_lifetime(name);
         surface.lifetime_reset(name, walk_was_armed);
         surface.released(name);
@@ -2944,10 +2942,10 @@ impl<Io> OperatorSession<Io> {
         for (slot, op, outcome) in settled {
             self.starts.remove(&slot);
             let result = match &outcome {
-                Some(script::StartOutcome::Ready) => Outcome::Completed,
+                Some(script::StartOutcome::Ready) => Outcome::COMPLETED,
                 Some(script::StartOutcome::Failed(error)) => Outcome::failed(error.clone()),
                 Some(script::StartOutcome::Rejected(error)) => Outcome::failed(error.to_string()),
-                Some(script::StartOutcome::Cancelled) | None => Outcome::Cancelled,
+                Some(script::StartOutcome::Cancelled) | None => Outcome::CANCELLED,
             };
             self.operations.set(op, &slot, result);
             self.settled_starts.push(StartSettled { slot, op, outcome });
@@ -2967,12 +2965,12 @@ impl<Io> OperatorSession<Io> {
                     let row = match row {
                         Some(row) => row,
                         None if arm.is_none() && !deferred.contains_key(slot) => {
-                            return Some(Outcome::Cancelled)
+                            return Some(Outcome::CANCELLED)
                         }
                         None => return None,
                     };
                     if row.ingame {
-                        Some(Outcome::Completed)
+                        Some(Outcome::COMPLETED)
                     } else if let Some(error) = row.terminal_startup_error() {
                         Some(Outcome::failed(error.to_string()))
                     } else if row.worker_terminal.is_some() {
@@ -2982,28 +2980,28 @@ impl<Io> OperatorSession<Io> {
                     } else if arm.as_ref().is_some_and(|arm| arm.login_latched()) {
                         // The arm, not the row: a row published before the
                         // Log in may still show the old latch.
-                        Some(Outcome::Cancelled)
+                        Some(Outcome::CANCELLED)
                     } else {
                         None
                     }
                 }
                 ActionKind::Logout => match row {
                     Some(row) if row.connected => None,
-                    _ => Some(Outcome::Completed),
+                    _ => Some(Outcome::COMPLETED),
                 },
                 ActionKind::Remove => {
                     let stopping = play.is_some_and(|p| p.slot_stopping(slot));
                     (!removals.contains_key(slot) && arm.is_none() && !stopping)
-                        .then_some(Outcome::Completed)
+                        .then_some(Outcome::COMPLETED)
                 }
                 ActionKind::ScriptStop => {
                     let state = play.map_or(script::RunState::Idle, |p| p.script_state(slot));
                     matches!(state, script::RunState::Idle | script::RunState::Error)
-                        .then_some(Outcome::Completed)
+                        .then_some(Outcome::COMPLETED)
                 }
                 ActionKind::ScriptPause => {
                     match play.map_or(script::RunState::Idle, |p| p.script_state(slot)) {
-                        script::RunState::Paused => Some(Outcome::Completed),
+                        script::RunState::Paused => Some(Outcome::COMPLETED),
                         script::RunState::Idle | script::RunState::Error => {
                             Some(Outcome::skipped("no running script"))
                         }
@@ -3016,7 +3014,7 @@ impl<Io> OperatorSession<Io> {
                         script::RunState::Idle | script::RunState::Error => {
                             Some(Outcome::skipped("no script"))
                         }
-                        _ => Some(Outcome::Completed),
+                        _ => Some(Outcome::COMPLETED),
                     }
                 }
                 // Settled at dispatch (Load, Select), by poll_starts, or by
@@ -3077,7 +3075,7 @@ impl<Io> OperatorSession<Io> {
             }
         }
         let op = self.operations.open(ActionKind::ScriptStart);
-        self.operations.set(op, name, Outcome::Pending);
+        self.operations.set(op, name, Outcome::PENDING);
         self.starts.insert(name.to_string(), op);
         Ok(op)
     }
@@ -3102,7 +3100,7 @@ impl<Io> OperatorSession<Io> {
                 return op;
             }
         }
-        self.operations.set(op, name, Outcome::Pending);
+        self.operations.set(op, name, Outcome::PENDING);
         op
     }
 
@@ -3113,7 +3111,7 @@ impl<Io> OperatorSession<Io> {
         match self.play.as_ref() {
             Some(play) => {
                 play.script_stop(name);
-                self.operations.set(op, name, Outcome::Pending);
+                self.operations.set(op, name, Outcome::PENDING);
             }
             None => self.operations.set(op, name, Outcome::failed("no play")),
         }
@@ -3141,7 +3139,7 @@ impl<Io> OperatorSession<Io> {
                 ) => {
                     play.script_stop(name);
                     stopped += 1;
-                    Outcome::Pending
+                    Outcome::PENDING
                 }
                 _ => Outcome::skipped("no script"),
             };
@@ -3394,7 +3392,7 @@ impl<Io> OperatorSession<Io> {
         // The operation's member is the profile the edit is about (a
         // rename's new name).
         let member = changes[0].username().to_string();
-        self.operations.set(op, &member, Outcome::Pending);
+        self.operations.set(op, &member, Outcome::PENDING);
         for change in &changes {
             self.latest_write.insert(change.username().to_string(), op);
             if matches!(change, VaultChange::Remove(_)) {
@@ -3787,7 +3785,7 @@ impl<Io> OperatorSession<Io> {
         let commit_error = written.result.as_ref().err().filter(|_| tracked).cloned();
         let result = match written.result {
             Ok(()) if !written.superseded || own_setting => {
-                self.operations.set(written.op, &member, Outcome::Completed);
+                self.operations.set(written.op, &member, Outcome::COMPLETED);
                 if script_settings {
                     if let Some(details) = setting_log.as_deref() {
                         crate::log::global().slot_line(
@@ -3817,9 +3815,9 @@ impl<Io> OperatorSession<Io> {
 
                 if tracked {
                     let saved = if durable_row {
-                        SaveResult::Saved
+                        SaveResult::SAVED
                     } else {
-                        SaveResult::Gone
+                        SaveResult::GONE
                     };
                     self.saves.settle(written.op, saved);
                 }
@@ -3846,7 +3844,7 @@ impl<Io> OperatorSession<Io> {
                 let delivery = if matches!(&pending.mirror.0, ArmMirrorKind::Memory(_))
                     && !newest.iter().any(|(name, _)| *name == member)
                 {
-                    LiveDelivery::NotRunning
+                    LiveDelivery::NOT_RUNNING
                 } else {
                     self.apply_mirror(&member, pending.mirror, committed)
                 };
@@ -3894,7 +3892,7 @@ impl<Io> OperatorSession<Io> {
                 SettingsResult::failed(error)
             }
             _ => {
-                self.operations.set(written.op, &member, Outcome::Cancelled);
+                self.operations.set(written.op, &member, Outcome::CANCELLED);
                 if tracked {
                     // Reported once, through the write that owns the row.
                     let result = match commit_error {
@@ -3904,12 +3902,12 @@ impl<Io> OperatorSession<Io> {
                             pending.label,
                             error,
                         )),
-                        None if durable_row => SaveResult::Saved,
-                        None => SaveResult::Gone,
+                        None if durable_row => SaveResult::SAVED,
+                        None => SaveResult::GONE,
                     };
                     self.saves.settle(written.op, result);
                 }
-                SettingsResult::Superseded
+                SettingsResult::SUPERSEDED
             }
         };
         if script_assignment {
@@ -3944,7 +3942,7 @@ impl<Io> OperatorSession<Io> {
         committed: Option<Profile>,
     ) -> LiveDelivery {
         let Some(play) = self.play.as_mut() else {
-            return LiveDelivery::NotRunning;
+            return LiveDelivery::NOT_RUNNING;
         };
         match mirror.0 {
             ArmMirrorKind::None => {}
@@ -4001,7 +3999,7 @@ impl<Io> OperatorSession<Io> {
                 return LiveDelivery::rejected("native settings were not prepared")
             }
         }
-        LiveDelivery::NotRunning
+        LiveDelivery::NOT_RUNNING
     }
 }
 
@@ -4010,24 +4008,24 @@ impl<Io> OperatorSession<Io> {
 /// posted to (a replacement Start already read the saved bag).
 fn deliver_settings(play: &Play, name: &str, live: Option<LiveSettings>) -> LiveDelivery {
     let Some(live) = live else {
-        return LiveDelivery::NotRunning;
+        return LiveDelivery::NOT_RUNNING;
     };
     let same_run = play.script_source_identity(name).as_deref() == Some(live.identity.as_str())
         && play.script_runtime_generation(name) == Some(live.generation);
     if !same_run {
-        return LiveDelivery::Stale;
+        return LiveDelivery::STALE;
     }
     if let Some(target) = live.run {
         let Some(config) = live.prepared else {
             return LiveDelivery::rejected("native settings were not prepared");
         };
         return match play.script_configure_compiled(name, config, target) {
-            script::CompiledDelivery::Applied => LiveDelivery::Applied,
-            script::CompiledDelivery::PendingBoundary => LiveDelivery::PendingBoundary,
-            script::CompiledDelivery::RestartRequired => LiveDelivery::RestartRequired,
-            script::CompiledDelivery::Unchanged => LiveDelivery::Unchanged,
-            script::CompiledDelivery::Stale => LiveDelivery::Stale,
-            script::CompiledDelivery::NotRunning => LiveDelivery::NotRunning,
+            script::CompiledDelivery::Applied => LiveDelivery::APPLIED,
+            script::CompiledDelivery::PendingBoundary => LiveDelivery::PENDING_BOUNDARY,
+            script::CompiledDelivery::RestartRequired => LiveDelivery::RESTART_REQUIRED,
+            script::CompiledDelivery::Unchanged => LiveDelivery::UNCHANGED,
+            script::CompiledDelivery::Stale => LiveDelivery::STALE,
+            script::CompiledDelivery::NotRunning => LiveDelivery::NOT_RUNNING,
             script::CompiledDelivery::Rejected(error) => LiveDelivery::rejected(format!(
                 "{}: {} ({})",
                 error.field, error.message, error.code
@@ -4035,11 +4033,11 @@ fn deliver_settings(play: &Play, name: &str, live: Option<LiveSettings>) -> Live
         };
     }
     if play.script_post_settings_fenced(name, &live.bag, &live.identity, live.generation) {
-        return LiveDelivery::Delivered;
+        return LiveDelivery::DELIVERED;
     }
     match play.script_state(name) {
-        script::RunState::Idle | script::RunState::Error => LiveDelivery::NotRunning,
-        _ => LiveDelivery::Unchanged,
+        script::RunState::Idle | script::RunState::Error => LiveDelivery::NOT_RUNNING,
+        _ => LiveDelivery::UNCHANGED,
     }
 }
 
@@ -4123,7 +4121,7 @@ impl<Io> OperatorSession<Io> {
 
 fn completed_or_failed(result: Result<(), String>) -> Outcome {
     match result {
-        Ok(()) => Outcome::Completed,
+        Ok(()) => Outcome::COMPLETED,
         Err(error) => Outcome::failed(error),
     }
 }
@@ -4148,7 +4146,7 @@ fn record_transitions(
             .or_else(|| previous.iter().find(|p| p.username == s.username));
         match before {
             None => {
-                push(name, Transition::SlotUp);
+                push(name, Transition::SLOT_UP);
                 if let Some(e) = &s.error {
                     push(name, Transition::login_error(e.clone()));
                 }
@@ -4160,7 +4158,7 @@ fn record_transitions(
                     }
                 }
                 if !p.ingame && s.ingame {
-                    push(name, Transition::Ingame);
+                    push(name, Transition::INGAME);
                 }
                 if p.scene_state != s.scene_state {
                     push(name, Transition::scene(s.scene_state));

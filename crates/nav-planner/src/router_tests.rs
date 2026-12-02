@@ -25,7 +25,7 @@ use crate::router::{
     find_missing_item_reqs, find_missing_item_reqs_with_avoid, find_on_grid,
     find_unresolved_quest_gates, find_with, find_with_avoid, find_with_avoid_bounded,
     find_with_model, local_step_component, missing_item_reqs, AvoidRect, CostModel, FallbackRoute,
-    FindOptions, GridLeg, Leg, MissingReq, ReverseProof, RouteError, TargetError,
+    FindOptions, GridLeg, Leg, MissingReq, ReverseProof, RouteError, SearchEnv, TargetError,
     BANK_TARGET_BUDGET, FIRST_TARGET_BUDGET, PER_STEP_WALK, REVERSE_PROOF_BUDGET,
 };
 use crate::test_support::{
@@ -120,14 +120,16 @@ fn synchronous_mapping_failure_preserves_budget_exhausted() {
     super::zeroed_buffer::with_mapping_failure(|| {
         assert_eq!(
             find_with_avoid_bounded(
-                &collision,
-                &graph,
+                SearchEnv {
+                    collision: &collision,
+                    graph: &graph,
+                    state: &state,
+                    avoid: &[]
+                },
                 tile(0, 0, 0),
                 tile(4095, 0, 0),
                 FindOptions::default(),
-                &state,
-                &[],
-                4096,
+                4096
             ),
             Err(RouteError::BudgetExhausted),
         );
@@ -1915,7 +1917,18 @@ fn many_targets_keep_shortcuts_duplicates_budget_and_deadline_distinct() {
     assert_eq!(at_three.route(0).unwrap().ticks, 1.0);
     assert_eq!(at_three.route(1), Err(TargetError::BudgetExhausted));
     assert_eq!(
-        find_with_avoid_bounded(&wc, &graph, from, targets[1], opts, &state, &[], 3),
+        find_with_avoid_bounded(
+            SearchEnv {
+                collision: &wc,
+                graph: &graph,
+                state: &state,
+                avoid: &[]
+            },
+            from,
+            targets[1],
+            opts,
+            3
+        ),
         Err(RouteError::BudgetExhausted)
     );
     let at_five = find_many_with_avoid_bounded(&wc, &graph, from, &targets, opts, &state, &[], 5);
@@ -1926,13 +1939,15 @@ fn many_targets_keep_shortcuts_duplicates_budget_and_deadline_distinct() {
     assert!(empty.results().is_empty());
     assert_eq!(empty.settled(), 0);
     let deadline = find_many_with_avoid_bounded_until(
-        &wc,
-        &graph,
+        SearchEnv {
+            collision: &wc,
+            graph: &graph,
+            state: &state,
+            avoid: &[],
+        },
         from,
         &targets,
         opts,
-        &state,
-        &[],
         5,
         Some(Instant::now().checked_sub(Duration::from_secs(1)).unwrap()),
     );
@@ -2123,15 +2138,19 @@ fn first_target_search_proves_sealed_stands_unreachable_without_flooding() {
         None
     );
     let relaxed = super::first_search(
-        &wc,
-        &graph,
-        from,
-        &stands[..1],
-        &[],
+        SearchEnv {
+            collision: &wc,
+            graph: &graph,
+            state: &state,
+            avoid: &[],
+        },
+        super::TargetQuery {
+            from,
+            targets: &stands[..1],
+            fallback: &[],
+        },
         opts,
-        &state,
         super::Relax::CarryWorn,
-        &[],
         super::NODE_BUDGET,
         super::NODE_BUDGET,
     );
@@ -2248,15 +2267,19 @@ fn first_target_search_stops_at_its_explicit_hard_cap_when_the_proof_cannot_deci
         .collect();
     let wc = bake(len, 2, &walls);
     let search = super::first_search(
-        &wc,
-        &TransportGraph::default(),
-        tile(0, 0, 0),
-        &[tile(len as i32 - 1, 1, 0)],
-        &[tile(len as i32 - 2, 1, 0)],
+        SearchEnv {
+            collision: &wc,
+            graph: &TransportGraph::default(),
+            state: &WorldState::empty(),
+            avoid: &[],
+        },
+        super::TargetQuery {
+            from: tile(0, 0, 0),
+            targets: &[tile(len as i32 - 1, 1, 0)],
+            fallback: &[tile(len as i32 - 2, 1, 0)],
+        },
         FindOptions::default(),
-        &WorldState::empty(),
         super::Relax::Strict,
-        &[],
         FIRST_TARGET_BUDGET,
         FIRST_TARGET_BUDGET,
     );
@@ -2482,15 +2505,19 @@ fn first_target_proof_of_reachability_lifts_the_unproven_budget() {
     let state = WorldState::empty();
     let search = |stands: &[WorldTile], reachable_budget| {
         super::first_search(
-            &wc,
-            &graph,
-            from,
-            stands,
-            &[],
+            SearchEnv {
+                collision: &wc,
+                graph: &graph,
+                state: &state,
+                avoid: &[],
+            },
+            super::TargetQuery {
+                from,
+                targets: stands,
+                fallback: &[],
+            },
             opts,
-            &state,
             super::Relax::Strict,
-            &[],
             64,
             reachable_budget,
         )
@@ -2574,15 +2601,19 @@ fn fallback_fails_only_when_its_own_budget_is_spent_with_the_preferred() {
     let state = WorldState::empty();
     let search = |reachable_budget| {
         super::first_search(
-            &wc,
-            &graph,
-            from,
-            &stands,
-            &fallback,
+            SearchEnv {
+                collision: &wc,
+                graph: &graph,
+                state: &state,
+                avoid: &[],
+            },
+            super::TargetQuery {
+                from,
+                targets: &stands,
+                fallback: &fallback,
+            },
             opts,
-            &state,
             super::Relax::Strict,
-            &[],
             64,
             reachable_budget,
         )
@@ -2602,32 +2633,39 @@ fn fallback_fails_only_when_its_own_budget_is_spent_with_the_preferred() {
 /// the preferred-only search's, and its fallback answer is what the
 /// fallback-only search reports, or undecided where that search needs more
 /// settles than the shared one spent.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Matches the full search surface for route-equivalence assertions."
-)]
 fn assert_fallback_matches_alone(
-    wc: &WorldCollision,
-    graph: &TransportGraph,
-    from: WorldTile,
-    targets: &[WorldTile],
-    fallback: &[WorldTile],
+    env: SearchEnv<'_, '_>,
+    query: super::TargetQuery<'_>,
     opts: FindOptions,
-    state: &WorldState,
     budget: usize,
     reachable_budget: usize,
 ) -> Option<FallbackRoute> {
+    let SearchEnv {
+        collision,
+        graph,
+        state,
+        ..
+    } = env;
+    let super::TargetQuery {
+        from,
+        targets,
+        fallback,
+    } = query;
     let search = |targets: &[WorldTile], fallback: &[WorldTile]| {
         super::first_search(
-            wc,
-            graph,
-            from,
-            targets,
-            fallback,
+            SearchEnv {
+                collision,
+                graph,
+                state,
+                avoid: &[],
+            },
+            super::TargetQuery {
+                from,
+                targets,
+                fallback,
+            },
             opts,
-            state,
             super::Relax::Strict,
-            &[],
             budget,
             reachable_budget,
         )
@@ -2677,13 +2715,18 @@ fn late_fallback_goal_is_refused_past_its_own_unproven_budget() {
     let state = WorldState::empty();
 
     let far = assert_fallback_matches_alone(
-        &wc,
-        &graph,
-        from,
-        &preferred,
-        &[tile(50, 20, 0)],
+        SearchEnv {
+            collision: &wc,
+            graph: &graph,
+            state: &state,
+            avoid: &[],
+        },
+        super::TargetQuery {
+            from,
+            targets: &preferred,
+            fallback: &[tile(50, 20, 0)],
+        },
         opts,
-        &state,
         64,
         10_000,
     );
@@ -2693,13 +2736,18 @@ fn late_fallback_goal_is_refused_past_its_own_unproven_budget() {
     );
     // A fallback goal within its budget routes without a proof.
     let near = assert_fallback_matches_alone(
-        &wc,
-        &graph,
-        from,
-        &preferred,
-        &[tile(22, 20, 0)],
+        SearchEnv {
+            collision: &wc,
+            graph: &graph,
+            state: &state,
+            avoid: &[],
+        },
+        super::TargetQuery {
+            from,
+            targets: &preferred,
+            fallback: &[tile(22, 20, 0)],
+        },
         opts,
-        &state,
         64,
         10_000,
     );
@@ -2803,13 +2851,18 @@ fn shared_fallback_matches_a_fallback_only_search_on_random_worlds() {
         let budget = 1 + next(300) as usize;
         let reachable_budget = budget + next(4_000) as usize;
         let outcome = assert_fallback_matches_alone(
-            &wc,
-            &graph,
-            from,
-            &targets,
-            &fallback,
+            SearchEnv {
+                collision: &wc,
+                graph: &graph,
+                state: &WorldState::empty(),
+                avoid: &[],
+            },
+            super::TargetQuery {
+                from,
+                targets: &targets,
+                fallback: &fallback,
+            },
             opts,
-            &WorldState::empty(),
             budget,
             reachable_budget,
         );
@@ -2863,14 +2916,16 @@ fn bank_budget_accepts_the_goal_after_500000_predecessors() {
     assert_eq!(at.results()[0].as_ref().unwrap().ticks, 250_000.0);
     assert_eq!(
         find_with_avoid_bounded(
-            &wc,
-            &graph,
+            SearchEnv {
+                collision: &wc,
+                graph: &graph,
+                state: &state,
+                avoid: &[]
+            },
             from,
             goal,
             opts,
-            &state,
-            &[],
-            BANK_TARGET_BUDGET,
+            BANK_TARGET_BUDGET
         )
         .unwrap()
         .ticks,
@@ -3030,13 +3085,15 @@ fn bank_targets_match_independent_find_with_on_real_289_pack() {
         // differently capped search. Raw booths and actual C1 stands coexist.
         let costs = compare_real_bank_targets(
             &world,
-            label,
-            from,
-            &targets,
-            FindOptions::default(),
-            state,
-            &[],
-            None,
+            BankCase {
+                label,
+                from,
+                targets: &targets,
+                opts: FindOptions::default(),
+                state,
+                avoid: &[],
+                budget: None,
+            },
         );
         for name in ["Varrock West", "Edgeville", "Falador East"] {
             let index = resolved.iter().position(|bank| bank.name == name).unwrap();
@@ -3160,13 +3217,15 @@ fn bank_targets_match_independent_find_with_on_real_289_pack() {
     ] {
         let costs = compare_real_bank_targets(
             &world,
-            label,
-            from,
-            &probes,
-            opts,
-            state,
-            avoid,
-            Some(budget),
+            BankCase {
+                label,
+                from,
+                targets: &probes,
+                opts,
+                state,
+                avoid,
+                budget: Some(budget),
+            },
         );
         if label == "budget" {
             assert!(costs.contains(&Err(TargetError::BudgetExhausted)));
@@ -3183,20 +3242,31 @@ fn bank_targets_match_independent_find_with_on_real_289_pack() {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Matches the full search surface for route-equivalence assertions."
-)]
+/// One real-pack route-equivalence case: its label, the search inputs, and
+/// the optional budget under which the shared and independent searches run.
+struct BankCase<'a> {
+    label: &'a str,
+    from: WorldTile,
+    targets: &'a [WorldTile],
+    opts: FindOptions,
+    state: &'a WorldState,
+    avoid: &'a [AvoidRect],
+    budget: Option<usize>,
+}
+
 fn compare_real_bank_targets(
     world: &crate::world::NavWorld,
-    label: &str,
-    from: WorldTile,
-    targets: &[WorldTile],
-    opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    budget: Option<usize>,
+    case: BankCase<'_>,
 ) -> Vec<Result<f64, TargetError>> {
+    let BankCase {
+        label,
+        from,
+        targets,
+        opts,
+        state,
+        avoid,
+        budget,
+    } = case;
     let opts = FindOptions {
         zones: crate::zones::ZoneExempt::all(),
         ..opts
@@ -3223,13 +3293,15 @@ fn compare_real_bank_targets(
     for (index, &target) in targets.iter().enumerate() {
         let independent = match budget {
             Some(budget) => find_with_avoid_bounded(
-                &world.collision,
-                &world.graph,
+                SearchEnv {
+                    collision: &world.collision,
+                    graph: &world.graph,
+                    state,
+                    avoid,
+                },
                 from,
                 target,
                 opts,
-                state,
-                avoid,
                 budget,
             ),
             None => find_with(&world.collision, &world.graph, from, target, opts, state),
@@ -5641,20 +5713,34 @@ fn endpoint_completion_and_grants_retry_after_safe_budget_exhaustion() {
             zones,
             ..FindOptions::default()
         };
-        let route =
-            super::find_with_avoid_bounded(&collision, &graph, from, goal, opts, &state, &[], 64)
-                .unwrap();
+        let route = super::find_with_avoid_bounded(
+            SearchEnv {
+                collision: &collision,
+                graph: &graph,
+                state: &state,
+                avoid: &[],
+            },
+            from,
+            goal,
+            opts,
+            64,
+        )
+        .unwrap();
         assert_eq!(route.ticks, 2.0);
         let first = super::first_search(
-            &collision,
-            &graph,
-            from,
-            &[goal],
-            &[],
+            SearchEnv {
+                collision: &collision,
+                graph: &graph,
+                state: &state,
+                avoid: &[],
+            },
+            super::TargetQuery {
+                from,
+                targets: &[goal],
+                fallback: &[],
+            },
             opts,
-            &state,
             super::Relax::Strict,
-            &[],
             64,
             64,
         );
@@ -7652,13 +7738,15 @@ fn expired_many_deadline_cannot_publish_a_completion_route() {
     install_zones(&collision, &mut graph, vec![rect_zone(2, 2, 0, 0)]);
     let goals = [tile(2, 0, 0), tile(4, 0, 0)];
     let search = find_many_with_avoid_bounded_until(
-        &collision,
-        &graph,
+        SearchEnv {
+            collision: &collision,
+            graph: &graph,
+            state: &WorldState::empty(),
+            avoid: &[],
+        },
         tile(0, 0, 0),
         &goals,
         FindOptions::default(),
-        &WorldState::empty(),
-        &[],
         BANK_TARGET_BUDGET,
         Some(Instant::now().checked_sub(Duration::from_secs(1)).unwrap()),
     );
@@ -8871,16 +8959,20 @@ fn cooperative_many_retains_the_cheaper_earlier_zone_partition() {
     let options = FindOptions::default();
     let old = find_many_with(&collision, &graph, from, &targets, options, &state);
     let (costs, best, _) = super::drive_to_completion(super::many_cursor_search(
-        &collision,
-        &graph,
+        SearchEnv {
+            collision: &collision,
+            graph: &graph,
+            state: &state,
+            avoid: &[],
+        },
         from,
         &targets,
         options,
-        &state,
-        &[],
-        64,
+        super::CursorLimits {
+            budget: 64,
+            progress: None,
+        },
         true,
-        None,
     ))
     .expect("cooperative partition search");
     assert_eq!(costs, old.results());

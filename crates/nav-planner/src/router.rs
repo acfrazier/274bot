@@ -204,6 +204,21 @@ pub struct CompactRoute {
     lease: Option<crate::contract::NavLease>,
 }
 
+/// The private [`CompactRoute`] fields set by the route producers and by
+/// paint tests outside this module.
+pub(crate) struct CompactRouteParts {
+    pub(crate) origin: WorldTile,
+    pub(crate) dest: WorldTile,
+    pub(crate) ticks: f64,
+    pub(crate) walk_tiles: Box<[WorldTile]>,
+    pub(crate) tags: Box<[u8]>,
+    pub(crate) transition_count: u32,
+    pub(crate) leg_count: u32,
+    pub(crate) edge_ids: Box<[u32]>,
+    pub(crate) essence: Option<EssenceSession>,
+    pub(crate) checkpoints: Box<[CompactCheckpoint]>,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CompactCheckpoint {
     pub(crate) transition: u32,
@@ -735,22 +750,19 @@ impl<'a> Iterator for CompactRouteCursor<'a> {
 }
 
 impl CompactRoute {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Each argument is one private `CompactRoute` field, set by the route producers and by paint tests outside this module."
-    )]
-    pub(crate) fn from_compact_parts(
-        origin: WorldTile,
-        dest: WorldTile,
-        ticks: f64,
-        walk_tiles: Box<[WorldTile]>,
-        tags: Box<[u8]>,
-        transition_count: u32,
-        leg_count: u32,
-        edge_ids: Box<[u32]>,
-        essence: Option<EssenceSession>,
-        checkpoints: Box<[CompactCheckpoint]>,
-    ) -> Self {
+    pub(crate) fn from_compact_parts(parts: CompactRouteParts) -> Self {
+        let CompactRouteParts {
+            origin,
+            dest,
+            ticks,
+            walk_tiles,
+            tags,
+            transition_count,
+            leg_count,
+            edge_ids,
+            essence,
+            checkpoints,
+        } = parts;
         Self {
             origin,
             dest,
@@ -919,6 +931,69 @@ pub struct AvoidRect {
     pub max_z: i32,
     /// `None` = every level.
     pub level: Option<i32>,
+}
+
+/// The borrowed world every search reads: collision, transport graph, the
+/// requirement state and the rectangles to avoid. `'g` is the lifetime a
+/// returned route table may keep of the graph.
+#[derive(Clone, Copy)]
+pub struct SearchEnv<'g, 'w> {
+    pub collision: &'w WorldCollision,
+    pub graph: &'g TransportGraph,
+    pub state: &'w WorldState,
+    pub avoid: &'w [AvoidRect],
+}
+
+/// The origin and goal tiles of one first-goal or diagnosis search.
+#[derive(Clone, Copy)]
+struct TargetQuery<'a> {
+    from: WorldTile,
+    targets: &'a [WorldTile],
+    fallback: &'a [WorldTile],
+}
+
+/// Settle budget and progress counter of one cooperative search.
+#[derive(Clone, Copy)]
+struct CursorLimits<'a> {
+    budget: usize,
+    progress: Option<&'a AtomicUsize>,
+}
+
+/// Settle budget, reachability proof budget and progress counter of one
+/// cooperative first-goal search.
+#[derive(Clone, Copy)]
+struct FirstLimits<'a> {
+    budget: usize,
+    reachable_budget: usize,
+    progress: Option<&'a AtomicUsize>,
+}
+
+/// Caps on the missing-requirement rows one search may report.
+#[derive(Clone, Copy)]
+struct MissingCaps {
+    max_missing_requests: usize,
+    max_missing_carry_ids: usize,
+    max_missing_worn_ids: usize,
+}
+
+/// The cost model, budget and gate policy one kernel run applies.
+#[derive(Clone, Copy)]
+struct KernelPolicy<'a> {
+    model: CostModel,
+    budget: usize,
+    use_teleports: bool,
+    allow_wilderness: bool,
+    essence: Option<&'a EssenceSession>,
+    relax: Relax,
+}
+
+/// Wall-clock, table-initialisation and progress controls of one kernel run.
+#[derive(Clone, Copy)]
+struct KernelLimits<'a> {
+    deadline: Option<Instant>,
+    /// Cursor jobs reserve lazy-zeroed full backing; legacy facades grow a small table.
+    cooperative_table_init: bool,
+    progress: Option<&'a AtomicUsize>,
 }
 
 /// Which blocker-attribution rule a cooperative diagnosis uses.
@@ -2728,18 +2803,18 @@ impl RouteTrace {
         if tile != self.destination {
             return Err(SearchCursorError::ResultNotRepresentable);
         }
-        let mut route = CompactRoute::from_compact_parts(
-            self.origin,
-            self.destination,
-            self.ticks,
-            walk_tiles.into_boxed_slice(),
-            tags.into_boxed_slice(),
+        let mut route = CompactRoute::from_compact_parts(CompactRouteParts {
+            origin: self.origin,
+            dest: self.destination,
+            ticks: self.ticks,
+            walk_tiles: walk_tiles.into_boxed_slice(),
+            tags: tags.into_boxed_slice(),
             transition_count,
             leg_count,
-            edge_ids.into_boxed_slice(),
-            self.essence,
-            Box::default(),
-        );
+            edge_ids: edge_ids.into_boxed_slice(),
+            essence: self.essence,
+            checkpoints: Box::default(),
+        });
         route.build_checkpoints(graph).await?;
         Ok(route)
     }
@@ -2851,38 +2926,32 @@ async fn compact_route_from_predecessors(
     reverse_cooperative(&mut walk_tiles).await;
     reverse_cooperative(&mut edge_ids).await;
 
-    let mut route = CompactRoute::from_compact_parts(
+    let mut route = CompactRoute::from_compact_parts(CompactRouteParts {
         origin,
-        destination,
+        dest: destination,
         ticks,
-        walk_tiles.into_boxed_slice(),
-        tags.into_boxed_slice(),
+        walk_tiles: walk_tiles.into_boxed_slice(),
+        tags: tags.into_boxed_slice(),
         transition_count,
         leg_count,
-        edge_ids.into_boxed_slice(),
+        edge_ids: edge_ids.into_boxed_slice(),
         essence,
-        Box::default(),
-    );
+        checkpoints: Box::default(),
+    });
     route.build_checkpoints(graph).await?;
     Ok(route)
 }
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the cooperative single search borrows the unchanged collision, graph and search inputs"
-)]
 async fn run_single_compact_search(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     to: WorldTile,
     options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    budget: usize,
+    limits: CursorLimits<'_>,
     zones: Option<&ZoneFilter<'_>>,
     deadline: Option<Instant>,
-    progress: Option<&AtomicUsize>,
 ) -> Result<(Result<CompactRoute, RouteError>, SearchCapacities, usize), SearchCursorError> {
+    let SearchEnv { graph, .. } = env;
+    let CursorLimits { budget, progress } = limits;
     if from == to {
         let route = compact_route_from_predecessors(
             from,
@@ -2897,22 +2966,23 @@ async fn run_single_compact_search(
     }
     let mut goals = Goals::Single { to, cost: None };
     let search = search_kernel(
-        collision,
-        graph,
+        env,
         from,
-        CostModel::running(),
-        budget,
-        options.allow_teleports,
-        options.allow_wilderness,
-        state,
-        options.essence.as_ref(),
-        Relax::Strict,
-        avoid,
+        KernelPolicy {
+            model: CostModel::running(),
+            budget,
+            use_teleports: options.allow_teleports,
+            allow_wilderness: options.allow_wilderness,
+            essence: options.essence.as_ref(),
+            relax: Relax::Strict,
+        },
         zones,
         &mut goals,
-        deadline,
-        true,
-        progress,
+        KernelLimits {
+            deadline,
+            cooperative_table_init: true,
+            progress,
+        },
     )
     .await;
     if search.stop == SearchStop::Allocation {
@@ -2940,21 +3010,15 @@ async fn run_single_compact_search(
 /// search serves all goals, so a goal no route reaches cannot spend the
 /// allowance another goal needs. The result is exact: `NoPath` means no goal
 /// is reachable at all, `BudgetExhausted` that the search ran out first.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the nearest-goal search borrows the unchanged collision, graph and search inputs"
-)]
 async fn run_nearest_compact_search(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    budget: usize,
-    progress: Option<&AtomicUsize>,
+    limits: CursorLimits<'_>,
 ) -> Result<(Result<CompactRoute, RouteError>, usize), SearchCursorError> {
+    let SearchEnv { graph, .. } = env;
+    let CursorLimits { budget, progress } = limits;
     // No goal can be reached: answer at once, with no table, heap or search.
     if targets.is_empty() {
         return Ok((Err(RouteError::NoPath), 0));
@@ -2979,22 +3043,23 @@ async fn run_nearest_compact_search(
         found: None,
     };
     let search = search_kernel(
-        collision,
-        graph,
+        env,
         from,
-        CostModel::running(),
-        budget,
-        options.allow_teleports,
-        options.allow_wilderness,
-        state,
-        options.essence.as_ref(),
-        Relax::Strict,
-        avoid,
+        KernelPolicy {
+            model: CostModel::running(),
+            budget,
+            use_teleports: options.allow_teleports,
+            allow_wilderness: options.allow_wilderness,
+            essence: options.essence.as_ref(),
+            relax: Relax::Strict,
+        },
         None,
         &mut goals,
-        None,
-        true,
-        progress,
+        KernelLimits {
+            deadline: None,
+            cooperative_table_init: true,
+            progress,
+        },
     )
     .await;
     if search.stop == SearchStop::Allocation {
@@ -3087,26 +3152,17 @@ async fn goal_requires_zone_completion(
     false
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the cooperative single search borrows the unchanged collision, graph and search inputs"
-)]
 async fn single_cursor_search(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     to: WorldTile,
     options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    budget: usize,
-    progress: Option<&AtomicUsize>,
+    limits: CursorLimits<'_>,
 ) -> Result<(Result<CompactRoute, RouteError>, usize), SearchCursorError> {
+    let SearchEnv { graph, state, .. } = env;
     if from == to {
-        let (result, _, settled) = run_single_compact_search(
-            collision, graph, from, to, options, state, avoid, budget, None, None, progress,
-        )
-        .await?;
+        let (result, _, settled) =
+            run_single_compact_search(env, from, to, options, limits, None, None).await?;
         return Ok((result, settled));
     }
 
@@ -3117,12 +3173,10 @@ async fn single_cursor_search(
     let safe_view = owned_zone_filter_view(graph, safe_owned.as_ref())?;
     let safe_impossible = if let Some(filter) = safe_view.as_ref() {
         zone_goal_proof_cooperative(
-            collision,
-            graph,
+            env,
             from,
             std::slice::from_ref(&to),
             options,
-            state,
             Relax::Strict,
             filter,
             true,
@@ -3137,20 +3191,9 @@ async fn single_cursor_search(
     let mut result = if safe_impossible {
         Err(RouteError::NoPath)
     } else {
-        let (result, _, settled) = run_single_compact_search(
-            collision,
-            graph,
-            from,
-            to,
-            options,
-            state,
-            avoid,
-            budget,
-            safe_view.as_ref(),
-            None,
-            progress,
-        )
-        .await?;
+        let (result, _, settled) =
+            run_single_compact_search(env, from, to, options, limits, safe_view.as_ref(), None)
+                .await?;
         forward_settled = settled;
         result
     };
@@ -3175,17 +3218,13 @@ async fn single_cursor_search(
                 }
                 let completion_view = owned_zone_filter_view(graph, completion.as_ref())?;
                 let (completion_result, _, settled) = run_single_compact_search(
-                    collision,
-                    graph,
+                    env,
                     from,
                     to,
                     options,
-                    state,
-                    avoid,
-                    budget,
+                    limits,
                     completion_view.as_ref(),
                     None,
-                    progress,
                 )
                 .await?;
                 forward_settled = forward_settled
@@ -3210,22 +3249,15 @@ struct ManyCursorPass {
     forward_settled: usize,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the cooperative many-target pass borrows the unchanged collision, graph and search inputs"
-)]
 async fn many_cursor_pass(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    budget: usize,
+    limits: CursorLimits<'_>,
     zones: Option<&ZoneFilter<'_>>,
-    progress: Option<&AtomicUsize>,
 ) -> Result<ManyCursorPass, SearchCursorError> {
+    let CursorLimits { budget, progress } = limits;
     let mut unique = HashMap::new();
     unique
         .try_reserve(targets.len())
@@ -3247,12 +3279,10 @@ async fn many_cursor_pass(
             })
         } else if let Some(zones) = zones {
             let proof = zone_goal_proof_cooperative(
-                collision,
-                graph,
+                env,
                 from,
                 std::slice::from_ref(&target),
                 options,
-                state,
                 Relax::Strict,
                 zones,
                 true,
@@ -3286,22 +3316,23 @@ async fn many_cursor_pass(
         KernelOutcome::empty()
     } else {
         search_kernel(
-            collision,
-            graph,
+            env,
             from,
-            CostModel::running(),
-            budget,
-            options.allow_teleports,
-            options.allow_wilderness,
-            state,
-            options.essence.as_ref(),
-            Relax::Strict,
-            avoid,
+            KernelPolicy {
+                model: CostModel::running(),
+                budget,
+                use_teleports: options.allow_teleports,
+                allow_wilderness: options.allow_wilderness,
+                essence: options.essence.as_ref(),
+                relax: Relax::Strict,
+            },
             zones,
             &mut goals,
-            None,
-            true,
-            progress,
+            KernelLimits {
+                deadline: None,
+                cooperative_table_init: true,
+                progress,
+            },
         )
         .await
     };
@@ -3594,21 +3625,13 @@ async fn consider_many_best(
     Ok(())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the cooperative many-target search borrows the unchanged collision, graph and search inputs"
-)]
 async fn many_cursor_search(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    budget: usize,
+    limits: CursorLimits<'_>,
     reconstruct_best: bool,
-    progress: Option<&AtomicUsize>,
 ) -> Result<
     (
         Vec<Result<TargetCost, TargetError>>,
@@ -3617,24 +3640,13 @@ async fn many_cursor_search(
     ),
     SearchCursorError,
 > {
+    let SearchEnv { graph, state, .. } = env;
     let mut safe_owned = new_owned_zone_filter(graph, state, &[from], ZoneExempt::NONE).await?;
     if let (Some(filter), Some(table)) = (safe_owned.as_mut(), graph.zones.as_ref()) {
         complete_owned_zone_filter(filter, table).await?;
     }
     let safe_view = owned_zone_filter_view(graph, safe_owned.as_ref())?;
-    let safe = many_cursor_pass(
-        collision,
-        graph,
-        from,
-        targets,
-        options,
-        state,
-        avoid,
-        budget,
-        safe_view.as_ref(),
-        progress,
-    )
-    .await?;
+    let safe = many_cursor_pass(env, from, targets, options, limits, safe_view.as_ref()).await?;
     let mut forward_settled = safe.forward_settled;
     let mut best = None;
     if reconstruct_best {
@@ -3718,19 +3730,9 @@ async fn many_cursor_search(
                     complete_owned_zone_filter(filter, table).await?;
                 }
                 let completion_view = owned_zone_filter_view(graph, completion.as_ref())?;
-                let pass = many_cursor_pass(
-                    collision,
-                    graph,
-                    from,
-                    &goals,
-                    options,
-                    state,
-                    avoid,
-                    budget,
-                    completion_view.as_ref(),
-                    progress,
-                )
-                .await?;
+                let pass =
+                    many_cursor_pass(env, from, &goals, options, limits, completion_view.as_ref())
+                        .await?;
                 forward_settled = forward_settled
                     .checked_add(pass.forward_settled)
                     .ok_or(SearchCursorError::ResultNotRepresentable)?;
@@ -3958,26 +3960,31 @@ async fn into_compact_first_search(
     })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the compact first-goal search borrows the unchanged collision, graph and search inputs"
-)]
 async fn first_search_core_compact(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
-    from: WorldTile,
-    targets: &[WorldTile],
-    fallback: &[WorldTile],
+    env: SearchEnv<'_, '_>,
+    query: TargetQuery<'_>,
     options: FindOptions,
-    state: &WorldState,
     relax: Relax,
-    avoid: &[AvoidRect],
-    budget: usize,
-    reachable_budget: usize,
+    flimits: FirstLimits<'_>,
     zones: Option<&ZoneFilter<'_>>,
-    progress: Option<&AtomicUsize>,
     materialization: FirstRouteMaterialization,
 ) -> Result<CompactFirstPass, SearchCursorError> {
+    let SearchEnv {
+        collision,
+        graph,
+        state,
+        ..
+    } = env;
+    let TargetQuery {
+        from,
+        targets,
+        fallback,
+    } = query;
+    let FirstLimits {
+        budget,
+        reachable_budget,
+        progress,
+    } = flimits;
     if targets.is_empty() {
         return Ok(CompactFirstPass {
             preferred: Err(RouteError::NoPath),
@@ -4014,10 +4021,9 @@ async fn first_search_core_compact(
     let mut goal_proof_capacity = SearchCapacities::default();
     if fallback.is_empty() {
         if let Some(zones) = zones {
-            let proof = zone_goal_proof_cooperative(
-                collision, graph, from, targets, options, state, relax, zones, true,
-            )
-            .await?;
+            let proof =
+                zone_goal_proof_cooperative(env, from, targets, options, relax, zones, true)
+                    .await?;
             goal_proof_capacity = SearchCapacities {
                 reverse: proof.seen,
                 reverse_queue: proof.queue,
@@ -4072,22 +4078,23 @@ async fn first_search_core_compact(
     .await?;
     let mut goals = Goals::First(Box::new(first));
     let search = search_kernel(
-        collision,
-        graph,
+        env,
         from,
-        CostModel::running(),
-        reachable_budget,
-        options.allow_teleports,
-        options.allow_wilderness,
-        state,
-        options.essence.as_ref(),
-        relax,
-        avoid,
+        KernelPolicy {
+            model: CostModel::running(),
+            budget: reachable_budget,
+            use_teleports: options.allow_teleports,
+            allow_wilderness: options.allow_wilderness,
+            essence: options.essence.as_ref(),
+            relax,
+        },
         zones,
         &mut goals,
-        None,
-        true,
-        progress,
+        KernelLimits {
+            deadline: None,
+            cooperative_table_init: true,
+            progress,
+        },
     )
     .await;
     if search.stop == SearchStop::Allocation {
@@ -4143,62 +4150,40 @@ async fn first_search_core_compact(
 // First-zone partition indices address the source goal slices; their key
 // offsets and sorted IDs live in contiguous vectors owned by the search.
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the cooperative first-goal search borrows the unchanged collision, graph and search inputs"
-)]
 async fn first_cursor_search(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
-    from: WorldTile,
-    targets: &[WorldTile],
-    fallback: &[WorldTile],
+    env: SearchEnv<'_, '_>,
+    query: TargetQuery<'_>,
     options: FindOptions,
-    state: &WorldState,
     relax: Relax,
-    avoid: &[AvoidRect],
-    budget: usize,
-    reachable_budget: usize,
-    progress: Option<&AtomicUsize>,
+    flimits: FirstLimits<'_>,
 ) -> Result<CompactFirstRouteSearch, SearchCursorError> {
+    let SearchEnv { graph, .. } = env;
     let pass = first_cursor_search_with_output(
-        collision,
-        graph,
-        from,
-        targets,
-        fallback,
+        env,
+        query,
         options,
-        state,
         relax,
-        avoid,
-        budget,
-        reachable_budget,
-        progress,
+        flimits,
         FirstRouteMaterialization::Compact,
     )
     .await?;
     into_compact_first_search(pass, graph).await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the cooperative first-goal search borrows the unchanged collision, graph and search inputs"
-)]
 async fn first_cursor_search_with_output(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
-    from: WorldTile,
-    targets: &[WorldTile],
-    fallback: &[WorldTile],
+    env: SearchEnv<'_, '_>,
+    query: TargetQuery<'_>,
     options: FindOptions,
-    state: &WorldState,
     relax: Relax,
-    avoid: &[AvoidRect],
-    budget: usize,
-    reachable_budget: usize,
-    progress: Option<&AtomicUsize>,
+    flimits: FirstLimits<'_>,
     materialization: FirstRouteMaterialization,
 ) -> Result<CompactFirstPass, SearchCursorError> {
+    let SearchEnv { graph, state, .. } = env;
+    let TargetQuery {
+        from,
+        targets,
+        fallback,
+    } = query;
     let fallback_only = targets.is_empty() && !fallback.is_empty();
     let (targets, fallback) = if fallback_only {
         (fallback, &[] as &[WorldTile])
@@ -4220,40 +4205,19 @@ async fn first_cursor_search_with_output(
         }
     }
     let Some(filter) = safe_view.as_ref() else {
-        let pass = first_search_core_compact(
-            collision,
-            graph,
-            from,
-            targets,
-            fallback,
-            options,
-            state,
-            relax,
-            avoid,
-            budget,
-            reachable_budget,
-            None,
-            progress,
-            materialization,
-        )
-        .await?;
+        let pass =
+            first_search_core_compact(env, query, options, relax, flimits, None, materialization)
+                .await?;
         return Ok(into_first_pass(pass, fallback_only));
     };
     if targets.is_empty() || target_is_origin {
         let pass = first_search_core_compact(
-            collision,
-            graph,
-            from,
-            targets,
-            fallback,
+            env,
+            query,
             options,
-            state,
             relax,
-            avoid,
-            budget,
-            reachable_budget,
+            flimits,
             Some(filter),
-            progress,
             materialization,
         )
         .await?;
@@ -4301,19 +4265,12 @@ async fn first_cursor_search_with_output(
     partitions.sort_by_key(&zone_keys).await;
     if partitions.is_empty() {
         let pass = first_search_core_compact(
-            collision,
-            graph,
-            from,
-            targets,
-            fallback,
+            env,
+            query,
             options,
-            state,
             relax,
-            avoid,
-            budget,
-            reachable_budget,
+            flimits,
             Some(filter),
-            progress,
             materialization,
         )
         .await?;
@@ -4321,19 +4278,12 @@ async fn first_cursor_search_with_output(
     }
 
     let mut merged = first_search_core_compact(
-        collision,
-        graph,
-        from,
-        targets,
-        fallback,
+        env,
+        query,
         options,
-        state,
         relax,
-        avoid,
-        budget,
-        reachable_budget,
+        flimits,
         Some(filter),
-        progress,
         materialization,
     )
     .await?;
@@ -4415,19 +4365,16 @@ async fn first_cursor_search_with_output(
             let completion_view = owned_zone_filter_view(graph, completion.as_ref())?;
             let mut pass = if preferred.is_empty() {
                 let mut fallback_pass = first_search_core_compact(
-                    collision,
-                    graph,
-                    from,
-                    &fallbacks,
-                    &[],
+                    env,
+                    TargetQuery {
+                        from,
+                        targets: &fallbacks,
+                        fallback: &[],
+                    },
                     options,
-                    state,
                     relax,
-                    avoid,
-                    budget,
-                    reachable_budget,
+                    flimits,
                     completion_view.as_ref(),
-                    progress,
                     materialization,
                 )
                 .await?;
@@ -4442,19 +4389,16 @@ async fn first_cursor_search_with_output(
                 fallback_pass
             } else {
                 first_search_core_compact(
-                    collision,
-                    graph,
-                    from,
-                    &preferred,
-                    &fallbacks,
+                    env,
+                    TargetQuery {
+                        from,
+                        targets: &preferred,
+                        fallback: &fallbacks,
+                    },
                     options,
-                    state,
                     relax,
-                    avoid,
-                    budget,
-                    reachable_budget,
+                    flimits,
                     completion_view.as_ref(),
-                    progress,
                     materialization,
                 )
                 .await?
@@ -4622,38 +4566,42 @@ pub fn find_with_avoid(
     state: &WorldState,
     avoid: &[AvoidRect],
 ) -> Result<Route, RouteError> {
-    find_with_avoid_bounded(collision, graph, from, to, opts, state, avoid, NODE_BUDGET)
+    find_with_avoid_bounded(
+        SearchEnv {
+            collision,
+            graph,
+            state,
+            avoid,
+        },
+        from,
+        to,
+        opts,
+        NODE_BUDGET,
+    )
 }
 
 /// [`find_with_avoid`] with an injectable node-expansion cap. Production
 /// inspect uses [`find_with_avoid`] (the default [`NODE_BUDGET`]); tests
 /// may pass a smaller bound to distinguish `BudgetExhausted` from `NoPath`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 pub fn find_with_avoid_bounded(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     to: WorldTile,
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
     budget: usize,
 ) -> Result<Route, RouteError> {
     find_bounded_impl(
-        collision,
-        graph,
+        env,
         from,
         to,
-        CostModel::running(),
-        budget,
-        opts.allow_teleports,
-        opts.allow_wilderness,
-        state,
-        opts.essence.as_ref(),
-        avoid,
+        KernelPolicy {
+            model: CostModel::running(),
+            budget,
+            use_teleports: opts.allow_teleports,
+            allow_wilderness: opts.allow_wilderness,
+            essence: opts.essence.as_ref(),
+            relax: Relax::Strict,
+        },
         opts.zones,
     )
 }
@@ -4839,35 +4787,38 @@ pub fn find_first_with_avoid(
     state: &WorldState,
     avoid: &[AvoidRect],
 ) -> FirstRouteSearch {
-    find_first_with_fallback_avoid(collision, graph, from, targets, &[], opts, state, avoid)
-}
-
-/// First-goal search with explicit initial and full settle caps.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The first-goal route inputs plus the two explicit settle caps."
-)]
-pub(crate) fn find_first_with_avoid_budgets(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
-    from: WorldTile,
-    targets: &[WorldTile],
-    opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    budget: usize,
-    reachable_budget: usize,
-) -> FirstRouteSearch {
-    first_search(
-        collision,
-        graph,
+    find_first_with_fallback_avoid(
+        SearchEnv {
+            collision,
+            graph,
+            state,
+            avoid,
+        },
         from,
         targets,
         &[],
         opts,
-        state,
+    )
+}
+
+/// First-goal search with explicit initial and full settle caps.
+pub(crate) fn find_first_with_avoid_budgets(
+    env: SearchEnv<'_, '_>,
+    from: WorldTile,
+    targets: &[WorldTile],
+    opts: FindOptions,
+    budget: usize,
+    reachable_budget: usize,
+) -> FirstRouteSearch {
+    first_search(
+        env,
+        TargetQuery {
+            from,
+            targets,
+            fallback: &[],
+        },
+        opts,
         Relax::Strict,
-        avoid,
         budget,
         reachable_budget,
     )
@@ -4896,37 +4847,40 @@ pub fn find_first_with_fallback(
     opts: FindOptions,
     state: &WorldState,
 ) -> FirstRouteSearch {
-    find_first_with_fallback_avoid(collision, graph, from, targets, fallback, opts, state, &[])
+    find_first_with_fallback_avoid(
+        SearchEnv {
+            collision,
+            graph,
+            state,
+            avoid: &[],
+        },
+        from,
+        targets,
+        fallback,
+        opts,
+    )
 }
 
 /// [`find_first_with_fallback`] with avoidance rectangles
 /// ([`find_with_avoid`]). The backward proofs ignore the rectangles: they
 /// over-approximate reachability, so a goal they prove unreachable stays
 /// unreachable with the rectangles too.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 pub fn find_first_with_fallback_avoid(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     fallback: &[WorldTile],
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
 ) -> FirstRouteSearch {
     first_search(
-        collision,
-        graph,
-        from,
-        targets,
-        fallback,
+        env,
+        TargetQuery {
+            from,
+            targets,
+            fallback,
+        },
         opts,
-        state,
         Relax::Strict,
-        avoid,
         FIRST_TARGET_BUDGET,
         NODE_BUDGET,
     )
@@ -5034,41 +4988,35 @@ async fn fill_goal_zone_key_cooperative(
 /// An open proof always leaves the full forward-search budget intact.
 const ZONE_GOAL_PROOF_STEPS: usize = 64;
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 fn zone_goal_proof(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     opts: FindOptions,
-    state: &WorldState,
     relax: Relax,
     zones: &ZoneFilter<'_>,
 ) -> ReverseReport {
     drive_to_completion(zone_goal_proof_cooperative(
-        collision, graph, from, targets, opts, state, relax, zones, false,
+        env, from, targets, opts, relax, zones, false,
     ))
     .unwrap_or_default()
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the cooperative zone proof borrows the unchanged collision, graph and search inputs"
-)]
 async fn zone_goal_proof_cooperative(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     opts: FindOptions,
-    state: &WorldState,
     relax: Relax,
     zones: &ZoneFilter<'_>,
     cooperative_storage: bool,
 ) -> Result<ReverseReport, SearchCursorError> {
+    let SearchEnv {
+        collision,
+        graph,
+        state,
+        ..
+    } = env;
     if targets.is_empty() {
         return Ok(ReverseReport::default());
     }
@@ -5124,34 +5072,30 @@ async fn zone_goal_proof_cooperative(
     Ok(closure.report(ReverseProof::Open))
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 fn first_search(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
-    from: WorldTile,
-    targets: &[WorldTile],
-    fallback: &[WorldTile],
+    env: SearchEnv<'_, '_>,
+    query: TargetQuery<'_>,
     opts: FindOptions,
-    state: &WorldState,
     relax: Relax,
-    avoid: &[AvoidRect],
     budget: usize,
     reachable_budget: usize,
 ) -> FirstRouteSearch {
+    let SearchEnv { graph, state, .. } = env;
+    let TargetQuery {
+        from,
+        targets,
+        fallback,
+    } = query;
     if targets.is_empty() && !fallback.is_empty() {
         let mut result = first_search(
-            collision,
-            graph,
-            from,
-            fallback,
-            &[],
+            env,
+            TargetQuery {
+                from,
+                targets: fallback,
+                fallback: &[],
+            },
             opts,
-            state,
             relax,
-            avoid,
             budget,
             reachable_budget,
         );
@@ -5165,32 +5109,14 @@ fn first_search(
     }
     // Grants are fallback permissions, never permission to skip safe routing.
     let Some(filter) = zone_filter(graph, state, &[from], &ZoneExempt::NONE) else {
-        return first_search_core(
-            collision,
-            graph,
-            from,
-            targets,
-            fallback,
-            opts,
-            state,
-            relax,
-            avoid,
-            budget,
-            reachable_budget,
-            None,
-        );
+        return first_search_core(env, query, opts, relax, budget, reachable_budget, None);
     };
     if targets.is_empty() || targets.contains(&from) {
         return first_search_core(
-            collision,
-            graph,
-            from,
-            targets,
-            fallback,
+            env,
+            query,
             opts,
-            state,
             relax,
-            avoid,
             budget,
             reachable_budget,
             Some(&filter),
@@ -5215,15 +5141,10 @@ fn first_search(
     }
     if partitions.is_empty() {
         return first_search_core(
-            collision,
-            graph,
-            from,
-            targets,
-            fallback,
+            env,
+            query,
             opts,
-            state,
             relax,
-            avoid,
             budget,
             reachable_budget,
             Some(&filter),
@@ -5232,15 +5153,14 @@ fn first_search(
     let run = |preferred: &[WorldTile], fallbacks: &[WorldTile], zones: Option<&ZoneFilter<'_>>| {
         if preferred.is_empty() {
             let pass = first_search_core(
-                collision,
-                graph,
-                from,
-                fallbacks,
-                &[],
+                env,
+                TargetQuery {
+                    from,
+                    targets: fallbacks,
+                    fallback: &[],
+                },
                 opts,
-                state,
                 relax,
-                avoid,
                 budget,
                 reachable_budget,
                 zones,
@@ -5258,15 +5178,14 @@ fn first_search(
             }
         } else {
             first_search_core(
-                collision,
-                graph,
-                from,
-                preferred,
-                fallbacks,
+                env,
+                TargetQuery {
+                    from,
+                    targets: preferred,
+                    fallback: fallbacks,
+                },
                 opts,
-                state,
                 relax,
-                avoid,
                 budget,
                 reachable_budget,
                 zones,
@@ -5381,24 +5300,26 @@ fn merge_fallback(current: &mut Option<FallbackRoute>, candidate: FallbackRoute)
 /// forward search, so a strict proof never hides a relaxed route. Each goal
 /// set's `budget` holds while its proof is open. A reachable goal or an
 /// abandoned proof permits `reachable_budget` ([`FirstGoals`]).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 fn first_search_core(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
-    from: WorldTile,
-    targets: &[WorldTile],
-    fallback: &[WorldTile],
+    env: SearchEnv<'_, '_>,
+    query: TargetQuery<'_>,
     opts: FindOptions,
-    state: &WorldState,
     relax: Relax,
-    avoid: &[AvoidRect],
     budget: usize,
     reachable_budget: usize,
     zones: Option<&ZoneFilter<'_>>,
 ) -> FirstRouteSearch {
+    let SearchEnv {
+        collision,
+        graph,
+        state,
+        ..
+    } = env;
+    let TargetQuery {
+        from,
+        targets,
+        fallback,
+    } = query;
     if targets.is_empty() {
         return FirstRouteSearch {
             route: Err(RouteError::NoPath),
@@ -5427,7 +5348,7 @@ fn first_search_core(
     let mut goal_proof_capacity = SearchCapacities::default();
     if fallback.is_empty() {
         if let Some(zones) = zones {
-            let proof = zone_goal_proof(collision, graph, from, targets, opts, state, relax, zones);
+            let proof = zone_goal_proof(env, from, targets, opts, relax, zones);
             goal_proof_capacity = SearchCapacities {
                 reverse: proof.seen,
                 reverse_queue: proof.queue,
@@ -5486,22 +5407,23 @@ fn first_search_core(
     let mut goals = Goals::First(Box::new(first));
     // The goal sets hold the budgets.
     let search = drive_to_completion(search_kernel(
-        collision,
-        graph,
+        env,
         from,
-        CostModel::running(),
-        reachable_budget,
-        opts.allow_teleports,
-        opts.allow_wilderness,
-        state,
-        opts.essence.as_ref(),
-        relax,
-        avoid,
+        KernelPolicy {
+            model: CostModel::running(),
+            budget: reachable_budget,
+            use_teleports: opts.allow_teleports,
+            allow_wilderness: opts.allow_wilderness,
+            essence: opts.essence.as_ref(),
+            relax,
+        },
         zones,
         &mut goals,
-        None,
-        false,
-        None,
+        KernelLimits {
+            deadline: None,
+            cooperative_table_init: false,
+            progress: None,
+        },
     ));
     let Goals::First(mut first) = goals else {
         unreachable!("a first-goal search keeps its goals");
@@ -5644,32 +5566,34 @@ pub fn find_many_with_avoid_bounded<'a>(
     budget: usize,
 ) -> RoutesToTargets<'a> {
     find_many_with_avoid_bounded_until(
-        collision, graph, from, targets, opts, state, avoid, budget, None,
+        SearchEnv {
+            collision,
+            graph,
+            state,
+            avoid,
+        },
+        from,
+        targets,
+        opts,
+        budget,
+        None,
     )
 }
 
 /// As above, with a caller-supplied completion deadline. The wall-clock
 /// bound is caller policy; the search checks it every 256 heap pops and at
 /// exit, reports unsettled targets, and leaves fallback choice to the caller.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 pub fn find_many_with_avoid_bounded_until<'a>(
-    collision: &WorldCollision,
-    graph: &'a TransportGraph,
+    env: SearchEnv<'a, '_>,
     from: WorldTile,
     targets: &'a [WorldTile],
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
     budget: usize,
     deadline: Option<Instant>,
 ) -> RoutesToTargets<'a> {
+    let SearchEnv { graph, state, .. } = env;
     let Some(filter) = zone_filter(graph, state, &[from], &ZoneExempt::NONE) else {
-        return many_search(
-            collision, graph, from, targets, opts, state, avoid, budget, deadline, None,
-        );
+        return many_search(env, from, targets, opts, budget, deadline, None);
     };
     let mut partitions = std::collections::BTreeMap::<Vec<u16>, Vec<usize>>::new();
     for (index, &target) in targets.iter().enumerate() {
@@ -5679,31 +5603,9 @@ pub fn find_many_with_avoid_bounded_until<'a>(
         }
     }
     if partitions.is_empty() {
-        return many_search(
-            collision,
-            graph,
-            from,
-            targets,
-            opts,
-            state,
-            avoid,
-            budget,
-            deadline,
-            Some(&filter),
-        );
+        return many_search(env, from, targets, opts, budget, deadline, Some(&filter));
     }
-    let shared = many_search(
-        collision,
-        graph,
-        from,
-        targets,
-        opts,
-        state,
-        avoid,
-        budget,
-        deadline,
-        Some(&filter),
-    );
+    let shared = many_search(env, from, targets, opts, budget, deadline, Some(&filter));
     let mut results = shared.results;
     let mut settled = shared.settled;
     let mut complete = shared.complete;
@@ -5739,13 +5641,10 @@ pub fn find_many_with_avoid_bounded_until<'a>(
             let goals: Vec<_> = indices.iter().map(|&index| targets[index]).collect();
             let completion = zone_filter(graph, state, &[from, goals[0]], &exemptions);
             let pass = many_search(
-                collision,
-                graph,
+                env,
                 from,
                 &goals,
                 opts,
-                state,
-                avoid,
                 budget,
                 deadline,
                 completion.as_ref(),
@@ -5781,22 +5680,16 @@ pub fn find_many_with_avoid_bounded_until<'a>(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 fn many_search<'a>(
-    collision: &WorldCollision,
-    graph: &'a TransportGraph,
+    env: SearchEnv<'a, '_>,
     from: WorldTile,
     targets: &'a [WorldTile],
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
     budget: usize,
     deadline: Option<Instant>,
     zones: Option<&ZoneFilter<'_>>,
 ) -> RoutesToTargets<'a> {
+    let SearchEnv { graph, .. } = env;
     let mut unique = HashMap::with_capacity(targets.len());
     let mut input_indices = Vec::with_capacity(targets.len());
     let mut costs = Vec::new();
@@ -5809,16 +5702,7 @@ fn many_search<'a>(
                     settled_at: 0,
                 })
             } else if let Some(zones) = zones {
-                let proof = zone_goal_proof(
-                    collision,
-                    graph,
-                    from,
-                    &[target],
-                    opts,
-                    state,
-                    Relax::Strict,
-                    zones,
-                );
+                let proof = zone_goal_proof(env, from, &[target], opts, Relax::Strict, zones);
                 proof_capacity.reverse = proof_capacity.reverse.max(proof.seen);
                 proof_capacity.reverse_queue = proof_capacity.reverse_queue.max(proof.queue);
                 if proof.proof == ReverseProof::Unreachable {
@@ -5846,22 +5730,23 @@ fn many_search<'a>(
         KernelOutcome::empty()
     } else {
         drive_to_completion(search_kernel(
-            collision,
-            graph,
+            env,
             from,
-            CostModel::running(),
-            budget,
-            opts.allow_teleports,
-            opts.allow_wilderness,
-            state,
-            opts.essence.as_ref(),
-            Relax::Strict,
-            avoid,
+            KernelPolicy {
+                model: CostModel::running(),
+                budget,
+                use_teleports: opts.allow_teleports,
+                allow_wilderness: opts.allow_wilderness,
+                essence: opts.essence.as_ref(),
+                relax: Relax::Strict,
+            },
             zones,
             &mut goals,
-            deadline,
-            false,
-            None,
+            KernelLimits {
+                deadline,
+                cooperative_table_init: false,
+                progress: None,
+            },
         ))
     };
     proof_capacity.zone_mask_words = zones.map_or(0, ZoneFilter::mask_words);
@@ -5915,17 +5800,22 @@ pub fn find_blocking_zones(
     // The strict call has already exhausted its safe and completion stages;
     // run only the final no-zone search instead of repeating those stages.
     let route = run_single_search(
-        collision,
-        graph,
+        SearchEnv {
+            collision,
+            graph,
+            state,
+            avoid,
+        },
         from,
         to,
-        CostModel::running(),
-        NODE_BUDGET,
-        opts.allow_teleports,
-        opts.allow_wilderness,
-        state,
-        opts.essence.as_ref(),
-        avoid,
+        KernelPolicy {
+            model: CostModel::running(),
+            budget: NODE_BUDGET,
+            use_teleports: opts.allow_teleports,
+            allow_wilderness: opts.allow_wilderness,
+            essence: opts.essence.as_ref(),
+            relax: Relax::Strict,
+        },
         None,
     )
     .ok()?;
@@ -5997,13 +5887,15 @@ pub fn find_first_blocking_zones(
     for (key, goals) in partitions {
         filter.select_destination((!key.is_empty()).then_some(goals[0]));
         if !blocking_frontier(
-            collision,
-            graph,
+            SearchEnv {
+                collision,
+                graph,
+                state,
+                avoid,
+            },
             from,
             &goals,
             opts,
-            state,
-            avoid,
             &filter,
             &mut blockers,
         ) {
@@ -6013,18 +5905,11 @@ pub fn find_first_blocking_zones(
     blocking_zone_keys(graph.zones.as_ref()?, blockers)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 fn blocking_frontier(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
     filter: &ZoneFilter<'_>,
     blockers: &mut HashSet<u16>,
 ) -> bool {
@@ -6033,22 +5918,23 @@ fn blocking_frontier(
         blockers,
     };
     let search = drive_to_completion(search_kernel(
-        collision,
-        graph,
+        env,
         from,
-        CostModel::running(),
-        NODE_BUDGET,
-        opts.allow_teleports,
-        opts.allow_wilderness,
-        state,
-        opts.essence.as_ref(),
-        Relax::Strict,
-        avoid,
+        KernelPolicy {
+            model: CostModel::running(),
+            budget: NODE_BUDGET,
+            use_teleports: opts.allow_teleports,
+            allow_wilderness: opts.allow_wilderness,
+            essence: opts.essence.as_ref(),
+            relax: Relax::Strict,
+        },
         Some(filter),
         &mut goals,
-        None,
-        false,
-        None,
+        KernelLimits {
+            deadline: None,
+            cooperative_table_init: false,
+            progress: None,
+        },
     ));
     search.stop == SearchStop::Exhausted
 }
@@ -6063,44 +5949,38 @@ fn blocking_zone_keys(table: &ZoneTable, blockers: HashSet<u16>) -> Option<Vec<Z
     (!keys.is_empty()).then_some(keys)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the cooperative kernel borrows the unchanged frontier search inputs"
-)]
 async fn blocking_frontier_cooperative(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
     filter: &ZoneFilter<'_>,
     blockers: &mut HashSet<u16>,
-    budget: usize,
-    progress: Option<&AtomicUsize>,
+    limits: CursorLimits<'_>,
 ) -> Result<(SearchStop, usize), SearchCursorError> {
+    let CursorLimits { budget, progress } = limits;
     let mut goals = Goals::Frontier {
         targets: FirstTargets::new_cooperative(targets).await?,
         blockers,
     };
     let search = search_kernel(
-        collision,
-        graph,
+        env,
         from,
-        CostModel::running(),
-        budget,
-        options.allow_teleports,
-        options.allow_wilderness,
-        state,
-        options.essence.as_ref(),
-        Relax::Strict,
-        avoid,
+        KernelPolicy {
+            model: CostModel::running(),
+            budget,
+            use_teleports: options.allow_teleports,
+            allow_wilderness: options.allow_wilderness,
+            essence: options.essence.as_ref(),
+            relax: Relax::Strict,
+        },
         Some(filter),
         &mut goals,
-        None,
-        true,
-        progress,
+        KernelLimits {
+            deadline: None,
+            cooperative_table_init: true,
+            progress,
+        },
     )
     .await;
     if search.stop == SearchStop::Allocation {
@@ -6177,35 +6057,24 @@ async fn route_blockers_cooperative(
     Ok(())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the blocker diagnosis borrows the unchanged single-target inputs"
-)]
 async fn blocking_single_target_cooperative(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     target: WorldTile,
     options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
     filter: &ZoneFilter<'_>,
-    budget: usize,
-    progress: Option<&AtomicUsize>,
+    limits: CursorLimits<'_>,
 ) -> Result<(Option<ZoneCause>, usize), SearchCursorError> {
-    let (strict, mut forward_settled) = single_cursor_search(
-        collision, graph, from, target, options, state, avoid, budget, progress,
-    )
-    .await?;
+    let SearchEnv { graph, .. } = env;
+    let (strict, mut forward_settled) =
+        single_cursor_search(env, from, target, options, limits).await?;
     if !matches!(&strict, Err(RouteError::NoPath)) {
         return Ok((None, forward_settled));
     }
     drop(strict);
 
-    let (relaxed, _, relaxed_settled) = run_single_compact_search(
-        collision, graph, from, target, options, state, avoid, budget, None, None, progress,
-    )
-    .await?;
+    let (relaxed, _, relaxed_settled) =
+        run_single_compact_search(env, from, target, options, limits, None, None).await?;
     forward_settled = forward_settled
         .checked_add(relaxed_settled)
         .ok_or(SearchCursorError::ResultNotRepresentable)?;
@@ -6231,23 +6100,17 @@ async fn blocking_single_target_cooperative(
     ))
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the cooperative blocker diagnosis borrows the unchanged collision, graph and search inputs"
-)]
 async fn blocking_cursor_search(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     diagnosis: BlockerDiagnosis,
     options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
     mut filter: ZoneFilterOwned,
-    budget: usize,
-    progress: Option<&AtomicUsize>,
+    limits: CursorLimits<'_>,
 ) -> Result<(Option<ZoneCause>, usize), SearchCursorError> {
+    let SearchEnv { graph, .. } = env;
+    let CursorLimits { budget, progress } = limits;
     if diagnosis == BlockerDiagnosis::SingleTarget && targets.len() != 1 {
         return Err(SearchCursorError::ResultNotRepresentable);
     }
@@ -6265,10 +6128,8 @@ async fn blocking_cursor_search(
         let view = filter
             .view(table)
             .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        return blocking_single_target_cooperative(
-            collision, graph, from, targets[0], options, state, avoid, &view, budget, progress,
-        )
-        .await;
+        return blocking_single_target_cooperative(env, from, targets[0], options, &view, limits)
+            .await;
     }
     // The frontier below proves strict failure while collecting its blockers.
     // Repeating the failed strict search first spends time and budget without
@@ -6278,10 +6139,8 @@ async fn blocking_cursor_search(
     // search serves all goals, so an unreachable first goal cannot spend the
     // allowance a reachable later goal needs. Without a zone-free route to
     // any goal, zones are not the cause.
-    let (witness, witness_settled) = run_nearest_compact_search(
-        collision, graph, from, targets, options, state, avoid, budget, progress,
-    )
-    .await?;
+    let (witness, witness_settled) =
+        run_nearest_compact_search(env, from, targets, options, limits).await?;
     let mut forward_settled = witness_settled;
     let Ok(witness_route) = witness else {
         return Ok((None, forward_settled));
@@ -6369,17 +6228,16 @@ async fn blocking_cursor_search(
                 .saturating_sub(FRONTIER_CAP_RESERVE),
         );
         let (stop, settled) = blocking_frontier_cooperative(
-            collision,
-            graph,
+            env,
             from,
             &goals,
             options,
-            state,
-            avoid,
             &view,
             &mut blockers,
-            flood_cap,
-            progress,
+            CursorLimits {
+                budget: flood_cap,
+                progress,
+            },
         )
         .await?;
         forward_settled = forward_settled
@@ -6476,44 +6334,39 @@ pub fn find_missing_item_reqs_with_avoid(
     avoid: &[AvoidRect],
 ) -> Option<Vec<MissingReq>> {
     find_missing_item_reqs_with_avoid_bounded(
-        collision,
-        graph,
+        SearchEnv {
+            collision,
+            graph,
+            state,
+            avoid,
+        },
         from,
         to,
         opts,
-        state,
-        avoid,
         NODE_BUDGET,
     )
 }
 
 /// [`find_missing_item_reqs_with_avoid`] with an injectable node-expansion
 /// cap. Production inspect uses the default-budget form.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 pub fn find_missing_item_reqs_with_avoid_bounded(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     to: WorldTile,
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
     budget: usize,
 ) -> Option<Vec<MissingReq>> {
+    let SearchEnv { graph, state, .. } = env;
     let search = |relax| {
         first_search(
-            collision,
-            graph,
-            from,
-            std::slice::from_ref(&to),
-            &[],
+            env,
+            TargetQuery {
+                from,
+                targets: std::slice::from_ref(&to),
+                fallback: &[],
+            },
             opts,
-            state,
             relax,
-            avoid,
             budget,
             budget,
         )
@@ -6565,15 +6418,19 @@ pub fn find_first_missing_item_reqs_with_avoid(
     let search = |relax| {
         let first = |targets: &[WorldTile], fallback: &[WorldTile]| {
             first_search(
-                collision,
-                graph,
-                from,
-                targets,
-                fallback,
+                SearchEnv {
+                    collision,
+                    graph,
+                    state,
+                    avoid,
+                },
+                TargetQuery {
+                    from,
+                    targets,
+                    fallback,
+                },
                 opts,
-                state,
                 relax,
-                avoid,
                 FIRST_TARGET_BUDGET,
                 NODE_BUDGET,
             )
@@ -7305,37 +7162,26 @@ async fn missing_item_reqs_compact_route(
     accumulator.finish(state, graph).await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the missing-requirement route borrows the unchanged collision, graph and search inputs"
-)]
 async fn missing_route_for_relaxation(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
-    from: WorldTile,
-    targets: &[WorldTile],
-    fallback: &[WorldTile],
+    env: SearchEnv<'_, '_>,
+    query: TargetQuery<'_>,
     options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    budget: usize,
     relax: Relax,
-    progress: Option<&AtomicUsize>,
+    limits: CursorLimits<'_>,
 ) -> Result<(Option<Vec<u32>>, usize), SearchCursorError> {
+    let TargetQuery { from, fallback, .. } = query;
+    let CursorLimits { budget, progress } = limits;
     let preferred_budget = FIRST_TARGET_BUDGET.min(budget);
     let search = first_cursor_search_with_output(
-        collision,
-        graph,
-        from,
-        targets,
-        fallback,
+        env,
+        query,
         options,
-        state,
         relax,
-        avoid,
-        preferred_budget,
-        budget,
-        progress,
+        FirstLimits {
+            budget: preferred_budget,
+            reachable_budget: budget,
+            progress,
+        },
         FirstRouteMaterialization::DiagnosticEdges,
     )
     .await?;
@@ -7349,18 +7195,19 @@ async fn missing_route_for_relaxation(
             }
             Some(FirstFallbackCandidate::Undecided) => {
                 let fallback_search = first_cursor_search_with_output(
-                    collision,
-                    graph,
-                    from,
-                    fallback,
-                    &[],
+                    env,
+                    TargetQuery {
+                        from,
+                        targets: fallback,
+                        fallback: &[],
+                    },
                     options,
-                    state,
                     relax,
-                    avoid,
-                    preferred_budget,
-                    budget,
-                    progress,
+                    FirstLimits {
+                        budget: preferred_budget,
+                        reachable_budget: budget,
+                        progress,
+                    },
                     FirstRouteMaterialization::DiagnosticEdges,
                 )
                 .await?;
@@ -7380,39 +7227,21 @@ async fn missing_route_for_relaxation(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the missing-requirement search borrows the unchanged collision, graph and search inputs"
-)]
 async fn missing_cursor_search(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
-    from: WorldTile,
-    targets: &[WorldTile],
-    fallback: &[WorldTile],
+    env: SearchEnv<'_, '_>,
+    query: TargetQuery<'_>,
     options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    budget: usize,
-    max_missing_requests: usize,
-    max_missing_carry_ids: usize,
-    max_missing_worn_ids: usize,
-    progress: Option<&AtomicUsize>,
+    limits: CursorLimits<'_>,
+    caps: MissingCaps,
 ) -> Result<(Option<Vec<MissingReqEntry>>, usize), SearchCursorError> {
-    let (route_edges, mut forward_settled) = missing_route_for_relaxation(
-        collision,
-        graph,
-        from,
-        targets,
-        fallback,
-        options,
-        state,
-        avoid,
-        budget,
-        Relax::CarryWorn,
-        progress,
-    )
-    .await?;
+    let SearchEnv { graph, state, .. } = env;
+    let MissingCaps {
+        max_missing_requests,
+        max_missing_carry_ids,
+        max_missing_worn_ids,
+    } = caps;
+    let (route_edges, mut forward_settled) =
+        missing_route_for_relaxation(env, query, options, Relax::CarryWorn, limits).await?;
     if let Some(route_edges) = route_edges {
         let missing = missing_item_reqs_edges(
             &route_edges,
@@ -7430,17 +7259,11 @@ async fn missing_cursor_search(
         work_unit().await;
         if state.quest_gates(edge) == Truth::Unknown {
             let (route_edges, settled) = missing_route_for_relaxation(
-                collision,
-                graph,
-                from,
-                targets,
-                fallback,
+                env,
+                query,
                 options,
-                state,
-                avoid,
-                budget,
                 Relax::CarryWornUnknownQuest,
-                progress,
+                limits,
             )
             .await?;
             forward_settled = forward_settled
@@ -7485,15 +7308,19 @@ async fn run_search_request(
             max_settles,
         } => {
             let (route, settled) = single_cursor_search(
-                collision,
-                graph,
+                SearchEnv {
+                    collision,
+                    graph,
+                    state: &state,
+                    avoid: &avoid,
+                },
                 from,
                 to,
                 options,
-                &state,
-                &avoid,
-                max_settles,
-                progress,
+                CursorLimits {
+                    budget: max_settles,
+                    progress,
+                },
             )
             .await?;
             (SearchOutcome::Single { route }, settled)
@@ -7507,16 +7334,20 @@ async fn run_search_request(
             reconstruct_best,
         } => {
             let (results, best, settled) = many_cursor_search(
-                collision,
-                graph,
+                SearchEnv {
+                    collision,
+                    graph,
+                    state: &state,
+                    avoid: &avoid,
+                },
                 from,
                 &targets,
                 options,
-                &state,
-                &avoid,
-                max_settles,
+                CursorLimits {
+                    budget: max_settles,
+                    progress,
+                },
                 reconstruct_best,
-                progress,
             )
             .await?;
             (
@@ -7536,18 +7367,24 @@ async fn run_search_request(
             max_settles,
         } => {
             let search = first_cursor_search(
-                collision,
-                graph,
-                from,
-                &targets,
-                &fallback,
+                SearchEnv {
+                    collision,
+                    graph,
+                    state: &state,
+                    avoid: &avoid,
+                },
+                TargetQuery {
+                    from,
+                    targets: &targets,
+                    fallback: &fallback,
+                },
                 options,
-                &state,
                 Relax::Strict,
-                &avoid,
-                FIRST_TARGET_BUDGET.min(max_settles),
-                max_settles,
-                progress,
+                FirstLimits {
+                    budget: FIRST_TARGET_BUDGET.min(max_settles),
+                    reachable_budget: max_settles,
+                    progress,
+                },
             )
             .await?;
             let settled = search.settled();
@@ -7562,19 +7399,27 @@ async fn run_search_request(
             max_settles,
         } => {
             let (missing, settled) = missing_cursor_search(
-                collision,
-                graph,
-                from,
-                &targets,
-                &fallback,
+                SearchEnv {
+                    collision,
+                    graph,
+                    state: &state,
+                    avoid: &avoid,
+                },
+                TargetQuery {
+                    from,
+                    targets: &targets,
+                    fallback: &fallback,
+                },
                 options,
-                &state,
-                &avoid,
-                max_settles,
-                reservation.max_missing_requests,
-                reservation.max_missing_carry_ids,
-                reservation.max_missing_worn_ids,
-                progress,
+                CursorLimits {
+                    budget: max_settles,
+                    progress,
+                },
+                MissingCaps {
+                    max_missing_requests: reservation.max_missing_requests,
+                    max_missing_carry_ids: reservation.max_missing_carry_ids,
+                    max_missing_worn_ids: reservation.max_missing_worn_ids,
+                },
             )
             .await?;
             (
@@ -7620,17 +7465,21 @@ async fn run_search_request(
             zone_filter,
         } => {
             let (zones, settled) = blocking_cursor_search(
-                collision,
-                graph,
+                SearchEnv {
+                    collision,
+                    graph,
+                    state: &state,
+                    avoid: &avoid,
+                },
                 from,
                 &targets,
                 diagnosis,
                 options,
-                &state,
-                &avoid,
                 zone_filter,
-                max_settles,
-                progress,
+                CursorLimits {
+                    budget: max_settles,
+                    progress,
+                },
             )
             .await?;
             (SearchOutcome::BlockingZones(zones), settled)
@@ -7643,16 +7492,20 @@ async fn run_search_request(
             max_settles,
         } => {
             let (gates, settled) = unresolved_quest_cursor_search(
-                collision,
-                graph,
+                SearchEnv {
+                    collision,
+                    graph,
+                    state: &state,
+                    avoid: &avoid,
+                },
                 from,
                 &targets,
                 options,
-                &state,
-                &avoid,
-                max_settles,
+                CursorLimits {
+                    budget: max_settles,
+                    progress,
+                },
                 reservation.max_quest_gates,
-                progress,
             )
             .await?;
             (SearchOutcome::UnresolvedQuestGates(gates), settled)
@@ -7666,17 +7519,21 @@ async fn run_search_request(
             relaxation,
         } => {
             let (gates, settled) = actionable_quest_cursor_search(
-                collision,
-                graph,
+                SearchEnv {
+                    collision,
+                    graph,
+                    state: &state,
+                    avoid: &avoid,
+                },
                 from,
                 &targets,
                 options,
-                &state,
-                &avoid,
-                max_settles,
+                CursorLimits {
+                    budget: max_settles,
+                    progress,
+                },
                 reservation.max_quest_gates,
                 relaxation,
-                progress,
             )
             .await?;
             (SearchOutcome::ActionableQuestGates(gates), settled)
@@ -7689,18 +7546,24 @@ async fn run_search_request(
             max_settles,
         } => {
             let search = first_cursor_search(
-                collision,
-                graph,
-                from,
-                &targets,
-                &[],
+                SearchEnv {
+                    collision,
+                    graph,
+                    state: &state,
+                    avoid: &avoid,
+                },
+                TargetQuery {
+                    from,
+                    targets: &targets,
+                    fallback: &[],
+                },
                 options,
-                &state,
                 Relax::EntranceExclusions,
-                &avoid,
-                FIRST_TARGET_BUDGET.min(max_settles),
-                max_settles,
-                progress,
+                FirstLimits {
+                    budget: FIRST_TARGET_BUDGET.min(max_settles),
+                    reachable_budget: max_settles,
+                    progress,
+                },
             )
             .await?;
             let settled = search.settled();
@@ -7777,38 +7640,33 @@ async fn run_search_request(
     })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the cooperative kernel borrows the unchanged quest search inputs"
-)]
 async fn unresolved_quest_cursor_search(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    budget: usize,
+    limits: CursorLimits<'_>,
     max_quest_gates: usize,
-    progress: Option<&AtomicUsize>,
 ) -> Result<(Option<Box<[QuestGate]>>, usize), SearchCursorError> {
+    let SearchEnv { graph, state, .. } = env;
+    let CursorLimits { budget, progress } = limits;
     let mut forward_settled = 0usize;
     let mut selected = None;
     for relax in [Relax::UnknownQuest, Relax::CarryWornUnknownQuest] {
         let search = first_cursor_search(
-            collision,
-            graph,
-            from,
-            targets,
-            &[],
+            env,
+            TargetQuery {
+                from,
+                targets,
+                fallback: &[],
+            },
             options,
-            state,
             relax,
-            avoid,
-            FIRST_TARGET_BUDGET.min(budget),
-            budget,
-            progress,
+            FirstLimits {
+                budget: FIRST_TARGET_BUDGET.min(budget),
+                reachable_budget: budget,
+                progress,
+            },
         )
         .await?;
         forward_settled = forward_settled
@@ -7866,36 +7724,31 @@ async fn unresolved_quest_cursor_search(
         forward_settled,
     ))
 }
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the cooperative kernel borrows the unchanged quest search inputs"
-)]
 async fn actionable_quest_cursor_search(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     options: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-    budget: usize,
+    limits: CursorLimits<'_>,
     max_quest_gates: usize,
     relaxation: GateRelaxation,
-    progress: Option<&AtomicUsize>,
 ) -> Result<(Option<Box<[ActionableGate]>>, usize), SearchCursorError> {
+    let SearchEnv { graph, state, .. } = env;
+    let CursorLimits { budget, progress } = limits;
     let search = first_cursor_search(
-        collision,
-        graph,
-        from,
-        targets,
-        &[],
+        env,
+        TargetQuery {
+            from,
+            targets,
+            fallback: &[],
+        },
         options,
-        state,
         Relax::ActionableQuest(relaxation),
-        avoid,
-        FIRST_TARGET_BUDGET.min(budget),
-        budget,
-        progress,
+        FirstLimits {
+            budget: FIRST_TARGET_BUDGET.min(budget),
+            reachable_budget: budget,
+            progress,
+        },
     )
     .await?;
     let forward_settled = search.settled();
@@ -7963,15 +7816,19 @@ pub fn find_unresolved_quest_gates(
 ) -> Option<Arc<[QuestGate]>> {
     let search = |relax| {
         first_search(
-            collision,
-            graph,
-            from,
-            targets,
-            &[],
+            SearchEnv {
+                collision,
+                graph,
+                state,
+                avoid,
+            },
+            TargetQuery {
+                from,
+                targets,
+                fallback: &[],
+            },
             opts,
-            state,
             relax,
-            avoid,
             NODE_BUDGET,
             NODE_BUDGET,
         )
@@ -8010,15 +7867,19 @@ pub fn find_actionable_quest_gates(
     avoid: &[AvoidRect],
 ) -> Option<Arc<[ActionableGate]>> {
     let route = first_search(
-        collision,
-        graph,
-        from,
-        targets,
-        &[],
+        SearchEnv {
+            collision,
+            graph,
+            state,
+            avoid,
+        },
+        TargetQuery {
+            from,
+            targets,
+            fallback: &[],
+        },
         opts,
-        state,
         Relax::ActionableQuest(GateRelaxation::EstablishableFalse),
-        avoid,
         NODE_BUDGET,
         NODE_BUDGET,
     )
@@ -8112,17 +7973,22 @@ pub fn find_with_model(
     model: CostModel,
 ) -> Result<Route, RouteError> {
     find_bounded_impl(
-        collision,
-        graph,
+        SearchEnv {
+            collision,
+            graph,
+            state: &WorldState::empty(),
+            avoid: &[],
+        },
         from,
         to,
-        model,
-        NODE_BUDGET,
-        false,
-        false,
-        &WorldState::empty(),
-        None,
-        &[],
+        KernelPolicy {
+            model,
+            budget: NODE_BUDGET,
+            use_teleports: false,
+            allow_wilderness: false,
+            essence: None,
+            relax: Relax::Strict,
+        },
         ZoneExempt::NONE,
     )
 }
@@ -8165,17 +8031,22 @@ pub fn find_allow_teleports_with_model(
     state: &WorldState,
 ) -> Result<Route, RouteError> {
     find_bounded_impl(
-        collision,
-        graph,
+        SearchEnv {
+            collision,
+            graph,
+            state,
+            avoid: &[],
+        },
         from,
         to,
-        model,
-        NODE_BUDGET,
-        true,
-        false,
-        state,
-        None,
-        &[],
+        KernelPolicy {
+            model,
+            budget: NODE_BUDGET,
+            use_teleports: true,
+            allow_wilderness: false,
+            essence: None,
+            relax: Relax::Strict,
+        },
         ZoneExempt::NONE,
     )
 }
@@ -8195,17 +8066,22 @@ fn find_bounded(
     budget: usize,
 ) -> Result<Route, RouteError> {
     find_bounded_impl(
-        collision,
-        graph,
+        SearchEnv {
+            collision,
+            graph,
+            state: &WorldState::empty(),
+            avoid: &[],
+        },
         from,
         to,
-        model,
-        budget,
-        false,
-        false,
-        &WorldState::empty(),
-        None,
-        &[],
+        KernelPolicy {
+            model,
+            budget,
+            use_teleports: false,
+            allow_wilderness: false,
+            essence: None,
+            relax: Relax::Strict,
+        },
         ZoneExempt::NONE,
     )
 }
@@ -8652,6 +8528,15 @@ enum SearchStop {
     Deadline,
 }
 
+/// Why and where one kernel run stopped, and the capacity facts it records.
+struct KernelStopFacts {
+    settled: usize,
+    stop: SearchStop,
+    record_capacities: bool,
+    reverse: ReverseReport,
+    zone_mask_words: usize,
+}
+
 struct KernelOutcome {
     came_from: Predecessors,
     settled: usize,
@@ -8671,21 +8556,20 @@ impl KernelOutcome {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Finishing borrows the kernel scratch tables and records its stop facts."
-    )]
     fn finish<B: Budget>(
         came_from: PackedSearchTable,
         heap: &PackedMinMaxHeap,
-        settled: usize,
-        stop: SearchStop,
-        record_capacities: bool,
-        reverse: ReverseReport,
-        zone_mask_words: usize,
         resources: B,
         reached: HashMap<WorldTile, u32>,
+        facts: KernelStopFacts,
     ) -> Self {
+        let KernelStopFacts {
+            settled,
+            stop,
+            record_capacities,
+            reverse,
+            zone_mask_words,
+        } = facts;
         let table_capacity = came_from.capacity();
         let capacities = if record_capacities {
             SearchCapacities {
@@ -9165,42 +9049,41 @@ impl<'a> ReverseClosure<'a> {
 
 /// Run one single-target kernel with the supplied zone filter and rebuild
 /// its route when the selected goal settles.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 fn run_single_search(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     to: WorldTile,
-    model: CostModel,
-    budget: usize,
-    use_teleports: bool,
-    allow_wilderness: bool,
-    state: &WorldState,
-    essence: Option<&EssenceSession>,
-    avoid: &[AvoidRect],
+    policy: KernelPolicy<'_>,
     zones: Option<&ZoneFilter<'_>>,
 ) -> Result<Route, RouteError> {
-    let mut goals = Goals::Single { to, cost: None };
-    let search = drive_to_completion(search_kernel(
-        collision,
-        graph,
-        from,
+    let SearchEnv { graph, .. } = env;
+    let KernelPolicy {
         model,
         budget,
         use_teleports,
         allow_wilderness,
-        state,
         essence,
-        Relax::Strict,
-        avoid,
+        ..
+    } = policy;
+    let mut goals = Goals::Single { to, cost: None };
+    let search = drive_to_completion(search_kernel(
+        env,
+        from,
+        KernelPolicy {
+            model,
+            budget,
+            use_teleports,
+            allow_wilderness,
+            essence,
+            relax: Relax::Strict,
+        },
         zones,
         &mut goals,
-        None,
-        false,
-        None,
+        KernelLimits {
+            deadline: None,
+            cooperative_table_init: false,
+            progress: None,
+        },
     ));
     match goals {
         Goals::Single {
@@ -9230,24 +9113,20 @@ fn run_single_search(
 /// the wilderness zone; `state` gates every transport edge (walked or
 /// teleported) on its requirements — an edge the state cannot prove is not
 /// relaxed.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 fn find_bounded_impl(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     to: WorldTile,
-    model: CostModel,
-    budget: usize,
-    use_teleports: bool,
-    allow_wilderness: bool,
-    state: &WorldState,
-    essence: Option<&EssenceSession>,
-    avoid: &[AvoidRect],
+    policy: KernelPolicy<'_>,
     exemptions: ZoneExempt,
 ) -> Result<Route, RouteError> {
+    let SearchEnv { graph, state, .. } = env;
+    let KernelPolicy {
+        use_teleports,
+        allow_wilderness,
+        essence,
+        ..
+    } = policy;
     if from == to {
         return Ok(Route {
             legs: vec![Leg::Walk { tiles: vec![from] }],
@@ -9257,26 +9136,10 @@ fn find_bounded_impl(
     }
     let zones = zone_filter(graph, state, &[from], &ZoneExempt::NONE);
 
-    let run = |zones: Option<&ZoneFilter<'_>>| {
-        run_single_search(
-            collision,
-            graph,
-            from,
-            to,
-            model,
-            budget,
-            use_teleports,
-            allow_wilderness,
-            state,
-            essence,
-            avoid,
-            zones,
-        )
-    };
+    let run = |zones: Option<&ZoneFilter<'_>>| run_single_search(env, from, to, policy, zones);
     let safe_impossible = zones.as_ref().is_some_and(|filter| {
         zone_goal_proof(
-            collision,
-            graph,
+            env,
             from,
             &[to],
             FindOptions {
@@ -9285,7 +9148,6 @@ fn find_bounded_impl(
                 essence: essence.copied(),
                 ..FindOptions::default()
             },
-            state,
             Relax::Strict,
             filter,
         )
@@ -9355,29 +9217,20 @@ thread_local! {
 /// keeping every positive requirement and quest-stage gate strict. `budget`
 /// caps each search; `goals` decide whether it continues after each settled
 /// node (first-goal searches also bound their goal sets and backward proofs).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 async fn search_kernel(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
-    model: CostModel,
-    budget: usize,
-    use_teleports: bool,
-    allow_wilderness: bool,
-    state: &WorldState,
-    essence: Option<&EssenceSession>,
-    relax: Relax,
-    avoid: &[AvoidRect],
+    policy: KernelPolicy<'_>,
     zones: Option<&ZoneFilter<'_>>,
     goals: &mut Goals<'_>,
-    deadline: Option<Instant>,
-    // Cursor jobs reserve lazy-zeroed full backing; legacy facades grow a small table.
-    cooperative_table_init: bool,
-    progress: Option<&AtomicUsize>,
+    klimits: KernelLimits<'_>,
 ) -> KernelOutcome {
+    let SearchEnv { graph, state, .. } = env;
+    let KernelPolicy {
+        use_teleports,
+        relax,
+        ..
+    } = policy;
     #[cfg(any(test, feature = "test-support"))]
     KERNEL_SEARCHES.with(|count| {
         if let Some(value) = count.get() {
@@ -9387,49 +9240,9 @@ async fn search_kernel(
     work_unit().await;
     match ResourceBudget::new(graph, state, use_teleports, relax).await {
         Ok(Some(resources)) => {
-            search_kernel_budget(
-                collision,
-                graph,
-                from,
-                model,
-                budget,
-                use_teleports,
-                allow_wilderness,
-                state,
-                essence,
-                relax,
-                avoid,
-                zones,
-                goals,
-                deadline,
-                cooperative_table_init,
-                progress,
-                resources,
-            )
-            .await
+            search_kernel_budget(env, from, policy, zones, goals, klimits, resources).await
         }
-        Ok(None) => {
-            search_kernel_budget(
-                collision,
-                graph,
-                from,
-                model,
-                budget,
-                use_teleports,
-                allow_wilderness,
-                state,
-                essence,
-                relax,
-                avoid,
-                zones,
-                goals,
-                deadline,
-                cooperative_table_init,
-                progress,
-                Unmetered,
-            )
-            .await
-        }
+        Ok(None) => search_kernel_budget(env, from, policy, zones, goals, klimits, Unmetered).await,
         Err(()) => KernelOutcome {
             stop: SearchStop::Budget,
             ..KernelOutcome::empty()
@@ -9437,27 +9250,32 @@ async fn search_kernel(
     }
 }
 
-#[inline(always)]
-#[expect(
-    clippy::manual_async_fn,
-    reason = "the explicit block must force-inline its poll body on Rust 1.98.1"
-)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The per-edge relaxation takes the candidate's five fields plus the kernel's table, heap and limits, and this FLOOR-gated inline body keeps its measured shape."
-)]
-fn relax_packed<'table, 'heap, 'pending, B: Budget>(
-    table: &'table mut PackedSearchTable,
-    heap: &'heap mut PackedMinMaxHeap,
-    maximum_table_capacity: usize,
-    key: B::Key,
+/// One candidate edge relaxation: its key and cost, the settled parent, and
+/// the action that reaches it.
+struct PackedCandidate<K> {
+    key: K,
     cost: f64,
     parent: u32,
     action: u8,
     action_index: usize,
+}
+
+#[inline(always)]
+fn relax_packed<'table, 'heap, 'pending, B: Budget>(
+    table: &'table mut PackedSearchTable,
+    heap: &'heap mut PackedMinMaxHeap,
+    maximum_table_capacity: usize,
+    candidate: PackedCandidate<B::Key>,
     pending_limit: usize,
     pending_after_limit: &'pending mut bool,
 ) -> impl Future<Output = Result<(), SearchStop>> + use<'table, 'heap, 'pending, B> {
+    let PackedCandidate {
+        key,
+        cost,
+        parent,
+        action,
+        action_index,
+    } = candidate;
     // The pinned compiler weakens an async-fn attribute to an inline hint.
     // Put the attribute on the poll body to retain forced inlining.
     #[inline(always)]
@@ -9527,29 +9345,34 @@ fn relax_packed<'table, 'heap, 'pending, B: Budget>(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The generic body of `search_kernel` takes its 16 inputs plus the budget meter and changes only together with that FLOOR-gated kernel."
-)]
 async fn search_kernel_budget<B: Budget>(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
-    model: CostModel,
-    budget: usize,
-    use_teleports: bool,
-    allow_wilderness: bool,
-    state: &WorldState,
-    essence: Option<&EssenceSession>,
-    relax: Relax,
-    avoid: &[AvoidRect],
+    policy: KernelPolicy<'_>,
     zones: Option<&ZoneFilter<'_>>,
     goals: &mut Goals<'_>,
-    deadline: Option<Instant>,
-    cooperative_table_init: bool,
-    progress: Option<&AtomicUsize>,
+    klimits: KernelLimits<'_>,
     mut resources: B,
 ) -> KernelOutcome {
+    let SearchEnv {
+        collision,
+        graph,
+        state,
+        avoid,
+    } = env;
+    let KernelPolicy {
+        model,
+        budget,
+        use_teleports,
+        allow_wilderness,
+        essence,
+        relax,
+    } = policy;
+    let KernelLimits {
+        deadline,
+        cooperative_table_init,
+        progress,
+    } = klimits;
     let record_capacities = matches!(goals, Goals::First(_) | Goals::Many { .. });
     let Some(maximum_table_capacity) = PackedSearchTable::capacity_for(budget) else {
         return KernelOutcome {
@@ -9641,13 +9464,15 @@ async fn search_kernel_budget<B: Budget>(
             return KernelOutcome::finish(
                 came_from,
                 &heap,
-                expanded,
-                SearchStop::Deadline,
-                record_capacities,
-                goals.finish_proofs(),
-                zones.map_or(0, ZoneFilter::mask_words),
                 resources,
                 reached,
+                KernelStopFacts {
+                    settled: expanded,
+                    stop: SearchStop::Deadline,
+                    record_capacities,
+                    reverse: goals.finish_proofs(),
+                    zone_mask_words: zones.map_or(0, ZoneFilter::mask_words),
+                },
             );
         }
         heap_pops += 1;
@@ -9668,13 +9493,15 @@ async fn search_kernel_budget<B: Budget>(
             return KernelOutcome::finish(
                 came_from,
                 &heap,
-                budget,
-                SearchStop::Budget,
-                record_capacities,
-                goals.finish_proofs(),
-                zones.map_or(0, ZoneFilter::mask_words),
                 resources,
                 reached,
+                KernelStopFacts {
+                    settled: budget,
+                    stop: SearchStop::Budget,
+                    record_capacities,
+                    reverse: goals.finish_proofs(),
+                    zone_mask_words: zones.map_or(0, ZoneFilter::mask_words),
+                },
             );
         }
         let cost = TargetCost {
@@ -9695,30 +9522,34 @@ async fn search_kernel_budget<B: Budget>(
             return KernelOutcome::finish(
                 came_from,
                 &heap,
-                settled,
-                if expired() {
-                    SearchStop::Deadline
-                } else {
-                    stop
-                },
-                record_capacities,
-                goals.finish_proofs(),
-                zones.map_or(0, ZoneFilter::mask_words),
                 resources,
                 reached,
+                KernelStopFacts {
+                    settled,
+                    stop: if expired() {
+                        SearchStop::Deadline
+                    } else {
+                        stop
+                    },
+                    record_capacities,
+                    reverse: goals.finish_proofs(),
+                    zone_mask_words: zones.map_or(0, ZoneFilter::mask_words),
+                },
             );
         }
         if expanded > budget {
             return KernelOutcome::finish(
                 came_from,
                 &heap,
-                budget,
-                SearchStop::Budget,
-                record_capacities,
-                goals.finish_proofs(),
-                zones.map_or(0, ZoneFilter::mask_words),
                 resources,
                 reached,
+                KernelStopFacts {
+                    settled: budget,
+                    stop: SearchStop::Budget,
+                    record_capacities,
+                    reverse: goals.finish_proofs(),
+                    zone_mask_words: zones.map_or(0, ZoneFilter::mask_words),
+                },
             );
         }
         if zones.is_some_and(|filter| {
@@ -9765,11 +9596,13 @@ async fn search_kernel_budget<B: Budget>(
                     &mut came_from,
                     &mut heap,
                     maximum_table_capacity,
-                    next,
-                    current_cost + model.run_per_step,
-                    node_id,
-                    0,
-                    0,
+                    PackedCandidate {
+                        key: next,
+                        cost: current_cost + model.run_per_step,
+                        parent: node_id,
+                        action: 0,
+                        action_index: 0,
+                    },
                     pending_limit,
                     &mut pending_after_limit,
                 )
@@ -9856,11 +9689,13 @@ async fn search_kernel_budget<B: Budget>(
                             &mut came_from,
                             &mut heap,
                             maximum_table_capacity,
-                            next,
-                            current_cost + edge.ticks as f64,
-                            node_id,
-                            1,
-                            ei,
+                            PackedCandidate {
+                                key: next,
+                                cost: current_cost + edge.ticks as f64,
+                                parent: node_id,
+                                action: 1,
+                                action_index: ei,
+                            },
                             pending_limit,
                             &mut pending_after_limit,
                         )
@@ -9915,11 +9750,13 @@ async fn search_kernel_budget<B: Budget>(
                         &mut came_from,
                         &mut heap,
                         maximum_table_capacity,
-                        current.at(session.return_tile),
-                        current_cost + ESSENCE_MINE_EXIT_TICKS as f64,
-                        node_id,
-                        3,
-                        portal,
+                        PackedCandidate {
+                            key: current.at(session.return_tile),
+                            cost: current_cost + ESSENCE_MINE_EXIT_TICKS as f64,
+                            parent: node_id,
+                            action: 3,
+                            action_index: portal,
+                        },
                         pending_limit,
                         &mut pending_after_limit,
                     )
@@ -9987,11 +9824,13 @@ async fn search_kernel_budget<B: Budget>(
                     &mut came_from,
                     &mut heap,
                     maximum_table_capacity,
-                    next,
-                    current_cost + edge.ticks as f64,
-                    node_id,
-                    2,
-                    ti,
+                    PackedCandidate {
+                        key: next,
+                        cost: current_cost + edge.ticks as f64,
+                        parent: node_id,
+                        action: 2,
+                        action_index: ti,
+                    },
                     pending_limit,
                     &mut pending_after_limit,
                 )
@@ -10019,13 +9858,15 @@ async fn search_kernel_budget<B: Budget>(
     KernelOutcome::finish(
         came_from,
         &heap,
-        expanded,
-        stop,
-        record_capacities,
-        goals.finish_proofs(),
-        zones.map_or(0, ZoneFilter::mask_words),
         resources,
         reached,
+        KernelStopFacts {
+            settled: expanded,
+            stop,
+            record_capacities,
+            reverse: goals.finish_proofs(),
+            zone_mask_words: zones.map_or(0, ZoneFilter::mask_words),
+        },
     )
 }
 
