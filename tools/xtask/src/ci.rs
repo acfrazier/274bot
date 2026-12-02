@@ -465,8 +465,48 @@ fn run_shell_step(step: &Step, command: &str, root: &Path, log: &mut File) -> Re
     run_logged(process, log)
 }
 
+/// `Swatinem/rust-cache` restores `target/debug/{build,.fingerprint}/v8-*` without
+/// `target/debug/gn_out/obj/librusty_v8.a`, causing Cargo to skip `v8`'s `build.rs`
+/// and fail linking `rusty_v8`. Drop stale `v8-*` entries when the archive is absent.
+fn clear_stale_v8_cache(root: &Path, log: &mut File) {
+    let target_debug = env::var_os("CARGO_TARGET_DIR")
+        .filter(|value| !value.is_empty())
+        .map(|value| resolve_path(root, PathBuf::from(value)))
+        .unwrap_or_else(|| root.join("target"))
+        .join("debug");
+    let obj_dir = target_debug.join("gn_out/obj");
+    if obj_dir.join("librusty_v8.a").is_file() || obj_dir.join("rusty_v8.lib").is_file() {
+        return;
+    }
+    let mut removed = 0usize;
+    for sub in ["build", ".fingerprint"] {
+        let dir = target_debug.join(sub);
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with("v8-"))
+                && fs::remove_dir_all(entry.path()).is_ok()
+            {
+                removed += 1;
+            }
+        }
+    }
+    if removed > 0 {
+        let _ = writeln!(
+            log,
+            "xtask: cleared {removed} stale v8 cache dir(s) (missing {})",
+            obj_dir.display()
+        );
+    }
+}
+
 fn run_test_step(step: &Step, command: &str, root: &Path, log: &mut File) -> Result<i32, String> {
     writeln!(log, "== {}: {command}", step.name).map_err(io_error)?;
+    clear_stale_v8_cache(root, log);
     let mut process = Command::new("bash");
     process
         .arg("-c")
