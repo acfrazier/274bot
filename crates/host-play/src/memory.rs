@@ -1,18 +1,10 @@
 //! Opt-in frontend memory benchmark harness.
 //!
-//! No effect unless `BOT_MEMORY_N` is set. Counting allocator is installed
-//! only by frontend binaries — no logging or allocation inside allocator
-//! callbacks. Sample fields are separate domains; never sum them and never
-//! equate allocation counts with RSS.
-//!
-//! Idle windows require a script-free fleet. Thiever windows require the
-//! fixture's complete initial Lobster pack and no first bank trip. Qualification
-//! arms each bot's PLAYER_INFO counter. Both the configured warmup and a tick
-//! floor (the warmup in 600 ms game ticks, rounded down) must finish before
-//! observation starts, so a stalled bot still blocks the window. A missed
-//! phase is terminal, even if a bot later returns to its initial state.
-//! Qualification rows save the rule and every bot's tick, food, bank and tile
-//! facts. Other catalog scenarios explicitly report `phase not gated`.
+//! No effect unless `BOT_MEMORY_N` is set. No logging or allocation inside
+//! allocator callbacks; sample fields are separate domains, never summed and
+//! never equated with RSS. Qualification needs both the warmup and a tick
+//! floor (the warmup in 600 ms game ticks) before observation; a missed phase
+//! is terminal. Qualification rows record the rule and every bot's facts.
 
 use crate::Play;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -233,8 +225,7 @@ struct FrameDeliveryCounters {
     observation_pending_start: u64,
     observation_peak_pending: u64,
     /// Lifetime delivered frames when the probe reported its listener
-    /// removal. Lifetime, not observation-window: with a staggered fleet a
-    /// bot can remove its listener before the observation starts.
+    /// removal; a staggered fleet can remove it before observation starts.
     listener_removed_delivered: Option<u64>,
 }
 
@@ -265,9 +256,7 @@ fn clear_frame_delivery() {
     *FRAME_DELIVERY.lock().unwrap() = None;
 }
 
-/// Mark entry to the synchronous client-frame delivery path.
-///
-/// The caller invokes this only in memory-profile builds. The atomic guard
+/// Mark entry to the synchronous client-frame delivery path. The atomic guard
 /// returns before locking or allocating when no Q4 run owns the counters.
 pub(crate) fn frame_dispatch_begin(name: &str) {
     if !FRAME_DELIVERY_ACTIVE.load(Relaxed) {
@@ -620,9 +609,8 @@ fn q4_accountleveler_probe_scenario() -> scenario::Scenario {
     scenario
 }
 
-// The probe imports what AccountLeveler.ts imports for its listener block;
-// a compat-class card has no `Bank`, `BotHost`, `ScriptRunner` or `Game`
-// globals (the first guest pilot failed with "Bank is not defined").
+// The probe must import what AccountLeveler.ts imports: a compat-class card
+// has no `Bank`, `BotHost`, `ScriptRunner` or `Game` globals.
 const Q4_ACCOUNTLEVELER_PROBE_SOURCE: &str = r##"import { Bank } from '../../api/bank/Bank.js';
 import { Game } from '../../api/game/Game.js';
 import { BotHost } from '../../runtime/BotHost.js';
@@ -771,11 +759,9 @@ const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Whole-panel frame timer installed only by a memory-profile panel build.
 ///
-/// Buckets are millisecond ceilings from 0 through 249; bucket 250 includes
-/// every slower frame. The cumulative histogram lets the receipt runner
-/// difference exactly the observation window it selected. The timer also
-/// feeds the startup timeline: the space *between* render callbacks (where an
-/// OS unresponsive interval lives) and the first presented frame.
+/// Buckets are millisecond ceilings; bucket 250 covers every slower frame. The
+/// timer also feeds the startup timeline: the gap between render callbacks
+/// (where an OS unresponsive interval lives) and the first presented frame.
 pub struct PanelFrameTimer {
     start: Instant,
     presented: Cell<bool>,
@@ -792,10 +778,8 @@ impl PanelFrameTimer {
     }
 
     /// The frame's swapchain image was just presented: call this right after
-    /// `present()`, before readback mapping or other post-present work, so the
-    /// first-presented milestone is not inflated by it. Frames that return
-    /// early on a lost, outdated, timed-out or occluded surface never call
-    /// this.
+    /// `present()`, before post-present work, so the first-presented milestone
+    /// is not inflated. Frames that return early never call this.
     pub fn presented(&self) {
         self.presented.set(true);
         crate::memory_startup::mark_startup(StartupMark::FirstFramePresented);
@@ -875,10 +859,8 @@ unsafe impl GlobalAlloc for CountingAllocator {
     }
 }
 
-/// Snapshot of the counting allocator atomics.
-///
-/// Meaningful only after a frontend installs [`CountingAllocator`] as the
-/// global allocator. Until then, prefer JSON null over these zeros.
+/// Snapshot of the counting allocator atomics; meaningful only after a
+/// frontend installs [`CountingAllocator`]. Until then prefer JSON null.
 pub fn rust_allocator_counts() -> (u64, u64, u64) {
     (
         ALLOCS.load(Relaxed),
@@ -887,11 +869,10 @@ pub fn rust_allocator_counts() -> (u64, u64, u64) {
     )
 }
 
-/// Process allocator attribution from the native allocator's own counters.
-///
-/// This is sampled only by memory-profile receipts, never by render callbacks.
-/// Its domains overlap Rust `System` allocations and parts of V8; it is not
-/// additive with RSS and does not cover direct VM, GPU, or driver allocations.
+/// Process allocator attribution from the native allocator's own counters,
+/// sampled only by memory-profile receipts. Its domains overlap Rust and V8
+/// allocations, so it is not additive with RSS and omits direct VM/GPU/driver
+/// allocations.
 pub fn native_allocator_sample() -> Option<serde_json::Value> {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
@@ -984,11 +965,10 @@ fn set_once(slot: &mut Option<u64>, value: u64) -> Option<()> {
     }
 }
 
-/// Parse the version-1 XML emitted by glibc `malloc_info`. Root totals cover
-/// every emitted heap; accepting only complete, consistent summaries keeps a
-/// changed/unsupported XML schema from becoming a plausible-looking zero.
-/// Glibc without fastbins omits `fast` totals in every heap and at the root.
-/// Reject mixed forms instead of treating a missing legacy total as zero.
+/// Parse the version-1 XML emitted by glibc `malloc_info`. Accept only
+/// complete, consistent summaries, so a changed schema cannot look like a
+/// plausible zero; glibc without fastbins omits `fast` totals everywhere, and
+/// mixed forms are rejected.
 #[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
 fn parse_glibc_malloc_info(xml: &str) -> Option<GlibcAllocatorStats> {
     let mut root_started = false;
@@ -1387,9 +1367,8 @@ pub fn parse_render_policy(frontend: &str) -> Result<RenderPolicy, String> {
     }
 }
 
-/// One jsonl sample line. Metric fields are siblings — never summed.
-///
-/// Missing components are JSON `null` (not zero pretending to be a measurement).
+/// One jsonl sample line. Metric fields are siblings, never summed; a missing
+/// component is JSON `null`, never zero pretending to be a measurement.
 #[derive(Clone, Debug)]
 pub struct Sample {
     pub frontend: String,
@@ -1470,9 +1449,9 @@ struct DuelSlot {
 /// seeded-idle, active, and lifecycle runs. Unseeded idle leaves this empty.
 static SEEDS: Mutex<Option<HashMap<String, Arc<Mutex<Seed>>>>> = Mutex::new(None);
 
-/// The routine FLOOR cells use idle accounts or Thiever's initial food pack.
-/// Other selectable scenarios retain their own proof, but do not claim a
-/// comparable gameplay phase. Every qualification row states this limit.
+/// The routine FLOOR cells use idle accounts or Thiever's initial food pack;
+/// other scenarios keep their own proof but claim no comparable gameplay
+/// phase, and every qualification row states this limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PhaseRule {
     Idle,
@@ -1511,11 +1490,10 @@ impl PhaseRule {
     }
 }
 
-/// One tick is one observed PLAYER_INFO, not one client frame or script poll.
-/// Revision 289's normal engine tick is 600 ms. Round down so the configured
-/// wall-clock warmup controls the window when bots meet the tick floor. A bot
-/// that observes too few ticks still blocks the window.
-/// Engine authority: engine/src/engine/World.ts, `tickRate` defaults to 600.
+/// One tick is one observed PLAYER_INFO, not a client frame or script poll.
+/// Revision 289's engine tick is 600 ms (engine/src/engine/World.ts,
+/// `tickRate`); round down so the wall-clock warmup controls the window, and a
+/// bot that observes too few ticks still blocks it.
 fn warmup_game_ticks(warmup: Duration) -> u64 {
     u64::try_from(warmup.as_nanos() / 600_000_000).unwrap_or(u64::MAX)
 }
@@ -1557,9 +1535,9 @@ impl PhaseObservation {
                 .get_or_insert(("phase_missed:idle_script_started", tick));
         }
         if let PhaseRule::Thiever { initial_food } = rule {
-            // The fixture supplies 4 (sustained) or 10 Lobsters. Banking at
-            // 3 and restocking to 22 are configured in start_script. Refuse
-            // even the first consumed food, before the bank trip can begin.
+            // The fixture supplies 4 (sustained) or 10 Lobsters; banking at 3
+            // is configured in start_script, so refuse even the first
+            // consumed food.
             let reason = if bank_open || food.is_some_and(|n| n <= 3 || n > initial_food) {
                 Some("phase_missed:thiever_first_bank")
             } else if food.is_some_and(|n| n != initial_food) {
@@ -1730,9 +1708,9 @@ pub(crate) fn client_frame(
     seed_frame(&mut seed, c, hold);
 }
 
-/// One client frame of a slot's seed. A duel slot reports its tile to the
-/// pair gate first, on every in-scene frame, including frames on which the
-/// runner's scene-settle gate or a pending Start sends nothing.
+/// One client frame of a slot's seed. A duel slot reports its tile to the pair
+/// gate on every in-scene frame, even when the runner or a pending Start sends
+/// nothing.
 fn seed_frame(seed: &mut Seed, c: &mut client::client::Client, hold: bool) {
     if let Some(duel) = &seed.duel {
         if let Some(tile) = duel_scene_tile(c) {
@@ -1791,10 +1769,9 @@ fn seeded_idle_scenario() -> scenario::Scenario {
     scenario
 }
 
-/// Preserve every scenario predicate while allowing a fleet to share the
-/// local engine's actors and script work. Scenario budgets count dirty
-/// snapshots, not wall time; the ordinary single-bot budgets are too short
-/// when many benchmark slots contend for the same combat area.
+/// Preserve every scenario predicate while letting a fleet share the local
+/// engine's actors. Scenario budgets count dirty snapshots, so single-bot
+/// budgets are too short when slots contend for one combat area.
 fn widen_fleet_post_start_waits(scenario: &mut scenario::Scenario, n: usize) {
     if n <= 1 {
         return;
@@ -1813,8 +1790,7 @@ fn widen_fleet_post_start_waits(scenario: &mut scenario::Scenario, n: usize) {
 }
 /// Shared single-combat actors cannot award XP to every fleet member: the
 /// frozen card counts another player's target disappearing as a kill. Keep the
-/// ordinary N=1 XP proof, but require a fail-closed local engagement for W2
-/// fleets so denied contenders do not block an otherwise representative load.
+/// N=1 XP proof, but require a fail-closed local engagement for fleets.
 fn qualify_contentious_moss_fleet(
     scenario: &mut scenario::Scenario,
     n: usize,
@@ -1856,8 +1832,8 @@ fn qualify_gatherer_fleet(scenario: &mut scenario::Scenario, n: usize) -> Result
     let ready_tick = Arc::clone(&first_tick);
     step.name = "watch Gatherer fleet safety and contention evidence";
     // The runner counts the step-transition tick against its 300-tick wait,
-    // while this closure first sees the following snapshot. The collector
-    // still requires its exact start+300 endpoint before qualification.
+    // while this closure first sees the next snapshot; the collector still
+    // requires the exact start+300 endpoint.
     step.kind = scenario::StepKind::Await {
         evidence: "gatherer_fleet_safety_and_contention",
         ready: Box::new(move |snapshot| {
@@ -1878,18 +1854,16 @@ fn qualify_gatherer_fleet(scenario: &mut scenario::Scenario, n: usize) -> Result
 
 /// Step budget for a fleet's completed-duel watch, admit wait, and park
 /// Repeat. Staging admits one pair at a time, so the first pair's park-Repeat
-/// waits until every later pair has fought and parked. A 3000-tick budget ended
-/// that wait at ~21 min with 12 of 25 pairs parked; dirty snapshots run faster
-/// than one per engine tick. The runner deadline is the real bound.
+/// waits until every later pair has parked; the runner deadline is the real
+/// bound.
 const DUEL_COMPLETED_DUEL_BUDGET_TICKS: u32 = 30_000;
 
 /// Wall deadline for a serialized Duel Arena fleet. N=50 at ~90 s per staged
 /// pair is longer than the ordinary 30-minute seed bound.
 const DUEL_FLEET_DEADLINE: Duration = Duration::from_secs(3600);
 
-/// Al Kharid bank: outside the frozen `DUEL_ZONE`, so an unstarted or
-/// already-fought slot is not a `inDuelChallengeArea` candidate while another
-/// pair Starts.
+/// Al Kharid bank: outside the frozen `DUEL_ZONE`, so a waiting or fought slot
+/// is not an `inDuelChallengeArea` candidate while another pair Starts.
 const DUEL_HOLD: WorldTile = WorldTile {
     x: 3269,
     z: 3167,
@@ -1907,9 +1881,8 @@ const DUEL_LOBBY: WorldTile = WorldTile {
 /// level 0: the arena and its challenge lobby.
 const DUEL_ZONE: (i32, i32, i32, i32) = (3328, 3393, 3203, 3325);
 
-/// Fewest steps from `(x, z)` onto any `DUEL_ZONE` tile (0 inside it). A step
-/// moves at most one tile on each axis, so this is the Chebyshev distance.
-/// Level is ignored: that only ever makes the fence stricter.
+/// Fewest steps from `(x, z)` onto any `DUEL_ZONE` tile (0 inside it): the
+/// Chebyshev distance, ignoring level so the fence only gets stricter.
 const fn duel_zone_steps(x: i32, z: i32) -> i32 {
     let dx = if x < DUEL_ZONE.0 {
         DUEL_ZONE.0 - x
@@ -1935,30 +1908,14 @@ const fn duel_zone_steps(x: i32, z: i32) -> i32 {
 /// 59: the hold is this many steps from the nearest challenge-area tile.
 const DUEL_HOLD_TO_ZONE_STEPS: i32 = duel_zone_steps(DUEL_HOLD.x, DUEL_HOLD.z);
 
-/// The zone clearance: the fewest steps from `DUEL_ZONE` at which a waiting
-/// or parked slot may be seen while the fence is up. The fence is up from a
-/// slot's first hold until staging is over: the last pair has parked and
-/// every slot has since reported a clear position (see [`DuelFence`]).
+/// The zone clearance: the fewest steps from `DUEL_ZONE` at which a waiting or
+/// parked slot may be seen while the fence is up. A fenced slot seen closer is
+/// a named breach that refuses every further permit and fails the run.
 ///
-/// The frozen card walks a parked slot back toward the arena (`TravelToArena`).
-/// The keep-parked Repeat re-teles it once it is 8 tiles from the hold, but
-/// that send is unacknowledged and waits for the scenario's 2 s scene-settle
-/// gate, so it cannot by itself keep an already-fought slot out of the lobby.
-/// The fence does: [`DuelPairGate::observe`] runs on every in-scene client
-/// frame of the slot (not settle-gated) and, under the admission lock,
-/// records a named breach the first time a fenced slot is seen closer to the
-/// zone than this. A breach refuses every further permit and fails the run.
-///
-/// Margin: a slot seen at the clearance is still 20 steps from the zone. A
-/// running player takes at most two steps per 600 ms game tick, so it is at
-/// least 10 game ticks (6 s) from being a `challengeTargets()` candidate —
-/// against a slot frame that sees each `PLAYER_INFO` move and a benchmark poll
-/// that fails the run on its next call. The fence bounds distance to the zone,
-/// not to the hold: a slot that lands far away (live N=50 runs saw parked slots
-/// land at the Lumbridge spawn, 106 steps out) is no candidate and is re-teled
-/// by the Repeat. Nominal corrections leave room: the hold is 59 steps out and
-/// the live N=50 correction excursion reached 22 tiles from the hold; the
-/// qualification records carry the closest approach actually seen.
+/// Margin: a slot seen at the clearance is still 20 steps from the zone, at
+/// least 10 game ticks from being a `challengeTargets()` candidate. The fence
+/// bounds distance to the zone, not to the hold: a slot that lands far away is
+/// no candidate and is re-teled by the Repeat.
 const DUEL_ZONE_CLEARANCE_STEPS: i32 = 20;
 
 /// At least ten game ticks of running (two steps per tick) inside the fence.
@@ -1987,13 +1944,9 @@ enum StartPermit {
     Refused(DuelFleetFailure),
 }
 
-/// The zone-clearance fence's lifecycle. It never lapses while a Start or a
-/// challenge under exclusion can still happen: it comes down only after the
-/// last pair has parked back at the hold and every slot has reported a clear
-/// position since. A slot that entered the zone earlier is still there on
-/// that report (only its own thread's keep-at-hold tele moves it out, and
-/// that thread reports the in-zone tile first on the same frame), so a late
-/// reporter breaches instead of being released.
+/// The zone-clearance fence's lifecycle: it comes down only after the last pair
+/// has parked and every slot has reported clear since. A slot that entered the
+/// zone earlier breaches on its late report instead of being released.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DuelFence {
     Up,
@@ -2020,10 +1973,9 @@ struct DuelStartRequest {
     epoch: u64,
 }
 
-/// Everything [`DuelPairGate`] decides on, behind its one lock. `epoch` is
-/// the lock-order clock: every position report and every Start request takes
-/// the next value, so "reported after the request" is a comparison of two
-/// epochs taken under the same lock.
+/// Everything [`DuelPairGate`] decides on, behind its one lock. `epoch` is the
+/// lock-order clock: every report and Start request takes the next value, so
+/// "reported after the request" is a comparison under the same lock.
 struct DuelAdmission {
     epoch: u64,
     slots: Vec<DuelSlotState>,
@@ -2051,9 +2003,9 @@ impl DuelAdmission {
     }
 
     /// A slot must stay outside the zone clearance once it has reached the
-    /// hold, unless it is the admitted pair on its way to or from its duel,
-    /// until the fence is down. A parked member of the admitted pair is
-    /// fenced too, and so is every slot once the last pair has parked.
+    /// hold, except the admitted pair on its way to or from its duel. A parked
+    /// member of that pair is fenced too, and so is every slot after the last
+    /// pair has parked.
     fn fenced(&self, slot: usize) -> bool {
         let state = &self.slots[slot];
         state.holding
@@ -2086,8 +2038,7 @@ impl DuelAdmission {
     }
 
     /// Slots outside the head request's pair that have not reported clear
-    /// since it was made. For the summary record only; the grant uses
-    /// [`Self::has_unreported`], which allocates nothing under the lock.
+    /// since it was made; for the summary record only.
     fn unreported_for(&self, request: &DuelStartRequest) -> Vec<usize> {
         (0..self.slots.len())
             .filter(|&other| self.unreported(other, request))
@@ -2103,38 +2054,22 @@ impl DuelAdmission {
     }
 }
 
-/// Shared pair-admission owner for one duel fleet, the login FIFO's shape
-/// (one mutex, owner tokens, a FIFO of requests, a grant, a retirement guard)
-/// applied to Starts. Mint order is pairing: slots `(2i, 2i+1)` are pair `i`.
+/// Shared pair-admission owner for one duel fleet: one mutex, owner tokens, a
+/// request FIFO, a grant and a retirement guard. Mint order is pairing: slots
+/// `(2i, 2i+1)` are pair `i`.
+///
 /// The frozen card challenges every named, out-of-combat player in the lobby
-/// (`DuelArena.ts` `challengeTargets` / `sortChallengeTargets` / 1.5 s
-/// `CHALLENGE_RESULT_WAIT_MS`); starting every slot at once is an all-to-all
-/// race that can drop `opponent` to null inside a fight pen.
+/// (`DuelArena.ts`), so starting every slot at once can drop `opponent` to null
+/// inside a fight pen. Every position report, admission, Start decision,
+/// breach and fence transition happens under the one lock, so no decision reads
+/// a half-updated fleet. A pair leaves the hold only after the previous pair
+/// has parked; a grant needs every slot outside the pair to have reported clear
+/// with an epoch newer than the request. A fenced slot seen inside the
+/// clearance is a breach, after which no permit is granted and the run fails.
 ///
-/// The owner keeps each Start's only free lobby candidate the partner. Every
-/// slot thread's position report ([`Self::observe`]), every admission and
-/// Start decision ([`Self::admitted`], [`Self::poll_start`]), every breach
-/// and every fence transition happen under the one lock, so no decision reads
-/// a half-updated fleet. A pair is admitted to leave the hold only after both
-/// members of the previous pair have parked back at it (so a completed-duel
-/// lobby snapshot cannot overlap a starting pair, including on the frame
-/// `ScenarioRunner` only `advance_step()`s and the parking send has not yet
-/// run). `Run::poll` Starts a slot only on a granted permit, and the grant
-/// needs every slot outside the pair to have reported a clear position with
-/// an epoch newer than the request: a latest reading from before the request
-/// (a stalled or delayed slot thread) cannot admit it. A fenced slot seen
-/// inside the clearance is a breach; after it no permit is granted and the
-/// run fails with the breach.
-///
-/// Residual: a grant proves every other slot was clear at a moment after the
-/// request, not at the instant the started card evaluates
-/// `challengeTargets()`. A slot that walks in needs 10 game ticks from its
-/// last clear report and is reported on the way. A fought slot moved
-/// straight into `DUEL_ZONE` after a grant and before its next report would
-/// be a candidate first and a breach (the run fails) second. The fixture has
-/// no such mover: its corrective teles target the hold, observed respawns
-/// land 106+ steps out, and the card walks at least 10 ticks through the
-/// fence.
+/// Residual: a grant proves the others were clear at a moment after the
+/// request, not when the started card evaluates `challengeTargets()`; a slot
+/// that walks in needs 10 game ticks and is reported on the way.
 struct DuelPairGate {
     n: usize,
     state: parking_lot::Mutex<DuelAdmission>,
@@ -2163,8 +2098,8 @@ impl DuelPairGate {
     }
 
     /// `slot`'s pair may leave the hold for the lobby: every slot has reached
-    /// the hold, the pair is admitted, staging is not over, and the fleet has
-    /// not failed. Its Start still needs a permit from [`Self::poll_start`].
+    /// it, the pair is admitted, staging is not over and the fleet has not
+    /// failed. Its Start still needs a permit from [`Self::poll_start`].
     fn admitted(&self, slot: usize) -> bool {
         let state = self.state.lock();
         state.failure.is_none()
@@ -2173,9 +2108,9 @@ impl DuelPairGate {
             && state.all_holding()
     }
 
-    /// Enter `slot`'s Start request once (its epoch is taken now) and grant
-    /// it when it is the queue head and every slot outside its pair has
-    /// reported clear of the zone since.
+    /// Enter `slot`'s Start request once (taking its epoch now) and grant it
+    /// when it is the queue head and every slot outside its pair has reported
+    /// clear since.
     fn poll_start(&self, slot: usize) -> StartPermit {
         let mut state = self.state.lock();
         if let Some(failure) = &state.failure {
@@ -2309,9 +2244,9 @@ impl DuelPairGate {
     }
 }
 
-/// Slot-worker guard: every return and unwind of a slot's client thread
-/// retires its place with the duel admission owner, so a slot that can no
-/// longer report its position fails the fleet instead of stalling a permit.
+/// Slot-worker guard: every return and unwind retires the slot's place with the
+/// duel admission owner, so a slot that can no longer report fails the fleet
+/// instead of stalling a permit.
 pub(crate) struct DuelReportRetirement<'a> {
     pub(crate) name: &'a str,
 }
@@ -2364,21 +2299,16 @@ fn duel_tele_step(name: &'static str, dest: WorldTile, budget_ticks: u32) -> sce
     }
 }
 
-/// The Duel Arena card duels other players, so a fleet of it pairs among
-/// itself: `n` slots make `n / 2` fights, and an odd fleet would leave one
-/// slot without an opponent to qualify against. Each slot must finish a duel
-/// after Start, seen from its own snapshots as a fight-pen visit followed by a
-/// return to the lobby. A duel changes only the two fighters, so unlike a
-/// spawned target it leaves nothing in the world.
+/// The Duel Arena card duels other players, so a fleet pairs among itself:
+/// `n` slots make `n / 2` fights, and each slot must finish a duel after Start,
+/// seen as a fight-pen visit followed by a return to the lobby.
 ///
-/// Staging (same path for every even N): hold every slot outside the lobby,
-/// admit one mint-order pair at a time to the lobby, Start each member only on
-/// a permit granted once every other slot has freshly reported clear of the
-/// challenge area, park a finished pair at the hold (the completed-duel Await
-/// advances without sending the parking tele on that tick), and admit the
-/// next pair only once both members have arrived there. A Repeat then re-teles
-/// a parked slot the card walks away; the gate's zone-clearance fence fails
-/// the run if that correction does not hold it (see [`DuelPairGate`]).
+/// Staging (for every even N): hold every slot outside the lobby, admit one
+/// mint-order pair at a time, Start each member only on a permit granted once
+/// every other slot has freshly reported clear, park a finished pair at the
+/// hold, and admit the next pair only after both members arrive. A Repeat
+/// re-teles a parked slot the card walks away; the gate's zone-clearance fence
+/// fails the run if that correction does not hold (see [`DuelPairGate`]).
 fn qualify_duel_arena_fleet(
     scenario: &mut scenario::Scenario,
     n: usize,
@@ -2459,11 +2389,10 @@ fn qualify_duel_arena_fleet(
         start + 1,
         scenario::duel_arena_completed_duel_step(DUEL_COMPLETED_DUEL_BUDGET_TICKS),
     );
-    // ArrivedNear lobby would hold on the completed-duel snapshot, so a
-    // single Repeat cannot both leave the lobby and wait there for release.
-    // Tele to the hold first (next pair still cannot enter), then Repeat to
-    // re-tele the slot the frozen card walks away. The correction is not
-    // acknowledged; the gate's zone-clearance fence is the guarantee.
+    // ArrivedNear lobby would hold on the completed-duel snapshot, so tele to
+    // the hold first, then Repeat to re-tele a slot the frozen card walks
+    // away. The correction is unacknowledged; the zone-clearance fence is the
+    // guarantee.
     scenario.steps.insert(
         start + 2,
         duel_tele_step(
@@ -2529,14 +2458,11 @@ fn seed_runner(
     }
 }
 
-/// The Luau workload of the release memory A/B (ADR 0023 item 32, Promotion
-/// Condition 2; slice L7). Both arms run the multi-bot Gatherer fleet of the
-/// `gatherer` scenario: the same seeds, settings, proof and qualification.
-/// Only the Start differs. The candidate starts each slot with a Luau script
-/// that runs the same native Gatherer session through `api.gather.run` and
-/// paints an overlay on each frame. The feature-off control starts the native
-/// Gatherer card, so it makes no Luau VM. The difference is the cost of the
-/// Luau surface for each bot.
+/// The Luau workload of the release memory A/B. Both arms run the multi-bot
+/// Gatherer fleet with the same seeds, settings and proof; only the Start
+/// differs. The candidate runs a Luau script over `api.gather.run` and paints
+/// each frame; the control starts the native Gatherer card, so the difference
+/// is the per-bot cost of the Luau surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LuauGathererArm {
     Luau,
@@ -2673,17 +2599,15 @@ pub struct Run {
 }
 
 /// Where non-idle seed runners get their [`nav_planner::world::NavWorld`].
-///
-/// Frontends pass [`SeedNav::FromPlay`] with `Play::world()` so the pack is
-/// decoded once. Unit tests without a Play use [`SeedNav::LoadDefault`].
+/// Frontends pass [`SeedNav::FromPlay`] with `Play::world()`, so the pack is
+/// decoded once; unit tests use [`SeedNav::LoadDefault`].
 #[derive(Clone)]
 pub enum SeedNav {
     /// Decode the default pack once for this prepare (no Play yet).
     LoadDefault,
-    /// Reuse the Play-owned world as-is — `None` preserves missing-pack
-    /// behavior (no second decode attempt) — and the Play's item names, which
-    /// every by-name inventory proof (`Proof::Item`, `ItemAtMost`) needs: a
-    /// runner without them fails such a proof closed.
+    /// Reuse the Play-owned world as-is (`None` keeps missing-pack behavior)
+    /// and its item names, which by-name inventory proofs need; a runner
+    /// without them fails such a proof closed.
     FromPlay {
         world: Option<Arc<nav_planner::world::NavWorld>>,
         obj_names: Option<Arc<api::obj_names::ObjNames>>,
@@ -2719,12 +2643,10 @@ fn qualification_timestamp(workload: Workload, all_ingame: Instant, now: Instant
 }
 
 impl Run {
-    /// Mint ephemeral accounts, a throwaway vault, and an optional benchmark
+    /// Mint ephemeral accounts, a throwaway vault and an optional benchmark
     /// card, then install seed runners via [`SeedNav::LoadDefault`]. Prefer
     /// [`prepare_with_seed_nav`] from panel/TUI so seeds share `Play::world`.
-    /// Idle modes need no card or RS2B0T. SeededIdle runs the Thiever setup
-    /// only. Active catalog cards require RS2B0T; multi-bot Gatherer uses the
-    /// embedded compiled card.
+    /// Idle modes need no card; active catalog cards require RS2B0T.
     pub fn prepare(config: Config, frontend: &'static str) -> Result<Self, String> {
         Self::prepare_with_seed_nav(config, frontend, SeedNav::LoadDefault)
     }
@@ -2741,9 +2663,8 @@ impl Run {
         Ok(run)
     }
 
-    /// Vault, names, card, and sample outputs — **no** seed runners yet.
-    /// Frontends start `Play` next, then [`bind_seed_nav`] with
-    /// [`SeedNav::FromPlay`](`play.world()`) before spawning slots.
+    /// Vault, names, card and sample outputs, with **no** seed runners yet:
+    /// frontends start `Play`, then [`bind_seed_nav`] before spawning slots.
     pub fn prepare_unseeded(config: Config, frontend: &'static str) -> Result<Self, String> {
         Self::prepare_unseeded_inner(config, frontend, None)
     }
@@ -3044,11 +2965,9 @@ impl Run {
     }
 
     /// Install the selected scenario's seed runners for non-idle workloads.
-    ///
-    /// [`SeedNav::FromPlay`] clones the Play-owned Arc (or keeps `None` when
-    /// the pack failed) — no second `load_pack`. [`SeedNav::LoadDefault`]
-    /// decodes once for unit tests without a Play. Unseeded idle leaves an
-    /// empty seed map. Call before spawning slots so `client_frame` sees them.
+    /// [`SeedNav::FromPlay`] clones the Play-owned Arc (or keeps `None` when the
+    /// pack failed); unseeded idle leaves the map empty. Call before spawning
+    /// slots so `client_frame` sees them.
     pub fn bind_seed_nav(&self, seed_nav: SeedNav) -> Result<(), String> {
         if self.config.workload == Workload::Idle {
             *SEEDS.lock().unwrap() = Some(HashMap::new());
@@ -3136,9 +3055,9 @@ impl Run {
             loadouts,
         } = card;
         let Some(card) = catalog else {
-            // Avoid cloning the small settings bag while a settings copy
-            // holds admission. The dispatcher rechecks the lock after this
-            // hint, so a racing hold remains fail-closed.
+            // Avoid cloning the settings bag while a settings copy holds
+            // admission; the dispatcher rechecks the lock, so a racing hold
+            // stays fail-closed.
             let start_hold = play
                 .script_start_hold
                 .lock()
@@ -3169,9 +3088,9 @@ impl Run {
                 Err(error) => Err(format!("gatherer_native_start_failed:{name}:{error}")),
             };
         };
-        // This fixture-owned loadout path starts the slot directly. Take the
-        // same hold lock as dispatch_start and retain it through the slot call,
-        // so publishing a copy cannot race admission.
+        // This fixture-owned loadout path starts the slot directly; take the
+        // same hold lock as dispatch_start through the slot call, so publishing
+        // a copy cannot race admission.
         let start_hold = play
             .script_start_hold
             .lock()
@@ -3319,12 +3238,10 @@ impl Run {
                             return Err("q4_script_left_paused_state_before_resume".into());
                         }
                         // Operator pause parks ScriptRunner work, not BotHost
-                        // client frames: upstream `BotHost.onFrame` fires every
-                        // client loop (`BotHost.ts:48-55`), AccountLeveler's
-                        // listener checks `ScriptRunner.state` itself, and the
-                        // runtime contract test says so (`compat_v1_runtime.rs`
-                        // "operator pause parks ScriptRunner work, not BotHost
-                        // client frames"). Every bot keeps receiving frames.
+                        // frames: `BotHost.onFrame` fires every client loop
+                        // (`BotHost.ts:48-55`) and AccountLeveler checks
+                        // `ScriptRunner.state` itself, so every bot keeps
+                        // receiving frames.
                         let before = self
                             .q4_pause_counts
                             .as_ref()
@@ -3368,9 +3285,9 @@ impl Run {
                     for name in &self.names {
                         play.script_stop(name);
                     }
-                    // A Load slot reaps its isolate asynchronously (Stopping,
-                    // then Idle); the host delivers no client frame to a
-                    // Stopping slot, so the counts at the request are final.
+                    // A Load slot reaps its isolate asynchronously, and a
+                    // Stopping slot gets no client frame, so these counts are
+                    // final.
                     self.q4_stop_counts = Some(
                         frame_delivery_observations(&self.names)
                             .ok_or("q4_stop_counters_unavailable")?,
@@ -3457,11 +3374,10 @@ impl Run {
                 }
             }
             Q4FrameCell::Removal => {
-                // The removal delay counts from each bot's script start, so
-                // in a staggered fleet an early bot can remove its listener
-                // before the observation starts (0 frames delivered in the
-                // window). The proof uses lifetime counts: delivered before
-                // removal, none after, frames still attempted, still Running.
+                // The removal delay counts from each bot's script start, so an
+                // early bot can remove its listener before observation. The
+                // proof uses lifetime counts: frames delivered before removal,
+                // none after, still attempted, still Running.
                 if frame_delivery_removal_stable(&self.names) != Some(true)
                     || observations
                         .values()
@@ -3502,10 +3418,9 @@ impl Run {
         Ok(())
     }
 
-    /// Record the Q4 probe markers in the script lines the frontend session
-    /// took on its last poll (`(slot, line)`). The session drains every
-    /// slot's pending script logs on each poll, so the run reads that copy
-    /// rather than draining the logs itself (it would see none of them).
+    /// Record the Q4 probe markers from the script lines the frontend session
+    /// took on its last poll (`(slot, line)`); the session drains the logs, so
+    /// the run must read that copy rather than drain them itself.
     pub fn observe_script_lines(&self, lines: &[(String, String)]) {
         if self.q4_frame_arm.is_none() {
             return;
@@ -3666,9 +3581,9 @@ impl Run {
                     _ if on_start => {
                         seeded += 1;
                         if !already_started {
-                            // A duel slot Starts only on a permit the
-                            // admission owner grants after every other slot
-                            // has reported clear since this request.
+                            // A duel slot Starts only on a permit granted once
+                            // every other slot has reported clear since this
+                            // request.
                             let permitted =
                                 match duel.as_ref().map(|duel| duel.gate.poll_start(duel.slot)) {
                                     None | Some(StartPermit::Granted) => true,
@@ -3968,9 +3883,8 @@ impl Run {
                 None => self.scenario_name.clone().into(),
             };
             if let Some(arm) = self.luau_arm {
-                // The feature-lane fields of the release memory A/B. Only a
-                // Luau run reports VM used bytes: the native Gatherer card of
-                // the control has no surface VM.
+                // The feature-lane fields of the release memory A/B; only a
+                // Luau run reports VM bytes, since the control has no VM.
                 let (luau_runs, luau_used) = self
                     .names
                     .iter()
@@ -4344,10 +4258,9 @@ impl Drop for Run {
     }
 }
 
-/// One sidecar row in a single write. JSON's `Display` emits token-sized
-/// writes, which cost a measured frame when a sidecar row lands inside the
-/// observed window; one `write_all` per row also leaves nothing buffered
-/// for `process::exit` to lose.
+/// One sidecar row in a single write: token-sized writes cost a measured frame
+/// inside the observed window, and one `write_all` leaves nothing buffered for
+/// `process::exit` to lose.
 fn write_row(file: &mut std::fs::File, value: &serde_json::Value) -> std::io::Result<()> {
     let mut line = value.to_string();
     line.push('\n');

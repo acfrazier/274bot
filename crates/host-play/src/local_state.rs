@@ -1,21 +1,10 @@
 //! The process local-state service and its nonblocking [`LocalStatePort`].
 //!
-//! One writer thread owns the state root's SQLite connection, transactions
-//! and checkpoints. Callers queue bounded work and read immutable snapshots.
-//!
-//! Leases hold the last observed durable version. Cold stores queue hydration;
-//! Refused content is never treated as an empty store.
-//!
-//! Submissions are not durability receipts. The writer checks their expected
-//! versions inside a transaction under the cross-process product guard, and
-//! allocates committed versions from the database sequence. Conflicting edits
-//! do not write. A durable commit emits one audit line and settles its request;
-//! each other terminal outcome emits its own terminal line.
-//!
-//! Contended SQL jobs retry without sleeping on the writer. Queues, snapshots,
-//! resident identities, database pages, WAL growth, and shutdown are bounded.
-//! Readbacks used by Start and forms run on the writer; frame and slot callers
-//! must use the nonblocking start/poll APIs.
+//! One writer thread owns the state's SQLite connection and checkpoints;
+//! callers queue bounded work and read immutable snapshots. Submissions are
+//! not durability receipts: conflicting edits do not write, and every
+//! terminal outcome emits its own log line. Frame and slot callers must use
+//! the nonblocking start/poll APIs.
 
 use std::any::Any;
 use std::collections::{HashMap, VecDeque};
@@ -84,22 +73,15 @@ pub use servers::{
 };
 pub use sql::Frontend;
 
-/// How long one preference save may keep being retried (a contended
-/// guard, `SQLITE_BUSY`, a full WAL) from its first attempt before it
-/// settles `Busy` with its cause. It replaces the old file lock's wait.
+/// How long one preference save retries a contended guard, `SQLITE_BUSY` or a
+/// full WAL before settling `Busy` with its cause.
 const PREFERENCE_DEADLINE: Duration = Duration::from_secs(5);
 /// The first and the largest delay between two attempts of a requeued
 /// preference job: the old file lock's retry intervals, without sleeping.
 const RETRY_FIRST: Duration = Duration::from_millis(1);
 const RETRY_MAX: Duration = Duration::from_millis(50);
 /// The most file-store and bank jobs the writer runs in a row while a
-/// preference job is due. Without it a preference save waits behind every
-/// queued file job: the 256 first imports of the resident cap take 6.98 s in
-/// one process on the reference machine (`first_import_of_all_accounts_ms` of
-/// `bank_budget_report`), over [`PREFERENCE_DEADLINE`]. The bound is the depth
-/// of a preference queue ([`OPERATOR_QUEUE_CAP`], the design load of the
-/// preference queue), so a save waits behind at most 8 file jobs: 8 x the
-/// largest bank job measured there (107.8 ms, `bank-import-residence`), 0.9 s.
+/// preference job is due, so a save cannot starve behind the file queue.
 const FILE_JOB_BURST: u32 = OPERATOR_QUEUE_CAP as u32;
 
 /// How many edits of one operator store (loadouts, preferences) may wait
@@ -107,27 +89,23 @@ const FILE_JOB_BURST: u32 = OPERATOR_QUEUE_CAP as u32;
 const OPERATOR_QUEUE_CAP: usize = 8;
 /// Live preference requests and unprojected results, separate from neutral history.
 const PREFERENCE_WATCH_CAP: usize = OPERATOR_QUEUE_CAP + 1;
-/// How many bank-hint identities the service holds at once. A new one
-/// evicts the least recently used idle store (nothing queued, in flight
-/// or being read); with none idle it is refused `Busy`.
+/// How many bank-hint identities the service holds; a new one evicts the
+/// least recently used idle store, or is refused `Busy`.
 pub const MAX_BANK_STORES: usize = 256;
 /// How many script runtime settings identities the service holds at once.
 pub const MAX_SCRIPT_RUNTIME_SETTINGS_STORES: usize = 256;
 /// A test's witness of how many provisional services
-/// [`StateComposition::for_play`] opened: an injected process service opens
-/// none.
+/// [`StateComposition::for_play`] opened.
 #[cfg(test)]
 pub(crate) static PROVISIONAL_OPENED: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
-/// How many settlements each store keeps for its observers: a slot reads
-/// its own within frames, and one account has at most one hint in flight
-/// and one queued.
+/// How many settlements each store keeps for its observers.
 const SETTLED_PER_STORE: usize = 8;
 
-/// How long dropping the service waits for the writer to finish accepted writes
-/// and any readback already in progress. Exit waits while the writer runs.
-/// Losing a save is worse than a slower exit.
+/// How long dropping the service waits for the writer to finish accepted
+/// writes and any readback in progress; losing a save is worse than a slower
+/// exit.
 pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// A front-end test's stall at the start of each file write
@@ -139,8 +117,7 @@ pub type WriteStall = Arc<dyn Fn() + Send + Sync>;
 #[cfg(any(test, feature = "test-support"))]
 pub type WriteFault = Arc<dyn Fn() -> bool + Send + Sync>;
 /// A test's decision, at the start of each preference save, to settle it as
-/// a save whose outcome is unknown
-/// ([`LocalStateService::set_write_unknown_for_test`]).
+/// one whose outcome is unknown.
 #[cfg(any(test, feature = "test-support"))]
 pub type WriteUnknown = Arc<dyn Fn() -> bool + Send + Sync>;
 /// A test's stall before the writer starts a store hydration or readback.
@@ -171,9 +148,7 @@ fn emit_local_notice(
         hook(level, &line.to_string());
     }
 }
-/// A test's witness of each complete writer job: its class and the whole
-/// time the writer spent on it, from selection to the settled outcome
-/// (cache, typed view, audit and terminal included).
+/// A test's witness of each complete writer job: its class and elapsed time.
 #[cfg(test)]
 pub(crate) type JobHook = Arc<dyn Fn(&'static str, Duration) + Send + Sync>;
 
@@ -182,12 +157,10 @@ pub(crate) type JobHook = Arc<dyn Fn(&'static str, Duration) + Send + Sync>;
 #[cfg(test)]
 pub(crate) type BankWriteHook = Arc<dyn Fn(&[(i32, i32)]) + Send + Sync>;
 
-/// What one `Play` composes for its slots (§21 §4.2): the process service,
-/// the launch profile's namespace every account keys under, and the
-/// content scope observations are made under. Absent for the legacy
-/// direct connection, which has no launch profile and so opens no state
-/// domains: its slots plan with explicitly absent operator rows and keep
-/// their bank memory for the process only, as before.
+/// What one `Play` composes for its slots: the process service, the launch
+/// profile's namespace every account keys under, and the content scope.
+/// Absent for a legacy direct connection: its slots keep bank memory for the
+/// process only.
 pub struct StateComposition {
     service: Arc<LocalStateService>,
     namespace: String,
@@ -220,12 +193,10 @@ impl StateComposition {
     }
 
     /// The composition one `Play` builds for the profile `namespace` under
-    /// `scope`, at `state_root`. With a process service `injected` (a
-    /// frontend's or a headless launch's one writer and one connection) the
-    /// composition runs over it and nothing else is opened. Only a caller
-    /// with none (a test fixture, a direct run of the library) gets a
-    /// provisional service of its own, which opens its own connection when
-    /// its first bank hint job runs.
+    /// `scope`, at `state_root`. With a process service `injected` it runs
+    /// over that one writer and nothing else is opened; otherwise a
+    /// provisional service opens its own connection on its first bank hint
+    /// job.
     pub(crate) fn for_play(
         state_root: &Path,
         namespace: &str,
@@ -268,9 +239,8 @@ impl StateComposition {
             .map(|account| DomainIdentity::new(domain, account, self.scope.clone()))
     }
 
-    /// The capability the slot named `username` is bound with, or `None`
-    /// (with one warning line) when the name is not a login identity: such
-    /// a slot never logs in, so nothing is observed under it.
+    /// The capability the slot named `username` is bound with; `None` (with
+    /// one warning line) when the name is not a login identity.
     pub fn slot_state(&self, username: &str) -> Option<Arc<SlotState>> {
         match self.account(username) {
             Ok(account) => Some(Arc::new(SlotState::new(
@@ -384,9 +354,9 @@ pub enum RequestState {
     Pending,
     /// Its terminal.
     Settled(WriteSettlement),
-    /// The service no longer holds its settlement (its store was evicted,
-    /// or newer settlements of the store displaced it), or never accepted
-    /// it. The outcome is unknown: treat the work as not saved.
+    /// The service no longer holds the settlement (its store was evicted, or
+    /// newer settlements displaced it), or never accepted it: the outcome is
+    /// unknown, so treat the work as not saved.
     Forgotten,
 }
 
@@ -399,8 +369,8 @@ pub struct ReadbackTicket {
 }
 
 /// Whether an accepted request's rows reached the disk, following the
-/// requests that superseded it: a replaced hint is durable only when the
-/// request that replaced it is.
+/// requests that superseded it: a replaced hint is durable only when its
+/// replacement is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Durability {
     /// The request, or the newest request that replaced it, is durable.
@@ -409,7 +379,6 @@ pub enum Durability {
     NotDurable(WriteSettlement),
     /// Still queued or in flight when the wait ended.
     Pending,
-    /// The service no longer holds the settlement: unknown.
     Forgotten,
 }
 
@@ -432,7 +401,6 @@ struct Shared {
     /// Signalled whenever a settlement lands, a readback completes, or the
     /// writer stops: the host-only waits park on it.
     settled: Condvar,
-    /// The writer thread, joined when the service is dropped.
     writer: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -442,8 +410,8 @@ pub(super) enum PreferenceWatchPoll {
     Settled {
         settlement: WriteSettlement,
         detail: Option<Arc<str>>,
-        /// The save's COMMIT may have reached the disk and the database
-        /// could not settle it (plan §4.2).
+        /// The save's COMMIT may have reached the disk and the database could
+        /// not settle it.
         outcome_unknown: bool,
     },
     Missing,
@@ -456,12 +424,11 @@ struct PreferenceWatch {
     /// (a deadline reached while waiting for the WAL, a refused database).
     detail: Option<Arc<str>>,
     /// The failed save's COMMIT ended in a disk error that could not be
-    /// settled: whether it reached the disk is unknown (plan §4.2).
+    /// settled: whether it reached the disk is unknown.
     outcome_unknown: bool,
 }
 
 impl PreferenceWatch {
-    /// What this watch settled as, once it has.
     fn settled(&self) -> Option<PreferenceWatchPoll> {
         self.settlement
             .clone()
@@ -478,7 +445,6 @@ impl PreferenceWatch {
 struct Truncate {
     /// A commit left `F >= W / 2`, or a save waits for room in the WAL.
     due: bool,
-    /// When a busy attempt may run again.
     retry_at: Option<Instant>,
     backoff: Duration,
     /// Completed resets and busy attempts, for tests and measurements.
@@ -486,7 +452,6 @@ struct Truncate {
     busy: u64,
 }
 
-/// What the writer thread's database is opened with.
 #[derive(Default)]
 struct DbSeed {
     frontend: Frontend,
@@ -498,43 +463,36 @@ struct State {
     stores: HashMap<StoreKey, Store>,
     /// Keep live bank chronology even when the cached store is evicted.
     bank_watermarks: HashMap<StoreKey, BankWatermark>,
-    /// Every accepted request whose settlement is not yet forgotten, and
-    /// the store it belongs to.
+    /// Accepted requests not yet forgotten, and their stores.
     requests: HashMap<RequestId, StoreKey>,
     /// At most nine live requests or terminals, retained until frontend projection.
     preference_watches: HashMap<RequestId, PreferenceWatch>,
-    /// Accepted preference intent bytes until terminal settlement.
     preference_queue_bytes: usize,
     operator_settings: OperatorState,
     servers: servers::ServerState,
     knowledge: knowledge::KnowledgeState,
-    /// Profile row operations (S8) waiting for the writer, FIFO.
+    /// Profile row operations waiting for the writer, FIFO.
     profile_jobs: VecDeque<profiles::ProfileJob>,
     /// The default document/view is prepared before the writer starts.
     preference_default: files::PreferenceProjection,
-    /// Why the preference job at the front is waiting, while it is.
     preference_wait: Option<sql::WaitCause>,
     /// Only the single preferences readback can ask for a SQL retry.
     /// Account hint stores never carry this process-owned state.
     preference_readback_retry: Retry,
     /// The one retry state of the bank hints' readbacks: every hint shares
-    /// the process's one connection, so one delay serves them all. A hint
-    /// store carries no retry state of its own.
+    /// the process's connection, so one delay serves them all.
     bank_readback_retry: Retry,
     /// Only scopes waiting on SQL need an independent hydration retry.
     runtime_readback_retries: HashMap<StoreKey, Retry>,
     /// How many file-store and bank jobs ran in a row while a preference job
     /// was due: at [`FILE_JOB_BURST`] the next job is the preference one.
     file_job_streak: u32,
-    /// The idle WAL reset the writer owes.
     truncate: Truncate,
-    /// Taken by the writer thread when it starts.
     db_seed: Option<DbSeed>,
-    /// A test's seams inside the database (a stall in a real SQL call, a
-    /// COMMIT outcome), copied to the writer's database before each job.
+    /// A test's database seams, copied to the writer's database before each
+    /// job.
     #[cfg(test)]
     sql_seams: sql::Seams,
-    /// The last version issued, by any store.
     clock: Option<StoreVersion>,
     /// Orders readbacks and writes (FIFO across stores) and stamps store
     /// use (least recently used eviction).
@@ -550,19 +508,15 @@ struct State {
     shutdown_timeout: Option<Duration>,
     #[cfg(any(test, feature = "test-support"))]
     hooks: Hooks,
-    /// A front end's test stall at the start of each file write (it holds
-    /// a write to watch a command stay pending), run on the writer thread
-    /// with no lock held.
+    /// A front end's test stall at the start of each file write, run on the
+    /// writer thread with no lock held.
     #[cfg(any(test, feature = "test-support"))]
     write_stall: Option<WriteStall>,
-    /// A test's refusing disk: asked after the stall of each file write.
     #[cfg(any(test, feature = "test-support"))]
     write_fault: Option<WriteFault>,
-    /// A test's disk whose COMMIT ends in a disk error that cannot be
-    /// settled: asked after the fault of each preference save.
+    /// A test's disk whose COMMIT cannot be settled.
     #[cfg(any(test, feature = "test-support"))]
     write_unknown: Option<WriteUnknown>,
-    /// A test stall before a worker read, installed before open queues hydration.
     #[cfg(any(test, feature = "test-support"))]
     read_stall: Option<ReadStall>,
 }
@@ -675,10 +629,9 @@ struct PendingRuntimeSetting {
 struct InFlight {
     terminal: Terminal,
     setting: Option<PendingRuntimeSetting>,
-    /// The writer passed its last check and is renaming the bytes into
-    /// place, or its SQL transaction has begun: past the shutdown bound it
-    /// is left to its own outcome (commit, rollback or uncertain
-    /// resolution) and settles when that is known.
+    /// The writer passed its last check and is renaming into place, or its
+    /// SQL transaction has begun: past the shutdown bound it is left to its
+    /// own outcome.
     publishing: bool,
 }
 
@@ -692,10 +645,8 @@ struct Terminal {
 }
 
 impl Terminal {
-    /// The write's terminal line, when it is not a durable commit (that one
-    /// is the [`AuditCommit`] line): the audit line's fields and the
-    /// settlement, at its level. A completed write that changed nothing is
-    /// a debug line.
+    /// The write's terminal line when it is not a durable commit (that one is
+    /// the [`AuditCommit`] line); a write that changed nothing is a debug line.
     fn line(&self, settlement: &WriteSettlement, successor: Option<RequestId>) -> (Level, String) {
         let (level, outcome) = match settlement {
             Settlement::Completed(receipt) => (
@@ -790,8 +741,7 @@ struct Queued {
     /// What the edit may add to the file, for the budget.
     growth: Growth,
     /// The retry state of a preference save the database asked to wait:
-    /// when its first attempt ran (its deadline counts from there), when it
-    /// may run again, and the next delay.
+    /// first attempt, next attempt, and the next delay.
     retry: Retry,
 }
 
@@ -856,18 +806,16 @@ enum Job {
     ServerEdit(servers::ServerEditJob),
     OperatorSettings(OperatorJob),
     Knowledge(knowledge::KnowledgeJob),
-    /// One profile row operation (S8) with its caller's reply.
+    /// One profile row operation with its caller's reply.
     Profiles(profiles::ProfileJob),
     /// The idle TRUNCATE of the preferences WAL.
     Checkpoint,
 }
 
 impl LocalStateService {
-    /// Open the service at `root` for `domains`, minting request ids from
-    /// the composition's `minter`. Domains not named stay closed: their
-    /// leases and submissions answer [`ErrorCode::NotReady`], and no file
-    /// is ever read or written for them. The operator stores (loadouts,
-    /// preferences), when open, start hydrating at once.
+    /// Open the service at `root` for `domains`. Domains not named stay
+    /// closed: their leases and submissions answer [`ErrorCode::NotReady`],
+    /// and no file is read or written for them.
     pub fn open(
         root: StateRoot,
         domains: &[LocalStateDomain],
@@ -962,19 +910,16 @@ impl LocalStateService {
     }
 
     /// The process service a frontend's composition root opens once at
-    /// `root`: every domain with a current file (preferences, loadouts,
-    /// bank hints), with its own request ids. The same service is handed
-    /// to the frontend's `Play` ([`crate::Play::adopt_local_state`]), so one
-    /// process has one writer for these files.
+    /// `root`: every domain with a current file, with its own request ids.
+    /// The frontend's `Play` adopts the same service, so one process has one
+    /// writer for these files.
     pub fn open_process(root: StateRoot) -> Arc<Self> {
         Self::open_process_with(root, Frontend::Headless, None)
     }
 
-    /// [`Self::open_process`] with `frontend`'s maintenance commands.
-    /// Product composition roots must pass their startup permit's
-    /// `root_use` so the service shares the locked descriptor. `None` is
-    /// for unbound library compositions, which take a shared lease and
-    /// cannot coexist with an exclusive startup lock on another descriptor.
+    /// [`Self::open_process`] with `frontend`'s maintenance commands. Product
+    /// roots must pass their startup permit's `root_use` so the service shares
+    /// the locked descriptor; `None` takes a shared lease instead.
     pub fn open_process_with(
         root: StateRoot,
         frontend: Frontend,
@@ -1009,10 +954,9 @@ impl LocalStateService {
             .map(|(_, document)| document)
     }
 
-    /// Return the cached immutable preference document with the durable
-    /// version it was published under, without file I/O. The version moves
-    /// only when the document's bytes changed (this service's write, or
-    /// another writer's), so it is the applied-version key of a reader.
+    /// The cached immutable preference document and the durable version it
+    /// was published under, without file I/O. The version moves only when the
+    /// document's bytes changed, so it is a reader's applied-version key.
     pub(super) fn preferences_snapshot(
         self: &Arc<Self>,
         identity: &DomainIdentity,
@@ -1084,8 +1028,7 @@ impl LocalStateService {
     }
 
     /// One worker-built projection of the cached preferences, read without
-    /// waiting for storage: a cold or refused store, or a projection the
-    /// worker could not build, is a typed error.
+    /// waiting for storage; a cold or refused store is a typed error.
     fn preferences_projection<T>(
         self: &Arc<Self>,
         identity: &DomainIdentity,
@@ -1163,7 +1106,7 @@ impl LocalStateService {
     }
 
     /// Why the preference save at the front of the queue is waiting, while
-    /// it is: what a pending setting shows (plan §4.4).
+    /// it is: what a pending setting shows.
     pub(super) fn preference_wait(&self) -> Option<&'static str> {
         self.shared
             .state
@@ -1207,10 +1150,9 @@ impl LocalStateService {
         }
     }
 
-    /// Accept one preference patch for the writer. A refusal names its
-    /// code, and its cause when the store is refused (the path, the cause
-    /// and the remedy the refusal recorded), so the setting that tried to
-    /// save shows why, not only the code.
+    /// Accept one preference patch for the writer. A refusal names its code,
+    /// and the store refusal's path, cause and remedy, so the setting shows
+    /// why it failed.
     pub(super) fn enqueue_preference_patch(
         &self,
         identity: &DomainIdentity,
@@ -1325,30 +1267,15 @@ impl LocalStateService {
     }
 
     /// Re-read `identity`'s current file on the writer thread and lease the
-    /// result, waiting at most `timeout`. `Ok(None)` when there is no file
-    /// for the identity yet (never written); `Ok(Some)` otherwise, with the
-    /// rows the file holds now, so an edit made by another writer (an older
-    /// process, a hand edit) is seen. A read that was already running when
-    /// this was called does not count: the answer comes from a read that
-    /// began after the call. A refused file is [`ErrorCode::Failed`] with
-    /// its reason, never `Ok(None)`; `NotReady` when the readback did not
-    /// complete within `timeout`.
+    /// result, waiting at most `timeout`. `Ok(None)` means no file yet;
+    /// `Ok(Some)` holds the rows the file holds now, including another
+    /// writer's edits. Only a read that began after this call counts. A
+    /// refused file is [`ErrorCode::Failed`], never `Ok(None)`.
     ///
-    /// This is for synchronous callers such as script Start and slot exit.
-    /// It never runs on a frame or session observe.
-    ///
-    /// A Start's read never queues behind the first import of the
-    /// preferences: the writer cannot preempt a job in flight, so a read
-    /// queued behind the running import would wait for all of it. While
-    /// that import runs on the writer the call waits outside the writer's
-    /// queue, and `timeout` counts that wait too (operator decision on the
-    /// S1 occupancy gate, 2026-11-15). An import that is only queued, or
-    /// that waits to retry because another connection holds the SQL write
-    /// lock, holds nothing back: file reads are taken before preference
-    /// jobs, so a Start keeps running (plan §4.4, §5.4). Automatic deferred
-    /// startup waits for the preferences to be adopted
-    /// (`OperatorSession::prepare_startup`). The preferences' own readbacks
-    /// are the import and never wait for it.
+    /// For synchronous callers such as script Start and slot exit, never a
+    /// frame. A Start's read waits outside the writer's queue while the first
+    /// preferences import runs, and `timeout` counts that wait; a merely
+    /// queued or retrying import holds nothing back.
     pub fn readback_lease(
         &self,
         identity: &DomainIdentity,
@@ -1375,11 +1302,8 @@ impl LocalStateService {
 
     /// Queue a re-read of `identity`'s store and return what
     /// [`Self::finish_readback`] waits for: a read that began after this
-    /// call. `NotReady`, with nothing queued, while the preferences' first
-    /// import is running on the writer: the read would queue behind a job
-    /// the writer cannot preempt ([`Self::readback_lease`]). Only the
-    /// fixture-only synchronous preference writer queues a re-read without
-    /// waiting.
+    /// call. `NotReady`, with nothing queued, while the first preferences
+    /// import runs on the writer, since the read cannot be preempted.
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn start_readback(
         &self,
@@ -1388,12 +1312,10 @@ impl LocalStateService {
         self.queue_readback(identity, None)
     }
 
-    /// Queue a re-read of `identity`'s store. Without `wait_until` it
-    /// returns `NotReady` at once while a first import is in flight; with
-    /// it, it waits outside the writer's queue for that import to end
-    /// (`NotReady` at the deadline, or when the service stops first). The
-    /// wait and the queueing are one critical section: the import cannot
-    /// begin between them.
+    /// Queue a re-read of `identity`'s store. Without `wait_until` it returns
+    /// `NotReady` at once while a first import is in flight; with it, it waits
+    /// outside the writer's queue. Waiting and queueing are one critical
+    /// section, so the import cannot begin between them.
     fn queue_readback(
         &self,
         identity: &DomainIdentity,
@@ -1434,10 +1356,9 @@ impl LocalStateService {
         Ok(ReadbackTicket { resident, target })
     }
 
-    /// The result of the read `ticket` waits for: the rows at the store's
-    /// durable version and whether source-backed content exists, or the typed refusal.
-    /// `None` while that read has not completed by `deadline`; without a
-    /// deadline, `None` at once (a frame's check, never a wait).
+    /// The result of the read `ticket` waits for: rows at the store's durable
+    /// version and whether source-backed content exists, or the typed refusal.
+    /// `None` until it completes; without a deadline, `None` at once.
     pub(crate) fn finish_readback(
         &self,
         identity: &DomainIdentity,
@@ -1530,10 +1451,8 @@ impl LocalStateService {
         }
     }
 
-    /// Wait at most `timeout` until `request`'s rows are durable or known
-    /// not to be, following each request that superseded it: a leaving
-    /// slot's wait for the hint it handed over, whichever slot's newer hint
-    /// replaced it.
+    /// Wait at most `timeout` until `request`'s rows are durable or known not
+    /// to be, following each request that superseded it.
     pub fn wait_durable(&self, request: RequestId, timeout: Duration) -> Durability {
         let deadline = Instant::now() + timeout;
         let mut state = self.shared.state.lock();
@@ -1571,21 +1490,17 @@ impl LocalStateService {
         self.shared.state.lock().write_stall = Some(stall);
     }
 
-    /// Test-support seam for front-end tests: `fault` runs on the writer
-    /// thread at the start of each file write, after the stall; when it
-    /// returns true that write settles `Failed(Io)`, as a disk that refuses
-    /// the replacement does, on any platform.
+    /// Test-support seam: `fault` runs on the writer thread at the start of
+    /// each file write, after the stall; true settles that write `Failed(Io)`.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_write_fault_for_test(&self, fault: WriteFault) {
         self.shared.state.lock().write_fault = Some(fault);
     }
 
-    /// Test-support seam for front-end tests: `unknown` runs on the writer
-    /// thread at the start of each preference save, after the fault; when it
-    /// returns true that save settles as one whose COMMIT ended in a disk
-    /// error that the database could not settle (`Failed(Io)`, its outcome
-    /// unknown, plan §4.2), exactly as the writer settles it, and nothing is
-    /// written.
+    /// Test-support seam: `unknown` runs on the writer thread at the start of
+    /// each preference save, after the fault; true settles that save as a
+    /// COMMIT that ended in an unsettleable disk error (`Failed(Io)`, outcome
+    /// unknown), with nothing written.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_write_unknown_for_test(&self, unknown: WriteUnknown) {
         self.shared.state.lock().write_unknown = Some(unknown);
@@ -2079,11 +1994,9 @@ impl Drop for LocalStateService {
             }
             return;
         }
-        // Past the bound: every accepted write the writer has not begun
-        // (to rename into place, or to run its SQL transaction) gets its
-        // terminal now, each with its own line; the writer begins nothing
-        // more. One already begun is left to its own outcome and settles
-        // when that is known (or is lost unacknowledged with the process).
+        // Past the bound: every accepted write the writer has not begun gets
+        // its terminal now and the writer begins nothing more; one already
+        // begun is left to its own outcome.
         let (cancelled, publishing) = self.shared.abandon();
         self.shared.settled.notify_all();
         host_log!(
@@ -2107,10 +2020,8 @@ enum Gate {
 }
 
 /// Admit `edit` against `store`, or refuse it: a cold or refused store is
-/// read (again) first, a store whose rows a rewrite would lose is never
-/// written, an operator store's queue is capped, a preference value must
-/// be JSON, and a loadouts edit is charged against the file's row and byte
-/// budget together with the edits queued before it.
+/// read first, a store whose rows a rewrite would lose is never written, and
+/// a loadouts edit is charged against the file's row and byte budget.
 fn gate(key: &StoreKey, store: &Store, edit: &DomainEdit, mut growth: Growth) -> Gate {
     let domain = key.domain();
     let replaces_pending = match edit {
@@ -2206,10 +2117,8 @@ fn gate(key: &StoreKey, store: &Store, edit: &DomainEdit, mut growth: Growth) ->
     Gate::Accept(cached.version, growth)
 }
 
-/// An upper bound of what `edit` adds to its file: a loadout upsert may
-/// add its row (one row, its printed bytes), a rename replaces one (no
-/// row, its new printed bytes); nothing else grows a file past its bound
-/// (a hint's rows are capped by the hint itself).
+/// An upper bound of what `edit` adds to its file: a loadout upsert adds one
+/// row, a rename replaces one, and nothing else grows a file.
 fn growth_of(edit: &DomainEdit) -> Result<Growth, ErrorCode> {
     let DomainEdit::Loadout(edit) = edit else {
         return Ok(Growth::default());
@@ -2284,9 +2193,9 @@ impl State {
         Some(next)
     }
 
-    /// The store of `key`, admitted (and stamped used) if it is new. A new
-    /// bounded identity evicts the least recently used idle store of its
-    /// domain, or is refused `Busy`.
+    /// The store of `key`, admitted and stamped used if new; a new bounded
+    /// identity evicts the least recently used idle store, or is refused
+    /// `Busy`.
     fn admit(&mut self, key: &StoreKey) -> Result<&mut Store, ErrorCode> {
         let used = self.next_seq();
         if !self.stores.contains_key(key) {
@@ -2363,10 +2272,8 @@ impl State {
         Ok(())
     }
 
-    /// Record `request`'s settlement in its store's bounded list, once: a
-    /// request already settled (cancelled at the shutdown bound while its
-    /// writer was still working) keeps its first terminal. The oldest
-    /// settlement past the bound is forgotten.
+    /// Record `request`'s settlement in its store's bounded list once; a
+    /// request already settled keeps its first terminal.
     fn settle(
         &mut self,
         key: &StoreKey,
@@ -2419,11 +2326,9 @@ impl State {
         true
     }
 
-    /// The shutdown bound passed: settle every accepted write the writer
-    /// has not begun to rename into place `Cancelled(Shutdown)` (the queued
-    /// ones, and an in-flight one short of its rename), and stop the writer
-    /// from publishing more. The terminals to log, and how many in-flight
-    /// writes are being renamed and settle when they finish.
+    /// The shutdown bound passed: settle every accepted write the writer has
+    /// not begun to rename `Cancelled(Shutdown)` and stop further publishing.
+    /// Returns the terminals to log and how many writes are still renaming.
     fn abandon(&mut self) -> (Vec<Terminal>, usize) {
         self.abandoned = true;
         let mut terminals = Vec::new();
@@ -2518,10 +2423,9 @@ impl State {
     }
 
     /// Take what the preferences database holds into the store at its own
-    /// durable version. A version this service did not hold is an outside
-    /// change (another process's commit, an import), counted once. The
-    /// writer prepared `adoption` before it took the lock
-    /// ([`Shared::adoption`]): this is the short in-memory swap of plan §3.2.
+    /// durable version; a version this service did not hold is an outside
+    /// change, counted once. The writer prepared `adoption` before taking the
+    /// lock, so this is a short in-memory swap.
     fn adopt_durable(&mut self, adoption: Adoption) {
         let (durable, snapshot) = match adoption {
             Adoption::Same(version) => {
@@ -2594,11 +2498,9 @@ impl State {
     }
 }
 
-/// A durable preference version the writer read, prepared to be taken into
-/// the store (plan §3.2: parsed and projected outside every service mutex,
-/// published under only a short in-memory lock). The one costly step is the
-/// lease rows: every member of the document serialized, up to D bytes. It is
-/// done here, before the lock, so the swap under the lock only moves values.
+/// A durable preference version the writer read, prepared for the store:
+/// parsed and projected outside every service mutex, so the swap under the
+/// lock only moves values. The costly lease rows are built here, before it.
 enum Adoption {
     /// The store already holds this version: only its freshness moves.
     Same(StoreVersion),
@@ -2626,14 +2528,10 @@ struct Staged {
     unchanged: bool,
 }
 impl Shared {
-    /// Whether a read of `key` would queue behind the first preferences
-    /// read while it runs: `key` is another store, and the preferences are
-    /// open, still cold, and their read is in flight on the writer (selected
-    /// and not yet ended). A read that is only queued, or put back to retry
-    /// because another connection holds the SQL write lock, is no reason to
-    /// wait: the writer takes file reads before preference jobs
-    /// ([`take_job`]), so a Start keeps running (plan §4.4, §5.4). A read or
-    /// refused store has settled and holds nothing back.
+    /// Whether a read of `key` would queue behind the first preferences read
+    /// while it runs. A read that is only queued, or retrying because another
+    /// connection holds the SQL write lock, is no reason to wait: file reads
+    /// are taken before preference jobs, so a Start keeps running.
     fn behind_first_preferences_read(&self, key: &StoreKey, state: &State) -> bool {
         !matches!(key, StoreKey::Preferences)
             && self.open[domain_index(LocalStateDomain::Preferences)]
@@ -2646,10 +2544,9 @@ impl Shared {
                 })
     }
 
-    /// Queue a readback of the admitted store `key` (unless one is queued
-    /// already) and make sure the writer is up. What the store's completed
-    /// readback count must reach for a read that began after this call, or
-    /// `None` when the writer cannot run.
+    /// Queue a readback of the admitted store `key` unless one is already
+    /// queued, and make sure the writer is up. Returns the completed-readback
+    /// count a read begun after this call must reach, or `None`.
     fn request_readback(self: &Arc<Self>, state: &mut State, key: &StoreKey) -> Option<u64> {
         if !self.start_writer(state) {
             return None;
@@ -2703,15 +2600,11 @@ impl Shared {
         }
     }
 
-    /// The writer thread: take the next readback, write or checkpoint of
-    /// any store, do its I/O with no lock held, record the outcome, and
-    /// park when nothing is due (until the earliest delayed retry, if one
-    /// is waiting). The preferences database lives here, on this thread
-    /// only. A job that panics is contained: its request fails and the
-    /// store reads again. Once the service is dropped, only hydration
-    /// needed by accepted writes continues; the thread exits when every
-    /// accepted write settles. The database closes with the thread, with
-    /// close-time checkpoints off.
+    /// The writer thread: take the next readback, write or checkpoint, do its
+    /// I/O with no lock held, record the outcome, and park when nothing is
+    /// due. The preferences database lives here only; a panicking job fails
+    /// its request and the store reads again. The database closes with the
+    /// thread, with close-time checkpoints off.
     fn run(self: Arc<Self>) {
         let seed = self.state.lock().db_seed.take().unwrap_or_default();
         let mut db = sql::Db::new(self.root.clone(), seed.frontend, seed.root_use);
@@ -3141,12 +3034,9 @@ impl Shared {
                     "local state: reading {} panicked: {message}",
                     key.domain()
                 );
-                // The first read of the preferences panicked: the store would
-                // stay cold for the whole run, no save would ever settle and
-                // nothing asks for another read. It is refused for this run
-                // instead, with its cause and remedy, as any other refusal
-                // is: Starts and bank loads go on, saves settle with the
-                // refusal, and a later open reads the database again.
+                // The first preferences read panicked: refuse the store for
+                // this run, with its cause and remedy, so Starts and bank
+                // loads go on and saves settle with the refusal.
                 if matches!(key, StoreKey::Preferences)
                     && state
                         .stores
@@ -3158,9 +3048,8 @@ impl Shared {
                 }
             }
             Job::Write(key, queued) => {
-                // What the store holds is no longer known: fail the write
-                // and those queued behind it (accepted against that state),
-                // and read the file again.
+                // What the store holds is no longer known: fail this write
+                // and those queued behind it, and read the file again.
                 let domain = key.domain();
                 let mut failed = vec![queued.terminal()];
                 if let Some(store) = state.stores.get_mut(key) {
@@ -3273,12 +3162,9 @@ impl Shared {
         None
     }
 
-    /// Prepare `durable` to be taken into the preferences store: a version
-    /// the store already holds needs nothing, and a new one gets its lease
-    /// rows built. No service lock is held while they are built: the lock
-    /// is taken only for a short look at the cached version here, and by
-    /// the caller for the swap (plan §3.2). A test watches the build itself,
-    /// inside `files::preference_rows`, never a marker beside it.
+    /// Prepare `durable` to be taken into the preferences store. A version the
+    /// store already holds needs nothing; a new one gets its lease rows built
+    /// with no service lock held, so the swap only moves values.
     fn adoption(&self, durable: sql::Durable) -> Adoption {
         let held = self
             .state
@@ -3298,10 +3184,9 @@ impl Shared {
         }
     }
 
-    /// One preference save through the database (plan §4.2–§4.5): the
-    /// worker decides the edit against the durable document read inside
-    /// the write transaction, at a version allocated there. `Some` when the
-    /// database asked to wait: the caller requeues the save.
+    /// One preference save through the database: the worker decides the edit
+    /// against the durable document inside the write transaction, at a version
+    /// allocated there. `Some` when the database asked to wait.
     fn write_preferences(&self, db: &mut sql::Db, queued: &Queued) -> Option<sql::WaitCause> {
         let key = StoreKey::Preferences;
         let domain = key.domain();
@@ -3604,9 +3489,8 @@ impl Shared {
     }
 
     /// [`Self::finish_with_detail`] for a save whose COMMIT ended in a disk
-    /// error that the database could not settle: its watch keeps that, so a
-    /// front end says its outcome is unknown and never that it was not saved
-    /// (plan §4.2).
+    /// error the database could not settle: its watch keeps that, so nothing
+    /// reports it as not saved.
     fn finish_unresolved(
         &self,
         key: &StoreKey,
@@ -3732,8 +3616,7 @@ impl Shared {
     }
 
     /// The shutdown bound passed: settle what the writer has not begun to
-    /// rename into place, each with its terminal line. How many were
-    /// cancelled, and how many are being renamed.
+    /// rename. Returns how many were cancelled and how many are still renaming.
     fn abandon(&self) -> (usize, usize) {
         let (terminals, publishing) = {
             let mut state = self.state.lock();
@@ -3800,9 +3683,8 @@ impl sql::Staging for Staged {
     }
 }
 
-/// Decide `queued` against a worker-owned copy of the latest file state.
-/// Preference cloning, patching, serialization and typed projection run
-/// after the service lock is released.
+/// Decide `queued` against a worker-owned copy of the latest file state;
+/// preference work runs after the service lock is released.
 struct CachedDecision {
     version: StoreVersion,
     snapshot: Option<LeaseSnapshot>,
@@ -4096,16 +3978,9 @@ fn preference_job_due(state: &State, now: Instant) -> bool {
 }
 
 /// The next job, or (as `Err`) when the earliest delayed retry falls due.
-///
-/// File stores first: the oldest queued readback, else the oldest queued
-/// write of any file store with nothing in flight. Bank, loadout/Start and
-/// exit-save jobs are never behind a preference retry or a checkpoint
-/// (plan §4.4), and keep their FIFO order; at most [`FILE_JOB_BURST`] of
-/// them run in a row while a preference job is due, so a stream of them
-/// cannot starve the preferences. Then the preferences: a due
-/// readback, else a due save, else the idle TRUNCATE checkpoint, which
-/// runs only while no file-store job is queued. During shutdown only a
-/// cold store with accepted writes retains its hydration demand.
+/// File stores come first in FIFO order, at most [`FILE_JOB_BURST`] in a row
+/// while a preference job is due; then the preferences' readback, save, and
+/// idle TRUNCATE checkpoint.
 fn take_job(state: &mut State, now: Instant) -> Result<Job, Option<Instant>> {
     if state.shutdown {
         let State {
@@ -4312,10 +4187,9 @@ fn take_job(state: &mut State, now: Instant) -> Result<Job, Option<Instant>> {
     Err(next)
 }
 
-/// The class a complete writer job is measured under (the occupancy gate,
-/// plan §4.4): preference open or refresh, preference save, the idle
-/// TRUNCATE, and the file stores' readbacks and writes (bank hints, exit
-/// saves, loadouts and the Start readback).
+/// The class a complete writer job is measured under: preference open or
+/// refresh, preference save, the idle TRUNCATE, and file-store readbacks and
+/// writes.
 #[cfg(test)]
 fn job_class(job: &Job) -> &'static str {
     match job {
