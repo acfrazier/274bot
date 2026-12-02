@@ -518,7 +518,6 @@ to = "host-play"
 kinds = ["dev"]
 no_default_features_for = ["dev"]
 allowed_features = { dev = ["test-support"] }
-allowed_forwarded_features = { dev = ["js", "luau", "scenario-luau"] }
 reason = "e2e runs Play twins without host-play defaults; its integration tests enable test-support."
 
 [[allow]]
