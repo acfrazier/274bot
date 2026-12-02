@@ -468,9 +468,10 @@ impl machine::Js for RuntimeJs<'_> {
         // `drive` found the pass unhalted just before this call. A
         // terminate armed since then hit this call's own JS: its
         // microtasks run as the outermost call returns, and V8 consumes a
-        // termination there without reporting it.
+        // termination there without reporting it. The heap limit ends the
+        // call the same way.
         match called {
-            Called::Settled(_) | Called::Pending(_) if (self.claimed)() => Called::Terminated,
+            Called::Settled(_) | Called::Pending(_) if self.claimed() => Called::Terminated,
             called => called,
         }
     }
@@ -481,7 +482,7 @@ impl machine::Js for RuntimeJs<'_> {
     }
 
     fn claimed(&mut self) -> bool {
-        (self.claimed)()
+        (self.claimed)() || self.runtime.heap_exhausted()
     }
 
     fn game_messages_mark(&mut self) -> f64 {
@@ -497,6 +498,10 @@ fn call_hook(
     args: &[Value],
     drain_microtasks: bool,
 ) -> Called {
+    // A runtime at its heap limit runs no more JavaScript.
+    if crate::runtime::v8_runtime::heap_exhausted(scope) {
+        return Called::Terminated;
+    }
     let Some(hook) = hook else {
         return Called::Settled(Reply::Threw(Thrown::new("undeclared machine callback")));
     };

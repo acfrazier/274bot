@@ -27,7 +27,8 @@
 //! - A promise rejected with no handler when a checkpoint ends is reported
 //!   once, by that checkpoint, as `Uncaught (in promise) ...`. Only the first
 //!   of a checkpoint is reported; a handler added before the checkpoint
-//!   withdraws the report.
+//!   withdraws the report. Every candidate is kept until then, so none is
+//!   lost behind earlier ones that gained a handler.
 //! - `TerminateExecution` unwinds the entry it interrupts and is
 //!   [`JsError::Terminated`]. The request is consumed by that unwind; the
 //!   teardown protocol (`isolate/teardown.rs`) cancels a request no entry
@@ -35,6 +36,8 @@
 //! - Reaching the heap limit terminates the running entry and latches the
 //!   runtime: every later entry is refused with [`JsError::HeapExhausted`]
 //!   without running JavaScript, so the heap budget is a bound, not a hint.
+//!   Code that enters JavaScript from a scope asks [`heap_exhausted`] first.
+//!   The isolate thread retires a latched runtime (`isolate/thread.rs`).
 //!
 //! # Ownership
 //!
@@ -148,32 +151,42 @@ struct HeapGuard {
     exhausted: AtomicBool,
 }
 
-/// The heap latch of a runtime whose scope the holder borrows.
+/// The heap latch of a runtime whose scope the holder borrows. Also the
+/// isolate slot [`heap_exhausted`] reads.
 pub(super) struct HeapLatch(Arc<HeapGuard>);
+
+/// Whether `isolate` reached its heap limit. It then runs no JavaScript
+/// again: an entry that holds only a scope asks here before it calls.
+pub(crate) fn heap_exhausted(isolate: &v8::Isolate) -> bool {
+    isolate
+        .get_slot::<HeapLatch>()
+        .is_some_and(|latch| latch.0.exhausted.load(Ordering::Acquire))
+}
 
 /// Terminate the running entry and latch the runtime. The limit is raised
 /// for the unwind only: V8 aborts the process if the termination itself
 /// cannot allocate.
 extern "C" fn near_heap_limit(data: *mut c_void, current: usize, _initial: usize) -> usize {
-    // SAFETY: `data` is the `Arc<HeapGuard>` pointer that `Runtime::new`
-    // registered with this callback. `Runtime` declares the guard after the
-    // isolate, so the guard is freed only after the isolate, and with it this
-    // registration, is disposed. `HeapGuard` is `Sync`, so the shared borrow
-    // is sound on any thread V8 reports from.
+    // SAFETY: `data` points into the `Arc<HeapGuard>` allocation that
+    // `Runtime::heap` owns, which never moves. V8 holds the pointer only
+    // while this callback is registered: `Runtime::new` registers it on the
+    // assembled `Runtime`, and `Runtime::drop` removes it before any field
+    // is released, on an unwind out of `new` as well. So `Runtime::heap`
+    // keeps the guard alive for every call. `HeapGuard` is `Sync`, so the
+    // shared borrow is sound on any thread V8 reports from.
     let guard = unsafe { &*data.cast::<HeapGuard>() };
     guard.exhausted.store(true, Ordering::Release);
     guard.terminate.terminate_execution();
     current.saturating_mul(5)
 }
 
-/// The most promise rejections one JavaScript turn may leave for its
-/// checkpoint. Only the first is reported, so the rest need no storage.
-const MAX_PENDING_REJECTIONS: usize = 64;
-
 /// What one turn left for the next checkpoint to report.
 #[derive(Default)]
 pub(super) struct Uncaught {
     /// Promises rejected with no handler, oldest first, with their reasons.
+    /// None is dropped before the checkpoint: the one left out could be the
+    /// only one still unhandled. Each entry keeps its promise alive in the
+    /// heap, so the heap limit bounds the table.
     rejections: RefCell<Vec<(v8::Global<v8::Promise>, v8::Global<v8::Value>)>>,
     /// The first error a `queueMicrotask` callback threw.
     error: RefCell<Option<v8::Global<v8::Value>>>,
@@ -212,16 +225,13 @@ extern "C" fn promise_rejected(message: v8::PromiseRejectMessage) {
     let promise = message.get_promise();
     match message.get_event() {
         v8::PromiseRejectEvent::PromiseRejectWithNoHandler => {
-            let mut rejections = uncaught.rejections.borrow_mut();
-            if rejections.len() < MAX_PENDING_REJECTIONS {
-                let reason = message
-                    .get_value()
-                    .unwrap_or_else(|| v8::undefined(scope).into());
-                rejections.push((
-                    v8::Global::new(scope, promise),
-                    v8::Global::new(scope, reason),
-                ));
-            }
+            let reason = message
+                .get_value()
+                .unwrap_or_else(|| v8::undefined(scope).into());
+            uncaught.rejections.borrow_mut().push((
+                v8::Global::new(scope, promise),
+                v8::Global::new(scope, reason),
+            ));
         }
         v8::PromiseRejectEvent::PromiseHandlerAddedAfterReject => uncaught.withdraw(promise),
         v8::PromiseRejectEvent::PromiseRejectAfterResolved
@@ -232,7 +242,8 @@ extern "C" fn promise_rejected(message: v8::PromiseRejectMessage) {
 /// One V8 isolate with its context.
 pub(crate) struct Runtime {
     // Field order is drop order: every handle goes before the isolate, and
-    // the heap guard, which V8 holds a raw pointer to, after it.
+    // the heap guard after it. V8 holds a raw pointer to the guard from
+    // `new` until `Drop` removes the heap callback.
     context: v8::Global<v8::Context>,
     uncaught: Rc<Uncaught>,
     pub(super) loader: Rc<super::module_loader::Loader>,
@@ -244,7 +255,8 @@ pub(crate) struct Runtime {
 
 impl Runtime {
     /// Create the isolate and its context with the host globals installed.
-    /// `heap_limit` bounds the V8 heap in bytes.
+    /// `heap_limit` caps the V8 heap in bytes; `None` keeps V8's own cap.
+    /// Reaching the cap latches the runtime.
     pub(crate) fn new(heap_limit: Option<usize>) -> Result<Self, String> {
         let mut params = v8::CreateParams::default();
         if let Some(limit) = heap_limit {
@@ -262,16 +274,11 @@ impl Runtime {
             terminate: isolate.thread_safe_handle(),
             exhausted: AtomicBool::new(false),
         });
-        if heap_limit.is_some() {
-            isolate.add_near_heap_limit_callback(
-                near_heap_limit,
-                Arc::as_ptr(&heap).cast_mut().cast(),
-            );
-        }
         let uncaught = Rc::new(Uncaught::default());
         let loader = Rc::new(super::module_loader::Loader::default());
         isolate.set_slot(Rc::clone(&uncaught));
         isolate.set_slot(Rc::clone(&loader));
+        isolate.set_slot(HeapLatch(Arc::clone(&heap)));
         let context = {
             v8::scope!(let scope, &mut isolate);
             let context = v8::Context::new(scope, v8::ContextOptions::default());
@@ -285,6 +292,12 @@ impl Runtime {
             heap,
             platform: v8::V8::get_current_platform(),
         };
+        // Registered on the assembled value, so every path that releases the
+        // guard runs `Drop` first. Nothing between the two can unwind.
+        runtime.isolate.add_near_heap_limit_callback(
+            near_heap_limit,
+            Arc::as_ptr(&runtime.heap).cast_mut().cast(),
+        );
         super::host_globals::install(&mut runtime)?;
         Ok(runtime)
     }
@@ -300,9 +313,15 @@ impl Runtime {
         (&mut self.isolate, &self.context)
     }
 
+    /// Whether the heap limit was reached. The runtime then refuses every
+    /// entry, and its owner retires it.
+    pub(crate) fn heap_exhausted(&self) -> bool {
+        self.heap.exhausted.load(Ordering::Acquire)
+    }
+
     /// Refuse an entry once the heap limit was reached.
     pub(super) fn admit(&self) -> Result<(), JsError> {
-        if self.heap.exhausted.load(Ordering::Acquire) {
+        if self.heap_exhausted() {
             Err(JsError::HeapExhausted)
         } else {
             Ok(())
@@ -452,13 +471,15 @@ impl Runtime {
         let uncaught = Rc::clone(&self.uncaught);
         let platform = self.platform.clone();
         scope!(scope, self);
-        while v8::Platform::pump_message_loop(&platform, scope, false) {}
-        if heap.exhausted.load(Ordering::Acquire) {
-            return Err(JsError::HeapExhausted);
+        // A queued task can reach the heap limit: none runs after that.
+        while v8::Platform::pump_message_loop(&platform, scope, false) {
+            if heap.exhausted.load(Ordering::Acquire) {
+                return Err(JsError::HeapExhausted);
+            }
         }
         v8::tc_scope!(let tc, scope);
         tc.perform_microtask_checkpoint();
-        if tc.has_terminated() {
+        if tc.has_terminated() || heap.exhausted.load(Ordering::Acquire) {
             return Err(failure(&heap, tc, true, None));
         }
         match take_uncaught(&uncaught, tc) {
@@ -470,6 +491,9 @@ impl Runtime {
 
 impl Drop for Runtime {
     fn drop(&mut self) {
+        // V8 must not keep its pointer to the heap guard past this value.
+        self.isolate
+            .remove_near_heap_limit_callback(near_heap_limit, 0);
         // The slots hold these too; release what they retain before the
         // fields (and then the isolate) go.
         self.uncaught.clear();

@@ -1513,3 +1513,184 @@ fn every_host_global_a_shim_reads_is_installed() {
         "shim modules read host globals the runtime does not install"
     );
 }
+
+/// The V8 heap cap is final. A card that reaches it stops as failed with the
+/// `js-memory` code, and its runtime runs no script again: the tick's queued
+/// request is not forwarded, a frame listener is not called, `onStop` does not
+/// run and no later command is served.
+#[test]
+fn the_heap_cap_ends_the_run_and_admits_no_more_script() {
+    let src = r#"
+import { BotHost } from '../../runtime/BotHost.js';
+export default class T extends LoopingBot {
+    onStart() {
+        globalThis.__frames = 0;
+        BotHost.addFrameListener(() => ++globalThis.__frames);
+        new BroadcastChannel('before the cap');
+    }
+    loop() {
+        if (!globalThis.__fill) return;
+        new BroadcastChannel('at the cap');
+        const held = [];
+        for (;;) held.push(new Array(100000).fill(held.length));
+    }
+    onStop() { this.log('ON_STOP'); }
+}
+"#;
+    let opened = |iso: &LoadIsolate| -> Vec<String> {
+        iso.drain_interacts()
+            .into_iter()
+            .filter_map(|req| match req {
+                script::interact::InteractReq::ChannelOpen { name, .. } => Some(name),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut iso = spawn(src);
+    iso.on_game_tick(1);
+    iso.probe("globalThis.__fill = true")
+        .expect("the runtime serves commands below the cap");
+    assert_eq!(
+        opened(&iso),
+        ["before the cap"],
+        "a tick below the cap forwards what it queued"
+    );
+    assert!(iso.test_client_frame(), "the frame listener is registered");
+    assert_eq!(iso.probe("__frames").unwrap(), 1);
+    let _ = iso.drain_logs();
+
+    iso.on_game_tick(2);
+    // Commands run in order: this one is refused once the isolate retired.
+    iso.probe("true")
+        .expect_err("a runtime at its heap cap serves no command");
+    assert_eq!(
+        iso.script_stop_receipt(),
+        Some(script::surface::ScriptStopReceipt {
+            tick: 2,
+            reason: "the script used more than 64 MiB of JavaScript heap".into(),
+            failure: Some("js-memory"),
+        })
+    );
+    assert!(iso.stopped(), "the isolate ended its run");
+    assert_eq!(
+        opened(&iso),
+        [] as [&str; 0],
+        "the capped tick forwards nothing it queued"
+    );
+    assert!(
+        !iso.test_client_frame(),
+        "no frame listener runs after the cap"
+    );
+    let mut logs = iso.drain_logs();
+    logs.extend(iso.join());
+    assert!(
+        logs.iter()
+            .any(|line| line == "JavaScript heap limit reached on tick 2; isolate stopping"),
+        "{logs:?}"
+    );
+    assert!(
+        !logs.iter().any(|line| line.contains("ON_STOP")),
+        "onStop does not run on a runtime at its heap cap: {logs:?}"
+    );
+}
+
+/// A host function reports a value it cannot read to the calling script as a
+/// `TypeError`. What the script's own getter threw during the read goes on
+/// unchanged.
+#[test]
+fn a_value_the_host_cannot_read_throws_in_the_calling_script() {
+    let iso = spawn("export default class T extends LoopingBot { loop() {} }");
+    iso.on_game_tick(1);
+    let posted = iso
+        .probe(
+            r#"(() => {
+    const channel = new BroadcastChannel('census');
+    const post = (value) => {
+        try {
+            channel.postMessage(value);
+            return 'posted';
+        } catch (error) {
+            return error.constructor.name;
+        }
+    };
+    return [
+        post({ ok: [1, 'two'] }),
+        post(10n),
+        post({ get mine() { throw new RangeError('mine'); } }),
+    ];
+})()"#,
+        )
+        .expect("read the three posts");
+    iso.join();
+    assert_eq!(
+        posted,
+        serde_json::json!(["posted", "TypeError", "RangeError"])
+    );
+}
+
+/// Every rejection of a turn stays a candidate until the turn ends: one left
+/// without a handler is reported however many before it gained one.
+#[test]
+fn an_unhandled_rejection_behind_many_handled_ones_is_reported() {
+    let iso = spawn("export default class T extends LoopingBot { loop() {} }");
+    iso.on_game_tick(1);
+    let reject_200_handle = |handled: usize| {
+        iso.probe(&format!(
+            r#"(() => {{
+    const all = [];
+    for (let i = 0; i < 200; i++) all.push(Promise.reject(new Error('rejection ' + i)));
+    for (let i = 0; i < {handled}; i++) all[i].catch(() => {{}});
+    return all.length;
+}})()"#
+        ))
+    };
+    let all_handled = reject_200_handle(200);
+    let last_unhandled = reject_200_handle(199);
+    iso.join();
+    assert_eq!(all_handled, Ok(serde_json::json!(200)));
+    let error = last_unhandled.expect_err("the 200th rejection has no handler");
+    assert!(error.contains("rejection 199"), "{error}");
+}
+
+/// An embedded module has one URL. The same path behind a host, or spelled
+/// with an escape, names no module: it would otherwise load the source again
+/// as a second module with its own state.
+#[test]
+fn only_its_canonical_url_names_an_embedded_module() {
+    let src = r#"
+import { BotHost } from '../../runtime/BotHost.js';
+export default class T extends LoopingBot {
+    async loop() {
+        if (globalThis.__imports) return;
+        const imports = (globalThis.__imports = {});
+        const here = import.meta.url.split('/');
+        here.splice(-3);
+        const canonical = here.join('/') + '/runtime/BotHost.js';
+        const load = async (url) => {
+            try {
+                return (await import(url)).BotHost === BotHost ? 'same module' : 'second module';
+            } catch (error) {
+                return String(error.message).split(' "')[0];
+            }
+        };
+        imports.canonical = await load(canonical);
+        imports.host = await load(canonical.replace('file:///', 'file://elsewhere/'));
+        imports.escaped = await load(canonical.replace('BotHost', '%42otHost'));
+        imports.done = true;
+    }
+}
+"#;
+    let iso = spawn(src);
+    iso.on_game_tick(1);
+    let imports = iso.probe("__imports").expect("read the three imports");
+    iso.join();
+    assert_eq!(
+        imports,
+        serde_json::json!({
+            "canonical": "same module",
+            "host": "Module not found",
+            "escaped": "Module not found",
+            "done": true,
+        })
+    );
+}

@@ -135,34 +135,34 @@ fn throw_error(scope: &mut v8::PinScope, message: &str) {
     scope.throw_exception(error);
 }
 
-/// Report a failed conversion to the calling script: what the script's own
-/// code threw during it (a getter) goes on unchanged, anything else is a
-/// `TypeError` with the conversion's message.
-fn throw_conversion(
-    tc: &mut v8::PinnedRef<v8::TryCatch<v8::HandleScope>>,
-    error: &value_v8::Error,
-) {
-    if tc.has_caught() {
-        tc.rethrow();
-        return;
-    }
+/// Throw a failed conversion's message to the calling script as a
+/// `TypeError`. The caller's own `TryCatch` has ended: it would clear an
+/// exception thrown inside it.
+fn throw_conversion(scope: &mut v8::PinScope, error: &value_v8::Error) {
     let message = error.to_string();
-    let message = v8::String::new(tc, &message).unwrap_or_else(|| v8::String::empty(tc));
-    let error = v8::Exception::type_error(tc, message);
-    tc.throw_exception(error);
+    let message = v8::String::new(scope, &message).unwrap_or_else(|| v8::String::empty(scope));
+    let error = v8::Exception::type_error(scope, message);
+    scope.throw_exception(error);
 }
 
 /// `value` as the JSON-shaped value its Rust owner reads. `None` leaves an
-/// exception pending: the caller returns at once.
+/// exception pending and the caller returns at once: what the script's own
+/// code threw during the read (a getter) goes on unchanged, anything else is
+/// a `TypeError` with the conversion's message.
 fn payload<'s>(scope: &mut v8::PinScope<'s, '_>, value: v8::Local<'s, v8::Value>) -> Option<Value> {
-    v8::tc_scope!(let tc, scope);
-    match value_v8::from_v8(tc, value) {
-        Ok(value) => Some(value),
-        Err(error) => {
-            throw_conversion(tc, &error);
-            None
+    let error = {
+        v8::tc_scope!(let tc, scope);
+        match value_v8::from_v8(tc, value) {
+            Ok(value) => return Some(value),
+            Err(_) if tc.has_caught() => {
+                tc.rethrow();
+                return None;
+            }
+            Err(error) => error,
         }
-    }
+    };
+    throw_conversion(scope, &error);
+    None
 }
 
 /// Every argument of the call, as [`payload`] reads one.
@@ -172,13 +172,24 @@ fn payloads<'s>(scope: &mut v8::PinScope<'s, '_>, args: &Args<'s>) -> Option<Vec
         .collect()
 }
 
-/// Answer the call with `value`.
+/// Answer the call with `value`. A value that cannot be built leaves an
+/// exception pending instead, as [`payload`] does.
 fn reply<T: Serialize + ?Sized>(scope: &mut v8::PinScope, mut rv: v8::ReturnValue, value: &T) {
-    v8::tc_scope!(let tc, scope);
-    match value_v8::to_v8(tc, value) {
-        Ok(value) => rv.set(value),
-        Err(error) => throw_conversion(tc, &error),
-    }
+    let error = {
+        v8::tc_scope!(let tc, scope);
+        match value_v8::to_v8(tc, value) {
+            Ok(value) => {
+                rv.set(value);
+                return;
+            }
+            Err(_) if tc.has_caught() => {
+                tc.rethrow();
+                return;
+            }
+            Err(error) => error,
+        }
+    };
+    throw_conversion(scope, &error);
 }
 
 /// A host function over one structured argument.

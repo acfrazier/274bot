@@ -338,12 +338,11 @@ enum ThreadMsg {
         successful: bool,
         report_errors: bool,
     },
-    /// ScriptRunner.stop ended this isolate with its bounded script reason.
-    ScriptStopped {
-        tick: u64,
-        reason: String,
-    },
-    /// ScriptRunner.stop ended this isolate lifetime.
+    /// The isolate ended its own run: ScriptRunner.stop with its bounded
+    /// script reason, or a runtime failure that is final.
+    ScriptStopped(ScriptStopReceipt),
+    /// The isolate's run is over: ScriptRunner.stop, the heap limit, or the
+    /// host's Stop.
     Stopped,
     /// A non-tick isolate command finished; clear matching `in_flight`.
     InFlightDone {
@@ -1630,7 +1629,8 @@ impl LoadIsolate {
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
-    /// Cached ScriptRunner.stop receipt. Reading it never drains logs.
+    /// Cached receipt of a run that ended itself: ScriptRunner.stop, or a
+    /// final runtime failure. Reading it never drains logs.
     pub fn script_stop_receipt(&self) -> Option<ScriptStopReceipt> {
         self.pump_logs();
         self.script_stop
@@ -2235,10 +2235,9 @@ impl LoadIsolate {
                     self.script_cut
                         .store(true, std::sync::atomic::Ordering::Release);
                 }
-                ThreadMsg::ScriptStopped { tick, reason } => {
+                ThreadMsg::ScriptStopped(receipt) => {
                     self.revoke_compat_journal();
-                    *lock_after_isolate_failure(&self.script_stop) =
-                        Some(ScriptStopReceipt { tick, reason });
+                    *lock_after_isolate_failure(&self.script_stop) = Some(receipt);
                 }
                 ThreadMsg::SessionReset { generation } => {
                     let mut fence = lock_after_isolate_failure(&self.held_fence);

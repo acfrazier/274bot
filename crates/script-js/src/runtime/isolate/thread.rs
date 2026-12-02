@@ -928,13 +928,18 @@ impl Runner {
     }
 }
 
+/// Report the cut of a tick, frame or recovery eval. A runtime at its heap
+/// limit reports none: it is retired, and a cut would recreate it.
 fn report_interrupted_execution(
+    runtime: &Runtime,
     interrupt: Option<InterruptedExecution>,
     out: &Sender<ThreadMsg>,
     tick: u64,
     generation: u64,
 ) {
-    let Some(interrupt) = interrupt.filter(|interrupt| interrupt.consumed) else {
+    let Some(interrupt) =
+        interrupt.filter(|interrupt| interrupt.consumed && !runtime.heap_exhausted())
+    else {
         return;
     };
     let message = match interrupt.owner {
@@ -979,12 +984,16 @@ fn arm_execution_watchdog(
     }
 }
 
+/// [`report_interrupted_execution`] for a compat lifecycle hook.
 fn report_interrupted_lifecycle_hook(
+    runtime: &Runtime,
     interrupt: Option<InterruptedExecution>,
     out: &Sender<ThreadMsg>,
     hook: &str,
 ) {
-    let Some(interrupt) = interrupt.filter(|interrupt| interrupt.consumed) else {
+    let Some(interrupt) =
+        interrupt.filter(|interrupt| interrupt.consumed && !runtime.heap_exhausted())
+    else {
         return;
     };
     let reason = match interrupt.owner {
@@ -1021,7 +1030,7 @@ fn fire_compat_lifecycle_hook(
     });
     let interrupt = finish_interruptible_execution(runtime, teardown);
     let was_cut = interrupt.is_some_and(|interrupt| interrupt.consumed);
-    report_interrupted_lifecycle_hook(interrupt, out, hook);
+    report_interrupted_lifecycle_hook(runtime, interrupt, out, hook);
     if !was_cut {
         match result {
             Ok(Some(message)) => {
@@ -1071,7 +1080,13 @@ fn fire_frame_listeners(
     });
     let interrupt = finish_interruptible_execution(runtime, teardown);
     let was_cut = interrupt.is_some_and(|interrupt| interrupt.consumed);
-    report_interrupted_execution(interrupt, out, super::FRAME_CALLBACK_TICK, generation);
+    report_interrupted_execution(
+        runtime,
+        interrupt,
+        out,
+        super::FRAME_CALLBACK_TICK,
+        generation,
+    );
     if !was_cut {
         if let Err(error) = result {
             let _ = out.send(ThreadMsg::Log(format!("frame listener dispatch: {error}")));
@@ -1294,7 +1309,11 @@ fn stop_on_script_request(
     teardown: &std::sync::Arc<Mutex<Teardown>>,
     proof: &std::sync::Arc<TeardownProofInner>,
 ) {
-    let _ = out.send(ThreadMsg::ScriptStopped { tick: n, reason });
+    let _ = out.send(ThreadMsg::ScriptStopped(ScriptStopReceipt {
+        tick: n,
+        reason,
+        failure: None,
+    }));
     let _ = out.send(ThreadMsg::Completed {
         tick: n,
         generation,
@@ -1305,6 +1324,33 @@ fn stop_on_script_request(
         "script requested stop on tick {n}; isolate stopping"
     )));
     teardown_once(runtime, out, true, teardown, proof);
+}
+
+/// The failure code of a run that V8 ended at its heap limit.
+const HEAP_LIMIT_FAILURE: &str = "js-memory";
+
+/// The heap limit is final. The runtime admits no entry again, so the
+/// isolate stops here without `onStop`, forwards nothing the script left
+/// queued, and the host fails the run. The caller breaks.
+fn stop_on_heap_exhaustion(
+    runtime: &mut Runtime,
+    out: &Sender<ThreadMsg>,
+    tick: u64,
+    teardown: &std::sync::Arc<Mutex<Teardown>>,
+    proof: &std::sync::Arc<TeardownProofInner>,
+) {
+    let _ = out.send(ThreadMsg::ScriptStopped(ScriptStopReceipt {
+        tick,
+        reason: format!(
+            "the script used more than {} MiB of JavaScript heap",
+            MAX_HEAP / (1024 * 1024)
+        ),
+        failure: Some(HEAP_LIMIT_FAILURE),
+    }));
+    let _ = out.send(ThreadMsg::Log(format!(
+        "JavaScript heap limit reached on tick {tick}; isolate stopping"
+    )));
+    teardown_once(runtime, out, false, teardown, proof);
 }
 
 /// One queued command seen by a slow tick's stale-skip. The per-tick posts
@@ -1461,7 +1507,15 @@ fn tick_loop(
     // Broker deliveries held for the next tick, oldest first.
     let mut channel_events: VecDeque<ChannelEvent> = VecDeque::new();
     let mut runner = Runner::new(compat);
+    // The last tick that entered V8, for a stop no tick reports itself.
+    let mut last_tick = 0;
     loop {
+        // Whatever command reached the heap limit has returned. No other
+        // command runs on this runtime.
+        if runtime.heap_exhausted() {
+            stop_on_heap_exhaustion(&mut runtime, &out, last_tick, &teardown, &proof);
+            break;
+        }
         #[cfg(feature = "memory-profile")]
         if last_heap_sample.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
             use std::sync::atomic::Ordering::Relaxed;
@@ -1695,6 +1749,7 @@ fn tick_loop(
                         state.executed_seat_pages += 1;
                     }
                 }
+                last_tick = n;
                 let start = Instant::now();
                 let walk_outcome_seq_at_tick = current_observed_walk_outcome_seq();
                 // Every shape records the tick first, so machine callbacks,
@@ -1782,9 +1837,11 @@ fn tick_loop(
                 // A machine callback may absorb an interrupt. Finish and
                 // cancel under the execution lock before returning to the
                 // command loop, so it cannot leak into Resume or onStop.
-                if machines_halted(&teardown) {
+                // The heap limit ends the tick here too: the loop retires
+                // the isolate.
+                if machines_halted(&teardown) || runtime.heap_exhausted() {
                     let interrupt = finish_interruptible_execution(&mut runtime, &teardown);
-                    report_interrupted_execution(interrupt, &out, n, generation);
+                    report_interrupted_execution(&runtime, interrupt, &out, n, generation);
                     let _ = out.send(ThreadMsg::Completed {
                         tick: n,
                         generation,
@@ -1835,6 +1892,18 @@ fn tick_loop(
                     }
                     if !halted {
                         run_microtasks(&mut runtime, &out, n, generation, &teardown);
+                    }
+                    // The heap limit ends the run: nothing this tick queued
+                    // is forwarded, and the loop retires the isolate.
+                    if runtime.heap_exhausted() {
+                        let _ = finish_interruptible_execution(&mut runtime, &teardown);
+                        let _ = out.send(ThreadMsg::Completed {
+                            tick: n,
+                            generation,
+                            successful: false,
+                            report_errors: true,
+                        });
+                        continue;
                     }
                     // The owner seat drops held gameplay. Execution remains
                     // owned through paint/readback so Pause cannot arm a
@@ -1944,7 +2013,7 @@ fn tick_loop(
                         legacy_lifecycle = Some(lifecycle);
                     }
                     let interrupt = finish_interruptible_execution(&mut runtime, &teardown);
-                    report_interrupted_execution(interrupt, &out, n, generation);
+                    report_interrupted_execution(&runtime, interrupt, &out, n, generation);
                     if let Some(rows) = seat_rows {
                         match encode_seat_batch(&mut ipc, &rows, &mut dropped) {
                             Ok(Some((bytes, machine_events))) => {
@@ -2089,6 +2158,18 @@ fn tick_loop(
                     let settled = runner.poll(&mut runtime, &out, n, generation);
                     iteration_completed |= settled;
                     loop_settled |= settled && compat;
+                }
+                // The heap limit ends the run: nothing this tick queued is
+                // forwarded, and the loop retires the isolate.
+                if runtime.heap_exhausted() {
+                    let _ = finish_interruptible_execution(&mut runtime, &teardown);
+                    let _ = out.send(ThreadMsg::Completed {
+                        tick: n,
+                        generation,
+                        successful: false,
+                        report_errors: true,
+                    });
+                    continue;
                 }
                 let elapsed = start.elapsed();
                 #[cfg(feature = "memory-profile")]
@@ -2240,7 +2321,7 @@ fn tick_loop(
                         });
                     }
                 }
-                report_interrupted_execution(interrupt, &out, n, generation);
+                report_interrupted_execution(&runtime, interrupt, &out, n, generation);
                 // ScriptRunner.stop signal: the script flags the host
                 // handle. Fold the completed tick, log the stop, run
                 // exactly-once onStop under the isolate-owned 50 ms
@@ -2568,7 +2649,13 @@ fn tick_loop(
                 let pause_interrupted = interrupt.is_some_and(|interrupt| {
                     interrupt.consumed && interrupt.owner == ExecutionInterrupt::Pause
                 });
-                report_interrupted_execution(interrupt, &out, RECOVERY_ANCHOR_TICK, generation);
+                report_interrupted_execution(
+                    &runtime,
+                    interrupt,
+                    &out,
+                    RECOVERY_ANCHOR_TICK,
+                    generation,
+                );
                 if start.elapsed() > EXECUTION_WATCHDOG_HORIZON && !pause_interrupted {
                     let _ = out.send(ThreadMsg::Log(format!(
                         "slow recoveryAnchor: {:?}",

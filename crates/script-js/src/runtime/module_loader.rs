@@ -63,35 +63,39 @@ pub(crate) fn module_url(path: &Path) -> Option<Url> {
 }
 
 /// The path in the synthetic module tree that `url` names: the inverse of
-/// [`module_url`]. `None` for anything but a plain `file:` URL.
+/// [`module_url`], and of nothing else. A module has one URL, so a host, a
+/// query, a fragment or another spelling of the path names no module:
+/// otherwise the same source would load again as a second module.
 pub(crate) fn module_path(url: &Url) -> Option<Cow<'_, str>> {
-    if url.scheme() != "file" || url.query().is_some() || url.fragment().is_some() {
+    if url.scheme() != "file" {
         return None;
     }
     let path = url.path();
-    if !path.contains('%') {
-        return Some(Cow::Borrowed(path));
-    }
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut rest = path.as_bytes();
-    while let Some((&byte, tail)) = rest.split_first() {
-        let escaped = (byte == b'%')
-            .then(|| tail.get(..2))
-            .flatten()
-            .and_then(|hex| std::str::from_utf8(hex).ok())
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
-        match escaped {
-            Some(decoded) => {
-                bytes.push(decoded);
-                rest = &tail[2..];
-            }
-            None => {
-                bytes.push(byte);
-                rest = tail;
+    let path = if path.contains('%') {
+        let mut bytes = Vec::with_capacity(path.len());
+        let mut rest = path.as_bytes();
+        while let Some((&byte, tail)) = rest.split_first() {
+            let escaped = (byte == b'%')
+                .then(|| tail.get(..2))
+                .flatten()
+                .and_then(|hex| std::str::from_utf8(hex).ok())
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            match escaped {
+                Some(decoded) => {
+                    bytes.push(decoded);
+                    rest = &tail[2..];
+                }
+                None => {
+                    bytes.push(byte);
+                    rest = tail;
+                }
             }
         }
-    }
-    String::from_utf8(bytes).ok().map(Cow::Owned)
+        Cow::Owned(String::from_utf8(bytes).ok()?)
+    } else {
+        Cow::Borrowed(path)
+    };
+    (module_url(Path::new(path.as_ref()))? == *url).then_some(path)
 }
 
 /// Resolve an import specifier against the URL of the module that names it.
