@@ -177,12 +177,6 @@ kinds = ["dev"]
 reason = "dev-only unit tests construct client fixtures; compiled script stays client-free."
 
 [[allow]]
-from = "script"
-to = "seat-model"
-kinds = ["dev"]
-reason = "script seat conformance tests drive seat-model traces."
-
-[[allow]]
 from = "script-js"
 to = "script"
 kinds = ["normal", "dev"]
@@ -211,18 +205,6 @@ from = "script-js"
 to = "nav-planner"
 kinds = ["dev"]
 reason = "dev-only bank-location tests compare against nav-planner."
-
-[[allow]]
-from = "script-js"
-to = "hold-model"
-kinds = ["dev"]
-reason = "script-js hold conformance tests drive hold-model traces."
-
-[[allow]]
-from = "script-js"
-to = "js-teardown-model"
-kinds = ["dev"]
-reason = "script-js isolate teardown tests drive js-teardown-model traces."
 
 [[allow]]
 from = "script-luau"
@@ -344,18 +326,6 @@ to = "vault"
 kinds = ["normal", "dev"]
 reason = "host-play unlocks vault profiles; dev enables vault/test-support."
 
-[[allow]]
-from = "host-play"
-to = "hold-model"
-kinds = ["dev"]
-reason = "host-play conformance tests drive hold-model traces."
-
-[[allow]]
-from = "host-play"
-to = "seat-model"
-kinds = ["dev"]
-reason = "host-play guardian/seat conformance tests drive seat-model traces."
-
 # --- Shared frontend & product UIs ---
 
 [[allow]]
@@ -421,12 +391,6 @@ kinds = ["dev"]
 reason = "dev-only lifecycle tests drive Client fixtures; production stays client-free."
 
 [[allow]]
-from = "frontend-core"
-to = "nav-bake"
-kinds = ["dev"]
-reason = "dev-only shared map/upgrade fixtures."
-
-[[allow]]
 from = "panel"
 to = "api"
 kinds = ["normal"]
@@ -469,12 +433,6 @@ kinds = ["dev"]
 reason = "dev-only live-probe fixtures; production panel uses frontend-core."
 
 [[allow]]
-from = "panel"
-to = "nav-bake"
-kinds = ["dev"]
-reason = "dev-only producer fixtures."
-
-[[allow]]
 from = "tui"
 to = "api"
 kinds = ["normal", "dev"]
@@ -509,12 +467,6 @@ from = "tui"
 to = "host-play"
 kinds = ["dev"]
 reason = "dev-only test-support/live-probe fixtures."
-
-[[allow]]
-from = "tui"
-to = "nav-bake"
-kinds = ["dev"]
-reason = "dev-only producer fixtures."
 
 # --- Tools & E2E (leaf sinks; nothing may depend on them) ---
 

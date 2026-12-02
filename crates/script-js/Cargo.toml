@@ -49,13 +49,6 @@ tokio = { version = "1.53.1", features = ["test-util"] }
 # The Rust source scans of `tests/compat_v2_freeze.rs`; the version `script`
 # already uses.
 syn = { version = "=2.0.119", features = ["full", "visit"] }
-# The checked model of the auto-run hold; the compat lease conformance test
-# drives the real lease with its traces.
-hold-model = { path = "../../tools/hold-model" }
-# The checked model of the isolate's teardown protocol and retirement
-# registry; the conformance tests in `runtime/isolate` drive the real
-# functions with its traces.
-js-teardown-model = { path = "../../tools/js-teardown-model" }
 
 [[test]]
 name = "load_isolate"

@@ -42,7 +42,7 @@ export function tick(api: NativeApi): void {
 }
 ```
 
-A Rust integration test extracts this exact code block, loads it as a v2 card, checks its setting schema, and runs its tick. It uses no local game data. See [`authoring_guide.rs`](../../crates/script-js/tests/authoring_guide.rs).
+This is a complete v2 card: it has a manifest, a setting, and a `tick` entry point. It uses no local game data.
 
 ## Manifest fields
 
@@ -102,9 +102,8 @@ The `manifest-required` diagnostic includes the host's migration example. A `man
 
 ## Curated runnable examples
 
-These examples use the existing JS v2 sample set. The Rust tests load and execute the checked-in files.
+These examples use the existing JS v2 sample set. The checked-in files are the sample scripts that ship with `script-js`.
 
-- [BoneBurier](../../crates/script-js/examples/bone_burier_v2.ts) demonstrates a setting, snapshot polling, and a bank operation. Its [integration tests](../../crates/script-js/tests/bone_burier_v2.rs) use synthetic snapshots.
-- [Brimhaven route inspection](../../crates/script-js/examples/route_inspect_brimhaven_v2.ts) demonstrates an asynchronous native helper and published snapshot results. Its [integration tests](../../crates/script-js/tests/route_inspect_brimhaven_v2.rs) execute the actual example source.
+- [BoneBurier](../../crates/script-js/examples/bone_burier_v2.ts) demonstrates a setting, snapshot polling, and a bank operation.
+- [Brimhaven route inspection](../../crates/script-js/examples/route_inspect_brimhaven_v2.ts) demonstrates an asynchronous native helper and published snapshot results.
 
-Run `cargo test --locked -p script-js` to check the authoring example and the curated script examples.

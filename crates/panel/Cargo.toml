@@ -90,9 +90,5 @@ frontend-core = { path = "../frontend-core", default-features = false, features 
 # Render fixtures import host hooks directly; production panel stays host-free.
 host = { path = "../host", features = ["render-test-hooks"] }
 host-play = { path = "../host-play", default-features = false, features = ["live-probe"] }
-nav-bake = { path = "../nav-bake" }
-proc-macro2 = "1"
-syn = "2"
-sha2 = "0.10.9"
 parking_lot = "0.12"
 wgpu = { version = "29", features = ["counters"] }

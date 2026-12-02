@@ -206,8 +206,10 @@ a proxy: verification does not validate the live command, wrapper arguments,
 The combat-summary cell uses a `harness = false` executable, which cannot list
 libtest tests. Its explicit proxy lists the cached-summary heap unit test.
 The actual cell still runs the full summary-shape executable.
-The headed survival cell lists its `app::tests` status-card proxy.
-Neither proxy listing proves a headed frame or a live game result.
+Cells that run `tui-play` or `panel-play` with `--live`, and the `harness = false`
+headed panel render cells, list the surviving `-p tui --lib` or `-p panel --lib`
+unit tests as their proxy: the mock tests that once paired with them are gone.
+No proxy listing proves a headed frame or a live game result.
 
 ## Native menu dispatch
 

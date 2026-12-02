@@ -49,9 +49,6 @@ windows-sys = { version = "0.59", features = [
 allocation-counter = "0.8.1"
 api = { path = "../api", features = ["test-support"] }
 client = { workspace = true, features = ["test-support"] }
-serde_json = "=1.0.143"
-sha2 = "=0.10.9"
-syn = { version = "=2.0.119", features = ["full", "visit", "extra-traits"] }
 tungstenite = "0.24"
 # The checked model of Guardian event ownership; the conformance tests drive
 # the real Guardian with its traces (`src/random_owner_tests.rs`).
