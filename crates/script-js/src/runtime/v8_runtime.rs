@@ -151,16 +151,24 @@ struct HeapGuard {
     exhausted: AtomicBool,
 }
 
-/// The heap latch of a runtime whose scope the holder borrows. Also the
+/// The heap latch of a runtime, for a holder that cannot borrow the runtime
+/// (a scope borrows it, or a closure runs while it is lent). Also the
 /// isolate slot [`heap_exhausted`] reads.
 pub(super) struct HeapLatch(Arc<HeapGuard>);
+
+impl HeapLatch {
+    /// Whether the runtime reached its heap limit.
+    pub(super) fn exhausted(&self) -> bool {
+        self.0.exhausted.load(Ordering::Acquire)
+    }
+}
 
 /// Whether `isolate` reached its heap limit. It then runs no JavaScript
 /// again: an entry that holds only a scope asks here before it calls.
 pub(crate) fn heap_exhausted(isolate: &v8::Isolate) -> bool {
     isolate
         .get_slot::<HeapLatch>()
-        .is_some_and(|latch| latch.0.exhausted.load(Ordering::Acquire))
+        .is_some_and(HeapLatch::exhausted)
 }
 
 /// Terminate the running entry and latch the runtime. The limit is raised
@@ -292,8 +300,9 @@ impl Runtime {
             heap,
             platform: v8::V8::get_current_platform(),
         };
-        // Registered on the assembled value, so every path that releases the
-        // guard runs `Drop` first. Nothing between the two can unwind.
+        // V8 gets the guard pointer only now, from the assembled value: every
+        // exit from here on, an unwind included, drops `runtime` as a whole,
+        // and its `Drop` removes the callback before any field is released.
         runtime.isolate.add_near_heap_limit_callback(
             near_heap_limit,
             Arc::as_ptr(&runtime.heap).cast_mut().cast(),

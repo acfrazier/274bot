@@ -1517,7 +1517,8 @@ fn every_host_global_a_shim_reads_is_installed() {
 /// The V8 heap cap is final. A card that reaches it stops as failed with the
 /// `js-memory` code, and its runtime runs no script again: the tick's queued
 /// request is not forwarded, a frame listener is not called, `onStop` does not
-/// run and no later command is served.
+/// run and no later command is served. The stop is the only thing the capped
+/// tick reports: no tick error and no cut, which would restart the script.
 #[test]
 fn the_heap_cap_ends_the_run_and_admits_no_more_script() {
     let src = r#"
@@ -1583,14 +1584,10 @@ export default class T extends LoopingBot {
     );
     let mut logs = iso.drain_logs();
     logs.extend(iso.join());
-    assert!(
-        logs.iter()
-            .any(|line| line == "JavaScript heap limit reached on tick 2; isolate stopping"),
-        "{logs:?}"
-    );
-    assert!(
-        !logs.iter().any(|line| line.contains("ON_STOP")),
-        "onStop does not run on a runtime at its heap cap: {logs:?}"
+    assert_eq!(
+        logs,
+        ["JavaScript heap limit reached on tick 2; isolate stopping"],
+        "the capped tick reports its stop and nothing else"
     );
 }
 

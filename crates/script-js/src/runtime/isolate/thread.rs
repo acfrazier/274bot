@@ -838,6 +838,17 @@ fn call_interruptible<T, E>(
     result
 }
 
+/// Whether the active execution must start no further script phase:
+/// teardown or a budget interrupt claimed it ([`machines_halted`]), or its
+/// runtime reached the heap limit and the command loop is about to retire
+/// it ([`stop_on_heap_exhaustion`]).
+fn execution_halted(
+    heap: &crate::runtime::v8_runtime::HeapLatch,
+    teardown: &Mutex<Teardown>,
+) -> bool {
+    heap.exhausted() || machines_halted(teardown)
+}
+
 struct PendingLifecycle {
     promise: Settle,
 }
@@ -1129,6 +1140,7 @@ fn run_tick_phases(
     iteration_completed: &mut bool,
     teardown: &Mutex<Teardown>,
 ) -> Result<(), JsError> {
+    let heap_latch = runtime.heap_latch();
     let settled = runner.poll(runtime, out, n, generation);
     *iteration_completed |= settled;
     *loop_settled |= settled && compat;
@@ -1138,13 +1150,13 @@ fn run_tick_phases(
     // BotHost tick listeners run before waits. Cards without BotHost keep
     // their optional listener entry behavior.
     fire_tick_listeners(runtime, teardown);
-    if machines_halted(teardown) {
+    if execution_halted(&heap_latch, teardown) {
         return Ok(());
     }
     call_interruptible(runtime, teardown, |runtime| {
         runtime.call_global::<()>("__rs2b0t_pump", (n,))
     })?;
-    if machines_halted(teardown) {
+    if execution_halted(&heap_latch, teardown) {
         return Ok(());
     }
     match runner.phase {
@@ -1167,12 +1179,12 @@ fn run_tick_phases(
         }
         Phase::StartFailed | Phase::Idle | Phase::Running(_) => {}
     }
-    if events_consumed && runner.started() && !machines_halted(teardown) {
+    if events_consumed && runner.started() && !execution_halted(&heap_latch, teardown) {
         call_interruptible(runtime, teardown, |runtime| {
             runtime.call_global::<()>("__rs2b0t_flush_native_events", ())
         })?;
     }
-    if machines_halted(teardown) {
+    if execution_halted(&heap_latch, teardown) {
         return Ok(());
     }
     if let Phase::Idle = runner.phase {
@@ -1509,10 +1521,11 @@ fn tick_loop(
     let mut runner = Runner::new(compat);
     // The last tick that entered V8, for a stop no tick reports itself.
     let mut last_tick = 0;
+    let heap_latch = runtime.heap_latch();
     loop {
         // Whatever command reached the heap limit has returned. No other
         // command runs on this runtime.
-        if runtime.heap_exhausted() {
+        if heap_latch.exhausted() {
             stop_on_heap_exhaustion(&mut runtime, &out, last_tick, &teardown, &proof);
             break;
         }
@@ -1787,7 +1800,7 @@ fn tick_loop(
                             });
                     }
                 }
-                if !wait_only && !machines_halted(&teardown) {
+                if !wait_only && !execution_halted(&heap_latch, &teardown) {
                     // Frozen producers emit `tick` with `{ tick }`
                     // (`producers.ts:58`).
                     let events = serde_json::json!([{ "type": "tick", "payload": { "tick": n } }]);
@@ -1799,7 +1812,7 @@ fn tick_loop(
                 // A seat page dispatch runs no script phase: it neither
                 // samples the interrupt flag nor moves the tick's event signal.
                 if seat_page.is_none() {
-                    let script_interrupt = if machines_halted(&teardown) {
+                    let script_interrupt = if execution_halted(&heap_latch, &teardown) {
                         false
                     } else {
                         call_interruptible(&mut runtime, &teardown, |runtime| {
@@ -1813,22 +1826,22 @@ fn tick_loop(
                 // rechecks opted-in rows without advancing tick-owned waits;
                 // a seat page steps only the native rows that page changed.
                 let mut stepped = crate::machine::SteppedRows::default();
-                if !machines_halted(&teardown) {
+                if !execution_halted(&heap_latch, &teardown) {
                     let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
                         if seat_page.is_some() {
                             stepped = crate::materialize::machine_v8::seat_step(runtime, &|| {
-                                machines_halted(&teardown)
+                                execution_halted(&heap_latch, &teardown)
                             });
                         } else if wait_only {
                             crate::materialize::machine_v8::snapshot_step(
                                 runtime,
                                 n,
                                 evidence_sequence,
-                                &|| machines_halted(&teardown),
+                                &|| execution_halted(&heap_latch, &teardown),
                             );
                         } else {
                             crate::materialize::machine_v8::step(runtime, &|| {
-                                machines_halted(&teardown)
+                                execution_halted(&heap_latch, &teardown)
                             });
                         }
                         Ok::<(), JsError>(())
@@ -1839,7 +1852,7 @@ fn tick_loop(
                 // command loop, so it cannot leak into Resume or onStop.
                 // The heap limit ends the tick here too: the loop retires
                 // the isolate.
-                if machines_halted(&teardown) || runtime.heap_exhausted() {
+                if execution_halted(&heap_latch, &teardown) {
                     let interrupt = finish_interruptible_execution(&mut runtime, &teardown);
                     report_interrupted_execution(&runtime, interrupt, &out, n, generation);
                     let _ = out.send(ThreadMsg::Completed {
@@ -1856,7 +1869,7 @@ fn tick_loop(
                         let _ = out.send(ThreadMsg::Log(diag));
                     }
                     // A machine callback may have absorbed join's terminate.
-                    if !machines_halted(&teardown) {
+                    if !execution_halted(&heap_latch, &teardown) {
                         deliver_native_events(
                             &mut runtime,
                             &observed.events,
@@ -1877,7 +1890,7 @@ fn tick_loop(
                     // module-local `inst` is not visible here.
                     // Pause/watchdog/Stop may have claimed execution through
                     // a machine or event callback: run no more user JS.
-                    let halted = machines_halted(&teardown);
+                    let halted = execution_halted(&heap_latch, &teardown);
                     let script_paint = !compat || compat_may_paint(&runner);
                     if script_paint && !halted {
                         let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
@@ -1952,7 +1965,7 @@ fn tick_loop(
                         generation,
                         false,
                         script_paint,
-                        machines_halted(&teardown),
+                        execution_halted(&heap_latch, &teardown),
                         &teardown,
                         &mut last_forwarded_paint,
                         &paint_generation,
@@ -2044,7 +2057,9 @@ fn tick_loop(
                             });
                         }
                     }
-                    if let Some(reason) = stop {
+                    // The heap limit outranks the script's own stop: the
+                    // loop retires the isolate.
+                    if let Some(reason) = stop.filter(|_| !heap_latch.exhausted()) {
                         stop_on_script_request(
                             &mut runtime,
                             &out,
@@ -2073,7 +2088,7 @@ fn tick_loop(
                 // the drain below.
                 let mut loop_settled = false;
                 let mut iteration_completed = false;
-                let mut result: Result<(), JsError> = if machines_halted(&teardown) {
+                let mut result: Result<(), JsError> = if execution_halted(&heap_latch, &teardown) {
                     // A callback or operator action claimed this execution:
                     // no later user phase may start through that boundary.
                     Ok(())
@@ -2102,7 +2117,7 @@ fn tick_loop(
                 // Pause/watchdog and this thread's final cancel serialize on
                 // the teardown mutex, so a stale host sample cannot arm
                 // termination for the next tick.
-                if !machines_halted(&teardown) {
+                if !execution_halted(&heap_latch, &teardown) {
                     let drained = call_interruptible(&mut runtime, &teardown, Runtime::checkpoint);
                     if result.is_ok() {
                         result = drained;
@@ -2111,35 +2126,35 @@ fn tick_loop(
                 // A machine callback whose promise the pump (or the drain)
                 // settled resumes its row in this tick. Callback JS is
                 // unrelated to the lifecycle single-flight.
-                if !machines_halted(&teardown) {
+                if !execution_halted(&heap_latch, &teardown) {
                     let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
                         if seat_page.is_some() {
                             crate::materialize::machine_v8::resume_callbacks_seat(
                                 runtime,
                                 &stepped,
-                                &|| machines_halted(&teardown),
+                                &|| execution_halted(&heap_latch, &teardown),
                             );
                         } else {
                             crate::materialize::machine_v8::resume_callbacks(runtime, &|| {
-                                machines_halted(&teardown)
+                                execution_halted(&heap_latch, &teardown)
                             });
                         }
                         Ok::<(), JsError>(())
                     });
                 }
                 // A row that ended here settles its machine wait in this tick.
-                if !machines_halted(&teardown) {
+                if !execution_halted(&heap_latch, &teardown) {
                     let settled = call_interruptible(&mut runtime, &teardown, |runtime| {
                         match seat_page {
                             Some(release_floor) => {
                                 crate::materialize::machine_v8::settle_waits_seat(
                                     runtime,
                                     release_floor,
-                                    &|| machines_halted(&teardown),
+                                    &|| execution_halted(&heap_latch, &teardown),
                                 )?
                             }
                             None => crate::materialize::machine_v8::settle_waits(runtime, &|| {
-                                machines_halted(&teardown)
+                                execution_halted(&heap_latch, &teardown)
                             })?,
                         }
                         runtime.checkpoint()
@@ -2152,7 +2167,7 @@ fn tick_loop(
                         });
                     }
                 }
-                if seat_page.is_none() && !machines_halted(&teardown) {
+                if seat_page.is_none() && !execution_halted(&heap_latch, &teardown) {
                     // A loop that finished in the drain frees the
                     // single-flight for the next tick.
                     let settled = runner.poll(&mut runtime, &out, n, generation);
@@ -2296,7 +2311,7 @@ fn tick_loop(
                 // native shapes paint every tick.
                 let script_paint = !compat || compat_may_paint(&runner);
                 // A claimed/paused tick starts no new onPaint work.
-                let halted = machines_halted(&teardown);
+                let halted = execution_halted(&heap_latch, &teardown);
                 let stop = finish_tick(
                     &mut runtime,
                     &out,
@@ -2326,7 +2341,7 @@ fn tick_loop(
                 // handle. Fold the completed tick, log the stop, run
                 // exactly-once onStop under the isolate-owned 50 ms
                 // deadline, then break so the Runtime is dropped.
-                if let Some(reason) = stop {
+                if let Some(reason) = stop.filter(|_| !heap_latch.exhausted()) {
                     stop_on_script_request(
                         &mut runtime,
                         &out,
