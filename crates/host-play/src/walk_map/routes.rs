@@ -128,7 +128,7 @@ impl Play {
             return read(Some(live));
         }
         {
-            let scripts = self.navs.lock().expect("navs mutex poisoned");
+            let scripts = self.nav.navs.lock().expect("navs mutex poisoned");
             if let Some(script) = scripts.get(name).and_then(RouteProjection::script) {
                 return read(Some(script));
             }

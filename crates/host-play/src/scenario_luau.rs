@@ -198,19 +198,20 @@ impl Play {
             .profile()
             .filter(|profile| run.0.plan.provenance.matches(profile))
             .ok_or("File plan provenance does not match this Play's guarded profile")?;
-        if self.file_scenario.get().is_some() || run.0.fixtures.get().is_some() {
+        if self.harness.file_scenario.get().is_some() || run.0.fixtures.get().is_some() {
             return Err("file scenario already attached".into());
         }
         if run
             .0
             .roles
             .iter()
-            .any(|role| !self.profiles.contains_key(role.account()))
+            .any(|role| !self.slots.profiles.contains_key(role.account()))
         {
             return Err("file scenario role account is not owned by this Play".into());
         }
         let fixtures = run.0.plan.load_fixtures(profile)?;
         let _admission = self
+            .scripting
             .script_start_hold
             .lock()
             .map_err(|_| "script start admission lock poisoned")?;
@@ -218,7 +219,8 @@ impl Play {
             .fixtures
             .set(fixtures)
             .map_err(|_| "file scenario already attached")?;
-        self.file_scenario
+        self.harness
+            .file_scenario
             .set(run)
             .map_err(|_| "Play already owns a file scenario".into())
     }

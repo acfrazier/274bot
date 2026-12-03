@@ -5472,22 +5472,30 @@ impl M0Drive {
         let (Some(active), Some(attack), Some((x, z, level))) = (active, attack, here) else {
             return Ok(());
         };
-        let host = |play: &super::Play| play.navs.lock().unwrap().get(account).map(m0_host_state);
+        let host = |play: &super::Play| {
+            play.nav
+                .navs
+                .lock()
+                .unwrap()
+                .get(account)
+                .map(m0_host_state)
+        };
         let before_host = host(play).unwrap_or(Value::Null);
         if !m0_host_gate_open(&before_host) {
             return Ok(());
         }
-        let (slot_live, native_owner, api_session) = super::script_slot(&play.scripts, account)
-            .and_then(|slot| {
-                slot.lock().ok().map(|slot| {
-                    (
-                        slot.live_walking_operation(),
-                        slot.live_native_owner(),
-                        slot.api_session_takes_manual_input(),
-                    )
+        let (slot_live, native_owner, api_session) =
+            super::script_slot(&play.scripting.scripts, account)
+                .and_then(|slot| {
+                    slot.lock().ok().map(|slot| {
+                        (
+                            slot.live_walking_operation(),
+                            slot.live_native_owner(),
+                            slot.api_session_takes_manual_input(),
+                        )
+                    })
                 })
-            })
-            .unwrap_or((false, false, false));
+                .unwrap_or((false, false, false));
         if case.is_s2()
             && (slot_live
                 || !native_owner
@@ -5529,7 +5537,8 @@ impl M0Drive {
             return Ok(());
         }
         let intent = |play: &super::Play| {
-            play.navs
+            play.nav
+                .navs
                 .lock()
                 .unwrap()
                 .get(account)

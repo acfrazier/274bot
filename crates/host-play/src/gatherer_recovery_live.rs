@@ -1140,6 +1140,7 @@ fn run_live(mode: Mode) {
                     // Observe a new native authority, not a status string or
                     // an inner Traveller retry of the same walk request.
                     let request = play
+                        .nav
                         .navs
                         .lock()
                         .unwrap()

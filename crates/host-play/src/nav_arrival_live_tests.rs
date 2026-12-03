@@ -1064,7 +1064,7 @@ fn frame_words(frame: FrameOutput) -> Result<(u32, u32, Vec<i32>), String> {
 }
 
 fn route_sample(play: &Play, account: &str) -> Option<RouteSample> {
-    let navs = play.navs.lock().unwrap();
+    let navs = play.nav.navs.lock().unwrap();
     let bot = navs.get(account)?;
     Some(RouteSample {
         request_id: bot.route_request_id,
@@ -1074,7 +1074,7 @@ fn route_sample(play: &Play, account: &str) -> Option<RouteSample> {
 }
 
 fn risk_sample(play: &Play, account: &str) -> Option<Value> {
-    let navs = play.navs.lock().unwrap();
+    let navs = play.nav.navs.lock().unwrap();
     let bot = navs.get(account)?;
     let admission = bot.admission.as_deref()?;
     let assessment = risk_assessment(bot)?;

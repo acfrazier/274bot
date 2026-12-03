@@ -385,7 +385,7 @@ fn run_session(session: &serde_json::Value) -> u64 {
 }
 
 fn run_session_epoch(play: &Play, name: &str) -> u64 {
-    script_slot(&play.scripts, name)
+    script_slot(&play.scripting.scripts, name)
         .expect("live script slot")
         .lock()
         .expect("live script slot lock")
@@ -409,7 +409,7 @@ fn live_rejected_rows(play: &Play, name: &str) -> u64 {
 }
 
 fn api_owns_foreground(play: &Play, name: &str) -> bool {
-    script_slot(&play.scripts, name)
+    script_slot(&play.scripting.scripts, name)
         .expect("live script slot")
         .lock()
         .expect("live script slot lock")
@@ -461,7 +461,7 @@ export default class ForegroundReceiver extends LoopingBot {
 
 #[cfg(feature = "js")]
 fn slot_probe(play: &Play, name: &str, expression: &str) -> serde_json::Value {
-    script_slot(&play.scripts, name)
+    script_slot(&play.scripting.scripts, name)
         .expect("live script slot")
         .lock()
         .expect("live script slot lock")
@@ -487,7 +487,7 @@ fn compat_foreground_witness(play: &Play, sender: &str, receiver: &str) -> serde
     let channel_name = format!("rs2b0t:kq:v1:{sender},{receiver},carol,dave");
     let literal = serde_json::to_string(&channel_name).expect("encode BroadcastChannel name");
     for (index, peer_name) in ["carol", "dave"].into_iter().enumerate() {
-        let peer = play.channels.slot(peer_name);
+        let peer = play.scripting.channels.slot(peer_name);
         let _ = peer.pump(
             index as u64 + 1,
             BrokerWorld::Local,
@@ -848,6 +848,7 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
     );
     let here = here.expect("in-game Gather account status");
     let before_takeover = play
+        .nav
         .navs
         .lock()
         .unwrap()
@@ -865,7 +866,8 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         "manual walk intent reaches the host",
         Duration::from_secs(10),
         || {
-            play.navs
+            play.nav
+                .navs
                 .lock()
                 .unwrap()
                 .get(&account)

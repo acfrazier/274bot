@@ -827,20 +827,27 @@ fn live_api_combat_manual_movement_mid_fight_settles_interrupted_user_input() {
     let mut cell = interruptible_cell("manual", 274_279_217, protect);
     cell.play.set_pause_script_on_manual_walk_abort(false);
     let walking = |play: &Play, account: &str| {
-        let slot = script_slot(&play.scripts, account)
+        let slot = script_slot(&play.scripting.scripts, account)
             .expect("live script slot")
             .lock()
             .expect("live script slot lock")
             .live_walking_operation();
-        let host = play.navs.lock().unwrap().get(account).is_some_and(|bot| {
-            bot.route.is_some()
-                || bot.pending_route.is_some()
-                || bot.native_walk.as_ref().is_some_and(|owner| owner.live())
-        });
+        let host = play
+            .nav
+            .navs
+            .lock()
+            .unwrap()
+            .get(account)
+            .is_some_and(|bot| {
+                bot.route.is_some()
+                    || bot.pending_route.is_some()
+                    || bot.native_walk.as_ref().is_some_and(|owner| owner.live())
+            });
         (slot, host)
     };
     let intent = |play: &Play, account: &str| {
-        play.navs
+        play.nav
+            .navs
             .lock()
             .unwrap()
             .get(account)

@@ -17,8 +17,8 @@ use rand_core::{OsRng, RngCore};
 use vault::Profile;
 
 use super::{
-    catalog_core, paired_core, progress, quest_pair, scatter, FrameBuf, Play, ServerProfile,
-    SlotInput,
+    catalog_core, paired_core, progress, quest_pair, scatter, FrameBuf, Play, PlayHarnesses,
+    PlayNav, PlayScripting, PlaySlots, PlayWorldAssets, ServerProfile, SlotInput,
 };
 
 /// The loaded pack's wilderness zones, read through the seam a script surface queries. Built once
@@ -580,51 +580,63 @@ impl Play {
         });
         Play {
             statuses: Arc::new(Mutex::new(Vec::new())),
+            assets: PlayWorldAssets {
+                game_data,
+                named_banks,
+                cache,
+                obj_names,
+                ifaces,
+                ifaces_mut_template,
+            },
+            slots: PlaySlots {
+                handles: HashMap::new(),
+                retiring: HashMap::new(),
+                spawned: HashSet::new(),
+                arms: HashMap::new(),
+                profiles: HashMap::new(),
+                focused: None,
+                wakes: HashMap::new(),
+            },
+            nav: PlayNav {
+                navs: Arc::new(crate::SharedMutex::new(HashMap::new())),
+                walk_globals: Arc::new(Mutex::new(super::WalkGlobals::default())),
+                walk_globals_store: None,
+                world,
+                #[cfg(feature = "js")]
+                wilderness_rules,
+                pause_script_on_manual_walk_abort: Arc::new(std::sync::atomic::AtomicBool::new(
+                    true,
+                )),
+            },
+            scripting: PlayScripting {
+                scripts: Arc::new(Mutex::new(HashMap::new())),
+                script_start_hold: Arc::new(Mutex::new(std::sync::Weak::new())),
+                #[cfg(feature = "js")]
+                channels: super::script_channels::ChannelBroker::default(),
+                cheats: Arc::new(Mutex::new(HashMap::new())),
+                wires: Arc::new(Mutex::new(HashMap::new())),
+                bank_memories: HashMap::new(),
+            },
+            harness: PlayHarnesses {
+                catalog_core: catalog_core::CoreWatch::default(),
+                paired_core: paired_core::PairWatch::default(),
+                quest_pairs: Arc::new(quest_pair::QuestPairCoordinator::default()),
+                #[cfg(all(
+                    feature = "scenario-luau",
+                    any(feature = "live-harness", feature = "test-support")
+                ))]
+                file_scenario: Arc::new(std::sync::OnceLock::new()),
+                #[cfg(feature = "render-test-hooks")]
+                render_test_controls: HashMap::new(),
+            },
             auto_world: None,
-            handles: HashMap::new(),
-            retiring: HashMap::new(),
             connection,
-            game_data,
-            named_banks,
-            cache,
-            obj_names,
-            catalog_core: catalog_core::CoreWatch::default(),
-            paired_core: paired_core::PairWatch::default(),
-            quest_pairs: Arc::new(quest_pair::QuestPairCoordinator::default()),
-            ifaces,
-            ifaces_mut_template,
             queue: Arc::new(QueueMutex::new(LoginQueue::default())),
             per_frame: Arc::new(|_: &mut Client, _: &str, _: crate::SlotFrameInput| {}),
             #[cfg(any(test, feature = "test-support"))]
             post_native_player_info: None,
             #[cfg(feature = "test-support")]
             post_host_frame: None,
-            spawned: HashSet::new(),
-            arms: HashMap::new(),
-            profiles: HashMap::new(),
-            focused: None,
-            scripts: Arc::new(Mutex::new(HashMap::new())),
-            script_start_hold: Arc::new(Mutex::new(std::sync::Weak::new())),
-            #[cfg(all(
-                feature = "scenario-luau",
-                any(feature = "live-harness", feature = "test-support")
-            ))]
-            file_scenario: Arc::new(std::sync::OnceLock::new()),
-            #[cfg(feature = "js")]
-            channels: super::script_channels::ChannelBroker::default(),
-            cheats: Arc::new(Mutex::new(HashMap::new())),
-            wires: Arc::new(Mutex::new(HashMap::new())),
-            navs: Arc::new(crate::SharedMutex::new(HashMap::new())),
-            bank_memories: HashMap::new(),
-            pause_script_on_manual_walk_abort: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            walk_globals: Arc::new(Mutex::new(super::WalkGlobals::default())),
-            walk_globals_store: None,
-            world,
-            #[cfg(feature = "js")]
-            wilderness_rules,
-            wakes: HashMap::new(),
-            #[cfg(feature = "render-test-hooks")]
-            render_test_controls: HashMap::new(),
             capacity: Arc::new(host::CapacityMonitor::new()),
             local_state,
         }

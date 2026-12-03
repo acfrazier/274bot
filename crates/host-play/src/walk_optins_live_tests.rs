@@ -185,11 +185,11 @@ impl LiveState {
 }
 
 fn nav_sample(play: &Play, account: &str, combat: Option<i32>) -> Option<(u64, Value)> {
-    let navs = play.navs.lock().unwrap();
+    let navs = play.nav.navs.lock().unwrap();
     let bot = navs.get(account)?;
     let (target, radius, teles, wild, fetch, zones) = bot.requested_route?;
     let zone_tiles = bot.route.as_ref().and_then(|route| {
-        let world = play.world.as_ref()?;
+        let world = play.nav.world.as_ref()?;
         let table = world.graph.zones.as_ref()?;
         let filter = nav_planner::zones::ZoneFilter::new(
             table,

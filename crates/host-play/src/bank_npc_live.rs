@@ -3070,7 +3070,7 @@ fn sample_bank_pick_burst_owners(
     runs: &[(api::selected::RunKey, String)],
 ) {
     let observations: Vec<_> = {
-        let navs = play.navs.lock().expect("navs mutex poisoned");
+        let navs = play.nav.navs.lock().expect("navs mutex poisoned");
         let observations: Vec<_> = runs
             .iter()
             .filter_map(|(_, account)| {

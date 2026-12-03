@@ -1473,7 +1473,8 @@ fn clear_manual_no_path(arms: &WalkArms, name: &str, generation: u64) {
 
 impl Play {
     pub fn map_focus(&self, name: &str) -> Option<FocusToken> {
-        self.arms
+        self.slots
+            .arms
             .get(name)
             .filter(|arm| !arm.stop.load(Ordering::Acquire))
             .map(|arm| FocusToken::capture(arm))
@@ -1529,7 +1530,9 @@ impl Play {
         self.connection
             .require_bot_operation()
             .map_err(|_| ActionError::Unauthorized)?;
-        let name = command.slot_name(self.focused.as_deref())?.to_string();
+        let name = command
+            .slot_name(self.slots.focused.as_deref())?
+            .to_string();
         if self.map_focus(&name).is_none() {
             return Err(ActionError::NoFocus);
         }
@@ -1543,7 +1546,7 @@ impl Play {
         {
             return Err(ActionError::NoOrigin);
         }
-        if let Some(world) = self.world.as_ref() {
+        if let Some(world) = self.nav.world.as_ref() {
             if nav_planner::producer::identity(world)
                 .map(|identity| identity.pack())
                 .ok()
@@ -1556,7 +1559,8 @@ impl Play {
     }
     /// A slot obligation freezes every ordinary mover, whichever caller owns it.
     pub fn walk_escape(&self, name: &str) -> Option<script::combat::guard::Escape> {
-        self.navs
+        self.nav
+            .navs
             .lock()
             .expect("navs mutex poisoned")
             .get(name)
@@ -1598,7 +1602,7 @@ impl Play {
         arms: &WalkArms,
     ) -> Result<WalkActionOutcome, ActionError> {
         let name = self.validate_map_command(&command, current, ActionKind::Walk)?;
-        let world = self.world.as_deref().ok_or(ActionError::NoNavigation)?;
+        let world = self.nav.world.as_deref().ok_or(ActionError::NoNavigation)?;
         let options = command.options();
         let destination = command.destination();
         let origin = command.origin();
@@ -1612,7 +1616,7 @@ impl Play {
             .clone();
         let globals = self.walk_globals();
         {
-            let mut navs = self.navs.lock().expect("navs mutex poisoned");
+            let mut navs = self.nav.navs.lock().expect("navs mutex poisoned");
             let bot = navs.entry(name.clone()).or_default();
             bot.manual_arm = Some(std::sync::Arc::downgrade(&manual));
             if let Some(escape) = bot.slot_escape() {
@@ -1739,6 +1743,7 @@ impl Play {
     ) -> GroupWalkReport {
         let mut outcomes = Vec::with_capacity(slots.len());
         let legacy_zones_unavailable = self
+            .nav
             .world
             .as_deref()
             .is_some_and(|world| world.graph.zones.is_none());
@@ -1830,7 +1835,7 @@ impl Play {
         {
             return Err(ActionError::NoOrigin);
         }
-        let mut queues = self.cheats.lock().expect("cheats mutex poisoned");
+        let mut queues = self.scripting.cheats.lock().expect("cheats mutex poisoned");
         let queue = queues.get_mut(&name).ok_or(ActionError::NoFocus)?;
         queue.push_back(teleport_command(command.destination)?);
         drop(queues);

@@ -632,7 +632,7 @@ struct ScriptWalk {
 
 #[cfg(feature = "luau")]
 fn script_walk(play: &super::Play, account: &str, world: &NavWorld) -> ScriptWalk {
-    let navs = play.navs.lock().unwrap();
+    let navs = play.nav.navs.lock().unwrap();
     let bot = navs.get(account);
     let pending = bot.and_then(|bot| bot.bank_fetch.as_ref());
     let final_route = pending

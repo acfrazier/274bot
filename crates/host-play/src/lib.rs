@@ -40,11 +40,10 @@ pub use profile::{
 };
 pub use servers::{proposed_vault, LaunchProfile, LaunchTransport, LaunchWorld, LoginKey, Servers};
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 pub use host::lock_order::{Mutex as SharedMutex, MutexGuard as SharedMutexGuard};
-use std::thread;
 #[cfg(all(test, feature = "js"))]
 use std::time::Duration;
 #[cfg(all(test, feature = "js"))]
@@ -54,7 +53,6 @@ use std::time::Instant;
 use api::interact::Driver;
 #[cfg(test)]
 use client::client::Client;
-use client::config::{Cache, IfType, IfTypeMut};
 pub use host::debug_enabled;
 #[cfg(test)]
 use host::prepare_client;
@@ -114,6 +112,7 @@ pub use play_scripts::{
     register_guard_action_observer_for_test, GuardActionObserver, GuardDrinkAction,
 };
 mod play_slots;
+mod play_state;
 #[cfg(all(
     feature = "scenario-luau",
     any(feature = "live-harness", feature = "test-support")
@@ -123,7 +122,7 @@ pub mod scenario_luau;
 mod test_process;
 #[cfg(test)]
 use api::snapshot::{GameSnapshot, WorldTile};
-use host::{FrameBuf, SlotInput, SlotWake};
+use host::{FrameBuf, SlotInput};
 pub use host::{ManualMoveIntent, MouseOwner};
 pub use instance_lock::{resolve_instance_permit, resolve_instance_permit_for, InstancePermit};
 #[cfg(test)]
@@ -143,6 +142,7 @@ use play_login::{publish_queue_place, sync_profile_arm, SharedLoginQueue};
 pub use play_login::{LoginLatchReason, SlotArm};
 use play_slots::SlotFrame;
 pub use play_slots::SlotFrameInput;
+use play_state::{PlayHarnesses, PlayNav, PlayScripting, PlaySlots, PlayWorldAssets};
 use play_status::{clear_startup_progress, lock_statuses};
 pub use play_status::{
     copy_stream_bytes, owned_terminal_startup_error, player_here_tile, player_world_tile,
@@ -180,99 +180,24 @@ use vault::Profile;
 pub struct Play {
     /// Shared status rows; panel tests push fakes here for `pump_status`.
     pub statuses: Arc<Mutex<Vec<SlotStatus>>>,
-    handles: HashMap<String, thread::JoinHandle<()>>,
-    /// Stop-requested workers awaiting a non-blocking [`JoinHandle::is_finished`]
-    /// reap. UI callers never join these while they are live.
-    retiring: HashMap<String, thread::JoinHandle<()>>,
+    /// Shared content: game data, cache and interface tables.
+    assets: PlayWorldAssets,
+    /// Worker threads, arms, credentials, focus and wake ends.
+    slots: PlaySlots,
+    /// Nav world, nav bots and walk permissions.
+    nav: PlayNav,
+    /// Compiled scripts and their per-slot queues and memories.
+    scripting: PlayScripting,
+    /// Dormant proof and test-harness handles.
+    harness: PlayHarnesses,
     connection: PlayConnection,
     auto_world: Option<u16>,
-    /// Generated facts only when the profile cache matches a checked-in asset.
-    game_data: Option<Arc<api::game_data::SelectedGameData>>,
-    /// Frozen roster resolved once from selected access placements and the
-    /// bound walk surface; the selector and isolates share these exact rows.
-    named_banks: Arc<api::named_banks::NamedBankFacts>,
-    cache: Arc<Cache>,
-    /// The shared obj-id → name table every script ctx resolves `has_item`
-    /// against (built once from `cache.objs`).
-    obj_names: Arc<api::obj_names::ObjNames>,
-    /// Dormant unless a visible catalog proof explicitly configures it.
-    /// Slot threads feed it from the same snapshot publication used by scripts.
-    catalog_core: catalog_core::CoreWatch,
-    /// Dormant unless a visible pair proof explicitly configures it.
-    paired_core: paired_core::PairWatch,
-    quest_pairs: Arc<quest_pair::QuestPairCoordinator>,
-    ifaces: Arc<Vec<Option<Box<IfType>>>>,
-    ifaces_mut_template: Arc<Vec<Option<Arc<IfTypeMut>>>>,
     queue: SharedLoginQueue,
     per_frame: SlotFrame,
     #[cfg(any(test, feature = "test-support"))]
     post_native_player_info: Option<play_slots::PostFrameObserver>,
     #[cfg(feature = "test-support")]
     post_host_frame: Option<play_slots::PostFrameObserver>,
-    spawned: HashSet<String>,
-    arms: HashMap<String, Arc<SlotArm>>,
-    /// Vault profiles keyed by username (a later spawn/reconnect looks up
-    /// the password/uid here).
-    profiles: HashMap<String, Profile>,
-    /// The slot the panel currently samples (the old channel head). Pure
-    /// bookkeeping: every slot is a full `Client` on its own thread.
-    focused: Option<String>,
-    /// Per-slot compiled scripts: the slot threads drive `on_is_up` /
-    /// `on_game_tick` on each drain, the panel arms them via the
-    /// [`Play::script_start`] family. Keyed by username (the identity the
-    /// status rows and arms use).
-    scripts: ScriptWall,
-    /// Shared by operator and slot-thread starts; the copy scope owns its token.
-    script_start_hold: Arc<Mutex<std::sync::Weak<String>>>,
-    #[cfg(all(
-        feature = "scenario-luau",
-        any(feature = "live-harness", feature = "test-support")
-    ))]
-    file_scenario: Arc<std::sync::OnceLock<scenario_luau::FileRun>>,
-    /// Same-process, same-world BroadcastChannel broker for paired parties.
-    #[cfg(feature = "js")]
-    channels: script_channels::ChannelBroker,
-    /// Per-slot cheat commands the panel queued; each slot thread runs
-    /// `api::interact::cheat` on its own Driver and flushes the socket.
-    cheats: Arc<Mutex<HashMap<String, VecDeque<String>>>>,
-    /// Per-slot wire commands the TUI queued (chat Continue/Answer, WASD
-    /// walk); each slot thread runs them through `Interactions` on its own
-    /// Driver and flushes the socket.
-    wires: Arc<Mutex<HashMap<String, VecDeque<WireCmd>>>>,
-    /// Per-uid nav bots: `ctx.walk` stores a route in the uid's bot and
-    /// the slot pump polls `Traveller::follow` with it one step per
-    /// player-info tick. One struct per bot on the pump — no per-bot nav
-    /// thread.
-    navs: Arc<SharedMutex<HashMap<String, NavBot>>>,
-    /// One last-seen bank per account (design-bank-snapshot §1.2), keyed
-    /// by the account's login identity ([`slot_bank_memory::memory_key`]),
-    /// not the typed username the arms are keyed by: every spelling the
-    /// client logs in as one account shares one memory, as it shares one
-    /// hint file. The slot thread is the only writer; the map outlives a
-    /// slot so a stop and respawn keeps the memory. The panel/TUI read it
-    /// through [`Play::bank_rows`].
-    bank_memories: HashMap<String, slot_bank_memory::SharedBankMemory>,
-    /// Shared user preference; slot threads read it at the takeover fence.
-    pause_script_on_manual_walk_abort: Arc<std::sync::atomic::AtomicBool>,
-    /// One coherent global permission snapshot, shared by every slot admission.
-    walk_globals: Arc<Mutex<WalkGlobals>>,
-    /// The shared preferences the globals are read from at each admission,
-    /// when a frontend bound them.
-    walk_globals_store: Option<local_state::Preferences>,
-    /// Host-scope nav world (collision + transport graph) baked from the
-    /// pack at construction (see [`default_pack_path`]); `None` when no
-    /// pack loads, and `ctx.walk` then refuses to arm.
-    world: Option<Arc<NavWorld>>,
-    /// Shared wilderness rules from the loaded pack.
-    #[cfg(feature = "js")]
-    wilderness_rules: Arc<dyn script::surface::WildernessLevels>,
-    /// Per-slot control wake ends: [`SlotWake::wake`] kicks a parked slot
-    /// thread (focus/draw/stop/spawn), which re-reads the shared state on
-    /// its next tick. Inserted at spawn, removed after `stop_slot` joins.
-    wakes: HashMap<String, SlotWake>,
-    #[cfg(feature = "render-test-hooks")]
-    render_test_controls:
-        HashMap<String, Arc<dyn host::render_head::test_hooks::RenderTestControl>>,
     /// Host-capacity registry: each slot thread registers its own record
     /// once and writes only that record per service.
     capacity: Arc<host::CapacityMonitor>,
@@ -291,6 +216,7 @@ impl Play {
     /// Applies to new manual and compiled-native walks; compat wiring is unchanged.
     pub fn set_walk_globals(&self, globals: WalkGlobals) {
         *self
+            .nav
             .walk_globals
             .lock()
             .expect("walk_globals mutex poisoned") = globals;
@@ -298,17 +224,24 @@ impl Play {
 
     /// Bind the cached preferences view shared by every walk admission.
     pub fn set_walk_globals_store(&mut self, preferences: local_state::Preferences) {
-        for bot in self.navs.lock().expect("navs mutex poisoned").values_mut() {
+        for bot in self
+            .nav
+            .navs
+            .lock()
+            .expect("navs mutex poisoned")
+            .values_mut()
+        {
             bot.walk_globals_store = Some(preferences.clone());
         }
-        self.walk_globals_store = Some(preferences);
+        self.nav.walk_globals_store = Some(preferences);
     }
 
     /// Return the cached worker-built walk preferences, or fail closed if cold or refused.
     pub fn walk_globals(&self) -> WalkGlobals {
-        self.walk_globals_store.as_ref().map_or_else(
+        self.nav.walk_globals_store.as_ref().map_or_else(
             || {
                 *self
+                    .nav
                     .walk_globals
                     .lock()
                     .expect("walk_globals mutex poisoned")
@@ -353,13 +286,15 @@ impl Play {
     /// Changes only owner pausing, never movement detection or cancellation.
     /// Shared by current workers and workers spawned after this call.
     pub fn set_pause_script_on_manual_walk_abort(&self, enabled: bool) {
-        self.pause_script_on_manual_walk_abort
+        self.nav
+            .pause_script_on_manual_walk_abort
             .store(enabled, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Whether the UI should show the most recent manual-cancellation detail.
     pub fn script_walk_cancelled_by_user(&self, name: &str) -> bool {
-        self.navs
+        self.nav
+            .navs
             .lock()
             .expect("navs mutex poisoned")
             .get(name)
@@ -378,7 +313,8 @@ impl Play {
     /// rows for a never-observed or unknown account.
     pub fn bank_rows(&self, name: &str) -> nav_planner::bank_fetch::BankRows {
         slot_bank_memory::planner_rows(
-            self.bank_memories
+            self.scripting
+                .bank_memories
                 .get(slot_bank_memory::memory_key(name).as_ref())
                 .map(|memory| &memory.bank),
         )
@@ -400,36 +336,36 @@ impl Play {
     /// re-reads its draw state (the panel's per-frame hook applies
     /// `set_draw` on the next tick).
     pub fn focus(&mut self, name: &str) {
-        self.focused = Some(name.to_string());
-        let owner = self.arms.get(name).map(|arm| arm.queue_owner);
+        self.slots.focused = Some(name.to_string());
+        let owner = self.slots.arms.get(name).map(|arm| arm.queue_owner);
         self.queue.lock().set_preferred_owner(owner);
         self.wake(name);
     }
 
     /// The focused slot's name, `None` when nothing is focused yet.
     pub fn focused(&self) -> Option<String> {
-        self.focused.clone()
+        self.slots.focused.clone()
     }
 
     /// The shared nav world (collision + transport graph) the slots route
     /// with, cloned from the same `Arc` the picker maps. `None` when no
     /// pack loaded.
     pub fn world(&self) -> Option<Arc<NavWorld>> {
-        self.world.clone()
+        self.nav.world.clone()
     }
 
     pub fn game_data(&self) -> Option<Arc<api::game_data::SelectedGameData>> {
-        self.game_data.clone()
+        self.assets.game_data.clone()
     }
 
     pub fn named_banks(&self) -> Arc<api::named_banks::NamedBankFacts> {
-        Arc::clone(&self.named_banks)
+        Arc::clone(&self.assets.named_banks)
     }
 
     /// Kick one slot's parked frame loop. Generic UI/script wakes do not
     /// shorten protocol retry deadlines.
     pub fn wake(&self, name: &str) {
-        if let Some(w) = self.wakes.get(name) {
+        if let Some(w) = self.slots.wakes.get(name) {
             w.wake();
         }
     }
@@ -438,7 +374,7 @@ impl Play {
     /// replacing a channel. Unknown and retired names have no snapshot.
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     pub fn slot_wake_snapshot(&self, name: &str) -> Option<host::SlotWakeSnapshot> {
-        self.wakes.get(name).map(host::SlotWake::snapshot)
+        self.slots.wakes.get(name).map(host::SlotWake::snapshot)
     }
 
     /// Bind explicit render inputs before the named slot starts.
@@ -448,17 +384,19 @@ impl Play {
         name: &str,
         control: Arc<dyn host::render_head::test_hooks::RenderTestControl>,
     ) -> Result<(), host::render::RenderError> {
-        if self.spawned.contains(name) || self.retiring.contains_key(name) {
+        if self.slots.spawned.contains(name) || self.slots.retiring.contains_key(name) {
             return Err(host::render::RenderError::ConfigurationLocked);
         }
-        self.render_test_controls.insert(name.to_owned(), control);
+        self.harness
+            .render_test_controls
+            .insert(name.to_owned(), control);
         Ok(())
     }
 
     /// Kick every running slot (wall-policy changes like
     /// `only_render_selected` affect every member's draw state).
     pub fn wake_all(&self) {
-        for w in self.wakes.values() {
+        for w in self.slots.wakes.values() {
             w.wake();
         }
     }
@@ -472,23 +410,23 @@ impl Play {
     /// `Play`). Harness evidence and scripts resolve item names through
     /// it.
     pub fn obj_names(&self) -> Arc<api::obj_names::ObjNames> {
-        Arc::clone(&self.obj_names)
+        Arc::clone(&self.assets.obj_names)
     }
 
     /// Shared headed catalog proof handle. It is disabled by default.
     pub fn catalog_core_watch(&self) -> catalog_core::CoreWatch {
-        self.catalog_core.clone()
+        self.harness.catalog_core.clone()
     }
 
     /// Shared headed pair proof handle. It is disabled by default.
     pub fn paired_core_watch(&self) -> paired_core::PairWatch {
-        self.paired_core.clone()
+        self.harness.paired_core.clone()
     }
 
     /// Blocks until every slot thread exits (slot threads run forever, so
     /// this only returns if a slot panicked).
     pub fn join(mut self) {
-        for (_, handle) in std::mem::take(&mut self.handles) {
+        for (_, handle) in std::mem::take(&mut self.slots.handles) {
             let _ = handle.join();
         }
     }
@@ -496,7 +434,7 @@ impl Play {
     /// The control arm for a running slot, `None` when the name is not
     /// running. The panel flips the arm's flags to login/logout/stop.
     pub fn arm(&self, name: &str) -> Option<Arc<SlotArm>> {
-        self.arms.get(name).cloned()
+        self.slots.arms.get(name).cloned()
     }
 
     /// Whether `arm` is the current arm of a slot that has a status row.
@@ -504,7 +442,8 @@ impl Play {
     /// caller may ask every frame.
     pub fn holds_arm(&self, arm: &Arc<SlotArm>) -> bool {
         lock_statuses(&self.statuses).iter().any(|status| {
-            self.arms
+            self.slots
+                .arms
                 .get(&status.username)
                 .is_some_and(|live| Arc::ptr_eq(live, arm))
         })
@@ -513,28 +452,30 @@ impl Play {
     /// Keep vault credentials for a later [`Play::spawn_slot`] / reconnect,
     /// and publish handshake-time settings to an already-running slot.
     pub fn remember_profile(&mut self, profile: Profile) {
-        self.quest_pairs.remember(&profile.username);
-        if let Some(arm) = self.arms.get(&profile.username) {
+        self.harness.quest_pairs.remember(&profile.username);
+        if let Some(arm) = self.slots.arms.get(&profile.username) {
             sync_profile_arm(arm, &profile);
         }
-        self.profiles.insert(profile.username.clone(), profile);
+        self.slots
+            .profiles
+            .insert(profile.username.clone(), profile);
     }
 
     /// Canonical configured identities only; no credentials leave the vault owner.
     pub fn set_quest_accounts<'a>(&self, names: impl IntoIterator<Item = &'a str>) {
-        self.quest_pairs.set_accounts(names);
+        self.harness.quest_pairs.set_accounts(names);
     }
 
     /// Immutable sorted identities for the per-account partner picker.
     pub fn quest_accounts(&self) -> Arc<[script::quester::pair::AccountKey]> {
-        self.quest_pairs.accounts()
+        self.harness.quest_pairs.accounts()
     }
 
     /// Give `name` focused priority. Existing membership moves to the front;
     /// otherwise the preference is remembered until this worker reaches
     /// Queueing and creates its own place.
     pub fn prefer_login(&self, name: &str) {
-        let Some(arm) = self.arms.get(name) else {
+        let Some(arm) = self.slots.arms.get(name) else {
             return;
         };
         let event = {
@@ -562,7 +503,7 @@ impl Play {
 /// cooperative shutdown cannot delay the stop signal for the rest.
 impl Drop for Play {
     fn drop(&mut self) {
-        let names: Vec<String> = self.handles.keys().cloned().collect();
+        let names: Vec<String> = self.slots.handles.keys().cloned().collect();
         for name in &names {
             self.signal_slot_stop(name);
             self.wake(name);
@@ -570,7 +511,7 @@ impl Drop for Play {
         for name in names {
             self.stop_slot(&name);
         }
-        for (_, handle) in self.retiring.drain() {
+        for (_, handle) in self.slots.retiring.drain() {
             let _ = handle.join();
         }
     }

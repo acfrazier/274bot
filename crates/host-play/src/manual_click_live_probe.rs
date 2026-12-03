@@ -6,7 +6,7 @@ impl Play {
     /// Snapshot the script walk and its owner state for the manual-click LIVE harness.
     #[doc(hidden)]
     pub fn manual_click_live_probe(&self, name: &str) -> serde_json::Value {
-        let script = script_slot(&self.scripts, name).map(|cell| {
+        let script = script_slot(&self.scripting.scripts, name).map(|cell| {
             let slot = cell.lock().expect("cell mutex poisoned");
             serde_json::json!({
                 "runtime_generation": slot.runtime_generation(),
@@ -34,7 +34,7 @@ impl Play {
                 "error": slot.last_error(),
             })
         });
-        let navs = self.navs.lock().expect("navs mutex poisoned");
+        let navs = self.nav.navs.lock().expect("navs mutex poisoned");
         let nav = navs.get(name).map(|bot| {
             serde_json::json!({
                 "armed": bot.script_walk_armed(),
@@ -98,7 +98,7 @@ impl Play {
         name: &str,
         here: api::snapshot::WorldTile,
     ) -> Result<(), String> {
-        if let Some(cell) = script_slot(&self.scripts, name) {
+        if let Some(cell) = script_slot(&self.scripting.scripts, name) {
             let slot = cell.lock().expect("cell mutex poisoned");
             if !matches!(slot.watchdog().state(), script::WatchdogState::Armed) {
                 return Ok(());
@@ -130,7 +130,7 @@ impl Play {
         here: api::snapshot::WorldTile,
         xp: &[i32],
     ) -> Result<(), String> {
-        if let Some(cell) = script_slot(&self.scripts, name) {
+        if let Some(cell) = script_slot(&self.scripting.scripts, name) {
             let mut slot = cell.lock().expect("cell mutex poisoned");
             if !matches!(slot.watchdog().state(), script::WatchdogState::Armed) {
                 return Ok(());

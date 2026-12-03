@@ -1295,8 +1295,8 @@ fn run_cell_inner(pause_on: bool, run_dir: &Path, receipt: &mut Receipt) -> Resu
         let mut state = live.lock().unwrap_or_else(|error| error.into_inner());
         state.runner.set_obj_names(play.obj_names());
         state.start_handle = Some(play.script_start_handle());
-        state.scripts = Some(Arc::clone(&play.scripts));
-        state.navs = Some(Arc::clone(&play.navs));
+        state.scripts = Some(Arc::clone(&play.scripting.scripts));
+        state.navs = Some(Arc::clone(&play.nav.navs));
     }
 
     let sequence = run_live_sequence(pause_on, &account, &play, &click_tx, &frame_rx, &live);
