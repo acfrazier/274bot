@@ -2622,7 +2622,10 @@ fn resume_final_route(
     if start == Some(from) {
         return;
     }
-    let mut state = WorldState::from_snapshot(snapshot).with_map_members(map_members);
+    let mut state = world.attach_loc_state(
+        WorldState::from_snapshot(snapshot).with_map_members(map_members),
+        snapshot,
+    );
     // Replan with the exact quest evidence pinned by the admitted route.
     state.quest_evidence = bot
         .route_basis
@@ -2729,7 +2732,10 @@ fn step_walk(
         return (false, StepEnd::Waiting);
     };
     let from = WorldTile { x, z, level };
-    let mut state = WorldState::from_snapshot(snapshot).with_map_members(map_members);
+    let mut state = w.attach_loc_state(
+        WorldState::from_snapshot(snapshot).with_map_members(map_members),
+        snapshot,
+    );
     state.quest_evidence = bot
         .route_basis
         .as_ref()

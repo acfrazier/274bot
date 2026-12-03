@@ -168,6 +168,7 @@ impl ScriptWalkArm {
         } else {
             None
         };
+        let state = super::observe_route_world_state(world, snapshot, self.state);
         let request = ScriptRouteRequest {
             candidate_goals: request.candidate_goals,
             generation: admission.generation,
@@ -180,7 +181,7 @@ impl ScriptWalkArm {
             arrival: request.arrival,
             opts: options,
             admission,
-            state: self.state,
+            state,
             prereq_catalog: None,
             compat_tile_intent: false,
             bank_origin: self.bank.origin,
@@ -878,6 +879,9 @@ impl ScriptWalkArm {
                     return false;
                 }
             };
+        }
+        if let Some(snapshot) = snapshot {
+            state = super::observe_route_world_state(world, snapshot, state);
         }
         let key = (
             to,

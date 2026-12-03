@@ -22,7 +22,7 @@ use api::snapshot::GameSnapshot;
 
 use crate::contract::{ContractError, NavLease, PackId};
 use crate::quest_gates::{test_gate_list, QuestEvidence};
-use crate::transport::{Condition, EdgeFacts, Observed, StateVarId};
+use crate::transport::{observe_values, Condition, EdgeFacts, StateVarId};
 
 /// The quest journal's "completed" green as the **client stores it**: the
 /// server sends `if_setcolour` as 15-bit 5-5-5 (`^green_rgb = 0xFF00` →
@@ -427,16 +427,7 @@ impl WorldState {
 
     /// Attach completed loc observations from one snapshot to their pack.
     pub fn with_loc_state(mut self, lease: &NavLease, snapshot: &GameSnapshot) -> Self {
-        let observed: Box<[_]> = lease
-            .graph()
-            .state_vars()
-            .iter()
-            .enumerate()
-            .filter_map(|(i, spec)| match spec.observe(snapshot) {
-                Observed::Value(value) => Some((StateVarId(i as u16), value)),
-                Observed::Unknown(_) => None,
-            })
-            .collect();
+        let observed = observe_values(lease.graph().state_vars(), snapshot);
         self.loc_state = (!observed.is_empty()).then(|| {
             Box::new(LocState {
                 pack: lease.identity().pack(),

@@ -15,11 +15,12 @@ use api::quest_facts::QuestCatalog;
 use api::quest_progress::{EvidenceProvider, EvidenceStamp, QuestListEvidenceProvider};
 use api::selected::{InclusiveRange, QuestGate, RunKey, Truth};
 use api::snapshot::{GameSnapshot, QuestStatusView, SnapshotView, WorldTile};
+use nav_planner::contract::PackId;
 use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::router::{find_blocking_zones, find_first_with, find_many_with, FindOptions};
-use nav_planner::transport::EdgeFacts;
+use nav_planner::transport::{EdgeFacts, StateVarId};
 use nav_planner::world::NavWorld;
-use nav_planner::world_state::WorldState;
+use nav_planner::world_state::{LocState, WorldState};
 use nav_planner::zones::ZoneExempt;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -54,6 +55,17 @@ fn rich_state() -> WorldState {
         ]),
         stats: (0..21).map(|skill| (skill, 99)).collect(),
         ..WorldState::empty()
+    }
+}
+
+fn synthetic_observed(base: &WorldState, pack: PackId, value: Option<u8>) -> WorldState {
+    let observed = value
+        .map(|value| vec![(StateVarId(0), value)])
+        .unwrap_or_default()
+        .into_boxed_slice();
+    WorldState {
+        loc_state: Some(Box::new(LocState { pack, observed })),
+        ..base.clone()
     }
 }
 
@@ -521,7 +533,13 @@ fn main() -> Result<(), String> {
         zones: ZoneExempt::all(),
         ..FindOptions::default()
     };
+    let rat_pack = nav_planner::producer::identity(&world)
+        .map_err(|error| format!("identity: {error:?}"))?
+        .pack();
     let zones = world.graph.zones.take();
+    let rat_closed = synthetic_observed(&rich, rat_pack, Some(0));
+    let rat_open = synthetic_observed(&rich, rat_pack, Some(1));
+    let rat_unknown = synthetic_observed(&rich, rat_pack, None);
     let mut cases = vec![
         many(
             &world,
@@ -597,6 +615,65 @@ fn main() -> Result<(), String> {
             },
         ),
     ];
+    cases.extend([
+        many(
+            &world,
+            Case {
+                name: "clock_tower_rat_gate_unobserved",
+                from: tile(2596, 9657, 0),
+                goals: &[tile(2594, 9657, 0)],
+                options: legacy,
+                state: &rich,
+                account: "rat-unobserved",
+            },
+        ),
+        many(
+            &world,
+            Case {
+                name: "clock_tower_rat_gate_unobserved_far",
+                from: tile(2562, 9655, 0),
+                goals: &[tile(2594, 9657, 0)],
+                options: legacy,
+                state: &rich,
+                account: "rat-unobserved-far",
+            },
+        ),
+    ]);
+    cases.extend([
+        many(
+            &world,
+            Case {
+                name: "clock_tower_rat_gate_closed",
+                from: tile(2596, 9657, 0),
+                goals: &[tile(2594, 9657, 0)],
+                options: legacy,
+                state: &rat_closed,
+                account: "rat-closed",
+            },
+        ),
+        many(
+            &world,
+            Case {
+                name: "clock_tower_rat_gate_open",
+                from: tile(2596, 9657, 0),
+                goals: &[tile(2594, 9657, 0)],
+                options: legacy,
+                state: &rat_open,
+                account: "rat-open",
+            },
+        ),
+        many(
+            &world,
+            Case {
+                name: "clock_tower_rat_gate_unknown",
+                from: tile(2596, 9657, 0),
+                goals: &[tile(2594, 9657, 0)],
+                options: legacy,
+                state: &rat_unknown,
+                account: "rat-unknown",
+            },
+        ),
+    ]);
     cases.extend([
         many(
             &world,

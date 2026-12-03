@@ -41,7 +41,7 @@ use api::prereq_steps::CrossingId;
 use api::selected::QuestGate;
 use nav_bake::bake::{self, config_jag_for, content_inputs, BakeRequest, BakedNav};
 use nav_planner::pack::{sha256_hex, PackTable, SectionEntry, REQUIRED};
-use nav_planner::transport::{EdgeFacts, TransportGraph};
+use nav_planner::transport::{Condition, EdgeFacts, TransportGraph};
 
 /// Input paths for the standalone crossing projection mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,12 +90,19 @@ struct CrossingExport<'a> {
     identical_edge_groups: Vec<Vec<String>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+struct StateIsRow {
+    var: u16,
+    want: u8,
+}
+
 #[derive(serde::Serialize)]
 struct CrossingExportRow<'a> {
     crossing: CrossingId,
     standable: bool,
     admissible: bool,
     quest_gate_alternatives: Vec<&'a [QuestGate]>,
+    state_is: Vec<StateIsRow>,
 }
 
 fn crossing_export_json(
@@ -125,6 +132,14 @@ fn crossing_export_json(
             standable
         };
         let gates = edge.quest_gates();
+        let state_is = edge
+            .conditions()
+            .iter()
+            .map(|Condition::State(term)| StateIsRow {
+                var: term.var.0,
+                want: term.want,
+            })
+            .collect::<Vec<_>>();
         match crossing_index.entry(crossing) {
             std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(crossings.len());
@@ -133,6 +148,7 @@ fn crossing_export_json(
                     standable,
                     admissible,
                     quest_gate_alternatives: vec![gates],
+                    state_is,
                 });
             }
             std::collections::hash_map::Entry::Occupied(entry) => {
@@ -142,6 +158,11 @@ fn crossing_export_json(
                 row.admissible |= admissible;
                 if !row.quest_gate_alternatives.contains(&gates) {
                     row.quest_gate_alternatives.push(gates);
+                }
+                for state in state_is {
+                    if !row.state_is.contains(&state) {
+                        row.state_is.push(state);
+                    }
                 }
             }
         }

@@ -1,0 +1,10 @@
+{
+  "stage": "cog:0",
+  "stand": [2569, 3249, 0],
+  "loadout": null,
+  "extra_items": [],
+  "seed_vars": [],
+  "before_relog": [],
+  "expect": [],
+  "mode": "clean"
+}

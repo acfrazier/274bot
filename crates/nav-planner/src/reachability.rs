@@ -369,6 +369,12 @@ impl ReachabilityAtlas {
         closure_ids(&self.transport_offsets, &self.transport_runs, condensed)
     }
 
+    /// Conditional transport joins, in packed row order. A conditional join
+    /// names the edge and the condensed component it reaches.
+    pub fn conditional_joins(&self) -> &[ConditionalJoin] {
+        &self.conditional_joins
+    }
+
     /// Bytes the atlas tables hold in memory. The row strides equal the wire
     /// strides, so this tracks the serialized payload without the section
     /// directories. One atlas lives once per loaded pack, never per bot.

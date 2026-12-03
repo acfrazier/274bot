@@ -1271,6 +1271,30 @@ cells = [
 ]
 
 [[cover]]
+globs = [
+  "crates/host-play/tests/nav_rat_gate_live.rs",
+  "crates/nav-bake/src/transport/lever_gates.rs",
+  "crates/nav-bake/src/collision.rs",
+  "crates/nav-bake/src/pack/state.rs",
+  "crates/nav-planner/src/pack/state.rs",
+  "crates/nav-planner/src/transport/compact.rs",
+  "crates/host-play/src/script_nav/script_walk_arm.rs",
+  "tools/game-data/extractors/prereq-steps.ts",
+]
+cells = [
+  "host.clock-tower-rat-gate|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_CACHE_DIR=${BOT_CACHE_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test nav_rat_gate_live -- --ignored --exact live_clock_tower_rat_gate --nocapture --test-threads=1",
+]
+
+[[cover]]
+globs = [
+  "crates/host-play/tests/fixtures/quester-path/cog-clean.json",
+  "crates/script/paths/289/cog.json",
+]
+cells = [
+  "host.quester-cog-full-engine-a|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip QUESTER_PATH=cog QUESTER_SEEDS=${PWD}/crates/host-play/tests/fixtures/quester-path/cog-clean.json WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} env -u QUESTER_TICK_MS -u QUESTER_SPEED_RESTORE nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test quester_path_live -- --ignored --exact live_quester_path_smoke --nocapture --test-threads=1",
+]
+
+[[cover]]
 globs = ["crates/nav-planner/src/transport.rs", "crates/nav-planner/src/transport/**", "crates/nav-executor/src/traveller.rs", "crates/nav-executor/src/traveller/transport_hop.rs"]
 cells = [
   "nav.toll-gate-roundtrip|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_CACHE_DIR=${BOT_CACHE_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test toll_gate_live -- --ignored --exact toll_gate_live_walk_both_ways --nocapture --test-threads=1",

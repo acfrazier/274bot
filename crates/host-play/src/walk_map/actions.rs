@@ -1634,7 +1634,8 @@ impl Play {
         arms: &WalkArms,
     ) -> Result<WalkActionOutcome, ActionError> {
         let name = self.validate_map_command(&command, current, ActionKind::Walk)?;
-        let world = self.nav.world.as_deref().ok_or(ActionError::NoNavigation)?;
+        let world_handle = self.nav.world.as_ref().ok_or(ActionError::NoNavigation)?;
+        let world: &NavWorld = world_handle;
         let globals = self.walk_globals();
         let decision = command.resolve_manual_danger(globals, NET_AVAILABLE);
         let options = command.options();
@@ -1659,6 +1660,10 @@ impl Play {
                 });
             }
         }
+        // Map walks and marked group walks both dispatch here; the manual
+        // prerequisite state below keeps the observations.
+        let observed = map_walk_route_state(world_handle, state, snapshot);
+        let state: &WorldState = &observed;
         let start = self.script_start_handle();
         let manual_route =
             snapshot.and_then(|snapshot| start.manual_route_state(&name, snapshot, state));
@@ -1888,6 +1893,24 @@ pub(super) fn teleport_command(t: Tile) -> Result<String, ActionError> {
     Ok(api::interact::tele_args(t.level, t.x, t.z))
 }
 
+/// The route state of a map or marked group walk. With a dispatched snapshot
+/// it carries that snapshot's completed loc observations, attached under the
+/// lease of the world the walk routes on (§5.4), so an observed open gate
+/// admits its direct row. Without a snapshot, or on a pack with no state
+/// variables, the slot state is used as given.
+fn map_walk_route_state<'a>(
+    world: &Arc<NavWorld>,
+    state: &'a WorldState,
+    snapshot: Option<&GameSnapshot>,
+) -> Cow<'a, WorldState> {
+    match snapshot {
+        Some(snapshot) if world.graph.has_state_vars() => Cow::Owned(
+            crate::script_runtime::snapshot_route_state(world, state.clone(), snapshot),
+        ),
+        _ => Cow::Borrowed(state),
+    }
+}
+
 #[cfg(test)]
 mod operate_receipt_tests {
     use super::*;
@@ -1969,6 +1992,161 @@ mod operate_receipt_tests {
         assert_eq!(
             WalkOutcome(&outcome).to_string(),
             "success legs=2 walk_steps=2 transports=[Operate:99@(3200,3199,0)] risk=Survivable reason=no danger",
+        );
+    }
+}
+
+// nav-planner's state-route fixtures come with host-play's test-support.
+#[cfg(all(test, feature = "test-support"))]
+mod snapshot_loc_state_tests {
+    use super::*;
+    use api::snapshot::LocLayer;
+    use nav_planner::test_support::state_route::{closed_passage_world, observed_snapshot};
+    use nav_planner::transport::{
+        Condition, DoorDir, EdgeExtra, OperateAction, Probe, SlotContent, StateTerm, StateValue,
+        StateVar, StateVarId, TransportEdge, TransportKind,
+    };
+    use std::collections::HashMap;
+
+    const STAND: WorldTile = WorldTile {
+        x: 3200,
+        z: 3200,
+        level: 0,
+    };
+    const LEVER: WorldTile = WorldTile { x: 3201, ..STAND };
+    const TAKEOFF: WorldTile = WorldTile { x: 3203, ..STAND };
+    const LANDING: WorldTile = WorldTile { x: 3204, ..STAND };
+    const CLOSED: i32 = 37;
+    const OPEN: i32 = 38;
+
+    /// The closed-passage world: an inward walk-through row that needs the
+    /// gate open, and the lever sequence from the stand.
+    fn gate_world() -> (Arc<NavWorld>, Arc<StateVar>) {
+        let spec = Arc::new(StateVar {
+            values: [CLOSED, OPEN]
+                .map(|id| StateValue {
+                    probes: Box::new([Probe {
+                        tile: TAKEOFF,
+                        layer: LocLayer::Wall,
+                        content: SlotContent::Loc(id),
+                    }]),
+                })
+                .into(),
+        });
+        let action = OperateAction {
+            loc_id: 33,
+            option: 1,
+            at: LEVER,
+            layer: LocLayer::WallDecoration,
+            stand: STAND,
+            ticks: 2,
+            var: StateVarId(0),
+            spec: Arc::clone(&spec),
+            from: 0,
+            to: 1,
+            life: 500,
+        };
+        let inward = TransportEdge {
+            kind: TransportKind::Door,
+            at: TAKEOFF,
+            to: LANDING,
+            takeoff: Some(TAKEOFF),
+            player_delta: None,
+            loc_id: CLOSED,
+            option: 1,
+            ticks: 1,
+            dir: Some(DoorDir::E),
+            open_loc_id: None,
+            skill_req: Vec::new(),
+            item_req: Vec::new(),
+            consumed_req: Vec::new(),
+            item_returns: Vec::new(),
+            quest_req: Vec::new(),
+            varp_req: Vec::new(),
+            worn_req: Vec::new(),
+            worn_all_req: Vec::new(),
+            forbidden_held: Vec::new(),
+            forbidden_worn: Vec::new(),
+            members_req: false,
+            wildy_cap: None,
+            quest_gates: None,
+            extra: Some(Box::new(EdgeExtra {
+                conditions: vec![Condition::State(StateTerm {
+                    var: StateVarId(0),
+                    want: 1,
+                    spec: Arc::clone(&spec),
+                })],
+                walk_through: true,
+                sequence: None,
+            })),
+        };
+        let path = Box::new([STAND, LEVER, WorldTile { x: 3202, ..STAND }, TAKEOFF]);
+        (closed_passage_world(action, inward, path), spec)
+    }
+
+    fn operates(route: &Route) -> bool {
+        route
+            .legs
+            .iter()
+            .any(|leg| matches!(leg, Leg::Operate { .. }))
+    }
+
+    /// A map or marked group walk dispatched with a snapshot that completes
+    /// the Open observation routes through the gate's direct row. Dispatched
+    /// without a snapshot the same slot facts read Unknown and go to the
+    /// lever, as does a snapshot that completes the Closed observation.
+    #[test]
+    fn a_snapshot_backed_map_walk_uses_the_observed_open_gate() {
+        let (world, spec) = gate_world();
+        let snapshot = observed_snapshot(&spec, 1, STAND);
+        let slot_state = WorldState::from_snapshot(&snapshot);
+        let observed = map_walk_route_state(&world, &slot_state, Some(&snapshot));
+        let admission = crate::admission::Admission::manual(
+            crate::WalkGlobals::default().manual_decision(false),
+            Default::default(),
+            0,
+        );
+        let walk = |state: &WorldState| {
+            let arms: WalkArms = Arc::new(crate::SharedMutex::new(HashMap::new()));
+            crate::walk_arm::arm_walk_on(
+                &world,
+                Tile {
+                    x: STAND.x,
+                    z: STAND.z,
+                    level: STAND.level,
+                },
+                Tile {
+                    x: LANDING.x,
+                    z: LANDING.z,
+                    level: LANDING.level,
+                },
+                FindOptions::default(),
+                state,
+                &BankRows::default(),
+                admission,
+                &arms,
+                Some("alice"),
+            )
+            .unwrap_or_else(|error| panic!("fixture walk routes: {error:?}"))
+            .route
+        };
+        let direct = walk(&observed);
+        assert!(
+            !operates(&direct),
+            "an observed open gate is crossed directly: {direct:?}"
+        );
+        assert!(
+            operates(&walk(&map_walk_route_state(&world, &slot_state, None))),
+            "without the observation the gate is Unknown and the walk pulls the lever"
+        );
+        let closed = observed_snapshot(&spec, 0, STAND);
+        assert!(
+            operates(&walk(&map_walk_route_state(
+                &world,
+                &slot_state,
+                Some(&closed)
+            ))),
+            "an observed closed gate needs the lever"
         );
     }
 }

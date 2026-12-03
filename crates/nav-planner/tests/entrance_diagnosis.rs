@@ -51,6 +51,7 @@ fn edit_graph(world: &mut NavWorld, edit: impl FnOnce(&mut TransportGraphBuilder
         zones: world.graph.zones.clone(),
         multiway: world.graph.multiway.clone(),
         at: Default::default(),
+        ..Default::default()
     };
     edit(&mut graph);
     world.graph = graph.build_indexed(&world.collision);

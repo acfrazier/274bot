@@ -1,15 +1,16 @@
 use super::*;
-use crate::contract::{LegView, NavLease, RoutePlanLease};
+use crate::contract::{ContractError, LegView, NavLease, RoutePlanLease};
 use crate::producer;
 use crate::router::{
-    CompactRoute, Route, RouteTrace, SearchCursorError, SearchOutcome, SearchRequest,
+    CompactRoute, Route, RouteTrace, SearchCursor, SearchCursorError, SearchOutcome, SearchRequest,
+    SearchRequestShape,
 };
 use crate::transport::{
     Condition, EdgeExtra, OperateAction, Probe, Sequence, SlotContent, StateTables, StateTerm,
     StateValue, StateVar, StateVarId,
 };
 use crate::world::NavWorld;
-use crate::world_state::LocState;
+use crate::world_state::{EdgeAdmission, LocState, MissingRequirement};
 use api::snapshot::LocLayer;
 
 const BUDGET: usize = 256;
@@ -42,6 +43,16 @@ impl GateRoute {
         target_zone: bool,
         requirements: impl FnOnce(&mut TransportEdge, &mut TransportEdge) -> Option<TransportEdge>,
     ) -> Self {
+        Self::configured_with_wilderness(prefix_jumps, path_steps, target_zone, requirements, None)
+    }
+
+    fn configured_with_wilderness(
+        prefix_jumps: i32,
+        path_steps: i32,
+        target_zone: bool,
+        requirements: impl FnOnce(&mut TransportEdge, &mut TransportEdge) -> Option<TransportEdge>,
+        wilderness: Option<WildernessRules>,
+    ) -> Self {
         let start = tile(0, 0, 0);
         let stand = tile(prefix_jumps * 2, 0, 0);
         let takeoff = tile(stand.x + path_steps, 0, 0);
@@ -52,6 +63,9 @@ impl GateRoute {
             (landing.x, 0, CollisionFlag::W_W as u32),
         ];
         let mut builder = TransportGraph::default();
+        if let Some(wilderness) = wilderness {
+            builder.wilderness = wilderness;
+        }
         for i in 0..prefix_jumps {
             let from = tile(i * 2, 0, 0);
             let to = tile(from.x + 2, 0, 0);
@@ -624,4 +638,296 @@ fn sequence_passes_keep_crossing_gate_ordinal_and_only_real_zone_blockers() {
         assert_eq!(record.truth, Truth::True);
         assert_eq!(record.crossing.loc_id, WALL);
     }
+}
+
+#[test]
+fn state_is_truth_admission_and_pack_binding_are_exact() {
+    let gate = GateRoute::new(0, 3, false);
+    let direct = gate.world.graph.edge(0).expect("direct crossing");
+    let empty = WorldState::empty();
+    assert!(!empty.conditions_hold(direct.conditions()));
+    assert_eq!(
+        empty.admission(direct),
+        EdgeAdmission::Unknown(MissingRequirement::LocStateObservation { var: VAR })
+    );
+
+    let closed = gate.state();
+    assert!(!closed.conditions_hold(direct.conditions()));
+    assert_eq!(closed.admission(direct), EdgeAdmission::Denied);
+
+    let mut open = gate.state();
+    open.loc_state.as_mut().expect("open observation").observed[0].1 = OPEN;
+    assert!(open.conditions_hold(direct.conditions()));
+    assert_eq!(open.admission(direct), EdgeAdmission::Allowed);
+
+    let other = GateRoute::new(1, 3, false);
+    assert_ne!(
+        gate.lease.identity().pack(),
+        other.lease.identity().pack(),
+        "the route requests must name distinct packs"
+    );
+    let state = Arc::new(gate.state());
+    let foreign_request = SearchRequest::Single {
+        from: other.start,
+        to: other.landing,
+        options: FindOptions::default(),
+        avoid: Box::new([]),
+        max_settles: BUDGET,
+    };
+    let shape = SearchRequestShape::from_request(&foreign_request).expect("single request shape");
+    assert!(SearchCursor::preflight(shape, &other.lease, &state).is_none());
+    assert!(matches!(
+        SearchCursor::new(foreign_request, other.lease, Arc::clone(&state)),
+        Err(SearchCursorError::Contract(ContractError::PackMismatch))
+    ));
+
+    let matching_request = SearchRequest::Single {
+        from: gate.start,
+        to: gate.landing,
+        options: FindOptions::default(),
+        avoid: Box::new([]),
+        max_settles: BUDGET,
+    };
+    assert!(SearchCursor::new(matching_request, gate.lease.clone(), state).is_ok());
+}
+
+#[test]
+fn no_relax_mode_admits_a_closed_state_is_row() {
+    use super::super::{edge_allowed, Relax};
+    use crate::router::GateRelaxation;
+
+    let gate = GateRoute::new(0, 3, false);
+    let direct = gate.world.graph.edge(0).expect("direct crossing");
+    let closed = gate.state();
+    for relax in [
+        Relax::Strict,
+        Relax::CarryWorn,
+        Relax::UnknownQuest,
+        Relax::ActionableQuest(GateRelaxation::EstablishableFalse),
+        Relax::ActionableQuest(GateRelaxation::UnknownOnly),
+        Relax::EntranceExclusions,
+        Relax::CarryWornUnknownQuest,
+    ] {
+        assert!(!edge_allowed(&closed, direct, relax));
+    }
+}
+
+#[test]
+fn sequence_is_usable_for_closed_and_unknown_but_open_uses_direct() {
+    let gate = GateRoute::new(0, 3, false);
+    let route = gate.legacy(gate.start, gate.landing);
+    assert!(route
+        .legs
+        .iter()
+        .any(|leg| matches!(leg, Leg::Operate { .. })));
+
+    let empty = WorldState::empty();
+    let route = find_with(
+        &gate.world.collision,
+        &gate.world.graph,
+        gate.start,
+        gate.landing,
+        FindOptions::default(),
+        &empty,
+    )
+    .expect("unknown keeps the sequence usable");
+    assert!(route
+        .legs
+        .iter()
+        .any(|leg| matches!(leg, Leg::Operate { .. })));
+
+    let mut open = gate.state();
+    open.loc_state.as_mut().expect("open observation").observed[0].1 = OPEN;
+    let route = find_with(
+        &gate.world.collision,
+        &gate.world.graph,
+        gate.start,
+        gate.landing,
+        FindOptions::default(),
+        &open,
+    )
+    .expect("open uses the direct crossing");
+    assert!(!route
+        .legs
+        .iter()
+        .any(|leg| matches!(leg, Leg::Operate { .. })));
+}
+
+#[test]
+fn sequence_takeoff_is_the_exact_stand_only() {
+    let gate = GateRoute::new(0, 3, false);
+    let graph = &gate.world.graph;
+    assert!(graph.admissible_from(
+        &gate.world.collision,
+        gate.sequence_row as usize,
+        gate.stand
+    ));
+    assert!(!graph.admissible_from(
+        &gate.world.collision,
+        gate.sequence_row as usize,
+        tile(gate.stand.x + 1, 0, 0)
+    ));
+}
+
+#[test]
+fn sequence_price_is_action_path_steps_and_crossing_ticks() {
+    use crate::router::PER_STEP_RUN;
+
+    let gate = GateRoute::new(0, 3, false);
+    let path_steps = 3.0;
+    let ordinary = path_steps * PER_STEP_RUN + f64::from(CROSS_TICKS);
+    let with_sequence = f64::from(ACTION_TICKS) + ordinary;
+
+    let closed = gate.legacy(gate.start, gate.landing);
+    assert_eq!(closed.ticks, with_sequence);
+
+    let mut open = gate.state();
+    open.loc_state.as_mut().expect("open observation").observed[0].1 = OPEN;
+    let direct = find_with(
+        &gate.world.collision,
+        &gate.world.graph,
+        gate.start,
+        gate.landing,
+        FindOptions::default(),
+        &open,
+    )
+    .expect("open direct row");
+    assert_eq!(direct.ticks, ordinary);
+    assert_eq!(closed.ticks, direct.ticks + f64::from(ACTION_TICKS));
+}
+
+#[test]
+fn sequence_avoid_rectangles_reject_an_interior_path_tile() {
+    let gate = GateRoute::new(0, 3, false);
+    let state = gate.state();
+    let avoid = [AvoidRect {
+        min_x: gate.stand.x + 2,
+        max_x: gate.stand.x + 2,
+        min_z: 0,
+        max_z: 0,
+        level: Some(0),
+    }];
+    assert_eq!(
+        find_with_avoid(
+            &gate.world.collision,
+            &gate.world.graph,
+            gate.start,
+            gate.landing,
+            FindOptions::default(),
+            &state,
+            &avoid,
+        ),
+        Err(RouteError::NoPath)
+    );
+    assert_eq!(
+        find_with_avoid(
+            &gate.world.collision,
+            &gate.world.graph,
+            gate.start,
+            gate.landing,
+            FindOptions {
+                allow_wilderness: true,
+                ..FindOptions::default()
+            },
+            &state,
+            &avoid,
+        ),
+        Err(RouteError::NoPath)
+    );
+}
+
+#[test]
+fn sequence_path_wilderness_entry_needs_allow_wilderness() {
+    let rules = WildernessRules {
+        zones: vec![WildernessZone {
+            x1: 2,
+            z1: 0,
+            x2: 2,
+            z2: 0,
+            level1: 0,
+            level2: 0,
+            origin_z: 0,
+        }],
+        divisor: 8,
+        offset: 1,
+    };
+    let gate = GateRoute::configured_with_wilderness(0, 3, false, |_, _| None, Some(rules));
+    let state = gate.state();
+    assert_eq!(
+        find_with(
+            &gate.world.collision,
+            &gate.world.graph,
+            gate.start,
+            gate.landing,
+            FindOptions::default(),
+            &state,
+        ),
+        Err(RouteError::NoPath)
+    );
+    let route = find_with(
+        &gate.world.collision,
+        &gate.world.graph,
+        gate.start,
+        gate.landing,
+        FindOptions {
+            allow_wilderness: true,
+            ..FindOptions::default()
+        },
+        &state,
+    )
+    .expect("allow_wilderness re-admits the sequence path");
+    assert!(route
+        .legs
+        .iter()
+        .any(|leg| matches!(leg, Leg::Operate { .. })));
+}
+
+#[test]
+fn closed_early_mid_walk_replan_contains_the_lever_step() {
+    let gate = GateRoute::new(0, 3, false);
+    let mut open = gate.state();
+    open.loc_state.as_mut().expect("open observation").observed[0].1 = OPEN;
+    let initial = find_with(
+        &gate.world.collision,
+        &gate.world.graph,
+        gate.start,
+        gate.landing,
+        FindOptions::default(),
+        &open,
+    )
+    .expect("open starts on the direct row");
+    assert!(!initial
+        .legs
+        .iter()
+        .any(|leg| matches!(leg, Leg::Operate { .. })));
+
+    // The helper closes the gate while the walker is between the lever and
+    // the crossing. A new plan from the current tile must operate the lever.
+    let closed = gate.state();
+    let replanned = find_with(
+        &gate.world.collision,
+        &gate.world.graph,
+        tile(1, 0, 0),
+        gate.landing,
+        FindOptions::default(),
+        &closed,
+    )
+    .expect("closed state re-plans through the sequence");
+    assert!(replanned
+        .legs
+        .iter()
+        .any(|leg| matches!(leg, Leg::Operate { .. })));
+    let direct_from_current = find_with(
+        &gate.world.collision,
+        &gate.world.graph,
+        tile(1, 0, 0),
+        gate.landing,
+        FindOptions::default(),
+        &open,
+    )
+    .expect("open can still use the direct crossing");
+    assert!(!direct_from_current
+        .legs
+        .iter()
+        .any(|leg| matches!(leg, Leg::Operate { .. })));
 }

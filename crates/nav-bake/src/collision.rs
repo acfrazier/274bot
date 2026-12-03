@@ -13,6 +13,95 @@ use nav_planner::pack::PackError;
 
 use crate::pack::{parse_loc_fields, parse_map_line, section, SQUARE};
 
+fn loc_delta(
+    collision: &WorldCollision,
+    loc_defs: &LocDefs,
+    changes: &[(i32, WorldTile, i32, i32)],
+) -> Vec<u32> {
+    let mut flags = vec![0u32; collision.width * collision.height * LEVELS];
+    for &(loc_id, at, shape, angle) in changes {
+        let grid = Grid {
+            flags: &mut flags,
+            width: collision.width,
+            height: collision.height,
+        };
+        let lx = at.x - collision.origin.x;
+        let lz = at.z - collision.origin.z;
+        let level = at.level;
+        let def = loc_defs.loc(loc_id);
+        let blockwalk = def.is_none_or(|d| d.block_walk);
+        let blockrange = def.is_none_or(|d| d.block_range);
+        let place = Place {
+            x: lx,
+            z: lz,
+            level,
+        };
+        match shape {
+            LocShape::GROUND_DECOR => {
+                if blockwalk && def.is_some_and(|d| d.active) {
+                    set_at(
+                        grid.flags,
+                        grid.width,
+                        grid.height,
+                        lx,
+                        lz,
+                        level,
+                        CollisionFlag::WR_GRND as u32,
+                    );
+                }
+            }
+            LocShape::CENTREPIECE_STRAIGHT
+            | LocShape::CENTREPIECE_DIAGONAL
+            | LocShape::WALL_DIAGONAL
+            | LocShape::ROOF_STRAIGHT..=LocShape::ROOFEDGE_SQUARE_CORNER => {
+                if blockwalk {
+                    let (w, l) = def.map_or((1, 1), |d| (d.width, d.length));
+                    add_loc(grid, place, w, l, angle, blockrange);
+                }
+            }
+            LocShape::WALL_STRAIGHT
+            | LocShape::WALL_DIAGONAL_CORNER
+            | LocShape::WALL_L
+            | LocShape::WALL_SQUARE_CORNER
+                if blockwalk =>
+            {
+                add_wall(grid, place, shape, angle, blockrange);
+            }
+            _ => {}
+        }
+    }
+    flags
+}
+
+/// Apply a state value's loc removals and additions to the collision owner.
+/// `None` when the raw flags sidecar is not attached: the baker cannot prove
+/// collision safety from a walk-only projection.
+pub(crate) fn collision_with_loc_delta(
+    collision: &WorldCollision,
+    loc_defs: &LocDefs,
+    removals: &[(i32, WorldTile, i32, i32)],
+    additions: &[(i32, WorldTile, i32, i32)],
+) -> Option<WorldCollision> {
+    let base = collision.flags.as_ref()?;
+    let removed = loc_delta(collision, loc_defs, removals);
+    let added = loc_delta(collision, loc_defs, additions);
+    let flags = base
+        .iter()
+        .zip(removed)
+        .zip(added)
+        .map(|((&base, removed), added)| (base & !removed) | added)
+        .collect::<Vec<_>>();
+    let (walk, blocked) = pack_walk(&flags);
+    Some(WorldCollision {
+        origin: collision.origin,
+        width: collision.width,
+        height: collision.height,
+        walk,
+        blocked,
+        flags: Some(flags),
+    })
+}
+
 /// Bake the whole world: every `m<x>_<z>.jm2` under `maps_dir` (other files
 /// are metadata, e.g. `ignore.csv`/`free2play.csv`, and are skipped). MAP
 /// flags with bit 0 set stamp `WR_GRND` on their LINK_BELOW-corrected

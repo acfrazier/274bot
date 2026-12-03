@@ -1609,6 +1609,10 @@ fn dispatch_inspect_route(context: &InteractContext<'_>, args: InspectRouteArgs)
         .get(name)
         .and_then(|bot| bot.quest_context.clone());
     let route_state = super::script_nav::route_world_state(snapshot, state.cloned());
+    let route_state = match world.as_ref() {
+        Some(world) => Arc::new(world.attach_loc_state((*route_state).clone(), snapshot)),
+        None => route_state,
+    };
     let route_state = match super::script_nav::patch_route_quest_evidence(
         route_state,
         super::script_nav::captured_service_quests(quest_context.as_ref(), snapshot, None),

@@ -1,11 +1,13 @@
 use super::*;
 use crate::traveller::OperateNotAllowedReason;
 use api::snapshot::{LocLayer, WorldTile};
-use nav_planner::router::{Leg, Route};
+use nav_planner::router::{find_with, FindOptions, Leg, Route};
+use nav_planner::test_support::state_route::closed_passage_world;
 use nav_planner::transport::{
     Condition, EdgeExtra, Observed, OperateAction, Probe, SlotContent, StateTerm, StateValue,
     StateVar, StateVarId, UnknownWhy,
 };
+use nav_planner::{producer, WorldState};
 use std::sync::Arc;
 
 #[path = "route_parity_tests.rs"]
@@ -327,50 +329,216 @@ fn crossing_unknown_ends_at_budget_with_observed_reason() {
     assert_eq!(recorder.loc_ops, 0);
 }
 
-#[test]
-fn crossing_rechecks_state_while_walk_is_pending() {
-    let mut client = scene_client();
-    plant_loc(&mut client, OPEN_ID, "Open gate", "Close", 2, 0);
-    let mut snapshot = snap_at(&mut client, 0, 0);
-    mark(&mut snapshot, &[GATE], &[]);
-    let route = crossing_route(conditioned_crossing(
-        state_var(GATE, CLOSED_ID, OPEN_ID),
-        true,
-    ));
-    let mut traveller = Traveller::new();
-    let mut recorder = crossing_recorder();
-    let mut options = TravelOptions::default();
+fn clear_loc(client: &mut Client, tile: WorldTile) {
+    client.world.del_wall(0, tile.x - STAND.x, tile.z - STAND.z);
+}
 
-    assert!(crossing_outcome(
-        &mut traveller,
-        &mut recorder,
-        &snapshot,
-        &route,
-        &mut options
-    )
-    .is_none());
-    assert_eq!(recorder.walked, vec![(4, 0)]);
-    plant_loc(&mut client, CLOSED_ID, "Closed gate", "Open", 2, 0);
-    bump_rebuild(&mut client, &mut snapshot);
-    mark(&mut snapshot, &[GATE], &[]);
-    assert!(matches!(
-        crossing_outcome(
-            &mut traveller,
-            &mut recorder,
-            &snapshot,
-            &route,
-            &mut options
-        ),
-        Some(TravelOutcome::Blocked {
-            why: BlockedWhy::StateConditionUnmet {
-                var: StateVarId(7),
-                observed: Observed::Value(0),
+#[test]
+fn expiry_during_sequence_walk_blocks_and_replans_from_observed_tile() {
+    let spec = Arc::new(StateVar {
+        values: Box::new([
+            StateValue {
+                probes: Box::new([
+                    probe(P1, SlotContent::Loc(CLOSED_ID)),
+                    probe(LANDING, SlotContent::Empty),
+                ]),
             },
-            ..
-        })
+            StateValue {
+                probes: Box::new([
+                    probe(P1, SlotContent::Empty),
+                    probe(LANDING, SlotContent::Loc(OPEN_ID)),
+                ]),
+            },
+        ]),
+    });
+    let mut client = scene_client();
+    plant_loc(
+        &mut client,
+        CLOSED_ID,
+        "Closed gate",
+        "Open",
+        P1.x - STAND.x,
+        0,
+    );
+    plant_loc(&mut client, LEVER_ID, "Lever", "Pull", LEVER.x - STAND.x, 0);
+    let mut snapshot = snap_at(&mut client, 0, 0);
+    mark(&mut snapshot, &[P1, LANDING, LEVER], &[]);
+    assert_eq!(
+        spec.observe(&snapshot),
+        Observed::Value(0),
+        "the fixture must begin with a replay-complete closed state"
+    );
+    assert_eq!(snapshot.tile(), Some((STAND.x, STAND.z, STAND.level)));
+    assert!(matches!(
+        probe(LEVER, SlotContent::Loc(LEVER_ID)).observe(&snapshot),
+        nav_planner::transport::ProbeSeen::Holds
     ));
-    assert_eq!(recorder.walked, vec![(4, 0)]);
-    assert_eq!(recorder.loc_ops, 0);
+
+    let world = closed_passage_world(
+        operate_action(Arc::clone(&spec)),
+        conditioned_crossing(Arc::clone(&spec), true),
+        Box::new([STAND, LEVER, GATE, P1]),
+    );
+    let lease = producer::lease(&world).expect("closed-passage lease");
+    let state = WorldState::empty().with_loc_state(&lease, &snapshot);
+    let route = find_with(
+        &world.collision,
+        &world.graph,
+        STAND,
+        LANDING,
+        FindOptions::default(),
+        &state,
+    )
+    .expect("closed observation uses the lever sequence");
+    assert!(
+        route
+            .legs
+            .iter()
+            .any(|leg| matches!(leg, Leg::Operate { .. })),
+        "the planned route must operate the lever"
+    );
+
+    let mut traveller = Traveller::new();
+    let mut recorder = FollowRec::default();
+    let mut options = TravelOptions {
+        close_enough: 0,
+        ..TravelOptions::default()
+    };
+    let mut at = STAND;
+    let mut next_steps = std::collections::VecDeque::new();
+    let mut expired = false;
+    let mut terminal = None;
+
+    for _ in 0..16 {
+        if at == GATE && !expired {
+            mark(&mut snapshot, &[P1, LANDING, LEVER], &[]);
+            assert_eq!(
+                spec.observe(&snapshot),
+                Observed::Value(1),
+                "the leaf is present and the gate is open while the walker is at the gate"
+            );
+            clear_loc(&mut client, LANDING);
+            plant_loc(
+                &mut client,
+                CLOSED_ID,
+                "Closed gate",
+                "Open",
+                P1.x - STAND.x,
+                0,
+            );
+            bump_rebuild(&mut client, &mut snapshot);
+            mark(&mut snapshot, &[P1, LANDING, LEVER], &[]);
+            assert_eq!(
+                spec.observe(&snapshot),
+                Observed::Value(0),
+                "expiry removes the leaf and restores the closed gate"
+            );
+            expired = true;
+        }
+
+        mark(&mut snapshot, &[P1, LANDING, LEVER], &[]);
+        if recorder.loc_ops > 0 && !expired {
+            assert_eq!(
+                probe(P1, SlotContent::Empty).observe(&snapshot),
+                nav_planner::transport::ProbeSeen::Holds,
+                "the closed leaf must be absent after operation"
+            );
+            assert_eq!(
+                probe(LANDING, SlotContent::Loc(OPEN_ID)).observe(&snapshot),
+                nav_planner::transport::ProbeSeen::Holds,
+                "the open leaf must be present after operation"
+            );
+            assert_eq!(
+                spec.observe(&snapshot),
+                Observed::Value(1),
+                "the lever must make the replayed gate open before expiry"
+            );
+        }
+        recorder.route = Some((at.x - STAND.x, at.z - STAND.z));
+        let (loc_ops, walked) = (recorder.loc_ops, recorder.walked.len());
+        let outcome = traveller.follow(&mut recorder, &snapshot, route.clone(), &mut options);
+        match (recorder.loc_ops - loc_ops, &recorder.walked[walked..]) {
+            (1, []) => {
+                assert!(!expired, "expiry must not cause a second lever operation");
+                clear_loc(&mut client, P1);
+                plant_loc(
+                    &mut client,
+                    OPEN_ID,
+                    "Open leaf",
+                    "Close",
+                    LANDING.x - STAND.x,
+                    0,
+                );
+            }
+            (0, &[(x, z)]) => {
+                let target_x = STAND.x + x;
+                let target_z = STAND.z + z;
+                let sign = (target_x - at.x).signum();
+                assert_ne!(sign, 0, "walk send must advance along the passage");
+                next_steps.clear();
+                for dx in 1..=(target_x - at.x).abs() {
+                    next_steps.push_back(WorldTile {
+                        x: at.x + dx * sign,
+                        z: target_z,
+                        level: 0,
+                    });
+                }
+            }
+            (0, []) => {}
+            sends => panic!("unexpected sends within one poll: {sends:?}"),
+        }
+        if let Some(outcome) = outcome {
+            terminal = Some(outcome);
+            break;
+        }
+        at = next_steps.pop_front().unwrap_or(at);
+        plant_player(&mut client, at.x - STAND.x, at.z - STAND.z);
+        bump_rebuild(&mut client, &mut snapshot);
+    }
+
+    assert!(
+        expired,
+        "the gate must expire while the walker is en route; at={at:?}, next_steps={next_steps:?}, terminal={terminal:?}, walks={:?}",
+        recorder.walked
+    );
+    let outcome = terminal.expect("the expired crossing must end the run");
+    assert!(
+        matches!(
+            outcome,
+            TravelOutcome::Blocked {
+                why: BlockedWhy::StateConditionUnmet {
+                    var: StateVarId(0),
+                    observed: Observed::Value(0),
+                },
+                ..
+            }
+        ),
+        "unexpected expiry outcome: {outcome:?}"
+    );
+    assert_eq!(recorder.loc_ops, 1, "expiry must not resend the lever");
+    assert_eq!(
+        recorder.walked,
+        vec![(P1.x - STAND.x, 0)],
+        "the baked approach reaches its takeoff, but no walk-through send reaches the landing"
+    );
+
+    let fresh_state = WorldState::empty().with_loc_state(&lease, &snapshot);
+    let fresh = find_with(
+        &world.collision,
+        &world.graph,
+        at,
+        LANDING,
+        FindOptions::default(),
+        &fresh_state,
+    )
+    .expect("closed state must produce a fresh route");
+    assert!(
+        fresh
+            .legs
+            .iter()
+            .any(|leg| matches!(leg, Leg::Operate { .. })),
+        "the new plan from the observed tile must include the lever"
+    );
 }
 
 #[test]
@@ -453,6 +621,41 @@ fn operate_closed_with_settled_lever_sends_once_then_completes() {
         recorder.loc_ops, 1,
         "the completed value suppresses another send"
     );
+}
+
+#[test]
+fn operate_send_emits_wire_attempt_event() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let (_client, mut snapshot) = fixture(Some(CLOSED_ID), Some(LEVER_ID), (0, 0));
+    mark(&mut snapshot, &[GATE, LEVER], &[]);
+    let route = operate_route(operate_action(state_var(GATE, CLOSED_ID, OPEN_ID)));
+    let mut traveller = Traveller::new();
+    let mut recorder = FollowRec::default();
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&events);
+    let mut options = TravelOptions {
+        on_event: Some(Box::new(move |event| sink.borrow_mut().push(event))),
+        ..TravelOptions::default()
+    };
+
+    assert!(traveller
+        .follow(&mut recorder, &snapshot, route, &mut options)
+        .is_none());
+    assert_eq!(recorder.loc_ops, 1);
+    let events = events.borrow();
+    assert!(matches!(
+        events.as_slice(),
+        [TravelEvent::OperateAttempt {
+            loc_id: LEVER_ID,
+            actual_id: LEVER_ID,
+            target: LEVER,
+            option: 1,
+            refusal: None,
+            ..
+        }]
+    ));
 }
 
 #[test]

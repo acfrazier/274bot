@@ -1409,6 +1409,19 @@ impl FollowRun {
             OpTarget::Loc(loc),
             ActionSpec::Operation(i32::from(action.option)),
         );
+        if let Some(cb) = options.on_event.as_mut() {
+            cb(TravelEvent::OperateAttempt {
+                tick: snapshot.tick(),
+                loc_id: action.loc_id,
+                actual_id: loc.id,
+                target: action.at,
+                option: i32::from(action.option),
+                refusal: match &result {
+                    SendResult::Sent { .. } => None,
+                    SendResult::Refused { reason, .. } => Some(*reason),
+                },
+            });
+        }
         match result {
             SendResult::Sent { .. } => {
                 hop.tries = hop.tries.saturating_add(1);

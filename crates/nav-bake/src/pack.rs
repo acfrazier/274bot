@@ -5,6 +5,7 @@ mod encode;
 mod mapsquare;
 mod multiway;
 mod sidecars;
+mod state;
 mod zones;
 
 pub use banks::derive_banks;
