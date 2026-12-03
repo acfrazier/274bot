@@ -1463,6 +1463,10 @@ pub struct WalkReceipt {
     /// Effective prerequisite grants captured by host admission. Missing means denied.
     pub prereq_allow: Option<PrereqAllow>,
 }
+
+// Measured 216 bytes on 64-bit builds; allow one word of headroom.
+const _: () = assert!(std::mem::size_of::<WalkReceipt>() <= 224);
+
 impl WalkReceipt {
     /// Prefer host detail and a typed stall over a model reason, then a typed refusal; a route
     /// assessment is not a reason for early end.

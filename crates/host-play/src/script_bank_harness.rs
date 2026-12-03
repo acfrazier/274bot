@@ -136,6 +136,7 @@ pub(super) fn native_pick_action_with_selected_data(
     assert!(action.live());
     (slot, action)
 }
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 pub(super) fn request(
     world: &Arc<NavWorld>,
     request_id: u64,
@@ -182,6 +183,18 @@ pub(super) fn request(
             dialogue: false,
             quest_start: false,
         },
+        admission: Admission::from_decision(
+            crate::walk_permissions::DangerLevel::Never.decide(
+                Default::default(),
+                Default::default(),
+                false,
+            ),
+            WalkAllow::default(),
+            admission::RiskInput::default(),
+            generation,
+            false,
+        ),
+        world: Arc::clone(world),
     });
     let walk_generation = (walking && target_count != 0).then_some(generation);
     super::make_bank_pick_request(
@@ -205,7 +218,7 @@ pub(super) fn request(
     )
 }
 /// Replay the captured live Select input and write its per-job CPU evidence.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 pub fn measures_captured_native_bank_pick_cpu() {
     use api::identity::Deadline;
     use api::work::{MonotonicClock, SharedCancellation, SliceBudget, SystemClock};
@@ -353,7 +366,7 @@ pub fn measures_captured_native_bank_pick_cpu() {
             "wall_ns": wall_started.elapsed().as_nanos(),
             "result_kind": format!("{:?}", result.kind),
             "has_route": result.route.is_some(),
-            "selected": format!("{:?}", request.selected(result.index, result.kind, result.access_tile)),
+            "selected": format!("{:?}", request.selected(&result)),
         });
         let out = std::env::var_os("BOT_BANK_PICK_CPU_OUT")
             .expect("set BOT_BANK_PICK_CPU_OUT to the CPU evidence path");
@@ -427,7 +440,7 @@ pub fn measures_captured_native_bank_pick_cpu() {
         .checked_sub(cpu_started)
         .expect("thread CPU runtime monotonic");
     let wall_ns = wall_started.elapsed().as_nanos();
-    let selected = request.selected(result.index, result.kind, result.access_tile);
+    let selected = request.selected(&result);
     let output = serde_json::json!({
         "schema": 1,
         "mode": mode,

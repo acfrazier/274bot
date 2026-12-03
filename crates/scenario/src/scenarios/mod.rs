@@ -57,7 +57,7 @@ pub(crate) use combat::{
     green_dragon_tele_scenario, hill_giant_bank_prepared_scenario, hill_giant_bank_scenario,
     hill_giant_loot_deposit_scenario, hill_giant_scenario, moss_giant_bank_scenario,
     moss_giant_bank_start_scenario, moss_giant_dart_scenario, moss_giant_prepared_scenario,
-    moss_giant_scenario, rock_crab_bank_seeded_scenario, rock_crab_range_scenario,
+    moss_giant_scenario, rock_crab_bank_content_scenario, rock_crab_range_scenario,
     rock_crab_scenario,
 };
 pub(crate) use jive::{

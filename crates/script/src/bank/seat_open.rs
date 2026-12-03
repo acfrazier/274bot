@@ -55,7 +55,7 @@ impl OpeningArgs {
 }
 
 /// Result returned by low-level opening and selection operations.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum OpeningValue {
     Bool(bool),
     Selected {
@@ -1842,6 +1842,7 @@ fn no_candidate_selection() -> SelectedBank {
         },
         kind: PickKind::NoCandidate,
         access: None,
+        assessment: None,
     }
 }
 
@@ -1894,8 +1895,18 @@ struct WorldWalk {
     target: WorldTile,
     radius: i32,
     bank_tile: Option<WorldTile>,
+    assessment: Option<Arc<crate::combat::risk::RouteAssessment>>,
     alternative_selected: bool,
     next: WorldTarget,
+}
+
+impl WorldWalk {
+    fn submit(&self, cx: &mut ActionContext<'_>) -> Result<u64, ActionError> {
+        cx.walk_from_bank_pick(
+            walk_request(cx, self.target, self.radius, access_walk_options()),
+            self.assessment.as_ref(),
+        )
+    }
 }
 
 enum BankingPhase {
@@ -1988,8 +1999,13 @@ impl BankingOpen {
                         self.walk_to(
                             Some(selection.bank.tile),
                             selection.tile,
-                            4,
+                            if selection.selected.assessment.is_some() {
+                                0
+                            } else {
+                                4
+                            },
                             WorldTarget::Access(Some(AccessSpec::from_bank(selection.bank))),
+                            selection.selected.assessment,
                         );
                         if log_enabled {
                             let tile = selection
@@ -2023,16 +2039,12 @@ impl BankingOpen {
                                 .is_some_and(|receipt| receipt.end == WalkEnd::Cancelled)
                             {
                                 // Explicit Pause keeps the existing re-issue under new authority.
-                                match follow.resume(
-                                    cx,
-                                    walk.target,
-                                    walk.radius,
-                                    access_walk_options(),
-                                ) {
-                                    Ok(()) => self.walk_recovery.resumed(
-                                        WalkRecoveryFrame::new(cx, None),
-                                        follow.request_id,
-                                    ),
+                                match walk.submit(cx) {
+                                    Ok(request_id) => {
+                                        follow = OpeningWalk::new(cx, request_id);
+                                        self.walk_recovery
+                                            .resumed(WalkRecoveryFrame::new(cx, None), request_id);
+                                    }
                                     Err(ActionError::BudgetExhausted) => {}
                                     Err(error) => return Poll::Ready(Err(error)),
                                 }
@@ -2093,6 +2105,9 @@ impl BankingOpen {
                                 }
                                 None => {}
                             }
+                        } else {
+                            // A replacement session must not borrow the old pick's grant.
+                            walk.assessment = None;
                         }
                     }
                     let attempt = match self.walk_recovery.next(WalkRecoveryFrame::new(cx, None)) {
@@ -2120,6 +2135,7 @@ impl BankingOpen {
                         walk.radius = 4;
                         walk.bank_tile = Some(bank.tile);
                         walk.next = WorldTarget::Access(Some(AccessSpec::from_bank(bank)));
+                        walk.assessment = None;
                         walk.alternative_selected = true;
                         self.access_log_after_walk = None;
                     }
@@ -2134,12 +2150,7 @@ impl BankingOpen {
                         }
                         continue;
                     }
-                    match cx.walk(walk_request(
-                        cx,
-                        walk.target,
-                        walk.radius,
-                        access_walk_options(),
-                    )) {
+                    match walk.submit(cx) {
                         Ok(request_id) => {
                             self.walk_recovery.submitted(
                                 attempt,
@@ -2237,6 +2248,7 @@ impl BankingOpen {
                 bank.tile,
                 4,
                 WorldTarget::Access(Some(AccessSpec::from_bank(bank))),
+                None,
             );
             if log_enabled {
                 log.queue(
@@ -2271,7 +2283,7 @@ impl BankingOpen {
             } else {
                 WorldTarget::Preset(stand)
             };
-            self.walk_to(known.map(|bank| bank.tile), stand, 2, target);
+            self.walk_to(known.map(|bank| bank.tile), stand, 2, target, None);
             if let (Some(access_kind), Some(bank)) = (access_kind, known) {
                 if log_enabled {
                     self.access_log_after_walk = Some((bank.name, access_kind));
@@ -2313,6 +2325,7 @@ impl BankingOpen {
                 tile,
                 4,
                 WorldTarget::Access(Some(AccessSpec::from_wire(&destination))),
+                None,
             );
             if let Some(destination_name) = destination_name {
                 log.queue(
@@ -2369,12 +2382,14 @@ impl BankingOpen {
         target: WorldTile,
         radius: i32,
         next: WorldTarget,
+        assessment: Option<Arc<crate::combat::risk::RouteAssessment>>,
     ) {
         self.phase = BankingPhase::Walk(WorldWalk {
             follow: None,
             target,
             radius,
             bank_tile,
+            assessment,
             alternative_selected: false,
             next,
         });
@@ -2514,6 +2529,9 @@ impl SelectorCore {
                 // Opening keeps its existing scene fallback and false/backoff
                 // contract. Strict native selection retains the NoPath detail.
                 BankPickOutcome::NoCandidate { .. } => Ok(None),
+                BankPickOutcome::Refused { denial, .. } => {
+                    Err(crate::native_bank::bank_pick_refused(denial))
+                }
                 BankPickOutcome::NeedsStep { gates, .. } => Err(ActionError::NeedsStep(gates)),
             })
         })

@@ -562,6 +562,7 @@ fn respond_bank_pick(
                     name: None,
                     choose: None,
                 })),
+                assessment: None,
             }),
         },
     );

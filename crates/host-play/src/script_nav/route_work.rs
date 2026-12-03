@@ -554,8 +554,8 @@ impl RouteSubmission {
         let assessment_future_bytes =
             route_assessment_future_layout_bytes(&request.world, lease, request.admission)
                 .ok_or(RouteJobError::Budget)?;
-        let risk_tables_bytes =
-            risk_tables_build_peak_bytes(&request.world).ok_or(RouteJobError::Budget)?;
+        let risk_tables_bytes = crate::admission::risk_tables_build_peak_bytes(&request.world)
+            .ok_or(RouteJobError::Budget)?;
         let candidate_bytes = candidate_capacity
             .checked_mul(std::mem::size_of::<WorldTile>())
             .ok_or(RouteJobError::Budget)?;
@@ -865,25 +865,6 @@ fn route_exclusions_heap_bytes(exclusions: &ScriptRouteExclusions) -> Option<usi
         bytes = bytes.checked_add(arc_slice_heap_bytes::<u8>(value.len())?)?;
     }
     Some(bytes)
-}
-
-fn risk_tables_build_peak_bytes(world: &NavWorld) -> Option<usize> {
-    let Some(combat) = crate::admission::combat_tables_for_estimate(world) else {
-        return Some(0);
-    };
-    let rows = combat
-        .selected()
-        .npc_names()
-        .map_or(0, |names| names.rows.len());
-    let backing_bytes =
-        rows.checked_mul(std::mem::size_of::<(i32, script::combat::risk::KindRisk)>())?;
-    let mut checkpoint: crate::admission::RouteYieldCallback = crate::admission::route_yield_unit;
-    let future = script::combat::risk::RiskTables::build_cooperative(&combat, &mut checkpoint);
-    let future_bytes = std::mem::size_of_val(&future);
-    std::mem::drop(future);
-    std::mem::size_of::<script::combat::risk::RiskTables>()
-        .checked_add(backing_bytes.checked_mul(2)?)?
-        .checked_add(future_bytes)
 }
 
 struct TextByteCounter(usize);

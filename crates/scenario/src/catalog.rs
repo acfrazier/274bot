@@ -405,8 +405,8 @@ const REGISTRY: &[Entry] = &[
         scenarios::ardy_fighter_bank_seeded_scenario,
     ),
     Entry::new(
-        "rock_crab_bank_seeded",
-        scenarios::rock_crab_bank_seeded_scenario,
+        "rock_crab_bank_content",
+        scenarios::rock_crab_bank_content_scenario,
     ),
     Entry::new("green_dragon_bank", scenarios::green_dragon_bank_scenario),
     Entry::new(
