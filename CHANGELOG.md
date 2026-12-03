@@ -13,6 +13,8 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.0` 
   retired: upgrade `0.2.9` homes through `0.3.0` first before moving to
   `0.3.1`.
 - Profile settings updates now write in a single SQLite transaction.
+- Navigation packs now use the V21 sectioned format. Rebake V20 packs with
+  `nav-pack` before use. The separate `.navflags` file is unchanged.
 
 ### JavaScript scripting
 

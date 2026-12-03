@@ -741,6 +741,14 @@ fn measured_extra_rows_exhaust_the_synthetic_graph_headroom() {
         retained > SYNTHETIC_GRAPH_LIMIT,
         "measured negative control did not exceed the retained ceiling"
     );
+    drop(graph);
+
+    let mut world = None;
+    let retained = measure(|| world = Some(decoded_reference_world(&fixture))).bytes_current;
+    assert!(
+        retained > SYNTHETIC_WORLD_LIMIT,
+        "oversize world retains {retained} B (limit {SYNTHETIC_WORLD_LIMIT})"
+    );
 }
 
 #[test]
