@@ -1075,10 +1075,6 @@ export function createJournalAfterWindow(content: string) {
     };
 }
 
-export function journalAfterWindow(content: string, variable: string, proves: RangeWire, stageDomain: RangeWire): RangeWire {
-    return createJournalAfterWindow(content)(variable, proves, stageDomain);
-}
-
 export function assertPrereqPreservation(
     content: string,
     rows: readonly PrereqRowWire[],

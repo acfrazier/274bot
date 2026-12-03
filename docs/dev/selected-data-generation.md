@@ -27,8 +27,8 @@ python tools/local-data/build.py
 The builder runs generator stage 1, builds and runs the isolated `nav-bake`
 tool for both revisions, exports the real schema-3 crossings, then runs
 generator stage 2 with that projection. Stage 1 writes real game data but no
-prerequisite family. Stage 2 overwrites the intermediate outputs and writes
-real 289 prerequisite facts.
+prerequisite family. Stage 2 runs `--stage 2 --revision 289` and writes the
+real 289 prerequisite facts into `289/prereq_steps.json`.
 
 The generator writes the bank and cook catalogs as `bank-catalog.json` and
 `cook-catalog.json` beside the other local game data. Tracked API build code
