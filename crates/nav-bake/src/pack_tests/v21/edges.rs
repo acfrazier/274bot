@@ -322,10 +322,8 @@ fn alternating_rows_keep_producer_order_and_atlas_references_valid() {
     assert_eq!(
         decoded
             .rows_at(decoded.edge(0).unwrap().at())
-            .collect::<Vec<_>>()
-            .first()
-            .copied(),
-        Some(0),
+            .collect::<Vec<_>>(),
+        vec![0, 1, 2],
         "the index retains alternating row indexes in producer order"
     );
     assert_eq!(

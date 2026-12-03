@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::io::{Cursor, Read, Seek};
+use std::sync::Arc;
 
 use allocation_counter::{measure, AllocationInfo};
 use api::query::loc_approach::LocApproach;
@@ -9,9 +10,10 @@ use api::snapshot::WorldTile;
 use crate::collision::WorldCollision;
 use crate::contract::SearchGraphEnvelope;
 use crate::pack::{self, SectionId};
-use crate::quest_gates::QuestGates;
+use crate::quest_gates::{QuestEvidence, QuestGates};
 use crate::reachability::ReachabilityAtlas;
 use crate::router::{find_many_with, inventory_can_grow, FindOptions, Leg, Relax};
+use crate::test_support::{stamp, Resolved};
 use crate::transport::{
     EdgeBody, EdgeFacts, EdgeRef, EdgeRow, ReqSet, RowRun, TransportEdge, TransportGraph,
     TransportGraphBuilder, TransportKind,
@@ -959,6 +961,48 @@ fn index_rule_1_matches_the_plain_rebuild_index_order() {
             },
             4,
         ),
+        test_edge(
+            TransportKind::Door,
+            WorldTile {
+                x: 12,
+                z: 12,
+                level: 0,
+            },
+            WorldTile {
+                x: 13,
+                z: 12,
+                level: 0,
+            },
+            5,
+        ),
+        test_edge(
+            TransportKind::Ladder,
+            WorldTile {
+                x: 14,
+                z: 14,
+                level: 0,
+            },
+            WorldTile {
+                x: 15,
+                z: 14,
+                level: 0,
+            },
+            6,
+        ),
+        test_edge(
+            TransportKind::Door,
+            WorldTile {
+                x: 12,
+                z: 12,
+                level: 0,
+            },
+            WorldTile {
+                x: 13,
+                z: 13,
+                level: 0,
+            },
+            7,
+        ),
     ];
     edges[0].takeoff = Some(WorldTile {
         x: 4,
@@ -968,6 +1012,21 @@ fn index_rule_1_matches_the_plain_rebuild_index_order() {
     edges[3].takeoff = Some(WorldTile {
         x: 5,
         z: 5,
+        level: 0,
+    });
+    edges[4].takeoff = Some(WorldTile {
+        x: 12,
+        z: 12,
+        level: 0,
+    });
+    edges[5].takeoff = Some(WorldTile {
+        x: 14,
+        z: 14,
+        level: 0,
+    });
+    edges[6].takeoff = Some(WorldTile {
+        x: 12,
+        z: 12,
         level: 0,
     });
     let mut builder = TransportGraphBuilder {
@@ -981,11 +1040,25 @@ fn index_rule_1_matches_the_plain_rebuild_index_order() {
             }),
             None,
             None,
+            None,
+            None,
+            None,
         ],
         ..Default::default()
     };
     builder.rebuild_index(&collision);
     let compact = builder.clone().build_indexed(&collision);
+    let gapped = WorldTile {
+        x: 12,
+        z: 12,
+        level: 0,
+    };
+    assert_eq!(compact.rows_at(gapped).collect::<Vec<_>>(), vec![4, 6]);
+    assert_eq!(
+        compact.at.runs_at(gapped).len(),
+        2,
+        "a gap between row indexes must stay two runs"
+    );
     for z in 0..20 {
         for x in 0..20 {
             let tile = WorldTile { x, z, level: 0 };
@@ -1185,8 +1258,12 @@ fn index_rule_3_alternating_bodies_share_one_run_and_every_row_is_relaxed() {
     );
 }
 
-fn assert_edge_facts_equivalent(edge: EdgeRef<'_>, states: &[WorldState], row: usize) {
-    let owned = edge.to_owned();
+fn assert_edge_facts_equivalent(
+    edge: EdgeRef<'_>,
+    owned: &TransportEdge,
+    states: &[WorldState],
+    row: usize,
+) {
     assert_eq!(edge.kind(), owned.kind(), "kind row {row}");
     assert_eq!(edge.at(), owned.at(), "at row {row}");
     assert_eq!(edge.to(), owned.to(), "to row {row}");
@@ -1248,65 +1325,65 @@ fn assert_edge_facts_equivalent(edge: EdgeRef<'_>, states: &[WorldState], row: u
     assert_eq!(edge.approach(), owned.approach(), "approach row {row}");
     for state in states {
         let context = format!("row {row} state {state:?}");
-        assert_eq!(state.allows(edge), state.allows(&owned), "allows {context}");
+        assert_eq!(state.allows(edge), state.allows(owned), "allows {context}");
         assert_eq!(
             state.admission(edge),
-            state.admission(&owned),
+            state.admission(owned),
             "admission {context}"
         );
         assert_eq!(
             state.quest_gates(edge),
-            state.quest_gates(&owned),
+            state.quest_gates(owned),
             "quest_gates {context}"
         );
         assert_eq!(
             state.quest_gates_actionable(edge),
-            state.quest_gates_actionable(&owned),
+            state.quest_gates_actionable(owned),
             "quest_gates_actionable {context}"
         );
         assert_eq!(
             state.snapshot_allows(edge),
-            state.snapshot_allows(&owned),
+            state.snapshot_allows(owned),
             "snapshot_allows {context}"
         );
         assert_eq!(
             state.snapshot_allows_ignoring_exclusions(edge),
-            state.snapshot_allows_ignoring_exclusions(&owned),
+            state.snapshot_allows_ignoring_exclusions(owned),
             "snapshot_allows_ignoring_exclusions {context}"
         );
         assert_eq!(
             state.worn_req_allows(edge),
-            state.worn_req_allows(&owned),
+            state.worn_req_allows(owned),
             "worn_req_allows {context}"
         );
         assert_eq!(
             state.worn_all_req_allows(edge),
-            state.worn_all_req_allows(&owned),
+            state.worn_all_req_allows(owned),
             "worn_all_req_allows {context}"
         );
         assert_eq!(
             state.exclusion_failure(edge),
-            state.exclusion_failure(&owned),
+            state.exclusion_failure(owned),
             "exclusion_failure {context}"
         );
         assert_eq!(
             state.exclusions_allow(edge),
-            state.exclusions_allow(&owned),
+            state.exclusions_allow(owned),
             "exclusions_allow {context}"
         );
         assert_eq!(
             state.allows_without_carry_worn(edge),
-            state.allows_without_carry_worn(&owned),
+            state.allows_without_carry_worn(owned),
             "allows_without_carry_worn {context}"
         );
         assert_eq!(
             state.fixed_reqs_allow(edge),
-            state.fixed_reqs_allow(&owned),
+            state.fixed_reqs_allow(owned),
             "fixed_reqs_allow {context}"
         );
         assert_eq!(
             state.fixed_reqs_allow_ignoring_exclusions(edge),
-            state.fixed_reqs_allow_ignoring_exclusions(&owned),
+            state.fixed_reqs_allow_ignoring_exclusions(owned),
             "fixed_reqs_allow_ignoring_exclusions {context}"
         );
     }
@@ -1390,6 +1467,8 @@ fn edge_facts_match_owned_edges_across_world_state_predicates() {
         .flat_map(|z| (0..8).map(move |x| WorldTile { x, z, level: 0 }))
         .collect();
     let collision = isolated_collision(16, 16, &open);
+    let expected_edges = builder.edges.clone();
+    let expected_teleports = builder.teleports.clone();
     let graph = builder.build_indexed(&collision);
 
     let mut rich_state = WorldState::empty();
@@ -1403,17 +1482,26 @@ fn edge_facts_match_owned_edges_across_world_state_predicates() {
     rich_state.varps.insert(4, 2);
     rich_state.quests.insert("Quest A".into());
     rich_state.map_members = true;
+    let proven = WorldState::empty().with_quest_evidence(QuestEvidence::new(
+        Arc::new(Resolved {
+            stamp: stamp(10),
+            signals: vec![],
+            complete: vec![("quest", true)],
+        }),
+        stamp(5),
+    ));
     let states = [
         WorldState::empty(),
         WorldState::empty().with_map_members(true),
         rich_state,
+        proven,
     ];
 
     for (row, edge) in graph.edges().enumerate() {
-        assert_edge_facts_equivalent(edge, &states, row);
+        assert_edge_facts_equivalent(edge, &expected_edges[row], &states, row);
     }
     for (row, edge) in graph.teleports().enumerate() {
-        assert_edge_facts_equivalent(edge, &states, row);
+        assert_edge_facts_equivalent(edge, &expected_teleports[row], &states, row);
     }
 }
 

@@ -24,12 +24,12 @@ use crate::world::NavWorld;
 /// Add the smaller of 1 % and 64 KiB, rounded up to 8-byte alignment.
 const PROFILE_BOUND_SHARED_NAV_STATE_LIMIT: usize = 82_924_392;
 
-/// Measured V20 R377 decoded world: 86,086,513 B. The optional V21 R377
-/// pack has not been re-measured, so its safe V20 ceiling stays in place.
-const PROFILE_BOUND_R377_SHARED_NAV_STATE_LIMIT: usize = 86_152_056;
+/// Measured decoded world on the V21 R377 content pack: 84,413,773 B.
+/// Add the smaller of 1 % and 64 KiB, rounded up to 8-byte alignment.
+const PROFILE_BOUND_R377_SHARED_NAV_STATE_LIMIT: usize = 84_479_312;
 
-// V21 measured 326,808 B temporary plane decode storage; add 5% and align.
-const LARGE_PLANE_TRANSIENT_LIMIT: usize = 343_344;
+// V21 measured 326,816 B temporary plane decode storage; add 5% and align.
+const LARGE_PLANE_TRANSIENT_LIMIT: usize = 343_152;
 // V21 retained 603,012 B; add 5% and align to eight bytes.
 const REAL_289_TRANSPORT_LIMIT: i64 = 633_168;
 // V21 retained 562,916 B; add 5% and align to eight bytes.
@@ -85,11 +85,20 @@ fn real_289_profile_bound_nav_state_stays_inside_its_total_tripwire() {
 fn real_377_profile_bound_nav_state_stays_inside_its_total_tripwire() {
     let default_pack = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/local-data/nav/377/274bot.navpack");
-    let Some(path) = api::test_support::local_asset_path_377(
-        "NAV_377_PACK",
-        &default_pack.to_string_lossy(),
-        "revision-377 navigation pack",
-    ) else {
+    let path = if std::env::var_os("NAV_377_PACK").is_some() {
+        api::test_support::local_asset_path_377(
+            "NAV_377_PACK",
+            &default_pack.to_string_lossy(),
+            "revision-377 navigation pack",
+        )
+    } else {
+        api::test_support::local_asset_path_377(
+            "NAV_PACK_377",
+            &default_pack.to_string_lossy(),
+            "revision-377 navigation pack",
+        )
+    };
+    let Some(path) = path else {
         return;
     };
     let bytes = profile_bound_nav_state_bytes(&path);
