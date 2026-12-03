@@ -114,7 +114,7 @@ def build_local_data(repo_root, environment, *, runner=run, windows=None):
     stage_two_environment = environment.copy()
     stage_two_environment["GAME_DATA_289_PREREQ_CROSSINGS"] = str(projection)
     runner(
-        [bun, "tools/game-data/generate.ts", "--stage", "2"],
+        [bun, "tools/game-data/generate.ts", "--stage", "2", "--revision", "289"],
         cwd=root,
         env=stage_two_environment,
     )
