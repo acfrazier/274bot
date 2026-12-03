@@ -35,13 +35,13 @@ const NEAR: f32 = 0.25;
 const NO_FACE: u32 = u32::MAX;
 
 /// Run a client cache decoder that keeps its panic contract, converting a
-/// malformed archive into `None` instead of unwinding into the demo.
-fn catch_cache_panic<T>(f: impl FnOnce() -> T) -> Option<T> {
+/// malformed archive into an error instead of unwinding into the demo.
+fn catch_cache_panic<T>(f: impl FnOnce() -> T) -> Result<T, ()> {
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
     std::panic::set_hook(previous_hook);
-    result.ok()
+    result.map_err(|_| ())
 }
 
 /// Curated NPC names, with fallback type ids used only when the name is
@@ -84,6 +84,15 @@ pub struct CatalogLoad {
 pub struct SkippedNpc {
     pub name: String,
     pub reason: String,
+}
+
+/// Why one curated NPC could not be loaded. Missing models are skippable;
+/// a decoder failure means the snapshot itself is corrupt and must stop the
+/// demo rather than being reported as an absent model.
+#[derive(Debug)]
+enum LoadFailure {
+    Missing(String),
+    Decode(String),
 }
 
 /// Compact triangle-mesh wireframe.
@@ -145,7 +154,7 @@ pub fn boot_local_snapshot(cache_dir: &Path, unpack_dir: &Path) -> Result<usize,
     let cache = path_utf8(cache_dir)?;
     let unpack = path_utf8(unpack_dir)?;
     let boot = catch_cache_panic(|| client::unpack::boot_snapshot(cache, unpack, None, None))
-        .ok_or_else(|| "cache snapshot decoder failed on malformed input".to_string())?;
+        .map_err(|()| "cache snapshot decoder failed on malformed input".to_string())?;
     match boot {
         SnapshotBoot::Ready {
             loaded,
@@ -179,7 +188,7 @@ pub fn unpack_npcs(cache_dir: &Path) -> Result<Vec<NpcType>, String> {
     // `JagFile::new` and the config decoders keep the client's panic
     // contract for corrupt archives. The demo is a read-only inspection
     // tool, so a bad `--cache` must be an error, not a crash.
-    let cache = catch_cache_panic(|| Cache::unpack(&JagFile::new(bytes))).ok_or_else(|| {
+    let cache = catch_cache_panic(|| Cache::unpack(&JagFile::new(bytes))).map_err(|()| {
         format!(
             "config archive {}: invalid or unsupported cache data",
             cache_dir.display()
@@ -194,22 +203,24 @@ pub fn unpack_npcs(cache_dir: &Path) -> Result<Vec<NpcType>, String> {
     Ok(cache.npcs)
 }
 
-/// Resolve the curated NPC list against a config table.
-pub fn load_curated(npcs: &[NpcType]) -> CatalogLoad {
+/// Resolve the curated NPC list against a config table. A missing model is
+/// skipped; a decoder failure is fatal because the snapshot is corrupt.
+pub fn load_curated(npcs: &[NpcType]) -> Result<CatalogLoad, String> {
     let mut loaded = Vec::new();
     let mut skipped = Vec::new();
 
     for &(name, ids) in CURATED {
         match resolve_and_load(npcs, name, ids) {
             Ok(item) => loaded.push(item),
-            Err(reason) => skipped.push(SkippedNpc {
+            Err(LoadFailure::Missing(reason)) => skipped.push(SkippedNpc {
                 name: name.to_string(),
                 reason,
             }),
+            Err(LoadFailure::Decode(reason)) => return Err(reason),
         }
     }
 
-    CatalogLoad { loaded, skipped }
+    Ok(CatalogLoad { loaded, skipped })
 }
 
 impl CatalogLoad {
@@ -304,12 +315,17 @@ fn path_utf8(path: &Path) -> Result<&str, String> {
         .ok_or_else(|| format!("path is not UTF-8: {}", path.display()))
 }
 
-fn resolve_and_load(npcs: &[NpcType], name: &str, ids: &[i32]) -> Result<NamedWireframe, String> {
+fn resolve_and_load(
+    npcs: &[NpcType],
+    name: &str,
+    ids: &[i32],
+) -> Result<NamedWireframe, LoadFailure> {
     let mut last = format!("{name}: not in npc table");
     for npc in npcs.iter().filter(|n| n.name.eq_ignore_ascii_case(name)) {
         match wireframe_from_npc(npc) {
             Ok(item) => return Ok(item),
-            Err(reason) => last = reason,
+            Err(LoadFailure::Missing(reason)) => last = reason,
+            Err(LoadFailure::Decode(reason)) => return Err(LoadFailure::Decode(reason)),
         }
     }
     for &id in ids {
@@ -321,39 +337,55 @@ fn resolve_and_load(npcs: &[NpcType], name: &str, ids: &[i32]) -> Result<NamedWi
                     }
                     return Ok(item);
                 }
-                Err(reason) => last = reason,
+                Err(LoadFailure::Missing(reason)) => last = reason,
+                Err(LoadFailure::Decode(reason)) => return Err(LoadFailure::Decode(reason)),
             }
         }
     }
-    Err(last)
+    Err(LoadFailure::Missing(last))
 }
 
-fn wireframe_from_npc(npc: &NpcType) -> Result<NamedWireframe, String> {
+fn wireframe_from_npc(npc: &NpcType) -> Result<NamedWireframe, LoadFailure> {
+    wireframe_from_npc_with(npc, Model::load)
+}
+
+fn wireframe_from_npc_with(
+    npc: &NpcType,
+    mut load: impl FnMut(i32) -> Option<Model>,
+) -> Result<NamedWireframe, LoadFailure> {
     let ids = npc
         .model
         .as_ref()
         .filter(|m| !m.is_empty())
-        .ok_or_else(|| format!("{} (id={}): no model ids", npc.name, npc.id))?;
+        .ok_or_else(|| {
+            LoadFailure::Missing(format!("{} (id={}): no model ids", npc.name, npc.id))
+        })?;
     let mut parts = Vec::with_capacity(ids.len());
     let mut missing = Vec::new();
     for &id in ids {
-        match catch_cache_panic(|| Model::load(id)) {
-            Some(Some(model)) => parts.push(model),
-            _ => missing.push(id),
+        match catch_cache_panic(|| load(id)) {
+            Ok(Some(model)) => parts.push(model),
+            Ok(None) => missing.push(id),
+            Err(()) => {
+                return Err(LoadFailure::Decode(format!(
+                    "{} (id={}): model {id} failed to decode",
+                    npc.name, npc.id
+                )));
+            }
         }
     }
     if parts.is_empty() {
-        return Err(format!(
+        return Err(LoadFailure::Missing(format!(
             "{} (id={}): models {ids:?} not in local snapshot (OnDemand required)",
             npc.name, npc.id
-        ));
+        )));
     }
     let wire = Wireframe::from_models(&parts);
     if wire.vertex_count() == 0 {
-        return Err(format!(
+        return Err(LoadFailure::Decode(format!(
             "{} (id={}): decoded empty geometry",
             npc.name, npc.id
-        ));
+        )));
     }
     Ok(NamedWireframe {
         name: npc.name.clone(),
@@ -757,6 +789,37 @@ mod tests {
         assert!(
             result.is_err(),
             "a truncated versionlist must return a cache error"
+        );
+    }
+
+    #[test]
+    fn corrupt_model_payload_is_not_reported_as_missing() {
+        let npc = NpcType {
+            id: 81,
+            name: "Cow".into(),
+            model: Some(vec![3341]),
+            ..NpcType::default()
+        };
+        let failure = match wireframe_from_npc_with(&npc, |_| panic!("corrupt model payload")) {
+            Ok(_) => panic!("a corrupt model must not load"),
+            Err(failure) => failure,
+        };
+        match failure {
+            LoadFailure::Decode(reason) => {
+                assert!(reason.contains("3341"), "{reason}");
+            }
+            LoadFailure::Missing(reason) => {
+                panic!("corrupt model was reported missing: {reason}")
+            }
+        }
+
+        let missing = match wireframe_from_npc_with(&npc, |_| None) {
+            Ok(_) => panic!("an absent model must not load"),
+            Err(failure) => failure,
+        };
+        assert!(
+            matches!(missing, LoadFailure::Missing(_)),
+            "a genuinely absent model stays skippable"
         );
     }
 }

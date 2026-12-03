@@ -262,6 +262,8 @@ pub struct RadarState {
     /// Last drawable scope rectangle, in terminal cells. Empty when the
     /// radar is hidden or has no collision world.
     pub(crate) scope: Rect,
+    /// Viewed plane of the last paint; a change clears old-floor strokes.
+    plane: Option<i32>,
     last_draw: Option<Instant>,
     epoch: Option<Instant>,
     /// Sweep angle at the last paint; the next frame sweeps on from here.
@@ -329,6 +331,13 @@ impl RadarState {
             return;
         }
         self.scope = area;
+        let plane = view.centre.level;
+        if self.plane != Some(plane) {
+            self.plane = Some(plane);
+            if let Some(phosphor) = &mut self.phosphor {
+                phosphor.clear();
+            }
+        }
         self.outlines
             .sync(world, view.centre, view.zoom, area.width, area.height);
         self.route.clear();
@@ -493,9 +502,12 @@ pub fn draw_radar(input: &RadarInput<'_>, sweep: SweepArc, beam: &mut impl Beam)
         return;
     }
     let to_ndc = |wx: f32, wz: f32| world_to_ndc(wx, wz, input.centre, scale);
-    let origin = input
-        .here
-        .map_or((0.0, 0.0), |h| to_ndc(h.x as f32 + 0.5, h.z as f32 + 0.5));
+    // Terrain and non-local actors belong to the viewed plane. The real
+    // bot tile only supplies route progress and the self marker, and only
+    // while that tile is actually on the viewed plane.
+    let plane = input.centre.level;
+    let on_plane_here = input.here.filter(|h| h.level == plane);
+    let origin = on_plane_here.map_or((0.0, 0.0), |h| to_ndc(h.x as f32 + 0.5, h.z as f32 + 0.5));
 
     for s in input.outlines {
         let (x0, y0) = to_ndc(s.x0, s.z0);
@@ -508,7 +520,6 @@ pub fn draw_radar(input: &RadarInput<'_>, sweep: SweepArc, beam: &mut impl Beam)
         beam.trace(x0, y0, x1, y1, brightness);
     }
 
-    let plane = input.here.map_or(input.centre.level, |h| h.level);
     for w in input.route.windows(2) {
         if w[0].level != plane || w[1].level != plane {
             continue;
@@ -527,28 +538,6 @@ pub fn draw_radar(input: &RadarInput<'_>, sweep: SweepArc, beam: &mut impl Beam)
         }
     }
 
-    // Graticule, rim and self are the bot's scope; without one in game the
-    // sweep still turns about the view centre and shows only as echoes.
-    if input.here.is_none() {
-        return;
-    }
-    let (ox, oy) = origin;
-    for &radius in &RING_RADII_NDC {
-        trace_arc(beam, (ox, oy), radius, 0.0, TAU, RING_BRIGHTNESS);
-    }
-    let rim = RING_RADII_NDC[RING_RADII_NDC.len() - 1];
-    trace_arc(beam, (ox, oy), rim, sweep.from, sweep.span, RIM_BRIGHTNESS);
-
-    beam.point(ox, oy, SELF_BRIGHTNESS);
-    let (hx, hy) = yaw_dir(input.here_yaw);
-    beam.trace(
-        ox,
-        oy,
-        ox + hx * SELF_TICK_NDC,
-        oy + hy * SELF_TICK_NDC,
-        SELF_TICK_BRIGHTNESS,
-    );
-
     for actor in input.actors {
         if actor.level != plane {
             continue;
@@ -566,6 +555,28 @@ pub fn draw_radar(input: &RadarInput<'_>, sweep: SweepArc, beam: &mut impl Beam)
             }
         }
     }
+
+    // Graticule, rim and self belong to the bot's own plane. Viewing another
+    // floor keeps its terrain and actors but hides the off-plane bot.
+    let Some(here) = on_plane_here else {
+        return;
+    };
+    let (ox, oy) = to_ndc(here.x as f32 + 0.5, here.z as f32 + 0.5);
+    for &radius in &RING_RADII_NDC {
+        trace_arc(beam, (ox, oy), radius, 0.0, TAU, RING_BRIGHTNESS);
+    }
+    let rim = RING_RADII_NDC[RING_RADII_NDC.len() - 1];
+    trace_arc(beam, (ox, oy), rim, sweep.from, sweep.span, RIM_BRIGHTNESS);
+
+    beam.point(ox, oy, SELF_BRIGHTNESS);
+    let (hx, hy) = yaw_dir(input.here_yaw);
+    beam.trace(
+        ox,
+        oy,
+        ox + hx * SELF_TICK_NDC,
+        oy + hy * SELF_TICK_NDC,
+        SELF_TICK_BRIGHTNESS,
+    );
 }
 
 /// Trace the arc `[from, from + span)` of a circle as chords no longer than
@@ -1533,6 +1544,50 @@ mod tests {
         assert!(
             !at(&other, sel_x + c, sel_y) && !at(&other, sel_x, sel_y + c),
             "an off-plane selection must not draw"
+        );
+    }
+
+    #[test]
+    fn off_plane_bot_hides_self_but_keeps_viewed_plane_actors() {
+        let centre = WorldTile {
+            x: 10,
+            z: 10,
+            level: 1,
+        };
+        let here = WorldTile {
+            x: 10,
+            z: 10,
+            level: 0,
+        };
+        let actors = [RadarActor {
+            x: 8,
+            z: 10,
+            level: 1,
+            orientation: 0,
+            kind: RadarKind::Npc,
+        }];
+        let input = RadarInput {
+            outlines: &[],
+            route: &[],
+            actors: &actors,
+            here: Some(here),
+            here_yaw: 0,
+            selection: None,
+            centre,
+            tiles_to_ndc: 10.0,
+        };
+        let mut rec = Rec::default();
+        draw_radar(&input, SweepArc::FULL, &mut rec);
+
+        let (self_x, self_y) = world_to_ndc(10.5, 10.5, centre, 10.0);
+        assert!(
+            !point_at(&rec, self_x, self_y),
+            "an off-plane bot must not paint the self marker"
+        );
+        let (actor_x, actor_y) = world_to_ndc(8.5, 10.5, centre, 10.0);
+        assert!(
+            point_at(&rec, actor_x, actor_y),
+            "actors on the viewed plane must still draw"
         );
     }
 }

@@ -155,6 +155,13 @@ impl Phosphor {
         self.cell_bloom.fill(0.0);
     }
 
+    /// Drop every dot and bloom value while retaining the allocation.
+    pub fn clear(&mut self) {
+        self.dots.fill(0.0);
+        self.cell_mean.fill(0.0);
+        self.cell_bloom.fill(0.0);
+    }
+
     pub fn intensity_capacity(&self) -> usize {
         self.dots.capacity()
     }

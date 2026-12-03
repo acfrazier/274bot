@@ -30,7 +30,7 @@ pub(super) fn run_vector_models(args: &Args) -> Result<(), String> {
         );
     }
     let npcs = crate::vector::model::unpack_npcs(cache_dir)?;
-    let catalog = crate::vector::model::load_curated(&npcs);
+    let catalog = crate::vector::model::load_curated(&npcs)?;
     catalog.eprint();
     if catalog.loaded.is_empty() {
         let skipped = catalog

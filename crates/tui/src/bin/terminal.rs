@@ -140,11 +140,16 @@ pub(super) fn run_loop(mut session: TuiSession, mut app: TuiApp) -> Result<i32, 
         };
         if event::poll(poll).map_err(|e| e.to_string())? {
             // The app decides which pane, popup or overlay an event reaches
-            // (params/loadouts come back as actions that need the session);
-            // resize needs nothing, the next draw re-records hit regions.
+            // (params/loadouts come back as actions that need the session).
+            // A resize invalidates the drawable radar scope now, before the
+            // next pump; the draw that follows re-records it.
             let action = match event::read().map_err(|e| e.to_string())? {
                 Event::Key(k) if k.kind == KeyEventKind::Press => app.on_key(k),
                 Event::Mouse(m) => app.on_mouse(m),
+                Event::Resize(_, _) => {
+                    app.radar.scope = Default::default();
+                    AppAction::None
+                }
                 _ => AppAction::None,
             };
             dispatch(&mut session, &mut app, action);

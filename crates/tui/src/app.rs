@@ -2617,11 +2617,6 @@ impl TuiApp {
                 let level = i32::from(self.map.plane);
                 let mut centre = view_centre(self.here, self.map.pan);
                 centre.level = level;
-                let here = self.here.map(|h| WorldTile {
-                    x: h.x,
-                    z: h.z,
-                    level,
-                });
                 let selection = self.map.selection.map(|tile| WorldTile {
                     x: tile.x,
                     z: tile.z,
@@ -2633,7 +2628,7 @@ impl TuiApp {
                     scope,
                     &world,
                     RadarView {
-                        here,
+                        here: self.here,
                         route: self.route.as_deref(),
                         centre,
                         zoom: self.map.zoom,
@@ -3120,5 +3115,37 @@ mod tests {
         let mut no_world = Terminal::new(TestBackend::new(120, 40)).unwrap();
         no_world.draw(|frame| app.draw(frame)).unwrap();
         assert!(!app.radar_visible(), "no collision world means no scope");
+    }
+
+    #[test]
+    fn switching_planes_clears_old_floor_and_hides_off_plane_self() {
+        let mut app = app_with_world();
+        app.map_mode = MapMode::Radar;
+        app.map.plane = 0;
+        let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+
+        let phosphor = app.radar.phosphor.as_ref().unwrap();
+        let (cx, cy) = phosphor.ndc_to_dot(0.0, 0.0);
+        let (cx, cy) = (cx.round() as usize, cy.round() as usize);
+        assert!(
+            phosphor.intensity_at_dot(cx, cy) > 0.0,
+            "the plane-0 bot and wall must light the centre"
+        );
+
+        app.map.plane = 1;
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        let phosphor = app.radar.phosphor.as_ref().unwrap();
+        assert_eq!(
+            phosphor.intensity_at_dot(cx, cy),
+            0.0,
+            "switching planes must clear old-floor strokes and the off-plane self"
+        );
+        let segments = app.radar.outlines.segments();
+        assert!(!segments.is_empty(), "the plane-1 obstacle must be traced");
+        assert!(
+            segments.iter().all(|s| s.x0 >= 13.0 && s.x1 >= 13.0),
+            "plane switching must not keep plane-0 contours: {segments:?}"
+        );
     }
 }
