@@ -25,7 +25,7 @@ use api::snapshot::WorldTile;
 use crate::collision::WorldCollision;
 use crate::grid::{DoorEdge, StepGrid};
 use crate::tile::Tile;
-use crate::transport::{TransportEdge, TransportGraph, TransportKind};
+use crate::transport::{EdgeFacts, TransportEdge, TransportGraph, TransportKind};
 
 mod banks;
 mod coord;
@@ -473,32 +473,27 @@ fn validate_takeoff(at: WorldTile, takeoff: WorldTile) -> Result<(), PackError> 
     Ok(())
 }
 /// Validate the exact takeoff against pack collision and edge geometry.
-pub fn validate_takeoff_admission(
+pub fn validate_takeoff_admission<'a>(
     collision: &WorldCollision,
-    edge: &TransportEdge,
+    edge: impl EdgeFacts<'a>,
     takeoff: WorldTile,
     approach: Option<LocApproach>,
 ) -> Result<(), PackError> {
-    validate_takeoff(edge.at, takeoff)?;
+    validate_takeoff(edge.at(), takeoff)?;
     if !collision.standable(takeoff) {
         return Err(PackError::BadLength(format!(
             "transport takeoff {takeoff:?} is not standable"
         )));
     }
-    if edge.kind == TransportKind::Teleport {
+    if edge.kind() == TransportKind::Teleport {
         return Ok(());
     }
+    let at = edge.at();
     let admissible = approach.map_or_else(
-        || {
-            takeoff
-                .x
-                .abs_diff(edge.at.x)
-                .max(takeoff.z.abs_diff(edge.at.z))
-                <= 1
-        },
+        || takeoff.x.abs_diff(at.x).max(takeoff.z.abs_diff(at.z)) <= 1,
         |shape| {
             shape.can_operate(
-                edge.at,
+                at,
                 takeoff,
                 collision.walkable_word(takeoff.x, takeoff.z, takeoff.level) as i32,
             )
@@ -507,7 +502,8 @@ pub fn validate_takeoff_admission(
     if !admissible {
         return Err(PackError::BadLength(format!(
             "transport takeoff {takeoff:?} is not an admissible stand for {:?} at {:?}",
-            edge.kind, edge.at
+            edge.kind(),
+            at
         )));
     }
     Ok(())

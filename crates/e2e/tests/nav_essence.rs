@@ -75,15 +75,14 @@ fn nav_essence() {
         .unwrap_or_else(|e| fail(&format!("nav_essence: nav pack must load: {e:?}")));
     let ess: Vec<_> = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .filter(|e| {
             e.kind == TransportKind::Npc
                 && e.quest_req.iter().any(|q| {
                     q.to_ascii_lowercase().contains("rune mysteries") || q == "runemysteries"
                 })
         })
-        .cloned()
         .collect();
     if ess.len() < 4 {
         fail(&format!(
@@ -220,11 +219,11 @@ fn nav_essence() {
     println!(
         "PASS: nav_essence pack carries {} essence entry edges ({} edges, {} npc hops)",
         ess.len(),
-        world.graph.edges.len(),
+        world.graph.edge_count(),
         world
             .graph
-            .edges
-            .iter()
+            .edges()
+            .map(|edge| edge.to_owned())
             .filter(|e| e.kind == TransportKind::Npc)
             .count()
     );

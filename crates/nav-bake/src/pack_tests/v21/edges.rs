@@ -6,7 +6,9 @@ use nav_planner::reachability::{
     AtlasTables, Chunk, ExceptionalTransition, ReachabilityAtlas, TeleportTemplate,
     COVERAGE_UNMATCHED_JOIN,
 };
-use nav_planner::transport::{TransportEdge, TransportGraph, TransportKind};
+use nav_planner::transport::{
+    EdgeFacts, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
+};
 
 use super::container::map_section;
 use crate::pack::encode_with_atlas;
@@ -288,10 +290,22 @@ fn alternating_rows_keep_producer_order_and_atlas_references_valid() {
     let edge_bytes = edge_section(&bytes);
     let parsed = layout(&edge_bytes);
     decoded_atlas.validate(&collision, &decoded).unwrap();
-    assert_eq!(decoded.edges, vec![a1, b1, a2]);
-    assert_eq!(decoded.teleports, vec![t1, u1, t2]);
-    assert_eq!(decoded.edges.len(), 3);
-    assert_eq!(decoded.teleports.len(), 3);
+    assert_eq!(
+        decoded
+            .edges()
+            .map(|edge| edge.to_owned())
+            .collect::<Vec<_>>(),
+        vec![a1, b1, a2]
+    );
+    assert_eq!(
+        decoded
+            .teleports()
+            .map(|edge| edge.to_owned())
+            .collect::<Vec<_>>(),
+        vec![t1, u1, t2]
+    );
+    assert_eq!(decoded.edge_count(), 3);
+    assert_eq!(decoded.teleport_count(), 3);
     assert_eq!(parsed.bodies.len(), 4);
     assert_eq!(parsed.ordinary_count, 3);
     assert_eq!(parsed.teleport_count, 3);
@@ -306,8 +320,10 @@ fn alternating_rows_keep_producer_order_and_atlas_references_valid() {
     assert_eq!(teleport_bodies[0], teleport_bodies[2]);
     assert_ne!(teleport_bodies[0], teleport_bodies[1]);
     assert_eq!(
-        decoded.at.get(&decoded.edges[0].at),
-        Some(&vec![0, 1, 2]),
+        decoded
+            .rows_at(decoded.edge(0).unwrap().at())
+            .collect::<Vec<_>>(),
+        vec![0, 1, 2],
         "the index retains alternating row indexes in producer order"
     );
     assert_eq!(

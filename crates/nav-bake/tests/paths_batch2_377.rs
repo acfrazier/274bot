@@ -146,11 +146,11 @@ fn morgan_cupboard_route_returns_to_ground_floor() {
     }
     let edges: Vec<_> = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .enumerate()
         .filter(|(_, edge)| (3090..=3110).contains(&edge.at.x) && (3260..=3280).contains(&edge.at.z))
-        .map(|(index, edge)| json!({"loc":edge.loc_id,"at":edge.at,"to":edge.to,"ticks":edge.ticks,"approach":format!("{:?}",world.graph.approaches.get(index))}))
+        .map(|(index, edge)| json!({"loc":edge.loc_id,"at":edge.at,"to":edge.to,"ticks":edge.ticks,"approach":format!("{:?}",world.graph.approach(index))}))
         .collect();
     std::fs::write(
         path("PATHS_377_MORGAN_REPORT"),
@@ -224,7 +224,8 @@ fn palace_coin_and_blurite_routes_follow_real_content() {
     }
     std::fs::write(path("PATHS_377_ROUTE_REPORT"), serde_json::to_vec_pretty(&json!({
         "verdict":if failed {"FAIL"} else {"PASS"}, "routes":rows,
-        "palace_edges": world.graph.edges.iter()
+        "palace_edges": world.graph.edges()
+            .map(|edge| edge.to_owned())
             .filter(|edge| matches!(edge.loc_id, 881 | 882 | 1755) && (3200..=3260).contains(&edge.at.x) && (3450..=3510).contains(&(edge.at.z % 6400)))
             .map(|edge| json!({"loc_id":edge.loc_id,"at":edge.at,"to":edge.to,"delta":edge.player_delta,"open":edge.open_loc_id,"ticks":edge.ticks}))
             .collect::<Vec<_>>(),
@@ -235,8 +236,8 @@ fn palace_coin_and_blurite_routes_follow_real_content() {
     );
     let manhole = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .find(|edge| edge.loc_id == 881 && edge.at == tile(3237, 3458, 0))
         .expect("Varrock surface manhole open-and-climb pair");
     assert_eq!(manhole.to, tile(3237, 9858, 0));
@@ -244,8 +245,8 @@ fn palace_coin_and_blurite_routes_follow_real_content() {
     assert_eq!(manhole.ticks, 3);
     let entry = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .find(|edge| edge.loc_id == 9472)
         .expect("Asgarnian ice dungeon direct trapdoor");
     assert_eq!(entry.at, tile(3008, 3150, 0));

@@ -16,7 +16,8 @@ use crate::collision::{pack_walk, WorldCollision};
 use crate::quest_gates::QuestGates;
 use crate::router::{FindOptions, Leg, Route, RouteError, TargetError};
 use crate::transport::{
-    DoorDir, TransportEdge, TransportGraph, TransportKind, WildernessRules, WildernessZone,
+    DoorDir, EdgeFacts, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
+    WildernessRules, WildernessZone,
 };
 use crate::world::NavWorld;
 use crate::world_state::WorldState;
@@ -61,7 +62,7 @@ fn grid(origin: WorldTile, width: usize, height: usize, level0: Vec<u32>) -> Wor
 fn lease_from(collision: WorldCollision) -> NavLease {
     NavLease::wrap(Arc::new(NavWorld::from_parts(
         collision,
-        TransportGraph::default(),
+        TransportGraph::default().build(),
         Vec::new(),
     )))
     .unwrap()
@@ -194,7 +195,7 @@ fn collision_view_is_a_borrow_not_a_world_copy() {
 fn two_leases_of_the_same_world_share_identity() {
     let world = Arc::new(NavWorld::from_parts(
         grid(tile(3200, 3200, 0), 1, 1, vec![0]),
-        TransportGraph::default(),
+        TransportGraph::default().build(),
         Vec::new(),
     ));
     let a = NavLease::wrap(Arc::clone(&world)).unwrap();
@@ -587,13 +588,13 @@ fn zone_world() -> (NavLease, NavLease) {
     let table = zone_table();
     let mut world_a = NavWorld::from_parts(
         grid(tile(0, 0, 0), 1, 1, vec![0]),
-        TransportGraph::default(),
+        TransportGraph::default().build(),
         Vec::new(),
     );
     world_a.graph.zones = Some(table.clone());
     let mut world_b = NavWorld::from_parts(
         grid(tile(0, 0, 0), 1, 1, vec![0]),
-        TransportGraph::default(),
+        TransportGraph::default().build(),
         Vec::new(),
     );
     world_b.graph.zones = Some(table);
@@ -840,7 +841,7 @@ fn wilderness_view_has_no_grid_and_reports_membership() {
     };
     let lease = NavLease::wrap(Arc::new(NavWorld::from_parts(
         grid(tile(3200, 3200, 0), 1, 1, vec![0]),
-        graph,
+        graph.build(),
         Vec::new(),
     )))
     .unwrap();
@@ -880,7 +881,7 @@ fn multiway_view_claims_single_way_only_from_a_table_and_away_from_its_cells() {
     };
     let lease = NavLease::wrap(Arc::new(NavWorld::from_parts(
         grid(tile(3200, 3200, 0), 1, 1, vec![0]),
-        with_table,
+        with_table.build(),
         Vec::new(),
     )))
     .unwrap();
@@ -903,7 +904,7 @@ fn multiway_view_claims_single_way_only_from_a_table_and_away_from_its_cells() {
     // A pack built without the table claims nothing, wherever the tile is.
     let without = NavLease::wrap(Arc::new(NavWorld::from_parts(
         grid(tile(3200, 3200, 0), 1, 1, vec![0]),
-        TransportGraph::default(),
+        TransportGraph::default().build(),
         Vec::new(),
     )))
     .unwrap();
@@ -953,7 +954,7 @@ fn wilderness_view_rules_accessor_matches_pack_values() {
     };
     let lease = NavLease::wrap(Arc::new(NavWorld::from_parts(
         grid(tile(3200, 3200, 0), 1, 1, vec![0]),
-        graph,
+        graph.build(),
         Vec::new(),
     )))
     .unwrap();
@@ -1290,14 +1291,17 @@ fn real_pack_exemptions_match_the_router_mask_for_catalog_groups() {
 /// The production admission predicate every transport leg of a found route
 /// satisfied: `WorldState::allows` (`world_state.rs:155`), the gate
 /// `find_with` relaxes nothing against.
-fn production_allows(state: &WorldState, edge: &TransportEdge) -> bool {
+fn production_allows<'a>(state: &WorldState, edge: impl EdgeFacts<'a>) -> bool {
     state.allows(edge)
 }
 
 /// A 5×3 bake at (3200,3200) split by two walls (between x=3200|3201 and
 /// x=3202|3203, the client's `W_E`/`W_W` pairs so no step or diagonal
 /// crosses) with two directed doors on row z=3201 as the only crossings.
-fn two_door_world(first: TransportEdge, second: TransportEdge) -> (WorldCollision, TransportGraph) {
+fn two_door_world(
+    first: TransportEdge,
+    second: TransportEdge,
+) -> (WorldCollision, crate::transport::TransportGraph) {
     let w_e = CollisionFlag::W_E as u32;
     let w_w = CollisionFlag::W_W as u32;
     let mut level0 = vec![0u32; 5 * 3];
@@ -1308,11 +1312,11 @@ fn two_door_world(first: TransportEdge, second: TransportEdge) -> (WorldCollisio
         level0[z * 5 + 3] |= w_w;
     }
     let collision = grid(tile(3200, 3200, 0), 5, 3, level0);
-    let mut graph = TransportGraph {
+    let graph = TransportGraph {
         edges: vec![first, second],
         ..TransportGraph::default()
     };
-    graph.rebuild_index(&collision);
+    let graph = graph.build_indexed(&collision);
     (collision, graph)
 }
 
@@ -1328,7 +1332,7 @@ fn check_route_view_against_router(
     view: RouteView<'_>,
     route: &Route,
     collision: &WorldCollision,
-    graph: &TransportGraph,
+    graph: &crate::transport::TransportGraph,
     states: &[&WorldState],
 ) -> usize {
     assert_eq!(view.destination(), route.dest);
@@ -1376,21 +1380,20 @@ fn check_route_view_against_router(
                 let before = view.leg(index - 1).unwrap().walk_tiles().unwrap();
                 let takeoff = *before.last().expect("a walk leg precedes every hop");
                 assert!(collision.standable(takeoff));
-                if graph.teleports.iter().any(|packed| packed == &**edge) {
+                if graph.teleports().any(|packed| packed.to_owned() == **edge) {
                     assert_eq!(hop.anchor(), tile(0, 0, 0), "a teleport has no anchor");
                 } else {
                     // A relative landing is rewritten onto the planned `to`;
                     // match the packed row on everything else.
                     let packed = graph
-                        .edges
-                        .iter()
+                        .edges()
                         .position(|packed| {
-                            packed == &**edge
-                                || (packed.player_delta.is_some()
+                            packed.to_owned() == **edge
+                                || (packed.player_delta().is_some()
                                     && TransportEdge {
-                                        to: packed.to,
+                                        to: packed.to(),
                                         ..(**edge).clone()
-                                    } == *packed)
+                                    } == packed.to_owned())
                         })
                         .expect("the hop is a packed edge");
                     assert!(
@@ -1657,11 +1660,10 @@ fn real_pack_transport_legs_match_the_router_and_admission_facts() {
     assert!(stairs.worn_any().is_empty() && stairs.worn_all().is_empty());
     assert!(!stairs.has_quest_gate());
     let packed = graph
-        .edges
-        .iter()
-        .find(|edge| edge.at == stairs.anchor() && edge.to == stairs.landing())
+        .edges()
+        .find(|edge| edge.at() == stairs.anchor() && edge.to() == stairs.landing())
         .expect("the packed staircase edge");
-    assert_eq!(packed.kind, TransportKind::Stairs);
+    assert_eq!(packed.kind(), TransportKind::Stairs);
     assert!(production_allows(&empty, packed));
 
     // A charged teleport: consumed and returned are the packed jewellery
@@ -1694,12 +1696,11 @@ fn real_pack_transport_legs_match_the_router_and_admission_facts() {
     assert_eq!(glory.returned(), &[(1710, 1)]);
     assert!(glory.held().is_empty());
     let packed = graph
-        .teleports
-        .iter()
-        .find(|edge| edge.to == edgeville && edge.consumed_req == [(1712, 1)])
+        .teleports()
+        .find(|edge| edge.to() == edgeville && edge.consumed_req() == [(1712, 1)])
         .expect("the packed glory(4) teleport");
-    assert_eq!(glory.ticks(), packed.ticks);
-    assert_eq!(glory.returned(), packed.item_returns.as_slice());
+    assert_eq!(glory.ticks(), packed.ticks());
+    assert_eq!(glory.returned(), packed.item_returns());
     assert!(production_allows(&charged, packed));
     assert!(!production_allows(&empty, packed));
     let uncharged =
@@ -1717,8 +1718,8 @@ fn real_pack_transport_legs_match_the_router_and_admission_facts() {
     // here); dropping any one listed category refuses it.
     let mut positive = [0usize; 6];
     let mut checked = 0usize;
-    for edge in graph.edges.iter().chain(graph.teleports.iter()) {
-        let hop = TransportView::from_edge(edge);
+    for edge in graph.edges().chain(graph.teleports()) {
+        let hop = TransportView::from_ref(edge);
         let mut inv: HashMap<i32, i32> = HashMap::new();
         for &(id, count) in hop.held() {
             let entry = inv.entry(id).or_default();
@@ -1738,8 +1739,12 @@ fn real_pack_transport_legs_match_the_router_and_admission_facts() {
             inventory_ready: true,
             equipment_ready: true,
             stats: hop.skill_requirements().iter().copied().collect(),
-            varps: edge.varp_req.iter().copied().collect(),
-            quests: edge.quest_req.iter().cloned().collect(),
+            varps: edge.varp_req().iter().copied().collect(),
+            quests: edge
+                .quest_req()
+                .iter()
+                .map(|quest| quest.to_owned())
+                .collect(),
             map_members: hop.members_required(),
             ..WorldState::empty()
         };
@@ -1947,7 +1952,7 @@ fn zone_shape_carve_class_and_hazard_facts_match_the_table() {
     let table = shaped_zone_table();
     let mut world = NavWorld::from_parts(
         grid(tile(0, 0, 0), 1, 1, vec![0]),
-        TransportGraph::default(),
+        TransportGraph::default().build(),
         Vec::new(),
     );
     world.graph.zones = Some(table);

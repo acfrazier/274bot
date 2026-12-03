@@ -20,8 +20,8 @@ use api::prereq_steps::proves;
 use api::selected::{QuestGate, StageWindow, Truth};
 use api::snapshot::GameSnapshot;
 
-use crate::quest_gates::QuestEvidence;
-use crate::transport::TransportEdge;
+use crate::quest_gates::{test_gate_list, QuestEvidence};
+use crate::transport::EdgeFacts;
 
 /// The quest journal's "completed" green as the **client stores it**: the
 /// server sends `if_setcolour` as 15-bit 5-5-5 (`^green_rgb = 0xFF00` →
@@ -415,39 +415,41 @@ impl WorldState {
     /// [`Self::map_members`] is true, and every quest-stage gate `True` under
     /// [`Self::quest_evidence`]. Any requirement the state cannot prove fails
     /// the edge.
-    pub fn allows(&self, e: &TransportEdge) -> bool {
+    pub fn allows<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         self.snapshot_allows(e) && self.quest_gates(e) == Truth::True
     }
 
     /// Strict tri-state admission. Unknown observations stay unknown.
     /// `allows` is the Allowed wrapper and still fails closed.
-    pub fn admission(&self, e: &TransportEdge) -> EdgeAdmission {
-        if e.members_req && !self.map_members {
+    pub fn admission<'a>(&self, e: impl EdgeFacts<'a>) -> EdgeAdmission {
+        if e.members_req() && !self.map_members {
             return EdgeAdmission::Denied;
         }
-        if !e.item_req.is_empty() && !self.inventory_ready {
+        if !e.item_req().is_empty() && !self.inventory_ready {
             return EdgeAdmission::Unknown(MissingRequirement::InventoryObservation);
         }
-        if !e.consumed_req.is_empty() && !self.inventory_ready {
+        if !e.consumed_req().is_empty() && !self.inventory_ready {
             return EdgeAdmission::Unknown(MissingRequirement::InventoryObservation);
         }
-        if (!e.worn_req.is_empty() || !e.worn_all_req.is_empty() || !e.forbidden_worn.is_empty())
+        if (!e.worn_req().is_empty()
+            || !e.worn_all_req().is_empty()
+            || !e.forbidden_worn().is_empty())
             && !self.equipment_ready
         {
             return EdgeAdmission::Unknown(MissingRequirement::EquipmentObservation);
         }
-        if !e.forbidden_held.is_empty() && !self.inventory_ready {
+        if !e.forbidden_held().is_empty() && !self.inventory_ready {
             return EdgeAdmission::Unknown(MissingRequirement::InventoryObservation);
         }
         if let Some(&(skill, _)) = e
-            .skill_req
+            .skill_req()
             .iter()
             .find(|(skill, _)| !self.stats.contains_key(skill))
         {
             return EdgeAdmission::Unknown(MissingRequirement::SkillObservation { skill });
         }
         if let Some(&(varp, _)) = e
-            .varp_req
+            .varp_req()
             .iter()
             .find(|(varp, _)| !self.varps.contains_key(varp))
         {
@@ -472,34 +474,37 @@ impl WorldState {
     /// one, otherwise `Unknown` (no evidence, stale evidence, another quest
     /// family, possible values straddling a window bound). Only `True`
     /// authorizes a crossing, here and when it is rechecked.
-    pub fn quest_gates(&self, e: &TransportEdge) -> Truth {
-        e.quest_gates.as_ref().map_or(Truth::True, |gates| {
-            gates.test(self.quest_evidence.as_ref())
-        })
+    pub fn quest_gates<'a>(&self, e: impl EdgeFacts<'a>) -> Truth {
+        let gates = e.quest_gates();
+        if gates.is_empty() {
+            Truth::True
+        } else {
+            test_gate_list(gates, self.quest_evidence.as_ref())
+        }
     }
 
     /// Every gate on the edge is already proven or can be established by a
     /// catalog-backed prerequisite window. Snapshot requirements are checked
     /// separately and remain strict.
-    pub(crate) fn quest_gates_actionable(&self, e: &TransportEdge) -> bool {
-        e.quest_gates.as_ref().is_none_or(|gates| {
-            gates.gates().iter().all(|gate| {
+    pub(crate) fn quest_gates_actionable<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
+        let gates = e.quest_gates();
+        gates.is_empty()
+            || gates.iter().all(|gate| {
                 self.quest_evidence
                     .as_ref()
                     .map_or(Truth::Unknown, |evidence| evidence.test(gate))
                     == Truth::True
                     || self.gate_actionable(gate)
             })
-        })
     }
 
     /// Every requirement except the quest-stage gates.
-    pub(crate) fn snapshot_allows(&self, e: &TransportEdge) -> bool {
+    pub(crate) fn snapshot_allows<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         self.fixed_reqs_allow(e)
-            && e.item_req
+            && e.item_req()
                 .iter()
                 .all(|&(id, n)| self.inv.get(&id).is_some_and(|&c| c >= n))
-            && e.consumed_req.iter().all(|&(id, packed_count)| {
+            && e.consumed_req().iter().all(|&(id, packed_count)| {
                 let carried = self.inv.get(&id).copied().unwrap_or(0);
                 carried >= e.consumption_count(id, packed_count, carried)
             })
@@ -509,12 +514,12 @@ impl WorldState {
     /// Check the snapshot gates used by entrance diagnosis. Exclusions and
     /// conjunctive worn prerequisites are reported as typed failures, never
     /// relaxed by ordinary routing or bank/item diagnostics.
-    pub(crate) fn snapshot_allows_ignoring_exclusions(&self, e: &TransportEdge) -> bool {
+    pub(crate) fn snapshot_allows_ignoring_exclusions<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         self.fixed_reqs_allow_ignoring_exclusions(e)
-            && e.item_req
+            && e.item_req()
                 .iter()
                 .all(|&(id, n)| self.inv.get(&id).is_some_and(|&c| c >= n))
-            && e.consumed_req.iter().all(|&(id, packed_count)| {
+            && e.consumed_req().iter().all(|&(id, packed_count)| {
                 let carried = self.inv.get(&id).copied().unwrap_or(0);
                 carried >= e.consumption_count(id, packed_count, carried)
             })
@@ -523,9 +528,9 @@ impl WorldState {
 
     /// The legacy any-of gate also accepts items explicitly made available
     /// to a BankBudget route probe. `worn_all_req` deliberately does not.
-    pub(crate) fn worn_req_allows(&self, e: &TransportEdge) -> bool {
-        e.worn_req.is_empty()
-            || e.worn_req.iter().any(|id| {
+    pub(crate) fn worn_req_allows<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
+        e.worn_req().is_empty()
+            || e.worn_req().iter().any(|id| {
                 self.worn.contains(id)
                     || (self.allow_fetchable_worn
                         && self.inv.get(id).is_some_and(|&count| count > 0))
@@ -534,8 +539,8 @@ impl WorldState {
 
     /// Every item in the conjunctive equipment gate must be currently worn.
     #[inline(always)]
-    pub(crate) fn worn_all_req_allows(&self, e: &TransportEdge) -> bool {
-        e.worn_all_req.is_empty() || self.worn_all_items_allow(&e.worn_all_req)
+    pub(crate) fn worn_all_req_allows<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
+        e.worn_all_req().is_empty() || self.worn_all_items_allow(e.worn_all_req())
     }
 
     // Keep the equipment lookup loop out of the common ungated edge predicate.
@@ -547,7 +552,7 @@ impl WorldState {
     /// The first failed content exclusion, with the actual item and loc
     /// anchor. Empty requirements need no observation. Positive item gates
     /// retain their existing semantics.
-    pub fn exclusion_failure(&self, e: &TransportEdge) -> Option<EntranceRequirement> {
+    pub fn exclusion_failure<'a>(&self, e: impl EdgeFacts<'a>) -> Option<EntranceRequirement> {
         Self::exclusion_failure_with(
             e,
             self.inventory_ready,
@@ -561,8 +566,8 @@ impl WorldState {
 
     /// Recheck the same exclusions against live observations without
     /// allocating a route-state copy on each traveller poll.
-    pub fn snapshot_exclusion_failure(
-        e: &TransportEdge,
+    pub fn snapshot_exclusion_failure<'a>(
+        e: impl EdgeFacts<'a>,
         snapshot: &GameSnapshot,
     ) -> Option<EntranceRequirement> {
         Self::exclusion_failure_with(
@@ -581,41 +586,41 @@ impl WorldState {
         )
     }
 
-    fn exclusion_failure_with(
-        e: &TransportEdge,
+    fn exclusion_failure_with<'a>(
+        e: impl EdgeFacts<'a>,
         inventory_ready: bool,
         equipment_ready: bool,
         held_ids: impl Iterator<Item = i32>,
         worn_ids: impl Iterator<Item = i32>,
     ) -> Option<EntranceRequirement> {
-        if !e.forbidden_held.is_empty() {
+        if !e.forbidden_held().is_empty() {
             if !inventory_ready {
-                return Some(EntranceRequirement::InventoryNotObserved { at: e.at });
+                return Some(EntranceRequirement::InventoryNotObserved { at: e.at() });
             }
             if let Some(id) = held_ids
-                .filter(|id| e.forbidden_held.binary_search(id).is_ok())
+                .filter(|id| e.forbidden_held().binary_search(id).is_ok())
                 .min()
             {
-                return Some(EntranceRequirement::ForbiddenHeld { id, at: e.at });
+                return Some(EntranceRequirement::ForbiddenHeld { id, at: e.at() });
             }
         }
-        if !e.forbidden_worn.is_empty() {
+        if !e.forbidden_worn().is_empty() {
             if !equipment_ready {
-                return Some(EntranceRequirement::EquipmentNotObserved { at: e.at });
+                return Some(EntranceRequirement::EquipmentNotObserved { at: e.at() });
             }
             if let Some(id) = worn_ids
-                .filter(|id| e.forbidden_worn.binary_search(id).is_ok())
+                .filter(|id| e.forbidden_worn().binary_search(id).is_ok())
                 .min()
             {
-                return Some(EntranceRequirement::ForbiddenWorn { id, at: e.at });
+                return Some(EntranceRequirement::ForbiddenWorn { id, at: e.at() });
             }
         }
         None
     }
 
     #[inline(always)]
-    pub(crate) fn exclusions_allow(&self, e: &TransportEdge) -> bool {
-        (e.forbidden_held.is_empty() && e.forbidden_worn.is_empty())
+    pub(crate) fn exclusions_allow<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
+        (e.forbidden_held().is_empty() && e.forbidden_worn().is_empty())
             || self.exclusion_failure(e).is_none()
     }
 
@@ -625,7 +630,7 @@ impl WorldState {
     /// diagnosis arm only ([`crate::router::find_missing_item_reqs`]
     /// feeds it the search's relaxed gate) — [`find`] and [`find_with`]
     /// never skip a carry/wear gate.
-    pub fn allows_without_carry_worn(&self, e: &TransportEdge) -> bool {
+    pub fn allows_without_carry_worn<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         self.fixed_reqs_allow(e)
             && self.worn_all_req_allows(e)
             && self.quest_gates(e) == Truth::True
@@ -637,13 +642,13 @@ impl WorldState {
     // Keep this strict predicate flat in the hot edge path. Its entrance
     // diagnosis sibling repeats these checks to omit exclusions.
     #[inline(always)]
-    pub(crate) fn fixed_reqs_allow(&self, e: &TransportEdge) -> bool {
+    pub(crate) fn fixed_reqs_allow<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         self.members_ok(e)
-            && e.skill_req
+            && e.skill_req()
                 .iter()
                 .all(|&(skill, level)| self.stats.get(&skill).is_some_and(|&l| l >= level))
-            && e.quest_req.iter().all(|q| self.quests.contains(q))
-            && e.varp_req
+            && e.quest_req().iter().all(|q| self.quests.contains(q))
+            && e.varp_req()
                 .iter()
                 .all(|&(varp, min)| self.varps.get(&varp).is_some_and(|&v| v >= min))
             && self.exclusions_allow(e)
@@ -651,19 +656,19 @@ impl WorldState {
 
     /// The fixed snapshot requirements other than content exclusions.
     #[inline(always)]
-    pub(crate) fn fixed_reqs_allow_ignoring_exclusions(&self, e: &TransportEdge) -> bool {
+    pub(crate) fn fixed_reqs_allow_ignoring_exclusions<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         self.members_ok(e)
-            && e.skill_req
+            && e.skill_req()
                 .iter()
                 .all(|&(skill, level)| self.stats.get(&skill).is_some_and(|&l| l >= level))
-            && e.quest_req.iter().all(|q| self.quests.contains(q))
-            && e.varp_req
+            && e.quest_req().iter().all(|q| self.quests.contains(q))
+            && e.varp_req()
                 .iter()
                 .all(|&(varp, min)| self.varps.get(&varp).is_some_and(|&v| v >= min))
     }
 
-    fn members_ok(&self, e: &TransportEdge) -> bool {
-        !e.members_req || self.map_members
+    fn members_ok<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
+        !e.members_req() || self.map_members
     }
 }
 

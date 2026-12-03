@@ -6,7 +6,7 @@ use nav_planner::pack::{
     VERSION_GRID,
 };
 use nav_planner::reachability::ReachabilityAtlas;
-use nav_planner::transport::{TransportGraph, WildernessRules};
+use nav_planner::transport::{TransportGraphBuilder as TransportGraph, WildernessRules};
 
 use super::{banks::write_bank_stands, edges::encode_transport, zones};
 
@@ -195,7 +195,8 @@ fn validate_collision(
             "zone table bounds must match packed collision".into(),
         ));
     }
-    atlas.validate(collision, graph)
+    let compact = graph.clone().build_indexed(collision);
+    atlas.validate(collision, &compact)
 }
 
 fn write_wilderness_rules(out: &mut Vec<u8>, rules: &WildernessRules) -> Result<(), PackError> {

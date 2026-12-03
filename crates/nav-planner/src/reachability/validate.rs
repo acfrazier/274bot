@@ -19,6 +19,8 @@ use super::{
 };
 use crate::collision::WorldCollision;
 use crate::pack::{unpack_tile_key, PackError, KEY_LEVELS};
+use crate::transport::GraphCounts;
+#[cfg(test)]
 use crate::transport::TransportGraph;
 
 fn bad(message: &str) -> PackError {
@@ -270,7 +272,7 @@ impl ReachabilityAtlas {
     pub fn validate(
         &self,
         collision: &WorldCollision,
-        graph: &TransportGraph,
+        graph: &impl GraphCounts,
     ) -> Result<(), PackError> {
         self.check_geometry(collision)?;
         check_base_tables(&self.base_to_condensed, &self.base_sizes)?;
@@ -338,7 +340,7 @@ impl ReachabilityAtlas {
         Ok(())
     }
 
-    fn check_joins(&self, graph: &TransportGraph, condensed: usize) -> Result<(), PackError> {
+    fn check_joins(&self, graph: &impl GraphCounts, condensed: usize) -> Result<(), PackError> {
         check_csr_shape(
             &self.conditional_offsets,
             self.conditional_joins.len(),
@@ -351,7 +353,7 @@ impl ReachabilityAtlas {
                 if join.destination as usize >= condensed {
                     return Err(bad("atlas conditional join names a missing component"));
                 }
-                if join.edge as usize >= graph.edges.len() {
+                if join.edge as usize >= graph.edge_count() {
                     return Err(bad("atlas conditional join names a missing transport edge"));
                 }
             }
@@ -364,12 +366,12 @@ impl ReachabilityAtlas {
         Ok(())
     }
 
-    fn check_rows(&self, graph: &TransportGraph, base_count: usize) -> Result<(), PackError> {
+    fn check_rows(&self, graph: &impl GraphCounts, base_count: usize) -> Result<(), PackError> {
         check_coverage_rows(&self.coverage)?;
         for row in self.exceptional.iter() {
             unpack_tile_key(row.source)?;
             unpack_tile_key(row.destination)?;
-            if row.edge as usize >= graph.edges.len() {
+            if row.edge as usize >= graph.edge_count() {
                 return Err(bad("atlas exceptional transition names a missing edge"));
             }
             if row.reason != COVERAGE_UNMATCHED_JOIN && row.reason != COVERAGE_EXCEPTIONAL_LANDING {
@@ -378,7 +380,7 @@ impl ReachabilityAtlas {
         }
         let mut previous = None;
         for row in self.teleports.iter() {
-            if row.teleport as usize >= graph.teleports.len() {
+            if row.teleport as usize >= graph.teleport_count() {
                 return Err(bad("atlas teleport template names a missing teleport"));
             }
             if previous.is_some_and(|prev| row.teleport <= prev) {

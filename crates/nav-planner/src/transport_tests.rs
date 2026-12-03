@@ -172,8 +172,22 @@ fn every_transport_cost_is_whole_half_ticks() {
         .unwrap_or_else(|error| panic!("could not load nav pack at {}: {error}", path.display()));
     let mut checked = 0_usize;
     for (set, edges) in [
-        ("edges", &world.graph.edges),
-        ("teleports", &world.graph.teleports),
+        (
+            "edges",
+            world
+                .graph
+                .edges()
+                .map(|edge| edge.to_owned())
+                .collect::<Vec<_>>(),
+        ),
+        (
+            "teleports",
+            world
+                .graph
+                .teleports()
+                .map(|edge| edge.to_owned())
+                .collect::<Vec<_>>(),
+        ),
     ] {
         for edge in edges {
             let cost = f64::from(edge.ticks);

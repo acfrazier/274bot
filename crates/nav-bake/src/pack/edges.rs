@@ -11,7 +11,9 @@ use nav_planner::pack::{
     validate_resource_requirements, validate_takeoff_admission, EdgeAttribute, PackError, TermKind,
     MAX_EDGE_ATTRIBUTE_WORDS,
 };
-use nav_planner::transport::{DoorDir, TransportEdge, TransportGraph, TransportKind};
+use nav_planner::transport::{
+    DoorDir, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Word {

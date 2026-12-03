@@ -8,8 +8,8 @@ use client::config::LocType;
 use client::dash3d::{CollisionFlag, LocShape};
 use nav_planner::collision::WorldCollision;
 use nav_planner::transport::{
-    DoorDir, TransportEdge, TransportGraph, TransportKind, WildernessRules, WildernessZone,
-    CELLAR_SHIFT, SHILO_CART_ROUTES, WEB_USE_OPTION,
+    DoorDir, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
+    WildernessRules, WildernessZone, CELLAR_SHIFT, SHILO_CART_ROUTES, WEB_USE_OPTION,
 };
 use rs2vm::profile::EngineProfile;
 use rs2vm::program::{LoadError as ProgramLoadError, Program};

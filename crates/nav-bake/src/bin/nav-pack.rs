@@ -41,7 +41,7 @@ use api::prereq_steps::CrossingId;
 use api::selected::QuestGate;
 use nav_bake::bake::{self, config_jag_for, content_inputs, BakeRequest, BakedNav};
 use nav_planner::pack::{sha256_hex, PackTable, SectionEntry, REQUIRED};
-use nav_planner::transport::TransportGraph;
+use nav_planner::transport::{EdgeFacts, TransportGraph};
 
 /// Input paths for the standalone crossing projection mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,15 +102,16 @@ fn crossing_export_json(
     collision: &nav_planner::collision::WorldCollision,
     graph: &TransportGraph,
 ) -> Result<String, String> {
-    let edge_count = graph.edges.len();
-    let mut crossings = Vec::with_capacity(edge_count + graph.teleports.len());
-    let mut crossing_index = HashMap::with_capacity(edge_count + graph.teleports.len());
-    for (index, edge) in graph.edges.iter().chain(&graph.teleports).enumerate() {
+    let edge_count = graph.edge_count();
+    let mut crossings = Vec::with_capacity(edge_count + graph.teleport_count());
+    let mut crossing_index = HashMap::with_capacity(edge_count + graph.teleport_count());
+    for (index, edge) in graph.edges().chain(graph.teleports()).enumerate() {
         let source = crossing_row_source(index, edge_count);
         let crossing = edge.crossing_id().ok_or_else(|| {
             format!(
                 "{source} has no representable CrossingId (loc_id {}, option {})",
-                edge.loc_id, edge.option
+                edge.loc_id(),
+                edge.option()
             )
         })?;
         let standable = collision.standable(crossing.takeoff);
@@ -123,10 +124,7 @@ fn crossing_export_json(
         } else {
             standable
         };
-        let gates = edge
-            .quest_gates
-            .as_ref()
-            .map_or(&[][..], |quest_gates| quest_gates.gates());
+        let gates = edge.quest_gates();
         match crossing_index.entry(crossing) {
             std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(crossings.len());
@@ -171,8 +169,8 @@ fn identical_edge_groups(graph: &TransportGraph) -> Result<Vec<Vec<String>>, Str
         members: Option<Vec<usize>>,
     }
 
-    let edge_count = graph.edges.len();
-    let edges: Vec<_> = graph.edges.iter().chain(&graph.teleports).collect();
+    let edge_count = graph.edge_count();
+    let edges: Vec<_> = graph.edges().chain(graph.teleports()).collect();
     let mut groups_by_crossing: HashMap<CrossingId, Vec<usize>> = HashMap::new();
     let mut groups = Vec::<CandidateGroup>::new();
 
@@ -181,14 +179,14 @@ fn identical_edge_groups(graph: &TransportGraph) -> Result<Vec<Vec<String>>, Str
             let source = crossing_row_source(index, edge_count);
             format!(
                 "{source} has no representable CrossingId (loc_id {}, option {})",
-                edge.loc_id, edge.option
+                edge.loc_id(),
+                edge.option()
             )
         })?;
         let matching_group = groups_by_crossing.get(&crossing).and_then(|candidates| {
-            candidates
-                .iter()
-                .copied()
-                .find(|candidate| edges[groups[*candidate].first_index] == *edge)
+            candidates.iter().copied().find(|candidate| {
+                edges[groups[*candidate].first_index].to_owned() == (*edge).to_owned()
+            })
         });
         if let Some(group_index) = matching_group {
             let group = &mut groups[group_index];

@@ -6,7 +6,7 @@ use api::selected::{InclusiveRange, QuestGate, RunKey, Truth};
 use nav_planner::collision::WorldCollision;
 use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::router::{find_with, FindOptions, Leg};
-use nav_planner::transport::TransportGraph;
+use nav_planner::transport::{EdgeFacts, TransportGraphBuilder};
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 use std::sync::Arc;
@@ -72,10 +72,9 @@ impl EvidenceProvider for Account {
 fn matrix(world: &NavWorld, qualified: bool) -> Vec<serde_json::Value> {
     let edges: Vec<_> = world
         .graph
-        .edges
-        .iter()
-        .filter(|e| e.loc_id == 2628)
-        .cloned()
+        .edges()
+        .filter(|e| e.loc_id() == 2628)
+        .map(|edge| edge.to_owned())
         .collect();
     assert_eq!(edges.len(), 2, "both kitchen door directions exist");
     let origin = api::WorldTile {
@@ -99,15 +98,14 @@ fn matrix(world: &NavWorld, qualified: bool) -> Vec<serde_json::Value> {
                     .walkable_word(2788, 3189 + z as i32, level as i32) as u8;
         }
     }
-    let mut graph = TransportGraph {
+    let mut graph = TransportGraphBuilder {
         edges,
         approaches: world
             .graph
-            .edges
-            .iter()
+            .edges()
             .enumerate()
-            .filter(|(_, edge)| edge.loc_id == 2628)
-            .map(|(index, _)| world.graph.approaches.get(index).copied().flatten())
+            .filter(|(_, edge)| edge.loc_id() == 2628)
+            .map(|(index, _)| world.graph.approach(index))
             .collect(),
         ..Default::default()
     };
@@ -173,7 +171,7 @@ fn matrix(world: &NavWorld, qualified: bool) -> Vec<serde_json::Value> {
             let id = edge.crossing_id().expect("kitchen door crossing identity");
             let route = find_with(
                 &collision,
-                &graph,
+                &graph.clone().build(),
                 id.takeoff,
                 id.to,
                 FindOptions::default(),
@@ -194,7 +192,7 @@ fn matrix(world: &NavWorld, qualified: bool) -> Vec<serde_json::Value> {
                 expected,
                 "no bypass of the door in this crop"
             );
-            rows.push(serde_json::json!({ "profile": profile, "authority": "declared fixture", "heroquest_varp_188": account.hero, "phoenixgang_varp_146": account.phoenix, "blackarmgang_varp_145": if account.black_arm { Some(4) } else { None }, "crossing": id, "route": format!("{route:?}"), "admitted": used, "gate": edge.quest_gates.as_ref().map(|gates| gates.gates()), "source": "brimhaven_restaurant.rs2:1-6; quest_hero.constant:4; quest.constant:7-8; quests.rs2:328-332" }));
+            rows.push(serde_json::json!({ "profile": profile, "authority": "declared fixture", "heroquest_varp_188": account.hero, "phoenixgang_varp_146": account.phoenix, "blackarmgang_varp_145": if account.black_arm { Some(4) } else { None }, "crossing": id, "route": format!("{route:?}"), "admitted": used, "gate": Some(edge.quest_gates()), "source": "brimhaven_restaurant.rs2:1-6; quest_hero.constant:4; quest.constant:7-8; quests.rs2:328-332" }));
         }
     }
     rows

@@ -17,7 +17,7 @@ use nav_planner::map::poi::{Eligibility, PoiKind, PoiRecord};
 use nav_planner::map::{MapError, Text};
 use nav_planner::router::{FindOptions, Route};
 use nav_planner::tile::Tile;
-use nav_planner::transport::TransportEdge;
+use nav_planner::transport::EdgeFactsRef;
 use nav_planner::world::NavWorld;
 
 use crate::launch::BoundProfile;
@@ -635,7 +635,7 @@ impl<'a> WalkMapEntry<'a> {
     pub fn packed_banks(self) -> impl Iterator<Item = &'a nav_planner::pack::BankStand> + 'a {
         self.0.packed_banks()
     }
-    pub fn transports(self) -> impl Iterator<Item = &'a TransportEdge> + 'a {
+    pub fn transports(self) -> impl Iterator<Item = EdgeFactsRef<'a>> + 'a {
         self.0.transports()
     }
 }

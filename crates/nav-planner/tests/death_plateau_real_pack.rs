@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use api::line_of_sight::{has_line_of_sight_local, Footprint};
 use api::WorldTile;
 use nav_planner::router::{find_with, FindOptions, Leg};
+use nav_planner::transport::EdgeFacts;
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 
@@ -98,16 +99,15 @@ fn secret_way_reaches_scouting_zone_without_thrower_grant() {
     for id in [3722, 3723] {
         let edges: Vec<_> = world
             .graph
-            .edges
-            .iter()
-            .filter(|edge| edge.loc_id == id)
+            .edges()
+            .filter(|edge| edge.loc_id() == id)
             .collect();
         assert!(!edges.is_empty(), "real Climb loc {id} must be present");
         let mut worn = WorldState::empty();
         worn.worn.insert(boots);
         for edge in edges {
-            assert_eq!(edge.worn_all_req, [boots]);
-            assert!(edge.worn_req.is_empty());
+            assert_eq!(edge.worn_all_req(), [boots]);
+            assert!(edge.worn_req().is_empty());
             assert!(worn.allows(edge));
             assert!(!WorldState::empty().allows(edge));
             let mut carried = WorldState::empty();

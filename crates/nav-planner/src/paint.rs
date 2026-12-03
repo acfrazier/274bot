@@ -12,7 +12,7 @@ use client::dash3d::CollisionFlag;
 use crate::collision::{WorldCollision, SQ_BLOCKED};
 use crate::contract::{LegView, RouteView};
 use crate::movement::step_ok;
-use crate::transport::{TransportGraph, TransportKind};
+use crate::transport::{EdgeFacts, TransportGraph, TransportKind};
 
 /// One tile of the remaining path: a walk tile or a transport hop tile
 /// (`transport` true on the hop's `at` and `to`).
@@ -439,12 +439,12 @@ pub fn flood_sizes(
 /// dedupes them.
 pub fn reach_seeds(graph: &TransportGraph) -> Vec<WorldTile> {
     let mut seeds: Vec<WorldTile> = Vec::new();
-    for e in &graph.edges {
-        seeds.push(e.at);
-        seeds.push(e.to);
+    for e in graph.edges() {
+        seeds.push(e.at());
+        seeds.push(e.to());
     }
-    for e in &graph.teleports {
-        seeds.push(e.to);
+    for e in graph.teleports() {
+        seeds.push(e.to());
     }
     seeds
 }

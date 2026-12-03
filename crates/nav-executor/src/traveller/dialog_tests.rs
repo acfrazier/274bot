@@ -232,7 +232,7 @@ fn npc_dialog_shanks_uses_packed_destination_edge() {
                 edge: Box::new(khazard.clone()),
             },
             None,
-            Some(&packed),
+            Some(GraphView::owned(&packed)),
             &chat_options,
         ),
         Some(1)
@@ -243,7 +243,7 @@ fn npc_dialog_shanks_uses_packed_destination_edge() {
                 edge: Box::new(sarim)
             },
             None,
-            Some(&packed),
+            Some(GraphView::owned(&packed)),
             &chat_options,
         ),
         Some(2)
@@ -254,7 +254,7 @@ fn npc_dialog_shanks_uses_packed_destination_edge() {
                 edge: Box::new(khazard)
             },
             None,
-            Some(&packed),
+            Some(GraphView::owned(&packed)),
             &options(&[
                 "Yes, I'll buy a ticket for the ship.",
                 "No thanks, not just at the moment.",
@@ -276,7 +276,12 @@ fn hop_dialog_choice_preserves_jewellery_destination_index() {
     let chat_options = options(&["Edgeville.", "Karamja."]);
 
     assert_eq!(
-        hop_dialog_choice(&leg, Some(&teleports), None, &chat_options),
+        hop_dialog_choice(
+            &leg,
+            Some(GraphView::owned(&teleports)),
+            None,
+            &chat_options
+        ),
         Some(2)
     );
 }
@@ -294,7 +299,7 @@ fn hop_dialog_choice_preserves_spirit_tree_gate_choice() {
     let chat_options = options(&["No thanks, old tree.", "Where can I go?"]);
 
     assert_eq!(
-        hop_dialog_choice(&leg, None, Some(&packed), &chat_options),
+        hop_dialog_choice(&leg, None, Some(GraphView::owned(&packed)), &chat_options),
         Some(2)
     );
 }
@@ -312,7 +317,7 @@ fn hop_dialog_choice_rides_the_young_spirit_tree_single_destination() {
     let chat_options = options(&["Yes please.", "No thank you."]);
 
     assert_eq!(
-        hop_dialog_choice(&leg, None, Some(&packed), &chat_options),
+        hop_dialog_choice(&leg, None, Some(GraphView::owned(&packed)), &chat_options),
         Some(1)
     );
 }

@@ -3,23 +3,661 @@
 //! Content producers live in `nav-bake`; the planner keeps the graph schema,
 //! runtime edge admission, supply accounting, and shared transport rules.
 
-use std::collections::HashMap;
-
 use api::prereq_steps::{CrossingId, CrossingKind};
 use api::snapshot::WorldTile;
 
 use crate::collision::WorldCollision;
 use crate::quest_gates::QuestGates;
 
+mod compact;
 mod static_routes;
 mod webs;
 mod wilderness;
 
+pub(crate) use compact::{
+    pack_approach, pack_run, MAX_RUN_LEN, MAX_RUN_START, MEMBERS_FLAG, NO_OPEN_LOC,
+    PLAYER_RELATIVE, REQ_RUN_COUNT, RUN_CONDITIONS, RUN_CONSUMED, RUN_FORBIDDEN_HELD,
+    RUN_FORBIDDEN_WORN, RUN_ITEM, RUN_QUEST, RUN_RETURNS, RUN_SKILL, RUN_VARP, RUN_WORN,
+    RUN_WORN_ALL, TAKEOFF_PRESENT,
+};
+pub use compact::{
+    EdgeBody, EdgeRef, EdgeRow, GraphCounts, GraphView, ReqSet, ReqTable, RowRun, TakeoffIndex,
+    TransportGraph, TransportGraphBuilder,
+};
 pub use static_routes::{CartFareRoute, SHILO_CART_ROUTES};
 pub(crate) use webs::select_web_action;
 pub use webs::WEB_USE_OPTION;
 pub use wilderness::{WildernessRules, WildernessZone};
-/// The kinds of transport edge this graph derives.
+
+use api::query::loc_approach::LocApproach;
+use api::selected::QuestGate;
+
+/// A borrowed list of requirement names. Compact graphs store boxed strings;
+/// owned edges keep their historical `String` vector.
+#[derive(Clone, Copy)]
+pub enum NameList<'a> {
+    Strings(&'a [String]),
+    Boxes(&'a [Box<str>]),
+}
+
+impl std::fmt::Debug for NameList<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries((*self).iter()).finish()
+    }
+}
+
+impl<'a> NameList<'a> {
+    pub fn is_empty(self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn len(self) -> usize {
+        match self {
+            Self::Strings(values) => values.len(),
+            Self::Boxes(values) => values.len(),
+        }
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = &'a str> {
+        let mut index = 0;
+        std::iter::from_fn(move || {
+            let value = match self {
+                Self::Strings(values) => values.get(index)?.as_str(),
+                Self::Boxes(values) => values.get(index)?.as_ref(),
+            };
+            index += 1;
+            Some(value)
+        })
+    }
+
+    pub fn contains(self, needle: &str) -> bool {
+        self.iter().any(|value| value == needle)
+    }
+}
+
+/// The facts admission reads from one transport row. Both an owned
+/// [`TransportEdge`] and a borrowed compact [`EdgeRef`] implement it, so the
+/// router and executor share one static predicate surface.
+pub trait EdgeFacts<'a>: Copy {
+    fn kind(self) -> TransportKind;
+    fn at(self) -> WorldTile;
+    fn to(self) -> WorldTile;
+    fn takeoff(self) -> Option<WorldTile>;
+    fn player_delta(self) -> Option<WorldTile>;
+    fn loc_id(self) -> i32;
+    fn option(self) -> i32;
+    fn ticks(self) -> i32;
+    fn dir(self) -> Option<DoorDir>;
+    fn open_loc_id(self) -> Option<i32>;
+    fn skill_req(self) -> &'a [(i32, i32)];
+    fn item_req(self) -> &'a [(i32, i32)];
+    fn consumed_req(self) -> &'a [(i32, i32)];
+    fn item_returns(self) -> &'a [(i32, i32)];
+    fn quest_req(self) -> NameList<'a>;
+    fn varp_req(self) -> &'a [(i32, i32)];
+    fn worn_req(self) -> &'a [i32];
+    fn worn_all_req(self) -> &'a [i32];
+    fn forbidden_held(self) -> &'a [i32];
+    fn forbidden_worn(self) -> &'a [i32];
+    fn members_req(self) -> bool;
+    fn wildy_cap(self) -> Option<i32>;
+    fn quest_gates(self) -> &'a [QuestGate];
+    fn approach(self) -> Option<LocApproach>;
+    fn row(self) -> u32;
+    fn landing_from(self, from: WorldTile) -> Option<WorldTile>;
+    fn crossing_id(self) -> Option<CrossingId>;
+    fn is_slashable_web(self) -> bool;
+    fn far_landing_arrival_radius(self) -> Option<i32>;
+
+    /// Supply consumed at this hop's carried balance.
+    fn consumption_count(self, id: i32, packed_count: i32, carried: i32) -> i32 {
+        static_routes::cart_fare(self, id, carried).unwrap_or(packed_count)
+    }
+
+    /// Minimum pre-hop stack that leaves `needed_after` after consumption.
+    fn required_supply_before(self, id: i32, packed_count: i32, needed_after: i32) -> i32 {
+        if static_routes::cart_fare(self, id, 0).is_none() {
+            return needed_after.saturating_add(packed_count);
+        }
+        let mut low = needed_after.saturating_add(10);
+        let mut high = needed_after.saturating_add(200);
+        while low < high {
+            let mid = low + (high - low) / 2;
+            let fare = self.consumption_count(id, packed_count, mid);
+            if mid.saturating_sub(fare) >= needed_after {
+                high = mid;
+            } else {
+                low = mid + 1;
+            }
+        }
+        low
+    }
+
+    /// Whether `other` is this same crossing offered under another set of
+    /// requirements: equal body and fixed gates, differing only in the
+    /// requirement sets.
+    fn same_crossing_other_requirements<'b>(self, other: impl EdgeFacts<'b>) -> bool {
+        self.kind() == other.kind()
+            && self.at() == other.at()
+            && self.to() == other.to()
+            && self.takeoff() == other.takeoff()
+            && self.player_delta() == other.player_delta()
+            && self.loc_id() == other.loc_id()
+            && self.option() == other.option()
+            && self.ticks() == other.ticks()
+            && self.dir() == other.dir()
+            && self.open_loc_id() == other.open_loc_id()
+            && self.skill_req() == other.skill_req()
+            && self.consumed_req() == other.consumed_req()
+            && self.item_returns() == other.item_returns()
+            && self.quest_req().iter().eq(other.quest_req().iter())
+            && self.varp_req() == other.varp_req()
+            && self.forbidden_held() == other.forbidden_held()
+            && self.forbidden_worn() == other.forbidden_worn()
+            && self.members_req() == other.members_req()
+            && self.wildy_cap() == other.wildy_cap()
+    }
+
+    /// Whether `carried` is the carried form of this worn-any variant.
+    fn has_carried_form<'b>(self, carried: impl EdgeFacts<'b>) -> bool {
+        !self.worn_req().is_empty()
+            && carried.worn_req().is_empty()
+            && self.worn_all_req() == carried.worn_all_req()
+            && self.quest_gates() == carried.quest_gates()
+            && carried.item_req().len() == self.item_req().len() + 1
+            && self
+                .item_req()
+                .iter()
+                .all(|row| carried.item_req().contains(row))
+            && carried.item_req().iter().any(|row| {
+                !self.item_req().contains(row) && row.1 == 1 && self.worn_req().contains(&row.0)
+            })
+    }
+}
+/// A borrowed row from either the compact graph or an owned edge.
+#[derive(Clone, Copy, Debug)]
+pub enum EdgeFactsRef<'a> {
+    Owned(&'a TransportEdge),
+    Compact(EdgeRef<'a>),
+}
+
+impl<'a> EdgeFactsRef<'a> {
+    pub const fn owned(edge: &'a TransportEdge) -> Self {
+        Self::Owned(edge)
+    }
+
+    pub fn to_owned(self) -> TransportEdge {
+        match self {
+            Self::Owned(edge) => edge.clone(),
+            Self::Compact(edge) => edge.to_owned(),
+        }
+    }
+}
+
+impl<'a> EdgeFacts<'a> for EdgeFactsRef<'a> {
+    fn kind(self) -> TransportKind {
+        match self {
+            Self::Owned(edge) => edge.kind(),
+            Self::Compact(edge) => edge.kind(),
+        }
+    }
+    fn at(self) -> WorldTile {
+        match self {
+            Self::Owned(edge) => edge.at(),
+            Self::Compact(edge) => edge.at(),
+        }
+    }
+    fn to(self) -> WorldTile {
+        match self {
+            Self::Owned(edge) => edge.to(),
+            Self::Compact(edge) => edge.to(),
+        }
+    }
+    fn takeoff(self) -> Option<WorldTile> {
+        match self {
+            Self::Owned(edge) => edge.takeoff(),
+            Self::Compact(edge) => edge.takeoff(),
+        }
+    }
+    fn player_delta(self) -> Option<WorldTile> {
+        match self {
+            Self::Owned(edge) => edge.player_delta(),
+            Self::Compact(edge) => edge.player_delta(),
+        }
+    }
+    fn loc_id(self) -> i32 {
+        match self {
+            Self::Owned(edge) => edge.loc_id(),
+            Self::Compact(edge) => edge.loc_id(),
+        }
+    }
+    fn option(self) -> i32 {
+        match self {
+            Self::Owned(edge) => edge.option(),
+            Self::Compact(edge) => edge.option(),
+        }
+    }
+    fn ticks(self) -> i32 {
+        match self {
+            Self::Owned(edge) => edge.ticks(),
+            Self::Compact(edge) => edge.ticks(),
+        }
+    }
+    fn dir(self) -> Option<DoorDir> {
+        match self {
+            Self::Owned(edge) => edge.dir(),
+            Self::Compact(edge) => edge.dir(),
+        }
+    }
+    fn open_loc_id(self) -> Option<i32> {
+        match self {
+            Self::Owned(edge) => edge.open_loc_id(),
+            Self::Compact(edge) => edge.open_loc_id(),
+        }
+    }
+    fn skill_req(self) -> &'a [(i32, i32)] {
+        match self {
+            Self::Owned(edge) => edge.skill_req(),
+            Self::Compact(edge) => edge.skill_req(),
+        }
+    }
+    fn item_req(self) -> &'a [(i32, i32)] {
+        match self {
+            Self::Owned(edge) => edge.item_req(),
+            Self::Compact(edge) => edge.item_req(),
+        }
+    }
+    fn consumed_req(self) -> &'a [(i32, i32)] {
+        match self {
+            Self::Owned(edge) => edge.consumed_req(),
+            Self::Compact(edge) => edge.consumed_req(),
+        }
+    }
+    fn item_returns(self) -> &'a [(i32, i32)] {
+        match self {
+            Self::Owned(edge) => edge.item_returns(),
+            Self::Compact(edge) => edge.item_returns(),
+        }
+    }
+    fn quest_req(self) -> NameList<'a> {
+        match self {
+            Self::Owned(edge) => edge.quest_req(),
+            Self::Compact(edge) => edge.quest_req(),
+        }
+    }
+    fn varp_req(self) -> &'a [(i32, i32)] {
+        match self {
+            Self::Owned(edge) => edge.varp_req(),
+            Self::Compact(edge) => edge.varp_req(),
+        }
+    }
+    fn worn_req(self) -> &'a [i32] {
+        match self {
+            Self::Owned(edge) => edge.worn_req(),
+            Self::Compact(edge) => edge.worn_req(),
+        }
+    }
+    fn worn_all_req(self) -> &'a [i32] {
+        match self {
+            Self::Owned(edge) => edge.worn_all_req(),
+            Self::Compact(edge) => edge.worn_all_req(),
+        }
+    }
+    fn forbidden_held(self) -> &'a [i32] {
+        match self {
+            Self::Owned(edge) => edge.forbidden_held(),
+            Self::Compact(edge) => edge.forbidden_held(),
+        }
+    }
+    fn forbidden_worn(self) -> &'a [i32] {
+        match self {
+            Self::Owned(edge) => edge.forbidden_worn(),
+            Self::Compact(edge) => edge.forbidden_worn(),
+        }
+    }
+    fn members_req(self) -> bool {
+        match self {
+            Self::Owned(edge) => edge.members_req(),
+            Self::Compact(edge) => edge.members_req(),
+        }
+    }
+    fn wildy_cap(self) -> Option<i32> {
+        match self {
+            Self::Owned(edge) => edge.wildy_cap(),
+            Self::Compact(edge) => edge.wildy_cap(),
+        }
+    }
+    fn quest_gates(self) -> &'a [QuestGate] {
+        match self {
+            Self::Owned(edge) => edge.quest_gates(),
+            Self::Compact(edge) => edge.quest_gates(),
+        }
+    }
+    fn approach(self) -> Option<LocApproach> {
+        match self {
+            Self::Owned(edge) => edge.approach(),
+            Self::Compact(edge) => edge.approach(),
+        }
+    }
+    fn row(self) -> u32 {
+        match self {
+            Self::Owned(edge) => edge.row(),
+            Self::Compact(edge) => edge.row(),
+        }
+    }
+    fn landing_from(self, from: WorldTile) -> Option<WorldTile> {
+        match self {
+            Self::Owned(edge) => edge.landing_from(from),
+            Self::Compact(edge) => edge.landing_from(from),
+        }
+    }
+    fn crossing_id(self) -> Option<CrossingId> {
+        match self {
+            Self::Owned(edge) => edge.crossing_id(),
+            Self::Compact(edge) => edge.crossing_id(),
+        }
+    }
+    fn is_slashable_web(self) -> bool {
+        match self {
+            Self::Owned(edge) => edge.is_slashable_web(),
+            Self::Compact(edge) => edge.is_slashable_web(),
+        }
+    }
+    fn far_landing_arrival_radius(self) -> Option<i32> {
+        match self {
+            Self::Owned(edge) => edge.far_landing_arrival_radius(),
+            Self::Compact(edge) => edge.far_landing_arrival_radius(),
+        }
+    }
+}
+fn wall_door_takeoff_geometry_facts<'a>(edge: impl EdgeFacts<'a>) -> Option<WorldTile> {
+    if edge.kind() != TransportKind::Door || edge.player_delta().is_some() {
+        return None;
+    }
+    let (dx, dz) = dir_delta(edge.dir()?);
+    let at = edge.at();
+    let to = edge.to();
+    if to == at {
+        return Some(WorldTile {
+            x: at.x - dx,
+            z: at.z - dz,
+            level: at.level,
+        });
+    }
+    let forward = to.x == at.x + dx && to.z == at.z + dz && to.level == at.level;
+    forward.then_some(at)
+}
+
+impl<'a> EdgeFacts<'a> for &'a TransportEdge {
+    fn kind(self) -> TransportKind {
+        self.kind
+    }
+    fn at(self) -> WorldTile {
+        self.at
+    }
+    fn to(self) -> WorldTile {
+        self.to
+    }
+    fn takeoff(self) -> Option<WorldTile> {
+        self.takeoff
+    }
+    fn player_delta(self) -> Option<WorldTile> {
+        self.player_delta
+    }
+    fn loc_id(self) -> i32 {
+        self.loc_id
+    }
+    fn option(self) -> i32 {
+        self.option
+    }
+    fn ticks(self) -> i32 {
+        self.ticks
+    }
+    fn dir(self) -> Option<DoorDir> {
+        self.dir
+    }
+    fn open_loc_id(self) -> Option<i32> {
+        self.open_loc_id
+    }
+    fn skill_req(self) -> &'a [(i32, i32)] {
+        &self.skill_req
+    }
+    fn item_req(self) -> &'a [(i32, i32)] {
+        &self.item_req
+    }
+    fn consumed_req(self) -> &'a [(i32, i32)] {
+        &self.consumed_req
+    }
+    fn item_returns(self) -> &'a [(i32, i32)] {
+        &self.item_returns
+    }
+    fn quest_req(self) -> NameList<'a> {
+        NameList::Strings(&self.quest_req)
+    }
+    fn varp_req(self) -> &'a [(i32, i32)] {
+        &self.varp_req
+    }
+    fn worn_req(self) -> &'a [i32] {
+        &self.worn_req
+    }
+    fn worn_all_req(self) -> &'a [i32] {
+        &self.worn_all_req
+    }
+    fn forbidden_held(self) -> &'a [i32] {
+        &self.forbidden_held
+    }
+    fn forbidden_worn(self) -> &'a [i32] {
+        &self.forbidden_worn
+    }
+    fn members_req(self) -> bool {
+        self.members_req
+    }
+    fn wildy_cap(self) -> Option<i32> {
+        self.wildy_cap
+    }
+    fn quest_gates(self) -> &'a [QuestGate] {
+        self.quest_gates.as_ref().map_or(&[], QuestGates::gates)
+    }
+    fn approach(self) -> Option<LocApproach> {
+        None
+    }
+    fn row(self) -> u32 {
+        0
+    }
+    fn landing_from(self, from: WorldTile) -> Option<WorldTile> {
+        TransportEdge::landing_from(self, from)
+    }
+    fn crossing_id(self) -> Option<CrossingId> {
+        TransportEdge::crossing_id(self)
+    }
+    fn is_slashable_web(self) -> bool {
+        TransportEdge::is_slashable_web(self)
+    }
+    fn far_landing_arrival_radius(self) -> Option<i32> {
+        TransportEdge::far_landing_arrival_radius(self)
+    }
+}
+
+impl<'a, 'b: 'a> EdgeFacts<'a> for &'b &'a TransportEdge {
+    fn kind(self) -> TransportKind {
+        (*self).kind()
+    }
+    fn at(self) -> WorldTile {
+        (*self).at()
+    }
+    fn to(self) -> WorldTile {
+        (*self).to()
+    }
+    fn takeoff(self) -> Option<WorldTile> {
+        (*self).takeoff()
+    }
+    fn player_delta(self) -> Option<WorldTile> {
+        (*self).player_delta()
+    }
+    fn loc_id(self) -> i32 {
+        (*self).loc_id()
+    }
+    fn option(self) -> i32 {
+        (*self).option()
+    }
+    fn ticks(self) -> i32 {
+        (*self).ticks()
+    }
+    fn dir(self) -> Option<DoorDir> {
+        (*self).dir()
+    }
+    fn open_loc_id(self) -> Option<i32> {
+        (*self).open_loc_id()
+    }
+    fn skill_req(self) -> &'a [(i32, i32)] {
+        (*self).skill_req()
+    }
+    fn item_req(self) -> &'a [(i32, i32)] {
+        (*self).item_req()
+    }
+    fn consumed_req(self) -> &'a [(i32, i32)] {
+        (*self).consumed_req()
+    }
+    fn item_returns(self) -> &'a [(i32, i32)] {
+        (*self).item_returns()
+    }
+    fn quest_req(self) -> NameList<'a> {
+        (*self).quest_req()
+    }
+    fn varp_req(self) -> &'a [(i32, i32)] {
+        (*self).varp_req()
+    }
+    fn worn_req(self) -> &'a [i32] {
+        (*self).worn_req()
+    }
+    fn worn_all_req(self) -> &'a [i32] {
+        (*self).worn_all_req()
+    }
+    fn forbidden_held(self) -> &'a [i32] {
+        (*self).forbidden_held()
+    }
+    fn forbidden_worn(self) -> &'a [i32] {
+        (*self).forbidden_worn()
+    }
+    fn members_req(self) -> bool {
+        (*self).members_req()
+    }
+    fn wildy_cap(self) -> Option<i32> {
+        (*self).wildy_cap()
+    }
+    fn quest_gates(self) -> &'a [QuestGate] {
+        (*self).quest_gates()
+    }
+    fn approach(self) -> Option<LocApproach> {
+        (*self).approach()
+    }
+    fn row(self) -> u32 {
+        (*self).row()
+    }
+    fn landing_from(self, from: WorldTile) -> Option<WorldTile> {
+        (*self).landing_from(from)
+    }
+    fn crossing_id(self) -> Option<CrossingId> {
+        (*self).crossing_id()
+    }
+    fn is_slashable_web(self) -> bool {
+        (*self).is_slashable_web()
+    }
+    fn far_landing_arrival_radius(self) -> Option<i32> {
+        (*self).far_landing_arrival_radius()
+    }
+}
+
+impl<'a, 'b: 'a> EdgeFacts<'a> for &'b Box<TransportEdge> {
+    fn kind(self) -> TransportKind {
+        self.kind
+    }
+    fn at(self) -> WorldTile {
+        self.at
+    }
+    fn to(self) -> WorldTile {
+        self.to
+    }
+    fn takeoff(self) -> Option<WorldTile> {
+        self.takeoff
+    }
+    fn player_delta(self) -> Option<WorldTile> {
+        self.player_delta
+    }
+    fn loc_id(self) -> i32 {
+        self.loc_id
+    }
+    fn option(self) -> i32 {
+        self.option
+    }
+    fn ticks(self) -> i32 {
+        self.ticks
+    }
+    fn dir(self) -> Option<DoorDir> {
+        self.dir
+    }
+    fn open_loc_id(self) -> Option<i32> {
+        self.open_loc_id
+    }
+    fn skill_req(self) -> &'a [(i32, i32)] {
+        &self.skill_req
+    }
+    fn item_req(self) -> &'a [(i32, i32)] {
+        &self.item_req
+    }
+    fn consumed_req(self) -> &'a [(i32, i32)] {
+        &self.consumed_req
+    }
+    fn item_returns(self) -> &'a [(i32, i32)] {
+        &self.item_returns
+    }
+    fn quest_req(self) -> NameList<'a> {
+        NameList::Strings(&self.quest_req)
+    }
+    fn varp_req(self) -> &'a [(i32, i32)] {
+        &self.varp_req
+    }
+    fn worn_req(self) -> &'a [i32] {
+        &self.worn_req
+    }
+    fn worn_all_req(self) -> &'a [i32] {
+        &self.worn_all_req
+    }
+    fn forbidden_held(self) -> &'a [i32] {
+        &self.forbidden_held
+    }
+    fn forbidden_worn(self) -> &'a [i32] {
+        &self.forbidden_worn
+    }
+    fn members_req(self) -> bool {
+        self.members_req
+    }
+    fn wildy_cap(self) -> Option<i32> {
+        self.wildy_cap
+    }
+    fn quest_gates(self) -> &'a [QuestGate] {
+        self.quest_gates.as_ref().map_or(&[], QuestGates::gates)
+    }
+    fn approach(self) -> Option<LocApproach> {
+        None
+    }
+    fn row(self) -> u32 {
+        0
+    }
+    fn landing_from(self, from: WorldTile) -> Option<WorldTile> {
+        (**self).landing_from(from)
+    }
+    fn crossing_id(self) -> Option<CrossingId> {
+        (**self).crossing_id()
+    }
+    fn is_slashable_web(self) -> bool {
+        (**self).is_slashable_web()
+    }
+    fn far_landing_arrival_radius(self) -> Option<i32> {
+        (**self).far_landing_arrival_radius()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TransportKind {
     /// A closed/open directional loc crossing (wall doors and slashable webs).
@@ -136,83 +774,6 @@ impl TransportEdge {
         static_routes::cart_fare(self, id, carried).unwrap_or(packed_count)
     }
 
-    /// Minimum pre-hop stack that leaves `needed_after` after consumption.
-    /// Backward route budgeting avoids underfetching when a larger coin
-    /// float itself raises the cart fare.
-    pub(crate) fn required_supply_before(
-        &self,
-        id: i32,
-        packed_count: i32,
-        needed_after: i32,
-    ) -> i32 {
-        if static_routes::cart_fare(self, id, 0).is_none() {
-            return needed_after.saturating_add(packed_count);
-        }
-        let mut low = needed_after.saturating_add(10);
-        let mut high = needed_after.saturating_add(200);
-        while low < high {
-            let mid = low + (high - low) / 2;
-            let fare = self.consumption_count(id, packed_count, mid);
-            if mid.saturating_sub(fare) >= needed_after {
-                high = mid;
-            } else {
-                low = mid + 1;
-            }
-        }
-        low
-    }
-
-    /// Whether `other` is this same crossing offered under another set of
-    /// requirements: the same hop, landing, loc, option, cost, consumption
-    /// and fixed gates, differing only in `item_req`, `worn_req`,
-    /// `worn_all_req` and `quest_gates`. The baker emits one such variant
-    /// per way content lets a player cross (for example each machete,
-    /// axe and map combination of a Legends jungle tree).
-    pub(crate) fn same_crossing_other_requirements(&self, other: &Self) -> bool {
-        self.kind == other.kind
-            && self.at == other.at
-            && self.to == other.to
-            && self.takeoff == other.takeoff
-            && self.player_delta == other.player_delta
-            && self.loc_id == other.loc_id
-            && self.option == other.option
-            && self.ticks == other.ticks
-            && self.dir == other.dir
-            && self.open_loc_id == other.open_loc_id
-            && self.skill_req == other.skill_req
-            && self.consumed_req == other.consumed_req
-            && self.item_returns == other.item_returns
-            && self.quest_req == other.quest_req
-            && self.varp_req == other.varp_req
-            && self.forbidden_held == other.forbidden_held
-            && self.forbidden_worn == other.forbidden_worn
-            && self.members_req == other.members_req
-            && self.wildy_cap == other.wildy_cap
-    }
-
-    /// Whether `carried` is the carried form of this worn-any variant of one
-    /// crossing: the same requirements, except that this edge wants any of
-    /// its `worn_req` worn and `carried` wants one of those objs carried
-    /// instead (one extra `item_req` row, no `worn_req`). The baker emits
-    /// both for content that accepts a tool in the inventory or in the
-    /// hand (a Legends jungle tree accepts any axe either way,
-    /// `jungle_tree.rs2:8-25`). Callers pass two variants of one crossing
-    /// ([`Self::same_crossing_other_requirements`]).
-    pub(crate) fn has_carried_form(&self, carried: &Self) -> bool {
-        !self.worn_req.is_empty()
-            && carried.worn_req.is_empty()
-            && self.worn_all_req == carried.worn_all_req
-            && self.quest_gates == carried.quest_gates
-            && carried.item_req.len() == self.item_req.len() + 1
-            && self
-                .item_req
-                .iter()
-                .all(|row| carried.item_req.contains(row))
-            && carried.item_req.iter().any(|row| {
-                !self.item_req.contains(row) && row.1 == 1 && self.worn_req.contains(&row.0)
-            })
-    }
-
     /// Resolve a landing from the actual takeoff, not the loc's anchor.
     /// Reconstructed route edges keep their exact planned `to` while retaining
     /// this content delta for live settlement from the stand used at send time.
@@ -287,121 +848,6 @@ impl TransportEdge {
             .max((self.to.z - self.at.z).abs());
         (self.to.level != self.at.level || apart > 2 * SCATTER_ARRIVE_RADIUS + 1)
             .then_some(SCATTER_ARRIVE_RADIUS)
-    }
-}
-
-/// Transport edges indexed by exact pinned takeoff tiles, operable footprint
-/// stands, or radius-one interact anchors (`graph.at` lists edge indexes).
-#[derive(Debug, Default)]
-pub struct TransportGraph {
-    pub edges: Vec<TransportEdge>,
-    pub at: HashMap<WorldTile, Vec<usize>>,
-    /// Rotated footprint geometry aligned with `edges`. Absent geometry,
-    /// including an empty vector on synthetic graphs, retains radius one.
-    pub approaches: Vec<Option<api::query::loc_approach::LocApproach>>,
-    /// Any-tile teleport edges (spells + jewellery rubs), kept out of
-    /// `edges`/`at` so the default [`crate::router::find`] never sees
-    /// them. [`crate::router::find_allow_teleports`] unions them in from
-    /// any node. `at` is a wire-only placeholder, never indexed.
-    pub teleports: Vec<TransportEdge>,
-    /// Zones + `(z − origin_z) / divisor + offset` derived from
-    /// `wilderness_levels.rs2` / `wilderness_zones.dbrow`. Empty on graphs
-    /// that did not see those sources (fixtures).
-    pub wilderness: WildernessRules,
-    /// Optional packed exclusion-zone table. `None` for legacy grids and
-    /// intentionally synthetic worlds.
-    pub zones: Option<crate::zones::ZoneTable>,
-
-    /// Sorted unique packed multiway 8×8 cell keys (`level << 28 | x << 14 | z`).
-    /// Empty on legacy grids and synthetic graphs that did not consume a
-    /// revision's `maps/multiway.csv`.
-    pub multiway: Box<[u32]>,
-}
-
-impl TransportGraph {
-    /// The same footprint/face predicate used by live loc interactions.
-    #[inline(always)]
-    pub fn admissible_from(
-        &self,
-        collision: &WorldCollision,
-        index: usize,
-        from: WorldTile,
-    ) -> bool {
-        let edge = &self.edges[index];
-        if edge.takeoff.is_some_and(|takeoff| from != takeoff)
-            || !collision.standable(from)
-            || from.level != edge.at.level
-        {
-            return false;
-        }
-        match self.approaches.get(index).copied().flatten() {
-            Some(approach) => approach.can_operate(
-                edge.at,
-                from,
-                collision.walkable_word(from.x, from.z, from.level) as i32,
-            ),
-            None => match wall_door_takeoff(edge, collision) {
-                Some(takeoff) => from == takeoff,
-                None => (from.x - edge.at.x).abs().max((from.z - edge.at.z).abs()) <= 1,
-            },
-        }
-    }
-
-    pub fn takeoff_bounds(&self, index: usize) -> (WorldTile, WorldTile) {
-        let edge = &self.edges[index];
-        if let Some(takeoff) = edge.takeoff {
-            return (takeoff, takeoff);
-        }
-        let at = edge.at;
-        let approach = self.approaches.get(index).copied().flatten();
-        (
-            WorldTile {
-                x: at.x - 1,
-                z: at.z - 1,
-                level: at.level,
-            },
-            WorldTile {
-                x: at.x + approach.map_or(1, |shape| i32::from(shape.width)),
-                z: at.z + approach.map_or(1, |shape| i32::from(shape.length)),
-                level: at.level,
-            },
-        )
-    }
-
-    /// Index pinned transports only at their exact admissible takeoff;
-    /// footprint edges use operable stands and the rest keep their anchor.
-    pub fn rebuild_index(&mut self, collision: &WorldCollision) {
-        self.at.clear();
-        for (index, edge) in self.edges.iter().enumerate() {
-            if let Some(takeoff) = edge.takeoff {
-                if self.admissible_from(collision, index, takeoff) {
-                    self.at.entry(takeoff).or_default().push(index);
-                }
-                continue;
-            }
-            if self.approaches.get(index).copied().flatten().is_none() {
-                self.at.entry(edge.at).or_default().push(index);
-                continue;
-            }
-            let (min, max) = self.takeoff_bounds(index);
-            for x in min.x..=max.x {
-                for z in min.z..=max.z {
-                    let from = WorldTile {
-                        x,
-                        z,
-                        level: min.level,
-                    };
-                    if self.admissible_from(collision, index, from) {
-                        self.at.entry(from).or_default().push(index);
-                    }
-                }
-            }
-        }
-        // Nearly every router probe misses this sparse index. Footprint
-        // stands can fill the last slots of a hash-table size class, making
-        // those misses scan multiple control groups. Keep spare capacity
-        // once at load/bake time instead of paying that cost for every tile.
-        self.at.reserve(self.at.len());
     }
 }
 

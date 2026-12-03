@@ -22,7 +22,7 @@ use nav_planner::reachability::{
     PLACEMENT_UNSUPPORTED_GEOMETRY, SESSION_ESSENCE_EXIT, TRIGGER_OP,
 };
 use nav_planner::router::INTERACT_RADIUS;
-use nav_planner::transport::{TransportEdge, TransportGraph};
+use nav_planner::transport::{TransportEdge, TransportGraphBuilder as TransportGraph};
 
 use crate::pack::{parse_loc_fields, parse_map_line, section, SQUARE};
 use crate::GenerationError;
@@ -306,7 +306,8 @@ fn bake_atlas_inner(
         started.elapsed()
     );
 
-    let reach_bits = bake_reach(collision, graph);
+    let compact = graph.clone().build_indexed(collision);
+    let reach_bits = bake_reach(collision, &compact);
     let legacy_paint = bit_runs(&reach_bits, n);
     let scatter = scatter_runs(collision, &reach_bits, n, &at);
 
@@ -337,7 +338,7 @@ fn bake_atlas_inner(
     )?;
     // The reader refuses an atlas that breaks these invariants, so the baker
     // refuses to publish one.
-    atlas.validate(collision, graph)?;
+    atlas.validate(collision, &compact)?;
     Ok(atlas)
 }
 

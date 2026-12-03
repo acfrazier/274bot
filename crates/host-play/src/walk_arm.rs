@@ -783,8 +783,8 @@ pub fn step_walk_arm_follow<D: Driver>(
             .as_deref()
             .map(|data| data as &dyn api::spell_requirements::StaffSupply),
         close_enough: 0,
-        teleports: world.map(|world| world.graph.teleports.as_slice()),
-        edges: world.map(|world| world.graph.edges.as_slice()),
+        teleports: world.map(|world| nav_planner::transport::GraphView::teleports(&world.graph)),
+        edges: world.map(|world| nav_planner::transport::GraphView::edges(&world.graph)),
         quest_evidence: arm
             .basis
             .as_deref()

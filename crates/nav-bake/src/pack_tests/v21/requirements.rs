@@ -1,5 +1,5 @@
 use nav_planner::pack::{PackError, SectionId};
-use nav_planner::transport::{TransportEdge, TransportGraph};
+use nav_planner::transport::{EdgeFacts, TransportEdge, TransportGraphBuilder as TransportGraph};
 
 use super::container::{map_section, replace_section};
 
@@ -234,7 +234,13 @@ fn requirement_kind_registry_order_is_pack_local_and_term_order_is_retained() {
     let bytes = encode(&tiny_collision(), &graph, &[]).unwrap();
     let reordered = reorder_registry(&bytes);
     let (_, decoded, _) = nav_planner::pack::decode(&reordered).unwrap();
-    assert_eq!(decoded.edges, vec![edge]);
+    assert_eq!(
+        decoded
+            .edges()
+            .map(|edge| edge.to_owned())
+            .collect::<Vec<_>>(),
+        vec![edge]
+    );
 
     let mut ordered = gated_door(None);
     ordered.item_req = vec![(603, 1), (602, 1)];
@@ -242,7 +248,7 @@ fn requirement_kind_registry_order_is_pack_local_and_term_order_is_retained() {
     ordered_graph.edges.push(ordered.clone());
     let bytes = encode(&tiny_collision(), &ordered_graph, &[]).unwrap();
     let (_, decoded, _) = nav_planner::pack::decode(&bytes).unwrap();
-    assert_eq!(decoded.edges[0].item_req, ordered.item_req);
+    assert_eq!(decoded.edge(0).unwrap().item_req(), ordered.item_req);
 }
 
 #[test]
@@ -294,7 +300,16 @@ fn string_terms_resolve_through_the_section_table_and_reject_bad_indexes() {
     graph.edges.push(edge);
     let bytes = encode(&tiny_collision(), &graph, &[]).unwrap();
     let (_, decoded, _) = nav_planner::pack::decode(&bytes).unwrap();
-    assert_eq!(decoded.edges[0].quest_req, vec!["alice"]);
+    assert_eq!(
+        decoded
+            .edge(0)
+            .unwrap()
+            .quest_req()
+            .iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>(),
+        vec!["alice"]
+    );
 
     let parsed = layout(&reqs_body(&bytes));
     let bad_index = mutate_term_word(&bytes, "journal_complete", 0, parsed.string_count);
@@ -348,5 +363,5 @@ fn quest_window_or_complete_roundtrips_its_distinct_gate() {
 
     let bytes = encode(&tiny_collision(), &graph, &[]).unwrap();
     let (_, decoded, _) = nav_planner::pack::decode(&bytes).unwrap();
-    assert_eq!(decoded.edges[0].quest_gates.as_ref(), Some(&gates));
+    assert_eq!(decoded.edge(0).unwrap().quest_gates(), gates.gates());
 }

@@ -647,7 +647,7 @@ fn live_fortress_disguise_and_secret_wall_use_content_navigation() {
         let observed_tile = Cell::new(route_start_tile);
         let mut options = TravelOptions {
             close_enough: 0,
-            edges: Some(&world.graph.edges),
+            edges: Some(nav_planner::transport::GraphView::edges(&world.graph)),
             on_event: Some(Box::new(|event| {
                 if let TravelEvent::TransportAttempt {
                     tick,
@@ -901,16 +901,15 @@ fn run_brimhaven_black_arm_kitchen_refusal() {
     let world = template.world().expect("world failed");
     let edge = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .find(|edge| {
             edge.loc_id == 2628
                 && edge
                     .crossing_id()
                     .is_some_and(|crossing| crossing.takeoff.z == 3190)
         })
-        .expect("qualified kitchen door")
-        .clone();
+        .expect("qualified kitchen door");
     let crossing = edge.crossing_id().expect("kitchen door crossing identity");
     let mut client = template
         .prepare_client((serial % i32::MAX as u128) as i32, true)
@@ -2269,16 +2268,15 @@ fn run_brimhaven_phoenix_kitchen_journal() {
             .ok_or_else(|| "qualified WORLD_NAV_PACK is unavailable".to_owned())?;
         let edge = world
             .graph
-            .edges
-            .iter()
+            .edges()
+            .map(|edge| edge.to_owned())
             .find(|edge| {
                 edge.loc_id == 2628
                     && edge
                         .crossing_id()
                         .is_some_and(|crossing| crossing.takeoff.z == 3190)
             })
-            .ok_or_else(|| "qualified kitchen door loc 2628 is unavailable".to_owned())?
-            .clone();
+            .ok_or_else(|| "qualified kitchen door loc 2628 is unavailable".to_owned())?;
         let crossing = edge
             .crossing_id()
             .ok_or_else(|| "qualified kitchen edge has no directed crossing".to_owned())?;

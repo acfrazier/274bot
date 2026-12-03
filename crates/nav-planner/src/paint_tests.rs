@@ -4,7 +4,7 @@ use client::dash3d::CollisionFlag;
 use super::*;
 use crate::collision::WorldCollision;
 use crate::router::{Leg, Route};
-use crate::transport::{TransportEdge, TransportGraph, TransportKind};
+use crate::transport::{TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind};
 
 fn tile(x: i32, z: i32, level: i32) -> WorldTile {
     WorldTile { x, z, level }
@@ -75,8 +75,11 @@ fn route(legs: Vec<Leg>) -> Route {
 }
 
 fn view(route: &Route) -> RouteView<'_> {
-    let world =
-        crate::world::NavWorld::from_parts(bake(1, 1, &[]), TransportGraph::default(), vec![]);
+    let world = crate::world::NavWorld::from_parts(
+        bake(1, 1, &[]),
+        TransportGraph::default().build(),
+        vec![],
+    );
     crate::producer::route_view(&world, route).unwrap()
 }
 
@@ -104,7 +107,8 @@ fn legacy_and_compact_routes_keep_identical_paint_outputs() {
             TransportGraph {
                 edges: vec![edge(kind, tile(1, 0, 0), tile(3, 0, 0), loc_id)],
                 ..TransportGraph::default()
-            },
+            }
+            .build(),
             vec![],
         ));
         let lease = crate::producer::lease(&world).unwrap();
@@ -636,12 +640,16 @@ fn flood_same_component_counts_once() {
 
 /// A graph with the given `edges` and `teleports` (the `at` index is
 /// irrelevant to the reach bake, which reads the edge lists directly).
-fn graph(edges: Vec<TransportEdge>, teleports: Vec<TransportEdge>) -> TransportGraph {
+fn graph(
+    edges: Vec<TransportEdge>,
+    teleports: Vec<TransportEdge>,
+) -> crate::transport::TransportGraph {
     TransportGraph {
         edges,
         teleports,
         ..Default::default()
     }
+    .build()
 }
 
 #[test]

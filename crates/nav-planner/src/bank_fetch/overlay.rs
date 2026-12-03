@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use crate::transport::TransportGraph;
+use crate::transport::{EdgeRef, TransportGraph};
 use crate::world_state::{map_storage_bound, WorldState};
 
 /// Why a cooperative BankBudget fact cursor could not be prepared or advanced.
@@ -215,8 +215,8 @@ enum EdgePhase {
 impl FetchableEdgeCursor {
     /// Checked bytes for the strict-edge bitset.
     pub fn heap_bound(graph: &TransportGraph, include_teleports: bool) -> Option<usize> {
-        let count = graph.edges.len().checked_add(if include_teleports {
-            graph.teleports.len()
+        let count = graph.edge_count().checked_add(if include_teleports {
+            graph.teleport_count()
         } else {
             0
         })?;
@@ -229,10 +229,9 @@ impl FetchableEdgeCursor {
         include_teleports: bool,
     ) -> Result<Self, FetchableCursorError> {
         let count = graph
-            .edges
-            .len()
+            .edge_count()
             .checked_add(if include_teleports {
-                graph.teleports.len()
+                graph.teleport_count()
             } else {
                 0
             })
@@ -305,24 +304,20 @@ impl FetchableEdgeCursor {
     }
 
     fn edge_count(&self, graph: &TransportGraph) -> usize {
-        graph.edges.len()
+        graph.edge_count()
             + if self.include_teleports {
-                graph.teleports.len()
+                graph.teleport_count()
             } else {
                 0
             }
     }
 
-    fn edge<'a>(
-        &self,
-        graph: &'a TransportGraph,
-        at: usize,
-    ) -> Option<&'a crate::transport::TransportEdge> {
-        if let Some(edge) = graph.edges.get(at) {
+    fn edge<'a>(&self, graph: &'a TransportGraph, at: usize) -> Option<EdgeRef<'a>> {
+        if let Some(edge) = graph.edge(at) {
             return Some(edge);
         }
         self.include_teleports
-            .then(|| graph.teleports.get(at - graph.edges.len()))
+            .then(|| graph.teleport(at - graph.edge_count()))
             .flatten()
     }
 }
@@ -332,7 +327,7 @@ mod tests {
     use super::{FetchableEdgeCursor, FetchableStateCursor};
     use crate::bank_fetch::fetchable_state;
     use crate::pack::{BankAccess, BankStand};
-    use crate::transport::{TransportEdge, TransportGraph, TransportKind};
+    use crate::transport::{TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind};
     use crate::world_state::WorldState;
     use api::snapshot::WorldTile;
 
@@ -377,6 +372,7 @@ mod tests {
         let mut gated = edge();
         gated.item_req.push((id, 1));
         graph.edges.push(gated);
+        let graph = graph.build();
         let strict = WorldState::empty();
         let mut overlay = WorldState::empty();
         overlay.inv.insert(id, 1);
@@ -386,6 +382,7 @@ mod tests {
 
         let mut graph = TransportGraph::default();
         graph.edges.push(edge());
+        let graph = graph.build();
         let mut cursor = FetchableEdgeCursor::new(&graph, false).unwrap();
         while !cursor.capture_strict(&graph, &strict) {}
         assert_eq!(cursor.opens_next(&graph, &overlay), None);
@@ -399,6 +396,7 @@ mod tests {
         let mut gated = edge();
         gated.item_req.push((id, 1));
         graph.teleports.push(gated);
+        let graph = graph.build();
         let strict = WorldState::empty();
         let mut overlay = WorldState::empty();
         overlay.inv.insert(id, 1);

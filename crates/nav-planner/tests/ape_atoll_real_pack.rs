@@ -14,7 +14,7 @@
 
 use api::snapshot::WorldTile;
 use nav_planner::router::{find_with, FindOptions, Leg, RouteError};
-use nav_planner::transport::TransportKind;
+use nav_planner::transport::{EdgeFacts, TransportKind};
 use nav_planner::world::NavWorld;
 use nav_planner::zones::ZoneExempt;
 use nav_planner::WorldState;
@@ -84,16 +84,16 @@ fn the_ropes_are_packed_with_scattered_landings() {
     ] {
         let edges: Vec<_> = world
             .graph
-            .edges
-            .iter()
-            .filter(|edge| edge.loc_id == loc)
+            .edges()
+            .filter(|edge| edge.loc_id() == loc)
             .collect();
         assert_eq!(edges.len(), 1, "one placement of loc {loc}");
         assert_eq!(
-            edges[0].to, to,
+            edges[0].to(),
+            to,
             "loc {loc} lands beside its script's centre"
         );
-        assert_eq!(edges[0].player_delta, None);
+        assert_eq!(edges[0].player_delta(), None);
         assert!(edges[0].far_landing_arrival_radius().is_some());
     }
 }

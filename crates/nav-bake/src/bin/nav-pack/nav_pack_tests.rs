@@ -427,7 +427,7 @@ fn crossing_export_has_exact_schema_and_serde_quest_gate_values() {
     let at = crossing_tile(12, 22, 0);
     let takeoff = crossing_tile(11, 22, 0);
     let to = crossing_tile(13, 22, 0);
-    let mut graph = nav_planner::transport::TransportGraph::default();
+    let mut graph = nav_planner::transport::TransportGraphBuilder::default();
     let mut edge = crossing_edge(
         nav_planner::transport::TransportKind::Ladder,
         at,
@@ -445,7 +445,7 @@ fn crossing_export_has_exact_schema_and_serde_quest_gate_values() {
     );
     graph.edges.push(edge);
 
-    let json = crossing_export_json(&collision, &graph).unwrap();
+    let json = crossing_export_json(&collision, &graph.build()).unwrap();
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(
         value,
@@ -474,7 +474,7 @@ fn crossing_export_distinguishes_both_a2_wall_directions() {
     let collision = crossing_collision(&[]);
     let at = crossing_tile(12, 22, 0);
     let forward = crossing_tile(13, 22, 0);
-    let mut graph = nav_planner::transport::TransportGraph::default();
+    let mut graph = nav_planner::transport::TransportGraphBuilder::default();
     graph.edges.push(crossing_edge(
         nav_planner::transport::TransportKind::Door,
         at,
@@ -494,7 +494,7 @@ fn crossing_export_distinguishes_both_a2_wall_directions() {
         Some(nav_planner::transport::DoorDir::E),
     ));
 
-    let json = crossing_export_json(&collision, &graph).unwrap();
+    let json = crossing_export_json(&collision, &graph.build()).unwrap();
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
     let rows = value["crossings"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
@@ -533,7 +533,7 @@ fn crossing_export_distinguishes_two_a1_takeoffs_at_one_anchor() {
     let collision = crossing_collision(&[]);
     let at = crossing_tile(12, 22, 0);
     let to = crossing_tile(13, 22, 0);
-    let mut graph = nav_planner::transport::TransportGraph::default();
+    let mut graph = nav_planner::transport::TransportGraphBuilder::default();
     graph.edges.push(crossing_edge(
         nav_planner::transport::TransportKind::Ladder,
         at,
@@ -553,7 +553,7 @@ fn crossing_export_distinguishes_two_a1_takeoffs_at_one_anchor() {
         None,
     ));
 
-    let json = crossing_export_json(&collision, &graph).unwrap();
+    let json = crossing_export_json(&collision, &graph.build()).unwrap();
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
     let rows = value["crossings"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
@@ -578,7 +578,7 @@ fn crossing_export_keeps_each_stage_window_alternative_for_one_crossing() {
     let at = crossing_tile(12, 22, 0);
     let takeoff = crossing_tile(11, 22, 0);
     let to = crossing_tile(13, 22, 0);
-    let mut graph = nav_planner::transport::TransportGraph::default();
+    let mut graph = nav_planner::transport::TransportGraphBuilder::default();
     for (min, max) in [(1, 3), (5, 7)] {
         let mut edge = crossing_edge(
             nav_planner::transport::TransportKind::Ladder,
@@ -605,7 +605,7 @@ fn crossing_export_keeps_each_stage_window_alternative_for_one_crossing() {
         graph.edges.push(edge);
     }
 
-    let json = crossing_export_json(&collision, &graph).unwrap();
+    let json = crossing_export_json(&collision, &graph.build()).unwrap();
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
     let rows = value["crossings"].as_array().unwrap();
     assert_eq!(rows.len(), 1);
@@ -635,7 +635,7 @@ fn crossing_export_collapses_duplicate_physical_crossings() {
     let collision = crossing_collision(&[]);
     let at = crossing_tile(12, 22, 0);
     let to = crossing_tile(13, 22, 0);
-    let mut graph = nav_planner::transport::TransportGraph::default();
+    let mut graph = nav_planner::transport::TransportGraphBuilder::default();
     let duplicate_edge = crossing_edge(
         nav_planner::transport::TransportKind::Door,
         at,
@@ -659,7 +659,7 @@ fn crossing_export_collapses_duplicate_physical_crossings() {
     graph.teleports.push(duplicate_teleport.clone());
     graph.teleports.push(duplicate_teleport);
 
-    let json = crossing_export_json(&collision, &graph).unwrap();
+    let json = crossing_export_json(&collision, &graph.build()).unwrap();
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(value["crossings"].as_array().unwrap().len(), 2);
     assert_eq!(
@@ -678,7 +678,7 @@ fn crossing_export_uses_a_legal_takeoff_when_the_anchor_is_blocked() {
     let collision = crossing_collision(&[at]);
     assert!(!collision.standable(at));
     assert!(collision.standable(takeoff));
-    let mut graph = nav_planner::transport::TransportGraph::default();
+    let mut graph = nav_planner::transport::TransportGraphBuilder::default();
     graph.edges.push(crossing_edge(
         nav_planner::transport::TransportKind::Ladder,
         at,
@@ -689,7 +689,7 @@ fn crossing_export_uses_a_legal_takeoff_when_the_anchor_is_blocked() {
         None,
     ));
 
-    let json = crossing_export_json(&collision, &graph).unwrap();
+    let json = crossing_export_json(&collision, &graph.build()).unwrap();
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
     let row = &value["crossings"][0];
     assert_eq!(

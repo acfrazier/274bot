@@ -338,7 +338,11 @@ standable check (`WALK_BLOCK_FLAGS | WALK_SCENERY | WR_GRND == 0`); the
 
 ## Transports (`nav_planner::transport`)
 
-`TransportGraph { edges, at: HashMap<WorldTile, Vec<usize>>, approaches, teleports, … }`.
+`TransportGraph { bodies: Box<[EdgeBody]>, rows: Box<[EdgeRow]>, teleport_rows: Box<[EdgeRow]>, reqs: ReqTable, at: TakeoffIndex, wilderness, zones, multiway }`.
+`EdgeBody` holds the row-invariant facts, each 8-byte `EdgeRow` names a body
+and an interned requirement set, and `TakeoffIndex` maps tiles to runs of
+row indexes. `TransportGraphBuilder` is the mutable construction form;
+readers borrow an `EdgeRef` through the `EdgeFacts` accessor trait.
 `derive_transports(content_root, loc_defs, collision)` parses the 2004 content: `doors/*.loc`
 (openable doors), `gates.loc` fence/gate hops, `ladders+stairs/` and
 `areas/` rs2 scripts (`p_telejump`/`p_teleport`/`~climb_ladder`,

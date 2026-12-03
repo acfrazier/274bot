@@ -194,7 +194,7 @@ fn live_mage_arena_webs_cellar_and_gundai_arrive() {
     let mut cellar_landing = None;
     let mut options = TravelOptions {
         close_enough: 0,
-        edges: Some(&world.graph.edges),
+        edges: Some(nav_planner::transport::GraphView::edges(&world.graph)),
         on_event: Some(Box::new(|event| {
             if matches!(
                 &event,
@@ -333,8 +333,8 @@ fn live_viking_seer_ladder_uses_player_relative_landing() {
     let world = template.world().expect("explicit world pack");
     let ladder_edge = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .find(|edge| edge.loc_id == 4163)
         .expect("Viking seer ladder edge in packed world");
     assert_eq!(ladder_edge.player_delta, Some(delta));
@@ -393,7 +393,7 @@ fn live_viking_seer_ladder_uses_player_relative_landing() {
     let mut events = Vec::new();
     let mut options = TravelOptions {
         close_enough: 0,
-        edges: Some(&world.graph.edges),
+        edges: Some(nav_planner::transport::GraphView::edges(&world.graph)),
         on_event: Some(Box::new(|event| {
             if matches!(
                 &event,
@@ -546,8 +546,8 @@ fn live_karamja_gangplank_2084_uses_player_relative_landing() {
     let world = template.world().expect("explicit world pack");
     let plank_edge = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .find(|edge| edge.loc_id == 2084)
         .expect("Karamja ship gangplank edge in packed world");
     assert_eq!(plank_edge.player_delta, Some(delta));
@@ -609,7 +609,7 @@ fn live_karamja_gangplank_2084_uses_player_relative_landing() {
     let mut events = Vec::new();
     let mut options = TravelOptions {
         close_enough: 0,
-        edges: Some(&world.graph.edges),
+        edges: Some(nav_planner::transport::GraphView::edges(&world.graph)),
         on_event: Some(Box::new(|event| {
             if matches!(
                 &event,

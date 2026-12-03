@@ -54,8 +54,8 @@ fn nav_spirit() {
         .unwrap_or_else(|e| fail(&format!("nav_spirit: nav pack must load: {e:?}")));
     let trees: Vec<_> = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .filter(|e| e.kind == TransportKind::SpiritTree)
         .collect();
     if trees.len() < 8 {

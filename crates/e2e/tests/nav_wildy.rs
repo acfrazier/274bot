@@ -126,10 +126,9 @@ fn nav_wildy() {
     // The pack carries the two Ardougne wilderness lever hops.
     let levers: Vec<_> = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .filter(|e| e.loc_id == 1814 || e.loc_id == 1815)
-        .cloned()
         .collect();
     if levers.len() < 2 {
         fail(&format!(

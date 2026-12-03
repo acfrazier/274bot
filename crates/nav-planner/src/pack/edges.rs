@@ -8,7 +8,13 @@ use api::selected::{FactKey, FactStrings, InclusiveRange, QuestGate, StageWindow
 use api::snapshot::WorldTile;
 
 use crate::quest_gates::QuestGates;
-use crate::transport::{DoorDir, TransportEdge, TransportGraph, TransportKind};
+use crate::transport::{
+    pack_approach, pack_run, DoorDir, EdgeBody as CompactEdgeBody, EdgeRow as CompactEdgeRow,
+    ReqSet, ReqTable, TransportGraph, TransportKind, MAX_RUN_LEN, MAX_RUN_START, MEMBERS_FLAG,
+    NO_OPEN_LOC, PLAYER_RELATIVE, REQ_RUN_COUNT, RUN_CONDITIONS, RUN_CONSUMED, RUN_FORBIDDEN_HELD,
+    RUN_FORBIDDEN_WORN, RUN_ITEM, RUN_QUEST, RUN_RETURNS, RUN_SKILL, RUN_VARP, RUN_WORN,
+    RUN_WORN_ALL, TAKEOFF_PRESENT,
+};
 
 use super::{kind_from_u8, read_i32, read_u16, read_u32, read_u8, PackError, PackRead};
 
@@ -203,7 +209,6 @@ struct Term {
 struct TermRun {
     first: usize,
     end: usize,
-    counts: [usize; TermKind::ALL.len()],
 }
 
 /// Parsed REQS section, retained until EDGE rows have been read.
@@ -213,10 +218,207 @@ pub(super) struct Requirements {
 }
 
 impl Requirements {
-    fn expand_row(&self, body: &EdgeBody, index: u32) -> Result<TransportEdge, PackError> {
-        let run = &self.sets[index as usize];
-        expand_row(body, &self.terms[run.first..run.end], &run.counts)
+    /// Convert the parsed sets into the shared flat requirement table. Set
+    /// indexes stay exactly as the REQS section declared them.
+    fn into_compact(self) -> Result<ReqTable, PackError> {
+        let mut pairs = Vec::new();
+        let mut ids = Vec::new();
+        let mut names = Vec::new();
+        let mut conditions = Vec::new();
+        let mut sets = Vec::with_capacity(self.sets.len());
+        let mut skill = Vec::new();
+        let mut item = Vec::new();
+        let mut consumed = Vec::new();
+        let mut returns = Vec::new();
+        let mut varp = Vec::new();
+        let mut quest = Vec::new();
+        let mut worn = Vec::new();
+        let mut worn_all = Vec::new();
+        let mut forbidden_held = Vec::new();
+        let mut forbidden_worn = Vec::new();
+        let mut quest_gates = Vec::new();
+        for run in &self.sets {
+            skill.clear();
+            item.clear();
+            consumed.clear();
+            returns.clear();
+            varp.clear();
+            quest.clear();
+            worn.clear();
+            worn_all.clear();
+            forbidden_held.clear();
+            forbidden_worn.clear();
+            quest_gates.clear();
+            let mut runs = [0; REQ_RUN_COUNT];
+            let mut has_worn_any = false;
+            let mut members = false;
+            let mut wildy_cap = None;
+            let mut has_returns = false;
+            let mut has_consumed = false;
+            for term in &self.terms[run.first..run.end] {
+                match term.kind {
+                    TermKind::SkillMin => {
+                        skill.push((term.words[0].integer(), term.words[1].integer()));
+                    }
+                    TermKind::HeldMin => {
+                        let pair = (term.words[0].integer(), term.words[1].integer());
+                        if pair.1 <= 0 {
+                            return Err(non_positive("item_req"));
+                        }
+                        item.push(pair);
+                    }
+                    TermKind::Consumes => {
+                        let pair = (term.words[0].integer(), term.words[1].integer());
+                        if pair.1 <= 0 {
+                            return Err(non_positive("consumed_req"));
+                        }
+                        has_consumed = true;
+                        consumed.push(pair);
+                    }
+                    TermKind::Returns => {
+                        let pair = (term.words[0].integer(), term.words[1].integer());
+                        if pair.1 <= 0 {
+                            return Err(non_positive("item_returns"));
+                        }
+                        has_returns = true;
+                        returns.push(pair);
+                    }
+                    TermKind::JournalComplete => {
+                        quest.push(term.words[0].string().as_ref().into());
+                    }
+                    TermKind::VarpMin => {
+                        varp.push((term.words[0].integer(), term.words[1].integer()));
+                    }
+                    TermKind::WornAny => {
+                        if has_worn_any {
+                            return Err(PackError::BadLength(
+                                "multiple worn_any terms cannot be represented by one edge field"
+                                    .into(),
+                            ));
+                        }
+                        has_worn_any = true;
+                        worn.extend_from_slice(&term.list);
+                    }
+                    TermKind::WornAll => worn_all.extend_from_slice(&term.list),
+                    TermKind::AbsentHeld => forbidden_held.extend_from_slice(&term.list),
+                    TermKind::AbsentWorn => forbidden_worn.extend_from_slice(&term.list),
+                    TermKind::Members => members = true,
+                    TermKind::WildyMax => {
+                        let cap = term.words[0].integer();
+                        wildy_cap = Some(wildy_cap.map_or(cap, |old: i32| old.min(cap)));
+                    }
+                    TermKind::QuestComplete => quest_gates.push(QuestGate::Complete(FactKey(
+                        Arc::clone(term.words[0].string()),
+                    ))),
+                    TermKind::QuestWindow | TermKind::QuestWindowOrComplete => {
+                        let window = stage_window(term);
+                        quest_gates.push(if term.kind == TermKind::QuestWindow {
+                            QuestGate::Window(window)
+                        } else {
+                            QuestGate::WindowOrComplete(window)
+                        });
+                    }
+                }
+            }
+            if has_returns && !has_consumed {
+                return Err(PackError::BadLength(
+                    "item_returns require a consumed_req".into(),
+                ));
+            }
+            if !skill.is_empty() {
+                runs[RUN_SKILL] = append_pairs(&mut pairs, &skill)?;
+            }
+            if !item.is_empty() {
+                runs[RUN_ITEM] = append_pairs(&mut pairs, &item)?;
+            }
+            if !consumed.is_empty() {
+                runs[RUN_CONSUMED] = append_pairs(&mut pairs, &consumed)?;
+            }
+            if !returns.is_empty() {
+                runs[RUN_RETURNS] = append_pairs(&mut pairs, &returns)?;
+            }
+            if !varp.is_empty() {
+                runs[RUN_VARP] = append_pairs(&mut pairs, &varp)?;
+            }
+            if !quest.is_empty() {
+                runs[RUN_QUEST] = append_names(&mut names, &quest)?;
+            }
+            if !worn.is_empty() {
+                runs[RUN_WORN] = append_ids(&mut ids, &worn)?;
+            }
+            if !worn_all.is_empty() {
+                runs[RUN_WORN_ALL] = append_ids(&mut ids, &worn_all)?;
+            }
+            if !forbidden_held.is_empty() {
+                runs[RUN_FORBIDDEN_HELD] = append_ids(&mut ids, &forbidden_held)?;
+            }
+            if !forbidden_worn.is_empty() {
+                runs[RUN_FORBIDDEN_WORN] = append_ids(&mut ids, &forbidden_worn)?;
+            }
+            let gates_owner;
+            let gates = if quest_gates.is_empty() {
+                &[][..]
+            } else {
+                gates_owner = QuestGates::new(quest_gates.drain(..))
+                    .map_err(|error| PackError::BadLength(error.to_string()))?;
+                gates_owner.gates()
+            };
+            runs[RUN_CONDITIONS] = append_conditions(&mut conditions, gates)?;
+            sets.push(ReqSet {
+                runs,
+                wildy_cap,
+                flags: if members { MEMBERS_FLAG } else { 0 },
+                _pad: [0; 3],
+            });
+        }
+        Ok(ReqTable {
+            pairs: pairs.into_boxed_slice(),
+            ids: ids.into_boxed_slice(),
+            names: names.into_boxed_slice(),
+            conditions: conditions.into_boxed_slice(),
+            sets: sets.into_boxed_slice(),
+        })
     }
+}
+
+fn non_positive(field: &str) -> PackError {
+    PackError::BadLength(format!("{field} counts must be positive"))
+}
+
+fn checked_run(start: usize, len: usize) -> Result<u32, PackError> {
+    if start > MAX_RUN_START || len > MAX_RUN_LEN {
+        return Err(PackError::BadLength(format!(
+            "requirement run exceeds packed bounds: start={start} len={len} max_start={MAX_RUN_START} max_len={MAX_RUN_LEN}"
+        )));
+    }
+    Ok(pack_run(start, len))
+}
+
+fn append_pairs(pairs: &mut Vec<(i32, i32)>, values: &[(i32, i32)]) -> Result<u32, PackError> {
+    let run = checked_run(pairs.len(), values.len())?;
+    pairs.extend_from_slice(values);
+    Ok(run)
+}
+
+fn append_ids(ids: &mut Vec<i32>, values: &[i32]) -> Result<u32, PackError> {
+    let run = checked_run(ids.len(), values.len())?;
+    ids.extend_from_slice(values);
+    Ok(run)
+}
+
+fn append_names(names: &mut Vec<Box<str>>, values: &[Box<str>]) -> Result<u32, PackError> {
+    let run = checked_run(names.len(), values.len())?;
+    names.extend_from_slice(values);
+    Ok(run)
+}
+
+fn append_conditions(
+    conditions: &mut Vec<QuestGate>,
+    values: &[QuestGate],
+) -> Result<u32, PackError> {
+    let run = checked_run(conditions.len(), values.len())?;
+    conditions.extend_from_slice(values);
+    Ok(run)
 }
 
 /// Read a REQS section. String-word indexes are resolved here, while row-to-set
@@ -344,17 +546,7 @@ pub(super) fn read_requirements<R: PackRead>(
                 "REQS requirement set 0 must be empty".into(),
             ));
         }
-        // Count once per set so every expanded row has the exact capacities
-        // its individual field counts supplied before the container cutover.
-        let mut counts = [0; TermKind::ALL.len()];
-        for term in &terms[first..end] {
-            counts[term.kind as usize] += if term.kind.list_type() == INTEGER_LIST {
-                term.list.len()
-            } else {
-                1
-            };
-        }
-        sets.push(TermRun { first, end, counts });
+        sets.push(TermRun { first, end });
     }
 
     Ok(Requirements { terms, sets })
@@ -661,52 +853,50 @@ fn read_row_table<R: PackRead>(
 }
 
 impl Edges {
-    /// Expand shared bodies and requirement sets into today's owned runtime
-    /// graph. Each row gets a fresh QuestGates owner while its FactKeys remain
-    /// shared through the decode-local FactStrings interner.
+    /// Build the compact shared graph directly from the parsed sections.
     pub(super) fn expand(self, requirements: Requirements) -> Result<TransportGraph, PackError> {
+        let reqs = requirements.into_compact()?;
         for row in self.rows.iter().chain(&self.teleport_rows) {
-            if row.set as usize >= requirements.sets.len() {
+            if row.set as usize >= reqs.sets.len() {
                 return Err(PackError::BadLength(format!(
                     "EDGE row references missing requirement set {}",
                     row.set
                 )));
             }
         }
-        let total_rows = self
+        let mut bodies = Vec::with_capacity(self.bodies.len());
+        for body in &self.bodies {
+            bodies.push(compact_body(body)?);
+        }
+        let rows = self
             .rows
-            .len()
-            .checked_add(self.teleport_rows.len())
-            .ok_or_else(|| PackError::BadLength("EDGE row count overflows usize".into()))?;
-        let mut graph = TransportGraph {
-            // Match the legacy decoder's retained allocation shape: both
-            // vectors reserve for all rows; teleports still grow by push.
-            edges: Vec::with_capacity(total_rows),
-            approaches: Vec::with_capacity(total_rows),
+            .into_iter()
+            .map(|row| CompactEdgeRow {
+                body: row.body,
+                set: row.set,
+            })
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
+        let teleport_rows = self
+            .teleport_rows
+            .into_iter()
+            .map(|row| CompactEdgeRow {
+                body: row.body,
+                set: row.set,
+            })
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
+        Ok(TransportGraph {
+            bodies: bodies.into_boxed_slice(),
+            rows,
+            teleport_rows,
+            reqs,
             ..TransportGraph::default()
-        };
-        for row in self.rows {
-            let body = &self.bodies[row.body as usize];
-            let edge = requirements.expand_row(body, row.set)?;
-            graph.edges.push(edge);
-            graph.approaches.push(body.approach);
-        }
-        for row in self.teleport_rows {
-            let body = &self.bodies[row.body as usize];
-            graph
-                .teleports
-                .push(requirements.expand_row(body, row.set)?);
-        }
-        Ok(graph)
+        })
     }
 }
 
-fn expand_row(
-    body: &EdgeBody,
-    terms: &[Term],
-    counts: &[usize; TermKind::ALL.len()],
-) -> Result<TransportEdge, PackError> {
-    let capacity = |kind: TermKind| counts[kind as usize];
+fn compact_body(body: &EdgeBody) -> Result<CompactEdgeBody, PackError> {
     let player_delta = if body.player_relative {
         let delta = |to: i32, at: i32| {
             to.checked_sub(at).ok_or_else(|| {
@@ -721,95 +911,35 @@ fn expand_row(
     } else {
         None
     };
-    let mut edge = TransportEdge {
-        kind: body.kind,
+    let mut flags = 0;
+    if body.takeoff.is_some() {
+        flags |= TAKEOFF_PRESENT;
+    }
+    if player_delta.is_some() {
+        flags |= PLAYER_RELATIVE;
+    }
+    if body.dir.is_some() {
+        flags |= 1 << 2;
+    }
+    Ok(CompactEdgeBody {
         at: body.at,
         to: body.to,
-        takeoff: body.takeoff,
-        player_delta,
+        takeoff: body.takeoff.unwrap_or(body.at),
+        player_delta: player_delta.unwrap_or(WorldTile {
+            x: 0,
+            z: 0,
+            level: 0,
+        }),
         loc_id: body.loc_id,
         option: body.option,
         ticks: body.ticks,
-        dir: body.dir,
-        open_loc_id: body.open_loc_id,
-        skill_req: Vec::with_capacity(capacity(TermKind::SkillMin)),
-        item_req: Vec::with_capacity(capacity(TermKind::HeldMin)),
-        consumed_req: Vec::with_capacity(capacity(TermKind::Consumes)),
-        item_returns: Vec::with_capacity(capacity(TermKind::Returns)),
-        quest_req: Vec::with_capacity(capacity(TermKind::JournalComplete)),
-        varp_req: Vec::with_capacity(capacity(TermKind::VarpMin)),
-        worn_req: Vec::with_capacity(capacity(TermKind::WornAny)),
-        worn_all_req: Vec::with_capacity(capacity(TermKind::WornAll)),
-        forbidden_held: Vec::with_capacity(capacity(TermKind::AbsentHeld)),
-        forbidden_worn: Vec::with_capacity(capacity(TermKind::AbsentWorn)),
-        members_req: false,
-        wildy_cap: None,
-        quest_gates: None,
-    };
-    let mut quest_gates = Vec::with_capacity(
-        capacity(TermKind::QuestComplete)
-            + capacity(TermKind::QuestWindow)
-            + capacity(TermKind::QuestWindowOrComplete),
-    );
-    let mut has_worn_any = false;
-    for term in terms {
-        match term.kind {
-            TermKind::SkillMin => edge
-                .skill_req
-                .push((term.words[0].integer(), term.words[1].integer())),
-            TermKind::HeldMin => edge
-                .item_req
-                .push((term.words[0].integer(), term.words[1].integer())),
-            TermKind::Consumes => {
-                edge.consumed_req
-                    .push((term.words[0].integer(), term.words[1].integer()));
-            }
-            TermKind::Returns => {
-                edge.item_returns
-                    .push((term.words[0].integer(), term.words[1].integer()));
-            }
-            TermKind::JournalComplete => edge.quest_req.push(term.words[0].string().to_string()),
-            TermKind::VarpMin => edge
-                .varp_req
-                .push((term.words[0].integer(), term.words[1].integer())),
-            TermKind::WornAny => {
-                if has_worn_any {
-                    return Err(PackError::BadLength(
-                        "multiple worn_any terms cannot be represented by one edge field".into(),
-                    ));
-                }
-                has_worn_any = true;
-                edge.worn_req.extend_from_slice(&term.list);
-            }
-            TermKind::WornAll => edge.worn_all_req.extend_from_slice(&term.list),
-            TermKind::AbsentHeld => edge.forbidden_held.extend_from_slice(&term.list),
-            TermKind::AbsentWorn => edge.forbidden_worn.extend_from_slice(&term.list),
-            TermKind::Members => edge.members_req = true,
-            TermKind::WildyMax => {
-                let cap = term.words[0].integer();
-                edge.wildy_cap = Some(edge.wildy_cap.map_or(cap, |old| old.min(cap)));
-            }
-            TermKind::QuestComplete => quest_gates.push(QuestGate::Complete(FactKey(Arc::clone(
-                term.words[0].string(),
-            )))),
-            TermKind::QuestWindow | TermKind::QuestWindowOrComplete => {
-                let window = stage_window(term);
-                quest_gates.push(if term.kind == TermKind::QuestWindow {
-                    QuestGate::Window(window)
-                } else {
-                    QuestGate::WindowOrComplete(window)
-                });
-            }
-        }
-    }
-    if !quest_gates.is_empty() {
-        edge.quest_gates = Some(
-            QuestGates::new(quest_gates)
-                .map_err(|error| PackError::BadLength(error.to_string()))?,
-        );
-    }
-    super::validate_resource_requirements(&edge)?;
-    Ok(edge)
+        open_loc_id: body.open_loc_id.unwrap_or(NO_OPEN_LOC),
+        approach: pack_approach(body.approach),
+        kind: body.kind,
+        dir: body.dir.unwrap_or(DoorDir::N),
+        flags,
+        _pad: 0,
+    })
 }
 
 fn stage_window(term: &Term) -> StageWindow {

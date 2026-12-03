@@ -5,7 +5,7 @@
 
 use crate::contract::RoutePlanLease;
 use crate::router::{CompactRouteLeg, Leg};
-use crate::transport::TransportEdge;
+use crate::transport::{EdgeFacts, TransportEdge};
 
 pub fn plan_leg_count(plan: &RoutePlanLease) -> usize {
     plan.leg_count()
@@ -27,11 +27,15 @@ pub fn is_dialogue_door_loc(loc_id: i32) -> bool {
     crate::transport::is_dialogue_door_loc(loc_id)
 }
 
-pub fn select_web_action<'a>(
-    candidates: impl Iterator<Item = &'a TransportEdge>,
-    edge: &TransportEdge,
-    qualifies: impl FnMut(&TransportEdge) -> bool,
-) -> Option<&'a TransportEdge> {
+pub fn select_web_action<'a, 'b, E, F>(
+    candidates: impl Iterator<Item = E>,
+    edge: F,
+    qualifies: impl FnMut(E) -> bool,
+) -> Option<E>
+where
+    E: EdgeFacts<'a>,
+    F: EdgeFacts<'b>,
+{
     crate::transport::select_web_action(candidates, edge, qualifies)
 }
 

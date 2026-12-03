@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use api::snapshot::WorldTile;
 use nav_planner::router::{find_first_with, find_with, FindOptions, Leg, RouteError};
-use nav_planner::transport::TransportKind;
+use nav_planner::transport::{EdgeFacts, TransportKind};
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 
@@ -56,16 +56,15 @@ fn fortress_routes_require_the_complete_worn_disguise() {
     .expect("both disguise pieces currently worn authorize the real guard door");
     assert!(ingress.legs.iter().any(|leg| matches!(leg,
         Leg::Transport { edge } if edge.at == guard
-            && edge.kind == TransportKind::Door
-            && edge.worn_req.is_empty()
+            && edge.kind() == TransportKind::Door
+            && edge.worn_req().is_empty()
             && edge.worn_all_req == [1101, 1139]
     )));
     for at in [tile(3016, 3517, 0), tile(3030, 3510, 1)] {
         let edges: Vec<_> = world
             .graph
-            .edges
-            .iter()
-            .filter(|edge| edge.at == at && edge.kind == TransportKind::Door)
+            .edges()
+            .filter(|edge| edge.at() == at && edge.kind() == TransportKind::Door)
             .collect();
         assert_eq!(
             edges.len(),
@@ -74,7 +73,7 @@ fn fortress_routes_require_the_complete_worn_disguise() {
         );
         assert!(edges
             .iter()
-            .all(|edge| edge.worn_all_req.is_empty() && edge.worn_req.is_empty()));
+            .all(|edge| edge.worn_all_req().is_empty() && edge.worn_req().is_empty()));
     }
     let after_wall = tile(3016, 3519, 0);
     let wall_route = find_with(

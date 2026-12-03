@@ -89,6 +89,14 @@ impl QuestGates {
     }
 }
 
+/// Evaluate a borrowed canonical gate list without rebuilding its owner.
+pub(crate) fn test_gate_list(gates: &[QuestGate], evidence: Option<&QuestEvidence>) -> Truth {
+    match evidence {
+        Some(evidence) => Truth::all(gates.iter().map(|gate| evidence.test(gate))),
+        None => Truth::Unknown,
+    }
+}
+
 impl PartialOrd for QuestGates {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))

@@ -1,6 +1,6 @@
 use api::snapshot::WorldTile;
 
-use super::{TransportEdge, TransportKind};
+use super::{EdgeFacts, TransportKind};
 
 /// Immutable identity and minimum-fare facts for one Shilo cart journey.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,16 +71,16 @@ pub const SHILO_CART_ROUTES: &[CartFareRoute] = &[
 
 /// The live content's `calc_shilocart_cost`, for these exact route-table
 /// edges only. A static packed minimum must not become a fixed debit.
-pub(super) fn cart_fare(edge: &TransportEdge, id: i32, carried: i32) -> Option<i32> {
-    if edge.kind != TransportKind::Npc {
+pub(super) fn cart_fare<'a>(edge: impl EdgeFacts<'a>, id: i32, carried: i32) -> Option<i32> {
+    if edge.kind() != TransportKind::Npc {
         return None;
     }
     SHILO_CART_ROUTES
         .iter()
         .any(|route| {
-            edge.loc_id == route.npc
-                && edge.at == route.at
-                && edge.to == route.to
+            edge.loc_id() == route.npc
+                && edge.at() == route.at
+                && edge.to() == route.to
                 && route.fare.0 == id
         })
         .then(|| ((i64::from(carried.max(0)) * 5) / 100).clamp(10, 200) as i32)

@@ -11,6 +11,105 @@ use crate::collision::bake_from_maps;
 use client::config::{Cache, LocType};
 use client::io::JagFile;
 use nav_planner::collision::WorldCollision;
+
+trait TestGraphSource {
+    fn build_test_graph(
+        &self,
+        collision: &WorldCollision,
+    ) -> nav_planner::transport::TransportGraph;
+}
+
+impl TestGraphSource for nav_planner::transport::TransportGraphBuilder {
+    fn build_test_graph(
+        &self,
+        collision: &WorldCollision,
+    ) -> nav_planner::transport::TransportGraph {
+        self.clone().build_indexed(collision)
+    }
+}
+
+impl TestGraphSource for nav_planner::transport::TransportGraph {
+    fn build_test_graph(
+        &self,
+        collision: &WorldCollision,
+    ) -> nav_planner::transport::TransportGraph {
+        let builder = nav_planner::transport::TransportGraphBuilder {
+            edges: self.edges().map(|edge| edge.to_owned()).collect(),
+            teleports: self.teleports().map(|edge| edge.to_owned()).collect(),
+            wilderness: self.wilderness.clone(),
+            zones: self.zones.clone(),
+            multiway: self.multiway.clone(),
+            ..Default::default()
+        };
+        builder.build_indexed(collision)
+    }
+}
+
+fn find_builder(
+    collision: &WorldCollision,
+    graph: &impl TestGraphSource,
+    from: WorldTile,
+    to: WorldTile,
+) -> Result<nav_planner::router::Route, nav_planner::router::RouteError> {
+    nav_planner::router::find(collision, &graph.build_test_graph(collision), from, to)
+}
+
+fn find_with_builder(
+    collision: &WorldCollision,
+    graph: &impl TestGraphSource,
+    from: WorldTile,
+    to: WorldTile,
+    opts: nav_planner::router::FindOptions,
+    state: &nav_planner::world_state::WorldState,
+) -> Result<nav_planner::router::Route, nav_planner::router::RouteError> {
+    nav_planner::router::find_with(
+        collision,
+        &graph.build_test_graph(collision),
+        from,
+        to,
+        opts,
+        state,
+    )
+}
+
+fn find_with_avoid_builder(
+    collision: &WorldCollision,
+    graph: &impl TestGraphSource,
+    from: WorldTile,
+    to: WorldTile,
+    opts: nav_planner::router::FindOptions,
+    state: &nav_planner::world_state::WorldState,
+    avoid: &[nav_planner::router::AvoidRect],
+) -> Result<nav_planner::router::Route, nav_planner::router::RouteError> {
+    nav_planner::router::find_with_avoid(
+        collision,
+        &graph.build_test_graph(collision),
+        from,
+        to,
+        opts,
+        state,
+        avoid,
+    )
+}
+
+fn find_first_with_builder(
+    collision: &WorldCollision,
+    graph: &impl TestGraphSource,
+    from: WorldTile,
+    targets: &[WorldTile],
+    opts: nav_planner::router::FindOptions,
+    state: &nav_planner::world_state::WorldState,
+) -> nav_planner::router::FirstRouteSearch {
+    nav_planner::router::find_first_with(
+        collision,
+        &graph.build_test_graph(collision),
+        from,
+        targets,
+        opts,
+        state,
+    )
+}
+
 use nav_planner::essence::{ESSENCE_MINE_PORTALS, ESSENCE_MINE_PORTAL_LOC_ID};
 #[path = "transport/legends_tests.rs"]
 mod legends_tests;
@@ -730,7 +829,7 @@ queue(shantay_pass_enter, 0, 0);
         "the game telejumps onto the statue landing and the player walks off it"
     );
     let members = nav_planner::world_state::WorldState::empty().with_map_members(true);
-    let exact_landing = nav_planner::router::find_with(
+    let exact_landing = find_with_builder(
         &wc,
         &graph,
         start,
@@ -771,9 +870,9 @@ queue(shantay_pass_enter, 0, 0);
         ),
         ("Irena", start),
     ] {
-        let route = nav_planner::router::find_with(
+        let route = find_with_builder(
             &wc,
-            &graph,
+            &graph.clone().build(),
             from,
             destination,
             nav_planner::router::FindOptions::default(),
@@ -1356,7 +1455,7 @@ fn derive_transports_emits_source_shaped_brass_key_door() {
 
 #[test]
 fn brass_key_door_routes_both_ways_only_with_held_key() {
-    use nav_planner::router::{find_with, FindOptions, Leg, RouteError};
+    use nav_planner::router::{FindOptions, Leg, RouteError};
 
     let fx = Fixture::new();
     write_brass_key_door_source(&fx, canonical_brass_key_door_handler());
@@ -1377,7 +1476,7 @@ fn brass_key_door_routes_both_ways_only_with_held_key() {
     for (from, to) in [(hut, outside), (outside, hut)] {
         assert!(
             matches!(
-                find_with(&wc, &graph, from, to, FindOptions::default(), &empty),
+                find_with_builder(&wc, &graph, from, to, FindOptions::default(), &empty),
                 Err(RouteError::NoPath)
             ),
             "the locked Open action must not become a free edge"
@@ -1389,7 +1488,7 @@ fn brass_key_door_routes_both_ways_only_with_held_key() {
         ..nav_planner::world_state::WorldState::empty()
     };
     for (from, to, dir) in [(hut, outside, DoorDir::S), (outside, hut, DoorDir::N)] {
-        let route = find_with(&wc, &graph, from, to, FindOptions::default(), &keyed)
+        let route = find_with_builder(&wc, &graph, from, to, FindOptions::default(), &keyed)
             .expect("held brass key permits the short hut crossing");
         let hop = route
             .legs
@@ -1430,7 +1529,7 @@ fn brass_key_door_fails_closed_when_key_alias_is_missing() {
 #[test]
 #[ignore = "NAV_CONTENT_ROOT and NAV_CACHE required; absence fails"]
 fn selected_274_and_289_content_derives_the_keyed_hut_crossing() {
-    use nav_planner::router::{find_with, FindOptions, Leg};
+    use nav_planner::router::{FindOptions, Leg};
 
     fn assert_selected(label: &str, graph: &TransportGraph, wc: &WorldCollision) {
         let edges: Vec<_> = graph
@@ -1472,7 +1571,7 @@ fn selected_274_and_289_content_derives_the_keyed_hut_crossing() {
             z: 3449,
             level: 0,
         };
-        let unkeyed = find_with(
+        let unkeyed = find_with_builder(
             wc,
             graph,
             inside,
@@ -1494,7 +1593,7 @@ fn selected_274_and_289_content_derives_the_keyed_hut_crossing() {
             ..nav_planner::world_state::WorldState::empty()
         };
         for (from, to, dir) in [(inside, outside, DoorDir::S), (outside, inside, DoorDir::N)] {
-            let route = find_with(wc, graph, from, to, FindOptions::default(), &keyed)
+            let route = find_with_builder(wc, graph, from, to, FindOptions::default(), &keyed)
                 .unwrap_or_else(|error| panic!("{label}: keyed short route: {error:?}"));
             assert!(
                 route.ticks < 10.0,
@@ -1530,7 +1629,7 @@ fn selected_274_and_289_content_derives_the_keyed_hut_crossing() {
 #[test]
 fn straight_door_reverse_routes_out_when_behind_loc_is_scenery() {
     use client::dash3d::CollisionFlag;
-    use nav_planner::router::{find, Leg, RouteError};
+    use nav_planner::router::{Leg, RouteError};
 
     let fx = Fixture::new();
     fx.write("pack/loc.pack", "1530=loc_1530\n1531=loc_1531\n");
@@ -1566,7 +1665,12 @@ fn straight_door_reverse_routes_out_when_behind_loc_is_scenery() {
     };
     assert!(
         matches!(
-            find(&collision, &TransportGraph::default(), inside, outside),
+            find_builder(
+                &collision,
+                &TransportGraph::default().build(),
+                inside,
+                outside
+            ),
             Err(RouteError::NoPath)
         ),
         "closed wall isolates the standable origin"
@@ -1576,7 +1680,7 @@ fn straight_door_reverse_routes_out_when_behind_loc_is_scenery() {
     let bytes = crate::pack::encode(&collision, &graph, &[]).unwrap();
     let (collision, graph, _) = nav_planner::pack::decode(&bytes).unwrap();
     for (from, to) in [(inside, outside), (outside, inside)] {
-        let route = find(&collision, &graph, from, to).expect("door routes both ways");
+        let route = find_builder(&collision, &graph, from, to).expect("door routes both ways");
         assert!(route.legs.iter().any(|leg| matches!(
             leg, Leg::Transport { edge } if edge.loc_id == 1530
         )));
@@ -1586,7 +1690,7 @@ fn straight_door_reverse_routes_out_when_behind_loc_is_scenery() {
 #[test]
 #[ignore = "NAV_CONTENT_ROOT and NAV_CACHE required; absence fails"]
 fn ardougne_market_pocket_routes_via_door_without_origin_snap() {
-    use nav_planner::router::{find_with, FindOptions, Leg};
+    use nav_planner::router::{FindOptions, Leg};
     for (_, graph, collision) in qualification_worlds() {
         let from = WorldTile {
             x: 2659,
@@ -1606,7 +1710,7 @@ fn ardougne_market_pocket_routes_via_door_without_origin_snap() {
                 level: 0,
             },
         ] {
-            let route = find_with(
+            let route = find_with_builder(
                 collision,
                 graph,
                 from,
@@ -2069,7 +2173,7 @@ fn derive_transports_emits_shilo_brimhaven_cart() {
 
 #[test]
 fn shilo_cart_routes_require_completion_in_baked_runtime_policy() {
-    use nav_planner::router::{find_with, FindOptions, Leg, RouteError};
+    use nav_planner::router::{FindOptions, Leg, RouteError};
     use nav_planner::world_state::WorldState;
     use nav_planner::EdgeAdmission;
 
@@ -2110,7 +2214,7 @@ fn shilo_cart_routes_require_completion_in_baked_runtime_policy() {
         );
         assert!(!incomplete.allows(edge));
         assert_eq!(
-            find_with(
+            find_with_builder(
                 &collision,
                 &graph,
                 cart.origin(),
@@ -2122,7 +2226,7 @@ fn shilo_cart_routes_require_completion_in_baked_runtime_policy() {
             "cart {} route is refused because Shilo Village is incomplete",
             cart.npc_id()
         );
-        let route = find_with(
+        let route = find_with_builder(
             &collision,
             &graph,
             cart.origin(),
@@ -2149,7 +2253,7 @@ fn shilo_cart_routes_require_completion_in_baked_runtime_policy() {
 
 #[test]
 fn cart_gate_changes_follow_the_selected_content_dialogue() {
-    use nav_planner::router::{find_with, FindOptions, Leg, RouteError};
+    use nav_planner::router::{FindOptions, Leg, RouteError};
     use nav_planner::world_state::WorldState;
 
     let fx = Fixture::new();
@@ -2176,7 +2280,7 @@ fn cart_gate_changes_follow_the_selected_content_dialogue() {
         let ungated = cart.npc_id() == 511;
         assert_eq!(edge.quest_req.is_empty(), ungated);
         assert_eq!(incomplete.allows(edge), ungated);
-        let route = find_with(
+        let route = find_with_builder(
             &collision,
             &graph,
             cart.origin(),
@@ -2523,7 +2627,7 @@ fn derive_transports_emits_alkharid_toll_and_shantay_north() {
 /// `p_teleport` destination constant the real content declares).
 #[test]
 fn default_find_skips_the_ardougne_to_wildy_lever() {
-    use nav_planner::router::{find, find_with, FindOptions, RouteError};
+    use nav_planner::router::{FindOptions, RouteError};
 
     let fx = Fixture::new();
     fx.write("pack/loc.pack", "1814=wildinlever\n");
@@ -2598,9 +2702,12 @@ mes(\"...And teleport into the wilderness.\");
 
     // Default find: the enter-wildy hop is never relaxed, and no walk
     // path can reach the landing — NoPath.
-    assert!(matches!(find(&wc, &graph, at, to), Err(RouteError::NoPath)));
-    // find_with(allow_wilderness): the same hop routes through.
-    let route = find_with(
+    assert!(matches!(
+        find_builder(&wc, &graph, at, to),
+        Err(RouteError::NoPath)
+    ));
+    // find_with_builder(allow_wilderness): the same hop routes through.
+    let route = find_with_builder(
         &wc,
         &graph,
         at,
@@ -2639,8 +2746,6 @@ fn surface_wildy_rules() -> WildernessRules {
 #[test]
 #[ignore = "NAV_CONTENT_ROOT and NAV_CACHE required; absence fails"]
 fn seers_street_reaches_rock_crabs_after_gates() {
-    use nav_planner::router::find;
-
     let from = WorldTile {
         x: 2725,
         z: 3485,
@@ -2652,7 +2757,7 @@ fn seers_street_reaches_rock_crabs_after_gates() {
         level: 0,
     };
     for (_, graph, collision) in qualification_worlds() {
-        let route = find(collision, graph, from, to).unwrap_or_else(|e| {
+        let route = find_builder(collision, graph, from, to).unwrap_or_else(|e| {
             panic!("Seers street -> rock crabs must route once gates join: {e:?}")
         });
         assert_eq!(route.dest, to);
@@ -3246,7 +3351,7 @@ fn derived_graph_pier_reaches_field() {
         let avoid = inspect_avoid();
         assert!(
             matches!(
-                nav_planner::router::find_with_avoid(
+                find_with_avoid_builder(
                     collision,
                     graph,
                     pier,
@@ -3261,7 +3366,7 @@ fn derived_graph_pier_reaches_field() {
         );
         assert!(
             matches!(
-                nav_planner::router::find_with_avoid(
+                find_with_avoid_builder(
                     collision,
                     graph,
                     pier,
@@ -3274,7 +3379,7 @@ fn derived_graph_pier_reaches_field() {
             ),
             "agility 9 stays NoPath"
         );
-        let ok = nav_planner::router::find_with_avoid(
+        let ok = find_with_avoid_builder(
             collision,
             graph,
             pier,
@@ -3307,7 +3412,7 @@ fn derived_graph_pier_reaches_field() {
         );
 
         let ret_id = pack_id_by_name(root, "tree_ropeswing2").expect("pack tree_ropeswing2");
-        let back = nav_planner::router::find_with_avoid(
+        let back = find_with_avoid_builder(
             collision,
             graph,
             field,
@@ -3760,8 +3865,8 @@ fn selected_pack_boat_and_npc_starts_match_map_spawns() {
     let mut checked = 0;
     for edge in world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .filter(|edge| matches!(edge.kind, TransportKind::Boat | TransportKind::Npc))
     {
         assert!(
@@ -4060,10 +4165,10 @@ fn unguarded_entrana_board_gangplanks_include_both_script_displacements() {
     assert_eq!(board_ids, [2412, 2414]);
 }
 
-fn assert_canonical_gangplank_landings(graph: &TransportGraph) {
+fn assert_canonical_gangplank_landings(graph: &nav_planner::transport::TransportGraph) {
     let mut gangplanks: Vec<_> = graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .filter(|edge| {
             edge.kind == TransportKind::Ladder
                 && matches!(
@@ -4098,7 +4203,7 @@ fn assert_canonical_gangplank_landings(graph: &TransportGraph) {
 #[test]
 fn gangplank_landings_remain_canonical_across_pack_roundtrip() {
     let graph = derive_static_routes();
-    assert_canonical_gangplank_landings(&graph);
+    assert_canonical_gangplank_landings(&graph.clone().build());
 
     let fx = Fixture::new();
     let defs = loc_defs(&[]);
@@ -4110,7 +4215,7 @@ fn gangplank_landings_remain_canonical_across_pack_roundtrip() {
 
 #[test]
 fn non_anchor_gangplank_takeoff_routes_through_backward_proof() {
-    use nav_planner::router::{find_first_with, FindOptions, Leg, ReverseProof};
+    use nav_planner::router::{FindOptions, Leg, ReverseProof};
 
     let from = WorldTile {
         x: 3030,
@@ -4155,7 +4260,7 @@ fn non_anchor_gangplank_takeoff_routes_through_backward_proof() {
     let bytes = crate::pack::encode(&collision, &graph, &[]).unwrap();
     let (collision, graph, _) = nav_planner::pack::decode(&bytes).expect("decode gangplank pack");
 
-    let search = find_first_with(
+    let search = find_first_with_builder(
         &collision,
         &graph,
         from,
@@ -4390,7 +4495,7 @@ fn yanille_bank_reaches_dungeon_warriors_with_knife_and_agility() {
             level: 0,
         };
         assert!(
-            nav_planner::router::find_with(
+            find_with_builder(
                 collision,
                 graph,
                 bank,
@@ -4404,7 +4509,7 @@ fn yanille_bank_reaches_dungeon_warriors_with_knife_and_agility() {
         let mut state = nav_planner::world_state::WorldState::empty();
         state.inv.insert(946, 1);
         state.stats.insert(SKILL_AGILITY, 40);
-        let route = nav_planner::router::find_with(
+        let route = find_with_builder(
             collision,
             graph,
             bank,
@@ -4431,7 +4536,7 @@ fn yanille_bank_reaches_dungeon_warriors_with_knife_and_agility() {
         let mut worn = nav_planner::world_state::WorldState::empty();
         worn.stats.insert(SKILL_AGILITY, 40);
         worn.worn.insert(1277);
-        let worn_route = nav_planner::router::find_with(
+        let worn_route = find_with_builder(
             collision,
             graph,
             bank,
@@ -4678,7 +4783,7 @@ if($leaving = true | ~death_get_map >= ^death_spoken_tenzing) {
 }
 sound_synth(knock_knock, 1, 0);
 ~mesbox(\"You knock on the door.\");
-if(npc_find(coord, death_sherpa, 5, 0) = true) {
+if(npc_find_builder(coord, death_sherpa, 5, 0) = true) {
     ~chatnpc(\"<p,angry>No milk today! Thank you!\");
 }
 
@@ -4688,7 +4793,7 @@ if($leaving = false | ~death_get_map >= ^death_got_map) {
     ~open_and_close_door2(loc_1532, $leaving, door_open); // open door loc isnt in this version?
     return;
 }
-if(npc_find(coord, death_sherpa, 5, 0) = true) {
+if(npc_find_builder(coord, death_sherpa, 5, 0) = true) {
     ~chatnpc(\"<p,angry>Where do you think you're going? This is private property!\");
 }
 
@@ -4920,7 +5025,7 @@ if($leaving = true | ~death_get_map < ^death_spoken_tenzing) {
 
 [oploc1,dialogue_only]
 def_boolean $leaving = ~check_axis(coord, loc_coord, loc_angle);
-if(npc_find(coord, death_sherpa, 5, 0) = true) {
+if(npc_find_builder(coord, death_sherpa, 5, 0) = true) {
     ~chatnpc(\"<p,angry>This is private property!\");
 }
 
@@ -5841,7 +5946,7 @@ fn gandius_glider_reaches_grand_tree_hub_from_journal() {
             level: 3,
         };
         assert!(
-            nav_planner::router::find_with(
+            find_with_builder(
                 collision,
                 graph,
                 pad,
@@ -5855,7 +5960,7 @@ fn gandius_glider_reaches_grand_tree_hub_from_journal() {
         let mut state = nav_planner::world_state::WorldState::empty();
         state.varps.insert(150, 160);
         assert!(
-            nav_planner::router::find_with(
+            find_with_builder(
                 collision,
                 graph,
                 pad,
@@ -5869,7 +5974,7 @@ fn gandius_glider_reaches_grand_tree_hub_from_journal() {
         let mut journal = nav_planner::world_state::WorldState::empty();
         journal.quests.insert("The Grand Tree".into());
         assert!(
-            nav_planner::router::find_with(
+            find_with_builder(
                 collision,
                 graph,
                 pad,
@@ -5881,7 +5986,7 @@ fn gandius_glider_reaches_grand_tree_hub_from_journal() {
             "Gandius is F2P-world geometry, but the pilot still denies F2P"
         );
         journal.map_members = true;
-        nav_planner::router::find_with(
+        find_with_builder(
             collision,
             graph,
             pad,
@@ -6230,7 +6335,7 @@ fn derive_from_root_with(root: &Path, defs: &LocDefs) -> (TransportGraph, WorldC
 #[test]
 #[ignore = "NAV_CONTENT_ROOT and NAV_CACHE required; absence fails"]
 fn packed_wildy_wolf_pit_reaches_ridge_approach() {
-    use nav_planner::router::{find_with, FindOptions, RouteError};
+    use nav_planner::router::{FindOptions, RouteError};
     use nav_planner::world_state::WorldState;
     for (root, defs) in required_qualification_roots() {
         let tmp = std::env::temp_dir().join(format!("wildy-pit-maps-{}", std::process::id()));
@@ -6262,12 +6367,12 @@ fn packed_wildy_wolf_pit_reaches_ridge_approach() {
             ..FindOptions::default()
         };
         let state = WorldState::empty().with_map_members(true);
-        find_with(&collision, &graph, pit, approach, opts, &state).unwrap_or_else(|e| {
+        find_with_builder(&collision, &graph, pit, approach, opts, &state).unwrap_or_else(|e| {
             panic!("wolf pit (3001,3923) -> ridge approach (2998,3916) must walk around the east railings: {e:?}")
         });
         assert!(
             matches!(
-                find_with(&collision, &graph, ridge, approach, opts, &state),
+                find_with_builder(&collision, &graph, ridge, approach, opts, &state),
                 Err(RouteError::NoPath)
             ),
             "the ridge corridor cannot walk south through loc_2309; recovery is from the pit after the fall"
@@ -6379,7 +6484,7 @@ fn derive_transports_tenzing_gate_pair_from_real_content() {
 #[test]
 #[ignore = "NAV_CONTENT_ROOT and NAV_CACHE required; absence fails"]
 fn tenzing_passage_and_road_route_through_the_inherited_gate() {
-    use nav_planner::router::{find_with, FindOptions, Leg};
+    use nav_planner::router::{FindOptions, Leg};
     for (root, graph, wc) in qualification_worlds() {
         let state = nav_planner::world_state::WorldState::empty();
         let passage = WorldTile {
@@ -6396,7 +6501,7 @@ fn tenzing_passage_and_road_route_through_the_inherited_gate() {
             ("passage -> road", passage, road, DoorDir::E),
             ("road -> passage", road, passage, DoorDir::W),
         ] {
-            let route = find_with(wc, graph, from, to, FindOptions::default(), &state)
+            let route = find_with_builder(wc, graph, from, to, FindOptions::default(), &state)
                 .unwrap_or_else(|e| panic!("{label} must route ({e:?})"));
             assert_eq!(route.dest, to, "{label} ({})", root.display());
             let hop = route
@@ -6432,7 +6537,7 @@ fn tenzing_passage_and_road_route_through_the_inherited_gate() {
             level: 0,
         };
         assert!(
-            find_with(wc, graph, passage, hut, FindOptions::default(), &state).is_err(),
+            find_with_builder(wc, graph, passage, hut, FindOptions::default(), &state).is_err(),
             "passage -> hut stays NoPath without completed Death Plateau ({})",
             root.display()
         );
@@ -6441,7 +6546,7 @@ fn tenzing_passage_and_road_route_through_the_inherited_gate() {
             ..nav_planner::world_state::WorldState::empty()
         };
         assert!(
-            find_with(wc, graph, passage, hut, FindOptions::default(), &high_bits).is_err(),
+            find_with_builder(wc, graph, passage, hut, FindOptions::default(), &high_bits).is_err(),
             "high raw 315 bits do not open 3745 W ({})",
             root.display()
         );
@@ -6449,7 +6554,7 @@ fn tenzing_passage_and_road_route_through_the_inherited_gate() {
             quests: HashSet::from(["Death Plateau".to_string()]),
             ..nav_planner::world_state::WorldState::empty()
         };
-        let entry = find_with(wc, graph, passage, hut, FindOptions::default(), &done)
+        let entry = find_with_builder(wc, graph, passage, hut, FindOptions::default(), &done)
             .unwrap_or_else(|e| {
                 panic!(
                     "passage -> hut must route with completed Death Plateau ({e:?}) ({})",
@@ -6478,8 +6583,8 @@ fn tenzing_passage_and_road_route_through_the_inherited_gate() {
             root.display()
         );
         // Hut -> road does not need the quest: free 3745 E then 3725 E.
-        let exit =
-            find_with(wc, graph, hut, road, FindOptions::default(), &state).unwrap_or_else(|e| {
+        let exit = find_with_builder(wc, graph, hut, road, FindOptions::default(), &state)
+            .unwrap_or_else(|e| {
                 panic!(
                     "hut -> road must route without a quest ({e:?}) ({})",
                     root.display()
@@ -6510,7 +6615,7 @@ fn tenzing_passage_and_road_route_through_the_inherited_gate() {
             z: 3435,
             level: 0,
         };
-        find_with(
+        find_with_builder(
                 wc,
                 graph,
                 passage,
@@ -6524,14 +6629,16 @@ fn tenzing_passage_and_road_route_through_the_inherited_gate() {
                     root.display()
                 )
             });
-        find_with(wc, graph, taverley, hut, FindOptions::default(), &done).unwrap_or_else(|e| {
-            panic!(
-                "Taverley -> hut with completed Death Plateau ({e:?}) ({})",
-                root.display()
-            )
-        });
+        find_with_builder(wc, graph, taverley, hut, FindOptions::default(), &done).unwrap_or_else(
+            |e| {
+                panic!(
+                    "Taverley -> hut with completed Death Plateau ({e:?}) ({})",
+                    root.display()
+                )
+            },
+        );
         assert!(
-            find_with(wc, graph, taverley, hut, FindOptions::default(), &state).is_err(),
+            find_with_builder(wc, graph, taverley, hut, FindOptions::default(), &state).is_err(),
             "Taverley -> hut stays NoPath without the quest ({})",
             root.display()
         );
@@ -6551,7 +6658,7 @@ fn tenzing_passage_and_road_route_through_the_inherited_gate() {
             level: 0,
         };
         for (label, from) in [("passage", passage), ("Taverley", taverley)] {
-            match find_with(wc, graph, from, bank, FindOptions::default(), &state) {
+            match find_with_builder(wc, graph, from, bank, FindOptions::default(), &state) {
                 Ok(route) => eprintln!(
                     "{label} -> BANK_STAND(2946,3369) ok dest=({},{},{}) legs={} ({})",
                     route.dest.x,
@@ -6827,7 +6934,7 @@ fn derive_transports_emits_membergate_family_crossings() {
 /// the membergate hop. The corridor is sealed except through 1596/1597.
 #[test]
 fn membergate_routes_taverley_bank_only_when_map_members() {
-    use nav_planner::router::{find_with, FindOptions, Leg, RouteError};
+    use nav_planner::router::{FindOptions, Leg, RouteError};
     let fx = Fixture::new();
     write_membergate_family(&fx);
     let mut walk = Vec::new();
@@ -6866,20 +6973,20 @@ fn membergate_routes_taverley_bank_only_when_map_members() {
     let empty = nav_planner::world_state::WorldState::empty();
     assert!(
         matches!(
-            find_with(&wc, &graph, taverley, bank, FindOptions::default(), &empty),
+            find_with_builder(&wc, &graph, taverley, bank, FindOptions::default(), &empty),
             Err(RouteError::NoPath)
         ),
         "empty state cannot open the members gate"
     );
     assert!(
         matches!(
-            find_with(&wc, &graph, bank, taverley, FindOptions::default(), &empty),
+            find_with_builder(&wc, &graph, bank, taverley, FindOptions::default(), &empty),
             Err(RouteError::NoPath)
         ),
         "empty reverse is also NoPath"
     );
     let members = empty.with_map_members(true);
-    let there = find_with(
+    let there = find_with_builder(
         &wc,
         &graph,
         taverley,
@@ -6895,7 +7002,7 @@ fn membergate_routes_taverley_bank_only_when_map_members() {
         )),
         "the hop is a membergate: {there:?}"
     );
-    let back = find_with(
+    let back = find_with_builder(
         &wc,
         &graph,
         bank,
@@ -7042,12 +7149,12 @@ fn find_radius3(
     to: WorldTile,
     state: &nav_planner::world_state::WorldState,
 ) -> Result<nav_planner::router::Route, nav_planner::router::RouteError> {
-    use nav_planner::router::{find_with, local_step_component, FindOptions, RouteError};
+    use nav_planner::router::{local_step_component, FindOptions, RouteError};
     let mut dests: Vec<_> = local_step_component(wc, to, 3).into_iter().collect();
     dests.sort_by_key(|t| ((t.x - from.x).abs().max((t.z - from.z).abs()), t.x, t.z));
     let mut last = Err(RouteError::NoPath);
     for dest in dests {
-        match find_with(wc, graph, from, dest, FindOptions::default(), state) {
+        match find_with_builder(wc, graph, from, dest, FindOptions::default(), state) {
             Ok(route) => return Ok(route),
             Err(e) => last = Err(e),
         }
@@ -7886,7 +7993,7 @@ fn magicguild_opener_script() -> &'static str {
 [label,open_mageguild_door](int $side)
 def_boolean $entering = ~check_axis_locactive(coord);
 if($entering = true & stat(magic) < 66) {
-    if(npc_find(coord, guild_wizard, 14, 0) = true) {
+    if(npc_find_builder(coord, guild_wizard, 14, 0) = true) {
         ~chatnpc(\"<p,neutral>You need a magic level of 66.|The magical energy in here is unsafe for those below that level.\");
     }
     return;
@@ -8069,7 +8176,7 @@ fn derive_transports_omits_magicguild_doors_without_named_opener() {
 /// free; entering with magic 65 stays NoPath.
 #[test]
 fn magicguild_door_eligibility_follows_entering_axis() {
-    use nav_planner::router::{find_with, FindOptions, Leg, RouteError};
+    use nav_planner::router::{FindOptions, Leg, RouteError};
     let fx = Fixture::new();
     write_magicguild_source(&fx, magicguild_opener_script());
     let mut walk = Vec::new();
@@ -8098,19 +8205,19 @@ fn magicguild_door_eligibility_follows_entering_axis() {
     let ok = magic_state(66);
     assert!(
         matches!(
-            find_with(&wc, &graph, outside, inside, FindOptions::default(), &empty),
+            find_with_builder(&wc, &graph, outside, inside, FindOptions::default(), &empty),
             Err(RouteError::NoPath)
         ),
         "empty stats cannot enter"
     );
     assert!(
         matches!(
-            find_with(&wc, &graph, outside, inside, FindOptions::default(), &low),
+            find_with_builder(&wc, &graph, outside, inside, FindOptions::default(), &low),
             Err(RouteError::NoPath)
         ),
         "magic 65 cannot enter"
     );
-    let enter = find_with(&wc, &graph, outside, inside, FindOptions::default(), &ok)
+    let enter = find_with_builder(&wc, &graph, outside, inside, FindOptions::default(), &ok)
         .expect("magic 66 enters");
     assert!(
         enter.legs.iter().any(|l| matches!(
@@ -8122,7 +8229,7 @@ fn magicguild_door_eligibility_follows_entering_axis() {
         )),
         "enter hops 1600 E with the parsed magic gate: {enter:?}"
     );
-    let exit = find_with(&wc, &graph, inside, outside, FindOptions::default(), &empty)
+    let exit = find_with_builder(&wc, &graph, inside, outside, FindOptions::default(), &empty)
         .expect("exit does not need magic");
     assert!(
         exit.legs.iter().any(|l| matches!(
@@ -8142,7 +8249,7 @@ fn magicguild_door_eligibility_follows_entering_axis() {
 #[test]
 #[ignore = "NAV_CONTENT_ROOT and NAV_CACHE required; absence fails"]
 fn magic_guild_shop_bank_route_uses_derived_doors() {
-    use nav_planner::router::{find_with, FindOptions, Leg, RouteError};
+    use nav_planner::router::{FindOptions, Leg, RouteError};
     for (root, graph, wc) in qualification_worlds() {
         let _ = root;
         let shop = WorldTile {
@@ -8168,7 +8275,7 @@ fn magic_guild_shop_bank_route_uses_derived_doors() {
         let empty = nav_planner::world_state::WorldState::empty();
         let low = magic_state(65);
         let ok = magic_state(66);
-        let leave = find_with(wc, graph, shop, bank, FindOptions::default(), &empty)
+        let leave = find_with_builder(wc, graph, shop, bank, FindOptions::default(), &empty)
             .unwrap_or_else(|e| panic!("shop → bank must exit without a magic gate ({e:?})"));
         assert_eq!(leave.dest, bank);
         assert!(
@@ -8188,19 +8295,19 @@ fn magic_guild_shop_bank_route_uses_derived_doors() {
         );
         assert!(
             matches!(
-                find_with(wc, graph, bank, shop, FindOptions::default(), &empty),
+                find_with_builder(wc, graph, bank, shop, FindOptions::default(), &empty),
                 Err(RouteError::NoPath)
             ),
             "empty stats cannot enter the guild"
         );
         assert!(
             matches!(
-                find_with(wc, graph, bank, shop, FindOptions::default(), &low),
+                find_with_builder(wc, graph, bank, shop, FindOptions::default(), &low),
                 Err(RouteError::NoPath)
             ),
             "magic 65 cannot enter the guild"
         );
-        let enter = find_with(wc, graph, bank, shop, FindOptions::default(), &ok)
+        let enter = find_with_builder(wc, graph, bank, shop, FindOptions::default(), &ok)
             .unwrap_or_else(|e| panic!("bank → shop with magic 66 ({e:?})"));
         assert_eq!(enter.dest, shop);
         assert!(
@@ -8600,7 +8707,7 @@ fn derive_transports_rangingguild_door_pair_from_real_content() {
 #[test]
 #[ignore = "NAV_CONTENT_ROOT and NAV_CACHE required; absence fails"]
 fn ranging_guild_seers_judge_route_uses_derived_door() {
-    use nav_planner::router::{find_with, FindOptions, Leg, RouteError};
+    use nav_planner::router::{FindOptions, Leg, RouteError};
     for (root, graph, wc) in qualification_worlds() {
         let _ = root;
         let seers = WorldTile {
@@ -8623,19 +8730,19 @@ fn ranging_guild_seers_judge_route_uses_derived_door() {
         let ok = ranging_state(70);
         assert!(
             matches!(
-                find_with(wc, graph, seers, judge, opts, &empty),
+                find_with_builder(wc, graph, seers, judge, opts, &empty),
                 Err(RouteError::NoPath)
             ),
             "empty stats cannot enter"
         );
         assert!(
             matches!(
-                find_with(wc, graph, seers, judge, opts, &low),
+                find_with_builder(wc, graph, seers, judge, opts, &low),
                 Err(RouteError::NoPath)
             ),
             "ranged 39 cannot enter"
         );
-        let enter = find_with(wc, graph, seers, judge, opts, &ok)
+        let enter = find_with_builder(wc, graph, seers, judge, opts, &ok)
             .unwrap_or_else(|e| panic!("ranged 70 Seers → judge ({e:?})"));
         assert_eq!(enter.dest, judge);
         assert!(
@@ -9525,7 +9632,7 @@ fn real_289_content_derives_wilderness_teleport_caps() {
 #[test]
 #[ignore = "NAV_CONTENT_ROOT and NAV_CACHE required; absence fails"]
 fn real_289_routes_respect_wilderness_teleport_caps() {
-    use nav_planner::router::{find_with, FindOptions, Leg};
+    use nav_planner::router::{FindOptions, Leg};
     for (root, graph, wc) in qualification_worlds() {
         let _ = root;
         require_wilderness_teleport_legality(root, graph).expect("caps");
@@ -9563,7 +9670,7 @@ fn real_289_routes_respect_wilderness_teleport_caps() {
             standable_wildy_on(wc, graph, 21, false).expect("standable first tile of level 21");
         assert_eq!(below.z, 3679, "level 20 ends at z 3679");
         assert_eq!(above.z, 3680, "level 21 starts at z 3680");
-        let r_below = find_with(wc, graph, below, dest, opts, &state)
+        let r_below = find_with_builder(wc, graph, below, dest, opts, &state)
             .unwrap_or_else(|e| panic!("from level {spell_cap} {below:?} -> {dest:?}: {e:?}"));
         assert!(
             r_below.legs.iter().any(
@@ -9572,7 +9679,7 @@ fn real_289_routes_respect_wilderness_teleport_caps() {
             "from below the cap the route still teleports"
         );
         assert_legal_teleports(graph, below, &r_below);
-        if let Ok(route) = find_with(wc, graph, above, dest, opts, &state) {
+        if let Ok(route) = find_with_builder(wc, graph, above, dest, opts, &state) {
             assert_legal_teleports(graph, above, &route);
             for (from, _) in teleport_takeoffs(above, &route) {
                 assert_ne!(
@@ -9604,14 +9711,14 @@ fn real_289_routes_respect_wilderness_teleport_caps() {
             standable_wildy_on(wc, graph, 31, false).expect("standable first tile of level 31");
         assert_eq!(g_below.z, 3759, "level 30 ends at z 3759");
         assert_eq!(g_above.z, 3760, "level 31 starts at z 3760");
-        let ok = find_with(wc, graph, g_below, glory.to, opts, &gstate)
+        let ok = find_with_builder(wc, graph, g_below, glory.to, opts, &gstate)
             .unwrap_or_else(|e| panic!("glory from level {glory_cap}: {e:?}"));
         assert!(ok
             .legs
             .iter()
             .any(|l| matches!(l, Leg::Transport { edge } if edge.kind == TransportKind::Teleport)));
         assert_legal_teleports(graph, g_below, &ok);
-        if let Ok(route) = find_with(wc, graph, g_above, glory.to, opts, &gstate) {
+        if let Ok(route) = find_with_builder(wc, graph, g_above, glory.to, opts, &gstate) {
             assert_legal_teleports(graph, g_above, &route);
             for (from, _) in teleport_takeoffs(g_above, &route) {
                 assert_ne!(from, g_above);
@@ -9778,7 +9885,7 @@ fn diagonal_door_never_lands_on_its_swung_leaf() {
 /// (the East Ardougne house room shape); before the fix it was `NoPath`.
 #[test]
 fn diagonal_door_opens_a_sealed_corridor() {
-    use nav_planner::router::{find, Leg};
+    use nav_planner::router::Leg;
     let fx = Fixture::new();
     let walls: Vec<(i32, i32)> = (0..12)
         .flat_map(|x| (38..56).map(move |z| (x, z)))
@@ -9792,7 +9899,7 @@ fn diagonal_door_opens_a_sealed_corridor() {
         level: 0,
     };
     for (from, to) in [(tile(3432), tile(3444)), (tile(3444), tile(3432))] {
-        let route = find(&wc, &graph, from, to)
+        let route = find_builder(&wc, &graph, from, to)
             .unwrap_or_else(|e| panic!("{from:?} -> {to:?} must cross the door: {e:?}"));
         assert!(route.legs.iter().any(|l| matches!(
             l,
@@ -9941,7 +10048,7 @@ fn swap_door_crosses_only_when_the_open_loc_frees_the_wall() {
 #[test]
 #[ignore = "NAV_CONTENT_ROOT and NAV_CACHE required; absence fails"]
 fn ardougne_diagonal_door_room_routes_to_the_south_bank() {
-    use nav_planner::router::{find, Leg};
+    use nav_planner::router::Leg;
     for (root, graph, wc) in qualification_worlds() {
         let _ = root;
         let room = WorldTile {
@@ -9960,7 +10067,7 @@ fn ardougne_diagonal_door_room_routes_to_the_south_bank() {
             level: 0,
         };
         for (from, to) in [(room, bank), (bank, room)] {
-            let route = find(wc, graph, from, to)
+            let route = find_builder(wc, graph, from, to)
                 .unwrap_or_else(|e| panic!("{from:?} -> {to:?} must route: {e:?}"));
             assert!(
                 route.legs.iter().any(|l| matches!(
@@ -10033,7 +10140,7 @@ switch_coord (loc_coord) {
 /// never on a free one; a named override used to hide it entirely.
 #[test]
 fn paterdomus_members_fence_gate_crosses_only_on_a_members_world() {
-    use nav_planner::router::{find_with, FindOptions, Leg, RouteError};
+    use nav_planner::router::{FindOptions, Leg, RouteError};
     use nav_planner::world_state::WorldState;
     let fx = Fixture::new();
     fx.write(
@@ -10127,14 +10234,14 @@ if(map_members = ^false) {
         ..WorldState::empty()
     };
     for (from, to) in [(west, east), (east, west)] {
-        let route = find_with(&wc, &graph, from, to, FindOptions::default(), &members)
+        let route = find_with_builder(&wc, &graph, from, to, FindOptions::default(), &members)
             .unwrap_or_else(|e| panic!("{from:?} -> {to:?} on a members world: {e:?}"));
         assert!(route.legs.iter().any(|l| matches!(
             l,
             Leg::Transport { edge } if matches!(edge.loc_id, 1598 | 1599) && edge.members_req
         )));
         assert_eq!(
-            find_with(
+            find_with_builder(
                 &wc,
                 &graph,
                 from,
@@ -10155,7 +10262,7 @@ if(map_members = ^false) {
 /// lets anyone out. The guild had no edge at all before (a named opener).
 #[test]
 fn cooking_guild_door_gates_entry_on_level_and_worn_hat() {
-    use nav_planner::router::{find_with, FindOptions, Leg, RouteError};
+    use nav_planner::router::{FindOptions, Leg, RouteError};
     use nav_planner::world_state::WorldState;
     let fx = Fixture::new();
     fx.write("pack/loc.pack", "2712=chefdoor\n1535=loc_1535\n");
@@ -10218,7 +10325,7 @@ if ($is_inside = false) {
         worn: HashSet::from([1949]),
         ..WorldState::empty()
     };
-    let enter = find_with(&wc, &graph, outside, inside, FindOptions::default(), &chef)
+    let enter = find_with_builder(&wc, &graph, outside, inside, FindOptions::default(), &chef)
         .unwrap_or_else(|e| panic!("a level-32 chef in a hat enters: {e:?}"));
     assert!(enter.legs.iter().any(|l| matches!(
         l,
@@ -10238,11 +10345,11 @@ if ($is_inside = false) {
         },
     ] {
         assert_eq!(
-            find_with(&wc, &graph, outside, inside, FindOptions::default(), &short).err(),
+            find_with_builder(&wc, &graph, outside, inside, FindOptions::default(), &short).err(),
             Some(RouteError::NoPath)
         );
     }
-    find_with(
+    find_with_builder(
         &wc,
         &graph,
         inside,

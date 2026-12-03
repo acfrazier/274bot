@@ -74,10 +74,9 @@ fn nav_cart() {
         .unwrap_or_else(|e| fail(&format!("nav_cart: nav pack must load: {e:?}")));
     let carts: Vec<_> = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .filter(|e| e.kind == TransportKind::Npc)
-        .cloned()
         .collect();
     if carts.len() < 2 {
         fail(&format!(

@@ -17,7 +17,7 @@ use crate::traveller::{
 use nav_planner::essence::essence_session_for_wizard;
 use nav_planner::executor_adapter::{CELLAR_SHIFT, SHANTAY_HENGE_LOC_ID};
 use nav_planner::router::{Leg, Route};
-use nav_planner::transport::{DoorDir, TransportEdge, TransportKind};
+use nav_planner::transport::{DoorDir, GraphView, TransportEdge, TransportKind};
 
 #[path = "traveller/npc_hop_tests.rs"]
 mod npc_hop_tests;
@@ -2139,7 +2139,7 @@ fn follow_gated_web_keeps_route_evidence_for_initial_send_and_cut_retry() {
     edge.quest_gates = Some(gates);
     let edges = [edge.clone()];
     assert!(matches!(
-        super::current_web_action(&snapshot, &edge, Some(&edges), None),
+        super::current_web_action(&snapshot, &edge, Some(GraphView::owned(&edges)), None),
         Err(WebCutFailure::NoQualifyingSlashTool)
     ));
     let route = web_route(edge);
@@ -2150,7 +2150,7 @@ fn follow_gated_web_keeps_route_evidence_for_initial_send_and_cut_retry() {
     let mut traveller = Traveller::new();
     let mut options = TravelOptions {
         close_enough: 0,
-        edges: Some(&edges),
+        edges: Some(GraphView::owned(&edges)),
         quest_evidence: Some(&evidence),
         ..TravelOptions::default()
     };
@@ -2191,7 +2191,7 @@ fn follow_gated_web_keeps_route_evidence_when_reselecting_after_approach() {
     let mut traveller = Traveller::new();
     let mut options = TravelOptions {
         close_enough: 0,
-        edges: Some(&edges),
+        edges: Some(GraphView::owned(&edges)),
         quest_evidence: Some(&evidence),
         ..TravelOptions::default()
     };
@@ -2232,7 +2232,7 @@ fn follow_web_reselects_knife_after_planned_slash_blade_is_unequipped() {
     let mut traveller = Traveller::new();
     let mut options = TravelOptions {
         close_enough: 0,
-        edges: Some(&edges),
+        edges: Some(GraphView::owned(&edges)),
         ..TravelOptions::default()
     };
 
@@ -2268,7 +2268,7 @@ fn follow_web_reselects_slash_after_planned_knife_is_removed() {
     let mut traveller = Traveller::new();
     let mut options = TravelOptions {
         close_enough: 0,
-        edges: Some(&edges),
+        edges: Some(GraphView::owned(&edges)),
         ..TravelOptions::default()
     };
 
@@ -2307,7 +2307,7 @@ fn follow_web_without_a_qualifying_action_fails_without_sending() {
     let mut traveller = Traveller::new();
     let mut options = TravelOptions {
         close_enough: 0,
-        edges: Some(&edges),
+        edges: Some(GraphView::owned(&edges)),
         ..TravelOptions::default()
     };
 
@@ -2350,7 +2350,7 @@ fn follow_web_slash_during_approach_walks_through_without_an_op() {
     let mut traveller = Traveller::new();
     let mut options = TravelOptions {
         close_enough: 0,
-        edges: Some(&edges),
+        edges: Some(GraphView::owned(&edges)),
         ..TravelOptions::default()
     };
 
@@ -2410,7 +2410,7 @@ fn follow_web_retries_each_observed_cut_failure_and_accepts_the_slashed_loc() {
         ticks: 2.0,
     };
     let mut options = TravelOptions {
-        edges: Some(&edges),
+        edges: Some(GraphView::owned(&edges)),
         ..TravelOptions::default()
     };
 
@@ -2494,7 +2494,7 @@ fn follow_web_does_not_retry_from_elapsed_time_without_a_failure_message() {
     };
     let mut options = TravelOptions {
         budget_ticks_per_hop: 1,
-        edges: Some(&edges),
+        edges: Some(GraphView::owned(&edges)),
         ..TravelOptions::default()
     };
 
@@ -2726,7 +2726,7 @@ fn dest_dialog_choice_indexes_spirit_tree_siblings() {
         edge: Box::new(packed[1].clone()),
     };
     assert_eq!(
-        super::dest_dialog_choice(&leg, None, Some(&packed)),
+        super::dest_dialog_choice(&leg, None, Some(GraphView::owned(&packed))),
         2,
         "the second dest of the same tree is choice 2"
     );
@@ -2960,7 +2960,7 @@ fn follow_spirit_tree_answers_gate_then_second_dest() {
         ticks: 1.0,
     };
     let mut options = TravelOptions {
-        edges: Some(&packed),
+        edges: Some(GraphView::owned(&packed)),
         ..TravelOptions::default()
     };
     assert!(t
@@ -5779,8 +5779,9 @@ fn follow_jewellery_teleport_rubs_the_packed_item_and_arrives() {
     };
     // The packed single-dest rub group: the ring's only sibling edge,
     // so the derived dialog choice is 1 (the arena).
+    let teleport_edges = [ring_edge()];
     let mut options = TravelOptions {
-        teleports: Some(&[ring_edge()]),
+        teleports: Some(GraphView::owned(&teleport_edges)),
         ..TravelOptions::default()
     };
     // Poll 1: the hop interacts the packed item — the OP_HELD4 Rub.
@@ -5863,8 +5864,9 @@ fn follow_jewellery_teleport_waits_when_the_inv_tab_is_unbound() {
         },
         ticks: 2.0,
     };
+    let teleport_edges = [ring_edge()];
     let mut options = TravelOptions {
-        teleports: Some(&[ring_edge()]),
+        teleports: Some(GraphView::owned(&teleport_edges)),
         budget_ticks_per_hop: 2,
         ..TravelOptions::default()
     };
@@ -5951,7 +5953,7 @@ fn follow_jewellery_teleport_answers_the_second_dest_choice() {
         ticks: 2.0,
     };
     let mut options = TravelOptions {
-        teleports: Some(&glory),
+        teleports: Some(GraphView::owned(&glory)),
         ..TravelOptions::default()
     };
     // Poll 1: the hop interacts the packed item — the OP_HELD4 Rub.
@@ -7536,8 +7538,8 @@ fn follow_lumbridge_stairs_approaches_operable_side_on_real_289_pack() {
     };
     let edge = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .find(|edge| {
             edge.loc_id == 1738
                 && edge.at
@@ -7547,8 +7549,7 @@ fn follow_lumbridge_stairs_approaches_operable_side_on_real_289_pack() {
                         level: 0,
                     }
         })
-        .expect("real Lumbridge south staircase")
-        .clone();
+        .expect("real Lumbridge south staircase");
     let mut c = scene_client();
     plant_loc_sized(
         &mut c,

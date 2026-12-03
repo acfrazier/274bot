@@ -13,7 +13,7 @@ use nav_planner::map::poi::{
 };
 use nav_planner::map::{MapError, Text};
 use nav_planner::tile::Tile;
-use nav_planner::transport::{TransportEdge, TransportKind};
+use nav_planner::transport::{EdgeFacts, EdgeFactsRef, TransportKind};
 use nav_planner::world::NavWorld;
 
 pub const BANK_API_NOTE: &str = "Map-discovered bank. Frozen bank API roster is separate: nearestBank may omit map discoveries, including Canifis. Walking here does not change that roster or prove banking eligibility.";
@@ -128,9 +128,8 @@ impl Catalogue {
         }
         let count = world
             .graph
-            .edges
-            .len()
-            .checked_add(world.graph.teleports.len())
+            .edge_count()
+            .checked_add(world.graph.teleport_count())
             .ok_or(MapError::Limit("nav overlay count"))?;
         if count
             .checked_mul(size_of::<u32>())
@@ -189,9 +188,13 @@ impl Catalogue {
             let edges = &self.edges[start as usize..(start + count) as usize];
             if let Some((i, spell)) = data.teleports().iter().enumerate().find(|(_, spell)| {
                 edges.iter().any(|&j| {
-                    let edge = &self.world.graph.teleports[j as usize];
-                    edge.loc_id == 0
-                        && edge.to
+                    let edge = self
+                        .world
+                        .graph
+                        .teleport(j as usize)
+                        .expect("teleport index in range");
+                    edge.loc_id() == 0
+                        && edge.to()
                             == WorldTile {
                                 x: spell.x,
                                 z: spell.z,
@@ -408,37 +411,52 @@ impl Catalogue {
         Ok(())
     }
     fn index_edges(&mut self, teleport: bool) -> Result<(), MapError> {
-        let source = if teleport {
-            &self.world.graph.teleports
+        let graph = &self.world.graph;
+        let source = |index: usize| {
+            if teleport {
+                graph.teleport(index)
+            } else {
+                graph.edge(index)
+            }
+        };
+        let source_len = if teleport {
+            graph.teleport_count()
         } else {
-            &self.world.graph.edges
+            graph.edge_count()
         };
         let begin = self.edges.len();
         self.edges.extend(
-            (0..source.len())
-                .filter(|&i| source[i].kind != TransportKind::EssenceExit)
+            (0..source_len)
+                .filter(|&i| {
+                    source(i).is_some_and(|edge| edge.kind() != TransportKind::EssenceExit)
+                })
                 .map(|i| i as u32),
         );
-        self.edges[begin..].sort_unstable_by_key(|&i| edge_key(&source[i as usize], teleport));
+        self.edges[begin..].sort_unstable_by_key(|&i| {
+            edge_key(source(i as usize).expect("edge index in range"), teleport)
+        });
         let mut at = begin;
         while at < self.edges.len() {
-            let edge = &source[self.edges[at] as usize];
+            let edge = source(self.edges[at] as usize).expect("edge index in range");
             let mut end = at + 1;
             while end < self.edges.len()
-                && edge_key(&source[self.edges[end] as usize], teleport) == edge_key(edge, teleport)
+                && edge_key(
+                    source(self.edges[end] as usize).expect("edge index in range"),
+                    teleport,
+                ) == edge_key(edge, teleport)
             {
                 end += 1;
             }
             if self.entries.len() == MAX_ENTRIES {
                 return Err(MapError::Limit("merged POI count"));
             }
-            let anchor = if teleport { edge.to } else { edge.at };
-            let label = transport_name(edge.kind);
+            let anchor = if teleport { edge.to() } else { edge.at() };
+            let label = transport_name(edge.kind());
             // Cache/service names are matched by actual definition+placement,
             // not a town-radius join. Unknown nav labels remain honest kinds/IDs.
             let matched = self.entries.iter().position(|e| {
                 self.records(e.origin).into_iter().flatten().any(|r| {
-                    r.key.id as i64 == i64::from(edge.loc_id)
+                    r.key.id as i64 == i64::from(edge.loc_id())
                         && r.key.x == anchor.x
                         && r.key.z == anchor.z
                         && i32::from(r.effective_plane) == anchor.level
@@ -449,7 +467,10 @@ impl Catalogue {
                 .map_or(label, |e| e.name());
             let search = normalize(&format!(
                 "{name} {label} {} {} {} {}",
-                edge.loc_id, anchor.x, anchor.z, anchor.level
+                edge.loc_id(),
+                anchor.x,
+                anchor.z,
+                anchor.level
             ))
             .into_boxed_str();
             self.entries.push(Indexed {
@@ -512,7 +533,7 @@ impl<'a> Entry<'a> {
                     self.transports()
                         .next()
                         .expect("Edges origins carry at least one transport")
-                        .kind,
+                        .kind(),
                 )
             })
     }
@@ -554,9 +575,9 @@ impl<'a> Entry<'a> {
                 .next()
                 .expect("Edges origins carry at least one transport");
             tile(if self.meaning() == Meaning::TeleportLanding {
-                edge.to
+                edge.to()
             } else {
-                edge.at
+                edge.at()
             })
         })
     }
@@ -620,23 +641,27 @@ impl<'a> Entry<'a> {
             })
         })
     }
-    pub fn transports(self) -> impl Iterator<Item = &'a TransportEdge> {
-        let (indices, source) = match self.data().origin {
+    pub fn transports(self) -> impl Iterator<Item = EdgeFactsRef<'a>> {
+        let (indices, teleport) = match self.data().origin {
             Origin::Edges {
                 start,
                 count,
                 teleport,
             } => (
                 &self.catalogue.edges[start as usize..(start + count) as usize],
-                if teleport {
-                    &self.catalogue.world.graph.teleports
-                } else {
-                    &self.catalogue.world.graph.edges
-                },
+                teleport,
             ),
-            _ => (&[][..], &self.catalogue.world.graph.edges),
+            _ => (&[][..], false),
         };
-        indices.iter().map(move |&i| &source[i as usize])
+        let graph = &self.catalogue.world.graph;
+        indices.iter().filter_map(move |&i| {
+            let edge = if teleport {
+                graph.teleport(i as usize)
+            } else {
+                graph.edge(i as usize)
+            }?;
+            Some(EdgeFactsRef::Compact(edge))
+        })
     }
     fn data(self) -> &'a Indexed {
         &self.catalogue.entries[self.index]
@@ -744,14 +769,14 @@ fn placement(r: &PoiRecord) -> (EntityKind, u32, i32, i32, u8, u8, u8) {
         r.key.rotation,
     )
 }
-fn edge_key(e: &TransportEdge, teleport: bool) -> (i32, i32, i32, u8, i32) {
-    let t = if teleport { e.to } else { e.at };
+fn edge_key<'a>(e: impl EdgeFacts<'a>, teleport: bool) -> (i32, i32, i32, u8, i32) {
+    let t = if teleport { e.to() } else { e.at() };
     (
         t.level,
         t.x,
         t.z,
-        if teleport { 0 } else { e.kind as u8 },
-        if teleport { 0 } else { e.loc_id },
+        if teleport { 0 } else { e.kind() as u8 },
+        if teleport { 0 } else { e.loc_id() },
     )
 }
 fn transport_name(kind: TransportKind) -> &'static str {

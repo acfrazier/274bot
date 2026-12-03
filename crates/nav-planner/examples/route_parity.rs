@@ -17,6 +17,7 @@ use api::selected::{InclusiveRange, QuestGate, RunKey, Truth};
 use api::snapshot::{GameSnapshot, QuestStatusView, SnapshotView, WorldTile};
 use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::router::{find_blocking_zones, find_first_with, find_many_with, FindOptions};
+use nav_planner::transport::EdgeFacts;
 use nav_planner::world::NavWorld;
 use nav_planner::world_state::WorldState;
 use nav_planner::zones::ZoneExempt;
@@ -1300,10 +1301,9 @@ fn main() -> Result<(), String> {
         );
         row["crossing_edges"] = json!(world
             .graph
-            .edges
-            .iter()
-            .filter(|edge| [2391, 2392].contains(&edge.loc_id) && legends_started.allows(edge))
-            .map(|edge| json!({"edge": format!("{edge:?}"), "allowed": true}))
+            .edges()
+            .filter(|edge| [2391, 2392].contains(&edge.loc_id()) && legends_started.allows(*edge))
+            .map(|edge| json!({"edge": format!("{:?}", edge.to_owned()), "allowed": true}))
             .collect::<Vec<_>>());
         cases.push(row);
     }
@@ -1436,10 +1436,10 @@ fn main() -> Result<(), String> {
         );
         row["crossing_edges"] = json!(world
             .graph
-            .edges
-            .iter()
+            .edges()
+            .map(|edge| edge.to_owned())
             .filter(|edge| edge.loc_id == id && edge.takeoff == Some(from) && edge.to == to)
-            .map(|edge| json!({"edge": format!("{edge:?}"), "allowed": state.allows(edge)}))
+            .map(|edge| json!({"edge": format!("{edge:?}"), "allowed": state.allows(&edge)}))
             .collect::<Vec<_>>());
         cases.push(row);
     };
@@ -1750,8 +1750,8 @@ fn main() -> Result<(), String> {
     }
     let mut transports: Vec<_> = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .map(|edge| format!("{edge:?}"))
         .collect();
     transports.sort_unstable();

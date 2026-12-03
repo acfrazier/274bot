@@ -1,4 +1,5 @@
 use super::*;
+use nav_planner::transport::EdgeFactsRef;
 
 /// Distinct game ticks a sent walk may sit without tile progress, while it
 /// is not live ([`walk_is_live`]), before reissuing the same aim. A map flag
@@ -517,30 +518,31 @@ impl FollowRun {
         if end.level != here.level || cheb(end, here) > 1 {
             return false;
         }
-        let matches = |edge: &TransportEdge| {
-            edge.kind == TransportKind::Door
-                && edge.takeoff.is_none()
-                && find_door_loc(snapshot, edge)
-                    .is_some_and(|loc| loc.id != edge.loc_id && loc.tile == end)
+        let matches = |edge: EdgeFactsRef<'_>| {
+            let owned = edge.to_owned();
+            edge.kind() == TransportKind::Door
+                && edge.takeoff().is_none()
+                && find_door_loc(snapshot, &owned)
+                    .is_some_and(|loc| loc.id != edge.loc_id() && loc.tile == end)
                 && SceneQuery::new(snapshot.scene(), Some(here))
-                    .can_reach(edge.to, &api::query::SceneReachOptions::default())
+                    .can_reach(edge.to(), &api::query::SceneReachOptions::default())
         };
         let plan_matches = |plan: &RoutePlanLease, index| match plan_retained_leg(plan, index) {
-            Some(nav_planner::router::CompactRouteLeg::Transport(step)) => {
-                step.source().is_some_and(matches)
-            }
+            Some(nav_planner::router::CompactRouteLeg::Transport(step)) => step
+                .source()
+                .is_some_and(|edge| matches(EdgeFactsRef::Compact(edge))),
             _ => false,
         };
         if let Some(leg) = &self.pending_leg {
             return match leg {
-                FollowLeg::Legacy(Leg::Transport { edge }) => matches(edge),
+                FollowLeg::Legacy(Leg::Transport { edge }) => matches(EdgeFactsRef::Owned(edge)),
                 FollowLeg::Legacy(Leg::Walk { .. }) => false,
                 FollowLeg::Plan { plan, index } => plan_matches(plan, *index),
             };
         }
         match &self.legs {
             RouteLegSource::Legacy(legs) => match legs.front() {
-                Some(Leg::Transport { edge }) => matches(edge),
+                Some(Leg::Transport { edge }) => matches(EdgeFactsRef::Owned(edge)),
                 _ => false,
             },
             RouteLegSource::Plan { plan, next_leg, .. } => plan_matches(plan, *next_leg),

@@ -1,6 +1,6 @@
 use api::snapshot::WorldTile;
 
-use super::{TransportEdge, TransportGraph};
+use super::{EdgeFacts, TransportGraph};
 
 /// Inclusive AABB of one `wilderness_zones` coord pair, plus the script's
 /// `$coord1` south-edge z used as the level origin.
@@ -60,13 +60,13 @@ impl WildernessRules {
 impl TransportGraph {
     /// Whether `edge` may be taken from `from` under the packed wilderness cap.
     /// Non-teleports and teleports with no derived cap stay unrestricted.
-    pub fn teleport_legal_from(&self, from: WorldTile, edge: &TransportEdge) -> bool {
+    pub fn teleport_legal_from<'a>(&self, from: WorldTile, edge: impl EdgeFacts<'a>) -> bool {
         Self::teleport_legal_at_level(self.wilderness.level(from), edge)
     }
 
     /// [`Self::teleport_legal_from`] with a precomputed wilderness level.
-    pub fn teleport_legal_at_level(level: i32, edge: &TransportEdge) -> bool {
-        match edge.wildy_cap {
+    pub fn teleport_legal_at_level<'a>(level: i32, edge: impl EdgeFacts<'a>) -> bool {
+        match edge.wildy_cap() {
             None => true,
             Some(cap) => level <= cap,
         }

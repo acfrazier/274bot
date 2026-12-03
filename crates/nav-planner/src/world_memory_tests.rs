@@ -20,19 +20,20 @@ use crate::collision::WorldCollision;
 use crate::nav_storage_counters::{empty_world_pack, measure_transport_graph};
 use crate::world::NavWorld;
 
-/// Measured decoded world on the V20 R289 content pack: 92,048,745 B.
-/// Pursuit envelopes retain both acquisition carves and attack masks. Add the
-/// smaller of 1 % and 64 KiB, rounded up to the 8-byte alignment: 92,114,288 B.
-const PROFILE_BOUND_SHARED_NAV_STATE_LIMIT: usize = 92_114_288;
+/// Measured decoded world on the V21 R289 content pack: 82,858,856 B.
+/// Add the smaller of 1 % and 64 KiB, rounded up to 8-byte alignment.
+const PROFILE_BOUND_SHARED_NAV_STATE_LIMIT: usize = 82_924_392;
 
-/// Measured V20 R377 decoded world: 86,086,513 B. Apply the same capped
-/// headroom and 8-byte alignment as the R289 bound: 86,152,056 B.
-const PROFILE_BOUND_R377_SHARED_NAV_STATE_LIMIT: usize = 86_152_056;
+/// Measured decoded world on the V21 R377 content pack: 84,413,773 B.
+/// Add the smaller of 1 % and 64 KiB, rounded up to 8-byte alignment.
+const PROFILE_BOUND_R377_SHARED_NAV_STATE_LIMIT: usize = 84_479_312;
 
-// V21 measured 326,988 B temporary plane decode storage; add 5% and align.
-const LARGE_PLANE_TRANSIENT_LIMIT: usize = 343_344;
-// V20 retained 9,792,901 B; add 64 KiB and align to eight bytes.
-const REAL_289_TRANSPORT_LIMIT: i64 = 9_858_440;
+// V21 measured 326,816 B temporary plane decode storage; add 5% and align.
+const LARGE_PLANE_TRANSIENT_LIMIT: usize = 343_152;
+// V21 retained 603,012 B; add 5% and align to eight bytes.
+const REAL_289_TRANSPORT_LIMIT: i64 = 633_168;
+// V21 retained 562,916 B; add 5% and align to eight bytes.
+const REAL_274_TRANSPORT_LIMIT: i64 = 591_064;
 
 /// Retained bytes of one decoded nav world: the process-shared state that a
 /// bound profile owns once and every bot lease borrows. The `pack` is a
@@ -84,11 +85,20 @@ fn real_289_profile_bound_nav_state_stays_inside_its_total_tripwire() {
 fn real_377_profile_bound_nav_state_stays_inside_its_total_tripwire() {
     let default_pack = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/local-data/nav/377/274bot.navpack");
-    let Some(path) = api::test_support::local_asset_path_377(
-        "NAV_377_PACK",
-        &default_pack.to_string_lossy(),
-        "revision-377 navigation pack",
-    ) else {
+    let path = if std::env::var_os("NAV_377_PACK").is_some() {
+        api::test_support::local_asset_path_377(
+            "NAV_377_PACK",
+            &default_pack.to_string_lossy(),
+            "revision-377 navigation pack",
+        )
+    } else {
+        api::test_support::local_asset_path_377(
+            "NAV_PACK_377",
+            &default_pack.to_string_lossy(),
+            "revision-377 navigation pack",
+        )
+    };
+    let Some(path) = path else {
         return;
     };
     let bytes = profile_bound_nav_state_bytes(&path);
@@ -141,6 +151,40 @@ fn reference_size_planes_decode_without_a_plane_sized_temporary() {
 }
 
 #[test]
+fn real_274_retained_transport_stays_inside_its_total_tripwire() {
+    let default_pack = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/local-data/nav/274/274bot.navpack");
+    let Some(path) = api::test_support::local_asset_path(
+        "NAV_PACK_274",
+        &default_pack.to_string_lossy(),
+        "revision-274 navigation pack",
+    ) else {
+        return;
+    };
+    let collision = NavWorld::load_pack(&path)
+        .expect("reference world decodes")
+        .collision;
+    let mut file = File::open(&path).expect("reference pack opens");
+    let length = file.metadata().expect("reference pack metadata").len();
+    let (allocation, graph) = measure_transport_graph(&mut file, length, &collision);
+    assert!(graph.edge_count() > 0 && graph.teleport_count() > 0);
+    eprintln!(
+        "real 274 transport: retained={} peak={}",
+        allocation.bytes_current, allocation.bytes_max
+    );
+    assert!(
+        allocation.bytes_current <= 1_048_576,
+        "real 274 transport exceeds the 1 MiB budget: {}",
+        allocation.bytes_current
+    );
+    assert!(
+        allocation.bytes_current <= REAL_274_TRANSPORT_LIMIT,
+        "real 274 transport exceeds retained ceiling {REAL_274_TRANSPORT_LIMIT}: {}",
+        allocation.bytes_current
+    );
+}
+
+#[test]
 fn real_289_retained_transport_stays_inside_its_total_tripwire() {
     let default_pack = NavWorld::default_pack_path();
     let Some(path) = api::test_support::local_asset_path(
@@ -156,10 +200,15 @@ fn real_289_retained_transport_stays_inside_its_total_tripwire() {
     let mut file = File::open(&path).expect("reference pack opens");
     let length = file.metadata().expect("reference pack metadata").len();
     let (allocation, graph) = measure_transport_graph(&mut file, length, &collision);
-    assert!(!graph.edges.is_empty() && !graph.teleports.is_empty());
+    assert!(graph.edge_count() > 0 && graph.teleport_count() > 0);
     eprintln!(
         "real 289 transport: retained={} peak={}",
         allocation.bytes_current, allocation.bytes_max
+    );
+    assert!(
+        allocation.bytes_current <= 1_048_576,
+        "real 289 transport exceeds the 1 MiB budget: {}",
+        allocation.bytes_current
     );
     assert!(
         allocation.bytes_current <= REAL_289_TRANSPORT_LIMIT,

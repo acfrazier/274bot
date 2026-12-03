@@ -44,7 +44,9 @@ use crate::collision::WorldCollision;
 use crate::contract::{ContractError, NavLease, PackId, RouteView};
 use crate::essence::{EssenceSession, ESSENCE_MINE_EXIT_TICKS, ESSENCE_MINE_PORTALS};
 use crate::movement::step_ok;
-use crate::transport::{select_web_action, TransportEdge, TransportGraph};
+use crate::transport::{
+    select_web_action, EdgeFacts, EdgeFactsRef, EdgeRef, TransportEdge, TransportGraph,
+};
 use crate::world_state::WorldState;
 use crate::zones::{ZoneExempt, ZoneFilter, ZoneFilterOwned, ZoneKey, ZoneTable};
 
@@ -241,7 +243,7 @@ pub enum CompactRouteLeg<'a> {
 pub struct CompactTransportStep<'a> {
     edge_index: Option<u32>,
     portal_index: Option<u8>,
-    edge: Option<&'a TransportEdge>,
+    edge: Option<EdgeRef<'a>>,
     kind: crate::transport::TransportKind,
     loc_id: i32,
     anchor: WorldTile,
@@ -258,7 +260,7 @@ impl<'a> CompactTransportStep<'a> {
     }
 
     /// Borrowed packed edge, or `None` for the synthetic essence return.
-    pub const fn source(self) -> Option<&'a TransportEdge> {
+    pub const fn source(self) -> Option<EdgeRef<'a>> {
         self.edge
     }
 
@@ -395,40 +397,61 @@ impl std::fmt::Debug for CompactDebugLeg<'_> {
 
 struct CompactEdgeDebug<'a>(CompactTransportStep<'a>);
 
+struct QuestGatesFieldDebug<'a>(&'a [api::selected::QuestGate]);
+
+impl std::fmt::Debug for QuestGatesFieldDebug<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        struct GateSetDebug<'a>(&'a [api::selected::QuestGate]);
+        impl std::fmt::Debug for GateSetDebug<'_> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct("GateSet").field("gates", &self.0).finish()
+            }
+        }
+        if self.0.is_empty() {
+            return f.write_str("None");
+        }
+        f.write_str("Some(")?;
+        f.debug_tuple("QuestGates")
+            .field(&GateSetDebug(self.0))
+            .finish()?;
+        f.write_str(")")
+    }
+}
+
 impl std::fmt::Debug for CompactEdgeDebug<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let step = self.0;
         if let Some(edge) = step.source() {
-            let to = if edge.player_delta.is_some() {
+            let to = if edge.player_delta().is_some() {
                 step.actual_to()
             } else {
-                edge.to
+                edge.to()
             };
             return f
                 .debug_struct("TransportEdge")
-                .field("kind", &edge.kind)
-                .field("at", &edge.at)
+                .field("kind", &edge.kind())
+                .field("at", &edge.at())
                 .field("to", &to)
-                .field("takeoff", &edge.takeoff)
-                .field("player_delta", &edge.player_delta)
-                .field("loc_id", &edge.loc_id)
-                .field("option", &edge.option)
-                .field("ticks", &edge.ticks)
-                .field("dir", &edge.dir)
-                .field("open_loc_id", &edge.open_loc_id)
-                .field("skill_req", &edge.skill_req)
-                .field("item_req", &edge.item_req)
-                .field("consumed_req", &edge.consumed_req)
-                .field("item_returns", &edge.item_returns)
-                .field("quest_req", &edge.quest_req)
-                .field("varp_req", &edge.varp_req)
-                .field("worn_req", &edge.worn_req)
-                .field("worn_all_req", &edge.worn_all_req)
-                .field("forbidden_held", &edge.forbidden_held)
-                .field("forbidden_worn", &edge.forbidden_worn)
-                .field("members_req", &edge.members_req)
-                .field("wildy_cap", &edge.wildy_cap)
-                .field("quest_gates", &edge.quest_gates)
+                .field("takeoff", &edge.takeoff())
+                .field("player_delta", &edge.player_delta())
+                .field("loc_id", &edge.loc_id())
+                .field("option", &edge.option())
+                .field("ticks", &edge.ticks())
+                .field("dir", &edge.dir())
+                .field("open_loc_id", &edge.open_loc_id())
+                .field("skill_req", &edge.skill_req())
+                .field("item_req", &edge.item_req())
+                .field("consumed_req", &edge.consumed_req())
+                .field("item_returns", &edge.item_returns())
+                .field("quest_req", &edge.quest_req())
+                .field("varp_req", &edge.varp_req())
+                .field("worn_req", &edge.worn_req())
+                .field("worn_all_req", &edge.worn_all_req())
+                .field("forbidden_held", &edge.forbidden_held())
+                .field("forbidden_worn", &edge.forbidden_worn())
+                .field("members_req", &edge.members_req())
+                .field("wildy_cap", &edge.wildy_cap())
+                .field("quest_gates", &QuestGatesFieldDebug(edge.quest_gates()))
                 .finish();
         }
         let empty_pairs: &[(i32, i32)] = &[];
@@ -453,6 +476,8 @@ impl std::fmt::Debug for CompactEdgeDebug<'_> {
             .field("varp_req", &empty_pairs)
             .field("worn_req", &empty_ids)
             .field("worn_all_req", &empty_ids)
+            .field("forbidden_held", &empty_ids)
+            .field("forbidden_worn", &empty_ids)
             .field("members_req", &false)
             .field("wildy_cap", &Option::<i32>::None)
             .field(
@@ -494,14 +519,14 @@ impl CompactRoute {
             let Some(edge) = step.source() else {
                 continue;
             };
-            for &(id, count) in &edge.consumed_req {
+            for &(id, count) in edge.consumed_req() {
                 if id == item {
                     let used = edge.consumption_count(id, count, carried);
                     carried = carried.saturating_sub(used);
                     spent = spent.saturating_add(used);
                 }
             }
-            for &(id, count) in &edge.item_returns {
+            for &(id, count) in edge.item_returns() {
                 if id == item {
                     carried = carried.saturating_add(count);
                 }
@@ -592,7 +617,7 @@ impl CompactRoute {
             },
             CompactRouteLeg::Transport(step) => {
                 let edge = if let Some(edge) = step.source() {
-                    let mut edge = edge.clone();
+                    let mut edge = edge.to_owned();
                     if edge.player_delta.is_some() {
                         edge.to = step.actual_to();
                     }
@@ -621,7 +646,7 @@ impl CompactRoute {
                 }),
                 CompactRouteLeg::Transport(step) => {
                     let edge = if let Some(edge) = step.source() {
-                        let mut edge = edge.clone();
+                        let mut edge = edge.to_owned();
                         if edge.player_delta.is_some() {
                             edge.to = step.actual_to();
                         }
@@ -693,10 +718,10 @@ impl<'a> CompactRouteCursor<'a> {
         match tag {
             1 | 2 => {
                 let (edge_index, edge) = if tag == 1 {
-                    let edge = self.graph.edges.get(index as usize)?;
+                    let edge = self.graph.edge(index as usize)?;
                     (Some(index), edge)
                 } else {
-                    let edge = self.graph.teleports.get(index as usize)?;
+                    let edge = self.graph.teleport(index as usize)?;
                     (Some(index), edge)
                 };
                 let from = self.tile;
@@ -708,13 +733,13 @@ impl<'a> CompactRouteCursor<'a> {
                     edge_index,
                     portal_index: None,
                     edge: Some(edge),
-                    kind: edge.kind,
-                    loc_id: edge.loc_id,
-                    anchor: edge.at,
+                    kind: edge.kind(),
+                    loc_id: edge.loc_id(),
+                    anchor: edge.at(),
                     from,
                     to,
-                    option: edge.option,
-                    ticks: edge.ticks,
+                    option: edge.option(),
+                    ticks: edge.ticks(),
                 }))
             }
             _ => {
@@ -830,10 +855,9 @@ impl CompactRoute {
                 cursor.edge += 1;
                 cursor.tile = match tag {
                     1 => graph
-                        .edges
-                        .get(index as usize)
+                        .edge(index as usize)
                         .and_then(|edge| edge.landing_from(cursor.tile)),
-                    2 => graph.teleports.get(index as usize).map(|edge| edge.to),
+                    2 => graph.teleport(index as usize).map(|edge| edge.to()),
                     3 => self.essence.as_ref().map(|session| session.return_tile),
                     _ => None,
                 }
@@ -1013,7 +1037,7 @@ pub enum GateRelaxation {
 }
 
 impl GateRelaxation {
-    fn allows(self, state: &WorldState, edge: &TransportEdge) -> bool {
+    fn allows<'a>(self, state: &WorldState, edge: impl EdgeFacts<'a>) -> bool {
         (self == Self::EstablishableFalse || state.quest_gates(edge) != Truth::False)
             && state.quest_gates_actionable(edge)
     }
@@ -1766,7 +1790,7 @@ impl MissingRequirements {
             MissingReqEntry::WearAny { packed_edge, .. } => {
                 let edge = diagnostic_edge(self.lease.graph(), packed_edge)?;
                 Some(MissingReqView::WearAny {
-                    ids: &edge.worn_req,
+                    ids: edge.worn_req(),
                 })
             }
         }
@@ -2322,7 +2346,7 @@ fn search_worst_case_reservation(
         };
 
     let teleport_edges = if options.allow_teleports {
-        graph.teleports.len()
+        graph.teleport_count()
     } else {
         0
     };
@@ -2774,9 +2798,9 @@ impl RouteTrace {
                 }
                 1 | 2 => {
                     let edge = if tag == 1 {
-                        graph.edges.get(value)
+                        graph.edge(value)
                     } else {
-                        graph.teleports.get(value)
+                        graph.teleport(value)
                     }
                     .ok_or(SearchCursorError::ResultNotRepresentable)?;
                     edge.landing_from(tile)
@@ -4043,12 +4067,11 @@ async fn first_search_core_compact(
 
     let mut inventory_can_grow = false;
     for edge in graph
-        .edges
-        .iter()
-        .chain(graph.teleports.iter().filter(|_| options.allow_teleports))
+        .edges()
+        .chain(graph.teleports().filter(|_| options.allow_teleports))
     {
         work_unit().await;
-        if !edge.item_returns.is_empty() && edge_allowed(state, edge, relax) {
+        if !edge.item_returns().is_empty() && edge_allowed(state, edge, relax) {
             inventory_can_grow = true;
             break;
         }
@@ -5026,12 +5049,11 @@ async fn zone_goal_proof_cooperative(
     }
     let mut inventory_can_grow = false;
     for edge in graph
-        .edges
-        .iter()
-        .chain(graph.teleports.iter().filter(|_| opts.allow_teleports))
+        .edges()
+        .chain(graph.teleports().filter(|_| opts.allow_teleports))
     {
         work_unit().await;
-        if !edge.item_returns.is_empty() && edge_allowed(state, edge, relax) {
+        if !edge.item_returns().is_empty() && edge_allowed(state, edge, relax) {
             inventory_can_grow = true;
             break;
         }
@@ -6377,9 +6399,8 @@ pub fn find_missing_item_reqs_with_avoid_bounded(
     }
     // Only an `Unknown` stage gate can make the combined search differ.
     if !graph
-        .edges
-        .iter()
-        .chain(&graph.teleports)
+        .edges()
+        .chain(graph.teleports())
         .any(|edge| state.quest_gates(edge) == Truth::Unknown)
     {
         return None;
@@ -6445,9 +6466,8 @@ pub fn find_first_missing_item_reqs_with_avoid(
         ));
     }
     if !graph
-        .edges
-        .iter()
-        .chain(&graph.teleports)
+        .edges()
+        .chain(graph.teleports())
         .any(|edge| state.quest_gates(edge) == Truth::Unknown)
     {
         return None;
@@ -6465,7 +6485,7 @@ pub fn find_first_missing_item_reqs_with_avoid(
 /// Counts are total initial supply; BankBudget withdraws only the shortage.
 pub fn missing_item_reqs(route: &Route, state: &WorldState) -> Vec<MissingReq> {
     missing_item_reqs_over(
-        route_transport_edges_rev(route).map(|edge| (edge, false)),
+        route_transport_edges_rev(route).map(|edge| (EdgeFactsRef::Owned(edge), false)),
         state,
     )
 }
@@ -6489,12 +6509,20 @@ fn missing_item_reqs_relaxed(
 ) -> Vec<MissingReq> {
     missing_item_reqs_over(
         route_transport_edges_rev(route).map(|edge| {
-            match drive_to_completion(diagnostic_variant(graph, state, relax, edge)) {
+            match drive_to_completion(diagnostic_variant(
+                graph,
+                state,
+                relax,
+                EdgeFactsRef::Owned(edge),
+            )) {
                 Some(variant) => (
-                    graph.edges.get(variant.index).unwrap_or(edge),
+                    graph
+                        .edge(variant.index)
+                        .map(EdgeFactsRef::Compact)
+                        .unwrap_or(EdgeFactsRef::Owned(edge)),
                     variant.carried_too,
                 ),
-                None => (edge, false),
+                None => (EdgeFactsRef::Owned(edge), false),
             }
         }),
         state,
@@ -6514,14 +6542,14 @@ struct DiagnosticVariant {
 
 /// Whether `candidate` is another way across the crossing of `edge` that
 /// `relax` allows.
-fn is_crossing_variant(
+fn is_crossing_variant<'a, 'b>(
     state: &WorldState,
     relax: Relax,
-    edge: &TransportEdge,
-    candidate: &TransportEdge,
+    edge: impl EdgeFacts<'a>,
+    candidate: impl EdgeFacts<'b>,
 ) -> bool {
-    candidate.loc_id == edge.loc_id
-        && candidate.at == edge.at
+    candidate.loc_id() == edge.loc_id()
+        && candidate.at() == edge.at()
         && edge.same_crossing_other_requirements(candidate)
         && edge_allowed(state, candidate, relax)
 }
@@ -6549,14 +6577,14 @@ fn is_crossing_variant(
 /// cancellation takes effect between edges however large the pack is. The
 /// scan allocates nothing and shares the pack's existing edge table, so it
 /// adds no per-process or per-bot memory.
-async fn diagnostic_variant(
+async fn diagnostic_variant<'a>(
     graph: &TransportGraph,
     state: &WorldState,
     relax: Relax,
-    edge: &TransportEdge,
+    edge: EdgeFactsRef<'a>,
 ) -> Option<DiagnosticVariant> {
     let mut best: Option<(usize, usize)> = None;
-    for (index, candidate) in graph.edges.iter().enumerate() {
+    for (index, candidate) in graph.edges().enumerate() {
         work_unit().await;
         if !is_crossing_variant(state, relax, edge, candidate) {
             continue;
@@ -6567,11 +6595,11 @@ async fn diagnostic_variant(
         }
     }
     let (unmet, index) = best?;
-    let chosen = graph.edges.get(index)?;
-    let chosen_is_worn = !chosen.worn_req.is_empty();
+    let chosen = graph.edge(index)?;
+    let chosen_is_worn = !chosen.worn_req().is_empty();
     let mut lowest_worn = chosen_is_worn.then_some(index);
     let mut carried_too = false;
-    for (other, candidate) in graph.edges.iter().enumerate() {
+    for (other, candidate) in graph.edges().enumerate() {
         work_unit().await;
         if other == index
             || !is_crossing_variant(state, relax, edge, candidate)
@@ -6606,20 +6634,16 @@ async fn diagnostic_variant(
 
 /// Carry and wear facts of `edge` that `state` lacks: each `item_req` row
 /// whose stack is short, plus one for an unmet any-of `worn_req`.
-fn unmet_item_facts(state: &WorldState, edge: &TransportEdge) -> usize {
-    edge.item_req
+fn unmet_item_facts<'a>(state: &WorldState, edge: impl EdgeFacts<'a>) -> usize {
+    edge.item_req()
         .iter()
         .filter(|&&(id, count)| state.inv.get(&id).copied().unwrap_or(0) < count)
         .count()
         + usize::from(!state.worn_req_allows(edge))
 }
 
-/// One crossing of the route for [`missing_item_reqs_over`]: the edge, and
-/// whether its worn-any requirement may also be met by carrying.
-type DiagnosedEdge<'a> = (&'a TransportEdge, bool);
-
-fn missing_item_reqs_over<'a>(
-    edges_last_to_first: impl Iterator<Item = DiagnosedEdge<'a>>,
+fn missing_item_reqs_over<'a, E: EdgeFacts<'a>>(
+    edges_last_to_first: impl Iterator<Item = (E, bool)>,
     state: &WorldState,
 ) -> Vec<MissingReq> {
     let mut required = HashMap::<i32, i32>::new();
@@ -6627,20 +6651,21 @@ fn missing_item_reqs_over<'a>(
     for (edge, carried_too) in edges_last_to_first {
         // Work backwards so a balance-dependent debit has one exact
         // inverse and earlier charge returns reduce only later demand.
-        for &(id, count) in &edge.item_returns {
+        for &(id, count) in edge.item_returns() {
             let demand = required.entry(id).or_default();
             *demand = demand.saturating_sub(count).max(0);
         }
-        for &(id, packed_count) in &edge.consumed_req {
+        for &(id, packed_count) in edge.consumed_req() {
             let demand = required.entry(id).or_default();
             *demand = edge.required_supply_before(id, packed_count, *demand);
         }
-        for &(id, count) in &edge.item_req {
+        for &(id, count) in edge.item_req() {
             let demand = required.entry(id).or_default();
             *demand = (*demand).max(count);
         }
-        if !edge.worn_req.is_empty() && !edge.worn_req.iter().any(|id| state.worn.contains(id)) {
-            let ids = edge.worn_req.clone();
+        if !edge.worn_req().is_empty() && !edge.worn_req().iter().any(|id| state.worn.contains(id))
+        {
+            let ids = edge.worn_req().to_vec();
             missing.push(if carried_too {
                 MissingReq::CarryOrWearAny { ids }
             } else {
@@ -6721,7 +6746,7 @@ async fn sort_missing_stably(
                 ..
             } => (
                 diagnostic_edge(graph, packed_edge)
-                    .and_then(|edge| edge.worn_req.first().copied())
+                    .and_then(|edge| edge.worn_req().first().copied())
                     .unwrap_or(0),
                 1 + i32::from(carried_too),
             ),
@@ -6767,12 +6792,12 @@ fn missing_entry_order(entry: MissingReqEntry) -> u32 {
     }
 }
 
-fn diagnostic_edge(graph: &TransportGraph, packed_edge: u32) -> Option<&TransportEdge> {
+fn diagnostic_edge<'a>(graph: &'a TransportGraph, packed_edge: u32) -> Option<EdgeRef<'a>> {
     let index = usize::try_from(packed_edge & DIAGNOSTIC_EDGE_INDEX_MASK).ok()?;
     if packed_edge & DIAGNOSTIC_TELEPORT_BIT != 0 {
-        graph.teleports.get(index)
+        graph.teleport(index)
     } else {
-        graph.edges.get(index)
+        graph.edge(index)
     }
 }
 
@@ -6804,12 +6829,12 @@ async fn missing_entries_equal(
                 ..
             },
         ) if left_carried == right_carried => {
-            let left = &diagnostic_edge(graph, left_edge)
+            let left = diagnostic_edge(graph, left_edge)
                 .ok_or(SearchCursorError::ResultNotRepresentable)?
-                .worn_req;
-            let right = &diagnostic_edge(graph, right_edge)
+                .worn_req();
+            let right = diagnostic_edge(graph, right_edge)
                 .ok_or(SearchCursorError::ResultNotRepresentable)?
-                .worn_req;
+                .worn_req();
             if left.len() != right.len() {
                 return Ok(false);
             }
@@ -6950,9 +6975,9 @@ impl MissingReqAccumulator {
         })
     }
 
-    async fn include_edge(
+    async fn include_edge<'a>(
         &mut self,
-        edge: &TransportEdge,
+        edge: EdgeFactsRef<'a>,
         packed_edge: u32,
         carried_too: bool,
         state: &WorldState,
@@ -6962,7 +6987,7 @@ impl MissingReqAccumulator {
             .next_order
             .checked_add(1)
             .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        for &(id, count) in &edge.item_returns {
+        for &(id, count) in edge.item_returns() {
             work_unit().await;
             let demand = missing_demand_slot(&mut self.required, id)?;
             *demand = demand.saturating_sub(count).max(0);
@@ -6970,7 +6995,7 @@ impl MissingReqAccumulator {
                 return Err(SearchCursorError::ResultNotRepresentable);
             }
         }
-        for &(id, packed_count) in &edge.consumed_req {
+        for &(id, packed_count) in edge.consumed_req() {
             work_unit().await;
             let demand = missing_demand_slot(&mut self.required, id)?;
             *demand = edge.required_supply_before(id, packed_count, *demand);
@@ -6978,7 +7003,7 @@ impl MissingReqAccumulator {
                 return Err(SearchCursorError::ResultNotRepresentable);
             }
         }
-        for &(id, count) in &edge.item_req {
+        for &(id, count) in edge.item_req() {
             work_unit().await;
             let demand = missing_demand_slot(&mut self.required, id)?;
             *demand = (*demand).max(count);
@@ -6986,9 +7011,9 @@ impl MissingReqAccumulator {
                 return Err(SearchCursorError::ResultNotRepresentable);
             }
         }
-        if !edge.worn_req.is_empty() {
+        if !edge.worn_req().is_empty() {
             let mut worn = false;
-            for id in &edge.worn_req {
+            for id in edge.worn_req() {
                 work_unit().await;
                 if state.worn.contains(id) {
                     worn = true;
@@ -6998,7 +7023,7 @@ impl MissingReqAccumulator {
             if !worn {
                 self.worn_ids = self
                     .worn_ids
-                    .checked_add(edge.worn_req.len())
+                    .checked_add(edge.worn_req().len())
                     .ok_or(SearchCursorError::ResultNotRepresentable)?;
                 if self.worn_ids > self.max_worn_ids {
                     return Err(SearchCursorError::ResultNotRepresentable);
@@ -7069,7 +7094,7 @@ async fn missing_item_reqs_edges(
         let edge =
             diagnostic_edge(graph, packed_edge).ok_or(SearchCursorError::ResultNotRepresentable)?;
         let variant = if packed_edge & DIAGNOSTIC_TELEPORT_BIT == 0 {
-            diagnostic_variant(graph, state, relax, edge).await
+            diagnostic_variant(graph, state, relax, EdgeFactsRef::Compact(edge)).await
         } else {
             None
         };
@@ -7080,15 +7105,14 @@ async fn missing_item_reqs_edges(
                     .filter(|packed| packed & DIAGNOSTIC_TELEPORT_BIT == 0)
                     .ok_or(SearchCursorError::ResultNotRepresentable)?;
                 let edge = graph
-                    .edges
-                    .get(variant.index)
+                    .edge(variant.index)
                     .ok_or(SearchCursorError::ResultNotRepresentable)?;
                 (edge, packed, variant.carried_too)
             }
             None => (edge, packed_edge, false),
         };
         accumulator
-            .include_edge(edge, packed_edge, carried_too, state)
+            .include_edge(EdgeFactsRef::Compact(edge), packed_edge, carried_too, state)
             .await?;
     }
     accumulator.finish(state, graph).await
@@ -7132,9 +7156,9 @@ async fn missing_item_reqs_compact_route(
                 let index = usize::try_from(packed_index)
                     .map_err(|_| SearchCursorError::ResultNotRepresentable)?;
                 let edge = if tag == 1 {
-                    graph.edges.get(index)
+                    graph.edge(index)
                 } else {
-                    graph.teleports.get(index)
+                    graph.teleport(index)
                 }
                 .ok_or(SearchCursorError::ResultNotRepresentable)?;
                 let packed_edge = if tag == 1 {
@@ -7147,7 +7171,7 @@ async fn missing_item_reqs_compact_route(
             _ => return Err(SearchCursorError::ResultNotRepresentable),
         };
         accumulator
-            .include_edge(edge, packed_edge, false, state)
+            .include_edge(EdgeFactsRef::Compact(edge), packed_edge, false, state)
             .await?;
     }
     if edge_position != 0 {
@@ -7249,7 +7273,7 @@ async fn missing_cursor_search(
         .await?;
         return Ok((Some(missing), forward_settled));
     }
-    for edge in graph.edges.iter().chain(&graph.teleports) {
+    for edge in graph.edges().chain(graph.teleports()) {
         work_unit().await;
         if state.quest_gates(edge) == Truth::Unknown {
             let (route_edges, settled) = missing_route_for_relaxation(
@@ -7574,19 +7598,19 @@ async fn run_search_request(
                                 .get(edge_position)
                                 .ok_or(SearchCursorError::ResultNotRepresentable)?;
                             let edge = if tag == 1 {
-                                graph.edges.get(index as usize)
+                                graph.edge(index as usize)
                             } else {
-                                graph.teleports.get(index as usize)
+                                graph.teleport(index as usize)
                             }
                             .ok_or(SearchCursorError::ResultNotRepresentable)?;
                             let failure = state.exclusion_failure(edge).or_else(|| {
-                                edge.worn_all_req
+                                edge.worn_all_req()
                                     .iter()
                                     .find(|id| !state.worn.contains(id))
                                     .map(|&id| {
                                         crate::world_state::EntranceRequirement::MissingWorn {
                                             id,
-                                            at: edge.at,
+                                            at: edge.at(),
                                         }
                                     })
                             });
@@ -7687,11 +7711,12 @@ async fn unresolved_quest_cursor_search(
         let Some(edge) = step.source() else {
             continue;
         };
-        let Some(gates) = &edge.quest_gates else {
+        let gates = edge.quest_gates();
+        if gates.is_empty() {
             continue;
-        };
+        }
         let evidence = state.quest_evidence.as_ref();
-        for gate in gates.gates() {
+        for gate in gates {
             work_unit().await;
             let truth = evidence.map_or(Truth::Unknown, |evidence| evidence.test(gate));
             if truth != Truth::Unknown {
@@ -7762,11 +7787,12 @@ async fn actionable_quest_cursor_search(
         let Some(edge) = step.source() else {
             continue;
         };
-        let Some(gates) = &edge.quest_gates else {
+        let gates = edge.quest_gates();
+        if gates.is_empty() {
             continue;
-        };
+        }
         let evidence = state.quest_evidence.as_ref();
-        for gate in gates.gates() {
+        for gate in gates {
             work_unit().await;
             let truth = evidence.map_or(Truth::Unknown, |evidence| evidence.test(gate));
             if truth == Truth::True
@@ -7836,10 +7862,11 @@ pub fn find_unresolved_quest_gates(
         let Leg::Transport { edge } = leg else {
             continue;
         };
-        let Some(gates) = &edge.quest_gates else {
+        let gates = edge.quest_gates();
+        if gates.is_empty() {
             continue;
-        };
-        for gate in gates.gates() {
+        }
+        for gate in gates {
             let truth = evidence.map_or(Truth::Unknown, |evidence| evidence.test(gate));
             if truth == Truth::Unknown && !unresolved.contains(gate) {
                 unresolved.push(gate.clone());
@@ -7886,10 +7913,11 @@ pub fn find_actionable_quest_gates(
         let Leg::Transport { edge } = leg else {
             continue;
         };
-        let Some(gates) = &edge.quest_gates else {
+        let gates = edge.quest_gates();
+        if gates.is_empty() {
             continue;
-        };
-        for gate in gates.gates() {
+        }
+        for gate in gates {
             let truth = evidence.map_or(Truth::Unknown, |evidence| evidence.test(gate));
             if truth == Truth::True || !state.gate_actionable(gate) {
                 continue;
@@ -7954,7 +7982,7 @@ pub fn route_establishable_quest_gates(
     (!result.is_empty()).then(|| result.into())
 }
 
-fn crossing_id(edge: &TransportEdge) -> Option<CrossingId> {
+fn crossing_id<'a>(edge: impl EdgeFacts<'a>) -> Option<CrossingId> {
     edge.crossing_id()
 }
 
@@ -8621,14 +8649,13 @@ pub(crate) fn inventory_can_grow(
     allow_teleports: bool,
 ) -> bool {
     graph
-        .edges
-        .iter()
-        .chain(graph.teleports.iter().filter(|_| allow_teleports))
-        .any(|edge| !edge.item_returns.is_empty() && edge_allowed(state, edge, relax))
+        .edges()
+        .chain(graph.teleports().filter(|_| allow_teleports))
+        .any(|edge| !edge.item_returns().is_empty() && edge_allowed(state, edge, relax))
 }
 
 /// Whether `state` proves `edge`'s requirements under `relax`.
-fn edge_allowed(state: &WorldState, edge: &TransportEdge, relax: Relax) -> bool {
+fn edge_allowed<'a>(state: &WorldState, edge: impl EdgeFacts<'a>, relax: Relax) -> bool {
     match relax {
         Relax::Strict => state.allows(edge),
         Relax::CarryWorn => state.allows_without_carry_worn(edge),
@@ -8653,9 +8680,9 @@ fn edge_allowed(state: &WorldState, edge: &TransportEdge, relax: Relax) -> bool 
 // Backward reachability is an over-approximation. A charge downgrade can
 // supply a variant absent at departure; only forward resource labels decide
 // carried gates. Every gate remains exact except the selected relaxation.
-fn proof_edge_allowed(
+fn proof_edge_allowed<'a>(
     state: &WorldState,
-    edge: &TransportEdge,
+    edge: impl EdgeFacts<'a>,
     relax: Relax,
     inventory_can_grow: bool,
 ) -> bool {
@@ -8677,9 +8704,9 @@ fn proof_edge_allowed(
 /// Slashable webs declare both knife `oplocu` and worn-blade `oploc1` edges.
 /// When both pass the live state, mirror `slash_checker` by suppressing the
 /// knife choice in routing, independent of pack edge order.
-fn prefer_worn_slash_for_web(
+fn prefer_worn_slash_for_web<'a>(
     graph: &TransportGraph,
-    edge: &TransportEdge,
+    edge: impl EdgeFacts<'a>,
     state: &WorldState,
     relax: Relax,
 ) -> bool {
@@ -8687,19 +8714,19 @@ fn prefer_worn_slash_for_web(
         relax,
         Relax::Strict | Relax::ActionableQuest(_) | Relax::EntranceExclusions
     ) || !edge.is_slashable_web()
-        || edge.option != 0
-        || edge.item_req.is_empty()
+        || edge.option() != 0
+        || edge.item_req().is_empty()
     {
         return false;
     }
-    graph.at.get(&edge.at).is_some_and(|indices| {
-        select_web_action(
-            indices.iter().map(|&index| &graph.edges[index]),
-            edge,
-            |candidate| edge_allowed(state, candidate, relax),
-        )
-        .is_some_and(|selected| selected.option == 1)
-    })
+    select_web_action(
+        graph
+            .rows_at(edge.at())
+            .filter_map(|index| graph.edge(index as usize)),
+        edge,
+        |candidate| edge_allowed(state, candidate, relax),
+    )
+    .is_some_and(|selected| selected.option() == 1)
 }
 
 /// The outcome and peak scratch of one search's backward proof.
@@ -8835,16 +8862,16 @@ impl<'a> ReverseClosure<'a> {
         let mut landings = HashSet::new();
         if use_teleports {
             landings
-                .try_reserve(graph.teleports.len())
+                .try_reserve(graph.teleport_count())
                 .map_err(|_| SearchCursorError::Allocation)?;
             let level = graph.wilderness.level(from);
-            for edge in &graph.teleports {
+            for edge in graph.teleports() {
                 work_unit().await;
                 if proof_edge_allowed(state, edge, relax, inventory_can_grow)
                     && TransportGraph::teleport_legal_at_level(level, edge)
-                    && wildy_step_ok(graph, from, edge.to, allow_wilderness)
+                    && wildy_step_ok(graph, from, edge.to(), allow_wilderness)
                 {
-                    landings.insert(edge.to);
+                    landings.insert(edge.to());
                 }
             }
         }
@@ -8952,11 +8979,11 @@ impl<'a> ReverseClosure<'a> {
         let graph = self.graph;
         let state = self.state;
         if self.use_teleports {
-            for edge in &graph.teleports {
+            for edge in graph.teleports() {
                 work_unit().await;
-                if self.seen.contains(&edge.to)
+                if self.seen.contains(&edge.to())
                     && edge
-                        .takeoff
+                        .takeoff()
                         .is_none_or(|takeoff| self.seen.contains(&takeoff))
                     && proof_edge_allowed(state, edge, self.relax, self.inventory_can_grow)
                 {
@@ -8965,10 +8992,10 @@ impl<'a> ReverseClosure<'a> {
             }
         }
         let admitted = self.seen.len();
-        for index in 0..graph.edges.len() {
+        for index in 0..graph.edge_count() {
             work_unit().await;
-            let edge = &graph.edges[index];
-            if (edge.player_delta.is_some() || self.seen.contains(&edge.to))
+            let edge = graph.edge(index).expect("edge index in range");
+            if (edge.player_delta().is_some() || self.seen.contains(&edge.to()))
                 && proof_edge_allowed(state, edge, self.relax, self.inventory_can_grow)
             {
                 if let Some(proof) = self.admit_edge_takeoffs(index).await? {
@@ -9007,11 +9034,11 @@ impl<'a> ReverseClosure<'a> {
                 if !self.graph.admissible_from(self.collision, index, takeoff) {
                     continue;
                 }
-                let edge = &self.graph.edges[index];
+                let edge = self.graph.edge(index).expect("edge index in range");
                 let Some(to) = edge.landing_from(takeoff) else {
                     continue;
                 };
-                if (edge.player_delta.is_some() && !self.seen.contains(&to))
+                if (edge.player_delta().is_some() && !self.seen.contains(&to))
                     || !wildy_step_ok(self.graph, takeoff, to, self.allow_wilderness)
                     || !self.zone_step_ok(takeoff, to).await
                 {
@@ -9430,7 +9457,7 @@ async fn search_kernel_budget<B: Budget>(
     let mut allowed_teleports = Vec::new();
     if use_teleports {
         if allowed_teleports
-            .try_reserve_exact(graph.teleports.len())
+            .try_reserve_exact(graph.teleport_count())
             .is_err()
         {
             return KernelOutcome {
@@ -9438,7 +9465,7 @@ async fn search_kernel_budget<B: Budget>(
                 ..KernelOutcome::empty()
             };
         }
-        for (index, edge) in graph.teleports.iter().enumerate() {
+        for (index, edge) in graph.teleports().enumerate() {
             work_unit().await;
             if resources.allowed(state, edge, relax) {
                 allowed_teleports.push(index);
@@ -9632,15 +9659,15 @@ async fn search_kernel_budget<B: Budget>(
                         z: cur.z + dz,
                         level: cur.level,
                     };
-                    let Some(idxs) = graph.at.get(&at) else {
-                        continue;
-                    };
-                    for &ei in idxs {
+                    for ei in graph.rows_at(at) {
+                        let ei = ei as usize;
                         work_unit().await;
-                        if at != cur && graph.approaches.get(ei).is_some_and(Option::is_some) {
+                        if at != cur && graph.approach(ei).is_some() {
                             continue;
                         }
-                        let edge = &graph.edges[ei];
+                        let Some(edge) = graph.edge(ei) else {
+                            continue;
+                        };
                         if !graph.admissible_from(collision, ei, cur) {
                             continue;
                         }
@@ -9666,7 +9693,10 @@ async fn search_kernel_budget<B: Budget>(
                                 });
                             if let Some(first) = blocked.next() {
                                 if goals.is_frontier() {
-                                    match resources.cross(current, edge, state, relax).await {
+                                    match resources
+                                        .cross(current, EdgeFactsRef::Compact(edge), state, relax)
+                                        .await
+                                    {
                                         Ok(Some(_)) => {
                                             goals
                                                 .record_blockers(
@@ -9684,7 +9714,10 @@ async fn search_kernel_budget<B: Budget>(
                                 continue;
                             }
                         }
-                        let next = match resources.cross(current, edge, state, relax).await {
+                        let next = match resources
+                            .cross(current, EdgeFactsRef::Compact(edge), state, relax)
+                            .await
+                        {
                             Ok(Some(next)) => next.at(to),
                             Ok(None) => continue,
                             Err(()) => {
@@ -9698,7 +9731,7 @@ async fn search_kernel_budget<B: Budget>(
                             maximum_table_capacity,
                             PackedCandidate {
                                 key: next,
-                                cost: current_cost + edge.ticks as f64,
+                                cost: current_cost + edge.ticks() as f64,
                                 parent: node_id,
                                 action: 1,
                                 action_index: ei,
@@ -9784,26 +9817,29 @@ async fn search_kernel_budget<B: Budget>(
             let wildy_level = graph.wilderness.level(cur);
             for &ti in &allowed_teleports {
                 work_unit().await;
-                let edge = &graph.teleports[ti];
-                if edge.takeoff.is_some_and(|takeoff| takeoff != cur) {
+                let edge = graph.teleport(ti).expect("teleport index in range");
+                if edge.takeoff().is_some_and(|takeoff| takeoff != cur) {
                     continue;
                 }
-                if !avoid.is_empty() && !escaping && tile_in_any_avoid(edge.to, avoid) {
+                if !avoid.is_empty() && !escaping && tile_in_any_avoid(edge.to(), avoid) {
                     continue;
                 }
-                if !wildy_step_ok(graph, cur, edge.to, allow_wilderness)
+                if !wildy_step_ok(graph, cur, edge.to(), allow_wilderness)
                     || !TransportGraph::teleport_legal_at_level(wildy_level, edge)
                 {
                     continue;
                 }
                 if let Some(filter) = zones {
                     let mut blocked =
-                        filter.blocking_transition_at(&graph.wilderness, cur, edge.to, &|| {
-                            goals.is_target(edge.to)
+                        filter.blocking_transition_at(&graph.wilderness, cur, edge.to(), &|| {
+                            goals.is_target(edge.to())
                         });
                     if let Some(first) = blocked.next() {
                         if goals.is_frontier() {
-                            match resources.cross(current, edge, state, relax).await {
+                            match resources
+                                .cross(current, EdgeFactsRef::Compact(edge), state, relax)
+                                .await
+                            {
                                 Ok(Some(_)) => {
                                     goals
                                         .record_blockers(std::iter::once(first).chain(blocked))
@@ -9819,8 +9855,11 @@ async fn search_kernel_budget<B: Budget>(
                         continue;
                     }
                 }
-                let next = match resources.cross(current, edge, state, relax).await {
-                    Ok(Some(next)) => next.at(edge.to),
+                let next = match resources
+                    .cross(current, EdgeFactsRef::Compact(edge), state, relax)
+                    .await
+                {
+                    Ok(Some(next)) => next.at(edge.to()),
                     Ok(None) => continue,
                     Err(()) => {
                         budget_spent = true;
@@ -9833,7 +9872,7 @@ async fn search_kernel_budget<B: Budget>(
                     maximum_table_capacity,
                     PackedCandidate {
                         key: next,
-                        cost: current_cost + edge.ticks as f64,
+                        cost: current_cost + edge.ticks() as f64,
                         parent: node_id,
                         action: 2,
                         action_index: ti,
@@ -9964,8 +10003,8 @@ fn reconstruct_packed(
                 ticks += walk_ticks(&walk_rev, model);
                 walk_rev.reverse();
                 legs_rev.push(Leg::Walk { tiles: walk_rev });
-                let mut edge = graph.edges[index].clone();
-                if edge.player_delta.is_some() {
+                let mut edge = graph.edge(index).expect("edge index in range").to_owned();
+                if edge.player_delta().is_some() {
                     edge.to = tile;
                 }
                 ticks += edge.ticks as f64;
@@ -9978,7 +10017,10 @@ fn reconstruct_packed(
                 ticks += walk_ticks(&walk_rev, model);
                 walk_rev.reverse();
                 legs_rev.push(Leg::Walk { tiles: walk_rev });
-                let edge = graph.teleports[index].clone();
+                let edge = graph
+                    .teleport(index)
+                    .expect("teleport index in range")
+                    .to_owned();
                 ticks += edge.ticks as f64;
                 legs_rev.push(Leg::Transport {
                     edge: Box::new(edge),

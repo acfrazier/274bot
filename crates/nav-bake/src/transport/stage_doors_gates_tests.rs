@@ -3,7 +3,7 @@ use api::prereq_knowledge::Observation;
 use api::quest_progress::{EvidenceProvider, EvidenceStamp};
 use api::selected::{InclusiveRange, QuestGate, RunKey, Truth};
 use nav_planner::quest_gates::QuestEvidence;
-use nav_planner::transport::{TransportEdge, TransportGraph};
+use nav_planner::transport::{TransportEdge, TransportGraphBuilder as TransportGraph};
 use std::sync::Arc;
 
 struct StageEvidence {

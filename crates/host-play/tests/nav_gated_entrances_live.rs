@@ -796,11 +796,11 @@ fn resource_targets(
     Ok(targets)
 }
 
-fn matching_edges(world: &NavWorld, case: EntranceCase) -> Vec<(usize, &TransportEdge)> {
+fn matching_edges(world: &NavWorld, case: EntranceCase) -> Vec<(usize, TransportEdge)> {
     world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .enumerate()
         .filter(|(_, edge)| case.matches_edge(edge))
         .collect()
@@ -1001,7 +1001,7 @@ fn drive_route(
         // instead of expiring that valid leg at the default 60 ticks.
         budget_ticks_per_hop: u32::try_from(TRAVEL_TIMEOUT.as_millis() / 600)
             .expect("bounded acceptance window in server ticks"),
-        edges: Some(&world.graph.edges),
+        edges: Some(nav_planner::transport::GraphView::edges(&world.graph)),
         quest_evidence,
         on_event: Some(Box::new(|event| {
             if let TravelEvent::TransportAttempt {

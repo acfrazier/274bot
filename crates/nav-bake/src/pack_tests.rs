@@ -6,6 +6,92 @@ use api::selected::{FactKey, QuestGate, StageWindow};
 use api::snapshot::WorldTile;
 use client::dash3d::CollisionFlag;
 
+fn assert_same_graph(
+    actual: &nav_planner::transport::TransportGraph,
+    expected: &nav_planner::transport::TransportGraphBuilder,
+) {
+    assert_eq!(
+        actual
+            .edges()
+            .map(|edge| edge.to_owned())
+            .collect::<Vec<_>>(),
+        expected.edges
+    );
+    assert_eq!(
+        actual
+            .teleports()
+            .map(|edge| edge.to_owned())
+            .collect::<Vec<_>>(),
+        expected.teleports
+    );
+    if !expected.approaches.is_empty() {
+        assert_eq!(
+            (0..actual.edge_count())
+                .map(|index| actual.approach(index))
+                .collect::<Vec<_>>(),
+            expected.approaches
+        );
+    }
+}
+
+fn assert_same_index(
+    actual: &nav_planner::transport::TransportGraph,
+    expected: &nav_planner::transport::TransportGraphBuilder,
+) {
+    assert_eq!(
+        actual.indexed_row_count(),
+        expected.at.values().map(Vec::len).sum::<usize>()
+    );
+    for (tile, rows) in &expected.at {
+        assert_eq!(
+            actual
+                .rows_at(*tile)
+                .map(|row| row as usize)
+                .collect::<Vec<_>>(),
+            *rows
+        );
+    }
+}
+
+fn assert_same_decoded_graph(
+    actual: &nav_planner::transport::TransportGraph,
+    expected: &nav_planner::transport::TransportGraph,
+) {
+    assert_eq!(
+        actual
+            .edges()
+            .map(|edge| edge.to_owned())
+            .collect::<Vec<_>>(),
+        expected
+            .edges()
+            .map(|edge| edge.to_owned())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        actual
+            .teleports()
+            .map(|edge| edge.to_owned())
+            .collect::<Vec<_>>(),
+        expected
+            .teleports()
+            .map(|edge| edge.to_owned())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(actual.wilderness, expected.wilderness);
+    assert_eq!(actual.zones, expected.zones);
+    assert_eq!(actual.multiway, expected.multiway);
+    let tiles = actual
+        .indexed_tiles()
+        .chain(expected.indexed_tiles())
+        .collect::<HashSet<_>>();
+    for tile in tiles {
+        assert_eq!(
+            actual.rows_at(tile).collect::<Vec<_>>(),
+            expected.rows_at(tile).collect::<Vec<_>>()
+        );
+    }
+}
+
 use crate::pack::{
     derive_banks, encode, encode_canlight_sidecar, encode_flags_sidecar, encode_grid,
     encode_reach_sidecar, merge_squares, parse_door_config, parse_door_config_ids,
@@ -24,7 +110,8 @@ use nav_planner::reachability::{AtlasTables, CellRun, Chunk, ReachabilityAtlas};
 use nav_planner::router::AvoidRect;
 use nav_planner::tile::Tile;
 use nav_planner::transport::{
-    DoorDir, TransportEdge, TransportGraph, TransportKind, WildernessRules,
+    DoorDir, EdgeFacts, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
+    WildernessRules,
 };
 use nav_planner::world::NavWorld;
 use nav_planner::zones::{ThreatEnvelope, Zone, ZoneClass, ZoneGroup, ZoneKind, ZoneTable};
@@ -928,10 +1015,7 @@ fn roundtrip_collision_and_transport_graph() {
     assert_eq!(c.height, collision.height);
     assert_eq!(c.walk, collision.walk);
     assert!(c.flags.is_none());
-    assert_eq!(g.edges, graph.edges);
-    assert_eq!(g.approaches, graph.approaches);
-    // Teleports round-trip without entering the ordinary edge index.
-    assert_eq!(g.teleports, graph.teleports);
+    assert_same_graph(&g, &graph);
 
     let route = nav_planner::router::find_with(
         &c,
@@ -960,11 +1044,15 @@ fn roundtrip_collision_and_transport_graph() {
         route.ticks, 3.0,
         "decoded footprint admits the distant takeoff without an extra walk step"
     );
-    assert!(!g.at.contains_key(&WorldTile {
-        x: 0,
-        z: 0,
-        level: 0
-    }));
+    assert_eq!(
+        g.rows_at(WorldTile {
+            x: 0,
+            z: 0,
+            level: 0
+        })
+        .count(),
+        0
+    );
     // The two formats do not cross-decode: the grid rejects pack magic
     // and vice versa.
     assert!(matches!(decode_grid(&bytes), Err(PackError::BadMagic)));
@@ -990,10 +1078,22 @@ fn v17_roundtrips_positive_and_exclusion_requirements() {
 
     let bytes = encode(&collision, &graph, &[]).unwrap();
     let (_, decoded, _) = decode(&bytes).unwrap();
-    assert_eq!(decoded.teleports[0].worn_all_req, vec![1277, 1321]);
-    assert_eq!(decoded.teleports[0].forbidden_held, vec![1842]);
-    assert_eq!(decoded.teleports[0].forbidden_worn, vec![1101, 1139]);
-    assert_eq!(decoded.teleports, vec![edge]);
+    assert_eq!(
+        decoded.teleport(0).unwrap().worn_all_req(),
+        vec![1277, 1321]
+    );
+    assert_eq!(decoded.teleport(0).unwrap().forbidden_held(), vec![1842]);
+    assert_eq!(
+        decoded.teleport(0).unwrap().forbidden_worn(),
+        vec![1101, 1139]
+    );
+    assert_eq!(
+        decoded
+            .teleports()
+            .map(|edge| edge.to_owned())
+            .collect::<Vec<_>>(),
+        vec![edge]
+    );
 }
 
 fn zone_table_pack_fixture() -> (Vec<u8>, ZoneTable) {
@@ -1581,9 +1681,9 @@ fn v8_roundtrips_worn_req() {
     // The version byte sits right after the 4-byte magic: v16 now.
     assert_eq!(bytes[4], VERSION);
     let (c, g, _) = decode(&bytes).unwrap();
-    assert_eq!(g.edges, graph.edges);
-    assert_eq!(g.edges[0].worn_req, vec![772]);
-    assert_eq!(g.at, graph.at);
+    assert_same_graph(&g, &graph);
+    assert_eq!(g.edge(0).unwrap().worn_req(), vec![772]);
+    assert_same_index(&g, &graph);
     assert_eq!(c.walk, collision.walk);
     assert!(c.flags.is_none());
 }
@@ -1643,7 +1743,7 @@ fn v9_roundtrips_members_req_true_and_false() {
         let bytes = encode(&collision, &graph, &[]).unwrap();
         assert_eq!(bytes[4], VERSION);
         let (_, g, _) = decode(&bytes).unwrap();
-        assert_eq!(g.edges[0].members_req, members_req);
+        assert_eq!(g.edge(0).unwrap().members_req(), members_req);
     }
 }
 
@@ -2207,7 +2307,7 @@ fn v8_roundtrips_bank_stands() {
     let (c, g, out) = decode(&bytes).unwrap();
     assert_eq!(out, banks);
     assert_eq!(c.walk, collision.walk);
-    assert!(g.edges.is_empty());
+    assert!(g.edge_count() == 0);
 }
 
 fn write_bank_npc_fixture(dir: &std::path::Path, rows: &str) {
@@ -2447,7 +2547,7 @@ fn v10_roundtrips_wilderness_rules_and_wildy_cap() {
     assert_eq!(bytes[4], VERSION);
     let (_, g, _) = decode(&bytes).unwrap();
     assert_eq!(g.wilderness, graph.wilderness);
-    assert_eq!(g.teleports[0].wildy_cap, Some(20));
+    assert_eq!(g.teleport(0).unwrap().wildy_cap(), Some(20));
 }
 
 #[test]
@@ -2464,7 +2564,7 @@ fn exact_takeoff_roundtrips_and_invalid_planes_are_rejected() {
     graph.edges.push(edge);
     let bytes = encode(&collision, &graph, &[]).unwrap();
     let (_, decoded, _) = decode(&bytes).unwrap();
-    assert_eq!(decoded.edges[0].takeoff, Some(takeoff));
+    assert_eq!(decoded.edge(0).unwrap().takeoff(), Some(takeoff));
 
     let mut malformed = graph;
     malformed.edges[0].takeoff = Some(WorldTile {
@@ -2585,7 +2685,7 @@ fn relative_stairs_wire_preserves_actual_takeoff_and_backward_proof() {
         ..TransportGraph::default()
     };
     let bytes = encode(&collision, &graph, &[]).unwrap();
-    let (collision, mut graph, _) = decode(&bytes).unwrap();
+    let (collision, graph, _) = decode(&bytes).unwrap();
     let from = WorldTile {
         x: 1,
         z: 20,
@@ -2616,7 +2716,17 @@ fn relative_stairs_wire_preserves_actual_takeoff_and_backward_proof() {
         .any(|leg| matches!(leg, Leg::Transport { edge } if edge.to == to),));
 
     // The same absolute edge really lands on the sealed nominal tile.
-    graph.edges[0].player_delta = None;
+    let mut edges = graph
+        .edges()
+        .map(|edge| edge.to_owned())
+        .collect::<Vec<_>>();
+    edges[0].player_delta = None;
+    let rebuilt = TransportGraph {
+        edges,
+        teleports: graph.teleports().map(|edge| edge.to_owned()).collect(),
+        ..Default::default()
+    };
+    let graph = rebuilt.build_indexed(&collision);
     let search = find_first_with(
         &collision,
         &graph,
@@ -2655,9 +2765,8 @@ fn pack_roundtrips_stage_gates() {
     });
     let bytes = encode(&tiny_collision(), &graph, &[]).unwrap();
     let (_, decoded, _) = decode(&bytes).unwrap();
-    assert_eq!(decoded.edges, graph.edges);
-    assert_eq!(decoded.edges[0].quest_gates, Some(gates));
-    assert_eq!(decoded.teleports, graph.teleports);
+    assert_same_graph(&decoded, &graph);
+    assert_eq!(decoded.edge(0).unwrap().quest_gates(), gates.gates());
 }
 
 #[test]
@@ -2702,9 +2811,9 @@ fn nav_world_from_reader_streams_pack_and_legacy_grid() {
     assert_eq!(streamed.collision.height, expected.collision.height);
     assert_eq!(streamed.collision.walk, expected.collision.walk);
     assert_eq!(streamed.collision.blocked, expected.collision.blocked);
-    assert_eq!(streamed.graph.edges, expected.graph.edges);
-    assert_eq!(streamed.graph.teleports, expected.graph.teleports);
-    assert_eq!(streamed.graph.at, expected.graph.at);
+    assert_same_decoded_graph(&streamed.graph, &expected.graph);
+    assert_same_decoded_graph(&streamed.graph, &expected.graph);
+    assert_same_decoded_graph(&streamed.graph, &expected.graph);
     assert_eq!(streamed.graph.wilderness, expected.graph.wilderness);
     assert_eq!(streamed.banks(), expected.banks());
 
@@ -2712,7 +2821,7 @@ fn nav_world_from_reader_streams_pack_and_legacy_grid() {
     extended.extend_from_slice(&[0xA1, 0xB2, 0xC3]);
     let mut bounded_reader = ShortReadBuf::new(&extended);
     let bounded = NavWorld::from_reader(&mut bounded_reader, bytes.len()).unwrap();
-    assert_eq!(bounded.graph.edges, expected.graph.edges);
+    assert_same_decoded_graph(&bounded.graph, &expected.graph);
     assert!(matches!(
         NavWorld::from_bytes(&extended),
         Err(PackError::TableInvalid {
@@ -2758,8 +2867,8 @@ fn nav_world_from_reader_streams_pack_and_legacy_grid() {
         streamed_legacy.collision.blocked,
         expected_legacy.collision.blocked
     );
-    assert_eq!(streamed_legacy.graph.edges, expected_legacy.graph.edges);
-    assert_eq!(streamed_legacy.graph.at, expected_legacy.graph.at);
+    assert_same_decoded_graph(&streamed_legacy.graph, &expected_legacy.graph);
+    assert_same_decoded_graph(&streamed_legacy.graph, &expected_legacy.graph);
 }
 
 #[test]
