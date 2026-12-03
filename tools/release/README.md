@@ -133,12 +133,13 @@ When `GAME_DATA_377_ENGINE` and `GAME_DATA_377_CONTENT` are supplied (or when `-
 
 The wrapper runs generator stage 1, builds and runs the isolated `nav-bake`
 tool for both revisions, exports the real schema-3 crossings projection, and
-runs generator stage 2. It stages local navigation under
-`target/local-data/nav/<revision>/`; stage 2 adds the actual prerequisite facts
-derived from the exported projection. Product building follows only after the
-wrapper succeeds. Release builds set `BOT_NAV_BUILD=require`,
-then require Cargo evidence that the API used `embedded-game-data` and was not
-compiled with `no_local_game_data`.
+runs generator stage 2. It stages each local V21 pack and its raw `.navflags`
+sidecar under `target/local-data/nav/<revision>/`; reachability, canlight and
+POI bytes are embedded in optional version-1 pack sections. Stage 2 adds the
+actual prerequisite facts derived from the exported projection. Product
+building follows only after the wrapper succeeds. Release builds set
+`BOT_NAV_BUILD=require`, then require Cargo evidence that the API used
+`embedded-game-data` and was not compiled with `no_local_game_data`.
 
 The native worker resolves Bun before it restricts the macOS build environment.
 The wrapper receives that executable path through `BUN_EXECUTABLE`.
@@ -331,9 +332,9 @@ the Visual C++ runtime DLLs on Windows). A `readelf`/`dumpbin`
 dependency allowlist would be a different mechanism
 for a defect class neither builder has shown.
 
-Each package's navigation payloads are checked against its same-build receipt
-and release manifest. Verification does not compare navigation bytes across
-platforms. Verification does not publish anything.
+Each package's navigation pair (`274bot.navpack` and `274bot.navflags`) is
+checked against its same-build receipt and release manifest. Verification does
+not compare navigation bytes across platforms. Verification does not publish anything.
 
 ### Python version
 
@@ -389,14 +390,16 @@ name comes from `crates/panel/src/build_info.rs` `RELEASE` (`beta 3`). Release t
 `cargo build --locked --release`; do not enable profiling features. Before the
 product build, run `python tools/local-data/build.py` with local source roots
 for both revisions and `RS2B0T`. This generates embedded game facts and stages
-navigation payloads for revisions 274 and 289. `BOT_NAV_BUILD=skip` means no
-staging and must not be used for a release build.
+the V21 pack and `.navflags` for revisions 274 and 289; reachability, canlight
+and POI data are optional pack sections. `BOT_NAV_BUILD=skip` means no staging
+and must not be used for a release build.
 `package.py` takes a Cargo profile directory and a build receipt. The receipt
 contains `host_commit`, `client_commit`, `target`, `rustc`, `features` (the
-string `default`), `built_at`, and `files` mapping each binary and navigation
-artifact's relative path to its SHA-256. It verifies hashes before staging.
-It copies only the selected binaries, navigation artifacts, and public docs;
-it excludes machine-local bake stamps, engine/cache data and credentials.
+string `default`), `built_at`, and `files` mapping each binary and the two
+navigation artifacts' relative paths to their SHA-256. It verifies hashes
+before staging. It copies only the selected binaries, navigation pair, and
+public docs; it excludes machine-local bake stamps, engine/cache data and
+credentials.
 
 Revision 289 and 377 packages ship the WalkTo map catalogue and terrain for
 their own revision. After staging the binaries, `package.py` runs the staged

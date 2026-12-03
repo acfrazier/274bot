@@ -1,14 +1,35 @@
 use nav_planner::collision::WorldCollision;
 use nav_planner::grid::StepGrid;
 use nav_planner::pack::{
-    encode_atlas_sections, encode_multiway_keys, BankStand, PackError, DOOR_BYTES, ENTRY_BYTES,
-    HEADER_BYTES, MAGIC, MAGIC_GRID, MAX_GRID, OPTIONAL_SECTIONS, REQUIRED, REQUIRED_SECTIONS,
-    VERSION, VERSION_GRID,
+    encode_atlas_sections, encode_multiway_keys, BankStand, PackError, SectionId, DOOR_BYTES,
+    ENTRY_BYTES, HEADER_BYTES, MAGIC, MAGIC_GRID, MAX_GRID, OPTIONAL_SECTIONS, REQUIRED,
+    REQUIRED_SECTIONS, VERSION, VERSION_GRID,
 };
 use nav_planner::reachability::ReachabilityAtlas;
 use nav_planner::transport::{TransportGraphBuilder as TransportGraph, WildernessRules};
 
 use super::{banks::write_bank_stands, edges::encode_transport, state, zones};
+
+/// Optional pre-encoded sidecar bodies to embed in a V21 pack.
+///
+/// Slices are borrowed by the writer and copied verbatim into `REAC`, `LITE`,
+/// and `POIS` sections. Omitted values do not emit a section.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SidecarSections<'a> {
+    /// Complete existing `.navreach` sidecar bytes.
+    pub reach: Option<&'a [u8]>,
+    /// Complete existing `.navcanlight` sidecar bytes.
+    pub canlight: Option<&'a [u8]>,
+    /// Complete existing `.navpois` sidecar bytes.
+    pub pois: Option<&'a [u8]>,
+}
+
+struct OptionalSection<'a> {
+    id: SectionId,
+    version: u16,
+    required: bool,
+    body: &'a [u8],
+}
 
 /// Serialize `g` to the 274N grid byte format.
 pub fn encode_grid(g: &StepGrid) -> Vec<u8> {
@@ -53,15 +74,17 @@ pub fn encode(
     banks: &[BankStand],
 ) -> Result<Vec<u8>, PackError> {
     let atlas = ReachabilityAtlas::unlabeled(collision)?;
-    encode_with_atlas(collision, graph, banks, &atlas)
+    encode_with_atlas(collision, graph, banks, &atlas, SidecarSections::default())
 }
 
-/// Serialize a V21 pack with a caller-built reachability atlas.
+/// Serialize a V21 pack with a caller-built atlas and optional sidecar payloads.
+/// The body includes the original payload header. Raw flags remain a separate file.
 pub fn encode_with_atlas(
     collision: &WorldCollision,
     graph: &TransportGraph,
     banks: &[BankStand],
     atlas: &ReachabilityAtlas,
+    sidecars: SidecarSections<'_>,
 ) -> Result<Vec<u8>, PackError> {
     validate_collision(collision, graph, atlas)?;
     let state = state::encode_state(graph.state.as_ref())?;
@@ -73,6 +96,37 @@ pub fn encode_with_atlas(
     let (zone_size, threat_size) = zones::wire_size(graph.zones.as_ref())?;
     let multiway = encode_multiway_keys(&graph.multiway)?;
     let [labels, reach_graph, placements, stands] = encode_atlas_sections(atlas)?;
+
+    let [stat, acts, reach, canlight, pois] = OPTIONAL_SECTIONS;
+    let mut optional_sections = Vec::with_capacity(OPTIONAL_SECTIONS.len());
+    if let Some((stat_body, acts_body)) = &state {
+        optional_sections.push(OptionalSection {
+            id: stat.id,
+            version: stat.version,
+            required: true,
+            body: stat_body,
+        });
+        optional_sections.push(OptionalSection {
+            id: acts.id,
+            version: acts.version,
+            required: true,
+            body: acts_body,
+        });
+    }
+    for (section, body) in [
+        (reach, sidecars.reach),
+        (canlight, sidecars.canlight),
+        (pois, sidecars.pois),
+    ] {
+        if let Some(body) = body {
+            optional_sections.push(OptionalSection {
+                id: section.id,
+                version: section.version,
+                required: false,
+                body,
+            });
+        }
+    }
 
     let mut lengths = vec![
         20,
@@ -90,10 +144,7 @@ pub fn encode_with_atlas(
         placements.len(),
         stands.len(),
     ];
-    if let Some((stat, acts)) = &state {
-        lengths.push(stat.len());
-        lengths.push(acts.len());
-    }
+    lengths.extend(optional_sections.iter().map(|section| section.body.len()));
     let table_end = HEADER_BYTES + lengths.len() * ENTRY_BYTES;
     let capacity = lengths.iter().copied().try_fold(table_end, |end, len| {
         end.checked_next_multiple_of(8)
@@ -111,12 +162,17 @@ pub fn encode_with_atlas(
     out[4] = VERSION;
     out[8..12].copy_from_slice(&(lengths.len() as u32).to_le_bytes());
     for (index, len) in lengths.into_iter().enumerate() {
-        let (id, version) = if index < REQUIRED_SECTIONS.len() {
+        let (id, version, required, optional_body) = if index < REQUIRED_SECTIONS.len() {
             let section = REQUIRED_SECTIONS[index];
-            (section.id, section.version)
+            (section.id, section.version, true, None)
         } else {
-            let section = OPTIONAL_SECTIONS[index - REQUIRED_SECTIONS.len()];
-            (section.id, section.version)
+            let section = &optional_sections[index - REQUIRED_SECTIONS.len()];
+            (
+                section.id,
+                section.version,
+                section.required,
+                Some(section.body),
+            )
         };
         let offset = out.len().next_multiple_of(8);
         out.resize(offset, 0);
@@ -149,22 +205,13 @@ pub fn encode_with_atlas(
             11 => out.extend_from_slice(&reach_graph),
             12 => out.extend_from_slice(&placements),
             13 => out.extend_from_slice(&stands),
-            14 => {
-                let (stat, _) = state.as_ref().ok_or_else(|| {
-                    PackError::BadLength("STAT length present without its body".into())
-                })?;
-                out.extend_from_slice(stat);
-            }
-            15 => {
-                let (_, acts) = state.as_ref().ok_or_else(|| {
-                    PackError::BadLength("ACTS length present without its body".into())
-                })?;
-                out.extend_from_slice(acts);
-            }
             _ => {
-                return Err(PackError::BadLength(format!(
-                    "no writer for section index {index}"
-                )))
+                let Some(body) = optional_body else {
+                    return Err(PackError::BadLength(format!(
+                        "no writer for section index {index}"
+                    )));
+                };
+                out.extend_from_slice(body);
             }
         }
         if out.len() - offset != len {
@@ -174,12 +221,14 @@ pub fn encode_with_atlas(
         let entry = &mut out[start..start + ENTRY_BYTES];
         entry[..4].copy_from_slice(&id.0);
         entry[4..6].copy_from_slice(&version.to_le_bytes());
-        entry[6..8].copy_from_slice(&REQUIRED.to_le_bytes());
+        let flags = if required { REQUIRED } else { 0 };
+        entry[6..8].copy_from_slice(&flags.to_le_bytes());
         entry[8..16].copy_from_slice(&(offset as u64).to_le_bytes());
         entry[16..24].copy_from_slice(&(len as u64).to_le_bytes());
     }
     Ok(out)
 }
+
 fn validate_collision(
     collision: &WorldCollision,
     graph: &TransportGraph,

@@ -1416,9 +1416,11 @@ Replace the cell name to run the others. Every run saves a real final scene
 PNG with a matching JSON/Core record in a per-run capture folder under
 `$LIVE_EVIDENCE_DIR`; inspect that image alongside the receipt before
 accepting the live proof. The final receipt's `tile` is normalized to
-`local_player.tile`. An explicit navigation pack must have its
-`.navreach`, `.navflags`, `.navcanlight` and `.navpois` files
-beside it.
+`local_player.tile`.
+
+An explicit navigation pack must have its matching `.navflags` sibling. New
+packs carry reachability, canlight and POI payloads as optional `REAC`, `LITE`
+and `POIS` sections; older packs may still use sibling sidecar files.
 
 The ignored offline replay `replay_walk_guard_w1_retained_receipts` applies
 the same gate to three retained receipts (one bad, two passing) read from

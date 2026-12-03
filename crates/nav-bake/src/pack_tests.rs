@@ -103,7 +103,7 @@ use nav_planner::pack::{
     decode, decode_canlight_sidecar, decode_flags_sidecar, decode_grid, decode_reach_sidecar,
     encode_atlas_sections, read_canlight_sidecar, read_flags_sidecar, read_reach_sidecar,
     read_reach_sidecar_header, walkable_dots, BankAccess, BankStand, PackError, PackTable,
-    SectionId, TableFault, MAGIC_FLAGS, MAX_GRID, VERSION, VERSION_FLAGS,
+    SectionId, TableFault, KNOWN_SECTIONS, MAGIC_FLAGS, MAX_GRID, VERSION, VERSION_FLAGS,
 };
 use nav_planner::quest_gates::QuestGates;
 use nav_planner::reachability::{AtlasTables, CellRun, Chunk, ReachabilityAtlas};
@@ -2950,6 +2950,80 @@ fn narrow_collision() -> WorldCollision {
     }
 }
 
+#[test]
+fn atlas_encoder_embeds_sidecar_bodies_verbatim_as_optional_sections() {
+    let collision = narrow_collision();
+    let atlas = ReachabilityAtlas::unlabeled(&collision).unwrap();
+    let reach = b"reach-v1-sidecar\x00\xff";
+    let canlight = b"canlight-v1-sidecar\xfe";
+    let pois = b"pois-v1-sidecar\xfd\x00";
+    let bytes = crate::pack::encode_with_atlas(
+        &collision,
+        &TransportGraph::default(),
+        &[],
+        &atlas,
+        crate::pack::SidecarSections {
+            reach: Some(reach),
+            canlight: Some(canlight),
+            pois: Some(pois),
+        },
+    )
+    .unwrap();
+
+    let table = PackTable::from_bytes(&bytes).unwrap();
+    table.check(&KNOWN_SECTIONS).unwrap();
+    let expected: [(SectionId, &[u8]); 3] = [
+        (SectionId::REAC, reach),
+        (SectionId::LITE, canlight),
+        (SectionId::POIS, pois),
+    ];
+    for (id, body) in expected {
+        let entry = table.get(id).expect("sidecar section is present");
+        assert_eq!(entry.version, 1);
+        assert!(!entry.required, "{id} must remain optional");
+        assert_eq!(&bytes[section_range(&bytes, id.0)], body);
+    }
+}
+
+#[test]
+fn atlas_encoder_omits_absent_sidecar_sections() {
+    let collision = narrow_collision();
+    let atlas = ReachabilityAtlas::unlabeled(&collision).unwrap();
+    let bytes = crate::pack::encode_with_atlas(
+        &collision,
+        &TransportGraph::default(),
+        &[],
+        &atlas,
+        crate::pack::SidecarSections {
+            reach: Some(b"reach"),
+            canlight: Some(b"canlight"),
+            pois: None,
+        },
+    )
+    .unwrap();
+
+    let table = PackTable::from_bytes(&bytes).unwrap();
+    table.check(&KNOWN_SECTIONS).unwrap();
+    assert!(table.get(SectionId::REAC).is_some());
+    assert!(table.get(SectionId::LITE).is_some());
+    assert!(table.get(SectionId::POIS).is_none());
+}
+
+#[test]
+fn section_entry_reader_is_limited_to_its_body() {
+    let bytes = encode(&narrow_collision(), &TransportGraph::default(), &[]).unwrap();
+    let table = PackTable::from_bytes(&bytes).unwrap();
+    let entry = table.get(SectionId::GEOM).unwrap();
+    let mut input = Cursor::new(bytes);
+    let mut body = entry.reader(&mut input).unwrap();
+    let mut read = Vec::new();
+    body.read_to_end(&mut read).unwrap();
+    assert_eq!(
+        read,
+        input.get_ref()[section_range(input.get_ref(), *b"GEOM")]
+    );
+}
+
 /// An atlas built for another collision grid is a malformed pack. The
 /// producer refuses it with a typed error, so no writer output reaches the
 /// reader with the wrong geometry.
@@ -2969,8 +3043,14 @@ fn encoder_refuses_an_atlas_built_for_another_grid() {
         blocked,
         flags: None,
     };
-    let error = crate::pack::encode_with_atlas(&wider, &TransportGraph::default(), &[], &atlas)
-        .unwrap_err();
+    let error = crate::pack::encode_with_atlas(
+        &wider,
+        &TransportGraph::default(),
+        &[],
+        &atlas,
+        crate::pack::SidecarSections::default(),
+    )
+    .unwrap_err();
     assert!(
         matches!(&error, PackError::BadLength(message) if message.contains("geometry")),
         "{error}"
@@ -3008,8 +3088,14 @@ fn encoder_refuses_an_atlas_with_an_empty_chunk_directory() {
         },
     )
     .unwrap();
-    let error = crate::pack::encode_with_atlas(&collision, &TransportGraph::default(), &[], &atlas)
-        .unwrap_err();
+    let error = crate::pack::encode_with_atlas(
+        &collision,
+        &TransportGraph::default(),
+        &[],
+        &atlas,
+        crate::pack::SidecarSections::default(),
+    )
+    .unwrap_err();
     assert!(
         matches!(&error, PackError::BadLength(message) if message.contains("chunk directory")),
         "{error}"
@@ -3105,7 +3191,13 @@ fn assert_producer_refuses(collision: &WorldCollision, atlas: &ReachabilityAtlas
         matches!(&validation, Err(PackError::BadLength(got)) if got == message),
         "validate: {validation:?}"
     );
-    let written = crate::pack::encode_with_atlas(collision, &graph, &[], atlas);
+    let written = crate::pack::encode_with_atlas(
+        collision,
+        &graph,
+        &[],
+        atlas,
+        crate::pack::SidecarSections::default(),
+    );
     assert!(
         matches!(&written, Err(PackError::BadLength(got)) if got == message),
         "writer: {written:?}"

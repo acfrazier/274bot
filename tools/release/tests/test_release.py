@@ -1450,6 +1450,8 @@ class PackageReceiptTests(unittest.TestCase):
                 path = nav / name
                 path.write_bytes(name.encode())
                 artifacts[f"nav/274/{name}"] = path
+            for name in ("274bot.navreach", "274bot.navcanlight", "274bot.navpois"):
+                (nav / name).write_bytes(("legacy-" + name).encode())
             receipt = {
                 "host_commit": "a" * 40,
                 "client_commit": "b" * 40,
@@ -1504,6 +1506,13 @@ class PackageReceiptTests(unittest.TestCase):
                                 self.assertEqual(
                                     (output / name).read_bytes(), path.read_bytes()
                                 )
+                            self.assertEqual(
+                                {
+                                    path.name
+                                    for path in (output / "nav/274").iterdir()
+                                },
+                                set(release.NAV_NAMES),
+                            )
 
 
 class PackageKeychainTests(unittest.TestCase):
@@ -1861,16 +1870,10 @@ class ManifestTests(unittest.TestCase):
             with self.assertRaisesRegex(release.ReleaseError, "mismatch"):
                 release.verify_sha256s(root, {"linux": candidate})
 
-    def test_nav_package_names_exclude_the_identity_manifest(self):
+    def test_nav_package_names_exclude_legacy_sidecars_and_identity_manifest(self):
         self.assertEqual(
             release.NAV_NAMES,
-            (
-                "274bot.navpack",
-                "274bot.navflags",
-                "274bot.navreach",
-                "274bot.navcanlight",
-                "274bot.navpois",
-            ),
+            ("274bot.navpack", "274bot.navflags"),
         )
 
     def test_retain_cleanup_keeps_only_packages_and_receipts(self):

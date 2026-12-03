@@ -38,10 +38,11 @@ the geometry or search.
 
 ## Product staging and local generation
 
-Product builds do not run `nav-bake`. The host build stages existing payloads
-from `target/local-data/nav/<revision>/` into the product resources. The five
-files are `274bot.navpack`, `274bot.navflags`, `274bot.navreach`,
-`274bot.navcanlight`, and `274bot.navpois`.
+Product builds do not run `nav-bake`. The host stages exactly two files from
+`target/local-data/nav/<revision>/`: `274bot.navpack` and `274bot.navflags`.
+New bakes embed paint reachability, canlight and the POI catalogue supplement
+in the pack. Older packs can still use sibling sidecars. Only debug collision
+paint needs the raw flags file.
 
 Generate game data and navigation from your own engine and content checkouts
 before a product build. The local builder and release tooling use the same
@@ -77,9 +78,9 @@ cargo run --locked -p nav-bake --bin nav-pack -- \
 its `config`. Revision 274 reads the server `config` beside that directory.
 Nav-pack also reads the generated `<revision>.json`,
 `<revision>/quests.json`, and `<revision>/bank_npcs.json` files.
-It writes all five payloads beside `--out`.
-Use `--flags-out`, `--reach-out`, `--canlight-out`, and `--pois-out` only to
-select different sidecar paths.
+It writes the pack (including optional `REAC`, `LITE` and `POIS` sections) and
+the `.navflags` sidecar beside `--out`; no separate reach, canlight or POI
+files are emitted. Use `--flags-out` to select another flags path.
 
 Revision 377 requires `--server-loc-dat` naming the selected local engine's
 packed `server/loc.dat`. A published client cache need not live below
@@ -145,9 +146,11 @@ The last body ends at EOF. The table stores no payload hash.
 | `BANK`, `WILD` | Content-derived bank stands and the wilderness-level formula. |
 | `ZONE`, `THRT` | Zone kinds, rows, groups, carves and shapes in `ZONE`. Mobile threat masks are in `THRT`. Both sections are required, even when empty. |
 | `MWAY`, `RLAB`, `RGRA`, `RPLC`, `RSTD` | Sorted unique multiway keys and the [reachability atlas](../dev/baked-reachability.md#wire-rules). |
+| `STAT`, `ACTS` | State variables and action sequences. Packs that include these sections mark them `REQUIRED`. |
+| `REAC`, `LITE`, `POIS` | Optional v1 sections containing the previous reachability, canlight, and POI sidecar payload bytes verbatim. Their table entries do not set `REQUIRED`. |
 
-The baker writes these sections in the listed order, all with section version 1.
-The reader validates the table before decoding any body. It rejects missing
+The baker writes the sections in the listed order. All table entries have
+section version 1. The reader validates the table before decoding any body. It rejects missing
 required sections, unsupported versions of known sections, and unknown sections
 with the `REQUIRED` flag. It skips unknown optional bodies. Each known decoder
 must consume exactly the listed length. Trailing bytes are an error.
@@ -198,8 +201,12 @@ when its row counts are zero. Legacy grids and synthetic in-memory graphs
 can use `zones: None`.
 
 `nav-pack --sections PACK` prints each section's SHA-256 without adding hashes
-to the pack. The separate `.navflags` (`274F`) sidecar holds raw `u32` flags for
-collision paint. The separate `274R` sidecar carries the paint-reach bitset.
+to the pack. The `.navflags` (`274F`) sidecar holds raw `u32` flags for debug
+paint. `REAC`, `LITE` and `POIS` carry the unchanged `274R`, `274L` and `274P`
+file formats, respectively, including their own version-2 headers. Bind reads
+`LITE`, but no bytes of `REAC` or `POIS`. First paint reads `REAC`; the map
+catalogue reads `POIS` on demand. If a section is absent, its reader looks for
+the corresponding legacy sibling instead.
 
 Stationary ranged hunters with content `check_vis=lineofsight` retain their
 range-derived bounds. The bake carves their permanent occlusion from the spawn.
@@ -266,8 +273,9 @@ landings omit it.
 Rebake them with `nav-pack`.
 The `274N` grid decoder (`decode_grid`) stays for old boolean-walk files.
 
-The local producer writes the current pack and its feature sidecars from local
-engine and content inputs. Generate game data and navigation with
+The local producer writes a current pack with optional reachability, canlight
+and POI sections, plus the separate raw-flags sidecar, from local engine and
+content inputs. Generate game data and navigation with
 `python tools/local-data/build.py` before a product build. Tests that need a
 real pack must select local payloads. An unreadable or wrong-version pack
 returns its ordinary I/O or format error. `NAV_PACK` overrides runtime pack
@@ -1794,8 +1802,9 @@ renderer draws at most 24 terrain tiles (258×258, `select_lod`) plus
 one viewport overlay for optional map-owned grid/collision/NSEW/reach/flood
 layers — not a per-tile ImGui quad mesh. Until the map cache is bound the
 map shows a grid and `map imagery unavailable — cache not bound` with no
-POIs. Route and destination are vector markers. Reach uses bound
-`.navreach` or `reach unavailable`. Wheel zooms toward the cursor; click
+POIs. Route and destination are vector markers. Reach reads the bound pack's
+optional `REAC` section, falling back to a legacy sibling `.navreach`; without
+either, reach is unavailable. Wheel zooms toward the cursor; click
 selects through
 `host_play::walk_map::MapModel` (radius-16 walkable query, blocked clicks
 stay view-only). Footer **Recentre** / **Walk** / **Send** consume that

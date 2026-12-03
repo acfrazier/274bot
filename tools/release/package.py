@@ -259,8 +259,7 @@ def main():
             if not path.is_dir():
                 p.error(f'{label} {path} is not a directory (a local map-bake input)')
 
-    nav_names = ['274bot.navpack', '274bot.navflags', '274bot.navreach',
-                 '274bot.navcanlight', '274bot.navpois']
+    nav_names = ['274bot.navpack', '274bot.navflags']
     required_nav = [a.input / 'nav' / rev / n for rev in nav_revisions for n in nav_names]
     for path in [a.input / (n + suffix) for n in names] + required_nav:
         if not path.is_file():

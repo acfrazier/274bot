@@ -15,6 +15,7 @@ use nav_planner::map::formats::{ClientPois, ServicePois};
 use nav_planner::map::identity::{CatalogueIdentity, Digest};
 use nav_planner::map::poi::{Eligibility, PoiKind, PoiRecord};
 use nav_planner::map::{MapError, Text};
+use nav_planner::pack::SectionId;
 use nav_planner::router::{FindOptions, Route};
 use nav_planner::tile::Tile;
 use nav_planner::transport::EdgeFactsRef;
@@ -514,7 +515,12 @@ impl WalkCatalogue {
         ready: Arc<WalkReadyCatalogue>,
     ) -> Result<(Self, bool), WalkMapCacheError> {
         let identity = ready.identity();
-        let services = host_play::load_navpois(profile.host());
+        // The picker can display a different world. File offsets belong to
+        // the world decoded from the profile's pack, not to the display.
+        let services = profile
+            .world()
+            .and_then(|bound| host_play::load_navpois(profile.host().nav_pack(), &bound).ok())
+            .map(Arc::new);
         let catalogue = host_play::walk_map::Catalogue::from_ready(
             world,
             identity,
@@ -875,7 +881,7 @@ impl WalkReadyCatalogue {
 /// Inputs that determine a failed map-catalogue bind.
 ///
 /// Frontends compare this key before retrying a failed build. The file stamps
-/// detect changes to either supported navpois sidecar without reading its data.
+/// detect changes to the pack or its legacy POI siblings without reading payloads.
 #[derive(Debug, PartialEq, Eq)]
 pub struct WalkCatalogueBuildInputs {
     profile: usize,
@@ -897,9 +903,12 @@ impl CataloguePublication {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct NavPoisInputStamp {
-    beside_pack: Option<FileInputStamp>,
-    shared: Option<FileInputStamp>,
+enum NavPoisInputStamp {
+    Embedded(Option<FileInputStamp>),
+    Siblings {
+        beside_pack: Option<FileInputStamp>,
+        shared: Option<FileInputStamp>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -920,9 +929,16 @@ impl WalkCatalogueBuildInputs {
                 .map(|identity| identity.pack()),
             catalogue: ready.identity(),
             catalogue_publication: CataloguePublication(ready.0.publication()),
-            navpois: NavPoisInputStamp {
-                beside_pack: file_input_stamp(&nav_pack.with_extension("navpois")),
-                shared: file_input_stamp(&nav_pack.with_file_name("274bot.navpois")),
+            navpois: if profile
+                .world()
+                .is_some_and(|bound| bound.pack_section(SectionId::POIS).is_some())
+            {
+                NavPoisInputStamp::Embedded(file_input_stamp(nav_pack))
+            } else {
+                NavPoisInputStamp::Siblings {
+                    beside_pack: file_input_stamp(&nav_pack.with_extension("navpois")),
+                    shared: file_input_stamp(&nav_pack.with_file_name("274bot.navpois")),
+                }
             },
         }
     }
@@ -977,7 +993,7 @@ impl WalkReadyImages {
     }
 }
 
-/// A lazily decoded, identity-verified reach grid from a bound profile.
+/// Paint reach from a bound profile. First use checks the grid geometry.
 pub struct WalkReachSource(Arc<host_play::profile::DeferredReach>);
 
 impl WalkReachSource {

@@ -31,9 +31,6 @@ fn explicit_289_inputs_select_game_data_and_config() {
     assert_eq!(inputs.game_data_dir, PathBuf::from("/fixture/game-data"));
     assert_eq!(inputs.out, PathBuf::from("/tmp/289.navpack"));
     assert_eq!(inputs.flags_out, PathBuf::from("/tmp/289.navflags"));
-    assert_eq!(inputs.reach_out, PathBuf::from("/tmp/289.navreach"));
-    assert_eq!(inputs.canlight_out, PathBuf::from("/tmp/289.navcanlight"));
-    assert_eq!(inputs.pois_out, PathBuf::from("/tmp/289.navpois"));
 }
 
 #[test]
@@ -263,6 +260,58 @@ fn flags_path_for_swaps_pack_extension() {
         flags_path_for(&PathBuf::from("/tmp/x/274bot.navpack")),
         PathBuf::from("/tmp/x/274bot.navflags")
     );
+}
+
+#[test]
+fn write_outputs_persists_only_the_pack_and_flags() {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "274bot-nav-pack-output-{}-{unique}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    let output = root.join("289.navpack");
+    let inputs = parse_args([
+        "--revision",
+        "289",
+        "--engine",
+        "/unused/engine",
+        "--content",
+        "/unused/content",
+        "--cache",
+        "/unused/cache",
+        "--game-data-dir",
+        "/unused/game-data",
+        "--out",
+        output.to_str().unwrap(),
+    ])
+    .unwrap();
+    let baked = BakedNav {
+        pack: b"pack".to_vec(),
+        flags: b"flags".to_vec(),
+        summary: nav_bake::bake::BakeSummary {
+            mapsquares: 1,
+            width: 2,
+            height: 1,
+            walkable: 2,
+            edges: 0,
+            banks: 0,
+        },
+        notes: Vec::new(),
+        nav_shadow: None,
+    };
+
+    let _ = write_outputs(&inputs, &baked);
+
+    assert_eq!(std::fs::read(&output).unwrap(), b"pack");
+    assert_eq!(std::fs::read(root.join("289.navflags")).unwrap(), b"flags");
+    for suffix in ["navreach", "navcanlight", "navpois"] {
+        assert!(!root.join(format!("289.{suffix}")).exists());
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use client::io::ClientRevision;
 use host_play::walk_map::{Catalogue, Search};
-use nav_planner::map::formats::{ServicePois, ShippedCatalogue};
+use nav_planner::map::formats::ShippedCatalogue;
 use nav_planner::world::NavWorld;
 
 fn read_file(path: &Path) -> Result<Vec<u8>, String> {
@@ -26,13 +26,12 @@ fn client_revision(revision: u16) -> Result<ClientRevision, String> {
 
 fn check(base: &Path, revision: u16) -> Result<serde_json::Value, String> {
     let selected = client_revision(revision)?;
-    let nav_dir = base.join(format!("nav/{revision}"));
+    let pack = base.join(format!("nav/{revision}/274bot.navpack"));
     let world = Arc::new(
-        NavWorld::load_pack(&nav_dir.join("274bot.navpack"))
-            .map_err(|error| format!("load navigation pack: {error}"))?,
+        NavWorld::load_pack(&pack).map_err(|error| format!("load navigation pack: {error}"))?,
     );
     let services = Arc::new(
-        ServicePois::decode_navpois(&read_file(&nav_dir.join("274bot.navpois"))?)
+        host_play::load_navpois(&pack, &world)
             .map_err(|error| format!("decode service POIs: {error}"))?,
     );
     let map_root = base.join(format!("map/{revision}"));

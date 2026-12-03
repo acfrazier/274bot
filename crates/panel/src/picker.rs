@@ -323,8 +323,8 @@ enum ReachBinding {
 static REACH: Mutex<Option<ReachCache>> = Mutex::new(None);
 static REACH_BINDING: Mutex<ReachBinding> = Mutex::new(ReachBinding::Unbound);
 
-/// Bind the lazy paint-reach source; a missing profile sidecar is never replaced by a runtime
-/// flood. Only an unbound legacy 3D paint may bake once.
+/// Bind the lazy paint-reach source. Only an unbound legacy 3D paint may
+/// replace missing reach data with a runtime flood.
 pub(crate) fn set_reach_binding(
     source: Option<Arc<frontend_core::walk_map::WalkReachSource>>,
     origin: WorldTile,
@@ -372,15 +372,15 @@ fn reach_binding_is_bound() -> bool {
     matches!(*lock_data(&REACH_BINDING), ReachBinding::Bound { .. })
 }
 
-/// Bound `.navreach` bits matching `world`, or `None` (the map then shows
+/// Bound paint-reach bits matching `world`, or `None` (the map then shows
 /// "reach unavailable"). Never floods the world.
 pub(crate) fn map_reach_bitset(world: &NavWorld) -> Option<Arc<[u64]>> {
     let _nav = lock_nav_statics();
     bound_reach(world)
 }
 
-/// 3D paint-reach: verified sidecar, else one cached legacy `bake_reach`. Never flooded at
-/// runtime; the map must not call this.
+/// 3D paint uses bound reach data or, without a binding, one cached legacy
+/// `bake_reach`. The map must not start this flood.
 pub(crate) fn reach_bitset(world: &NavWorld) -> Option<Arc<[u64]>> {
     let _nav = lock_nav_statics();
     if let Some(bits) = bound_reach(world) {
@@ -940,7 +940,7 @@ fn release_flood_leases() {
     *lock_data(&FLOOD_REPORT) = None;
 }
 
-/// Drop this consumer's flood cache. Reach stays the bound `.navreach` sidecar
+/// Drop this consumer's flood cache. Reach stays bound to its pack
 /// until pack detach clears `REACH_BINDING`.
 pub fn release_map_leases() {
     let _nav = lock_nav_statics();

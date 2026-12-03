@@ -13,9 +13,12 @@ use crate::ServerProfile;
 use api::work::{
     Checkpoint, CooperativeJob, RetainedState, StepContext, StepOutcome, WalkMapDecodePhase,
 };
-use nav_planner::map::formats::ServicePois;
+use nav_planner::map::formats::{ServicePois, MAX_JSON_BYTES, NAVPOIS_HEADER_BYTES};
+use nav_planner::map::MapError;
+use nav_planner::pack::SectionId;
+use nav_planner::world::NavWorld;
 use std::fs;
-use std::io::Cursor;
+use std::io::{Cursor, ErrorKind, Read};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -412,13 +415,27 @@ fn decode_walk_map_png(bytes: &[u8]) -> Result<Vec<u8>, WalkMapDecodeFailure> {
     Ok(rgba)
 }
 
-/// Decode the service records beside the bound navigation pack.
-pub fn load_navpois(profile: &ServerProfile) -> Option<Arc<ServicePois>> {
-    let pack = profile.nav_pack();
-    let candidates = [
-        pack.with_extension("navpois"),
-        pack.with_file_name("274bot.navpois"),
-    ];
-    let bytes = candidates.iter().find_map(|path| fs::read(path).ok())?;
-    ServicePois::decode_navpois(&bytes).ok().map(Arc::new)
+/// Read the catalogue supplement on demand. Only a pack without POIS uses
+/// a legacy sibling. A malformed POIS section must not select stale data.
+pub fn load_navpois(pack: &Path, world: &NavWorld) -> Result<ServicePois, MapError> {
+    let mut file;
+    let mut body = if let Some(entry) = world.pack_section(SectionId::POIS) {
+        file = fs::File::open(pack)?;
+        entry.reader(&mut file)?
+    } else {
+        file = match fs::File::open(pack.with_extension("navpois")) {
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                fs::File::open(pack.with_file_name("274bot.navpois"))?
+            }
+            result => result?,
+        };
+        let length = file.metadata()?.len();
+        (&mut file).take(length)
+    };
+    if body.limit() > (NAVPOIS_HEADER_BYTES + MAX_JSON_BYTES) as u64 {
+        return Err(MapError::Limit("navpois bytes"));
+    }
+    let mut bytes = vec![0; body.limit() as usize];
+    body.read_exact(&mut bytes)?;
+    ServicePois::decode_navpois(&bytes)
 }

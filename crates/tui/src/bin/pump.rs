@@ -292,8 +292,8 @@ impl TuiSession {
         // snapshot. Copy the session world each pump (an `Arc` clone)
         // so a loaded pack is not stuck behind the empty-state title.
         app.world = self.core.nav_world();
-        // This is the UI loop, not a client's snapshot/tick thread. The first
-        // explicit reach-layer request decodes the already verified sidecar.
+        // On the UI loop, the first reach-layer request reads the payload
+        // and verifies its geometry against the bound world.
         app.map_reach = if app.map_active && app.map.layers.reach {
             self.bound().and_then(|profile| {
                 let world = app.world.as_ref()?;

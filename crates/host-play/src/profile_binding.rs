@@ -1,7 +1,11 @@
 use super::*;
 use api::host_log;
 use api::hostlog::{Category, Level};
-use std::io::{BufReader, Read, Seek};
+use nav_planner::pack::{
+    read_canlight_sidecar, read_reach_sidecar, PackError, ReachSidecarHeader, ReachSidecarLoad,
+    SectionEntry, SectionId,
+};
+use std::io::{BufReader, Read, Seek, Take};
 
 fn open_nav_file(path: &Path) -> std::io::Result<(std::fs::File, usize)> {
     let file = std::fs::File::open(path)?;
@@ -348,7 +352,7 @@ impl ProfileSelection {
         } else {
             nav_pack.with_extension("navflags")
         };
-        let loaded = self.load_nav(&nav_pack, observer)?;
+        let loaded = load_nav(&nav_pack, observer)?;
         if runtime && loaded.world.is_some() {
             eprintln!("host-play: navigation source: {}", nav_pack.display());
         }
@@ -515,49 +519,24 @@ impl ProfileSelection {
         preparation.stage = TemplateStage::Load(profile);
         Ok(preparation)
     }
+}
 
-    fn load_nav(
-        &self,
-        pack_path: &Path,
-        observer: &ProfileProgressObserver,
-    ) -> Result<LoadedNav, String> {
-        let mut counters = NavLoadCounters::default();
-        if !pack_path.exists() {
-            return Ok(LoadedNav {
-                availability: NavAvailability::Unavailable(format!(
-                    "navigation unavailable: {} has not been prepared",
-                    pack_path.display()
-                )),
-                world: None,
-                reach: None,
-                canlight: None,
-                counters,
-            });
-        }
-        let (mut file, length) = open_nav_file(pack_path)
-            .map_err(|error| format!("navigation {}: {error}", pack_path.display()))?;
-        counters.pack_reads = 1;
-        let world = decode_nav_world(&mut file, length, pack_path, observer, &mut counters)?;
-        let reach = if pack_path.with_extension("navreach").is_file() {
-            counters.reach_reads = 1;
-            Some(Arc::new(DeferredReach::prepare(pack_path, &world)?))
-        } else {
-            None
-        };
-        let canlight = if pack_path.with_extension("navcanlight").is_file() {
-            counters.canlight_reads = 1;
-            Some(load_canlight(pack_path, &world)?)
-        } else {
-            None
-        };
-        Ok(LoadedNav {
-            availability: NavAvailability::Bound,
-            world: Some(world),
-            reach,
-            canlight,
-            counters,
-        })
+fn load_nav(pack_path: &Path, observer: &ProfileProgressObserver) -> Result<LoadedNav, String> {
+    if !pack_path.exists() {
+        return Ok(LoadedNav {
+            availability: NavAvailability::Unavailable(format!(
+                "navigation unavailable: {} has not been prepared",
+                pack_path.display()
+            )),
+            world: None,
+            reach: None,
+            canlight: None,
+            counters: NavLoadCounters::default(),
+        });
     }
+    let (mut file, length) = open_nav_file(pack_path)
+        .map_err(|error| format!("navigation {}: {error}", pack_path.display()))?;
+    bind_nav_reader(&mut file, length, pack_path, observer)
 }
 
 /// The world fallback of a runtime cache fill. After a connection failure,
@@ -823,57 +802,45 @@ impl TemplatePreparation {
 #[derive(Debug)]
 pub struct DeferredReach {
     path: PathBuf,
-    header: nav_planner::pack::ReachSidecarHeader,
+    section: Option<SectionEntry>,
+    geometry: ReachSidecarHeader,
     bits: std::sync::OnceLock<Result<Arc<[u64]>, String>>,
     reads: std::sync::atomic::AtomicU32,
 }
 
 impl DeferredReach {
-    fn prepare(pack_path: &Path, world: &NavWorld) -> Result<Self, String> {
-        let path = pack_path.with_extension("navreach");
-        let (file, length) = open_nav_file(&path)
-            .map_err(|error| format!("navigation {}: {error}", path.display()))?;
-        let mut reader = BufReader::with_capacity(64 * 1024, file);
-        let header = nav_planner::pack::read_reach_sidecar_header(&mut reader, length)
-            .map_err(|e| format!("navigation {}: {e}", path.display()))?;
-        let c = &world.collision;
-        if header.origin != c.origin
-            || header.width != c.width
-            || header.height != c.height
-            || header.word_count != c.walk.len().div_ceil(64)
-        {
-            return Err(format!(
-                "navigation {} geometry does not match pack",
-                path.display()
-            ));
-        }
-        Ok(Self {
+    fn prepare(pack_path: &Path, world: &NavWorld, geometry: ReachSidecarHeader) -> Option<Self> {
+        let section = world.pack_section(SectionId::REAC).copied();
+        let path = if section.is_some() {
+            pack_path.to_owned()
+        } else {
+            let path = pack_path.with_extension("navreach");
+            if !path.is_file() {
+                return None;
+            }
+            path
+        };
+        Some(Self {
             path,
-            header,
+            section,
+            geometry,
             bits: std::sync::OnceLock::new(),
             reads: std::sync::atomic::AtomicU32::new(0),
         })
     }
 
     fn load(&self) -> Result<Arc<[u64]>, String> {
-        let (file, length) = open_nav_file(&self.path)
+        let (mut file, length) = open_nav_file(&self.path)
             .map_err(|error| format!("navigation {}: {error}", self.path.display()))?;
-        let mut reader = BufReader::with_capacity(64 * 1024, file);
+        let body = match self.section {
+            Some(entry) => entry
+                .reader(&mut file)
+                .map_err(|error| format!("navigation {}: {error}", self.path.display()))?,
+            None => (&mut file).take(length as u64),
+        };
         self.reads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let side = nav_planner::pack::read_reach_sidecar(&mut reader, length)
-            .map_err(|e| format!("navigation {}: {e}", self.path.display()))?;
-        if side.origin != self.header.origin
-            || side.width != self.header.width
-            || side.height != self.header.height
-            || side.word_count != self.header.word_count
-        {
-            return Err(format!(
-                "navigation {} geometry does not match pack",
-                self.path.display()
-            ));
-        }
-        Ok(side.bits)
+        read_bits(body, &self.geometry, &self.path, read_reach_sidecar)
     }
 
     /// Decode once on paint demand, caching success or failure.
@@ -893,18 +860,22 @@ impl DeferredReach {
     }
 }
 
-fn load_canlight(pack_path: &Path, world: &NavWorld) -> Result<Arc<[u64]>, String> {
-    let path = pack_path.with_extension("navcanlight");
-    let (file, length) =
-        open_nav_file(&path).map_err(|error| format!("navigation {}: {error}", path.display()))?;
-    let mut reader = BufReader::with_capacity(64 * 1024, file);
-    let side = nav_planner::pack::read_canlight_sidecar(&mut reader, length)
+fn read_bits<R: Read>(
+    body: Take<R>,
+    geometry: &ReachSidecarHeader,
+    path: &Path,
+    decode: impl FnOnce(&mut BufReader<Take<R>>, usize) -> Result<ReachSidecarLoad, PackError>,
+) -> Result<Arc<[u64]>, String> {
+    let length =
+        usize::try_from(body.limit()).map_err(|e| format!("navigation {}: {e}", path.display()))?;
+    // The section bounds the buffer, not the other way around: a refill must
+    // never prefetch the adjacent paint or catalogue payload.
+    let side = decode(&mut BufReader::with_capacity(64 * 1024, body), length)
         .map_err(|e| format!("navigation {}: {e}", path.display()))?;
-    let c = &world.collision;
-    if side.origin != c.origin
-        || side.width != c.width
-        || side.height != c.height
-        || side.word_count != c.walk.len().div_ceil(64)
+    if side.origin != geometry.origin
+        || side.width != geometry.width
+        || side.height != geometry.height
+        || side.word_count != geometry.word_count
     {
         return Err(format!(
             "navigation {} geometry does not match pack",
@@ -914,13 +885,12 @@ fn load_canlight(pack_path: &Path, world: &NavWorld) -> Result<Arc<[u64]>, Strin
     Ok(side.bits)
 }
 
-fn decode_nav_world(
+fn bind_nav_reader(
     reader: &mut (impl Read + Seek),
     length: usize,
     pack_path: &Path,
     observer: &ProfileProgressObserver,
-    counters: &mut NavLoadCounters,
-) -> Result<Arc<NavWorld>, String> {
+) -> Result<LoadedNav, String> {
     observer.report(ProfileProgress::steps(
         ProfileProgressStage::PreparingNavigation,
         0,
@@ -928,11 +898,58 @@ fn decode_nav_world(
     ));
     let world = NavWorld::from_reader(reader, length)
         .map_err(|e| format!("navigation {}: {e}", pack_path.display()))?;
-    counters.pack_decodes = 1;
+    let c = &world.collision;
+    let geometry = ReachSidecarHeader {
+        origin: c.origin,
+        width: c.width,
+        height: c.height,
+        word_count: c.walk.len().div_ceil(64),
+    };
+    let canlight = if let Some(entry) = world.pack_section(SectionId::LITE) {
+        let body = entry
+            .reader(reader)
+            .map_err(|error| format!("navigation {}: {error}", pack_path.display()))?;
+        Some(read_bits(
+            body,
+            &geometry,
+            pack_path,
+            read_canlight_sidecar,
+        )?)
+    } else {
+        let path = pack_path.with_extension("navcanlight");
+        if path.is_file() {
+            let (file, length) = open_nav_file(&path)
+                .map_err(|error| format!("navigation {}: {error}", path.display()))?;
+            Some(read_bits(
+                file.take(length as u64),
+                &geometry,
+                &path,
+                read_canlight_sidecar,
+            )?)
+        } else {
+            None
+        }
+    };
+    let reach = DeferredReach::prepare(pack_path, &world, geometry).map(Arc::new);
     observer.report(ProfileProgress::steps(
         ProfileProgressStage::PreparingNavigation,
         1,
         1,
     ));
-    Ok(Arc::new(world))
+    Ok(LoadedNav {
+        availability: NavAvailability::Bound,
+        world: Some(Arc::new(world)),
+        reach,
+        counters: NavLoadCounters {
+            pack_reads: 1,
+            pack_decodes: 1,
+            reach_reads: 0,
+            canlight_reads: u32::from(canlight.is_some()),
+        },
+        canlight,
+    })
 }
+
+#[cfg(test)]
+#[path = "profile_nav_tests.rs"]
+mod nav_tests;

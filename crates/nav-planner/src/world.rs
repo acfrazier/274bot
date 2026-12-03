@@ -10,7 +10,7 @@
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::io::{Read, Seek};
+use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 #[cfg(any(test, feature = "test-support"))]
 use std::path::PathBuf;
@@ -21,7 +21,7 @@ use api::snapshot::{GameSnapshot, WorldTile};
 use crate::collision::{WorldCollision, SQ_BLOCKED, WALK_BLOCK_FLAGS};
 use crate::contract::{NavIdentity, SearchGraphEnvelope};
 use crate::grid::StepGrid;
-use crate::pack::{decode_any_reader, decode_full, decode_grid, BankStand, PackError};
+use crate::pack::{decode_any_reader, BankStand, PackError, PackTable, SectionEntry, SectionId};
 use crate::reachability::ReachabilityAtlas;
 use crate::transport::{
     observe_values, EdgeFacts, TransportEdge, TransportGraph, TransportGraphBuilder, TransportKind,
@@ -41,6 +41,8 @@ pub struct NavWorld {
     pub graph: TransportGraph,
     reachability: ReachabilityAtlas,
     banks: Vec<BankStand>,
+    /// The validated directory locates optional payloads without reading them.
+    pack_table: Option<PackTable>,
     named_banks: OnceLock<Arc<api::named_banks::NamedBankFacts>>,
     shop_keepers: OnceLock<Arc<api::service_pick::ShopKeeperFacts>>,
     ground_stands: OnceLock<Arc<crate::service_pick::RowStands>>,
@@ -245,16 +247,9 @@ impl NavWorld {
     /// packs (collision + transport graph + bank stands) load directly;
     /// legacy 274N grid packs fall back to [`Self::from_grid`] on the same
     /// buffer. The fallback triggers on bad magic only — a `274V` pack with
-    /// a stale version stays [`PackError::BadVersion`] so the operator
+    /// a stale version stays [`PackError::BadVersion`].
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, PackError> {
-        let world = match decode_full(bytes) {
-            Ok((collision, graph, banks, atlas)) => {
-                Self::from_decoded(collision, graph, banks, atlas)
-            }
-            Err(PackError::BadMagic) => Self::from_grid(&decode_grid(bytes)?),
-            Err(e) => return Err(e),
-        };
-        Ok(world)
+        Self::from_reader(&mut Cursor::new(bytes), bytes.len())
     }
 
     /// Stream a bounded pack or legacy 274N grid into the router's world.
@@ -262,9 +257,17 @@ impl NavWorld {
     /// reported as `BadVersion` rather than falling through to the grid.
     /// The reader must allow seeks so unknown optional sections can be skipped.
     pub fn from_reader(reader: &mut (impl Read + Seek), length: usize) -> Result<Self, PackError> {
-        decode_any_reader(reader, length, Self::from_decoded, |grid| {
+        let (mut world, table) = decode_any_reader(reader, length, Self::from_decoded, |grid| {
             Self::from_grid(&grid)
-        })
+        })?;
+        world.pack_table = table;
+        Ok(world)
+    }
+
+    /// Locate a payload in the file this world was decoded from. Legacy grids
+    /// and worlds constructed in memory have no section directory.
+    pub fn pack_section(&self, id: SectionId) -> Option<&SectionEntry> {
+        self.pack_table.as_ref()?.get(id)
     }
 
     /// Load the baked nav pack (`$NAV_PACK` or the default path) into the
@@ -301,6 +304,7 @@ impl NavWorld {
             graph,
             reachability,
             banks,
+            pack_table: None,
             named_banks: OnceLock::new(),
             shop_keepers: OnceLock::new(),
             ground_stands: OnceLock::new(),

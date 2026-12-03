@@ -1717,8 +1717,7 @@ LOCAL_DATA_REQUIRED_OUTPUTS = (
 ) + tuple(
     Path(f"target/local-data/nav/{revision}/{name}")
     for revision in ("274", "289")
-    for name in ("274bot.navpack", "274bot.navflags", "274bot.navreach",
-                 "274bot.navcanlight", "274bot.navpois")
+    for name in ("274bot.navpack", "274bot.navflags")
 )
 
 

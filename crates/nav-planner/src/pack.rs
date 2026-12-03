@@ -386,7 +386,7 @@ pub(super) fn decode_any_reader<R: Read + Seek, T>(
         crate::reachability::ReachabilityAtlas,
     ) -> T,
     from_grid: impl FnOnce(StepGrid) -> T,
-) -> Result<T, PackError> {
+) -> Result<(T, Option<PackTable>), PackError> {
     if length < MAGIC.len() {
         return Err(PackError::Truncated);
     }
@@ -396,14 +396,14 @@ pub(super) fn decode_any_reader<R: Read + Seek, T>(
     if &magic == MAGIC {
         let table = PackTable::read_after_magic(reader, length as u64)?;
         let (collision, graph, banks, atlas) = decode::read_world(reader, &table)?;
-        Ok(from_pack(collision, graph, banks, atlas))
+        Ok((from_pack(collision, graph, banks, atlas), Some(table)))
     } else if &magic == MAGIC_GRID {
         let remaining = length - MAGIC_GRID.len();
         let mut reader = BufReader::new(reader.take(remaining as u64));
         let mut r = BoundedReader::new(&mut reader, remaining);
         let grid = decode_grid_body(&mut r)?;
         r.drain_remaining()?;
-        Ok(from_grid(grid))
+        Ok((from_grid(grid), None))
     } else {
         Err(PackError::BadMagic)
     }
