@@ -1496,14 +1496,22 @@ the world-pointer classifier; spellbook/jewellery teleports and dialogue travel
 are also outside this takeover rule, and standalone client-window input is not
 claimed.
 
-Quester treats a refused native walk as the owning step's terminal. A
-`Failed`, `Blocked`, or `Refused` walk receipt sets that step to `Blocked`;
-missing quest evidence blocks it with the required gates in the reason. This
-applies to explicit walk steps and approach walks inside talk, interact,
-use-on, bank, buy, and make steps. The step does not silently queue the same
-route again or advance to its interaction. A terminal blocked Quester run
-requires an explicit Start; **Read Journal** cannot revive the old run. The
-host and native action still publish one correlated receipt for the original
+Quester plans a failed native walk again at most once, on a later observed
+game tick, and then treats it as the owning step's terminal. A `Failed`,
+`Blocked`, `RouteEnded`, or `Stalled` receipt earns one fresh plan from the
+observed position; `NoPath` earns one only from a tile other than the one it
+failed from, and a straight-wall door approach that found no route first
+probes the wall's own tile. Waiting for that tick, a pause, a hold, or a tick
+whose event is spent costs nothing. Manual input, a death, and a server
+relocation end the step at once, and missing quest evidence blocks it with the
+required gates in the reason. When the allowance is spent, or a refusal finds
+nothing changed, the step is `Blocked` with the host's detail of the last
+failure. This applies to explicit walk steps and approach walks inside talk,
+interact, use-on, buy, make, gather, trade, seek, and combination-lock
+steps, to the door recovery of a reach, and to the return and abort walks of a
+quest fight. The step does not advance to its interaction. A terminal blocked
+Quester run requires an explicit Start; **Read Journal** cannot revive the old
+run. The host and native action still publish one correlated receipt for each
 request.
 
 ## Traveller (`nav-executor`)

@@ -22,12 +22,12 @@ use crate::dialogue_outcome::DialogueOutcome;
 use crate::interact::InteractReq;
 use crate::native::{
     ActionContext, ActionError, ActionHandle, HoldResume, InteractionDispatch, NativeActions,
-    NativeMachine, WalkReceipt, WalkRetryState,
+    NativeMachine, WalkRecovery,
 };
 use crate::quester::compile::{
     CompileContext, CompileError, StepContext, StepOutcome, StepPlan, StepRun,
 };
-use crate::quester::families::reach;
+use crate::quester::families::{begin_approach_walk, reach, settle_approach_walk};
 use crate::quester::families::dialogue::{
     self, Dialogue, DialogueArgs, DialogueOptions, DialogueTarget, DIALOGUE_APPROACH_SLACK_TICKS,
 };
@@ -138,7 +138,7 @@ impl StepPlan for Plan {
             radius: self.radius,
             approach: self.approach,
             walk: None,
-            walk_retry: WalkRetryState::default(),
+            recovery: WalkRecovery::default(),
             reach: None,
             stage: Stage::Door,
             reading: RiddleReading::default(),
@@ -182,7 +182,7 @@ struct Run {
     radius: i32,
     approach: reach::ApproachMode,
     walk: Option<PrereqWalk>,
-    walk_retry: WalkRetryState,
+    recovery: WalkRecovery,
     reach: Option<PrereqReach>,
     stage: Stage,
     reading: RiddleReading,
@@ -300,14 +300,11 @@ impl StepRun for Run {
                 Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Ready(Ok(receipt)) => {
                     self.walk = None;
-                    if self
-                        .walk_retry
-                        .observe_approach_failure(&receipt, cx.tick.cx.evidence().tick)
-                    {
-                        return Poll::Pending;
-                    }
-                    walk_arrival(receipt)?;
-                    self.walk_retry.reset();
+                    std::task::ready!(settle_approach_walk(
+                        &mut self.recovery,
+                        receipt,
+                        &cx.tick.cx,
+                    ))?;
                 }
             }
         }
@@ -400,10 +397,6 @@ impl Run {
         };
         if !here.is_some_and(|obs| reach::within(obs.value, self.tile, self.radius)) && !approach_loc
         {
-            let tick = cx.tick.cx.evidence().tick;
-            if self.walk_retry.waiting_for_next_tick(tick) {
-                return Poll::Pending;
-            }
             let mut request = reach::walk_request(
                 self.tile,
                 self.radius.max(1) as u16,
@@ -413,24 +406,14 @@ impl Run {
             // The gate above is the authored anchor radius; any
             // standable tile inside it is close enough to open the door.
             request.arrival = nav_planner::contract::ArrivalKind::Area;
-            match crate::native::defer_budget(PrereqWalk::begin(
+            self.walk = Some(std::task::ready!(begin_approach_walk(
+                &mut self.recovery,
                 request,
-                cx.tick.actions,
-                &mut cx.tick.cx,
-            )) {
-                Poll::Pending => {
-                    self.walk_retry.defer_until_next_tick(tick);
-                    return Poll::Pending;
-                }
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Ready(Ok(handle)) => {
-                    self.walk_retry.action_submitted();
-                    self.walk = Some(handle);
-                }
-            }
+                cx,
+            ))?);
             return Poll::Pending;
         }
-        self.walk_retry.reset();
+        self.recovery.reset();
         if self.reach.is_none() {
             self.reach = Some(PrereqReach::begin(
                 reach::ReachArgs {
@@ -859,10 +842,6 @@ fn dial_value(cx: &ActionContext<'_>, lock: &CombinationLock, index: usize) -> O
     lock.value_of(text)
 }
 
-fn walk_arrival(receipt: WalkReceipt) -> Result<(), ActionError> {
-    receipt.into_arrival().map(|_| ())
-}
-
 /// Shortest rotation on the lock's wheel: the up arrow turns a dial forward
 /// (`change +1`), the down arrow back, and the script wraps the last value to
 /// 0 and 0 to the last (`calc_tribaldoor_value`). Forward when that is at
@@ -880,7 +859,7 @@ fn dial_button(lock: &CombinationLock, index: usize, current: i32, target: i32) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native::HostEffect;
+    use crate::native::{HostEffect, WalkEnd};
     use crate::quester::families::tests::{
         local_player, local_player_with_network, post_walk_receipt, with_tick, with_tick_snapshots,
     };
@@ -1077,7 +1056,7 @@ mod tests {
         post_walk_receipt(
             &mut ledger,
             2,
-            crate::native::WalkEnd::NoPath,
+            crate::native::WalkEnd::Failed,
             Some("lock approach failed"),
         );
         assert!(with_tick(&snapshot, &mut ledger, 2, |tick| {
@@ -1095,6 +1074,116 @@ mod tests {
         };
         assert_eq!(request.target, tile);
         assert_eq!(request.required_after.tick, 3);
+    }
+
+    const FAR_DOOR: WorldTile = WorldTile {
+        x: 12,
+        z: 34,
+        level: 0,
+    };
+
+    /// A door run begun with the player far from its anchor, so its first poll sends the approach.
+    fn far_door_run() -> (
+        GameSnapshot,
+        Option<Box<crate::native::ledger::Ledger>>,
+        Box<dyn StepRun>,
+    ) {
+        let mut snapshot = GameSnapshot::new();
+        snapshot.seed_ingame(2);
+        snapshot.seed_local_player(local_player(WorldTile {
+            x: 30,
+            z: 40,
+            level: 0,
+        }));
+        let mut ledger = None;
+        let plan = plan(arc(fixed_lock([10, 20, 17, 19])), FAR_DOOR, 1);
+        let run = with_tick(&snapshot, &mut ledger, 1, |tick| {
+            with_step(tick, |cx| plan.begin(cx).unwrap())
+        });
+        (snapshot, ledger, run)
+    }
+
+    fn poll_at(
+        run: &mut Box<dyn StepRun>,
+        snapshot: &GameSnapshot,
+        ledger: &mut Option<Box<crate::native::ledger::Ledger>>,
+        tick: u64,
+    ) -> Poll<Result<StepOutcome, ActionError>> {
+        with_tick(snapshot, ledger, tick, |native| {
+            with_step(native, |cx| run.poll(cx))
+        })
+    }
+
+    /// Remember each walk request the run has put in the outbox, once.
+    fn note_walks(ledger: &Option<Box<crate::native::ledger::Ledger>>, issued: &mut Vec<u64>) {
+        for action in &ledger.as_ref().unwrap().outbox {
+            let id = action.request_id.get();
+            if matches!(&action.effect, HostEffect::Walk(_)) && !issued.contains(&id) {
+                issued.push(id);
+            }
+        }
+    }
+
+    /// The door approach is one recovery episode: one fresh plan after the first failure, sent on
+    /// a later observed tick, and the second failure ends the step with its own detail.
+    #[test]
+    fn lock_door_walk_ends_with_the_last_failure_after_one_fresh_plan() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (snapshot, mut ledger, mut run) = far_door_run();
+        let mut issued = Vec::new();
+        assert!(poll_at(&mut run, &snapshot, &mut ledger, 2).is_pending());
+        note_walks(&ledger, &mut issued);
+        post_walk_receipt(&mut ledger, 2, WalkEnd::Failed, Some("first failure"));
+        assert!(poll_at(&mut run, &snapshot, &mut ledger, 2).is_pending());
+        note_walks(&ledger, &mut issued);
+        assert_eq!(issued.len(), 1, "the retry waits for a later observed tick");
+        assert!(poll_at(&mut run, &snapshot, &mut ledger, 3).is_pending());
+        note_walks(&ledger, &mut issued);
+        assert_eq!(issued.len(), 2, "one fresh plan");
+        post_walk_receipt(&mut ledger, 3, WalkEnd::Failed, Some("second failure"));
+        match poll_at(&mut run, &snapshot, &mut ledger, 3) {
+            Poll::Ready(Err(ActionError::Blocked(detail))) => {
+                assert_eq!(detail.as_ref(), "second failure");
+            }
+            _ => panic!("the second failure ends the approach with its own detail"),
+        }
+        note_walks(&ledger, &mut issued);
+        assert_eq!(issued.len(), 2, "the allowance is spent");
+    }
+
+    /// `NoPath` over the same tile has nowhere new to try: the fresh plan waits for the player to
+    /// stand somewhere else, so the step ends with the host's detail.
+    #[test]
+    fn lock_door_no_path_from_the_same_tile_ends_the_approach() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (snapshot, mut ledger, mut run) = far_door_run();
+        assert!(poll_at(&mut run, &snapshot, &mut ledger, 2).is_pending());
+        post_walk_receipt(&mut ledger, 2, WalkEnd::NoPath, Some("lock approach failed"));
+        assert!(poll_at(&mut run, &snapshot, &mut ledger, 2).is_pending());
+        match poll_at(&mut run, &snapshot, &mut ledger, 3) {
+            Poll::Ready(Err(ActionError::Blocked(detail))) => {
+                assert_eq!(detail.as_ref(), "lock approach failed");
+            }
+            _ => panic!("a walk that found no path from this tile ends the approach"),
+        }
+    }
+
+    #[test]
+    fn lock_door_manual_movement_ends_the_approach_at_once() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let (snapshot, mut ledger, mut run) = far_door_run();
+        assert!(poll_at(&mut run, &snapshot, &mut ledger, 2).is_pending());
+        post_walk_receipt(&mut ledger, 2, WalkEnd::UserInput, None);
+        assert!(matches!(
+            poll_at(&mut run, &snapshot, &mut ledger, 2),
+            Poll::Ready(Err(ActionError::UserInput))
+        ));
     }
 
     #[test]
@@ -1501,7 +1590,7 @@ mod tests {
             radius: 1,
             approach: reach::ApproachMode::Never,
             walk: None,
-            walk_retry: WalkRetryState::default(),
+            recovery: WalkRecovery::default(),
             reach: None,
             stage: Stage::Awaiting { deadline: 100 },
             reading: RiddleReading::default(),

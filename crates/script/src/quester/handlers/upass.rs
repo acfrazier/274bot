@@ -38,12 +38,12 @@
 use crate::interact::InteractReq;
 use crate::native::{
     ActionContext, ActionError, ActionHandle, InteractionDispatch, NativeActions, NativeMachine,
-    WalkRetryState,
+    WalkRecovery,
 };
 use crate::quester::compile::{
     CompileContext, CompileError, StepContext, StepOutcome, StepPlan, StepRun,
 };
-use crate::quester::families::reach;
+use crate::quester::families::{begin_approach_walk, reach, settle_approach_walk};
 use crate::quester::prereq::walk::PrereqWalk;
 use api::WorldTile;
 use super::upass_store::{self, RouteStore};
@@ -713,11 +713,11 @@ struct Run {
     hold: Option<(Result<(), ActionError>, u64)>,
 }
 
-/// One exact-tile walk with the shared bounded retry of the `walk` step.
+/// One exact-tile walk with the shared bounded recovery of the `walk` step.
 #[derive(Default)]
 struct Hop {
     walk: Option<PrereqWalk>,
-    retry: WalkRetryState,
+    recovery: WalkRecovery,
 }
 
 impl Hop {
@@ -727,7 +727,6 @@ impl Hop {
         radius: u16,
         cx: &mut StepContext<'_, '_>,
     ) -> Poll<Result<(), ActionError>> {
-        let now = cx.tick.cx.evidence().tick;
         if let Some(walk) = self.walk.as_mut() {
             match walk.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
                 Poll::Pending => return Poll::Pending,
@@ -737,37 +736,18 @@ impl Hop {
                 }
                 Poll::Ready(Ok(receipt)) => {
                     self.walk = None;
-                    if self.retry.observe_failure(&receipt, now) {
-                        return Poll::Pending;
-                    }
-                    let arrived = receipt.into_arrival().map(|_| ());
-                    if arrived.is_ok() {
-                        self.retry.reset();
-                    }
-                    return Poll::Ready(arrived);
+                    return settle_approach_walk(&mut self.recovery, receipt, &cx.tick.cx)
+                        .map(|arrived| arrived.map(|_| ()));
                 }
             }
         }
-        if self.retry.waiting_for_next_tick(now) {
-            return Poll::Pending;
-        }
         let request = reach::walk_request(target, radius, None, cx.required_after);
-        match crate::native::defer_budget(PrereqWalk::begin(
+        self.walk = Some(std::task::ready!(begin_approach_walk(
+            &mut self.recovery,
             request,
-            cx.tick.actions,
-            &mut cx.tick.cx,
-        )) {
-            Poll::Pending => {
-                self.retry.defer_until_next_tick(now);
-                Poll::Pending
-            }
-            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
-            Poll::Ready(Ok(handle)) => {
-                self.retry.action_submitted();
-                self.walk = Some(handle);
-                Poll::Pending
-            }
-        }
+            cx,
+        ))?);
+        Poll::Pending
     }
 
     fn cancel(&mut self) {
@@ -775,7 +755,7 @@ impl Hop {
             walk.cancel();
         }
         self.walk = None;
-        self.retry.reset();
+        self.recovery.reset();
     }
 }
 

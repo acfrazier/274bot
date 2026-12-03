@@ -447,20 +447,25 @@ impl StepPlan for TradePlan {
             .partner
             .ok_or(PairError::MissingPartner)
             .map_err(PairError::action)?;
-        let mut walk_retry = crate::native::WalkRetryState::default();
+        let mut recovery = crate::native::WalkRecovery::default();
         let mut walk = PrereqWalk::begin(
             super::reach::walk_request(self.tile, 1, None, cx.required_after),
             cx.tick.actions,
             &mut cx.tick.cx,
         )?;
-        walk_retry.action_submitted();
+        recovery.submitted(
+            crate::native::WalkAttempt::Initial,
+            crate::native::WalkRecoveryFrame::new(&cx.tick.cx, None),
+            None,
+        );
         let revoker = walk.revoker().ok_or(ActionError::Stale)?;
         port.register_action(&token, cx.tick.cx.run(), revoker)
             .map_err(PairError::action)?;
         Ok(Box::new(TradeRun {
-            walk_retry,
+            recovery,
             tile: self.tile,
             walk: Some(walk),
+            approached: false,
             trade: None,
             args: Some(TradeArgs {
                 port: port.shared(),
@@ -475,25 +480,40 @@ impl StepPlan for TradePlan {
 }
 struct TradeRun {
     walk: Option<PrereqWalk>,
-    walk_retry: crate::native::WalkRetryState,
+    /// The approach arrived: later polls trade instead of approaching.
+    approached: bool,
+    recovery: crate::native::WalkRecovery,
     tile: WorldTile,
     trade: Option<ActionHandle<TradeMachine>>,
     args: Option<TradeArgs>,
 }
 impl StepRun for TradeRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
-        if self.walk_retry.pending() {
-            let tick = cx.tick.cx.evidence().tick;
-            if self.walk_retry.waiting_for_next_tick(tick) {
-                return Poll::Pending;
+        if let Some(walk) = self.walk.as_mut() {
+            match walk.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                Poll::Ready(Ok(receipt)) => {
+                    self.walk = None;
+                    std::task::ready!(super::settle_approach_walk(
+                        &mut self.recovery,
+                        receipt,
+                        &cx.tick.cx,
+                    ))?;
+                    self.approached = true;
+                }
             }
+        }
+        if !self.approached {
+            // The approach failed and its episode permits another attempt: send it, and register
+            // its walk with the pairing port as the first was.
             let Some(args) = self.args.as_ref() else {
                 return Poll::Ready(Err(ActionError::Stale));
             };
             let port = Arc::clone(&args.port);
             let token = args.token;
             let mut walk = std::task::ready!(super::begin_approach_walk(
-                &mut self.walk_retry,
+                &mut self.recovery,
                 super::reach::walk_request(self.tile, 1, None, cx.required_after),
                 cx,
             ))?;
@@ -503,26 +523,6 @@ impl StepRun for TradeRun {
             }
             self.walk = Some(walk);
             return Poll::Pending;
-        }
-        if let Some(walk) = self.walk.as_mut() {
-            match walk.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Ready(Ok(receipt)) => {
-                    if self
-                        .walk_retry
-                        .observe_approach_failure(&receipt, cx.tick.cx.evidence().tick)
-                    {
-                        self.walk = None;
-                        return Poll::Pending;
-                    }
-                    if let Err(error) = super::walk_step_evidence(receipt) {
-                        return Poll::Ready(Err(error));
-                    }
-                    self.walk_retry.reset();
-                    self.walk = None;
-                }
-            }
         }
         if self.trade.is_none() {
             let Some(args) = self.args.as_ref().cloned() else {

@@ -6,7 +6,7 @@ use crate::ground_take::FailureLedger;
 use crate::interact::InteractReq;
 use crate::native::{
     defer_budget, walk::Walk, ActionContext, ActionError, HoldResume, InteractionDispatch,
-    NativeMachine, WalkRequest,
+    NativeMachine, WalkRecovery, WalkRecoveryFrame, WalkRequest,
 };
 use crate::reach_rules::{flood, loc_walk_id, Serve, Target};
 use api::ground_take::{GroundKey, GroundRefusal, TakeOutcome, TakeSettlement};
@@ -117,9 +117,9 @@ pub struct Reach {
     clicked: Option<AvoidKey>,
     avoid: Avoid,
     walk: Option<Walk>,
-    walk_retry: crate::native::WalkRetryState,
-    /// The last retryable walk failure, used if a fresh target cannot be planned.
-    last_walk_failure: Option<Arc<str>>,
+    /// The door-recovery walk's episode: one fresh plan after a failure, on a later observed tick.
+    /// Absent until a walk begins, so a reach that never walks carries no episode.
+    recovery: Option<Box<WalkRecovery>>,
     request_id: u64,
     /// The last emitted target click was within interaction range on the
     /// snapshot that chose it, before the server could transform the loc or
@@ -213,8 +213,7 @@ impl NativeMachine for Reach {
             avoid: Avoid::default(),
             walk: None,
             request_id: 0,
-            walk_retry: crate::native::WalkRetryState::default(),
-            last_walk_failure: None,
+            recovery: None,
             in_range_at_click: false,
             ground_attempt: None,
             ground_outcome: None,
@@ -345,53 +344,39 @@ impl NativeMachine for Reach {
                 Poll::Pending
             }
             Phase::WaitWalk { door } => {
-                if self.walk_retry.pending() {
-                    let tick = cx.evidence().tick;
-                    if self.walk_retry.waiting_for_next_tick(tick) {
-                        return Poll::Pending;
-                    }
+                let Some(walk) = self.walk.as_mut() else {
+                    // The failed approach's episode sends its next attempt on a later observed
+                    // tick; planning it anew can find the door or target gone.
                     let retry = match door {
                         Some((id, tile)) => self.approach_door(id, tile, cx),
                         None => self.walk_to_target(cx),
                     };
-                    match defer_budget(retry) {
-                        Poll::Pending => {
-                            self.walk_retry.defer_until_next_tick(tick);
-                            return Poll::Pending;
-                        }
+                    return match defer_budget(retry) {
+                        Poll::Pending | Poll::Ready(Ok(())) => Poll::Pending,
                         Poll::Ready(Err(error)) => {
-                            let error = self
-                                .last_walk_failure
-                                .take()
-                                .map_or(error, ActionError::Blocked);
-                            return Poll::Ready(Err(error));
+                            Poll::Ready(Err(self.with_last_walk_failure(error)))
                         }
-                        Poll::Ready(Ok(())) => return Poll::Pending,
-                    }
-                }
-                match self.walk.as_mut().expect("door recovery walk").poll(cx) {
+                    };
+                };
+                match walk.poll(cx) {
                     Poll::Pending => Poll::Pending,
                     Poll::Ready(Ok(receipt)) => {
-                        if self
-                            .walk_retry
-                            .observe_approach_failure(&receipt, cx.evidence().tick)
-                        {
-                            self.last_walk_failure = Some(receipt.failure_detail_or_fallback());
-                            self.walk = None;
-                            return Poll::Pending;
-                        }
-                        let arrival = receipt.into_arrival();
                         self.walk = None;
-                        if let Err(error) = arrival {
-                            return Poll::Ready(Err(error));
-                        }
-                        self.walk_retry.reset();
-                        self.last_walk_failure = None;
-                        self.phase = match door {
-                            Some((id, tile)) => Phase::OpenDoor { id, tile },
-                            None => Phase::Seek,
+                        let Some(recovery) = self.recovery.as_deref_mut() else {
+                            return Poll::Ready(Err(ActionError::Stale));
                         };
-                        self.poll(cx)
+                        match super::settle_approach_walk(recovery, receipt, cx) {
+                            Poll::Pending => Poll::Pending,
+                            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+                            Poll::Ready(Ok(_)) => {
+                                self.recovery = None;
+                                self.phase = match door {
+                                    Some((id, tile)) => Phase::OpenDoor { id, tile },
+                                    None => Phase::Seek,
+                                };
+                                self.poll(cx)
+                            }
+                        }
                     }
                     Poll::Ready(Err(error)) => {
                         self.walk = None;
@@ -907,12 +892,38 @@ impl Reach {
         let Some(approach) = approach else {
             return self.open_door(id, tile, cx);
         };
-        self.walk = Some(Walk::begin(approach.request, cx)?);
-        self.walk_retry.action_submitted();
-        self.phase = Phase::WaitWalk {
-            door: Some((id, tile)),
+        self.begin_walk(approach.request, Some((id, tile)), cx)
+    }
+
+    /// Send the episode's next walk. While the episode waits for a later observed tick the attempt
+    /// is `BudgetExhausted`, which every caller's `defer_budget` already turns into a wait that
+    /// spends nothing.
+    fn begin_walk(
+        &mut self,
+        request: WalkRequest,
+        door: Option<(i32, WorldTile)>,
+        cx: &mut ActionContext<'_>,
+    ) -> Result<(), ActionError> {
+        let recovery = self.recovery.get_or_insert_with(Box::default);
+        let attempt = match super::walk_attempt(recovery, cx) {
+            Poll::Pending => return Err(ActionError::BudgetExhausted),
+            Poll::Ready(attempt) => attempt?,
         };
+        self.walk = Some(Walk::begin(request, cx)?);
+        recovery.submitted(attempt, WalkRecoveryFrame::new(cx, None), None);
+        self.phase = Phase::WaitWalk { door };
         Ok(())
+    }
+
+    /// The most recent real failure of the approach, reported in place of an error that only says
+    /// a retry could not be planned.
+    fn with_last_walk_failure(&self, error: ActionError) -> ActionError {
+        self.recovery
+            .as_deref()
+            .and_then(WalkRecovery::last_receipt)
+            .map_or(error, |failed| {
+                ActionError::Blocked(failed.failure_detail_or_fallback())
+            })
     }
 
     fn open_door(
@@ -950,6 +961,8 @@ impl Reach {
             .find(|op| op.eq_ignore_ascii_case("open"))
             .ok_or_else(|| ActionError::Failed(Arc::from("door has no Open operation")))?
             .clone();
+        // The door is now operable from here: the walk through it is a new one.
+        self.recovery = None;
         cx.emit(InteractReq::Loc {
             x: tile.x,
             z: tile.z,
@@ -1038,10 +1051,7 @@ impl Reach {
         request: WalkRequest,
         cx: &mut ActionContext<'_>,
     ) -> Result<(), ActionError> {
-        self.walk = Some(Walk::begin(request, cx)?);
-        self.walk_retry.action_submitted();
-        self.phase = Phase::WaitWalk { door: None };
-        Ok(())
+        self.begin_walk(request, None, cx)
     }
 
     fn walk_to(
@@ -1050,13 +1060,7 @@ impl Reach {
         loc_id: Option<i32>,
         cx: &mut ActionContext<'_>,
     ) -> Result<(), ActionError> {
-        self.walk = Some(Walk::begin(
-            walk_request(target, 1, loc_id, cx.evidence()),
-            cx,
-        )?);
-        self.walk_retry.action_submitted();
-        self.phase = Phase::WaitWalk { door: None };
-        Ok(())
+        self.begin_walk(walk_request(target, 1, loc_id, cx.evidence()), None, cx)
     }
 }
 
@@ -1728,4 +1732,227 @@ pub fn within(here: WorldTile, dest: WorldTile, radius: i32) -> bool {
 
 pub fn duration_ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    //! The door-recovery walk of a [`Reach`], driven through the real native ledger: its recovery
+    //! episode sends one fresh plan on a later observed tick and then reports the last failure.
+
+    use super::*;
+    use crate::native::{ledger, ActionHandle, HostEffect, WalkAttempt, WalkEnd};
+    use crate::quester::families::tests::{local_player, post_walk_receipt_with, with_tick};
+    use api::snapshot::GameSnapshot;
+
+    const START: WorldTile = WorldTile {
+        x: 3000,
+        z: 3200,
+        level: 0,
+    };
+    const ANCHOR: WorldTile = WorldTile {
+        x: 3010,
+        z: 3200,
+        level: 0,
+    };
+
+    fn args(kind: ReachKind, target_tile: Option<WorldTile>) -> ReachArgs {
+        ReachArgs {
+            kind,
+            op: Arc::from("Open"),
+            anchor: Some(ANCHOR),
+            radius: 1,
+            wait_if_missing: false,
+            target_tile,
+            reachable_only: false,
+            approach: ApproachMode::default(),
+        }
+    }
+
+    fn reach(args: ReachArgs, phase: Phase) -> Reach {
+        Reach {
+            args,
+            phase,
+            attempts: 1,
+            chat_mark: 0,
+            deadline_ms: 0,
+            before_count: 0,
+            clicked_loc: None,
+            clicked: None,
+            avoid: Avoid::default(),
+            walk: None,
+            recovery: None,
+            request_id: 0,
+            in_range_at_click: false,
+            ground_attempt: None,
+            ground_outcome: None,
+        }
+    }
+
+    /// One account and one `Reach` machine driven tick by tick.
+    struct Bench {
+        snapshot: GameSnapshot,
+        ledger: Option<Box<ledger::Ledger>>,
+        handle: Option<ActionHandle<Reach>>,
+        /// Every walk the machine has sent, in order; the ledger forgets a request once its owner
+        /// is revoked.
+        sent: Vec<WalkRequest>,
+        last_id: u64,
+    }
+
+    impl Bench {
+        fn new() -> Self {
+            let mut snapshot = GameSnapshot::new();
+            snapshot.seed_ingame(2);
+            snapshot.seed_local_player(local_player(START));
+            Self {
+                snapshot,
+                ledger: None,
+                handle: None,
+                sent: Vec::new(),
+                last_id: 0,
+            }
+        }
+
+        /// Start `machine` as the slot's action at `tick`.
+        fn begin(&mut self, tick: u64, machine: impl FnOnce(&mut ActionContext<'_>) -> Reach) {
+            let handle = with_tick(&self.snapshot, &mut self.ledger, tick, |native| {
+                native
+                    .actions
+                    .begin_with(&mut native.cx, |cx| Ok(machine(cx)))
+            })
+            .unwrap_or_else(|error| panic!("the reach begins: {error:?}"));
+            self.handle = Some(handle);
+            self.record();
+        }
+
+        fn poll(&mut self, tick: u64) -> Poll<Result<bool, ActionError>> {
+            let handle = self.handle.as_ref().expect("a reach is running");
+            let polled = with_tick(&self.snapshot, &mut self.ledger, tick, |native| {
+                native.actions.poll(handle, &mut native.cx)
+            });
+            self.record();
+            polled
+        }
+
+        fn record(&mut self) {
+            let Some(ledger) = self.ledger.as_ref() else {
+                return;
+            };
+            for action in &ledger.outbox {
+                if let HostEffect::Walk(request) = &action.effect {
+                    if action.request_id.get() > self.last_id {
+                        self.last_id = action.request_id.get();
+                        self.sent.push(request.clone());
+                    }
+                }
+            }
+        }
+
+        fn answer(&mut self, tick: u64, end: WalkEnd, detail: Option<&str>) {
+            post_walk_receipt_with(&mut self.ledger, tick, end, detail, None, None);
+        }
+    }
+
+    /// A reach whose door just opened: its next step is the walk through to the target.
+    fn through_the_door() -> Reach {
+        reach(
+            args(
+                ReachKind::Name {
+                    name: Arc::from("Door"),
+                },
+                None,
+            ),
+            Phase::WaitDoor { door: ANCHOR },
+        )
+    }
+
+    #[test]
+    fn a_failed_walk_through_the_door_gets_one_fresh_plan_then_ends_with_its_last_failure() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let mut bench = Bench::new();
+        bench.begin(1, |_| through_the_door());
+        assert!(bench.poll(2).is_pending());
+        assert_eq!(bench.sent.len(), 1, "the initial walk through the door");
+        assert_eq!(bench.sent[0].target, ANCHOR);
+
+        bench.answer(3, WalkEnd::Failed, Some("the first route failed"));
+        assert!(bench.poll(3).is_pending());
+        assert!(bench.poll(3).is_pending());
+        assert_eq!(bench.sent.len(), 1, "the tick of the failure sends nothing");
+        assert!(bench.poll(4).is_pending());
+        assert_eq!(
+            bench.sent.len(),
+            2,
+            "one fresh plan on a later observed tick"
+        );
+        assert_eq!(bench.sent[1].target, ANCHOR);
+        assert_eq!(bench.sent[1].required_after.tick, 4);
+
+        bench.answer(5, WalkEnd::Failed, Some("the fresh route failed"));
+        match bench.poll(5) {
+            Poll::Ready(Err(ActionError::Blocked(detail))) => {
+                assert_eq!(detail.as_ref(), "the fresh route failed");
+            }
+            _ => panic!("the second failure ends the reach with its own detail"),
+        }
+        assert_eq!(bench.sent.len(), 2, "the allowance is spent");
+    }
+
+    #[test]
+    fn manual_input_ends_the_door_walk_without_a_retry() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let mut bench = Bench::new();
+        bench.begin(1, |_| through_the_door());
+        assert!(bench.poll(2).is_pending());
+        bench.answer(3, WalkEnd::UserInput, None);
+        assert!(matches!(
+            bench.poll(3),
+            Poll::Ready(Err(ActionError::UserInput))
+        ));
+        assert_eq!(bench.sent.len(), 1);
+    }
+
+    /// A retry that cannot even be planned reports the failure the walk had, not the planner's
+    /// own error: the ground item's area is not observed, so no stand can be chosen.
+    #[test]
+    fn a_retry_that_cannot_be_planned_reports_the_last_walk_failure() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let mut bench = Bench::new();
+        bench.begin(1, |cx| {
+            let mut machine = reach(
+                args(
+                    ReachKind::Ground {
+                        id: 995,
+                        obj: Arc::from("Coins"),
+                    },
+                    Some(ANCHOR),
+                ),
+                Phase::WaitWalk { door: None },
+            );
+            machine.walk = Some(
+                Walk::begin(walk_request(ANCHOR, 1, None, cx.evidence()), cx)
+                    .expect("the first walk begins"),
+            );
+            let mut recovery = WalkRecovery::default();
+            recovery.submitted(WalkAttempt::Initial, WalkRecoveryFrame::new(cx, None), None);
+            machine.recovery = Some(Box::new(recovery));
+            machine
+        });
+        assert_eq!(bench.sent.len(), 1);
+        bench.answer(2, WalkEnd::Failed, Some("the first route failed"));
+        assert!(bench.poll(2).is_pending());
+        match bench.poll(3) {
+            Poll::Ready(Err(ActionError::Blocked(detail))) => {
+                assert_eq!(detail.as_ref(), "the first route failed");
+            }
+            _ => panic!("the walk's failure replaces the planner's error"),
+        }
+        assert_eq!(bench.sent.len(), 1, "nothing could be sent");
+    }
 }
