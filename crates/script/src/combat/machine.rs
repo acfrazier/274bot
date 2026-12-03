@@ -13,9 +13,11 @@ use super::style::ranged;
 use super::tables::{CombatTab, CombatTables, PotionKind, PrayerRole};
 use super::threats::{StyleObs, ThreatSet};
 use crate::interact::InteractReq;
+use crate::native::ledger::AfterHold;
 use crate::native::{
-    ActionContext, ActionError, NativeMachine, PvpGlobals, ReturnStallRecovery, WalkEnd,
-    WalkRequest, QUEST_WALK_MAX_ATTEMPTS,
+    ActionContext, ActionError, NativeMachine, PvpGlobals, ReturnStallRecovery, WalkAttempt,
+    WalkEnd, WalkReceipt, WalkRecovery, WalkRecoveryFailure, WalkRecoveryFrame, WalkRequest,
+    QUEST_WALK_MAX_ATTEMPTS,
 };
 use crate::survival::cure::{self, CureDecision, CureInputs, CurePoison};
 use crate::survival::eat;
@@ -30,6 +32,20 @@ use std::time::Duration;
 #[path = "switch.rs"]
 mod switch;
 pub use switch::{RangedNeed, SwitchCause, SwitchState};
+
+#[cfg(test)]
+#[path = "machine_retreat_tests.rs"]
+mod retreat_tests;
+
+/// The default per-hop window for a nearby retreat (`nav-executor`'s
+/// `traveller.rs`, `DEFAULT_HOP_BUDGET_TICKS`).
+const RETREAT_ATTEMPT_TICKS: u64 = 60;
+
+#[derive(Default)]
+struct RetreatWalk {
+    recovery: WalkRecovery,
+    escape_since: u64,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -243,6 +259,7 @@ pub struct Combat {
     identity_kind: EngagementKind,
     deadline: Duration,
     pending_walk: Option<NonZeroU64>,
+    retreat: Option<Box<RetreatWalk>>,
     threats: ThreatSet,
     schedule: Schedule,
     sweep: PrayerSweep,
@@ -320,7 +337,6 @@ pub struct Combat {
     end: Option<CombatEnd>,
     antifire_sip: u16,
     lost_since: u16,
-    escape_since: u16,
     last_tick: u16,
     emitted_tick: u16,
     phase: Phase,
@@ -493,6 +509,7 @@ impl NativeMachine for Combat {
                 .active_now()
                 .saturating_add(Duration::from_millis(u64::from(ticks) * 600)),
             pending_walk: None,
+            retreat: None,
             threats: ThreatSet::default(),
             schedule: Schedule::default(),
             sweep: PrayerSweep::new(),
@@ -525,7 +542,6 @@ impl NativeMachine for Combat {
             end: None,
             antifire_sip: 0,
             lost_since: 0,
-            escape_since: 0,
             last_tick: 0,
             emitted_tick: 0,
             plan: TickPlan::default(),
@@ -720,15 +736,14 @@ impl NativeMachine for Combat {
         if let Some(sequence) = chat.value.iter().map(|row| row.sequence).max() {
             self.chat_since = sequence;
         }
-        if self.phase != Phase::WindDown {
-            if died || arbiter::stat(&frame, 3).0 <= 0 {
-                self.finish(CombatEnd::Died, tick);
-            } else {
-                self.observe_target(&frame, tick, false);
-                if self.active == Style::Mage {
-                    for line in chat.value.iter() {
-                        self.magic_refusal(&line.text);
-                    }
+        if self.phase != Phase::WindDown && (died || arbiter::stat(&frame, 3).0 <= 0) {
+            self.finish(CombatEnd::Died, tick);
+        } else if !matches!(self.phase, Phase::Escape | Phase::WindDown) {
+            // Lost-target and fight budgets must not cut short a retreat.
+            self.observe_target(&frame, tick, false);
+            if self.active == Style::Mage {
+                for line in chat.value.iter() {
+                    self.magic_refusal(&line.text);
                 }
             }
             if self.phase != Phase::WindDown && cx.active_now() >= self.deadline {
@@ -777,10 +792,12 @@ impl NativeMachine for Combat {
                 }
             }
         }
-        if self.phase != Phase::WindDown {
+        if !matches!(self.phase, Phase::Escape | Phase::WindDown) {
             self.switch_observe(&frame, tick);
         }
-        if self.player_ident().is_some() {
+        if self.phase == Phase::Escape {
+            self.observe_retreat(&frame, tick, cx)?;
+        } else if self.player_ident().is_some() {
             if self.engaged.is_some_and(|actor| {
                 frame
                     .in_combat
@@ -813,13 +830,6 @@ impl NativeMachine for Combat {
             }
         } else {
             self.hit_index = u16::MAX;
-        }
-        if self.phase == Phase::Escape {
-            if let Fallback::Retreat { tile } = self.request.fallback {
-                if distance(frame.here, tile) <= 1 {
-                    self.finish(CombatEnd::Aborted(AbortReason::Retreated), tick);
-                }
-            }
         }
         // Onsets/settles/ends above commit even when this tick must be silent.
         if self.schedule.locked(tick) {
@@ -2626,7 +2636,6 @@ impl Combat {
             match self.request.fallback {
                 Fallback::Retreat { .. } => {
                     self.phase = Phase::Escape;
-                    self.escape_since = tick;
                     self.schedule.terminal();
                 }
                 Fallback::Fight if !no_fire => {}
@@ -3176,6 +3185,114 @@ impl Combat {
         }
     }
 
+    fn observe_retreat(
+        &mut self,
+        frame: &Frame<'_>,
+        tick: u16,
+        cx: &mut ActionContext<'_>,
+    ) -> Result<(), ActionError> {
+        let Fallback::Retreat { tile } = self.request.fallback else {
+            unreachable!("escape requires retreat");
+        };
+        let mut arrived = distance(frame.here, tile) <= 1;
+        if let Some((retreat, id)) = self.retreat.as_mut().zip(self.pending_walk) {
+            let id = id.get();
+            let mut receipt = cx
+                .walk_receipt(id)
+                .filter(|receipt| {
+                    retreat
+                        .recovery
+                        .correlates(receipt, WalkRecoveryFrame::new(cx, None))
+                })
+                .cloned();
+            if receipt.is_none() && !arrived {
+                if cx.walk_unsent(id) {
+                    // A hold can discard a queued request before the host sees
+                    // it. Re-issue this attempt, not a fresh plan.
+                    self.pending_walk = None;
+                    retreat.recovery.suspend_follow();
+                } else if cx.after_hold() != AfterHold::Settling
+                    && cx.eligible_ticks().saturating_sub(retreat.escape_since)
+                        >= RETREAT_ATTEMPT_TICKS
+                {
+                    receipt = Some(WalkReceipt {
+                        goal: None,
+                        request_id: id,
+                        evidence: cx.evidence(),
+                        end: WalkEnd::Failed,
+                        blocked: None,
+                        detail: Some(
+                            format!("retreat walk timed out after {RETREAT_ATTEMPT_TICKS} ticks")
+                                .into(),
+                        ),
+                        refusal: None,
+                        assessment: None,
+                        escape: None,
+                        prereq_allow: None,
+                    });
+                }
+            }
+            if let Some(receipt) = receipt {
+                self.pending_walk = None;
+                cx.cancel_request(id);
+                match retreat
+                    .recovery
+                    .observe(receipt, WalkRecoveryFrame::new(cx, None), false)
+                {
+                    Some(Err(failure)) => return self.end_retreat_failure(failure, arrived, tick),
+                    Some(Ok(_)) => arrived = true,
+                    None => {}
+                }
+            }
+        }
+        if arrived {
+            if let Some(id) = self.pending_walk.take() {
+                cx.cancel_request(id.get());
+            }
+            self.finish(CombatEnd::Aborted(AbortReason::Retreated), tick);
+        }
+        Ok(())
+    }
+
+    fn end_retreat_failure(
+        &mut self,
+        failure: WalkRecoveryFailure,
+        arrived: bool,
+        tick: u16,
+    ) -> Result<(), ActionError> {
+        let end = if failure.is_death() {
+            CombatEnd::Died
+        } else {
+            let host_detail = match &failure {
+                WalkRecoveryFailure::Receipt(receipt) => receipt.detail.clone(),
+                WalkRecoveryFailure::Interrupted(_) => None,
+            };
+            let error = failure.into_action_error();
+            if error == ActionError::UserInput {
+                return Err(error);
+            }
+            CombatEnd::Aborted(if arrived {
+                AbortReason::Retreated
+            } else {
+                // The compact CombatReport carries the stable terminal code;
+                // the slot log carries the last route's actual diagnostic.
+                let detail: &dyn std::fmt::Display = match (&host_detail, &error) {
+                    (Some(detail), _)
+                    | (None, ActionError::Blocked(detail) | ActionError::Failed(detail)) => detail,
+                    (None, _) => &error,
+                };
+                api::host_log!(
+                    api::hostlog::Category::ScriptLifecycle,
+                    api::hostlog::Level::Warn,
+                    "combat retreat failed: {detail}"
+                );
+                AbortReason::RetreatFailed
+            })
+        };
+        self.finish(end, tick);
+        Ok(())
+    }
+
     fn plan_escape(
         &mut self,
         plan: &mut TickPlan,
@@ -3187,14 +3304,14 @@ impl Combat {
         let Fallback::Retreat { tile } = self.request.fallback else {
             unreachable!("escape requires retreat");
         };
-        if self
-            .pending_walk
-            .and_then(|id| cx.walk_receipt(id.get()))
-            .is_some()
-            || elapsed(tick, self.escape_since) >= 60
-        {
-            self.finish(CombatEnd::Aborted(AbortReason::RetreatFailed), tick);
-            return Ok(true);
+        if self.retreat.is_none() {
+            if let Some(id) = self.pending_walk.take() {
+                // This request belongs to the fight that the retreat replaces.
+                cx.cancel_request(id.get());
+            }
+        }
+        if cx.after_hold() == AfterHold::Settling {
+            return Ok(false);
         }
         if self.request.allow.retaliate_toggle && retaliate_on(frame) {
             if !self.pending_row(RowKind::Retaliate) && self.schedule.ready(OpKind::Retaliate, tick)
@@ -3217,7 +3334,25 @@ impl Combat {
             );
         }
         if plan.len == 0 && self.pending_walk.is_none() {
+            let attempt = match self.retreat.as_mut() {
+                Some(retreat) => match retreat.recovery.next(WalkRecoveryFrame::new(cx, None)) {
+                    Poll::Pending => return Ok(false),
+                    Poll::Ready(Err(failure)) => {
+                        self.end_retreat_failure(failure, false, tick)?;
+                        return Ok(true);
+                    }
+                    Poll::Ready(Ok(attempt)) => attempt,
+                },
+                None => WalkAttempt::Initial,
+            };
             self.walk(tile, tick, cx, false)?;
+            let retreat = self.retreat.get_or_insert_with(Default::default);
+            retreat.escape_since = cx.eligible_ticks();
+            retreat.recovery.submitted(
+                attempt,
+                WalkRecoveryFrame::new(cx, None),
+                self.pending_walk.map(NonZeroU64::get),
+            );
         }
         Ok(false)
     }
