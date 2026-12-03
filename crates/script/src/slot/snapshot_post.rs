@@ -307,7 +307,6 @@ impl SlotScript {
                 detail: None,
                 refusal: None,
                 assessment: None,
-                escape: None,
                 prereq_allow: Default::default(),
             });
             ledger

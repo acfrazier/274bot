@@ -229,14 +229,7 @@ fn end_route_follow(nav: &mut NavBot) {
         nav.assess_result = None;
     }
     nav.risk_refusal = None;
-    if nav
-        .admission
-        .as_deref()
-        .and_then(|admission| admission.escape)
-        .is_none_or(|escape| !crate::admission::escape_live(escape))
-    {
-        nav.admission = None;
-        nav.assessment = None;
-        nav.route_basis = None;
-    }
+    nav.admission = None;
+    nav.assessment = None;
+    nav.route_basis = None;
 }

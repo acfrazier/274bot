@@ -376,7 +376,6 @@ impl Script for SurvivalScript {
                     allow: script::native::WalkAllow {
                         prayer: false,
                         food: true,
-                        escape: false,
                     },
                     dialogue_prefer: Default::default(),
                 };
@@ -994,7 +993,6 @@ fn admission_witness_requires_advisory_food_and_successful_native_arrival() {
             detail: None,
             refusal: None,
             assessment: None,
-            escape: None,
             prereq_allow: None,
         }),
         ..Default::default()
@@ -1015,10 +1013,7 @@ fn admission_witness_requires_advisory_food_and_successful_native_arrival() {
         hp_after: 40,
         volley: 0,
         bound: 0.0,
-        fire: None,
-        death_before_fire: None,
         poison: Default::default(),
-        poison_test: script::combat::risk::PoisonTest::NotNeeded,
         input,
         generation: 1,
         reason: Arc::from("known advisory input"),

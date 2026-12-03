@@ -238,7 +238,6 @@ impl PrereqWalk {
                 detail: None,
                 refusal: None,
                 assessment: None,
-                escape: None,
                 prereq_allow: Some(self.allow),
             });
         receipt.end = end;

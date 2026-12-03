@@ -378,24 +378,12 @@ pub(super) async fn assess_route_outcome_cooperative(
     let Some(route) = outcome.current_route() else {
         return Ok((outcome, None, true));
     };
-    if admission.escape.is_some_and(crate::admission::escape_live) {
-        return Ok((RouteJobOutcome::NoPath, None, false));
-    }
     let view = nav_planner::producer::compact_route_view(&lease, route)
         .map_err(|_| RouteJobError::ResultShape)?;
     let mut yield_unit = crate::admission::route_yield_unit;
     let assessment =
         crate::admission::assess_view_cooperative(view, &world, &admission, &mut yield_unit).await;
-    let view = nav_planner::producer::compact_route_view(&lease, route)
-        .map_err(|_| RouteJobError::ResultShape)?;
-    let permitted = crate::admission::permits_view_cooperative(
-        view,
-        &world,
-        &admission,
-        &assessment,
-        &mut yield_unit,
-    )
-    .await;
+    let permitted = crate::admission::permits_view(view, &world, &admission, &assessment);
     Ok((outcome, Some(assessment), permitted))
 }
 
@@ -1215,14 +1203,11 @@ fn apply_route_output(
                     }
                 }
                 if bot.route_basis.is_none() {
-                    if let Some(route) = bot.route_path_for_follow() {
-                        bot.route_basis = Some(Arc::new(crate::admission::RouteBasis {
-                            _route: route,
-                            options: output.opts,
-                            avoid: Arc::clone(&output.basis_avoid),
-                            quest_evidence: output.quest_evidence.clone(),
-                        }));
-                    }
+                    bot.route_basis = Some(Arc::new(crate::admission::RouteBasis {
+                        options: output.opts,
+                        avoid: Arc::clone(&output.basis_avoid),
+                        quest_evidence: output.quest_evidence.clone(),
+                    }));
                 }
                 bot.admission_pending = true;
                 bot.walk_outcome_detail = detail;

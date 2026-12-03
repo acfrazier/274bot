@@ -1,5 +1,4 @@
 //! One host route-admission seam. Proceed keeps the bound informational.
-//! The runtime net stays gated until its fire accounting is qualified.
 //!
 //! This is the owner boundary for script's risk module (T5.1): the route,
 //! zone table, wilderness and exemptions it judges are served here as
@@ -23,115 +22,9 @@ use script::combat::risk::{self, Estimate, RiskTables, RouteAssessment, UnknownW
 use script::combat::{CombatTables, ThreatSet};
 pub use script::native::{RiskPolicy, WalkAllow, WalkRefusal};
 
-// W2 observes only. W3 changes this when the exclusive rescue dispatcher lands;
-// W4 accounts for fire via NET_AVAILABLE. Neither switch grants walk authority.
-const NET_DISPATCH: bool = false;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FireStage {
-    Off,
-    DispatchOnly,
-    Accounted,
-}
-
-impl FireStage {
-    fn production(admission: &Admission) -> Self {
-        Self::select(
-            admission,
-            NET_DISPATCH || crate::NET_AVAILABLE,
-            crate::NET_AVAILABLE,
-        )
-    }
-
-    fn select(admission: &Admission, dispatch: bool, accounting: bool) -> Self {
-        if !dispatch
-            || !admission.decision.enforce
-            || admission.decision.policy == RiskPolicy::Proceed
-            || !admission.allow.escape
-            || admission.compat_v1
-        {
-            Self::Off
-        } else if accounting {
-            Self::Accounted
-        } else {
-            Self::DispatchOnly
-        }
-    }
-
-    fn admits(self, assessment: &RouteAssessment) -> bool {
-        if self == Self::Accounted {
-            assessment.verdict == Verdict::Survivable
-                && assessment.fire.is_some()
-                && assessment.death_before_fire.is_some()
-        } else {
-            assessment.verdict == Verdict::Survivable || assessment.plan.crossings.is_empty()
-        }
-    }
-}
-
-fn apply_fire_stage(
-    assessment: &mut RouteAssessment,
-    stage: FireStage,
-    candidate: Option<risk::FireCandidate>,
-) {
-    match stage {
-        FireStage::Off => {}
-        FireStage::DispatchOnly => {
-            assessment.reason = Arc::from(format!(
-                "{}; the net's fire is not yet counted",
-                assessment.reason.trim_end_matches([';', ' ']),
-            ));
-        }
-        FireStage::Accounted => {
-            let candidate = candidate.expect("accounted assessment has run the fire bound");
-            assessment.verdict = candidate.verdict;
-            // The armed estimate does not guess an unobserved account dose.
-            // Known account and content poison are already in its bound.
-            assessment.poison_test = risk::PoisonTest::NotNeeded;
-            if let Some(bounds) = candidate.bounds {
-                assessment.fire = Some(bounds.fire);
-                assessment.death_before_fire = Some(bounds.death_before_fire);
-                let percent = (bounds.fire * 10_000.0).ceil() / 100.0;
-                assessment.reason = Arc::from(format!(
-                    "net may fire: {percent}% (counted as death); no-heal death bound {} and summed bound {}; conditional on the assessed pack, route, loadout and bounded execution, not new attackers, obstruction, manual control or a different schedule",
-                    bounds.death_before_fire, bounds.sum,
-                ));
-            } else if let Verdict::Unknown(why) = candidate.verdict {
-                assessment.reason = Arc::from(format!(
-                    "Route assessment unknown: armed risk is indeterminate ({why})"
-                ));
-            }
-        }
-    }
-}
-
-fn finish_assessment(
-    mut assessment: Arc<RouteAssessment>,
-    admission: &Admission,
-    stage: FireStage,
-    candidate: Option<risk::FireCandidate>,
-) -> Arc<RouteAssessment> {
-    if stage != FireStage::Off {
-        apply_fire_stage(
-            Arc::get_mut(&mut assessment).expect("new assessment has one owner"),
-            stage,
-            candidate,
-        );
-    }
-    informational_assessment(assessment, admission)
-}
-
-fn hop_budget() -> u32 {
-    nav_executor::TravelOptions::default().budget_ticks_per_hop
-}
-
-/// Immutable movement authority and tile basis, retained together with the
-/// estimate. A worker refresh cannot erase the original fallback corridor or
-/// broaden teleport/wilderness/avoid/quest authority for a later escape.
+/// Frozen options and quest evidence used by a same-generation route refresh.
 #[derive(Clone)]
 pub struct RouteBasis {
-    /// Retain the frozen route and its result custody for the estimate's lifetime.
-    pub(crate) _route: RoutePath,
     pub options: FindOptions,
     pub avoid: Arc<[AvoidRect]>,
     pub quest_evidence: Option<nav_planner::quest_gates::QuestEvidence>,
@@ -141,9 +34,8 @@ pub struct RouteBasis {
 pub struct Admission {
     /// The walk's danger decision, kept as built by
     /// [`crate::walk_permissions::DangerLevel::decide`] and never rebuilt.
-    /// Its `policy` is how admission judges the walk. Its `enforce` is false
-    /// for a walk with no danger request while the runtime net is held:
-    /// retain the assessment, but preserve the router's admit/refuse decision.
+    /// Its `policy` is how admission judges the walk. If `enforce` is false,
+    /// retain the assessment without overriding the router's decision.
     pub decision: DangerDecision,
     /// The zone grant, a projection of [`Self::decision`] when the walk is
     /// admitted. A later route search may narrow it; the decision stays.
@@ -152,9 +44,6 @@ pub struct Admission {
     pub input: RiskInput,
     pub generation: u64,
     pub compat_v1: bool,
-    /// Slot-owned movement obligation. S2b only enforces admission against an
-    /// existing obligation; the observer that creates one arrives in S2c.
-    pub escape: Option<script::combat::guard::Escape>,
 }
 
 impl Admission {
@@ -174,7 +63,6 @@ impl Admission {
             input,
             generation,
             compat_v1,
-            escape: None,
         }
     }
 
@@ -225,14 +113,6 @@ pub(crate) fn route(
     search: impl FnOnce(FindOptions) -> crate::RouteOutcome,
     witness: impl FnOnce() -> Option<Vec<ZoneKey>>,
 ) -> RouteAdmission {
-    if admission.escape.is_some_and(escape_live) {
-        return RouteAdmission {
-            outcome: crate::RouteOutcome::NoPath,
-            assessment: None,
-            refusal: Some(WalkRefusal::EscapeInProgress),
-            blocked: Box::new([]),
-        };
-    }
     let options = FindOptions {
         zones: if admission.decision.policy == RiskPolicy::Proceed {
             ZoneExempt::all()
@@ -422,13 +302,10 @@ pub(crate) fn unknown_assessment(
     reason: &'static str,
     admission: &Admission,
 ) -> Arc<RouteAssessment> {
-    let mut assessment = RouteAssessment {
+    Arc::new(RouteAssessment {
         verdict: Verdict::Unknown(why),
         bound: 1.0,
-        fire: None,
-        death_before_fire: None,
         poison: Default::default(),
-        poison_test: risk::PoisonTest::NotNeeded,
         plan: Default::default(),
         crossings: Box::new([]),
         more: 0,
@@ -438,12 +315,7 @@ pub(crate) fn unknown_assessment(
         input: admission.input,
         generation: admission.generation,
         reason: Arc::from(reason),
-    };
-    // Route-part facts are absent. Nothing can certify an armed estimate.
-    if FireStage::production(admission) == FireStage::DispatchOnly {
-        apply_fire_stage(&mut assessment, FireStage::DispatchOnly, None);
-    }
-    Arc::new(assessment)
+    })
 }
 
 /// Absent observations are missing facts, not witnessed overflow or damage.
@@ -455,8 +327,8 @@ pub fn unavailable(map_members: bool) -> RiskInput {
     input
 }
 
-/// Capture one admission from the host's current condition, never a retained
-/// assessment's poison input. Missing or stale conditions fail closed.
+/// Capture the current session's observed poison, never a retained estimate's
+/// poison. Damage from previous sessions is not inferred.
 /// Use the world's selected facts when present. An unavailable binding stays
 /// unavailable; callers without a world retain the legacy table selection.
 pub fn capture(
@@ -481,12 +353,7 @@ pub fn capture_excluding(
     let current = condition.filter(|fact| {
         fact.tick == snapshot.tick() && fact.session == api::condition::SessionMark::Live
     });
-    let poison = current.map_or(
-        PoisonState::Unknown {
-            since: snapshot.tick() as u16,
-        },
-        |fact| fact.poison,
-    );
+    let poison = current.map_or(PoisonState::Clear, |fact| fact.poison);
     let mut input = unavailable(map_members);
     input.poison = poison;
     input.set_off_debt(off_debt);
@@ -542,31 +409,6 @@ pub fn assess(route: &Route, world: &NavWorld, admission: &Admission) -> Arc<Rou
         );
     };
     assess_view(route, world, admission)
-}
-
-/// Evaluate the armed bound on the same retained route without changing
-/// part-1 admission or granting escape authority. Used by the comparison probe.
-pub fn fire_candidate(
-    route: &Route,
-    world: &NavWorld,
-    assessment: &RouteAssessment,
-) -> risk::FireCandidate {
-    let Ok(route) = producer::route_view(world, route) else {
-        return risk::FireCandidate::unavailable(UnknownWhy::NavIdentity);
-    };
-    let Some(tables) = tables(world) else {
-        return risk::FireCandidate::unavailable(UnknownWhy::MissingFacts);
-    };
-    let Ok(context) = estimate(
-        world,
-        tables,
-        WalkAllow::default(),
-        true,
-        assessment.generation,
-    ) else {
-        return risk::FireCandidate::unavailable(UnknownWhy::NavIdentity);
-    };
-    risk::fire_candidate(route, &context, assessment, hop_budget())
 }
 
 fn estimate<'a>(
@@ -634,10 +476,7 @@ fn assess_view(
         );
     };
     let assessment = risk::assess(route, &context, admission.input);
-    let stage = FireStage::production(admission);
-    let candidate = (stage == FireStage::Accounted)
-        .then(|| risk::fire_candidate(route, &context, &assessment, hop_budget()));
-    finish_assessment(assessment, admission, stage, candidate)
+    informational_assessment(assessment, admission)
 }
 
 fn informational_assessment(
@@ -695,7 +534,7 @@ pub(crate) fn permits_view(
     if assessment.plan.pack != Some(zones.pack()) || route.pack() != zones.pack() {
         return false;
     }
-    FireStage::production(admission).admits(assessment)
+    assessment.verdict == Verdict::Survivable || assessment.plan.crossings.is_empty()
 }
 
 pub(crate) fn retained_bot_route_view<'a>(
@@ -740,45 +579,13 @@ where
         );
     };
     let assessment = risk::assess_cooperative(route, &context, admission.input, yield_unit).await;
-    let stage = FireStage::production(admission);
-    let candidate = if stage == FireStage::Accounted {
-        Some(
-            risk::fire_candidate_cooperative(
-                route,
-                &context,
-                &assessment,
-                hop_budget(),
-                yield_unit,
-            )
-            .await,
-        )
-    } else {
-        None
-    };
-    finish_assessment(assessment, admission, stage, candidate)
-}
-
-/// Cooperative counterpart of [`permits`] over the same borrowed route view.
-pub(crate) async fn permits_view_cooperative<F, U>(
-    route: nav_planner::contract::RouteView<'_>,
-    world: &NavWorld,
-    admission: &Admission,
-    assessment: &RouteAssessment,
-    _yield_unit: &mut F,
-) -> bool
-where
-    F: FnMut() -> U + Send,
-    U: Future<Output = ()> + Send,
-{
-    permits_view(route, world, admission, assessment)
+    informational_assessment(assessment, admission)
 }
 
 pub fn fresh(assessment: &RouteAssessment, input: RiskInput) -> bool {
-    // Immunity is absolute. An armed estimate with live rows also anchored
-    // their pending impact times to the captured observation.
+    // The replay prices protection from immunity on its absolute clock.
     if assessment.input.tick != input.tick
-        && (matches!(assessment.input.poison, PoisonState::Immune { .. })
-            || assessment.fire.is_some() && assessment.input.live_len != 0)
+        && matches!(assessment.input.poison, PoisonState::Immune { .. })
     {
         return false;
     }
@@ -789,15 +596,13 @@ pub fn fresh(assessment: &RouteAssessment, input: RiskInput) -> bool {
     assessed == input
 }
 
-/// A zero-risk walk (survivable, no damage, no poison test) is routine and
-/// logs at `debug`; any risk, poison test or other verdict stays at `info`.
+/// A survivable, zero-risk walk is routine and logs at `debug`.
 fn log_level(assessment: &RouteAssessment) -> api::hostlog::Level {
     if assessment.verdict == Verdict::Survivable
         && assessment.crossings.iter().all(|row| row.worst == 0)
         && assessment.bound <= 0.0
         && assessment.poison.first_hit.is_none()
         && assessment.poison.first_mark.is_none()
-        && matches!(assessment.poison_test, risk::PoisonTest::NotNeeded)
     {
         api::hostlog::Level::Debug
     } else {
@@ -814,9 +619,9 @@ pub fn log(slot: Option<&str>, assessment: &RouteAssessment, compat_v1: bool) {
         .sum::<u32>();
     api::host_log!(api::hostlog::Category::NavEvent, log_level(assessment),
         slot = slot.unwrap_or("?"),
-        "risk={:?} bound={:.12} poison_test={:?} worst={} volley={} floor={} hp={}/{} food={:?} prayer={} pulse={} poison_first_hit={:?} poison_first_mark={:?} poison={:?} own_clear={} compat_v1={} reason={}",
+        "risk={:?} bound={:.12} worst={} volley={} floor={} hp={}/{} food={:?} prayer={} pulse={} poison_first_hit={:?} poison_first_mark={:?} poison={:?} own_clear={} compat_v1={} reason={}",
         assessment.verdict,
-        assessment.bound, assessment.poison_test, worst,
+        assessment.bound, worst,
         assessment.volley, assessment.crossings.iter().map(|row| row.floor_deep).max().unwrap_or(0),
         assessment.input.hp, assessment.input.hp_max,
         assessment.input.food_counts,
@@ -835,34 +640,6 @@ pub(crate) fn publish(
     map_members: bool,
     slot: Option<&str>,
 ) {
-    // A poison fact takes precedence over the hold deadline on the same edge.
-    if bot.poison_hold.is_some()
-        && bot.condition.current().is_some_and(|fact| {
-            fact.tick == snapshot.tick() && !matches!(fact.poison, PoisonState::Unknown { .. })
-        })
-    {
-        let hold = bot.poison_hold.take().expect("live poison hold");
-        if let Some(wait) = hold.wait {
-            api::host_log!(api::hostlog::Category::NavEvent, api::hostlog::Level::Info,
-                slot = slot.unwrap_or("?"),
-                "poison_hold=end until_index={} started={} deadline={} remaining={} waited={} fact={:?}",
-                hold.until_index, wait.started, wait.deadline,
-                wait.deadline.wrapping_sub(wait.started),
-                (snapshot.tick() as u16).wrapping_sub(wait.started),
-                bot.condition.current().expect("current poison fact").poison,
-            );
-        } else {
-            api::host_log!(
-                api::hostlog::Category::NavEvent,
-                api::hostlog::Level::Info,
-                slot = slot.unwrap_or("?"),
-                "poison_hold=end until_index={} reason=fact_before_retreat fact={:?}",
-                hold.until_index,
-                bot.condition.current().expect("current poison fact").poison,
-            );
-        }
-        bot.admission_pending = true;
-    }
     if !std::mem::take(&mut bot.admission_pending) {
         return;
     }
@@ -876,16 +653,6 @@ pub(crate) fn publish(
     else {
         return;
     };
-    if let Some(escape) = bot.slot_escape() {
-        let destination = bot
-            .requested_route
-            .map_or(route.destination(), |request| request.0);
-        refuse(bot, Some(world), destination, WalkRefusal::EscapeInProgress);
-        if let Some(end) = bot.native_end_risk.as_deref_mut() {
-            end.escape = Some(escape);
-        }
-        return;
-    }
     let input = capture_excluding(
         snapshot,
         map_members,
@@ -908,42 +675,10 @@ pub(crate) fn publish(
         .requested_route
         .map_or(route.destination(), |request| request.0);
     if permits_view(route, world, &admission, assessment) {
-        let enforced =
-            admission.decision.enforce && admission.decision.policy != RiskPolicy::Proceed;
-        if let risk::PoisonTest::WaitForClear { until_index, .. } = assessment.poison_test {
-            if enforced
-                && bot
-                    .poison_hold
-                    .as_ref()
-                    .is_none_or(|hold| hold.until_index != until_index)
-            {
-                bot.poison_hold = Some(crate::poison_hold::PoisonHold {
-                    until_index,
-                    wait: None,
-                });
-            }
-        } else {
-            bot.poison_hold = None;
-        }
         return;
     }
     let refusal = verdict_refusal(assessment.verdict);
     refuse(bot, Some(world), destination, refusal);
-}
-
-pub fn escape_live(escape: script::combat::guard::Escape) -> bool {
-    use script::combat::guard::EscapeState;
-    matches!(
-        escape.state,
-        EscapeState::Running | EscapeState::Suspended | EscapeState::Unresolved
-    )
-}
-
-pub fn escape_reason(escape: script::combat::guard::Escape) -> String {
-    format!(
-        "escape in progress (HP {} ≤ floor {}): wait",
-        escape.hp, escape.floor
-    )
 }
 
 pub(crate) fn assessment_keys(world: &NavWorld, assessment: &RouteAssessment) -> Vec<ZoneKey> {
@@ -972,17 +707,11 @@ pub(crate) fn refuse(
     refusal: WalkRefusal,
 ) {
     let request_id = bot.walk_request_id;
-    let detail = if refusal == WalkRefusal::EscapeInProgress {
-        bot.slot_escape()
-            .map(|escape| Arc::from(escape_reason(escape)))
-    } else if matches!(refusal, WalkRefusal::PoisonUnsettled { .. }) {
-        Some(Arc::from(refusal.to_string()))
-    } else {
-        bot.assessment
-            .as_ref()
-            .map(|assessment| Arc::clone(&assessment.reason))
-    }
-    .unwrap_or_else(|| Arc::from(refusal.to_string()));
+    let detail = bot
+        .assessment
+        .as_ref()
+        .map(|assessment| Arc::clone(&assessment.reason))
+        .unwrap_or_else(|| Arc::from(refusal.to_string()));
     if let Some(assessment) = bot.assessment.as_ref() {
         bot.last_assessment = Some(Arc::clone(assessment));
         let keys = world.map_or_else(Vec::new, |world| assessment_keys(world, assessment));
@@ -1018,104 +747,3 @@ mod poison_tests;
 #[cfg(test)]
 #[path = "admission_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-mod fire_stage_tests {
-    use super::*;
-    use crate::DangerLevel;
-
-    #[test]
-    fn fire_fields_and_text_follow_dispatch_and_accounting_authority() {
-        let mut admission = Admission::from_decision(
-            DangerLevel::Never.decide_with_net(Default::default(), Default::default(), true, false),
-            WalkAllow::default(),
-            Default::default(),
-            1,
-            false,
-        );
-        let armed = || risk::FireCandidate {
-            bounds: Some(risk::FireBounds {
-                fire: 1.0,
-                death_before_fire: 0.125,
-                sum: 1.125,
-            }),
-            verdict: Verdict::Unsurvivable,
-            visits: 0,
-            scratch_peak_bytes: 0,
-        };
-        let project = |admission: &Admission, dispatch, accounting, candidate| {
-            let mut result = unknown_assessment(UnknownWhy::MissingFacts, "part one", admission);
-            let result = Arc::get_mut(&mut result).unwrap();
-            result.bound = 0.002;
-            result.verdict = Verdict::Survivable;
-            result.poison_test = risk::PoisonTest::WaitForClear {
-                charged: 0.4,
-                until_index: 2,
-            };
-            let stage = FireStage::select(admission, dispatch, accounting);
-            apply_fire_stage(result, stage, candidate);
-            assert_eq!(
-                stage.admits(result),
-                !accounting || result.verdict == Verdict::Survivable,
-                "accounted admission may not exempt a refusal just because there is no crossing",
-            );
-            (
-                result.fire,
-                result.death_before_fire,
-                result.bound,
-                result.verdict,
-                result.poison_test,
-                Arc::clone(&result.reason),
-            )
-        };
-        let (fire, death, _, verdict, _, reason) = project(&admission, false, false, None);
-        assert_eq!((fire, death, verdict), (None, None, Verdict::Survivable));
-        assert!(!reason.contains("net"));
-        let (fire, death, _, verdict, _, reason) = project(&admission, true, false, None);
-        assert_eq!((fire, death, verdict), (None, None, Verdict::Survivable));
-        assert_eq!(&*reason, "part one; the net's fire is not yet counted");
-
-        let (fire, death, bound, verdict, poison, reason) =
-            project(&admission, true, true, Some(armed()));
-        assert_eq!(
-            (fire, death, bound, verdict),
-            (Some(1.0), Some(0.125), 0.002, Verdict::Unsurvivable)
-        );
-        assert_eq!(poison, risk::PoisonTest::NotNeeded);
-        assert_eq!(
-            reason.split("; ").next(),
-            Some("net may fire: 100% (counted as death)")
-        );
-
-        let (fire, death, _, verdict, _, _) = project(
-            &admission,
-            true,
-            true,
-            Some(risk::FireCandidate::unavailable(UnknownWhy::AlreadyEngaged)),
-        );
-        assert_eq!(
-            (fire, death, verdict),
-            (None, None, Verdict::Unknown(UnknownWhy::AlreadyEngaged))
-        );
-
-        admission.compat_v1 = true;
-        assert_eq!(FireStage::select(&admission, true, true), FireStage::Off);
-        admission.compat_v1 = false;
-        admission.decision =
-            DangerLevel::Always.decide_with_net(Default::default(), Default::default(), true, true);
-        assert_eq!(FireStage::select(&admission, true, true), FireStage::Off);
-        admission.decision = DangerLevel::Never.decide_with_net(
-            Default::default(),
-            Default::default(),
-            false,
-            false,
-        );
-        assert_eq!(FireStage::select(&admission, true, false), FireStage::Off);
-        admission.decision =
-            DangerLevel::Never.decide_with_net(Default::default(), Default::default(), false, true);
-        assert_eq!(
-            FireStage::select(&admission, true, true),
-            FireStage::Accounted
-        );
-    }
-}

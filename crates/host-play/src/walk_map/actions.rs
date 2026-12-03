@@ -17,7 +17,7 @@ use super::catalogue::{safe_standable, tile, world_tile};
 use super::Catalogue;
 use crate::admission::Admission;
 use crate::walk_arm::WalkRoute;
-use crate::{DangerDecision, Play, SlotArm, WalkArms, WalkGlobals, NET_AVAILABLE};
+use crate::{DangerDecision, Play, SlotArm, WalkArms, WalkGlobals};
 use script::combat::risk::RiskInput;
 use script::native::RiskPolicy;
 
@@ -1243,12 +1243,8 @@ impl MapCommand {
         self
     }
 
-    pub(crate) fn resolve_manual_danger(
-        &mut self,
-        globals: WalkGlobals,
-        net_available: bool,
-    ) -> DangerDecision {
-        let decision = globals.manual_decision_with_net(self.danger_override, net_available);
+    pub(crate) fn resolve_manual_danger(&mut self, globals: WalkGlobals) -> DangerDecision {
+        let decision = globals.manual_decision(self.danger_override);
         // Only an explicit named subset is independent of the globals. The
         // frontends' all/none projection must agree with the admitted decision.
         if self.options.zones.is_all() || self.options.zones == nav_planner::zones::ZoneExempt::NONE
@@ -1496,7 +1492,6 @@ fn clear_manual_no_path(arms: &WalkArms, name: &str, generation: u64) {
     arm.admission = None;
     arm.assessment = None;
     arm.last_assessment = None;
-    arm.basis = None;
     arm.refusal = None;
     arm.refusal_detail = None;
     arm.admission_pending = false;
@@ -1589,16 +1584,6 @@ impl Play {
         }
         Ok(name)
     }
-    /// A slot obligation freezes every ordinary mover, whichever caller owns it.
-    pub fn walk_escape(&self, name: &str) -> Option<script::combat::guard::Escape> {
-        self.nav
-            .navs
-            .lock()
-            .expect("navs mutex poisoned")
-            .get(name)
-            .and_then(|bot| bot.slot_escape())
-    }
-
     pub fn map_walk(
         &self,
         command: MapCommand,
@@ -1637,7 +1622,7 @@ impl Play {
         let world_handle = self.nav.world.as_ref().ok_or(ActionError::NoNavigation)?;
         let world: &NavWorld = world_handle;
         let globals = self.walk_globals();
-        let decision = command.resolve_manual_danger(globals, NET_AVAILABLE);
+        let decision = command.resolve_manual_danger(globals);
         let options = command.options();
         let destination = command.destination();
         let origin = command.origin();
@@ -1653,12 +1638,6 @@ impl Play {
             let mut navs = self.nav.navs.lock().expect("navs mutex poisoned");
             let bot = navs.entry(name.clone()).or_default();
             bot.manual_arm = Some(std::sync::Arc::downgrade(&manual));
-            if let Some(escape) = bot.slot_escape() {
-                return Err(ActionError::RiskRefused {
-                    refusal: script::native::WalkRefusal::EscapeInProgress,
-                    detail: crate::admission::escape_reason(escape),
-                });
-            }
         }
         // Map walks and marked group walks both dispatch here; the manual
         // prerequisite state below keeps the observations.
@@ -1918,7 +1897,7 @@ mod operate_receipt_tests {
     use nav_planner::transport::{
         OperateAction, Probe, SlotContent, StateValue, StateVar, StateVarId,
     };
-    use script::combat::risk::{PoisonTest, RouteAssessment, Verdict};
+    use script::combat::risk::{RouteAssessment, Verdict};
 
     #[test]
     fn manual_walk_receipt_names_the_operated_loc_without_counting_a_step() {
@@ -1974,10 +1953,7 @@ mod operate_receipt_tests {
             hp_after: 10,
             volley: 0,
             bound: 0.0,
-            fire: None,
-            death_before_fire: None,
             poison: Default::default(),
-            poison_test: PoisonTest::NotNeeded,
             input: RiskInput::default(),
             generation: 1,
             reason: Arc::from("no danger"),

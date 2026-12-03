@@ -243,7 +243,7 @@ impl Run {
             &mut cx.tick.cx,
         )))?;
         self.recovery
-            .submitted(attempt, WalkRecoveryFrame::new(&cx.tick.cx, None), None);
+            .submitted(attempt, WalkRecoveryFrame::new(&cx.tick.cx), None);
         self.walk = Some(walk);
         Poll::Ready(Ok(()))
     }
@@ -263,7 +263,7 @@ impl Run {
         }
         match self
             .recovery
-            .observe(receipt, WalkRecoveryFrame::new(cx, None), false)
+            .observe(receipt, WalkRecoveryFrame::new(cx), false)
         {
             None => {
                 if let Some(failed) = self.recovery.last_receipt() {

@@ -4,17 +4,6 @@ use thiserror::Error;
 
 /// Game ticks between two poison fires.
 pub const POISON_PERIOD: u16 = 30;
-/// Clean `PLAYER_INFO` edges after which an `Unknown` poison state counts as
-/// none.
-///
-/// The login trigger sets the poison timer at the login tick `T0` and it first
-/// fires at `T0 + 30` (poison.rs2:72-75, Player.ts:953). The fire queues its
-/// damage with no delay, so the hitmark is in the `PLAYER_INFO` of `T0 + 31`
-/// (poison.rs2:29-40). The `Unknown` state starts at the login edge, so the
-/// 31st clean edge after it is the first at which a login-time fire has
-/// provably not happened.
-pub const UNKNOWN_SETTLE_EDGES: u8 = POISON_PERIOD as u8 + 1;
-const _: () = assert!(UNKNOWN_SETTLE_EDGES == 31);
 // Engine A anti_poison.rs2:5,15 and poison.rs2:25-30,72-75.
 const ANTIPOISON_IMMUNITY_TICKS: u16 = 4 * POISON_PERIOD;
 const SUPER_ANTIPOISON_IMMUNITY_TICKS: u16 = 19 * POISON_PERIOD;
@@ -37,8 +26,6 @@ pub struct BotCondition {
     pub hp_known: bool,
     /// The current poison-state fact.
     pub poison: PoisonState,
-    /// Published only while `poison` is `Unknown`; `None` otherwise.
-    pub poison_window: Option<PoisonWindow>,
     /// Aggregate held ordinary food facts.
     pub food: FoodSummary,
     /// Held cure-dose facts.
@@ -60,32 +47,6 @@ pub struct BotCondition {
     pub poison_armed_at: Option<u32>,
 }
 
-/// Progress toward proving that an unknown poison state is clear.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PoisonWindow {
-    /// Clean observed edges still needed before the observer can declare Clear:
-    /// [`UNKNOWN_SETTLE_EDGES`] less the clean edges counted so far.
-    pub remaining: u8,
-    /// The cause of the most recent reset since this window began.
-    pub last_reset: WindowReset,
-}
-
-/// Cause recorded when the unknown-poison clean window resets.
-///
-/// Player input, an open modal and a guardian hold never reset the window:
-/// the state resolves to none after [`UNKNOWN_SETTLE_EDGES`] clean edges
-/// whatever the account does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum WindowReset {
-    /// No reset has occurred since the window began.
-    NotReset,
-    /// A PLAYER_INFO edge was skipped or duplicated.
-    FrameGap,
-    /// A complete condition fact was unavailable.
-    IncompleteFact,
-}
-
 impl Default for BotCondition {
     fn default() -> Self {
         Self {
@@ -95,7 +56,6 @@ impl Default for BotCondition {
             hp_max: 0,
             hp_known: false,
             poison: PoisonState::default(),
-            poison_window: None,
             food: FoodSummary::default(),
             cures: CureDoses::default(),
             quiet_since: None,
@@ -104,7 +64,7 @@ impl Default for BotCondition {
     }
 }
 
-// Measured 44 B; the default headroom rule (AGENTS.md) adds 64 B.
+// Keep the condition fact within its 64-byte allocation headroom.
 const _: () = assert!(std::mem::size_of::<BotCondition>() <= 108);
 
 /// Missing input that prevents a complete condition fact.
@@ -161,16 +121,16 @@ pub struct CureDoses {
     pub strange_fruit: u8,
 }
 
-/// Observed poison state. A confirmed poison reserve survives a reconnect.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Observed poison state and positive evidence for the current session.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum PoisonState {
-    /// Poison state is not known after login, an unsupported mark, or a reconnect
-    /// without a retained poison reserve.
+    /// Poison state is uncertain after an unsupported hitmark.
     Unknown {
-        /// Tick that began the unknown interval.
+        /// Tick of the unsupported hitmark.
         since: u16,
     },
-    /// The server poison value is known to be nonpositive.
+    /// No current-session poison evidence, or the observed poison has cleared.
+    #[default]
     Clear,
     /// A poison line arrived before the first poison mark.
     Onset {
@@ -197,12 +157,6 @@ pub enum PoisonState {
     },
 }
 
-impl Default for PoisonState {
-    fn default() -> Self {
-        Self::Unknown { since: 0 }
-    }
-}
-
 const _: () = assert!(std::mem::size_of::<PoisonState>() <= 8);
 
 /// One explicit event applied to [`PoisonMemory`].
@@ -210,11 +164,6 @@ const _: () = assert!(std::mem::size_of::<PoisonState>() <= 8);
 pub enum PoisonEvent {
     /// No poison event was observed.
     None,
-    /// A new game session began.
-    Reconnect {
-        /// Tick at the session boundary.
-        tick: u16,
-    },
     /// A raw local-player hitmark was observed.
     Hitmark {
         /// Engine hitmark kind.
@@ -254,9 +203,6 @@ pub enum PoisonEvent {
         /// Current session tick.
         tick: u16,
     },
-    /// The owner counted [`UNKNOWN_SETTLE_EDGES`] clean edges since the state
-    /// became `Unknown`.
-    UnknownSettled,
     /// The owner observed a busy modal while normal timers could not run.
     TimerPaused {
         /// Tick of the observed busy frame.
@@ -310,31 +256,6 @@ impl PoisonMemory {
     pub fn transition(mut self, event: PoisonEvent) -> Self {
         match event {
             PoisonEvent::None => {}
-            PoisonEvent::Reconnect { tick } => {
-                // World.ts:132-133,744-750 retains disconnected players;
-                // poison.rs2:12-18 can raise active poison without a message.
-                // npc_combat_melee.rs2:29 queues that player-poison path.
-                // Keep the retained pulse only as a lower bound until a
-                // post-reconnect poison hitmark. Snapshot ticks reset to zero
-                // (snapshot.rs:387,768-797; snapshot/decode.rs:343), so rebase
-                // to the new session tick.
-                match self.state {
-                    PoisonState::Poisoned {
-                        per_tick,
-                        hit_since_mark,
-                        ..
-                    } if !self.session_invalid && !self.death_seen => {
-                        self.state = PoisonState::Poisoned {
-                            per_tick,
-                            last_mark: tick,
-                            hit_since_mark,
-                        };
-                    }
-                    _ => self.state = PoisonState::Unknown { since: tick },
-                }
-                self.session_invalid = false;
-                self.death_seen = false;
-            }
             PoisonEvent::Hitmark {
                 kind: 2,
                 value,
@@ -451,14 +372,6 @@ impl PoisonMemory {
                 _ => {}
             },
             PoisonEvent::Tick { .. } => {}
-            PoisonEvent::UnknownSettled
-                if !self.session_invalid && matches!(self.state, PoisonState::Unknown { .. }) =>
-            {
-                // A fire deferred past the window arrives as a kind-2 mark and
-                // replaces this state; nothing here revokes it.
-                self.state = PoisonState::Clear;
-            }
-            PoisonEvent::UnknownSettled => {}
             PoisonEvent::TimerPaused { tick } if !self.session_invalid => {
                 if let PoisonState::Poisoned {
                     per_tick,
@@ -671,87 +584,35 @@ fn tick_before(tick: u16, boundary: u16) -> bool {
 mod tests {
     use super::*;
 
-    fn unknown(since: u16) -> PoisonMemory {
-        PoisonMemory::from_state(PoisonState::Unknown { since })
-    }
-
     #[test]
-    fn settling_clears_only_a_valid_unknown_state() {
-        assert_eq!(
-            unknown(7).transition(PoisonEvent::UnknownSettled).state,
-            PoisonState::Clear
-        );
+    fn default_is_clear_and_unknown_requires_an_unsupported_mark() {
+        assert_eq!(PoisonState::default(), PoisonState::Clear);
+        assert_eq!(PoisonMemory::default().state, PoisonState::Clear);
 
-        // An unsupported mark invalidates inference for the session.
-        let invalid = unknown(7).transition(PoisonEvent::Hitmark {
-            kind: 5,
-            value: 3,
-            tick: 20,
-        });
-        assert!(invalid.session_invalid);
-        assert_eq!(
-            invalid.transition(PoisonEvent::UnknownSettled).state,
-            PoisonState::Unknown { since: 20 }
-        );
-
-        // Known states are never replaced by the settle event.
-        for state in [
-            PoisonState::Poisoned {
-                per_tick: 4,
-                last_mark: 40,
-                hit_since_mark: false,
-            },
-            PoisonState::Onset {
-                since: 40,
-                q: None,
-                hit_since_line: false,
-            },
-            PoisonState::Immune { until_lower: 400 },
-        ] {
-            assert_eq!(
-                PoisonMemory::from_state(state)
-                    .transition(PoisonEvent::UnknownSettled)
-                    .state,
-                state
-            );
-        }
-    }
-
-    #[test]
-    fn a_mark_after_the_settled_clear_restores_poison() {
-        let cleared = unknown(0).transition(PoisonEvent::UnknownSettled);
-        let marked = cleared.transition(PoisonEvent::Hitmark {
-            kind: 2,
-            value: 6,
-            tick: 34,
-        });
-        assert_eq!(
-            marked.state,
-            PoisonState::Poisoned {
-                per_tick: 6,
-                last_mark: 34,
-                hit_since_mark: false,
-            }
-        );
-    }
-
-    #[test]
-    fn a_mark_leaves_unknown_and_a_reconnect_reopens_it() {
-        let marked = unknown(0).transition(PoisonEvent::Hitmark {
+        let marked = PoisonMemory::default().transition(PoisonEvent::Hitmark {
             kind: 2,
             value: 3,
             tick: 31,
         });
-        assert!(matches!(
-            marked.state,
-            PoisonState::Poisoned { per_tick: 3, .. }
-        ));
-
-        // Without a retained reserve the new session starts a new window.
-        let cleared = unknown(0).transition(PoisonEvent::UnknownSettled);
         assert_eq!(
-            cleared.transition(PoisonEvent::Reconnect { tick: 2 }).state,
-            PoisonState::Unknown { since: 2 }
+            marked.state,
+            PoisonState::Poisoned {
+                per_tick: 3,
+                last_mark: 31,
+                hit_since_mark: false,
+            }
+        );
+
+        let unsupported = PoisonMemory::default().transition(PoisonEvent::Hitmark {
+            kind: 5,
+            value: 3,
+            tick: 40,
+        });
+        assert!(unsupported.session_invalid);
+        assert_eq!(unsupported.state, PoisonState::Unknown { since: 40 });
+        assert_eq!(
+            unsupported.transition(PoisonEvent::Tick { tick: 80 }).state,
+            PoisonState::Unknown { since: 40 }
         );
     }
 }

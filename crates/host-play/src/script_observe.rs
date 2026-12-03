@@ -3517,29 +3517,24 @@ fn deliver_native_walk_end(slot: &mut script::SlotScript, bot: &mut NavBot, tick
     for (owner, event) in bot.walk_guard_events.drain(..) {
         slot.notify_native_walk(&owner, event);
     }
-    let receipt = |owner: &script::native::HostAuthority,
-                   end,
-                   blocked,
-                   detail,
-                   assessment,
-                   refusal,
-                   escape,
-                   goal| script::native::WalkReceipt {
-        goal,
-        request_id: owner.request_id().get(),
-        evidence: api::quest_progress::EvidenceStamp {
-            run: owner.run(),
-            tick,
-            sequence: tick,
-        },
-        end,
-        blocked,
-        detail,
-        assessment,
-        refusal,
-        escape,
-        prereq_allow: None,
-    };
+    let receipt =
+        |owner: &script::native::HostAuthority, end, blocked, detail, assessment, refusal, goal| {
+            script::native::WalkReceipt {
+                goal,
+                request_id: owner.request_id().get(),
+                evidence: api::quest_progress::EvidenceStamp {
+                    run: owner.run(),
+                    tick,
+                    sequence: tick,
+                },
+                end,
+                blocked,
+                detail,
+                assessment,
+                refusal,
+                prereq_allow: None,
+            }
+        };
     if let Some((owner, end)) = bot.native_end.take() {
         let request_id = owner.request_id().get();
         let detail =
@@ -3548,11 +3543,11 @@ fn deliver_native_walk_end(slot: &mut script::SlotScript, bot: &mut NavBot, tick
             } else {
                 None
             };
-        let (assessment, refusal, escape, blocked) = bot
+        let (assessment, refusal, blocked) = bot
             .native_end_risk
             .take()
-            .map_or((None, None, None, None), |risk| {
-                (risk.assessment, risk.refusal, risk.escape, risk.blocked)
+            .map_or((None, None, None), |risk| {
+                (risk.assessment, risk.refusal, risk.blocked)
             });
         if let script::native::WalkEnd::GateRefused(observation) = &end {
             slot.record_gate_refusal(observation.fact.observed.run, observation);
@@ -3564,9 +3559,7 @@ fn deliver_native_walk_end(slot: &mut script::SlotScript, bot: &mut NavBot, tick
         );
         slot.complete_native_walk(
             &owner,
-            receipt(
-                &owner, end, blocked, detail, assessment, refusal, escape, None,
-            ),
+            receipt(&owner, end, blocked, detail, assessment, refusal, None),
         );
         if bot.walk_outcome_request_id == request_id {
             bot.walk_outcome_detail = None;
@@ -3616,10 +3609,6 @@ fn deliver_native_walk_end(slot: &mut script::SlotScript, bot: &mut NavBot, tick
         .filter(|(request, _)| *request == request_id)
         .map(|(_, refusal)| refusal.clone());
     let assessment = bot.assessment.clone();
-    let escape = bot
-        .admission
-        .as_deref()
-        .and_then(|admission| admission.escape);
     // The existing correlated outcome already retains the chosen exact Area
     // goal. No additional per-bot destination state is needed. Other walk
     // modes keep their original target/radius settlement contract.
@@ -3644,9 +3633,7 @@ fn deliver_native_walk_end(slot: &mut script::SlotScript, bot: &mut NavBot, tick
     }
     slot.complete_native_walk(
         owner,
-        receipt(
-            owner, end, blocked, detail, assessment, refusal, escape, goal,
-        ),
+        receipt(owner, end, blocked, detail, assessment, refusal, goal),
     );
     bot.native_receipt_seq = bot.walk_outcome_seq;
     bot.native_walk_blocked = None;

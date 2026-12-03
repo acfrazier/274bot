@@ -318,10 +318,7 @@ fn unknown_assessment(
     Arc::new(RouteAssessment {
         verdict: Verdict::Unknown(why),
         bound: 1.0,
-        fire: None,
-        death_before_fire: None,
         poison: Default::default(),
-        poison_test: risk::PoisonTest::NotNeeded,
         plan: Default::default(),
         crossings: Box::new([]),
         more: 0,

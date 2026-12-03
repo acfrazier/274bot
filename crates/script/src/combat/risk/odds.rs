@@ -32,15 +32,6 @@ impl HitChance {
         })
     }
 
-    /// Cover the preceding closed-form `f64` arithmetic even at an exact
-    /// `f32` rounding boundary. Zero accuracy is exact; one needs no margin.
-    pub(super) fn guard_analytic(self) -> Self {
-        if self.0 > 0.0 && self.0 < 1.0 {
-            Self(self.0.next_up())
-        } else {
-            self
-        }
-    }
     /// The stored upward-rounded probability, widened without loss.
     pub fn get(self) -> f64 {
         f64::from(self.0)
@@ -103,9 +94,6 @@ impl EventBuf {
     }
     pub fn events(&self) -> &[Event] {
         &self.events[..usize::from(self.len)]
-    }
-    pub(super) fn sort_by_tick(&mut self) {
-        self.events[..usize::from(self.len)].sort_unstable_by_key(|event| event.tick);
     }
 }
 impl Default for EventBuf {
@@ -229,44 +217,4 @@ pub fn death_bound(events: &[Event], hp0: u8) -> Result<DeathBound, UnknownWhy> 
         bound: mass[usize::from(hp0)].min(1.0),
         visits,
     })
-}
-
-/// Smallest admitted HP in `1..=hp_max`, or zero when HP 1 is already safe.
-/// Return `hp_max + 1` when none is safe. Compute all tails in one convolution.
-/// This is a pure part-2 primitive. It has no route-verdict role in part 1.
-pub fn escape_floor(corridor: &[Event], hp_max: u8, limit: f64) -> Result<u8, UnknownWhy> {
-    if let [Event {
-        amount,
-        kind: EventKind::Certain | EventKind::Poison,
-        ..
-    }] = corridor
-    {
-        if (f64::from(hp_max.saturating_sub(1)) * f64::EPSILON..1.0).contains(&limit) {
-            validate(corridor, hp_max)?;
-            return Ok(if *amount == 0 {
-                0
-            } else {
-                (*amount).min(hp_max) + 1
-            });
-        }
-    }
-    let mut rows = [[0.0; CELLS]; 2];
-    let (mass, mut visits) = distribution(corridor, hp_max, &mut rows)?;
-    let mut tail = mass[usize::from(hp_max)];
-    let mut floor = hp_max + 1;
-    for hp in (1..=hp_max).rev() {
-        if hp != hp_max {
-            tail = mass[usize::from(hp)].mul_add(1.0, tail);
-            visits += 1;
-        }
-        if (DeathBound {
-            bound: tail.min(1.0),
-            visits,
-        })
-        .admits(limit)
-        {
-            floor = hp;
-        }
-    }
-    Ok(if floor == 1 { 0 } else { floor })
 }

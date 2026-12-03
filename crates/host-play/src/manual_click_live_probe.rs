@@ -68,12 +68,10 @@ impl Play {
                 "compat_v1": bot.compat_v1,
                 "guard_active": bot.walk_guard.is_some(),
                 "off_debt": bot.walk_guard_off.is_some(),
-                "escape": bot.slot_escape().map(|escape| format!("{escape:?}")),
                 "admission": bot.admission.as_deref().map(|admission| serde_json::json!({
                     "policy": format!("{:?}", admission.decision.policy),
                     "prayer": admission.allow.prayer,
                     "food": admission.allow.food,
-                    "escape": admission.allow.escape,
                 })),
                 "assessment": bot.assessment.as_ref().or(bot.last_assessment.as_ref()).map(|assessment| {
                     serde_json::json!({

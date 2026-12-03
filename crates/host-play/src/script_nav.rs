@@ -421,7 +421,6 @@ pub(crate) struct NavBot {
     /// Shared Path food reservations retained through publication and reroutes.
     pub(crate) walk_protected_items: Option<Arc<[script::combat::FoodReserve]>>,
     pub(crate) assessment: Option<Arc<script::combat::risk::RouteAssessment>>,
-    pub(crate) poison_hold: Option<crate::poison_hold::PoisonHold>,
     pub(crate) last_assessment: Option<Arc<script::combat::risk::RouteAssessment>>,
     pub(crate) route_basis: Option<Arc<crate::admission::RouteBasis>>,
     pub(crate) admission_pending: bool,
@@ -540,7 +539,6 @@ pub(crate) struct NavBot {
 pub(crate) struct NativeEndRisk {
     pub assessment: Option<Arc<script::combat::risk::RouteAssessment>>,
     pub refusal: Option<script::native::WalkRefusal>,
-    pub escape: Option<script::combat::guard::Escape>,
     pub blocked: Option<Arc<[ZoneKey]>>,
 }
 

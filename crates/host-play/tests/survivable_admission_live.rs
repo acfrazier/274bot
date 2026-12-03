@@ -461,10 +461,9 @@ fn real_compat_v1_crossing_and_own_sustain_at_45_and_14_hp() {
             if !probe["nav"].is_null() {
                 assert_eq!(probe["nav"]["guard_active"], false, "{probe}");
                 assert_eq!(probe["nav"]["off_debt"], false, "{probe}");
-                assert!(probe["nav"]["escape"].is_null(), "{probe}");
                 if !probe["nav"]["admission"].is_null() {
                     assert_eq!(probe["nav"]["admission"]["policy"], "Proceed", "{probe}");
-                    for permission in ["prayer", "food", "escape"] {
+                    for permission in ["prayer", "food"] {
                         assert_eq!(probe["nav"]["admission"][permission], false, "{probe}");
                     }
                 }
@@ -541,12 +540,6 @@ fn real_compat_v1_crossing_and_own_sustain_at_45_and_14_hp() {
                         .is_some_and(|message| message.contains("risk=")
                             && message.contains("compat_v1=true"))),
                     "compat risk assessment must be in the real hostlog: {logs:?}"
-                );
-                assert!(
-                    !logs.iter().any(|line| line["message"]
-                        .as_str()
-                        .is_some_and(|message| message.contains("escape="))),
-                    "compat must not run an escape: {logs:?}"
                 );
                 json!({"request": "SURVIVABLE-NAV-S2B", "account": name,
                 "engine": format!("127.0.0.1:{}", host_play::live_ports::game_port()),

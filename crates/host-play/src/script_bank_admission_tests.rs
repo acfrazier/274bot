@@ -1,11 +1,10 @@
 use super::*;
 use crate::admission::{Admission, RiskInput};
-use crate::walk_permissions::DangerLevel;
 use api::identity::Deadline;
 use api::named_banks::NamedBank;
 use api::work::{SharedCancellation, SliceBudget, SystemClock};
 use nav_planner::zones::ZoneExempt;
-use script::combat::risk::{UnknownWhy, Verdict};
+use script::combat::risk::Verdict;
 use script::native::{WalkOptions, WalkPermissions, WalkRefusal};
 use std::num::NonZeroU32;
 
@@ -56,7 +55,6 @@ fn pick(
     risk: RiskInput,
     globals: crate::WalkGlobals,
     card: WalkPermissions,
-    net: bool,
 ) -> (BankPickOutcome, f64) {
     let from = risk.pos;
     let (_slot, action) = harness::native_pick_action(banks, from, None, false);
@@ -64,11 +62,6 @@ fn pick(
     let script::native::HostEffect::BankPick(native) = action.effect else {
         panic!("native Select did not queue a bank pick");
     };
-    let decision = globals
-        .danger_level()
-        .decide_with_net(card, native.options, false, net);
-    // With net held, resolve the callback-scoped card through the production
-    // permission path. The strict-enforcement row models the later net state.
     let navs = Arc::new(crate::SharedMutex::new(HashMap::from([(
         "alice".into(),
         super::super::NavBot {
@@ -76,17 +69,13 @@ fn pick(
             ..Default::default()
         },
     )])));
-    let (mut opts, current) = crate::walk_permissions::native_admission(
+    let (opts, decision) = crate::walk_permissions::native_admission(
         &navs,
         "alice",
-        WalkOptions::default(),
+        native.options,
         Some(card),
         false,
     );
-    if !net {
-        assert_eq!(current, decision);
-    }
-    opts.zones = decision.zones();
     let mut inv = HashMap::from([(1623, 1)]);
     if risk.food_len != 0 {
         inv.insert(379, i32::from(risk.food_counts[0]));
@@ -179,65 +168,6 @@ fn pick(
 }
 
 #[test]
-fn bank_pick_strict_success_is_assessed() {
-    let Some(world) = pack() else { return };
-    let from = tile(2725, 3498);
-    let banks: Vec<_> = world
-        .named_bank_facts()
-        .unwrap()
-        .banks()
-        .iter()
-        .copied()
-        .filter(|bank| bank.name == "Seers")
-        .collect();
-    assert_eq!(banks.len(), 1);
-    let globals = crate::WalkGlobals::fail_closed();
-    let input = risk_input(from, 0);
-    assert_eq!(globals.danger_level(), DangerLevel::Never);
-    let (outcome, _) = pick(
-        &world,
-        banks.clone(),
-        input,
-        globals,
-        WalkPermissions::default(),
-        true,
-    );
-    let BankPickOutcome::Selected(selected) = outcome else {
-        panic!("expected a strict Seers pick: {outcome:?}")
-    };
-    let assessment = selected.assessment.expect("strict First must be assessed");
-    assert!(assessment.plan.complete && assessment.crossings.is_empty());
-    assert_eq!(assessment.verdict, Verdict::Survivable);
-
-    // Strict search can also return the same route from a grid-only pack.
-    // With no danger geometry, it cannot certify that route as safe.
-    let mut world = Arc::into_inner(world).expect("the test owns its pack");
-    world.graph.zones = None;
-    let world = Arc::new(world);
-    let (outcome, _) = pick(
-        &world,
-        banks,
-        input,
-        globals,
-        WalkPermissions::default(),
-        true,
-    );
-    let BankPickOutcome::Refused {
-        denial,
-        assessment: Some(assessment),
-    } = outcome
-    else {
-        panic!("an uncertified strict route is not a NoCandidate: {outcome:?}")
-    };
-    assert_eq!(
-        assessment.verdict,
-        Verdict::Unknown(UnknownWhy::NavIdentity)
-    );
-    assert_eq!(denial.reason, WalkRefusal::Unknown(UnknownWhy::NavIdentity));
-    assert_eq!(denial.detail.as_deref(), Some(assessment.reason.as_ref()));
-}
-
-#[test]
 fn bank_pick_card_request_selects_seers_from_rock_crab_field() {
     let Some(world) = pack() else { return };
     let from = tile(2712, 3707);
@@ -267,7 +197,6 @@ fn bank_pick_card_request_selects_seers_from_rock_crab_field() {
         risk_input(from, 0),
         globals,
         WalkPermissions::default(),
-        false,
     );
     assert!(
         matches!(held, BankPickOutcome::NoCandidate { .. }),
@@ -276,20 +205,13 @@ fn bank_pick_card_request_selects_seers_from_rock_crab_field() {
     assert_eq!(
         globals
             .danger_level()
-            .decide_with_net(card, WalkOptions::default(), false, false)
+            .decide(card, WalkOptions::default(), false)
             .zones(),
         ZoneExempt::all()
     );
     let mut minimum = None;
     for food in 0..=1 {
-        let (outcome, ticks) = pick(
-            &world,
-            banks.clone(),
-            risk_input(from, food),
-            globals,
-            card,
-            false,
-        );
+        let (outcome, ticks) = pick(&world, banks.clone(), risk_input(from, food), globals, card);
         let BankPickOutcome::Selected(selected) = outcome else {
             panic!("requested Q1 at {food} Lobster: {outcome:?}")
         };
@@ -325,7 +247,7 @@ fn bank_pick_card_request_selects_seers_from_rock_crab_field() {
     // One card request grants the same route, but not the global override.
     let mut unsafe_input = risk_input(from, 0);
     unsafe_input.hp = 1;
-    let (outcome, _) = pick(&world, banks.clone(), unsafe_input, globals, card, false);
+    let (outcome, _) = pick(&world, banks.clone(), unsafe_input, globals, card);
     let BankPickOutcome::Refused {
         denial,
         assessment: Some(assessment),
@@ -341,7 +263,7 @@ fn bank_pick_card_request_selects_seers_from_rock_crab_field() {
         allow_danger_zones: true,
         ..globals
     };
-    let (outcome, _) = pick(&world, banks, unsafe_input, overridden, card, false);
+    let (outcome, _) = pick(&world, banks, unsafe_input, overridden, card);
     let BankPickOutcome::Selected(selected) = outcome else {
         panic!("Always did not admit the same Q1 crossing: {outcome:?}")
     };

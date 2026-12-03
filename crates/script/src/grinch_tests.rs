@@ -475,7 +475,6 @@ fn respond_walk(driver: &mut Driver, tick: u64, end: WalkEnd) -> (u64, WorldTile
         detail: None,
         refusal: None,
         assessment: None,
-        escape: None,
         prereq_allow: None,
     });
     (request_id, target)
@@ -520,7 +519,6 @@ fn respond_stalled_walk(
         detail: None,
         refusal: None,
         assessment: None,
-        escape: None,
         prereq_allow: None,
     });
     (request_id, target)
@@ -2352,7 +2350,6 @@ fn pause_hold_and_same_run_relog_cancel_stale_children_and_keep_state() {
         detail: None,
         refusal: None,
         assessment: None,
-        escape: None,
         prereq_allow: None,
     });
     script.interrupt(crate::native::Interrupt::Resume);
@@ -2385,7 +2382,6 @@ fn pause_hold_and_same_run_relog_cancel_stale_children_and_keep_state() {
         detail: None,
         refusal: None,
         assessment: None,
-        escape: None,
         prereq_allow: None,
     });
     child_tick += 1;
@@ -2702,7 +2698,6 @@ fn return_prerequisite_handoff_reissues_once_and_cancel_keeps_anchor_state() {
         detail: None,
         refusal: None,
         assessment: None,
-        escape: None,
         prereq_allow: Some(crate::native::PrereqAllow {
             dialogue: true,
             quest_start: true,

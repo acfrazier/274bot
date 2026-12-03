@@ -18,11 +18,6 @@ const STAND: WorldTile = WorldTile {
     z: 3200,
     level: 0,
 };
-const ORIGIN: WorldTile = WorldTile {
-    x: 3199,
-    z: 3200,
-    level: 0,
-};
 const LEVER: WorldTile = WorldTile {
     x: 3201,
     z: 3200,
@@ -1072,61 +1067,6 @@ fn state_observation_rechecks_allocate_nothing() {
     })
     .count_total;
     assert_eq!(allocations, 0);
-}
-
-#[test]
-fn operate_and_walk_share_the_stand_progress_index() {
-    let (_client, _snapshot) = fixture(Some(CLOSED_ID), Some(LEVER_ID), (0, 0));
-    let action = operate_action(state_var(GATE, CLOSED_ID, OPEN_ID));
-    let mut crossing = door_edge();
-    crossing.takeoff = Some(P1);
-    let route = Route {
-        legs: vec![
-            Leg::Walk {
-                tiles: vec![ORIGIN, STAND],
-            },
-            Leg::Operate {
-                action: Box::new(action),
-            },
-            Leg::Walk {
-                tiles: vec![STAND, GATE, P1],
-            },
-            Leg::Transport {
-                edge: Box::new(crossing),
-            },
-        ],
-        dest: LANDING,
-        ticks: 5.0,
-    };
-    let options = TravelOptions::default();
-    let mut run = FollowRun::start(route, &options);
-
-    let first = run.next_leg().expect("initial walk");
-    assert_eq!(run.current_route_index, Some(0));
-    assert_eq!(first.walk_tiles().unwrap(), &[ORIGIN, STAND]);
-    run.current_route_index = None;
-
-    let operate = run.next_leg().expect("operate leg");
-    assert_eq!(
-        run.current_route_index,
-        Some(1),
-        "hold occupies the preceding stand"
-    );
-    assert!(operate.operate_action().is_some());
-    run.current_route_index = None;
-
-    let walk = run.next_leg().expect("sequence walk");
-    assert_eq!(run.current_route_index, Some(1), "p0 keeps the stand index");
-    assert_eq!(walk.walk_tiles().unwrap(), &[STAND, GATE, P1]);
-    assert_eq!(
-        run.route_index_next, 4,
-        "only p1 and p2 add progress indexes"
-    );
-    run.current_route_index = None;
-
-    let crossing = run.next_leg().expect("crossing leg");
-    assert_eq!(run.current_route_index, Some(3));
-    assert!(crossing.transport_takeoff().is_some());
 }
 
 fn advance(snapshot: &mut GameSnapshot) {

@@ -3203,7 +3203,7 @@ impl Combat {
                 .filter(|receipt| {
                     retreat
                         .recovery
-                        .correlates(receipt, WalkRecoveryFrame::new(cx, None))
+                        .correlates(receipt, WalkRecoveryFrame::new(cx))
                 })
                 .cloned();
             if receipt.is_none() && !arrived {
@@ -3228,7 +3228,6 @@ impl Combat {
                         ),
                         refusal: None,
                         assessment: None,
-                        escape: None,
                         prereq_allow: None,
                     });
                 }
@@ -3238,7 +3237,7 @@ impl Combat {
                 cx.cancel_request(id);
                 match retreat
                     .recovery
-                    .observe(receipt, WalkRecoveryFrame::new(cx, None), false)
+                    .observe(receipt, WalkRecoveryFrame::new(cx), false)
                 {
                     Some(Err(failure)) => return self.end_retreat_failure(failure, arrived, tick),
                     Some(Ok(_)) => arrived = true,
@@ -3336,7 +3335,7 @@ impl Combat {
         }
         if plan.len == 0 && self.pending_walk.is_none() {
             let attempt = match self.retreat.as_mut() {
-                Some(retreat) => match retreat.recovery.next(WalkRecoveryFrame::new(cx, None)) {
+                Some(retreat) => match retreat.recovery.next(WalkRecoveryFrame::new(cx)) {
                     Poll::Pending => return Ok(false),
                     Poll::Ready(Err(failure)) => {
                         self.end_retreat_failure(failure, false, tick)?;
@@ -3351,7 +3350,7 @@ impl Combat {
             retreat.escape_since = cx.eligible_ticks();
             retreat.recovery.submitted(
                 attempt,
-                WalkRecoveryFrame::new(cx, None),
+                WalkRecoveryFrame::new(cx),
                 self.pending_walk.map(NonZeroU64::get),
             );
         }

@@ -50,16 +50,6 @@ pub struct Estimate<'a> {
     pub permitted: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PoisonTest {
-    NotNeeded,
-    PassesCharged { charged: f64 },
-    WaitForClear { charged: f64, until_index: u16 },
-    NoSafeTile { charged: f64 },
-}
-
-const _: () = assert!(std::mem::size_of::<PoisonTest>() <= 24);
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReplayResult {
     pub passed: bool,
@@ -1254,10 +1244,7 @@ where
                 hp_after: input.hp,
                 volley: u8::MAX,
                 bound: 1.0,
-                fire: None,
-                death_before_fire: None,
                 poison: PoisonReceipt::default(),
-                poison_test: PoisonTest::NotNeeded,
                 input,
                 generation: context.generation,
                 reason: reason.arc(),
@@ -1339,7 +1326,6 @@ where
 
     let mut verdict = unknown.map_or(Verdict::Survivable, Verdict::Unknown);
     let mut bound = 1.0;
-    let mut poison_test = PoisonTest::NotNeeded;
     let mut poison_receipt = PoisonReceipt::default();
     let mut crossing_pulses = [0; MAX_DISPLAY_ROWS];
     let mut content_residual = None;
@@ -1347,67 +1333,14 @@ where
         let exposure = Exposure::collect(path, &plan, &input, context.combat, checkpoint).await?;
         poison_receipt = exposure.receipt;
         crossing_pulses = exposure.crossing_pulses;
-        let selected;
-        if let Some(q) = unknown_poison_q {
-            let clear = timeline_bound_cooperative(
-                path,
-                &plan,
-                &input,
-                context,
-                super::timeline::PoisonCharge::None,
-                &exposure,
-                checkpoint,
-            )
-            .await?;
-            let charged = timeline_bound_cooperative(
-                path,
-                &plan,
-                &input,
-                context,
-                super::timeline::PoisonCharge::Unknown { q },
-                &exposure,
-                checkpoint,
-            )
-            .await?;
-            let clear_bound = clear.bound;
-            let charged_bound = charged.bound;
-            if charged_bound.admits(super::consts::DEATH_BOUND) {
-                selected = charged;
-                poison_test = PoisonTest::PassesCharged {
-                    charged: charged_bound.bound,
-                };
-            } else if clear_bound.admits(super::consts::DEATH_BOUND) {
-                selected = clear;
-                if let Some(crossing) = plan.crossings.first() {
-                    if crossing.retreat != CrossingGeom::NONE {
-                        poison_test = PoisonTest::WaitForClear {
-                            charged: charged_bound.bound,
-                            until_index: crossing.retreat,
-                        };
-                    } else {
-                        poison_test = PoisonTest::NoSafeTile {
-                            charged: charged_bound.bound,
-                        };
-                    }
-                }
-            } else {
-                selected = clear;
-                verdict = Verdict::Unsurvivable;
-            }
-        } else {
-            selected = timeline_bound_cooperative(
-                path,
-                &plan,
-                &input,
-                context,
-                known_poison,
-                &exposure,
-                checkpoint,
-            )
-            .await?;
-            if !selected.bound.admits(super::consts::DEATH_BOUND) {
-                verdict = Verdict::Unsurvivable;
-            }
+        let charge = unknown_poison_q.map_or(known_poison, |q| {
+            super::timeline::PoisonCharge::Unknown { q }
+        });
+        let selected =
+            timeline_bound_cooperative(path, &plan, &input, context, charge, &exposure, checkpoint)
+                .await?;
+        if !selected.bound.admits(super::consts::DEATH_BOUND) {
+            verdict = Verdict::Unsurvivable;
         }
         bound = selected.bound.bound;
         poison_receipt.first_mark = selected.first_mark;
@@ -1650,6 +1583,9 @@ where
     let mut supplies = Vec::with_capacity(need_count);
     supplies.extend(needs.into_iter().flatten());
 
+    if let Some(q) = unknown_poison_q {
+        let _ = write!(reason, "unknown poison charged at {q} per 30 ticks; ");
+    }
     match verdict {
         Verdict::Survivable => {
             let _ = write!(
@@ -1669,35 +1605,6 @@ where
         }
         Verdict::Unknown(why) => {
             let _ = write!(reason, "Route assessment unknown: {why}; ");
-        }
-    }
-    match poison_test {
-        PoisonTest::NotNeeded => {}
-        PoisonTest::PassesCharged { charged } => {
-            let _ = write!(
-                reason,
-                "unknown poison charged bound {:.1}% passes; ",
-                charged * 100.0
-            );
-        }
-        PoisonTest::WaitForClear {
-            charged,
-            until_index,
-        } => {
-            let _ = write!(
-                reason,
-                "unknown poison charged bound {:.1}% fails; wait for Clear at retreat index {until_index} (clear bound {:.1}%); ",
-                charged * 100.0,
-                bound * 100.0,
-            );
-        }
-        PoisonTest::NoSafeTile { charged } => {
-            let _ = write!(
-                reason,
-                "poison state unknown; the route starts inside a crossing, so there is no tile to wait on; admitted on the poison-Clear bound {:.1}% (charged {:.1}%); ",
-                bound * 100.0,
-                charged * 100.0,
-            );
         }
     }
     if let Some(crossing) = no_way_out {
@@ -1749,10 +1656,7 @@ where
         hp_after: input.hp,
         volley: display_u8(max_volley),
         bound,
-        fire: None,
-        death_before_fire: None,
         poison: poison_receipt,
-        poison_test,
         input,
         generation: context.generation,
         reason: reason.arc(),

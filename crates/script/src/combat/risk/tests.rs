@@ -1,16 +1,20 @@
 use super::poison::{self, Application, Charge, Exposure, Mark};
 use super::*;
+use crate::combat::guard::{GuardOp, GuardRoute, WalkGuard, WalkInput};
 use crate::combat::tables::CombatTables;
 use crate::combat::{ActorKind, ActorRef};
 use crate::native::WalkAllow;
 use api::selected::ClientRevision;
+use api::snapshot::{
+    GameSnapshot, HitmarkView, HitmarksView, SnapshotView, StatView, WorldStateView,
+};
 use nav_planner::collision::WorldCollision;
 use nav_planner::contract::MultiwayView;
 use nav_planner::producer;
 use nav_planner::router::{Leg, Route};
 use nav_planner::transport::TransportGraph;
 use nav_planner::world::NavWorld;
-use nav_planner::zones::{ThreatEnvelope, Zone, ZoneClass, ZoneKind, ZoneTable};
+use nav_planner::zones::{Zone, ZoneClass, ZoneKind, ZoneTable};
 use std::sync::LazyLock;
 use std::time::Instant;
 
@@ -34,15 +38,6 @@ pub(super) fn tile(x: i32) -> WorldTile {
 }
 
 pub(super) fn fixture(sites: &[(i32, i32)], linger: bool, end: i32) -> (NavWorld, Route) {
-    fixture_with_envelopes(sites, linger, end, Vec::new())
-}
-
-fn fixture_with_envelopes(
-    sites: &[(i32, i32)],
-    linger: bool,
-    end: i32,
-    envelopes: Vec<ThreatEnvelope>,
-) -> (NavWorld, Route) {
     let mut graph = TransportGraph::default();
     let mut kinds = Vec::<ZoneKind>::new();
     let zones = sites
@@ -83,8 +78,6 @@ fn fixture_with_envelopes(
             16,
             &graph.wilderness,
         )
-        .unwrap()
-        .with_threat_envelopes(envelopes)
         .unwrap(),
     );
     let world = NavWorld::from_parts(
@@ -198,60 +191,6 @@ pub(super) fn estimate<'a>(
     }
 }
 
-fn observe_walk(
-    world: &NavWorld,
-    route: &Route,
-    assessment: &RouteAssessment,
-    here: WorldTile,
-    poison: i32,
-    combat: &CombatTables,
-) -> Option<walk_net::NetRisk> {
-    use crate::combat::{frame::Frame, ThreatSet};
-
-    let local = crate::quester::families::tests::local_player(here);
-    let frame = Frame {
-        here,
-        combat_tab: None,
-        tick: 1_001,
-        stats: &[],
-        inventory: &[],
-        equipment: &[],
-        npcs: &[],
-        players: &[],
-        local: &local,
-        world: &Default::default(),
-        projectiles: &[],
-        hitmarks: [api::snapshot::HitmarkView {
-            value: 0,
-            kind: 0,
-            cycle: 0,
-        }; 4],
-        loop_cycle: 0,
-        prayers: [false; 15],
-        varps: &[],
-        in_combat: api::snapshot::CombatView {
-            in_combat: false,
-            target: None,
-        },
-        reach: None,
-        wilderness: None,
-    };
-    walk_net::evaluate(
-        Some(walk_net::NetRoute {
-            path: producer::route_view(world, route).unwrap(),
-            assessment,
-            zones: producer::zones_view(world).unwrap().unwrap(),
-            wilderness: producer::wilderness_view(world).unwrap(),
-        }),
-        &frame,
-        &ThreatSet::default(),
-        combat,
-        poison,
-        Some(0),
-        Some(0),
-    )
-}
-
 #[test]
 fn off_path_approach_uses_crossings_after_the_display_limit() {
     let Some((combat, risks)) = facts() else {
@@ -270,19 +209,63 @@ fn off_path_approach_uses_crossings_after_the_display_limit() {
         z: tile(271).z + 1,
         ..tile(271)
     };
-    let risk = observe_walk(&world, &route, &assessment, here, 0, combat)
-        .expect("an off-path approach must wake before acquisition");
-    assert!(risk.top_up);
-    assert_eq!(risk.pre_raise, Some(Style::Melee));
-
-    let here = WorldTile { x: 273, ..here };
-    let risk = observe_walk(&world, &route, &assessment, here, 0, combat)
-        .expect("off-path envelope exposure needs no live attacker");
-    let floor = risk
-        .fire_floor
-        .expect("price the observed tile as well as the route");
-    assert!((2..100).contains(&floor));
-    assert!((2..100).contains(&risk.eat_floor));
+    let mut snapshot = GameSnapshot::new();
+    snapshot.seed_ingame(2);
+    snapshot.seed_tick(1001);
+    snapshot.seed_world(WorldStateView::default());
+    snapshot.seed_local_player(crate::quester::families::tests::local_player(here));
+    snapshot.seed_stats(
+        [(3, "Hitpoints", 50), (5, "Prayer", 43)]
+            .into_iter()
+            .map(|(index, name, base)| StatView {
+                index,
+                name: name.into(),
+                effective: base,
+                base,
+                xp: 0,
+                used: true,
+            })
+            .collect(),
+    );
+    snapshot.seed_inventory(Vec::new(), 28);
+    snapshot.seed_equipment(Vec::new());
+    snapshot.seed_hitmarks(HitmarksView {
+        marks: [HitmarkView {
+            value: 0,
+            kind: 0,
+            cycle: 0,
+        }; 4],
+        loop_cycle: 0,
+    });
+    snapshot.seed_varps(Vec::new());
+    let view = SnapshotView::new(
+        Some(&snapshot),
+        api::quest_progress::EvidenceStamp {
+            run: api::selected::RunKey {
+                slot: 0,
+                run: 0,
+                session: 0,
+            },
+            tick: 1001,
+            sequence: 1001,
+        },
+    );
+    let observation = WalkGuard::observer(Arc::clone(combat), false, true, None)
+        .tick_walk(
+            &view,
+            None,
+            crate::survival::CurePoison::Never,
+            Some(GuardRoute {
+                path: producer::route_view(&world, &route).unwrap(),
+                assessment: &assessment,
+            }),
+            WalkInput::Upkeep { raise_prayer: true },
+        )
+        .expect("the undisplayed crossing should still pre-raise protection");
+    let melee = crate::combat::select::protect_fact(combat, Style::Melee.into()).unwrap();
+    assert!(
+        matches!(observation.op, GuardOp::IfButton { component } if component == melee.button_com)
+    );
 }
 
 #[test]
@@ -297,104 +280,15 @@ fn a_retreat_inside_the_threat_mask_is_not_a_way_out_before_acquisition() {
     tiles.drain(..9);
     let mut condition = input(PoisonState::Clear);
     condition.pos = tile(109);
-    let context = estimate(&world, combat, risks);
+    let mut context = estimate(&world, combat, risks);
+    context.permitted = false;
     let assessment = assess(
         producer::route_view(&world, &route).unwrap(),
         &context,
         condition,
     );
-    let crossing = &assessment.plan.crossings[0];
-    assert!(crossing.first > 0, "the origin is outside acquisition");
-    assert!(
-        !crossing.has_way_out(),
-        "admission has no exit from this leg"
-    );
-    for here in [tile(113), WorldTile { z: 9, ..tile(113) }] {
-        let risk = observe_walk(&world, &route, &assessment, here, 0, combat).unwrap();
-        assert_eq!(risk.fire_floor, Some(i32::MAX), "position {here:?}");
-        assert_eq!(risk.eat_floor, i32::MAX, "position {here:?}");
-    }
-}
-
-#[test]
-fn retreat_prices_a_crossed_mask_before_its_acquisition_index() {
-    let Some((combat, risks)) = facts() else {
-        return;
-    };
-    // The first wolf can acquire at x=103 without having an attack tile
-    // there. Its mask clips the earlier approach at x=101 and meets the
-    // path again at x=106. The second wolf makes standing or going
-    // forward unsafe, so the only safe stop is the retreat to x=100.
-    let mask = |zone, min_x, max_x, bits| ThreatEnvelope {
-        zone,
-        min_x,
-        min_z: tile(min_x).z,
-        max_x,
-        max_z: tile(max_x).z,
-        words: Box::new([bits]),
-    };
-    let (world, route) = fixture_with_envelopes(
-        &[(103, 839), (102, 839)],
-        false,
-        106,
-        vec![mask(0, 101, 106, 0b100001), mask(1, 102, 106, 0b11111)],
-    );
-    let context = estimate(&world, combat, risks);
-    let assessment = assess(
-        producer::route_view(&world, &route).unwrap(),
-        &context,
-        input(PoisonState::Clear),
-    );
-    let risk = observe_walk(&world, &route, &assessment, tile(103), 0, combat).unwrap();
-    // From the second paced step (x=105), five tiles and launch lag
-    // cost ten ticks: three 3-damage hits per wolf, plus a 3-HP reserve.
-    assert_eq!(risk.fire_floor, Some(21));
-}
-
-#[test]
-fn lost_cursor_checks_actual_envelope_and_indexed_acquisition() {
-    let Some((combat, risks)) = facts() else {
-        return;
-    };
-    let (world, mut route) = fixture(&[(113, 96)], false, 130);
-    let context = estimate(&world, combat, risks);
-    let assess_route = |route: &Route| {
-        assess(
-            producer::route_view(&world, route).unwrap(),
-            &context,
-            input(PoisonState::Clear),
-        )
-    };
-    let assessment = assess_route(&route);
-    let here = WorldTile { z: 13, ..tile(113) };
-    assert!(context.zones.unwrap().containing(here).next().is_none());
-    let risk = observe_walk(&world, &route, &assessment, here, 0, combat)
-        .expect("the retained envelope still contains the observed tile");
-    assert_eq!(risk.fire_floor, Some(i32::MAX)); // no corresponding foot corridor
-
-    let outside = WorldTile { z: 15, ..here };
-    assert!(observe_walk(&world, &route, &assessment, outside, 0, combat).is_none());
-    assert_eq!(
-        observe_walk(&world, &route, &assessment, outside, 6, combat)
-            .unwrap()
-            .fire_floor,
-        Some(8)
-    );
-
-    // The off-route shortcut enters an acquisition tile which the route
-    // assessment never visited. An empty plan must not hide that exposure.
-    let Leg::Walk { tiles } = &mut route.legs[0] else {
-        unreachable!()
-    };
-    for tile in tiles {
-        tile.z = 13;
-    }
-    route.dest.z = 13;
-    let assessment = assess_route(&route);
-    assert!(assessment.plan.intervals.is_empty());
-    let risk = observe_walk(&world, &route, &assessment, tile(113), 0, combat)
-        .expect("actual-tile acquisition wakes outside the plan");
-    assert_eq!(risk.fire_floor, Some(i32::MAX));
+    assert_eq!(assessment.verdict, Verdict::Unsurvivable);
+    assert!(assessment.reason.contains("NoWayOut"));
 }
 
 fn collected<'a>(
@@ -828,39 +722,8 @@ fn a_live_poison_kind_attacker_is_charged_not_refused() {
         ),
         (6, Some(0), Some(1))
     );
-    assert_eq!(assessed.poison_test, PoisonTest::NotNeeded);
     input.set_map_members(false);
     assert!(assessed.bound > assess(view, &context, input).bound);
-}
-
-#[test]
-fn fire_bound_refuses_an_unidentified_threat_already_inside() {
-    let Some((combat, risks)) = facts() else {
-        return;
-    };
-    let (world, route) = fixture(&[(113, SPIDER)], false, 131);
-    let view = producer::route_view(&world, &route).unwrap();
-    let context = estimate(&world, combat, risks);
-    let mut observed = input(PoisonState::Unknown { since: 999 });
-    observed.pos = tile(113);
-    observed.live_len = 1;
-    observed.live[0] = LiveRow {
-        actor: ActorRef {
-            kind: ActorKind::Npc,
-            index: 1,
-        },
-        ident: -1,
-        max_hit: 3,
-        rate: 4,
-        due_tick: observed.tick + 1,
-    };
-    let assessed = assess(view, &context, observed);
-    let candidate = fire_candidate(view, &context, &assessed, 60);
-    assert_eq!(
-        candidate.verdict,
-        Verdict::Unknown(UnknownWhy::AlreadyEngaged)
-    );
-    assert_eq!(candidate.bounds, None);
 }
 
 #[test]
@@ -1029,69 +892,6 @@ fn poison_replay_timing() {
             samples.len(),
             samples[128],
             samples[243]
-        );
-    }
-}
-
-#[test]
-#[ignore = "bounded armed-route allocation and timing measurements"]
-fn u9_assessment_allocation_and_cpu_measurement() {
-    let Some((combat, risks)) = facts() else {
-        panic!("the measurement needs selected combat data");
-    };
-    let (wolf_world, wolf_route) = fixture(&[(113, 96)], false, 134);
-    let (phase_world, phase_route) = fixture(&[(113, TRIBESMAN)], true, 210);
-    // Overlapping poisonous rows cross the cap on modeled applications, not
-    // merely a bad input flag. The part-1 input is otherwise complete.
-    let dense_sites: Vec<_> = (100..=140).map(|x| (x, TRIBESMAN)).collect();
-    let (dense_world, dense_route) = fixture(&dense_sites, true, 235);
-    let initial = input(PoisonState::Clear);
-    let mut refreshed = initial;
-    refreshed.tick += 1;
-    refreshed.hp = 40;
-    refreshed.poison = PoisonState::Unknown {
-        since: initial.tick,
-    };
-
-    for (name, world, route, observation) in [
-        ("armed", &wolf_world, &wolf_route, initial),
-        ("refreshed", &wolf_world, &wolf_route, refreshed),
-        ("worst-phase", &phase_world, &phase_route, initial),
-        ("overflow", &dense_world, &dense_route, initial),
-    ] {
-        let view = producer::route_view(world, route).unwrap();
-        let context = estimate(world, combat, risks);
-        let assess_and_compare = || {
-            let base = assess(view, &context, observation);
-            fire_candidate(view, &context, &base, 60)
-        };
-        let candidate = assess_and_compare();
-        if name == "overflow" {
-            assert_eq!(candidate.verdict, Verdict::Unknown(UnknownWhy::Overflow));
-        } else {
-            assert!(candidate.bounds.is_some(), "{candidate:?}");
-        }
-        let memory = allocation_counter::measure(|| {
-            std::hint::black_box(assess_and_compare());
-        });
-        let mut samples = [0; 64];
-        for ns in &mut samples {
-            let start = Instant::now();
-            std::hint::black_box(assess_and_compare());
-            *ns = start.elapsed().as_nanos();
-        }
-        samples.sort_unstable();
-        println!(
-            "u9 {name}: visits={} worker_budget={FIRE_WORK_BUDGET} scratch_peak_bytes={} allocations={} alloc_bytes={} allocation_peak_bytes={} n={} p50_ns={} p95_ns={} verdict={:?}",
-            candidate.visits,
-            candidate.scratch_peak_bytes,
-            memory.count_total,
-            memory.bytes_total,
-            memory.bytes_max,
-            samples.len(),
-            samples[samples.len() / 2],
-            samples[samples.len() * 95 / 100],
-            candidate.verdict,
         );
     }
 }

@@ -517,11 +517,7 @@ fn walk_request(required_after: api::quest_progress::EvidenceStamp) -> WalkReque
         protect: false,
         food_guard: true,
         cure_guard: false,
-        allow: WalkAllow {
-            prayer: true,
-            food: true,
-            escape: true,
-        },
+        allow: WalkAllow::default(),
         dialogue_prefer: Default::default(),
     }
 }
@@ -1104,9 +1100,6 @@ fn run_guard_cure_live(
                 && trace.walk_started_tick.is_some()
                 && trace.walk_end.is_none()
                 && trace.route_progress > 0
-                && trace
-                    .final_login_tick
-                    .is_some_and(|login| state.snapshot.tick().saturating_sub(login) >= 31)
                 && trace.seed_tick.is_none()
                 && trace.first_mark_tick.is_none()
             {
@@ -1406,11 +1399,8 @@ fn verify_guard_cure(trace: &Trace) -> Result<(), String> {
     if trace.seed_sent != Some(true) {
         return Err(format!("poison seed was not sent: {:?}", trace.seed_sent));
     }
-    if seed.saturating_sub(login) < 31 {
-        return Err(format!(
-            "poison seed was only {} ticks after login",
-            seed.saturating_sub(login)
-        ));
+    if seed < login {
+        return Err("poison seed predates the final login".into());
     }
     if onset < seed {
         return Err(format!(

@@ -1,10 +1,10 @@
-//! One followed-walk observer and upkeep clock. It can hold protection and
-//! eat, but never attacks, flicks, or dispatches movement.
+//! Protection, food and poison upkeep for a followed walk. The guard never
+//! attacks, flicks, or dispatches movement.
 use super::arbiter;
 use super::frame::Frame;
 use super::policy;
 use super::prayer::RaisedPrayers;
-use super::risk::walk_net::{self, NetRisk, NetRoute};
+use super::risk::{projected_legs, PathLeg, RouteAssessment, Style};
 use super::schedule::{
     elapsed, reached, InputEffect, OpKind, Schedule, EAT_OBSERVATION_WINDOW_TICKS,
 };
@@ -18,6 +18,8 @@ use api::condition::BotCondition;
 use api::game_data::PrayerFact;
 use api::selected::ClientRevision;
 use api::snapshot::SnapshotView;
+use api::WorldTile;
+use nav_planner::contract::RouteView;
 use std::sync::{Arc, LazyLock};
 
 pub const MIN_PROTECT_PRAYER_LEVEL: i32 = 37;
@@ -81,21 +83,97 @@ pub enum WalkInput {
     Upkeep { raise_prayer: bool },
 }
 
-/// Observation and optional upkeep proposal for one player edge. The net
-/// can record a fire, never dispatch it.
+/// A proposal based on one observed player edge.
 pub struct WalkObservation {
-    pub risk: Option<NetRisk>,
-    pub would_fire: bool,
     pub hp: i32,
-    pub poison_fire: i32,
-    pub poison_changed: bool,
-    pub op: Option<GuardOp>,
+    pub poison_pulse: i32,
+    pub op: GuardOp,
+}
+
+/// The assessed plan and the exact retained route it describes.
+#[derive(Clone, Copy)]
+pub struct GuardRoute<'a> {
+    pub path: RouteView<'a>,
+    pub assessment: &'a RouteAssessment,
+}
+
+#[derive(Default)]
+struct Approach {
+    top_up: bool,
+    protect: Option<Style>,
+}
+
+impl GuardRoute<'_> {
+    fn approach(self, here: WorldTile) -> Approach {
+        use super::risk::consts::{PACE_AHEAD, TOPUP_WINDOW};
+
+        let plan = &self.assessment.plan;
+        if !plan.complete || plan.pack != Some(self.path.pack()) || plan.crossings.is_empty() {
+            return Approach::default();
+        }
+        // The R289 walk can land up to four tiles from the retained leg.
+        // A nearby match only guides upkeep; it does not authorize movement.
+        const MAX_DRIFT: u32 = 4;
+        let mut closest: Option<((u32, u32), usize, usize)> = None;
+        let mut ambiguous = false;
+        let mut start = 0;
+        for (leg, row) in projected_legs(self.path).enumerate() {
+            let tiles = match row {
+                PathLeg::Walk(tiles) => tiles,
+                PathLeg::Hold { attached, .. } => {
+                    start += usize::from(!attached);
+                    continue;
+                }
+            };
+            for (local, tile) in tiles
+                .iter()
+                .enumerate()
+                .filter(|(_, tile)| tile.level == here.level)
+            {
+                let dx = tile.x.abs_diff(here.x);
+                let dz = tile.z.abs_diff(here.z);
+                let distance = dx.max(dz);
+                if distance > MAX_DRIFT {
+                    continue;
+                }
+                let score = (distance, dx * dx + dz * dz);
+                let index = start + local;
+                if let Some((old_score, old_leg, old_index)) = closest {
+                    if score >= old_score {
+                        ambiguous |= score == old_score
+                            && (distance == 0
+                                || leg != old_leg
+                                || index - old_index > usize::from(PACE_AHEAD));
+                        continue;
+                    }
+                }
+                closest = Some((score, leg, index));
+                ambiguous = false;
+            }
+            start += tiles.len();
+        }
+        let Some((_, leg, index)) = closest.filter(|_| !ambiguous) else {
+            return Approach::default();
+        };
+        let mut approach = Approach::default();
+        for crossing in &plan.crossings {
+            let first = usize::from(crossing.first);
+            if first > index + TOPUP_WINDOW as usize {
+                break;
+            }
+            if usize::from(crossing.leg) == leg && index <= usize::from(crossing.last) {
+                approach.top_up |= index < first;
+                approach.protect = approach.protect.or(crossing.pre_raise);
+            }
+        }
+        approach
+    }
 }
 
 struct Upkeep<'a> {
     condition: Option<&'a BotCondition>,
     cure_policy: CurePoison,
-    risk: Option<&'a NetRisk>,
+    approach: Approach,
     poison_fire: i32,
     pending_damage: Option<i32>,
     raise_prayer: bool,
@@ -107,67 +185,6 @@ struct WalkStats {
     prayer: i32,
     prayer_base: i32,
 }
-
-/// Passive receipt vocabulary for the runtime escape net. S2b publishes these
-/// types; the host owns their execution and lifecycle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EscapeAction {
-    Retreat,
-    Forward,
-    Teleport,
-    Stand,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EscapeState {
-    Running,
-    Suspended,
-    Done,
-    Unresolved,
-    Dropped(DropWhy),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EscapeOwner {
-    Native,
-    Manual,
-    Host,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DropWhy {
-    UserInput,
-    Death,
-    Reconnect,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RetireWhy {
-    Safe,
-    Quiet,
-    Bound,
-    Stop,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Escape {
-    pub action: EscapeAction,
-    pub state: EscapeState,
-    pub owner: EscapeOwner,
-    pub allow: crate::native::WalkAllow,
-    pub from: api::WorldTile,
-    pub to: api::WorldTile,
-    pub hp: u8,
-    pub floor: u8,
-    pub volley: u8,
-    pub tick: u32,
-    pub generation: u64,
-    pub switches: u8,
-    pub last_hit: u32,
-    pub retired: Option<RetireWhy>,
-}
-
-const _: () = assert!(std::mem::size_of::<Escape>() <= 64);
 
 /// A bite a fight admitted and had not seen settle when it handed over to the
 /// upkeep guard: the item, the tick of its admission and the Hitpoints before.
@@ -204,7 +221,6 @@ pub struct WalkGuard {
     eat_hp: i16,
     eat_basis: eat::Basis,
     eat_admission_tick: u16,
-    last_poison_fire: i32,
 }
 
 const FLAG_FOLLOW: u8 = 1;
@@ -214,7 +230,6 @@ const FLAG_NO_POINTS_REPORTED: u8 = 8;
 const FLAG_FOOD_ONLY: u8 = 16;
 const FLAG_CURE_FRUIT: u8 = 32;
 const FLAG_DEFER_LOCKS: u8 = 64;
-const FLAG_FIRE_RECORDED: u8 = 128;
 
 // The 64-bit baseline measured 264 bytes; Path food reserves add a 16-byte
 // Arc slice handle, and a 344-byte cap preserves at least 64 bytes of headroom.
@@ -511,7 +526,6 @@ impl WalkGuard {
             eat_hp: 0,
             eat_basis: eat::Basis::default(),
             eat_admission_tick: 0,
-            last_poison_fire: 0,
         }
     }
 
@@ -662,8 +676,7 @@ impl WalkGuard {
         }
     }
 
-    /// Compatibility and standalone upkeep (e.g. a combat child's walk out)
-    /// use the same clock and eater without the route net.
+    /// Standalone upkeep, including a combat child's walk out.
     pub fn tick(
         &mut self,
         snapshot: &SnapshotView<'_>,
@@ -675,7 +688,7 @@ impl WalkGuard {
         let upkeep = Upkeep {
             condition,
             cure_policy,
-            risk: None,
+            approach: Approach::default(),
             poison_fire: crate::survival::math::poison_fire(
                 condition,
                 &self.threats,
@@ -688,72 +701,39 @@ impl WalkGuard {
         self.propose_upkeep(snapshot, &frame, stats, upkeep)
     }
 
-    /// Observe and settle on every new player edge, even with no installed
-    /// route or permission to send input. Only an active net considers upkeep.
+    /// Settle prior upkeep on every new player edge. Another input owner can
+    /// suppress new proposals without hiding the observations.
     pub fn tick_walk(
         &mut self,
         snapshot: &SnapshotView<'_>,
         condition: Option<&BotCondition>,
         cure_policy: CurePoison,
-        route: Option<NetRoute<'_>>,
+        route: Option<GuardRoute<'_>>,
         input: WalkInput,
     ) -> Option<WalkObservation> {
         let frame = Frame::borrow(*snapshot)?;
         let stats = self.observe(&frame)?;
-        let hp = stats.hp;
-        let poison_fire =
-            crate::survival::math::poison_fire(condition, &self.threats, &self.tables, frame.tick);
-        let poison_changed =
-            std::mem::replace(&mut self.last_poison_fire, poison_fire) != poison_fire;
-        let pending_damage = self.threats.pending_raw_damage(frame.tick);
-        let movement_delay = match input {
-            WalkInput::ObserveOnly => None,
-            WalkInput::Upkeep { .. } => Some(
-                self.lock_end(frame.tick)
-                    .map_or(0, |end| end.wrapping_sub(frame.tick)),
-            ),
+        let WalkInput::Upkeep { raise_prayer } = input else {
+            return None;
         };
-        let risk = walk_net::evaluate(
-            route,
-            &frame,
-            &self.threats,
-            &self.tables,
-            poison_fire,
-            pending_damage,
-            movement_delay,
-        );
-        let would_fire = matches!(input, WalkInput::Upkeep { .. })
-            && hp > 0
-            && self.flags & FLAG_FIRE_RECORDED == 0
-            && risk
-                .as_ref()
-                .and_then(|risk| risk.fire_floor)
-                .is_some_and(|floor| hp <= floor);
-        if would_fire {
-            self.flags |= FLAG_FIRE_RECORDED;
+        if stats.hp <= 0 {
+            return None;
         }
-        let op = match input {
-            WalkInput::Upkeep { raise_prayer } if hp > 0 && risk.is_some() => self.propose_upkeep(
-                snapshot,
-                &frame,
-                stats,
-                Upkeep {
-                    condition,
-                    cure_policy,
-                    risk: risk.as_ref(),
-                    poison_fire,
-                    pending_damage,
-                    raise_prayer,
-                },
-            ),
-            _ => None,
+        let hp = stats.hp;
+        let poison_pulse =
+            crate::survival::math::poison_fire(condition, &self.threats, &self.tables, frame.tick);
+        let upkeep = Upkeep {
+            condition,
+            cure_policy,
+            approach: route.map_or_else(Approach::default, |route| route.approach(frame.here)),
+            poison_fire: poison_pulse,
+            pending_damage: self.threats.pending_raw_damage(frame.tick),
+            raise_prayer,
         };
+        let op = self.propose_upkeep(snapshot, &frame, stats, upkeep)?;
         Some(WalkObservation {
-            risk,
-            would_fire,
             hp,
-            poison_fire,
-            poison_changed,
+            poison_pulse,
             op,
         })
     }
@@ -841,15 +821,7 @@ impl WalkGuard {
                 .map(|(live, raw)| live.saturating_add(raw))
         };
         let danger = raw_impact(self.threats.danger(frame, &self.tables, tick, false, false));
-        let eat_floor = upkeep.risk.as_ref().map_or(0, |risk| risk.eat_floor);
-        if let Some(op) = self.cure_op(
-            frame,
-            upkeep.condition,
-            upkeep.cure_policy,
-            danger,
-            tick,
-            eat_floor,
-        ) {
+        if let Some(op) = self.cure_op(frame, upkeep.condition, upkeep.cure_policy, danger, tick) {
             return Some(op);
         }
         let burst = raw_impact(self.threats.burst(frame, &self.tables, tick, false, false));
@@ -863,8 +835,8 @@ impl WalkGuard {
                 hp,
                 hp_max,
                 tick,
-                eat_floor,
-                top_up: upkeep.risk.as_ref().is_some_and(|risk| risk.top_up),
+                eat_floor: 0,
+                top_up: upkeep.approach.top_up,
             },
         );
         if let Some(choice) = &eat_choice {
@@ -888,7 +860,7 @@ impl WalkGuard {
         }
         let wanted = policy::wanted_protect(&self.threats, frame, &self.tables, tick, false, false)
             .or_else(|| {
-                let style = upkeep.risk.and_then(|risk| risk.pre_raise)?;
+                let style = upkeep.approach.protect?;
                 select::protect_fact(&self.tables, style.into())
             });
         let Some(wanted) = wanted else {
@@ -954,7 +926,6 @@ impl WalkGuard {
         policy: CurePoison,
         danger: Option<i32>,
         tick: u16,
-        eat_floor: i32,
     ) -> Option<GuardOp> {
         let decision = cure::cure_choice(
             &CureInputs {
@@ -969,7 +940,7 @@ impl WalkGuard {
                 clue_reserve: false,
                 tick,
                 q_unknown: self.tables.unknown_poison_pulse(),
-                eat_floor,
+                eat_floor: 0,
             },
             self.protected_items.as_deref().unwrap_or(&[]),
         );
@@ -1185,5 +1156,5 @@ fn item_name(frame: &Frame<'_>, id: i32) -> Option<Arc<str>> {
 }
 
 #[cfg(test)]
-#[path = "guard_net_tests.rs"]
-mod net_tests;
+#[path = "guard_upkeep_tests.rs"]
+mod upkeep_tests;

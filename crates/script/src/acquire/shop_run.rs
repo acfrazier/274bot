@@ -303,7 +303,7 @@ impl ShopRun {
                         }
                         match self.walk_retry.observe(
                             receipt,
-                            WalkRecoveryFrame::new(&tick.cx, None),
+                            WalkRecoveryFrame::new(&tick.cx),
                             false,
                         ) {
                             None => {}
@@ -385,10 +385,9 @@ impl ShopRun {
                         self.phase = Phase::Buy;
                         continue;
                     };
-                    let attempt = std::task::ready!(self
-                        .walk_retry
-                        .next(WalkRecoveryFrame::new(&tick.cx, None)))
-                    .map_err(WalkRecoveryFailure::into_action_error)?;
+                    let attempt =
+                        std::task::ready!(self.walk_retry.next(WalkRecoveryFrame::new(&tick.cx)))
+                            .map_err(WalkRecoveryFailure::into_action_error)?;
                     if matches!(attempt, WalkAttempt::Alternative(_)) && !self.alternate_shop {
                         self.exclude_failed_shop()?;
                         continue;
@@ -425,11 +424,8 @@ impl ShopRun {
                         })
                     ))
                     .map_err(|error| self.attach_last_walk(error))?;
-                    self.walk_retry.submitted(
-                        attempt,
-                        WalkRecoveryFrame::new(&tick.cx, None),
-                        None,
-                    );
+                    self.walk_retry
+                        .submitted(attempt, WalkRecoveryFrame::new(&tick.cx), None);
                     self.active = Active::Walk(handle);
                 }
                 Phase::Buy => {

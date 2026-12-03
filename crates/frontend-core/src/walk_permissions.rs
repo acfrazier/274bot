@@ -16,7 +16,6 @@ pub struct WalkGlobals {
     allow_wilderness: bool,
     allow_bank_fetch: bool,
     allow_danger_zones: bool,
-    survivable_routing: bool,
     allow_prereq_dialogue: bool,
     allow_quest_start: bool,
 }
@@ -41,7 +40,6 @@ impl WalkGlobals {
             allow_wilderness,
             allow_bank_fetch,
             allow_danger_zones,
-            survivable_routing: false,
             allow_prereq_dialogue,
             allow_quest_start,
         }
@@ -56,7 +54,6 @@ impl WalkGlobals {
             globals.allow_prereq_dialogue,
             globals.allow_quest_start,
         )
-        .with_survivable_routing(globals.survivable_routing)
     }
 
     pub(crate) const fn to_host(self) -> HostWalkGlobals {
@@ -65,7 +62,6 @@ impl WalkGlobals {
             allow_wilderness: self.allow_wilderness,
             allow_bank_fetch: self.allow_bank_fetch,
             allow_danger_zones: self.allow_danger_zones,
-            survivable_routing: self.survivable_routing,
             allow_prereq_dialogue: self.allow_prereq_dialogue,
             allow_quest_start: self.allow_quest_start,
         }
@@ -83,9 +79,6 @@ impl WalkGlobals {
     pub const fn allow_danger_zones(self) -> bool {
         self.allow_danger_zones
     }
-    pub const fn survivable_routing(self) -> bool {
-        self.survivable_routing
-    }
     pub const fn allow_prereq_dialogue(self) -> bool {
         self.allow_prereq_dialogue
     }
@@ -101,7 +94,6 @@ impl WalkGlobals {
             allow_danger_zones: false,
             allow_prereq_dialogue: false,
             allow_quest_start: false,
-            survivable_routing: false,
         }
     }
 
@@ -109,19 +101,10 @@ impl WalkGlobals {
         self.to_host().danger_level()
     }
 
-    /// These globals at `level`, including both stored danger-routing bits.
+    /// These globals at `level`, including the global danger-routing setting.
     pub const fn with_danger_level(self, level: DangerLevel) -> Self {
         Self {
             allow_danger_zones: matches!(level, DangerLevel::Always),
-            survivable_routing: matches!(level, DangerLevel::WhenSurvivable),
-            ..self
-        }
-    }
-
-    /// Set the private stored middle-level bit without changing other globals.
-    pub const fn with_survivable_routing(self, enabled: bool) -> Self {
-        Self {
-            survivable_routing: enabled,
             ..self
         }
     }
@@ -139,7 +122,6 @@ pub const SCRIPT_SCOPE_NOTICE: &str = "Teleports and wilderness in Nav config no
 pub const fn danger_routing_tooltip(level: DangerLevel) -> &'static str {
     match level {
         DangerLevel::Never => NEVER_DANGER_NOTE,
-        DangerLevel::WhenSurvivable => WHEN_SURVIVABLE_DANGER_NOTE,
         DangerLevel::Always => GLOBAL_DANGER_WARNING,
     }
 }
@@ -147,8 +129,6 @@ pub const fn danger_routing_tooltip(level: DangerLevel) -> &'static str {
 /// Explanation for the Never level.
 pub const NEVER_DANGER_NOTE: &str = "Danger-zone routes are refused unless the walk or its script asks to cross. A script's request is checked against a death-probability bound of 1%.";
 
-/// Explanation for the held middle level.
-pub const WHEN_SURVIVABLE_DANGER_NOTE: &str = "Currently behaves exactly like Never while the runtime safety net is held. When the net is available, this level uses it.";
 /// Warning shown for the global Always override and in place of the one-shot control.
 pub const GLOBAL_DANGER_WARNING: &str = "Global danger-zone override is enabled. Walks proceed without the survival check. The model's death-probability bound is information only.";
 
@@ -160,11 +140,7 @@ pub const ROUTING_SCOPE_NOTE: &str = "Settings are global except where otherwise
 pub const BANK_FETCH_PERMISSION_SCOPE: &str = "Manual WalkTo only.";
 
 /// Danger-routing levels in the order the drop-down lists them.
-pub const DANGER_ROUTING_LEVELS: [DangerLevel; 3] = [
-    DangerLevel::Never,
-    DangerLevel::WhenSurvivable,
-    DangerLevel::Always,
-];
+pub const DANGER_ROUTING_LEVELS: [DangerLevel; 2] = [DangerLevel::Never, DangerLevel::Always];
 
 /// The panel and TUI follow gates share this decision: either the ordinary
 /// hold or host movement ownership freezes the armed manual walk.
@@ -269,17 +245,14 @@ impl WalkGlobalsView {
         }
     }
 
-    /// Submit one danger-level choice as one intent. Both stored danger bits
-    /// are updated in the same write.
+    /// Submit one danger-level choice as one intent.
     pub(crate) fn persist_danger(
         preferences: &crate::prefs::UiPreferences,
         level: DangerLevel,
     ) -> Result<host_play::local_state::Update, crate::prefs::PreferenceError> {
         let allow = matches!(level, DangerLevel::Always);
-        let survivable = matches!(level, DangerLevel::WhenSurvivable);
         let mut patch = crate::prefs::PreferencePatch::default();
         patch.set_member(&["nav", "allow_danger_zones"], Some(allow.into()))?;
-        patch.set_member(&["nav", "survivable_routing"], Some(survivable.into()))?;
         preferences.begin_patch(patch)
     }
 }

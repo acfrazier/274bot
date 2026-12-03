@@ -779,7 +779,7 @@ impl Gatherer {
             Ok(active) => {
                 state
                     .retry
-                    .submitted(attempt, WalkRecoveryFrame::new(&tick.cx, None), None);
+                    .submitted(attempt, WalkRecoveryFrame::new(&tick.cx), None);
                 state.kind = kind;
                 self.scratch.observation_walk = request.candidate_goals.is_some();
                 state.request = Some(request);
@@ -817,7 +817,7 @@ impl Gatherer {
             .scratch
             .walk
             .retry
-            .next(WalkRecoveryFrame::new(&tick.cx, None))
+            .next(WalkRecoveryFrame::new(&tick.cx))
         {
             Poll::Pending => return true,
             Poll::Ready(Err(error)) => {
@@ -1098,17 +1098,7 @@ impl Gatherer {
             "walk-failed"
         };
         let message = match &error {
-            WalkRecoveryFailure::Receipt(receipt)
-                if receipt.end == WalkEnd::UserInput
-                    || receipt.escape.is_some_and(|escape| {
-                        escape.state
-                            == crate::combat::guard::EscapeState::Dropped(
-                                crate::combat::guard::DropWhy::UserInput,
-                            )
-                    }) =>
-            {
-                None
-            }
+            WalkRecoveryFailure::Receipt(receipt) if receipt.end == WalkEnd::UserInput => None,
             WalkRecoveryFailure::Interrupted(ActionError::UserInput) => None,
             WalkRecoveryFailure::Receipt(receipt) => Some(walk_failure_message(receipt)),
             WalkRecoveryFailure::Interrupted(error) => Some(error.to_string()),
@@ -1908,22 +1898,24 @@ impl Gatherer {
         }
         // Only this owner's untyped approach refusal can recover generically.
         let untyped = self.scratch.walk.kind != GatherWalkKind::Return;
-        let result = match self.scratch.walk.retry.observe(
-            result,
-            WalkRecoveryFrame::new(&tick.cx, None),
-            untyped,
-        ) {
-            None => {
-                self.scratch.observation_walk = false;
-                self.set_event("recovering walk from the observed position");
-                return;
-            }
-            Some(Err(error)) => {
-                self.fail_walk_recovery(error, tick);
-                return;
-            }
-            Some(Ok(result)) => result,
-        };
+        let result =
+            match self
+                .scratch
+                .walk
+                .retry
+                .observe(result, WalkRecoveryFrame::new(&tick.cx), untyped)
+            {
+                None => {
+                    self.scratch.observation_walk = false;
+                    self.set_event("recovering walk from the observed position");
+                    return;
+                }
+                Some(Err(error)) => {
+                    self.fail_walk_recovery(error, tick);
+                    return;
+                }
+                Some(Ok(result)) => result,
+            };
         if std::mem::take(&mut self.scratch.observation_walk) {
             let Some(goal) = result.goal else {
                 let code = if self.scratch.walk.kind == GatherWalkKind::Return {

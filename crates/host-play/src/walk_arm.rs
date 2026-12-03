@@ -6,15 +6,15 @@ use crate::SharedMutex as Mutex;
 use api::interact::Driver;
 use api::snapshot::{GameSnapshot, WorldTile};
 use nav_executor::{TravelOptions, TravelOutcome, Traveller};
+use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::router::{FindOptions, Route};
 use nav_planner::tile::Tile;
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 
-use crate::admission::{Admission, RouteBasis};
+use crate::admission::Admission;
 use crate::script_runtime::{
-    session_freezes_follow, step_bank_fetch_on_bot, step_poison_hold_on_bot, NavBot,
-    RoutePrereqContent,
+    session_freezes_follow, step_bank_fetch_on_bot, NavBot, RoutePrereqContent,
 };
 use crate::walk_plan::{route_or_bank_fetch, PendingBankFetch, RouteOutcome};
 use script::combat::risk::RouteAssessment;
@@ -39,9 +39,8 @@ pub struct WalkArm {
     pub bank_fetch: Option<PendingBankFetch>,
     pub admission: Option<Box<Admission>>,
     pub assessment: Option<Arc<RouteAssessment>>,
-    pub(crate) poison_hold: Option<crate::poison_hold::PoisonHold>,
     pub last_assessment: Option<Arc<RouteAssessment>>,
-    pub basis: Option<Arc<RouteBasis>>,
+    pub quest_evidence: Option<QuestEvidence>,
     pub refusal: Option<WalkRefusal>,
     pub refusal_detail: Option<Arc<str>>,
     pub admission_pending: bool,
@@ -254,26 +253,6 @@ pub(crate) fn arm_walk_on_with_prereq(
                     .essence()
             })
     });
-    if let Some(escape) = focused
-        .and_then(|name| {
-            travellers
-                .lock()
-                .expect(
-                    "a panic while holding the walk-arm registry invalidates its route ownership",
-                )
-                .get(name)
-                .cloned()
-        })
-        .and_then(|arm| {
-            arm.lock()
-                .expect("a panic while holding a walk arm invalidates its admission state")
-                .admission
-                .as_deref()
-                .and_then(|admission| admission.escape)
-        })
-    {
-        admission.escape = Some(escape);
-    }
     if admission.generation == 0 {
         admission.generation = crate::walk_map::next_map_route_generation();
     }
@@ -343,8 +322,7 @@ pub(crate) fn arm_walk_on_with_prereq(
                     bank_fetch,
                     admission,
                     assessment: Arc::clone(&assessment),
-                    options,
-                    state,
+                    quest_evidence: state.quest_evidence.as_ref(),
                     manual_prereq,
                 },
             );
@@ -360,12 +338,6 @@ pub(crate) fn arm_walk_on_with_prereq(
                     .as_ref()
                     .map(|assessment| Arc::clone(&assessment.reason))
                     .unwrap_or_else(|| {
-                        if let Some(escape) = admission
-                            .escape
-                            .filter(|escape| crate::admission::escape_live(*escape))
-                        {
-                            return Arc::from(crate::admission::escape_reason(escape));
-                        }
                         let blocked = world
                             .graph
                             .zones
@@ -395,11 +367,8 @@ pub(crate) fn arm_walk_on_with_prereq(
             // An incomplete search cannot decide whether the held walk is
             // invalid. Keep the existing arm unchanged.
             if !incomplete_search {
-                // A held (non-enforcing) NoPath stays the pre-S2b bare refusal:
-                // it neither creates an arm nor stops one already walking. Only
-                // an enforcing refusal or a live escape is retained on the arm.
-                let retain = admission.decision.enforce
-                    || admission.escape.is_some_and(crate::admission::escape_live);
+                // A non-enforcing NoPath leaves the previous arm unchanged.
+                let retain = admission.decision.enforce;
                 if let Some(name) = focused
                     .filter(|_| retain && (assessment.is_some() || admitted.refusal.is_some()))
                 {
@@ -418,17 +387,14 @@ pub(crate) fn arm_walk_on_with_prereq(
                     if let Some(assessment) = assessment.as_ref() {
                         arm.last_assessment = Some(Arc::clone(assessment));
                     }
-                    if !admission.escape.is_some_and(crate::admission::escape_live) {
-                        arm.traveller.clear();
-                        arm.route = None;
-                        arm.poison_hold = None;
-                        arm.bank_fetch = None;
-                        arm.basis = None;
-                        arm.assessment = None;
-                        arm.admission = Some(Box::new(admission));
-                        arm.route_generation = admission.generation;
-                        arm.admission_pending = false;
-                    }
+                    arm.traveller.clear();
+                    arm.route = None;
+                    arm.bank_fetch = None;
+                    arm.assessment = None;
+                    arm.quest_evidence = None;
+                    arm.admission = Some(Box::new(admission));
+                    arm.route_generation = admission.generation;
+                    arm.admission_pending = false;
                     arm.refusal.clone_from(&admitted.refusal);
                     arm.refusal_detail.clone_from(&detail);
                 }
@@ -454,9 +420,7 @@ fn with_walk_arm_bot<R>(arm: &mut WalkArm, run: impl FnOnce(&mut NavBot) -> R) -
         route_generation: arm.route_generation,
         admission: arm.admission.take(),
         assessment: arm.assessment.take(),
-        poison_hold: arm.poison_hold.take(),
         last_assessment: arm.last_assessment.take(),
-        route_basis: arm.basis.take(),
         admission_pending: std::mem::take(&mut arm.admission_pending),
         ..Default::default()
     };
@@ -466,23 +430,14 @@ fn with_walk_arm_bot<R>(arm: &mut WalkArm, run: impl FnOnce(&mut NavBot) -> R) -
     arm.traveller = std::mem::take(&mut bot.traveller);
     arm.admission = bot.admission.take();
     arm.assessment = bot.assessment.take();
-    arm.poison_hold = bot.poison_hold.take();
     arm.last_assessment = bot.last_assessment.take();
-    arm.basis = bot.route_basis.take();
     arm.admission_pending = bot.admission_pending;
     if let Some(refusal) = bot.risk_refusal {
         arm.refusal = Some(refusal.1);
         arm.refusal_detail = arm
-            .admission
-            .as_deref()
-            .and_then(|admission| admission.escape)
-            .filter(|escape| crate::admission::escape_live(*escape))
-            .map(|escape| Arc::from(crate::admission::escape_reason(escape)))
-            .or_else(|| {
-                arm.last_assessment
-                    .as_ref()
-                    .map(|assessment| Arc::clone(&assessment.reason))
-            });
+            .last_assessment
+            .as_ref()
+            .map(|assessment| Arc::clone(&assessment.reason));
     }
     result
 }
@@ -502,14 +457,10 @@ pub fn step_walk_arm_bank_fetch<D: Driver>(
         if let Some(world) = world {
             crate::admission::publish(bot, world, snapshot, map_members, None);
         }
-        if step_poison_hold_on_bot(snapshot, bot, world, None) {
-            return false;
-        }
         let wrote = step_bank_fetch_on_bot(driver, snapshot, bot, world, here, map_members);
         if let Some(world) = world {
             crate::admission::publish(bot, world, snapshot, map_members, None);
         }
-        let _ = step_poison_hold_on_bot(snapshot, bot, world, None);
         wrote
     })
 }
@@ -546,8 +497,7 @@ struct ReplacementArm<'a> {
     bank_fetch: Option<PendingBankFetch>,
     admission: Admission,
     assessment: Arc<RouteAssessment>,
-    options: FindOptions,
-    state: &'a WorldState,
+    quest_evidence: Option<&'a QuestEvidence>,
     manual_prereq: Option<Box<ManualWalkPrereqContext>>,
 }
 
@@ -565,8 +515,7 @@ fn replace_walk_arm(
         bank_fetch,
         admission,
         assessment,
-        options,
-        state,
+        quest_evidence,
         manual_prereq,
     } = replacement;
     let Some(name) = focused else {
@@ -585,18 +534,12 @@ fn replace_walk_arm(
         // A fresh arm replaces any in-flight follow run and its prior
         // BankBudget session. Traveller::clear preserves the essence latch.
         arm.traveller.clear();
-        arm.poison_hold = None;
         arm.bank_fetch = bank_fetch;
         arm.route = Some(Arc::clone(&route));
         arm.route_generation = admission.generation;
         arm.admission = Some(Box::new(admission));
         arm.assessment = Some(assessment);
-        arm.basis = Some(Arc::new(RouteBasis {
-            _route: crate::walk_plan::RoutePath::legacy(Arc::clone(&route)),
-            options,
-            avoid: Arc::from([]),
-            quest_evidence: state.quest_evidence.clone(),
-        }));
+        arm.quest_evidence = quest_evidence.cloned();
         arm.refusal = None;
         arm.refusal_detail = None;
         arm.admission_pending = true;
@@ -616,7 +559,7 @@ fn replace_walk_arm(
 
 /// Publish a manual worker result against the current observed snapshot.
 /// Both frontends call this before their hold/mover gates: observation and
-/// refusal do not emit a movement click. The runtime observer remains S2c.
+/// refusal do not emit a movement click.
 pub fn observe_walk_arm_admission(
     snapshot: &GameSnapshot,
     arm: &mut WalkArm,
@@ -645,19 +588,13 @@ fn finish_walk_arm_refusal(
         (before, walk_destination(arm), arm.last_assessment.as_ref())
     {
         if arm.refusal.is_some() {
-            let escape = arm
-                .admission
-                .as_deref()
-                .and_then(|admission| admission.escape)
-                .filter(|escape| crate::admission::escape_live(*escape))
-                .map(crate::admission::escape_reason);
             crate::walk_map::emit_walk_aborted(
                 slot,
                 destination,
                 snapshot
                     .tile()
                     .map(|(x, z, level)| WorldTile { x, z, level }),
-                escape.as_deref().unwrap_or(&assessment.reason),
+                &assessment.reason,
                 zones_unknown,
             );
             clear_admission(arm);
@@ -695,33 +632,6 @@ pub fn step_walk_arm_follow<D: Driver>(
         return true;
     }
 
-    let before = walk_destination(arm);
-    let poison_hold_active = with_walk_arm_bot(arm, |bot| {
-        if let Some(world) = world {
-            crate::admission::publish(bot, world, snapshot, map_members, slot);
-        }
-        step_poison_hold_on_bot(snapshot, bot, world, slot)
-    });
-    if finish_walk_arm_refusal(
-        before,
-        snapshot,
-        arm,
-        slot,
-        world.is_none_or(|world| world.graph.zones.is_none()),
-    ) {
-        return true;
-    }
-    if poison_hold_active {
-        return false;
-    }
-    if arm
-        .admission
-        .as_deref()
-        .and_then(|admission| admission.escape)
-        .is_some_and(crate::admission::escape_live)
-    {
-        return false;
-    }
     if arm.bank_fetch.is_some() {
         let walking_stand_before = bank_stand_route_active(arm);
         let bank_destination = walk_destination(arm);
@@ -732,9 +642,6 @@ pub fn step_walk_arm_follow<D: Driver>(
             // state before the operator's final route is resumed.
             arm.traveller.clear();
         }
-        let hold_active = with_walk_arm_bot(arm, |bot| {
-            step_poison_hold_on_bot(snapshot, bot, world, slot)
-        });
         if finish_walk_arm_refusal(
             bank_destination,
             snapshot,
@@ -743,9 +650,6 @@ pub fn step_walk_arm_follow<D: Driver>(
             world.is_none_or(|world| world.graph.zones.is_none()),
         ) {
             return true;
-        }
-        if hold_active {
-            return false;
         }
         if arm.bank_fetch.is_none() && arm.route.is_none() {
             arm.traveller.clear();
@@ -787,11 +691,7 @@ pub fn step_walk_arm_follow<D: Driver>(
         close_enough: 0,
         teleports: world.map(|world| nav_planner::transport::GraphView::teleports(&world.graph)),
         edges: world.map(|world| nav_planner::transport::GraphView::edges(&world.graph)),
-        quest_evidence: arm
-            .basis
-            .as_deref()
-            .and_then(|basis| basis.quest_evidence.as_ref()),
-        route_index_limit: arm.poison_hold.as_ref().map(|hold| hold.until_index),
+        quest_evidence: arm.quest_evidence.as_ref(),
         crossing_dialogues: crossing_dialogues(driver.revision()),
         ..TravelOptions::default()
     };
@@ -806,7 +706,6 @@ pub fn step_walk_arm_follow<D: Driver>(
     drop(options);
     if walking_stand && matches!(&outcome, Some(TravelOutcome::Arrived { .. })) {
         arm.route = None;
-        arm.poison_hold = None;
         return false;
     }
     let Some(outcome) = outcome else {
@@ -911,8 +810,7 @@ fn handover_manual_refusal(
 fn clear_admission(arm: &mut WalkArm) {
     arm.admission = None;
     arm.assessment = None;
-    arm.basis = None;
-    arm.poison_hold = None;
+    arm.quest_evidence = None;
     arm.admission_pending = false;
     arm.manual_prereq = None;
 }

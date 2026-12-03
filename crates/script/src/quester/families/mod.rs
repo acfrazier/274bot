@@ -76,7 +76,7 @@ pub(crate) fn walk_attempt(
     cx: &crate::native::ActionContext<'_>,
 ) -> Poll<Result<WalkAttempt, ActionError>> {
     recovery
-        .next(WalkRecoveryFrame::new(cx, None))
+        .next(WalkRecoveryFrame::new(cx))
         .map_err(walk_failure)
 }
 
@@ -149,7 +149,7 @@ impl ApproachRecovery {
     /// Register a request that was sent as `attempt`; only the owner that sent it calls this.
     fn submitted(&mut self, attempt: WalkAttempt, cx: &crate::native::ActionContext<'_>) {
         self.episode
-            .submitted(attempt, WalkRecoveryFrame::new(cx, None), None);
+            .submitted(attempt, WalkRecoveryFrame::new(cx), None);
     }
 
     /// The attempt the episode permits for the approach to `request` now, and the wall tile to send
@@ -248,7 +248,7 @@ pub(crate) fn settle_walk(
         recovery.reset();
         return Poll::Ready(receipt.into_arrival());
     }
-    match recovery.observe(receipt, WalkRecoveryFrame::new(cx, None), false) {
+    match recovery.observe(receipt, WalkRecoveryFrame::new(cx), false) {
         None => {
             if let Some(failed) = recovery.last_receipt() {
                 api::host_log!(

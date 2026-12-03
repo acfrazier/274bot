@@ -382,7 +382,6 @@ pub(crate) fn post_walk_receipt_with(
         detail: detail.map(Arc::from),
         refusal,
         assessment: None,
-        escape: None,
         prereq_allow: None,
     });
     request_id

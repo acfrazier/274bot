@@ -1135,7 +1135,6 @@ impl NativeMachine for AbortHold {
         request.allow = WalkAllow {
             prayer: args.allow_prayer,
             food: true,
-            escape: true,
         };
         let (guard, protect_unavailable) = if args.allow_prayer {
             match WalkGuard::begin_with(&request, &snapshot, Arc::clone(&args.tables)) {
@@ -1522,7 +1521,7 @@ impl CombatRun {
         request.protect = self.protect;
         let handle = cx.tick.actions.begin::<Walk>(request, &mut cx.tick.cx)?;
         self.return_recovery
-            .submitted(attempt, WalkRecoveryFrame::new(&cx.tick.cx, None), None);
+            .submitted(attempt, WalkRecoveryFrame::new(&cx.tick.cx), None);
         self.phase = Phase::ReturningToStand;
         self.action = Some(Action::Walk(handle));
         Ok(())
@@ -1737,13 +1736,12 @@ impl CombatRun {
         request.allow = WalkAllow {
             prayer: allow_prayer,
             food: true,
-            escape: true,
         };
         let handle = cx.tick.actions.begin::<Walk>(request, &mut cx.tick.cx)?;
         self.abort_escape
             .start_walk(cx.tick.cx.evidence().tick, budget_ticks);
         self.abort_recovery
-            .submitted(attempt, WalkRecoveryFrame::new(&cx.tick.cx, None), None);
+            .submitted(attempt, WalkRecoveryFrame::new(&cx.tick.cx), None);
         self.phase = Phase::WalkingOutAfterAbort;
         self.action = Some(Action::Walk(handle));
         Ok(())
@@ -1812,7 +1810,6 @@ impl CombatRun {
         request.allow = WalkAllow {
             prayer: false,
             food: false,
-            escape: true,
         };
         let handle = match cx.tick.actions.begin::<Walk>(request, &mut cx.tick.cx) {
             Ok(handle) => handle,
@@ -1961,7 +1958,6 @@ impl CombatRun {
             detail: Some(Arc::clone(&ABORT_ESCAPE_STALLED)),
             refusal: None,
             assessment: None,
-            escape: None,
             prereq_allow: None,
         };
         if matches!(self.phase, Phase::WalkingOutAfterAbort) {
@@ -1979,7 +1975,7 @@ impl CombatRun {
         self.action = None;
         match self
             .abort_recovery
-            .observe(receipt, WalkRecoveryFrame::new(&cx.tick.cx, None), false)
+            .observe(receipt, WalkRecoveryFrame::new(&cx.tick.cx), false)
         {
             // A failed route is information: the next tier is planned from the observed position
             // on a later tick (`retry_abort_walk`). The walk guard keeps eating on every attempt.

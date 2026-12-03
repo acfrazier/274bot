@@ -113,17 +113,14 @@ pub(super) fn pick_aim(
 }
 
 /// [`pick_aim`] then walk the index back until the tile is inside the
-/// loaded scene and no farther than `last_allowed`.
-/// Click-ahead cannot `OffScene` at the 104-edge.
+/// loaded scene. Click-ahead cannot `OffScene` at the 104-edge.
 pub(super) fn pick_aim_in_scene(
     tiles: &[WorldTile],
     here_index: Option<usize>,
     cursor: usize,
     scene: &api::snapshot::SceneView,
-    last_allowed: usize,
 ) -> (WorldTile, usize) {
-    let (_, idx) = pick_aim(tiles, here_index, cursor);
-    let mut idx = idx.min(last_allowed);
+    let (_, mut idx) = pick_aim(tiles, here_index, cursor);
     let aim = tiles[idx];
     if tile_in_scene(scene, aim) {
         return (aim, idx);
@@ -133,16 +130,6 @@ pub(super) fn pick_aim_in_scene(
         idx -= 1;
     }
     (tiles[idx], idx)
-}
-
-fn max_walk_index(hop: &WalkHop, limit: Option<u16>) -> Option<usize> {
-    let last = hop.tiles().len() - 1;
-    match limit {
-        Some(limit) => usize::from(limit)
-            .checked_sub(hop.route_index_start)
-            .map(|index| index.min(last)),
-        None => Some(last),
-    }
 }
 
 impl FollowRun {
@@ -212,23 +199,14 @@ impl FollowRun {
     ) -> Poll {
         let mut hop = self.walk.take().expect("walk hop present");
         let here = here(snapshot);
-        let last_allowed = max_walk_index(&hop, options.route_index_limit);
         if !hop.sent {
-            return self.send_walk_hop(d, snapshot, options, hop, here);
-        }
-        if options.route_index_limit.is_some()
-            && last_allowed.is_none_or(|last_allowed| hop.aim_index > last_allowed)
-        {
-            hop.sent = false;
-            hop.ticks_waited = TickCount::sent_at(snapshot.tick());
             return self.send_walk_hop(d, snapshot, options, hop, here);
         }
         // Last tile of the walk is the dest: exact stand. Mid-hops
         // click-ahead at Chebyshev 2 (at least `close_enough`) so the
         // next walk goes out while the player is still moving.
         const CLICK_AHEAD: i32 = 2;
-        let at_limit = options.route_index_limit.is_some() && last_allowed == Some(hop.aim_index);
-        let last = hop.aim_index + 1 >= hop.tiles().len() || at_limit;
+        let last = hop.aim_index + 1 >= hop.tiles().len();
         let radius = if last {
             0
         } else {
@@ -255,15 +233,10 @@ impl FollowRun {
         );
         match settle.poll(ReadContext::new(snapshot)) {
             Some(Outcome::Matched { .. }) => {
-                // The hop completed: the leg is done exactly when the aim
-                if hop.aim_index + 1 >= hop.tiles().len() {
+                if last {
                     fire_leg(options, &hop.leg(), LegPhase::Done);
                     self.leg_index += 1;
                     return Poll::LegDone;
-                }
-                if at_limit {
-                    self.walk = Some(hop);
-                    return Poll::Watching;
                 }
                 // Mid-leg click-ahead: send the next hop on this poll.
                 hop.cursor = hop.aim_index + 1;
@@ -481,7 +454,7 @@ impl FollowRun {
     /// ran out. Any other refusal restarts the window.
     fn end_blocked(
         &self,
-        end: Option<WorldTile>,
+        end: WorldTile,
         here: WorldTile,
         tick: u32,
         refused: &mut (u32, Option<u32>),
@@ -489,11 +462,9 @@ impl FollowRun {
         let adjacent = self.hops == 0
             && self.pending_leg.is_none()
             && self.legs.remaining_is_empty()
-            && end.is_some_and(|end| {
-                end != here
-                    && end.level == here.level
-                    && (end.x - here.x).abs().max((end.z - here.z).abs()) <= 1
-            });
+            && end != here
+            && end.level == here.level
+            && (end.x - here.x).abs().max((end.z - here.z).abs()) <= 1;
         if !adjacent {
             *refused = (0, None);
             return false;
@@ -559,22 +530,12 @@ impl FollowRun {
     ) -> Poll {
         // A preceding transport may land directly on this walk's final
         // tile (cellar shifts can land one tile off their packed `to`).
-        // Complete only on full endpoint equality, including level: an
-        // intermediate/clipped self-aim still has route left to follow.
-        if hop.tiles().last().copied() == Some(here) {
+        // Complete only on full endpoint equality, including level.
+        let end = *hop.tiles().last().expect("walk legs are non-empty");
+        if end == here {
             fire_leg(options, &hop.leg(), LegPhase::Done);
             self.leg_index += 1;
             return Poll::LegDone;
-        }
-        let last_allowed = max_walk_index(&hop, options.route_index_limit);
-        if last_allowed.is_none_or(|last_allowed| {
-            last_allowed < hop.cursor
-                || (options.route_index_limit.is_some() && hop.tiles()[last_allowed] == here)
-        }) {
-            // A route-safety hold is intentional, not a refused walk.
-            hop.ticks_waited = TickCount::sent_at(snapshot.tick());
-            self.walk = Some(hop);
-            return Poll::Watching;
         }
         // Refusals happen before a packet is sent, but must not leave the
         // route armed forever. Reuse the configured hop allowance (60 game
@@ -606,18 +567,11 @@ impl FollowRun {
                 hops: self.hops,
             });
         }
-        let end = last_allowed.map(|index| hop.tiles()[index]);
         let mut refused = (hop.end_refused_ticks, hop.end_refused_last_tick);
         let tiles = hop.tiles();
         let here_index = player_path_index(tiles, here, hop.cursor);
         let here_i = here_index.unwrap_or(hop.cursor);
-        let (mut aim, mut idx) = pick_aim_in_scene(
-            tiles,
-            here_index,
-            hop.cursor,
-            snapshot.scene(),
-            last_allowed.expect("available walk cap"),
-        );
+        let (mut aim, mut idx) = pick_aim_in_scene(tiles, here_index, hop.cursor, snapshot.scene());
         loop {
             if aim == here {
                 (hop.end_refused_ticks, hop.end_refused_last_tick) = refused;
@@ -670,7 +624,7 @@ impl FollowRun {
                 SendResult::Refused {
                     reason: SendReason::Unreachable,
                     ..
-                } if end == Some(aim) && self.open_door_occupies_walk_end(snapshot, aim, here) => {
+                } if end == aim && self.open_door_occupies_walk_end(snapshot, aim, here) => {
                     fire_leg(options, &hop.leg(), LegPhase::Done);
                     self.leg_index += 1;
                     return Poll::LegDone;

@@ -513,7 +513,7 @@ impl NativeMachine for BuyMachine {
                         self.accept_page(cx)?;
                         continue;
                     }
-                    let attempt = match self.walk_retry.next(WalkRecoveryFrame::new(cx, None)) {
+                    let attempt = match self.walk_retry.next(WalkRecoveryFrame::new(cx)) {
                         Poll::Pending => return Poll::Pending,
                         Poll::Ready(Ok(attempt)) => attempt,
                         Poll::Ready(Err(error)) => {
@@ -556,7 +556,7 @@ impl NativeMachine for BuyMachine {
                         cx,
                     )))?;
                     self.walk_retry
-                        .submitted(attempt, WalkRecoveryFrame::new(cx, None), None);
+                        .submitted(attempt, WalkRecoveryFrame::new(cx), None);
                     self.walk_target = Some(target);
                     self.phase = Phase::Walk(Box::new(walk));
                     return Poll::Pending;
@@ -579,7 +579,7 @@ impl NativeMachine for BuyMachine {
                         .then(|| receipt.failure_detail_or_fallback());
                     match self
                         .walk_retry
-                        .observe(receipt, WalkRecoveryFrame::new(cx, None), false)
+                        .observe(receipt, WalkRecoveryFrame::new(cx), false)
                     {
                         None => {
                             self.phase = Phase::RetryWalk;
@@ -1081,15 +1081,14 @@ impl BuyMachine {
                 Poll::Ready(Ok(false))
             }
             Decision::Walk(tile) => {
-                let attempt =
-                    std::task::ready!(self.walk_retry.next(WalkRecoveryFrame::new(cx, None)))
-                        .map_err(|error| self.keeper_walk_error(error))?;
+                let attempt = std::task::ready!(self.walk_retry.next(WalkRecoveryFrame::new(cx)))
+                    .map_err(|error| self.keeper_walk_error(error))?;
                 let walk = std::task::ready!(crate::native::defer_budget(Walk::begin(
                     walk_request(tile, 1, None, cx.evidence()),
                     cx,
                 )))?;
                 self.walk_retry
-                    .submitted(attempt, WalkRecoveryFrame::new(cx, None), None);
+                    .submitted(attempt, WalkRecoveryFrame::new(cx), None);
                 self.walk_target = Some(tile);
                 self.phase = Phase::Walk(Box::new(walk));
                 Poll::Ready(Ok(false))
