@@ -1,5 +1,4 @@
 use super::*;
-use crate::combat::guard::{EscapeAction, EscapeOwner};
 use crate::combat::risk::UnknownWhy;
 use crate::native::{WalkStall, WalkStallReason};
 use api::prereq_knowledge::{CatalogRef, Fact, FactSource, RefusalObservation};
@@ -27,7 +26,6 @@ fn frame(tick: u64) -> WalkRecoveryFrame<'static> {
         evidence,
         here: Some(FROM),
         eligible: true,
-        escape: None,
         context: None,
     }
 }
@@ -42,7 +40,6 @@ fn receipt(id: u64, end: WalkEnd) -> WalkReceipt {
         detail: None,
         refusal: None,
         assessment: None,
-        escape: None,
         prereq_allow: None,
     }
 }
@@ -51,25 +48,6 @@ fn refusal(reason: WalkRefusal) -> WalkReceipt {
     WalkReceipt {
         refusal: Some(reason),
         ..receipt(1, WalkEnd::Refused)
-    }
-}
-
-fn escape(generation: u64, state: EscapeState, retired: Option<RetireWhy>) -> Escape {
-    Escape {
-        generation,
-        state,
-        retired,
-        action: EscapeAction::Stand,
-        owner: EscapeOwner::Host,
-        allow: Default::default(),
-        from: FROM,
-        to: MOVED,
-        hp: 1,
-        floor: 2,
-        volley: 3,
-        tick: 10,
-        switches: 0,
-        last_hit: 10,
     }
 }
 
@@ -303,144 +281,7 @@ fn terminal_owner_and_prerequisite_results_do_not_recover() {
 }
 
 #[test]
-fn abort_done_does_not_wait_for_retirement_and_host_abort_matches_generation() {
-    let mut done = following(0);
-    let mut aborted = receipt(1, WalkEnd::Aborted);
-    aborted.escape = Some(escape(21, EscapeState::Done, None));
-    assert!(done.observe(aborted.clone(), frame(10), false).is_none());
-    assert_issue(done.next(frame(11)), WalkAttempt::Fresh);
-
-    for retired in [
-        RetireWhy::Safe,
-        RetireWhy::Quiet,
-        RetireWhy::Bound,
-        RetireWhy::Stop,
-    ] {
-        let mut held = following(0);
-        aborted.escape = Some(escape(21, EscapeState::Unresolved, None));
-        assert!(held.observe(aborted.clone(), frame(10), false).is_none());
-        for other in [
-            escape(21, EscapeState::Unresolved, None),
-            escape(22, EscapeState::Done, Some(RetireWhy::Safe)),
-        ] {
-            assert!(held
-                .next(WalkRecoveryFrame {
-                    escape: Some(&other),
-                    ..frame(11)
-                })
-                .is_pending());
-        }
-        let state = if retired == RetireWhy::Safe {
-            EscapeState::Done
-        } else {
-            EscapeState::Unresolved
-        };
-        let ending = escape(21, state, Some(retired));
-        assert!(held
-            .next(WalkRecoveryFrame {
-                eligible: false,
-                escape: Some(&ending),
-                ..frame(12)
-            })
-            .is_pending());
-        assert_issue(
-            held.next(WalkRecoveryFrame {
-                escape: Some(&ending),
-                ..frame(12)
-            }),
-            WalkAttempt::Fresh,
-        );
-    }
-}
-
-#[test]
-fn unadmitted_request_reissues_once_without_charging_the_fresh_plan() {
-    let mut recovery = following(0);
-    let active = escape(21, EscapeState::Unresolved, None);
-    assert!(recovery
-        .observe(
-            refusal(WalkRefusal::EscapeInProgress),
-            WalkRecoveryFrame {
-                escape: Some(&active),
-                ..frame(10)
-            },
-            false
-        )
-        .is_none());
-    assert!(recovery.next(frame(11)).is_pending());
-    let done = escape(21, EscapeState::Done, Some(RetireWhy::Safe));
-    let observation = WalkRecoveryFrame {
-        escape: Some(&done),
-        ..frame(12)
-    };
-    assert_issue(recovery.next(observation), WalkAttempt::Reissue);
-    recovery.submitted(WalkAttempt::Reissue, observation, Some(2));
-    let mut failure = receipt(2, WalkEnd::Blocked);
-    failure.evidence = frame(13).evidence;
-    assert!(recovery.observe(failure, frame(13), false).is_none());
-    assert_issue(recovery.next(frame(14)), WalkAttempt::Fresh);
-    recovery.submitted(WalkAttempt::Fresh, frame(14), Some(3));
-    let mut refused = refusal(WalkRefusal::EscapeInProgress);
-    refused.request_id = 3;
-    refused.evidence = frame(15).evidence;
-    assert!(recovery
-        .observe(
-            refused.clone(),
-            WalkRecoveryFrame {
-                escape: Some(&active),
-                ..frame(15)
-            },
-            false
-        )
-        .is_none());
-    let observation = WalkRecoveryFrame {
-        escape: Some(&done),
-        ..frame(16)
-    };
-    assert_issue(recovery.next(observation), WalkAttempt::Reissue);
-    recovery.submitted(WalkAttempt::Reissue, observation, Some(4));
-    refused.request_id = 4;
-    refused.evidence = frame(17).evidence;
-    assert!(matches!(
-        recovery.observe(refused, frame(17), false),
-        Some(Err(_))
-    ));
-}
-
-#[test]
-fn dropped_escape_ends_or_replans_only_on_a_ready_new_session() {
-    for why in [DropWhy::UserInput, DropWhy::Death, DropWhy::Reconnect] {
-        let mut recovery = following(0);
-        let mut aborted = receipt(1, WalkEnd::Aborted);
-        aborted.escape = Some(escape(21, EscapeState::Unresolved, None));
-        assert!(recovery.observe(aborted, frame(10), false).is_none());
-        let dropped = escape(21, EscapeState::Dropped(why), None);
-        let mut observation = WalkRecoveryFrame {
-            escape: Some(&dropped),
-            ..frame(11)
-        };
-        match why {
-            DropWhy::UserInput => {
-                assert_eq!(
-                    recovery
-                        .next(observation)
-                        .map(|result| result.map_err(WalkRecoveryFailure::into_action_error)),
-                    Poll::Ready(Err(ActionError::UserInput))
-                );
-            }
-            DropWhy::Death => assert!(
-                matches!(recovery.next(observation), Poll::Ready(Err(error)) if error.is_death())
-            ),
-            DropWhy::Reconnect => {
-                assert!(recovery.next(observation).is_pending());
-                observation.evidence.run.session += 1;
-                observation.eligible = false;
-                assert!(recovery.next(observation).is_pending());
-                observation.eligible = true;
-                assert_issue(recovery.next(observation), WalkAttempt::Fresh);
-            }
-        }
-    }
+fn a_different_run_does_not_inherit_the_walk_allowance() {
     let mut lost = following(0);
     let mut other = frame(11);
     other.evidence.run.run += 1;

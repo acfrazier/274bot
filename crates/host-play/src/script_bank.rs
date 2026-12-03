@@ -565,9 +565,6 @@ async fn assess_bank_route(
     admission: Admission,
     route: Option<nav_planner::router::CompactRoute>,
 ) -> BankAssessment {
-    if admission.escape.is_some_and(admission::escape_live) {
-        return (None, Some(WalkRefusal::EscapeInProgress));
-    }
     let route = route.as_ref().expect("assessment owns the winning route");
     let Ok(view) = nav_planner::producer::compact_route_view(&lease, route) else {
         let assessment = admission::unknown_assessment(
@@ -3190,21 +3187,20 @@ pub(super) fn queue_native_bank_pick_scoped(
         session_permissions,
         false,
     );
-    let (condition, off_debt, compat_v1, escape) = navs
+    let (condition, off_debt, compat_v1) = navs
         .lock()
         .expect("navigation state mutex is not poisoned")
         .get(name)
-        .map_or((None, false, false, None), |bot| {
+        .map_or((None, false, false), |bot| {
             (
                 bot.condition.current().copied(),
                 bot.walk_guard_off.is_some(),
                 bot.compat_v1,
-                bot.slot_escape(),
             )
         });
     let mut allow = WalkAllow::default();
-    allow.food = super::walk_permissions::walk_may_eat_at_net_line(decision, allow.food, compat_v1);
-    let mut admission = Admission::from_decision(
+    allow.food = super::walk_permissions::walk_may_eat(decision, allow.food, compat_v1);
+    let admission = Admission::from_decision(
         decision,
         allow,
         admission::capture_excluding(
@@ -3218,7 +3214,6 @@ pub(super) fn queue_native_bank_pick_scoped(
         0,
         compat_v1,
     );
-    admission.escape = escape;
     queue_bank(
         slot,
         BankQueue {
@@ -3646,21 +3641,6 @@ fn queue_bank(
         request,
         deadline,
     };
-    if let Some(escape) = job
-        .request
-        .native
-        .as_ref()
-        .and_then(|native| native.admission.escape)
-        .filter(|escape| admission::escape_live(*escape))
-    {
-        let mut result = PickResult::plain(None, None, PickKind::NoCandidate);
-        result.refusal = Some(WalkRefusal::EscapeInProgress);
-        result.failure_detail = Some(Arc::from(admission::escape_reason(escape)));
-        bot.bank_pick.pending_inline = Some(Box::new(job.pending_inline(scope, result)));
-        drop(all);
-        poll_bank_pick(navs, name, queued_at);
-        return false;
-    }
     if job.request.service.is_some() && (first.is_none() || target_count == 0) {
         let outcome = no_target_outcome(job.request.service_rows.unjudged);
         bot.bank_pick.pending_inline = Some(Box::new(

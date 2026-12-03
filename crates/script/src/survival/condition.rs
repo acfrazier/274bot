@@ -9,8 +9,8 @@ use crate::combat::tables::{CombatTables, FoodFact};
 
 /// Derive the local player's condition from a complete snapshot and selected tables.
 ///
-/// The caller owns poison state and replaces the returned unknown default with
-/// its session reducer state. This function reads inventory rows without copying them.
+/// The caller supplies any poison observed by its session reducer.
+/// This function reads inventory rows without copying them.
 pub fn derive(
     snapshot: &GameSnapshot,
     tables: &CombatTables,
@@ -40,10 +40,7 @@ pub fn derive(
         hp,
         hp_max,
         hp_known: true,
-        poison: PoisonState::Unknown {
-            since: snapshot.tick() as u16,
-        },
-        poison_window: None,
+        poison: PoisonState::Clear,
         food: FoodSummary::default(),
         cures: CureDoses::default(),
         quiet_since: None,

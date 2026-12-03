@@ -186,7 +186,7 @@ fn a_pending_or_failed_setting_adds_no_allocation_to_a_drawn_frame() {
 }
 
 /// The Danger routing row (selected, so its line paints) costs a drawn frame
-/// the same allocations at all three levels, and each level paints its label.
+/// the same allocations at both levels, and each level paints its label.
 #[test]
 fn danger_routing_levels_cost_the_same_allocations_to_draw() {
     use frontend_core::{danger_routing_tooltip, DANGER_ROUTING_LEVELS};

@@ -7,14 +7,10 @@ use nav_planner::router::FindOptions;
 use nav_planner::zones::ZoneExempt;
 use script::native::{PrereqAllow, RiskPolicy, WalkBit, WalkOptions, WalkPermissions};
 
-/// Runtime net activation is held until the integrated S2c gate passes.
-pub const NET_AVAILABLE: bool = false;
-
 /// Stored global danger-routing level.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DangerLevel {
     Never,
-    WhenSurvivable,
     #[default]
     Always,
 }
@@ -23,29 +19,26 @@ impl DangerLevel {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Never => "Never",
-            Self::WhenSurvivable => "When survivable",
             Self::Always => "Always",
         }
     }
 
     pub const fn next(self) -> Self {
         match self {
-            Self::Never => Self::WhenSurvivable,
-            Self::WhenSurvivable => Self::Always,
+            Self::Never => Self::Always,
             Self::Always => Self::Never,
         }
     }
 
     /// The single production danger decision for one walk.
     ///
-    /// `Always` grants every zone without admission enforcement.
-    /// `WhenSurvivable` grants zones only when the runtime net is available,
-    /// while admission enforces `Avoid`. Until then, it is exactly `Never`.
+    /// `Always` grants every zone without admission enforcement. `Never`
+    /// leaves zones filtered unless the script or request asks to cross; that
+    /// explicit request still enforces the 1% death bound.
     ///
     /// A script requests through its card setting, a walk option `Allow`, or a
     /// named crossing (`crossing_requested`: a Quester stage or step `cross`,
-    /// or a compat `crossZones`). Requests grant zones, but admission still
-    /// enforces the 1% death bound. A walk option `Forbid` does not narrow a
+    /// or a compat `crossZones`). A walk option `Forbid` does not narrow a
     /// grant from another source.
     pub fn decide(
         self,
@@ -53,30 +46,18 @@ impl DangerLevel {
         walk: WalkOptions,
         crossing_requested: bool,
     ) -> DangerDecision {
-        self.decide_with_net(script, walk, crossing_requested, NET_AVAILABLE)
-    }
-
-    /// Resolve the same decision for an explicit net state in offline comparisons.
-    pub fn decide_with_net(
-        self,
-        script: WalkPermissions,
-        walk: WalkOptions,
-        crossing_requested: bool,
-        net_available: bool,
-    ) -> DangerDecision {
         let requested = script.allow_danger_zones
             || walk.allow_danger_zones == WalkBit::Allow
             || crossing_requested;
         let overridden = self == Self::Always;
-        let survivable = self == Self::WhenSurvivable && net_available;
         DangerDecision {
-            permitted: overridden || requested || survivable,
+            permitted: overridden || requested,
             policy: if overridden {
                 RiskPolicy::Proceed
             } else {
                 RiskPolicy::Avoid
             },
-            enforce: !overridden && (net_available || requested),
+            enforce: !overridden && requested,
         }
     }
 }
@@ -121,7 +102,6 @@ pub struct WalkGlobals {
     pub allow_wilderness: bool,
     pub allow_bank_fetch: bool,
     pub allow_danger_zones: bool,
-    pub survivable_routing: bool,
     pub allow_prereq_dialogue: bool,
     pub allow_quest_start: bool,
 }
@@ -134,7 +114,6 @@ impl Default for WalkGlobals {
             allow_wilderness: false,
             allow_bank_fetch: false,
             allow_danger_zones: danger_level == DangerLevel::Always,
-            survivable_routing: danger_level == DangerLevel::WhenSurvivable,
             allow_prereq_dialogue: true,
             allow_quest_start: true,
         }
@@ -149,7 +128,6 @@ impl WalkGlobals {
             allow_wilderness: false,
             allow_bank_fetch: false,
             allow_danger_zones: false,
-            survivable_routing: false,
             allow_prereq_dialogue: false,
             allow_quest_start: false,
         }
@@ -165,12 +143,10 @@ impl WalkGlobals {
         preferences.walk_globals()
     }
 
-    /// Project the stored danger booleans to the three-level setting.
+    /// Project the stored danger boolean to the two-level setting.
     pub const fn danger_level(self) -> DangerLevel {
         if self.allow_danger_zones {
             DangerLevel::Always
-        } else if self.survivable_routing {
-            DangerLevel::WhenSurvivable
         } else {
             DangerLevel::Never
         }
@@ -178,11 +154,7 @@ impl WalkGlobals {
 
     /// Set the canonical boolean representation of a danger-routing level.
     pub fn set_danger_level(&mut self, level: DangerLevel) {
-        (self.allow_danger_zones, self.survivable_routing) = match level {
-            DangerLevel::Never => (false, false),
-            DangerLevel::WhenSurvivable => (false, true),
-            DangerLevel::Always => (true, false),
-        };
+        self.allow_danger_zones = level == DangerLevel::Always;
     }
 
     /// A compat v1 (rs2b0t-compatible) script counts as the global danger
@@ -212,25 +184,12 @@ impl WalkGlobals {
     /// own one-walk choice ("Route through danger zones") is their override for
     /// that walk, like the global level.
     pub fn manual_decision(self, danger_this_walk: bool) -> DangerDecision {
-        self.manual_decision_with_net(danger_this_walk, NET_AVAILABLE)
-    }
-
-    pub(crate) fn manual_decision_with_net(
-        self,
-        danger_this_walk: bool,
-        net_available: bool,
-    ) -> DangerDecision {
         let level = if danger_this_walk {
             DangerLevel::Always
         } else {
             self.danger_level()
         };
-        level.decide_with_net(
-            WalkPermissions::default(),
-            WalkOptions::default(),
-            false,
-            net_available,
-        )
+        level.decide(WalkPermissions::default(), WalkOptions::default(), false)
     }
 
     /// Resolve additive global, script and request grants; only a
@@ -296,11 +255,7 @@ impl WalkGlobals {
 
 /// Whether danger upkeep may spend food. Observing does not depend on this
 /// permission and never broadens it.
-pub(crate) fn walk_may_eat_at_net_line(
-    decision: DangerDecision,
-    allow_food: bool,
-    compat_v1: bool,
-) -> bool {
+pub(crate) fn walk_may_eat(decision: DangerDecision, allow_food: bool, compat_v1: bool) -> bool {
     allow_food && !compat_v1 && (decision.permitted || decision.enforce)
 }
 
@@ -340,7 +295,7 @@ pub(crate) fn native_admission(
     let script = session_permissions
         .or_else(|| bot.and_then(|bot| bot.native_permissions))
         .unwrap_or_default();
-    resolve_native_admission(globals, script, walk, crossing_requested, NET_AVAILABLE)
+    resolve_native_admission(globals, script, walk, crossing_requested)
 }
 
 /// Capture effective prerequisite consent for one native admission.
@@ -395,12 +350,10 @@ fn resolve_native_admission(
     script: WalkPermissions,
     walk: WalkOptions,
     crossing_requested: bool,
-    net_available: bool,
 ) -> (FindOptions, DangerDecision) {
-    let decision =
-        globals
-            .danger_level()
-            .decide_with_net(script, walk, crossing_requested, net_available);
+    let decision = globals
+        .danger_level()
+        .decide(script, walk, crossing_requested);
     (
         globals.native_options_with_decision(script, walk, decision),
         decision,
@@ -1004,7 +957,7 @@ pub(crate) fn compiled_options(
     // wilderness and bank authority stay as the call gave it, and its danger
     // permission is the global override (`globals_for`).
     let script = bot.and_then(|bot| bot.native_permissions.filter(|_| !bot.compat_v1));
-    resolve_compiled_options(globals, script, opts, crossing_requested, NET_AVAILABLE)
+    resolve_compiled_options(globals, script, opts, crossing_requested)
 }
 
 fn resolve_compiled_options(
@@ -1012,7 +965,6 @@ fn resolve_compiled_options(
     script: Option<WalkPermissions>,
     opts: FindOptions,
     crossing_requested: bool,
-    net_available: bool,
 ) -> (FindOptions, DangerDecision) {
     let bit = |allow| {
         if allow {
@@ -1028,12 +980,10 @@ fn resolve_compiled_options(
         allow_prereq_dialogue: WalkBit::Inherit,
         allow_quest_start: WalkBit::Inherit,
     };
-    let decision = globals.danger_level().decide_with_net(
-        script.unwrap_or_default(),
-        walk,
-        crossing_requested,
-        net_available,
-    );
+    let decision =
+        globals
+            .danger_level()
+            .decide(script.unwrap_or_default(), walk, crossing_requested);
     let Some(script) = script else {
         // Legacy bool calls keep teleport/wilderness/bank authority unchanged.
         return (
@@ -1066,7 +1016,7 @@ mod tests {
     use api::{condition::PoisonState, WorldTile};
     use nav_planner::{
         collision::WorldCollision,
-        router::{find_first_with, find_with, RouteError},
+        router::{find_with, RouteError},
         transport::TransportGraph,
         world::NavWorld,
         world_state::WorldState,
@@ -1109,10 +1059,16 @@ mod tests {
     }
 
     #[test]
-    fn middle_activation_admits_like_a_requested_crossing_not_an_override() {
+    fn danger_requests_use_avoid_unless_globally_or_manually_overridden() {
         if !api::test_support::game_data_available() {
             return;
         }
+        assert_eq!(
+            WalkGlobals::default().danger_level(),
+            DangerLevel::Always,
+            "the global setting defaults to Always"
+        );
+
         let world = crossing_world();
         let (from, to) = (tile(2, 12), tile(21, 12));
         let from_tile = nav_planner::tile::Tile {
@@ -1174,256 +1130,197 @@ mod tests {
         .unwrap();
         assert_eq!(strict, RouteError::NoPath);
 
-        for (level, net, requested, grants_all, policy, enforce) in [
+        let requests = [
             (
-                DangerLevel::Never,
+                "card",
+                WalkPermissions {
+                    allow_danger_zones: true,
+                    ..WalkPermissions::default()
+                },
+                WalkOptions::default(),
                 false,
-                false,
-                false,
-                RiskPolicy::Avoid,
-                false,
-            ),
-            (
-                DangerLevel::Never,
-                true,
-                false,
-                false,
-                RiskPolicy::Avoid,
                 true,
             ),
             (
-                DangerLevel::Never,
+                "walk option",
+                WalkPermissions::default(),
+                WalkOptions {
+                    allow_danger_zones: WalkBit::Allow,
+                    ..WalkOptions::default()
+                },
                 false,
-                true,
-                true,
-                RiskPolicy::Avoid,
                 true,
             ),
             (
-                DangerLevel::Never,
+                "named crossing",
+                WalkPermissions::default(),
+                WalkOptions::default(),
                 true,
-                true,
-                true,
-                RiskPolicy::Avoid,
                 true,
             ),
             (
-                DangerLevel::WhenSurvivable,
+                "no request",
+                WalkPermissions::default(),
+                WalkOptions::default(),
                 false,
-                false,
-                false,
-                RiskPolicy::Avoid,
                 false,
             ),
-            (
-                DangerLevel::WhenSurvivable,
-                true,
-                false,
-                true,
-                RiskPolicy::Avoid,
-                true,
-            ),
-            (
-                DangerLevel::WhenSurvivable,
-                false,
-                true,
-                true,
-                RiskPolicy::Avoid,
-                true,
-            ),
-            (
-                DangerLevel::WhenSurvivable,
-                true,
-                true,
-                true,
-                RiskPolicy::Avoid,
-                true,
-            ),
-            (
-                DangerLevel::Always,
-                false,
-                false,
-                true,
-                RiskPolicy::Proceed,
-                false,
-            ),
-            (
-                DangerLevel::Always,
-                true,
-                false,
-                true,
-                RiskPolicy::Proceed,
-                false,
-            ),
-            (
-                DangerLevel::Always,
-                false,
-                true,
-                true,
-                RiskPolicy::Proceed,
-                false,
-            ),
-            (
-                DangerLevel::Always,
-                true,
-                true,
-                true,
-                RiskPolicy::Proceed,
-                false,
-            ),
-        ] {
-            let mut globals = WalkGlobals::default();
-            globals.set_danger_level(level);
-            let script = WalkPermissions::default();
-            let walk = WalkOptions::default();
-            let bank_walk = WalkOptions {
-                allow_teleports: WalkBit::Forbid,
-                allow_danger_zones: if requested {
-                    WalkBit::Allow
+        ];
+        let never = DangerDecision {
+            permitted: false,
+            policy: RiskPolicy::Avoid,
+            enforce: false,
+        };
+        let requested = DangerDecision {
+            permitted: true,
+            policy: RiskPolicy::Avoid,
+            enforce: true,
+        };
+        let always = DangerDecision {
+            permitted: true,
+            policy: RiskPolicy::Proceed,
+            enforce: false,
+        };
+
+        for level in [DangerLevel::Never, DangerLevel::Always] {
+            let globals = WalkGlobals {
+                allow_danger_zones: level == DangerLevel::Always,
+                ..WalkGlobals::default()
+            };
+            for (kind, script, walk, crossing_requested, is_requested) in requests {
+                let expected = if level == DangerLevel::Always {
+                    always
+                } else if is_requested {
+                    requested
                 } else {
-                    WalkBit::Inherit
-                },
-                ..walk
-            };
-            let compiled = FindOptions {
-                zones: if requested {
-                    ZoneExempt::all()
-                } else {
-                    ZoneExempt::NONE
-                },
-                ..FindOptions::default()
-            };
-            // The manual checkbox is the operator's override, not a script
-            // request. Compare unrequested middle to the script request rows.
-            let manual_override = requested;
-            let manual_decision = globals.manual_decision_with_net(manual_override, net);
-            let manual_opts = globals.manual_options_with_decision(manual_decision);
-            assert_eq!(map.select_tile(&world, to_tile), Some(to_tile));
-            let mut manual = map
-                .confirm(ActionKind::Walk, &context, Some(from_tile), manual_opts)
-                .unwrap()
-                .with_danger_override(manual_override);
-            assert_eq!(map.select_tile(&world, to_tile), Some(to_tile));
-            let mut marked = map
-                .confirm_walk_plan(&context, manual_opts)
-                .unwrap()
-                .with_danger_override(manual_override)
-                .command("alice", from_tile);
-            let manual_decision = manual.resolve_manual_danger(globals, net);
-            let marked_decision = marked.resolve_manual_danger(globals, net);
-            let navs = Arc::new(crate::SharedMutex::new(HashMap::from([(
-                "alice".into(),
-                crate::script_runtime::NavBot {
-                    walk_globals: Some(Arc::new(std::sync::Mutex::new(globals))),
-                    ..Default::default()
-                },
-            )])));
-            let (native, native_decision) = if net {
-                resolve_native_admission(globals, script, walk, requested, true)
-            } else {
-                native_admission(&navs, "alice", walk, Some(script), requested)
-            };
-            let (bank, bank_decision) = if net {
-                resolve_native_admission(globals, script, bank_walk, false, true)
-            } else {
-                native_admission(&navs, "alice", bank_walk, Some(script), false)
-            };
-            let (compiled, compiled_decision) = if net {
-                resolve_compiled_options(globals, None, compiled, false, true)
-            } else {
-                compiled_options(&navs, "alice", compiled, false)
-            };
-            if !net {
-                assert_eq!(globals.manual_decision(manual_override), manual_decision);
-                assert_eq!(globals.manual_options(manual_override), manual_opts);
-            }
-            for (path, options, decision) in [
-                ("native", native, native_decision),
-                ("manual", manual.options(), manual_decision),
-                ("marked", marked.options(), marked_decision),
-                ("bank First", bank, bank_decision),
-                ("compiled", compiled, compiled_decision),
-            ] {
-                let manual_path = matches!(path, "manual" | "marked");
-                let manual_override = manual_path && manual_override;
-                let label = format!("{path}: {level:?}, net={net}, requested={requested}");
-                let expected = DangerDecision {
-                    permitted: grants_all || manual_override,
-                    policy: if manual_override {
-                        RiskPolicy::Proceed
+                    never
+                };
+                let (native_options, native_decision) =
+                    resolve_native_admission(globals, script, walk, crossing_requested);
+                assert_eq!(native_decision, expected, "{kind}: {level:?}");
+                assert_eq!(native_options.zones, expected.zones(), "{kind}: {level:?}");
+
+                let compiled_request = FindOptions {
+                    zones: if walk.allow_danger_zones == WalkBit::Allow {
+                        ZoneExempt::all()
                     } else {
-                        policy
+                        ZoneExempt::NONE
                     },
-                    enforce: enforce && !manual_override,
+                    ..FindOptions::default()
                 };
-                assert_eq!(decision, expected, "{label}");
-                assert_eq!(options.zones, expected.zones(), "{label}");
-                let admission = if manual_path {
-                    Admission::manual(decision, input, 1)
-                } else {
-                    Admission::from_decision(decision, WalkAllow::default(), input, 1, false)
-                };
-                let result = admission::route(
-                    &world,
-                    &admission,
-                    options,
-                    |opts| {
-                        let routed = if path == "bank First" {
-                            find_first_with(
-                                &world.collision,
-                                &world.graph,
-                                from,
-                                &[to],
-                                opts,
-                                &state,
-                            )
-                            .into_route()
-                        } else {
-                            find_with(&world.collision, &world.graph, from, to, opts, &state)
-                        };
-                        match routed {
+                let (compiled_options, compiled_decision) = resolve_compiled_options(
+                    globals,
+                    Some(script),
+                    compiled_request,
+                    crossing_requested,
+                );
+                assert_eq!(compiled_decision, expected, "compiled {kind}: {level:?}");
+                assert_eq!(
+                    compiled_options.zones,
+                    expected.zones(),
+                    "compiled {kind}: {level:?}"
+                );
+
+                for (path, options, decision) in [
+                    ("native", native_options, native_decision),
+                    ("compiled", compiled_options, compiled_decision),
+                ] {
+                    let label = format!("{path} {kind}: {level:?}");
+                    let admission =
+                        Admission::from_decision(decision, WalkAllow::default(), input, 1, false);
+                    let result = admission::route(
+                        &world,
+                        &admission,
+                        options,
+                        |opts| match find_with(
+                            &world.collision,
+                            &world.graph,
+                            from,
+                            to,
+                            opts,
+                            &state,
+                        ) {
                             Ok(route) => RouteOutcome::Routed(route),
                             Err(RouteError::NoPath) => RouteOutcome::NoPath,
-                            Err(RouteError::BudgetExhausted) => panic!("{label}: search exhausted"),
-                        }
-                    },
-                    || {
-                        assert!(
-                            !expected.permitted,
-                            "{label}: a granted walk cannot need a witness"
+                            Err(RouteError::BudgetExhausted) => {
+                                panic!("{label}: search exhausted")
+                            }
+                        },
+                        || {
+                            assert!(
+                                !expected.permitted,
+                                "{label}: a permitted walk cannot need a witness"
+                            );
+                            Some(vec![nav_planner::zones::ZoneKey::Zone(0)])
+                        },
+                    );
+                    assert_eq!(
+                        DangerDecision::for_refresh(Some(&admission)),
+                        decision,
+                        "{label}"
+                    );
+                    if expected.permitted {
+                        let RouteOutcome::Routed(route) = result.outcome else {
+                            panic!("{label}: no route");
+                        };
+                        let assessment = result.assessment.unwrap();
+                        assert_eq!(route, crossing, "{label}");
+                        assert!(!assessment.plan.crossings.is_empty(), "{label}");
+                        assert_eq!(assessment.verdict, Verdict::Unsurvivable, "{label}");
+                        assert_eq!(
+                            result.refusal,
+                            expected.enforce.then_some(WalkRefusal::Unsurvivable),
+                            "{label}"
                         );
-                        Some(vec![nav_planner::zones::ZoneKey::Zone(0)])
-                    },
+                    } else {
+                        assert!(matches!(result.outcome, RouteOutcome::NoPath), "{label}");
+                        assert!(result.assessment.is_none(), "{label}");
+                        assert!(
+                            matches!(
+                                result.refusal,
+                                Some(WalkRefusal::NoRouteWithinBounds { .. })
+                            ),
+                            "{label}"
+                        );
+                    }
+                }
+            }
+
+            for manual_override in [false, true] {
+                let expected = if level == DangerLevel::Always || manual_override {
+                    always
+                } else {
+                    never
+                };
+                let options = globals.manual_options(manual_override);
+                assert_eq!(
+                    globals.manual_decision(manual_override),
+                    expected,
+                    "manual decision: {level:?}, override={manual_override}"
+                );
+                assert_eq!(map.select_tile(&world, to_tile), Some(to_tile));
+                let mut manual = map
+                    .confirm(ActionKind::Walk, &context, Some(from_tile), options)
+                    .unwrap()
+                    .with_danger_override(manual_override);
+                assert_eq!(map.select_tile(&world, to_tile), Some(to_tile));
+                let mut marked = map
+                    .confirm_walk_plan(&context, options)
+                    .unwrap()
+                    .with_danger_override(manual_override)
+                    .command("alice", from_tile);
+                assert_eq!(
+                    manual.resolve_manual_danger(globals),
+                    expected,
+                    "manual command: {level:?}, override={manual_override}"
                 );
                 assert_eq!(
-                    DangerDecision::for_refresh(Some(&admission)),
-                    decision,
-                    "{label}"
+                    marked.resolve_manual_danger(globals),
+                    expected,
+                    "marked command: {level:?}, override={manual_override}"
                 );
-                if grants_all || manual_override {
-                    let RouteOutcome::Routed(route) = result.outcome else {
-                        panic!("{label}: no route");
-                    };
-                    let assessment = result.assessment.unwrap();
-                    assert_eq!(route, crossing, "{label}");
-                    assert!(!assessment.plan.crossings.is_empty(), "{label}");
-                    assert_eq!(assessment.verdict, Verdict::Unsurvivable, "{label}");
-                    assert_eq!(
-                        result.refusal,
-                        expected.enforce.then_some(WalkRefusal::Unsurvivable),
-                        "{label}"
-                    );
-                } else {
-                    assert!(matches!(result.outcome, RouteOutcome::NoPath), "{label}");
-                    assert!(result.assessment.is_none(), "{label}");
-                    assert!(
-                        matches!(
-                            result.refusal,
-                            Some(WalkRefusal::NoRouteWithinBounds { .. })
-                        ),
-                        "{label}"
-                    );
-                }
+                assert_eq!(manual.options().zones, expected.zones());
+                assert_eq!(marked.options().zones, expected.zones());
             }
         }
     }

@@ -61,8 +61,8 @@ pub fn resolve_script_cross_zones_for_live_test(
 mod script_walk;
 pub(super) use script_walk::{
     abort_script_walk, observe_compat_walk, pause_script, session_freezes_follow,
-    step_bank_fetch_on_bot, step_manual_walk_guard, step_nav_bot, step_poison_hold_on_bot,
-    step_script_walk_guard, take_manual_walk_ownership, NavStepContext,
+    step_bank_fetch_on_bot, step_manual_walk_guard, step_nav_bot, step_script_walk_guard,
+    take_manual_walk_ownership, NavStepContext,
 };
 #[cfg(not(test))]
 use script_walk::{apply_watchdog_nav_action, WatchdogNav};

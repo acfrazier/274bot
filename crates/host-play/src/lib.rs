@@ -72,7 +72,6 @@ mod play_fight;
 mod play_login;
 mod play_status;
 mod play_wires;
-pub(crate) mod poison_hold;
 mod resource_view;
 mod rss;
 mod scatter;
@@ -103,7 +102,7 @@ pub use walk_arm::{
     step_walk_arm_bank_fetch, step_walk_arm_follow, walk_arm_bank_fetch_freezes_follow,
     ManualWalkPrereqContext, NoPath, WalkArm, WalkArms, WalkRoute,
 };
-pub use walk_permissions::{DangerDecision, DangerLevel, WalkGlobals, NET_AVAILABLE};
+pub use walk_permissions::{DangerDecision, DangerLevel, WalkGlobals};
 mod play_scripts;
 pub use play_scripts::{PreparedScriptConfig, ScriptNavPaint, ScriptStartHandle};
 

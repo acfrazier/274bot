@@ -651,9 +651,6 @@ pub struct TravelOptions<'a> {
     /// Ordered option-text fragments selecting one answer when a row has
     /// multiple crossing answers. Ambiguous rows fail closed without a match.
     pub crossing_dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
-    /// Last route-path index the follow may enter. `None` preserves the
-    /// ordinary full-route behavior.
-    pub route_index_limit: Option<u16>,
     /// Per-leg phase callback; fired during the poll that crosses the
     /// transition. May borrow the caller (like `Evidence<'a>` in settle).
     pub on_leg: Option<TravelLegCallback<'a>>,
@@ -682,7 +679,6 @@ impl Default for TravelOptions<'_> {
             crossing_passes: Arc::default(),
             crossing_dialogues: None,
             crossing_dialogue_prefer: None,
-            route_index_limit: None,
             on_leg: None,
             staves: None,
         }
@@ -1029,34 +1025,6 @@ impl FollowLeg {
         }
     }
 
-    fn transport_takeoff(&self) -> Option<WorldTile> {
-        match self {
-            Self::Legacy(Leg::Transport { edge }) => Some(edge.takeoff.unwrap_or(edge.at)),
-            Self::Legacy(Leg::Walk { .. } | Leg::Operate { .. }) => None,
-            Self::Plan { plan, index } => match plan_retained_leg(plan, *index)? {
-                nav_planner::router::CompactRouteLeg::Walk(_)
-                | nav_planner::router::CompactRouteLeg::Operate(_) => None,
-                nav_planner::router::CompactRouteLeg::Transport(step) => {
-                    Some(step.source().map_or(step.anchor(), |edge| {
-                        edge.takeoff().unwrap_or_else(|| edge.at())
-                    }))
-                }
-            },
-        }
-    }
-
-    fn operate_action(&self) -> Option<&OperateAction> {
-        match self {
-            Self::Legacy(Leg::Operate { action }) => Some(action),
-            Self::Legacy(Leg::Walk { .. } | Leg::Transport { .. }) => None,
-            Self::Plan { plan, index } => match plan_retained_leg(plan, *index)? {
-                nav_planner::router::CompactRouteLeg::Operate(step) => Some(step.action()),
-                nav_planner::router::CompactRouteLeg::Walk(_)
-                | nav_planner::router::CompactRouteLeg::Transport(_) => None,
-            },
-        }
-    }
-
     fn into_transport(self) -> Leg {
         match self {
             Self::Legacy(leg @ (Leg::Transport { .. } | Leg::Operate { .. })) => leg,
@@ -1140,14 +1108,6 @@ struct FollowRun {
     /// The index (in the original route) of the leg being worked, reported
     /// in `Blocked`; grows as legs complete.
     leg_index: usize,
-    /// First route-path index after the leg currently being worked.
-    route_index_next: usize,
-    /// The next walk's p0 is the stand already indexed by its operate leg.
-    walk_after_operate: bool,
-    /// Route-path index of the current leg, cached while a transport retries.
-    current_route_index: Option<usize>,
-    /// End of the preceding walk, used to match risk geometry's attached hop.
-    previous_walk_end: Option<WorldTile>,
     /// Walk hops performed so far (the m8aq `hops` counter).
     hops: u32,
     max_hops: u32,
@@ -1200,10 +1160,6 @@ impl FollowRun {
             legs,
             pending_leg: None,
             leg_index: 0,
-            route_index_next: 0,
-            walk_after_operate: false,
-            current_route_index: None,
-            previous_walk_end: None,
             hops: 0,
             max_hops: options.max_hops,
             close_enough: options.close_enough,
@@ -1221,71 +1177,26 @@ impl FollowRun {
     }
 
     fn next_leg(&mut self) -> Option<FollowLeg> {
-        let leg = if let Some(leg) = self.pending_leg.take() {
-            leg
-        } else {
-            match &mut self.legs {
-                RouteLegSource::Legacy(legs) => legs.pop_front().map(FollowLeg::Legacy)?,
-                RouteLegSource::Plan {
-                    plan,
-                    next_leg,
-                    leg_count,
-                } => {
-                    if *next_leg >= *leg_count {
-                        return None;
-                    }
-                    let index = *next_leg;
-                    *next_leg += 1;
-                    FollowLeg::Plan {
-                        plan: plan.clone(),
-                        index,
-                    }
+        if let Some(leg) = self.pending_leg.take() {
+            return Some(leg);
+        }
+        match &mut self.legs {
+            RouteLegSource::Legacy(legs) => legs.pop_front().map(FollowLeg::Legacy),
+            RouteLegSource::Plan {
+                plan,
+                next_leg,
+                leg_count,
+            } => {
+                if *next_leg >= *leg_count {
+                    return None;
                 }
+                let index = *next_leg;
+                *next_leg += 1;
+                Some(FollowLeg::Plan {
+                    plan: plan.clone(),
+                    index,
+                })
             }
-        };
-        if self.current_route_index.is_none() {
-            self.current_route_index = Some(self.index_route_leg(&leg));
-        }
-        Some(leg)
-    }
-
-    fn index_route_leg(&mut self, leg: &FollowLeg) -> usize {
-        if let Some(tiles) = leg.walk_tiles() {
-            if self.walk_after_operate {
-                self.walk_after_operate = false;
-                let start = self.route_index_next.saturating_sub(1);
-                self.route_index_next = self
-                    .route_index_next
-                    .saturating_add(tiles.len().saturating_sub(1));
-                self.previous_walk_end = tiles.last().copied();
-                return start;
-            }
-            let start = self.route_index_next;
-            self.route_index_next = self.route_index_next.saturating_add(tiles.len());
-            self.previous_walk_end = tiles.last().copied();
-            return start;
-        }
-        if let Some(action) = leg.operate_action() {
-            let attached = self.previous_walk_end == Some(action.stand);
-            self.walk_after_operate = true;
-            self.previous_walk_end = Some(action.stand);
-            return if attached {
-                self.route_index_next.saturating_sub(1)
-            } else {
-                self.route_index_next
-            };
-        }
-        let attached = leg
-            .transport_takeoff()
-            .is_some_and(|takeoff| self.previous_walk_end == Some(takeoff));
-        self.previous_walk_end = None;
-        self.walk_after_operate = false;
-        if attached {
-            self.route_index_next.saturating_sub(1)
-        } else {
-            let start = self.route_index_next;
-            self.route_index_next = self.route_index_next.saturating_add(1);
-            start
         }
     }
 
@@ -1317,20 +1228,14 @@ impl FollowRun {
                 match self.poll_walk(d, snapshot, options) {
                     Poll::Terminal(outcome) => return Some(outcome),
                     Poll::Watching => return None,
-                    Poll::LegDone => {
-                        self.current_route_index = None;
-                        continue;
-                    }
+                    Poll::LegDone => continue,
                 }
             }
             if self.transport.is_some() {
                 match self.poll_transport(d, snapshot, options, essence) {
                     Poll::Terminal(outcome) => return Some(outcome),
                     Poll::Watching => return None,
-                    Poll::LegDone => {
-                        self.current_route_index = None;
-                        continue;
-                    }
+                    Poll::LegDone => continue,
                 }
             }
             // No active hop: work the next leg (or finish).
@@ -1344,21 +1249,8 @@ impl FollowRun {
                 match self.start_walk_leg(d, snapshot, options, route_leg) {
                     Poll::Watching => return None,
                     Poll::Terminal(outcome) => return Some(outcome),
-                    Poll::LegDone => {
-                        self.current_route_index = None;
-                        continue;
-                    }
+                    Poll::LegDone => continue,
                 }
-            }
-            let route_index = self
-                .current_route_index
-                .expect("route leg has a route-path index");
-            if options
-                .route_index_limit
-                .is_some_and(|limit| route_index >= usize::from(limit))
-            {
-                self.pending_leg = Some(route_leg);
-                return None;
             }
             let leg = route_leg.into_transport();
             if let Leg::Transport { edge } = &leg {
@@ -1371,7 +1263,6 @@ impl FollowRun {
                     fire_leg(options, &leg, LegPhase::Start);
                     fire_leg(options, &leg, LegPhase::Done);
                     self.leg_index += 1;
-                    self.current_route_index = None;
                     continue;
                 }
             }
@@ -1380,10 +1271,7 @@ impl FollowRun {
                     match self.start_operate_leg(d, snapshot, options, leg, essence) {
                         Poll::Watching => return None,
                         Poll::Terminal(outcome) => return Some(outcome),
-                        Poll::LegDone => {
-                            self.current_route_index = None;
-                            continue;
-                        }
+                        Poll::LegDone => continue,
                     }
                 }
                 Leg::Transport { .. } => {
@@ -1488,7 +1376,6 @@ impl FollowRun {
         let here = here(snapshot);
         let hop = WalkHop {
             leg: route_leg,
-            route_index_start: self.current_route_index.expect("route leg has an index"),
             cursor: 0,
             aim: here,
             aim_index: 0,
@@ -2015,8 +1902,6 @@ enum Poll {
 /// One walk-leg hop: the leg's tiles, the aim tile, and the stall clock.
 struct WalkHop {
     leg: FollowLeg,
-    /// First route-path index represented by this walk leg.
-    route_index_start: usize,
     /// First leg tile still to aim at after the preceding hop.
     cursor: usize,
     aim: WorldTile,
@@ -2413,8 +2298,6 @@ mod wait_status_tests {
         let mut run = empty_run();
         run.walk = Some(WalkHop {
             leg,
-            // This fixture's only leg starts at the route's first tile.
-            route_index_start: 0,
             cursor: 0,
             aim,
             aim_index: 1,

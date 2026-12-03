@@ -336,9 +336,8 @@ impl AcquireRun {
                     let retry = self
                         .walk_retry
                         .get_or_insert_with(|| Box::new(WalkRecovery::new(alternatives)));
-                    let attempt =
-                        std::task::ready!(retry.next(WalkRecoveryFrame::new(&tick.cx, None)))
-                            .map_err(WalkRecoveryFailure::into_action_error)?;
+                    let attempt = std::task::ready!(retry.next(WalkRecoveryFrame::new(&tick.cx)))
+                        .map_err(WalkRecoveryFailure::into_action_error)?;
                     if let WalkAttempt::Alternative(_) = attempt {
                         let state = self
                             .access_recovery
@@ -406,7 +405,7 @@ impl AcquireRun {
                             return Poll::Ready(Err(self.attach_last_access_reason(error)));
                         }
                     };
-                    retry.submitted(attempt, WalkRecoveryFrame::new(&tick.cx, None), None);
+                    retry.submitted(attempt, WalkRecoveryFrame::new(&tick.cx), None);
                     self.active = Active::Walk(handle);
                 }
                 Phase::Open => {
@@ -1075,7 +1074,7 @@ impl AcquireRun {
                         .walk_retry
                         .as_mut()
                         .expect("walk registered at submission");
-                    match retry.observe(receipt, WalkRecoveryFrame::new(&tick.cx, None), false) {
+                    match retry.observe(receipt, WalkRecoveryFrame::new(&tick.cx), false) {
                         None => {}
                         Some(Err(error)) => return Poll::Ready(Err(error.into_action_error())),
                         Some(Ok(_)) => {

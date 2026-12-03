@@ -110,9 +110,8 @@ impl Play {
     /// Shared paint precedence: driven live, then script, then manual WalkTo.
     /// Caller supplies live only for this exact focused slot/world, never
     /// another bot's route/session.
-    /// Lock-order contract: slot ticks take `navs` then `WalkArm` in
-    /// `NavBot::slot_escape`, so nothing may hold a `WalkArm` while taking
-    /// `navs`. Pass the manual mutex without a guard. A supplied live route
+    /// Pass the manual mutex without a guard: slot ticks can lock the nav
+    /// state before the manual arm. A supplied live route
     /// returns without locking either owner; otherwise the caller must release
     /// its live/scenario guard before calling. The script read releases `navs`
     /// before the manual fallback locks the arm. The reader must not re-enter

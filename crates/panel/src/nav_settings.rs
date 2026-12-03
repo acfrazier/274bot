@@ -20,8 +20,6 @@ pub struct NavSettings {
     pub allow_quest_start: bool,
     /// Durable global override for every walk to route through danger zones.
     pub allow_danger_zones: bool,
-    /// Durable middle-level bit, paired with `allow_danger_zones`.
-    pub survivable_routing: bool,
     /// The shared one-time script-scope explanation was dismissed.
     pub script_scope_notice_ack: bool,
     pub show_nav_path: bool,
@@ -59,7 +57,6 @@ impl Default for NavSettings {
             allow_prereq_dialogue: true,
             allow_quest_start: true,
             allow_danger_zones: walk_globals.allow_danger_zones(),
-            survivable_routing: walk_globals.survivable_routing(),
             script_scope_notice_ack: false,
             show_nav_path: false,
             hop_labels: true,
@@ -92,7 +89,6 @@ impl NavSettings {
             self.allow_prereq_dialogue,
             self.allow_quest_start,
         )
-        .with_survivable_routing(self.survivable_routing)
     }
 
     pub fn danger_level(&self) -> frontend_core::DangerLevel {
@@ -100,9 +96,7 @@ impl NavSettings {
     }
 
     pub fn set_danger_level(&mut self, level: frontend_core::DangerLevel) {
-        let globals = self.walk_globals().with_danger_level(level);
-        self.allow_danger_zones = globals.allow_danger_zones();
-        self.survivable_routing = globals.survivable_routing();
+        self.allow_danger_zones = level == frontend_core::DangerLevel::Always;
     }
 
     pub fn refresh_walk_globals(
@@ -117,7 +111,6 @@ impl NavSettings {
         self.allow_prereq_dialogue = globals.allow_prereq_dialogue();
         self.allow_quest_start = globals.allow_quest_start();
         self.allow_danger_zones = globals.allow_danger_zones();
-        self.survivable_routing = globals.survivable_routing();
         self.script_scope_notice_ack = view.script_scope_notice_ack();
         Ok(())
     }

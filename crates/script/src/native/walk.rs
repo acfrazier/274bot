@@ -318,7 +318,6 @@ fn deadline_failure_receipt(
         detail: Some(std::sync::Arc::from(DEADLINE_DETAIL)),
         refusal: None,
         assessment: None,
-        escape: None,
         prereq_allow: None,
     }
 }
@@ -606,7 +605,6 @@ impl NativeMachine for Walk {
                 detail,
                 refusal: None,
                 assessment: None,
-                escape: None,
                 prereq_allow: receipt.and_then(|receipt| receipt.prereq_allow),
             }));
         }

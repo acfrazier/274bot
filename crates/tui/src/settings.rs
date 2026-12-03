@@ -486,7 +486,6 @@ impl<'a> SettingsPane<'a> {
                     nav.allow_prereq_dialogue(),
                     nav.allow_quest_start(),
                 )
-                .with_survivable_routing(nav.survivable_routing());
             }
             6 => {
                 let nav = *self.nav;
@@ -498,7 +497,6 @@ impl<'a> SettingsPane<'a> {
                     nav.allow_prereq_dialogue(),
                     nav.allow_quest_start(),
                 )
-                .with_survivable_routing(nav.survivable_routing());
             }
             7 => {
                 let nav = *self.nav;
@@ -510,7 +508,6 @@ impl<'a> SettingsPane<'a> {
                     nav.allow_prereq_dialogue(),
                     nav.allow_quest_start(),
                 )
-                .with_survivable_routing(nav.survivable_routing());
             }
             8 => {
                 let next = self.nav.danger_level().next();
@@ -526,7 +523,6 @@ impl<'a> SettingsPane<'a> {
                     !nav.allow_prereq_dialogue(),
                     nav.allow_quest_start(),
                 )
-                .with_survivable_routing(nav.survivable_routing());
             }
             10 => {
                 let nav = *self.nav;
@@ -538,7 +534,6 @@ impl<'a> SettingsPane<'a> {
                     nav.allow_prereq_dialogue(),
                     !nav.allow_quest_start(),
                 )
-                .with_survivable_routing(nav.survivable_routing());
             }
             11 => {
                 if let Some(pause) = self.pause_script_on_manual_walk_abort.as_deref_mut() {

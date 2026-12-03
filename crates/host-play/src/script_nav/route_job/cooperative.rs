@@ -480,23 +480,15 @@ impl CooperativeJob for RouteJob {
                             });
                             self.assessment = assessment;
                             if !permitted {
-                                self.refusal = Some(
-                                    if self
-                                        .request
-                                        .admission
-                                        .escape
-                                        .is_some_and(crate::admission::escape_live)
-                                    {
-                                        script::native::WalkRefusal::EscapeInProgress
-                                    } else if let Some(assessment) = self.assessment.as_ref() {
+                                self.refusal =
+                                    Some(if let Some(assessment) = self.assessment.as_ref() {
                                         crate::admission::verdict_refusal(assessment.verdict)
                                     } else {
                                         script::native::WalkRefusal::NoRouteWithinBounds {
                                             tried: 0,
                                             last: None,
                                         }
-                                    },
-                                );
+                                    });
                             }
                             self.stage = RouteJobStage::Complete;
                         }

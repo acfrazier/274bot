@@ -275,7 +275,6 @@ pub(crate) fn rebased<'a>(
         allow_bank_fetch: current.nav.allow_bank_fetch,
         allow_prereq_dialogue: current.nav.allow_prereq_dialogue,
         allow_quest_start: current.nav.allow_quest_start,
-        survivable_routing: current.nav.survivable_routing,
         allow_danger_zones: current.nav.allow_danger_zones,
         script_scope_notice_ack: current.nav.script_scope_notice_ack,
         show_special_areas: current.nav.show_special_areas,

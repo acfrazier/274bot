@@ -1908,25 +1908,24 @@ grant allows the step, and only a per-request Forbid narrows it.
 
 The panel Nav config and TUI settings share these global permissions in
 the saved preferences. Teleports and wilderness apply to manual and Rust-native
-walks. Danger routing has three levels: **Never**, **When survivable**, and
-**Always** (the default global override). The middle level stores
-`allow_danger_zones=false` and `survivable_routing=true`. Reading a saved
-middle pair keeps it selected and does not rewrite the saved value. **Always**
-wins if both danger bits are true.
+walks. Danger routing has two levels: **Never** and **Always**
+(the default global override). A legacy saved pair of
+`allow_danger_zones=false` and `survivable_routing=true` reads as **Never**;
+the old second bit no longer selects a separate level. **Always** wins if
+both legacy bits are true.
 
-With `host_play::NET_AVAILABLE` false, **When survivable** behaves exactly
-like **Never** for every script, walk and crossing combination. It uses the
-runtime safety net only when that net is available. With Never, a script walk
-crosses danger zones only when the script requests it, and the 1% death bound
-is enforced on that walk. Walks with no request keep the router's result,
-including origin-inside escapes and endpoint completion, with assessments
-informational only.
-The map danger control remains an explicit grant for this walk only. Native scripts cannot use BankBudget, even when
-global bank fetch is enabled. Native bank selection ranks walking routes
-without teleports; the walk to the chosen bank may still use granted teleports.
-Compat v1 uses Proceed through derived danger zones, with assessment logged
-only and no eating/protection/net. Explicit avoids, the frozen catalog,
-automatic jail rule, other route gates and existing banking remain hard.
+With **Never**, danger zones stay filtered unless the script or walk requests
+the crossing. Explicit card grants, walk `Allow` requests and named crossings
+use `Avoid` and enforce the 1% death bound. The global **Always** setting and
+the manual one-walk override use `Proceed`; the assessment is informational.
+Walks with no request keep the router's result, including origin-inside
+escapes and endpoint completion, with assessments informational only. Native
+scripts cannot use BankBudget, even when global bank fetch is enabled. Native
+bank selection ranks walking routes without teleports; the walk to the chosen
+bank may still use granted teleports. Compat v1 uses `Proceed` through derived
+danger zones, with assessment logged only and no native danger-upkeep behavior.
+Explicit avoids, the frozen catalog, automatic jail rule, other route gates
+and existing banking remain hard.
 All shared preference reads and writes, including the TUI log pane, go
 through the process local-state service's preferences domain, which since
 T5.3 lives in the state database `~/.274bot/state/state.sqlite3` (SQLite in
@@ -1940,11 +1939,11 @@ and manual admission reads it again; until the database is open, and while it
 is refused, every grant is closed. A first start imports the whole
 `panel-ui.json` once (members this build does not know, a `schema_version`
 among them, are kept) and keeps it as `panel-ui.json.migrated`. An absent
-file defaults to **Always**. Stored danger settings remain unchanged. A saved
-`allow_danger_zones=false` remains **Never** unless
-`survivable_routing=true` selects **When survivable**. If an older file lacks
-`survivable_routing`, that bit defaults to false; `allow_danger_zones` still
-selects **Never** or **Always**. A file that is not a JSON object is kept as
+file defaults to **Always**. The effective legacy danger level follows
+`allow_danger_zones`: false is **Never**, even when
+`survivable_routing=true`; true is **Always**, including when both legacy bits
+are true. The legacy second bit is retained as stored data but ignored by
+current settings. A file that is not a JSON object is kept as
 `panel-ui.json.corrupt-<time>` and defaults start, with a warning and an
 audit line. A file that is too large, holds a duplicate field, holds a member
 that cannot be a preference row (a name with a `.`, outside `[A-Za-z0-9_-]` or
@@ -1988,14 +1987,13 @@ walk/event budget, arms no route or guard, and may run during a live escape.
 It can be requested without a foreground action handle; its run-owned
 compute authority does not replace or revoke the foreground walk or interaction.
 Taking it, replacing it or revoking the script run invalidates the old request.
-It is not exposed as a new JS API in the survivable-routing change.
+It is not exposed as a JS API.
 
-The survivable-routing change has no trustworthy live poison observer. A fresh entering crossing's
-assessment can therefore be `Unknown(Poison)`, not a claim of survivability.
-While activation is held, this does not change default/inherited admission.
-An explicit Forbid still applies survivable-routing assessment refusal, while an explicit Allow
-may proceed with its honest Unknown assessment. A refused route cannot take its
-own first hop to clear uncertainty, and waiting alone does not clear it.
+The route assessment has no trustworthy live poison observer. A fresh entering
+crossing can therefore be `Unknown(Poison)`, not a claim of survival. An
+enforcing `Avoid` admission refuses that unknown assessment; `Proceed` treats
+the assessment as informational. A refused route cannot take its own first
+hop to clear uncertainty, and waiting alone does not clear it.
 Zero entering crossings are always admitted, even under unknown/player attackers,
 unattributed hits, missing facts or input overflow. Leaving a zone the origin is
 engaged in (inside its active acquisition area) is not entry; walking into a

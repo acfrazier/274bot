@@ -1,5 +1,4 @@
-//! R289 live proofs for the W2 record-only escape observer, protected upkeep,
-//! and poison eat/cure maintenance on native walks.
+//! R289 live proofs for protection prayer and poison eat/cure upkeep on native walks.
 //!
 //! These cells use throwaway accounts and the selected R289 pack. Poison is
 //! seeded only on the account; the captured poison hitmark, guard actions, and
@@ -20,7 +19,23 @@ use std::sync::{Arc, Mutex, Once};
 use std::task::Poll;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const MAINLAND: (i32, i32, i32) = (3220, 3220, 0);
+const MAINLAND: WorldTile = WorldTile {
+    x: 3220,
+    z: 3220,
+    level: 0,
+};
+// The fresh-login tile can be blocked; use the courtyard return tile already
+// exercised by the Maze scenario, one step from the cure destination.
+const CURE_ORIGIN: WorldTile = WorldTile {
+    x: 3221,
+    z: 3218,
+    level: 0,
+};
+const CURE_DESTINATION: WorldTile = WorldTile {
+    x: 3222,
+    z: 3218,
+    level: 0,
+};
 const LOBSTER_ID: i32 = 379;
 const ANTIPOISON_ID: i32 = 179;
 const HP_STAT: i32 = 3;
@@ -32,13 +47,10 @@ const POST_WALK_TIMEOUT: Duration = Duration::from_secs(45);
 const PRAYER_STABLE_TICKS: usize = 3;
 const POISON_DRAIN: &str = "~stat_drain hitpoints 12 0";
 const POISON_SEED: &str = "~poison 27";
-const FIRE_HP_BASE: i32 = 40;
-const FIRE_HP: i32 = 24;
 const SENTRY_ID: i32 = 96;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Case {
-    Fire,
     Protect,
     Poison,
 }
@@ -46,7 +58,6 @@ enum Case {
 impl Case {
     fn name(self) -> &'static str {
         match self {
-            Self::Fire => "fire-record-only",
             Self::Protect => "protect-crossing",
             Self::Poison => "poison-eat-cure",
         }
@@ -54,14 +65,6 @@ impl Case {
 
     fn seed_commands(self) -> &'static [&'static str] {
         match self {
-            Self::Fire => &[
-                "setstat attack 1",
-                "setstat strength 1",
-                "setstat defence 1",
-                "setstat prayer 1",
-                "setstat hitpoints 40",
-                "~stat_drain hitpoints 16 0",
-            ],
             Self::Protect => &[
                 "setstat attack 1",
                 "setstat strength 1",
@@ -84,7 +87,6 @@ impl Case {
 
     fn fixture(self, world: &nav_planner::world::NavWorld) -> Fixture {
         match self {
-            Self::Fire => fire_crossing(world),
             // White wolves are aggressive melee NPCs; low-combat account state
             // makes the server's ordinary hunt logic produce a prayer witness.
             Self::Protect => npc_crossing(world, SENTRY_ID),
@@ -140,6 +142,8 @@ enum SetupStage {
     AwaitDrained,
     AwaitPoisonMark,
     Ready,
+    PositionCure,
+    AwaitCureOrigin,
 }
 
 #[derive(Default)]
@@ -161,12 +165,12 @@ struct LiveState {
 }
 
 #[derive(Default)]
-struct NetLogs(Mutex<Vec<Value>>);
+struct GuardLogs(Mutex<Vec<Value>>);
 
-static NET_LOGS: NetLogs = NetLogs(Mutex::new(Vec::new()));
-static NET_LOGS_INSTALLED: Once = Once::new();
+static GUARD_LOGS: GuardLogs = GuardLogs(Mutex::new(Vec::new()));
+static GUARD_LOGS_INSTALLED: Once = Once::new();
 
-impl api::hostlog::Sink for NetLogs {
+impl api::hostlog::Sink for GuardLogs {
     fn test_nav_trace_enabled(&self) -> bool {
         true
     }
@@ -185,17 +189,17 @@ impl api::hostlog::Sink for NetLogs {
     }
 }
 
-fn install_net_log_sink() {
-    NET_LOGS_INSTALLED.call_once(|| {
+fn install_guard_log_sink() {
+    GUARD_LOGS_INSTALLED.call_once(|| {
         assert!(
-            api::hostlog::install_sink(&NET_LOGS),
+            api::hostlog::install_sink(&GUARD_LOGS),
             "W2 requires its navigation evidence sink"
         );
     });
 }
 
 fn nav_logs_since(offset: usize, account: &str) -> Vec<Value> {
-    NET_LOGS
+    GUARD_LOGS
         .0
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -333,40 +337,6 @@ fn npc_fixture(
     }
 }
 
-fn fire_crossing(world: &nav_planner::world::NavWorld) -> Fixture {
-    // Start outside acquisition; the first diagonal step enters it. The
-    // seven-step leg reaches beyond all three wolves' attack masks and
-    // spawn tethers (Npc.ts:652-669). The seeded 24 HP covers two volleys
-    // from all three wolves at 3 damage per wolf every four ticks
-    // (R289 desert_wolf; npc_combat_melee.rs2:2-8,27-39).
-    let origin = WorldTile {
-        x: 3325,
-        z: 3053,
-        level: 0,
-    };
-    let destination = WorldTile {
-        x: 3332,
-        z: 3046,
-        ..origin
-    };
-    let spawn = WorldTile {
-        x: 3323,
-        z: 3055,
-        ..origin
-    };
-    let table = world.graph.zones.as_ref().expect("R289 zone table");
-    let zone_index = table
-        .at(spawn)
-        .find(|&index| {
-            let zone = &table.zones()[usize::from(index)];
-            zone.spawn_x == spawn.x
-                && zone.spawn_z == spawn.z
-                && table.kinds()[usize::from(zone.kind)].npc_id == 839
-        })
-        .expect("R289 eastern desert wolf");
-    npc_fixture(table, zone_index, origin, destination)
-}
-
 fn route_crosses(
     route: nav_planner::contract::RouteView<'_>,
     table: &nav_planner::zones::ZoneTable,
@@ -383,26 +353,19 @@ fn route_crosses(
 
 fn seed_ready(case: Case, snapshot: &GameSnapshot) -> bool {
     let stat = |index| snapshot.stats().iter().find(|row| row.index == index);
-    let (hp_base, hp) = stat_value(snapshot, HP_STAT).unwrap_or_default();
+    let (_, hp) = stat_value(snapshot, HP_STAT).unwrap_or_default();
     let prayer = stat(PRAYER_STAT);
     let defence = stat(DEFENCE_STAT);
     let attack = stat(0);
     let strength = stat(2);
     let lobsters = inventory_count(snapshot, LOBSTER_ID);
     let antipoison = inventory_count(snapshot, ANTIPOISON_ID);
-    let prayer_base = if case == Case::Fire { 1 } else { 43 };
-    let combat_stats_ready = prayer.is_some_and(|row| row.base == prayer_base && row.effective > 0)
+    let combat_stats_ready = prayer.is_some_and(|row| row.base == 43 && row.effective > 0)
         && defence.is_some_and(|row| row.base == 1)
         && attack.is_some_and(|row| row.base == 1)
         && strength.is_some_and(|row| row.base == 1);
     combat_stats_ready
         && match case {
-            // The 100-tick health regeneration may add one point after the drain.
-            Case::Fire => {
-                hp_base == FIRE_HP_BASE
-                    && (FIRE_HP..=FIRE_HP + 1).contains(&hp)
-                    && snapshot.inventory().is_empty()
-            }
             Case::Protect => hp >= 30 && lobsters >= 8,
             Case::Poison => hp >= 18 && lobsters >= 8 && antipoison == 1,
         }
@@ -557,19 +520,12 @@ fn frame_hook(
         }
         match state.setup_stage {
             SetupStage::HopMainland => {
-                let command = api::interact::tele_args(MAINLAND.2, MAINLAND.0, MAINLAND.1);
+                let command = api::interact::tele_args(MAINLAND.level, MAINLAND.x, MAINLAND.z);
                 if send_cheat(client, &mut state, tick, &command) {
                     state.setup_stage = SetupStage::AwaitHop;
                 }
             }
-            SetupStage::AwaitHop
-                if tile
-                    == Some(WorldTile {
-                        x: MAINLAND.0,
-                        z: MAINLAND.1,
-                        level: MAINLAND.2,
-                    }) =>
-            {
+            SetupStage::AwaitHop if tile == Some(MAINLAND) => {
                 if send_cheat(client, &mut state, tick, "setvar tutorial 1000")
                     && send_cheat(client, &mut state, tick, "getvar tutorial")
                 {
@@ -646,6 +602,19 @@ fn frame_hook(
                 state.ready = true;
                 state.setup_stage = SetupStage::Ready;
             }
+            SetupStage::PositionCure => {
+                // The first leg is a spider crossing. Leave its engagement
+                // behind and observe the mainland tile before starting the cure.
+                let command =
+                    api::interact::tele_args(CURE_ORIGIN.level, CURE_ORIGIN.x, CURE_ORIGIN.z);
+                if send_cheat(client, &mut state, tick, &command) {
+                    state.setup_stage = SetupStage::AwaitCureOrigin;
+                }
+            }
+            SetupStage::AwaitCureOrigin if tile == Some(CURE_ORIGIN) => {
+                state.start_second = true;
+                state.setup_stage = SetupStage::Ready;
+            }
             _ => {}
         }
     }
@@ -691,7 +660,6 @@ struct NativeWalkScript {
     state: Arc<Mutex<LiveState>>,
     case: Case,
     first_target: WorldTile,
-    second_target: WorldTile,
     handle: Option<ActionHandle<Walk>>,
     active_phase: Option<Phase>,
 }
@@ -717,7 +685,7 @@ impl Script for NativeWalkScript {
         if let Some(phase) = begin {
             let target = match phase {
                 Phase::First => self.first_target,
-                Phase::Cure => self.second_target,
+                Phase::Cure => CURE_DESTINATION,
             };
             let request = walk_request(self.case, phase, target, tick.cx.evidence());
             match tick.actions.begin::<Walk>(request, &mut tick.cx) {
@@ -753,11 +721,10 @@ fn walk_request(
     required_after: api::quest_progress::EvidenceStamp,
 ) -> WalkRequest {
     let (protect, food_guard, cure_guard) = match (case, phase) {
-        (Case::Fire, Phase::First) => (false, false, false),
         (Case::Protect, Phase::First) => (true, true, false),
         (Case::Poison, Phase::First) => (false, true, false),
         (Case::Poison, Phase::Cure) => (false, false, true),
-        (Case::Fire | Case::Protect, Phase::Cure) => unreachable!("only poison has a cure leg"),
+        (Case::Protect, Phase::Cure) => unreachable!("only poison has a cure leg"),
     };
     WalkRequest {
         target,
@@ -766,7 +733,10 @@ fn walk_request(
         radius: 0,
         arrival: nav_planner::arrival::ArrivalKind::Reach,
         options: WalkOptions {
-            allow_danger_zones: WalkBit::Allow,
+            allow_danger_zones: match phase {
+                Phase::First => WalkBit::Allow,
+                Phase::Cure => WalkBit::Inherit,
+            },
             ..WalkOptions::default()
         },
         required_after,
@@ -776,12 +746,7 @@ fn walk_request(
         protect,
         food_guard,
         cure_guard,
-        allow: WalkAllow {
-            prayer: case != Case::Fire,
-            // The return leg may eat after the higher-priority cure.
-            food: case != Case::Fire,
-            escape: case == Case::Fire,
-        },
+        allow: WalkAllow::default(),
         dialogue_prefer: None,
     }
 }
@@ -856,14 +821,8 @@ fn condition_sample(play: &super::Play, account: &str) -> Option<Value> {
     Some(json!({
         "tick": condition.tick,
         "poison": format!("{:?}", condition.poison),
-        "poison_active": matches!(
-            condition.poison,
-            api::condition::PoisonState::Onset { .. } | api::condition::PoisonState::Poisoned { .. }
-        ),
-        "poison_resolved": matches!(
-            condition.poison,
-            api::condition::PoisonState::Clear | api::condition::PoisonState::Immune { .. }
-        ),
+        "poison_active": matches!(condition.poison, api::condition::PoisonState::Poisoned { .. }),
+        "poison_immune": matches!(condition.poison, api::condition::PoisonState::Immune { .. }),
         "antipoison_doses": condition.cures.antipoison,
         "cure_policy": format!("{:?}", bot.cure_poison),
         "walk_guard": bot.walk_guard.is_some(),
@@ -949,7 +908,6 @@ fn start_native_walk(
                 state: Arc::clone(&state),
                 case,
                 first_target: fixture.destination,
-                second_target: fixture.origin,
                 handle: None,
                 active_phase: None,
             }),
@@ -975,7 +933,7 @@ fn wait_for_postwalk(
     loop {
         let cure_settled = case != Case::Poison
             || condition_sample(play, account).is_some_and(|sample| {
-                sample["poison_resolved"] == true && sample["antipoison_doses"] == 0
+                sample["poison_immune"] == true && sample["antipoison_doses"] == 0
             });
         let prayer_settled = case != Case::Protect || {
             let state = state.lock().unwrap_or_else(|error| error.into_inner());
@@ -1062,7 +1020,6 @@ fn receipt_value(result: Option<&Result<WalkReceipt, ActionError>>) -> Value {
             "request_id": receipt.request_id,
             "end": format!("{:?}", receipt.end),
             "goal": receipt.goal,
-            "escape": receipt.escape.map(|escape| format!("{escape:?}")),
             "detail": receipt.detail.as_deref(),
         }),
         Some(Err(error)) => json!({"error": format!("{error:?}")}),
@@ -1070,8 +1027,8 @@ fn receipt_value(result: Option<&Result<WalkReceipt, ActionError>>) -> Value {
     }
 }
 
-fn arrived_without_escape(result: Option<&Result<WalkReceipt, ActionError>>) -> bool {
-    matches!(result, Some(Ok(receipt)) if receipt.end == WalkEnd::Arrived && receipt.escape.is_none())
+fn arrived(result: Option<&Result<WalkReceipt, ActionError>>) -> bool {
+    matches!(result, Some(Ok(receipt)) if receipt.end == WalkEnd::Arrived)
 }
 
 fn result_request_id(result: Option<&Result<WalkReceipt, ActionError>>) -> Option<u64> {
@@ -1117,110 +1074,34 @@ fn field_i32(message: &str, name: &str) -> Option<i32> {
     value.parse().ok()
 }
 
-fn fire_logs(logs: &[Value]) -> impl Iterator<Item = &Value> {
-    logs.iter().filter(|row| {
-        row["message"]
-            .as_str()
-            .is_some_and(|message| message.starts_with("walk-net would-fire "))
-    })
-}
-
-fn finite_fire(message: &str, hp_max: i32) -> bool {
-    field_i32(message, "hp=")
-        .zip(field_i32(message, "floor="))
-        .is_some_and(|(hp, floor)| hp > 0 && hp <= floor && floor <= hp_max)
-        && field_u64(message, "generation=").is_some()
-        && field_i32(message, "poison=") == Some(0)
-        && message.contains("reason=EscapeDisabled")
-}
-
-fn fire_route_is_stable(routes: &[Value], request_id: u64, generation: u64, tick: u32) -> bool {
-    let before = routes.iter().rfind(|route| {
-        route["request_id"].as_u64() == Some(request_id)
-            && route["generation"].as_u64() == Some(generation)
-            && route["observed_tick"]
-                .as_u64()
-                .is_some_and(|observed| observed <= u64::from(tick))
-    });
-    let Some(before) = before else {
-        return false;
-    };
-    let mut followed = false;
-    for after in routes.iter().filter(|route| {
-        route["request_id"].as_u64() == Some(request_id)
-            && route["observed_tick"]
-                .as_u64()
-                .is_some_and(|observed| observed > u64::from(tick))
-    }) {
-        if after["generation"].as_u64() != Some(generation) || after["route"] != before["route"] {
-            return false;
-        }
-        followed = true;
-    }
-    followed
-}
-
-fn observed_tick(state: &Arc<Mutex<LiveState>>) -> u32 {
-    state
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .samples
-        .last()
-        .and_then(|sample| sample["tick"].as_u64())
-        .and_then(|tick| u32::try_from(tick).ok())
-        .unwrap_or_default()
-}
-
-fn collect_route_history(
-    play: &super::Play,
-    account: &str,
-    world: &nav_planner::world::NavWorld,
-    state: &Arc<Mutex<LiveState>>,
-    history: &mut Vec<Value>,
-) {
-    let Some(sample) = route_sample(play, account) else {
-        return;
-    };
-    let Some(route) = route_value(&sample, world) else {
-        return;
-    };
-    let observation = json!({
-        "observed_tick": observed_tick(state),
-        "request_id": sample.request_id,
-        "generation": sample.generation,
-        "route": route,
-    });
-    if history.last() != Some(&observation) {
-        history.push(observation);
-    }
-}
-
-fn wait_for_walks_with_history(
+fn wait_for_walks(
     play: &mut super::Play,
     account: &str,
     state: &Arc<Mutex<LiveState>>,
     case: Case,
     arm: &SlotArm,
     world: &nav_planner::world::NavWorld,
-) -> (Vec<Value>, Vec<Value>, Vec<Value>, bool) {
-    let mut route_history = Vec::new();
+) -> (Vec<Value>, Vec<Value>, bool) {
     let mut routes = Vec::new();
     let mut conditions = Vec::new();
     let mut phase_deadline = Instant::now() + WALK_TIMEOUT;
     let mut second_requested = false;
     let mut timed_out = false;
     loop {
-        collect_route_history(play, account, world, state, &mut route_history);
         collect_observations(play, account, world, &mut routes, &mut conditions);
-        let (first_done, second_done, start_error) = {
+        let (first_done, first_arrived, second_done, failed) = {
             let state = state.lock().unwrap_or_else(|error| error.into_inner());
             (
                 state.first_result.is_some(),
+                arrived(state.first_result.as_ref()),
                 state.second_result.is_some(),
-                state.start_error.clone(),
+                state.start_error.is_some() || state.setup_error.is_some(),
             )
         };
-        if case == Case::Poison && first_done && !second_requested {
+        if failed || (first_done && (!first_arrived || case == Case::Protect)) || second_done {
+            break;
+        }
+        if first_arrived && !second_requested {
             if let Err(error) = sync_cure_policy(play, account, arm, vault::CurePoison::WhenNeeded)
             {
                 state
@@ -1232,16 +1113,10 @@ fn wait_for_walks_with_history(
             state
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
-                .start_second = true;
+                .setup_stage = SetupStage::PositionCure;
             play.wake(account);
             second_requested = true;
             phase_deadline = Instant::now() + WALK_TIMEOUT;
-        }
-        if (case == Case::Poison && second_done) || (case != Case::Poison && first_done) {
-            break;
-        }
-        if start_error.is_some() {
-            break;
         }
         if Instant::now() >= phase_deadline {
             timed_out = true;
@@ -1253,9 +1128,8 @@ fn wait_for_walks_with_history(
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    collect_route_history(play, account, world, state, &mut route_history);
     collect_observations(play, account, world, &mut routes, &mut conditions);
-    (route_history, routes, conditions, timed_out)
+    (routes, conditions, timed_out)
 }
 
 fn route_crossed_fixture(
@@ -1383,8 +1257,7 @@ fn eat_settled(actions: &[Value], samples: &[Value], upkeep_logs: &[Value]) -> O
                 .sum();
             let (upkeep, message) = guard_upkeep_at(upkeep_logs, tick, "op=Eat")?;
             let pulse = field_i32(message, "poison=")?;
-            let line = field_i32(message, "eat_floor=")?;
-            if pulse <= 0 || line < pulse || hp_before <= 0 || hp_before > i64::from(line) {
+            if pulse <= 0 || hp_before <= 0 {
                 return None;
             }
             let after = samples.iter().find(|sample| {
@@ -1411,7 +1284,7 @@ fn run_live(case: Case) {
         Ok("1"),
         "W2 requires LIVE=1"
     );
-    install_net_log_sink();
+    install_guard_log_sink();
 
     let evidence_root = absolute_env_path("BOT_EVIDENCE_DIR");
     std::fs::create_dir_all(&evidence_root).expect("create W2 evidence root");
@@ -1445,7 +1318,7 @@ fn run_live(case: Case) {
         cache_dir: Some(cache.clone()),
         unpack_dir: Some(cache),
         #[cfg(feature = "test-support")]
-        vault_path: Some(_home.join("vault-walk-net")),
+        vault_path: Some(_home.join("vault-walk-guard")),
         nav_pack: Some(nav_pack),
         ..ProfileOptions::default()
     };
@@ -1473,7 +1346,7 @@ fn run_live(case: Case) {
     std::fs::create_dir_all(&run_dir).expect("create per-account W2 evidence directory");
     let capture = Arc::new(Mutex::new(CombatCapture::default()));
     let _registration = CaptureRegistration::install(&account, Arc::clone(&capture));
-    let log_offset = NET_LOGS
+    let log_offset = GUARD_LOGS
         .0
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -1579,10 +1452,10 @@ fn run_live(case: Case) {
             .unwrap_or_else(|poison| poison.into_inner())
             .start_error = Some(error.clone());
     }
-    let (route_history, routes, mut conditions, timed_out) = if script_result.is_ok() {
-        wait_for_walks_with_history(&mut play, &account, &state, case, &arm, world.as_ref())
+    let (routes, mut conditions, timed_out) = if script_result.is_ok() {
+        wait_for_walks(&mut play, &account, &state, case, &arm, world.as_ref())
     } else {
-        (Vec::new(), Vec::new(), Vec::new(), false)
+        (Vec::new(), Vec::new(), false)
     };
     let postwalk_settled = script_result.is_ok()
         && wait_for_postwalk(&play, &account, case, &state, &capture, fixture.destination);
@@ -1605,7 +1478,10 @@ fn run_live(case: Case) {
         (
             state.first_result.clone(),
             state.second_result.clone(),
-            state.start_error.clone(),
+            state
+                .start_error
+                .clone()
+                .or_else(|| state.setup_error.clone()),
             state.samples.clone(),
             state.poison_hitmark.clone(),
             state.commands.clone(),
@@ -1623,8 +1499,8 @@ fn run_live(case: Case) {
         )
     };
     let final_guard_state = nav_guard_state(&play, &account);
-    let first_arrived = arrived_without_escape(first_result.as_ref());
-    let second_arrived = case != Case::Poison || arrived_without_escape(second_result.as_ref());
+    let first_arrived = arrived(first_result.as_ref());
+    let second_arrived = case != Case::Poison || arrived(second_result.as_ref());
     let no_start_error = start_error.is_none();
     let guard_eats = actions
         .iter()
@@ -1641,63 +1517,10 @@ fn run_live(case: Case) {
         .filter(|row| {
             row["message"]
                 .as_str()
-                .is_some_and(|message| message.starts_with("walk-net upkeep "))
+                .is_some_and(|message| message.starts_with("walk-guard upkeep "))
         })
         .cloned()
         .collect::<Vec<_>>();
-    let poison_logs = logs
-        .iter()
-        .filter(|row| {
-            row["message"]
-                .as_str()
-                .is_some_and(|message| message.starts_with("walk-net poison "))
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-
-    let mut fire_rows = fire_logs(&logs);
-    let fire = fire_rows.next();
-    let fire_event_proved = case != Case::Fire
-        || (fire.is_some_and(|row| {
-            let message = row["message"].as_str().unwrap_or_default();
-            let event_tick = field_u64(message, "tick=");
-            let event_hp = field_i32(message, "hp=").map(i64::from);
-            finite_fire(message, FIRE_HP_BASE)
-                && event_hp.is_some_and(|hp| hp >= i64::from(FIRE_HP))
-                && event_tick.is_some()
-                && samples.iter().any(|sample| {
-                    sample["tick"].as_u64() == event_tick
-                        && sample["hp_base"].as_i64() == Some(i64::from(FIRE_HP_BASE))
-                        && sample["hp"].as_i64() == event_hp
-                        && sample["lobsters"] == 0
-                })
-        }) && fire_rows.next().is_none());
-    let fire_followed_route = if case == Case::Fire {
-        let request_id = result_request_id(first_result.as_ref());
-        let message = fire.and_then(|row| row["message"].as_str());
-        let generation = message.and_then(|message| field_u64(message, "generation="));
-        let tick = message
-            .and_then(|message| field_u64(message, "tick="))
-            .and_then(|value| u32::try_from(value).ok());
-        request_id
-            .zip(generation)
-            .zip(tick)
-            .is_some_and(|((request_id, generation), tick)| {
-                fire_route_is_stable(&route_history, request_id, generation, tick)
-                    && samples.iter().any(|sample| {
-                        sample["tile"] == json!(fixture.destination)
-                            && sample["tick"]
-                                .as_u64()
-                                .is_some_and(|observed| observed > u64::from(tick))
-                    })
-            })
-    } else {
-        true
-    };
-    let no_stand_mutation = !actions
-        .iter()
-        .any(|action| action["kind"] == "guard" && action["op"].as_str() == Some("stand"));
-
     let prayer_clicks = prayer_action_rows(&actions);
     let prayer_on_click = prayer_clicks
         .iter()
@@ -1751,7 +1574,7 @@ fn run_live(case: Case) {
             let (upkeep, _) = guard_upkeep_at(&upkeep_logs, admitted, "op=Drink")?;
             let clear = conditions.iter().find(|sample| {
                 sample["tick"].as_u64().is_some_and(|tick| tick > admitted)
-                    && sample["poison_resolved"] == true
+                    && sample["poison_immune"] == true
                     && sample["antipoison_doses"] == 0
             })?;
             Some(json!({"drink": drink, "clear_condition": clear, "upkeep": upkeep}))
@@ -1767,23 +1590,12 @@ fn run_live(case: Case) {
             && eat_witness.is_some()
             && cure_witness.is_some()
             && postwalk_settled);
-    let fire_proved = case != Case::Fire
-        || (fire_event_proved
-            && fire_followed_route
-            && route_crossed_fixture(
-                &routes,
-                result_request_id(first_result.as_ref()).unwrap_or_default(),
-                &fixture,
-                world.as_ref(),
-            ));
     let outcome = no_start_error
         && !timed_out
         && capture_invalid.is_none()
         && first_arrived
         && second_arrived
         && postwalk_settled
-        && no_stand_mutation
-        && fire_proved
         && protect_proved
         && poison_proved;
 
@@ -1801,14 +1613,12 @@ fn run_live(case: Case) {
         },
         "first_receipt": receipt_value(first_result.as_ref()),
         "second_receipt": receipt_value(second_result.as_ref()),
-        "route_history": route_history,
         "routes": routes,
         "condition_samples": conditions,
         "frame_samples": samples,
         "poison_hitmark": poison_hitmark,
         "nav_logs": logs,
-        "walk_net_poison_logs": poison_logs,
-        "walk_net_upkeep_logs": upkeep_logs,
+        "walk_guard_upkeep_logs": upkeep_logs,
         "combat_actions": actions,
         "combat_frames": frames,
         "capture_invalid_reason": capture_invalid,
@@ -1826,10 +1636,6 @@ fn run_live(case: Case) {
         "prayer_off_stable": prayer_off_observed,
         "postwalk_settled": postwalk_settled,
         "final_guard_state": final_guard_state,
-        "fire_event_proved": fire_event_proved,
-        "fire_route_followed_without_mutation": fire_followed_route,
-        "fire_log": fire,
-        "no_stand_mutation": no_stand_mutation,
         "w1b_w1c_poison_evidence": {
             "w1b_actual_poison_hitmark": poison_hitmark,
             "w1c_condition_before_cure": first_poison_state,
@@ -1851,19 +1657,6 @@ fn run_live(case: Case) {
         case.name(),
         run_dir.display()
     );
-}
-
-#[test]
-fn fire_oracle_needs_a_finite_floor_at_or_above_live_hp() {
-    let event = |floor| {
-        format!(
-            "walk-net would-fire generation=4 tick=20 hp=14 floor={floor} eat_floor=18 poison=0 reason=EscapeDisabled"
-        )
-    };
-    assert!(finite_fire(&event(14), FIRE_HP_BASE));
-    for floor in [13, FIRE_HP_BASE + 1, i32::MAX] {
-        assert!(!finite_fire(&event(floor), FIRE_HP_BASE));
-    }
 }
 
 #[test]
@@ -1893,7 +1686,7 @@ fn prayer_oracle_requires_a_post_arrival_off_and_stable_echo() {
 }
 
 #[test]
-fn poison_eat_oracle_requires_a_sent_bite_with_live_settlement_at_the_line() {
+fn poison_eat_oracle_requires_a_sent_bite_with_live_settlement() {
     let mut action = json!({
         "kind": "guard", "op": "eat", "item": "Lobster",
         "accepted": true, "dispatch": "sent",
@@ -1904,7 +1697,7 @@ fn poison_eat_oracle_requires_a_sent_bite_with_live_settlement_at_the_line() {
         },
     });
     let upkeep = [json!({
-        "message": "walk-net upkeep generation=4 tick=38 hp=2 eat_floor=6 poison=6 owner=Script op=Eat { name: \"Lobster\" }",
+        "message": "walk-guard upkeep generation=4 tick=38 hp=2 poison=6 owner=Script op=Eat { name: \"Lobster\" }",
     })];
     let mut after = json!({"tick": 40, "hp": 14, "lobsters": 7});
     let witness = |action: &Value, sample: &Value, upkeep: &[Value]| {
@@ -1928,15 +1721,6 @@ fn poison_eat_oracle_requires_a_sent_bite_with_live_settlement_at_the_line() {
     after["tick"] = json!(40);
     action["dispatch"] = json!("blocked");
     assert!(!witness(&action, &after, &upkeep));
-}
-
-#[test]
-#[ignore = "requires LIVE=1 and the local R289 engine"]
-fn live_w2_fire_record_only() {
-    if !api::test_support::game_data_available() {
-        return;
-    }
-    run_live(Case::Fire);
 }
 
 #[test]

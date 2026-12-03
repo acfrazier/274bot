@@ -2031,7 +2031,7 @@ impl BankingOpen {
                                 .walk_receipt(follow.request_id)
                                 .filter(|receipt| {
                                     self.walk_recovery
-                                        .correlates(receipt, WalkRecoveryFrame::new(cx, None))
+                                        .correlates(receipt, WalkRecoveryFrame::new(cx))
                                 })
                                 .cloned();
                             if receipt
@@ -2043,7 +2043,7 @@ impl BankingOpen {
                                     Ok(request_id) => {
                                         follow = OpeningWalk::new(cx, request_id);
                                         self.walk_recovery
-                                            .resumed(WalkRecoveryFrame::new(cx, None), request_id);
+                                            .resumed(WalkRecoveryFrame::new(cx), request_id);
                                     }
                                     Err(ActionError::BudgetExhausted) => {}
                                     Err(error) => return Poll::Ready(Err(error)),
@@ -2076,7 +2076,6 @@ impl BankingOpen {
                                         .then(|| Arc::from("bank access walk timed out")),
                                     refusal: None,
                                     assessment: None,
-                                    escape: None,
                                     prereq_allow: None,
                                 }
                             } else {
@@ -2086,7 +2085,7 @@ impl BankingOpen {
                             };
                             match self.walk_recovery.observe(
                                 receipt,
-                                WalkRecoveryFrame::new(cx, None),
+                                WalkRecoveryFrame::new(cx),
                                 false,
                             ) {
                                 Some(Ok(_)) => {
@@ -2110,7 +2109,7 @@ impl BankingOpen {
                             walk.assessment = None;
                         }
                     }
-                    let attempt = match self.walk_recovery.next(WalkRecoveryFrame::new(cx, None)) {
+                    let attempt = match self.walk_recovery.next(WalkRecoveryFrame::new(cx)) {
                         Poll::Pending => {
                             self.phase = BankingPhase::Walk(walk);
                             return Poll::Pending;
@@ -2154,7 +2153,7 @@ impl BankingOpen {
                         Ok(request_id) => {
                             self.walk_recovery.submitted(
                                 attempt,
-                                WalkRecoveryFrame::new(cx, None),
+                                WalkRecoveryFrame::new(cx),
                                 Some(request_id),
                             );
                             walk.follow = Some((

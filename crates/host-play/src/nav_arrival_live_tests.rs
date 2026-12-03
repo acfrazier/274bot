@@ -1326,7 +1326,7 @@ fn combat_input(view: api::snapshot::SnapshotView<'_>) -> Option<script::combat:
         &frame,
         &tables,
         &threats,
-        api::condition::PoisonState::Unknown { since: frame.tick },
+        api::condition::PoisonState::Clear,
         false,
     ))
 }
@@ -1975,7 +1975,6 @@ fn risk_sample(play: &Play, account: &str) -> Option<Value> {
         "overflow": assessment.input.overflow(),
         "foods": assessment.input.food_iter().collect::<Vec<_>>(),
         "poison": format!("{:?}", assessment.input.poison),
-        "poison_test": format!("{:?}", assessment.poison_test),
         "reason": assessment.reason.as_ref(),
     }))
 }
@@ -2443,7 +2442,7 @@ fn gnome_maze_keeps_the_real_food_guard_and_complete_giant_facts() {
 
 #[test]
 fn gnome_maze_samples_current_success_before_retained_refusal() {
-    use script::combat::risk::{PoisonTest, RouteAssessment, Verdict};
+    use script::combat::risk::{RouteAssessment, Verdict};
 
     let assessment = |reason: &str| {
         Arc::new(RouteAssessment {
@@ -2455,10 +2454,7 @@ fn gnome_maze_samples_current_success_before_retained_refusal() {
             hp_after: 80,
             volley: 0,
             bound: 0.0,
-            fire: None,
-            death_before_fire: None,
             poison: Default::default(),
-            poison_test: PoisonTest::NotNeeded,
             input: Default::default(),
             generation: 1,
             reason: Arc::from(reason),

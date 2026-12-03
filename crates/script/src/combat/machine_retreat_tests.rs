@@ -156,7 +156,6 @@ impl Retreat {
             detail: detail.map(Arc::from),
             refusal: None,
             assessment: None,
-            escape: None,
             prereq_allow: None,
         });
     }

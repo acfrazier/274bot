@@ -448,7 +448,6 @@ impl NavBot {
     }
 
     pub(crate) fn install_route_path(&mut self, route: RoutePath) {
-        self.poison_hold = None;
         match route {
             RoutePath::Legacy(route) => {
                 self.route = Some(route);
@@ -552,7 +551,6 @@ impl NavBot {
     pub(crate) fn clear_route(&mut self) {
         self.route = None;
         self.compact_route = None;
-        self.poison_hold = None;
     }
 
     /// A plain increment from 1. It never wraps in practice: see the 63-bit
@@ -567,30 +565,11 @@ impl NavBot {
             || self.native_walk.as_ref().is_some_and(|owner| owner.live())
             || self.has_route()
             || self.bank_fetch.is_some()
-            || self.slot_escape().is_some()
             || self
                 .walk_guard_off
                 .as_ref()
                 .is_some_and(|off| off.blocks_nav(tick))
             || self.combat_prayer_off.is_some()
-    }
-
-    pub(crate) fn slot_escape(&self) -> Option<script::combat::guard::Escape> {
-        self.admission
-            .as_deref()
-            .and_then(|admission| admission.escape)
-            .filter(|escape| crate::admission::escape_live(*escape))
-            .or_else(|| {
-                self.manual_arm
-                    .as_ref()?
-                    .upgrade()?
-                    .lock()
-                    .ok()?
-                    .admission
-                    .as_deref()?
-                    .escape
-                    .filter(|escape| crate::admission::escape_live(*escape))
-            })
     }
 
     /// End the native walk this bot follows: its still-live owner gets `end`
@@ -609,10 +588,6 @@ impl NavBot {
                         .as_deref()
                         .filter(|(request, _)| *request == owner.request_id().get())
                         .map(|(_, refusal)| refusal.clone()),
-                    escape: self
-                        .admission
-                        .as_deref()
-                        .and_then(|admission| admission.escape),
                     blocked: self
                         .native_walk_blocked
                         .as_ref()
@@ -1144,7 +1119,6 @@ impl NavBot {
             }
         };
         self.traveller.clear();
-        self.poison_hold = None;
         self.route = Some(route);
         self.compact_route = None;
         self.map_route_generation = crate::walk_map::next_map_route_generation();

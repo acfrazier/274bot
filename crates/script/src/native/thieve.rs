@@ -289,17 +289,16 @@ impl NativeMachine for Thieve {
                     })))
         {
             let center = self.area_anchor.expect("approach anchor was checked");
-            let attempt = std::task::ready!(self
-                .walk_retry
-                .next(super::WalkRecoveryFrame::new(cx, None)))
-            .map_err(super::WalkRecoveryFailure::into_action_error)?;
+            let attempt =
+                std::task::ready!(self.walk_retry.next(super::WalkRecoveryFrame::new(cx)))
+                    .map_err(super::WalkRecoveryFailure::into_action_error)?;
             std::task::ready!(super::defer_budget(self.begin_walk(
                 center,
                 u16::from(self.args.radius),
                 cx
             )))?;
             self.walk_retry
-                .submitted(attempt, super::WalkRecoveryFrame::new(cx, None), None);
+                .submitted(attempt, super::WalkRecoveryFrame::new(cx), None);
             return Poll::Pending;
         }
 
@@ -581,7 +580,7 @@ impl Thieve {
         self.walk = None;
         match self
             .walk_retry
-            .observe(receipt, super::WalkRecoveryFrame::new(cx, None), false)
+            .observe(receipt, super::WalkRecoveryFrame::new(cx), false)
         {
             None => Ok(false),
             Some(Ok(_)) => {

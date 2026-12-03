@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use api::bank_memory::BankMemory;
-use api::condition::{BotCondition, PoisonState, WindowReset};
+use api::condition::BotCondition;
 use api::interact::{ActionSpec, Driver, Interactions, OpTarget, SendResult};
 use api::quest_progress::EvidenceStamp;
 use api::snapshot::{GameSnapshot, ReadContext, SnapshotView, WorldTile};
@@ -10,14 +10,13 @@ use nav_executor::{TravelOptions, TravelWaitReason, Traveller};
 use nav_planner::arrival::ArrivalKind;
 use nav_planner::bank_fetch::{bank_access_tiles, is_bank_access, BankStep, SAME_BANK};
 use nav_planner::router::{
-    find_first_blocking_zones, find_first_with_avoid, find_with_avoid, FindOptions, Leg, Route,
+    find_first_blocking_zones, find_first_with_avoid, find_with_avoid, FindOptions, Route,
     RouteError,
 };
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 use parking_lot::RwLock;
-use script::combat::guard::{WalkInput, WalkObservation, GUARD_PRAYER_WINDOW_TICKS};
-use script::combat::risk::walk_net::NetRoute;
+use script::combat::guard::{GuardRoute, WalkInput, WalkObservation, GUARD_PRAYER_WINDOW_TICKS};
 use script::combat::schedule::elapsed;
 use script::combat::{GuardFailure, GuardOp, GuardProtect};
 
@@ -32,198 +31,9 @@ thread_local! {
     // Count the actual pump lock sites without adding release-path state.
     static STEP_NAV_LOCK_COUNT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
-#[cfg(all(test, feature = "test-support", feature = "live-probe"))]
-thread_local! {
-    static WALK_ATTEMPT_CAPTURE: std::cell::RefCell<Option<Vec<serde_json::Value>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(all(test, feature = "test-support", feature = "live-probe"))]
-fn is_walk_attempt_capture_active() -> bool {
-    WALK_ATTEMPT_CAPTURE.with(|capture| capture.borrow().is_some())
-}
-
-#[cfg(all(test, feature = "test-support", feature = "live-probe"))]
-fn record_walk_attempt_capture(event: serde_json::Value) {
-    WALK_ATTEMPT_CAPTURE.with(|capture| {
-        if let Some(events) = capture.borrow_mut().as_mut() {
-            events.push(event);
-        }
-    });
-}
-
-#[cfg(all(test, feature = "test-support", feature = "live-probe"))]
-impl NavBot {
-    pub(crate) fn start_walk_attempt_capture() {
-        WALK_ATTEMPT_CAPTURE.with(|capture| *capture.borrow_mut() = Some(Vec::new()));
-    }
-
-    pub(crate) fn walk_attempt_capture_active() -> bool {
-        is_walk_attempt_capture_active()
-    }
-
-    pub(crate) fn drain_walk_attempt_capture() -> Vec<serde_json::Value> {
-        WALK_ATTEMPT_CAPTURE.with(|capture| {
-            capture
-                .borrow_mut()
-                .as_mut()
-                .map(std::mem::take)
-                .unwrap_or_default()
-        })
-    }
-
-    pub(crate) fn stop_walk_attempt_capture() {
-        WALK_ATTEMPT_CAPTURE.with(|capture| *capture.borrow_mut() = None);
-    }
-}
 
 /// Pumps a non-Walk BankBudget step may wait before a truthful abort.
 const BANK_STEP_ATTEMPTS: u32 = 32;
-
-fn legacy_route_tile(route: &Route, index: u16) -> Option<WorldTile> {
-    let target = usize::from(index);
-    let mut offset = 0usize;
-    let mut operated_stand = None;
-    for (leg_index, leg) in route.legs.iter().enumerate() {
-        match leg {
-            Leg::Walk { tiles } => {
-                let skip = operated_stand
-                    .take()
-                    .is_some_and(|stand| tiles.first() == Some(&stand));
-                let tiles = &tiles[usize::from(skip)..];
-                if target >= offset {
-                    if let Some(tile) = tiles.get(target - offset) {
-                        return Some(*tile);
-                    }
-                }
-                offset = offset.checked_add(tiles.len())?;
-            }
-            Leg::Transport { edge } => {
-                let takeoff = edge.takeoff.unwrap_or(edge.at);
-                let attached = leg_index
-                    .checked_sub(1)
-                    .and_then(|previous| route.legs.get(previous))
-                    .is_some_and(
-                        |leg| matches!(leg, Leg::Walk { tiles } if tiles.last() == Some(&takeoff)),
-                    );
-                if !attached {
-                    if offset == target {
-                        return Some(takeoff);
-                    }
-                    offset = offset.checked_add(1)?;
-                }
-            }
-            Leg::Operate { action } => {
-                operated_stand = Some(action.stand);
-                let attached = leg_index.checked_sub(1).is_some_and(|previous| {
-                    matches!(&route.legs[previous], Leg::Walk { tiles } if tiles.last() == Some(&action.stand))
-                });
-                if !attached {
-                    if offset == target {
-                        return Some(action.stand);
-                    }
-                    offset = offset.checked_add(1)?;
-                }
-            }
-        }
-    }
-    None
-}
-
-pub(crate) fn step_poison_hold_on_bot(
-    snapshot: &GameSnapshot,
-    bot: &mut NavBot,
-    world: Option<&NavWorld>,
-    slot: Option<&str>,
-) -> bool {
-    let Some(until_index) = bot.poison_hold.as_ref().map(|hold| hold.until_index) else {
-        return false;
-    };
-    let now = snapshot.tick() as u16;
-    let fact = bot
-        .condition
-        .current()
-        .copied()
-        .filter(|fact| fact.tick == snapshot.tick());
-    if fact.is_some_and(|fact| !matches!(fact.poison, PoisonState::Unknown { .. })) {
-        // A fact always precedes the Unknown-only deadline. If the world is
-        // temporarily unavailable, freeze until publication can reassess it.
-        bot.admission_pending = true;
-        return true;
-    }
-    let retreat = if let Some(route) = bot.compact_route.as_ref() {
-        route
-            .view()
-            .and_then(|view| script::combat::risk::RoutePath::new(view).ok())
-            .and_then(|path| path.point(until_index))
-            .map(|point| point.tile)
-    } else if let Some(world) = world {
-        bot.route
-            .as_ref()
-            .and_then(|route| nav_planner::producer::route_view(world, route).ok())
-            .and_then(|view| script::combat::risk::RoutePath::new(view).ok())
-            .and_then(|path| path.point(until_index))
-            .map(|point| point.tile)
-    } else {
-        bot.route
-            .as_deref()
-            .and_then(|route| legacy_route_tile(route, until_index))
-    };
-    let here = snapshot
-        .tile()
-        .map(|(x, z, level)| WorldTile { x, z, level });
-    let at_retreat = retreat.is_some() && here == retreat;
-    let window = fact.and_then(|fact| fact.poison_window);
-    let remaining = window.map_or(api::condition::UNKNOWN_SETTLE_EDGES, |window| {
-        window.remaining
-    });
-
-    if at_retreat {
-        let hold = bot.poison_hold.as_mut().expect("hold was read above");
-        if let Some(wait) = hold.start_wait(now, remaining) {
-            api::host_log!(
-                api::hostlog::Category::NavEvent,
-                api::hostlog::Level::Info,
-                slot = slot.unwrap_or_default(),
-                "poison-hold start until_index={until_index} started={} deadline={} remaining={}",
-                wait.started,
-                wait.deadline,
-                wait.remaining(),
-            );
-        }
-    }
-
-    let Some(wait) = bot.poison_hold.as_mut().and_then(|hold| hold.wait.as_mut()) else {
-        return false;
-    };
-    if let Some(window) = window {
-        wait.recover_frame_gap(now, window);
-    }
-    let wait = *wait;
-    if wait.ended(now) {
-        let cause = window.map_or(WindowReset::IncompleteFact, |window| window.last_reset);
-        let destination = bot.route_destination().or(retreat).or(here);
-        if let Some(destination) = destination {
-            let waited = wait.waited(now);
-            api::host_log!(
-                api::hostlog::Category::NavEvent,
-                api::hostlog::Level::Info,
-                slot = slot.unwrap_or_default(),
-                "poison-hold end outcome=unsettled until_index={until_index} started={} deadline={} waited={waited} cause={cause:?}",
-                wait.started,
-                wait.deadline,
-            );
-            crate::admission::refuse(
-                bot,
-                world,
-                destination,
-                script::native::WalkRefusal::PoisonUnsettled { waited, cause },
-            );
-        }
-        return true;
-    }
-    true
-}
 
 struct LiveRouteRefresh {
     to: WorldTile,
@@ -878,11 +688,11 @@ struct GuardDispatch<'a> {
     owner: GuardOwner,
     condition: Option<&'a BotCondition>,
     cure_policy: script::survival::CurePoison,
-    route: Option<NetRoute<'a>>,
+    route: Option<GuardRoute<'a>>,
     input: WalkInput,
 }
 
-fn tick_net_walk_guard(
+fn tick_followed_walk_guard(
     driver: &mut dyn Driver,
     snapshot: &GameSnapshot,
     guard: &mut script::combat::WalkGuard,
@@ -899,69 +709,37 @@ fn tick_net_walk_guard(
         input,
     } = dispatch;
     let observation = guard.tick_walk(&view, condition, cure_policy, route, input)?;
-    let eat_floor = observation.risk.as_ref().map_or(0, |risk| risk.eat_floor);
-    if observation.poison_changed {
-        api::host_log!(
-            api::hostlog::Category::NavTrace,
-            api::hostlog::Level::Info,
-            slot = name,
-            "walk-net poison generation={} tick={} hp={} eat_floor={} poison={}",
-            generation,
-            snapshot.tick(),
-            observation.hp,
-            eat_floor,
-            observation.poison_fire,
-        );
-    }
-    if let Some(floor) = observation
-        .risk
-        .as_ref()
-        .and_then(|risk| risk.fire_floor)
-        .filter(|_| observation.would_fire)
-    {
+    let op = &observation.op;
+    if apply_guard_op(driver, snapshot, op, Some(name)) {
+        guard.admitted(op, &view);
         api::host_log!(
             api::hostlog::Category::NavEvent,
-            api::hostlog::Level::Warn,
+            api::hostlog::Level::Info,
             slot = name,
-            "walk-net would-fire generation={} tick={} at={:?} hp={} floor={} eat_floor={} poison={} owner={:?} reason=EscapeDisabled",
-            generation, snapshot.tick(), snapshot.tile(), observation.hp, floor, eat_floor,
-            observation.poison_fire, owner,
+            "walk-guard upkeep generation={} tick={} at={:?} hp={} poison={} owner={:?} op={:?}",
+            generation,
+            snapshot.tick(),
+            snapshot.tile(),
+            observation.hp,
+            observation.poison_pulse,
+            owner,
+            op,
         );
-    }
-    if let Some(op) = observation.op.as_ref() {
-        if apply_guard_op(driver, snapshot, op, Some(name)) {
-            guard.admitted(op, &view);
-            api::host_log!(
-                api::hostlog::Category::NavEvent,
-                api::hostlog::Level::Info,
-                slot = name,
-                "walk-net upkeep generation={} tick={} at={:?} hp={} eat_floor={} poison={} owner={:?} op={:?}",
-                generation, snapshot.tick(), snapshot.tile(), observation.hp, eat_floor,
-                observation.poison_fire, owner, op,
-            );
-        }
     }
     Some(observation)
 }
 
-fn net_route<'a>(
+fn guard_route<'a>(
     world: Option<&'a NavWorld>,
     legacy: Option<&'a Route>,
     compact: Option<&'a crate::walk_plan::RoutePath>,
     assessment: Option<&'a script::combat::risk::RouteAssessment>,
     generation: u64,
-) -> Option<NetRoute<'a>> {
+) -> Option<GuardRoute<'a>> {
     let assessment = assessment.filter(|assessment| assessment.generation == generation)?;
     let world = world?;
     let path = crate::admission::retained_bot_route_view(legacy, compact, world)?;
-    let zones = nav_planner::producer::zones_view(world).ok().flatten()?;
-    let wilderness = nav_planner::producer::wilderness_view(world).ok()?;
-    Some(NetRoute {
-        path,
-        assessment,
-        zones,
-        wilderness,
-    })
+    Some(GuardRoute { path, assessment })
 }
 
 fn teleport_owns_input(traveller: &Traveller) -> bool {
@@ -999,7 +777,7 @@ fn observe_slot_walk_guard(
         Some(world) => crate::admission::combat_tables_for_estimate(world),
         None => script::combat::guard::shared_tables().ok(),
     }?;
-    let may_eat = super::walk_permissions::walk_may_eat_at_net_line(
+    let may_eat = super::walk_permissions::walk_may_eat(
         admission.decision,
         admission.allow.food,
         admission.compat_v1,
@@ -1037,17 +815,14 @@ pub(crate) fn step_manual_walk_guard(
         bot.walk_guard = Some(guard);
         bot.manual_guard_generation = Some(generation);
     }
-    let input = if observe_only
-        || teleport_owns_input(&arm.traveller)
-        || admission.escape.is_some_and(crate::admission::escape_live)
-    {
+    let input = if observe_only || teleport_owns_input(&arm.traveller) {
         WalkInput::ObserveOnly
     } else {
         WalkInput::Upkeep {
             raise_prayer: bot.walk_guard_off.is_none() && bot.combat_prayer_off.is_none(),
         }
     };
-    tick_net_walk_guard(
+    tick_followed_walk_guard(
         driver,
         snapshot,
         bot.walk_guard.as_mut()?,
@@ -1060,7 +835,7 @@ pub(crate) fn step_manual_walk_guard(
                 .current()
                 .filter(|fact| fact.tick == snapshot.tick()),
             cure_policy: bot.cure_poison,
-            route: net_route(
+            route: guard_route(
                 world,
                 arm.route.as_deref(),
                 None,
@@ -1072,8 +847,8 @@ pub(crate) fn step_manual_walk_guard(
     )
 }
 
-/// Script work can be admitted before any route is published. Neither this
-/// proof nor upkeep depends on the route worker or bank fetch making progress.
+/// Script work can be admitted before a route is published. Observed live
+/// threats and poison drive upkeep even without a route.
 pub(crate) fn step_script_walk_guard(
     driver: &mut dyn Driver,
     snapshot: &GameSnapshot,
@@ -1096,9 +871,7 @@ pub(crate) fn step_script_walk_guard(
         bot.walk_guard =
             observe_slot_walk_guard(world, admission, false, bot.walk_protected_items.clone());
     }
-    let input_held = observe_only
-        || teleport_owns_input(&bot.traveller)
-        || admission.escape.is_some_and(crate::admission::escape_live);
+    let input_held = observe_only || teleport_owns_input(&bot.traveller);
     #[cfg(all(
         feature = "scenario-luau",
         any(feature = "live-harness", feature = "test-support")
@@ -1114,7 +887,7 @@ pub(crate) fn step_script_walk_guard(
         }
     };
     let guard = bot.walk_guard.as_mut()?;
-    let observation = tick_net_walk_guard(
+    let observation = tick_followed_walk_guard(
         driver,
         snapshot,
         guard,
@@ -1127,7 +900,7 @@ pub(crate) fn step_script_walk_guard(
                 .current()
                 .filter(|fact| fact.tick == snapshot.tick()),
             cure_policy: bot.cure_poison,
-            route: net_route(
+            route: guard_route(
                 world,
                 bot.route.as_deref(),
                 bot.compact_route.as_ref(),
@@ -1137,7 +910,7 @@ pub(crate) fn step_script_walk_guard(
             input,
         },
     )?;
-    record_unprotectable(bot, snapshot.tick(), observation.op.as_ref());
+    record_unprotectable(bot, snapshot.tick(), Some(&observation.op));
     Some(observation)
 }
 
@@ -1538,7 +1311,6 @@ enum WalkWaitReason {
     BankStep,
     WalkGuard,
     CombatPrayerCleanup,
-    SlotEscape,
     RandomEventHold,
 }
 
@@ -1550,7 +1322,6 @@ impl WalkWaitReason {
             Self::BankStep => "bank step",
             Self::WalkGuard => "walk guard",
             Self::CombatPrayerCleanup => "combat prayer cleanup",
-            Self::SlotEscape => "slot escape",
             Self::RandomEventHold => "random-event hold",
         }
     }
@@ -1796,12 +1567,12 @@ fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepContext<'_>) ->
     ))]
     if let Some(trace) = bot.file_walk.as_ref() {
         use crate::scenario_luau::{in_walk_ground, walk_door};
+        use nav_planner::router::Leg;
         use nav_planner::transport::TransportKind;
         let unsupported = trace.unsupported_continuation
             || bot.bank_fetch.is_some()
             || bot.walk_guard_off.is_some()
             || bot.combat_prayer_off.is_some()
-            || bot.slot_escape().is_some()
             || !cx
                 .here
                 .is_some_and(|(x, z, level)| in_walk_ground(WorldTile { x, z, level }))
@@ -1841,10 +1612,6 @@ fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepContext<'_>) ->
     }
     if let Some(world) = cx.world {
         crate::admission::publish(bot, world, cx.snapshot, cx.map_members, Some(cx.name));
-    }
-    if step_poison_hold_on_bot(cx.snapshot, bot, cx.borrowed_world(), Some(cx.name)) {
-        publish_script_walk(cx.statuses, cx.name, bot.route_destination());
-        return true;
     }
     let input_available = (bot.walk_guard_off.is_some() || bot.combat_prayer_off.is_some())
         && !cx.hold
@@ -1888,16 +1655,6 @@ fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepContext<'_>) ->
             cx.here,
             cx.snapshot.tick(),
             Some(WalkWaitReason::CombatPrayerCleanup),
-        );
-        return true;
-    }
-    if bot.slot_escape().is_some() {
-        record_walk_no_progress(
-            cx.name,
-            bot,
-            cx.here,
-            cx.snapshot.tick(),
-            Some(WalkWaitReason::SlotEscape),
         );
         return true;
     }
@@ -2235,12 +1992,6 @@ fn follow_bot_route<D: Driver>(
             .is_some_and(|guard| guard.blocks_follow(cx.snapshot.tick() as u16));
     if !skip_follow {
         let borrowed_world = cx.borrowed_world();
-        let route_index_limit = bot.poison_hold.as_ref().map(|hold| hold.until_index);
-        #[cfg(all(test, feature = "test-support", feature = "live-probe"))]
-        let existing_event =
-            build_walk_attempt_capture_hook(bot, route, borrowed_world, route_index_limit);
-        #[cfg(not(all(test, feature = "test-support", feature = "live-probe")))]
-        let existing_event: Option<Box<dyn FnMut(nav_executor::TravelEvent)>> = None;
         #[cfg(all(
             feature = "scenario-luau",
             any(feature = "live-harness", feature = "test-support")
@@ -2264,7 +2015,6 @@ fn follow_bot_route<D: Driver>(
                 let raw_player_info = cx.snapshot.gens().player_info;
                 let here = cx.here.map(|(x, z, level)| WorldTile { x, z, level });
                 let file_send = &mut file_send;
-                let mut existing_event = existing_event;
                 Some(Box::new(move |event| {
                     match &event {
                         nav_executor::TravelEvent::WalkAttempt {
@@ -2306,18 +2056,15 @@ fn follow_bot_route<D: Driver>(
                         }
                         _ => {}
                     }
-                    if let Some(callback) = &mut existing_event {
-                        callback(event);
-                    }
                 }))
             } else {
-                existing_event
+                None
             };
         #[cfg(not(all(
             feature = "scenario-luau",
             any(feature = "live-harness", feature = "test-support")
         )))]
-        let on_event = existing_event;
+        let on_event = None;
         let follow_outcome = {
             let spell_data = api::game_data::for_revision(driver.revision()).ok();
             let mut options = TravelOptions {
@@ -2334,7 +2081,6 @@ fn follow_bot_route<D: Driver>(
                 edges: borrowed_world
                     .map(|world| nav_planner::transport::GraphView::edges(&world.graph)),
                 quest_evidence: bot.route_quest_evidence.as_ref(),
-                route_index_limit,
                 crossing_dialogues: crate::walk_arm::crossing_dialogues(driver.revision()),
                 crossing_dialogue_prefer: bot.route_dialogue_prefer.clone(),
                 on_event,
@@ -2416,78 +2162,6 @@ fn follow_bot_route<D: Driver>(
         owe_walk_guard_off(bot);
         finish_walk_guard(driver, cx.snapshot, bot, Some(cx.name));
     }
-}
-
-#[cfg(all(test, feature = "test-support", feature = "live-probe"))]
-fn build_walk_attempt_capture_hook<'a>(
-    bot: &NavBot,
-    route: &'a crate::walk_plan::RoutePath,
-    borrowed_world: Option<&NavWorld>,
-    route_index_limit: Option<u16>,
-) -> Option<Box<dyn FnMut(nav_executor::TravelEvent) + 'a>> {
-    if !is_walk_attempt_capture_active() {
-        return None;
-    }
-    let route_generation = bot.route_generation;
-    let route_request_id = bot.route_request_id;
-    let walk_request_id = bot.walk_request_id;
-    let map_route_generation = bot.map_route_generation;
-    let route_destination = route.destination();
-    let route_path = borrowed_world
-        .and_then(|world| route.view_in(world))
-        .and_then(|view| script::combat::risk::RoutePath::new(view).ok());
-    Some(Box::new(move |event| {
-        let nav_executor::TravelEvent::WalkAttempt {
-            tick,
-            at,
-            aim,
-            refusal,
-        } = event
-        else {
-            return;
-        };
-        let mut aim_route_indices = Vec::new();
-        let (route_path_len, aim_index_status) = if let Some(path) = route_path {
-            for index in 0..path.len() {
-                let Ok(index) = u16::try_from(index) else {
-                    break;
-                };
-                if path.point(index).is_some_and(|point| point.tile == aim) {
-                    aim_route_indices.push(index);
-                }
-            }
-            let status = match aim_route_indices.len() {
-                0 => "unmatched",
-                1 => "unique",
-                _ => "ambiguous",
-            };
-            (Some(path.len()), status)
-        } else {
-            (None, "route_path_unavailable")
-        };
-        record_walk_attempt_capture(serde_json::json!({
-            "event": "WalkAttempt",
-            "tick": tick,
-            "at": [at.x, at.z, at.level],
-            "aim": [aim.x, aim.z, aim.level],
-            "refusal": refusal.map(|reason| format!("{reason:?}")),
-            "route_identity": {
-                "generation": route_generation,
-                "request_id": route_request_id,
-                "walk_request_id": walk_request_id,
-                "map_route_generation": map_route_generation,
-            },
-            "route_destination": [
-                route_destination.x,
-                route_destination.z,
-                route_destination.level,
-            ],
-            "route_index_limit": route_index_limit,
-            "route_path_len": route_path_len,
-            "aim_route_indices": aim_route_indices,
-            "aim_index_status": aim_index_status,
-        }));
-    }))
 }
 
 /// Advance one BankBudget session step on a [`NavBot`]. Walk completes
@@ -2651,7 +2325,6 @@ fn resume_final_route(
                     pending.dest
                 )
             });
-            bot.poison_hold = None;
             bot.route = Some(Arc::new(route));
             bot.compact_route = None;
         }
@@ -2831,7 +2504,6 @@ fn step_walk(
         *level = reached.level;
     }
     log_walk_arm_bot(|| format!("bank_fetch Walk armed sub-route dest={reached:?}"));
-    bot.poison_hold = None;
     bot.route = Some(Arc::new(route));
     bot.compact_route = None;
     bot.map_route_generation = crate::walk_map::next_map_route_generation();

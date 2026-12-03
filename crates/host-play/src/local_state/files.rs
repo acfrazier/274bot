@@ -305,12 +305,6 @@ fn project_walk_globals(value: &Value) -> Result<WalkGlobals, &'static str> {
             defaults.allow_danger_zones,
             "nav.allow_danger_zones must be a boolean",
         )?,
-        survivable_routing: walk_boolean(
-            nav,
-            "survivable_routing",
-            defaults.survivable_routing,
-            "nav.survivable_routing must be a boolean",
-        )?,
         allow_prereq_dialogue: walk_boolean(
             nav,
             "allow_prereq_dialogue",
@@ -1036,4 +1030,56 @@ pub(super) fn sync_directory(_dir: &Path) -> io::Result<()> {
     // Rust's std directory open lacks FILE_FLAG_BACKUP_SEMANTICS; the staged
     // file is synced before the rename, and NTFS journals the rename itself.
     Ok(())
+}
+#[cfg(test)]
+mod preference_projection_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_danger_preferences_round_trip_as_never() {
+        let mut document = Map::new();
+        document.insert(
+            "nav".into(),
+            serde_json::json!({
+                "allow_danger_zones": false,
+                "survivable_routing": true
+            }),
+        );
+        let globals = project_preferences(document.clone())
+            .walk_globals
+            .expect("legacy navigation preferences are valid");
+        assert_eq!(
+            globals.danger_level(),
+            crate::walk_permissions::DangerLevel::Never
+        );
+
+        let bytes = preferences_bytes(&document).expect("preferences serialize");
+        let round_trip: Map<String, Value> =
+            serde_json::from_slice(&bytes).expect("preferences deserialize");
+        assert_eq!(round_trip, document);
+
+        let reloaded = project_preferences(round_trip)
+            .walk_globals
+            .expect("round-tripped navigation preferences are valid");
+        assert_eq!(
+            reloaded.danger_level(),
+            crate::walk_permissions::DangerLevel::Never
+        );
+
+        let mut both_enabled = Map::new();
+        both_enabled.insert(
+            "nav".into(),
+            serde_json::json!({
+                "allow_danger_zones": true,
+                "survivable_routing": true
+            }),
+        );
+        assert_eq!(
+            project_preferences(both_enabled)
+                .walk_globals
+                .expect("both legacy danger preferences are valid")
+                .danger_level(),
+            crate::walk_permissions::DangerLevel::Always
+        );
+    }
 }

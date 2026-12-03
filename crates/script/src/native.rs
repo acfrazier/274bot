@@ -1021,12 +1021,11 @@ impl WaitDeadline {
 }
 
 /// Owner allowances for a followed walk: prayer must be allowed or `WalkGuard::begin` refuses
-/// with `PrayerDisallowed`; food and escape default to allowed.
+/// with `PrayerDisallowed`; food defaults to allowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WalkAllow {
     pub prayer: bool,
     pub food: bool,
-    pub escape: bool,
 }
 
 impl Default for WalkAllow {
@@ -1034,7 +1033,6 @@ impl Default for WalkAllow {
         Self {
             prayer: true,
             food: true,
-            escape: true,
         }
     }
 }
@@ -1181,12 +1179,7 @@ pub enum WalkRefusal {
         maximum_bytes: usize,
     },
     Unsurvivable,
-    PoisonUnsettled {
-        waited: u8,
-        cause: api::condition::WindowReset,
-    },
     Unknown(crate::combat::risk::UnknownWhy),
-    EscapeInProgress,
     Prerequisite(Arc<PrereqRefusal>),
 }
 
@@ -1214,12 +1207,7 @@ impl std::fmt::Display for WalkRefusal {
                 "route result needs {required_bytes} bytes, above the {maximum_bytes}-byte limit",
             ),
             Self::Unsurvivable => f.write_str("route is unsurvivable"),
-            Self::PoisonUnsettled { waited, cause } => write!(
-                f,
-                "poison state remained unsettled after {waited} observed ticks ({cause:?})",
-            ),
             Self::Unknown(why) => write!(f, "route risk is unknown: {why}"),
-            Self::EscapeInProgress => f.write_str("escape in progress"),
             Self::Prerequisite(refusal) => std::fmt::Display::fmt(refusal, f),
         }
     }
@@ -1459,13 +1447,9 @@ pub struct WalkReceipt {
     pub detail: Option<Arc<str>>,
     pub refusal: Option<WalkRefusal>,
     pub assessment: Option<Arc<crate::combat::risk::RouteAssessment>>,
-    pub escape: Option<crate::combat::guard::Escape>,
     /// Effective prerequisite grants captured by host admission. Missing means denied.
     pub prereq_allow: Option<PrereqAllow>,
 }
-
-// Measured 216 bytes on 64-bit builds; allow one word of headroom.
-const _: () = assert!(std::mem::size_of::<WalkReceipt>() <= 224);
 
 impl WalkReceipt {
     /// Prefer host detail and a typed stall over a model reason, then a typed refusal; a route
@@ -1892,9 +1876,8 @@ mod walk_recovery {
     //! the request's grants, and the ranked list of alternative goals.
 
     use super::{ActionContext, ActionError, WalkDenial, WalkEnd, WalkReceipt, WalkRefusal};
-    use crate::combat::guard::{DropWhy, Escape, EscapeOwner, EscapeState, RetireWhy};
     use crate::combat::risk::RiskInput;
-    use api::condition::{PoisonState, SessionMark};
+    use api::condition::SessionMark;
     use api::quest_progress::EvidenceStamp;
     use api::selected::RunKey;
     use api::WorldTile;
@@ -1904,23 +1887,21 @@ mod walk_recovery {
     #[cfg(test)]
     mod tests;
 
-    /// One observation edge. The escape record is optional slot evidence, not a walk receipt.
+    /// One observation edge used to correlate a receipt or retry.
     #[derive(Clone, Copy)]
     pub struct WalkRecoveryFrame<'a> {
         evidence: EvidenceStamp,
         here: Option<WorldTile>,
         eligible: bool,
-        escape: Option<&'a Escape>,
         context: Option<&'a ActionContext<'a>>,
     }
 
     impl<'a> WalkRecoveryFrame<'a> {
-        pub fn new(cx: &'a ActionContext<'a>, escape: Option<&'a Escape>) -> Self {
+        pub fn new(cx: &'a ActionContext<'a>) -> Self {
             Self {
                 evidence: cx.evidence(),
                 here: cx.snapshot().here().map(|here| here.value),
                 eligible: cx.eligible(),
-                escape,
                 context: Some(cx),
             }
         }
@@ -1952,8 +1933,7 @@ mod walk_recovery {
         Initial,
         Fresh,
         Alternative(usize),
-        /// Re-admit the original goal and grants after suspension or a refusal
-        /// that prevented the walk from starting.
+        /// Re-admit the original goal and grants after suspension.
         Reissue,
     }
 
@@ -1965,20 +1945,11 @@ mod walk_recovery {
 
     impl WalkRecoveryFailure {
         pub fn is_death(&self) -> bool {
-            match self {
-                Self::Receipt(receipt) => {
-                    receipt_reports_death(receipt) || receipt_drop(receipt) == Some(DropWhy::Death)
-                }
-                Self::Interrupted(ActionError::Failed(detail)) => detail.as_ref() == DEATH_DETAIL,
-                Self::Interrupted(_) => false,
-            }
+            matches!(self, Self::Receipt(receipt) if receipt_reports_death(receipt))
         }
 
         pub fn into_action_error(self) -> ActionError {
             match self {
-                Self::Receipt(receipt) if receipt_drop(&receipt) == Some(DropWhy::UserInput) => {
-                    ActionError::UserInput
-                }
                 Self::Receipt(receipt) => match receipt.refusal {
                     Some(WalkRefusal::Prerequisite(reason)) => ActionError::Prerequisite(reason),
                     Some(reason) if matches!(receipt.end, WalkEnd::Refused) => {
@@ -2002,15 +1973,6 @@ mod walk_recovery {
         }
     }
 
-    const DEATH_DETAIL: &str = "died during walk";
-
-    fn receipt_drop(receipt: &WalkReceipt) -> Option<DropWhy> {
-        match receipt.escape?.state {
-            EscapeState::Dropped(why) => Some(why),
-            _ => None,
-        }
-    }
-
     fn receipt_reports_death(receipt: &WalkReceipt) -> bool {
         receipt.end == WalkEnd::Failed
             && receipt
@@ -2023,14 +1985,7 @@ mod walk_recovery {
     enum Retry {
         FreshFirst,
         DifferentTile(Option<WorldTile>),
-        FreshOnly,
-        Reissue,
         ChangedRisk(Option<WorldTile>),
-        Escape {
-            generation: Option<u64>,
-            reissue: bool,
-        },
-        Reconnect,
     }
 
     struct Recovery {
@@ -2062,7 +2017,6 @@ mod walk_recovery {
         next_alternative: usize,
         alternatives_exhausted: bool,
         fresh_spent: bool,
-        reissued: bool,
     }
 
     impl Default for WalkRecovery {
@@ -2080,7 +2034,6 @@ mod walk_recovery {
                 next_alternative: 0,
                 alternatives_exhausted: false,
                 fresh_spent: false,
-                reissued: false,
             }
         }
 
@@ -2111,10 +2064,6 @@ mod walk_recovery {
                 WalkAttempt::Fresh => self.fresh_spent = true,
                 WalkAttempt::Alternative(index) => self.next_alternative = index + 1,
                 WalkAttempt::Reissue => {}
-            }
-            // A suspension does not consume or refresh the escape re-issue.
-            if !matches!(self.phase, Phase::Suspended(_)) {
-                self.reissued = attempt == WalkAttempt::Reissue;
             }
             self.phase = Phase::Following {
                 floor: frame.evidence,
@@ -2168,34 +2117,12 @@ mod walk_recovery {
                 self.end();
                 return Some(Ok(receipt));
             }
-            let retry = classify(
-                &receipt,
-                from,
-                frame.here,
-                frame.escape,
-                self.reissued,
-                recover_untyped_refusal,
-            );
+            let retry = classify(&receipt, from, frame.here, recover_untyped_refusal);
             let Some(retry) = retry else {
                 self.end();
                 return Some(Err(WalkRecoveryFailure::Receipt(Box::new(receipt))));
             };
-            if let Retry::Escape { generation, .. } = retry {
-                let observed = frame
-                    .escape
-                    .filter(|escape| generation == Some(escape.generation))
-                    .or_else(|| matching_escape(receipt.escape.as_ref(), generation));
-                if let Some(escape) = observed {
-                    if let Some(error) = escape_interruption(escape.state) {
-                        self.end();
-                        return Some(Err(error));
-                    }
-                }
-            }
-            if self.fresh_spent
-                && self.remaining_alternative().is_none()
-                && !matches!(retry, Retry::Escape { .. } | Retry::Reconnect)
-            {
+            if self.fresh_spent && self.remaining_alternative().is_none() {
                 self.end();
                 return Some(Err(WalkRecoveryFailure::Receipt(Box::new(receipt))));
             }
@@ -2239,43 +2166,6 @@ mod walk_recovery {
                 return Poll::Ready(Err(WalkRecoveryFailure::Interrupted(ActionError::Stale)));
             }
             let new_session = after.run.session != frame.evidence.run.session;
-            if matches!(self.phase, Phase::Recover) {
-                let recovery = self.recovery.as_mut().expect("pending walk recovery");
-                if let Retry::Escape {
-                    generation,
-                    reissue,
-                } = &mut recovery.retry
-                {
-                    let escape = frame
-                        .escape
-                        .filter(|escape| generation.is_none_or(|id| id == escape.generation))
-                        .or_else(|| matching_escape(recovery.receipt.escape.as_ref(), *generation));
-                    if let Some(escape) = escape {
-                        *generation = Some(escape.generation);
-                        if let Some(error) = escape_interruption(escape.state) {
-                            self.end();
-                            return Poll::Ready(Err(error));
-                        }
-                        recovery.retry = match (escape.state, escape.retired) {
-                            (EscapeState::Dropped(DropWhy::Reconnect), _) => Retry::Reconnect,
-                            (_, Some(RetireWhy::Stop)) => Retry::FreshOnly,
-                            (_, Some(RetireWhy::Safe | RetireWhy::Quiet | RetireWhy::Bound)) => {
-                                if *reissue {
-                                    Retry::Reissue
-                                } else {
-                                    Retry::FreshOnly
-                                }
-                            }
-                            _ if !new_session => return Poll::Pending,
-                            _ => Retry::Reconnect,
-                        };
-                    } else if !new_session {
-                        return Poll::Pending;
-                    } else {
-                        recovery.retry = Retry::Reconnect;
-                    }
-                }
-            }
             if !frame.eligible
                 || frame.here.is_none()
                 || (!new_session && frame.evidence.tick <= after.tick)
@@ -2312,10 +2202,6 @@ mod walk_recovery {
                                     })
                             })
                         }),
-                        Retry::FreshOnly => fresh,
-                        Retry::Reissue => Some(WalkAttempt::Reissue),
-                        Retry::Reconnect if new_session => fresh,
-                        Retry::Escape { .. } | Retry::Reconnect => return Poll::Pending,
                     }
                 }
                 _ => return Poll::Pending,
@@ -2374,10 +2260,6 @@ mod walk_recovery {
                     .iter()
                     .any(|other| row.actor == other.actor && row.ident == other.ident)
             });
-        let poison_changed = match (before.poison, after.poison) {
-            (PoisonState::Unknown { .. }, PoisonState::Unknown { .. }) => false,
-            (before, after) => before != after,
-        };
         !before.missing_facts()
             && !after.missing_facts()
             && !before.overflow()
@@ -2385,40 +2267,20 @@ mod walk_recovery {
             && (before.hp != after.hp
                 || before.food_ids != after.food_ids
                 || before.food_counts != after.food_counts
-                || poison_changed
+                || before.poison != after.poison
                 || !same_live)
-    }
-
-    fn matching_escape(escape: Option<&Escape>, generation: Option<u64>) -> Option<&Escape> {
-        escape.filter(|escape| generation == Some(escape.generation))
-    }
-
-    fn escape_interruption(state: EscapeState) -> Option<WalkRecoveryFailure> {
-        let error = match state {
-            EscapeState::Dropped(DropWhy::UserInput) => ActionError::UserInput,
-            EscapeState::Dropped(DropWhy::Death) => ActionError::Failed(Arc::from(DEATH_DETAIL)),
-            _ => return None,
-        };
-        Some(WalkRecoveryFailure::Interrupted(error))
     }
 
     fn classify(
         receipt: &WalkReceipt,
         from: Option<WorldTile>,
         here: Option<WorldTile>,
-        escape: Option<&Escape>,
-        reissued: bool,
         recover_untyped_refusal: bool,
     ) -> Option<Retry> {
         if matches!(receipt.refusal, Some(WalkRefusal::Prerequisite(_)))
             || receipt_reports_death(receipt)
         {
             return None;
-        }
-        match receipt_drop(receipt) {
-            Some(DropWhy::Reconnect) => return Some(Retry::Reconnect),
-            Some(DropWhy::Death | DropWhy::UserInput) => return None,
-            None => {}
         }
         let blocked = receipt
             .blocked
@@ -2437,14 +2299,6 @@ mod walk_recovery {
                         .filter(|assessment| !assessment.input.missing_facts())
                         .map_or(here, |assessment| Some(assessment.input.pos)),
                 )),
-                Some(WalkRefusal::EscapeInProgress) if !reissued => Some(Retry::Escape {
-                    generation: receipt
-                        .escape
-                        .as_ref()
-                        .or(escape)
-                        .map(|escape| escape.generation),
-                    reissue: true,
-                }),
                 None if recover_untyped_refusal && !blocked => Some(Retry::FreshFirst),
                 _ => None,
             },
@@ -2453,24 +2307,8 @@ mod walk_recovery {
             | WalkEnd::Failed
             | WalkEnd::RouteEnded
             | WalkEnd::Stalled(_)
-            | WalkEnd::Relocated(_) => Some(Retry::FreshFirst),
-            WalkEnd::Aborted => match receipt.escape {
-                Some(Escape {
-                    state: EscapeState::Unresolved,
-                    owner: EscapeOwner::Host,
-                    generation,
-                    ..
-                }) => Some(Retry::Escape {
-                    generation: Some(generation),
-                    reissue: false,
-                }),
-                None
-                | Some(Escape {
-                    state: EscapeState::Done,
-                    ..
-                }) => Some(Retry::FreshFirst),
-                Some(_) => None,
-            },
+            | WalkEnd::Relocated(_)
+            | WalkEnd::Aborted => Some(Retry::FreshFirst),
             WalkEnd::Arrived
             | WalkEnd::NoPath
             | WalkEnd::Cancelled

@@ -1075,12 +1075,7 @@ impl TuiApp {
                 self.nav.allow_quest_start(),
                 next.allow_quest_start(),
             ),
-        )
-        .with_survivable_routing(keep(
-            danger_held,
-            self.nav.survivable_routing(),
-            next.survivable_routing(),
-        ));
+        );
         self.script_scope_notice_ack = keep(
             self.holds(NavPreference::ScriptScopeNoticeAck),
             self.script_scope_notice_ack,

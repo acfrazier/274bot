@@ -870,23 +870,22 @@ impl Grinch {
                 if let Some(mut walk) = handle {
                     match walk.poll(tick.actions, &mut tick.cx, tick.state) {
                         Poll::Pending => self.phase = Phase::Return(Some(walk)),
-                        Poll::Ready(Ok(receipt)) => match recovery.observe(
-                            receipt,
-                            WalkRecoveryFrame::new(&tick.cx, None),
-                            false,
-                        ) {
-                            None => self.phase = Phase::Return(None),
-                            Some(Err(error)) => return Err(self.return_failure(error)),
-                            Some(Ok(_)) => {
-                                if watch.here != anchor {
-                                    return Err(self.fail(
+                        Poll::Ready(Ok(receipt)) => {
+                            match recovery.observe(receipt, WalkRecoveryFrame::new(&tick.cx), false)
+                            {
+                                None => self.phase = Phase::Return(None),
+                                Some(Err(error)) => return Err(self.return_failure(error)),
+                                Some(Ok(_)) => {
+                                    if watch.here != anchor {
+                                        return Err(self.fail(
                                         "return-incomplete",
                                         "arrival receipt did not place the player at the Start tile",
                                     ));
+                                    }
+                                    self.return_recovery = None;
                                 }
-                                self.return_recovery = None;
                             }
-                        },
+                        }
                         Poll::Ready(Err(
                             ActionError::Held | ActionError::Stale | ActionError::Cancelled,
                         )) => {
@@ -896,7 +895,7 @@ impl Grinch {
                         Poll::Ready(Err(error)) => return Err(self.action_failure(error)),
                     }
                 } else if tick.cx.may_continue_this_tick() {
-                    let attempt = match recovery.next(WalkRecoveryFrame::new(&tick.cx, None)) {
+                    let attempt = match recovery.next(WalkRecoveryFrame::new(&tick.cx)) {
                         Poll::Ready(Ok(attempt)) => attempt,
                         Poll::Ready(Err(error)) => return Err(self.return_failure(error)),
                         Poll::Pending => {
@@ -923,11 +922,7 @@ impl Grinch {
                     };
                     match PrereqWalk::begin(request, tick.actions, &mut tick.cx) {
                         Ok(walk) => {
-                            recovery.submitted(
-                                attempt,
-                                WalkRecoveryFrame::new(&tick.cx, None),
-                                None,
-                            );
+                            recovery.submitted(attempt, WalkRecoveryFrame::new(&tick.cx), None);
                             self.phase = Phase::Return(Some(walk));
                         }
                         Err(ActionError::BudgetExhausted) => {

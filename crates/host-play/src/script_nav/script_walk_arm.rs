@@ -146,7 +146,7 @@ impl ScriptWalkArm {
             // A v1 card keeps frozen danger routing on the machine-owned
             // native walks too, as on its compiled walks (`compiled_options`).
             let compat_v1 = bot.is_some_and(|bot| bot.compat_v1);
-            let food_credit = crate::script_runtime::walk_permissions::walk_may_eat_at_net_line(
+            let food_credit = crate::script_runtime::walk_permissions::walk_may_eat(
                 decision,
                 request.allow.food,
                 compat_v1,
@@ -260,23 +260,6 @@ impl ScriptWalkArm {
             return false;
         }
         self.state = Some(route_world_state(snapshot, self.state.take()));
-        {
-            let mut navs = self.navs.lock().expect("navs mutex poisoned");
-            let bot = navs.entry(self.name.clone()).or_default();
-            if let Some(escape) = bot.slot_escape() {
-                bot.refuse_native_with_detail(
-                    authority,
-                    Some(Arc::from(crate::admission::escape_reason(escape))),
-                );
-                bot.native_end_risk = Some(Box::new(NativeEndRisk {
-                    assessment: None,
-                    refusal: Some(script::native::WalkRefusal::EscapeInProgress),
-                    escape: Some(escape),
-                    blocked: None,
-                }));
-                return false;
-            }
-        }
         // A v1 card keeps frozen danger routing on the machine-owned native
         // walks too (Banking.open's stand walk), as on its compiled walks.
         let (off_debt, condition, compat_v1, compat_policy) = self
@@ -327,7 +310,7 @@ impl ScriptWalkArm {
             decision = grant.decision;
             options.zones = decision.zones();
         }
-        let route_food = crate::script_runtime::walk_permissions::walk_may_eat_at_net_line(
+        let route_food = crate::script_runtime::walk_permissions::walk_may_eat(
             decision,
             request.allow.food,
             compat_v1,
@@ -1006,15 +989,13 @@ impl ScriptWalkArm {
                         script::native::WalkAllow {
                             prayer: !bot.compat_v1,
                             food: !bot.compat_v1,
-                            escape: !bot.compat_v1,
                         },
                         Default::default(),
                         0,
                         bot.compat_v1,
                     )
                 });
-            if let Some(mut input) = captured_input {
-                input.poison = admission.input.poison;
+            if let Some(input) = captured_input {
                 admission.input = input;
             }
             if !same_owner {

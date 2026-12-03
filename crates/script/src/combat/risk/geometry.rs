@@ -221,7 +221,7 @@ impl<'a> RoutePath<'a> {
         p.tick.checked_add(p.duration).ok_or(UnknownWhy::Overflow)
     }
 }
-pub(super) enum PathLeg<'a> {
+pub(crate) enum PathLeg<'a> {
     Walk(&'a [WorldTile]),
     Hold {
         stand: WorldTile,
@@ -234,7 +234,7 @@ pub(super) enum PathLeg<'a> {
 /// A hold attaches to the last point of the preceding walk when it ends on
 /// the stand. The baked walk after Operate starts on that same stand, so it
 /// contributes only its arrivals to the physical route indexes.
-pub(super) fn projected_legs(view: RouteView<'_>) -> impl Iterator<Item = PathLeg<'_>> {
+pub(crate) fn projected_legs(view: RouteView<'_>) -> impl Iterator<Item = PathLeg<'_>> {
     let mut previous = None;
     view.legs().map(move |row| {
         let attached = |stand| {

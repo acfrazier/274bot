@@ -57,7 +57,6 @@ const WALK_CELL_WALL_LIMIT: Duration = Duration::from_secs(360);
 #[cfg(feature = "luau")]
 const COMBAT_CELL_WALL_LIMIT: Duration = Duration::from_secs(300);
 const CELL_TICK_LIMIT: u32 = 100;
-const POISON_PREFIX_TICKS: u32 = 31;
 const POISON_LINE: &str = "You have been poisoned!";
 
 // KI 33 (a): the route guard's emergency Eat while a level-up page is open.
@@ -288,8 +287,6 @@ fn walk_flag_distance(snapshot: &GameSnapshot) -> Option<i32> {
 struct LiveObserver {
     snapshot: GameSnapshot,
     pump: Pump,
-    was_ingame: bool,
-    final_login_tick: Option<u32>,
     tele_sent: bool,
     arrived_tick: Option<u32>,
     action: Option<LiveAction>,
@@ -325,13 +322,8 @@ impl PageRow {
 
 impl LiveObserver {
     fn observe(&mut self, client: &client::client::Client) {
-        // Preparation relogs. Keep the condition owner's session-local clock.
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
-        if client.ingame && !self.was_ingame {
-            self.final_login_tick = Some(self.snapshot.tick());
-        }
-        self.was_ingame = client.ingame;
         if self.level_up.page().is_some() {
             let row = PageRow {
                 tick: self.snapshot.tick(),
@@ -378,15 +370,19 @@ impl LiveObserver {
     }
 }
 
-fn walk_poison_seed_ready(
-    final_login: Option<u32>,
-    tick: u32,
-    route_active: bool,
-    route_progressed: bool,
-) -> bool {
-    route_active
-        && route_progressed
-        && final_login.is_some_and(|login| tick.saturating_sub(login) >= POISON_PREFIX_TICKS)
+impl LiveObserver {
+    fn seed_poison_on_walk(&mut self, route: Option<&RouteSample>) -> bool {
+        if !route.is_some_and(RouteSample::active)
+            || self
+                .snapshot
+                .tile()
+                .is_none_or(|tile| tile == (WALK_ORIGIN.x, WALK_ORIGIN.z, WALK_ORIGIN.level))
+        {
+            return false;
+        }
+        self.action = Some(LiveAction::Poison);
+        true
+    }
 }
 
 struct LiveCell {
@@ -1955,7 +1951,6 @@ fn walk_receipt(
         "start": [WALK_ORIGIN.x, WALK_ORIGIN.z, WALK_ORIGIN.level],
         "target": [WALK_TARGET.x, WALK_TARGET.z, WALK_TARGET.level],
         "setup_tick": setup_tick,
-        "final_login_tick": cell.live.lock().final_login_tick,
         "poison_seed_tick": seed_tick,
         "poison_seed_sent": poison_send.map(|sent| json!({"tick": sent.tick, "accepted": sent.accepted})),
         "outcome": if failure.is_none() { "PASS" } else { "FAIL" },
@@ -2065,19 +2060,8 @@ fn run_walk_case(case: EatCase, fruit_delay: bool) {
                 ));
             }
         }
-        if seed_tick.is_none() && !seed_scheduled && {
-            let live = cell.live.lock();
-            walk_poison_seed_ready(
-                live.final_login_tick,
-                tick,
-                route.as_ref().is_some_and(RouteSample::active),
-                live.snapshot
-                    .tile()
-                    .is_some_and(|tile| tile != (WALK_ORIGIN.x, WALK_ORIGIN.z, WALK_ORIGIN.level)),
-            )
-        } {
-            cell.live.lock().action = Some(LiveAction::Poison);
-            seed_scheduled = true;
+        if seed_tick.is_none() && !seed_scheduled {
+            seed_scheduled = cell.live.lock().seed_poison_on_walk(route.as_ref());
         }
         let sent = cell.live.lock().sent.take();
         if let Some(sent) = sent {
@@ -2242,19 +2226,8 @@ fn run_level_up_page_case() {
         };
         let tick = frame.tick;
         let actions = capture_sample(&cell.capture, frame, &mut last_tick, &mut frames);
-        if poison_seed.is_none() && !poison_scheduled && {
-            let live = cell.live.lock();
-            walk_poison_seed_ready(
-                live.final_login_tick,
-                tick,
-                route.as_ref().is_some_and(RouteSample::active),
-                live.snapshot
-                    .tile()
-                    .is_some_and(|tile| tile != (WALK_ORIGIN.x, WALK_ORIGIN.z, WALK_ORIGIN.level)),
-            )
-        } {
-            cell.live.lock().action = Some(LiveAction::Poison);
-            poison_scheduled = true;
+        if poison_seed.is_none() && !poison_scheduled {
+            poison_scheduled = cell.live.lock().seed_poison_on_walk(route.as_ref());
         }
         let sent = cell.live.lock().sent.take();
         if let Some(sent) = sent {
@@ -2541,7 +2514,6 @@ fn run_combat_cell(fruit_delay: bool) {
         }
         if seed_tick.is_none()
             && !seed_scheduled
-            && tick.saturating_sub(setup_tick) >= POISON_PREFIX_TICKS
             && attacks
                 .iter()
                 .any(|attack| attack.accepted && attack.real_wire)
@@ -3172,16 +3144,6 @@ mod oracle_tests {
             );
             assert_eq!(decision, OracleDecision::Pass, "receipt={}", path.display());
         }
-    }
-
-    #[test]
-    fn oracle_seed_waits_for_login_prefix_and_active_route_progress() {
-        assert!(walk_poison_seed_ready(Some(0), 31, true, true));
-        assert!(walk_poison_seed_ready(Some(100), 131, true, true));
-        assert!(!walk_poison_seed_ready(Some(0), 30, true, true));
-        assert!(!walk_poison_seed_ready(None, 31, true, true));
-        assert!(!walk_poison_seed_ready(Some(0), 31, false, true));
-        assert!(!walk_poison_seed_ready(Some(0), 31, true, false));
     }
 
     fn frame(

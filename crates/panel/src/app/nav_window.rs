@@ -362,7 +362,6 @@ fn commit_nav_settings(
     }
     if before.danger_level() != after.danger_level() {
         session.remember_nav_preference("allow_danger_zones", after.allow_danger_zones);
-        session.remember_nav_preference("survivable_routing", after.survivable_routing);
         submit(
             session,
             OperatorCommand::SetDangerLevel(after.danger_level()),

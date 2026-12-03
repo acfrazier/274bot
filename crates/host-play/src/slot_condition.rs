@@ -6,8 +6,7 @@
 use std::sync::Arc;
 
 use api::condition::{
-    BotCondition, ConditionError, Exposure, PoisonEvent, PoisonMemory, PoisonState, PoisonWindow,
-    SessionMark, WindowReset, UNKNOWN_SETTLE_EDGES,
+    BotCondition, ConditionError, Exposure, PoisonEvent, PoisonMemory, PoisonState, SessionMark,
 };
 use api::host_log;
 use api::hostlog::{Category, Level};
@@ -21,32 +20,6 @@ use script::combat::threats::ThreatSet;
 const POISON_LINE: &str = "You have been poisoned!";
 const DRINK_LINE: &str = "You drink some of your antipoison potion.";
 const FRUIT_LINE: &str = "You eat the fruit.";
-
-/// Coherent clean `PLAYER_INFO` edges counted since the state became `Unknown`.
-struct SettleWindow {
-    clean: u8,
-    last_reset: WindowReset,
-}
-
-impl Default for SettleWindow {
-    fn default() -> Self {
-        Self {
-            clean: 0,
-            last_reset: WindowReset::NotReset,
-        }
-    }
-}
-
-impl SettleWindow {
-    fn reset(&mut self, cause: WindowReset) {
-        self.clean = 0;
-        self.last_reset = cause;
-    }
-
-    fn remaining(&self) -> u8 {
-        UNKNOWN_SETTLE_EDGES.saturating_sub(self.clean)
-    }
-}
 
 /// Evidence retained from the edge, not from a later consumer's threat set.
 struct PendingLatch {
@@ -83,7 +56,6 @@ pub(crate) struct SlotCondition {
     latch: Option<PendingLatch>,
     pending_fruit: PendingFruit,
     pending_super_drink: PendingSuperDrink,
-    window: SettleWindow,
     q_unknown: u8,
     complete: bool,
     warned: u8,
@@ -94,12 +66,8 @@ pub(crate) struct SlotCondition {
     poison_worn: bool,
 }
 
-const _: () = {
-    // The V20 112 B layout plus condition clocks and poison tracking measures
-    // 136 B; retain the default 64 B headroom.
-    assert!(std::mem::size_of::<SlotCondition>() <= 200);
-    assert!(std::mem::size_of::<SlotCondition>() == 136);
-};
+// Keep the slot-owned condition state within its established 200 B budget.
+const _: () = assert!(std::mem::size_of::<SlotCondition>() <= 200);
 
 impl Default for SlotCondition {
     fn default() -> Self {
@@ -116,7 +84,6 @@ impl Default for SlotCondition {
             latch: None,
             pending_fruit: PendingFruit::None,
             pending_super_drink: PendingSuperDrink::None,
-            window: SettleWindow::default(),
             q_unknown: u8::MAX,
             complete: false,
             warned: 0,
@@ -133,14 +100,12 @@ impl SlotCondition {
         chat_sequence: i32,
         tables: Option<(Arc<CombatTables>, u8)>,
     ) {
-        let memory = self.memory;
         *self = Self::default();
         self.last_tick = tick;
-        // Reconnect retains the client's ring. Ignore every pre-boundary line,
-        // including lines the old snapshot had not rebuilt or consumed.
+        // Ignore every pre-boundary line, including lines the old snapshot
+        // had not rebuilt or consumed.
         self.chat_seen = chat_sequence;
         self.chat_visible = chat_sequence;
-        self.memory = memory.transition(PoisonEvent::Reconnect { tick: tick as u16 });
         self.fact.poison = self.memory.state;
         if let Some((tables, q)) = tables {
             self.tables = Some(tables);
@@ -171,10 +136,6 @@ impl SlotCondition {
 
     pub(crate) fn unknown_pulse(&self) -> u8 {
         self.q_unknown
-    }
-
-    fn reset_window(&mut self, cause: WindowReset) {
-        self.window.reset(cause);
     }
 
     fn transition(&mut self, event: PoisonEvent) {
@@ -287,7 +248,6 @@ impl SlotCondition {
 
     fn incomplete(&mut self, error: ConditionError) {
         self.complete = false;
-        self.reset_window(WindowReset::IncompleteFact);
         let bit = match error {
             ConditionError::NoLocalPlayer => 1,
             ConditionError::StatsUnavailable => 2,
@@ -312,8 +272,6 @@ impl SlotCondition {
         // (Player.ts:821-831,951-959). Keep poison from expiring while blocked.
         let modal_open = snapshot.modals().main != -1 || snapshot.modals().chat != -1;
         if modal_open {
-            // The modal never restarts or pauses the unknown-settle count: the
-            // state resolves to none anyway (S2C-r3 section 3, accepted limit).
             // Preserve same-drain ordinary hits before TimerPaused advances last_mark.
             // The normal scan below still owns hit_seen and latch ordering.
             if drain.packet_delta != 0 && self.tables.is_some() && snapshot.local_player().is_some()
@@ -342,7 +300,6 @@ impl SlotCondition {
             // Without selected content, zero food/cures would falsely mean
             // "none held". An unpublished fact keeps both summaries unknown.
             self.complete = false;
-            self.reset_window(WindowReset::IncompleteFact);
             return;
         }
         if snapshot.local_player().is_none() {
@@ -404,7 +361,6 @@ impl SlotCondition {
             derived.is_some_and(|fact| fact.cures.strange_fruit < self.fact.cures.strange_fruit);
         let super_antipoison_count_loss = derived
             .is_some_and(|fact| fact.cures.super_antipoison < self.fact.cures.super_antipoison);
-        let mut poison_signal = false;
         let mut drink_origin = None;
         let mut hits = [None; 4];
         let mut hit_at_edge = false;
@@ -427,7 +383,6 @@ impl SlotCondition {
                     }
                     self.hit_seen[slot] = mark.cycle;
                     hit_at_edge |= matches!(mark.kind, 0 | 1);
-                    poison_signal |= mark.kind == 2;
                     hits[slot] = Some((mark.kind, mark.value));
                 }
             }
@@ -441,7 +396,6 @@ impl SlotCondition {
                     if matches!(self.pending_fruit, PendingFruit::Chat { .. }) {
                         self.pending_fruit = PendingFruit::None;
                     }
-                    poison_signal = true;
                     self.transition(PoisonEvent::PoisonChat { tick: now });
                     let proven = line.sequence <= self.chat_visible || !drain.npc_rows_coherent;
                     let can_latch =
@@ -514,29 +468,6 @@ impl SlotCondition {
                 self.transition(PoisonEvent::LatchComplete { q });
             }
         }
-        if matches!(self.memory.state, PoisonState::Unknown { .. }) && drain.packet_delta != 0 {
-            // One clean edge is a single coherent PLAYER_INFO after a complete
-            // frame with no poison signal. Input, modals and guardian holds
-            // neither count nor reset; a gap or backlog frame restarts the
-            // count, so it never proves an edge clean.
-            let reset = if k != 1 {
-                Some(WindowReset::FrameGap)
-            } else if !prev_complete || poison_signal {
-                Some(WindowReset::IncompleteFact)
-            } else {
-                None
-            };
-            if let Some(cause) = reset {
-                self.reset_window(cause);
-            } else {
-                self.window.clean = self.window.clean.saturating_add(1);
-                if self.window.clean >= UNKNOWN_SETTLE_EDGES {
-                    self.transition(PoisonEvent::UnknownSettled);
-                }
-            }
-        } else if !matches!(self.memory.state, PoisonState::Unknown { .. }) {
-            self.window = SettleWindow::default();
-        }
         if hp.effective <= 0 {
             self.transition(PoisonEvent::DeathObserved);
             self.fact.session = SessionMark::Dead;
@@ -553,13 +484,6 @@ impl SlotCondition {
             self.inv_gen = Some(inv_gen);
         }
         self.fact.poison = self.memory.state;
-        self.fact.poison_window = match self.memory.state {
-            PoisonState::Unknown { .. } => Some(PoisonWindow {
-                remaining: self.window.remaining(),
-                last_reset: self.window.last_reset,
-            }),
-            _ => None,
-        };
         self.fact.tick = tick;
         // A damaging hit always raises combat XP, so an unchanged total over
         // a window proves that none of this account's hits started in it. Two
@@ -635,15 +559,13 @@ impl SlotCondition {
 
 #[cfg(test)]
 mod tests {
-    use api::condition::{PoisonState, UNKNOWN_SETTLE_EDGES};
-    use api::interact::{Driver, PacketCheckpoint};
+    use api::condition::PoisonState;
     use api::selected::ClientRevision;
     use api::snapshot::{
         ActorView, ChatLineView, HitmarkView, HitmarksView, LocalPlayerView, PlayerView, StatView,
         WorldTile,
     };
-    use client::client::{Client, ClientConfig, ClientNpc, ClientPlayer, MiniMenuAction};
-    use client::io::{map_client_prot, ClientProt};
+    use client::client::{Client, ClientConfig, ClientPlayer};
     use std::sync::LazyLock;
 
     use super::*;
@@ -658,11 +580,9 @@ mod tests {
 
     const LOGIN_TICK: u32 = 1_000;
 
-    const NPC_SLOT: usize = 7;
-
     /// One slot's condition owner fed whole observed frames. A frame's drain
     /// comes from the host's own `Pump` over a real client's `PLAYER_INFO`
-    /// generation, and attacks are real outgoing packets of that client.
+    /// generation.
     struct Rig {
         condition: SlotCondition,
         snapshot: GameSnapshot,
@@ -673,8 +593,8 @@ mod tests {
     }
 
     impl Rig {
-        /// A session that logged in at `LOGIN_TICK`. As live, its first complete
-        /// frame is one tick later and owes all 31 edges: edge 0 of the count.
+        /// A session that logged in at `LOGIN_TICK`; its first complete frame
+        /// publishes the default Clear state.
         fn login(chat_sequence: i32) -> Option<Self> {
             let tables = TABLES.as_ref()?.clone();
             let mut condition = SlotCondition::default();
@@ -701,7 +621,6 @@ mod tests {
             });
             client.ingame = true;
             client.local_player = Some(ClientPlayer::at(1, 1));
-            client.npc[NPC_SLOT] = Some(Box::new(ClientNpc::default()));
             let pump = host::Pump::from_gens(client.gens);
             let mut rig = Self {
                 condition,
@@ -744,25 +663,6 @@ mod tests {
                 loop_cycle: 0,
             });
             self.condition.observe_frame(&self.snapshot, &drain);
-        }
-
-        /// Queue a real attack on the NPC through the client's own menu path
-        /// and return the outgoing opcodes it wrote.
-        fn attack(&mut self) -> Vec<u8> {
-            let checkpoint = PacketCheckpoint::capture(&self.client);
-            self.client
-                .set_menu(0, MiniMenuAction::OP_NPC1, NPC_SLOT as i32, 0, 0);
-            assert!(self.client.do_action(0));
-            let mut opcodes = Vec::new();
-            assert!(self
-                .client
-                .trace_packets(checkpoint, &mut |opcode| opcodes.push(opcode)));
-            let opnpc1 = map_client_prot(self.client.revision(), ClientProt::OPNPC1).id;
-            assert!(
-                opcodes.iter().any(|&opcode| i32::from(opcode) == opnpc1),
-                "the attack must be a real OPNPC1 packet: {opcodes:?}"
-            );
-            opcodes
         }
 
         /// One ordinary edge, one tick after the last.
@@ -829,165 +729,47 @@ mod tests {
     }
 
     #[test]
-    fn unknown_clears_on_the_31st_clean_edge_with_no_input() {
+    fn a_poison_hitmark_from_clear_is_retained() {
         let Some(mut rig) = Rig::login(0) else {
             return;
         };
-        assert!(unknown(rig.poison()));
-        for edge in 1..UNKNOWN_SETTLE_EDGES {
-            assert!(unknown(rig.edge()), "edge {edge} is still unknown");
-        }
-        let published = rig.condition.published();
-        assert_eq!(published.poison_window.map(|w| w.remaining), Some(1));
-        assert_eq!(rig.edge(), PoisonState::Clear, "edge 31");
-        assert_eq!(rig.condition.published().poison_window, None);
-    }
-
-    #[test]
-    fn a_modal_and_attacks_neither_restart_nor_pause_the_count() {
-        let Some(mut rig) = Rig::login(0) else {
-            return;
-        };
-        for edge in 1..=UNKNOWN_SETTLE_EDGES {
-            // An attack is dispatched on every third edge, one of them with a
-            // bank-style modal open (edges 10-20), and ordinary hits land on
-            // the same edges: none of it is a poison signal.
-            let attacking = edge % 3 == 0;
-            if attacking {
-                rig.attack();
-            }
-            let hit = attacking.then_some((1, 2));
-            rig.observe(1, hit, (10..=20).contains(&edge));
-            let state = rig.poison();
-            if edge < UNKNOWN_SETTLE_EDGES {
-                assert!(unknown(state), "edge {edge} is still unknown: {state:?}");
-            } else {
-                assert_eq!(state, PoisonState::Clear, "edge 31");
-            }
-        }
-    }
-
-    #[test]
-    fn a_gap_is_not_a_clean_edge_and_restarts_the_count() {
-        let Some(mut rig) = Rig::login(0) else {
-            return;
-        };
-        let baseline = rig.tick;
-        for _ in 1..=13 {
-            rig.edge();
-        }
-        // One drain carries two PLAYER_INFO packets: the frame lands at
-        // baseline + 15, observed but proving nothing.
-        rig.observe(2, None, false);
-        assert_eq!(rig.tick, baseline + 15);
-        assert_eq!(
-            rig.condition.published().poison_window,
-            Some(PoisonWindow {
-                remaining: UNKNOWN_SETTLE_EDGES,
-                last_reset: WindowReset::FrameGap,
-            })
-        );
-        while rig.tick < baseline + 45 {
-            assert!(
-                unknown(rig.edge()),
-                "baseline + {} is still unknown",
-                rig.tick - baseline
-            );
-        }
-        assert_eq!(rig.edge(), PoisonState::Clear);
-        assert_eq!(rig.tick, baseline + 46);
-    }
-
-    #[test]
-    fn repeated_gaps_keep_restarting_until_a_full_clean_run() {
-        let Some(mut rig) = Rig::login(0) else {
-            return;
-        };
-        for gap_after in [10, 25, 29] {
-            for _ in 0..gap_after {
-                assert!(unknown(rig.edge()));
-            }
-            // Each gap frame starts a new window instead of counting.
-            rig.observe(3, None, false);
-            assert!(unknown(rig.poison()));
-        }
-        // 31 clean edges after the last gap, not 31 edges in total.
-        for _ in 1..UNKNOWN_SETTLE_EDGES {
-            assert!(unknown(rig.edge()));
-        }
-        assert_eq!(rig.edge(), PoisonState::Clear);
-    }
-
-    #[test]
-    fn a_poison_mark_leaves_unknown_and_a_late_mark_after_clear_updates() {
-        let Some(mut marked) = Rig::login(0) else {
-            return;
-        };
-        for _ in 1..20 {
-            marked.edge();
-        }
-        marked.observe(1, Some((2, 4)), false);
+        assert_eq!(rig.poison(), PoisonState::Clear);
+        rig.observe(1, Some((2, 4)), false);
         assert!(matches!(
-            marked.poison(),
+            rig.poison(),
             PoisonState::Poisoned { per_tick: 4, .. }
-        ));
-        assert_eq!(marked.condition.published().poison_window, None);
-
-        let Some(mut late) = Rig::login(0) else {
-            return;
-        };
-        for _ in 1..=UNKNOWN_SETTLE_EDGES {
-            late.edge();
-        }
-        assert_eq!(late.poison(), PoisonState::Clear);
-        // A fire deferred past edge 31 by a delay or modal still lands.
-        late.observe(1, Some((2, 5)), false);
-        assert!(matches!(
-            late.poison(),
-            PoisonState::Poisoned { per_tick: 5, .. }
         ));
     }
 
     #[test]
     fn an_unsupported_mark_keeps_unknown_open_for_the_session() {
-        // An unsupported mark invalidates the session: Unknown never settles.
         let Some(mut rig) = Rig::login(0) else {
             return;
         };
         rig.observe(1, Some((5, 3)), false);
-        for _ in 0..(UNKNOWN_SETTLE_EDGES * 2) {
+        for _ in 0..64 {
             assert!(unknown(rig.edge()));
         }
     }
 
     #[test]
-    fn a_reconnect_starts_a_new_window() {
+    fn a_new_session_resets_poison_to_clear() {
         let Some(mut rig) = Rig::login(0) else {
             return;
         };
+        rig.observe(1, Some((2, 4)), false);
+        assert!(matches!(rig.poison(), PoisonState::Poisoned { .. }));
         let tables = TABLES.as_ref().expect("tables available").clone();
-        for _ in 1..20 {
-            rig.edge();
-        }
         rig.condition.session_ended();
         rig.condition
             .session_started(LOGIN_TICK + 500, 0, Some((tables, 6)));
         rig.tick = LOGIN_TICK + 500;
         rig.observe(1, None, false);
-        assert_eq!(
-            rig.poison(),
-            PoisonState::Unknown {
-                since: (LOGIN_TICK + 500) as u16
-            }
-        );
-        for edge in 1..UNKNOWN_SETTLE_EDGES {
-            assert!(unknown(rig.edge()), "edge {edge} after the reconnect");
-        }
-        assert_eq!(rig.edge(), PoisonState::Clear);
+        assert_eq!(rig.poison(), PoisonState::Clear);
     }
 
     #[test]
-    fn a_poison_chat_line_ends_unknown() {
+    fn poison_chat_confirms_onset_before_its_first_mark() {
         let Some(mut rig) = Rig::login(0) else {
             return;
         };
@@ -998,31 +780,19 @@ mod tests {
             sequence: 1,
         }]);
         rig.edge();
-        assert!(matches!(rig.poison(), PoisonState::Onset { .. }));
-    }
-
-    fn safe_walk_arm(at: WorldTile) -> crate::WalkArm {
-        let tiles: Vec<_> = (0..=8)
-            .map(|offset| WorldTile {
-                x: at.x + offset,
-                ..at
-            })
-            .collect();
-        let to = tiles[8];
-        crate::WalkArm {
-            route: Some(Arc::new(nav_planner::router::Route {
-                legs: vec![nav_planner::router::Leg::Walk { tiles }],
-                dest: to,
-                ticks: 4.0,
-            })),
-            route_generation: 19,
-            admission: Some(Box::new(crate::admission::Admission::manual(
-                crate::WalkGlobals::default().manual_decision(false),
-                Default::default(),
-                19,
-            ))),
-            ..Default::default()
-        }
+        assert!(matches!(
+            rig.poison(),
+            PoisonState::Onset {
+                q: Some(6),
+                hit_since_line: false,
+                ..
+            }
+        ));
+        rig.observe(1, Some((2, 6)), false);
+        assert!(matches!(
+            rig.poison(),
+            PoisonState::Poisoned { per_tick: 6, .. }
+        ));
     }
 
     #[test]
@@ -1030,7 +800,7 @@ mod tests {
     fn w2_retained_and_dense_dormant() {
         use crate::script_runtime::{step_manual_walk_guard, step_script_walk_guard, NavBot};
         use script::combat::{
-            guard::{Escape, WalkGuard},
+            guard::WalkGuard,
             risk::{Crossing, CrossingGeom, RouteAssessment, RoutePlan, SupplyNeed, ZoneInterval},
         };
         use std::{hint::black_box, mem::size_of, time::Instant};
@@ -1055,12 +825,12 @@ mod tests {
             memory.bytes_current,
             memory.bytes_max
         );
-        println!("retained bytes: assessment={} plan_inline={} interval={} geometry={} crossing={} supply={} route_path={} manual_projection={} slot_nav={} slot_guard={} host_escape={} host_escape_option={} admission={}",
+        println!("retained bytes: assessment={} plan_inline={} interval={} geometry={} crossing={} supply={} route_path={} manual_projection={} slot_nav={} slot_guard={} admission={}",
             size_of::<RouteAssessment>(), size_of::<RoutePlan>(), size_of::<ZoneInterval>(),
             size_of::<CrossingGeom>(), size_of::<Crossing>(), size_of::<SupplyNeed>(),
             size_of::<crate::walk_plan::RoutePath>(), size_of::<crate::WalkArm>(),
-            size_of::<NavBot>(), size_of::<Option<WalkGuard>>(), size_of::<Escape>(),
-            size_of::<Option<Escape>>(), size_of::<crate::admission::Admission>());
+            size_of::<NavBot>(), size_of::<Option<WalkGuard>>(),
+            size_of::<crate::admission::Admission>());
 
         let mut rig = Rig::login(0).unwrap();
         rig.snapshot
@@ -1187,10 +957,9 @@ mod tests {
                         world,
                         "alice",
                         false,
-                    )
-                    .unwrap();
+                    );
                     *manual_ns = start.elapsed().as_nanos();
-                    assert!(black_box(observed).risk.is_none());
+                    assert!(black_box(observed).is_none());
                     let start = Instant::now();
                     let observed = step_script_walk_guard(
                         &mut driver,
@@ -1199,12 +968,12 @@ mod tests {
                         world,
                         "alice",
                         false,
-                    )
-                    .unwrap();
+                    );
                     *script_ns = start.elapsed().as_nanos();
-                    assert!(black_box(observed).risk.is_none());
+                    assert!(black_box(observed).is_none());
                 }
             });
+            assert!(manual.walk_guard.is_some() && script.walk_guard.is_some());
             for (label, values) in [("manual", &mut manual_ns), ("script", &mut script_ns)] {
                 values.sort_unstable();
                 println!(
@@ -1219,144 +988,5 @@ mod tests {
             );
             assert_eq!(memory.bytes_total, 0, "{case}");
         }
-    }
-
-    #[test]
-    fn manual_and_script_walks_observe_before_follow_without_claiming_escape() {
-        use crate::script_runtime::{step_manual_walk_guard, step_script_walk_guard, NavBot};
-        let Some(mut rig) = Rig::login(0) else {
-            return;
-        };
-        rig.snapshot
-            .seed_world(api::snapshot::WorldStateView::default());
-        rig.snapshot.seed_equipment(Vec::new());
-        rig.snapshot.seed_varps(Vec::new());
-        rig.snapshot.seed_stats(vec![StatView {
-            index: 3,
-            name: "Hitpoints".into(),
-            effective: 1,
-            base: 40,
-            xp: 0,
-            used: true,
-        }]);
-        rig.edge();
-        let name = "alice";
-        let at = local_player().player.network;
-        let arm = safe_walk_arm(at);
-        let to = arm.route.as_ref().unwrap().dest;
-        let mut bot = NavBot {
-            condition: std::mem::take(&mut rig.condition),
-            ..Default::default()
-        };
-        let mut driver = crate::tests::nav_client();
-        let packets_before = driver.packet_commit_count();
-        let dormant = step_manual_walk_guard(
-            &mut driver,
-            &rig.snapshot,
-            &mut bot,
-            &arm,
-            None,
-            name,
-            false,
-        )
-        .expect("manual walk observes a complete frame");
-        assert!(dormant.risk.is_none());
-        assert!(step_manual_walk_guard(
-            &mut driver,
-            &rig.snapshot,
-            &mut bot,
-            &arm,
-            None,
-            name,
-            false
-        )
-        .is_none());
-        rig.condition = std::mem::take(&mut bot.condition);
-        rig.observe(1, Some((2, 5)), false);
-        assert!(matches!(
-            rig.poison(),
-            PoisonState::Poisoned { per_tick: 5, .. }
-        ));
-        // A posted projectile targeting us whose launch cannot be attributed:
-        // no route-less candidate may underprice that pending raw impact.
-        rig.snapshot
-            .seed_projectiles(vec![api::snapshot::ProjectileView {
-                spotanim: -1,
-                level: at.level,
-                src: to,
-                target: Some(api::snapshot::ActorTargetView {
-                    kind: api::snapshot::ActorKind::Player,
-                    index: 0,
-                }),
-                t1: 32,
-                t2: 60,
-            }]);
-        bot.condition = std::mem::take(&mut rig.condition);
-        let held =
-            step_manual_walk_guard(&mut driver, &rig.snapshot, &mut bot, &arm, None, name, true)
-                .expect("guardian hold must not freeze observation");
-        assert!(held.risk.is_some());
-        assert!(held.poison_changed);
-        assert!(held.poison_fire > 0);
-        assert!(!held.would_fire);
-        assert!(held.op.is_none());
-        rig.condition = std::mem::take(&mut bot.condition);
-        rig.edge();
-        bot.condition = std::mem::take(&mut rig.condition);
-        let again = step_manual_walk_guard(
-            &mut driver,
-            &rig.snapshot,
-            &mut bot,
-            &arm,
-            None,
-            name,
-            false,
-        )
-        .unwrap();
-        assert!(
-            again.would_fire,
-            "held observation must not consume the record"
-        );
-        rig.condition = std::mem::take(&mut bot.condition);
-        rig.edge();
-        bot.condition = std::mem::take(&mut rig.condition);
-        let settled = step_manual_walk_guard(
-            &mut driver,
-            &rig.snapshot,
-            &mut bot,
-            &arm,
-            None,
-            name,
-            false,
-        )
-        .unwrap();
-        assert!(!settled.would_fire, "one record per guard");
-        assert_eq!(arm.queued_tile().map(|tile| tile.x), Some(to.x));
-        assert!(bot.slot_escape().is_none());
-        assert_eq!(driver.packet_commit_count(), packets_before);
-
-        // A new script action owns the same slot, and can observe before its
-        // asynchronous route is installed. The old manual guard is retired.
-        bot.admission = arm.admission.clone();
-        bot.admission_pending = true;
-        bot.requested_route = Some((
-            to,
-            0,
-            false,
-            false,
-            false,
-            nav_planner::zones::ZoneExempt::NONE,
-        ));
-        rig.condition = std::mem::take(&mut bot.condition);
-        rig.edge();
-        bot.condition = std::mem::take(&mut rig.condition);
-        let script = step_script_walk_guard(&mut driver, &rig.snapshot, &mut bot, None, name, true)
-            .expect("route-less script request observes a complete frame");
-        assert!(script.risk.is_some());
-        assert!(!script.would_fire);
-        assert!(script.op.is_none());
-        assert!(!bot.has_route());
-        assert!(bot.slot_escape().is_none());
-        assert_eq!(driver.packet_commit_count(), packets_before);
     }
 }

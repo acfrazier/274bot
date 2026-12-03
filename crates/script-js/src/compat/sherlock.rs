@@ -63,9 +63,8 @@ use crate::compat::clue::{Delegation, Outcome};
 use api::selected::RunKey;
 use script::card::SettingDef;
 use script::combat::{
-    begin_clear_owned_prayers,
-    guard::{DropWhy, EscapeState},
-    ClearPrayers, Combat, CombatRequest, CombatTables, Hygiene, RaisedPrayers,
+    begin_clear_owned_prayers, ClearPrayers, Combat, CombatRequest, CombatTables, Hygiene,
+    RaisedPrayers,
 };
 use script::interact::InteractReq;
 use script::native::death::hitpoints_zero;
@@ -286,7 +285,7 @@ impl ClueWalk {
             };
             if let Some(end) =
                 self.recovery
-                    .observe(receipt, WalkRecoveryFrame::new(&tick.cx, None), false)
+                    .observe(receipt, WalkRecoveryFrame::new(&tick.cx), false)
             {
                 return Poll::Ready(end.map(|_| ()).map_err(clue_walk_recovery_failure));
             }
@@ -302,7 +301,7 @@ impl ClueWalk {
         if tick.cx.after_hold() == AfterHold::Settling || !tick.cx.may_begin_this_tick() {
             return Poll::Pending;
         }
-        let attempt = std::task::ready!(self.recovery.next(WalkRecoveryFrame::new(&tick.cx, None)))
+        let attempt = std::task::ready!(self.recovery.next(WalkRecoveryFrame::new(&tick.cx)))
             .map_err(clue_walk_recovery_failure)?;
         if expired && attempt == WalkAttempt::Fresh {
             return self.finish();
@@ -317,7 +316,7 @@ impl ClueWalk {
         match tick.actions.begin::<Walk>(request, &mut tick.cx) {
             Ok(handle) => {
                 self.recovery
-                    .submitted(attempt, WalkRecoveryFrame::new(&tick.cx, None), None);
+                    .submitted(attempt, WalkRecoveryFrame::new(&tick.cx), None);
                 self.handle = Some(handle);
                 Poll::Pending
             }
@@ -1393,11 +1392,7 @@ fn clue_walk_recovery_failure(failure: WalkRecoveryFailure) -> ScriptFailure {
 }
 
 fn clue_walk_receipt_failure(receipt: &WalkReceipt) -> ScriptFailure {
-    if receipt.end == WalkEnd::UserInput
-        || receipt
-            .escape
-            .is_some_and(|escape| escape.state == EscapeState::Dropped(DropWhy::UserInput))
-    {
+    if receipt.end == WalkEnd::UserInput {
         return clue_walk_action_failure(ActionError::UserInput);
     }
     ScriptFailure {
@@ -2573,7 +2568,6 @@ mod tests {
                 detail: detail.map(Arc::from),
                 refusal: None,
                 assessment: None,
-                escape: None,
                 prereq_allow: None,
             },
         );
