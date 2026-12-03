@@ -5,7 +5,6 @@ use api::condition::{PoisonWindow, WindowReset, UNKNOWN_SETTLE_EDGES};
 pub(crate) struct PoisonHold {
     pub(crate) until_index: u16,
     pub(crate) wait: Option<HoldWait>,
-    pub(crate) stand_sent: bool,
 }
 
 /// The observed-tick wait, with one bounded recovery for a missed observation.

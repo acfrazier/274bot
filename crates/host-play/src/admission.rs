@@ -740,7 +740,6 @@ pub(crate) fn publish(
                 bot.poison_hold = Some(crate::poison_hold::PoisonHold {
                     until_index,
                     wait: None,
-                    stand_sent: false,
                 });
             }
         } else {

@@ -142,7 +142,6 @@ impl Rig {
             let hold = bot.poison_hold.as_ref().map(|hold| {
                 json!({
                     "until_index": hold.until_index,
-                    "stand_sent": hold.stand_sent,
                     "wait": hold.wait.map(|wait| json!({
                         "started": wait.started, "deadline": wait.deadline,
                         "remaining_at_start": wait.deadline.wrapping_sub(wait.started),

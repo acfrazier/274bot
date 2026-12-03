@@ -635,17 +635,16 @@ impl SlotCondition {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::LazyLock;
-    use std::time::Instant;
-
     use api::condition::{PoisonState, UNKNOWN_SETTLE_EDGES};
+    use api::interact::{Driver, PacketCheckpoint};
     use api::selected::ClientRevision;
     use api::snapshot::{
         ActorView, ChatLineView, HitmarkView, HitmarksView, LocalPlayerView, PlayerView, StatView,
         WorldTile,
     };
-    use client::client::ClientGens;
-    use host::DirtyFamilies;
+    use client::client::{Client, ClientConfig, ClientNpc, ClientPlayer, MiniMenuAction};
+    use client::io::{map_client_prot, ClientProt};
+    use std::sync::LazyLock;
 
     use super::*;
 
@@ -656,10 +655,16 @@ mod tests {
 
     const LOGIN_TICK: u32 = 1_000;
 
-    /// One slot's condition owner fed whole observed frames, one per edge.
+    const NPC_SLOT: usize = 7;
+
+    /// One slot's condition owner fed whole observed frames. A frame's drain
+    /// comes from the host's own `Pump` over a real client's `PLAYER_INFO`
+    /// generation, and attacks are real outgoing packets of that client.
     struct Rig {
         condition: SlotCondition,
         snapshot: GameSnapshot,
+        client: Client,
+        pump: host::Pump,
         tick: u32,
         cycle: i32,
     }
@@ -683,9 +688,22 @@ mod tests {
             }]);
             snapshot.seed_inventory(Vec::new(), 28);
             snapshot.seed_inventory_packet_generations(Some(1), None);
+            let mut client = Client::new(ClientConfig {
+                host: "127.0.0.1".into(),
+                port: 0,
+                cache_dir: String::new(),
+                members: true,
+                lowmem: true,
+            });
+            client.ingame = true;
+            client.local_player = Some(ClientPlayer::at(1, 1));
+            client.npc[NPC_SLOT] = Some(Box::new(ClientNpc::default()));
+            let pump = host::Pump::from_gens(client.gens);
             let mut rig = Self {
                 condition,
                 snapshot,
+                client,
+                pump,
                 tick: LOGIN_TICK,
                 cycle: 0,
             };
@@ -693,8 +711,14 @@ mod tests {
             rig
         }
 
-        fn observe(&mut self, ticks: u32, mark: Option<(i32, i32)>, modal: bool) {
-            self.tick += ticks;
+        /// One drain of `packets` PLAYER_INFO packets, as the host pumps it.
+        fn observe(&mut self, packets: u32, mark: Option<(i32, i32)>, modal: bool) {
+            self.client.gens.player_info += u64::from(packets);
+            self.client.gens.npc_info += u64::from(packets);
+            let drain = self.pump.drain_client(&self.client);
+            assert_eq!(drain.packet_delta, u64::from(packets));
+            assert!(drain.npc_rows_coherent);
+            self.tick += packets;
             self.snapshot.seed_tick(self.tick);
             self.snapshot
                 .seed_main_modal(if modal { 3824 } else { -1 }, Vec::new());
@@ -715,15 +739,26 @@ mod tests {
                 marks,
                 loop_cycle: 0,
             });
-            let drain = DrainResult {
-                packet_delta: 1,
-                received_at: Instant::now(),
-                npc_rows_coherent: true,
-                session_changed: false,
-                gens: ClientGens::default(),
-                dirty: DirtyFamilies::default(),
-            };
             self.condition.observe_frame(&self.snapshot, &drain);
+        }
+
+        /// Queue a real attack on the NPC through the client's own menu path
+        /// and return the outgoing opcodes it wrote.
+        fn attack(&mut self) -> Vec<u8> {
+            let checkpoint = PacketCheckpoint::capture(&self.client);
+            self.client
+                .set_menu(0, MiniMenuAction::OP_NPC1, NPC_SLOT as i32, 0, 0);
+            assert!(self.client.do_action(0));
+            let mut opcodes = Vec::new();
+            assert!(self
+                .client
+                .trace_packets(checkpoint, &mut |opcode| opcodes.push(opcode)));
+            let opnpc1 = map_client_prot(self.client.revision(), ClientProt::OPNPC1).id;
+            assert!(
+                opcodes.iter().any(|&opcode| i32::from(opcode) == opnpc1),
+                "the attack must be a real OPNPC1 packet: {opcodes:?}"
+            );
+            opcodes
         }
 
         /// One ordinary edge, one tick after the last.
@@ -806,8 +841,14 @@ mod tests {
     fn a_modal_and_attacks_neither_restart_nor_pause_the_count() {
         let mut rig = Rig::login(0);
         for edge in 1..=UNKNOWN_SETTLE_EDGES {
-            // Ordinary hits every third edge, a bank-style modal on edges 10-20.
-            let hit = (edge % 3 == 0).then_some((1, 2));
+            // An attack is dispatched on every third edge, one of them with a
+            // bank-style modal open (edges 10-20), and ordinary hits land on
+            // the same edges: none of it is a poison signal.
+            let attacking = edge % 3 == 0;
+            if attacking {
+                rig.attack();
+            }
+            let hit = attacking.then_some((1, 2));
             rig.observe(1, hit, (10..=20).contains(&edge));
             let state = rig.poison();
             if edge < UNKNOWN_SETTLE_EDGES {
@@ -821,11 +862,14 @@ mod tests {
     #[test]
     fn a_gap_is_not_a_clean_edge_and_restarts_the_count() {
         let mut rig = Rig::login(0);
-        for _ in 1..15 {
+        let baseline = rig.tick;
+        for _ in 1..=13 {
             rig.edge();
         }
-        // Edge 15 skips a tick: it is observed but proves nothing.
+        // One drain carries two PLAYER_INFO packets: the frame lands at
+        // baseline + 15, observed but proving nothing.
         rig.observe(2, None, false);
+        assert_eq!(rig.tick, baseline + 15);
         assert_eq!(
             rig.condition.published().poison_window,
             Some(PoisonWindow {
@@ -833,10 +877,15 @@ mod tests {
                 last_reset: WindowReset::FrameGap,
             })
         );
-        for edge in 16..46 {
-            assert!(unknown(rig.edge()), "edge {edge} is still unknown");
+        while rig.tick < baseline + 45 {
+            assert!(
+                unknown(rig.edge()),
+                "baseline + {} is still unknown",
+                rig.tick - baseline
+            );
         }
-        assert_eq!(rig.edge(), PoisonState::Clear, "edge 46");
+        assert_eq!(rig.edge(), PoisonState::Clear);
+        assert_eq!(rig.tick, baseline + 46);
     }
 
     #[test]

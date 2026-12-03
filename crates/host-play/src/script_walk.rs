@@ -112,13 +112,11 @@ fn legacy_route_tile(route: &Route, index: u16) -> Option<WorldTile> {
     None
 }
 
-pub(crate) fn step_poison_hold_on_bot<D: Driver>(
-    driver: &mut D,
+pub(crate) fn step_poison_hold_on_bot(
     snapshot: &GameSnapshot,
     bot: &mut NavBot,
     world: Option<&NavWorld>,
     slot: Option<&str>,
-    allow_stand_click: bool,
 ) -> bool {
     let Some(until_index) = bot.poison_hold.as_ref().map(|hold| hold.until_index) else {
         return false;
@@ -173,18 +171,6 @@ pub(crate) fn step_poison_hold_on_bot<D: Driver>(
                 wait.started,
                 wait.deadline,
                 wait.remaining(),
-            );
-        }
-        if !hold.stand_sent && allow_stand_click {
-            hold.stand_sent = true;
-            let result = Interactions::new(snapshot, driver)
-                .walk(retreat.expect("at_retreat requires a retreat tile"));
-            api::host_log!(
-                api::hostlog::Category::NavEvent,
-                api::hostlog::Level::Info,
-                slot = slot.unwrap_or_default(),
-                "poison-hold stand until_index={until_index} tick={now} sent={}",
-                matches!(result, SendResult::Sent { .. }),
             );
         }
     }
@@ -1541,14 +1527,7 @@ fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepContext<'_>) ->
     if let Some(world) = cx.world {
         crate::admission::publish(bot, world, cx.snapshot, cx.map_members, Some(cx.name));
     }
-    if step_poison_hold_on_bot(
-        driver,
-        cx.snapshot,
-        bot,
-        cx.borrowed_world(),
-        Some(cx.name),
-        !cx.hold,
-    ) {
+    if step_poison_hold_on_bot(cx.snapshot, bot, cx.borrowed_world(), Some(cx.name)) {
         publish_script_walk(cx.statuses, cx.name, bot.route_destination());
         return true;
     }

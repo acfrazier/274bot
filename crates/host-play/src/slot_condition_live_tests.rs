@@ -1,15 +1,21 @@
 //! Engine-A cells for the idle slot's condition, with no script owner.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::thread::ThreadId;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use api::condition::{BotCondition, PoisonState, SessionMark, UNKNOWN_SETTLE_EDGES};
 use api::interact::{self, ActionSpec, Interactions, OpTarget, SendResult};
-use api::snapshot::GameSnapshot;
+use api::snapshot::{GameSnapshot, WorldTile};
+use nav_planner::router::FindOptions;
+use nav_planner::zones::ZoneExempt;
+use nav_planner::WorldState;
 use parking_lot::Mutex;
+use script::native::RiskPolicy;
 use vault::{Profile, ProfileSettings};
 
+use super::admission::{assess, capture, log, Admission};
 use super::bank_core_live::{self, Cell, Prep};
 use super::{run_with_template, SharedClientTemplate};
 
@@ -540,9 +546,99 @@ fn judge_unknown_settle(frames: &[SettleFrame]) -> Result<Option<(u32, u32)>, St
     Ok(Some((origin, cleared.tick)))
 }
 
+/// Check the real admission `nav` lines of the settled window: each edge
+/// before `clear_tick` shows the account's poison as `Unknown`, and the line of
+/// the `Clear` edge itself shows `Clear`.
+fn judge_nav_lines(lines: &[(u32, String)], clear_tick: u32) -> Result<(), String> {
+    let at = |tick: u32| lines.iter().find(|(line_tick, _)| *line_tick == tick);
+    let Some((_, cleared)) = at(clear_tick) else {
+        return Err(format!("no nav line at the Clear edge {clear_tick}"));
+    };
+    if !cleared.contains("poison=Clear ") {
+        return Err(format!("the Clear edge's nav line is not Clear: {cleared}"));
+    }
+    let Some((_, before)) = at(clear_tick - 1) else {
+        return Err(format!("no nav line at edge 30, tick {}", clear_tick - 1));
+    };
+    if !before.contains("poison=Unknown") {
+        return Err(format!("edge 30's nav line is not Unknown: {before}"));
+    }
+    if let Some((tick, line)) = lines
+        .iter()
+        .find(|(tick, line)| *tick < clear_tick && !line.contains("poison=Unknown"))
+    {
+        return Err(format!("tick {tick} settled early: {line}"));
+    }
+    Ok(())
+}
+
+/// The cell thread's own `nav` lines: the product's `admission::log` output.
+struct NavLines {
+    thread: OnceLock<ThreadId>,
+    lines: parking_lot::Mutex<Vec<String>>,
+}
+
+static NAV_LINES: NavLines = NavLines {
+    thread: OnceLock::new(),
+    lines: parking_lot::Mutex::new(Vec::new()),
+};
+
+impl api::hostlog::Sink for NavLines {
+    fn record(&self, record: &api::hostlog::Record<'_>) {
+        if matches!(record.source, api::hostlog::Source::Nav)
+            && self.thread.get() == Some(&std::thread::current().id())
+            && record.message.starts_with("risk=")
+        {
+            self.lines.lock().push(record.message.to_owned());
+        }
+    }
+}
+
+/// A short real route from the account's tile, found by the router.
+fn nearby_route(
+    world: &nav_planner::world::NavWorld,
+    from: WorldTile,
+    state: &WorldState,
+) -> Option<nav_planner::router::Route> {
+    [
+        (8, 0),
+        (-8, 0),
+        (0, 8),
+        (0, -8),
+        (12, 0),
+        (-12, 0),
+        (0, 12),
+        (0, -12),
+        (5, 5),
+        (-5, -5),
+    ]
+    .into_iter()
+    .find_map(|(dx, dz)| {
+        nav_planner::router::find_with(
+            &world.collision,
+            &world.graph,
+            from,
+            WorldTile {
+                x: from.x + dx,
+                z: from.z + dz,
+                level: from.level,
+            },
+            FindOptions {
+                zones: ZoneExempt::all(),
+                ..FindOptions::default()
+            },
+            state,
+        )
+        .ok()
+    })
+}
+
 /// L-UNKNOWN-NONE: a logged-in account with no poison and no script leaves
-/// `Unknown` on exactly the 31st clean `PLAYER_INFO` edge, with no help from
-/// any click.
+/// `Unknown` on exactly the 31st clean `PLAYER_INFO` edge, with no click used
+/// to settle the window. Its observer facts show it, and so does the real
+/// admission of a walk requested on every edge once the cell is ready: the
+/// `nav` line of edge 30 shows `poison=Unknown` and edge 31's shows
+/// `poison=Clear`.
 fn run_unknown_none_cell() {
     let label = "l-unknown-none";
     let CellSetup {
@@ -565,8 +661,15 @@ fn run_unknown_none_cell() {
         evidence.clone(),
     )));
     let started = prep.lock().preparation_started;
+    let live = Arc::new(Mutex::new(Live::default()));
     let frame_prep = Arc::clone(&prep);
+    let frame_live = Arc::clone(&live);
     let frame_account = account.clone();
+    NAV_LINES.thread.set(std::thread::current().id()).unwrap();
+    assert!(
+        api::hostlog::install_sink(&NAV_LINES),
+        "the cell needs the process hostlog sink for the nav line"
+    );
     let play = run_with_template(
         template,
         true,
@@ -577,9 +680,16 @@ fn run_unknown_none_cell() {
             settings: ProfileSettings::default(),
         }],
         |_| (None, None),
-        move |client, _, _| bank_core_live::frame(client, &frame_prep, &frame_account),
+        move |client, _, _| {
+            bank_core_live::frame(client, &frame_prep, &frame_account);
+            frame_live.lock().observe(client);
+        },
     )
     .unwrap();
+    let world = play.world().expect("the cell needs the navigation world");
+    let members = play.map_members();
+    let mut route: Option<(WorldTile, nav_planner::router::Route)> = None;
+    let mut nav_lines: Vec<(u32, String)> = Vec::new();
     let mut login_ready = false;
     let mut ready_tick = None;
     let mut frames: Vec<SettleFrame> = Vec::new();
@@ -600,8 +710,32 @@ fn run_unknown_none_cell() {
             continue;
         };
         let condition: BotCondition = status.condition;
+        let (snapshot_tick, tile_and_state, input) = {
+            let live = live.lock();
+            let tile = live
+                .snapshot
+                .tile()
+                .map(|(x, z, level)| WorldTile { x, z, level });
+            (
+                live.snapshot.tick(),
+                tile.map(|tile| {
+                    (
+                        tile,
+                        WorldState::from_snapshot(&live.snapshot).with_map_members(members),
+                    )
+                }),
+                capture(
+                    &live.snapshot,
+                    members,
+                    Some(&condition),
+                    false,
+                    Some(&world),
+                ),
+            )
+        };
         if status.ingame
             && condition.session == SessionMark::Live
+            && condition.tick == snapshot_tick
             && frames.last().is_none_or(|last| last.tick != condition.tick)
         {
             frames.push(SettleFrame {
@@ -610,6 +744,30 @@ fn run_unknown_none_cell() {
                 remaining: condition.poison_window.map(|window| window.remaining),
             });
             if prep.lock().phase == Prep::Ready {
+                // The real admission of a walk on this edge, as the product
+                // logs it: its input carries the fact the host published.
+                if let Some((tile, state)) = tile_and_state {
+                    if route.as_ref().is_none_or(|(from, _)| *from != tile) {
+                        route = nearby_route(&world, tile, &state).map(|found| (tile, found));
+                    }
+                    if let Some((_, route)) = &route {
+                        let admission = Admission::manual(
+                            crate::DangerDecision {
+                                policy: RiskPolicy::Avoid,
+                                enforce: true,
+                                ..crate::WalkGlobals::default().manual_decision(false)
+                            },
+                            input,
+                            1,
+                        );
+                        let assessment = assess(route, &world, &admission);
+                        log(Some(&account), &assessment, false);
+                        let line = NAV_LINES.lines.lock().pop();
+                        if let Some(line) = line {
+                            nav_lines.push((condition.tick, line));
+                        }
+                    }
+                }
                 let ready = *ready_tick.get_or_insert(condition.tick);
                 if condition.tick.saturating_sub(ready) > 90 {
                     failure = Some(format!(
@@ -632,7 +790,10 @@ fn run_unknown_none_cell() {
             {
                 match judge_unknown_settle(&frames) {
                     Ok(Some(window)) => {
-                        verdict = Some(window);
+                        match judge_nav_lines(&nav_lines, window.1) {
+                            Ok(()) => verdict = Some(window),
+                            Err(error) => failure = Some(error),
+                        }
                         break;
                     }
                     Ok(None) => {}
@@ -661,6 +822,10 @@ fn run_unknown_none_cell() {
         "ready_tick": ready_tick,
         "passed": passed,
         "failure": failure,
+        "nav_lines": nav_lines.iter().map(|(tick, line)| serde_json::json!({
+            "tick": tick,
+            "line": line,
+        })).collect::<Vec<_>>(),
         "frames": frames.iter().map(|frame| serde_json::json!({
             "tick": frame.tick,
             "poison": format!("{:?}", frame.poison),
@@ -989,6 +1154,44 @@ mod oracle_tests {
         let mut frames: Vec<SettleFrame> = window(500, 31)[..15].to_vec();
         frames.extend(window(515, 33));
         assert_eq!(judge_unknown_settle(&frames), Ok(Some((515, 546))));
+    }
+
+    fn nav(tick: u32, poison: &str) -> (u32, String) {
+        (
+            tick,
+            format!("risk=Survivable bound=0.0 poison_test=NotNeeded poison={poison} own_clear=true compat_v1=false"),
+        )
+    }
+
+    #[test]
+    fn nav_judge_accepts_unknown_through_edge_30_then_clear() {
+        let mut lines: Vec<_> = (12..32)
+            .map(|tick| nav(tick, "Unknown { since: 0 }"))
+            .collect();
+        lines.push(nav(32, "Clear"));
+        assert_eq!(judge_nav_lines(&lines, 32), Ok(()));
+    }
+
+    #[test]
+    fn nav_judge_rejects_early_clear_missing_or_unsettled_lines() {
+        let mut early: Vec<_> = (12..32)
+            .map(|tick| nav(tick, "Unknown { since: 0 }"))
+            .collect();
+        early[10] = nav(22, "Clear");
+        early.push(nav(32, "Clear"));
+        assert!(judge_nav_lines(&early, 32).is_err());
+
+        let unsettled: Vec<_> = (12..=32)
+            .map(|tick| nav(tick, "Unknown { since: 0 }"))
+            .collect();
+        assert!(judge_nav_lines(&unsettled, 32).is_err());
+
+        let mut gap: Vec<_> = (12..31)
+            .map(|tick| nav(tick, "Unknown { since: 0 }"))
+            .collect();
+        gap.push(nav(32, "Clear"));
+        assert!(judge_nav_lines(&gap, 32).is_err());
+        assert!(judge_nav_lines(&[], 32).is_err());
     }
 
     #[test]
