@@ -255,7 +255,7 @@ impl RenderTestControl for LiveControl {
         if elapsed < after {
             return false;
         }
-        if elapsed - after < duration {
+        if elapsed.saturating_sub(after) < duration {
             self.loading_paints.fetch_add(1, Ordering::Relaxed);
             true
         } else {

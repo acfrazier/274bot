@@ -385,8 +385,11 @@ fn seat_json(probe: script::slot::SeatProbe) -> Value {
 
 fn save_receipt(name: &str, receipt: &Value) {
     let path = evidence_dir().join(name);
-    std::fs::write(&path, serde_json::to_vec_pretty(receipt).unwrap())
-        .unwrap_or_else(|error| panic!("write {}: {error}", path.display()));
+    std::fs::write(
+        &path,
+        serde_json::to_vec_pretty(receipt).expect("serialize seat receipt"),
+    )
+    .unwrap_or_else(|error| panic!("write {}: {error}", path.display()));
     println!("seat-live-receipt={}\n{receipt}", path.display());
 }
 

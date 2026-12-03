@@ -62,7 +62,7 @@ fn env_or<T: std::str::FromStr>(key: &str, default: T) -> T {
         .unwrap_or(default)
 }
 
-fn census_json(census: Census) -> Value {
+fn census_json(census: &Census) -> Value {
     json!({
         "coverage": "common renderer scalar and CPU owner capacities only; excludes private backend payload, shared Media, GPU resources and non-common caches",
         "diagnostic_inline_bytes": census.diagnostic_inline_bytes,
@@ -99,7 +99,7 @@ fn census_json(census: Census) -> Value {
     })
 }
 
-fn identity(observation: Observation) -> (u64, u64) {
+fn identity(observation: &Observation) -> (u64, u64) {
     (observation.slot, observation.head_generation)
 }
 
@@ -280,7 +280,7 @@ fn sample(
                 "loading_paints": observation.map(|value| value.loading_paints),
                 "simulation_scene_state": observation.map(|value| value.simulation_scene_state),
                 "paint_scene_state": observation.map(|value| value.paint_scene_state),
-                "owner_census": observation.map(|value| census_json(value.census)),
+                "owner_census": observation.map(|value| census_json(&value.census)),
                 "production_path": observation.map(|value| json!({
                     "cpu_host_overlay": value.path.cpu_host_overlay,
                     "budget_scope": value.path.budget_scope,
@@ -558,8 +558,8 @@ fn t44_cpu_draw_memory_ab() {
         let after = wait_live(&play, &heads);
         for ((head, before), after) in heads.iter().zip(before).zip(after) {
             assert_eq!(
-                identity(before),
-                identity(after),
+                identity(&before),
+                identity(&after),
                 "{}: head changed during observation",
                 head.name
             );

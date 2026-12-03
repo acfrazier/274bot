@@ -246,13 +246,13 @@ impl OutputProbe {
             fault,
             generation,
         };
-        *self.latest.lock().unwrap() = Some(sample);
+        *self.latest.lock().expect("latest sample lock poisoned") = Some(sample);
 
         let Some(region_trace) = &self.region_trace else {
             return;
         };
         let event_ids: Vec<_> = {
-            let trace = region_trace.lock().unwrap();
+            let trace = region_trace.lock().expect("region trace lock poisoned");
             trace
                 .client_events
                 .iter()
@@ -289,7 +289,7 @@ impl OutputProbe {
                     Some(stats.scene_consumes()),
                 )
             });
-        let mut trace = region_trace.lock().unwrap();
+        let mut trace = region_trace.lock().expect("region trace lock poisoned");
         if trace.frames.len() < 1024 {
             trace.frames.push(RegionFrameEvidence {
                 event_ids,
@@ -309,7 +309,7 @@ impl OutputProbe {
     }
 
     fn latest(&self) -> Option<OutputObservation> {
-        *self.latest.lock().unwrap()
+        *self.latest.lock().expect("latest sample lock poisoned")
     }
 }
 
@@ -1750,7 +1750,7 @@ fn drawing_memory_oracle_rejects_missing_heads_and_copy_leaks() {
         generation: 9,
     });
     assert!(
-        drawing_memory_verdict(DrawingPhase::Live, expected, &[live.clone()], None)
+        drawing_memory_verdict(DrawingPhase::Live, expected, &[live], None)
             .unwrap_err()
             .contains("complete CPU PixMap")
     );
@@ -1814,7 +1814,7 @@ fn drawing_memory_oracle_rejects_missing_heads_and_copy_leaks() {
     )
     .is_ok());
 
-    let mut headless_zero = detached_zero.clone();
+    let mut headless_zero = detached_zero;
     headless_zero.frame_generation = 0;
     assert!(drawing_memory_verdict(
         DrawingPhase::Headless,
@@ -2461,12 +2461,16 @@ fn t44_gpu_retained_live() {
             copies_after: counters_after.copies(),
             copied_bytes_before: counters_before.copied_bytes(),
             copied_bytes_after: counters_after.copied_bytes(),
-            copy_encode_ns: (counters_after.copy_encode_time()
-                - counters_before.copy_encode_time())
-            .as_nanos(),
-            present_submit_ns: (counters_after.present_submit_time()
-                - counters_before.present_submit_time())
-            .as_nanos(),
+            copy_encode_ns: counters_after
+                .copy_encode_time()
+                .checked_sub(counters_before.copy_encode_time())
+                .expect("copy encode time is monotonic")
+                .as_nanos(),
+            present_submit_ns: counters_after
+                .present_submit_time()
+                .checked_sub(counters_before.present_submit_time())
+                .expect("present submit time is monotonic")
+                .as_nanos(),
             overflow_refused: false,
             heads: before
                 .iter()
@@ -2763,7 +2767,11 @@ fn append_region_client_event(
         reasons,
         expected_generation: mailbox.generation().saturating_add(1),
     };
-    trace.lock().unwrap().client_events.push(event);
+    trace
+        .lock()
+        .expect("client event trace lock poisoned")
+        .client_events
+        .push(event);
     run.last_signature = Some(signature);
 }
 
@@ -2802,7 +2810,7 @@ fn drive_region_client(
         pack_id: nav_pack_id,
     } = nav;
     client.set_draw(true);
-    let mut run = region.lock().unwrap();
+    let mut run = region.lock().expect("region run lock poisoned");
     let drain = run.pump.drain_client(client);
     host::publish_snapshot(&mut run.snapshot, client, drain);
     let tick = run.snapshot.tick();
@@ -2901,7 +2909,12 @@ fn drive_region_client(
                 return;
             }
         };
-        let route_arm = run.walk_arms.lock().unwrap().get(username).cloned();
+        let route_arm = run
+            .walk_arms
+            .lock()
+            .expect("walk arms lock poisoned")
+            .get(username)
+            .cloned();
         let Some(route_arm) = route_arm else {
             record_route_failure(&mut run, "WalkTo did not publish its production WalkArm");
             append_region_client_event(&mut run, client, mailbox, trace);
@@ -2976,7 +2989,7 @@ fn drive_region_client(
                 let route_arm = run.route_arm.clone();
                 if let (Some(here), Some(route_arm)) = (run.snapshot.tile(), route_arm) {
                     let world_state = WorldState::from_snapshot(&run.snapshot);
-                    let mut arm = route_arm.lock().unwrap();
+                    let mut arm = route_arm.lock().expect("route arm lock poisoned");
                     host_play::step_walk_arm_follow(
                         client,
                         &run.snapshot,

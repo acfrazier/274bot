@@ -453,10 +453,7 @@ fn boot_execute(state: &mut PanelState, boot: Boot) -> Result<(), String> {
             purpose,
         } => {
             if options.evidence.is_none() && !matches!(purpose, FilePurpose::Standard) {
-                options.evidence = Some(
-                    frontend_core::live::create_shot_run_dir()
-                        .map_err(|error| error.to_string())?,
-                );
+                options.evidence = Some(frontend_core::live::create_shot_run_dir()?);
             }
             if let Some(directory) = &options.evidence {
                 std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;

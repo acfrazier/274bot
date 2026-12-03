@@ -101,7 +101,11 @@ pub(crate) fn record_render_path(cpu_host_overlay: bool, retained_3d_bytes: usiz
                 maximum: owner.maximum(),
             }
         });
-        control.state.lock().unwrap().path = Some(RenderPath {
+        control
+            .state
+            .lock()
+            .expect("draw memory case state lock poisoned")
+            .path = Some(RenderPath {
             cpu_host_overlay,
             budget_scope: RenderBudget::is_scoped(),
             retained_3d_bytes,
@@ -120,13 +124,19 @@ impl Control {
     }
 
     pub fn latest(&self) -> Option<Observation> {
-        self.state.lock().unwrap().latest
+        self.state
+            .lock()
+            .expect("draw memory case state lock poisoned")
+            .latest
     }
 
     /// Release only the diagnostic observation. The renderer and mailbox own
     /// their resources; this operation never detaches or drains either one.
     pub fn clear_observation(&self) {
-        self.state.lock().unwrap().latest = None;
+        self.state
+            .lock()
+            .expect("draw memory case state lock poisoned")
+            .latest = None;
     }
 
     fn record(
@@ -137,7 +147,10 @@ impl Control {
         loading: bool,
         census: &Census,
     ) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self
+            .state
+            .lock()
+            .expect("draw memory case state lock poisoned");
         state.paints = state
             .paints
             .checked_add(1)
