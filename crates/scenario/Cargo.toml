@@ -7,6 +7,11 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# Offline route fixtures for this crate's tests: seeded snapshots and
+# nav-planner's state-route worlds. Product builds never select it.
+test-support = ["api/test-support", "nav-planner/test-support"]
+
 [dependencies]
 api = { path = "../api" }
 client = { workspace = true }
@@ -18,3 +23,6 @@ serde_json = "1.0.140"
 sha2 = "0.10.9"
 # Path-backed qualification reuses the product's document types, without V8.
 script = { path = "../script", default-features = false }
+
+[dev-dependencies]
+scenario = { path = ".", features = ["test-support"] }

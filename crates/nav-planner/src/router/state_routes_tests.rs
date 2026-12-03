@@ -2,7 +2,8 @@ use super::*;
 use crate::contract::{ContractError, LegView, NavLease, RoutePlanLease};
 use crate::producer;
 use crate::router::{
-    CompactRoute, Route, RouteTrace, SearchCursorError, SearchOutcome, SearchRequest,
+    CompactRoute, Route, RouteTrace, SearchCursor, SearchCursorError, SearchOutcome, SearchRequest,
+    SearchRequestShape,
 };
 use crate::transport::{
     Condition, EdgeExtra, OperateAction, Probe, Sequence, SlotContent, StateTables, StateTerm,
@@ -659,21 +660,35 @@ fn state_is_truth_admission_and_pack_binding_are_exact() {
     assert!(open.conditions_hold(direct.conditions()));
     assert_eq!(open.admission(direct), EdgeAdmission::Allowed);
 
-    let other = GateRoute::new(0, 3, false);
-    let mut foreign = gate.state();
-    foreign
-        .loc_state
-        .as_mut()
-        .expect("foreign observation")
-        .pack = other.lease.identity().pack();
-    assert_eq!(
-        foreign.check_loc_pack(gate.lease.identity().pack()),
-        Err(ContractError::PackMismatch)
+    let other = GateRoute::new(1, 3, false);
+    assert_ne!(
+        gate.lease.identity().pack(),
+        other.lease.identity().pack(),
+        "the route requests must name distinct packs"
     );
-    assert_eq!(
-        gate.state().check_loc_pack(gate.lease.identity().pack()),
-        Ok(())
-    );
+    let state = Arc::new(gate.state());
+    let foreign_request = SearchRequest::Single {
+        from: other.start,
+        to: other.landing,
+        options: FindOptions::default(),
+        avoid: Box::new([]),
+        max_settles: BUDGET,
+    };
+    let shape = SearchRequestShape::from_request(&foreign_request).expect("single request shape");
+    assert!(SearchCursor::preflight(shape, &other.lease, &state).is_none());
+    assert!(matches!(
+        SearchCursor::new(foreign_request, other.lease, Arc::clone(&state)),
+        Err(SearchCursorError::Contract(ContractError::PackMismatch))
+    ));
+
+    let matching_request = SearchRequest::Single {
+        from: gate.start,
+        to: gate.landing,
+        options: FindOptions::default(),
+        avoid: Box::new([]),
+        max_settles: BUDGET,
+    };
+    assert!(SearchCursor::new(matching_request, gate.lease.clone(), state).is_ok());
 }
 
 #[test]

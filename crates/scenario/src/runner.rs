@@ -3151,11 +3151,17 @@ impl ScenarioRunner {
             level: hl,
         };
         // The live snapshot's facts gate the route: an edge the player
-        // cannot pay / has not earned is not relaxed. The traveller's
+        // cannot pay / has not earned is not relaxed, and a `state_is` row
+        // reads the snapshot's completed loc observations under the lease
+        // of the pack this route searches (§5.4). The traveller's
         // latched essence-mine session lets a route from inside the mine
         // use the exit portal's return hop to the entry wizard.
         let mut state = nav_planner::WorldState::from_snapshot(&self.snapshot)
             .with_map_members(self.map_members);
+        state = match nav_planner::producer::lease(world) {
+            Ok(lease) => state.with_loc_state(&lease, &self.snapshot),
+            Err(_) => state,
+        };
         state.quest_evidence = self.capture_quest_evidence();
         let opts = FindOptions {
             essence: self.traveller.essence(),
@@ -3987,3 +3993,7 @@ fn tile_distance(a: WorldTile, b: WorldTile) -> i32 {
     }
     (a.x - b.x).abs().max((a.z - b.z).abs())
 }
+
+#[cfg(test)]
+#[path = "runner_loc_state_tests.rs"]
+mod loc_state_tests;

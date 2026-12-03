@@ -21,7 +21,9 @@ pub(super) use script_nav::{
     ScriptRouteExclusions, ScriptWalkArm,
 };
 use script_nav::{log_walk_arm_bot, take_carried_walk};
-pub(crate) use script_nav::{manual_route_state, route_prereq_content, RoutePrereqContent};
+pub(crate) use script_nav::{
+    manual_route_state, route_prereq_content, snapshot_route_state, RoutePrereqContent,
+};
 
 /// Resolve live-fixture crossing grants through the script walk product path:
 /// the names are validated, and the zone grant is the danger decision of a

@@ -11811,18 +11811,28 @@ if(loc_find(0_40_150_35_57, ctratgatea) = true) {
 }
 ";
 
+/// The gate's own Open, as the R289 content has it: `jail_doors.rs2:15-19`
+/// and `quest_cog_gates_and_levers.rs2:10-25`.
 const LG_GATE_OPEN_BODY: &str = "\
-[oploc1,ctratgatea]
-switch_coord (loc_coord) {
+[oploc1,ctratgatea] // Might be used somewhere else?
+switch_coord(loc_coord) {
     case 0_40_150_35_57 : @clock_tower_first_door_for_rat_cage;
     case default : mes(\"This door doesn't seem to open from here...\");
 }
 
 [label,clock_tower_first_door_for_rat_cage]
 def_boolean $is_inside = ~check_axis(coord, loc_coord, loc_angle);
-if($is_inside = true) {
+if ($is_inside = true) {
+    // Temp note: dur does not need updated
     loc_del(500);
     loc_add(movecoord(loc_coord, 1, 0, 0), loc_1541, 3, loc_shape, 500);
+    sound_synth(grate_open, 1, 0);
+
+    if(loc_find(0_40_150_31_61, ctlevera) = true) {
+        // Temp note: dur does not need updated
+        loc_del(500);
+        loc_add(loc_coord, ctlevera2, loc_angle, loc_shape, 500);
+    }
 } else {
     mes(\"The door doesn't seem to open from here...\");
 }
@@ -11916,6 +11926,10 @@ fn lever_gate_base_rows_state_actions_sequences_and_outward_proof() {
             level: 0
         }
     );
+    assert_eq!(
+        action.stand, action.at,
+        "a straight wall decoration lever is operated from its own tile only"
+    );
     assert_eq!((action.from, action.to), (0, 1));
     assert!(action.ticks > 0);
     let sequence_row = gate_edges
@@ -11965,6 +11979,71 @@ fn lever_gate_base_rows_state_actions_sequences_and_outward_proof() {
         direct_conditioned, 1,
         "the other direct row still needs the lever"
     );
+}
+
+/// Whether the outward (inside to outside) direct row keeps the lever state
+/// when the gate's own Open reads `gate_with_label`.
+fn lg_outward_conditioned(gate_with_label: &str) -> bool {
+    let path = "scripts/quests/quest_cog/scripts/locs/quest_cog_gates_and_levers.rs2";
+    let (_fx, _defs, _collision, graph) = lg_build(LG_LEVER_BODY, Some(gate_with_label), path);
+    let outward = graph
+        .edges
+        .iter()
+        .find(|edge| {
+            edge.loc_id == LG_GATE
+                && edge.dir == Some(DoorDir::E)
+                && edge
+                    .extra
+                    .as_ref()
+                    .is_none_or(|extra| extra.sequence.is_none())
+        })
+        .expect("the outward direct row");
+    lg_has_state(outward)
+}
+
+#[test]
+fn lever_gate_outward_proof_requires_every_link_of_the_inside_path() {
+    assert!(
+        !lg_outward_conditioned(LG_GATE_OPEN_BODY),
+        "the real gate opens itself from inside"
+    );
+    let inside_arm = "if ($is_inside = true) {";
+    for (defect, body) in [
+        (
+            "one inside conjunct with another condition",
+            LG_GATE_OPEN_BODY.replacen(inside_arm, "if ($is_inside = true & %cogquest = 1) {", 1),
+        ),
+        (
+            "the removal behind a return",
+            LG_GATE_OPEN_BODY.replacen(
+                "    // Temp note: dur does not need updated\n    loc_del(500);",
+                "    return;\n    loc_del(500);",
+                1,
+            ),
+        ),
+        (
+            "the gate arm's jump behind a return",
+            LG_GATE_OPEN_BODY.replacen(
+                "case 0_40_150_35_57 : @",
+                "case 0_40_150_35_57 : return; @",
+                1,
+            ),
+        ),
+        (
+            "an earlier arm that can take the inside run",
+            LG_GATE_OPEN_BODY.replacen(
+                inside_arm,
+                "if (%cogquest = 1) {\n    mes(\"Busy.\");\n} else if ($is_inside = true) {",
+                1,
+            ),
+        ),
+    ] {
+        assert_ne!(body, LG_GATE_OPEN_BODY, "{defect}: fixture edit applied");
+        assert!(
+            lg_outward_conditioned(&body),
+            "{defect}: the outward row must keep state_is"
+        );
+    }
 }
 
 #[test]

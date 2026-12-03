@@ -592,6 +592,8 @@ const SKIP_LEVER_GATE_PLACEMENT: &str = "state lever block has no placed lever o
 const SKIP_LEVER_GATE_LANDING: &str = "state lever crossing has no two standable endpoints";
 const SKIP_LEVER_GATE_ZONE: &str =
     "state lever, stand or probe is more than two zones from the crossing";
+const SKIP_LEVER_GATE_STAND: &str =
+    "state lever has no standable tile the engine operates it from, with a walk to the crossing";
 const SKIP_LEVER_GATE_NO_OPEN: &str = "state lever action does not open the crossing collaterally";
 const SKIP_LEVER_GATE_LIFE: &str = "state lever walk does not fit inside the open life";
 const SKIP_LEVER_GATE_STATE: &str = "state lever rows could not be indexed after sort";

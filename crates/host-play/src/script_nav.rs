@@ -677,14 +677,29 @@ pub(crate) fn observe_route_world_state(
     if !world.graph.has_state_vars() {
         return state;
     }
-    let observed = match state {
-        Some(state) => match Arc::try_unwrap(state) {
-            Ok(state) => state,
-            Err(shared) => (*shared).clone(),
-        },
+    let base = match state {
+        Some(state) => Arc::try_unwrap(state).unwrap_or_else(|shared| (*shared).clone()),
         None => WorldState::empty(),
     };
-    Some(Arc::new(world.attach_loc_state(observed, snapshot)))
+    Some(Arc::new(snapshot_route_state(world, base, snapshot)))
+}
+
+/// The state of one snapshot-backed route request: `base` with the completed
+/// loc observations of `snapshot` attached under the lease of `world`, the
+/// pack the request routes on (§5.4). When no lease can be minted no
+/// observation is attached, so every `state_is` row stays Unknown.
+pub(crate) fn snapshot_route_state(
+    world: &Arc<NavWorld>,
+    base: WorldState,
+    snapshot: &GameSnapshot,
+) -> WorldState {
+    match nav_planner::producer::lease(world) {
+        Ok(lease) => base.with_loc_state(&lease, snapshot),
+        Err(_) => WorldState {
+            loc_state: None,
+            ..base
+        },
+    }
 }
 
 /// Attach evidence to a request-owned view without changing the cached base; an

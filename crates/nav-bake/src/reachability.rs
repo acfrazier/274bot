@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::time::Instant;
 
-use api::obj_names::LocDefs;
+use api::obj_names::{LocDefView, LocDefs};
 use api::query::loc_approach::{
     loc_can_operate, loc_candidate_stands, loc_reach_strategy, LocOperateQuery, LocReachStrategy,
 };
@@ -950,24 +950,11 @@ fn bake_placements(
             if strategy == LocReachStrategy::Unsupported {
                 coverage = PLACEMENT_UNSUPPORTED_GEOMETRY;
             } else if let Some(candidates) =
-                loc_candidate_stands(origin, shape, angle, def.width, def.length)
+                operable_stand_candidates(collision, origin, shape, angle, def)
             {
                 let mut local = Vec::new();
-                for from in candidates {
-                    if !collision.standable(from) {
-                        continue;
-                    }
-                    let flags = collision.walkable_word(from.x, from.z, from.level) as i32;
-                    match loc_can_operate(LocOperateQuery {
-                        origin,
-                        from,
-                        shape,
-                        angle,
-                        width: def.width,
-                        length: def.length,
-                        force_approach: def.force_approach,
-                        flags,
-                    }) {
+                for (from, operable) in candidates {
+                    match operable {
                         None => coverage = PLACEMENT_UNSUPPORTED_GEOMETRY,
                         Some(false) => {}
                         Some(true) => {
@@ -1017,6 +1004,44 @@ fn bake_placements(
             .cmp(&(tb.level, tb.x, tb.z, b.loc_id, b.shape, b.angle))
     });
     Ok((placements.into_boxed_slice(), stands.into_boxed_slice()))
+}
+
+/// The standable size-1 stands of a placed loc on the baked collision, each
+/// with the engine reach verdict from that tile: `Some(true)` when
+/// `ReachStrategy.reached` holds there for the loc's shape, angle, size and
+/// force-approach sides, so the engine runs the op without an approach step
+/// (`engine/src/engine/entity/Player.ts:1146-1155`, `:1255-1299`);
+/// `Some(false)` when the engine would first walk the player to another
+/// tile; `None` for geometry the reach model does not cover. `None` overall
+/// when the shape has no stand candidates.
+pub(crate) fn operable_stand_candidates<'a>(
+    collision: &'a WorldCollision,
+    origin: WorldTile,
+    shape: u8,
+    angle: u8,
+    def: &LocDefView,
+) -> Option<impl Iterator<Item = (WorldTile, Option<bool>)> + 'a> {
+    let (width, length, force_approach) = (def.width, def.length, def.force_approach);
+    let candidates = loc_candidate_stands(origin, shape, angle, width, length)?;
+    Some(
+        candidates
+            .into_iter()
+            .filter(|&from| collision.standable(from))
+            .map(move |from| {
+                let flags = collision.walkable_word(from.x, from.z, from.level) as i32;
+                let operable = loc_can_operate(LocOperateQuery {
+                    origin,
+                    from,
+                    shape,
+                    angle,
+                    width,
+                    length,
+                    force_approach,
+                    flags,
+                });
+                (from, operable)
+            }),
+    )
 }
 
 fn bit_runs(bits: &[u64], n: usize) -> Vec<CellRun> {

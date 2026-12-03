@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use api::obj_names::LocDefs;
+use api::obj_names::{LocDefView, LocDefs};
 use api::snapshot::{LocLayer, WorldTile};
 use client::dash3d::LocShape;
 use nav_planner::movement::step_ok;
@@ -11,6 +11,7 @@ use nav_planner::transport::{
 };
 
 use crate::collision::collision_with_loc_delta;
+use crate::reachability::operable_stand_candidates;
 
 use super::rs2_syntax::{parse_body, CmpOp, Expr, Stmt};
 use super::*;
@@ -362,36 +363,44 @@ const STEPS: [(i32, i32); 8] = [
     (1, 1),
 ];
 
+/// The baked stand of a lever's operate action, with the static walk from it
+/// to the crossing takeoff. The stand is a tile from which the engine runs
+/// the op where the player stands: `ReachStrategy.reached` holds there for
+/// the lever's placed shape, angle, size and force-approach sides
+/// ([`operable_stand_candidates`]). From any other tile the engine first
+/// paths the player to a reaching tile
+/// (`engine/src/engine/entity/Player.ts:1146-1155`, `:1255-1299`), a move
+/// outside the walk the planner checks and prices. A straight wall
+/// decoration (shapes 4 and 5, the Clock Tower lever) is reached only from
+/// its own tile (`engine/src/engine/routefinder/ReachStrategy.ts:88-96`,
+/// `:254-280`). Of the proven stands the one with the shortest walk wins,
+/// then the one nearest the lever, then by tile.
 fn choose_stand(
     collision: &WorldCollision,
-    lever_at: WorldTile,
+    lever: &Placement,
+    def: &LocDefView,
     crossing_takeoff: WorldTile,
 ) -> Option<(WorldTile, Vec<WorldTile>)> {
-    let mut candidates = vec![lever_at];
-    for (dx, dz) in STEPS {
-        candidates.push(WorldTile {
-            x: lever_at.x + dx,
-            z: lever_at.z + dz,
-            level: lever_at.level,
-        });
-    }
-    candidates.sort_unstable_by_key(|tile| {
-        let path_len =
-            shortest_path(collision, *tile, crossing_takeoff).map_or(usize::MAX, |p| p.len());
-        (
-            path_len,
-            (tile.x - lever_at.x).abs() + (tile.z - lever_at.z).abs(),
-            tile.x,
-            tile.z,
-        )
-    });
-    candidates.into_iter().find_map(|stand| {
-        collision
-            .standable(stand)
-            .then(|| shortest_path(collision, stand, crossing_takeoff))
-            .flatten()
-            .map(|path| (stand, path))
-    })
+    let at = WorldTile {
+        x: lever.x,
+        z: lever.z,
+        level: lever.level,
+    };
+    let shape = u8::try_from(lever.shape).ok()?;
+    let angle = u8::try_from(lever.angle).ok().filter(|angle| *angle <= 3)?;
+    operable_stand_candidates(collision, at, shape, angle, def)?
+        .filter(|&(_, operable)| operable == Some(true))
+        .filter_map(|(stand, _)| {
+            shortest_path(collision, stand, crossing_takeoff).map(|path| (stand, path))
+        })
+        .min_by_key(|(stand, path)| {
+            (
+                path.len(),
+                (stand.x - at.x).abs() + (stand.z - at.z).abs(),
+                stand.x,
+                stand.z,
+            )
+        })
 }
 
 fn crossing_start(at: WorldTile, dir: DoorDir) -> WorldTile {
@@ -442,134 +451,181 @@ fn condition(spec: &Arc<StateVar>, var: StateVarId, want: u8) -> Condition {
     })
 }
 
-/// Return whether the gate's open label proves that its own Open removes the
-/// same wall and adds the same leaf from a `check_axis` inside arm.
+/// Whether every run of the gate's own Open from its inside stand removes the
+/// gate and adds the same open leaf (§5.9 item 2). Each link of that path is
+/// proved to run, not only found somewhere in the script:
+///
+/// 1. The gate's one `[oploc1]` body reaches a `switch_coord(loc_coord)`.
+/// 2. Exactly one arm of it names the gate's coordinate, and that arm
+///    reaches an argument-free jump to a label (`jail_doors.rs2:15-19`).
+/// 3. The label's one body reaches an `if` whose first arm holds whenever a
+///    reached `~check_axis(coord, loc_coord, loc_angle)` definition is true
+///    ([`implied_by_inside`]).
+/// 4. That arm reaches `loc_del(<life>)` and then the `loc_add` of the open
+///    leaf at its offset, angle and life
+///    (`quest_cog_gates_and_levers.rs2:10-17`).
+///
+/// A statement is reached when every statement before it falls through
+/// ([`falls_through`]). Without the whole proof the outward row keeps its
+/// `state_is` term.
 fn inside_open_proof(
     blocks: &HashMap<(String, String), Vec<String>>,
     gate_name: &str,
     gate_at: WorldTile,
     gate: &LeverGate,
 ) -> bool {
-    let gate_bodies = blocks
-        .iter()
-        .filter(|((op, name), _)| op == "oploc1" && name == gate_name)
-        .flat_map(|(_, bodies)| bodies);
-    let mut labels = Vec::new();
-    for body in gate_bodies {
-        let Some(stmts) = parse_body(body) else {
-            continue;
-        };
-        for stmt in &stmts {
-            let Stmt::Switch(on, arms) = stmt else {
-                continue;
-            };
-            if plain_word(on) != Some("loc_coord") {
-                continue;
-            }
-            for (keys, arm) in arms {
-                if !keys.iter().any(|key| {
-                    plain_word(key)
-                        .and_then(coord_literal)
-                        .is_some_and(|(level, x, z)| WorldTile { x, z, level } == gate_at)
-                }) {
-                    continue;
-                }
-                for statement in arm {
-                    if let Stmt::Jump(label, args) = statement {
-                        if args.is_empty() {
-                            labels.push(label.clone());
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if labels.len() != 1 {
-        return false;
-    }
-    let label = &labels[0];
-    let mut bodies = blocks
-        .iter()
-        .filter(|((op, name), _)| op == "label" && name == label)
-        .flat_map(|(_, bodies)| bodies);
-    let Some(body) = bodies.next() else {
-        return false;
-    };
-    if bodies.next().is_some() {
-        return false;
-    }
-    let Some(stmts) = parse_body(body) else {
-        return false;
-    };
-    let mut inside_vars = Vec::new();
-    for stmt in &stmts {
-        if let Stmt::Def(name, Some(Expr::Call(call, args))) = stmt {
-            if call.trim_start_matches('~') == "check_axis"
-                && args.len() == 3
-                && plain_word(&args[0]) == Some("coord")
-                && plain_word(&args[1]) == Some("loc_coord")
-                && plain_word(&args[2]) == Some("loc_angle")
-            {
-                inside_vars.push(name.as_str());
-            }
-        }
-    }
-    stmts.iter().any(|stmt| match stmt {
-        Stmt::If(arms, Some(_)) => arms.iter().any(|(cond, then)| {
-            inside_vars
-                .iter()
-                .any(|inside| condition_is_true(cond, inside))
-                && arm_removes_same_wall(then, gate)
-        }),
-        _ => false,
-    })
+    inside_open_label(blocks, gate_name, gate_at)
+        .and_then(|label| single_body(blocks, "label", &label))
+        .and_then(parse_body)
+        .is_some_and(|stmts| label_opens_from_inside(&stmts, gate))
 }
 
-fn condition_is_true(expr: &Expr, var: &str) -> bool {
-    match expr {
-        Expr::Word(word) => word == var,
-        Expr::Cmp(CmpOp::Eq, left, right) => {
-            (matches!(left.as_ref(), Expr::Word(word) if word == var)
-                && matches!(right.as_ref(), Expr::Word(word) if word == "true"))
-                || (matches!(right.as_ref(), Expr::Word(word) if word == var)
-                    && matches!(left.as_ref(), Expr::Word(word) if word == "true"))
-        }
-        Expr::And(left, right) | Expr::Or(left, right) => {
-            condition_is_true(left, var) || condition_is_true(right, var)
-        }
-        _ => false,
+/// The one body of a `[op,name]` block; a missing or repeated block is no
+/// proof.
+fn single_body<'a>(
+    blocks: &'a HashMap<(String, String), Vec<String>>,
+    op: &str,
+    name: &str,
+) -> Option<&'a str> {
+    match blocks.get(&(op.to_string(), name.to_string()))?.as_slice() {
+        [body] => Some(body),
+        _ => None,
     }
 }
 
-fn arm_removes_same_wall(stmts: &[Stmt], gate: &LeverGate) -> bool {
-    let calls = stmts
-        .iter()
-        .filter_map(|stmt| match stmt {
-            Stmt::Call(name, args) => Some((name.as_str(), args.as_slice())),
-            _ => None,
+/// The label of the gate's own `switch_coord` arm for its coordinate (proof
+/// links 1 and 2).
+fn inside_open_label(
+    blocks: &HashMap<(String, String), Vec<String>>,
+    gate_name: &str,
+    gate_at: WorldTile,
+) -> Option<String> {
+    let stmts = parse_body(single_body(blocks, "oploc1", gate_name)?)?;
+    let (Stmt::Switch(on, arms), _) = next_reached(&stmts)? else {
+        return None;
+    };
+    if plain_word(on) != Some("loc_coord") {
+        return None;
+    }
+    let mut gate_arms = arms.iter().filter(|(keys, _)| {
+        keys.iter().any(|key| {
+            plain_word(key)
+                .and_then(coord_literal)
+                .is_some_and(|(level, x, z)| WorldTile { x, z, level } == gate_at)
         })
-        .collect::<Vec<_>>();
-    let mut removed = false;
-    for (name, args) in calls {
-        if name == "loc_del" && args.first().and_then(num) == Some(gate.life) {
-            removed = true;
-            continue;
-        }
-        if removed && name == "loc_add" {
-            let [coord, leaf, angle, shape, duration] = args else {
-                continue;
-            };
-            if plain_word(leaf) == Some(gate.leaf.as_str())
-                && plain_word(shape) == Some("loc_shape")
-                && num(duration) == Some(gate.life)
-                && num(angle) == Some(gate.leaf_angle)
-                && wall_offset(coord) == Some(gate.leaf_delta)
-            {
-                return true;
+    });
+    let (_, arm) = gate_arms.next()?;
+    if gate_arms.next().is_some() {
+        return None;
+    }
+    match next_reached(arm)? {
+        (Stmt::Jump(label, args), _) if args.is_empty() => Some(label.clone()),
+        _ => None,
+    }
+}
+
+/// Proof links 3 and 4 over the label body.
+fn label_opens_from_inside(stmts: &[Stmt], gate: &LeverGate) -> bool {
+    let Some(at) = stmts.iter().position(|stmt| !falls_through(stmt)) else {
+        return false;
+    };
+    let mut inside: Vec<&str> = Vec::new();
+    for stmt in &stmts[..at] {
+        if let Stmt::Def(name, value) = stmt {
+            inside.retain(|var| var != name);
+            if value.as_ref().is_some_and(is_inside_test) {
+                inside.push(name);
             }
         }
     }
-    false
+    let Stmt::If(arms, _) = &stmts[at] else {
+        return false;
+    };
+    let Some((cond, then)) = arms.first() else {
+        return false;
+    };
+    inert_expr(cond) && implied_by_inside(cond, &inside) && arm_removes_same_wall(then, gate)
+}
+
+/// `~check_axis(coord, loc_coord, loc_angle)`: true when the player stands
+/// on the gate's own tile axis, the inside (`door_procs.rs2:77-88`).
+fn is_inside_test(value: &Expr) -> bool {
+    matches!(value, Expr::Call(call, args)
+        if call.trim_start_matches('~') == "check_axis"
+            && matches!(args.as_slice(), [player, loc, angle]
+                if plain_word(player) == Some("coord")
+                    && plain_word(loc) == Some("loc_coord")
+                    && plain_word(angle) == Some("loc_angle")))
+}
+
+/// Whether the inside position alone makes `cond` true: an inside test
+/// (`$v` or `$v = true` for a `check_axis` variable), a disjunction with such
+/// a side, or a conjunction whose every conjunct is one. A conjunct of any
+/// other kind (a varp, a stat, an item) can be false inside, so one inside
+/// conjunct is never enough.
+fn implied_by_inside(cond: &Expr, inside: &[&str]) -> bool {
+    let is_inside =
+        |expr: &Expr| matches!(expr, Expr::Word(word) if inside.contains(&word.as_str()));
+    let is_true = |expr: &Expr| matches!(expr, Expr::Word(word) if word == "true");
+    match cond {
+        Expr::Word(_) => is_inside(cond),
+        Expr::Cmp(CmpOp::Eq, left, right) => {
+            (is_inside(left) && is_true(right)) || (is_true(left) && is_inside(right))
+        }
+        Expr::Or(left, right) => {
+            implied_by_inside(left, inside) || implied_by_inside(right, inside)
+        }
+        Expr::And(left, right) => {
+            implied_by_inside(left, inside) && implied_by_inside(right, inside)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the inside arm reaches the gate's removal and then the open leaf.
+fn arm_removes_same_wall(stmts: &[Stmt], gate: &LeverGate) -> bool {
+    let Some((del, rest)) = next_reached(stmts) else {
+        return false;
+    };
+    if loc_del_ticks(del) != Some(gate.life) {
+        return false;
+    }
+    let Some((Stmt::Call(add, args), _)) = next_reached(rest) else {
+        return false;
+    };
+    let [coord, leaf, angle, shape, duration] = args.as_slice() else {
+        return false;
+    };
+    add == "loc_add"
+        && plain_word(leaf) == Some(gate.leaf.as_str())
+        && plain_word(shape) == Some("loc_shape")
+        && num(duration) == Some(gate.life)
+        && num(angle) == Some(gate.leaf_angle)
+        && wall_offset(coord) == Some(gate.leaf_delta)
+}
+
+/// A statement that cannot end, divert or redirect the path it is on: a call
+/// of an inert op with data-only arguments, or a definition whose value is
+/// data or the inside test. A `return`, a jump, a branch, a loop, a switch,
+/// an assignment, any other call (it may change the active loc) or an
+/// unparsed statement does not fall through.
+fn falls_through(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Call(name, args) => {
+            LEVER_INERT_CALLS.contains(&name.as_str()) && args.iter().all(inert_expr)
+        }
+        Stmt::Def(_, value) => value
+            .as_ref()
+            .is_none_or(|value| inert_expr(value) || is_inside_test(value)),
+        _ => false,
+    }
+}
+
+/// The first statement of `stmts` that does not fall through, with the
+/// statements after it: where every run of `stmts` goes next.
+fn next_reached(stmts: &[Stmt]) -> Option<(&Stmt, &[Stmt])> {
+    let at = stmts.iter().position(|stmt| !falls_through(stmt))?;
+    Some((&stmts[at], &stmts[at + 1..]))
 }
 
 fn edge(
@@ -705,38 +761,46 @@ pub(super) fn lever_gate_edges(
             bump(skipped, SKIP_LEVER_GATE_NO_OPEN, 1);
             continue;
         }
-        let mut lever_choices = positions
+        let Some(lever_def) = loc_defs.loc(lever_id) else {
+            bump(skipped, SKIP_LEVER_GATE_PLACEMENT, 1);
+            continue;
+        };
+        let lever_placements = positions
             .get(&lever_id)
             .into_iter()
             .flatten()
             .filter(|placement| placement.level == gate.at.level)
-            .filter_map(|placement| {
-                let lever_at = WorldTile {
-                    x: placement.x,
-                    z: placement.z,
-                    level: placement.level,
-                };
-                let (stand, path) = choose_stand(collision, lever_at, outside_takeoff)?;
-                Some((path.len(), lever_at, stand))
-            })
             .collect::<Vec<_>>();
-        lever_choices.sort_unstable_by_key(|(len, lever_at, stand)| {
-            (
-                *len,
-                lever_at.x,
-                lever_at.z,
-                lever_at.level,
-                stand.x,
-                stand.z,
-                stand.level,
-            )
-        });
-        let Some(&(_, lever_at, stand)) = lever_choices.first() else {
+        if lever_placements.is_empty() {
             bump(skipped, SKIP_LEVER_GATE_PLACEMENT, 1);
             continue;
+        }
+        let Some((lever, stand, path)) = lever_placements
+            .into_iter()
+            .filter_map(|placement| {
+                let (stand, path) = choose_stand(collision, placement, lever_def, outside_takeoff)?;
+                Some((placement, stand, path))
+            })
+            .min_by_key(|(lever, stand, path)| {
+                (
+                    path.len(),
+                    lever.x,
+                    lever.z,
+                    lever.level,
+                    stand.x,
+                    stand.z,
+                    stand.level,
+                )
+            })
+        else {
+            bump(skipped, SKIP_LEVER_GATE_STAND, 1);
+            continue;
         };
-        let path =
-            shortest_path(collision, stand, outside_takeoff).expect("choose_stand returned a path");
+        let lever_at = WorldTile {
+            x: lever.x,
+            z: lever.z,
+            level: lever.level,
+        };
         let probe_tiles = [
             gate.at,
             WorldTile {
@@ -789,16 +853,7 @@ pub(super) fn lever_gate_edges(
             loc_id: lever_id,
             option: 1,
             at: lever_at,
-            layer: layer_for_shape(
-                positions[&lever_id]
-                    .iter()
-                    .find(|placement| {
-                        placement.x == lever_at.x
-                            && placement.z == lever_at.z
-                            && placement.level == lever_at.level
-                    })
-                    .map_or(0, |placement| placement.shape),
-            ),
+            layer: layer_for_shape(lever.shape),
             stand,
             ticks: gate.action_ticks,
             var: var_id,
@@ -878,3 +933,7 @@ pub(super) fn lever_gate_edges(
     }
     baked
 }
+
+#[cfg(test)]
+#[path = "lever_gates_tests.rs"]
+mod tests;
