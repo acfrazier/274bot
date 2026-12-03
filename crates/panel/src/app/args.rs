@@ -1,0 +1,568 @@
+//! Command-line parsing for the panel: run modes, flags and live-harness arguments.
+
+use super::*;
+
+const LIVE_USAGE: &str =
+"usage: panel-play [--profile NAME|--rs2b2t] [--smoke] [--qualify [--qualify-hold SECONDS] [--qualify-receipt PATH]] [--lowmem|--highmem] [--vault-pass-stdin] [--nav-paints on|off] [--live null_raster|stress50|stress50_full|<scenario>] [--live-file PATH [--case NAME] [--evidence PATH] [--expect engine|content|crc=VALUE] [--seed-pack PATH] [--seed-pack-grant ID]] [--prepare-fixture <scenario>] [--run-prepared] [--fixture-path PATH] [--server-root PATH]\n\
+       BUDGET_S=<seconds>  override a table scenario deadline (rs2b0t); PASS keeps the window until the budget ends; File scenarios use their declared whole deadline\n\
+       --smoke           run the registered render_smoke File scenario and require its receipt and scene2 PNG\n\
+       --qualify         run render_smoke with [qualify] key=value markers, a fixed hold, scene2 PNG and JSON receipt; exit 0 only on a full pass\n\
+       --qualify-hold    seconds to hold the window after the scene is ready, 0..=60 (default 5); needs --qualify\n\
+       --qualify-receipt receipt JSON path (default <shot dir>/qualify-receipt.json); needs --qualify\n\
+       --prepare-fixture offline server-native .sav write (no live boot); --run-prepared reuses identity with zero setup cheats\n\
+       --vault-pass-stdin read the vault passphrase from a piped stdin (or ask on the terminal) and unlock before the window opens; without it use the in-window prompt";
+
+/// What `panel-play` should do this run: the normal interactive panel, a
+/// legacy live harness, a registered Luau File scenario, or offline fixture prepare.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RunMode {
+    Interactive,
+    Live(String),
+    #[cfg(feature = "scenario-luau")]
+    Smoke(frontend_core::launch::FileOptions),
+    #[cfg(not(feature = "scenario-luau"))]
+    Smoke,
+    /// `--qualify`: the registered render_smoke File scenario judged by
+    /// explicit markers, a fixed hold and a JSON receipt.
+    #[cfg(feature = "scenario-luau")]
+    Qualify {
+        file: frontend_core::launch::FileOptions,
+        config: crate::qualify::QualifyConfig,
+    },
+    /// A whole-deadline Luau file scenario.
+    #[cfg(feature = "scenario-luau")]
+    File(frontend_core::launch::FileOptions),
+    /// Offline prepare only — no GPU/window; writes `.sav` + identity receipt.
+    PrepareFixture(String),
+}
+
+#[derive(Debug)]
+pub struct PanelArgs {
+    pub mode: RunMode,
+    pub profile: frontend_core::launch::ProfileArgs,
+    /// Dedicated catalog_watch proof bridge; ordinary panel-play stays false.
+    pub catalog_core: bool,
+    /// Dedicated pair_watch proof bridge; ordinary panel-play stays false.
+    pub pair_core: bool,
+    #[cfg(feature = "js")]
+    /// Dedicated external_watch proof bridge; ordinary panel-play stays false.
+    pub external_core: bool,
+    #[cfg(feature = "js")]
+    /// Absolute raw `.ts` override; absent uses the tracked host-play fixture.
+    pub external_ts: Option<std::path::PathBuf>,
+    /// Session-only headed live paint choice; absent preserves panel behavior.
+    pub nav_paints: Option<bool>,
+    /// Session-only memory choice; absent preserves the vault profile and UI gate.
+    pub memory_override: Option<bool>,
+    /// When set with `--live script_*`, apply run-prepared fixture mode.
+    pub run_prepared: bool,
+    /// Identity receipt path override (`~/.274bot/fixtures/<scenario>.json`).
+    pub fixture_path: Option<std::path::PathBuf>,
+    /// Server engine root for offline prepare (or `BOT_SERVER_ROOT`).
+    pub server_root: Option<std::path::PathBuf>,
+    /// `--vault-pass-stdin`: read the vault passphrase from piped stdin (or a hidden prompt)
+    /// and unlock before the window opens; never an argument or environment variable.
+    pub vault_pass_stdin: bool,
+}
+
+pub fn parse_args(
+    args: impl IntoIterator<Item = impl AsRef<str>>,
+    env_live: Option<&str>,
+) -> Result<PanelArgs, (i32, String)> {
+    let (memory_override, args) = parse_memory_override(args)?;
+    let (vault_pass_stdin, args) = parse_vault_pass_flags(args)?;
+    let (profile, rest) = frontend_core::launch::parse_profile_args(args)
+        .map_err(|msg| (2, format!("panel-play: {msg}")))?;
+    let (nav_paints, rest) = parse_nav_paints(rest)?;
+    #[cfg(feature = "js")]
+    let (external_ts, rest) = parse_external_ts(rest)?;
+    let (fixture_flags, rest) = parse_fixture_flags(rest)?;
+    let (qualify_flags, rest) = parse_qualify_flags(rest)?;
+    // `--qualify` uses its own File source and must not inherit BOT_LIVE.
+    let env_live = if qualify_flags.qualify {
+        None
+    } else {
+        env_live
+    };
+    #[cfg(feature = "scenario-luau")]
+    let (file, live_args) = frontend_core::launch::parse_file_options(rest)
+        .map_err(|msg| (2, format!("panel-play: {msg}")))?;
+    #[cfg(not(feature = "scenario-luau"))]
+    let live_args = {
+        if rest.iter().any(|arg| {
+            matches!(
+                arg.as_str(),
+                "--live-file"
+                    | "--case"
+                    | "--evidence"
+                    | "--expect"
+                    | "--seed-pack"
+                    | "--seed-pack-grant"
+            )
+        }) {
+            return Err((
+                2,
+                "panel-play: --live-file requires scenario-luau support".into(),
+            ));
+        }
+        rest
+    };
+    #[cfg(feature = "scenario-luau")]
+    let env_live = if file.is_some() { None } else { env_live };
+    let parsed_mode = parse_live_args(live_args, env_live)?;
+    #[cfg(feature = "scenario-luau")]
+    let mode = if let Some(file) = file {
+        if fixture_flags.prepare_fixture.is_some() || fixture_flags.run_prepared {
+            return Err((
+                2,
+                "panel-play: File scenarios cannot combine with fixture modes".into(),
+            ));
+        }
+        if parsed_mode.is_smoke() {
+            return Err((
+                2,
+                "panel-play: --smoke cannot combine with an explicit File scenario".into(),
+            ));
+        }
+        if matches!(parsed_mode, RunMode::Interactive) {
+            RunMode::File(file)
+        } else {
+            return Err((
+                2,
+                "panel-play: File scenarios cannot combine with --live".into(),
+            ));
+        }
+    } else {
+        match (parsed_mode, fixture_flags.prepare_fixture) {
+            (RunMode::Interactive, Some(name)) => RunMode::PrepareFixture(name),
+            (_, Some(_)) => {
+                return Err((
+                    2,
+                    "panel-play: --prepare-fixture cannot combine with --live/--smoke".into(),
+                ));
+            }
+            (other, None) => other,
+        }
+    };
+    #[cfg(not(feature = "scenario-luau"))]
+    let mode = match (parsed_mode, fixture_flags.prepare_fixture) {
+        (RunMode::Interactive, Some(name)) => RunMode::PrepareFixture(name),
+        (_, Some(_)) => {
+            return Err((
+                2,
+                "panel-play: --prepare-fixture cannot combine with --live/--smoke".into(),
+            ));
+        }
+        (other, None) => other,
+    };
+    let mode = apply_qualify_flags(mode, qualify_flags, fixture_flags.run_prepared)?;
+    #[cfg(feature = "scenario-luau")]
+    if mode.is_file() && vault_pass_stdin {
+        return Err((
+            2,
+            "panel-play: File scenarios cannot combine with --vault-pass-stdin".into(),
+        ));
+    }
+    #[cfg(not(feature = "scenario-luau"))]
+    if mode.is_smoke() {
+        return Err((
+            2,
+            "panel-play: --smoke requires scenario-luau support".into(),
+        ));
+    }
+    if fixture_flags.run_prepared {
+        match &mode {
+            RunMode::Live(name) if name.starts_with("script_") => {}
+            _ => {
+                return Err((
+                    2,
+                    "panel-play: --run-prepared requires --live script_<scenario>".into(),
+                ));
+            }
+        }
+    }
+    Ok(PanelArgs {
+        mode,
+        profile,
+        catalog_core: false,
+        pair_core: false,
+        #[cfg(feature = "js")]
+        external_core: false,
+        #[cfg(feature = "js")]
+        external_ts,
+        nav_paints,
+        memory_override,
+        run_prepared: fixture_flags.run_prepared,
+        fixture_path: fixture_flags.fixture_path,
+        server_root: fixture_flags.server_root,
+        vault_pass_stdin,
+    })
+}
+
+/// Consumes `--vault-pass-stdin` and rejects the removed `--vault-pass`
+/// (either spelling) without echoing its value.
+fn parse_vault_pass_flags(args: Vec<String>) -> Result<(bool, Vec<String>), (i32, String)> {
+    let mut from_stdin = false;
+    let mut rest = Vec::with_capacity(args.len());
+    for arg in args {
+        if frontend_core::launch::is_removed_passphrase_flag(&arg) {
+            return Err((
+                2,
+                frontend_core::launch::removed_passphrase_flag_error("panel-play"),
+            ));
+        }
+        if arg == "--vault-pass-stdin" {
+            from_stdin = true;
+        } else {
+            rest.push(arg);
+        }
+    }
+    Ok((from_stdin, rest))
+}
+
+#[derive(Debug, Default)]
+struct FixtureFlags {
+    prepare_fixture: Option<String>,
+    run_prepared: bool,
+    fixture_path: Option<PathBuf>,
+    server_root: Option<PathBuf>,
+}
+
+fn parse_fixture_flags(args: Vec<String>) -> Result<(FixtureFlags, Vec<String>), (i32, String)> {
+    let mut flags = FixtureFlags::default();
+    let mut rest = Vec::with_capacity(args.len());
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--prepare-fixture" => {
+                let Some(name) = it.next() else {
+                    return Err((
+                        2,
+                        "panel-play: --prepare-fixture needs a scenario name".into(),
+                    ));
+                };
+                if frontend_core::live::Scenario::get(&name).is_none() {
+                    return Err((
+                        2,
+                        format!("panel-play: unknown prepare-fixture scenario {name}"),
+                    ));
+                }
+                flags.prepare_fixture = Some(name);
+            }
+            "--run-prepared" => flags.run_prepared = true,
+            "--fixture-path" => {
+                let Some(raw) = it.next() else {
+                    return Err((2, "panel-play: --fixture-path needs a path".into()));
+                };
+                flags.fixture_path = Some(PathBuf::from(raw));
+            }
+            "--server-root" => {
+                let Some(raw) = it.next() else {
+                    return Err((2, "panel-play: --server-root needs a path".into()));
+                };
+                flags.server_root = Some(PathBuf::from(raw));
+            }
+            _ => rest.push(arg),
+        }
+    }
+    if flags.prepare_fixture.is_some() && flags.run_prepared {
+        return Err((
+            2,
+            "panel-play: --prepare-fixture and --run-prepared are mutually exclusive".into(),
+        ));
+    }
+    Ok((flags, rest))
+}
+
+#[derive(Debug, Default)]
+struct QualifyFlags {
+    qualify: bool,
+    hold_s: Option<u64>,
+    receipt: Option<PathBuf>,
+}
+
+/// Consumes `--qualify`, `--qualify-hold <seconds>` and
+/// `--qualify-receipt <path>`; the rest is left for the mode parser.
+fn parse_qualify_flags(args: Vec<String>) -> Result<(QualifyFlags, Vec<String>), (i32, String)> {
+    let mut flags = QualifyFlags::default();
+    let mut rest = Vec::with_capacity(args.len());
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--qualify" => flags.qualify = true,
+            "--qualify-hold" => {
+                let Some(raw) = it.next() else {
+                    return Err((
+                        2,
+                        "panel-play: --qualify-hold needs a number of seconds".into(),
+                    ));
+                };
+                let seconds = raw
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|seconds| *seconds <= crate::qualify::MAX_HOLD_S);
+                let Some(seconds) = seconds else {
+                    return Err((
+                        2,
+                        format!(
+                            "panel-play: --qualify-hold expects a whole number of seconds from 0 to {}, got {raw}",
+                            crate::qualify::MAX_HOLD_S
+                        ),
+                    ));
+                };
+                flags.hold_s = Some(seconds);
+            }
+            "--qualify-receipt" => {
+                let Some(raw) = it.next() else {
+                    return Err((2, "panel-play: --qualify-receipt needs a path".into()));
+                };
+                flags.receipt = Some(PathBuf::from(raw));
+            }
+            _ => rest.push(arg),
+        }
+    }
+    Ok((flags, rest))
+}
+
+/// Fold qualify flags into a whole-deadline render_smoke File run.
+#[cfg(feature = "scenario-luau")]
+fn apply_qualify_flags(
+    mode: RunMode,
+    flags: QualifyFlags,
+    run_prepared: bool,
+) -> Result<RunMode, (i32, String)> {
+    if !flags.qualify {
+        if flags.hold_s.is_some() || flags.receipt.is_some() {
+            return Err((
+                2,
+                "panel-play: --qualify-hold and --qualify-receipt need --qualify".into(),
+            ));
+        }
+        return Ok(mode);
+    }
+    if run_prepared || !matches!(mode, RunMode::Interactive) {
+        return Err((
+            2,
+            "panel-play: --qualify cannot combine with --live/--smoke/--prepare-fixture/--run-prepared"
+                .into(),
+        ));
+    }
+    Ok(RunMode::Qualify {
+        file: smoke_file_options(),
+        config: crate::qualify::QualifyConfig {
+            hold_s: flags.hold_s.unwrap_or(crate::qualify::DEFAULT_HOLD_S),
+            receipt: flags.receipt,
+        },
+    })
+}
+
+/// The parser remains useful without the Luau feature, but qualify is a
+/// scenario-backed run and must not silently degrade to a table scenario.
+#[cfg(not(feature = "scenario-luau"))]
+fn apply_qualify_flags(
+    mode: RunMode,
+    flags: QualifyFlags,
+    _run_prepared: bool,
+) -> Result<RunMode, (i32, String)> {
+    if flags.qualify {
+        return Err((
+            2,
+            "panel-play: --qualify requires scenario-luau support".into(),
+        ));
+    }
+    if flags.hold_s.is_some() || flags.receipt.is_some() {
+        return Err((
+            2,
+            "panel-play: --qualify-hold and --qualify-receipt need --qualify".into(),
+        ));
+    }
+    Ok(mode)
+}
+
+#[cfg(feature = "scenario-luau")]
+fn smoke_file_options() -> frontend_core::launch::FileOptions {
+    let (options, rest) = frontend_core::launch::parse_file_options(["--live", "render_smoke"])
+        .expect("render_smoke is registered as a File scenario");
+    debug_assert!(rest.is_empty());
+    options.expect("render_smoke parser selects a File scenario")
+}
+
+fn parse_memory_override(
+    args: impl IntoIterator<Item = impl AsRef<str>>,
+) -> Result<(Option<bool>, Vec<String>), (i32, String)> {
+    let mut value = None;
+    let mut rest = Vec::new();
+    for arg in args {
+        let arg = arg.as_ref();
+        let next = match arg {
+            "--lowmem" => Some(true),
+            "--highmem" => Some(false),
+            _ => None,
+        };
+        if let Some(next) = next {
+            if value.is_some_and(|current| current != next) {
+                return Err((2, "panel-play: --lowmem and --highmem conflict".into()));
+            }
+            value = Some(next);
+        } else {
+            rest.push(arg.to_string());
+        }
+    }
+    Ok((value, rest))
+}
+
+fn parse_nav_paints(args: Vec<String>) -> Result<(Option<bool>, Vec<String>), (i32, String)> {
+    let mut value = None;
+    let mut rest = Vec::with_capacity(args.len());
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
+        if arg != "--nav-paints" {
+            rest.push(arg);
+            continue;
+        }
+        let Some(raw) = it.next() else {
+            return Err((2, "panel-play: --nav-paints needs on or off".into()));
+        };
+        value = Some(match raw.as_str() {
+            "on" => true,
+            "off" => false,
+            _ => {
+                return Err((
+                    2,
+                    format!("panel-play: --nav-paints expects on or off, got {raw}"),
+                ))
+            }
+        });
+    }
+    Ok((value, rest))
+}
+
+#[cfg(feature = "js")]
+fn parse_external_ts(args: Vec<String>) -> Result<(Option<PathBuf>, Vec<String>), (i32, String)> {
+    let mut value = None;
+    let mut rest = Vec::with_capacity(args.len());
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
+        if arg != "--external-ts" {
+            rest.push(arg);
+            continue;
+        }
+        let Some(raw) = it.next() else {
+            return Err((2, "panel-play: --external-ts needs an absolute path".into()));
+        };
+        let path = PathBuf::from(&raw);
+        if !path.is_absolute() {
+            return Err((
+                2,
+                format!("panel-play: --external-ts {raw} is relative; pass an absolute path"),
+            ));
+        }
+        value = Some(path);
+    }
+    Ok((value, rest))
+}
+
+impl RunMode {
+    /// The `--live` harness name, `None` for interactive and File modes.
+    pub(super) fn live_name(&self) -> Option<&str> {
+        match self {
+            RunMode::Live(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    fn is_smoke(&self) -> bool {
+        #[cfg(feature = "scenario-luau")]
+        {
+            matches!(self, RunMode::Smoke(_))
+        }
+        #[cfg(not(feature = "scenario-luau"))]
+        {
+            matches!(self, RunMode::Smoke)
+        }
+    }
+
+    #[cfg(feature = "scenario-luau")]
+    pub(super) fn qualify_config(&self) -> Option<&crate::qualify::QualifyConfig> {
+        match self {
+            RunMode::Qualify { config, .. } => Some(config),
+            _ => None,
+        }
+    }
+    #[cfg(not(feature = "scenario-luau"))]
+    pub(super) fn qualify_config(&self) -> Option<&crate::qualify::QualifyConfig> {
+        None
+    }
+
+    #[cfg(feature = "scenario-luau")]
+    pub(super) fn is_file(&self) -> bool {
+        matches!(
+            self,
+            RunMode::File(_) | RunMode::Smoke(_) | RunMode::Qualify { .. }
+        )
+    }
+
+    pub(super) fn prepare_fixture_name(&self) -> Option<&str> {
+        match self {
+            RunMode::PrepareFixture(name) => Some(name),
+            _ => None,
+        }
+    }
+}
+
+/// `--live NAME` wins over `BOT_LIVE` (empty env ignored); `--smoke` wins over both. Table IDs
+/// accept bare and `script_` names; File IDs only with `scenario-luau`. Unknown names or flags
+/// → `Err((2, msg))`; `--help`/`-h` → `Err((0, usage))`.
+pub fn parse_live_args(
+    args: impl IntoIterator<Item = impl AsRef<str>>,
+    env_live: Option<&str>,
+) -> Result<RunMode, (i32, String)> {
+    let mut live = env_live.filter(|s| !s.is_empty()).map(str::to_string);
+    let mut smoke = false;
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        match a.as_ref() {
+            "--live" => {
+                let Some(name) = it.next() else {
+                    return Err((2, "panel-play: --live needs a name".into()));
+                };
+                live = Some(name.as_ref().to_string());
+            }
+            "--smoke" => smoke = true,
+            "--help" | "-h" => return Err((0, LIVE_USAGE.into())),
+            other => return Err((2, format!("panel-play: unknown {other}"))),
+        }
+    }
+    if smoke {
+        #[cfg(feature = "scenario-luau")]
+        return Ok(RunMode::Smoke(smoke_file_options()));
+        #[cfg(not(feature = "scenario-luau"))]
+        return Ok(RunMode::Smoke);
+    }
+    if let Some(name) = live.as_deref() {
+        #[cfg(feature = "scenario-luau")]
+        {
+            let (file, rest) = frontend_core::launch::parse_file_options(["--live", name])
+                .map_err(|msg| (2, format!("panel-play: {msg}")))?;
+            if let Some(file) = file {
+                debug_assert!(rest.is_empty());
+                return Ok(RunMode::File(file));
+            }
+        }
+        let script_ok = name.strip_prefix("script_").is_some_and(|n| {
+            #[cfg(feature = "js")]
+            let external_loader = n == frontend_core::live::external_loader_scenario_name();
+            #[cfg(not(feature = "js"))]
+            let external_loader = false;
+            #[cfg(feature = "scenario-luau")]
+            let registered = frontend_core::live::Scenario::is_registered(n);
+            #[cfg(not(feature = "scenario-luau"))]
+            let registered = frontend_core::live::Scenario::is_table_registered(n);
+            external_loader || registered
+        });
+        if name != "null_raster" && name != "stress50" && name != "stress50_full" && !script_ok {
+            return Err((2, LIVE_USAGE.into()));
+        }
+    }
+    Ok(live.map(RunMode::Live).unwrap_or(RunMode::Interactive))
+}

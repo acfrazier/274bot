@@ -3,6 +3,8 @@ name = "tui"
 version.workspace = true
 edition = "2021"
 publish = false
+# `src/bin/` holds submodules of `bin.rs`, not binary targets; `tui-play` is declared below.
+autobins = false
 
 [lints]
 workspace = true

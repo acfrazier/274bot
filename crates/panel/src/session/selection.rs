@@ -1,0 +1,174 @@
+//! Focus and selection of slots, background acknowledgement and startup-focus cancellation.
+
+use super::*;
+
+impl Session {
+    /// Frames for the Game pane: the focused slot's mailbox, else the first spawned slot.
+    pub fn focused_pixels(&self) -> Option<Arc<FrameBuf>> {
+        if let Some(slot) = self.focused_slot() {
+            return Some(Arc::clone(&slot.pixels));
+        }
+        self.core
+            .slots()
+            .values()
+            .next()
+            .map(|s| Arc::clone(&s.pixels))
+    }
+
+    /// Username of the focused slot, else the first spawned slot.
+    pub fn tv_name(&self) -> Option<String> {
+        self.focused_name()
+            .filter(|n| self.core.slots().contains_key(n))
+            .or_else(|| self.core.slots().keys().next().cloned())
+    }
+
+    pub(super) fn focused_slot(&self) -> Option<&SlotIo> {
+        self.core.slot_io(self.core.selected()?)
+    }
+
+    /// Switch focus only onto an already-live slot. Capture sequencing uses
+    /// this instead of [`Self::select`] so a missing actor cannot spawn.
+    pub fn focus_existing(&mut self, name: &str) -> Result<(), String> {
+        if !self.core.slots().contains_key(name) {
+            return Err(format!("pair capture actor {name} is not a live slot"));
+        }
+        self.apply_focus(name);
+        self.clear_resolved_error();
+        Ok(())
+    }
+
+    /// Switch the focused profile. A parked vault name spawns on first select (login FIFO);
+    /// running slots stay up. Capture follows focus when the capture toggle is on. The profile
+    /// editor stays on the profile being edited.
+    /// New slots inherit the vault profile's auto-login and logout latch.
+    ///
+    /// Clicking a member is pure focus: no socket is swapped and every slot keeps running.
+    pub fn select(&mut self, name: &str) {
+        if self.refuse_saving(OperatorCommand::Select, name) {
+            return;
+        }
+        self.core.stage_select_opens_slot();
+        if let Some(submitted) = self.submit(OperatorCommand::Select, Targets::Profile(name)) {
+            if let Some(error) = self.core.command_failure(submitted.request()) {
+                self.error = Some(error.to_string());
+            }
+        }
+        self.apply_focus(name);
+        self.restore_script_heading(name);
+        self.clear_resolved_error();
+        if !self.multibox {
+            self.maybe_offer_background_ack();
+        }
+    }
+
+    pub fn background_bot_count(&self) -> usize {
+        self.core.background_bot_count()
+    }
+
+    pub(super) fn maybe_offer_background_ack(&mut self) {
+        if !self.persist_ui
+            || self.ui.background_bots_ack
+            || frontend_core::resources::background_bots_acked(&self.preferences)
+        {
+            return;
+        }
+        if self.background_bot_count() == 0 {
+            return;
+        }
+        self.background_ack_open = true;
+    }
+
+    /// Persist "don't show again" for the background-bots notice; the dialog closes once saved.
+    pub fn ack_background_bots(&mut self) {
+        if self.persist_ui {
+            self.core
+                .stage_notice(frontend_core::OperatorNotice::BackgroundBots);
+            self.submit(OperatorCommand::AcknowledgeNotice, Targets::Application);
+            frontend_core::resources::clear_background_bots_ack_error(&mut self.error);
+        } else {
+            self.background_ack_open = false;
+        }
+    }
+
+    /// Dismiss the notice this time; it can appear again on the next trigger.
+    /// Closing it resolves a failed save the dialog showed.
+    pub fn dismiss_background_ack(&mut self) {
+        self.background_ack_open = false;
+        self.core
+            .dismiss_setting_failure(frontend_core::Setting::Notice(
+                frontend_core::OperatorNotice::BackgroundBots,
+            ));
+    }
+
+    pub(super) fn cancel_startup_focus(&mut self) {
+        self.startup_focus_pending = None;
+    }
+
+    pub(super) fn cancel_startup_focus_for_removed_profile(&mut self, name: &str) {
+        // Before hydration, Restore can still resolve to any vault profile.
+        // A named save only depends on that one profile.
+        if self.startup_focus_pending.as_ref().is_some_and(|focus| {
+            matches!(focus, StartupFocus::Restore)
+                || matches!(focus, StartupFocus::SavedProfile(target) if target == name)
+        }) {
+            self.cancel_startup_focus();
+        }
+    }
+
+    pub(crate) fn apply_focus(&mut self, name: &str) {
+        // Every profile-selection path converges here, including a repeated
+        // selection of the current bot. Operator intent supersedes startup.
+        self.cancel_startup_focus();
+        if self.persist_ui {
+            let focus = name.to_string();
+            self.ui.last_focus = Some(focus.clone());
+            let _ =
+                self.persist_panel_member(&["last_focus"], Some(serde_json::Value::String(focus)));
+        }
+        // The core owns selection and mirrors it onto the play;
+        // `focus.focused` is the render mirror the slot threads read.
+        // Destination is not a bot: switching focus keeps the pending tile.
+        let (old, capture) = {
+            let focus = self.focus.lock().expect("focus lock is never poisoned");
+            if focus.focused.as_deref() == Some(name) {
+                drop(focus);
+                self.submit(OperatorCommand::Select, Targets::Profile(name));
+                return;
+            }
+            (focus.focused.clone(), focus.capture)
+        };
+        self.debug_panel.clear_target_feedback();
+        let mut focus = self.focus.lock().expect("focus lock is never poisoned");
+        focus.focused = Some(name.to_string());
+        drop(focus);
+        // Wake the outgoing slot first even when its render-focus bit was
+        // already off. Its frame hook must clear nav input without a paint.
+        if let Some(old) = old.as_deref() {
+            self.core.wake_slot(old);
+        }
+        self.core.wake_slot(name);
+        self.sync_render_focus();
+        // The overlay follows the focused traveller: switching focus may
+        // show a different (or no) route, so force a rebuild.
+        self.route_gen += 1;
+        if capture {
+            if let Some(old) = old {
+                if let Some(slot) = self.core.slot_io(&old) {
+                    slot.input.set_enabled(false);
+                }
+            }
+            self.capture_on(name);
+        } else {
+            self.map_desk.set_input_sender(None);
+        }
+        // Detach before waking the outgoing worker: its first disabled
+        // drain releases held input even if the UI has not run ownership.
+        self.submit(OperatorCommand::Select, Targets::Profile(name));
+        // The General config mirrors the profile's raster/mem for display only; the profile
+        // editor's fields stay put.
+        if let Some(p) = self.core.profile(name) {
+            self.ui.raster = p.raster();
+            self.ui.lowmem = p.lowmem();
+        }
+    }
+}
