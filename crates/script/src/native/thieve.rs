@@ -51,7 +51,7 @@ pub(crate) struct Thieve {
     core: ThieveCore,
     area_anchor: Option<WorldTile>,
     walk: Option<Walk>,
-    walk_retry: super::WalkRetryState,
+    walk_retry: super::WalkRecovery,
     reach: Option<Reach>,
     reach_request_id: Option<u64>,
     reach_target: Option<(i32, &'static str)>,
@@ -114,7 +114,7 @@ impl NativeMachine for Thieve {
             core,
             area_anchor,
             walk: None,
-            walk_retry: super::WalkRetryState::default(),
+            walk_retry: super::WalkRecovery::default(),
             reach: None,
             reach_request_id: None,
             reach_target: None,
@@ -263,16 +263,10 @@ impl NativeMachine for Thieve {
             chat_dialog_open,
             chat_dialog_fingerprint,
         };
+        let recovering_walk = self.walk_retry.recovering();
         let mut core_observation = observation;
         core_observation.inventory_ready &=
-            !walk_pending && self.reach.is_none() && !chat_dialog_open;
-        if !walk_pending
-            && self.area_anchor.is_some_and(|center| {
-                here.is_some_and(|here| reach::within(here, center, i32::from(self.args.radius)))
-            })
-        {
-            self.walk_retry.reset();
-        }
+            !walk_pending && !recovering_walk && self.reach.is_none() && !chat_dialog_open;
         let suspend_deadline =
             entered_waiting || (self.anchor_spawn_attempt && self.core.has_pending_attempt());
         let decision = if suspend_deadline {
@@ -284,26 +278,28 @@ impl NativeMachine for Thieve {
             self.anchor_spawn_attempt = false;
         }
 
-        if decision == Decision::Dispatch
-            && !walk_pending
+        if !walk_pending
             && self.reach.is_none()
-            && self.area_anchor.is_some_and(|center| {
-                here.is_none_or(|here| !reach::within(here, center, i32::from(self.args.radius)))
-            })
+            && ((recovering_walk && !matches!(decision, Decision::Failed(_)))
+                || (decision == Decision::Dispatch
+                    && self.area_anchor.is_some_and(|center| {
+                        here.is_none_or(|here| {
+                            !reach::within(here, center, i32::from(self.args.radius))
+                        })
+                    })))
         {
             let center = self.area_anchor.expect("approach anchor was checked");
-            let tick = cx.evidence().tick;
-            if self.walk_retry.waiting_for_next_tick(tick) {
-                return Poll::Pending;
-            }
-            match super::defer_budget(self.begin_walk(center, u16::from(self.args.radius), cx)) {
-                Poll::Pending => {
-                    self.walk_retry.defer_until_next_tick(tick);
-                    return Poll::Pending;
-                }
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Ready(Ok(())) => self.walk_retry.action_submitted(),
-            }
+            let attempt = std::task::ready!(self
+                .walk_retry
+                .next(super::WalkRecoveryFrame::new(cx, None)))
+            .map_err(super::WalkRecoveryFailure::into_action_error)?;
+            std::task::ready!(super::defer_budget(self.begin_walk(
+                center,
+                u16::from(self.args.radius),
+                cx
+            )))?;
+            self.walk_retry
+                .submitted(attempt, super::WalkRecoveryFrame::new(cx, None), None);
             return Poll::Pending;
         }
 
@@ -583,20 +579,16 @@ impl Thieve {
             }
         };
         self.walk = None;
-        // Manual takeover, revocation and pending evidence remain terminal.
-        if self
+        match self
             .walk_retry
-            .observe_approach_failure(&receipt, cx.evidence().tick)
+            .observe(receipt, super::WalkRecoveryFrame::new(cx, None), false)
         {
-            return Ok(false);
-        }
-        match receipt.into_arrival() {
-            Ok(_) => {
+            None => Ok(false),
+            Some(Ok(_)) => {
                 self.walk_retry.reset();
                 Ok(false)
             }
-            // Non-retryable and exhausted failures retain this receipt's detail.
-            Err(error) => Err(error),
+            Some(Err(error)) => Err(error.into_action_error()),
         }
     }
 
@@ -604,6 +596,7 @@ impl Thieve {
         if let Some(walk) = self.walk.take() {
             cx.cancel_request(walk.request_id());
         }
+        self.walk_retry.reset();
     }
 
     fn track_reach_request(

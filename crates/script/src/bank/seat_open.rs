@@ -13,8 +13,8 @@ use crate::bank::request::{
 use crate::bank::seat_transfer::{TransferAnswer, TransferCall, TransferHooks};
 use crate::interact::InteractReq;
 use crate::native::{
-    ActionContext, ActionError, NativeMachine, PrereqAllow, WalkAllow, WalkBit, WalkEnd,
-    WalkOptions, WalkRequest,
+    ActionContext, ActionError, NativeMachine, PrereqAllow, WalkAllow, WalkAttempt, WalkBit,
+    WalkEnd, WalkOptions, WalkReceipt, WalkRecovery, WalkRecoveryFrame, WalkRequest,
 };
 use crate::native_bank::{
     nearest_eligible_bank as select_nearest_eligible_bank, BankPickOutcome, BankSelector, PickKind,
@@ -1890,21 +1890,18 @@ impl AccessSpec {
 }
 
 struct WorldWalk {
-    follow: OpeningWalk,
+    follow: Option<(OpeningWalk, TimeBound)>,
     target: WorldTile,
     radius: i32,
-    deadline: TimeBound,
+    bank_tile: Option<WorldTile>,
+    alternative_selected: bool,
     next: WorldTarget,
 }
 
 enum BankingPhase {
     Choose,
     Select(SelectorCore),
-    WalkStart {
-        target: WorldTile,
-        radius: i32,
-        next: WorldTarget,
-    },
+    Failed(ActionError),
     Walk(WorldWalk),
     Access(AccessOpen),
     Booth(BoothOpen),
@@ -1922,6 +1919,7 @@ struct BankingOpen {
     nearby_radius: f64,
     preferences: BankPreferences,
     access_log_after_walk: Option<(&'static str, &'static str)>,
+    walk_recovery: WalkRecovery,
     log_access_on_walk_failure: bool,
 }
 
@@ -1930,7 +1928,7 @@ impl BankingOpen {
         match &self.phase {
             BankingPhase::Select(select) => select.prereq_allow(cx),
             BankingPhase::Choose
-            | BankingPhase::WalkStart { .. }
+            | BankingPhase::Failed(_)
             | BankingPhase::Walk(_)
             | BankingPhase::Access(_)
             | BankingPhase::Booth(_)
@@ -1954,6 +1952,7 @@ impl BankingOpen {
             nearby_radius: request.nearby_radius.unwrap_or(14.0),
             preferences,
             access_log_after_walk: None,
+            walk_recovery: WalkRecovery::new(1),
             log_access_on_walk_failure: request
                 .obstacles
                 .iter()
@@ -1987,7 +1986,7 @@ impl BankingOpen {
                     }
                     Poll::Ready(Ok(Some(selection))) => {
                         self.walk_to(
-                            cx,
+                            Some(selection.bank.tile),
                             selection.tile,
                             4,
                             WorldTarget::Access(Some(AccessSpec::from_bank(selection.bank))),
@@ -2008,77 +2007,152 @@ impl BankingOpen {
                         }
                     }
                 },
-                BankingPhase::WalkStart {
-                    target,
-                    radius,
-                    next,
-                } => {
-                    if walk_arrived(cx, target, radius) {
-                        self.open_target(next);
-                        if self.queue_access_log_after_walk(log, true) {
-                            return Poll::Pending;
-                        }
-                        continue;
-                    }
-                    match cx.walk(walk_request(cx, target, radius, access_walk_options())) {
-                        Ok(request_id) => {
-                            self.phase = BankingPhase::Walk(WorldWalk {
-                                follow: OpeningWalk::new(cx, request_id),
-                                target,
-                                radius,
-                                deadline: TimeBound::new(cx, WORLD_WALK_TIMEOUT_MS),
-                                next,
-                            });
-                            return Poll::Pending;
-                        }
-                        Err(ActionError::BudgetExhausted) => {
-                            self.phase = BankingPhase::WalkStart {
-                                target,
-                                radius,
-                                next,
+                BankingPhase::Failed(error) => return Poll::Ready(Err(error)),
+                BankingPhase::Walk(mut walk) => {
+                    if let Some((mut follow, deadline)) = walk.follow.take() {
+                        if follow.session == cx.run().session {
+                            let receipt = cx
+                                .walk_receipt(follow.request_id)
+                                .filter(|receipt| {
+                                    self.walk_recovery
+                                        .correlates(receipt, WalkRecoveryFrame::new(cx, None))
+                                })
+                                .cloned();
+                            if receipt
+                                .as_ref()
+                                .is_some_and(|receipt| receipt.end == WalkEnd::Cancelled)
+                            {
+                                // Explicit Pause keeps the existing re-issue under new authority.
+                                match follow.resume(
+                                    cx,
+                                    walk.target,
+                                    walk.radius,
+                                    access_walk_options(),
+                                ) {
+                                    Ok(()) => self.walk_recovery.resumed(
+                                        WalkRecoveryFrame::new(cx, None),
+                                        follow.request_id,
+                                    ),
+                                    Err(ActionError::BudgetExhausted) => {}
+                                    Err(error) => return Poll::Ready(Err(error)),
+                                }
+                                walk.follow = Some((follow, deadline));
+                                self.phase = BankingPhase::Walk(walk);
+                                return Poll::Pending;
+                            }
+                            let arrived = walk_arrived(cx, walk.target, walk.radius);
+                            let receipt = if let Some(mut receipt) = receipt {
+                                // A radius route may settle as RouteEnded. The
+                                // same observed arrival rule still decides access.
+                                if arrived && receipt.end == WalkEnd::RouteEnded {
+                                    receipt.end = WalkEnd::Arrived;
+                                }
+                                receipt
+                            } else if arrived || deadline.reached(cx) {
+                                cx.cancel_request(follow.request_id);
+                                WalkReceipt {
+                                    request_id: follow.request_id,
+                                    evidence: cx.evidence(),
+                                    goal: None,
+                                    end: if arrived {
+                                        WalkEnd::Arrived
+                                    } else {
+                                        WalkEnd::Failed
+                                    },
+                                    blocked: None,
+                                    detail: (!arrived)
+                                        .then(|| Arc::from("bank access walk timed out")),
+                                    refusal: None,
+                                    assessment: None,
+                                    escape: None,
+                                    prereq_allow: None,
+                                }
+                            } else {
+                                walk.follow = Some((follow, deadline));
+                                self.phase = BankingPhase::Walk(walk);
+                                return Poll::Pending;
                             };
+                            match self.walk_recovery.observe(
+                                receipt,
+                                WalkRecoveryFrame::new(cx, None),
+                                false,
+                            ) {
+                                Some(Ok(_)) => {
+                                    self.open_target(walk.next);
+                                    if self.queue_access_log_after_walk(log, true) {
+                                        return Poll::Pending;
+                                    }
+                                    continue;
+                                }
+                                Some(Err(error)) => {
+                                    self.phase = BankingPhase::Failed(error.into_action_error());
+                                    if self.queue_access_log_after_walk(log, false) {
+                                        return Poll::Pending;
+                                    }
+                                    continue;
+                                }
+                                None => {}
+                            }
+                        }
+                    }
+                    let attempt = match self.walk_recovery.next(WalkRecoveryFrame::new(cx, None)) {
+                        Poll::Pending => {
+                            self.phase = BankingPhase::Walk(walk);
                             return Poll::Pending;
                         }
-                        Err(_) => {
-                            self.open_target(next);
+                        Poll::Ready(Err(error)) => {
+                            self.phase = BankingPhase::Failed(error.into_action_error());
                             if self.queue_access_log_after_walk(log, false) {
                                 return Poll::Pending;
                             }
                             continue;
                         }
-                    }
-                }
-                BankingPhase::Walk(mut walk) => {
-                    let (terminal, receipt_arrived) = if walk.follow.session == cx.run().session {
-                        cx.walk_receipt(walk.follow.request_id)
-                            .map_or((false, false), |receipt| {
-                                (
-                                    receipt.end != WalkEnd::Cancelled,
-                                    receipt.end == WalkEnd::Arrived,
-                                )
-                            })
-                    } else {
-                        (false, false)
+                        Poll::Ready(Ok(attempt)) => attempt,
                     };
-                    let arrived = walk_arrived(cx, walk.target, walk.radius);
-                    let deadline_reached = walk.deadline.reached(cx);
-                    if arrived || terminal || deadline_reached {
-                        if deadline_reached {
-                            cx.cancel_request(walk.follow.request_id);
-                        }
+                    if matches!(attempt, WalkAttempt::Alternative(_)) && !walk.alternative_selected
+                    {
+                        let Some(bank) = self.alternate_bank(cx, facts, &walk) else {
+                            self.walk_recovery.alternatives_exhausted();
+                            self.phase = BankingPhase::Walk(walk);
+                            continue;
+                        };
+                        walk.target = bank.tile;
+                        walk.radius = 4;
+                        walk.bank_tile = Some(bank.tile);
+                        walk.next = WorldTarget::Access(Some(AccessSpec::from_bank(bank)));
+                        walk.alternative_selected = true;
+                        self.access_log_after_walk = None;
+                    }
+                    // An initial request or a different ranked target may already
+                    // have observed access. A fresh/re-issued request is re-admitted.
+                    if matches!(attempt, WalkAttempt::Initial | WalkAttempt::Alternative(_))
+                        && walk_arrived(cx, walk.target, walk.radius)
+                    {
                         self.open_target(walk.next);
-                        if self.queue_access_log_after_walk(log, arrived || receipt_arrived) {
+                        if self.queue_access_log_after_walk(log, true) {
                             return Poll::Pending;
                         }
                         continue;
                     }
-                    if let Err(error) =
-                        walk.follow
-                            .resume(cx, walk.target, walk.radius, access_walk_options())
-                    {
-                        if error != ActionError::BudgetExhausted {
-                            return Poll::Ready(Err(error));
+                    match cx.walk(walk_request(
+                        cx,
+                        walk.target,
+                        walk.radius,
+                        access_walk_options(),
+                    )) {
+                        Ok(request_id) => {
+                            self.walk_recovery.submitted(
+                                attempt,
+                                WalkRecoveryFrame::new(cx, None),
+                                Some(request_id),
+                            );
+                            walk.follow = Some((
+                                OpeningWalk::new(cx, request_id),
+                                TimeBound::new(cx, WORLD_WALK_TIMEOUT_MS),
+                            ));
                         }
+                        Err(ActionError::BudgetExhausted) => {}
+                        Err(error) => return Poll::Ready(Err(error)),
                     }
                     self.phase = BankingPhase::Walk(walk);
                     return Poll::Pending;
@@ -2159,7 +2233,7 @@ impl BankingOpen {
                 })
         }) {
             self.walk_to(
-                cx,
+                Some(bank.tile),
                 bank.tile,
                 4,
                 WorldTarget::Access(Some(AccessSpec::from_bank(bank))),
@@ -2197,7 +2271,7 @@ impl BankingOpen {
             } else {
                 WorldTarget::Preset(stand)
             };
-            self.walk_to(cx, stand, 2, target);
+            self.walk_to(known.map(|bank| bank.tile), stand, 2, target);
             if let (Some(access_kind), Some(bank)) = (access_kind, known) {
                 if log_enabled {
                     self.access_log_after_walk = Some((bank.name, access_kind));
@@ -2235,7 +2309,7 @@ impl BankingOpen {
                 None
             };
             self.walk_to(
-                cx,
+                None,
                 tile,
                 4,
                 WorldTarget::Access(Some(AccessSpec::from_wire(&destination))),
@@ -2291,16 +2365,40 @@ impl BankingOpen {
 
     fn walk_to(
         &mut self,
-        _cx: &mut ActionContext<'_>,
+        bank_tile: Option<WorldTile>,
         target: WorldTile,
         radius: i32,
         next: WorldTarget,
     ) {
-        self.phase = BankingPhase::WalkStart {
+        self.phase = BankingPhase::Walk(WorldWalk {
+            follow: None,
             target,
             radius,
+            bank_tile,
+            alternative_selected: false,
             next,
-        };
+        });
+    }
+
+    fn alternate_bank(
+        &self,
+        cx: &ActionContext<'_>,
+        facts: &Arc<NamedBankFacts>,
+        failed: &WorldWalk,
+    ) -> Option<NamedBank> {
+        let from = current_tile(cx)?;
+        let snapshot = cx.snapshot();
+        let stats = snapshot.stats().map_or(&[][..], |rows| rows.value);
+        let quests = snapshot.quest_statuses().map_or(&[][..], |rows| rows.value);
+        let selector = BankSelector::new(Arc::clone(facts), self.preferences);
+        select_nearest_eligible_bank(facts, from, |bank| {
+            Some(bank.tile) != failed.bank_tile
+                && bank.tile != failed.target
+                && bank
+                    .definition
+                    .is_none_or(|definition| definition.tile != failed.target)
+                && selector.eligible(bank, stats, quests)
+        })
     }
 
     fn open_target(&mut self, target: WorldTarget) {

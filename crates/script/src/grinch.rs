@@ -8,9 +8,9 @@ use crate::gatherer::WorkArea;
 use crate::ground_take::{FailureLedger, FailureStatus};
 use crate::native::{
     ActionError, CompiledCard, ConfigError, Interrupt, NativePhase, NativeTick, PrepareContext,
-    PreparedConfig, RetainedMemory, ReturnStallRecovery, Script, ScriptFailure, ScriptFlow,
-    ScriptStatus, SettingsApply, SettingsBag, StartError, StatusField, StatusValue, StopReason,
-    WalkOptions, WalkRequest,
+    PreparedConfig, RetainedMemory, Script, ScriptFailure, ScriptFlow, ScriptStatus, SettingsApply,
+    SettingsBag, StartError, StatusField, StatusValue, StopReason, WalkOptions, WalkRecovery,
+    WalkRecoveryFailure, WalkRecoveryFrame, WalkRequest,
 };
 use crate::quester::families::reach::{choose_ground, Avoid, GroundIds, ReachArgs, ReachKind};
 use crate::quester::prereq::reach::PrereqGroundTake;
@@ -257,8 +257,7 @@ fn create(
         picked: 0,
         banked: 0,
         bank_required: false,
-        return_required: false,
-        return_recovery: ReturnStallRecovery::default(),
+        return_recovery: None,
         paused: false,
         held: false,
         death: Default::default(),
@@ -334,8 +333,7 @@ struct Grinch {
     picked: u64,
     banked: u64,
     bank_required: bool,
-    return_required: bool,
-    return_recovery: ReturnStallRecovery,
+    return_recovery: Option<Box<WalkRecovery>>,
     paused: bool,
     held: bool,
     death: crate::native::death::DeathLatch,
@@ -374,7 +372,12 @@ impl Grinch {
     fn cancel_wrapped_actions(&mut self) {
         match &mut self.phase {
             Phase::Take { handle, .. } => handle.cancel(),
-            Phase::Return(Some(walk)) => walk.cancel(),
+            Phase::Return(Some(walk)) => {
+                walk.cancel();
+                if let Some(recovery) = self.return_recovery.as_mut() {
+                    recovery.suspend_follow();
+                }
+            }
             _ => {}
         }
     }
@@ -590,8 +593,7 @@ impl Grinch {
             ));
         }
         self.bank_required = true;
-        self.return_recovery.reset();
-        self.return_required = true;
+        self.return_recovery.get_or_insert_with(Box::default);
         self.clear_target();
         let request = AcquireRequest {
             needs: Arc::from([]),
@@ -673,7 +675,7 @@ impl Grinch {
         if self.bank_required || watch.free_slots == 0 {
             return self.start_bank(tick);
         }
-        if self.return_required {
+        if self.return_recovery.is_some() {
             self.phase = Phase::Return(None);
             self.set_status(NativePhase::Working, "returning to start");
             return Ok(());
@@ -736,8 +738,7 @@ impl Grinch {
                 &format!("collecting {}", item_label(key.id)),
             );
         } else if watch.here != anchor {
-            self.return_recovery.reset();
-            self.return_required = true;
+            self.return_recovery = Some(Box::default());
             self.phase = Phase::Return(None);
             self.set_status(NativePhase::Working, "returning to start");
         } else {
@@ -862,32 +863,47 @@ impl Grinch {
             }
             Phase::Return(handle) => {
                 let anchor = self.anchor.expect("return follows anchor capture");
+                let recovery = self
+                    .return_recovery
+                    .as_mut()
+                    .expect("return episode was prepared");
                 if let Some(mut walk) = handle {
                     match walk.poll(tick.actions, &mut tick.cx, tick.state) {
                         Poll::Pending => self.phase = Phase::Return(Some(walk)),
-                        Poll::Ready(Ok(receipt)) => {
-                            if self.return_recovery.observe(&receipt.end) {
-                                self.phase = Phase::Return(None);
-                            } else {
-                                receipt
-                                    .into_arrival()
-                                    .map_err(|error| self.action_failure(error))?;
+                        Poll::Ready(Ok(receipt)) => match recovery.observe(
+                            receipt,
+                            WalkRecoveryFrame::new(&tick.cx, None),
+                            false,
+                        ) {
+                            None => self.phase = Phase::Return(None),
+                            Some(Err(error)) => return Err(self.return_failure(error)),
+                            Some(Ok(_)) => {
                                 if watch.here != anchor {
                                     return Err(self.fail(
                                         "return-incomplete",
                                         "arrival receipt did not place the player at the Start tile",
                                     ));
                                 }
-                                self.return_required = false;
-                                self.return_recovery.reset();
+                                self.return_recovery = None;
                             }
-                        }
+                        },
                         Poll::Ready(Err(
-                            ActionError::Stale | ActionError::Cancelled | ActionError::Held,
-                        )) => self.invalidate(),
+                            ActionError::Held | ActionError::Stale | ActionError::Cancelled,
+                        )) => {
+                            recovery.suspend_follow();
+                            self.invalidate();
+                        }
                         Poll::Ready(Err(error)) => return Err(self.action_failure(error)),
                     }
                 } else if tick.cx.may_continue_this_tick() {
+                    let attempt = match recovery.next(WalkRecoveryFrame::new(&tick.cx, None)) {
+                        Poll::Ready(Ok(attempt)) => attempt,
+                        Poll::Ready(Err(error)) => return Err(self.return_failure(error)),
+                        Poll::Pending => {
+                            self.phase = Phase::Return(None);
+                            return Ok(());
+                        }
+                    };
                     let request = WalkRequest {
                         dialogue_prefer: None,
                         target: anchor,
@@ -907,7 +923,11 @@ impl Grinch {
                     };
                     match PrereqWalk::begin(request, tick.actions, &mut tick.cx) {
                         Ok(walk) => {
-                            self.return_recovery.action_submitted();
+                            recovery.submitted(
+                                attempt,
+                                WalkRecoveryFrame::new(&tick.cx, None),
+                                None,
+                            );
                             self.phase = Phase::Return(Some(walk));
                         }
                         Err(ActionError::BudgetExhausted) => {
@@ -926,6 +946,16 @@ impl Grinch {
                 Ok(())
             }
         }
+    }
+
+    fn return_failure(&mut self, error: WalkRecoveryFailure) -> ScriptFailure {
+        if error.is_death() {
+            return self.fail(
+                "death",
+                "Grinch stops on death; Start again to capture a new anchor",
+            );
+        }
+        self.action_failure(error.into_action_error())
     }
 }
 
@@ -1011,6 +1041,9 @@ impl Script for Grinch {
                 let started_child = previous != std::mem::discriminant(&self.phase)
                     && matches!(self.phase, Phase::Take { .. } | Phase::Bank(_))
                     || starting_return && matches!(self.phase, Phase::Return(Some(_)));
+                if starting_return && matches!(self.phase, Phase::Return(None)) {
+                    break;
+                }
                 if !started_child && !matches!(self.phase, Phase::Scan | Phase::Return(None)) {
                     break;
                 }

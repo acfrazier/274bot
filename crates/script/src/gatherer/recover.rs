@@ -33,7 +33,7 @@ impl Gatherer {
         self.respawn_settle = None;
         self.proving_runs = 0;
         self.recovery_reprovisions = 0;
-        self.scratch.walk.retry.reset();
+        self.reset_walk_retry();
         self.needs_validate = true;
         self.retained.deaths = self.retained.deaths.saturating_add(1);
         self.retained.haul_since_death = false;
@@ -221,6 +221,9 @@ impl Gatherer {
                 }
             }
             5 => {
+                if self.poll_walk_recovery(tick) {
+                    return;
+                }
                 self.return_to_resources(tick);
                 if matches!(self.active, Active::Walk(_)) {
                     self.set_event("returning after death");
@@ -230,19 +233,11 @@ impl Gatherer {
         }
     }
 
-    pub(super) fn finish_recovery_return(
-        &mut self,
-        result: WalkReceipt,
-        tick: &mut NativeTick<'_>,
-    ) {
-        let arrived = result.end == WalkEnd::Arrived && self.resource_return_arrived(tick);
-        if !arrived {
+    pub(super) fn finish_recovery_return(&mut self, tick: &mut NativeTick<'_>) {
+        if !self.resource_return_arrived(tick) {
             self.fail(
                 "return-failed",
-                format!(
-                    "{}; arrival at the resource observation stand must be observed",
-                    walk_failure_message(&result),
-                ),
+                "arrival at the resource observation stand must be observed",
             );
             return;
         }

@@ -6,7 +6,10 @@
 
 use crate::interact::InteractReq;
 use crate::native::walk::Walk;
-use crate::native::{ActionContext, ActionError, NativeMachine, WalkRetryState};
+use crate::native::{
+    ActionContext, ActionError, NativeMachine, WalkAttempt, WalkRecovery, WalkRecoveryFailure,
+    WalkRecoveryFrame,
+};
 use crate::quester::families::reach::walk_request;
 use crate::reach_rules::flood;
 use crate::shop_open::{self, Decision, Facts, Keeper, OpenCore, Session};
@@ -322,7 +325,7 @@ pub struct BuyMachine {
     cancelled: bool,
     phase: Phase,
     open: OpenCore,
-    walk_retry: WalkRetryState,
+    walk_retry: WalkRecovery,
     /// The last keeper-walk receipt's own reason, kept across the shared
     /// retry budget so the terminal failure names how the walk failed.
     last_walk_failure: Option<Arc<str>>,
@@ -383,7 +386,7 @@ impl NativeMachine for BuyMachine {
             cancelled: false,
             phase,
             open: OpenCore::default(),
-            walk_retry: WalkRetryState::default(),
+            walk_retry: WalkRecovery::default(),
             last_walk_failure: None,
             opening_trade: None,
             trade_attempted: false,
@@ -510,50 +513,50 @@ impl NativeMachine for BuyMachine {
                         self.accept_page(cx)?;
                         continue;
                     }
-                    let tick = cx.evidence().tick;
-                    if self.walk_retry.waiting_for_next_tick(tick) {
-                        return Poll::Pending;
-                    }
-                    if cx.snapshot().npcs().is_none() {
-                        return Poll::Pending;
-                    }
-                    let Some(keeper) = Self::keeper(&self.request, self.keeper_index, cx) else {
-                        let reason = self.last_walk_failure.as_ref().map_or_else(
-                            || Arc::from("the keeper disappeared during the approach"),
-                            |detail| {
-                                Arc::from(format!(
-                                    "the keeper disappeared during the approach; last walk failure: {detail}"
-                                ))
-                            },
-                        );
-                        return Poll::Ready(Err(self.open_failure(reason)));
+                    let attempt = match self.walk_retry.next(WalkRecoveryFrame::new(cx, None)) {
+                        Poll::Pending => return Poll::Pending,
+                        Poll::Ready(Ok(attempt)) => attempt,
+                        Poll::Ready(Err(error)) => {
+                            return Poll::Ready(Err(self.keeper_walk_error(error)))
+                        }
                     };
-                    if !Self::keeper_needs_approach(keeper.route) {
-                        if facts.trade_taken {
+                    let target = if attempt == WalkAttempt::Reissue {
+                        self.walk_target.ok_or(ActionError::Stale)?
+                    } else {
+                        if cx.snapshot().npcs().is_none() {
                             return Poll::Pending;
                         }
-                        self.walk_retry.reset();
-                        let opened =
-                            std::task::ready!(self.act(Decision::Trade(keeper), &facts, cx,))?;
-                        self.phase = Phase::Open;
-                        if opened {
-                            self.accept_page(cx)?;
+                        let Some(keeper) = Self::keeper(&self.request, self.keeper_index, cx)
+                        else {
+                            let reason = self.last_walk_failure.as_ref().map_or_else(
+                                || Arc::from("the keeper disappeared during the approach"),
+                                |detail| Arc::from(format!(
+                                    "the keeper disappeared during the approach; last walk failure: {detail}"
+                                )),
+                            );
+                            return Poll::Ready(Err(self.open_failure(reason)));
+                        };
+                        if !Self::keeper_needs_approach(keeper.route) {
+                            if facts.trade_taken {
+                                return Poll::Pending;
+                            }
+                            self.walk_retry.reset();
+                            let opened =
+                                std::task::ready!(self.act(Decision::Trade(keeper), &facts, cx))?;
+                            self.phase = Phase::Open;
+                            if opened {
+                                self.accept_page(cx)?;
+                            }
+                            continue;
                         }
-                        continue;
-                    }
-                    let target = keeper.tile;
-                    let walk = match crate::native::defer_budget(Walk::begin(
+                        keeper.tile
+                    };
+                    let walk = std::task::ready!(crate::native::defer_budget(Walk::begin(
                         walk_request(target, 1, None, cx.evidence()),
                         cx,
-                    )) {
-                        Poll::Pending => {
-                            self.walk_retry.defer_until_next_tick(tick);
-                            return Poll::Pending;
-                        }
-                        Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                        Poll::Ready(Ok(walk)) => walk,
-                    };
-                    self.walk_retry.action_submitted();
+                    )))?;
+                    self.walk_retry
+                        .submitted(attempt, WalkRecoveryFrame::new(cx, None), None);
                     self.walk_target = Some(target);
                     self.phase = Phase::Walk(Box::new(walk));
                     return Poll::Pending;
@@ -561,8 +564,8 @@ impl NativeMachine for BuyMachine {
                 Phase::Walk(walk) => {
                     let receipt = match walk.poll(cx) {
                         Poll::Pending => return Poll::Pending,
-                        Poll::Ready(Ok(receipt)) => Some(receipt),
-                        Poll::Ready(Err(_)) => None,
+                        Poll::Ready(Ok(receipt)) => receipt,
+                        Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                     };
                     let (facts, _) = self.open_facts(cx);
                     if self
@@ -572,38 +575,25 @@ impl NativeMachine for BuyMachine {
                         self.accept_page(cx)?;
                         continue;
                     }
-                    if let Some(receipt) = receipt.as_ref() {
-                        self.last_walk_failure =
-                            if matches!(&receipt.end, crate::native::WalkEnd::Arrived) {
-                                None
-                            } else {
-                                Some(receipt.failure_detail_or_fallback())
-                            };
-                    }
-                    if receipt.as_ref().is_some_and(|receipt| {
-                        self.walk_retry
-                            .observe_approach_failure(receipt, cx.evidence().tick)
-                    }) {
-                        self.phase = Phase::RetryWalk;
-                        return Poll::Pending;
-                    }
-                    let arrived = receipt.is_some_and(|receipt| receipt.into_arrival().is_ok());
-                    if arrived {
-                        self.walk_retry.reset();
+                    self.last_walk_failure = (receipt.end != crate::native::WalkEnd::Arrived)
+                        .then(|| receipt.failure_detail_or_fallback());
+                    match self
+                        .walk_retry
+                        .observe(receipt, WalkRecoveryFrame::new(cx, None), false)
+                    {
+                        None => {
+                            self.phase = Phase::RetryWalk;
+                            return Poll::Pending;
+                        }
+                        Some(Err(error)) => return Poll::Ready(Err(self.keeper_walk_error(error))),
+                        Some(Ok(_)) => self.walk_retry.reset(),
                     }
                     let request = &self.request;
                     let keeper_index = self.keeper_index;
-                    // A failed walk is terminal only once the shared budget is
-                    // spent (or the failure is not retryable); its decision
-                    // keeps the last receipt's own reason.
-                    let decision = if arrived {
-                        let decision = self
-                            .open
-                            .walked(true, || Self::keeper(request, keeper_index, cx));
-                        self.adapt(decision, false, cx)
-                    } else {
-                        self.walk_failure()
-                    };
+                    let decision = self
+                        .open
+                        .walked(true, || Self::keeper(request, keeper_index, cx));
+                    let decision = self.adapt(decision, false, cx);
                     self.phase = Phase::Open;
                     if std::task::ready!(self.act(decision, &facts, cx))? {
                         self.accept_page(cx)?;
@@ -803,8 +793,8 @@ impl BuyMachine {
     /// unreachable before the first Trade, the free recovery walk after the
     /// first refusal, and one wander replan after the second refusal, only
     /// when the keeper moved. The third refusal spends the last Trade, so
-    /// no walk follows it. Each episode is at most
-    /// [`crate::native::QUEST_WALK_MAX_ATTEMPTS`] walk requests.
+    /// no walk follows it. Each walk episode has at most two requests:
+    /// the initial approach and one fresh plan to that keeper.
     fn adapt(&mut self, decision: Decision, refused: bool, cx: &ActionContext<'_>) -> Decision {
         let trades_left = self.open.trades_left() > 0;
         let decision = match decision {
@@ -1091,12 +1081,29 @@ impl BuyMachine {
                 Poll::Ready(Ok(false))
             }
             Decision::Walk(tile) => {
-                let walk = Walk::begin(walk_request(tile, 1, None, cx.evidence()), cx)?;
-                self.walk_retry.action_submitted();
+                let attempt =
+                    std::task::ready!(self.walk_retry.next(WalkRecoveryFrame::new(cx, None)))
+                        .map_err(|error| self.keeper_walk_error(error))?;
+                let walk = std::task::ready!(crate::native::defer_budget(Walk::begin(
+                    walk_request(tile, 1, None, cx.evidence()),
+                    cx,
+                )))?;
+                self.walk_retry
+                    .submitted(attempt, WalkRecoveryFrame::new(cx, None), None);
                 self.walk_target = Some(tile);
                 self.phase = Phase::Walk(Box::new(walk));
                 Poll::Ready(Ok(false))
             }
+        }
+    }
+
+    fn keeper_walk_error(&self, failure: WalkRecoveryFailure) -> ActionError {
+        match failure.into_action_error() {
+            ActionError::Blocked(_) => match self.walk_failure() {
+                Decision::Failed(reason) => self.open_failure(reason),
+                _ => unreachable!("walk failure never opens a shop"),
+            },
+            typed => typed,
         }
     }
 }

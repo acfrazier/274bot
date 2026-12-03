@@ -404,8 +404,7 @@ impl StepPlan for BankPlan {
             cx.required_after,
         );
         Ok(Box::new(BankStepRun {
-            run: AcquireRun::new(request, AcquirePlan::authored(), cx.banks, &cx.tick.cx)
-                .with_quester_walk_retries(),
+            run: AcquireRun::new(request, AcquirePlan::authored(), cx.banks, &cx.tick.cx),
         }))
     }
     fn settle_timeout(&self) -> Duration {
@@ -1414,7 +1413,6 @@ impl LoadoutPlan {
                     cx.banks,
                     &cx.tick.cx,
                 )
-                .with_quester_walk_retries()
             }),
             worn: Arc::from(worn),
             keep_ids: Arc::clone(&self.keep_ids),
@@ -1735,10 +1733,12 @@ impl LoadoutRun {
                     slots: 1,
                 });
             }
-            self.bank = Some(
-                AcquireRun::new(request, AcquirePlan::authored(), cx.banks, &cx.tick.cx)
-                    .with_quester_walk_retries(),
-            );
+            self.bank = Some(AcquireRun::new(
+                request,
+                AcquirePlan::authored(),
+                cx.banks,
+                &cx.tick.cx,
+            ));
             self.survival_attempted = Some(self.worn_index);
             return Poll::Pending;
         }

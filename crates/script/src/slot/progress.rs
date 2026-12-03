@@ -107,6 +107,7 @@ fn error_reason(error: ActionError) -> Arc<str> {
             format!("ground-take-already-owned:{id}").into()
         }
         ActionError::WalkGoals(reason) => format!("walk-goals:{reason:?}").into(),
+        ActionError::WalkRefused(reason) => format!("walk-refused:{reason}").into(),
         ActionError::ServerOrdered(reason) => format!("server-ordered:{reason}").into(),
         ActionError::PvpRefused(refusal) => format!("pvp-refused:{}", refusal.code()).into(),
     }
