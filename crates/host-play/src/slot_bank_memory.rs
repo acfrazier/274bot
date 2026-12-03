@@ -876,7 +876,8 @@ mod tests {
         let path = state.hint_path();
         let gate = gated_writer(&state.service);
         let mut play = offline_play();
-        play.bank_memories
+        play.scripting
+            .bank_memories
             .insert("alice".into(), Arc::clone(&memory));
 
         let mut snapshot = GameSnapshot::new();
@@ -1373,7 +1374,8 @@ mod tests {
             "an unknown account is Unknown with no rows"
         );
         let memory: SharedBankMemory = Arc::default();
-        play.bank_memories
+        play.scripting
+            .bank_memories
             .insert("alice".into(), Arc::clone(&memory));
         assert_eq!(play.bank_rows("alice").origin, Origin::Unknown);
         let mut snapshot = GameSnapshot::new();
@@ -1422,7 +1424,8 @@ mod tests {
         let (first, second) = {
             let mut slot_for = |typed: &str| {
                 let memory = Arc::clone(
-                    play.bank_memories
+                    play.scripting
+                        .bank_memories
                         .entry(memory_key(typed).into_owned())
                         .or_default(),
                 );
@@ -1431,7 +1434,11 @@ mod tests {
             };
             (slot_for("Alice Smith"), slot_for("alice_smith"))
         };
-        assert_eq!(play.bank_memories.len(), 1, "one memory for both spellings");
+        assert_eq!(
+            play.scripting.bank_memories.len(),
+            1,
+            "one memory for both spellings"
+        );
         assert!(Arc::ptr_eq(&first.memory, &second.memory));
         let first_identity = first.hint.as_ref().unwrap().port.binding.identity();
         let second_identity = second.hint.as_ref().unwrap().port.binding.identity();
@@ -1507,7 +1514,7 @@ mod tests {
         }
         let mut play = offline_play();
         let memory: SharedBankMemory = Arc::default();
-        play.bank_memories.insert(
+        play.scripting.bank_memories.insert(
             memory_key("_alice_smith_").into_owned(),
             Arc::clone(&memory),
         );

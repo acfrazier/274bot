@@ -1,0 +1,398 @@
+use super::*;
+
+impl Run {
+    /// Mint ephemeral accounts, a throwaway vault and an optional benchmark
+    /// card, then install seed runners via [`SeedNav::LoadDefault`]. Prefer
+    /// [`prepare_with_seed_nav`] from panel/TUI so seeds share `Play::world`.
+    /// Idle modes need no card; active catalog cards require RS2B0T.
+    pub fn prepare(config: Config, frontend: &'static str) -> Result<Self, String> {
+        Self::prepare_with_seed_nav(config, frontend, SeedNav::LoadDefault)
+    }
+
+    /// Like [`prepare`], but seed runners take navigation from `seed_nav`
+    /// instead of always decoding a second pack copy.
+    pub fn prepare_with_seed_nav(
+        config: Config,
+        frontend: &'static str,
+        seed_nav: SeedNav,
+    ) -> Result<Self, String> {
+        let run = Self::prepare_unseeded(config, frontend)?;
+        run.bind_seed_nav(seed_nav)?;
+        Ok(run)
+    }
+
+    /// Vault, names, card and sample outputs, with **no** seed runners yet:
+    /// frontends start `Play`, then [`bind_seed_nav`] before spawning slots.
+    pub fn prepare_unseeded(config: Config, frontend: &'static str) -> Result<Self, String> {
+        Self::prepare_unseeded_inner(config, frontend, None)
+    }
+
+    /// Prepare against the frontend's process-local state root and resolved
+    /// server binding, so the opened benchmark vault joins these profile rows.
+    pub fn prepare_unseeded_with_state(
+        config: Config,
+        frontend: &'static str,
+        local_state: Arc<crate::local_state::LocalStateService>,
+        server: &str,
+    ) -> Result<Self, String> {
+        Self::prepare_unseeded_inner(config, frontend, Some((local_state, server.to_string())))
+    }
+
+    fn prepare_unseeded_inner(
+        config: Config,
+        frontend: &'static str,
+        state: Option<(Arc<crate::local_state::LocalStateService>, String)>,
+    ) -> Result<Self, String> {
+        // A frontend `main` marks the epoch first; this only guarantees the
+        // epoch predates this run's own timer for any other caller.
+        mark_process_start();
+        clear_frame_delivery();
+        // Fail closed on panel-only / conflicting flags before minting vaults.
+        let render_policy = parse_render_policy(frontend)?;
+        let raster_plan = match std::env::var("BOT_MEMORY_RASTER_PLAN") {
+            Ok(value) => Some(parse_raster_plan(&value, config.n)?),
+            Err(std::env::VarError::NotPresent) => None,
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err("BOT_MEMORY_RASTER_PLAN must be valid UTF-8".into());
+            }
+        };
+        let single_renderer = std::env::var("BOT_MEMORY_SINGLE_RENDERER").as_deref() == Ok("1");
+        let sustain = std::env::var("BOT_MEMORY_SUSTAIN").as_deref() == Ok("1");
+        let requested_scenario =
+            std::env::var("BOT_MEMORY_SCENARIO").unwrap_or_else(|_| "thiever".to_string());
+        let luau_arm = LuauGathererArm::parse(&requested_scenario);
+        let requested_scenario = match luau_arm {
+            Some(arm) => {
+                arm.check(config.workload, config.n)?;
+                LuauGathererArm::BASE_SCENARIO.to_string()
+            }
+            None => requested_scenario,
+        };
+        let q4_frame_arm = Q4FrameArm::from_env(&requested_scenario, config.workload)?;
+        let q4_frame_cell = if let Some(arm) = q4_frame_arm {
+            Some(Q4FrameCell::from_env(arm)?)
+        } else if std::env::var_os("BOT_MEMORY_Q4_CELL").is_some() {
+            return Err("BOT_MEMORY_Q4_CELL requires accountleveler_listener_probe".into());
+        } else {
+            None
+        };
+        if sustain
+            && (!matches!(config.workload, Workload::Active | Workload::Lifecycle)
+                || requested_scenario != "thiever")
+        {
+            return Err("BOT_MEMORY_SUSTAIN=1 requires the active thiever scenario".into());
+        }
+        if requested_scenario == "gatherer"
+            && config.workload == Workload::Lifecycle
+            && config.n != crate::memory_diagnostics::GATHERER_RESTART_MEASURED_N
+        {
+            return Err(format!(
+                "restart_bound_unmeasured:n={}:measured_n={}",
+                config.n,
+                crate::memory_diagnostics::GATHERER_RESTART_MEASURED_N
+            ));
+        }
+        client::profiling::enable();
+        use vault::{Profile, ProfileSettings, VaultChange};
+
+        let names = crate::mint_live_names(config.n);
+        let diagnostics = std::env::var("BOT_MEMORY_DIAGNOSTICS").as_deref() == Ok("1");
+        if diagnostics {
+            crate::memory_diagnostics::enable(&names);
+        }
+        let pass = crate::live_vault_passphrase();
+        let dir = std::env::temp_dir().join(format!("274bot-memory-{}", names[0]));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join("vault");
+        let (local_state, server) = state.unwrap_or_else(|| {
+            (
+                crate::local_state::LocalStateService::open_process(
+                    crate::local_state::StateRoot::new(dir.join("state")),
+                ),
+                "memory-profile".to_string(),
+            )
+        });
+        let target = crate::profile_vault::VaultTarget::new(&server, &path)
+            .map_err(|error| error.to_string())?;
+        let vault = crate::profile_vault::create(&local_state, &target, &pass)
+            .map_err(|error| error.to_string())?;
+        let mut profile_store =
+            crate::profile_vault::ProfileStore::joined(vault.store(), local_state);
+
+        let mut changes = Vec::with_capacity(names.len());
+        for (i, name) in names.iter().enumerate() {
+            let mut settings = ProfileSettings {
+                auto_login: true,
+                ..ProfileSettings::default()
+            };
+            match render_policy {
+                RenderPolicy::Stress50 => {
+                    settings.lowmem = true;
+                    settings.raster = if i == 0 {
+                        vault::RasterMode::Gpu
+                    } else {
+                        vault::RasterMode::Off
+                    };
+                }
+                RenderPolicy::Stress50Full => {
+                    settings.lowmem = true;
+                    settings.raster = vault::RasterMode::Gpu;
+                }
+                _ => {}
+            }
+            if let Some(plan) = &raster_plan {
+                settings.raster = plan[i];
+            }
+            changes.push(VaultChange::Upsert(Profile {
+                username: name.clone(),
+                password: name.clone().into(),
+                uid: 274_900_000 + i as i32,
+                settings,
+            }));
+        }
+        profile_store.commit(&changes)?;
+        // Seeds install after Play exists (or via prepare's LoadDefault path).
+        *SEEDS.lock().expect("SEEDS mutex poisoned") = Some(HashMap::new());
+
+        let scenario_name = if matches!(config.workload, Workload::Idle | Workload::SeededIdle) {
+            None
+        } else {
+            Some(requested_scenario)
+        };
+        let card = if let Some(scenario_name) = scenario_name.as_deref() {
+            if scenario_name == "accountleveler_listener_probe" {
+                Some(q4_accountleveler_probe_card(
+                    q4_frame_arm
+                        .ok_or("accountleveler_listener_probe requires a Q4 listener arm")?,
+                    q4_frame_cell.ok_or("accountleveler_listener_probe requires a Q4 cell")?,
+                )?)
+            } else {
+                let benchmark = scenario::get(scenario_name)
+                    .ok_or_else(|| format!("unknown BOT_MEMORY_SCENARIO {scenario_name}"))?;
+                let card_name = benchmark.settings.start_script.ok_or_else(|| {
+                    format!("BOT_MEMORY_SCENARIO {scenario_name} has no catalog script")
+                })?;
+                let inject =
+                    scenario::settings_inject_map(benchmark.settings.script_settings_inject);
+                if scenario_name == "gatherer" && config.n > 1 {
+                    Some(ScriptCard {
+                        catalog: None,
+                        bag: Arc::new(script::settings_store::merge_bag(
+                            (script::gatherer::CARD.schema)(),
+                            &serde_json::Map::new(),
+                            inject.as_ref(),
+                        )),
+                        loadouts: Arc::from(Vec::<api::loadout::Loadout>::new()),
+                    })
+                } else {
+                    let root = script::rs2b0t_env()
+                        .ok_or("RS2B0T is required for the active memory benchmark")?;
+                    let local_state = crate::local_state::LocalStateService::open_process(
+                        crate::local_state::StateRoot::new(dir.join("state")),
+                    );
+                    let mut library = script_js::JsLibrary::with_cache(
+                        local_state.catalogue_references(),
+                        dir.join("script-cache"),
+                    );
+                    library.register_rs2b0t(&root)?;
+                    library.ensure_js(script::ScriptSource::Catalog, card_name)?;
+                    let card = library
+                        .get(script::ScriptSource::Catalog, card_name)
+                        .cloned()
+                        .ok_or_else(|| format!("missing catalog card {card_name}"))?;
+                    let bag = script::settings_store::merge_bag(
+                        &card.settings_schema,
+                        &serde_json::Map::new(),
+                        inject.as_ref(),
+                    );
+                    let siblings = script_js::resolve_sibling_modules(
+                        &card.path,
+                        &card.origin,
+                        library.cache(),
+                        script_js::CacheMeta {
+                            kind: card.kind,
+                            source: card.source,
+                            shape: None,
+                        },
+                    )?;
+                    Some(ScriptCard {
+                        catalog: Some(crate::script_runtime::js_start_card(
+                            card.name.clone(),
+                            card.js,
+                            card.checked,
+                            siblings,
+                        )),
+                        bag: Arc::new(bag),
+                        loadouts: scenario_loadouts(&benchmark.settings),
+                    })
+                }
+            }
+        } else {
+            None
+        };
+
+        let output_path = std::env::var_os("BOT_MEMORY_OUTPUT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| dir.join("samples.jsonl"));
+        let output = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&output_path)
+            .map_err(|e| format!("{}: {e}", output_path.display()))?;
+        // JSON's Display writes individual tokens. Coalesce those writes,
+        // especially when the samples file lives on a VM's shared volume.
+        let output = BufWriter::new(output);
+        let qualification_output = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(output_path.with_extension("qualification.jsonl"))
+            .map_err(|e| e.to_string())?;
+        let diagnostic_output = if diagnostics {
+            Some(
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(output_path.with_extension("diagnostics.jsonl"))
+                    .map_err(|e| e.to_string())?,
+            )
+        } else {
+            None
+        };
+        eprintln!(
+            "memory benchmark {frontend}: {} slots {}; {}",
+            config.n,
+            config.workload.as_str(),
+            output_path.display()
+        );
+        let ready_latch = crate::memory_slots::ReadyLatch::new(&names);
+        let phase_rule = PhaseRule::select(config.workload, scenario_name.as_deref(), sustain);
+        let gameplay_phases = Arc::new(Mutex::new(GameplayPhases {
+            rule: phase_rule,
+            food_item_id: phase_food_item_id(phase_rule, scenario_name.as_deref()),
+            slots: names
+                .iter()
+                .map(|name| (name.clone(), PhaseObservation::default()))
+                .collect(),
+        }));
+        *GAMEPLAY_PHASES
+            .lock()
+            .expect("GAMEPLAY_PHASES mutex poisoned") = Some(Arc::clone(&gameplay_phases));
+        if q4_frame_arm.is_some() {
+            configure_frame_delivery(&names);
+        }
+        Ok(Self {
+            config,
+            names,
+            vault: path,
+            pass,
+            frontend,
+            started: Instant::now(),
+            all_ready_since: None,
+            all_ingame: None,
+            qualification_complete: None,
+            observing: None,
+            last_sample: None,
+            lifecycle_cycle: 0,
+            stopped: false,
+            teardown: None,
+            card,
+            scenario_name,
+            luau_arm,
+            q4_frame_arm,
+            q4_frame_cell,
+            q4_bank_rows: None,
+            q4_pause_started_at: None,
+            q4_pause_request_at: None,
+            q4_pause_resume_requested_at: None,
+            q4_pause_counts: None,
+            q4_resume_counts: None,
+            q4_stop_counts: None,
+            q4_stop_requested_at: None,
+            q4_lifecycle_events: Vec::with_capacity(2),
+            output,
+            diagnostics,
+            diagnostic_output,
+            qualification_output,
+            single_renderer,
+            render_policy,
+            raster_plan,
+            ready_latch,
+            game_data: None,
+            #[cfg(feature = "memory-profile")]
+            work_eat_threshold_capture: None,
+            gameplay_phases,
+        })
+    }
+
+    /// Install the selected scenario's seed runners for non-idle workloads.
+    /// [`SeedNav::FromPlay`] clones the Play-owned Arc (or keeps `None` when the
+    /// pack failed); unseeded idle leaves the map empty. Call before spawning
+    /// slots so `client_frame` sees them.
+    pub fn bind_seed_nav(&self, seed_nav: SeedNav) -> Result<(), String> {
+        if self.config.workload == Workload::Idle {
+            *SEEDS.lock().expect("SEEDS mutex poisoned") = Some(HashMap::new());
+            return Ok(());
+        }
+        let (seed_world, obj_names, map_members) = match seed_nav {
+            SeedNav::LoadDefault => (
+                nav_planner::world::NavWorld::load_pack(&scenario::default_pack_path())
+                    .ok()
+                    .map(Arc::new),
+                None,
+                false,
+            ),
+            SeedNav::FromPlay {
+                world,
+                obj_names,
+                map_members,
+            } => (world, obj_names, map_members),
+        };
+        let mut seeds = HashMap::new();
+        let duel_gate = (self.scenario_name.as_deref() == Some("duel_arena"))
+            .then(|| DuelPairGate::new(self.config.n));
+        let gatherer_fleet = self.config.n > 1 && self.scenario_name.as_deref() == Some("gatherer");
+        crate::memory_diagnostics::clear_gatherer_fleet();
+        if gatherer_fleet {
+            crate::memory_diagnostics::configure_gatherer_fleet(
+                &self.names,
+                GATHERER_FLEET_BUDGET_TICKS,
+                12,
+                seed_world.clone(),
+            );
+        }
+        for (slot, name) in self.names.iter().enumerate() {
+            let mut scenario = if self.q4_frame_arm.is_some() {
+                q4_accountleveler_probe_scenario()
+            } else if self.config.workload == Workload::SeededIdle {
+                seeded_idle_scenario()
+            } else if self.scenario_name.as_deref() == Some("thiever")
+                && std::env::var("BOT_MEMORY_SUSTAIN").as_deref() == Ok("1")
+            {
+                scenario::thiever_sustained_scenario()
+            } else {
+                let scenario_name = self
+                    .scenario_name
+                    .as_deref()
+                    .ok_or("active benchmark is missing its scenario")?;
+                scenario::get(scenario_name)
+                    .ok_or_else(|| format!("missing benchmark scenario {scenario_name}"))?
+            };
+            widen_fleet_post_start_waits(&mut scenario, self.config.n);
+            qualify_contentious_moss_fleet(&mut scenario, self.config.n)?;
+            qualify_gatherer_fleet(&mut scenario, self.config.n)?;
+            qualify_duel_arena_fleet(&mut scenario, self.config.n, slot, duel_gate.as_ref())?;
+            scenario.settings.terminal_shot = None;
+            let mut seed = seed_runner(scenario, name, seed_world.clone(), map_members);
+            seed.duel = duel_gate.as_ref().map(|gate| DuelSlot {
+                gate: Arc::clone(gate),
+                slot,
+            });
+            if let Some(names) = &obj_names {
+                seed.runner.set_obj_names(Arc::clone(names));
+            }
+            seeds.insert(name.clone(), Arc::new(Mutex::new(seed)));
+        }
+        *SEEDS.lock().expect("SEEDS mutex poisoned") = Some(seeds);
+        Ok(())
+    }
+}

@@ -33,7 +33,7 @@ impl Play {
         let statuses = crate::lock_statuses(&self.statuses);
         let mut visited = 0;
         for row in statuses.iter() {
-            if let Some(arm) = self.arms.get(&row.username) {
+            if let Some(arm) = self.slots.arms.get(&row.username) {
                 visited += 1;
                 visit(LiveSlot {
                     name: &row.username,
@@ -44,12 +44,12 @@ impl Play {
                 });
             }
         }
-        if visited == self.arms.len() {
+        if visited == self.slots.arms.len() {
             return;
         }
         // A spawn publishes its row at once, so this scan is for arms
         // attached without a worker (fixtures) only.
-        for (name, arm) in &self.arms {
+        for (name, arm) in &self.slots.arms {
             if !statuses.iter().any(|row| &row.username == name) {
                 visit(LiveSlot {
                     name,
@@ -63,7 +63,8 @@ impl Play {
     }
 
     pub fn background_bot_count(&self, focused: Option<&str>) -> usize {
-        self.arms
+        self.slots
+            .arms
             .keys()
             .filter(|name| focused != Some(name.as_str()))
             .count()

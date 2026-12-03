@@ -334,7 +334,7 @@ impl Play {
     /// arm control lock has been released by `notify_retry_wait`; no shared
     /// status/script lock is held here.
     pub(super) fn signal_slot_stop(&self, name: &str) {
-        if let Some(arm) = self.arms.get(name) {
+        if let Some(arm) = self.slots.arms.get(name) {
             let connected = self.slot_connected(name);
             arm.post_intent(Intent::RemoveSlot);
             self.queue.lock().leave_owner(arm.queue_owner);
@@ -365,11 +365,12 @@ impl Play {
     /// statuses), never nested: each guard ends before the next is taken.
     fn take_slot_for_stop(&mut self, name: &str) -> Option<thread::JoinHandle<()>> {
         #[cfg(test)]
-        let arm = self.arms.get(name).cloned();
+        let arm = self.slots.arms.get(name).cloned();
         self.signal_slot_stop(name);
-        self.spawned.remove(name);
-        self.arms.remove(name);
+        self.slots.spawned.remove(name);
+        self.slots.arms.remove(name);
         let removed = self
+            .scripting
             .scripts
             .lock()
             .expect("scripts mutex poisoned")
@@ -384,11 +385,13 @@ impl Play {
             status.retire_script_run();
             false
         });
-        self.cheats
+        self.scripting
+            .cheats
             .lock()
             .expect("cheats mutex poisoned")
             .remove(name);
-        self.wires
+        self.scripting
+            .wires
             .lock()
             .expect("wires mutex poisoned")
             .remove(name);
@@ -396,15 +399,15 @@ impl Play {
         if let Some(arm) = arm.as_ref() {
             arm.signal_stop_cleanup_for_test();
         }
-        if self.focused.as_deref() == Some(name) {
-            self.focused = None;
+        if self.slots.focused.as_deref() == Some(name) {
+            self.slots.focused = None;
             self.queue.lock().set_preferred_owner(None);
         }
-        let handle = self.handles.remove(name);
+        let handle = self.slots.handles.remove(name);
         if handle.is_some() {
             self.wake(name);
         }
-        self.wakes.remove(name);
+        self.slots.wakes.remove(name);
         handle
     }
 
@@ -414,18 +417,20 @@ impl Play {
     /// a removed script is stopped only after releasing the script wall.
     pub fn reap_finished_workers(&mut self) -> Vec<String> {
         let finished: Vec<String> = self
+            .slots
             .handles
             .iter()
             .filter(|(_, handle)| handle.is_finished())
             .map(|(name, _)| name.clone())
             .collect();
         for name in &finished {
-            let arm = self.arms.remove(name);
+            let arm = self.slots.arms.remove(name);
             if let Some(arm) = arm.as_ref() {
                 self.queue.lock().leave_owner(arm.queue_owner);
             }
-            self.spawned.remove(name);
+            self.slots.spawned.remove(name);
             let removed = self
+                .scripting
                 .scripts
                 .lock()
                 .expect("scripts mutex poisoned")
@@ -433,21 +438,27 @@ impl Play {
             if let Some(slot) = removed {
                 stop_retired_script(slot);
             }
-            self.cheats
+            self.scripting
+                .cheats
                 .lock()
                 .expect("cheats mutex poisoned")
                 .remove(name);
-            self.wires
+            self.scripting
+                .wires
                 .lock()
                 .expect("wires mutex poisoned")
                 .remove(name);
-            self.navs.lock().expect("navs mutex poisoned").remove(name);
-            self.wakes.remove(name);
-            if self.focused.as_deref() == Some(name.as_str()) {
-                self.focused = None;
+            self.nav
+                .navs
+                .lock()
+                .expect("navs mutex poisoned")
+                .remove(name);
+            self.slots.wakes.remove(name);
+            if self.slots.focused.as_deref() == Some(name.as_str()) {
+                self.slots.focused = None;
                 self.queue.lock().set_preferred_owner(None);
             }
-            if let Some(handle) = self.handles.remove(name) {
+            if let Some(handle) = self.slots.handles.remove(name) {
                 let _ = handle.join();
             }
         }
@@ -466,11 +477,11 @@ impl Play {
     /// [`Play::reap_stopped_slots`] joins only handles already known finished.
     pub fn begin_stop_slot(&mut self, name: &str) {
         self.pump_worker_reaps();
-        if self.retiring.contains_key(name) {
+        if self.slots.retiring.contains_key(name) {
             return;
         }
         if let Some(handle) = self.take_slot_for_stop(name) {
-            self.retiring.insert(name.to_string(), handle);
+            self.slots.retiring.insert(name.to_string(), handle);
         }
     }
 
@@ -478,13 +489,14 @@ impl Play {
     /// this method non-blocking.
     pub fn reap_stopped_slots(&mut self) {
         let finished: Vec<String> = self
+            .slots
             .retiring
             .iter()
             .filter(|(_, handle)| handle.is_finished())
             .map(|(name, _)| name.clone())
             .collect();
         for name in finished {
-            if let Some(handle) = self.retiring.remove(&name) {
+            if let Some(handle) = self.slots.retiring.remove(&name) {
                 let _ = handle.join();
             }
         }
@@ -506,7 +518,8 @@ impl Play {
     /// Whether `name`'s stopped worker ([`Play::begin_stop_slot`]) has not
     /// exited yet. A respawn of the same name is refused until it has.
     pub fn slot_stopping(&self, name: &str) -> bool {
-        self.retiring
+        self.slots
+            .retiring
             .get(name)
             .is_some_and(|handle| !handle.is_finished())
     }
@@ -514,7 +527,7 @@ impl Play {
     /// Synchronous stop for CLI/tests and final teardown. UI removal uses
     /// [`Play::begin_stop_slot`] instead.
     pub fn stop_slot(&mut self, name: &str) {
-        if let Some(handle) = self.retiring.remove(name) {
+        if let Some(handle) = self.slots.retiring.remove(name) {
             let _ = handle.join();
             return;
         }
@@ -526,7 +539,7 @@ impl Play {
     /// Register a control arm without spawning a slot thread (panel unit
     /// tests that drive login/logout flags through [`Play::arm`]).
     pub fn attach_arm(&mut self, name: &str, arm: Arc<SlotArm>) {
-        self.arms.insert(name.to_string(), arm);
+        self.slots.arms.insert(name.to_string(), arm);
     }
 
     /// Arm plus an already-finished join handle. UI pumps must reap this
@@ -534,9 +547,9 @@ impl Play {
     #[cfg(feature = "test-support")]
     pub fn attach_finished_worker_for_test(&mut self, name: &str, arm: Arc<SlotArm>) {
         self.attach_arm(name, arm);
-        self.spawned.insert(name.to_string());
+        self.slots.spawned.insert(name.to_string());
         let (exited, observe_exit) = std::sync::mpsc::channel();
-        self.handles.insert(
+        self.slots.handles.insert(
             name.to_string(),
             thread::spawn(move || {
                 let _ = exited.send(());
@@ -545,7 +558,7 @@ impl Play {
         observe_exit
             .recv()
             .expect("observer thread signals its exit");
-        while !self.handles[name].is_finished() {
+        while !self.slots.handles[name].is_finished() {
             thread::yield_now();
         }
     }
@@ -560,9 +573,9 @@ impl Play {
         arm: Arc<SlotArm>,
     ) -> std::sync::mpsc::Sender<()> {
         self.attach_arm(name, arm);
-        self.spawned.insert(name.to_string());
+        self.slots.spawned.insert(name.to_string());
         let (release, released) = std::sync::mpsc::channel::<()>();
-        self.handles.insert(
+        self.slots.handles.insert(
             name.to_string(),
             thread::spawn(move || {
                 let _ = released.recv();
@@ -580,9 +593,9 @@ impl Play {
     ) -> std::sync::mpsc::Receiver<()> {
         let stop = Arc::clone(&arm.stop);
         self.attach_arm(name, arm);
-        self.spawned.insert(name.to_string());
+        self.slots.spawned.insert(name.to_string());
         let (exited, observe_exit) = std::sync::mpsc::channel();
-        self.handles.insert(
+        self.slots.handles.insert(
             name.to_string(),
             thread::spawn(move || {
                 while !stop.load(Ordering::Acquire) {
@@ -621,13 +634,14 @@ impl Play {
         self.connection.require_bot_operation()?;
         self.reap_finished_workers();
         if self
+            .slots
             .retiring
             .get(&profile.username)
             .is_some_and(|handle| !handle.is_finished())
         {
             return Err(format!("slot {} is still stopping", profile.username));
         }
-        if let Some(handle) = self.retiring.remove(&profile.username) {
+        if let Some(handle) = self.slots.retiring.remove(&profile.username) {
             let _ = handle.join();
         }
         let world_round = self
@@ -647,7 +661,7 @@ impl Play {
         // publish a changed world preference to an existing slot before
         // the already-spawned early return.
         self.remember_profile(profile.clone());
-        if self.spawned.contains(&profile.username) {
+        if self.slots.spawned.contains(&profile.username) {
             return Ok(());
         }
         // One `SlotKey` per worker lifetime: every render head the worker
@@ -655,33 +669,34 @@ impl Play {
         // its name is reused. Minted before any spawn state changes, so a
         // refused mint leaves nothing behind.
         let slot_key = SLOT_KEYS.mint().map_err(|error| error.to_string())?;
-        self.spawned.insert(profile.username.clone());
+        self.slots.spawned.insert(profile.username.clone());
         let arm = arm.unwrap_or_else(|| SlotArm::new(profile.uid, true));
         // Store through the shared inner fields so a caller's own clone
         // cannot retain stale profile settings.
         sync_profile_arm(&arm, &profile);
-        self.arms.insert(profile.username.clone(), Arc::clone(&arm));
+        self.slots
+            .arms
+            .insert(profile.username.clone(), Arc::clone(&arm));
         // The control wake: `Play::wake` kicks the parked slot thread on
         // focus/draw/stop/spawn changes; the slot thread polls the park end.
         let (wake, park) = wake_channel();
         let slot_render =
             mailbox.map(|mailbox| SlotRender::new(slot_key, mailbox, Arc::new(wake.clone())));
         #[cfg(feature = "render-test-hooks")]
-        let slot_render =
-            slot_render.map(
-                |render| match self.render_test_controls.get(&profile.username) {
-                    Some(control) => render.with_test_control(Arc::clone(control)),
-                    None => render,
-                },
-            );
+        let slot_render = slot_render.map(|render| {
+            match self.harness.render_test_controls.get(&profile.username) {
+                Some(control) => render.with_test_control(Arc::clone(control)),
+                None => render,
+            }
+        });
         let worker_wake = wake.clone();
-        self.wakes.insert(profile.username.clone(), wake);
+        self.slots.wakes.insert(profile.username.clone(), wake);
         // A slot lifetime owns exactly one row/script/command set. Publish
         // every entry synchronously before the worker can run; each lock is
         // released before the next is acquired, so this adds no lock-order edge.
         let username = profile.username.clone();
         let slot_input = input.unwrap_or_else(SlotInput::new);
-        let slot_script = script_slot_or_insert(&self.scripts, &username);
+        let slot_script = script_slot_or_insert(&self.scripting.scripts, &username);
         slot_script
             .lock()
             .expect("slot_script mutex poisoned")
@@ -693,7 +708,7 @@ impl Play {
         slot_script
             .lock()
             .expect("slot_script mutex poisoned")
-            .bind_quest_pairs(self.quest_pairs.seat(
+            .bind_quest_pairs(self.harness.quest_pairs.seat(
                 &username,
                 self.connection.game_host(),
                 self.connection.game_port(),
@@ -712,12 +727,14 @@ impl Play {
                 .expect("slot_script mutex poisoned")
                 .bind_local_state(Arc::clone(state));
         }
-        self.cheats
+        self.scripting
+            .cheats
             .lock()
             .expect("cheats mutex poisoned")
             .entry(username.clone())
             .or_default();
-        self.wires
+        self.scripting
+            .wires
             .lock()
             .expect("wires mutex poisoned")
             .entry(username.clone())
@@ -727,11 +744,12 @@ impl Play {
             .expect("slot script mutex is not poisoned")
             .work_scope();
         {
-            let mut navs = self.navs.lock().expect("navs mutex poisoned");
+            let mut navs = self.nav.navs.lock().expect("navs mutex poisoned");
             let bot = navs.entry(username.clone()).or_default();
             bot.work_scope = work_scope;
-            bot.walk_globals = Some(Arc::clone(&self.walk_globals));
-            bot.walk_globals_store.clone_from(&self.walk_globals_store);
+            bot.walk_globals = Some(Arc::clone(&self.nav.walk_globals));
+            bot.walk_globals_store
+                .clone_from(&self.nav.walk_globals_store);
         }
         // The account's bank memory, keyed by the login identity every
         // spelling of the name shares (its hint identity), and its hint
@@ -739,7 +757,8 @@ impl Play {
         // spawning thread (design-bank-snapshot §1.2, §1.4): the slot
         // thread never resolves a root.
         let bank_memory = Arc::clone(
-            self.bank_memories
+            self.scripting
+                .bank_memories
                 .entry(super::slot_bank_memory::memory_key(&username).into_owned())
                 .or_default(),
         );
@@ -775,7 +794,7 @@ impl Play {
         });
         drop(statuses);
         #[cfg(feature = "js")]
-        let slot_channels = self.channels.slot(&profile.username);
+        let slot_channels = self.scripting.channels.slot(&profile.username);
         spawn_slot_thread(
             SlotThreadArgs {
                 connection: self.connection.clone(),
@@ -788,37 +807,37 @@ impl Play {
                 park: Some(Arc::new(park)),
                 slot_wake: worker_wake,
                 arm,
-                slot_cache: Arc::clone(&self.cache),
-                ifaces_template: self.ifaces.clone(),
-                ifaces_mut_template: self.ifaces_mut_template.clone(),
+                slot_cache: Arc::clone(&self.assets.cache),
+                ifaces_template: self.assets.ifaces.clone(),
+                ifaces_mut_template: self.assets.ifaces_mut_template.clone(),
                 slot_queue: Arc::clone(&self.queue),
                 slot_statuses: Arc::clone(&self.statuses),
-                slot_scripts: Arc::clone(&self.scripts),
+                slot_scripts: Arc::clone(&self.scripting.scripts),
                 #[cfg(all(
                     feature = "scenario-luau",
                     any(feature = "live-harness", feature = "test-support")
                 ))]
-                file_scenario: Arc::clone(&self.file_scenario),
+                file_scenario: Arc::clone(&self.harness.file_scenario),
                 #[cfg(all(
                     feature = "scenario-luau",
                     any(feature = "live-harness", feature = "test-support")
                 ))]
                 file_data: FileSlotData {
-                    selected: self.game_data.clone(),
-                    named_banks: Arc::clone(&self.named_banks),
-                    start_hold: Arc::clone(&self.script_start_hold),
+                    selected: self.assets.game_data.clone(),
+                    named_banks: Arc::clone(&self.assets.named_banks),
+                    start_hold: Arc::clone(&self.scripting.script_start_hold),
                 },
                 #[cfg(feature = "js")]
                 slot_channels,
-                slot_cheats: Arc::clone(&self.cheats),
-                slot_wires: Arc::clone(&self.wires),
-                slot_navs: Arc::clone(&self.navs),
+                slot_cheats: Arc::clone(&self.scripting.cheats),
+                slot_wires: Arc::clone(&self.scripting.wires),
+                slot_navs: Arc::clone(&self.nav.navs),
                 slot_bank,
-                slot_manual_abort_pause: Arc::clone(&self.pause_script_on_manual_walk_abort),
-                slot_world: self.world.clone(),
-                slot_obj_names: Arc::clone(&self.obj_names),
-                slot_catalog_core: self.catalog_core.clone(),
-                slot_paired_core: self.paired_core.clone(),
+                slot_manual_abort_pause: Arc::clone(&self.nav.pause_script_on_manual_walk_abort),
+                slot_world: self.nav.world.clone(),
+                slot_obj_names: Arc::clone(&self.assets.obj_names),
+                slot_catalog_core: self.harness.catalog_core.clone(),
+                slot_paired_core: self.harness.paired_core.clone(),
                 slot_frame: Arc::clone(&self.per_frame),
                 #[cfg(any(test, feature = "test-support"))]
                 post_native_player_info: self.post_native_player_info.clone(),
@@ -826,7 +845,7 @@ impl Play {
                 post_host_frame: self.post_host_frame.clone(),
                 slot_capacity: Arc::clone(&self.capacity),
             },
-            &mut self.handles,
+            &mut self.slots.handles,
         );
         Ok(())
     }

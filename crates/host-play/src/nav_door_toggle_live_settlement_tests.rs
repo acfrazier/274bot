@@ -5,6 +5,7 @@ use script::native::{
     ActionError, ActionHandle, NativeTick, Script, ScriptFailure, ScriptFlow, WalkReceipt,
     WalkRequest,
 };
+use std::collections::VecDeque;
 use std::task::Poll;
 use std::time::{Duration, Instant};
 

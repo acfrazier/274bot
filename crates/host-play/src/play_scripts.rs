@@ -815,7 +815,7 @@ impl Play {
         name: &str,
         expression: &str,
     ) -> Result<serde_json::Value, String> {
-        let slot = script_slot(&self.scripts, name).ok_or("missing script slot")?;
+        let slot = script_slot(&self.scripting.scripts, name).ok_or("missing script slot")?;
         let slot = slot.lock().map_err(|_| "script slot retiring")?;
         slot.probe(expression).map_err(|error| error.to_string())
     }
@@ -827,43 +827,47 @@ impl Play {
     /// a client cache. Production only receives facts through ServerProfile.
     pub fn bind_script_test_data(&mut self, data: Arc<api::game_data::SelectedGameData>) {
         assert!(self
+            .scripting
             .scripts
             .lock()
             .expect("scripts mutex poisoned")
             .is_empty());
-        self.game_data = Some(data);
+        self.assets.game_data = Some(data);
     }
     /// Bind a synthetic navigation world and selected bank facts to a test Play.
     pub fn bind_script_test_world(&mut self, world: Arc<nav_planner::world::NavWorld>) {
         assert!(self
+            .scripting
             .scripts
             .lock()
             .expect("scripts mutex poisoned")
             .is_empty());
         let data = Arc::clone(
-            self.game_data
+            self.assets
+                .game_data
                 .as_ref()
                 .expect("bind selected script test data first"),
         );
         world
             .bind_named_bank_facts(&data)
             .expect("bind selected script test bank facts");
-        self.named_banks = Arc::clone(
+        self.assets.named_banks = Arc::clone(
             world
                 .named_bank_facts()
                 .expect("selected script test bank facts"),
         );
-        self.world = Some(world);
+        self.nav.world = Some(world);
     }
     /// Clear the selected navigation world and its bank facts in a test Play.
     pub fn clear_script_test_world(&mut self) {
         assert!(self
+            .scripting
             .scripts
             .lock()
             .expect("scripts mutex poisoned")
             .is_empty());
-        self.world = None;
-        self.named_banks = Arc::new(api::named_banks::NamedBankFacts::empty());
+        self.nav.world = None;
+        self.assets.named_banks = Arc::new(api::named_banks::NamedBankFacts::empty());
     }
 }
 
@@ -908,18 +912,18 @@ impl Play {
     /// per-uid NavBot). WalkTo's [`WalkArm`] map is a different latch.
     pub fn script_nav_paint(&self) -> ScriptNavPaint {
         ScriptNavPaint {
-            navs: Arc::clone(&self.navs),
+            navs: Arc::clone(&self.nav.navs),
             #[cfg(all(
                 feature = "scenario-luau",
                 any(feature = "live-harness", feature = "test-support")
             ))]
-            file: Arc::clone(&self.file_scenario),
+            file: Arc::clone(&self.harness.file_scenario),
         }
     }
     /// Whether `name` is a slot this play controls (spawned or armed), so
     /// script control can never create an entry no thread drives.
     fn slot_active(&self, name: &str) -> bool {
-        self.spawned.contains(name) || self.arms.contains_key(name)
+        self.slots.spawned.contains(name) || self.slots.arms.contains_key(name)
     }
 
     /// A stopped script run's published rows end with it: its paint and its
@@ -954,7 +958,7 @@ impl Play {
         if !self.slot_active(name) {
             return Err(script::StartLoadError::Refused(format!("no slot: {name}")));
         }
-        script_slot_or_insert(&self.scripts, name);
+        script_slot_or_insert(&self.scripting.scripts, name);
         self.script_start_handle().dispatch_start(
             name,
             || StartRequest::Compiled {
@@ -974,6 +978,7 @@ impl Play {
     /// prompt cannot bypass a copy whose durable write is still in flight.
     pub fn hold_script_starts(&self, reason: String) -> Arc<String> {
         let mut hold = self
+            .scripting
             .script_start_hold
             .lock()
             .expect("script_start_hold mutex poisoned");
@@ -988,7 +993,8 @@ impl Play {
     /// Current copy/confirmation hold for control-thread witnesses. This is
     /// only an observation; actual Start admission still takes the hold lock.
     pub fn script_start_wait_reason(&self) -> Option<Arc<String>> {
-        self.script_start_hold
+        self.scripting
+            .script_start_hold
             .lock()
             .expect("script_start_hold mutex poisoned")
             .upgrade()
@@ -1006,16 +1012,17 @@ impl Play {
         script::preparation::PreparedTask<Result<PreparedScriptConfig, script::native::StartError>>,
         script::preparation::PreparationError,
     > {
-        let selected = self.game_data.clone().ok_or_else(|| {
+        let selected = self.assets.game_data.clone().ok_or_else(|| {
             script::preparation::PreparationError::Unavailable(
                 "selected game data unavailable".into(),
             )
         })?;
-        let banks = Arc::clone(&self.named_banks);
+        let banks = Arc::clone(&self.assets.named_banks);
         let quester = id == script::quester::card::CARD.id;
         let nav = quester
             .then(|| {
-                self.world
+                self.nav
+                    .world
                     .as_ref()
                     .and_then(|world| nav_planner::producer::lease(world).ok())
             })
@@ -1203,7 +1210,7 @@ impl Play {
         config: Arc<script::native::PreparedConfig>,
         target: api::selected::RunKey,
     ) -> script::CompiledDelivery {
-        let Some(slot) = script_slot(&self.scripts, name) else {
+        let Some(slot) = script_slot(&self.scripting.scripts, name) else {
             return script::CompiledDelivery::Stale;
         };
         let Ok(mut slot) = slot.lock() else {
@@ -1213,26 +1220,26 @@ impl Play {
     }
 
     pub fn script_native_run(&self, name: &str) -> Option<api::selected::RunKey> {
-        script_slot(&self.scripts, name)
+        script_slot(&self.scripting.scripts, name)
             .and_then(|slot| slot.lock().ok().and_then(|slot| slot.native_run()))
     }
 
     pub fn script_native_status(&self, name: &str) -> Option<Arc<script::native::ScriptStatus>> {
-        script_slot(&self.scripts, name)
+        script_slot(&self.scripting.scripts, name)
             .and_then(|slot| slot.lock().ok().and_then(|slot| slot.native_status()))
     }
 
     /// Read-only per-slot seat counters for status and diagnostics consumers.
     /// Sampling does not enter the JS isolate or allocate a per-frame record.
     pub fn script_slot_metrics(&self, name: &str) -> Option<script::slot::SlotMetrics> {
-        script_slot(&self.scripts, name)
+        script_slot(&self.scripting.scripts, name)
             .and_then(|slot| slot.lock().ok().map(|slot| slot.slot_metrics()))
     }
 
     /// Current or last native/v2 walk assessment, retained after a refusal.
     /// rs2b0t-compatible scripts receive assessment text only in the host log.
     pub fn script_walk_risk(&self, name: &str) -> Option<Arc<str>> {
-        let navs = self.navs.lock().ok()?;
+        let navs = self.nav.navs.lock().ok()?;
         let bot = navs.get(name)?;
         if bot.compat_v1 {
             return None;
@@ -1244,7 +1251,7 @@ impl Play {
     }
 
     pub fn script_native_settings_revision(&self, name: &str) -> Option<u64> {
-        script_slot(&self.scripts, name).and_then(|slot| {
+        script_slot(&self.scripting.scripts, name).and_then(|slot| {
             slot.lock()
                 .ok()
                 .and_then(|slot| slot.native_settings_revision())
@@ -1252,11 +1259,11 @@ impl Play {
     }
 
     pub fn script_paint(&self, name: &str) -> Option<Arc<script::paint::ScriptPaint>> {
-        script_runtime::script_paint_of(&self.scripts, name)
+        script_runtime::script_paint_of(&self.scripting.scripts, name)
     }
 
     pub fn script_control_key(&self, name: &str) -> Option<(u64, u64)> {
-        script_slot(&self.scripts, name)
+        script_slot(&self.scripting.scripts, name)
             .and_then(|slot| slot.lock().ok().map(|slot| slot.control_key()))
     }
 
@@ -1267,7 +1274,7 @@ impl Play {
         target: api::selected::RunKey,
         paused: bool,
     ) -> bool {
-        let Some(slot) = script_slot(&self.scripts, name) else {
+        let Some(slot) = script_slot(&self.scripting.scripts, name) else {
             return false;
         };
         let Ok(mut slot) = slot.lock() else {
@@ -1277,7 +1284,7 @@ impl Play {
             return false;
         }
         if paused {
-            pause_script(&mut slot, &self.navs, name);
+            pause_script(&mut slot, &self.nav.navs, name);
         } else {
             slot.resume();
         }
@@ -1287,9 +1294,13 @@ impl Play {
     }
 
     pub fn script_native_stop(&self, name: &str, target: api::selected::RunKey) -> bool {
-        let stopped = stop_script_slot(&self.scripts, &self.navs, &self.statuses, name, |slot| {
-            slot.native_run() == Some(target)
-        })
+        let stopped = stop_script_slot(
+            &self.scripting.scripts,
+            &self.nav.navs,
+            &self.statuses,
+            name,
+            |slot| slot.native_run() == Some(target),
+        )
         .unwrap_or(false);
         if stopped {
             self.wake(name);
@@ -1392,39 +1403,39 @@ impl Play {
     /// cannot hold `&Play`.
     pub fn script_start_handle(&self) -> ScriptStartHandle {
         ScriptStartHandle {
-            scripts: Arc::clone(&self.scripts),
-            hold: Arc::clone(&self.script_start_hold),
-            navs: Arc::clone(&self.navs),
+            scripts: Arc::clone(&self.scripting.scripts),
+            hold: Arc::clone(&self.scripting.script_start_hold),
+            navs: Arc::clone(&self.nav.navs),
             statuses: Arc::clone(&self.statuses),
-            game_data: self.game_data.clone(),
-            world: self.world.clone(),
-            named_banks: Arc::clone(&self.named_banks),
+            game_data: self.assets.game_data.clone(),
+            world: self.nav.world.clone(),
+            named_banks: Arc::clone(&self.assets.named_banks),
             #[cfg(feature = "js")]
-            wilderness_rules: Arc::clone(&self.wilderness_rules),
+            wilderness_rules: Arc::clone(&self.nav.wilderness_rules),
             state: self.local_state.clone(),
             #[cfg(all(
                 feature = "scenario-luau",
                 any(feature = "live-harness", feature = "test-support")
             ))]
-            file_scenario: Arc::clone(&self.file_scenario),
+            file_scenario: Arc::clone(&self.harness.file_scenario),
         }
     }
 
     /// Pause `name`'s script (operator Pause; survives login until
     /// Resume re-arms it). No-op when the slot has no script.
     pub fn script_pause(&self, name: &str) {
-        if let Some(slot) = script_slot(&self.scripts, name) {
+        if let Some(slot) = script_slot(&self.scripting.scripts, name) {
             let Ok(mut slot) = slot.lock() else {
                 return;
             };
-            pause_script(&mut slot, &self.navs, name);
+            pause_script(&mut slot, &self.nav.navs, name);
         }
         self.wake(name);
     }
 
     /// Resume `name`'s script; the next `on_is_up` re-gates it.
     pub fn script_resume(&self, name: &str) {
-        if let Some(slot) = script_slot(&self.scripts, name) {
+        if let Some(slot) = script_slot(&self.scripting.scripts, name) {
             let Ok(mut slot) = slot.lock() else {
                 return;
             };
@@ -1438,10 +1449,16 @@ impl Play {
     /// offline.
     pub fn script_stop(&self, name: &str) {
         // A stopped script's route and reconnect carry belong to that run.
-        match stop_script_slot(&self.scripts, &self.navs, &self.statuses, name, |_| true) {
+        match stop_script_slot(
+            &self.scripting.scripts,
+            &self.nav.navs,
+            &self.statuses,
+            name,
+            |_| true,
+        ) {
             Err(StopMiss::Retiring) => return,
             Err(StopMiss::NoSlot) => {
-                reset_script_nav(&self.navs, name, None);
+                reset_script_nav(&self.nav.navs, name, None);
                 self.retire_script_run_status(name);
             }
             Ok(_) => {}
@@ -1458,16 +1475,22 @@ impl Play {
         identity: &str,
         generation: u64,
     ) -> bool {
-        let stopped = stop_script_slot(&self.scripts, &self.navs, &self.statuses, name, |slot| {
-            slot.source_identity() == Some(identity)
-                && slot.runtime_generation() == generation
-                && matches!(
-                    slot.state(),
-                    script::RunState::Starting
-                        | script::RunState::Running
-                        | script::RunState::Paused
-                )
-        })
+        let stopped = stop_script_slot(
+            &self.scripting.scripts,
+            &self.nav.navs,
+            &self.statuses,
+            name,
+            |slot| {
+                slot.source_identity() == Some(identity)
+                    && slot.runtime_generation() == generation
+                    && matches!(
+                        slot.state(),
+                        script::RunState::Starting
+                            | script::RunState::Running
+                            | script::RunState::Paused
+                    )
+            },
+        )
         .unwrap_or(false);
         if stopped {
             self.wake(name);
@@ -1476,7 +1499,7 @@ impl Play {
     }
 
     pub fn script_attach_identity(&self, name: &str, identity: impl Into<String>) {
-        if let Some(slot) = script_slot(&self.scripts, name) {
+        if let Some(slot) = script_slot(&self.scripting.scripts, name) {
             if let Ok(mut slot) = slot.lock() {
                 slot.attach_source_identity(identity);
             }
@@ -1484,7 +1507,7 @@ impl Play {
     }
 
     pub fn script_runtime_generation(&self, name: &str) -> Option<u64> {
-        script_slot(&self.scripts, name)
+        script_slot(&self.scripting.scripts, name)
             .and_then(|slot| slot.lock().ok().map(|slot| slot.runtime_generation()))
     }
 
@@ -1494,7 +1517,7 @@ impl Play {
     /// when a retiring worker poisoned the slot lock. A paint control is
     /// bound to the first two.
     pub fn script_run_key(&self, name: &str) -> Option<(u64, u64, script::RunState)> {
-        script_slot(&self.scripts, name).and_then(|slot| {
+        script_slot(&self.scripting.scripts, name).and_then(|slot| {
             slot.lock().ok().map(|slot| {
                 (
                     slot.control_key().0,
@@ -1506,7 +1529,7 @@ impl Play {
     }
 
     pub fn script_source_identity(&self, name: &str) -> Option<String> {
-        script_slot(&self.scripts, name).and_then(|slot| {
+        script_slot(&self.scripting.scripts, name).and_then(|slot| {
             slot.lock()
                 .ok()
                 .and_then(|slot| slot.source_identity().map(str::to_string))
@@ -1520,7 +1543,7 @@ impl Play {
         identity: &str,
         generation: u64,
     ) -> bool {
-        let Some(slot) = script_slot(&self.scripts, name) else {
+        let Some(slot) = script_slot(&self.scripting.scripts, name) else {
             return false;
         };
         slot.lock()
@@ -1568,7 +1591,7 @@ impl Play {
         advertised: impl FnOnce(&script::paint::ScriptPaint) -> bool,
         dispatch: impl FnOnce(&script::SlotScript),
     ) {
-        let Some(slot) = script_slot(&self.scripts, name) else {
+        let Some(slot) = script_slot(&self.scripting.scripts, name) else {
             return;
         };
         let Ok(slot) = slot.lock() else {
@@ -1587,7 +1610,7 @@ impl Play {
     /// `name`'s script lifecycle state; `Idle` when the slot has none or its
     /// retiring worker poisoned the slot lock.
     pub fn script_state(&self, name: &str) -> script::RunState {
-        script_slot(&self.scripts, name)
+        script_slot(&self.scripting.scripts, name)
             .and_then(|slot| slot.lock().ok().map(|slot| slot.state()))
             .unwrap_or(script::RunState::Idle)
     }
@@ -1597,7 +1620,7 @@ impl Play {
     /// the slot lock is poisoned by a retiring worker. Reads only; the
     /// Fleet window calls it for its visible rows while it is open.
     pub fn script_progress(&self, name: &str) -> Option<script::ScriptProgress> {
-        script_slot(&self.scripts, name).and_then(|slot| {
+        script_slot(&self.scripting.scripts, name).and_then(|slot| {
             slot.lock()
                 .ok()
                 .and_then(|slot| slot.progress(std::time::Instant::now()))
@@ -1608,7 +1631,7 @@ impl Play {
     #[cfg(feature = "test-support")]
     #[doc(hidden)]
     pub fn script_wait_inflight_for_test(&self, name: &str) -> u32 {
-        script_slot(&self.scripts, name)
+        script_slot(&self.scripting.scripts, name)
             .and_then(|slot| {
                 slot.lock()
                     .ok()
@@ -1622,7 +1645,7 @@ impl Play {
     #[cfg(feature = "test-support")]
     #[doc(hidden)]
     pub fn script_surface_wait_drained_for_test(&self, name: &str) -> (usize, usize) {
-        script_slot(&self.scripts, name)
+        script_slot(&self.scripting.scripts, name)
             .and_then(|slot| {
                 slot.lock()
                     .ok()
@@ -1635,7 +1658,7 @@ impl Play {
     /// does this every observe; a slot that is offline or queued for login
     /// has no observe, so the UI pumps it (see [`Self::pump_script_lifecycles`]).
     pub fn pump_script_lifecycle(&self, name: &str) {
-        if let Some(slot) = script_slot(&self.scripts, name) {
+        if let Some(slot) = script_slot(&self.scripting.scripts, name) {
             if let Ok(mut slot) = slot.lock() {
                 slot.observe_lifecycle();
             }
@@ -1647,6 +1670,7 @@ impl Play {
     /// thread is observing it right now.
     pub fn pump_script_lifecycles(&self) {
         let slots: Vec<_> = self
+            .scripting
             .scripts
             .lock()
             .expect("scripts mutex poisoned")
@@ -1667,18 +1691,18 @@ impl Play {
     /// the slot thread's own observe can never settle it unseen between
     /// them. A removed slot owes nothing.
     pub fn script_poll_start(&self, name: &str) -> script::StartPoll {
-        poll_start(&self.scripts, name)
+        poll_start(&self.scripting.scripts, name)
     }
 
     #[cfg(feature = "memory-profile")]
     pub fn memory_script_metrics(&self, name: &str) -> Option<serde_json::Value> {
-        script_slot(&self.scripts, name)
+        script_slot(&self.scripting.scripts, name)
             .and_then(|slot| slot.lock().ok().and_then(|slot| slot.memory_metrics()))
     }
 
     #[cfg(feature = "memory-profile")]
     pub fn memory_script_progress(&self, name: &str) -> serde_json::Value {
-        script_slot(&self.scripts, name)
+        script_slot(&self.scripting.scripts, name)
             .and_then(|slot| slot.lock().ok().map(|slot| slot.memory_progress()))
             .unwrap_or(serde_json::Value::Null)
     }
@@ -1686,7 +1710,7 @@ impl Play {
     /// `name`'s script `last_error`; `None` when the slot has none or is
     /// retiring after poisoning its lock.
     pub fn script_last_error(&self, name: &str) -> Option<String> {
-        script_slot(&self.scripts, name).and_then(|slot| {
+        script_slot(&self.scripting.scripts, name).and_then(|slot| {
             slot.lock()
                 .ok()
                 .and_then(|slot| slot.last_error().map(str::to_string))
@@ -1696,13 +1720,13 @@ impl Play {
     /// Latest bounded ScriptRunner.stop receipt. This is non-consuming and
     /// independent of [`Self::script_take_pending_logs`].
     pub fn script_lifecycle_receipt(&self, name: &str) -> Option<script::ScriptLifecycleReceipt> {
-        script_slot(&self.scripts, name)
+        script_slot(&self.scripting.scripts, name)
             .and_then(|slot| slot.lock().ok().and_then(|slot| slot.lifecycle_receipt()))
     }
 
     /// Isolate log lines staged since the last take (panel log pane).
     pub fn script_take_pending_logs(&self, name: &str) -> Vec<String> {
-        let Some(slot) = script_slot(&self.scripts, name) else {
+        let Some(slot) = script_slot(&self.scripting.scripts, name) else {
             return Vec::new();
         };
         // A slot its own thread holds keeps its lines for the next frame.

@@ -105,7 +105,8 @@ impl Play {
     /// host-owned ones without their marker (tests).
     #[cfg(any(test, feature = "test-support"))]
     pub fn queued_cheats_for_test(&self, user: &str) -> Vec<String> {
-        self.cheats
+        self.scripting
+            .cheats
             .lock()
             .expect("cheats mutex poisoned")
             .get(user)
@@ -158,6 +159,7 @@ impl Play {
             queued
         };
         if let Some(q) = self
+            .scripting
             .cheats
             .lock()
             .expect("cheats mutex poisoned")
@@ -187,6 +189,7 @@ impl Play {
             return;
         }
         if let Some(q) = self
+            .scripting
             .wires
             .lock()
             .expect("wires mutex poisoned")

@@ -6,6 +6,7 @@ use super::*;
 use api::bank_memory::{BankMemory, Origin};
 use parking_lot::RwLock;
 use script::native::{NativeTick, Script, ScriptFailure, ScriptFlow};
+use std::collections::VecDeque;
 
 /// A native script that records what the frame borrow shows it.
 struct BorrowProbe {

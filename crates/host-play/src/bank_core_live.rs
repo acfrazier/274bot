@@ -1183,7 +1183,7 @@ fn run_compat_cell(spec: &CompatSpec) {
         }
         let started = cell.lock().script_started.is_some();
         if started && !cell.lock().terminal {
-            let answer = super::script_slot(&play.scripts, &account)
+            let answer = super::script_slot(&play.scripting.scripts, &account)
                 .and_then(|slot| slot.lock().ok()?.probe("globalThis.__cell || null").ok());
             let mut guard = cell.lock();
             match (answer, answered_at) {

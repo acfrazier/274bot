@@ -2342,9 +2342,10 @@ struct ParkPlaySnapshot {
 }
 
 fn read_park_play_snapshot(play: &super::Play, account: &str) -> ParkPlaySnapshot {
-    let (slot_state, want_run) = super::script_runtime::script_slot(&play.scripts, account)
-        .and_then(|slot| slot.lock().ok().map(|slot| (slot.state(), slot.want_run)))
-        .unwrap_or((script::RunState::Idle, false));
+    let (slot_state, want_run) =
+        super::script_runtime::script_slot(&play.scripting.scripts, account)
+            .and_then(|slot| slot.lock().ok().map(|slot| (slot.state(), slot.want_run)))
+            .unwrap_or((script::RunState::Idle, false));
     let host_up = play
         .statuses()
         .iter()

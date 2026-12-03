@@ -1,5 +1,6 @@
 use super::*;
 use client::config::if_type::ComponentType;
+use client::config::{IfType, IfTypeMut};
 use nav_planner::bank_fetch::BankRows;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

@@ -801,7 +801,11 @@ fn varp(snapshot: &GameSnapshot, index: i32) -> i32 {
 }
 
 fn route_sample(play: &super::Play, account: &str) -> Option<RouteSample> {
-    let navs = play.navs.lock().unwrap_or_else(|error| error.into_inner());
+    let navs = play
+        .nav
+        .navs
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     let bot = navs.get(account)?;
     let (legs, walking_tiles) = match bot.route_projection()? {
         super::walk_map::RouteProjectionPath::Legacy(route) => (
