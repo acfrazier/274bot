@@ -5,8 +5,8 @@ use super::*;
 use crate::bank::{self, BankStandAccess, PickKind};
 use crate::gatherer::oneop::{OneOp, OneOpArgs};
 use crate::native::{
-    ActionContext, ActionHandle, NativeActions, NativeTick, ReturnStallRecovery, WalkRequest,
-    WalkRetryState,
+    ActionContext, ActionHandle, NativeActions, NativeTick, WalkAttempt, WalkEnd, WalkRecovery,
+    WalkRecoveryFailure, WalkRecoveryFrame, WalkRequest,
 };
 use crate::native_bank::{BankMachine, BankRequest};
 use crate::quester::prereq::reach::{PrereqSelect, PrereqSelectOther};
@@ -18,12 +18,6 @@ use api::stock::Stock;
 use std::task::Poll;
 
 pub(crate) const MAX_OPEN_ATTEMPTS: u8 = 3;
-// AGENTS.md:131: an ordinary walk failure to the bank is information first. The
-// first recovery walks again from the observed position to the same stand; the
-// second picks again with the failed bank dropped where another is eligible. Two
-// is a policy bound, like the restart limit in the Gatherer; the engine states no
-// count. A large bank roster stays bounded by it.
-pub(crate) const MAX_ACCESS_RECOVERY_ACTIONS: u8 = 2;
 pub(crate) const MAX_CLOSE_ATTEMPTS: u8 = 3;
 const BANK_RETURN_POSITION_UNAVAILABLE: &str =
     "player position unavailable for optional bank return check";
@@ -59,34 +53,13 @@ enum Active {
     Wear(ActionHandle<OneOp>),
 }
 
-/// The Gatherer's bank-access recovery (AGENTS.md:131), kept behind one lazy
-/// box so the shared owner keeps its inline budget when no bank walk fails.
-/// `recovery` counts the two bounded actions; `avoid` names the bank whose
-/// access walk failed while the second action's pick is under way.
+/// Gatherer owns bank selection and its one ranked fallback. The walk core
+/// owns every request in the episode, including the fallback's access walk.
 #[derive(Default)]
 struct AccessRecovery {
-    recovery: ReturnStallRecovery,
-    retry_after_tick: Option<u64>,
     avoid: Option<u16>,
+    alternative_selected: bool,
     last_reason: Option<Arc<str>>,
-}
-
-impl AccessRecovery {
-    fn waiting(&self, tick: u64) -> bool {
-        self.recovery.pending() && self.retry_after_tick.is_some_and(|after| tick <= after)
-    }
-
-    fn action_submitted(&mut self) {
-        self.recovery.action_submitted();
-        self.retry_after_tick = None;
-    }
-
-    fn reset_after_arrival(&mut self) {
-        self.recovery.reset();
-        self.retry_after_tick = None;
-        self.avoid = None;
-        self.last_reason = None;
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -119,7 +92,7 @@ pub struct AcquireRun {
     required_bank_missing: bool,
     access: Option<Arc<BankStandAccess>>,
     target: Option<WorldTile>,
-    walk_retry: Option<WalkRetryState>,
+    walk_retry: Option<Box<WalkRecovery>>,
     bank_return_to: BankReturnTarget,
     withdrawals: Option<Arc<[Withdrawal]>>,
     // Planned and post-purchase steps share one queue, bounded by 2 * MAX_MEMO.
@@ -234,8 +207,7 @@ impl AcquireRun {
         run
     }
 
-    /// Recover an ordinary access-walk failure as the Gatherer does: walk again
-    /// to the same stand, then pick again without the failed bank.
+    /// Allow Gatherer to select one distinct fallback bank during access recovery.
     pub(crate) fn with_access_recovery(mut self) -> Self {
         self.access_recovery = Some(Box::default());
         self
@@ -252,9 +224,9 @@ impl AcquireRun {
         self
     }
 
-    /// Use Quester's shared bounded retry for the bank access walk.
+    /// Quester bank access uses the same core with no alternate bank.
     pub(crate) fn with_quester_walk_retries(mut self) -> Self {
-        self.walk_retry = Some(WalkRetryState::default());
+        self.walk_retry = Some(Box::default());
         self
     }
 
@@ -270,8 +242,19 @@ impl AcquireRun {
         gate: OpenGate,
     ) -> Poll<Result<AcquireOutcome, ActionError>> {
         if tick.cx.run() != self.run {
-            self.cancel(tick.actions);
-            return Poll::Ready(Err(ActionError::Stale));
+            let current = tick.cx.run();
+            if current.slot == self.run.slot
+                && current.run == self.run.run
+                && self.phase == Phase::Walk
+            {
+                if let Active::Walk(mut walk) = std::mem::take(&mut self.active) {
+                    walk.cancel();
+                }
+                self.run = current;
+            } else {
+                self.cancel(tick.actions);
+                return Poll::Ready(Err(ActionError::Stale));
+            }
         }
         if self.cancelled {
             return Poll::Ready(Err(ActionError::Cancelled));
@@ -309,13 +292,6 @@ impl AcquireRun {
             }
             match self.phase {
                 Phase::Select => {
-                    if self
-                        .access_recovery
-                        .as_ref()
-                        .is_some_and(|state| state.waiting(tick.cx.evidence().tick))
-                    {
-                        return Poll::Pending;
-                    }
                     if !tick.cx.may_continue_this_tick() {
                         return Poll::Pending;
                     }
@@ -360,49 +336,51 @@ impl AcquireRun {
                     }
                 }
                 Phase::Walk => {
-                    let Some(target) = self.target else {
-                        if let Some(retry) = self.walk_retry.as_mut() {
-                            retry.reset();
-                        }
-                        self.phase = Phase::Open;
-                        continue;
-                    };
-                    if tick
-                        .cx
-                        .snapshot()
-                        .here()
-                        .is_some_and(|here| here.value == target)
-                    {
-                        if let Some(retry) = self.walk_retry.as_mut() {
-                            retry.reset();
-                        }
-                        self.phase = Phase::Open;
-                        continue;
-                    }
-                    let now = tick.cx.evidence().tick;
-                    if self
+                    let target = self.target.ok_or(ActionError::Stale)?;
+                    let alternatives =
+                        usize::from(self.access_recovery.is_some() && self.explicit.is_none());
+                    let retry = self
                         .walk_retry
-                        .as_ref()
-                        .is_some_and(|retry| retry.waiting_for_next_tick(now))
-                        || self
+                        .get_or_insert_with(|| Box::new(WalkRecovery::new(alternatives)));
+                    let attempt =
+                        std::task::ready!(retry.next(WalkRecoveryFrame::new(&tick.cx, None)))
+                            .map_err(WalkRecoveryFailure::into_action_error)?;
+                    if let WalkAttempt::Alternative(_) = attempt {
+                        let state = self
                             .access_recovery
-                            .as_ref()
-                            .is_some_and(|state| state.waiting(now))
+                            .as_mut()
+                            .expect("alternate bank requires selection");
+                        if !state.alternative_selected {
+                            state.avoid = self.bank.and_then(|bank| {
+                                self.banks
+                                    .banks()
+                                    .iter()
+                                    .position(|candidate| candidate.tile == bank.tile)
+                                    .and_then(|index| u16::try_from(index).ok())
+                            });
+                            if state.avoid.is_some() {
+                                self.phase = Phase::Select;
+                            } else {
+                                retry.alternatives_exhausted();
+                            }
+                            continue;
+                        }
+                    }
+                    if matches!(attempt, WalkAttempt::Initial | WalkAttempt::Alternative(_))
+                        && tick
+                            .cx
+                            .snapshot()
+                            .here()
+                            .is_some_and(|here| here.value == target)
                     {
-                        return Poll::Pending;
+                        self.finish_walk_arrival();
+                        self.phase = Phase::Open;
+                        continue;
                     }
                     if !tick.cx.may_continue_this_tick() {
                         return Poll::Pending;
                     }
-                    let retrying = self
-                        .walk_retry
-                        .as_ref()
-                        .is_some_and(|retry| retry.pending())
-                        || self
-                            .access_recovery
-                            .as_ref()
-                            .is_some_and(|state| state.recovery.pending());
-                    let required_after = if retrying {
+                    let required_after = if attempt != WalkAttempt::Initial {
                         tick.cx.evidence()
                     } else {
                         self.request.required_after
@@ -429,27 +407,12 @@ impl AcquireRun {
                         &mut tick.cx,
                     ) {
                         Ok(handle) => handle,
-                        Err(ActionError::BudgetExhausted) => {
-                            if let Some(retry) = self.walk_retry.as_mut() {
-                                retry.defer_until_next_tick(now);
-                                return Poll::Pending;
-                            }
-                            if let Some(state) = self.access_recovery.as_mut() {
-                                state.retry_after_tick = Some(now);
-                                return Poll::Pending;
-                            }
-                            return Poll::Ready(Err(ActionError::BudgetExhausted));
-                        }
+                        Err(ActionError::BudgetExhausted) => return Poll::Pending,
                         Err(error) => {
                             return Poll::Ready(Err(self.attach_last_access_reason(error)));
                         }
                     };
-                    if let Some(state) = self.access_recovery.as_mut() {
-                        state.action_submitted();
-                    }
-                    if let Some(retry) = self.walk_retry.as_mut() {
-                        retry.action_submitted();
-                    }
+                    retry.submitted(attempt, WalkRecoveryFrame::new(&tick.cx, None), None);
                     self.active = Active::Walk(handle);
                 }
                 Phase::Open => {
@@ -960,66 +923,34 @@ impl AcquireRun {
         Poll::Ready(Err(error))
     }
 
-    /// An ordinary walk failure at the bank is information first. The first
-    /// recovery walks again from the observed position to the same stand; the
-    /// second picks again with the failed bank dropped where another is
-    /// eligible. Each keeps the receipt's detail as the last reason, so the
-    /// terminal failure after the budget is spent names the last receipt.
-    /// Returns whether a recovery action was admitted.
-    fn recover_access_walk(&mut self, receipt: &crate::native::WalkReceipt, now: u64) -> bool {
-        let Some(state) = self.access_recovery.as_mut() else {
-            return false;
-        };
-        let reason = receipt.failure_detail_or_fallback();
-        state.last_reason = Some(Arc::clone(&reason));
-        if !state
-            .recovery
-            .observe_failure(&receipt.end, MAX_ACCESS_RECOVERY_ACTIONS)
-        {
-            return false;
+    fn finish_walk_arrival(&mut self) {
+        self.walk_retry = None;
+        if let Some(state) = self.access_recovery.as_mut() {
+            **state = AccessRecovery::default();
         }
-        let attempt = state.recovery.actions().saturating_add(1);
-        api::host_log!(
-            api::hostlog::Category::BankOp,
-            api::hostlog::Level::Info,
-            "gatherer-bank-access-recovery attempt={attempt}/{MAX_ACCESS_RECOVERY_ACTIONS} action={} reason={reason}",
-            if attempt == 1 { "replan" } else { "reselect" },
-        );
-        state.retry_after_tick = Some(now);
-        if attempt > 1 {
-            let failed = self.bank.and_then(|bank| {
-                self.banks
-                    .banks()
-                    .iter()
-                    .position(|candidate| candidate.tile == bank.tile)
-                    .and_then(|index| u16::try_from(index).ok())
-            });
-            if let Some(state) = self.access_recovery.as_mut() {
-                state.avoid = failed;
-            }
-            self.bank = None;
-            self.pick_kind = None;
-            self.access = None;
-            self.target = None;
-            self.phase = Phase::Select;
-        } else {
-            // Walk again to the same stand: keep the selected bank and access.
-            self.phase = Phase::Walk;
+    }
+
+    fn no_alternate_bank(&mut self) {
+        if let Some(state) = self.access_recovery.as_mut() {
+            state.avoid = None;
         }
-        true
+        if let Some(retry) = self.walk_retry.as_mut() {
+            retry.alternatives_exhausted();
+        }
+        self.phase = Phase::Walk;
     }
 
     /// The pick settled: record the bank, its stand and its access, or end the
     /// run when no bank is eligible.
     fn settle_pick(&mut self, selected: bank::SelectedBank) -> Result<(), ActionError> {
         if selected.kind == PickKind::NoCandidate {
-            if let Some(state) = self.access_recovery.as_mut() {
-                if state.avoid.take().is_some() {
-                    // The banks left after dropping the one that refused the
-                    // walk have no route from here.
-                    self.phase = Phase::Select;
-                    return Ok(());
-                }
+            if self
+                .access_recovery
+                .as_ref()
+                .is_some_and(|state| state.avoid.is_some())
+            {
+                self.no_alternate_bank();
+                return Ok(());
             }
             return Err(self.no_bank_candidate(None));
         }
@@ -1039,7 +970,7 @@ impl AcquireRun {
         self.pick_kind = Some(selected.kind);
         self.access = Some(access);
         if let Some(state) = self.access_recovery.as_mut() {
-            state.avoid = None;
+            state.alternative_selected |= state.avoid.take().is_some();
         }
         self.phase = Phase::Walk;
         Ok(())
@@ -1127,13 +1058,7 @@ impl AcquireRun {
                 match select.poll(tick.actions, &mut tick.cx, tick.state) {
                     Poll::Pending => self.active = Active::SelectOther(select),
                     Poll::Ready(Err(ActionError::Failed(_))) => {
-                        // The banks left after dropping the one that refused the
-                        // walk have no route from here: pick again with that bank
-                        // allowed, as the first recovery would.
-                        if let Some(state) = self.access_recovery.as_mut() {
-                            state.avoid = None;
-                        }
-                        self.phase = Phase::Select;
+                        self.no_alternate_bank();
                     }
                     Poll::Ready(Err(error)) => {
                         return Poll::Ready(Err(self.attach_last_access_reason(error)));
@@ -1147,30 +1072,23 @@ impl AcquireRun {
                     return Poll::Ready(Err(self.attach_last_access_reason(error)));
                 }
                 Poll::Ready(Ok(receipt)) => {
-                    let now = tick.cx.evidence().tick;
-                    if self
+                    if let Some(state) = self.access_recovery.as_mut() {
+                        if receipt.end != WalkEnd::Arrived {
+                            state.last_reason = Some(receipt.failure_detail_or_fallback());
+                        }
+                    }
+                    let retry = self
                         .walk_retry
                         .as_mut()
-                        .is_some_and(|retry| retry.observe_approach_failure(&receipt, now))
-                    {
-                        self.phase = Phase::Walk;
-                        return Poll::Ready(Ok(()));
+                        .expect("walk registered at submission");
+                    match retry.observe(receipt, WalkRecoveryFrame::new(&tick.cx, None), false) {
+                        None => {}
+                        Some(Err(error)) => return Poll::Ready(Err(error.into_action_error())),
+                        Some(Ok(_)) => {
+                            self.finish_walk_arrival();
+                            self.phase = Phase::Open;
+                        }
                     }
-                    if !matches!(&receipt.end, crate::native::WalkEnd::Arrived)
-                        && self.recover_access_walk(&receipt, now)
-                    {
-                        return Poll::Ready(Ok(()));
-                    }
-                    if let Err(error) = receipt.into_arrival() {
-                        return Poll::Ready(Err(self.attach_last_access_reason(error)));
-                    }
-                    if let Some(retry) = self.walk_retry.as_mut() {
-                        retry.reset();
-                    }
-                    if let Some(state) = self.access_recovery.as_mut() {
-                        state.reset_after_arrival();
-                    }
-                    self.phase = Phase::Open;
                 }
             },
             Active::Open(handle) => match tick.actions.poll(&handle, &mut tick.cx) {

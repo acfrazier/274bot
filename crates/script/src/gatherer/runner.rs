@@ -26,13 +26,14 @@ use crate::acquire::{
 use crate::native::walk::Walk;
 use crate::native::{
     ActionError, ActionHandle, ConfigError, Interrupt, NativePhase, NativeTick, PreparedConfig,
-    Script, ScriptFailure, ScriptFlow, SettingsApply, StopReason, WalkBit, WalkEnd, WalkOptions,
-    WalkReceipt, WalkRefusal, WalkRequest, WalkRetryState, GATHER_WALK_MAX_ATTEMPTS,
+    Script, ScriptFailure, ScriptFlow, SettingsApply, StopReason, WalkAttempt, WalkBit, WalkEnd,
+    WalkOptions, WalkReceipt, WalkRecovery, WalkRecoveryFailure, WalkRecoveryFrame, WalkRefusal,
+    WalkRequest,
 };
 use crate::quester::prereq::walk::PrereqWalk;
 use api::game_data::GatherForbiddenState;
 use api::gather_methods::known_rows;
-use api::selected::{EntityId, RunKey, Truth};
+use api::selected::{RunKey, Truth};
 use api::snapshot::{ItemView, StatView, WorldTile};
 use nav_planner::contract::ArrivalKind;
 use std::sync::Arc;
@@ -55,20 +56,13 @@ const MAX_AVOID: usize = 8;
 /// last reason. It is the bound the open attempts used before the trip moved
 /// into the acquisition core (`MAX_OPEN_ATTEMPTS`); a choice, not a derivation.
 const MAX_TRIP_SESSION_RESTARTS: u8 = 3;
-/// Replans of the walk to a resource after a stall or a server relocation
-/// (Monkey Madness knock-out: `aa_archer_knockout`, `p_teleport`). The first
-/// observes again from the new position; the second absorbs one more such end.
-/// A third in a row is a pattern, so the run stops with the last receipt. Two
-/// is a policy bound, as for the access walk; the engine states no count.
-const MAX_APPROACH_RECOVERY_ACTIONS: u8 = 2;
+// Bound the owner's ranked resource fallbacks; the core adds one fresh plan.
+const RESOURCE_WALK_ALTERNATIVES: usize = 2;
 // Fishing's maximum movement timer is 529 ticks (280 + random(250)):
 // skill_fishing/scripts/fishing_movement.rs2:8-12. Add a 60-tick whirlpool
 // (macro events/scripts/fishing/macro_event_whirlpool.rs2:7); 800 exceeds both.
 const WAIT_GAMEPLAY_TICKS: u64 = 800; // Eight minutes at 600 ms per server tick.
 const IDLE_AVOID_TICKS: u64 = 60;
-// USER-0.2.3-GATHERER §4 requires a finite total action budget. Four failed
-// walks allow two targets to use their initial request and one recovery each.
-const MAX_FAILED_WALKS_PER_PHASE: u8 = 4;
 const HAZARD_RETREAT_RADIUS: i32 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -280,39 +274,22 @@ fn hazard_retreat_stand(
     best.map(|(tile, _)| tile)
 }
 
-/// The identity of the current walk plan, so retry state cannot leak to a
-/// different resource, return stand, or hazard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WalkRetryTarget {
-    Resource(EntityId, WorldTile),
-    /// A resource target held for another attempt after a host escape.
-    EscapeResource(EntityId, WorldTile),
-    Hazard(WorldTile),
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum GatherWalkKind {
+    #[default]
+    Resource,
+    Return,
+    Hazard,
 }
 
-/// The Gatherer's walk bookkeeping. `retry` is the shared core
-/// ([`WalkRetryState`]): it counts requests, classifies receipts and holds a
-/// retry to a later observed tick. The rest is the Gatherer's own target
-/// policy, not a second retry counter.
+#[derive(Default)]
 struct GatherWalk {
-    retry: WalkRetryState,
-    /// The identity whose next action, if any, is the pending bounded retry.
-    target: Option<WalkRetryTarget>,
-    /// Failed return or approach walks across targets since the last progress.
-    failures: u8,
-    /// Detail from the newest failed walk, retained across target fallbacks.
+    retry: WalkRecovery,
+    kind: GatherWalkKind,
+    request: Option<WalkRequest>,
+    attempt: Option<WalkAttempt>,
+    prepared: Option<WalkRequest>,
     last_detail: Option<Arc<str>>,
-}
-
-impl Default for GatherWalk {
-    fn default() -> Self {
-        Self {
-            retry: WalkRetryState::with_max_attempts(GATHER_WALK_MAX_ATTEMPTS),
-            target: None,
-            failures: 0,
-            last_detail: None,
-        }
-    }
 }
 
 /// Cold session collections share one allocation to retain the inline budget.
@@ -337,8 +314,6 @@ struct GatherScratch {
     rebuild_park_request: bool,
     /// Restarts of the current bank trip after a session change.
     session_restarts: u8,
-    /// Consecutive interrupted resource approaches, reset on arrival.
-    approach_replans: u8,
     /// The last reason the trip's acquisition recorded before its session ended;
     /// kept for the terminal message when the restarts are spent.
     trip_reason: Option<Arc<str>>,
@@ -492,13 +467,10 @@ impl Gatherer {
         self.scratch.needs = None;
         self.scratch.kept_unbankable = false;
         self.scratch.withdrew_supplies = false;
-        self.scratch.approach_replans = 0;
         self.scratch.session_restarts = 0;
         self.scratch.fresh_access = false;
         self.scratch.trip_reason = None;
         self.reset_walk_retry();
-        self.reset_phase_walk_budget();
-        self.scratch.walk.last_detail = None;
         self.advance_trip(step);
         self.set_event("bank trip due");
     }
@@ -579,8 +551,6 @@ impl Gatherer {
         self.target = None;
         self.wait_until = None;
         self.scratch.kept_unbankable = false;
-        self.scratch.walk.retry.reset();
-        self.scratch.approach_replans = 0;
         self.set_event("session changed; restarting bank trip");
     }
 
@@ -758,8 +728,7 @@ impl Gatherer {
         arrival: ArrivalKind,
         candidate_goals: Option<crate::native::WalkGoals>,
         tick: &mut NativeTick<'_>,
-    ) -> bool {
-        let observation_walk = candidate_goals.is_some();
+    ) {
         let request = WalkRequest {
             dialogue_prefer: None,
             target,
@@ -780,28 +749,110 @@ impl Gatherer {
                 ..Default::default()
             },
         };
-        match PrereqWalk::begin(request, tick.actions, &mut tick.cx) {
-            Ok(walk) => {
-                self.scratch.observation_walk = observation_walk;
-                self.active = Active::Walk(walk);
-                true
+        self.submit_walk(request, GatherWalkKind::Return, tick);
+    }
+
+    fn submit_walk(
+        &mut self,
+        mut request: WalkRequest,
+        kind: GatherWalkKind,
+        tick: &mut NativeTick<'_>,
+    ) {
+        let state = &mut self.scratch.walk;
+        let attempt = state.attempt.unwrap_or(WalkAttempt::Initial);
+        if attempt == WalkAttempt::Initial {
+            state.retry = WalkRecovery::new(match kind {
+                GatherWalkKind::Resource => RESOURCE_WALK_ALTERNATIVES,
+                GatherWalkKind::Return => 1,
+                GatherWalkKind::Hazard => 0,
+            });
+        }
+        request.required_after = tick.cx.evidence();
+        let active = if kind == GatherWalkKind::Hazard {
+            tick.actions
+                .begin::<Walk>(request.clone(), &mut tick.cx)
+                .map(Active::EscapeWalk)
+        } else {
+            PrereqWalk::begin(request.clone(), tick.actions, &mut tick.cx).map(Active::Walk)
+        };
+        match active {
+            Ok(active) => {
+                state
+                    .retry
+                    .submitted(attempt, WalkRecoveryFrame::new(&tick.cx, None), None);
+                state.kind = kind;
+                self.scratch.observation_walk = request.candidate_goals.is_some();
+                state.request = Some(request);
+                state.attempt = None;
+                self.active = active;
+                self.set_event(match (kind, attempt) {
+                    (GatherWalkKind::Return, WalkAttempt::Initial) => "returning to work area",
+                    (GatherWalkKind::Resource, WalkAttempt::Initial) => "approaching target",
+                    (GatherWalkKind::Hazard, WalkAttempt::Initial) => "walking away from hazard",
+                    (GatherWalkKind::Return, _) => {
+                        "return recovery action submitted from the observed position"
+                    }
+                    (GatherWalkKind::Resource, _) => {
+                        "resource approach retry submitted from the observed position"
+                    }
+                    (GatherWalkKind::Hazard, _) => {
+                        "hazard escape retry submitted from the observed position"
+                    }
+                });
             }
-            Err(error) => {
-                self.action_failure(error);
-                false
+            Err(ActionError::BudgetExhausted) if attempt != WalkAttempt::Initial => {
+                state.prepared = Some(request);
             }
+            Err(error) => self.action_failure(error),
         }
     }
 
-    /// The typed Traveller terminal includes its current server tile; rebuild
-    /// the content-derived observation stand from the fresh snapshot, not from
-    /// the route that stalled. Shared by the ordinary return trip and the
-    /// death-recovery return.
-    fn replan_return_after_stall(&mut self, tick: &mut NativeTick<'_>) {
-        self.target = None;
-        self.return_to_resources(tick);
+    /// Return true while this episode owns the frame. Return false only when
+    /// the owner must select another resource or observation stand.
+    pub(super) fn poll_walk_recovery(&mut self, tick: &mut NativeTick<'_>) -> bool {
+        if !self.scratch.walk.retry.recovering() {
+            return false;
+        }
+        let attempt = match self
+            .scratch
+            .walk
+            .retry
+            .next(WalkRecoveryFrame::new(&tick.cx, None))
+        {
+            Poll::Pending => return true,
+            Poll::Ready(Err(error)) => {
+                self.fail_walk_recovery(error, tick);
+                return true;
+            }
+            Poll::Ready(Ok(attempt)) => attempt,
+        };
+        if !tick.cx.may_continue_this_tick() {
+            return true;
+        }
+        let state = &mut self.scratch.walk;
+        let kind = state.kind;
+        // While selecting, keep the prior plan if no distinct target can be ranked.
+        if matches!(attempt, WalkAttempt::Alternative(_)) && state.prepared.is_none() {
+            if state.attempt.is_none() {
+                state.attempt = Some(attempt);
+                if let Some(target) = self.target.as_ref() {
+                    self.avoid(target.tile, u64::from(u32::MAX));
+                }
+            }
+            return false;
+        }
+        let Some(request) = state.prepared.take().or_else(|| state.request.clone()) else {
+            return true;
+        };
+        state.attempt = Some(attempt);
+        self.submit_walk(request, kind, tick);
+        true
     }
 
+    fn no_walk_alternative(&mut self) {
+        self.scratch.walk.attempt = None;
+        self.scratch.walk.retry.alternatives_exhausted();
+    }
     fn return_to_resources(&mut self, tick: &mut NativeTick<'_>) {
         let now = tick.cx.evidence().tick;
         if self.wait_until.is_some_and(|until| now < until)
@@ -835,6 +886,17 @@ impl Gatherer {
             },
         ) {
             ResourceReturn::Ready(selected) => {
+                if self.scratch.walk.attempt.is_some()
+                    && self
+                        .scratch
+                        .walk
+                        .request
+                        .as_ref()
+                        .is_some_and(|prior| prior.target == selected.plan.tile)
+                {
+                    self.no_walk_alternative();
+                    return;
+                }
                 self.wait_until = None;
                 let stand = selected.plan.tile;
                 let goals = selected.observation_goals;
@@ -845,16 +907,10 @@ impl Gatherer {
                 };
                 self.method = Arc::clone(&selected.plan.alias);
                 self.target = Some(selected.plan);
-                let recovery = self.scratch.walk.retry.pending();
-                let submitted = self.trip_walk(stand, radius, ArrivalKind::Area, goals, tick);
-                if recovery && submitted {
-                    self.scratch.walk.retry.action_submitted();
-                    self.set_event("return recovery action submitted after transient Stalled");
-                } else if !recovery {
-                    self.set_event("returning to work area");
-                }
+                self.trip_walk(stand, radius, ArrivalKind::Area, goals, tick);
                 self.dirty = true;
             }
+            _ if self.scratch.walk.attempt.is_some() => self.no_walk_alternative(),
             ResourceReturn::ExcludedUntil { until } => {
                 self.wait_until = Some(until);
                 self.set_event(&self.block_context(
@@ -1023,32 +1079,46 @@ impl Gatherer {
         });
         self.dirty = true;
     }
-    /// Retry only after an observed game tick newer than the failed receipt.
-    fn wait_for_walk_retry(&mut self, now: u64) -> bool {
-        self.scratch.walk.retry.waiting_for_next_tick(now)
+    pub(super) fn reset_walk_retry(&mut self) {
+        self.scratch.walk = GatherWalk::default();
     }
 
-    /// Start a retry sequence for one identity, resetting any previous budget.
-    fn begin_walk_retry(&mut self, target: WalkRetryTarget) -> bool {
-        let retrying =
-            self.scratch.walk.target == Some(target) && self.scratch.walk.retry.pending();
-        if !retrying {
-            self.scratch.walk.retry.reset();
-            self.scratch.walk.target = Some(target);
+    fn fail_walk_recovery(&mut self, error: WalkRecoveryFailure, tick: &mut NativeTick<'_>) {
+        if error.is_death() {
+            self.latch_recovery(tick);
+            return;
         }
-        retrying
-    }
-
-    fn reset_walk_retry(&mut self) {
-        self.scratch.walk.retry.reset();
-        self.scratch.walk.target = None;
-    }
-    fn reset_phase_walk_budget(&mut self) {
-        self.scratch.walk.failures = 0;
-    }
-
-    fn remember_walk_failure(&mut self, receipt: &WalkReceipt) {
-        self.scratch.walk.last_detail = Some(receipt.failure_detail_or_fallback());
+        let code = if self.scratch.walk.kind == GatherWalkKind::Return {
+            "return-failed"
+        } else {
+            "walk-failed"
+        };
+        let message = match &error {
+            WalkRecoveryFailure::Receipt(receipt)
+                if receipt.end == WalkEnd::UserInput
+                    || receipt.escape.is_some_and(|escape| {
+                        escape.state
+                            == crate::combat::guard::EscapeState::Dropped(
+                                crate::combat::guard::DropWhy::UserInput,
+                            )
+                    }) =>
+            {
+                None
+            }
+            WalkRecoveryFailure::Interrupted(ActionError::UserInput) => None,
+            WalkRecoveryFailure::Receipt(receipt) => Some(walk_failure_message(receipt)),
+            WalkRecoveryFailure::Interrupted(error) => Some(error.to_string()),
+        };
+        if let Some(target) = self.target.take() {
+            if message.is_some() {
+                self.avoid(target.tile, u64::from(u32::MAX));
+            }
+        }
+        self.reset_walk_retry();
+        match message {
+            Some(message) => self.fail(code, message),
+            None => self.fail("manual-movement", "cancelled by user input"),
+        }
     }
 
     fn fail_last_walk(&mut self, code: &'static str, reason: &str) -> bool {
@@ -1096,6 +1166,20 @@ impl Gatherer {
     }
 
     fn cancel_active(&mut self) {
+        self.clear_active(false);
+    }
+
+    fn suspend_active(&mut self) {
+        self.clear_active(true);
+    }
+
+    fn clear_active(&mut self, preserve_walk: bool) {
+        let keep_target = preserve_walk && self.scratch.walk.request.is_some();
+        if keep_target {
+            self.scratch.walk.retry.suspend_follow();
+        } else {
+            self.reset_walk_retry();
+        }
         self.capture_live_timing();
         self.parked_cycle = None;
         api::host_log!(
@@ -1114,7 +1198,9 @@ impl Gatherer {
         self.survival_deferred = false;
         self.survival_interrupting = false;
         self.survival_tend = false;
-        self.target = None;
+        if !keep_target {
+            self.target = None;
+        }
     }
 
     fn set_event(&mut self, event: &str) {
@@ -1565,30 +1651,10 @@ impl Gatherer {
                 }
             };
         if let Some(request) = approach {
-            let retrying = self.begin_walk_retry(WalkRetryTarget::Resource(
-                selected.plan.entity,
-                selected.plan.tile,
-            ));
-            match PrereqWalk::begin(request, tick.actions, &mut tick.cx) {
-                Ok(walk) => {
-                    if retrying {
-                        self.scratch.walk.retry.action_submitted();
-                    }
-                    self.scratch.observation_walk = selected.observation_goals.is_some();
-                    self.active = Active::Walk(walk);
-                    self.set_event(if retrying {
-                        "resource approach retry submitted from the observed position"
-                    } else {
-                        "approaching target"
-                    });
-                }
-                Err(error) => self.action_failure(error),
-            }
+            self.submit_walk(request, GatherWalkKind::Resource, tick);
             return;
         }
         self.reset_walk_retry();
-        self.reset_phase_walk_budget();
-        self.scratch.walk.last_detail = None;
         let Some(plan) = self.target.clone() else {
             return;
         };
@@ -1669,7 +1735,6 @@ impl Gatherer {
                 self.last_gameplay_tick = tick.cx.evidence().tick;
             }
             if gained != 0 || xp != 0 {
-                self.reset_phase_walk_budget();
                 self.scratch.last_yield_tick = tick.cx.evidence().tick;
                 self.scratch.fishing.progress();
                 self.yielded = self.yielded.saturating_add(gained);
@@ -1689,7 +1754,6 @@ impl Gatherer {
         }
         self.needs_validate = true;
         if result.gained > 0 || result.xp > 0 {
-            self.reset_phase_walk_budget();
             self.last_gameplay_tick = tick.cx.evidence().tick;
             self.scratch.last_yield_tick = tick.cx.evidence().tick;
             self.wait_until = None;
@@ -1776,27 +1840,6 @@ impl Gatherer {
     }
 
     fn handle_walk(&mut self, result: WalkReceipt, tick: &mut NativeTick<'_>) {
-        if result.end == WalkEnd::Arrived {
-            self.reset_walk_retry();
-            self.reset_phase_walk_budget();
-            self.scratch.walk.last_detail = None;
-        }
-        if result.end == WalkEnd::Arrived && std::mem::take(&mut self.scratch.observation_walk) {
-            let Some(goal) = result.goal else {
-                self.fail(
-                    if self.trip == TripStep::Return {
-                        "return-failed"
-                    } else {
-                        "walk-failed"
-                    },
-                    "observation walk returned no selected goal",
-                );
-                return;
-            };
-            if let Some(target) = self.target.as_mut() {
-                target.tile = goal;
-            }
-        }
         if api::hostlog::debug_enabled() {
             let server = tick
                 .cx
@@ -1826,71 +1869,7 @@ impl Gatherer {
                 self.target.as_ref().map(|target| (target.entity, target.tile)),
             );
         }
-        if matches!(
-            result.refusal,
-            Some(crate::native::WalkRefusal::EscapeInProgress)
-        ) {
-            // Host admission refuses every walk while its escape is live
-            // (host-play/src/script_nav.rs:4599-4611). Recheck on the next
-            // observed game tick; another refusal means the escape is live.
-            if self.trip == TripStep::Idle {
-                if let Some(target) = self.target.as_ref() {
-                    self.scratch.walk.target =
-                        Some(WalkRetryTarget::EscapeResource(target.entity, target.tile));
-                }
-            }
-            self.scratch
-                .walk
-                .retry
-                .hold_next_tick(tick.cx.evidence().tick);
-            self.set_event("waiting for the active escape to end");
-            return;
-        }
-        if self.retained.recovery == (RecoveryState::Pending { step: 5 }) {
-            // The death-recovery return shares the ordinary return trip's one
-            // bounded replan for a transient Traveller stall (AGENTS.md: a
-            // walk failure is never terminal until its retries are spent).
-            // The budget restarts with each latched death (recover.rs).
-            if self
-                .scratch
-                .walk
-                .retry
-                .observe_return_stall(&result.end, tick.cx.evidence().tick)
-            {
-                self.replan_return_after_stall(tick);
-                return;
-            }
-            self.finish_recovery_return(result, tick);
-            return;
-        }
-        if result.end == WalkEnd::UserInput {
-            api::host_log!(
-                api::hostlog::Category::NavTrace,
-                api::hostlog::Level::Debug,
-                "gather-approach clear reason=user-input target={:?}",
-                self.target
-                    .as_ref()
-                    .map(|target| (target.entity, target.tile)),
-            );
-            self.reset_walk_retry();
-            self.target = None;
-            self.fail("manual-movement", "cancelled by user input");
-            return;
-        }
-        if result.end != WalkEnd::Arrived {
-            self.remember_walk_failure(&result);
-        }
-        if self.trip == TripStep::Return
-            && self
-                .scratch
-                .walk
-                .retry
-                .observe_return_stall(&result.end, tick.cx.evidence().tick)
-        {
-            self.replan_return_after_stall(tick);
-            return;
-        }
-        if result.end == WalkEnd::RouteEnded && self.trip == TripStep::Idle {
+        if result.end == WalkEnd::RouteEnded && self.scratch.walk.kind == GatherWalkKind::Resource {
             let snapshot = tick.cx.snapshot();
             if let Some(target) = self.target.as_ref().filter(|target| {
                 matches!(target.entity, api::selected::EntityId::Loc(_))
@@ -1917,109 +1896,45 @@ impl Gatherer {
                 return;
             }
         }
-        // The walk to a resource is information first (AGENTS.md: a walk
-        // failure is never terminal until its bounded retries are spent). A
-        // stall, or a server relocation, leaves the old selection stale: drop
-        // the target and observe again from where the player now stands. The
-        // budget is spent after [`MAX_APPROACH_RECOVERY_ACTIONS`] such ends in
-        // a row; the terminal failure below then names the last receipt.
-        if self.trip == TripStep::Idle
-            && matches!(result.end, WalkEnd::Relocated(_) | WalkEnd::Stalled(_))
-            && self.scratch.approach_replans < MAX_APPROACH_RECOVERY_ACTIONS
-        {
-            self.scratch.approach_replans += 1;
-            api::host_log!(
-                api::hostlog::Category::NavTrace,
-                api::hostlog::Level::Debug,
-                "gather-approach clear reason=replan attempt={}/{MAX_APPROACH_RECOVERY_ACTIONS} end={:?} target={:?}",
-                self.scratch.approach_replans,
-                result.end,
-                self.target
-                    .as_ref()
-                    .map(|target| (target.entity, target.tile)),
-            );
-            self.target = None;
-            self.set_event("approach interrupted; observing resources again");
-            return;
-        }
-        if self.trip == TripStep::Idle
-            && matches!(result.end, WalkEnd::Relocated(_) | WalkEnd::Stalled(_))
-        {
-            self.reset_walk_retry();
-            self.target = None;
-            self.fail("walk-failed", walk_failure_message(&result));
-            return;
-        }
         if result.end != WalkEnd::Arrived {
-            api::host_log!(
-                api::hostlog::Category::NavTrace,
-                api::hostlog::Level::Debug,
-                "gather-approach clear reason=walk-failed end={:?} target={:?}",
-                result.end,
-                self.target
-                    .as_ref()
-                    .map(|target| (target.entity, target.tile)),
-            );
-            // The return stand and the other trip steps keep the one bounded
-            // replan for a transient stall above; any other failure there is
-            // terminal. Only the resource approach (Idle) falls back across
-            // targets, within the per-phase budget.
-            if self.trip != TripStep::Idle {
-                self.reset_walk_retry();
-                self.target = None;
-                self.fail(
-                    if self.trip == TripStep::Return {
-                        "return-failed"
-                    } else {
-                        "walk-failed"
-                    },
-                    walk_failure_message(&result),
-                );
-                return;
-            }
-            let now = tick.cx.evidence().tick;
-            self.scratch.walk.failures = self.scratch.walk.failures.saturating_add(1);
-            if self.scratch.walk.failures >= MAX_FAILED_WALKS_PER_PHASE {
-                self.reset_walk_retry();
-                if !self.fail_last_walk(
-                    "walk-failed",
-                    "total walk failure budget across targets was spent",
-                ) {
-                    self.fail("walk-failed", walk_failure_message(&result));
-                }
-                return;
-            }
-            if self.scratch.walk.retry.observe_gather_failure(&result, now) {
-                if self.hazard_escape.is_some() {
-                    self.target = None;
-                }
-                self.set_event(if self.hazard_escape.is_some() {
-                    "retrying hazard escape from the observed position"
-                } else {
-                    "retrying resource approach from the observed position"
-                });
-                return;
-            }
-            let target = self.target.take();
-            if let Some(target) = target {
-                self.avoid(target.tile, u64::from(u32::MAX));
-                self.reset_walk_retry();
-                self.scratch.walk.retry.hold_next_tick(now);
-                self.set_event("resource approach failed; selecting another target");
-                return;
-            }
-            self.reset_walk_retry();
-            if self.hazard_escape.is_some() {
-                if !self.fail_last_walk("walk-failed", "hazard escape walk failed") {
-                    self.fail("walk-failed", walk_failure_message(&result));
-                }
-            } else if !self.fail_last_walk("walk-failed", "walk retry budget was spent") {
-                self.fail("walk-failed", walk_failure_message(&result));
-            }
-            return;
+            self.scratch.walk.last_detail = Some(result.failure_detail_or_fallback());
         }
-        if self.trip == TripStep::Idle {
-            self.scratch.approach_replans = 0;
+        // Only this owner's untyped approach refusal can recover generically.
+        let untyped = self.scratch.walk.kind != GatherWalkKind::Return;
+        let result = match self.scratch.walk.retry.observe(
+            result,
+            WalkRecoveryFrame::new(&tick.cx, None),
+            untyped,
+        ) {
+            None => {
+                self.scratch.observation_walk = false;
+                self.set_event("recovering walk from the observed position");
+                return;
+            }
+            Some(Err(error)) => {
+                self.fail_walk_recovery(error, tick);
+                return;
+            }
+            Some(Ok(result)) => result,
+        };
+        if std::mem::take(&mut self.scratch.observation_walk) {
+            let Some(goal) = result.goal else {
+                let code = if self.scratch.walk.kind == GatherWalkKind::Return {
+                    "return-failed"
+                } else {
+                    "walk-failed"
+                };
+                self.fail(code, "observation walk returned no selected goal");
+                return;
+            };
+            if let Some(target) = self.target.as_mut() {
+                target.tile = goal;
+            }
+        }
+        self.reset_walk_retry();
+        if self.retained.recovery == (RecoveryState::Pending { step: 5 }) {
+            self.finish_recovery_return(tick);
+            return;
         }
         match self.trip {
             TripStep::Return => {
@@ -2028,7 +1943,6 @@ impl Gatherer {
                     self.fail("return-failed", "return receipt did not establish arrival at the resource observation stand");
                     return;
                 }
-                self.scratch.walk.retry.reset();
                 self.trips = self.trips.saturating_add(1);
                 self.advance_trip(TripStep::Idle);
                 self.needs_validate = true;
@@ -2459,9 +2373,6 @@ impl Gatherer {
     }
 
     fn begin_idle(&mut self, tick: &mut NativeTick<'_>, handoff: bool) {
-        if self.wait_for_walk_retry(tick.cx.evidence().tick) {
-            return;
-        }
         if self.needs_validate {
             match self.validate(&mut tick.cx) {
                 Validation::Pending => return,
@@ -2469,6 +2380,9 @@ impl Gatherer {
             }
         }
         if self.scratch.parked.is_some() {
+            return;
+        }
+        if self.poll_walk_recovery(tick) {
             return;
         }
         if matches!(self.active, Active::Acquire(_) | Active::ParkClose(_)) {
@@ -2552,13 +2466,7 @@ impl Gatherer {
             self.set_event("waiting for npcs");
             return;
         };
-        if let Some(plan) = self.target.take() {
-            // Hold this identity after an escape or bounded retry, before ranking.
-            let retrying = self.scratch.walk.target
-                == Some(WalkRetryTarget::EscapeResource(plan.entity, plan.tile))
-                || (self.scratch.walk.retry.pending()
-                    && self.scratch.walk.target
-                        == Some(WalkRetryTarget::Resource(plan.entity, plan.tile)));
+        if let Some(plan) = self.target.take_if(|_| self.scratch.walk.attempt.is_none()) {
             let observation = observe_target(snapshot, &self.prepared.catalog, &plan);
             let enabled = self
                 .prepared
@@ -2571,8 +2479,7 @@ impl Gatherer {
             };
             if enabled
                 && observation == Some(TargetObservation::Active)
-                && (retrying
-                    || selected.plan.npc_index >= 0
+                && (selected.plan.npc_index >= 0
                     || super::select::resource_arrived(
                         Some(snapshot),
                         selected.plan.entity,
@@ -2626,27 +2533,20 @@ impl Gatherer {
             },
         );
         self.zone_gated = selected.zone_gated;
+        if self.scratch.walk.attempt.is_some()
+            && selected.target.as_ref().is_none_or(|selected| {
+                self.target
+                    .as_ref()
+                    .is_some_and(|prior| prior.tile == selected.plan.tile)
+            })
+        {
+            self.no_walk_alternative();
+            return;
+        }
         // Completion can precede its inventory/XP packet. Only an available
         // target warrants a same-frame handoff; confirm terminal unavailability
         // on the next observation so the last yield is accounted before blocking.
         if handoff && selected.target.is_none() {
-            return;
-        }
-        // Only permanent exclusions from failed walks spend the target set.
-        // Temporary absence and finite survey waits keep their usual paths.
-        if selected.target.is_none()
-            && self.scratch.walk.last_detail.is_some()
-            && matches!(
-                &selected.outcome,
-                Selection::Exhausted { wait_until, .. }
-                    if *wait_until == u64::from(u32::MAX)
-            )
-        {
-            let reason =
-                self.block_context(Some(here.value), "no alternate resource target remains");
-            if !self.fail_last_walk("walk-failed", &reason) {
-                self.fail("walk-failed", reason);
-            }
             return;
         }
         let fishing = self.settings().skill_kind() == Skill::Fishing;
@@ -2838,27 +2738,12 @@ impl Gatherer {
                 ..Default::default()
             },
         };
-        let retrying = self.begin_walk_retry(WalkRetryTarget::Hazard(hazard));
-        match tick.actions.begin::<Walk>(request, &mut tick.cx) {
-            Ok(handle) => {
-                if retrying {
-                    self.scratch.walk.retry.action_submitted();
-                }
-                api::host_log!(
-                    api::hostlog::Category::NavTrace,
-                    api::hostlog::Level::Debug,
-                    "gather-approach hazard-escape tick={now} hazard={hazard:?} stand={target:?}",
-                );
-                self.scratch.observation_walk = false;
-                self.active = Active::EscapeWalk(handle);
-                self.set_event(if retrying {
-                    "hazard escape retry submitted from the observed position"
-                } else {
-                    "walking away from hazard"
-                });
-            }
-            Err(error) => self.action_failure(error),
-        }
+        api::host_log!(
+            api::hostlog::Category::NavTrace,
+            api::hostlog::Level::Debug,
+            "gather-approach hazard-escape tick={now} hazard={hazard:?} stand={target:?}",
+        );
+        self.submit_walk(request, GatherWalkKind::Hazard, tick);
     }
 
     fn skill_stat(&self, stats: Option<api::snapshot::Observed<&[StatView]>>) -> i32 {
@@ -3118,6 +3003,8 @@ impl Script for Gatherer {
         self.fence.observe(tick.cx.evidence().tick);
         if self.run != tick.cx.run() {
             let session_changed = self.run.session != tick.cx.run().session;
+            let same_owner =
+                self.run.slot == tick.cx.run().slot && self.run.run == tick.cx.run().run;
             self.run = tick.cx.run();
             self.observed_progress = None;
             if session_changed {
@@ -3129,7 +3016,11 @@ impl Script for Gatherer {
                     }
                 }
             }
-            self.cancel_active();
+            if same_owner {
+                self.suspend_active();
+            } else {
+                self.cancel_active();
+            }
             self.tick_policy = Default::default();
             self.tick_applicability = None;
             self.tick_last_off = None;
@@ -3148,7 +3039,7 @@ impl Script for Gatherer {
         if !tick.cx.eligible {
             // The host posts guardian holds through eligibility, including
             // frames with no explicit Interrupt::Hold callback.
-            self.cancel_active();
+            self.suspend_active();
             self.needs_validate = true;
             self.rebaseline_gameplay = true;
             self.set_event("held; revalidation required");
@@ -3271,7 +3162,7 @@ impl Script for Gatherer {
     fn interrupt(&mut self, event: Interrupt) {
         match event {
             Interrupt::Pause | Interrupt::Hold(true) | Interrupt::SessionEnded => {
-                self.cancel_active();
+                self.suspend_active();
                 self.paused = true;
                 self.dirty = true;
             }

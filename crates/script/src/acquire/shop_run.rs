@@ -5,7 +5,8 @@ use super::vendor;
 use super::*;
 use crate::native::walk::Walk;
 use crate::native::{
-    ActionHandle, NativeActions, NativeTick, WalkRequest, WalkRetryState, GATHER_WALK_MAX_ATTEMPTS,
+    ActionHandle, NativeActions, NativeTick, WalkAttempt, WalkRecovery, WalkRecoveryFailure,
+    WalkRecoveryFrame, WalkRequest,
 };
 use crate::native_bank::ServiceFacts;
 use crate::source_pick::{Candidates, Closest, ClosestSource, PickOrigin, Routed};
@@ -14,11 +15,6 @@ use api::shop_facts::{self, KeeperFact};
 use api::stock::Stock;
 use std::fmt::Write;
 use std::task::Poll;
-// AGENTS.md:131 retries a failed walk from the observed position and lets a
-// machine try another target; USER-0.2.3-GATHERER §4 requires a finite budget.
-// Two retries across this need's placements cover one alternate shop after the
-// per-identity recovery and keep a large catalog from multiplying requests.
-const MAX_SHOP_ACCESS_RETRIES: u8 = 2;
 
 #[derive(Clone, Copy)]
 enum Phase {
@@ -73,8 +69,8 @@ pub(super) struct ShopRun {
     keeper_index: Option<u16>,
     target: Option<WorldTile>,
     nearest: bool,
-    walk_retry: WalkRetryState,
-    total_walk_retries: u8,
+    walk_retry: WalkRecovery,
+    alternate_shop: bool,
     excluded_shops: Vec<u16>,
     return_fare: i32,
     route_coin_reserve: i32,
@@ -115,8 +111,8 @@ impl ShopRun {
             keeper_index: None,
             target: None,
             nearest: false,
-            walk_retry: WalkRetryState::with_max_attempts(GATHER_WALK_MAX_ATTEMPTS),
-            total_walk_retries: 0,
+            walk_retry: WalkRecovery::default(),
+            alternate_shop: false,
             excluded_shops: Vec::new(),
             return_fare: 0,
             route_coin_reserve: 0,
@@ -214,9 +210,6 @@ impl ShopRun {
                     }));
                 }
             }
-            if self.wait_for_access_retry(tick.cx.evidence().tick) {
-                return Poll::Pending;
-            }
             match std::mem::take(&mut self.active) {
                 Active::None => {}
                 Active::Select(mut source) => match source.poll(tick) {
@@ -265,6 +258,11 @@ impl ShopRun {
                                 Some(BlockReason::VendorPickUndecided)
                             }
                         };
+                        if self.walk_retry.recovering() && reason.is_some() {
+                            self.walk_retry.alternatives_exhausted();
+                            self.phase = Phase::Walk;
+                            continue;
+                        }
                         if let Some(reason) = reason {
                             if self.tiered
                                 && matches!(
@@ -299,26 +297,21 @@ impl ShopRun {
                     Poll::Ready(Err(error)) => {
                         return Poll::Ready(Err(self.attach_last_walk(error)));
                     }
-                    Poll::Ready(Ok(receipt))
-                        if matches!(&receipt.end, crate::native::WalkEnd::Arrived) =>
-                    {
-                        self.walk_retry.reset();
-                        self.last_walk_failure = None;
-                        self.phase = Phase::Buy;
-                    }
                     Poll::Ready(Ok(receipt)) => {
-                        if !WalkRetryState::retryable_receipt(&receipt) {
-                            return Poll::Ready(Err(receipt
-                                .into_arrival()
-                                .expect_err("non-arrival is an error")));
+                        if receipt.end != crate::native::WalkEnd::Arrived {
+                            self.last_walk_failure = Some(receipt.failure_detail_or_fallback());
                         }
-                        let now = tick.cx.evidence().tick;
-                        self.last_walk_failure = Some(receipt.failure_detail_or_fallback());
-                        let retry = self.total_walk_retries < MAX_SHOP_ACCESS_RETRIES
-                            && self.walk_retry.observe_approach_failure(&receipt, now);
-                        if !retry {
-                            if let Err(error) = self.exclude_failed_shop(now) {
-                                return Poll::Ready(Err(error));
+                        match self.walk_retry.observe(
+                            receipt,
+                            WalkRecoveryFrame::new(&tick.cx, None),
+                            false,
+                        ) {
+                            None => {}
+                            Some(Err(error)) => return Poll::Ready(Err(error.into_action_error())),
+                            Some(Ok(_)) => {
+                                self.walk_retry.reset();
+                                self.last_walk_failure = None;
+                                self.phase = Phase::Buy;
                             }
                         }
                     }
@@ -336,9 +329,6 @@ impl ShopRun {
                     }
                 },
             }
-            if self.wait_for_access_retry(tick.cx.evidence().tick) {
-                return Poll::Pending;
-            }
             if !tick.cx.may_continue_this_tick() {
                 return Poll::Pending;
             }
@@ -350,6 +340,11 @@ impl ShopRun {
                         .expect("nearest indices retained")
                         .is_empty()
                     {
+                        if self.walk_retry.recovering() {
+                            self.walk_retry.alternatives_exhausted();
+                            self.phase = Phase::Walk;
+                            continue;
+                        }
                         match self.advance_tier(request, tick) {
                             TierAdvance::Advanced => continue,
                             TierAdvance::Undecided => {
@@ -390,7 +385,14 @@ impl ShopRun {
                         self.phase = Phase::Buy;
                         continue;
                     };
-                    let retrying = self.walk_retry.pending();
+                    let attempt = std::task::ready!(self
+                        .walk_retry
+                        .next(WalkRecoveryFrame::new(&tick.cx, None)))
+                    .map_err(WalkRecoveryFailure::into_action_error)?;
+                    if matches!(attempt, WalkAttempt::Alternative(_)) && !self.alternate_shop {
+                        self.exclude_failed_shop()?;
+                        continue;
+                    }
                     let reserve = self.route_coin_reserve;
                     let walk = WalkRequest {
                         dialogue_prefer: None,
@@ -417,16 +419,17 @@ impl ShopRun {
                         avoid: Box::new([]),
                         cure_guard: false,
                     };
-                    let handle = tick
-                        .actions
-                        .begin_with(&mut tick.cx, |cx| {
+                    let handle = std::task::ready!(crate::native::defer_budget(
+                        tick.actions.begin_with(&mut tick.cx, |cx| {
                             Walk::begin_reserving_coins(walk, reserve, cx)
                         })
-                        .map_err(|error| self.attach_last_walk(error))?;
-                    if retrying {
-                        self.walk_retry.action_submitted();
-                        self.total_walk_retries = self.total_walk_retries.saturating_add(1);
-                    }
+                    ))
+                    .map_err(|error| self.attach_last_walk(error))?;
+                    self.walk_retry.submitted(
+                        attempt,
+                        WalkRecoveryFrame::new(&tick.cx, None),
+                        None,
+                    );
                     self.active = Active::Walk(handle);
                 }
                 Phase::Buy => {
@@ -507,17 +510,22 @@ impl ShopRun {
         self.keeper = Some(facts.rows()[usize::from(index)].keeper);
         self.keeper_index = Some(index);
         self.target = Some(access_tile);
-        self.walk_retry.reset();
+        if !self.walk_retry.recovering() {
+            self.walk_retry = WalkRecovery::new(usize::from(self.nearest));
+            self.alternate_shop = false;
+        }
         self.phase = Phase::Walk;
     }
 
     fn exclude_route_candidate(&mut self, index: u16) {
         let eligible = self.eligible.as_deref().expect("nearest indices retained");
         self.eligible = Some(vendor::exclude_placements(eligible, &[index]));
-        self.keeper = None;
-        self.keeper_index = None;
-        self.target = None;
-        self.walk_retry.reset();
+        if !self.walk_retry.recovering() {
+            self.keeper = None;
+            self.keeper_index = None;
+            self.target = None;
+            self.walk_retry.reset();
+        }
         self.phase = Phase::Select;
     }
 
@@ -592,23 +600,20 @@ impl ShopRun {
             self.keeper_index = None;
             self.target = None;
             self.walk_retry.reset();
+            self.alternate_shop = false;
             self.phase = Phase::Select;
             return TierAdvance::Advanced;
         }
         TierAdvance::Exhausted
     }
 
-    fn wait_for_access_retry(&mut self, now: u64) -> bool {
-        self.walk_retry.waiting_for_next_tick(now)
-    }
-
-    fn exclude_failed_shop(&mut self, now: u64) -> Result<(), ActionError> {
+    fn exclude_failed_shop(&mut self) -> Result<(), ActionError> {
         let detail = self
             .last_walk_failure
             .as_ref()
             .map(Arc::clone)
             .unwrap_or_else(|| Arc::from("shop access walk failed"));
-        let Some(index) = self.keeper_index.take().filter(|_| self.nearest) else {
+        let Some(index) = self.keeper_index.filter(|_| self.nearest) else {
             return Err(ActionError::Blocked(detail));
         };
         if self.excluded_shops.contains(&index) {
@@ -628,10 +633,7 @@ impl ShopRun {
                 VendorOutcome::NoPath,
             );
         }
-        self.keeper = None;
-        self.target = None;
-        self.walk_retry.reset();
-        self.walk_retry.hold_next_tick(now);
+        self.alternate_shop = true;
         self.phase = Phase::Select;
         Ok(())
     }

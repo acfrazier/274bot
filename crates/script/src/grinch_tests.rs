@@ -1554,17 +1554,23 @@ fn transient_return_stalls_replan_and_arrive_at_original_start() {
         set_position(&mut snapshot, stalled_at);
         let reach = reach_view(stalled_at, &[]);
         require_continue(driver.tick(&mut *script, &snapshot, Some(&reach), None, 8));
+        assert_eq!(
+            latest_walk(&driver).unwrap().0,
+            return_walk,
+            "the terminal tick does not issue a retry"
+        );
+        require_continue(driver.tick(&mut *script, &snapshot, Some(&reach), None, 9));
         let (recovery_walk, target, radius) =
             latest_walk(&driver).expect("one fresh return walk was submitted");
         assert!(recovery_walk > return_walk);
         assert_eq!((target, radius), (ANCHOR, 0));
 
-        let (recovery_receipt, arrived_at) = respond_walk(&mut driver, 9, WalkEnd::Arrived);
+        let (recovery_receipt, arrived_at) = respond_walk(&mut driver, 10, WalkEnd::Arrived);
         assert_eq!(recovery_receipt, recovery_walk);
         assert_eq!(arrived_at, ANCHOR);
         set_position(&mut snapshot, arrived_at);
         let reach = reach_view(arrived_at, &[]);
-        require_continue(driver.tick(&mut *script, &snapshot, Some(&reach), None, 9));
+        require_continue(driver.tick(&mut *script, &snapshot, Some(&reach), None, 10));
         assert_eq!(script.recovery_anchor(), Some(ANCHOR));
         assert!(status(&driver).failure.is_none());
     }
@@ -1589,6 +1595,8 @@ fn second_transient_return_stall_stops_after_one_recovery_with_typed_detail() {
     set_position(&mut snapshot, first_at);
     let reach = reach_view(first_at, &[]);
     require_continue(driver.tick(&mut *script, &snapshot, Some(&reach), None, 8));
+    assert_eq!(latest_walk(&driver).unwrap().0, return_walk);
+    require_continue(driver.tick(&mut *script, &snapshot, Some(&reach), None, 9));
     let (recovery_walk, target, radius) =
         latest_walk(&driver).expect("bounded recovery walk was submitted");
     assert!(recovery_walk > return_walk);
@@ -1597,7 +1605,7 @@ fn second_transient_return_stall_stops_after_one_recovery_with_typed_detail() {
     let second_at = tile(BANK_TILE.x + 2, BANK_TILE.z + 1);
     let (second_stall, _) = respond_stalled_walk(
         &mut driver,
-        9,
+        10,
         second_at,
         ANCHOR,
         WalkStallReason::Expired,
@@ -1607,7 +1615,7 @@ fn second_transient_return_stall_stops_after_one_recovery_with_typed_detail() {
     set_position(&mut snapshot, second_at);
     let reach = reach_view(second_at, &[]);
     let failure = driver
-        .tick(&mut *script, &snapshot, Some(&reach), None, 9)
+        .tick(&mut *script, &snapshot, Some(&reach), None, 10)
         .flow
         .expect_err("a repeated stall must stop the return");
     let detail = format!(
@@ -1621,7 +1629,7 @@ fn second_transient_return_stall_stops_after_one_recovery_with_typed_detail() {
 }
 
 #[test]
-fn end_blocked_return_stall_is_terminal_without_recovery() {
+fn repeated_end_blocked_return_stall_keeps_the_last_failure_after_one_replan() {
     if !api::test_support::game_data_available() {
         return;
     }
@@ -1638,17 +1646,36 @@ fn end_blocked_return_stall_is_terminal_without_recovery() {
     assert_eq!(stalled, return_walk);
     set_position(&mut snapshot, blocked_at);
     let reach = reach_view(blocked_at, &[]);
+    require_continue(driver.tick(&mut *script, &snapshot, Some(&reach), None, 8));
+    assert_eq!(latest_walk(&driver).unwrap().0, return_walk);
+    require_continue(driver.tick(&mut *script, &snapshot, Some(&reach), None, 9));
+    let (recovery_walk, target, radius) = latest_walk(&driver).expect("fresh return walk");
+    assert!(recovery_walk > return_walk);
+    assert_eq!((target, radius), (ANCHOR, 0));
+
+    let second_at = tile(BANK_TILE.x + 2, BANK_TILE.z + 1);
+    let (stalled, _) = respond_stalled_walk(
+        &mut driver,
+        10,
+        second_at,
+        ANCHOR,
+        WalkStallReason::EndBlocked,
+        2,
+    );
+    assert_eq!(stalled, recovery_walk);
+    set_position(&mut snapshot, second_at);
+    let reach = reach_view(second_at, &[]);
     let failure = driver
-        .tick(&mut *script, &snapshot, Some(&reach), None, 8)
+        .tick(&mut *script, &snapshot, Some(&reach), None, 10)
         .flow
-        .expect_err("an end-blocked stall is not transient");
+        .expect_err("the fresh plan exhausted the return allowance");
     let detail = format!(
-        "walk stalled (EndBlocked) at {:?}, aiming at {:?}, tries: 1",
-        blocked_at, ANCHOR
+        "walk stalled (EndBlocked) at {:?}, aiming at {:?}, tries: 2",
+        second_at, ANCHOR
     );
     assert_eq!(failure.code.as_ref(), "action-failed");
     assert!(failure.message.contains(&detail), "{}", failure.message);
-    assert_eq!(latest_walk(&driver).unwrap().0, return_walk);
+    assert_eq!(latest_walk(&driver).unwrap().0, recovery_walk);
 }
 
 #[test]
