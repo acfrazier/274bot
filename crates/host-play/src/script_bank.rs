@@ -1,3 +1,5 @@
+use crate::admission::{self, Admission};
+use crate::walk_permissions::DangerDecision;
 use api::identity::{Cancellation, PublishSequence, Scope, Settlement, WorkIdentity};
 use api::interact::Driver;
 use api::named_banks::{BankPreferences, NamedBankFacts};
@@ -20,8 +22,9 @@ use nav_planner::router::{
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 use script::bank::ops;
+use script::combat::risk::{self, RouteAssessment, UnknownWhy};
 use script::native::snapshot_source::BankSelectionInput;
-use script::native::HostAuthority;
+use script::native::{HostAuthority, WalkAllow, WalkDenial, WalkRefusal};
 use script::native_bank::{
     AccessKind as NativeAccessKind, BankPickOutcome, BankPickReceipt as NativeBankPickReceipt,
     BankPickRequest as NativeBankPickRequest, BankStandAccess, PickKind as NativePickKind,
@@ -30,17 +33,19 @@ use script::native_bank::{
 use script::work_admission::cancellation::WorkCancellation;
 use script::work_admission::WorkService;
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 // Host-worker ranking has a wall-time bound, not an observed-tick budget.
 // Per-frame polls signal admitted work's fallback without PLAYER_INFO.
-// Unadmitted non-walking picks publish the fallback at the same deadline.
-// The window is the host-job contract the native `Select` kernel counts its
-// own fallback from (`script::native_bank::BANK_PICK_HOST_WINDOW_MS`).
+// Unadmitted native picks publish their timeout at the same deadline.
+// `Select` counts its receipt deadline from the same window.
 const BANK_SELECTION_WINDOW: Duration =
     Duration::from_millis(script::native_bank::BANK_PICK_HOST_WINDOW_MS);
 const BANK_SELECTION_TIMEOUT_DETAIL: &str = "bank selection timed out";
@@ -97,6 +102,25 @@ pub(crate) struct BankPickState {
 }
 
 impl BankPickState {
+    pub(super) fn walk_grant(
+        &self,
+        assessment: &Arc<RouteAssessment>,
+        run: api::selected::RunKey,
+        nav: nav_planner::contract::NavIdentity,
+        target: WorldTile,
+    ) -> Option<BankWalkGrant> {
+        let result = self.owner_result.as_ref()?.value();
+        let grant = result.grant?;
+        (grant.run == run
+            && grant.nav == nav
+            && result.access_tile == Some(target)
+            && result
+                .assessment
+                .as_ref()
+                .is_some_and(|saved| Arc::ptr_eq(saved, assessment)))
+        .then_some(grant)
+    }
+
     /// A `walk-nearest-bank` pick for the route of `route_generation` is
     /// still being resolved (its walk not armed yet).
     pub(crate) fn walking(&self, route_generation: u64) -> bool {
@@ -287,6 +311,8 @@ struct NativePickContext {
     allow_air_fallback: bool,
     return_to: Option<WorldTile>,
     prereq_allow: script::native::PrereqAllow,
+    admission: Admission,
+    world: Arc<NavWorld>,
 }
 
 #[derive(Clone)]
@@ -343,6 +369,7 @@ pub(super) struct BankSlot<'a> {
 struct BankQueue {
     from: WorldTile,
     opts: FindOptions,
+    admission: Option<Admission>,
     request_id: u64,
     preferences: BankPreferences,
     fishing_base: Option<i32>,
@@ -406,6 +433,16 @@ pub(super) struct PickResult {
     service_outcome: Option<ServicePickOutcome>,
     prereq_gates: Option<Arc<[api::prereq_steps::ActionableGate]>>,
     failure_detail: Option<Arc<str>>,
+    assessment: Option<Arc<RouteAssessment>>,
+    refusal: Option<WalkRefusal>,
+    grant: Option<BankWalkGrant>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct BankWalkGrant {
+    pub(super) decision: DangerDecision,
+    run: api::selected::RunKey,
+    nav: nav_planner::contract::NavIdentity,
 }
 
 impl PickResult {
@@ -420,6 +457,9 @@ impl PickResult {
             service_outcome: None,
             prereq_gates: None,
             failure_detail: None,
+            assessment: None,
+            refusal: None,
+            grant: None,
         }
     }
 
@@ -434,12 +474,16 @@ impl PickResult {
             service_outcome: Some(outcome),
             prereq_gates: None,
             failure_detail: None,
+            assessment: None,
+            refusal: None,
+            grant: None,
         }
     }
 
-    fn timeout_no_candidate() -> Self {
+    fn incomplete(detail: &'static str, nodes_settled: Option<usize>) -> Self {
         let mut result = Self::plain(None, None, PickKind::NoCandidate);
-        result.failure_detail = Some(Arc::from(BANK_SELECTION_TIMEOUT_DETAIL));
+        result.failure_detail = Some(Arc::from(detail));
+        result.refusal = Some(WalkRefusal::SearchIncomplete { nodes_settled });
         result
     }
 
@@ -461,10 +505,15 @@ impl PickResult {
         let detail = self.failure_detail.as_ref().map_or(Some(0), |detail| {
             detail.len().checked_add(2 * std::mem::size_of::<usize>())
         })?;
+        let assessment = self
+            .assessment
+            .as_deref()
+            .map_or(Some(0), bank_assessment_bytes)?;
         route
             .checked_add(service)?
             .checked_add(gates)?
-            .checked_add(detail)
+            .checked_add(detail)?
+            .checked_add(assessment)
     }
 
     fn owner_result_bytes(&self) -> Option<usize> {
@@ -496,6 +545,61 @@ impl PickResult {
     }
 }
 
+fn bank_assessment_bytes(assessment: &RouteAssessment) -> Option<usize> {
+    arc_slice_heap_bytes::<RouteAssessment>(1)?
+        .checked_add(arc_slice_heap_bytes::<u8>(assessment.reason.len())?)?
+        .checked_add(std::mem::size_of_val(assessment.plan.intervals.as_ref()))?
+        .checked_add(std::mem::size_of_val(assessment.plan.crossings.as_ref()))?
+        .checked_add(std::mem::size_of_val(assessment.crossings.as_ref()))?
+        .checked_add(std::mem::size_of_val(assessment.supplies.as_ref()))
+}
+
+type BankAssessment = (Option<Arc<RouteAssessment>>, Option<WalkRefusal>);
+type BankAssessmentFuture = Pin<Box<dyn Future<Output = BankAssessment> + Send>>;
+
+/// Own the compact route while sampling it. Neither a copy nor a route lease
+/// is returned to the seat: its walk must be judged from fresh observations.
+async fn assess_bank_route(
+    world: Arc<NavWorld>,
+    lease: nav_planner::contract::NavLease,
+    admission: Admission,
+    route: Option<nav_planner::router::CompactRoute>,
+) -> BankAssessment {
+    if admission.escape.is_some_and(admission::escape_live) {
+        return (None, Some(WalkRefusal::EscapeInProgress));
+    }
+    let route = route.as_ref().expect("assessment owns the winning route");
+    let Ok(view) = nav_planner::producer::compact_route_view(&lease, route) else {
+        let assessment = admission::unknown_assessment(
+            UnknownWhy::NavIdentity,
+            "Bank route assessment unknown: navigation lease identity unavailable",
+            &admission,
+        );
+        return (
+            Some(assessment),
+            Some(WalkRefusal::Unknown(UnknownWhy::NavIdentity)),
+        );
+    };
+    let assessment = admission::assess_view_cooperative(
+        view,
+        &world,
+        &admission,
+        &mut admission::route_yield_unit,
+    )
+    .await;
+    let refusal = (!admission::permits_view(view, &world, &admission, &assessment))
+        .then(|| admission::verdict_refusal(assessment.verdict));
+    (Some(assessment), refusal)
+}
+
+struct BankAssessmentWork {
+    future: BankAssessmentFuture,
+    retained_bytes: usize,
+    index: usize,
+    access_tile: WorldTile,
+    ticks: f64,
+}
+
 fn arc_slice_heap_bytes<T>(length: usize) -> Option<usize> {
     let payload = std::alloc::Layout::array::<T>(length).ok()?;
     let (layout, _) = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
@@ -509,6 +613,7 @@ struct BankPickInput {
     revision: InputRevision,
     charge: WorkCharge,
     base_input_bytes: usize,
+    assessment_scratch_bytes: usize,
 }
 
 struct BankPickSpec;
@@ -566,6 +671,7 @@ enum BankPickStage {
     MaterializeTargets,
     Search,
     ResolveFirst,
+    Assess,
     ResolveManyBest,
     ResolveMany,
     AfterRanking,
@@ -623,6 +729,9 @@ struct CooperativeBankPickJob {
     pending_route: Option<nav_planner::router::CompactRoute>,
     pending_many_results: Option<Box<[BankPickTargetResult]>>,
     result: Option<PickResult>,
+    assessing: Option<BankAssessmentWork>,
+    #[cfg(test)]
+    assessment_elapsed: Duration,
     fallback_started: bool,
 }
 impl CooperativeBankPickJob {
@@ -652,6 +761,9 @@ impl CooperativeBankPickJob {
             pending_route: None,
             pending_many_results: None,
             result: None,
+            assessing: None,
+            #[cfg(test)]
+            assessment_elapsed: Duration::ZERO,
             fallback_started: false,
         }
     }
@@ -666,6 +778,73 @@ impl CooperativeBankPickJob {
         let mut result = PickResult::plain(index, access_tile, kind);
         result.route = route;
         result
+    }
+
+    fn assess_candidate(&mut self, index: usize, route: nav_planner::router::CompactRoute) {
+        let native = self.job.request.native.as_ref().expect("native First");
+        let access_tile = route.destination();
+        let ticks = route.ticks();
+        let route_bytes = nav_planner::producer::compact_route_storage_bytes(&route)
+            .expect("preflight bounds the compact route");
+        let future = assess_bank_route(
+            Arc::clone(&native.world),
+            self.job.request.lease.clone(),
+            native.admission,
+            Some(route),
+        );
+        self.assessing = Some(BankAssessmentWork {
+            retained_bytes: route_bytes
+                + std::mem::size_of_val(&future)
+                + self.input.assessment_scratch_bytes,
+            future: Box::pin(future),
+            index,
+            access_tile,
+            ticks,
+        });
+        self.stage = BankPickStage::Assess;
+    }
+
+    fn finish_assessment(
+        &mut self,
+        assessment: Option<Arc<RouteAssessment>>,
+        refusal: Option<WalkRefusal>,
+    ) {
+        let work = self.assessing.take().expect("completed assessment");
+        if refusal.is_some() {
+            // A separately ranked Mage bank must not replace an admitted bank
+            // with a refusal, or replace the first refusal with a different one.
+            if self
+                .result
+                .as_ref()
+                .is_none_or(|result| result.grant.is_none() && result.refusal.is_none())
+            {
+                let mut result = PickResult::plain(None, None, PickKind::NoCandidate);
+                result.assessment = assessment;
+                result.refusal = refusal;
+                self.result = Some(result);
+            }
+        } else {
+            let request = &self.job.request;
+            let native = request.native.as_ref().expect("native First");
+            let mut result = PickResult::plain(
+                Some(work.index),
+                Some(work.access_tile),
+                PickKind::Reachable,
+            );
+            result.assessment = assessment;
+            result.grant = Some(BankWalkGrant {
+                decision: native.admission.decision,
+                run: native.evidence.run,
+                nav: request.lease.identity(),
+            });
+            self.best_cost = work.ticks;
+            self.result = Some(result);
+            if let Some(return_to) = request.return_target() {
+                self.start_return_search(work.access_tile, return_to);
+                return;
+            }
+        }
+        self.stage = BankPickStage::AfterRanking;
     }
 
     fn release_search_storage(&mut self, keep_fallback: bool) {
@@ -746,6 +925,7 @@ impl CooperativeBankPickJob {
     }
 
     fn start_timeout_fallback(&mut self) {
+        self.assessing = None;
         if self.job.request.service.is_some() {
             self.fallback_started = true;
             self.release_search_storage(false);
@@ -768,7 +948,7 @@ impl CooperativeBankPickJob {
             self.stage = BankPickStage::Finish;
             return;
         }
-        if self.job.request.native.is_some() && !self.job.request.allow_air_fallback() {
+        if self.job.request.native.is_some() {
             self.fallback_started = true;
             self.release_search_storage(false);
             self.pending_route = None;
@@ -776,7 +956,13 @@ impl CooperativeBankPickJob {
             self.first_target = None;
             self.first_access_tile = None;
             self.search_kind = None;
-            self.result = Some(PickResult::timeout_no_candidate());
+            if self
+                .result
+                .as_ref()
+                .is_none_or(|result| result.refusal.is_none())
+            {
+                self.result = Some(PickResult::incomplete(BANK_SELECTION_TIMEOUT_DETAIL, None));
+            }
             self.stage = BankPickStage::Finish;
             return;
         }
@@ -845,14 +1031,13 @@ impl CooperativeBankPickJob {
                 // The strict NoPath and its detail remain the failure outcome.
                 self.stage = BankPickStage::Finish;
             }
-            BankPickSearchKind::Return => {
-                let mut result = PickResult::plain(None, None, PickKind::NoCandidate);
-                result.failure_detail = Some(Arc::from(BANK_RETURN_FAILURE_DETAIL));
-                self.result = Some(result);
-                self.stage = BankPickStage::Finish;
-            }
-            BankPickSearchKind::First => {
-                self.result = Some(self.record_result(None, None, PickKind::NoCandidate, None));
+            BankPickSearchKind::Return | BankPickSearchKind::First => {
+                let detail = if kind == BankPickSearchKind::Return {
+                    BANK_RETURN_FAILURE_DETAIL
+                } else {
+                    "bank selection search did not complete"
+                };
+                self.result = Some(PickResult::incomplete(detail, None));
                 self.stage = BankPickStage::Finish;
             }
             BankPickSearchKind::Many if self.job.request.walk_generation.is_some() => {
@@ -886,6 +1071,7 @@ impl CooperativeBankPickJob {
             Checkpoint::Continue => None,
             Checkpoint::Yield => Some(StepOutcome::Yielded),
             Checkpoint::Cancel(_) => {
+                self.assessing = None;
                 self.release_search_storage(false);
                 self.pending_route = None;
                 self.pending_many_results = None;
@@ -1139,6 +1325,9 @@ impl CooperativeJob for CooperativeBankPickJob {
             route_bytes,
             result_bytes,
             many_result_bytes,
+            self.assessing
+                .as_ref()
+                .map_or(0, |work| work.retained_bytes),
         ] {
             retained = retained.saturating_add(bytes);
         }
@@ -1277,12 +1466,23 @@ impl CooperativeJob for CooperativeBankPickJob {
                                 SearchOutcome::Single { route }
                                     if self.search_kind == Some(BankPickSearchKind::Return) =>
                                 {
-                                    if route.is_err() {
-                                        let mut result =
-                                            PickResult::plain(None, None, PickKind::NoCandidate);
-                                        result.failure_detail =
-                                            Some(Arc::from(BANK_RETURN_FAILURE_DETAIL));
-                                        self.result = Some(result);
+                                    if let Err(error) = route {
+                                        self.result = Some(match error {
+                                            RouteError::NoPath => {
+                                                let mut result = PickResult::plain(
+                                                    None,
+                                                    None,
+                                                    PickKind::NoCandidate,
+                                                );
+                                                result.failure_detail =
+                                                    Some(Arc::from(BANK_RETURN_FAILURE_DETAIL));
+                                                result
+                                            }
+                                            RouteError::BudgetExhausted => PickResult::incomplete(
+                                                BANK_RETURN_FAILURE_DETAIL,
+                                                Some(forward_settled),
+                                            ),
+                                        });
                                     }
                                     self.stage = BankPickStage::Finish;
                                 }
@@ -1308,10 +1508,18 @@ impl CooperativeJob for CooperativeBankPickJob {
                                     if self.search_kind == Some(BankPickSearchKind::Mage) =>
                                 {
                                     let (route, _) = search.into_routes();
-                                    if let Ok(route) = route {
-                                        self.accept_mage_route(route);
-                                    }
                                     self.stage = BankPickStage::AfterRanking;
+                                    if let Ok(route) = route {
+                                        if route.ticks() < self.best_cost {
+                                            let index = self
+                                                .job
+                                                .request
+                                                .mage_candidate()
+                                                .expect("Mage search has a target")
+                                                .index;
+                                            self.assess_candidate(index, route);
+                                        }
+                                    }
                                 }
                                 SearchOutcome::First { search } => {
                                     let is_service = self.job.request.service.is_some();
@@ -1340,8 +1548,7 @@ impl CooperativeJob for CooperativeBankPickJob {
                                         }
                                         Ok(route) => {
                                             let access_tile = route.destination();
-                                            self.best_cost = route.ticks();
-                                            drop(route);
+                                            self.pending_route = Some(route);
                                             self.first_access_tile = Some(access_tile);
                                             self.first_order = 0;
                                             self.first_access = 0;
@@ -1380,10 +1587,15 @@ impl CooperativeJob for CooperativeBankPickJob {
                                                     "bank selection failed: BudgetExhausted"
                                                 }
                                             }));
-                                            self.result = Some(result);
                                             if error != RouteError::NoPath {
                                                 self.search_preflights.journal = None;
+                                                self.search_preflights.mage = None;
+                                                result.refusal =
+                                                    Some(WalkRefusal::SearchIncomplete {
+                                                        nodes_settled: Some(forward_settled),
+                                                    });
                                             }
+                                            self.result = Some(result);
                                             self.stage = BankPickStage::AfterRanking;
                                         }
                                     }
@@ -1472,7 +1684,13 @@ impl CooperativeJob for CooperativeBankPickJob {
                             let access_tile = tiles[self.first_access];
                             self.first_access += 1;
                             if access_tile == target {
-                                self.result = Some(if is_service {
+                                if !is_service {
+                                    let route =
+                                        self.pending_route.take().expect("native First route");
+                                    self.assess_candidate(candidate.index, route);
+                                    continue;
+                                }
+                                self.result = Some(
                                     match (
                                         u16::try_from(candidate.index).ok(),
                                         self.first_service_cost,
@@ -1487,20 +1705,9 @@ impl CooperativeJob for CooperativeBankPickJob {
                                             })
                                         }
                                         _ => PickResult::service(ServicePickOutcome::NotSettled),
-                                    }
-                                } else {
-                                    self.record_result(
-                                        Some(candidate.index),
-                                        Some(access_tile),
-                                        PickKind::Reachable,
-                                        None,
-                                    )
-                                });
-                                if let Some(return_to) = self.job.request.return_target() {
-                                    self.start_return_search(access_tile, return_to);
-                                } else {
-                                    self.stage = BankPickStage::AfterRanking;
-                                }
+                                    },
+                                );
+                                self.stage = BankPickStage::AfterRanking;
                             }
                         }
                         _ => {
@@ -1510,6 +1717,29 @@ impl CooperativeJob for CooperativeBankPickJob {
                     }
                     if let Some(outcome) = self.consume_unit(ctx) {
                         return outcome;
+                    }
+                }
+                BankPickStage::Assess => {
+                    let work = self.assessing.as_mut().expect("active bank assessment");
+                    #[cfg(test)]
+                    let started = Instant::now();
+                    let poll = work
+                        .future
+                        .as_mut()
+                        .poll(&mut Context::from_waker(Waker::noop()));
+                    #[cfg(test)]
+                    {
+                        self.assessment_elapsed += started.elapsed();
+                    }
+                    match poll {
+                        Poll::Ready((assessment, refusal)) => {
+                            self.finish_assessment(assessment, refusal)
+                        }
+                        Poll::Pending => {
+                            if let Some(outcome) = self.consume_unit(ctx) {
+                                return outcome;
+                            }
+                        }
                     }
                 }
                 BankPickStage::ResolveManyBest => {
@@ -1599,10 +1829,9 @@ impl CooperativeJob for CooperativeBankPickJob {
                     } else if self.result.is_none() {
                         self.start_fallback_search();
                     } else if self.search_preflights.journal.is_some()
-                        && self
-                            .result
-                            .as_ref()
-                            .is_some_and(|result| result.kind == PickKind::NoCandidate)
+                        && self.result.as_ref().is_some_and(|result| {
+                            result.kind == PickKind::NoCandidate && result.refusal.is_none()
+                        })
                     {
                         self.start_journal_search();
                     } else {
@@ -2032,13 +2261,19 @@ impl BankPickRequest {
                 ))
             };
         let primary_charge = phase_charge(&primary, 0)?;
+        let assessment = if self.native.is_some() {
+            Some(risk::assessment_heap_bounds()?)
+        } else {
+            None
+        };
+        let retained_assessment = assessment.as_ref().map_or(0, |bound| bound.retained_bytes);
         // A raw bank walk keeps the best strict route while ranking Mage.
         let mage_charge = match mage.as_ref() {
             Some(preflight) => {
                 let retained_route = if self.walk_generation.is_some() {
                     primary.reservation().result_bytes
                 } else {
-                    0
+                    retained_assessment
                 };
                 Some(phase_charge(preflight, retained_route)?)
             }
@@ -2053,7 +2288,7 @@ impl BankPickRequest {
             None => None,
         };
         let return_charge = match return_route.as_ref() {
-            Some(preflight) => Some(phase_charge(preflight, 0)?),
+            Some(preflight) => Some(phase_charge(preflight, retained_assessment)?),
             None => None,
         };
         let journal_charge = match journal.as_ref() {
@@ -2080,6 +2315,33 @@ impl BankPickRequest {
             None => None,
         };
         let mut charge = primary_charge;
+        let mut assessment_scratch_bytes = 0;
+        if let Some((native, risk)) = self.native.as_ref().zip(assessment) {
+            assessment_scratch_bytes = admission::risk_tables_build_peak_bytes(&native.world)?
+                .checked_add(risk.peak_bytes)?;
+            let future = assess_bank_route(
+                Arc::clone(&native.world),
+                self.lease.clone(),
+                native.admission,
+                None,
+            );
+            let route_bytes = primary.reservation().result_bytes.max(
+                mage.as_ref()
+                    .map_or(0, |preflight| preflight.reservation().result_bytes),
+            );
+            let peak = route_bytes
+                .checked_add(std::mem::size_of_val(&future))?
+                .checked_add(assessment_scratch_bytes)?
+                .checked_add(if mage.is_some() {
+                    risk.retained_bytes
+                } else {
+                    0
+                })?;
+            let assessment_charge = WorkCharge::new(base_input_bytes, peak, 0, 0);
+            if assessment_charge.total_bytes()? > charge.total_bytes()? {
+                charge = assessment_charge;
+            }
+        }
         for additional in [
             mage_charge,
             fallback_charge,
@@ -2102,6 +2364,7 @@ impl BankPickRequest {
                 revision: InputRevision::new(revision),
                 charge,
                 base_input_bytes,
+                assessment_scratch_bytes,
             },
             BankPickPreflights {
                 primary: Some(BankPickSearchPreflight {
@@ -2130,11 +2393,16 @@ impl BankPickJob {
 }
 impl BankPickJob {
     fn pending_inline(self, scope: Scope, mut result: PickResult) -> PendingInlinePick {
-        let selected = self.request.native.as_ref().and_then(|_| {
-            self.request
-                .selected(result.index, result.kind, result.access_tile)
-        });
-        if self.request.native.is_some() && selected.is_none() && result.failure_detail.is_none() {
+        let selected = self
+            .request
+            .native
+            .as_ref()
+            .and_then(|_| self.request.selected(&result));
+        if self.request.native.is_some()
+            && selected.is_none()
+            && result.refusal.is_none()
+            && result.failure_detail.is_none()
+        {
             result.failure_detail = Some(Arc::from("bank selection found no candidate"));
         }
         let posted = (self.request.walk_generation.is_none()
@@ -2155,6 +2423,18 @@ impl BankPickJob {
                             }
                         } else if let Some(selected) = selected {
                             BankPickOutcome::Selected(selected)
+                        } else if let Some(reason) = &result.refusal {
+                            BankPickOutcome::Refused {
+                                denial: WalkDenial {
+                                    reason: reason.clone(),
+                                    detail: result
+                                        .assessment
+                                        .as_ref()
+                                        .map(|assessment| Arc::clone(&assessment.reason))
+                                        .or_else(|| result.failure_detail.clone()),
+                                },
+                                assessment: result.assessment.clone(),
+                            }
                         } else {
                             BankPickOutcome::NoCandidate {
                                 detail: Arc::clone(result.failure_detail.as_ref().expect(
@@ -2337,14 +2617,12 @@ impl BankPickRequest {
             .unwrap_or(self.bank_facts().banks()[index].tile)
     }
 
-    fn selected(
-        &self,
-        index: Option<usize>,
-        kind: PickKind,
-        access_tile: Option<WorldTile>,
-    ) -> Option<SelectedBank> {
-        let candidate =
-            index.and_then(|index| self.order.iter().find(|candidate| candidate.index == index))?;
+    fn selected(&self, result: &PickResult) -> Option<SelectedBank> {
+        let candidate = result
+            .index
+            .and_then(|index| self.order.iter().find(|candidate| candidate.index == index))?;
+        let kind = result.kind;
+        let access_tile = result.access_tile;
         let index = candidate.index;
         let bank_index = u16::try_from(index).ok()?;
         if bank_index == u16::MAX {
@@ -2359,6 +2637,7 @@ impl BankPickRequest {
                 access_tile: self.bank_facts().banks()[index].air_tile(),
                 kind: NativePickKind::AirFallback,
                 access: None,
+                assessment: None,
             });
         }
         let (tiles, access) = candidate.access.as_ref()?;
@@ -2376,6 +2655,7 @@ impl BankPickRequest {
                 PickKind::NoCandidate | PickKind::AirFallback => return None,
             },
             access: Some(Arc::new(access.clone())),
+            assessment: result.assessment.clone(),
         })
     }
 }
@@ -2900,21 +3180,52 @@ pub(super) fn queue_native_bank_pick_scoped(
         input.request.options,
         session_permissions,
     );
+    let (opts, decision) = super::walk_permissions::native_admission(
+        navs,
+        name,
+        script::native::WalkOptions {
+            allow_teleports: script::native::WalkBit::Forbid,
+            ..input.request.options
+        },
+        session_permissions,
+        false,
+    );
+    let (condition, off_debt, compat_v1, escape) = navs
+        .lock()
+        .expect("navigation state mutex is not poisoned")
+        .get(name)
+        .map_or((None, false, false, None), |bot| {
+            (
+                bot.condition.current().copied(),
+                bot.walk_guard_off.is_some(),
+                bot.compat_v1,
+                bot.slot_escape(),
+            )
+        });
+    let mut allow = WalkAllow::default();
+    allow.food =
+        super::walk_permissions::walk_arms_danger_food_guard(decision, allow.food, compat_v1);
+    let mut admission = Admission::from_decision(
+        decision,
+        allow,
+        admission::capture_excluding(
+            slot.snapshot,
+            slot.state.is_some_and(|state| state.map_members),
+            condition.as_ref(),
+            off_debt,
+            slot.world.as_deref(),
+            input.authority.protected_items().unwrap_or(&[]),
+        ),
+        0,
+        compat_v1,
+    );
+    admission.escape = escape;
     queue_bank(
         slot,
         BankQueue {
             from,
-            opts: super::walk_permissions::native_admission(
-                navs,
-                name,
-                script::native::WalkOptions {
-                    allow_teleports: script::native::WalkBit::Forbid,
-                    ..input.request.options
-                },
-                session_permissions,
-                false,
-            )
-            .0,
+            opts,
+            admission: Some(admission),
             request_id,
             preferences,
             fishing_base: None,
@@ -2953,6 +3264,7 @@ pub(super) fn queue_native_service_pick_scoped(slot: BankSlot<'_>, input: Native
         BankQueue {
             from,
             opts: options,
+            admission: None,
             request_id,
             preferences: BankPreferences::default(),
             fishing_base: None,
@@ -2975,6 +3287,7 @@ pub(super) fn queue_bank_walk_scoped(
         BankQueue {
             from,
             opts: FindOptions::default(),
+            admission: None,
             request_id: 0,
             preferences: BankPreferences::default(),
             fishing_base,
@@ -3008,6 +3321,7 @@ fn queue_bank(
     let BankQueue {
         from,
         mut opts,
+        admission,
         request_id,
         preferences,
         fishing_base,
@@ -3026,7 +3340,7 @@ fn queue_bank(
                     slot = name,
                     "bank pick navigation lease refused: {error}"
                 );
-                if service.is_none() {
+                if service.is_none() && native.is_none() {
                     return false;
                 }
                 None
@@ -3116,7 +3430,7 @@ fn queue_bank(
             return false;
         }
     }
-    let admitted = world.as_ref().and_then(|world| {
+    let admitted = world.as_ref().zip(lease.as_ref()).and_then(|(world, _)| {
         if service.is_none() && facts.is_none() {
             return None;
         }
@@ -3162,6 +3476,8 @@ fn queue_bank(
             .map(|_| Arc::from("bank selection input unavailable"));
         let mut result = PickResult::plain(None, None, PickKind::NoCandidate);
         result.failure_detail.clone_from(&detail);
+        let reason = WalkRefusal::Unknown(UnknownWhy::MissingFacts);
+        result.refusal = native.as_ref().map(|_| reason.clone());
         let pick_receipt = native.as_ref().and_then(|native| {
             native.authority.live().then(|| {
                 HostPickReceipt::Bank(
@@ -3169,10 +3485,12 @@ fn queue_bank(
                     NativeBankPickReceipt {
                         request_id,
                         evidence: native.evidence,
-                        outcome: BankPickOutcome::NoCandidate {
-                            detail: Arc::clone(
-                                detail.as_ref().expect("native refusal retains its detail"),
-                            ),
+                        outcome: BankPickOutcome::Refused {
+                            denial: WalkDenial {
+                                reason: reason.clone(),
+                                detail: detail.clone(),
+                            },
+                            assessment: None,
                         },
                     },
                 )
@@ -3265,6 +3583,11 @@ fn queue_bank(
         return_to: native.request.return_to,
         prereq_allow: prereq_allow
             .expect("native admission captures its original prerequisite grants"),
+        admission: Admission {
+            generation,
+            ..admission.expect("native bank request retains its risk admission")
+        },
+        world: Arc::clone(world),
     });
     let request = if let Some(input) = service {
         opts.allow_teleports = false;
@@ -3312,7 +3635,10 @@ fn queue_bank(
         first
     };
     let near = request.service.is_none()
-        && (request.native.is_none() || request.allow_air_fallback())
+        && (request.native.is_none()
+            || request.native.as_ref().is_some_and(|native| {
+                native.allow_air_fallback && !native.admission.decision.enforce
+            }))
         && near_index.is_some_and(|index| near_bank(from, request.route_target(index)));
     let deadline =
         (request.service.is_some() || !near).then_some(queued_at + BANK_SELECTION_WINDOW);
@@ -3321,6 +3647,21 @@ fn queue_bank(
         request,
         deadline,
     };
+    if let Some(escape) = job
+        .request
+        .native
+        .as_ref()
+        .and_then(|native| native.admission.escape)
+        .filter(|escape| admission::escape_live(*escape))
+    {
+        let mut result = PickResult::plain(None, None, PickKind::NoCandidate);
+        result.refusal = Some(WalkRefusal::EscapeInProgress);
+        result.failure_detail = Some(Arc::from(admission::escape_reason(escape)));
+        bot.bank_pick.pending_inline = Some(Box::new(job.pending_inline(scope, result)));
+        drop(all);
+        poll_bank_pick(navs, name, queued_at);
+        return false;
+    }
     if job.request.service.is_some() && (first.is_none() || target_count == 0) {
         let outcome = no_target_outcome(job.request.service_rows.unjudged);
         bot.bank_pick.pending_inline = Some(Box::new(
@@ -3366,6 +3707,8 @@ fn queue_bank(
         );
         let result = if job.request.service.is_some() {
             PickResult::service(ServicePickOutcome::NotSettled)
+        } else if job.request.native.is_some() {
+            PickResult::incomplete("bank selection work charge unavailable", None)
         } else {
             PickResult::plain(None, None, PickKind::NoCandidate)
         };
@@ -3773,8 +4116,8 @@ fn expire_bank_pick_deadline(
             let scope = active.scope;
             let result = if job.request.service.is_some() {
                 PickResult::service(ServicePickOutcome::NotSettled)
-            } else if job.request.native.is_some() && !job.request.allow_air_fallback() {
-                PickResult::timeout_no_candidate()
+            } else if job.request.native.is_some() {
+                PickResult::incomplete(BANK_SELECTION_TIMEOUT_DETAIL, None)
             } else {
                 let index = job.request.first();
                 let kind = if index.is_none() {
@@ -3916,6 +4259,16 @@ fn apply_bank_pick_result(
         drop(owner);
         return;
     }
+    if let Some((assessment, native)) = owner.value().assessment.as_deref().zip(
+        commit
+            .job
+            .as_ref()
+            .and_then(|job| job.request.native.as_ref()),
+    ) {
+        if native.authority.live() {
+            admission::log(Some(name), assessment, native.admission.compat_v1);
+        }
+    }
     drain_bank_pick_cancellation(navs, name);
 }
 
@@ -4023,6 +4376,8 @@ fn publish_failed_bank_pick(
 ) {
     let result = if job.request.service.is_some() {
         PickResult::service(ServicePickOutcome::NotSettled)
+    } else if job.request.native.is_some() {
+        PickResult::incomplete("bank selection work did not settle", None)
     } else {
         PickResult::plain(None, None, PickKind::NoCandidate)
     };
@@ -4049,6 +4404,8 @@ fn consume_failed_bank_pick(
     let is_service = job.request.service.is_some();
     let result = if is_service {
         PickResult::service(ServicePickOutcome::NotSettled)
+    } else if job.request.native.is_some() {
+        PickResult::incomplete("bank selection work did not settle", None)
     } else {
         PickResult::plain(None, None, PickKind::NoCandidate)
     };
@@ -4663,6 +5020,10 @@ fn teller_pick<'a>(
         .min_by_key(|npc| key(npc))
 }
 
-#[cfg(all(target_os = "linux", feature = "test-support"))]
+#[cfg(any(test, all(target_os = "linux", feature = "test-support")))]
 #[path = "script_bank_harness.rs"]
 pub(crate) mod harness;
+
+#[cfg(test)]
+#[path = "script_bank_admission_tests.rs"]
+mod script_bank_admission_tests;

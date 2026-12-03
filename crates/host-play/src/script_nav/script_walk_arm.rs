@@ -242,6 +242,7 @@ impl ScriptWalkArm {
         authority: script::native::HostAuthority,
         session_permissions: Option<script::native::WalkPermissions>,
         manual_bank_fetch: Option<bool>,
+        bank_pick: Option<&Arc<script::combat::risk::RouteAssessment>>,
     ) -> bool {
         if !authority.live() {
             return false;
@@ -290,7 +291,28 @@ impl ScriptWalkArm {
                     bot.compat_walk_native_policy(authority.run()),
                 )
             });
-        let (exclusions, mut options, decision) = native_walk_danger(
+        let bank_grant = if let Some(assessment) = bank_pick {
+            let grant = self.world.as_ref().and_then(|world| {
+                let nav = nav_planner::producer::identity(world).ok()?;
+                self.navs
+                    .lock()
+                    .expect("navs mutex poisoned")
+                    .get(&self.name)?
+                    .bank_pick
+                    .walk_grant(assessment, authority.run(), nav, request.target)
+            });
+            let Some(grant) = grant else {
+                self.refuse_native_with_detail(
+                    authority,
+                    Some(Arc::from("Bank pick no longer owns this access walk")),
+                );
+                return false;
+            };
+            Some(grant)
+        } else {
+            None
+        };
+        let (exclusions, mut options, mut decision) = native_walk_danger(
             &self.navs,
             &self.name,
             (&request.avoid, &request.cross, request.options),
@@ -299,6 +321,11 @@ impl ScriptWalkArm {
                 .as_ref()
                 .and_then(|(_, exclusions)| exclusions.as_deref()),
         );
+        if let Some(grant) = bank_grant {
+            // Re-plan from current observations, under the pick's own decision.
+            decision = grant.decision;
+            options.zones = decision.zones();
+        }
         // Route credit and the danger-food guard consume the same decision.
         let route_food = crate::script_runtime::walk_permissions::walk_arms_danger_food_guard(
             decision,

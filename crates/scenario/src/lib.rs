@@ -69,6 +69,7 @@ pub use named_predicates::{
 };
 pub use proof::Proof;
 pub use runner::{PassGate, RunnerStatus, ScenarioRunner};
+pub use scenarios::combat::ROCK_CRAB_BANK_CONTENT_FOOD;
 pub(crate) use scenarios::script_live_seed_steps;
 pub use scenarios::{duel_arena_completed_duel_step, thiever_sustained_scenario};
 pub use scenarios::{quester_stage, quester_stage_with_watch};

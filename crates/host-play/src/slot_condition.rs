@@ -648,9 +648,12 @@ mod tests {
 
     use super::*;
 
-    static TABLES: LazyLock<Arc<CombatTables>> = LazyLock::new(|| {
+    static TABLES: LazyLock<Option<Arc<CombatTables>>> = LazyLock::new(|| {
+        if !api::test_support::game_data_available() {
+            return None;
+        }
         let data = api::game_data::for_revision(ClientRevision::R289).expect("revision 289 data");
-        CombatTables::build(data).expect("combat tables")
+        Some(CombatTables::build(data).expect("combat tables"))
     });
 
     const LOGIN_TICK: u32 = 1_000;
@@ -672,9 +675,9 @@ mod tests {
     impl Rig {
         /// A session that logged in at `LOGIN_TICK`. As live, its first complete
         /// frame is one tick later and owes all 31 edges: edge 0 of the count.
-        fn login(chat_sequence: i32) -> Self {
+        fn login(chat_sequence: i32, tables: &Arc<CombatTables>) -> Self {
             let mut condition = SlotCondition::default();
-            condition.session_started(LOGIN_TICK, chat_sequence, Some((TABLES.clone(), 6)));
+            condition.session_started(LOGIN_TICK, chat_sequence, Some((Arc::clone(tables), 6)));
             let mut snapshot = GameSnapshot::new();
             snapshot.seed_ingame(2);
             snapshot.seed_local_player(local_player());
@@ -826,7 +829,10 @@ mod tests {
 
     #[test]
     fn unknown_clears_on_the_31st_clean_edge_with_no_input() {
-        let mut rig = Rig::login(0);
+        let Some(tables) = TABLES.as_ref() else {
+            return;
+        };
+        let mut rig = Rig::login(0, tables);
         assert!(unknown(rig.poison()));
         for edge in 1..UNKNOWN_SETTLE_EDGES {
             assert!(unknown(rig.edge()), "edge {edge} is still unknown");
@@ -839,7 +845,10 @@ mod tests {
 
     #[test]
     fn a_modal_and_attacks_neither_restart_nor_pause_the_count() {
-        let mut rig = Rig::login(0);
+        let Some(tables) = TABLES.as_ref() else {
+            return;
+        };
+        let mut rig = Rig::login(0, tables);
         for edge in 1..=UNKNOWN_SETTLE_EDGES {
             // An attack is dispatched on every third edge, one of them with a
             // bank-style modal open (edges 10-20), and ordinary hits land on
@@ -861,7 +870,10 @@ mod tests {
 
     #[test]
     fn a_gap_is_not_a_clean_edge_and_restarts_the_count() {
-        let mut rig = Rig::login(0);
+        let Some(tables) = TABLES.as_ref() else {
+            return;
+        };
+        let mut rig = Rig::login(0, tables);
         let baseline = rig.tick;
         for _ in 1..=13 {
             rig.edge();
@@ -890,7 +902,10 @@ mod tests {
 
     #[test]
     fn repeated_gaps_keep_restarting_until_a_full_clean_run() {
-        let mut rig = Rig::login(0);
+        let Some(tables) = TABLES.as_ref() else {
+            return;
+        };
+        let mut rig = Rig::login(0, tables);
         for gap_after in [10, 25, 29] {
             for _ in 0..gap_after {
                 assert!(unknown(rig.edge()));
@@ -908,7 +923,10 @@ mod tests {
 
     #[test]
     fn a_poison_mark_leaves_unknown_and_a_late_mark_after_clear_updates() {
-        let mut marked = Rig::login(0);
+        let Some(tables) = TABLES.as_ref() else {
+            return;
+        };
+        let mut marked = Rig::login(0, tables);
         for _ in 1..20 {
             marked.edge();
         }
@@ -919,7 +937,7 @@ mod tests {
         ));
         assert_eq!(marked.condition.published().poison_window, None);
 
-        let mut late = Rig::login(0);
+        let mut late = Rig::login(0, tables);
         for _ in 1..=UNKNOWN_SETTLE_EDGES {
             late.edge();
         }
@@ -935,7 +953,10 @@ mod tests {
     #[test]
     fn an_unsupported_mark_keeps_unknown_open_for_the_session() {
         // An unsupported mark invalidates the session: Unknown never settles.
-        let mut rig = Rig::login(0);
+        let Some(tables) = TABLES.as_ref() else {
+            return;
+        };
+        let mut rig = Rig::login(0, tables);
         rig.observe(1, Some((5, 3)), false);
         for _ in 0..(UNKNOWN_SETTLE_EDGES * 2) {
             assert!(unknown(rig.edge()));
@@ -944,13 +965,16 @@ mod tests {
 
     #[test]
     fn a_reconnect_starts_a_new_window() {
-        let mut rig = Rig::login(0);
+        let Some(tables) = TABLES.as_ref() else {
+            return;
+        };
+        let mut rig = Rig::login(0, tables);
         for _ in 1..20 {
             rig.edge();
         }
         rig.condition.session_ended();
         rig.condition
-            .session_started(LOGIN_TICK + 500, 0, Some((TABLES.clone(), 6)));
+            .session_started(LOGIN_TICK + 500, 0, Some((Arc::clone(tables), 6)));
         rig.tick = LOGIN_TICK + 500;
         rig.observe(1, None, false);
         assert_eq!(
@@ -967,7 +991,10 @@ mod tests {
 
     #[test]
     fn a_poison_chat_line_ends_unknown() {
-        let mut rig = Rig::login(0);
+        let Some(tables) = TABLES.as_ref() else {
+            return;
+        };
+        let mut rig = Rig::login(0, tables);
         rig.snapshot.seed_chat_lines(vec![ChatLineView {
             type_: 0,
             username: None,

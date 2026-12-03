@@ -2632,6 +2632,7 @@ fn dispatch_native_actions(
         let batch = action.batch();
         let authority = action.authority();
         let bank_deposit = action.take_bank_deposit();
+        let bank_pick = action.bank_walk_assessment().cloned();
         if !authority.live() {
             continue;
         }
@@ -2756,6 +2757,7 @@ fn dispatch_native_actions(
                     authority,
                     pass.walk_permissions,
                     slot.manual_route_bank_fetch(),
+                    bank_pick.as_ref(),
                 );
             }
             script::native::HostEffect::AssessWalk(request) => {
@@ -2784,8 +2786,16 @@ fn dispatch_native_actions(
                         script::native_bank::BankPickReceipt {
                             request_id: authority.request_id().get(),
                             evidence,
-                            outcome: script::native_bank::BankPickOutcome::NoCandidate {
-                                detail: Arc::from("bank selection has no current work scope"),
+                            outcome: script::native_bank::BankPickOutcome::Refused {
+                                denial: script::native::WalkDenial {
+                                    reason: script::native::WalkRefusal::SearchIncomplete {
+                                        nodes_settled: None,
+                                    },
+                                    detail: Some(Arc::from(
+                                        "bank selection has no current work scope",
+                                    )),
+                                },
+                                assessment: None,
                             },
                         },
                     );

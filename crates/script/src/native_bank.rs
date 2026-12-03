@@ -44,16 +44,12 @@ const SIDE_VIEW_TICKS: u64 = 1;
 /// The window in which the host's bank pick job must publish a receipt, in
 /// wall milliseconds. It is the host-job contract, written once here and read
 /// by the host worker (`host-play` `script_bank.rs` `BANK_SELECTION_WINDOW`):
-/// the worker ranks candidates under this bound and, when it is spent,
-/// publishes a timeout refusal unless the request opted in to an air-distance
-/// fallback. The window is a host-job bound, so it is a wall time by contract;
-/// the kernel counts it in observed ticks from its dispatch.
+/// the worker ranks and assesses candidates under this bound and publishes a
+/// timeout refusal when it expires. Air fallback needs an eligible bank and
+/// a conclusive route search, not a missing receipt.
 pub const BANK_PICK_HOST_WINDOW_MS: u64 = 5_000;
-/// The observed ticks after its dispatch at which [`Select`] takes its own
-/// air-distance fallback when no receipt came: the host window, rounded up to
-/// whole production server ticks (`ops::SERVER_TICK_MS`), so the kernel never
-/// gives up before the host job's own window has closed at the production
-/// tick length. A receipt that arrives with the bound tick still wins.
+/// `Select`'s receipt deadline in observed ticks, rounded up to whole
+/// production server ticks. A receipt on the bound tick still wins.
 const SELECT_FALLBACK_TICKS: u64 = ops::observed_ticks_for_millis(BANK_PICK_HOST_WINDOW_MS);
 /// Re-opens of a lost session within one transfer request (deposit or
 /// withdrawal), after the first open; exhausted, the loss is terminal with
@@ -243,13 +239,18 @@ pub struct BankStandAccess {
     pub choose: Option<Arc<str>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct SelectedBank {
     pub bank_index: u16,
     pub access_tile: WorldTile,
     pub kind: PickKind,
     pub access: Option<Arc<BankStandAccess>>,
+    /// The host judged this exact access route. Shortcuts and air picks have no route evidence.
+    pub assessment: Option<Arc<crate::combat::risk::RouteAssessment>>,
 }
+
+// Measured 32 bytes on 64-bit builds; keep the assessment out of line.
+const _: () = assert!(std::mem::size_of::<SelectedBank>() <= 40);
 
 impl SelectedBank {
     fn no_candidate() -> Self {
@@ -262,6 +263,7 @@ impl SelectedBank {
             },
             kind: PickKind::NoCandidate,
             access: None,
+            assessment: None,
         }
     }
 }
@@ -285,7 +287,7 @@ pub struct BankPickRequest {
     /// Require a strict route from the chosen access tile to this destination.
     pub return_to: Option<WorldTile>,
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum BankPickOutcome {
     Selected(SelectedBank),
     NeedsStep {
@@ -295,13 +297,28 @@ pub enum BankPickOutcome {
     NoCandidate {
         detail: Arc<str>,
     },
+    Refused {
+        denial: crate::native::WalkDenial,
+        assessment: Option<Arc<crate::combat::risk::RouteAssessment>>,
+    },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct BankPickReceipt {
     pub request_id: u64,
     pub evidence: EvidenceStamp,
     pub outcome: BankPickOutcome,
+}
+
+// Measured 96 bytes on 64-bit builds; allow one word of headroom.
+const _: () = assert!(std::mem::size_of::<BankPickReceipt>() <= 104);
+
+pub(crate) fn bank_pick_refused(denial: crate::native::WalkDenial) -> ActionError {
+    ActionError::Blocked(
+        denial
+            .detail
+            .unwrap_or_else(|| Arc::from(denial.reason.to_string())),
+    )
 }
 
 /// Revision-bound service rows shared by every bot using the same nav world.
@@ -2773,7 +2790,9 @@ impl Select {
         let receipt = cx.bank_pick_receipt(self.request_id?)?;
         match &receipt.outcome {
             BankPickOutcome::NeedsStep { allow, .. } => Some(*allow),
-            BankPickOutcome::Selected(_) | BankPickOutcome::NoCandidate { .. } => None,
+            BankPickOutcome::Selected(_)
+            | BankPickOutcome::NoCandidate { .. }
+            | BankPickOutcome::Refused { .. } => None,
         }
     }
 
@@ -2809,9 +2828,9 @@ impl Select {
             .and_then(|fallback| fallback.deadline)
             .is_some_and(|deadline| deadline.reached(cx.evidence().tick))
         {
-            return Poll::Ready(Ok(BankPickOutcome::Selected(
-                self.fallback.take().expect("checked fallback").selected,
-            )));
+            return Poll::Ready(Err(ActionError::Blocked(Arc::from(
+                "bank selection timed out",
+            ))));
         }
         if self.request_id.is_none() {
             let Some(request) = self.request.take() else {
@@ -2897,6 +2916,7 @@ impl Select {
                         access_tile: args.facts.banks()[usize::from(bank_index)].air_tile(),
                         kind: PickKind::AirFallback,
                         access: None,
+                        assessment: None,
                     },
                     deadline: None,
                 })
@@ -2936,6 +2956,7 @@ impl NativeMachine for Select {
                 BankPickOutcome::Selected(selected) => Ok(selected),
                 BankPickOutcome::NeedsStep { gates, .. } => Err(ActionError::NeedsStep(gates)),
                 BankPickOutcome::NoCandidate { detail } => Err(ActionError::Failed(detail)),
+                BankPickOutcome::Refused { denial, .. } => Err(bank_pick_refused(denial)),
             })
         })
     }

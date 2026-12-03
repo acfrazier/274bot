@@ -1608,6 +1608,19 @@ cells = [
   "scenario.moss-giant-bank-start-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_moss_giant_bank_start|--locked -p tui --lib",
 ]
 
+# Real 289 selection/assessment and the content-sized field-bank-return cell.
+[[cover]]
+globs = [
+  "crates/scenario/src/scenarios/combat.rs",
+  "crates/scenario/src/scenarios/combat/rock_crab.rs",
+  "crates/host-play/src/script_bank.rs",
+  "crates/host-play/src/script_bank_admission_tests.rs",
+]
+cells = [
+  "scenario.rock-crab-bank-content-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_rock_crab_bank_content|--locked -p scenario --lib rock_crab",
+  "host.rock-crab-bank-pick|BOT_NAV_PACK=${NAV_PACK_289:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --lib script_bank_admission_tests -- --nocapture|--locked -p host-play --lib script_bank_admission_tests",
+]
+
 [[cover]]
 globs = ["crates/script/src/combat_session.rs", "crates/script/src/api_combat.rs", "crates/script/src/combat/switch.rs", "crates/host-play/src/api_pvp_live_tests.rs", "crates/host-play/src/pvp_switch_live_tests.rs", "crates/script-js/src/compat/prayer.rs", "crates/script/src/slot/combat.rs"]
 cells = [

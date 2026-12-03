@@ -574,10 +574,29 @@ impl ActionContext<'_> {
         self.walk_reserving_coins(request, 0)
     }
 
+    pub(crate) fn walk_from_bank_pick(
+        &mut self,
+        request: WalkRequest,
+        assessment: Option<&Arc<crate::combat::risk::RouteAssessment>>,
+    ) -> Result<u64, ActionError> {
+        let detail = assessment.map_or(HostActionDetail::None, |assessment| {
+            HostActionDetail::BankWalk(Arc::clone(assessment))
+        });
+        self.emit_walk(request, detail)
+    }
+
     pub(crate) fn walk_reserving_coins(
         &mut self,
-        mut request: WalkRequest,
+        request: WalkRequest,
         coin_reserve: i32,
+    ) -> Result<u64, ActionError> {
+        self.emit_walk(request, HostActionDetail::RouteCoinReserve(coin_reserve))
+    }
+
+    fn emit_walk(
+        &mut self,
+        mut request: WalkRequest,
+        detail: HostActionDetail,
     ) -> Result<u64, ActionError> {
         let owner = self.owner()?;
         if request.required_after.run != self.run() {
@@ -610,7 +629,7 @@ impl ActionContext<'_> {
         ledger.outbox.push(HostAction {
             custody: HostCustody::walk(owner, request_id),
             request_id,
-            detail: HostActionDetail::RouteCoinReserve(coin_reserve),
+            detail,
             effect: HostEffect::Walk(request),
             observed_walk_outcome_seq: self.observed_walk_outcome_seq,
             protected_items: self.protected_items.as_ref().map(Arc::clone),

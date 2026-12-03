@@ -244,6 +244,7 @@ pub(crate) enum HostActionDetail {
     Batch(NonZeroU64),
     BankDeposit(Arc<BankDepositTrace>),
     RouteCoinReserve(i32),
+    BankWalk(Arc<crate::combat::risk::RouteAssessment>),
 }
 
 /// The owner of one queued host action, and the host's custody of a single
@@ -394,6 +395,13 @@ impl HostAction {
         Some(trace)
     }
 
+    pub fn bank_walk_assessment(&self) -> Option<&Arc<crate::combat::risk::RouteAssessment>> {
+        match &self.detail {
+            HostActionDetail::BankWalk(assessment) => Some(assessment),
+            _ => None,
+        }
+    }
+
     pub fn live(&self) -> bool {
         let owner = &self.custody.owner;
         match &self.effect {
@@ -463,7 +471,7 @@ pub(crate) struct PendingPick {
     pub channel: PickChannel,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) enum PickReceipt {
     Bank(BankPickReceipt),
     Service(ServicePickReceipt),

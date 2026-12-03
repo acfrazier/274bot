@@ -12,8 +12,11 @@ pub(crate) use hill_giant::*;
 mod auto_fighter;
 pub(crate) use auto_fighter::*;
 mod rock_crab;
+pub use rock_crab::ROCK_CRAB_BANK_CONTENT_FOOD;
 use rock_crab::ROCK_CRAB_FIXTURE_LOADOUTS;
-pub(crate) use rock_crab::*;
+pub(crate) use rock_crab::{
+    rock_crab_bank_content_scenario, rock_crab_range_scenario, rock_crab_scenario,
+};
 mod green_dragon;
 pub(crate) use green_dragon::*;
 
@@ -1060,7 +1063,7 @@ fn combat_bank_scenario_with_preparation(
     const COMBAT_BANK_SKIPS_PREFIGHT_XP: &[&str] = &[
         "chaos_druid_bank",
         "moss_giant_bank_start",
-        "rock_crab_bank_seeded",
+        "rock_crab_bank_content",
         "ardy_fighter_bank_seeded",
         "green_dragon_tele",
         "auto_fighter_food_override",

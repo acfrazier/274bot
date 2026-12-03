@@ -299,7 +299,23 @@ where
     cell.get().and_then(Option::as_ref)
 }
 
-fn unknown_assessment(
+pub(crate) fn risk_tables_build_peak_bytes(world: &NavWorld) -> Option<usize> {
+    let Some(combat) = combat_tables_for_estimate(world) else {
+        return Some(0);
+    };
+    let rows = combat
+        .selected()
+        .npc_names()
+        .map_or(0, |names| names.rows.len());
+    let backing_bytes = rows.checked_mul(std::mem::size_of::<(i32, risk::KindRisk)>())?;
+    let mut checkpoint: RouteYieldCallback = route_yield_unit;
+    let future = RiskTables::build_cooperative(&combat, &mut checkpoint);
+    std::mem::size_of::<RiskTables>()
+        .checked_add(backing_bytes.checked_mul(2)?)?
+        .checked_add(std::mem::size_of_val(&future))
+}
+
+pub(crate) fn unknown_assessment(
     why: UnknownWhy,
     reason: &'static str,
     admission: &Admission,
@@ -508,7 +524,7 @@ pub fn permits(
     permits_view(route, world, admission, assessment)
 }
 
-fn permits_view(
+pub(crate) fn permits_view(
     route: nav_planner::contract::RouteView<'_>,
     world: &NavWorld,
     admission: &Admission,
