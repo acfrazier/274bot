@@ -348,8 +348,13 @@ impl Session {
         let origin = name
             .as_deref()
             .and_then(|name| self.core.walk_slot_status(name).origin());
-        self.map_desk
-            .stage_walk_to(&mut self.map_model, context, origin, options);
+        self.map_desk.stage_walk_to(
+            &mut self.map_model,
+            context,
+            origin,
+            options,
+            self.route_through_zones,
+        );
         let targets = name
             .as_deref()
             .map_or(Targets::Application, Targets::Profile);
@@ -393,8 +398,12 @@ impl Session {
     pub fn confirm_picker_group_walk(&mut self, world: &NavWorld) -> bool {
         let context = self.picker_context(world);
         let options = self.walk_find_options();
-        self.map_desk
-            .stage_group_walk(&mut self.map_model, context, options);
+        self.map_desk.stage_group_walk(
+            &mut self.map_model,
+            context,
+            options,
+            self.route_through_zones,
+        );
         let Some(mut submitted) = self.submit(OperatorCommand::GroupWalk, Targets::Marked) else {
             return false;
         };

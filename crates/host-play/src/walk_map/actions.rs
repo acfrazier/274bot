@@ -17,8 +17,9 @@ use super::catalogue::{safe_standable, tile, world_tile};
 use super::Catalogue;
 use crate::admission::Admission;
 use crate::walk_arm::WalkRoute;
-use crate::{Play, SlotArm, WalkArms};
+use crate::{DangerDecision, Play, SlotArm, WalkArms, WalkGlobals, NET_AVAILABLE};
 use script::combat::risk::RiskInput;
+use script::native::RiskPolicy;
 
 /// The route facts one manual Walk admits against.
 pub struct WalkOnFacts<'a> {
@@ -841,6 +842,7 @@ pub struct MapWalkPlan {
     dest: MapContext,
     destination: Tile,
     options: FindOptions,
+    danger_override: bool,
 }
 
 impl MapWalkPlan {
@@ -850,6 +852,12 @@ impl MapWalkPlan {
 
     pub fn options(&self) -> FindOptions {
         self.options
+    }
+
+    /// Carry the operator's one-walk danger override into each slot's command.
+    pub fn with_danger_override(mut self, danger_override: bool) -> Self {
+        self.danger_override = danger_override;
+        self
     }
 
     /// One guarded Walk command for `name`. `origin` is that bot's observed tile.
@@ -865,6 +873,7 @@ impl MapWalkPlan {
             origin,
             destination: self.destination,
             options: self.options,
+            danger_override: self.danger_override,
             slot: name.to_string(),
         }
     }
@@ -1130,6 +1139,7 @@ impl MapModel {
             origin: origin.ok_or(ActionError::NoOrigin)?,
             destination,
             options,
+            danger_override: false,
             slot: String::new(),
         })
     }
@@ -1155,6 +1165,7 @@ impl MapModel {
             },
             destination,
             options,
+            danger_override: false,
         })
     }
 }
@@ -1166,6 +1177,7 @@ pub struct MapCommand {
     origin: Tile,
     destination: Tile,
     options: FindOptions,
+    danger_override: bool,
     slot: String,
 }
 fn blocking_zones_for_walk(
@@ -1223,6 +1235,27 @@ fn blocking_zones_for_walk(
     }
 }
 impl MapCommand {
+    /// Carry the operator's one-walk danger override, not the effective zone grant.
+    pub fn with_danger_override(mut self, danger_override: bool) -> Self {
+        self.danger_override = danger_override;
+        self
+    }
+
+    pub(crate) fn resolve_manual_danger(
+        &mut self,
+        globals: WalkGlobals,
+        net_available: bool,
+    ) -> DangerDecision {
+        let decision = globals.manual_decision_with_net(self.danger_override, net_available);
+        // Only an explicit named subset is independent of the globals. The
+        // frontends' all/none projection must agree with the admitted decision.
+        if self.options.zones.is_all() || self.options.zones == nav_planner::zones::ZoneExempt::NONE
+        {
+            self.options.zones = decision.zones();
+        }
+        decision
+    }
+
     pub fn destination(&self) -> Tile {
         self.destination
     }
@@ -1414,7 +1447,8 @@ fn manual_outer_walk(
     destination: Tile,
     find: FindOptions,
     intent_seq: u64,
-    globals: crate::WalkGlobals,
+    globals: WalkGlobals,
+    decision: DangerDecision,
 ) -> (script::native::OuterWalk, bool) {
     let permission = |allowed| {
         if allowed {
@@ -1436,11 +1470,7 @@ fn manual_outer_walk(
             options: script::native::WalkOptions {
                 allow_teleports: permission(find.allow_teleports),
                 allow_wilderness: permission(find.allow_wilderness),
-                allow_danger_zones: if find.zones.is_all() {
-                    script::native::WalkBit::Allow
-                } else {
-                    script::native::WalkBit::Inherit
-                },
+                allow_danger_zones: permission(decision.policy == RiskPolicy::Proceed),
                 allow_prereq_dialogue: script::native::WalkBit::Inherit,
                 allow_quest_start: script::native::WalkBit::Inherit,
             },
@@ -1593,7 +1623,7 @@ impl Play {
     /// A missing snapshot cannot create prerequisite context for a gated route.
     pub fn map_walk_with_snapshot(
         &self,
-        command: MapCommand,
+        mut command: MapCommand,
         current: &MapContext,
         snapshot: Option<&GameSnapshot>,
         state: &WorldState,
@@ -1603,6 +1633,8 @@ impl Play {
     ) -> Result<WalkActionOutcome, ActionError> {
         let name = self.validate_map_command(&command, current, ActionKind::Walk)?;
         let world = self.nav.world.as_deref().ok_or(ActionError::NoNavigation)?;
+        let globals = self.walk_globals();
+        let decision = command.resolve_manual_danger(globals, NET_AVAILABLE);
         let options = command.options();
         let destination = command.destination();
         let origin = command.origin();
@@ -1614,7 +1646,6 @@ impl Play {
                 std::sync::Arc::new(crate::SharedMutex::new(crate::WalkArm::default()))
             })
             .clone();
-        let globals = self.walk_globals();
         {
             let mut navs = self.nav.navs.lock().expect("navs mutex poisoned");
             let bot = navs.entry(name.clone()).or_default();
@@ -1638,7 +1669,7 @@ impl Play {
             .and_then(|(_, catalog, _)| catalog.as_deref());
         let route_generation = crate::walk_map::next_map_route_generation();
         let (outer, handover_enabled) =
-            manual_outer_walk(destination, options, route_generation, globals);
+            manual_outer_walk(destination, options, route_generation, globals, decision);
         let slot: std::sync::Arc<str> = std::sync::Arc::from(name.as_str());
         let manual_prereq = |route: &Route| {
             let (Some(run), Some(catalog)) = (route_run, route_catalog) else {
@@ -1656,9 +1687,6 @@ impl Play {
                 std::sync::Arc::clone(&slot),
             )))
         };
-        // The command's zone grant is the operator's own choice for this walk
-        // (the global level or the one-walk control, `WalkGlobals::manual_options`).
-        let decision = globals.manual_decision(options.zones.is_all());
         let admission = Admission::manual(decision, input, route_generation);
         let result = command.walk_on_with_manual(
             world,

@@ -272,8 +272,13 @@ impl TuiSession {
         if let (Some(name), Some(context)) = (name.as_deref(), self.map_context(app)) {
             let origin = self.core.walk_slot_status(name).origin();
             let options = app.map_find_options();
-            self.map_desk
-                .stage_walk_to(&mut app.map_model, context, origin, options);
+            self.map_desk.stage_walk_to(
+                &mut app.map_model,
+                context,
+                origin,
+                options,
+                app.map_route_through_zones,
+            );
         }
         let targets = name.as_deref().map_or(Targets::Selected, Targets::Profile);
         let result = self.submit(OperatorCommand::WalkTo, targets);
@@ -351,8 +356,12 @@ impl TuiSession {
     pub(super) fn map_walk_group(&mut self, app: &mut TuiApp) {
         if let Some(context) = self.map_context(app) {
             let options = app.map_find_options();
-            self.map_desk
-                .stage_group_walk(&mut app.map_model, context, options);
+            self.map_desk.stage_group_walk(
+                &mut app.map_model,
+                context,
+                options,
+                app.map_route_through_zones,
+            );
         }
         app.clear_consumed_map_selection();
         let result = self.submit_with(app, OperatorCommand::GroupWalk, Targets::Marked);
