@@ -72,7 +72,7 @@ fn pick(
     let navs = Arc::new(crate::SharedMutex::new(HashMap::from([(
         "alice".into(),
         super::super::NavBot {
-            walk_globals: Some(Arc::new(crate::SharedMutex::new(globals))),
+            walk_globals: Some(Arc::new(std::sync::Mutex::new(globals))),
             ..Default::default()
         },
     )])));
