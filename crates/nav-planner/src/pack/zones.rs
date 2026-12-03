@@ -9,14 +9,18 @@ use super::{read_i32, read_key, read_u16, read_u32, read_u64, read_u8, PackError
 
 pub const MAX_PACKED_INDEX: usize = 32_767;
 
+pub(super) struct ZoneRows {
+    zones: Vec<Zone>,
+    kinds: Vec<ZoneKind>,
+    groups: Vec<ZoneGroup>,
+    carves: Vec<(u16, AvoidRect)>,
+    shapes: Vec<u64>,
+}
+
 pub(super) fn read_table<R: PackRead>(
     r: &mut R,
-    origin: WorldTile,
-    cols: u32,
-    rows: u32,
-    wilderness: &WildernessRules,
     keys: &mut FactStrings,
-) -> Result<Option<ZoneTable>, PackError> {
+) -> Result<ZoneRows, PackError> {
     let kind_count = read_count(r, u16::MAX as usize, 15, "zone kind")?;
     let mut kinds = Vec::with_capacity(kind_count);
     for _ in 0..kind_count {
@@ -226,8 +230,19 @@ pub(super) fn read_table<R: PackRead>(
             .map_err(|_| PackError::BadLength("zone shape index exceeds packed limit".into()))?;
         shapes.push(bits);
     }
+    Ok(ZoneRows {
+        zones,
+        kinds,
+        groups,
+        carves,
+        shapes,
+    })
+}
 
-    let threat_count = read_count(r, zone_count, 22, "zone threat envelope")?;
+pub(super) fn read_threats<R: PackRead>(
+    r: &mut R,
+) -> Result<Vec<crate::zones::ThreatEnvelope>, PackError> {
+    let threat_count = read_count(r, MAX_PACKED_INDEX, 22, "zone threat envelope")?;
     let mut threat_envelopes = Vec::with_capacity(threat_count);
     for _ in 0..threat_count {
         let zone = read_u16(r)?;
@@ -242,10 +257,13 @@ pub(super) fn read_table<R: PackRead>(
             .ok_or_else(|| {
                 PackError::BadLength("threat envelope bounds or size are invalid".into())
             })?;
-        if word_count != expected_words || word_count > r.remaining() / 8 {
+        if word_count != expected_words {
             return Err(PackError::BadLength(
                 "threat envelope word count is invalid".into(),
             ));
+        }
+        if word_count > r.remaining() / 8 {
+            return Err(PackError::Truncated);
         }
         let mut words = Vec::with_capacity(word_count);
         for _ in 0..word_count {
@@ -260,15 +278,37 @@ pub(super) fn read_table<R: PackRead>(
             words: words.into_boxed_slice(),
         });
     }
+    Ok(threat_envelopes)
+}
 
-    let table = ZoneTable::from_parts(
-        zones, kinds, groups, carves, shapes, origin, cols, rows, wilderness,
-    )
-    .map_err(|error| PackError::BadLength(format!("invalid zone table: {error}")))?;
-    table
-        .with_threat_envelopes(threat_envelopes)
-        .map(Some)
+impl ZoneRows {
+    pub(super) fn finish(
+        self,
+        origin: WorldTile,
+        cols: u32,
+        rows: u32,
+        wilderness: &WildernessRules,
+        threats: Vec<crate::zones::ThreatEnvelope>,
+    ) -> Result<ZoneTable, PackError> {
+        if threats.len() > self.zones.len() {
+            return Err(PackError::BadLength(
+                "zone threat envelope count exceeds zone count".into(),
+            ));
+        }
+        ZoneTable::from_parts(
+            self.zones,
+            self.kinds,
+            self.groups,
+            self.carves,
+            self.shapes,
+            origin,
+            cols,
+            rows,
+            wilderness,
+        )
+        .and_then(|table| table.with_threat_envelopes(threats))
         .map_err(|error| PackError::BadLength(format!("invalid zone table: {error}")))
+    }
 }
 
 fn read_count<R: PackRead>(
@@ -279,10 +319,13 @@ fn read_count<R: PackRead>(
 ) -> Result<usize, PackError> {
     let count = usize::try_from(read_u32(r)?)
         .map_err(|_| PackError::BadLength(format!("{what} count exceeds usize")))?;
-    if count > max || count > r.remaining() / min_row_bytes {
+    if count > max {
         return Err(PackError::BadLength(format!(
-            "{what} count {count} exceeds its packed bound or remaining bytes"
+            "{what} count {count} exceeds its packed bound"
         )));
+    }
+    if count > r.remaining() / min_row_bytes {
+        return Err(PackError::Truncated);
     }
     Ok(count)
 }

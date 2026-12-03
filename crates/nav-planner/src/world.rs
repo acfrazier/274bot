@@ -1,7 +1,7 @@
 //! The router's world, loaded from the baked nav pack: the whole-world
 //! [`WorldCollision`] walk surface plus the transport [`TransportGraph`]
 //! and the content-derived bank stand table ([`crate::pack::BankStand`]).
-//! The v20 pack file stores the compact packed walk surface and the
+//! The V21 pack stores the compact packed walk surface and the
 //! transport edges, so the Dijkstra router ([`crate::router::find`])
 //! consumes one artifact — live harnesses load this and route on the
 //! packed collision. The legacy 274N grid pack (boolean walk bytes +
@@ -10,7 +10,7 @@
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::io::BufRead;
+use std::io::{Read, Seek};
 use std::path::Path;
 #[cfg(any(test, feature = "test-support"))]
 use std::path::PathBuf;
@@ -234,18 +234,20 @@ impl NavWorld {
     /// Stream a bounded pack or legacy 274N grid into the router's world.
     /// The decoder dispatches only by magic, so a stale 274V version is
     /// reported as `BadVersion` rather than falling through to the grid.
-    /// Accepted trailing bytes are drained without buffering.
-    pub fn from_reader(reader: &mut impl BufRead, length: usize) -> Result<Self, PackError> {
+    /// The reader must allow seeks so unknown optional sections can be skipped.
+    pub fn from_reader(reader: &mut (impl Read + Seek), length: usize) -> Result<Self, PackError> {
         decode_any_reader(reader, length, Self::from_decoded, |grid| {
             Self::from_grid(&grid)
         })
     }
 
     /// Load the baked nav pack (`$NAV_PACK` or the default path) into the
-    /// router's world. One filesystem read plus [`Self::from_bytes`].
+    /// Stream the file without a second allocation for the pack bytes.
     pub fn load_pack(path: &Path) -> Result<Self, PackError> {
-        let bytes = std::fs::read(path).map_err(PackError::Io)?;
-        Self::from_bytes(&bytes)
+        let mut file = std::fs::File::open(path).map_err(PackError::Io)?;
+        let length = usize::try_from(file.metadata().map_err(PackError::Io)?.len())
+            .map_err(|_| PackError::BadLength("pack file length exceeds usize".into()))?;
+        Self::from_reader(&mut file, length)
     }
 
     /// Build the router's world from already-decoded parts (the pack

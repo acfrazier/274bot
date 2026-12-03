@@ -1,7 +1,7 @@
 use super::*;
 use api::host_log;
 use api::hostlog::{Category, Level};
-use std::io::{BufRead, BufReader};
+use std::io::{BufReader, Read, Seek};
 
 fn open_nav_file(path: &Path) -> std::io::Result<(std::fs::File, usize)> {
     let file = std::fs::File::open(path)?;
@@ -534,11 +534,10 @@ impl ProfileSelection {
                 counters,
             });
         }
-        let (file, length) = open_nav_file(pack_path)
+        let (mut file, length) = open_nav_file(pack_path)
             .map_err(|error| format!("navigation {}: {error}", pack_path.display()))?;
-        let mut reader = BufReader::with_capacity(64 * 1024, file);
         counters.pack_reads = 1;
-        let world = decode_nav_world(&mut reader, length, pack_path, observer, &mut counters)?;
+        let world = decode_nav_world(&mut file, length, pack_path, observer, &mut counters)?;
         let reach = if pack_path.with_extension("navreach").is_file() {
             counters.reach_reads = 1;
             Some(Arc::new(DeferredReach::prepare(pack_path, &world)?))
@@ -916,7 +915,7 @@ fn load_canlight(pack_path: &Path, world: &NavWorld) -> Result<Arc<[u64]>, Strin
 }
 
 fn decode_nav_world(
-    reader: &mut impl BufRead,
+    reader: &mut (impl Read + Seek),
     length: usize,
     pack_path: &Path,
     observer: &ProfileProgressObserver,

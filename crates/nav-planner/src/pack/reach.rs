@@ -1,15 +1,14 @@
-//! v18 reachability section codec: labels, graph, placements, and stands.
+//! Reachability section bodies: labels, graph, placements, and stands.
 
 use crate::reachability::{
     check_base_tables, check_cell_runs, check_chunk, check_closure_run, check_coverage_rows,
     check_csr_shape, check_geometry_constants, check_geometry_shape, check_placement_rows,
-    check_stand_order, check_stand_rows, AtlasGeometry, CellRun, Chunk, ClosureRun,
-    ConditionalJoin, CoverageRow, ExceptionalTransition, PlacementRow, ReachabilityAtlas,
-    SessionTemplate, StandRow, TeleportTemplate,
+    AtlasGeometry, CellRun, Chunk, ClosureRun, ConditionalJoin, CoverageRow, ExceptionalTransition,
+    PlacementRow, ReachabilityAtlas, SessionTemplate, StandRow, TeleportTemplate,
 };
 
 use super::coord::unpack_tile_key;
-use super::{read_u32, PackError, PackRead};
+use super::{PackError, PackRead, SectionId};
 
 const LABELS_KINDS: [u32; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
 const GRAPH_KINDS: [u32; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -48,51 +47,64 @@ fn i32_at(bytes: &[u8], at: usize) -> Result<i32, PackError> {
     i32_slice(bytes.get(at..).ok_or(PackError::Truncated)?)
 }
 
-/// Encode the four length-prefixed reach sections.
-pub fn encode_atlas_sections(atlas: &ReachabilityAtlas) -> Result<Vec<u8>, PackError> {
-    let labels = encode_labels(atlas)?;
-    let graph = encode_graph(atlas)?;
-    let placements = encode_placements(atlas)?;
-    let stands = encode_stands(atlas)?;
-    let mut out = Vec::new();
-    write_len_prefixed(&mut out, &labels)?;
-    write_len_prefixed(&mut out, &graph)?;
-    write_len_prefixed(&mut out, &placements)?;
-    write_len_prefixed(&mut out, &stands)?;
-    Ok(out)
+/// Encode the reachability sections in RLAB, RGRA, RPLC, RSTD order.
+pub fn encode_atlas_sections(atlas: &ReachabilityAtlas) -> Result<[Vec<u8>; 4], PackError> {
+    Ok([
+        encode_labels(atlas)?,
+        encode_graph(atlas)?,
+        encode_placements(atlas)?,
+        encode_stands(atlas)?,
+    ])
 }
 
-/// Decode the four length-prefixed reach sections from the current reader.
-pub(crate) fn decode_atlas_sections<R: PackRead>(
-    r: &mut R,
-) -> Result<ReachabilityAtlas, PackError> {
-    let labels = read_len_prefixed(r)?;
-    let graph = read_len_prefixed(r)?;
-    let placements = read_len_prefixed(r)?;
-    let stands = read_len_prefixed(r)?;
-    let mut atlas = decode_labels(&labels)?;
-    decode_graph(&graph, &mut atlas)?;
-    decode_placements(&placements, &mut atlas)?;
-    decode_stands(&stands, &mut atlas)?;
-    Ok(atlas)
-}
-
-fn write_len_prefixed(out: &mut Vec<u8>, payload: &[u8]) -> Result<(), PackError> {
-    let len = u32::try_from(payload.len())
-        .map_err(|_| PackError::BadLength("reach section length exceeds u32".into()))?;
-    out.extend_from_slice(&len.to_le_bytes());
-    out.extend_from_slice(payload);
-    Ok(())
-}
-
-fn read_len_prefixed<R: PackRead>(r: &mut R) -> Result<Vec<u8>, PackError> {
-    let len = read_u32(r)? as usize;
-    if len > r.remaining() {
-        return Err(PackError::Truncated);
+pub(super) fn empty_atlas() -> ReachabilityAtlas {
+    ReachabilityAtlas {
+        geometry: AtlasGeometry {
+            origin_x: 0,
+            origin_z: 0,
+            width: 0,
+            height: 0,
+            planes: 0,
+            chunk_side: 0,
+        },
+        chunks: Box::from([]),
+        palette: Box::from([]),
+        indexes: Box::from([]),
+        coverage: Box::from([]),
+        exceptional: Box::from([]),
+        legacy_paint: Box::from([]),
+        scatter: Box::from([]),
+        base_to_condensed: Box::from([]),
+        base_sizes: Box::from([]),
+        movement_offsets: Box::from([]),
+        movement_runs: Box::from([]),
+        transport_offsets: Box::from([]),
+        transport_runs: Box::from([]),
+        conditional_offsets: Box::from([]),
+        conditional_joins: Box::from([]),
+        teleports: Box::from([]),
+        sessions: Box::from([]),
+        placements: Box::from([]),
+        stands: Box::from([]),
     }
-    let mut buf = vec![0u8; len];
-    r.read_bytes_exact(&mut buf)?;
-    Ok(buf)
+}
+
+pub(super) fn read_section(
+    reader: &mut impl PackRead,
+    id: SectionId,
+    atlas: &mut ReachabilityAtlas,
+) -> Result<(), PackError> {
+    let mut body = vec![0; reader.remaining()];
+    reader.read_bytes_exact(&mut body)?;
+    match id {
+        SectionId::RLAB => decode_labels(&body, atlas),
+        SectionId::RGRA => decode_graph(&body, atlas),
+        SectionId::RPLC => decode_placements(&body, atlas),
+        SectionId::RSTD => decode_stands(&body, atlas),
+        _ => Err(PackError::BadLength(format!(
+            "{id} is not a reachability section"
+        ))),
+    }
 }
 
 fn encode_section(kinds: &[u32], tables: &[(u32, Vec<u8>)]) -> Result<Vec<u8>, PackError> {
@@ -143,6 +155,7 @@ fn encode_section(kinds: &[u32], tables: &[(u32, Vec<u8>)]) -> Result<Vec<u8>, P
 
 fn decode_directory(
     payload: &[u8],
+    id: SectionId,
     expected: &[u32],
     expected_strides: &[u32],
 ) -> Result<(Vec<DirEnt>, usize), PackError> {
@@ -216,9 +229,7 @@ fn decode_directory(
             .map_err(|_| PackError::BadLength("reach table end exceeds u32".into()))?;
     }
     if cursor as usize != payload.len() {
-        return Err(PackError::BadLength(
-            "reach section has trailing bytes after its tables".into(),
-        ));
+        return Err(PackError::SectionLength { id });
     }
     Ok((ents, dir_end))
 }
@@ -291,8 +302,8 @@ fn encode_labels(atlas: &ReachabilityAtlas) -> Result<Vec<u8>, PackError> {
     )
 }
 
-fn decode_labels(payload: &[u8]) -> Result<ReachabilityAtlas, PackError> {
-    let (ents, _) = decode_directory(payload, &LABELS_KINDS, &LABELS_STRIDES)?;
+fn decode_labels(payload: &[u8], atlas: &mut ReachabilityAtlas) -> Result<(), PackError> {
+    let (ents, _) = decode_directory(payload, SectionId::RLAB, &LABELS_KINDS, &LABELS_STRIDES)?;
     let row = table_bytes(payload, ents[0])?;
     if row.len() != 24 {
         return Err(PackError::BadLength(
@@ -333,28 +344,15 @@ fn decode_labels(payload: &[u8]) -> Result<ReachabilityAtlas, PackError> {
     for chunk in &chunks {
         check_chunk(chunk, &palette, &indexes)?;
     }
-    Ok(ReachabilityAtlas {
-        geometry,
-        chunks: chunks.into_boxed_slice(),
-        palette: palette.into_boxed_slice(),
-        indexes: indexes.into_boxed_slice(),
-        coverage: read_coverage(table_bytes(payload, ents[4])?)?,
-        exceptional: read_exceptional(table_bytes(payload, ents[5])?)?,
-        legacy_paint: read_runs(table_bytes(payload, ents[6])?)?,
-        scatter: read_runs(table_bytes(payload, ents[7])?)?,
-        base_to_condensed: Box::from([]),
-        base_sizes: Box::from([]),
-        movement_offsets: Box::from([0]),
-        movement_runs: Box::from([]),
-        transport_offsets: Box::from([0]),
-        transport_runs: Box::from([]),
-        conditional_offsets: Box::from([0]),
-        conditional_joins: Box::from([]),
-        teleports: Box::from([]),
-        sessions: Box::from([]),
-        placements: Box::from([]),
-        stands: Box::from([]),
-    })
+    atlas.geometry = geometry;
+    atlas.chunks = chunks.into_boxed_slice();
+    atlas.palette = palette.into_boxed_slice();
+    atlas.indexes = indexes.into_boxed_slice();
+    atlas.coverage = read_coverage(table_bytes(payload, ents[4])?)?;
+    atlas.exceptional = read_exceptional(table_bytes(payload, ents[5])?)?;
+    atlas.legacy_paint = read_runs(table_bytes(payload, ents[6])?)?;
+    atlas.scatter = read_runs(table_bytes(payload, ents[7])?)?;
+    Ok(())
 }
 
 fn read_coverage(bytes: &[u8]) -> Result<Box<[CoverageRow]>, PackError> {
@@ -471,7 +469,7 @@ fn decode_u32_table(bytes: &[u8]) -> Result<Box<[u32]>, PackError> {
 }
 
 fn decode_graph(payload: &[u8], atlas: &mut ReachabilityAtlas) -> Result<(), PackError> {
-    let (ents, _) = decode_directory(payload, &GRAPH_KINDS, &GRAPH_STRIDES)?;
+    let (ents, _) = decode_directory(payload, SectionId::RGRA, &GRAPH_KINDS, &GRAPH_STRIDES)?;
     atlas.base_to_condensed = decode_u32_table(table_bytes(payload, ents[0])?)?;
     atlas.base_sizes = decode_u32_table(table_bytes(payload, ents[1])?)?;
     check_base_tables(&atlas.base_to_condensed, &atlas.base_sizes)?;
@@ -579,7 +577,7 @@ fn encode_placements(atlas: &ReachabilityAtlas) -> Result<Vec<u8>, PackError> {
 }
 
 fn decode_placements(payload: &[u8], atlas: &mut ReachabilityAtlas) -> Result<(), PackError> {
-    let (ents, _) = decode_directory(payload, &ONE_KIND, &PLACEMENT_STRIDE)?;
+    let (ents, _) = decode_directory(payload, SectionId::RPLC, &ONE_KIND, &PLACEMENT_STRIDE)?;
     let bytes = table_bytes(payload, ents[0])?;
     let mut rows = Vec::with_capacity(bytes.len() / 24);
     for row in bytes.as_chunks::<24>().0 {
@@ -610,26 +608,24 @@ fn encode_stands(atlas: &ReachabilityAtlas) -> Result<Vec<u8>, PackError> {
 }
 
 fn decode_stands(payload: &[u8], atlas: &mut ReachabilityAtlas) -> Result<(), PackError> {
-    let (ents, _) = decode_directory(payload, &ONE_KIND, &STAND_STRIDE)?;
+    let (ents, _) = decode_directory(payload, SectionId::RSTD, &ONE_KIND, &STAND_STRIDE)?;
     let bytes = table_bytes(payload, ents[0])?;
     let mut rows = Vec::with_capacity(bytes.len() / 8);
     for row in bytes.as_chunks::<8>().0 {
+        let tile = u32_at(row, 0)?;
+        unpack_tile_key(tile)?;
         rows.push(StandRow {
-            tile: u32_at(row, 0)?,
+            tile,
             base: u32_at(row, 4)?,
         });
     }
-    check_stand_rows(&rows, atlas.base_to_condensed.len())?;
     atlas.stands = rows.into_boxed_slice();
-    for place in atlas.placements.iter() {
-        check_stand_order(atlas.stands_for(place)?)?;
-    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_atlas_sections, encode_atlas_sections};
+    use super::{empty_atlas, encode_atlas_sections, read_section, SectionId};
     use crate::collision::{pack_walk, WorldCollision};
     use crate::pack::{pack_tile_key, PackError};
     use crate::reachability::{
@@ -639,6 +635,24 @@ mod tests {
     use crate::transport::TransportGraph;
     use api::snapshot::WorldTile;
     use std::io::Cursor;
+
+    fn decode_atlas_sections(sections: &[Vec<u8>; 4]) -> Result<ReachabilityAtlas, PackError> {
+        let mut atlas = empty_atlas();
+        let ids = [
+            SectionId::RLAB,
+            SectionId::RGRA,
+            SectionId::RPLC,
+            SectionId::RSTD,
+        ];
+        for (id, bytes) in ids.into_iter().zip(sections) {
+            read_section(&mut Cursor::new(bytes.as_slice()), id, &mut atlas)?;
+        }
+        crate::reachability::check_stand_rows(&atlas.stands, atlas.base_to_condensed.len())?;
+        for place in &atlas.placements {
+            crate::reachability::check_stand_order(atlas.stands_for(place)?)?;
+        }
+        Ok(atlas)
+    }
 
     fn tiny_collision() -> WorldCollision {
         let (walk, blocked) = pack_walk(&[0; 8]);
@@ -661,7 +675,7 @@ mod tests {
         let collision = tiny_collision();
         let atlas = ReachabilityAtlas::unlabeled(&collision).unwrap();
         let bytes = encode_atlas_sections(&atlas).unwrap();
-        let decoded = decode_atlas_sections(&mut Cursor::new(bytes.as_slice())).unwrap();
+        let decoded = decode_atlas_sections(&bytes).unwrap();
         assert_eq!(decoded.geometry.width, 2);
         assert_eq!(decoded.geometry.height, 1);
         assert_eq!(decoded.base_count(), 0);
@@ -724,9 +738,7 @@ mod tests {
             .validate(&tiny_collision(), &TransportGraph::default())
             .map_err(message);
         let bytes = encode_atlas_sections(atlas).unwrap();
-        let read = decode_atlas_sections(&mut Cursor::new(bytes.as_slice()))
-            .map(|_| ())
-            .map_err(message);
+        let read = decode_atlas_sections(&bytes).map(|_| ()).map_err(message);
         (produced, read)
     }
 

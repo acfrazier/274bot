@@ -1,11 +1,5 @@
-use std::io::Cursor;
-
-use api::snapshot::WorldTile;
-
 use crate::collision::{pack_walk, walk_word_from_parts, SQ_BLOCKED};
-use crate::pack::{
-    decode, decode_flags_sidecar, decode_grid, decode_reach_sidecar, read_takeoff, PackError,
-};
+use crate::pack::{decode, decode_flags_sidecar, decode_grid, decode_reach_sidecar, PackError};
 
 #[test]
 fn decoder_rejects_stale_pack_version_before_reading_body() {
@@ -67,23 +61,6 @@ fn reach_decoder_rejects_incomplete_word_payload() {
 }
 
 #[test]
-fn malformed_takeoff_tag_is_rejected_by_runtime_decoder_helper() {
-    let mut bytes = vec![2];
-    bytes.extend_from_slice(&[0; 12]);
-    assert!(matches!(
-        read_takeoff(
-            &mut Cursor::new(bytes.as_slice()),
-            WorldTile {
-                x: 1,
-                z: 2,
-                level: 0,
-            },
-        ),
-        Err(PackError::BadLength(_))
-    ));
-}
-
-#[test]
 fn packed_walk_roundtrips_blocked_base() {
     let flags = [0, SQ_BLOCKED, 0, SQ_BLOCKED | 0x10];
     let (faces, blocked) = pack_walk(&flags);
@@ -95,3 +72,6 @@ fn packed_walk_roundtrips_blocked_base() {
     );
     assert_eq!(walk_word_from_parts(faces[3], false), 0x10);
 }
+
+#[path = "pack_tests/table.rs"]
+mod table;

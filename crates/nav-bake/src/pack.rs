@@ -1,5 +1,6 @@
 mod banks;
 mod config_parse;
+mod edges;
 mod encode;
 mod mapsquare;
 mod multiway;

@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::io::{self, BufRead, Cursor, Read};
+use std::io::{self, BufRead, Cursor, Read, Seek, SeekFrom};
 
 use api::query::loc_approach::LocApproach;
 use api::selected::{FactKey, QuestGate, StageWindow};
@@ -15,9 +15,9 @@ use nav_planner::collision::{derive_walkable, pack_walk, walk_word_from_parts, W
 use nav_planner::grid::StepGrid;
 use nav_planner::pack::{
     decode, decode_canlight_sidecar, decode_flags_sidecar, decode_grid, decode_reach_sidecar,
-    encode_atlas_sections, encode_multiway_keys, read_canlight_sidecar, read_flags_sidecar,
-    read_reach_sidecar, read_reach_sidecar_header, walkable_dots, BankAccess, BankStand, PackError,
-    MAGIC_FLAGS, MAX_GRID, VERSION, VERSION_FLAGS,
+    encode_atlas_sections, read_canlight_sidecar, read_flags_sidecar, read_reach_sidecar,
+    read_reach_sidecar_header, walkable_dots, BankAccess, BankStand, PackError, PackTable,
+    SectionId, TableFault, MAGIC_FLAGS, MAX_GRID, VERSION, VERSION_FLAGS,
 };
 use nav_planner::quest_gates::QuestGates;
 use nav_planner::reachability::{AtlasTables, CellRun, Chunk, ReachabilityAtlas};
@@ -37,23 +37,18 @@ fn gate_window(quest: &str, signal: &str, min: Option<i32>, max: Option<i32>) ->
     })
 }
 
-/// Bytes after the v17 trailer: empty multiway keys plus an unlabeled atlas.
-fn v18_unlabeled_tail(width: usize, height: usize) -> usize {
-    let (walk, blocked) = pack_walk(&vec![0u32; 4 * width * height]);
-    let collision = WorldCollision {
-        origin: WorldTile {
-            x: 0,
-            z: 0,
-            level: 0,
-        },
-        width,
-        height,
-        walk,
-        blocked,
-        flags: None,
-    };
-    let atlas = ReachabilityAtlas::unlabeled(&collision).unwrap();
-    encode_multiway_keys(&[]).unwrap().len() + encode_atlas_sections(&atlas).unwrap().len()
+fn section_range(bytes: &[u8], id: [u8; 4]) -> std::ops::Range<usize> {
+    let table = PackTable::from_bytes(bytes).expect("test pack has a valid section table");
+    let entry = table
+        .get(SectionId(id))
+        .expect("test pack contains the requested section");
+    let start = usize::try_from(entry.offset).expect("section offset fits usize");
+    let end = start + usize::try_from(entry.length).expect("section length fits usize");
+    start..end
+}
+
+fn replace_section_body(bytes: &[u8], id: [u8; 4], body: Vec<u8>) -> Vec<u8> {
+    v21::container::replace_section(bytes, SectionId(id), body)
 }
 
 /// A BufRead that yields at most one byte per fill, exercising all parser
@@ -85,11 +80,21 @@ impl Read for ShortReadBuf<'_> {
 impl BufRead for ShortReadBuf<'_> {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         let end = self.position.saturating_add(1).min(self.bytes.len());
-        Ok(&self.bytes[self.position..end])
+        Ok(self.bytes.get(self.position..end).unwrap_or_default())
     }
 
     fn consume(&mut self, amount: usize) {
         self.position = self.position.saturating_add(amount).min(self.bytes.len());
+    }
+}
+
+impl Seek for ShortReadBuf<'_> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        let mut cursor = Cursor::new(self.bytes);
+        cursor.set_position(self.position as u64);
+        let offset = cursor.seek(position)?;
+        self.position = usize::try_from(offset).map_err(io::Error::other)?;
+        Ok(offset)
     }
 }
 
@@ -121,7 +126,7 @@ fn pack_walk_roundtrips_step_ok_vs_u32_flags() {
 }
 
 #[test]
-fn v17_pack_has_no_resident_flags() {
+fn v21_pack_has_no_resident_flags() {
     let flags = vec![0u32; 4 * 2 * 2];
     let (walk, blocked) = pack_walk(&flags);
     let collision = WorldCollision {
@@ -144,7 +149,7 @@ fn v17_pack_has_no_resident_flags() {
 }
 
 #[test]
-fn v17_decode_rejects_older_versions() {
+fn v21_decode_rejects_older_versions() {
     let flags = vec![0u32; 4 * 2 * 2];
     let (walk, blocked) = pack_walk(&flags);
     let collision = WorldCollision {
@@ -1131,19 +1136,20 @@ fn threat_zone_pack_fixture() -> (Vec<u8>, ZoneTable) {
 }
 
 #[test]
-fn v20_pack_keeps_an_empty_zone_table_present() {
+fn v21_pack_keeps_an_empty_zone_table_present() {
     let bytes = encode(&tiny_collision(), &TransportGraph::default(), &[]).unwrap();
     let (_, graph, _) = decode(&bytes).unwrap();
-    let table = graph.zones.as_ref().expect("v20 declares a zone table");
+    let table = graph.zones.as_ref().expect("v21 declares a zone table");
     assert!(table.zones().is_empty());
     assert!(table.kinds().is_empty());
 }
 
 #[test]
-fn v20_zone_table_roundtrips_rows_and_rebuilds_its_index() {
+fn v21_zone_table_roundtrips_rows_and_rebuilds_its_index() {
     let (bytes, table) = zone_table_pack_fixture();
     assert_eq!(bytes[4], VERSION);
-    assert_eq!(super::zones::wire_size(Some(&table)).unwrap(), 215);
+    assert_eq!(section_range(&bytes, *b"ZONE").len(), 211);
+    assert_eq!(section_range(&bytes, *b"THRT").len(), 4);
     let (_, decoded, _) = decode(&bytes).unwrap();
     let decoded_table = decoded.zones.as_ref().unwrap();
     assert_eq!(decoded_table, &table);
@@ -1170,9 +1176,17 @@ fn v20_zone_table_roundtrips_rows_and_rebuilds_its_index() {
 }
 
 #[test]
-fn v20_zone_threat_envelopes_roundtrip() {
+fn v21_zone_threat_envelopes_roundtrip() {
     let (bytes, table) = threat_zone_pack_fixture();
-    assert_eq!(super::zones::wire_size(Some(&table)).unwrap(), 275);
+    let threats = section_range(&bytes, *b"THRT");
+    assert_eq!(
+        threats.len(),
+        4 + table
+            .threat_envelopes()
+            .iter()
+            .map(|envelope| 22 + envelope.words.len() * 8)
+            .sum::<usize>()
+    );
     let (_, decoded, _) = decode(&bytes).unwrap();
     let decoded_table = decoded.zones.as_ref().unwrap();
     assert_eq!(decoded_table, &table);
@@ -1218,7 +1232,7 @@ fn v20_zone_threat_envelopes_roundtrip() {
 }
 
 #[test]
-fn v20_shape_rows_preserve_square_and_rectangular_bounds() {
+fn v21_shape_rows_preserve_square_and_rectangular_bounds() {
     let origin = WorldTile {
         x: 0,
         z: 0,
@@ -1300,8 +1314,8 @@ fn v20_shape_rows_preserve_square_and_rectangular_bounds() {
         ..Default::default()
     };
 
-    assert_eq!(super::zones::wire_size(Some(&table)).unwrap(), 101);
     let bytes = encode(&collision, &graph, &[]).unwrap();
+    assert_eq!(section_range(&bytes, *b"ZONE").len(), 97);
     let (_, decoded, _) = decode(&bytes).unwrap();
     let decoded_table = decoded.zones.as_ref().unwrap();
     assert_eq!(decoded_table, &table);
@@ -1344,10 +1358,11 @@ fn v20_shape_rows_preserve_square_and_rectangular_bounds() {
 }
 
 #[test]
-fn v20_decode_rejects_malformed_zone_rows_and_shapes() {
-    let (bytes, table) = zone_table_pack_fixture();
-    let zone_end = bytes.len() - v18_unlabeled_tail(4, 4);
-    let zone_start = zone_end - super::zones::wire_size(Some(&table)).unwrap();
+fn v21_decode_rejects_malformed_zone_rows_and_shapes() {
+    let (bytes, _) = zone_table_pack_fixture();
+    let zone_range = section_range(&bytes, *b"ZONE");
+    let zone_start = zone_range.start;
+    let zone_end = zone_range.end;
     let kind_0_size = 15 + "ranger".len() + "Ranger".len();
     let kind_1_start = zone_start + 4 + kind_0_size;
     let zone_count_at = kind_1_start + 15 + "lava-bridge".len() + "Lava bridge".len();
@@ -1367,7 +1382,7 @@ fn v20_decode_rejects_malformed_zone_rows_and_shapes() {
     ));
 
     let mut bad_shape_index = bytes.clone();
-    let shape_row = zone_end - 15;
+    let shape_row = zone_end - 11;
     bad_shape_index[shape_row..shape_row + 2].copy_from_slice(&3u16.to_le_bytes());
     assert!(matches!(
         decode(&bad_shape_index),
@@ -1395,22 +1410,27 @@ fn v20_decode_rejects_malformed_zone_rows_and_shapes() {
         decode(&oversized_north_extent),
         Err(PackError::BadLength(_))
     ));
+    let truncated_zone = replace_section_body(
+        &bytes,
+        *b"ZONE",
+        bytes[zone_range.start..zone_range.end - 1].to_vec(),
+    );
     assert!(matches!(
-        decode(&bytes[..zone_end - 1]),
-        Err(PackError::BadLength(_) | PackError::Truncated)
+        decode(&truncated_zone),
+        Err(PackError::SectionLength {
+            id: SectionId::ZONE
+        })
     ));
 
-    let mut duplicate_shape = bytes;
-    let shape_count_at = zone_end - 19;
-    duplicate_shape[shape_count_at..shape_count_at + 4].copy_from_slice(&2u32.to_le_bytes());
-    let extra = {
-        let mut extra = Vec::new();
-        extra.extend_from_slice(&1u16.to_le_bytes());
-        extra.push(1);
-        extra.extend_from_slice(&0b0011_1000u64.to_le_bytes());
-        extra
-    };
-    duplicate_shape.splice(zone_end - 4..zone_end - 4, extra);
+    let mut duplicate_zone = bytes[zone_range].to_vec();
+    let shape_count_at = duplicate_zone.len() - 15;
+    duplicate_zone[shape_count_at..shape_count_at + 4].copy_from_slice(&2u32.to_le_bytes());
+    let mut extra = Vec::new();
+    extra.extend_from_slice(&1u16.to_le_bytes());
+    extra.push(1);
+    extra.extend_from_slice(&0b0011_1000u64.to_le_bytes());
+    duplicate_zone.extend(extra);
+    let duplicate_shape = replace_section_body(&bytes, *b"ZONE", duplicate_zone);
     assert!(matches!(
         decode(&duplicate_shape),
         Err(PackError::BadLength(_))
@@ -1418,15 +1438,16 @@ fn v20_decode_rejects_malformed_zone_rows_and_shapes() {
 }
 
 #[test]
-fn v20_decode_rejects_malformed_threat_envelopes() {
+fn v21_decode_rejects_malformed_threat_envelopes() {
     let (bytes, table) = threat_zone_pack_fixture();
-    let zone_end = bytes.len() - v18_unlabeled_tail(4, 4);
+    let threat_range = section_range(&bytes, *b"THRT");
     let threat_size = 4 + table
         .threat_envelopes()
         .iter()
         .map(|envelope| 22 + envelope.words.len() * 8)
         .sum::<usize>();
-    let count_at = zone_end - threat_size;
+    assert_eq!(threat_range.len(), threat_size);
+    let count_at = threat_range.start;
     let first_record = count_at + 4;
     let second_record = first_record + 30;
     let first_word = first_record + 22;
@@ -1627,7 +1648,7 @@ fn v9_roundtrips_members_req_true_and_false() {
 }
 
 #[test]
-fn v20_decode_rejects_older_version_bytes() {
+fn v21_decode_rejects_older_version_bytes() {
     let flags = vec![0u32; 4 * 2 * 2];
     let (walk, blocked) = pack_walk(&flags);
     let collision = WorldCollision {
@@ -1668,74 +1689,6 @@ fn v20_decode_rejects_older_version_bytes() {
     // A v10 pack predates typed quest-stage gates.
     bytes[4] = 10;
     assert!(matches!(decode(&bytes), Err(PackError::BadVersion(10))));
-}
-
-#[test]
-fn v9_decode_rejects_invalid_members_req_flag() {
-    let flags = vec![0u32; 4 * 2 * 2];
-    let (walk, blocked) = pack_walk(&flags);
-    let collision = WorldCollision {
-        origin: WorldTile {
-            x: 0,
-            z: 0,
-            level: 0,
-        },
-        width: 2,
-        height: 2,
-        walk,
-        blocked,
-        flags: None,
-    };
-    let door = TransportEdge {
-        takeoff: None,
-        worn_all_req: Vec::new(),
-        forbidden_held: Vec::new(),
-        forbidden_worn: Vec::new(),
-        kind: TransportKind::Door,
-        player_delta: None,
-        at: WorldTile {
-            x: 1,
-            z: 0,
-            level: 0,
-        },
-        to: WorldTile {
-            x: 2,
-            z: 0,
-            level: 0,
-        },
-        loc_id: 1596,
-        option: 1,
-        ticks: 1,
-        dir: Some(DoorDir::E),
-        open_loc_id: Some(1560),
-        skill_req: vec![],
-        item_req: vec![],
-        consumed_req: vec![],
-        item_returns: vec![],
-        quest_req: vec![],
-        varp_req: vec![],
-        worn_req: vec![],
-        members_req: false,
-        wildy_cap: None,
-        quest_gates: None,
-    };
-    let mut graph = TransportGraph::default();
-    graph.edges.push(door);
-    let mut bytes = encode(&collision, &graph, &[]).unwrap();
-    // members_req sits just before wildy_cap (i32), the edge's quest-gate
-    // count (u32), the takeoff field (13 B), bank-stand count (u32),
-    // wilderness rules (12 B), the empty zone tables, and the v18 tail.
-    let flag_at = bytes.len()
-        - v18_unlabeled_tail(2, 2)
-        - super::zones::wire_size(None).unwrap()
-        - 12
-        - 4
-        - 4
-        - 4
-        - 13
-        - 1;
-    bytes[flag_at] = 2;
-    assert!(matches!(decode(&bytes), Err(PackError::BadLength(_))));
 }
 
 #[test]
@@ -2740,13 +2693,10 @@ fn nav_world_from_reader_streams_pack_and_legacy_grid() {
             choose: Some("Bank".into()),
         },
     }];
-    let mut bytes = encode(&tiny_collision(), &graph, &banks).unwrap();
-    bytes.extend_from_slice(&[0xA1, 0xB2, 0xC3]);
-
+    let bytes = encode(&tiny_collision(), &graph, &banks).unwrap();
     let expected = NavWorld::from_bytes(&bytes).unwrap();
     let mut reader = ShortReadBuf::new(&bytes);
     let streamed = NavWorld::from_reader(&mut reader, bytes.len()).unwrap();
-    assert_eq!(reader.position, bytes.len());
     assert_eq!(streamed.collision.origin, expected.collision.origin);
     assert_eq!(streamed.collision.width, expected.collision.width);
     assert_eq!(streamed.collision.height, expected.collision.height);
@@ -2758,16 +2708,25 @@ fn nav_world_from_reader_streams_pack_and_legacy_grid() {
     assert_eq!(streamed.graph.wilderness, expected.graph.wilderness);
     assert_eq!(streamed.banks(), expected.banks());
 
-    let pack_length = bytes.len() - 3;
-    let mut bounded_reader = ShortReadBuf::new(&bytes);
-    let _bounded = NavWorld::from_reader(&mut bounded_reader, pack_length).unwrap();
-    assert_eq!(bounded_reader.position, pack_length);
+    let mut extended = bytes.clone();
+    extended.extend_from_slice(&[0xA1, 0xB2, 0xC3]);
+    let mut bounded_reader = ShortReadBuf::new(&extended);
+    let bounded = NavWorld::from_reader(&mut bounded_reader, bytes.len()).unwrap();
+    assert_eq!(bounded.graph.edges, expected.graph.edges);
+    assert!(matches!(
+        NavWorld::from_bytes(&extended),
+        Err(PackError::TableInvalid {
+            reason: TableFault::FileLength
+        })
+    ));
 
-    let truncated_pack = &bytes[..pack_length - 1];
+    let truncated_pack = &bytes[..bytes.len() - 1];
     let mut truncated_reader = ShortReadBuf::new(truncated_pack);
     assert!(matches!(
         NavWorld::from_reader(&mut truncated_reader, truncated_pack.len()),
-        Err(PackError::Truncated)
+        Err(PackError::TableInvalid {
+            reason: TableFault::FileLength
+        })
     ));
     let mut stale_version = bytes.clone();
     stale_version[4] = VERSION - 1;
@@ -2801,38 +2760,6 @@ fn nav_world_from_reader_streams_pack_and_legacy_grid() {
     );
     assert_eq!(streamed_legacy.graph.edges, expected_legacy.graph.edges);
     assert_eq!(streamed_legacy.graph.at, expected_legacy.graph.at);
-}
-
-#[test]
-fn decode_rejects_malformed_quest_gate_payloads() {
-    let trailer = 4 + 12 + super::zones::wire_size(None).unwrap();
-    let exact = gate_window("tbwt", "tbwt_main", Some(3), Some(3));
-    let mut graph = TransportGraph::default();
-    graph
-        .edges
-        .push(gated_door(Some(QuestGates::new([exact]).unwrap())));
-    let bytes = encode(&tiny_collision(), &graph, &[]).unwrap();
-    assert!(decode(&bytes).is_ok());
-
-    let gate_record_len = 4 + 1 + 4 + "tbwt".len() + 4 + "tbwt_main".len() + 10;
-    let gate_start = bytes.len() - v18_unlabeled_tail(2, 2) - trailer - 1 - 13 - gate_record_len;
-    let max_at = gate_start + gate_record_len - 4;
-    let min_at = max_at - 1 - 4;
-
-    let mut bad_tag = bytes.clone();
-    bad_tag[gate_start + 4] = 3;
-    assert!(matches!(decode(&bad_tag), Err(PackError::BadLength(_))));
-
-    let mut empty_window = bytes.clone();
-    empty_window[min_at..min_at + 4].copy_from_slice(&4i32.to_le_bytes());
-    assert!(
-        matches!(decode(&empty_window), Err(PackError::BadLength(_))),
-        "a [4,3] window admits no value"
-    );
-
-    let mut bad_flag = bytes;
-    bad_flag[max_at - 1] = 2;
-    assert!(matches!(decode(&bad_flag), Err(PackError::BadLength(_))));
 }
 
 #[test]
@@ -2975,13 +2902,12 @@ fn encoder_refuses_an_atlas_with_an_empty_chunk_directory() {
 #[test]
 fn decoder_refuses_an_atlas_for_another_grid() {
     let collision = narrow_collision();
-    let atlas = ReachabilityAtlas::unlabeled(&collision).unwrap();
-    let tail = encode_atlas_sections(&atlas).unwrap().len();
     let mut bytes = encode(&collision, &TransportGraph::default(), &[]).unwrap();
     assert!(decode(&bytes).is_ok());
-    // Labels payload: 4-byte length prefix, a 132-byte directory (count plus
-    // eight 16-byte entries), then the geometry row (x, z, then width).
-    let width_at = bytes.len() - tail + 4 + 132 + 8;
+    // RLAB stores a four-byte directory count and eight 16-byte entries
+    // before its geometry row (x, z, then width).
+    let labels = section_range(&bytes, *b"RLAB");
+    let width_at = labels.start + 132 + 8;
     assert_eq!(&bytes[width_at..width_at + 4], &2u32.to_le_bytes());
     bytes[width_at..width_at + 4].copy_from_slice(&3u32.to_le_bytes());
     let Err(error) = decode(&bytes) else {
@@ -2998,12 +2924,11 @@ fn decoder_refuses_an_atlas_for_another_grid() {
 #[test]
 fn decoder_refuses_a_directory_with_the_wrong_stride() {
     let collision = narrow_collision();
-    let atlas = ReachabilityAtlas::unlabeled(&collision).unwrap();
-    let tail = encode_atlas_sections(&atlas).unwrap().len();
     let mut bytes = encode(&collision, &TransportGraph::default(), &[]).unwrap();
     // Directory entry 8 (scatter runs, kind 8, stride 8): the entry starts at
-    // 4 + 7 * 16 inside the labels payload; its stride is the last field.
-    let stride_at = bytes.len() - tail + 4 + 4 + 7 * 16 + 12;
+    // 4 + 7 * 16 inside the RLAB section; its stride is the last field.
+    let labels = section_range(&bytes, *b"RLAB");
+    let stride_at = labels.start + 4 + 7 * 16 + 12;
     assert_eq!(&bytes[stride_at..stride_at + 4], &8u32.to_le_bytes());
     bytes[stride_at..stride_at + 4].copy_from_slice(&4u32.to_le_bytes());
     let Err(error) = decode(&bytes) else {
@@ -3066,12 +2991,13 @@ fn assert_producer_refuses(collision: &WorldCollision, atlas: &ReachabilityAtlas
         matches!(&written, Err(PackError::BadLength(got)) if got == message),
         "writer: {written:?}"
     );
-    let good_tail = encode_atlas_sections(&ReachabilityAtlas::unlabeled(collision).unwrap())
-        .unwrap()
-        .len();
     let mut bytes = encode(collision, &graph, &[]).unwrap();
-    bytes.truncate(bytes.len() - good_tail);
-    bytes.extend_from_slice(&encode_atlas_sections(atlas).unwrap());
+    for (id, body) in [*b"RLAB", *b"RGRA", *b"RPLC", *b"RSTD"]
+        .into_iter()
+        .zip(encode_atlas_sections(atlas).unwrap())
+    {
+        bytes = replace_section_body(&bytes, id, body);
+    }
     let read = decode(&bytes);
     assert!(
         matches!(&read, Err(PackError::BadLength(got)) if got == message),
@@ -3134,3 +3060,6 @@ fn producer_refuses_a_zero_count_paint_run() {
     );
     assert_producer_refuses(&collision, &atlas, "atlas run count is zero");
 }
+
+#[path = "pack_tests/v21.rs"]
+mod v21;

@@ -5375,11 +5375,7 @@ fn first_search_core(
         use_teleports: opts.allow_teleports,
         allow_wilderness: opts.allow_wilderness,
         relax,
-        inventory_can_grow: graph
-            .edges
-            .iter()
-            .chain(graph.teleports.iter().filter(|_| opts.allow_teleports))
-            .any(|edge| !edge.item_returns.is_empty() && edge_allowed(state, edge, relax)),
+        inventory_can_grow: inventory_can_grow(graph, state, relax, opts.allow_teleports),
         cooperative_storage: false,
     };
     let first = match drive_to_completion(FirstGoals::new_cooperative(
@@ -8595,7 +8591,7 @@ impl KernelOutcome {
 /// The gates a search may cross. Routing is strict; each diagnosis relaxes
 /// only the gate family named by that diagnosis.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Relax {
+pub(crate) enum Relax {
     /// Every requirement holds, including quest-stage gates.
     Strict,
     /// The BankBudget diagnosis ([`find_missing_item_reqs`]): only the
@@ -8616,6 +8612,19 @@ enum Relax {
     /// item and a journal read together is visible to each arm. Every other
     /// requirement, including `worn_all_req`, stays strict.
     CarryWornUnknownQuest,
+}
+/// Whether an enabled edge can return inventory under these gates.
+pub(crate) fn inventory_can_grow(
+    graph: &TransportGraph,
+    state: &WorldState,
+    relax: Relax,
+    allow_teleports: bool,
+) -> bool {
+    graph
+        .edges
+        .iter()
+        .chain(graph.teleports.iter().filter(|_| allow_teleports))
+        .any(|edge| !edge.item_returns.is_empty() && edge_allowed(state, edge, relax))
 }
 
 /// Whether `state` proves `edge`'s requirements under `relax`.

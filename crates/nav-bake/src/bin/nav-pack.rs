@@ -2,7 +2,7 @@
 #![deny(clippy::disallowed_methods)]
 #![deny(clippy::disallowed_macros)]
 
-//! `nav-pack` CLI: bake local Server content and client config into the v20 nav
+//! `nav-pack` CLI: bake local Server content and client config into the V21 nav
 //! pack and its local sidecars. Revision selection chooses the game-data
 //! schema; it does not authenticate local content or cache files.
 //!
@@ -27,16 +27,20 @@
 //! `BadVersion`. The derivation lives in [`nav_bake::bake`], shared with the
 //! ordinary application build. Export crossing facts with
 //! `nav-pack --export-crossings PACK --out JSON`.
+//! Inspect section lengths and SHA-256 with `nav-pack --sections PACK
+//! [--against BASE_PACK]`.
 //! The optional `--nav-shadow` report runs the interpreter on real placements.
 //! It does not change the graph, pack, or sidecars.
 use std::collections::HashMap;
 use std::env;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use api::prereq_steps::CrossingId;
 use api::selected::QuestGate;
 use nav_bake::bake::{self, config_jag_for, content_inputs, BakeRequest, BakedNav};
+use nav_planner::pack::{sha256_hex, PackTable, SectionEntry, REQUIRED};
 use nav_planner::transport::TransportGraph;
 
 /// Input paths for the standalone crossing projection mode.
@@ -386,8 +390,83 @@ fn parse_args(args: impl IntoIterator<Item = impl AsRef<str>>) -> Result<BakeInp
     })
 }
 
+fn section_digests(path: &str) -> Result<Vec<(SectionEntry, [u8; 32])>, String> {
+    let format_error = |error: &dyn std::fmt::Display| format!("{path}: {error}");
+    let mut reader = File::open(path).map_err(|error| format_error(&error))?;
+    let length = reader
+        .metadata()
+        .map_err(|error| format_error(&error))?
+        .len();
+    let table = PackTable::read(&mut reader, length).map_err(|error| format_error(&error))?;
+    table
+        .entries()
+        .iter()
+        .map(|entry| {
+            entry
+                .sha256(&mut reader)
+                .map(|digest| (*entry, digest))
+                .map_err(|error| format_error(&error))
+        })
+        .collect()
+}
+
+fn print_sections(args: &[String]) -> Result<(), String> {
+    let (path, against) = match args {
+        [path] => (path, None),
+        [path, option, base] if option == "--against" => (path, Some(base)),
+        _ => return Err("usage: nav-pack --sections PACK [--against BASE_PACK]".into()),
+    };
+    let sections = section_digests(path)?;
+    let print = |entry: &SectionEntry, hash: &[u8; 32]| {
+        let flags = if entry.required { REQUIRED } else { 0 };
+        println!(
+            "{} version={} flags={flags:#06x} offset={} length={} sha256={}",
+            entry.id,
+            entry.version,
+            entry.offset,
+            entry.length,
+            sha256_hex(hash),
+        );
+    };
+    if let Some(base) = against {
+        let baseline = section_digests(base)?;
+        for (entry, hash) in &sections {
+            match baseline.iter().find(|(old, _)| old.id == entry.id) {
+                Some((_, old_hash)) if old_hash == hash => {}
+                Some(_) => print(entry, hash),
+                None => {
+                    print!("added ");
+                    print(entry, hash);
+                }
+            }
+        }
+        for (entry, hash) in &baseline {
+            if !sections.iter().any(|(new, _)| new.id == entry.id) {
+                print!("removed ");
+                print(entry, hash);
+            }
+        }
+    } else {
+        for (entry, hash) in &sections {
+            print(entry, hash);
+        }
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
+    if let Some((mode, rest)) = args.split_first() {
+        if mode == "--sections" {
+            return match print_sections(rest) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("nav-pack: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+    }
     if args.first().is_some_and(|arg| arg == "--export-crossings") {
         let inputs = match parse_export_args(&args) {
             Ok(inputs) => inputs,
