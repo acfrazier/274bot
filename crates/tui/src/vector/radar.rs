@@ -417,6 +417,7 @@ pub fn fill_remaining_route(out: &mut Vec<WorldTile>, route: &Route, here: Optio
             let done = match &route.legs[leg] {
                 Leg::Walk { tiles } => tiles.last().is_some_and(|last| *last == here),
                 Leg::Transport { edge } => edge.to == here,
+                Leg::Operate { .. } => false,
             };
             if !done {
                 break;
@@ -448,6 +449,7 @@ pub fn fill_remaining_route(out: &mut Vec<WorldTile>, route: &Route, here: Optio
                 push_unique_tile(out, edge.at);
                 push_unique_tile(out, edge.to);
             }
+            Leg::Operate { action } => push_unique_tile(out, action.stand),
         }
     }
 }
