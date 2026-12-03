@@ -1320,8 +1320,10 @@ const MAX_RETURN_RECOVERY_ATTEMPTS: u8 = 2;
 /// Shared bounded-recovery policy, not a content timer: one initial route plus two fresh replans.
 pub(crate) const QUEST_WALK_MAX_ATTEMPTS: u8 = 3;
 
-/// Shares Quester's walk-step retry budget and next-tick recovery state with
-/// every family that owns an approach walk.
+/// The bounded next-tick retry of the survival retreat walks, and the classification of the
+/// receipts a walk owner that keeps its own counter may plan again after
+/// ([`WalkRetryState::retryable_receipt`]). Quester's approach walks recover through
+/// [`WalkRecovery`].
 pub(crate) struct WalkRetryState {
     recovery: ReturnStallRecovery,
     // Read only while recovery is pending.
@@ -1347,52 +1349,6 @@ impl WalkRetryState {
         }
     }
 
-    pub(crate) fn observe_approach_failure(&mut self, receipt: &WalkReceipt, tick: u64) -> bool {
-        self.observe_approach_retry(receipt, tick, Self::retryable_receipt(receipt))
-    }
-
-    pub(crate) fn observe_wall_approach_failure(
-        &mut self,
-        receipt: &WalkReceipt,
-        tick: u64,
-        has_wall_fallback: bool,
-    ) -> bool {
-        let retryable = if has_wall_fallback
-            && receipt.end == WalkEnd::Refused
-            && matches!(receipt.refusal, Some(WalkRefusal::SearchIncomplete { .. }))
-        {
-            receipt
-                .blocked
-                .as_deref()
-                .is_none_or(|blocked| blocked.is_empty())
-        } else {
-            Self::retryable_receipt(receipt)
-        };
-        self.observe_approach_retry(receipt, tick, retryable)
-    }
-
-    fn observe_approach_retry(
-        &mut self,
-        receipt: &WalkReceipt,
-        tick: u64,
-        retryable: bool,
-    ) -> bool {
-        if !self.recovery.observe_retryable(retryable) {
-            return false;
-        }
-        self.retry_after_tick = tick;
-        let attempt = self.retry_attempt_number();
-        let detail = receipt.failure_detail();
-        api::host_log!(
-            api::hostlog::Category::NavTrace,
-            api::hostlog::Level::Debug,
-            "walk-approach-retry tick={tick} attempt={attempt}/{} end={:?} detail={detail:?}",
-            self.recovery.max_attempts,
-            receipt.end,
-        );
-        true
-    }
-
     /// Whether an approach or walk owner may plan again toward the same goal; a relocation is
     /// never retryable here because the goal belonged to the old position.
     pub(crate) fn retryable_receipt(receipt: &WalkReceipt) -> bool {
@@ -1416,19 +1372,8 @@ impl WalkRetryState {
         self.pending() && tick <= self.retry_after_tick
     }
 
-    pub(crate) fn defer_until_next_tick(&mut self, tick: u64) {
-        if self.pending() {
-            self.retry_after_tick = tick;
-        }
-    }
-
     pub(crate) fn action_submitted(&mut self) {
         self.recovery.action_submitted();
-        self.retry_after_tick = 0;
-    }
-
-    pub(crate) fn reset(&mut self) {
-        self.recovery.reset();
         self.retry_after_tick = 0;
     }
 

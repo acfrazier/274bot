@@ -1,5 +1,7 @@
 //! Bank, shop, production, equipment and loadout compiled families.
-use super::{begin_approach_walk, loc_needs_approach, reach, walk_step_evidence, NoArgs};
+use super::{
+    begin_approach_walk, loc_needs_approach, reach, settle_approach_walk, ApproachRecovery, NoArgs,
+};
 use crate::acquire::buy::{BuyMachine, BuyRequest, PurchaseRefusal};
 use crate::acquire::run::AcquireRun;
 use crate::acquire::{AcquireOutcome, AcquirePlan, AcquireRequest, DepositSpec, OpenGate};
@@ -536,7 +538,7 @@ impl StepPlan for BuyPlan {
                 restock: Some(self.restock.clone()),
             },
             walk: None,
-            retry: crate::native::WalkRetryState::default(),
+            recovery: ApproachRecovery::default(),
             buy: None,
         }))
     }
@@ -545,25 +547,22 @@ struct BuyRun {
     tile: WorldTile,
     request: BuyRequest,
     walk: Option<PrereqWalk>,
-    retry: crate::native::WalkRetryState,
+    recovery: ApproachRecovery,
     buy: Option<ActionHandle<BuyMachine>>,
 }
 impl StepRun for BuyRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
-        let now = cx.tick.cx.evidence().tick;
         if let Some(walk) = self.walk.as_mut() {
             match walk.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Ready(Ok(receipt)) => {
                     self.walk = None;
-                    if self.retry.observe_approach_failure(&receipt, now) {
-                        return Poll::Pending;
-                    }
-                    if let Err(error) = walk_step_evidence(receipt) {
-                        return Poll::Ready(Err(error));
-                    }
-                    self.retry.reset();
+                    std::task::ready!(settle_approach_walk(
+                        &mut self.recovery,
+                        receipt,
+                        &cx.tick.cx,
+                    ))?;
                 }
             }
         }
@@ -575,17 +574,14 @@ impl StepRun for BuyRun {
                 .local_player()
                 .is_some_and(|player| reach::within(player.value.player.network, self.tile, 6));
             if !near {
-                if self.retry.waiting_for_next_tick(now) {
-                    return Poll::Pending;
-                }
                 self.walk = Some(std::task::ready!(begin_approach_walk(
-                    &mut self.retry,
+                    &mut self.recovery,
                     reach::walk_request(self.tile, 4, None, cx.required_after),
                     cx,
                 ))?);
                 return Poll::Pending;
             }
-            self.retry.reset();
+            self.recovery.reset();
             self.buy = Some(std::task::ready!(crate::native::defer_budget(
                 cx.tick
                     .actions
@@ -804,7 +800,7 @@ impl StepPlan for MakePlan {
             },
             small_handle: None,
             trigger_reach: None,
-            retry: crate::native::WalkRetryState::default(),
+            recovery: ApproachRecovery::default(),
             make: None,
         }))
     }
@@ -815,7 +811,7 @@ impl StepPlan for MakePlan {
 
 #[expect(
     clippy::large_enum_variant,
-    reason = "Keep the measured 248 B PrereqWalk inline in the 1176 B MakeRun; a box adds one heap allocation per running Make walk."
+    reason = "Keep the measured 248 B PrereqWalk inline in the 1272 B MakeRun; a box adds one heap allocation per running Make walk."
 )]
 enum MakeSmallHandle {
     Walk(PrereqWalk),
@@ -827,7 +823,7 @@ struct MakeRun {
     request: MakeRequest,
     small_handle: Option<MakeSmallHandle>,
     trigger_reach: Option<PrereqReach>,
-    retry: crate::native::WalkRetryState,
+    recovery: ApproachRecovery,
     make: Option<ActionHandle<MakeMachine>>,
 }
 
@@ -872,7 +868,6 @@ impl StepRun for MakeRun {
         if self.request.qty <= 0 {
             return Poll::Ready(Ok(done(cx)));
         }
-        let now = cx.tick.cx.evidence().tick;
         let mut accepted = false;
         if let Some(handle) = &mut self.small_handle {
             match handle {
@@ -882,11 +877,11 @@ impl StepRun for MakeRun {
                         Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                         Poll::Ready(Ok(receipt)) => {
                             self.small_handle = None;
-                            if self.retry.observe_approach_failure(&receipt, now) {
-                                return Poll::Pending;
-                            }
-                            walk_step_evidence(receipt)?;
-                            self.retry.reset();
+                            std::task::ready!(settle_approach_walk(
+                                &mut self.recovery,
+                                receipt,
+                                &cx.tick.cx,
+                            ))?;
                         }
                     }
                 }
@@ -901,9 +896,6 @@ impl StepRun for MakeRun {
                     }
                 }
             }
-        }
-        if self.retry.waiting_for_next_tick(now) {
-            return Poll::Pending;
         }
         if self.small_handle.is_none()
             && self.trigger_reach.is_none()
@@ -932,7 +924,7 @@ impl StepRun for MakeRun {
                 {
                     self.small_handle = Some(MakeSmallHandle::Walk(std::task::ready!(
                         begin_approach_walk(
-                            &mut self.retry,
+                            &mut self.recovery,
                             reach::walk_request(trigger.anchor, 4, None, cx.required_after),
                             cx,
                         )
@@ -956,7 +948,7 @@ impl StepRun for MakeRun {
                         .flatten()
                 {
                     self.small_handle = Some(MakeSmallHandle::Walk(std::task::ready!(
-                        begin_approach_walk(&mut self.retry, approach.request, cx,)
+                        begin_approach_walk(&mut self.recovery, approach.request, cx,)
                     )?));
                     return Poll::Pending;
                 }

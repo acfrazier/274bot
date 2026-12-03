@@ -263,7 +263,7 @@ impl StepPlan for Plan {
             fishing: FishingSurvey::default(),
             gather: None,
             walk: None,
-            walk_retry: crate::native::WalkRetryState::default(),
+            recovery: super::ApproachRecovery::default(),
             last_attempt: None,
         }))
     }
@@ -290,7 +290,7 @@ struct Run {
     fishing: FishingSurvey,
     gather: Option<ActionHandle<GatherRun>>,
     walk: Option<PrereqWalk>,
-    walk_retry: crate::native::WalkRetryState,
+    recovery: super::ApproachRecovery,
     last_attempt: Option<u64>,
     cross: Arc<[Arc<str>]>,
 }
@@ -312,14 +312,11 @@ impl StepRun for Run {
                 Poll::Pending => true,
                 Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Ready(Ok(receipt)) => {
-                    if self
-                        .walk_retry
-                        .observe_approach_failure(&receipt, cx.tick.cx.evidence().tick)
-                    {
-                        return Poll::Pending;
-                    }
-                    super::walk_step_evidence(receipt)?;
-                    self.walk_retry.reset();
+                    std::task::ready!(super::settle_approach_walk(
+                        &mut self.recovery,
+                        receipt,
+                        &cx.tick.cx,
+                    ))?;
                     self.approach = None;
                     false
                 }
@@ -327,12 +324,6 @@ impl StepRun for Run {
         } else {
             false
         };
-        if self
-            .walk_retry
-            .waiting_for_next_tick(cx.tick.cx.evidence().tick)
-        {
-            return Poll::Pending;
-        }
         let inventory_count = cx.tick.cx.snapshot().inventory().map(|inventory| {
             inventory
                 .value
@@ -429,11 +420,10 @@ impl StepRun for Run {
                 // The approach gate is the authored anchor radius; any
                 // standable tile inside the gather area is enough.
                 request.arrival = nav_planner::contract::ArrivalKind::Area;
-                let walk = std::task::ready!(super::begin_approach_walk(
-                    &mut self.walk_retry,
-                    request,
-                    cx,
-                ))?;
+                let walk =
+                    std::task::ready!(
+                        super::begin_approach_walk(&mut self.recovery, request, cx,)
+                    )?;
                 if self.pre_harvest_deadline.is_some() {
                     self.approach_paused_at
                         .get_or_insert(cx.tick.cx.active_now());
@@ -442,6 +432,7 @@ impl StepRun for Run {
                 return Poll::Pending;
             }
             self.approach = None;
+            self.recovery.reset();
         }
         let area = *self.area.get_or_insert(WorkArea {
             mode: AreaMode::Start,
@@ -511,14 +502,12 @@ impl StepRun for Run {
             })?
         {
             request.cross = self.cross.iter().cloned().collect();
-            let walk = std::task::ready!(super::begin_approach_walk(
-                &mut self.walk_retry,
-                request,
-                cx,
-            ))?;
+            let walk =
+                std::task::ready!(super::begin_approach_walk(&mut self.recovery, request, cx,))?;
             self.walk = Some(walk);
             return Poll::Pending;
         }
+        self.recovery.reset();
         if self.last_attempt == Some(cx.tick.cx.evidence().tick) {
             return Poll::Pending;
         }

@@ -4,7 +4,10 @@ use super::super::compile::{
     CompileContext, CompileError, StepContext, StepOutcome, StepPlan, StepRun,
 };
 use super::reach::{self, Reach, ReachArgs, ReachKind};
-use crate::native::{ActionError, ActionHandle, NativeActions, WalkGoals, WalkRetryState};
+use crate::native::{
+    ActionContext, ActionError, ActionHandle, NativeActions, WalkEnd, WalkGoals, WalkReceipt,
+    WalkRecovery, WalkRecoveryFailure, WalkRecoveryFrame, WalkRetryState,
+};
 use crate::quester::prereq::walk::PrereqWalk;
 use api::game_data::DirectionSeekFacts;
 use api::WorldTile;
@@ -120,7 +123,7 @@ impl StepPlan for Plan {
             response_since: None,
             direction: None,
             walk: None,
-            retry: WalkRetryState::default(),
+            recovery: WalkRecovery::default(),
             last_failure: None,
         }))
     }
@@ -137,7 +140,7 @@ struct Run {
     response_since: Option<(i32, u64)>,
     direction: Option<(i32, i32)>,
     walk: Option<PrereqWalk>,
-    retry: WalkRetryState,
+    recovery: WalkRecovery,
     last_failure: Option<Arc<str>>,
 }
 
@@ -217,7 +220,7 @@ impl Run {
             .ok_or(ActionError::Stale)?
             .value;
         let near_span = self.facts.reveal_distance - 1;
-        let span = if self.retry.pending() {
+        let span = if self.recovery.recovering() {
             near_span.max(self.facts.placement_radius)
         } else {
             near_span
@@ -231,12 +234,52 @@ impl Run {
         let mut request = reach::walk_request(goals.as_slice()[0], 0, None, cx.required_after);
         request.arrival = nav_planner::contract::ArrivalKind::Area;
         request.candidate_goals = Some(goals);
-        self.walk = Some(std::task::ready!(super::begin_approach_walk(
-            &mut self.retry,
+        // The goals follow the player, so a fresh plan from a new tile is the same approach, not a
+        // new one: the leg is one episode.
+        let attempt = std::task::ready!(super::walk_attempt(&mut self.recovery, &cx.tick.cx))?;
+        let walk = std::task::ready!(crate::native::defer_budget(PrereqWalk::begin(
             request,
-            cx
-        ))?);
+            cx.tick.actions,
+            &mut cx.tick.cx,
+        )))?;
+        self.recovery
+            .submitted(attempt, WalkRecoveryFrame::new(&cx.tick.cx, None), None);
+        self.walk = Some(walk);
         Poll::Ready(Ok(()))
+    }
+
+    /// Judge a leg's terminal receipt: `true` when the leg is over, `false` while its episode
+    /// recovers. A leg that found no route within its allowance only costs the leg: the search
+    /// goes on until its bound, which reports the last failure. Every other end is the step's.
+    fn settle_leg(
+        &mut self,
+        receipt: WalkReceipt,
+        cx: &ActionContext<'_>,
+    ) -> Result<bool, ActionError> {
+        // The goals belonged to the old position (`super::settle_walk`).
+        if matches!(receipt.end, WalkEnd::Relocated(_)) {
+            self.recovery.reset();
+            return receipt.into_arrival().map(|_| true);
+        }
+        match self
+            .recovery
+            .observe(receipt, WalkRecoveryFrame::new(cx, None), false)
+        {
+            None => {
+                if let Some(failed) = self.recovery.last_receipt() {
+                    self.last_failure = Some(failed.failure_detail_or_fallback());
+                }
+                Ok(false)
+            }
+            Some(Ok(_)) => Ok(true),
+            Some(Err(WalkRecoveryFailure::Receipt(failed)))
+                if WalkRetryState::retryable_receipt(&failed) =>
+            {
+                self.last_failure = Some(failed.failure_detail_or_fallback());
+                Ok(true)
+            }
+            Some(Err(failure)) => Err(super::walk_failure(failure)),
+        }
     }
 }
 
@@ -275,9 +318,6 @@ impl StepRun for Run {
             return Poll::Ready(Err(ActionError::Blocked(detail)));
         }
         if self.direction.is_some() {
-            if self.retry.waiting_for_next_tick(tick) {
-                return Poll::Pending;
-            }
             if self.walk.is_none() {
                 std::task::ready!(self.begin_walk(cx))?;
             }
@@ -287,19 +327,12 @@ impl StepRun for Run {
                 cx.tick.state
             ))?;
             self.walk = None;
-            let retryable = WalkRetryState::retryable_receipt(&receipt);
-            if retryable {
-                self.last_failure = Some(receipt.failure_detail_or_fallback());
-            }
-            if self.retry.observe_approach_failure(&receipt, tick) {
+            if !self.settle_leg(receipt, &cx.tick.cx)? {
                 return Poll::Pending;
-            }
-            if !retryable {
-                receipt.into_arrival()?;
             }
             self.legs += 1;
             self.direction = None;
-            self.retry = WalkRetryState::default();
+            self.recovery.reset();
             return Poll::Pending;
         }
         if self.response_since.is_none() {
@@ -399,5 +432,140 @@ impl StepRun for Run {
             walk.cancel();
         }
         self.walk = None;
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    //! One leg of a direction seek is one walk recovery episode, driven through the real native
+    //! ledger: a leg that finds no route costs only the leg, every other end is the step's.
+
+    use super::*;
+    use crate::native::WalkRefusal;
+    use crate::quester::families::walk_recovery_tests::{blocked, Driver};
+
+    const HERE: WorldTile = WorldTile {
+        x: 3000,
+        z: 3200,
+        level: 0,
+    };
+
+    fn facts() -> DirectionSeekFacts {
+        DirectionSeekFacts {
+            held: "toy_sigil".into(),
+            op: "Locate".into(),
+            npc: "toy_wraith".into(),
+            directions: Vec::new(),
+            found_message: "It is close.".into(),
+            spawn_centres: vec![[HERE.x, HERE.z, HERE.level]],
+            placement_radius: 8,
+            reveal_distance: 6,
+            lifetime_ticks: 600,
+        }
+    }
+
+    /// A seek that has just been told to go east, with no leg walked yet.
+    fn heading_east(started: u64) -> Run {
+        let facts = facts();
+        Run {
+            bound: Bound::new(&facts, HERE).expect("the centre is on the player's level"),
+            facts: Arc::new(facts),
+            npc_type: usize::MAX,
+            held: ReachKind::Held {
+                id: 1,
+                obj: Arc::from("Sigil"),
+            },
+            started,
+            legs: 0,
+            reach: None,
+            response_since: None,
+            direction: Some((1, 0)),
+            walk: None,
+            recovery: WalkRecovery::default(),
+            last_failure: None,
+        }
+    }
+
+    #[test]
+    fn a_leg_that_finds_no_route_costs_the_leg_and_keeps_the_last_failure_for_the_bound() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let mut driver = Driver::at(HERE);
+        let mut run = heading_east(1);
+        assert!(driver.poll(&mut run, 2).is_pending());
+        assert_eq!(driver.walks().len(), 1, "the leg's first request");
+        let near = driver.walks()[0]
+            .candidate_goals
+            .as_ref()
+            .map(|goals| goals.as_slice().len());
+
+        driver.answer(3, WalkEnd::Failed, Some("the first leg failed"));
+        assert!(driver.poll(&mut run, 3).is_pending());
+        assert_eq!(
+            driver.walks().len(),
+            1,
+            "the tick of the failure sends nothing"
+        );
+        assert!(run.direction.is_some(), "the leg is still being recovered");
+        assert!(driver.poll(&mut run, 4).is_pending());
+        assert_eq!(
+            driver.walks().len(),
+            2,
+            "one fresh plan on a later observed tick"
+        );
+        let wide = driver.walks()[1]
+            .candidate_goals
+            .as_ref()
+            .map(|goals| goals.as_slice().len());
+        assert!(
+            wide > near,
+            "the retry widens the sector: {near:?} then {wide:?}"
+        );
+
+        driver.answer(5, WalkEnd::Failed, Some("the fresh leg failed"));
+        assert!(driver.poll(&mut run, 5).is_pending());
+        assert_eq!(driver.walks().len(), 2, "the allowance is spent");
+        assert_eq!(run.legs, 1, "the failed leg is counted against the bound");
+        assert!(run.direction.is_none(), "the seek asks for a new direction");
+        assert_eq!(run.last_failure.as_deref(), Some("the fresh leg failed"));
+    }
+
+    #[test]
+    fn manual_input_and_typed_refusals_end_the_step_not_just_the_leg() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let mut driver = Driver::at(HERE);
+        let mut run = heading_east(1);
+        assert!(driver.poll(&mut run, 2).is_pending());
+        driver.answer(3, WalkEnd::UserInput, None);
+        assert!(matches!(
+            driver.poll(&mut run, 3),
+            Poll::Ready(Err(ActionError::UserInput))
+        ));
+
+        let mut driver = Driver::at(HERE);
+        let mut run = heading_east(1);
+        assert!(driver.poll(&mut run, 2).is_pending());
+        driver.refuse(
+            3,
+            WalkRefusal::Unsurvivable,
+            Some("the leg is not survivable"),
+        );
+        assert!(driver.poll(&mut run, 3).is_pending());
+        let mut ended = None;
+        for tick in 4..=8 {
+            if let Poll::Ready(result) = driver.poll(&mut run, tick) {
+                ended = Some(result);
+                break;
+            }
+        }
+        assert_eq!(
+            ended.and_then(Result::err),
+            Some(blocked("the leg is not survivable")),
+            "a refusal is the step's, with its reason"
+        );
+        assert_eq!(run.legs, 0, "the leg was not merely lost");
     }
 }

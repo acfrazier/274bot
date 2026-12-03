@@ -27,7 +27,10 @@ use super::path::PredicateDocument;
 use crate::combat::{begin_clear_owned_prayers, ClearPrayers, Hygiene, RaisedPrayers};
 use crate::dialogue_outcome::DialogueOutcome;
 use crate::interact::InteractReq;
-use crate::native::{ActionError, ActionHandle, NativeActions, WalkOptions, WalkReceipt};
+use crate::native::{
+    ActionError, ActionHandle, NativeActions, WalkAttempt, WalkEnd, WalkOptions, WalkReceipt,
+    WalkRecovery, WalkRecoveryFailure, WalkRecoveryFrame,
+};
 use crate::quester::prereq::{reach::PrereqReach, walk::PrereqWalk};
 use crate::reach_rules::{self, Serve, Target};
 use api::selected::{FactKey, Truth};
@@ -53,32 +56,251 @@ pub(super) fn manual_movement_message() -> Arc<str> {
     Arc::clone(&REASON)
 }
 
-/// Map a native walk receipt to arrival evidence or its typed error.
-fn walk_step_evidence(
-    receipt: WalkReceipt,
-) -> Result<api::quest_progress::EvidenceStamp, ActionError> {
-    receipt.into_arrival()
+/// How a Quester walk owner's recovery ended. A failed approach parks its step until the owner
+/// retries, with the host's own detail, and a typed refusal keeps its reason in that detail.
+/// Manual input, quest-evidence and prerequisite gates, and server relocations keep their own
+/// errors for the runner and the prerequisite owner.
+pub(crate) fn walk_failure(failure: WalkRecoveryFailure) -> ActionError {
+    match failure.into_action_error() {
+        ActionError::WalkRefused(denial) => ActionError::Blocked(Arc::from(denial.to_string())),
+        ActionError::Prerequisite(refusal) => ActionError::Blocked(Arc::from(refusal.to_string())),
+        error => error,
+    }
 }
 
-/// Approach owners use the same retry state as the `walk` step.
-fn begin_approach_walk(
-    retry: &mut crate::native::WalkRetryState,
+/// The attempt `recovery` permits now: the first for a new episode, then one fresh plan on a later
+/// observed tick. `Pending` while the episode waits for that tick and while the slot is paused or
+/// held; waiting spends nothing.
+pub(crate) fn walk_attempt(
+    recovery: &mut WalkRecovery,
+    cx: &crate::native::ActionContext<'_>,
+) -> Poll<Result<WalkAttempt, ActionError>> {
+    recovery
+        .next(WalkRecoveryFrame::new(cx, None))
+        .map_err(walk_failure)
+}
+
+/// How many times a step's recovery may restart for another approach: the one plan and two replans
+/// of the shared walk policy (`native::QUEST_WALK_MAX_ATTEMPTS`), counted in approaches.
+const APPROACH_RETARGETS: u8 = crate::native::QUEST_WALK_MAX_ATTEMPTS - 1;
+
+/// What makes one approach a different target from another: where it goes, how its arrival is
+/// judged, and whether it has a wall tile to probe. The evidence and the options a request carries
+/// do not.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Aim {
+    target: WorldTile,
+    radius: u16,
+    loc_id: Option<i32>,
+    arrival: nav_planner::contract::ArrivalKind,
+    wall: bool,
+}
+
+impl Aim {
+    fn new(request: &crate::native::WalkRequest, wall: Option<WorldTile>) -> Self {
+        Self {
+            target: request.target,
+            radius: request.radius,
+            loc_id: request.loc_id,
+            arrival: request.arrival,
+            wall: wall.is_some(),
+        }
+    }
+}
+
+/// A Quester approach owner's walk recovery: the [`WalkRecovery`] episode of the approach the
+/// owner is making now.
+///
+/// The episode's allowance belongs to its approach. A fresh plan is a second try at the same
+/// target, and a `NoPath` or a risk refusal withholds it until the player has moved or the risk
+/// has changed. A step that chooses another approach while its episode recovers (the loc that
+/// appears after the anchor walk failed, the next loc of its kind) is not retrying the old target:
+/// its request is the first of a new episode, with the wall tile of its own as the one alternative.
+/// Each such restart spends one of [`APPROACH_RETARGETS`]; a step that keeps choosing new approaches
+/// then ends with the last failure.
+#[derive(Default)]
+pub(crate) struct ApproachRecovery {
+    episode: WalkRecovery,
+    aim: Option<Aim>,
+    retargets: u8,
+}
+
+impl ApproachRecovery {
+    /// The recovery of an approach whose first request, to `request`'s target, is about to be sent
+    /// by its owner (which then registers it with [`Self::submitted`]).
+    fn toward(request: &crate::native::WalkRequest) -> Self {
+        Self {
+            aim: Some(Aim::new(request, None)),
+            ..Self::default()
+        }
+    }
+
+    /// The approach is over or abandoned: the next one begins a new episode with the full
+    /// allowance.
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The most recent real failure of the approach, even across re-issues.
+    pub(crate) fn last_receipt(&self) -> Option<&WalkReceipt> {
+        self.episode.last_receipt()
+    }
+
+    /// Register a request that was sent as `attempt`; only the owner that sent it calls this.
+    fn submitted(&mut self, attempt: WalkAttempt, cx: &crate::native::ActionContext<'_>) {
+        self.episode
+            .submitted(attempt, WalkRecoveryFrame::new(cx, None), None);
+    }
+
+    /// The attempt the episode permits for the approach to `request` now, and the wall tile to send
+    /// it to when that attempt is the wall probe. `wall` is this approach's own wall tile, if it
+    /// has one.
+    fn next(
+        &mut self,
+        request: &crate::native::WalkRequest,
+        wall: Option<WorldTile>,
+        cx: &crate::native::ActionContext<'_>,
+    ) -> Poll<Result<(WalkAttempt, Option<WorldTile>), ActionError>> {
+        self.retarget(Aim::new(request, wall));
+        loop {
+            let attempt = std::task::ready!(walk_attempt(&mut self.episode, cx))?;
+            match (attempt, wall) {
+                // A new episode: its one alternative is this approach's own wall tile, if it has one.
+                (WalkAttempt::Initial, _) => {
+                    self.episode = WalkRecovery::new(usize::from(wall.is_some()));
+                    return Poll::Ready(Ok((attempt, None)));
+                }
+                (WalkAttempt::Alternative(_), Some(tile))
+                    if self
+                        .episode
+                        .last_receipt()
+                        .is_some_and(reach_rules::loc_wall_route_failed) =>
+                {
+                    return Poll::Ready(Ok((attempt, Some(tile))));
+                }
+                // No route failure entitles the approach to the probe, or the wall is no longer its
+                // own: no other target remains, so the episode ends with its last failure.
+                (WalkAttempt::Alternative(_), _) => self.episode.alternatives_exhausted(),
+                _ => return Poll::Ready(Ok((attempt, None))),
+            }
+        }
+    }
+
+    /// Note the approach the owner asks for now. Another one than the episode recovers from is
+    /// a new episode while the restarts last; afterwards the old episode's rules decide.
+    fn retarget(&mut self, aim: Aim) {
+        let changed = self.aim.replace(aim).is_some_and(|before| before != aim);
+        if changed && self.episode.recovering() && self.retargets < APPROACH_RETARGETS {
+            self.retargets += 1;
+            self.episode.reset();
+        }
+    }
+}
+
+/// Begin one approach walk as the next attempt of `recovery`'s episode: the first request of an
+/// approach, or the one fresh plan that follows its failure on a later observed tick. Only a
+/// request that was sent spends the allowance: a begin that finds the tick's event spent tries the
+/// same attempt again on the next tick.
+pub(crate) fn begin_approach_walk(
+    recovery: &mut ApproachRecovery,
     request: crate::native::WalkRequest,
     cx: &mut StepContext<'_, '_>,
 ) -> Poll<Result<PrereqWalk, ActionError>> {
-    let now = cx.tick.cx.evidence().tick;
-    match crate::native::defer_budget(PrereqWalk::begin(request, cx.tick.actions, &mut cx.tick.cx))
-    {
-        Poll::Pending => {
-            retry.defer_until_next_tick(now);
+    begin_wall_approach_walk(recovery, request, None, cx)
+}
+
+/// [`begin_approach_walk`] for a wall approach, with the wall's own tile as the episode's one
+/// ranked alternative. A straight wall whose facing-tile route found no path is entitled to one
+/// probe from the wall tile (`reach_rules::loc_wall_fallback_tile`): `NoPath`, and a search that
+/// ended incomplete, keep that meaning (`reach_rules::loc_wall_route_failed`); no other failure
+/// sends the probe.
+pub(crate) fn begin_wall_approach_walk(
+    recovery: &mut ApproachRecovery,
+    request: crate::native::WalkRequest,
+    wall: Option<WorldTile>,
+    cx: &mut StepContext<'_, '_>,
+) -> Poll<Result<PrereqWalk, ActionError>> {
+    let (attempt, probe) = std::task::ready!(recovery.next(&request, wall, &cx.tick.cx))?;
+    let request = match probe {
+        Some(tile) => reach_rules::loc_wall_fallback_request(tile, cx.required_after),
+        None => request,
+    };
+    let handle = std::task::ready!(crate::native::defer_budget(PrereqWalk::begin(
+        request,
+        cx.tick.actions,
+        &mut cx.tick.cx,
+    )))?;
+    recovery.submitted(attempt, &cx.tick.cx);
+    Poll::Ready(Ok(handle))
+}
+
+/// Judge a terminal receipt of a walk by its episode. `Pending`: the episode recovers and sends its
+/// next attempt on a later observed tick. `Ready(Ok)`: the arrival's evidence, with the episode
+/// over. `Ready(Err)`: the Quester's terminal.
+pub(crate) fn settle_walk(
+    recovery: &mut WalkRecovery,
+    receipt: WalkReceipt,
+    cx: &crate::native::ActionContext<'_>,
+) -> Poll<Result<api::quest_progress::EvidenceStamp, ActionError>> {
+    // The goal belonged to the old position: the runner reselects the step from the new one
+    // (`Quester::step_relocated`), which a fresh plan to the old goal would bypass.
+    if matches!(receipt.end, WalkEnd::Relocated(_)) {
+        recovery.reset();
+        return Poll::Ready(receipt.into_arrival());
+    }
+    match recovery.observe(receipt, WalkRecoveryFrame::new(cx, None), false) {
+        None => {
+            if let Some(failed) = recovery.last_receipt() {
+                api::host_log!(
+                    api::hostlog::Category::NavTrace,
+                    api::hostlog::Level::Debug,
+                    "walk-approach-retry tick={} end={:?} detail={:?}",
+                    cx.evidence().tick,
+                    failed.end,
+                    failed.failure_detail(),
+                );
+            }
             Poll::Pending
         }
-        Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
-        Poll::Ready(Ok(handle)) => {
-            retry.action_submitted();
-            Poll::Ready(Ok(handle))
+        Some(Ok(arrived)) => {
+            recovery.reset();
+            Poll::Ready(Ok(arrived.evidence))
         }
+        Some(Err(failure)) => Poll::Ready(Err(walk_failure(failure))),
     }
+}
+
+/// [`settle_walk`] for an approach owner. `Pending`: the episode recovers and sends its next
+/// attempt, through [`begin_approach_walk`], on a later observed tick. `Ready(Ok)`: the approach is
+/// over, and so it is when the server moved the player: the owner's next approach is a new one.
+pub(crate) fn settle_approach_walk(
+    recovery: &mut ApproachRecovery,
+    receipt: WalkReceipt,
+    cx: &crate::native::ActionContext<'_>,
+) -> Poll<Result<api::quest_progress::EvidenceStamp, ActionError>> {
+    let settled = settle_walk(&mut recovery.episode, receipt, cx);
+    if matches!(settled, Poll::Ready(Ok(_) | Err(ActionError::Relocated(_)))) {
+        recovery.reset();
+    }
+    settled
+}
+
+/// [`settle_approach_walk`] for a wall approach with `wall` as its probe tile.
+pub(crate) fn settle_wall_approach_walk(
+    recovery: &mut ApproachRecovery,
+    mut receipt: WalkReceipt,
+    wall: Option<WorldTile>,
+    cx: &crate::native::ActionContext<'_>,
+) -> Poll<Result<api::quest_progress::EvidenceStamp, ActionError>> {
+    // An incomplete search entitles the approach to the same probe as no path
+    // (`reach_rules::loc_wall_route_failed`), so the episode sees one kind of route failure.
+    if wall.is_some()
+        && receipt.end == WalkEnd::Refused
+        && reach_rules::loc_wall_route_failed(&receipt)
+    {
+        receipt.end = WalkEnd::NoPath;
+    }
+    settle_approach_walk(recovery, receipt, cx)
 }
 
 fn loc_needs_approach(
@@ -1352,15 +1574,18 @@ impl WalkPlan {
 }
 impl StepPlan for WalkPlan {
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
-        let mut run = WalkRun {
+        let request = self.request(cx.required_after);
+        let mut recovery = ApproachRecovery::toward(&request);
+        let handle = PrereqWalk::begin(request, cx.tick.actions, &mut cx.tick.cx)?;
+        recovery.submitted(WalkAttempt::Initial, &cx.tick.cx);
+        Ok(Box::new(WalkRun {
             plan: self.clone(),
-            handle: None,
-            retry: crate::native::WalkRetryState::default(),
+            handle: Some(handle),
+            recovery,
+            requests: 1,
             warning: None,
             trace_event: None,
-        };
-        run.begin_walk(cx)?;
-        Ok(Box::new(run))
+        }))
     }
     fn provisioning_anchor(&self) -> Option<WorldTile> {
         Some(self.tile)
@@ -1378,67 +1603,54 @@ impl StepPlan for WalkPlan {
 struct WalkRun {
     plan: WalkPlan,
     handle: Option<PrereqWalk>,
-    retry: crate::native::WalkRetryState,
+    recovery: ApproachRecovery,
+    /// Walk requests this step has sent, for the retry trace.
+    requests: u8,
     warning: Option<Arc<str>>,
     trace_event: Option<super::compile::StepTraceEvent>,
 }
-impl WalkRun {
-    fn begin_walk(&mut self, cx: &mut StepContext<'_, '_>) -> Result<(), ActionError> {
-        let request = self.plan.request(cx.required_after);
-        let handle = PrereqWalk::begin(request, cx.tick.actions, &mut cx.tick.cx)?;
-        self.handle = Some(handle);
-        self.retry.action_submitted();
-        self.warning = None;
-        Ok(())
-    }
-}
 impl StepRun for WalkRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
-        let now = cx.tick.cx.evidence().tick;
-        if self.retry.pending() {
-            if self.retry.waiting_for_next_tick(now) {
-                return Poll::Pending;
-            }
-            match crate::native::defer_budget(self.begin_walk(cx)) {
-                Poll::Pending => {
-                    self.retry.defer_until_next_tick(now);
-                    return Poll::Pending;
-                }
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Ready(Ok(())) => {}
-            }
-        }
-
-        let result = {
-            let Some(handle) = self.handle.as_mut() else {
-                return Poll::Ready(Err(ActionError::Stale));
-            };
-            if let Some(native) = handle.walk_handle() {
-                while let Some(event) = cx.tick.actions.take_walk_event(native, &mut cx.tick.cx) {
-                    self.warning = Some(event.detail);
-                }
-            }
-            match handle.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Ok(receipt)) => {
-                    if self.retry.observe_failure(&receipt, now) {
-                        self.handle = None;
-                        self.trace_event = Some(super::compile::StepTraceEvent::WalkRetry {
-                            attempt: self.retry.retry_attempt_number(),
-                            failure_detail: receipt.failure_detail_or_fallback(),
-                        });
-                        return Poll::Pending;
-                    }
-                    walk_step_evidence(receipt).map(|evidence| StepOutcome {
-                        progress: None,
-                        evidence,
-                        receipt: None,
-                    })
-                }
-                Poll::Ready(Err(error)) => Err(error),
+        let handle = match self.handle.as_mut() {
+            Some(handle) => handle,
+            None => {
+                // A failed attempt was judged recoverable: the episode sends the next one on a
+                // later observed tick.
+                let request = self.plan.request(cx.required_after);
+                let begun =
+                    std::task::ready!(begin_approach_walk(&mut self.recovery, request, cx))?;
+                self.requests = self.requests.saturating_add(1);
+                self.warning = None;
+                self.handle.insert(begun)
             }
         };
-        Poll::Ready(result)
+        if let Some(native) = handle.walk_handle() {
+            while let Some(event) = cx.tick.actions.take_walk_event(native, &mut cx.tick.cx) {
+                self.warning = Some(event.detail);
+            }
+        }
+        let receipt = match handle.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
+            Poll::Pending => return Poll::Pending,
+            Poll::Ready(Ok(receipt)) => receipt,
+            Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+        };
+        self.handle = None;
+        match settle_approach_walk(&mut self.recovery, receipt, &cx.tick.cx) {
+            Poll::Pending => {
+                self.trace_event = self.recovery.last_receipt().map(|failed| {
+                    super::compile::StepTraceEvent::WalkRetry {
+                        attempt: self.requests.saturating_add(1),
+                        failure_detail: failed.failure_detail_or_fallback(),
+                    }
+                });
+                Poll::Pending
+            }
+            Poll::Ready(result) => Poll::Ready(result.map(|evidence| StepOutcome {
+                progress: None,
+                evidence,
+                receipt: None,
+            })),
+        }
     }
 
     fn cancel(&mut self, _actions: &mut NativeActions) {
@@ -1736,7 +1948,7 @@ impl TalkPlan {
             options: self.options.clone(),
             expect_combat: self.expect_combat,
             walk: None,
-            walk_retry: crate::native::WalkRetryState::default(),
+            recovery: ApproachRecovery::default(),
             dialogue: None,
             started: false,
             open_page,
@@ -1765,31 +1977,28 @@ struct TalkRun {
     options: dialogue::DialogueOptions,
     expect_combat: Option<i32>,
     walk: Option<PrereqWalk>,
-    walk_retry: crate::native::WalkRetryState,
+    recovery: ApproachRecovery,
     dialogue: Option<ActionHandle<dialogue::Dialogue>>,
     started: bool,
     /// The retry of a step that failed with its dialogue page open: no anchor walk.
     open_page: bool,
 }
-// Dialogue, its last-send receipt and PrereqWalk remain inline. Measured 920 B
-// with combat interruption and retry state, plus 64 B headroom.
-const _: [(); 1] = [(); (std::mem::size_of::<TalkRun>() <= 984) as usize];
+// Dialogue, its last-send receipt, PrereqWalk and the walk recovery episode remain inline.
+// Measured 1040 B with combat interruption, plus 32 B headroom.
+const _: [(); 1] = [(); (std::mem::size_of::<TalkRun>() <= 1072) as usize];
 impl StepRun for TalkRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
-        let now_tick = cx.tick.cx.evidence().tick;
         if let Some(handle) = &mut self.walk {
             match handle.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Ready(Ok(receipt)) => {
                     self.walk = None;
-                    if self.walk_retry.observe_approach_failure(&receipt, now_tick) {
-                        return Poll::Pending;
+                    match settle_approach_walk(&mut self.recovery, receipt, &cx.tick.cx) {
+                        Poll::Pending => return Poll::Pending,
+                        Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                        Poll::Ready(Ok(_)) => {}
                     }
-                    if let Err(error) = walk_step_evidence(receipt) {
-                        return Poll::Ready(Err(error));
-                    }
-                    self.walk_retry.reset();
                 }
             }
         }
@@ -1809,21 +2018,18 @@ impl StepRun for TalkRun {
                     && matches!(&self.target, dialogue::DialogueTarget::Npc { id, .. }
                         if dialogue::locally_reachable(&cx.tick.cx, *id));
                 if !near && !locally_reachable && !self.open_page {
-                    if self.walk_retry.waiting_for_next_tick(now_tick) {
-                        return Poll::Pending;
-                    }
                     let mut request =
                         reach::walk_request(tile, self.leash, None, cx.required_after);
                     request.arrival = nav_planner::contract::ArrivalKind::Area;
                     self.walk = Some(std::task::ready!(begin_approach_walk(
-                        &mut self.walk_retry,
+                        &mut self.recovery,
                         request,
                         cx,
                     ))?);
                     return Poll::Pending;
                 }
             }
-            self.walk_retry.reset();
+            self.recovery.reset();
             self.dialogue = Some(std::task::ready!(crate::native::defer_budget(
                 cx.tick.actions.begin::<dialogue::Dialogue>(
                     dialogue::DialogueArgs {
@@ -2211,11 +2417,9 @@ pub(crate) struct InteractRun {
     waiting: Option<&'static str>,
     settle_duration: Duration,
     walk: Option<PrereqWalk>,
-    walk_retry: crate::native::WalkRetryState,
+    recovery: ApproachRecovery,
     /// The alternate wall-side tile selected for the approach, retained across retries.
     wall_fallback_tile: Option<WorldTile>,
-    /// A retry tile whose walk request has not yet obtained budget.
-    wall_fallback_pending: Option<WorldTile>,
     reach: Option<PrereqReach>,
     default_dialogue: bool,
     dialogue_options: Option<dialogue::DialogueOptions>,
@@ -2262,10 +2466,9 @@ impl InteractRun {
             missing_deadline: None,
             waiting: None,
             settle_duration: Duration::from_millis(plan.settle_ms.unwrap_or(20_000)),
-            walk_retry: crate::native::WalkRetryState::default(),
+            recovery: ApproachRecovery::default(),
             walk: None,
             wall_fallback_tile: None,
-            wall_fallback_pending: None,
             reach: None,
             default_dialogue: plan.default_dialogue,
             dialogue_options: plan.dialogue_options.clone(),
@@ -2383,7 +2586,6 @@ impl InteractRun {
         self.dialogue_page = None;
         self.reach = None;
         self.wall_fallback_tile = None;
-        self.wall_fallback_pending = None;
         self.started = false;
         self.round_pick = None;
         self.retargets_left = reach::RETARGET_LIMIT;
@@ -2395,7 +2597,7 @@ impl InteractRun {
         self.accepted_tick = None;
         self.scene_activity_observed = false;
         self.scene_in_range_at_acceptance = false;
-        self.walk_retry.reset();
+        self.recovery.reset();
     }
 
     /// Only a reachable match may be clicked: authored reachability, or
@@ -2696,21 +2898,6 @@ impl InteractRun {
             }
             self.clear_round();
         }
-        if self
-            .walk_retry
-            .waiting_for_next_tick(cx.tick.cx.evidence().tick)
-        {
-            return Poll::Pending;
-        }
-        if let Some(tile) = self.wall_fallback_pending {
-            self.walk = Some(std::task::ready!(begin_approach_walk(
-                &mut self.walk_retry,
-                reach_rules::loc_wall_fallback_request(tile, cx.required_after),
-                cx,
-            ))?);
-            self.wall_fallback_pending = None;
-            return Poll::Pending;
-        }
         if let Some(handle) = &mut self.walk {
             match handle.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
                 Poll::Pending => {
@@ -2720,25 +2907,20 @@ impl InteractRun {
                     // Dropping the handle revokes the approach walk.
                     self.walk = None;
                     self.wall_fallback_tile = None;
-                    self.wall_fallback_pending = None;
+                    self.recovery.reset();
                 }
                 Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Ready(Ok(receipt)) => {
-                    if self.walk_retry.observe_wall_approach_failure(
-                        &receipt,
-                        cx.tick.cx.evidence().tick,
-                        self.wall_fallback_tile.is_some(),
-                    ) {
-                        if reach_rules::loc_wall_route_failed(&receipt) {
-                            self.wall_fallback_pending = self.wall_fallback_tile;
-                        }
-                        self.walk = None;
-                        return Poll::Pending;
-                    }
-                    self.wall_fallback_tile = None;
-                    walk_step_evidence(receipt)?;
-                    self.walk_retry.reset();
                     self.walk = None;
+                    // A recoverable end sends the next attempt, a fresh plan or the wall tile's
+                    // probe, from the approach below on a later observed tick.
+                    std::task::ready!(settle_wall_approach_walk(
+                        &mut self.recovery,
+                        receipt,
+                        self.wall_fallback_tile,
+                        &cx.tick.cx,
+                    ))?;
+                    self.wall_fallback_tile = None;
                 }
             }
         }
@@ -2804,15 +2986,16 @@ impl InteractRun {
                 if self.target_tile.is_none() {
                     self.round_pick = Some(tile);
                 }
+                self.wall_fallback_tile = None;
                 if let Some(approach) = approach {
                     self.walk = Some(std::task::ready!(begin_approach_walk(
-                        &mut self.walk_retry,
+                        &mut self.recovery,
                         approach.request,
                         cx,
                     ))?);
                     return Poll::Pending;
                 }
-                self.walk_retry.reset();
+                self.recovery.reset();
             } else if let (Some(anchor), Some((id, name, radius))) =
                 (self.tile, self.loc_selector())
             {
@@ -2854,15 +3037,16 @@ impl InteractRun {
                     }
                     if let Some(approach) = approach {
                         self.wall_fallback_tile = approach.wall_fallback;
-                        self.walk = Some(std::task::ready!(begin_approach_walk(
-                            &mut self.walk_retry,
+                        self.walk = Some(std::task::ready!(begin_wall_approach_walk(
+                            &mut self.recovery,
                             approach.request,
+                            approach.wall_fallback,
                             cx,
                         ))?);
                         return Poll::Pending;
                     }
                     self.wall_fallback_tile = None;
-                    self.walk_retry.reset();
+                    self.recovery.reset();
                 }
             }
             if let Some(tile) = self
@@ -2887,8 +3071,9 @@ impl InteractRun {
                         // standable tile in its anchor area before the live approach.
                         request.arrival = nav_planner::contract::ArrivalKind::Area;
                     }
+                    self.wall_fallback_tile = None;
                     self.walk = Some(std::task::ready!(begin_approach_walk(
-                        &mut self.walk_retry,
+                        &mut self.recovery,
                         request,
                         cx,
                     ))?);
@@ -3546,9 +3731,8 @@ impl StepPlan for UseOnPlan {
             deadline: None,
             settle_duration: Duration::from_millis(self.settle_ms.unwrap_or(20_000)),
             walk: None,
-            walk_retry: crate::native::WalkRetryState::default(),
+            recovery: ApproachRecovery::default(),
             wall_fallback_tile: None,
-            wall_fallback_pending: None,
             interaction: None,
             round_before: None,
             round_deadline: None,
@@ -3597,11 +3781,9 @@ struct UseOnRun {
     deadline: Option<Duration>,
     settle_duration: Duration,
     walk: Option<PrereqWalk>,
-    walk_retry: crate::native::WalkRetryState,
+    recovery: ApproachRecovery,
     /// The alternate wall-side tile selected for the approach, retained across retries.
     wall_fallback_tile: Option<WorldTile>,
-    /// A retry tile whose walk request has not yet obtained budget.
-    wall_fallback_pending: Option<WorldTile>,
     interaction: Option<ActionHandle<UseOnAction>>,
     accepted: bool,
     round_before: Option<i32>,
@@ -3662,7 +3844,6 @@ impl UseOnRun {
     fn clear_round(&mut self) {
         self.interaction = None;
         self.wall_fallback_tile = None;
-        self.wall_fallback_pending = None;
         self.accepted = false;
         self.round_before = None;
         self.round_deadline = None;
@@ -3673,7 +3854,7 @@ impl UseOnRun {
         self.scene_activity_observed = false;
         self.scene_in_range_at_dispatch = false;
         self.scene_in_range_at_acceptance = false;
-        self.walk_retry.reset();
+        self.recovery.reset();
         self.dispatched = None;
         self.approach_dispatched = false;
     }
@@ -3901,7 +4082,7 @@ impl UseOnRun {
             // Dropping the handle revokes the stale walk; pick again below.
             self.walk = None;
             self.wall_fallback_tile = None;
-            self.wall_fallback_pending = None;
+            self.recovery.reset();
             self.chase = None;
             self.anchor_walk = false;
         }
@@ -3918,27 +4099,21 @@ impl UseOnRun {
                 Poll::Pending => return Some(Poll::Pending),
                 Poll::Ready(Err(error)) => return Some(Poll::Ready(Err(error))),
                 Poll::Ready(Ok(receipt)) => {
-                    if self.walk_retry.observe_wall_approach_failure(
-                        &receipt,
-                        cx.tick.cx.evidence().tick,
-                        self.wall_fallback_tile.is_some(),
-                    ) {
-                        if reach_rules::loc_wall_route_failed(&receipt) {
-                            self.wall_fallback_pending = self.wall_fallback_tile;
-                        }
-                        self.walk = None;
-                        self.chase = None;
-                        self.anchor_walk = false;
-                        return Some(Poll::Pending);
-                    }
-                    self.wall_fallback_tile = None;
-                    if let Err(error) = walk_step_evidence(receipt) {
-                        return Some(Poll::Ready(Err(error)));
-                    }
-                    self.walk_retry.reset();
                     self.walk = None;
                     self.chase = None;
                     self.anchor_walk = false;
+                    // A recoverable end sends the next attempt, a fresh plan or the wall tile's
+                    // probe, from the approach on a later observed tick.
+                    match settle_wall_approach_walk(
+                        &mut self.recovery,
+                        receipt,
+                        self.wall_fallback_tile,
+                        &cx.tick.cx,
+                    ) {
+                        Poll::Pending => return Some(Poll::Pending),
+                        Poll::Ready(Err(error)) => return Some(Poll::Ready(Err(error))),
+                        Poll::Ready(Ok(_)) => self.wall_fallback_tile = None,
+                    }
                 }
             }
         }
@@ -3946,27 +4121,6 @@ impl UseOnRun {
             return Some(Poll::Ready(Err(ActionError::Failed(Arc::from(
                 "use_on timeout",
             )))));
-        }
-        if self
-            .walk_retry
-            .waiting_for_next_tick(cx.tick.cx.evidence().tick)
-        {
-            return Some(Poll::Pending);
-        }
-        if let Some(tile) = self.wall_fallback_pending {
-            match begin_approach_walk(
-                &mut self.walk_retry,
-                reach_rules::loc_wall_fallback_request(tile, cx.required_after),
-                cx,
-            ) {
-                Poll::Pending => return Some(Poll::Pending),
-                Poll::Ready(Err(error)) => return Some(Poll::Ready(Err(error))),
-                Poll::Ready(Ok(handle)) => {
-                    self.walk = Some(handle);
-                    self.wall_fallback_pending = None;
-                    return Some(Poll::Pending);
-                }
-            }
         }
         None
     }
@@ -4021,7 +4175,7 @@ impl UseOnRun {
             // The gate above is the anchor radius; any standable
             // tile inside it satisfies the anchor area.
             request.arrival = nav_planner::contract::ArrivalKind::Area;
-            match begin_approach_walk(&mut self.walk_retry, request, cx) {
+            match begin_approach_walk(&mut self.recovery, request, cx) {
                 Poll::Pending => return Some(Poll::Pending),
                 Poll::Ready(Err(error)) => return Some(Poll::Ready(Err(error))),
                 Poll::Ready(Ok(handle)) => {
@@ -4070,8 +4224,8 @@ impl UseOnRun {
                         if self.tile.is_some() && !self.anchored_stand_arrived {
                             self.deadline = None;
                         }
-                        return match begin_approach_walk(&mut self.walk_retry, approach.request, cx)
-                        {
+                        self.wall_fallback_tile = None;
+                        return match begin_approach_walk(&mut self.recovery, approach.request, cx) {
                             Poll::Pending => Err(Poll::Pending),
                             Poll::Ready(Err(error)) => Err(Poll::Ready(Err(error))),
                             Poll::Ready(Ok(handle)) => {
@@ -4101,8 +4255,12 @@ impl UseOnRun {
                             self.deadline = None;
                         }
                         self.wall_fallback_tile = approach.wall_fallback;
-                        return match begin_approach_walk(&mut self.walk_retry, approach.request, cx)
-                        {
+                        return match begin_wall_approach_walk(
+                            &mut self.recovery,
+                            approach.request,
+                            approach.wall_fallback,
+                            cx,
+                        ) {
                             Poll::Pending => Err(Poll::Pending),
                             Poll::Ready(Err(error)) => Err(Poll::Ready(Err(error))),
                             Poll::Ready(Ok(handle)) => {
@@ -4137,7 +4295,8 @@ impl UseOnRun {
                         self.approach.range(),
                         cx.required_after,
                     ) {
-                        return match begin_approach_walk(&mut self.walk_retry, request, cx) {
+                        self.wall_fallback_tile = None;
+                        return match begin_approach_walk(&mut self.recovery, request, cx) {
                             Poll::Pending => Err(Poll::Pending),
                             Poll::Ready(Err(error)) => Err(Poll::Ready(Err(error))),
                             Poll::Ready(Ok(handle)) => {
@@ -4150,8 +4309,9 @@ impl UseOnRun {
                 } else if !reachable {
                     // Approach an unreachable NPC; the walk is re-checked every tick and ends as
                     // soon as any match is reachable.
+                    self.wall_fallback_tile = None;
                     return match begin_approach_walk(
-                        &mut self.walk_retry,
+                        &mut self.recovery,
                         reach::walk_request(npc_tile, 1, None, cx.required_after),
                         cx,
                     ) {
@@ -4194,7 +4354,8 @@ impl UseOnRun {
                 let serve = Serve::of(self.approach, reachable);
                 if let Some(approach) = ground.walk(cx.tick.cx.snapshot(), serve, cx.required_after)
                 {
-                    return match begin_approach_walk(&mut self.walk_retry, approach.request, cx) {
+                    self.wall_fallback_tile = None;
+                    return match begin_approach_walk(&mut self.recovery, approach.request, cx) {
                         Poll::Pending => Err(Poll::Pending),
                         Poll::Ready(Err(error)) => Err(Poll::Ready(Err(error))),
                         Poll::Ready(Ok(handle)) => {
@@ -5305,3 +5466,5 @@ impl StepRun for WaitRun {
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod walk_recovery_tests;
