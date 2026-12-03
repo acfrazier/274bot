@@ -158,10 +158,9 @@ pub(crate) fn step_poison_hold_on_bot<D: Driver>(
         .map(|(x, z, level)| WorldTile { x, z, level });
     let at_retreat = retreat.is_some() && here == retreat;
     let window = fact.and_then(|fact| fact.poison_window);
-    let remaining = window.map_or(crate::slot_condition::CLEAN_TICKS, |window| {
+    let remaining = window.map_or(api::condition::UNKNOWN_SETTLE_EDGES, |window| {
         window.remaining
     });
-    let accepted = window.is_some_and(|window| window.accepted);
 
     if at_retreat {
         let hold = bot.poison_hold.as_mut().expect("hold was read above");
@@ -170,13 +169,13 @@ pub(crate) fn step_poison_hold_on_bot<D: Driver>(
                 api::hostlog::Category::NavEvent,
                 api::hostlog::Level::Info,
                 slot = slot.unwrap_or_default(),
-                "poison-hold start until_index={until_index} started={} deadline={} remaining={} accepted={accepted}",
+                "poison-hold start until_index={until_index} started={} deadline={} remaining={}",
                 wait.started,
                 wait.deadline,
                 wait.remaining(),
             );
         }
-        if !accepted && !hold.stand_sent && allow_stand_click {
+        if !hold.stand_sent && allow_stand_click {
             hold.stand_sent = true;
             let result = Interactions::new(snapshot, driver)
                 .walk(retreat.expect("at_retreat requires a retreat tile"));

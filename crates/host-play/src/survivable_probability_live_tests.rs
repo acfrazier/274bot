@@ -105,13 +105,10 @@ impl Rig {
                     condition_tables(&self.world),
                 );
             }
-            bot.condition.observe_frame(&self.snapshot, &drain, false);
+            bot.condition.observe_frame(&self.snapshot, &drain);
         }
         self.was_ingame = ingame;
         api::hostlog::set_tick(self.snapshot.tick());
-        let checkpoint = self.navs.lock().unwrap()[&self.name]
-            .condition
-            .dispatch_checkpoint(&self.client);
         #[cfg(all(test, feature = "test-support", feature = "live-probe"))]
         let mut tick_walk_attempts = Vec::new();
         if follow && drain.packet_delta != 0 {
@@ -136,15 +133,6 @@ impl Rig {
                 self.walk_attempts
                     .extend(tick_walk_attempts.iter().cloned());
             }
-        }
-        if let Some(checkpoint) = checkpoint {
-            self.navs
-                .lock()
-                .unwrap()
-                .get_mut(&self.name)
-                .unwrap()
-                .condition
-                .observe_dispatch(&self.client, checkpoint);
         }
         if self.snapshot.tick() != self.last_recorded {
             self.last_recorded = self.snapshot.tick();
@@ -245,19 +233,7 @@ impl Rig {
     }
 
     fn send(&mut self, action: impl FnOnce(&GameSnapshot, &mut Client)) {
-        let checkpoint = self.navs.lock().unwrap()[&self.name]
-            .condition
-            .dispatch_checkpoint(&self.client);
         action(&self.snapshot, &mut self.client);
-        if let Some(checkpoint) = checkpoint {
-            self.navs
-                .lock()
-                .unwrap()
-                .get_mut(&self.name)
-                .unwrap()
-                .condition
-                .observe_dispatch(&self.client, checkpoint);
-        }
     }
 
     fn cheat(&mut self, command: &str) {

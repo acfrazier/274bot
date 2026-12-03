@@ -4,6 +4,17 @@ use thiserror::Error;
 
 /// Game ticks between two poison fires.
 pub const POISON_PERIOD: u16 = 30;
+/// Clean `PLAYER_INFO` edges after which an `Unknown` poison state counts as
+/// none.
+///
+/// The login trigger sets the poison timer at the login tick `T0` and it first
+/// fires at `T0 + 30` (poison.rs2:72-75, Player.ts:953). The fire queues its
+/// damage with no delay, so the hitmark is in the `PLAYER_INFO` of `T0 + 31`
+/// (poison.rs2:29-40). The `Unknown` state starts at the login edge, so the
+/// 31st clean edge after it is the first at which a login-time fire has
+/// provably not happened.
+pub const UNKNOWN_SETTLE_EDGES: u8 = POISON_PERIOD as u8 + 1;
+const _: () = assert!(UNKNOWN_SETTLE_EDGES == 31);
 // Engine A anti_poison.rs2:5,15 and poison.rs2:25-30,72-75.
 const ANTIPOISON_IMMUNITY_TICKS: u16 = 4 * POISON_PERIOD;
 const SUPER_ANTIPOISON_IMMUNITY_TICKS: u16 = 19 * POISON_PERIOD;
@@ -52,30 +63,23 @@ pub struct BotCondition {
 /// Progress toward proving that an unknown poison state is clear.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PoisonWindow {
-    /// Clean observed edges still needed before the observer can declare Clear.
-    ///
-    /// This is `max(31.saturating_sub(clean), u8::from(!accepted))`.
+    /// Clean observed edges still needed before the observer can declare Clear:
+    /// [`UNKNOWN_SETTLE_EDGES`] less the clean edges counted so far.
     pub remaining: u8,
-    /// Whether an interaction or movement has accepted the current window.
-    pub accepted: bool,
     /// The cause of the most recent reset since this window began.
     pub last_reset: WindowReset,
 }
 
 /// Cause recorded when the unknown-poison clean window resets.
+///
+/// Player input, an open modal and a guardian hold never reset the window:
+/// the state resolves to none after [`UNKNOWN_SETTLE_EDGES`] clean edges
+/// whatever the account does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum WindowReset {
     /// No reset has occurred since the window began.
     NotReset,
-    /// A main or chat modal was observed.
-    Modal,
-    /// A guardian hold was active.
-    GuardianHold,
-    /// An interaction packet was dispatched.
-    Interaction,
-    /// The outgoing packet trace was incomplete.
-    IncompleteTrace,
     /// A PLAYER_INFO edge was skipped or duplicated.
     FrameGap,
     /// A complete condition fact was unavailable.
@@ -250,6 +254,9 @@ pub enum PoisonEvent {
         /// Current session tick.
         tick: u16,
     },
+    /// The owner counted [`UNKNOWN_SETTLE_EDGES`] clean edges since the state
+    /// became `Unknown`.
+    UnknownSettled,
     /// The owner observed a busy modal while normal timers could not run.
     TimerPaused {
         /// Tick of the observed busy frame.
@@ -444,6 +451,14 @@ impl PoisonMemory {
                 _ => {}
             },
             PoisonEvent::Tick { .. } => {}
+            PoisonEvent::UnknownSettled
+                if !self.session_invalid && matches!(self.state, PoisonState::Unknown { .. }) =>
+            {
+                // A fire deferred past the window arrives as a kind-2 mark and
+                // replaces this state; nothing here revokes it.
+                self.state = PoisonState::Clear;
+            }
+            PoisonEvent::UnknownSettled => {}
             PoisonEvent::TimerPaused { tick } if !self.session_invalid => {
                 if let PoisonState::Poisoned {
                     per_tick,
@@ -650,4 +665,93 @@ fn tick_at_or_after(tick: u16, boundary: u16) -> bool {
 fn tick_before(tick: u16, boundary: u16) -> bool {
     let elapsed = tick.wrapping_sub(boundary);
     elapsed >= 0x8000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unknown(since: u16) -> PoisonMemory {
+        PoisonMemory::from_state(PoisonState::Unknown { since })
+    }
+
+    #[test]
+    fn settling_clears_only_a_valid_unknown_state() {
+        assert_eq!(
+            unknown(7).transition(PoisonEvent::UnknownSettled).state,
+            PoisonState::Clear
+        );
+
+        // An unsupported mark invalidates inference for the session.
+        let invalid = unknown(7).transition(PoisonEvent::Hitmark {
+            kind: 5,
+            value: 3,
+            tick: 20,
+        });
+        assert!(invalid.session_invalid);
+        assert_eq!(
+            invalid.transition(PoisonEvent::UnknownSettled).state,
+            PoisonState::Unknown { since: 20 }
+        );
+
+        // Known states are never replaced by the settle event.
+        for state in [
+            PoisonState::Poisoned {
+                per_tick: 4,
+                last_mark: 40,
+                hit_since_mark: false,
+            },
+            PoisonState::Onset {
+                since: 40,
+                q: None,
+                hit_since_line: false,
+            },
+            PoisonState::Immune { until_lower: 400 },
+        ] {
+            assert_eq!(
+                PoisonMemory::from_state(state)
+                    .transition(PoisonEvent::UnknownSettled)
+                    .state,
+                state
+            );
+        }
+    }
+
+    #[test]
+    fn a_mark_after_the_settled_clear_restores_poison() {
+        let cleared = unknown(0).transition(PoisonEvent::UnknownSettled);
+        let marked = cleared.transition(PoisonEvent::Hitmark {
+            kind: 2,
+            value: 6,
+            tick: 34,
+        });
+        assert_eq!(
+            marked.state,
+            PoisonState::Poisoned {
+                per_tick: 6,
+                last_mark: 34,
+                hit_since_mark: false,
+            }
+        );
+    }
+
+    #[test]
+    fn a_mark_leaves_unknown_and_a_reconnect_reopens_it() {
+        let marked = unknown(0).transition(PoisonEvent::Hitmark {
+            kind: 2,
+            value: 3,
+            tick: 31,
+        });
+        assert!(matches!(
+            marked.state,
+            PoisonState::Poisoned { per_tick: 3, .. }
+        ));
+
+        // Without a retained reserve the new session starts a new window.
+        let cleared = unknown(0).transition(PoisonEvent::UnknownSettled);
+        assert_eq!(
+            cleared.transition(PoisonEvent::Reconnect { tick: 2 }).state,
+            PoisonState::Unknown { since: 2 }
+        );
+    }
 }

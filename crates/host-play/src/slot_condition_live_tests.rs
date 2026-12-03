@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use api::condition::{BotCondition, PoisonState};
+use api::condition::{BotCondition, PoisonState, SessionMark, UNKNOWN_SETTLE_EDGES};
 use api::interact::{self, ActionSpec, Interactions, OpTarget, SendResult};
 use api::snapshot::GameSnapshot;
 use parking_lot::Mutex;
@@ -203,15 +203,15 @@ impl PoisonOracle {
     }
 }
 
-fn run_condition_cell(super_dose: bool, deposit: bool) {
+/// The evidence directory, minted account and shared client of one Engine-A cell.
+struct CellSetup {
+    account: String,
+    evidence: PathBuf,
+    template: Arc<SharedClientTemplate>,
+}
+
+fn setup_cell(label: &str) -> CellSetup {
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
-    let label = if deposit {
-        "l-cond-deposit"
-    } else if super_dose {
-        "l-cond-poison-super"
-    } else {
-        "l-cond-poison-ordinary"
-    };
     let root = PathBuf::from(std::env::var_os("LIVE_EVIDENCE_DIR").expect("LIVE_EVIDENCE_DIR"));
     let account = super::mint_live_names(1).pop().unwrap();
     let epoch = SystemTime::now()
@@ -232,6 +232,26 @@ fn run_condition_cell(super_dose: bool, deposit: bool) {
     );
     assert_eq!(profile.client().game_host(), "127.0.0.1");
     let template = SharedClientTemplate::load(profile).unwrap();
+    CellSetup {
+        account,
+        evidence,
+        template,
+    }
+}
+
+fn run_condition_cell(super_dose: bool, deposit: bool) {
+    let label = if deposit {
+        "l-cond-deposit"
+    } else if super_dose {
+        "l-cond-poison-super"
+    } else {
+        "l-cond-poison-ordinary"
+    };
+    let CellSetup {
+        account,
+        evidence,
+        template,
+    } = setup_cell(label);
     let seed: &'static [&'static str] = if super_dose {
         &["setstat hitpoints 60", "give 1dose2antipoison 1"]
     } else {
@@ -463,6 +483,203 @@ fn run_condition_cell(super_dose: bool, deposit: bool) {
     assert!(passed, "{failure:?}; evidence={}", evidence.display());
 }
 
+/// One observed condition fact of the cell's account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SettleFrame {
+    tick: u32,
+    poison: PoisonState,
+    remaining: Option<u8>,
+}
+
+/// Check the last `Unknown` to `Clear` transition against the content boundary:
+/// the window's first frame shows all 31 edges owed, each later frame owes one
+/// fewer per observed tick, edge 30 is `Unknown` with one edge owed, and edge 31
+/// is `Clear`. Returns the window's first tick and the tick of `Clear`.
+fn judge_unknown_settle(frames: &[SettleFrame]) -> Result<Option<(u32, u32)>, String> {
+    let Some(clear) = frames
+        .windows(2)
+        .rposition(|pair| {
+            matches!(pair[0].poison, PoisonState::Unknown { .. })
+                && pair[1].poison == PoisonState::Clear
+        })
+        .map(|index| index + 1)
+    else {
+        return Ok(None);
+    };
+    // A window first seen part way through proves nothing about its edges.
+    let Some(first) = frames[..clear]
+        .iter()
+        .rposition(|frame| frame.remaining == Some(UNKNOWN_SETTLE_EDGES))
+    else {
+        return Ok(None);
+    };
+    let origin = frames[first].tick;
+    for frame in &frames[first..clear] {
+        let owed = UNKNOWN_SETTLE_EDGES.saturating_sub((frame.tick - origin) as u8);
+        if !matches!(frame.poison, PoisonState::Unknown { .. })
+            || frame.remaining != Some(owed)
+            || frame.tick - origin >= u32::from(UNKNOWN_SETTLE_EDGES)
+        {
+            return Err(format!(
+                "frame {frame:?} breaks the count from tick {origin}"
+            ));
+        }
+    }
+    let before = frames[clear - 1];
+    let cleared = frames[clear];
+    if before.tick != origin + u32::from(UNKNOWN_SETTLE_EDGES) - 1 || before.remaining != Some(1) {
+        return Err(format!(
+            "edge 30 was not observed as Unknown with one edge owed: {before:?} (window from {origin})"
+        ));
+    }
+    if cleared.tick != origin + u32::from(UNKNOWN_SETTLE_EDGES) || cleared.remaining.is_some() {
+        return Err(format!(
+            "Clear is not at edge 31: {cleared:?} (window from {origin})"
+        ));
+    }
+    Ok(Some((origin, cleared.tick)))
+}
+
+/// L-UNKNOWN-NONE: a logged-in account with no poison and no script leaves
+/// `Unknown` on exactly the 31st clean `PLAYER_INFO` edge, with no help from
+/// any click.
+fn run_unknown_none_cell() {
+    let label = "l-unknown-none";
+    let CellSetup {
+        account,
+        evidence,
+        template,
+    } = setup_cell(label);
+    let prep = Arc::new(Mutex::new(Cell::new(
+        Duration::from_secs(240),
+        &["setstat hitpoints 60"],
+        |snapshot| {
+            snapshot
+                .stats()
+                .iter()
+                .any(|stat| stat.index == 3 && stat.effective == 60)
+        },
+        &[],
+        serde_json::json!({ "scenario": label }),
+        |_| false,
+        evidence.clone(),
+    )));
+    let started = prep.lock().preparation_started;
+    let frame_prep = Arc::clone(&prep);
+    let frame_account = account.clone();
+    let play = run_with_template(
+        template,
+        true,
+        vec![Profile {
+            username: account.clone(),
+            password: account.clone().into(),
+            uid: 274_279_111,
+            settings: ProfileSettings::default(),
+        }],
+        |_| (None, None),
+        move |client, _, _| bank_core_live::frame(client, &frame_prep, &frame_account),
+    )
+    .unwrap();
+    let mut login_ready = false;
+    let mut ready_tick = None;
+    let mut frames: Vec<SettleFrame> = Vec::new();
+    let mut verdict = None;
+    let mut failure = None;
+    loop {
+        bank_core_live::check_prerequisites(&play, &account, started, &mut login_ready, &prep);
+        if started.elapsed() > Duration::from_secs(360) {
+            failure = Some("watchdog: no settled Unknown window was observed".to_owned());
+            break;
+        }
+        let Some(status) = play
+            .statuses()
+            .into_iter()
+            .find(|status| status.username == account)
+        else {
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        };
+        let condition: BotCondition = status.condition;
+        if status.ingame
+            && condition.session == SessionMark::Live
+            && frames.last().is_none_or(|last| last.tick != condition.tick)
+        {
+            frames.push(SettleFrame {
+                tick: condition.tick,
+                poison: condition.poison,
+                remaining: condition.poison_window.map(|window| window.remaining),
+            });
+            if prep.lock().phase == Prep::Ready {
+                let ready = *ready_tick.get_or_insert(condition.tick);
+                if condition.tick.saturating_sub(ready) > 90 {
+                    failure = Some(format!(
+                        "no Unknown to Clear transition within 90 ticks of Ready: {:?}",
+                        frames.last()
+                    ));
+                    break;
+                }
+            }
+            if !matches!(
+                condition.poison,
+                PoisonState::Unknown { .. } | PoisonState::Clear
+            ) {
+                failure = Some(format!("unexpected poison state {:?}", condition.poison));
+                break;
+            }
+            if condition.poison == PoisonState::Clear
+                && frames.len() > 1
+                && matches!(frames[frames.len() - 2].poison, PoisonState::Unknown { .. })
+            {
+                match judge_unknown_settle(&frames) {
+                    Ok(Some(window)) => {
+                        verdict = Some(window);
+                        break;
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        failure = Some(error);
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(
+            play.script_native_run(&account).is_none(),
+            "this cell must have no script"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let passed = verdict.is_some();
+    let receipt = serde_json::json!({
+        "scenario": label,
+        "account": account,
+        "map_members": true,
+        "no_script": true,
+        "unknown_settle_edges": UNKNOWN_SETTLE_EDGES,
+        "window_first_tick": verdict.map(|window| window.0),
+        "clear_tick": verdict.map(|window| window.1),
+        "ready_tick": ready_tick,
+        "passed": passed,
+        "failure": failure,
+        "frames": frames.iter().map(|frame| serde_json::json!({
+            "tick": frame.tick,
+            "poison": format!("{:?}", frame.poison),
+            "remaining": frame.remaining,
+        })).collect::<Vec<_>>(),
+    });
+    std::fs::write(
+        evidence.join("receipt.json"),
+        serde_json::to_vec_pretty(&receipt).unwrap(),
+    )
+    .unwrap();
+    println!(
+        "{} {label}: {}",
+        if passed { "PASS" } else { "FAIL" },
+        evidence.join("receipt.json").display()
+    );
+    assert!(passed, "{failure:?}; evidence={}", evidence.display());
+}
+
 #[test]
 #[ignore = "requires LIVE=1 and Engine A fixture paths"]
 fn live_condition_poison_ordinary_no_script() {
@@ -479,6 +696,12 @@ fn live_condition_poison_super_no_script() {
 #[ignore = "requires LIVE=1 and Engine A fixture paths"]
 fn live_condition_deposit_no_script() {
     run_condition_cell(false, true);
+}
+
+#[test]
+#[ignore = "requires LIVE=1 and Engine A fixture paths"]
+fn live_unknown_none_no_script() {
+    run_unknown_none_cell();
 }
 
 mod oracle_tests {
@@ -715,5 +938,63 @@ mod oracle_tests {
         let mut held = onset(11, true);
         held.cures.antipoison = 1;
         assert!(oracle.deposited(held, false).is_err());
+    }
+
+    fn frame(tick: u32, poison: PoisonState, remaining: Option<u8>) -> SettleFrame {
+        SettleFrame {
+            tick,
+            poison,
+            remaining,
+        }
+    }
+
+    /// Edges `first..=first + 31` of a window that settles on edge 31.
+    fn window(first: u32, through: u32) -> Vec<SettleFrame> {
+        (0..=through)
+            .map(|edge| {
+                let poison = if edge < 31 {
+                    PoisonState::Unknown {
+                        since: first as u16,
+                    }
+                } else {
+                    PoisonState::Clear
+                };
+                frame(first + edge, poison, (edge < 31).then(|| 31 - edge as u8))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn unknown_settle_judge_accepts_clear_exactly_on_edge_31() {
+        assert_eq!(judge_unknown_settle(&window(500, 33)), Ok(Some((500, 531))));
+    }
+
+    #[test]
+    fn unknown_settle_judge_rejects_clear_on_edge_30_or_32() {
+        let mut early = window(500, 33);
+        early.remove(30);
+        early[30].tick = 530;
+        assert!(judge_unknown_settle(&early).is_err());
+
+        let mut late = window(500, 33);
+        late.remove(31);
+        late[31] = frame(532, PoisonState::Clear, None);
+        late.insert(31, frame(531, PoisonState::Unknown { since: 500 }, Some(1)));
+        assert!(judge_unknown_settle(&late).is_err());
+    }
+
+    #[test]
+    fn unknown_settle_judge_restarts_from_the_last_owing_frame() {
+        // A gap at edge 15 re-owes all 31 edges: Clear is at edge 46.
+        let mut frames: Vec<SettleFrame> = window(500, 31)[..15].to_vec();
+        frames.extend(window(515, 33));
+        assert_eq!(judge_unknown_settle(&frames), Ok(Some((515, 546))));
+    }
+
+    #[test]
+    fn unknown_settle_judge_waits_for_a_window_seen_from_its_first_frame() {
+        let partial = window(500, 33)[5..].to_vec();
+        assert_eq!(judge_unknown_settle(&partial), Ok(None));
+        assert_eq!(judge_unknown_settle(&window(500, 20)), Ok(None));
     }
 }
