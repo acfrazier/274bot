@@ -2,15 +2,12 @@
 
 use std::path::{Component, Path, PathBuf};
 
-/// Install-relative layout of generated navigation payloads for one revision.
+/// Install-relative paths for the navigation pack and raw collision flags.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtifactLayout {
     pub dir: PathBuf,
     pub relative_pack: PathBuf,
     pub relative_flags: PathBuf,
-    pub relative_reach: PathBuf,
-    pub relative_canlight: PathBuf,
-    pub relative_pois: PathBuf,
 }
 
 /// `nav/<revision>/…` keeps local navigation assets for each revision separate.
@@ -19,11 +16,32 @@ pub fn artifact_layout(revision: u16) -> ArtifactLayout {
     ArtifactLayout {
         relative_pack: dir.join("274bot.navpack"),
         relative_flags: dir.join("274bot.navflags"),
-        relative_reach: dir.join("274bot.navreach"),
-        relative_canlight: dir.join("274bot.navcanlight"),
-        relative_pois: dir.join("274bot.navpois"),
         dir,
     }
+}
+
+/// Only the current product inputs: a pack and its raw collision flags.
+pub fn staged_payloads(layout: &ArtifactLayout) -> [(&Path, &str); 2] {
+    [
+        (&layout.relative_pack, "navpack"),
+        (&layout.relative_flags, "navflags"),
+    ]
+}
+
+/// Remove legacy sibling copies left in a reused product resource directory.
+pub fn remove_legacy_sidecars(
+    layout: &ArtifactLayout,
+    resource_root: &Path,
+) -> std::io::Result<()> {
+    for name in ["274bot.navreach", "274bot.navcanlight", "274bot.navpois"] {
+        let path = resource_root.join(&layout.dir).join(name);
+        if let Err(error) = std::fs::remove_file(path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Default local source root used by the navigation generator and host build.
@@ -97,4 +115,52 @@ pub fn resource_root_for_build(
             out_dir.display()
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{artifact_layout, remove_legacy_sidecars, staged_payloads};
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn staging_keeps_only_the_pack_and_flags_and_removes_stale_sidecars() {
+        let layout = artifact_layout(289);
+        let staged_paths = staged_payloads(&layout).map(|(path, _)| path.to_path_buf());
+        assert_eq!(
+            staged_paths,
+            [layout.relative_pack.clone(), layout.relative_flags.clone()]
+        );
+
+        let root = std::env::temp_dir().join(format!(
+            "274bot-nav-assets-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(root.join(&layout.dir)).unwrap();
+        fs::write(root.join(&layout.relative_pack), b"pack").unwrap();
+        fs::write(root.join(&layout.relative_flags), b"flags").unwrap();
+        let legacy_sidecars = [
+            layout.dir.join("274bot.navreach"),
+            layout.dir.join("274bot.navcanlight"),
+            layout.dir.join("274bot.navpois"),
+        ];
+        for relative in &legacy_sidecars {
+            fs::write(root.join(relative), b"legacy").unwrap();
+        }
+
+        remove_legacy_sidecars(&layout, &root).unwrap();
+
+        assert_eq!(fs::read(root.join(&layout.relative_pack)).unwrap(), b"pack");
+        assert_eq!(
+            fs::read(root.join(&layout.relative_flags)).unwrap(),
+            b"flags"
+        );
+        assert!(legacy_sidecars
+            .iter()
+            .all(|relative| !root.join(relative).exists()));
+        fs::remove_dir_all(root).unwrap();
+    }
 }

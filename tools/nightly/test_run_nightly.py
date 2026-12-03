@@ -1618,6 +1618,19 @@ class LocalDataRunnerTests(unittest.TestCase):
                 output = tree / relative
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_text("generated\n", encoding="utf-8")
+            nav_outputs = {
+                relative.as_posix()
+                for relative in rn.LOCAL_DATA_REQUIRED_OUTPUTS
+                if relative.as_posix().startswith("target/local-data/nav/")
+            }
+            self.assertEqual(
+                nav_outputs,
+                {
+                    f"target/local-data/nav/{revision}/{name}"
+                    for revision in ("274", "289")
+                    for name in ("274bot.navpack", "274bot.navflags")
+                },
+            )
             bank_files = [
                 Path(f"crates/api/data/game-data/{revision}/bank_npcs.json")
                 for revision in ("274", "289")

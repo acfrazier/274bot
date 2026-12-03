@@ -597,8 +597,7 @@ recovered CPU output advances the generation but keeps its typed fault visible.
 | `map/identity.rs` | map identity byte layouts | independent image/catalogue keys; exact encoder/dependency policy |
 | `map/poi.rs` | source-tagged discovery evidence | classifier, physical placements and separate nav-bound stands; not account eligibility |
 | `map/spatial.rs` | map geometry and selection | north-up transforms, 24-slot LOD selection, radius-16 optional snap |
-| `map/formats.rs` | checked map payload codecs | client catalogue, image manifest, shipped-terrain description and data-only `274P`/1 navpois |
-| `map/cache.rs` | publication readers and checkpoints | typed partial/ready entries; bounded reads and requested-payload verification |
+| `map/formats.rs` | checked map payload codecs | client catalogue, image manifest, shipped-terrain description, and data-only `274P` POI payload |
 | `map/records.rs` | offset-only maps.bin access | header index plus one reusable record buffer, not an archive/world copy |
 | `map/client_cache.rs` | bounded client-cache decoding | seek index shared by the terrain and catalogue producers |
 | `map/catalogue.rs` | client-only POI derivation | isolated from terrain policy so classifier changes do not invalidate baked imagery |
@@ -608,7 +607,7 @@ recovered CPU output advances the generation but keeps its typed fault visible.
 | `named_banks.rs` | selected-world bank stand resolution | captured account eligibility stays with the caller, no `script` dep |
 | `pack.rs` | runtime pack decoding | format version, geometry, length and structural checks |
 | `pack/banks.rs` | bank schema and decoding | booth/NPC access data |
-| `pack/sidecars.rs` | sidecar decoding | flags, paint-reach, canlight |
+| `pack/sidecars.rs` | raw flags, paint-reach and canlight decoding | the same bitset decoders serve embedded sections and legacy siblings |
 | `pack/zones.rs` | zone table decoding | validated exclusion geometry |
 | `paint.rs` | nav-paint buffers | no imgui, no client draw |
 | `quest_gates.rs` | quest-stage gates on transport edges | typed gates over selected progress signals |
@@ -640,14 +639,15 @@ disabled. Runtime planning does not depend on this tool.
 | `canlight.rs` | static canlight producer | writes feature data |
 | `services.rs` | POI derivation | writes feature data |
 | `transport/` and `transport.rs` | transport derivation and parser support | reads content and engine procedures |
-| `pack/` and `pack.rs` | pack and sidecar encoding | writes the current navigation payload formats |
+| `pack/` and `pack.rs` | pack and sidecar encoding | writes optional REAC/LITE/POIS sections plus the flags sidecar |
 | `bin/nav-pack.rs` | local bake and crossings export CLI | explicit inputs and outputs |
 
 `nav-bake` remains a workspace member and a tooling dependency. The product
-host has no build dependency on it and does not run it. The host stages the
-five existing files from `target/local-data/nav/<revision>/`. The
-`host-play` fixture edge remains dev-only, and `e2e` retains its normal
-tooling edge.
+host has no build dependency on `nav-bake` and does not run it.
+It stages only `274bot.navpack` and `274bot.navflags` from
+`target/local-data/nav/<revision>/`; the other payloads are optional pack
+sections. The `host-play` fixture edge remains dev-only, and `e2e` retains its
+normal tooling edge.
 
 
 The planner's and baker's `clippy.toml` files deny action types, functions,
@@ -795,11 +795,11 @@ Non-release map caches are keyed by revision and the cache's own format
 version, and opening one does not compare an expected input identity. Image
 policy includes exact encoder/compression-library versions but no
 producer-source digest.
-`274bot.navpois` carries bounded typed feature records generated from jm2 NPC
-rows, rs2 bank-service handlers and `maps/labels.txt`. Its producer and
-decoder enforce the sidecar format and record structure; it has no file digest
-or nav-manifest binding. Packaging copies it with nav resources. Frozen bank
-APIs stay.
+`POIS` carries bounded typed feature records generated from jm2 NPC rows, rs2
+bank-service handlers and `maps/labels.txt`. Its body preserves the existing
+`274P` version-2 payload; the producer and decoder enforce the format and record
+structure. New products carry it in the pack, while legacy packs may use a
+sibling `.navpois` file. Frozen bank APIs stay.
 
 Disk consumers use `ClientPois::decode`, `ImageManifest::decode`,
 `ServicePois::decode_navpois`, `ReadyCatalogue::open` and `ReadyImages::open`,
@@ -1291,8 +1291,9 @@ in the Luau runtime ([`api/luau-api-v2.md`](../api/luau-api-v2.md)).
 
 The current pack format is `nav_planner::pack::FORMAT_ID` (magic `274V`). Older incompatible
 versions fail with `BadVersion`; runtime decoding keeps geometry, length, and
-structural checks. Its four sidecars carry flags, reachability, canlight, and
-POI data. Product builds stage the five existing files from
+structural checks. The raw flags sidecar remains separate; optional `REAC`,
+`LITE` and `POIS` sections carry the previous reachability, canlight and POI
+payloads verbatim. Product builds stage only the pack and flags from
 `target/local-data/nav/<revision>/`; they do not bake them.
 `BOT_NAV_BUILD=skip` stages nothing. `BOT_NAV_REVISION` selects the staged
 revision, and `NAV_PACK` is a runtime override only.

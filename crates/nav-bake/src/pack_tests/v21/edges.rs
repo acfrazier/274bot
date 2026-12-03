@@ -284,7 +284,14 @@ fn alternating_rows_keep_producer_order_and_atlas_references_valid() {
     let atlas = atlas_for_rows(&collision, graph.edges.len(), graph.teleports.len());
     atlas.validate(&collision, &graph).unwrap();
 
-    let bytes = encode_with_atlas(&collision, &graph, &[], &atlas).unwrap();
+    let bytes = encode_with_atlas(
+        &collision,
+        &graph,
+        &[],
+        &atlas,
+        crate::pack::SidecarSections::default(),
+    )
+    .unwrap();
     let (_, decoded, _, decoded_atlas) = nav_planner::pack::decode_full(&bytes).unwrap();
 
     let edge_bytes = edge_section(&bytes);

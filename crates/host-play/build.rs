@@ -34,14 +34,8 @@ fn main() {
 
     for revision in revisions {
         let layout = nav_assets::artifact_layout(revision);
-        let payloads = [
-            (&layout.relative_pack, "navpack"),
-            (&layout.relative_flags, "navflags"),
-            (&layout.relative_reach, "navreach"),
-            (&layout.relative_canlight, "navcanlight"),
-            (&layout.relative_pois, "navpois"),
-        ];
-        for (relative, kind) in payloads {
+        let payloads = nav_assets::staged_payloads(&layout);
+        for (relative, kind) in payloads.iter().copied() {
             let source = source_root.join(relative);
             println!("cargo:rerun-if-changed={}", source.display());
             if !source.is_file() {
@@ -59,7 +53,7 @@ fn main() {
                 staged_dir.display()
             ))
         });
-        for (relative, kind) in payloads {
+        for (relative, kind) in payloads.iter().copied() {
             let source = source_root.join(relative);
             let destination = resource_root.join(relative);
             nav_assets::stage_payload(&source, &destination).unwrap_or_else(|error| {
@@ -70,6 +64,12 @@ fn main() {
                 ))
             });
         }
+        nav_assets::remove_legacy_sidecars(&layout, &resource_root).unwrap_or_else(|error| {
+            fail(&format!(
+                "remove stale navigation sidecars under {}: {error}",
+                staged_dir.display()
+            ))
+        });
     }
 }
 

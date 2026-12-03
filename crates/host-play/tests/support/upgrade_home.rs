@@ -12,7 +12,7 @@ use host_play::profile::ProfileEnvironment;
 use host_play::progress::ProfileProgressObserver;
 use host_play::{ProfileOptions, ServerProfile};
 use nav_planner::collision::{pack_walk, WorldCollision};
-use nav_planner::transport::TransportGraph;
+use nav_planner::reachability::ReachabilityAtlas;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -57,8 +57,9 @@ impl UpgradeHome {
         std::fs::create_dir_all(old_pack.parent().unwrap()).unwrap();
         std::fs::write(&old_pack, V10_PACK).unwrap();
 
-        // What the new install ships: a current-format world and its data sidecars
-        // at the normal revision-keyed resource paths.
+        // What the new install ships: the current-format world has reach and
+        // canlight embedded as optional pack sections; only raw flags remain
+        // beside it.
         let resources = root.join("Resources");
         let layout = host_play::nav_assets::artifact_layout(289);
         let pack = resources.join(&layout.relative_pack);
@@ -69,26 +70,32 @@ impl UpgradeHome {
             level: 0,
         };
         let (walk, blocked) = pack_walk(&[0; 8]);
-        let bundle = nav_bake::pack::encode(
-            &WorldCollision {
-                origin,
-                width: 2,
-                height: 1,
-                walk,
-                blocked,
-                flags: None,
-            },
-            &TransportGraph::default(),
+        let collision = WorldCollision {
+            origin,
+            width: 2,
+            height: 1,
+            walk,
+            blocked,
+            flags: None,
+        };
+        let atlas = ReachabilityAtlas::unlabeled(&collision).unwrap();
+        let reach = nav_bake::pack::encode_reach_sidecar(origin, 2, 1, &[0u64]);
+        let canlight = nav_bake::pack::encode_canlight_sidecar(origin, 2, 1, &[0u64]);
+        let bundle = nav_bake::pack::encode_with_atlas(
+            &collision,
+            &Default::default(),
             &[],
+            &atlas,
+            nav_bake::pack::SidecarSections {
+                reach: Some(&reach),
+                canlight: Some(&canlight),
+                pois: None,
+            },
         )
         .unwrap();
         std::fs::write(&pack, &bundle).unwrap();
         let flags = nav_bake::pack::encode_flags_sidecar(origin, 2, 1, &[0u32; 2]);
         std::fs::write(resources.join(&layout.relative_flags), &flags).unwrap();
-        let reach = nav_bake::pack::encode_reach_sidecar(origin, 2, 1, &[0u64]);
-        std::fs::write(resources.join(&layout.relative_reach), &reach).unwrap();
-        let canlight = nav_bake::pack::encode_canlight_sidecar(origin, 2, 1, &[0u64]);
-        std::fs::write(resources.join(&layout.relative_canlight), &canlight).unwrap();
         Self {
             root,
             old_pack,

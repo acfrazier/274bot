@@ -16,11 +16,11 @@ use crate::collision::{pack_walk, WorldCollision};
 use crate::quest_gates::QuestGates;
 use crate::router::{FindOptions, Leg, Route, RouteError, TargetError};
 use crate::transport::{
-    DoorDir, EdgeFacts, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
-    WildernessRules, WildernessZone,
+    Condition, DoorDir, EdgeFacts, TransportEdge, TransportGraphBuilder as TransportGraph,
+    TransportKind, WildernessRules, WildernessZone,
 };
 use crate::world::NavWorld;
-use crate::world_state::WorldState;
+use crate::world_state::{LocState, WorldState};
 use crate::zones::{
     ThreatEnvelope, Zone, ZoneClass, ZoneExempt, ZoneFilter, ZoneGroup, ZoneKey, ZoneKind,
     ZoneTable,
@@ -1727,9 +1727,9 @@ fn real_pack_transport_legs_match_the_router_and_admission_facts() {
     );
 
     // Every packed hop: the facade's requirement facts are exactly what the
-    // production predicate gates on. A state proving everything the hop
-    // lists is admitted unless a quest-stage gate is present (no evidence
-    // here); dropping any one listed category refuses it.
+    // production predicate gates on. With inventory, stats, varps and all
+    // required loc observations supplied, only a quest-stage gate can still
+    // refuse admission. Dropping a required observation must refuse the hop.
     let mut positive = [0usize; 6];
     let mut checked = 0usize;
     for edge in graph.edges().chain(graph.teleports()) {
@@ -1747,7 +1747,7 @@ fn real_pack_transport_legs_match_the_router_and_admission_facts() {
         if let Some(&any) = hop.worn_any().first() {
             worn.insert(any);
         }
-        let proving = WorldState {
+        let mut proving = WorldState {
             inv,
             worn,
             inventory_ready: true,
@@ -1762,6 +1762,34 @@ fn real_pack_transport_legs_match_the_router_and_admission_facts() {
             map_members: hop.members_required(),
             ..WorldState::empty()
         };
+        if !edge.conditions().is_empty() {
+            let pack = lease.identity().pack();
+            let mut observed: Vec<_> = edge
+                .conditions()
+                .iter()
+                .map(|Condition::State(term)| (term.var, term.want))
+                .collect();
+            observed.sort_unstable();
+            observed.dedup();
+            for &(missing, _) in &observed {
+                proving.loc_state = Some(Box::new(LocState {
+                    pack,
+                    observed: observed
+                        .iter()
+                        .copied()
+                        .filter(|&(var, _)| var != missing)
+                        .collect(),
+                }));
+                assert!(
+                    !production_allows(&proving, edge),
+                    "missing {missing:?} must refuse {hop:?}"
+                );
+            }
+            proving.loc_state = Some(Box::new(LocState {
+                pack,
+                observed: observed.into(),
+            }));
+        }
         assert_eq!(
             production_allows(&proving, edge),
             !hop.has_quest_gate(),

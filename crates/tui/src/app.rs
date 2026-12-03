@@ -547,7 +547,7 @@ pub struct TuiApp {
     pub locs_near: Vec<(i32, String)>,
     /// The shared nav world the map routes and paints over.
     pub world: Option<Arc<NavWorld>>,
-    /// Paint-only sidecar, requested only with the map reach layer enabled.
+    /// Paint-reach bits, requested only with the map reach layer enabled.
     pub map_reach: Option<Arc<[u64]>>,
     /// Drawing state for the map widget (pan, plane and optional layers).
     pub map: MapView,

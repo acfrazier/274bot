@@ -37,9 +37,6 @@ TARGET = {
 NAV_NAMES = (
     "274bot.navpack",
     "274bot.navflags",
-    "274bot.navreach",
-    "274bot.navcanlight",
-    "274bot.navpois",
 )
 GAME_DATA_ENV = (
     "GAME_DATA_274_ENGINE",

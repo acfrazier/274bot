@@ -1,5 +1,5 @@
 //! Shared world bake: local content inputs produce the whole-world collision,
-//! transport graph, bank table, packed navigation data, and actual sidecars.
+//! transport graph, bank table, packed navigation data, and `.navflags`.
 //! The offline `nav-pack` CLI and local-data builder use [`bake_world`] so
 //! derivation remains in one place. Product builds only stage its payloads.
 
@@ -16,7 +16,7 @@ use crate::canlight;
 use crate::collision::bake_from_maps;
 use crate::pack::{
     derive_banks, encode_canlight_sidecar, encode_flags_sidecar, encode_reach_sidecar,
-    encode_with_atlas, produce_multiway_keys_from_path,
+    encode_with_atlas, produce_multiway_keys_from_path, SidecarSections,
 };
 use crate::services::StepStrategy;
 use crate::transport::{
@@ -106,13 +106,10 @@ pub struct BakeSummary {
     pub banks: usize,
 }
 
-/// The actual data bytes and summary of one bake.
+/// The pack and separate flags bytes produced by one bake.
 pub struct BakedNav {
     pub pack: Vec<u8>,
     pub flags: Vec<u8>,
-    pub reach: Vec<u8>,
-    pub canlight: Vec<u8>,
-    pub pois: Option<Vec<u8>>,
     pub summary: BakeSummary,
     /// Non-fatal notes the caller reports (skipped door configs).
     pub notes: Vec<String>,
@@ -1641,8 +1638,8 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
     let canlight_bits =
         canlight::bake_canlight(&collision, flags_ref, request.maps_dir, &loc_defs, &zones)?;
 
-    // The raw baked flags ride in the sidecar; the v16 pack carries only
-    // the packed walk surface (the router's resident form).
+    // Only raw flags stay external. Optional sections retain each payload's
+    // complete header and body.
     let multiway_path = request.maps_dir.join("multiway.csv");
     graph.multiway = produce_multiway_keys_from_path(&multiway_path)?;
     let atlas = crate::reachability::bake_atlas(&collision, &graph, request.maps_dir, &loc_defs)?;
@@ -1652,6 +1649,7 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
         .expect("bake_from_maps always stamps raw flags");
     let flags_bytes =
         encode_flags_sidecar(collision.origin, collision.width, collision.height, &flags);
+    drop(flags);
     notes.push(format!(
         "atlas: unmatched joins {}, exceptional landings {}, unmatched teleports {}, unmatched sessions {}",
         atlas.unmatched_join_count(),
@@ -1659,10 +1657,7 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
         atlas.unmatched_teleport_count(),
         atlas.unmatched_session_count(),
     ));
-    let bytes = encode_with_atlas(&collision, &graph, &banks, &atlas)
-        .map_err(|source| crate::GenerationError::PackEncodeFailed { source })?;
-    let compact = graph.clone().build_indexed(&collision);
-    let reach_bits = bake_reach(&collision, &compact);
+    let reach_bits = bake_reach(&collision, &graph.clone().build_indexed(&collision));
     let reach_bytes = encode_reach_sidecar(
         collision.origin,
         collision.width,
@@ -1687,13 +1682,21 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
             .map(|produced| produced.bytes)
         })
         .transpose()?;
+    let pack = encode_with_atlas(
+        &collision,
+        &graph,
+        &banks,
+        &atlas,
+        SidecarSections {
+            reach: Some(&reach_bytes),
+            canlight: Some(&canlight_bytes),
+            pois: pois.as_deref(),
+        },
+    )
+    .map_err(|source| crate::GenerationError::PackEncodeFailed { source })?;
     Ok(BakedNav {
-        pack: bytes,
+        pack,
         flags: flags_bytes,
-        reach: reach_bytes,
-        canlight: canlight_bytes,
-        pois,
-
         summary: BakeSummary {
             mapsquares: squares_baked(request.maps_dir),
             width: collision.width,

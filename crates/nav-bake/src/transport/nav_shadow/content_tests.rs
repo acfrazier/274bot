@@ -57,14 +57,11 @@ fn local_pack_shadow_paths_match_content_and_leave_bake_outputs_unchanged() {
 
         let baseline = bake(revision, &engine_dir, &content_root, false);
         let shadow = bake(revision, &engine_dir, &content_root, true);
-        assert_eq!(baseline.pack, shadow.pack, "revision {revision} pack bytes");
-        assert_eq!(baseline.flags, shadow.flags, "revision {revision} flags");
-        assert_eq!(baseline.reach, shadow.reach, "revision {revision} reach");
         assert_eq!(
-            baseline.canlight, shadow.canlight,
-            "revision {revision} canlight"
+            baseline.pack, shadow.pack,
+            "revision {revision} pack bytes including embedded sidecars"
         );
-        assert_eq!(baseline.pois, shadow.pois, "revision {revision} pois");
+        assert_eq!(baseline.flags, shadow.flags, "revision {revision} flags");
         assert_eq!(
             baseline.summary, shadow.summary,
             "revision {revision} summary"

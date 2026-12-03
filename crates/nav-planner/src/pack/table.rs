@@ -37,6 +37,9 @@ impl SectionId {
     pub const RSTD: Self = Self(*b"RSTD");
     pub const STAT: Self = Self(*b"STAT");
     pub const ACTS: Self = Self(*b"ACTS");
+    pub const REAC: Self = Self(*b"REAC");
+    pub const LITE: Self = Self(*b"LITE");
+    pub const POIS: Self = Self(*b"POIS");
 }
 
 /// The header and the validated table, without any section bodies.
@@ -56,13 +59,20 @@ pub struct SectionEntry {
 }
 
 impl SectionEntry {
+    /// Borrow this section body from a seekable input, limited to its length.
+    pub fn reader<'a, R: Read + Seek>(
+        &self,
+        input: &'a mut R,
+    ) -> io::Result<std::io::Take<&'a mut R>> {
+        input.seek(SeekFrom::Start(self.offset))?;
+        Ok(input.take(self.length))
+    }
+
     /// Hash this body on demand. The table and runtime loader store no digest.
     pub fn sha256(&self, reader: &mut (impl Read + Seek)) -> Result<[u8; 32], PackError> {
-        reader
-            .seek(SeekFrom::Start(self.offset))
-            .map_err(PackError::Io)?;
+        let mut body = self.reader(reader).map_err(PackError::Io)?;
         let mut hasher = Sha256::new();
-        let copied = io::copy(&mut reader.take(self.length), &mut hasher).map_err(PackError::Io)?;
+        let copied = io::copy(&mut body, &mut hasher).map_err(PackError::Io)?;
         if copied != self.length {
             return Err(PackError::SectionLength { id: self.id });
         }
@@ -123,9 +133,10 @@ pub const REQUIRED_SECTIONS: [KnownSection; 14] = {
     sections
 };
 
-/// Optional sections understood by this reader. They are not required of an
-/// older V21 pack; when present the pack writer marks them REQUIRED.
-pub const OPTIONAL_SECTIONS: [KnownSection; 2] = [
+/// Optional sections understood by this reader. Absence is supported by older
+/// packs. Present `STAT` and `ACTS` entries are marked REQUIRED by the writer;
+/// `REAC`, `LITE`, and `POIS` remain optional.
+pub const OPTIONAL_SECTIONS: [KnownSection; 5] = [
     KnownSection {
         id: SectionId::STAT,
         version: 1,
@@ -136,15 +147,30 @@ pub const OPTIONAL_SECTIONS: [KnownSection; 2] = [
         version: 1,
         needed: false,
     },
+    KnownSection {
+        id: SectionId::REAC,
+        version: 1,
+        needed: false,
+    },
+    KnownSection {
+        id: SectionId::LITE,
+        version: 1,
+        needed: false,
+    },
+    KnownSection {
+        id: SectionId::POIS,
+        version: 1,
+        needed: false,
+    },
 ];
 
-/// Full reader vocabulary: mandatory sections plus optional state sections.
-pub const KNOWN_SECTIONS: [KnownSection; 16] = {
+/// Full reader vocabulary: mandatory sections plus optional state/sidecar sections.
+pub const KNOWN_SECTIONS: [KnownSection; 19] = {
     let mut sections = [KnownSection {
         id: SectionId::GEOM,
         version: 1,
         needed: true,
-    }; 16];
+    }; 19];
     let mut i = 0;
     while i < REQUIRED_SECTIONS.len() {
         sections[i] = REQUIRED_SECTIONS[i];

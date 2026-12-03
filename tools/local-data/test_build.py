@@ -27,6 +27,11 @@ class BuildWrapperTests(unittest.TestCase):
                 "RS2B0T": str(root / "rs2b0t"),
             }
             commands = []
+            for revision in build.REVISIONS:
+                directory = root / "target/local-data/nav" / revision
+                directory.mkdir(parents=True)
+                for ext in ("navreach", "navcanlight", "navpois"):
+                    (directory / f"274bot.{ext}").write_bytes(b"old bake")
 
             def fake_run(command, *, cwd, env):
                 commands.append((command, Path(cwd), dict(env)))
@@ -41,8 +46,8 @@ class BuildWrapperTests(unittest.TestCase):
                 elif str(command[0]).endswith("nav-pack"):
                     output = Path(command[command.index("--out") + 1])
                     output.parent.mkdir(parents=True, exist_ok=True)
-                    for name in build.NAV_NAMES:
-                        (output.parent / name).write_bytes(name.encode())
+                    output.write_bytes(b"pack")
+                    Path(command[command.index("--flags-out") + 1]).write_bytes(b"flags")
 
             build.build_local_data(root, environment, runner=fake_run, windows=False)
 
@@ -81,9 +86,14 @@ class BuildWrapperTests(unittest.TestCase):
                 str(root / "target/local-data/prereq-crossings-289.json"),
             )
             self.assertNotIn("GAME_DATA_289_PREREQ_CROSSINGS", environment)
+            # A rebake into an existing output directory leaves just the two
+            # current artifacts, not stale sibling payloads from the old pack.
             for revision in build.REVISIONS:
-                for name in build.NAV_NAMES:
-                    self.assertTrue((root / "target/local-data/nav" / revision / name).is_file())
+                output_dir = root / "target/local-data/nav" / revision
+                self.assertEqual(
+                    {path.name for path in output_dir.iterdir()},
+                    {"274bot.navpack", "274bot.navflags"},
+                )
 
     def test_bootstrap_uses_resolved_bun_without_expanding_cargo_path(self):
         with tempfile.TemporaryDirectory() as temporary:

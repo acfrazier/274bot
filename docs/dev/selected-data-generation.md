@@ -139,9 +139,9 @@ Build a product only after the builder succeeds. For example:
 cargo build --release -p panel --bin panel-play
 ```
 
-To rebake navigation after a content change, run `nav-pack` directly. This
-command uses the already-generated game data and writes the local 289 pack and
-its default sidecars:
+To rebake navigation after a content change, run `nav-pack` directly. The
+command uses the already-generated game data and writes a pack with optional
+v1 `REAC`, `LITE` and `POIS` sections, plus the separate raw-flags sidecar:
 
 ```bash
 cargo run --locked -p nav-bake --bin nav-pack -- \
@@ -153,9 +153,12 @@ cargo run --locked -p nav-bake --bin nav-pack -- \
   --out target/local-data/nav/289/274bot.navpack
 ```
 
-Add `--nav-shadow REPORT_JSON` to write the optional interpreter report. The
-report records per-entry machine results, edge differences, and measured
-limits. It does not change the baked pack or its sidecars.
+`--flags-out` selects a different flags path. No separate reachability,
+canlight or POI files are emitted; their original sidecar bytes are carried
+inside the optional pack sections. Add `--nav-shadow REPORT_JSON` to write the
+optional interpreter report. The report records per-entry machine results,
+edge differences, and measured limits. It does not change the baked pack,
+embedded sections or flags sidecar.
 
 `stage_elapsed_ns` sums constructor setup, stage-door candidate
 machine-and-projection spans, the full auxiliary-entry run, and report-limit
@@ -219,8 +222,9 @@ cargo test --locked -p nav-bake rs2vm_engine_oracles
 Missing local assets fail these tests. Only hosted GitHub Actions can skip them
 when the inputs are absent.
 
-The complete local navigation payloads live under
-`target/local-data/nav/<revision>/`. Regenerate both game data and navigation
+The current local navigation outputs are `274bot.navpack` and `274bot.navflags`
+under `target/local-data/nav/<revision>/`. Reachability, canlight and POI data
+are carried by optional pack sections. Regenerate both game data and navigation
 with the canonical builder when the engine checkout changes.
 
 ## Revision-gated PvP V0 facts

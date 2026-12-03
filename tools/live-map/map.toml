@@ -508,6 +508,8 @@ globs = [
   "crates/host-play/src/login_readiness.rs",
   "crates/host-play/src/map_bind.rs",
   "crates/host-play/src/map_cache.rs",
+  # Cargo stages already-baked navigation files; it runs no game session.
+  "crates/host-play/build.rs",
   "crates/host-play/src/nav_assets.rs",
   "crates/host-play/src/public_worlds.rs",
   "crates/host/src/slot.rs",

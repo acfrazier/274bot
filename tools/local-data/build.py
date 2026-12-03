@@ -10,9 +10,6 @@ REVISIONS = ("274", "289")
 NAV_NAMES = (
     "274bot.navpack",
     "274bot.navflags",
-    "274bot.navreach",
-    "274bot.navcanlight",
-    "274bot.navpois",
 )
 
 
@@ -99,6 +96,8 @@ def build_local_data(repo_root, environment, *, runner=run, windows=None):
             path = output_dir / name
             if not path.is_file():
                 raise FileNotFoundError(f"nav bake omitted required payload: {path}")
+        for ext in ("navreach", "navcanlight", "navpois"):
+            pack.with_suffix(f".{ext}").unlink(missing_ok=True)
     projection.parent.mkdir(parents=True, exist_ok=True)
     runner(
         [

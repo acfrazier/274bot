@@ -210,14 +210,15 @@ instead of substituting another revision's input.
 
 Preparation runs before `lanes`, so post-ADR test lanes use their tree's
 `target/local-data/nav/<NIGHTLY_REVISION>/274bot.navpack` and adjacent
-`.navflags` for `NAV_PACK`, `WORLD_NAV_PACK` and `NAV_ARRIVAL_PACK`. They also
-receive `RS2VM_ENGINE_274`, `RS2VM_CONTENT_274`, `RS2VM_ENGINE_289` and
-`RS2VM_CONTENT_289`, selected from the same exact-revision roots as generation.
+`274bot.navflags` (the only staged files) for `NAV_PACK`, `WORLD_NAV_PACK` and
+`NAV_ARRIVAL_PACK`. They also receive `RS2VM_ENGINE_274`,
+`RS2VM_CONTENT_274`, `RS2VM_ENGINE_289` and `RS2VM_CONTENT_289`, selected from
+the same exact-revision roots as generation.
 The existing `ISOLATED_289_ENGINE_DIR` and `ISOLATED_289_CONTENT_DIR` test inputs
 remain bound to that same revision-289 pair.
 `RS2VM_BUN` uses `BUN_EXECUTABLE` or the Bun executable on `PATH`. A missing
-root fails with the exact-root diagnostic. A missing generated output fails
-with the generator diagnostic; it never falls back to the v19 reference.
+root fails with the exact-root diagnostic. A missing pack or flags output fails
+with the generator diagnostic; there is no fallback to the v19 reference.
 Pre-ADR trees use the configured `NIGHTLY_NAV_FIXTURE`, which defaults to
 `274bot-289-v19.navpack`, and do not receive the interpreter inputs.
 

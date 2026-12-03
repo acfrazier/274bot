@@ -230,12 +230,14 @@ The test `validate_and_the_reader_refuse_the_same_tables` in
 at a time, and requires `validate` and the reader to refuse each with the same
 message. It is a sample, not every invariant: the parity itself comes from the
 shared `check_*` functions that both sides call.
-A pack with another version fails with `BadVersion`. There is no runtime
-migration, partial reach-only pack, or straight-line fallback.
-The local bake writes the pack and feature sidecars under
-`target/local-data/nav/<revision>/`. The canonical wrapper exports the real
-schema-3 crossings before generator stage 2. It produces local files only; no
-reference release is published.
+A pack with another version fails with `BadVersion`. Older V21 packs without
+the optional sections continue to load sibling payload files. There is no
+version migration, partial reach-only pack, or straight-line fallback.
+The local bake writes the V21 pack, with the original reachability/canlight/POI
+files embedded verbatim in optional `REAC`, `LITE` and `POIS` sections, plus
+the raw flags sidecar under `target/local-data/nav/<revision>/`. The canonical wrapper
+exports the real schema-3 crossings before generator stage 2. It produces local
+files only; no reference release is published.
 
 ## Borrowed atlas views
 
@@ -373,8 +375,9 @@ generation, causal-evidence, and cancellation fences remain runtime rules.
 `required-content-{274,289}.tsv` remains a semantic coverage input for Quester
 and nav-coverage. It is not a bake identity manifest.
 
-The product host has no build dependency on `nav-bake`. It stages the five
-existing local files from `target/local-data/nav/<revision>/`. It does not bake
-or authenticate them. `BOT_NAV_BUILD=skip` stages nothing. The local source
-builder and release tooling use the same Python wrapper to generate game data
-and navigation before a product build.
+The product host has no build dependency on `nav-bake`. It stages only
+`274bot.navpack` and `274bot.navflags` from
+`target/local-data/nav/<revision>/`; the other payloads live in optional pack
+sections. It does not bake or authenticate them. `BOT_NAV_BUILD=skip`
+stages nothing. The local source builder and release tooling use the same
+Python wrapper to generate game data and navigation before a product build.

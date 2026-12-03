@@ -2,9 +2,9 @@
 #![deny(clippy::disallowed_methods)]
 #![deny(clippy::disallowed_macros)]
 
-//! `nav-pack` CLI: bake local Server content and client config into the V21 nav
-//! pack and its local sidecars. Revision selection chooses the game-data
-//! schema; it does not authenticate local content or cache files.
+//! `nav-pack` CLI: bake local Server content and client config into the V21
+//! nav pack plus its separate `.navflags` file. Revision selection chooses the
+//! game-data schema; it does not authenticate local content or cache files.
 //!
 //! Bake with explicit inputs:
 //! `nav-pack --revision 274|289|377 --engine ENGINE_DIR --content CONTENT_DIR
@@ -306,9 +306,6 @@ struct BakeInputs {
     nav_shadow_out: Option<PathBuf>,
     out: PathBuf,
     flags_out: PathBuf,
-    reach_out: PathBuf,
-    canlight_out: PathBuf,
-    pois_out: PathBuf,
 }
 fn parse_args(args: impl IntoIterator<Item = impl AsRef<str>>) -> Result<BakeInputs, String> {
     let args: Vec<String> = args.into_iter().map(|s| s.as_ref().to_string()).collect();
@@ -388,9 +385,6 @@ fn parse_args(args: impl IntoIterator<Item = impl AsRef<str>>) -> Result<BakeInp
     let inputs = content_inputs(&content);
     let config_jag = config_jag_for(revision, &cache_dir).map_err(|error| error.to_string())?;
     let flags_out = explicit_flags.unwrap_or_else(|| flags_path_for(&out));
-    let reach_out = out.with_extension("navreach");
-    let canlight_out = out.with_extension("navcanlight");
-    let pois_out = out.with_extension("navpois");
     Ok(BakeInputs {
         revision,
         content_dir: content,
@@ -403,9 +397,6 @@ fn parse_args(args: impl IntoIterator<Item = impl AsRef<str>>) -> Result<BakeInp
         nav_shadow_out,
         out,
         flags_out,
-        reach_out,
-        canlight_out,
-        pois_out,
     })
 }
 
@@ -548,20 +539,6 @@ fn write_outputs(inputs: &BakeInputs, baked: &BakedNav) -> ExitCode {
         eprintln!("nav-pack: write {}: {e}", inputs.flags_out.display());
         return ExitCode::FAILURE;
     }
-    if let Err(e) = std::fs::write(&inputs.reach_out, &baked.reach) {
-        eprintln!("nav-pack: write {}: {e}", inputs.reach_out.display());
-        return ExitCode::FAILURE;
-    }
-    if let Err(e) = std::fs::write(&inputs.canlight_out, &baked.canlight) {
-        eprintln!("nav-pack: write {}: {e}", inputs.canlight_out.display());
-        return ExitCode::FAILURE;
-    }
-    if let Some(pois) = &baked.pois {
-        if let Err(e) = std::fs::write(&inputs.pois_out, pois) {
-            eprintln!("nav-pack: write {}: {e}", inputs.pois_out.display());
-            return ExitCode::FAILURE;
-        }
-    }
     match (&inputs.nav_shadow_out, &baked.nav_shadow) {
         (Some(path), Some(report)) => {
             if let Err(e) = std::fs::write(path, report) {
@@ -584,7 +561,7 @@ fn write_outputs(inputs: &BakeInputs, baked: &BakedNav) -> ExitCode {
     }
     let summary = baked.summary;
     eprintln!(
-        "nav-pack: baked {} mapsquares into a {}x{} collision grid, {} walkable tiles, {} transport edges, {} bank stands -> {} bytes -> {}; {} flag bytes -> {}; {} reach bytes -> {}; {} canlight bytes -> {}",
+        "nav-pack: baked {} mapsquares into a {}x{} collision grid, {} walkable tiles, {} transport edges, {} bank stands -> {} pack bytes -> {}; {} flag bytes -> {}",
         summary.mapsquares,
         summary.width,
         summary.height,
@@ -594,11 +571,7 @@ fn write_outputs(inputs: &BakeInputs, baked: &BakedNav) -> ExitCode {
         baked.pack.len(),
         inputs.out.display(),
         baked.flags.len(),
-        inputs.flags_out.display(),
-        baked.reach.len(),
-        inputs.reach_out.display(),
-        baked.canlight.len(),
-        inputs.canlight_out.display()
+        inputs.flags_out.display()
     );
     ExitCode::SUCCESS
 }
