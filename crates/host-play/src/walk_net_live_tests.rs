@@ -176,6 +176,10 @@ static NET_LOGS: NetLogs = NetLogs(Mutex::new(Vec::new()));
 static NET_LOGS_INSTALLED: Once = Once::new();
 
 impl api::hostlog::Sink for NetLogs {
+    fn test_nav_trace_enabled(&self) -> bool {
+        true
+    }
+
     fn record(&self, record: &api::hostlog::Record<'_>) {
         if matches!(record.source, api::hostlog::Source::Nav) {
             self.0
@@ -512,7 +516,7 @@ fn stat_value(snapshot: &GameSnapshot, index: i32) -> Option<(i32, i32)> {
         .map(|row| (row.base, row.effective))
 }
 
-fn sample_snapshot(snapshot: &GameSnapshot, client: &client::client::Client) -> Value {
+fn sample_snapshot(snapshot: &GameSnapshot, client: &client::client::Client, tick: u32) -> Value {
     let tile = snapshot
         .tile()
         .map(|(x, z, level)| WorldTile { x, z, level });
@@ -539,7 +543,9 @@ fn sample_snapshot(snapshot: &GameSnapshot, client: &client::client::Client) -> 
     let (hp_base, hp) = stat_value(snapshot, HP_STAT).unwrap_or_default();
     let (prayer_base, prayer) = stat_value(snapshot, PRAYER_STAT).unwrap_or_default();
     json!({
-        "tick": snapshot.tick(),
+        "tick": tick,
+        "session": client.gens.session,
+        "player_generation": client.gens.player_info,
         "tile": tile,
         "ingame": client.ingame,
         "scene_state": client.scene_state,
@@ -595,7 +601,9 @@ fn frame_hook(
         let tile = snapshot
             .tile()
             .map(|(x, z, level)| WorldTile { x, z, level });
-        let tick = snapshot.tick();
+        // The fresh view counts lifetime player edges. Join runtime receipts
+        // on the session clock anchored at the successful login instead.
+        let tick = snapshot.tick_health().server_ticks as u32;
         let hp = stat_value(&snapshot, HP_STAT).map(|(_, effective)| effective);
         let fresh_poison_hitmark = snapshot.hitmarks().and_then(|marks| {
             marks
@@ -613,19 +621,29 @@ fn frame_hook(
                 })
         });
         let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
-        if state.samples.last().and_then(|row| row["tick"].as_u64()) != Some(u64::from(tick)) {
-            state.samples.push(sample_snapshot(&snapshot, client));
+        if state
+            .samples
+            .last()
+            .is_some_and(|row| row["session"].as_u64() != Some(client.gens.session))
+        {
+            if state.ready {
+                state.start_error = Some("session changed during the W2 proof".into());
+                return;
+            }
+            state.samples.clear();
         }
-        if state.setup_error.is_some() || !client.ingame || client.scene_state != 2 {
-            if matches!(state.setup_stage, SetupStage::HopMainland)
-                && client.ingame
-                && client.scene_state == 2
-            {
-                let command = api::interact::tele_args(MAINLAND.2, MAINLAND.0, MAINLAND.1);
-                if send_cheat(client, &mut state, tick, &command) {
-                    state.setup_stage = SetupStage::AwaitHop;
+        let last = state.samples.last_mut();
+        match last {
+            Some(row) if row["tick"].as_u64() == Some(u64::from(tick)) => {
+                // Scene loading can finish without a new PLAYER_INFO edge.
+                // Keep the coherent scene observation for that edge.
+                if row["scene_state"] != client.scene_state {
+                    *row = sample_snapshot(&snapshot, client, tick);
                 }
             }
+            _ => state.samples.push(sample_snapshot(&snapshot, client, tick)),
+        }
+        if state.setup_error.is_some() || !client.ingame || client.scene_state != 2 {
             return;
         }
         match state.setup_stage {
@@ -1032,31 +1050,20 @@ fn wait_for_postwalk(
     case: Case,
     state: &Arc<Mutex<LiveState>>,
     capture: &Arc<Mutex<CombatCapture>>,
+    destination: WorldTile,
 ) -> bool {
     let deadline = Instant::now() + POST_WALK_TIMEOUT;
     loop {
-        let (poison, doses) = condition_sample(play, account).map_or_else(
-            || (String::new(), -1),
-            |sample| {
-                (
-                    sample["poison"].as_str().unwrap_or_default().to_owned(),
-                    sample["antipoison_doses"].as_i64().unwrap_or(-1),
-                )
-            },
-        );
-        let samples = state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .samples
-            .clone();
-        let actions = capture
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .actions
-            .clone();
+        let cure_settled = case != Case::Poison
+            || condition_sample(play, account).is_some_and(|sample| {
+                sample["poison_resolved"] == true && sample["antipoison_doses"] == 0
+            });
+        let prayer_settled = case != Case::Protect || {
+            let state = state.lock().unwrap_or_else(|error| error.into_inner());
+            let capture = capture.lock().unwrap_or_else(|error| error.into_inner());
+            prayer_off_stable(&state.samples, &capture.actions, destination)
+        };
         let settled = guard_settled(play, account);
-        let cure_settled = case != Case::Poison || (poison == "Clear" && doses == 0);
-        let prayer_settled = case != Case::Protect || prayer_off_stable(&samples, &actions);
         if settled && cure_settled && prayer_settled {
             return true;
         }
@@ -1067,25 +1074,18 @@ fn wait_for_postwalk(
     }
 }
 
-fn active_prayer_varps(value: &Value) -> Vec<i32> {
-    value["active_prayers"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_i64)
-        .filter_map(|value| i32::try_from(value).ok())
-        .collect()
-}
-
 fn prayer_action_rows(actions: &[Value]) -> Vec<(i32, u32, Vec<i32>)> {
     actions
         .iter()
         .filter(|action| {
-            action["kind"] == "guard" && action["op"] == "if-button" && action["accepted"] == true
+            action["kind"] == "guard"
+                && action["op"] == "if-button"
+                && action["accepted"] == true
+                && action["dispatch"] == "sent"
         })
         .filter_map(|action| {
             let component = i32::try_from(action["component_id"].as_i64()?).ok()?;
-            let tick = u32::try_from(action["tick"].as_u64()?).ok()?;
+            let tick = u32::try_from(action["snapshot_tick"].as_u64()?).ok()?;
             let before = action["snapshot"]["prayer_varps"]
                 .as_array()?
                 .iter()
@@ -1097,7 +1097,7 @@ fn prayer_action_rows(actions: &[Value]) -> Vec<(i32, u32, Vec<i32>)> {
         .collect()
 }
 
-fn prayer_off_stable(samples: &[Value], actions: &[Value]) -> bool {
+fn prayer_off_stable(samples: &[Value], actions: &[Value], destination: WorldTile) -> bool {
     let clicks = prayer_action_rows(actions);
     let Some((component, on_tick, _)) = clicks.iter().find(|(_, _, active)| active.is_empty())
     else {
@@ -1109,16 +1109,32 @@ fn prayer_off_stable(samples: &[Value], actions: &[Value]) -> bool {
     else {
         return false;
     };
-    let mut after = samples
-        .iter()
-        .filter_map(|sample| {
-            let tick = u32::try_from(sample["tick"].as_u64()?).ok()?;
-            (tick > *off_tick && active_prayer_varps(sample).is_empty()).then_some(tick)
-        })
-        .collect::<Vec<_>>();
-    after.sort_unstable();
-    after.dedup();
-    after.len() >= PRAYER_STABLE_TICKS
+    let destination = json!(destination);
+    if !samples.iter().any(|sample| {
+        sample["tile"] == destination
+            && sample["tick"]
+                .as_u64()
+                .is_some_and(|tick| tick <= u64::from(*off_tick))
+    }) {
+        return false;
+    }
+
+    let mut clear_edges = 0;
+    let mut last_clear = u64::from(*off_tick);
+    for sample in samples {
+        let Some(tick) = sample["tick"].as_u64().filter(|tick| *tick > last_clear) else {
+            continue;
+        };
+        match sample["active_prayers"].as_array() {
+            Some(prayers) if prayers.is_empty() => {
+                clear_edges += 1;
+                last_clear = tick;
+            }
+            Some(_) if clear_edges == 0 => {} // Wait for the off click's echo.
+            _ => return false,
+        }
+    }
+    clear_edges >= PRAYER_STABLE_TICKS
 }
 
 fn receipt_value(result: Option<&Result<WalkReceipt, ActionError>>) -> Value {
@@ -1202,21 +1218,23 @@ fn fire_route_is_stable(routes: &[Value], request_id: u64, generation: u64, tick
                 .as_u64()
                 .is_some_and(|observed| observed <= u64::from(tick))
         })
-        .last();
+        .next_back();
     let Some(before) = before else {
         return false;
     };
-    routes
-        .iter()
-        .filter(|route| {
-            route["request_id"].as_u64() == Some(request_id)
-                && route["observed_tick"]
-                    .as_u64()
-                    .is_some_and(|observed| observed > u64::from(tick))
-        })
-        .all(|after| {
-            after["generation"].as_u64() == Some(generation) && after["route"] == before["route"]
-        })
+    let mut followed = false;
+    for after in routes.iter().filter(|route| {
+        route["request_id"].as_u64() == Some(request_id)
+            && route["observed_tick"]
+                .as_u64()
+                .is_some_and(|observed| observed > u64::from(tick))
+    }) {
+        if after["generation"].as_u64() != Some(generation) || after["route"] != before["route"] {
+            return false;
+        }
+        followed = true;
+    }
+    followed
 }
 
 fn observed_tick(state: &Arc<Mutex<LiveState>>) -> u32 {
@@ -1380,7 +1398,9 @@ fn prayer_on_in_fixture(
             };
             tick > on_tick
                 && tick < off_tick
-                && !active_prayer_varps(sample).is_empty()
+                && sample["active_prayers"]
+                    .as_array()
+                    .is_some_and(|prayers| !prayers.is_empty())
                 && sample["tile"].as_object().is_some_and(|tile| {
                     let Some(x) = tile["x"]
                         .as_i64()
@@ -1406,38 +1426,60 @@ fn prayer_on_in_fixture(
         .cloned()
 }
 
-fn eat_settled(actions: &[Value], samples: &[Value]) -> Option<Value> {
-    for action in actions.iter().filter(|action| {
-        action["kind"] == "guard"
-            && action["op"] == "eat"
-            && action["accepted"] == true
-            && action["item"]
-                .as_str()
-                .is_some_and(|item| item.eq_ignore_ascii_case("Lobster"))
-    }) {
-        let tick = u32::try_from(action["tick"].as_u64()?).ok()?;
-        let before = samples
-            .iter()
-            .find(|sample| sample["tick"].as_u64() == Some(u64::from(tick)))?;
-        let hp_before = before["hp"].as_i64()?;
-        let food_before = before["lobsters"].as_i64()?;
-        if let Some(after) = samples.iter().find(|sample| {
-            sample["tick"]
-                .as_u64()
-                .is_some_and(|at| at > u64::from(tick) && at <= u64::from(tick + 4))
-                && sample["hp"].as_i64().is_some_and(|hp| hp > hp_before)
-                && sample["lobsters"]
-                    .as_i64()
-                    .is_some_and(|count| count < food_before)
-        }) {
-            return Some(json!({
+fn guard_upkeep_at<'a>(logs: &'a [Value], tick: u64, op: &str) -> Option<(&'a Value, &'a str)> {
+    logs.iter().find_map(|row| {
+        let message = row["message"].as_str()?;
+        (field_u64(message, "tick=") == Some(tick) && message.contains(op))
+            .then_some((row, message))
+    })
+}
+
+fn eat_settled(actions: &[Value], samples: &[Value], upkeep_logs: &[Value]) -> Option<Value> {
+    actions
+        .iter()
+        .filter(|action| {
+            action["kind"] == "guard"
+                && action["op"] == "eat"
+                && action["accepted"] == true
+                && action["dispatch"] == "sent"
+                && action["item"].as_str() == Some("Lobster")
+        })
+        .find_map(|action| {
+            let tick = action["snapshot_tick"].as_u64()?;
+            let snapshot = &action["snapshot"];
+            let hp_before = snapshot["stats"]
+                .as_array()?
+                .iter()
+                .find(|row| row["index"] == HP_STAT)?["effective"]
+                .as_i64()?;
+            let food_before: i64 = snapshot["inventory"]
+                .as_array()?
+                .iter()
+                .filter(|row| row["id"] == LOBSTER_ID)
+                .filter_map(|row| row["count"].as_i64())
+                .sum();
+            let (upkeep, message) = guard_upkeep_at(upkeep_logs, tick, "op=Eat")?;
+            let pulse = field_i32(message, "poison=")?;
+            let line = field_i32(message, "eat_floor=")?;
+            if pulse <= 0 || line < pulse || hp_before <= 0 || hp_before > i64::from(line) {
+                return None;
+            }
+            let after = samples.iter().find(|sample| {
+                sample["tick"]
+                    .as_u64()
+                    .is_some_and(|at| at > tick && at <= tick.saturating_add(4))
+                    && sample["hp"].as_i64().is_some_and(|hp| hp > hp_before)
+                    && sample["lobsters"]
+                        .as_i64()
+                        .is_some_and(|count| count < food_before)
+            })?;
+            Some(json!({
                 "action": action,
-                "before": before,
+                "before": {"tick": tick, "hp": hp_before, "lobsters": food_before},
                 "after": after,
-            }));
-        }
-    }
-    None
+                "upkeep": upkeep,
+            }))
+        })
 }
 
 fn run_live(case: Case) {
@@ -1518,14 +1560,11 @@ fn run_live(case: Case) {
     let frame_mailbox = Arc::clone(&mailbox);
     let frame_state = Arc::clone(&state);
     let frame_account = account.clone();
-    let profile = live_profile(account.clone(), password);
+    let mut profile = live_profile(account.clone(), password);
+    if case == Case::Poison {
+        profile.settings.survival.cure_poison = vault::CurePoison::Never;
+    }
     let arm = SlotArm::new(profile.uid, true);
-    let initial_cure_policy = if case == Case::Poison {
-        vault::CurePoison::Never
-    } else {
-        vault::CurePoison::WhenNeeded
-    };
-    arm.set_cure_poison(initial_cure_policy);
     let frame_arm = Arc::clone(&arm);
     let frame_fixture = fixture.clone();
     let mut play = run_with_template(
@@ -1622,8 +1661,8 @@ fn run_live(case: Case) {
     } else {
         (Vec::new(), Vec::new(), Vec::new(), false)
     };
-    let postwalk_settled =
-        script_result.is_ok() && wait_for_postwalk(&play, &account, case, &state, &capture);
+    let postwalk_settled = script_result.is_ok()
+        && wait_for_postwalk(&play, &account, case, &state, &capture, fixture.destination);
     if let Some(condition) = condition_sample(&play, &account) {
         if conditions.last() != Some(&condition) {
             conditions.push(condition);
@@ -1756,11 +1795,8 @@ fn run_live(case: Case) {
             .and_then(|((_, on_tick, _), (_, off_tick, _))| {
                 prayer_on_in_fixture(&samples, &fixture, world.as_ref(), *on_tick, *off_tick)
             });
-    let arrival_tick = samples
-        .iter()
-        .find(|sample| sample["tile"] == json!(fixture.destination))
-        .and_then(|sample| sample["tick"].as_u64())
-        .and_then(|tick| u32::try_from(tick).ok());
+    let prayer_off_observed =
+        case != Case::Protect || prayer_off_stable(&samples, &actions, fixture.destination);
     let protect_proved = case != Case::Protect
         || (first_arrived
             && route_crossed_fixture(
@@ -1772,48 +1808,35 @@ fn run_live(case: Case) {
             && prayer_on_click.is_some()
             && prayer_off_click.is_some()
             && prayer_on_in_zone.is_some()
-            && arrival_tick.is_some_and(|arrival| {
-                prayer_off_click.is_some_and(|(_, off, _)| *off >= arrival)
-            })
+            && prayer_off_observed
             && postwalk_settled);
 
     let eat_witness = if case == Case::Poison {
-        eat_settled(&actions, &samples)
+        eat_settled(&actions, &samples, &upkeep_logs)
     } else {
         None
     };
     let first_poison_state = conditions
         .iter()
         .find(|sample| sample["poison_active"] == true && sample["antipoison_doses"] == 1);
-    let poison_line = poison_logs.iter().find(|row| {
-        let Some(message) = row["message"].as_str() else {
-            return false;
-        };
-        field_i32(message, "poison=")
-            .zip(field_i32(message, "eat_floor="))
-            .is_some_and(|(pulse, line)| pulse > 0 && line >= pulse)
-    });
     let cure_witness = if case == Case::Poison {
-        let drink = guard_drinks.iter().find(|action| {
-            action["item"]
-                .as_str()
-                .is_some_and(|item| item.to_ascii_lowercase().contains("antipoison"))
-        });
-        let clear = drink.and_then(|drink| {
-            let admitted = drink["tick"].as_u64()?;
-            conditions.iter().find(|sample| {
-                sample["tick"].as_u64().is_some_and(|tick| tick >= admitted)
+        guard_drinks.iter().find_map(|drink| {
+            if drink["accepted"] != true
+                || drink["dispatch"] != "sent"
+                || !drink["item"]
+                    .as_str()
+                    .is_some_and(|item| item.starts_with("Antipoison("))
+            {
+                return None;
+            }
+            let admitted = drink["snapshot_tick"].as_u64()?;
+            let (upkeep, _) = guard_upkeep_at(&upkeep_logs, admitted, "op=Drink")?;
+            let clear = conditions.iter().find(|sample| {
+                sample["tick"].as_u64().is_some_and(|tick| tick > admitted)
                     && sample["poison_resolved"] == true
                     && sample["antipoison_doses"] == 0
-            })
-        });
-        let upkeep = upkeep_logs.iter().find(|row| {
-            row["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("op=Drink"))
-        });
-        drink.zip(clear).zip(upkeep).map(|((drink, clear), upkeep)| {
-            json!({"drink": drink, "clear_condition": clear, "upkeep": upkeep})
+            })?;
+            Some(json!({"drink": drink, "clear_condition": clear, "upkeep": upkeep}))
         })
     } else {
         None
@@ -1825,11 +1848,11 @@ fn run_live(case: Case) {
             && first_poison_state.is_some()
             && eat_witness.is_some()
             && cure_witness.is_some()
-            && postwalk_settled
-            && poison_line.is_some());
+            && postwalk_settled);
     let fire_proved = case != Case::Fire || (fire_event_proved && fire_followed_route);
     let outcome = no_start_error
         && !timed_out
+        && capture_invalid.is_none()
         && first_arrived
         && second_arrived
         && postwalk_settled
@@ -1874,7 +1897,7 @@ fn run_live(case: Case) {
             "prayers_before": before,
         })).collect::<Vec<_>>(),
         "prayer_on_in_zone": prayer_on_in_zone,
-        "prayer_off_stable": case != Case::Protect || prayer_off_stable(&samples, &actions),
+        "prayer_off_stable": prayer_off_observed,
         "postwalk_settled": postwalk_settled,
         "final_guard_state": final_guard_state,
         "fire_event_proved": fire_event_proved,
@@ -1902,6 +1925,70 @@ fn run_live(case: Case) {
         case.name(),
         run_dir.display()
     );
+}
+
+#[test]
+fn prayer_oracle_requires_a_post_arrival_off_and_stable_echo() {
+    let destination = WorldTile {
+        x: 2876,
+        z: 3435,
+        level: 0,
+    };
+    let click = |snapshot_tick: u32, value: i32| {
+        json!({
+            "kind": "guard", "op": "if-button", "component_id": 5623,
+            "accepted": true, "dispatch": "sent",
+            "tick": snapshot_tick - 4, "snapshot_tick": snapshot_tick,
+            "snapshot": {"prayer_varps": [{"index": 97, "value": value}]},
+        })
+    };
+    let at = |tick: u32, active: &[i32]| json!({"tick": tick, "tile": destination, "active_prayers": active});
+    let actions = [click(9, 0), click(17, 1)];
+    let mut samples = [at(17, &[97]), at(18, &[]), at(19, &[]), at(20, &[])];
+    assert!(prayer_off_stable(&samples, &actions, destination));
+
+    let too_early = [click(9, 0), click(16, 1)];
+    assert!(!prayer_off_stable(&samples, &too_early, destination));
+    samples[2] = at(19, &[97]);
+    assert!(!prayer_off_stable(&samples, &actions, destination));
+}
+
+#[test]
+fn poison_eat_oracle_requires_a_sent_bite_with_live_settlement_at_the_line() {
+    let mut action = json!({
+        "kind": "guard", "op": "eat", "item": "Lobster",
+        "accepted": true, "dispatch": "sent",
+        "tick": 34, "snapshot_tick": 38,
+        "snapshot": {
+            "stats": [{"index": HP_STAT, "effective": 2}],
+            "inventory": [{"id": LOBSTER_ID, "count": 8}],
+        },
+    });
+    let upkeep = [json!({
+        "message": "walk-net upkeep generation=4 tick=38 hp=2 eat_floor=6 poison=6 owner=Script op=Eat { name: \"Lobster\" }",
+    })];
+    let mut after = json!({"tick": 40, "hp": 14, "lobsters": 7});
+    let witness = |action: &Value, sample: &Value, upkeep: &[Value]| {
+        eat_settled(
+            std::slice::from_ref(action),
+            std::slice::from_ref(sample),
+            upkeep,
+        )
+        .is_some()
+    };
+    assert!(witness(&action, &after, &upkeep));
+    assert!(!witness(&action, &after, &[]));
+    after["lobsters"] = json!(8);
+    assert!(!witness(&action, &after, &upkeep));
+    after["lobsters"] = json!(7);
+    after["hp"] = json!(2);
+    assert!(!witness(&action, &after, &upkeep));
+    after["hp"] = json!(14);
+    after["tick"] = json!(38);
+    assert!(!witness(&action, &after, &upkeep));
+    after["tick"] = json!(40);
+    action["dispatch"] = json!("blocked");
+    assert!(!witness(&action, &after, &upkeep));
 }
 
 #[test]
