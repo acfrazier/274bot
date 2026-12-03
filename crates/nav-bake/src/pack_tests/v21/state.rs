@@ -511,14 +511,14 @@ fn full_packs_reject_every_sequence_fault() {
     }
 }
 
-/// `slice1-plain.bin` was written by the Slice 1 encoder itself (commit
+/// `fixtures/slice1-plain.bin` was written by the Slice 1 encoder itself (commit
 /// `5733cd2069bac730719646712a777abd812812fe`, before STAT/ACTS existed) from
 /// a 6×2 open world holding one door row 31 from (3,0,0) to (4,0,0); the
 /// extension is `.bin` because the repository ignores `*.navpack`. SHA-256
 /// `c804a1a83f4501878274ee60e92fd16354cab7e3c277716b7742f4a6a85df146`.
 #[test]
 fn slice1_plain_artifact_loads_without_state_sections() {
-    let bytes = include_bytes!("slice1-plain.bin");
+    let bytes = include_bytes!("fixtures/slice1-plain.bin");
     let table = PackTable::from_bytes(bytes).expect("pre-Slice 4 V21 table");
     assert!(table.get(SectionId::STAT).is_none());
     assert!(table.get(SectionId::ACTS).is_none());
