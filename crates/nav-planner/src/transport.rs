@@ -19,7 +19,416 @@ pub use static_routes::{CartFareRoute, SHILO_CART_ROUTES};
 pub(crate) use webs::select_web_action;
 pub use webs::WEB_USE_OPTION;
 pub use wilderness::{WildernessRules, WildernessZone};
-/// The kinds of transport edge this graph derives.
+use api::query::loc_approach::LocApproach;
+use api::selected::QuestGate;
+
+/// A borrowed list of requirement names. Compact graphs store boxed strings;
+/// owned edges keep their historical `String` vector.
+#[derive(Clone, Copy)]
+pub enum NameList<'a> {
+    Strings(&'a [String]),
+    Boxes(&'a [Box<str>]),
+}
+
+impl<'a> NameList<'a> {
+    pub fn is_empty(self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn len(self) -> usize {
+        match self {
+            Self::Strings(values) => values.len(),
+            Self::Boxes(values) => values.len(),
+        }
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = &'a str> {
+        let mut index = 0;
+        std::iter::from_fn(move || {
+            let value = match self {
+                Self::Strings(values) => values.get(index)?.as_str(),
+                Self::Boxes(values) => values.get(index)?.as_ref(),
+            };
+            index += 1;
+            Some(value)
+        })
+    }
+
+    pub fn contains(self, needle: &str) -> bool {
+        self.iter().any(|value| value == needle)
+    }
+}
+/// A borrowed transport row. `Copy`: the body, requirement set and row index.
+#[derive(Clone, Copy)]
+pub struct EdgeRef<'a> {
+    edge: &'a TransportEdge,
+    approach: Option<LocApproach>,
+    row: u32,
+}
+
+impl<'a> EdgeRef<'a> {
+    /// Row index in its graph array (ordinary or teleport).
+    pub const fn row(self) -> u32 {
+        self.row
+    }
+
+    /// The owned edge this borrowed row stands for in the Step 2a layout.
+    pub const fn owned(self) -> &'a TransportEdge {
+        self.edge
+    }
+
+    /// Clone the owned edge behind this borrowed row.
+    pub fn to_owned(self) -> TransportEdge {
+        self.edge.clone()
+    }
+}
+
+/// The facts admission reads from one transport row. Both an owned
+/// [`TransportEdge`] and a borrowed compact [`EdgeRef`] implement it, so the
+/// router and executor share one static predicate surface.
+
+pub trait EdgeFacts<'a>: Copy {
+    fn kind(self) -> TransportKind;
+    fn at(self) -> WorldTile;
+    fn to(self) -> WorldTile;
+    fn takeoff(self) -> Option<WorldTile>;
+    fn player_delta(self) -> Option<WorldTile>;
+    fn loc_id(self) -> i32;
+    fn option(self) -> i32;
+    fn ticks(self) -> i32;
+    fn dir(self) -> Option<DoorDir>;
+    fn open_loc_id(self) -> Option<i32>;
+    fn skill_req(self) -> &'a [(i32, i32)];
+    fn item_req(self) -> &'a [(i32, i32)];
+    fn consumed_req(self) -> &'a [(i32, i32)];
+    fn item_returns(self) -> &'a [(i32, i32)];
+    fn quest_req(self) -> NameList<'a>;
+    fn varp_req(self) -> &'a [(i32, i32)];
+    fn worn_req(self) -> &'a [i32];
+    fn worn_all_req(self) -> &'a [i32];
+    fn forbidden_held(self) -> &'a [i32];
+    fn forbidden_worn(self) -> &'a [i32];
+    fn members_req(self) -> bool;
+    fn wildy_cap(self) -> Option<i32>;
+    fn quest_gates(self) -> &'a [QuestGate];
+    fn approach(self) -> Option<LocApproach>;
+    fn row(self) -> u32;
+    fn landing_from(self, from: WorldTile) -> Option<WorldTile>;
+    fn crossing_id(self) -> Option<CrossingId>;
+    fn is_slashable_web(self) -> bool;
+    fn far_landing_arrival_radius(self) -> Option<i32>;
+
+    /// Supply consumed at this hop's carried balance.
+    fn consumption_count(self, id: i32, packed_count: i32, carried: i32) -> i32 {
+        static_routes::cart_fare(self, id, carried).unwrap_or(packed_count)
+    }
+
+    /// Minimum pre-hop stack that leaves `needed_after` after consumption.
+    fn required_supply_before(self, id: i32, packed_count: i32, needed_after: i32) -> i32 {
+        if static_routes::cart_fare(self, id, 0).is_none() {
+            return needed_after.saturating_add(packed_count);
+        }
+        let mut low = needed_after.saturating_add(10);
+        let mut high = needed_after.saturating_add(200);
+        while low < high {
+            let mid = low + (high - low) / 2;
+            let fare = self.consumption_count(id, packed_count, mid);
+            if mid.saturating_sub(fare) >= needed_after {
+                high = mid;
+            } else {
+                low = mid + 1;
+            }
+        }
+        low
+    }
+}
+
+fn wall_door_takeoff_geometry_facts<'a>(edge: impl EdgeFacts<'a>) -> Option<WorldTile> {
+    if edge.kind() != TransportKind::Door || edge.player_delta().is_some() {
+        return None;
+    }
+    let (dx, dz) = dir_delta(edge.dir()?);
+    let at = edge.at();
+    let to = edge.to();
+    if to == at {
+        return Some(WorldTile {
+            x: at.x - dx,
+            z: at.z - dz,
+            level: at.level,
+        });
+    }
+    let forward = to.x == at.x + dx && to.z == at.z + dz && to.level == at.level;
+    forward.then_some(at)
+}
+
+impl<'a> EdgeFacts<'a> for &'a TransportEdge {
+    fn kind(self) -> TransportKind { self.kind }
+    fn at(self) -> WorldTile { self.at }
+    fn to(self) -> WorldTile { self.to }
+    fn takeoff(self) -> Option<WorldTile> { self.takeoff }
+    fn player_delta(self) -> Option<WorldTile> { self.player_delta }
+    fn loc_id(self) -> i32 { self.loc_id }
+    fn option(self) -> i32 { self.option }
+    fn ticks(self) -> i32 { self.ticks }
+    fn dir(self) -> Option<DoorDir> { self.dir }
+    fn open_loc_id(self) -> Option<i32> { self.open_loc_id }
+    fn skill_req(self) -> &'a [(i32, i32)] { &self.skill_req }
+    fn item_req(self) -> &'a [(i32, i32)] { &self.item_req }
+    fn consumed_req(self) -> &'a [(i32, i32)] { &self.consumed_req }
+    fn item_returns(self) -> &'a [(i32, i32)] { &self.item_returns }
+    fn quest_req(self) -> NameList<'a> { NameList::Strings(&self.quest_req) }
+    fn varp_req(self) -> &'a [(i32, i32)] { &self.varp_req }
+    fn worn_req(self) -> &'a [i32] { &self.worn_req }
+    fn worn_all_req(self) -> &'a [i32] { &self.worn_all_req }
+    fn forbidden_held(self) -> &'a [i32] { &self.forbidden_held }
+    fn forbidden_worn(self) -> &'a [i32] { &self.forbidden_worn }
+    fn members_req(self) -> bool { self.members_req }
+    fn wildy_cap(self) -> Option<i32> { self.wildy_cap }
+    fn quest_gates(self) -> &'a [QuestGate] {
+        self.quest_gates.as_ref().map_or(&[], QuestGates::gates)
+    }
+    fn approach(self) -> Option<LocApproach> { None }
+    fn row(self) -> u32 { 0 }
+    fn landing_from(self, from: WorldTile) -> Option<WorldTile> {
+        TransportEdge::landing_from(self, from)
+    }
+    fn crossing_id(self) -> Option<CrossingId> { TransportEdge::crossing_id(self) }
+    fn is_slashable_web(self) -> bool { TransportEdge::is_slashable_web(self) }
+    fn far_landing_arrival_radius(self) -> Option<i32> {
+        TransportEdge::far_landing_arrival_radius(self)
+    }
+}
+
+impl<'a> EdgeFacts<'a> for EdgeRef<'a> {
+    fn kind(self) -> TransportKind { self.edge.kind }
+    fn at(self) -> WorldTile { self.edge.at }
+    fn to(self) -> WorldTile { self.edge.to }
+    fn takeoff(self) -> Option<WorldTile> { self.edge.takeoff }
+    fn player_delta(self) -> Option<WorldTile> { self.edge.player_delta }
+    fn loc_id(self) -> i32 { self.edge.loc_id }
+    fn option(self) -> i32 { self.edge.option }
+    fn ticks(self) -> i32 { self.edge.ticks }
+    fn dir(self) -> Option<DoorDir> { self.edge.dir }
+    fn open_loc_id(self) -> Option<i32> { self.edge.open_loc_id }
+    fn skill_req(self) -> &'a [(i32, i32)] { &self.edge.skill_req }
+    fn item_req(self) -> &'a [(i32, i32)] { &self.edge.item_req }
+    fn consumed_req(self) -> &'a [(i32, i32)] { &self.edge.consumed_req }
+    fn item_returns(self) -> &'a [(i32, i32)] { &self.edge.item_returns }
+    fn quest_req(self) -> NameList<'a> { NameList::Strings(&self.edge.quest_req) }
+    fn varp_req(self) -> &'a [(i32, i32)] { &self.edge.varp_req }
+    fn worn_req(self) -> &'a [i32] { &self.edge.worn_req }
+    fn worn_all_req(self) -> &'a [i32] { &self.edge.worn_all_req }
+    fn forbidden_held(self) -> &'a [i32] { &self.edge.forbidden_held }
+    fn forbidden_worn(self) -> &'a [i32] { &self.edge.forbidden_worn }
+    fn members_req(self) -> bool { self.edge.members_req }
+    fn wildy_cap(self) -> Option<i32> { self.edge.wildy_cap }
+    fn quest_gates(self) -> &'a [QuestGate] {
+        self.edge.quest_gates.as_ref().map_or(&[], QuestGates::gates)
+    }
+    fn approach(self) -> Option<LocApproach> { self.approach }
+    fn row(self) -> u32 { self.row }
+    fn landing_from(self, from: WorldTile) -> Option<WorldTile> {
+        self.edge.landing_from(from)
+    }
+    fn crossing_id(self) -> Option<CrossingId> { self.edge.crossing_id() }
+    fn is_slashable_web(self) -> bool { self.edge.is_slashable_web() }
+    fn far_landing_arrival_radius(self) -> Option<i32> {
+        self.edge.far_landing_arrival_radius()
+    }
+}
+impl<'a, 'b: 'a> EdgeFacts<'a> for &'b &'a TransportEdge {
+    fn kind(self) -> TransportKind { (*self).kind() }
+    fn at(self) -> WorldTile { (*self).at() }
+    fn to(self) -> WorldTile { (*self).to() }
+    fn takeoff(self) -> Option<WorldTile> { (*self).takeoff() }
+    fn player_delta(self) -> Option<WorldTile> { (*self).player_delta() }
+    fn loc_id(self) -> i32 { (*self).loc_id() }
+    fn option(self) -> i32 { (*self).option() }
+    fn ticks(self) -> i32 { (*self).ticks() }
+    fn dir(self) -> Option<DoorDir> { (*self).dir() }
+    fn open_loc_id(self) -> Option<i32> { (*self).open_loc_id() }
+    fn skill_req(self) -> &'a [(i32, i32)] { (*self).skill_req() }
+    fn item_req(self) -> &'a [(i32, i32)] { (*self).item_req() }
+    fn consumed_req(self) -> &'a [(i32, i32)] { (*self).consumed_req() }
+    fn item_returns(self) -> &'a [(i32, i32)] { (*self).item_returns() }
+    fn quest_req(self) -> NameList<'a> { (*self).quest_req() }
+    fn varp_req(self) -> &'a [(i32, i32)] { (*self).varp_req() }
+    fn worn_req(self) -> &'a [i32] { (*self).worn_req() }
+    fn worn_all_req(self) -> &'a [i32] { (*self).worn_all_req() }
+    fn forbidden_held(self) -> &'a [i32] { (*self).forbidden_held() }
+    fn forbidden_worn(self) -> &'a [i32] { (*self).forbidden_worn() }
+    fn members_req(self) -> bool { (*self).members_req() }
+    fn wildy_cap(self) -> Option<i32> { (*self).wildy_cap() }
+    fn quest_gates(self) -> &'a [QuestGate] { (*self).quest_gates() }
+    fn approach(self) -> Option<LocApproach> { (*self).approach() }
+    fn row(self) -> u32 { (*self).row() }
+    fn landing_from(self, from: WorldTile) -> Option<WorldTile> { (*self).landing_from(from) }
+    fn crossing_id(self) -> Option<CrossingId> { (*self).crossing_id() }
+    fn is_slashable_web(self) -> bool { (*self).is_slashable_web() }
+    fn far_landing_arrival_radius(self) -> Option<i32> { (*self).far_landing_arrival_radius() }
+}
+
+impl<'a, 'b: 'a> EdgeFacts<'a> for &'b Box<TransportEdge> {
+    fn kind(self) -> TransportKind { (**self).kind() }
+    fn at(self) -> WorldTile { (**self).at() }
+    fn to(self) -> WorldTile { (**self).to() }
+    fn takeoff(self) -> Option<WorldTile> { (**self).takeoff() }
+    fn player_delta(self) -> Option<WorldTile> { (**self).player_delta() }
+    fn loc_id(self) -> i32 { (**self).loc_id() }
+    fn option(self) -> i32 { (**self).option() }
+    fn ticks(self) -> i32 { (**self).ticks() }
+    fn dir(self) -> Option<DoorDir> { (**self).dir() }
+    fn open_loc_id(self) -> Option<i32> { (**self).open_loc_id() }
+    fn skill_req(self) -> &'a [(i32, i32)] { &(**self).skill_req }
+    fn item_req(self) -> &'a [(i32, i32)] { &(**self).item_req }
+    fn consumed_req(self) -> &'a [(i32, i32)] { &(**self).consumed_req }
+    fn item_returns(self) -> &'a [(i32, i32)] { &(**self).item_returns }
+    fn quest_req(self) -> NameList<'a> { NameList::Strings(&(**self).quest_req) }
+    fn varp_req(self) -> &'a [(i32, i32)] { &(**self).varp_req }
+    fn worn_req(self) -> &'a [i32] { &(**self).worn_req }
+    fn worn_all_req(self) -> &'a [i32] { &(**self).worn_all_req }
+    fn forbidden_held(self) -> &'a [i32] { &(**self).forbidden_held }
+    fn forbidden_worn(self) -> &'a [i32] { &(**self).forbidden_worn }
+    fn members_req(self) -> bool { (**self).members_req }
+    fn wildy_cap(self) -> Option<i32> { (**self).wildy_cap }
+    fn quest_gates(self) -> &'a [QuestGate] {
+        (**self).quest_gates.as_ref().map_or(&[], QuestGates::gates)
+    }
+    fn approach(self) -> Option<LocApproach> { None }
+    fn row(self) -> u32 { 0 }
+    fn landing_from(self, from: WorldTile) -> Option<WorldTile> { (**self).landing_from(from) }
+    fn crossing_id(self) -> Option<CrossingId> { (**self).crossing_id() }
+    fn is_slashable_web(self) -> bool { (**self).is_slashable_web() }
+    fn far_landing_arrival_radius(self) -> Option<i32> { (**self).far_landing_arrival_radius() }
+}
+impl TransportGraph {
+    /// Number of ordinary transport rows.
+    pub fn edge_count(&self) -> usize {
+        self.edges.len()
+    }
+
+    /// Number of any-tile teleport rows.
+    pub fn teleport_count(&self) -> usize {
+        self.teleports.len()
+    }
+
+    /// Borrow one ordinary row.
+    pub fn edge(&self, index: usize) -> Option<EdgeRef<'_>> {
+        Some(EdgeRef {
+            edge: self.edges.get(index)?,
+            approach: self.approaches.get(index).copied().flatten(),
+            row: u32::try_from(index).ok()?,
+        })
+    }
+
+    /// Borrow one teleport row.
+    pub fn teleport(&self, index: usize) -> Option<EdgeRef<'_>> {
+        Some(EdgeRef {
+            edge: self.teleports.get(index)?,
+            approach: None,
+            row: u32::try_from(index).ok()?,
+        })
+    }
+
+    /// Every ordinary row in packed order.
+    pub fn edges(&self) -> impl Iterator<Item = EdgeRef<'_>> {
+        self.edges.iter().enumerate().map(|(index, edge)| EdgeRef {
+            edge,
+            approach: self.approaches.get(index).copied().flatten(),
+            row: index as u32,
+        })
+    }
+
+    /// Every teleport row in packed order.
+    pub fn teleports(&self) -> impl Iterator<Item = EdgeRef<'_>> {
+        self.teleports
+            .iter()
+            .enumerate()
+            .map(|(index, edge)| EdgeRef {
+                edge,
+                approach: None,
+                row: index as u32,
+            })
+    }
+
+    /// Row indexes indexed at `tile`, in ascending order.
+    pub fn rows_at(&self, tile: WorldTile) -> impl Iterator<Item = u32> + '_ {
+        self.at
+            .get(&tile)
+            .into_iter()
+            .flatten()
+            .map(|&index| index as u32)
+    }
+
+    /// Footprint geometry of one ordinary row.
+    pub fn approach(&self, index: usize) -> Option<LocApproach> {
+        self.approaches.get(index).copied().flatten()
+    }
+}
+
+/// One graph row array borrowed for a traveller or dialog consumer.
+#[derive(Clone, Copy)]
+pub struct GraphView<'a> {
+    source: GraphViewSource<'a>,
+}
+
+#[derive(Clone, Copy)]
+enum GraphViewSource<'a> {
+    Graph(&'a TransportGraph, bool),
+    Owned(&'a [TransportEdge]),
+}
+
+impl<'a> GraphView<'a> {
+    /// The ordinary transport rows.
+    pub const fn edges(graph: &'a TransportGraph) -> Self {
+        Self {
+            source: GraphViewSource::Graph(graph, false),
+        }
+    }
+
+    /// The any-tile teleport rows.
+    pub const fn teleports(graph: &'a TransportGraph) -> Self {
+        Self {
+            source: GraphViewSource::Graph(graph, true),
+        }
+    }
+
+    /// A synthetic row list, for tests and non-packed fixtures.
+    pub const fn owned(edges: &'a [TransportEdge]) -> Self {
+        Self {
+            source: GraphViewSource::Owned(edges),
+        }
+    }
+
+    pub fn len(self) -> usize {
+        match self.source {
+            GraphViewSource::Graph(graph, true) => graph.teleport_count(),
+            GraphViewSource::Graph(graph, false) => graph.edge_count(),
+            GraphViewSource::Owned(edges) => edges.len(),
+        }
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn get(self, index: usize) -> Option<EdgeRef<'a>> {
+        match self.source {
+            GraphViewSource::Graph(graph, true) => graph.teleport(index),
+            GraphViewSource::Graph(graph, false) => graph.edge(index),
+            GraphViewSource::Owned(edges) => Some(EdgeRef {
+                edge: edges.get(index)?,
+                approach: None,
+                row: u32::try_from(index).ok()?,
+            }),
+        }
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = EdgeRef<'a>> + 'a {
+        (0..self.len()).filter_map(move |index| self.get(index))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TransportKind {
     /// A closed/open directional loc crossing (wall doors and slashable webs).

@@ -23,7 +23,7 @@ use crate::contract::{NavIdentity, SearchGraphEnvelope};
 use crate::grid::StepGrid;
 use crate::pack::{decode_any_reader, decode_full, decode_grid, BankStand, PackError};
 use crate::reachability::ReachabilityAtlas;
-use crate::transport::{TransportEdge, TransportGraph, TransportKind, WildernessRules};
+use crate::transport::{EdgeFacts, TransportEdge, TransportGraph, TransportKind, WildernessRules};
 
 /// A fully-blocked stamp: every directional `PL_WALK_*` mask, so the
 /// router's directional step test rejects the tile from any direction
@@ -172,10 +172,9 @@ impl NavWorld {
             .map_err(|_| "bank facts already bound")?;
         let mut ids: Vec<_> = self
             .graph
-            .edges
-            .iter()
-            .chain(&self.graph.teleports)
-            .flat_map(|edge| edge.item_req.iter().chain(&edge.consumed_req))
+            .edges()
+            .chain(self.graph.teleports())
+            .flat_map(|edge| edge.item_req().iter().chain(edge.consumed_req()))
             .map(|&(id, _)| id)
             .collect();
         ids.sort_unstable();

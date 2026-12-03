@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use crate::transport::TransportGraph;
+use crate::transport::{EdgeRef, TransportGraph};
 use crate::world_state::{map_storage_bound, WorldState};
 
 /// Why a cooperative BankBudget fact cursor could not be prepared or advanced.
@@ -305,24 +305,20 @@ impl FetchableEdgeCursor {
     }
 
     fn edge_count(&self, graph: &TransportGraph) -> usize {
-        graph.edges.len()
+        graph.edge_count()
             + if self.include_teleports {
-                graph.teleports.len()
+                graph.teleport_count()
             } else {
                 0
             }
     }
 
-    fn edge<'a>(
-        &self,
-        graph: &'a TransportGraph,
-        at: usize,
-    ) -> Option<&'a crate::transport::TransportEdge> {
-        if let Some(edge) = graph.edges.get(at) {
+    fn edge<'a>(&self, graph: &'a TransportGraph, at: usize) -> Option<EdgeRef<'a>> {
+        if let Some(edge) = graph.edge(at) {
             return Some(edge);
         }
         self.include_teleports
-            .then(|| graph.teleports.get(at - graph.edges.len()))
+            .then(|| graph.teleport(at - graph.edge_count()))
             .flatten()
     }
 }

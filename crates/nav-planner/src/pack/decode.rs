@@ -5,7 +5,7 @@ use api::snapshot::WorldTile;
 
 use crate::collision::WorldCollision;
 use crate::reachability::ReachabilityAtlas;
-use crate::transport::TransportGraph;
+use crate::transport::{EdgeFacts, TransportGraph};
 
 use super::edges::{read_edges, read_requirements};
 use super::{
@@ -141,14 +141,15 @@ fn validate_and_index(
     collision: &WorldCollision,
     graph: &mut TransportGraph,
 ) -> Result<(), PackError> {
-    for (index, edge) in graph.edges.iter().enumerate() {
-        if let Some(takeoff) = edge.takeoff {
-            validate_takeoff_admission(collision, edge, takeoff, graph.approaches[index])?;
+    for index in 0..graph.edge_count() {
+        let edge = graph.edge(index).expect("edge index in range");
+        if let Some(takeoff) = edge.takeoff() {
+            validate_takeoff_admission(collision, edge.owned(), takeoff, graph.approach(index))?;
         }
     }
-    for edge in &graph.teleports {
-        if let Some(takeoff) = edge.takeoff {
-            validate_takeoff_admission(collision, edge, takeoff, None)?;
+    for edge in graph.teleports() {
+        if let Some(takeoff) = edge.takeoff() {
+            validate_takeoff_admission(collision, edge.owned(), takeoff, None)?;
         }
     }
     graph.rebuild_index(collision);

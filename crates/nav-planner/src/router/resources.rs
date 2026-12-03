@@ -1150,9 +1150,9 @@ impl ResourceBudget {
         }
         let edges = || {
             graph
-                .edges
-                .iter()
-                .chain(graph.teleports.iter().filter(move |_| teleports))
+                .edges()
+                .map(|edge| edge.owned())
+                .chain(graph.teleports().map(|edge| edge.owned()).filter(move |_| teleports))
         };
         let mut has_paid_hop = false;
         for edge in edges() {
@@ -1214,7 +1214,7 @@ impl ResourceBudget {
             {
                 continue;
             }
-            let multiplicity = if edge.player_delta.is_some() && index < graph.edges.len() {
+            let multiplicity = if edge.player_delta.is_some() && index < graph.edge_count() {
                 let (min, max) = graph.takeoff_bounds(index);
                 (i64::from(max.x) - i64::from(min.x) + 1)
                     * (i64::from(max.z) - i64::from(min.z) + 1)

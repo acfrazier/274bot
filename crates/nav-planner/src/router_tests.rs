@@ -3674,7 +3674,7 @@ fn validate_real_route(
             }
             Leg::Transport { edge } => {
                 let previous = current.expect("transport follows walk");
-                assert!(state.allows(edge));
+                assert!(state.allows(&**edge));
                 let bound_edge_index = match edge.kind {
                     TransportKind::Teleport => {
                         assert!(opts.allow_teleports && graph.teleports.contains(edge));

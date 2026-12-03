@@ -117,8 +117,8 @@ const SHANKS_PORT_SARIM_DEST: WorldTile = WorldTile {
 /// among same-`loc_id`/`at` packed siblings.
 pub(super) fn dest_dialog_choice(
     leg: &Leg,
-    teleports: Option<&[TransportEdge]>,
-    packed: Option<&[TransportEdge]>,
+    teleports: Option<GraphView<'_>>,
+    packed: Option<GraphView<'_>>,
 ) -> i32 {
     let Leg::Transport { edge } = leg else {
         return NPC_RIDE_CHOICE;
@@ -132,9 +132,9 @@ pub(super) fn dest_dialog_choice(
         return NPC_RIDE_CHOICE;
     };
     list.iter()
-        .filter(|e| e.kind == edge.kind && e.loc_id == edge.loc_id)
-        .filter(|e| edge.kind != TransportKind::SpiritTree || e.at == edge.at)
-        .position(|e| e.to == edge.to)
+        .filter(|e| e.kind() == edge.kind && e.loc_id() == edge.loc_id)
+        .filter(|e| edge.kind != TransportKind::SpiritTree || e.at() == edge.at)
+        .position(|e| e.to() == edge.to)
         .map(|i| i as i32 + 1)
         .unwrap_or(NPC_RIDE_CHOICE)
 }
@@ -166,8 +166,8 @@ pub(super) fn chat_page_key(snapshot: &GameSnapshot) -> String {
 /// fail-closed content labels.
 pub(super) fn hop_dialog_choice(
     leg: &Leg,
-    teleports: Option<&[TransportEdge]>,
-    packed: Option<&[TransportEdge]>,
+    teleports: Option<GraphView<'_>>,
+    packed: Option<GraphView<'_>>,
     chat_options: &[api::snapshot::ChatOptionView],
 ) -> Option<i32> {
     let Leg::Transport { edge } = leg else {
@@ -227,7 +227,7 @@ pub(super) fn door_hop_dialog_choice(
 /// script's `switch_int` value.
 pub(super) fn npc_hop_dialog_choice(
     edge: &TransportEdge,
-    packed: Option<&[TransportEdge]>,
+    packed: Option<GraphView<'_>>,
     chat_options: &[api::snapshot::ChatOptionView],
 ) -> Option<i32> {
     if is_shanks_destination_page(chat_options) {
@@ -261,7 +261,7 @@ fn is_shanks_destination_page(chat_options: &[api::snapshot::ChatOptionView]) ->
 
 fn shanks_destination_choice(
     edge: &TransportEdge,
-    packed: Option<&[TransportEdge]>,
+    packed: Option<GraphView<'_>>,
     chat_options: &[api::snapshot::ChatOptionView],
 ) -> Option<i32> {
     if edge.kind != TransportKind::Boat || edge.loc_id != SHANKS_NPC_ID {
@@ -276,11 +276,11 @@ fn shanks_destination_choice(
     let mut sibling_count = 0;
     let mut target_position = None;
     for sibling in list.iter().filter(|sibling| {
-        sibling.kind == TransportKind::Boat
-            && sibling.loc_id == SHANKS_NPC_ID
-            && sibling.at == edge.at
+        sibling.kind() == TransportKind::Boat
+            && sibling.loc_id() == SHANKS_NPC_ID
+            && sibling.at() == edge.at
     }) {
-        if sibling.to == edge.to {
+        if sibling.to() == edge.to {
             if target_position.is_some() {
                 return None;
             }
@@ -405,7 +405,7 @@ pub(super) fn door_hop_choice_blocked(
 pub(super) fn spirit_tree_choice(
     leg: &Leg,
     edge: &TransportEdge,
-    packed: Option<&[TransportEdge]>,
+    packed: Option<GraphView<'_>>,
     chat_options: &[api::snapshot::ChatOptionView],
 ) -> i32 {
     // The live gate determines the answer, not how many destinations
@@ -424,16 +424,16 @@ pub(super) fn spirit_tree_choice(
 
 pub(super) fn spirit_tree_dest_count(
     edge: &TransportEdge,
-    packed: Option<&[TransportEdge]>,
+    packed: Option<GraphView<'_>>,
 ) -> usize {
     let Some(list) = packed else {
         return 0;
     };
     let mut dests: Vec<WorldTile> = Vec::new();
-    for e in list {
-        if e.kind == TransportKind::SpiritTree && e.loc_id == edge.loc_id && !dests.contains(&e.to)
+    for e in list.iter() {
+        if e.kind() == TransportKind::SpiritTree && e.loc_id() == edge.loc_id && !dests.contains(&e.to())
         {
-            dests.push(e.to);
+            dests.push(e.to());
         }
     }
     dests.len()

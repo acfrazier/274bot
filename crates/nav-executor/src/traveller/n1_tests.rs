@@ -157,7 +157,7 @@ fn adult_spirit_tree_with_one_packed_destination_does_not_decline() {
     let edges = [edge.clone()];
     let route = web_route(edge);
     let mut options = TravelOptions {
-        edges: Some(&edges),
+        edges: Some(GraphView::owned(&edges)),
         ..TravelOptions::default()
     };
     let mut traveller = Traveller::new();

@@ -433,7 +433,7 @@ fn toll_gate_live_refuses_without_coins() {
     let mut traveller = Traveller::new();
     let mut options = TravelOptions {
         close_enough: 0,
-        edges: Some(world.graph.edges.as_slice()),
+        edges: Some(nav_planner::transport::GraphView::edges(&world.graph)),
         ..TravelOptions::default()
     };
     let deadline = Instant::now() + Duration::from_secs(90);

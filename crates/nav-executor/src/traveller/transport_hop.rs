@@ -888,13 +888,13 @@ impl OccupiedRetry {
 pub(super) fn current_web_action<'a>(
     snapshot: &GameSnapshot,
     edge: &TransportEdge,
-    edges: Option<&'a [TransportEdge]>,
+    edges: Option<GraphView<'a>>,
     quest_evidence: Option<&nav_planner::quest_gates::QuestEvidence>,
 ) -> Result<&'a TransportEdge, WebCutFailure> {
     let edges = edges.ok_or(WebCutFailure::PackedTransportEdgesUnavailable)?;
     let mut state = nav_planner::world_state::WorldState::from_snapshot(snapshot);
     state.quest_evidence = quest_evidence.cloned();
-    nav_planner::executor_adapter::select_web_action(edges.iter(), edge, |candidate| {
+    nav_planner::executor_adapter::select_web_action(edges.iter().map(|edge| edge.owned()), edge, |candidate| {
         state.allows(candidate)
     })
     .ok_or(WebCutFailure::NoQualifyingSlashTool)

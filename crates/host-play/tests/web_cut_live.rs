@@ -581,7 +581,7 @@ fn follow_webs(
 
     let mut options = TravelOptions {
         close_enough: 0,
-        edges: Some(world.graph.edges.as_slice()),
+        edges: Some(nav_planner::transport::GraphView::edges(&world.graph)),
         on_event: Some(Box::new(|event: TravelEvent| {
             if let TravelEvent::TransportAttempt {
                 tick,

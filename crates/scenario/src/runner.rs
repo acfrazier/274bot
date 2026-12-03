@@ -3228,8 +3228,8 @@ impl ScenarioRunner {
                 teleports: self
                     .nav_world
                     .as_ref()
-                    .map(|w| w.graph.teleports.as_slice()),
-                edges: self.nav_world.as_ref().map(|w| w.graph.edges.as_slice()),
+                    .map(|w| nav_planner::transport::GraphView::teleports(&w.graph)),
+                edges: self.nav_world.as_ref().map(|w| nav_planner::transport::GraphView::edges(&w.graph)),
                 quest_evidence: self.route_quest_evidence.as_ref(),
                 ..TravelOptions::default()
             };

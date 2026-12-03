@@ -308,8 +308,8 @@ fn two_bots_cross(shortcut: &Shortcut) {
             let seen = Rc::clone(&bot.seen);
             TravelOptions {
                 close_enough: 0,
-                teleports: Some(world.graph.teleports.as_slice()),
-                edges: Some(world.graph.edges.as_slice()),
+                teleports: Some(nav_planner::transport::GraphView::teleports(&world.graph)),
+                edges: Some(nav_planner::transport::GraphView::edges(&world.graph)),
                 on_event: Some(Box::new(move |event: TravelEvent| match event {
                     TravelEvent::TransportAttempt { tick, refusal, .. } => {
                         seen.borrow_mut().push(Seen::Attempt {

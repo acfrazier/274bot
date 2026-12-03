@@ -233,8 +233,8 @@ fn follow_boat(
         let mut saw_boat_attempt = false;
         let mut options = TravelOptions {
             close_enough: 0,
-            teleports: Some(world.graph.teleports.as_slice()),
-            edges: Some(world.graph.edges.as_slice()),
+            teleports: Some(nav_planner::transport::GraphView::teleports(&world.graph)),
+            edges: Some(nav_planner::transport::GraphView::edges(&world.graph)),
             on_event: Some(Box::new(|event: TravelEvent| {
                 match &event {
                     TravelEvent::TransportState { kind, .. } if *kind == TransportKind::Boat => {

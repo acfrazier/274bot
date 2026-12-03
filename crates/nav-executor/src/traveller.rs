@@ -26,7 +26,7 @@ use nav_planner::executor_adapter::{
     CELLAR_SHIFT, SHANTAY_HENGE_LOC_ID,
 };
 use nav_planner::router::{Leg, Route};
-use nav_planner::transport::{DoorDir, TransportEdge, TransportKind};
+use nav_planner::transport::{DoorDir, EdgeFacts, GraphView, TransportEdge, TransportKind};
 use thiserror::Error;
 
 mod dialog;
@@ -539,10 +539,10 @@ pub struct TravelOptions<'a> {
     /// same-`loc_id` rub edges. `None` (the default) falls back to the
     /// modal's first choice — the dueling ring's single arena, and every
     /// Npc ride dialog.
-    pub teleports: Option<&'a [TransportEdge]>,
+    pub teleports: Option<GraphView<'a>>,
     /// Packed loc/npc edges (`TransportGraph::edges`): spirit-tree and
     /// glider destination dialogs index `to` among same-`loc_id` siblings.
-    pub edges: Option<&'a [TransportEdge]>,
+    pub edges: Option<GraphView<'a>>,
     /// Pinned evidence used by route selection, rechecked before gated
     /// transport sends. Missing or undecided evidence fails closed.
     pub quest_evidence: Option<&'a nav_planner::quest_gates::QuestEvidence>,

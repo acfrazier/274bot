@@ -647,7 +647,7 @@ fn live_fortress_disguise_and_secret_wall_use_content_navigation() {
         let observed_tile = Cell::new(route_start_tile);
         let mut options = TravelOptions {
             close_enough: 0,
-            edges: Some(&world.graph.edges),
+            edges: Some(nav_planner::transport::GraphView::edges(&world.graph)),
             on_event: Some(Box::new(|event| {
                 if let TravelEvent::TransportAttempt {
                     tick,

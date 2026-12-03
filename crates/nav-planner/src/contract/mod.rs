@@ -16,6 +16,7 @@ use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use crate::transport::EdgeFacts;
 use crate::world::NavWorld;
 
 mod arrival;
@@ -164,16 +165,14 @@ impl Default for SearchGraphEnvelope {
 impl SearchGraphEnvelope {
     pub(crate) fn from_graph(graph: &crate::transport::TransportGraph) -> Self {
         let mut envelope = Self::default();
-        for edge in graph.edges.iter().chain(&graph.teleports) {
+        for edge in graph.edges().chain(graph.teleports()) {
             if envelope
                 .include_edge(
-                    edge.item_req.len(),
-                    edge.consumed_req.len(),
-                    edge.item_returns.len(),
-                    edge.worn_req.len(),
-                    edge.quest_gates
-                        .as_ref()
-                        .map_or(0, |gates| gates.gates().len()),
+                    edge.item_req().len(),
+                    edge.consumed_req().len(),
+                    edge.item_returns().len(),
+                    edge.worn_req().len(),
+                    edge.quest_gates().len(),
                 )
                 .is_none()
             {

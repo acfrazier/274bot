@@ -351,7 +351,7 @@ impl ReachabilityAtlas {
                 if join.destination as usize >= condensed {
                     return Err(bad("atlas conditional join names a missing component"));
                 }
-                if join.edge as usize >= graph.edges.len() {
+                if join.edge as usize >= graph.edge_count() {
                     return Err(bad("atlas conditional join names a missing transport edge"));
                 }
             }
@@ -369,7 +369,7 @@ impl ReachabilityAtlas {
         for row in self.exceptional.iter() {
             unpack_tile_key(row.source)?;
             unpack_tile_key(row.destination)?;
-            if row.edge as usize >= graph.edges.len() {
+            if row.edge as usize >= graph.edge_count() {
                 return Err(bad("atlas exceptional transition names a missing edge"));
             }
             if row.reason != COVERAGE_UNMATCHED_JOIN && row.reason != COVERAGE_EXCEPTIONAL_LANDING {
@@ -378,7 +378,7 @@ impl ReachabilityAtlas {
         }
         let mut previous = None;
         for row in self.teleports.iter() {
-            if row.teleport as usize >= graph.teleports.len() {
+            if row.teleport as usize >= graph.teleport_count() {
                 return Err(bad("atlas teleport template names a missing teleport"));
             }
             if previous.is_some_and(|prev| row.teleport <= prev) {
