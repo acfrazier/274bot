@@ -489,7 +489,6 @@ impl Classes {
             (Mode::HeldNever, held_never, Mode::ActiveNever, active_never),
         ] {
             if old.as_ref().is_ok_and(|rated| rated.refusal.is_none())
-                && !matches!(new, Err(RouteError::BudgetExhausted))
                 && !new.as_ref().is_ok_and(|rated| rated.refusal.is_none())
             {
                 let label = format!("{row}: {} -> {}", before.name(), after.name());

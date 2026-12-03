@@ -1110,6 +1110,9 @@ mod tests {
 
     #[test]
     fn middle_activation_admits_like_a_requested_crossing_not_an_override() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
         let world = crossing_world();
         let (from, to) = (tile(2, 12), tile(21, 12));
         let from_tile = nav_planner::tile::Tile {
