@@ -598,6 +598,7 @@ recovered CPU output advances the generation but keeps its typed fault visible.
 | `map/poi.rs` | source-tagged discovery evidence | classifier, physical placements and separate nav-bound stands; not account eligibility |
 | `map/spatial.rs` | map geometry and selection | north-up transforms, 24-slot LOD selection, radius-16 optional snap |
 | `map/formats.rs` | checked map payload codecs | client catalogue, image manifest, shipped-terrain description, and data-only `274P` POI payload |
+| `map/cache.rs` | publication readers and checkpoints | typed partial/ready entries; bounded reads and requested-payload verification |
 | `map/records.rs` | offset-only maps.bin access | header index plus one reusable record buffer, not an archive/world copy |
 | `map/client_cache.rs` | bounded client-cache decoding | seek index shared by the terrain and catalogue producers |
 | `map/catalogue.rs` | client-only POI derivation | isolated from terrain policy so classifier changes do not invalidate baked imagery |

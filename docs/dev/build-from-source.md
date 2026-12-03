@@ -164,7 +164,7 @@ prerequisite facts. Build the product only after it succeeds:
 cargo build --release -p panel --bin panel-play
 ```
 
-The host build stages the five existing local payloads from
+The host build stages `274bot.navpack` and `274bot.navflags` from
 `target/local-data/nav/<revision>/` into the product resources. It does not
 bake them. `BOT_NAV_BUILD=skip` stages nothing. `BOT_NAV_REVISION` selects the
 revision, and `BOT_NAV_RESOURCE_DIR` selects another staging root.
@@ -172,7 +172,8 @@ revision, and `BOT_NAV_RESOURCE_DIR` selects another staging root.
 
 `nav_planner::pack::FORMAT_ID` names the current pack format. The runtime decoder keeps format, geometry,
 length, and structural checks. Older incompatible packs fail with `BadVersion`.
-The local payloads are the pack, flags, reachability, canlight, and POI data.
+Optional `REAC`, `LITE`, and `POIS` sections inside the pack replace the former
+reachability, canlight, and POI sidecar files, leaving `.navflags` separate.
 They have no generated manifest or source-identity sidecar.
 
 To rebake only navigation after a content change, use the generated game data:
@@ -187,9 +188,9 @@ cargo run --locked -p nav-bake --bin nav-pack -- \
   --out target/local-data/nav/289/274bot.navpack
 ```
 
-The nav-bake CLI writes all default sidecars beside the pack. Regenerate game
-data and navigation with the canonical builder when the engine checkout
-changes.
+The nav-bake CLI writes the V21 pack (with embedded `REAC`, `LITE`, and `POIS`
+sections) and the separate `.navflags` sidecar. Regenerate game data and
+navigation with the canonical builder when the engine checkout changes.
 
 ## Live tests
 

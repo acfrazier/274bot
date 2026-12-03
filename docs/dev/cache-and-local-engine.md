@@ -64,12 +64,12 @@ python tools/local-data/build.py
 
 See [the generation guide](selected-data-generation.md) for the required
 environment and the direct `nav-pack` rebake command. The host build stages
-the five existing payloads from `target/local-data/nav/<revision>/`; it does
-not bake them. `BOT_NAV_BUILD=skip` stages nothing. `BOT_NAV_REVISION` selects
-the staged revision. `NAV_PACK` is a runtime override, not a build input.
+`274bot.navpack` and `274bot.navflags` from `target/local-data/nav/<revision>/`;
+it does not bake them. `BOT_NAV_BUILD=skip` stages nothing. `BOT_NAV_REVISION`
+selects the staged revision. `NAV_PACK` is a runtime override, not a build input.
 `nav_planner::pack::FORMAT_ID` names the current pack format; older incompatible packs fail with
-`BadVersion`. The pack and its flags, reachability, canlight, and POI sidecars
-are ordinary local data, not a published reference.
+`BadVersion`. The pack embeds optional `REAC`, `LITE`, and `POIS` sections,
+leaving `.navflags` separate as ordinary local data, not a published reference.
 
 Catalog scripts (optional): set **`$RS2B0T`** or pass `--catalog` to an
 rs2b0t checkout so panel/TUI can Browse/Start catalog cards.

@@ -13,8 +13,10 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.0` 
   retired: upgrade `0.2.9` homes through `0.3.0` first before moving to
   `0.3.1`.
 - Profile settings updates now write in a single SQLite transaction.
-- Navigation packs now use the V21 sectioned format. Rebake V20 packs with
-  `nav-pack` before use. The separate `.navflags` file is unchanged.
+- Navigation packs now use the V21 sectioned format with embedded optional
+  `REAC`, `LITE`, and `POIS` sections, reducing staged navigation files from
+  five to two (`274bot.navpack` and `274bot.navflags`). Rebake V20 packs with
+  `nav-pack` before use; older V21 packs still fall back to sibling sidecars.
 - Simplified Danger routing to **Never** and **Always** (still defaulting to
   **Always**), removing the inactive **When survivable** menu option; saved
   preferences from earlier releases that selected **When survivable** load as
