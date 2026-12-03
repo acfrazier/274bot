@@ -8,9 +8,7 @@
 //! that same mutex. That is what keeps a terminate request from outliving the
 //! eval it was armed for.
 //!
-//! The protocol is checked by `tools/js-teardown-model` (ADR 0017); the
-//! conformance tests in `teardown_conformance_tests.rs` drive the functions of
-//! this file through the model's traces. The four invariants:
+//! The protocol is described in ADR 0017. The four invariants:
 //!
 //! 1. The eval that armed a terminate request consumes it, or the isolate
 //!    thread cancels it, and no later eval or `onStop` sees it.

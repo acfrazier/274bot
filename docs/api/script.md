@@ -138,8 +138,7 @@ The `native::abi` member table records current callback path/value behavior.
 `native::custody` defines sticky acknowledgements, prompt/event deduplication,
 and terminal-receipt retirement without retaining a JS Promise itself.
 
-The dev-only `seat-model` oracle checks these definitions. Its chosen rules
-require at most 16 live entries, four future root positions, and 32 shared
+The chosen rules require at most 16 live entries, four future root positions, and 32 shared
 live/retained-result credits. Controls and releases reserve 115 encoder rows.
 Gameplay uses at most 141 rows and cannot displace that reservation.
 Guardian actions remain outside lineage and foreground filtering.

@@ -1,6 +1,6 @@
 # Quest seed calculator
 
-`seed-calc` is an offline developer tool. It is a separate `tools/` workspace crate, like `seat-model`.
+`seed-calc` is an offline developer tool. It is a separate `tools/` workspace crate.
 No shipped executable includes its query interface or calculation code. It does not change product behavior.
 
 The tool reads one JSON query per line. It writes JSON lines to standard output.

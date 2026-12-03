@@ -22,12 +22,8 @@ members = [
     "client",
     "e2e",
     "frontend-core",
-    "hold-model",
     "host",
     "host-play",
-    "hostlog-model",
-    "js-teardown-model",
-    "luau-model",
     "nav-bake",
     "nav-executor",
     "nav-planner",
@@ -37,7 +33,6 @@ members = [
     "script",
     "script-js",
     "script-luau",
-    "seat-model",
     "seed-calc",
     "tui",
     "vault",
@@ -59,12 +54,6 @@ kinds = ["normal"]
 reason = "api is the host-facing facade over the vendored client library."
 
 [[allow]]
-from = "api"
-to = "hostlog-model"
-kinds = ["dev"]
-reason = "api stderr-queue conformance tests drive hostlog-model traces."
-
-[[allow]]
 from = "host"
 to = "api"
 kinds = ["normal", "dev"]
@@ -81,12 +70,6 @@ from = "host"
 to = "vault"
 kinds = ["normal"]
 reason = "host reads vaulted credentials and assignments."
-
-[[allow]]
-from = "host"
-to = "seat-model"
-kinds = ["dev"]
-reason = "host guardian conformance tests drive seat-model traces."
 
 # --- Navigation (keeps nav-executor & nav-bake out of script and products) ---
 

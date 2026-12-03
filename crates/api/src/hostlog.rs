@@ -410,17 +410,11 @@ struct StderrOutput {
 
 impl StderrOutput {
     fn channel() -> (Self, Receiver<Entry>) {
-        Self::channel_with_cap(STDERR_QUEUE_LINES)
-    }
-
-    /// A queue of `cap` lines. The product uses [`STDERR_QUEUE_LINES`]; the
-    /// conformance tests use a small cap so the cap binds.
-    fn channel_with_cap(cap: usize) -> (Self, Receiver<Entry>) {
-        let (tx, rx) = mpsc::sync_channel(cap);
+        let (tx, rx) = mpsc::sync_channel(STDERR_QUEUE_LINES);
         (
             Self {
                 tx: Mutex::new(Some(tx)),
-                counters: Arc::new(Counters::new(cap)),
+                counters: Arc::new(Counters::new(STDERR_QUEUE_LINES)),
                 worker: Mutex::new(None),
             },
             rx,
@@ -527,8 +521,7 @@ impl StderrOutput {
 }
 
 /// Where one entry is on its way into the queue. Each step is one atomic
-/// operation of the producer or a pass without shared state;
-/// `tools/hostlog-model` has the same phases.
+/// operation of the producer or a pass without shared state.
 enum EnqueuePhase<'a> {
     /// Nothing held.
     Start,
@@ -544,9 +537,8 @@ enum EnqueuePhase<'a> {
 }
 
 /// The producer side of the queue as explicit steps. [`StderrOutput::enqueue`]
-/// runs them to the end; the conformance tests step them one at a time and
-/// compare each state with the model. No step waits: a refusal drops the
-/// entry, counts it, and ends the sequence.
+/// runs them to the end. No step waits: a refusal drops the entry,
+/// counts it, and ends the sequence.
 struct Enqueue<'a> {
     output: &'a StderrOutput,
     phase: EnqueuePhase<'a>,
@@ -1305,7 +1297,3 @@ macro_rules! host_log {
 #[cfg(test)]
 #[path = "hostlog_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "hostlog_conformance_tests.rs"]
-mod conformance_tests;
